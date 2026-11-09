@@ -1,0 +1,92 @@
+shader_type spatial;
+render_mode ambient_light_disabled, specular_disabled, fog_disabled, cull_disabled;
+
+// Base and ramp stages from the prototype's Unified S1T shader.
+uniform sampler2D decal : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform sampler2D sharp_decal : hint_default_white, filter_linear, repeat_enable;
+uniform sampler2D toon_ramp : hint_default_white, filter_linear, repeat_disable;
+// The original specular pass wraps UVs, including the repeated skin atlas on the legs.
+uniform sampler2D gloss_map : hint_default_black, filter_linear, repeat_enable;
+uniform bool use_sharp_decal = false;
+uniform vec3 base_color = vec3(1.0);
+uniform vec3 diffuse;
+uniform vec3 ambient;
+uniform vec3 emissive;
+uniform vec3 shadow_tint = vec3(0.11764706);
+uniform bool two_sided = false;
+uniform float alpha_cutoff = 0.0;
+uniform int gloss_mode = 0;
+uniform vec3 gloss_color;
+uniform mat4 gloss_reference;
+uniform vec3 gloss_center;
+uniform vec3 gloss_up;
+uniform float gloss_power;
+uniform float gloss_dot_max;
+uniform float gloss_opacity;
+
+const vec3 KEY = vec3(-0.25479123, 0.64278764, 0.72243029);
+const vec3 FILL = vec3(0.0, 0.0, 1.0);
+const vec3 SIDE = vec3(-0.916803, 0.0, -0.39933959);
+// The native shadow map uses a different direction from the toon ramp's key light.
+const vec3 SHADOW = vec3(0.0, 0.34202006, 0.93969256);
+varying vec2 toon_uv;
+varying vec3 vertex_diffuse;
+varying float shadow_facing;
+varying vec2 gloss_uv;
+varying float gloss_weight;
+varying vec3 base_rgb;
+varying vec3 ramp_rgb;
+varying vec3 highlight;
+
+void vertex() {
+	vec3 n = normalize(MODEL_NORMAL_MATRIX * NORMAL);
+	vec3 eye = normalize(CAMERA_POSITION_WORLD - (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz);
+	shadow_facing = dot(n, SHADOW);
+	vec3 facing = max(vec3(dot(n, KEY), dot(n, FILL), dot(n, SIDE)), vec3(0.0));
+	toon_uv = vec2(facing.x, 1.0 - max(dot(n, eye), 0.0));
+	vertex_diffuse = clamp(ambient * (127.0 / 255.0 + 0.35) + emissive
+		+ diffuse * dot(facing, vec3(0.3, 0.2, 0.2)), vec3(0.0), vec3(1.0));
+	gloss_uv = UV;
+	gloss_weight = 0.0;
+	if (gloss_mode == 1) {
+		gloss_weight = pow(clamp(dot(n, normalize(eye + KEY)), 0.0, 1.0), gloss_power);
+	} else if (gloss_mode == 2) {
+		vec3 radial = normalize((gloss_reference * vec4(VERTEX, 1.0)).xyz);
+		vec4 camera_in_model = inverse(MODELVIEW_MATRIX)[3];
+		vec3 local_eye = normalize((gloss_reference * camera_in_model).xyz);
+		gloss_uv = vec2(0.5) + reflect(-local_eye, radial).xy * 0.5;
+		float facing_up = dot(normalize(VERTEX - gloss_center), gloss_up);
+		gloss_weight = 1.0 - clamp(-min(facing_up, 0.0) / gloss_dot_max, 0.0, 1.0);
+	}
+}
+
+void fragment() {
+	if (!two_sided && FRONT_FACING) {
+		discard;
+	}
+	vec4 base = use_sharp_decal ? texture(sharp_decal, UV) : texture(decal, UV);
+	if (base.a < alpha_cutoff) {
+		discard;
+	}
+	base_rgb = base.rgb * base_color;
+	ramp_rgb = texture(toon_ramp, toon_uv).rgb;
+	highlight = vec3(0.0);
+	if (gloss_mode != 0) {
+		vec4 gloss = texture(gloss_map, gloss_uv);
+		vec3 color = gloss_mode == 1 ? gloss_color * gloss_opacity : vec3(gloss.a);
+		highlight = gloss.rgb * color * (base.a * gloss_weight);
+	}
+	ALBEDO = vec3(1.0);
+}
+
+void light() {
+	if (LIGHT_IS_DIRECTIONAL) {
+		float facing_shadow = shadow_facing > 0.0 ? 0.6 - 2.0 * shadow_facing : 0.6 - shadow_facing;
+		float shadow = clamp(max(1.0 - ATTENUATION, facing_shadow), 0.0, 1.0);
+		vec3 shaded = mix(base_rgb, shadow_tint, shadow * (50.0 / 255.0));
+		vec3 rgb = clamp(shaded * ramp_rgb * vertex_diffuse + highlight, vec3(0.0), vec3(1.0));
+		// The lit pass is accumulated in linear space, including in Compatibility mode.
+		DIFFUSE_LIGHT += mix(rgb / 12.92, pow((rgb + 0.055) / 1.055, vec3(2.4)),
+			step(vec3(0.04045), rgb));
+	}
+}

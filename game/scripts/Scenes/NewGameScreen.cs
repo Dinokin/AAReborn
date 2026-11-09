@@ -1,0 +1,45 @@
+using Godot;
+
+public partial class NewGameScreen : ClassMenuScreen
+{
+    public event Action? ConfirmRequested;
+
+    private LineEdit _school = null!;
+    private LineEdit _year = null!;
+    private LineEdit _classNumber = null!;
+    private TextureButton _done = null!;
+
+    public override void _Ready()
+    {
+        base._Ready();
+        _school = GetNode<LineEdit>("School");
+        _year = GetNode<LineEdit>("Year");
+        _classNumber = GetNode<LineEdit>("ClassNumber");
+        _done = GetNode<TextureButton>("Done");
+        _school.TextChanged += _ => UpdateForm();
+        _year.TextChanged += value => FilterNumber(value, _year);
+        _classNumber.TextChanged += value => FilterNumber(value, _classNumber);
+        _done.Pressed += () =>
+        {
+            if (!_done.Disabled)
+                ConfirmRequested?.Invoke();
+        };
+        UpdateForm();
+    }
+
+    private void FilterNumber(string value, LineEdit field)
+    {
+        if (value.Length > 0 && !"123456789".Contains(value, StringComparison.Ordinal))
+            field.Text = "";
+        UpdateForm();
+    }
+
+    private void UpdateForm()
+    {
+        _done.Disabled = _school.Text.StripEdges().Length == 0 || _year.Text.Length == 0 || _classNumber.Text.Length == 0;
+        RefreshButtonArt(_done);
+    }
+
+    public ClassData CreateClass(IReadOnlyList<Club> clubs) =>
+        new(_school.Text.StripEdges(), _year.Text[0] - '0', _classNumber.Text[0] - '0', clubs);
+}

@@ -1,0 +1,98 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/scripts/Scenes/NewGameScreen.cs" id="1"]
+
+[ext_resource type="Theme" path="res://game/themes/class_input_theme.tres" id="2"]
+
+[node name="NewGameScreen" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+accessibility_name = "Create New Class"
+script = ExtResource("1")
+PanelArt = "sp_01_03_00.tga"
+
+[node name="Background" type="TextureRect" parent="."]
+layout_mode = 0
+offset_right = 1280.0
+offset_bottom = 720.0
+mouse_filter = 2
+expand_mode = 1
+
+[node name="PanelArt" type="TextureRect" parent="."]
+layout_mode = 0
+offset_left = 424.0
+offset_top = 264.0
+offset_right = 856.0
+offset_bottom = 416.0
+mouse_filter = 2
+expand_mode = 1
+
+[node name="School" type="LineEdit" parent="."]
+layout_mode = 0
+offset_left = 451.0
+offset_top = 319.0
+offset_right = 645.0
+offset_bottom = 352.0
+mouse_default_cursor_shape = 0
+theme = ExtResource("2")
+max_length = 8
+accessibility_name = "School"
+
+[node name="Year" type="LineEdit" parent="."]
+layout_mode = 0
+offset_left = 705.0
+offset_top = 316.0
+offset_right = 733.0
+offset_bottom = 352.0
+mouse_default_cursor_shape = 0
+theme = ExtResource("2")
+theme_type_variation = &"ClassNumber"
+alignment = 1
+max_length = 1
+accessibility_name = "Year"
+
+[node name="ClassNumber" type="LineEdit" parent="."]
+layout_mode = 0
+offset_left = 769.0
+offset_top = 316.0
+offset_right = 797.0
+offset_bottom = 352.0
+mouse_default_cursor_shape = 0
+theme = ExtResource("2")
+theme_type_variation = &"ClassNumber"
+alignment = 1
+max_length = 1
+accessibility_name = "Class"
+
+[node name="Cancel" type="TextureButton" parent="."]
+layout_mode = 0
+offset_left = 712.0
+offset_top = 360.0
+offset_right = 760.0
+offset_bottom = 408.0
+accessibility_name = "Cancel"
+
+[node name="Done" type="TextureButton" parent="."]
+layout_mode = 0
+offset_left = 792.0
+offset_top = 360.0
+offset_right = 840.0
+offset_bottom = 408.0
+accessibility_name = "Done"
+disabled = true
+
+[node name="MissingAssets" type="Label" parent="."]
+visible = false
+layout_mode = 0
+offset_right = 1280.0
+offset_bottom = 720.0
+theme_override_font_sizes/font_size = 24
+text = "Original New Game artwork is missing.
+Check the original AA2 data folder beside the executable.
+Press Esc to return."
+horizontal_alignment = 1
+vertical_alignment = 1

@@ -1,0 +1,75 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/scripts/Scenes/BedroomScreen.cs" id="1"]
+
+[node name="BedroomScreen" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+accessibility_name = "Bedroom"
+script = ExtResource("1")
+CloseOnEscape = false
+AccessoryArt = Dictionary[NodePath, String]({
+NodePath("HUD/Sunday"): "sp_06_02_00.tga",
+NodePath("Saved"): "sp_07_03_00.tga"
+})
+
+[node name="Background" type="TextureRect" parent="."]
+offset_right = 1280.0
+offset_bottom = 720.0
+mouse_filter = 2
+expand_mode = 1
+
+[node name="HUD" type="Control" parent="."]
+mouse_filter = 2
+
+[node name="Sunday" type="TextureRect" parent="HUD"]
+offset_right = 32.0
+offset_bottom = 32.0
+mouse_filter = 2
+accessibility_name = "Sunday"
+
+[node name="Roster" type="TextureButton" parent="HUD"]
+offset_left = 1224.0
+offset_top = 8.0
+offset_right = 1272.0
+offset_bottom = 56.0
+accessibility_name = "Roster"
+ignore_texture_size = true
+stretch_mode = 0
+
+[node name="Sleep" type="TextureButton" parent="HUD"]
+offset_left = 1224.0
+offset_top = 664.0
+offset_right = 1272.0
+offset_bottom = 712.0
+accessibility_name = "Sleep"
+disabled = true
+tooltip_text = "Sleep becomes available after roster setup."
+ignore_texture_size = true
+stretch_mode = 0
+
+[node name="Saved" type="TextureRect" parent="."]
+visible = false
+offset_left = 496.0
+offset_top = 248.0
+offset_right = 784.0
+offset_bottom = 344.0
+mouse_filter = 2
+accessibility_name = "Saved"
+
+[node name="SavedTimer" type="Timer" parent="."]
+wait_time = 0.5
+one_shot = true
+
+[node name="MissingAssets" type="Label" parent="."]
+visible = false
+offset_right = 1280.0
+offset_bottom = 720.0
+theme_override_font_sizes/font_size = 24
+text = "Original bedroom artwork is missing.
+Check the original AA2 data folder beside the executable.
+Press Esc to return."
+horizontal_alignment = 1
+vertical_alignment = 1

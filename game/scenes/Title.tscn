@@ -1,0 +1,138 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://game/scripts/Scenes/Title.cs" id="1"]
+
+[node name="Title" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1")
+
+[node name="Background" type="TextureRect" parent="."]
+layout_mode = 0
+offset_right = 1280.0
+offset_bottom = 720.0
+mouse_filter = 2
+expand_mode = 1
+
+[node name="Menu" type="Control" parent="."]
+visible = false
+layout_mode = 0
+mouse_filter = 2
+
+[node name="NewGame" type="TextureButton" parent="Menu"]
+layout_mode = 0
+offset_left = 55.0
+offset_top = 660.0
+offset_right = 295.0
+offset_bottom = 700.0
+focus_neighbor_left = NodePath("../Exit")
+focus_neighbor_right = NodePath("../LoadGame")
+ignore_texture_size = true
+stretch_mode = 0
+
+[node name="LoadGame" type="TextureButton" parent="Menu"]
+layout_mode = 0
+offset_left = 365.0
+offset_top = 660.0
+offset_right = 605.0
+offset_bottom = 700.0
+focus_neighbor_left = NodePath("../NewGame")
+focus_neighbor_right = NodePath("../Config")
+ignore_texture_size = true
+stretch_mode = 0
+
+[node name="Config" type="TextureButton" parent="Menu"]
+layout_mode = 0
+offset_left = 675.0
+offset_top = 660.0
+offset_right = 915.0
+offset_bottom = 700.0
+focus_neighbor_left = NodePath("../LoadGame")
+focus_neighbor_right = NodePath("../Exit")
+ignore_texture_size = true
+stretch_mode = 0
+
+[node name="Exit" type="TextureButton" parent="Menu"]
+layout_mode = 0
+offset_left = 985.0
+offset_top = 660.0
+offset_right = 1225.0
+offset_bottom = 700.0
+focus_neighbor_left = NodePath("../Config")
+focus_neighbor_right = NodePath("../NewGame")
+ignore_texture_size = true
+stretch_mode = 0
+
+[node name="ExitPrompt" type="ColorRect" parent="."]
+visible = false
+layout_mode = 0
+offset_right = 1280.0
+offset_bottom = 720.0
+color = Color(0, 0, 0.0980392, 0.6)
+
+[node name="PanelArt" type="TextureRect" parent="ExitPrompt"]
+layout_mode = 0
+offset_left = 408.0
+offset_top = 192.0
+offset_right = 872.0
+offset_bottom = 384.0
+mouse_filter = 2
+expand_mode = 1
+
+[node name="Yes" type="TextureButton" parent="ExitPrompt"]
+layout_mode = 0
+offset_left = 416.0
+offset_top = 296.0
+offset_right = 616.0
+offset_bottom = 376.0
+focus_neighbor_left = NodePath("../No")
+focus_neighbor_right = NodePath("../No")
+accessibility_name = "Yes"
+ignore_texture_size = true
+stretch_mode = 0
+
+[node name="No" type="TextureButton" parent="ExitPrompt"]
+layout_mode = 0
+offset_left = 672.0
+offset_top = 296.0
+offset_right = 872.0
+offset_bottom = 376.0
+focus_neighbor_left = NodePath("../Yes")
+focus_neighbor_right = NodePath("../Yes")
+accessibility_name = "No"
+ignore_texture_size = true
+stretch_mode = 0
+
+[node name="Music" type="AudioStreamPlayer" parent="."]
+
+[node name="SaveError" type="AcceptDialog" parent="."]
+title = "Class save"
+min_size = Vector2i(360, 110)
+
+[node name="ClickSound" type="AudioStreamPlayer" parent="."]
+
+[node name="MissingAssets" type="Label" parent="."]
+visible = false
+layout_mode = 0
+offset_right = 1280.0
+offset_bottom = 720.0
+theme_override_font_sizes/font_size = 24
+text = "Original title assets are missing.
+Check the original AA2 data folder beside the executable."
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="TransitionLayer" type="CanvasLayer" parent="."]
+
+[node name="Fade" type="ColorRect" parent="TransitionLayer"]
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+color = Color(0, 0, 0, 0)
+

@@ -1,0 +1,49 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[application]
+
+config/name="AAReborn"
+run/main_scene="res://game/scenes/Startup.tscn"
+config/use_custom_user_dir=true
+config/custom_user_dir_name="AAReborn Game"
+config/features=PackedStringArray("4.7", "C#", "GL Compatibility")
+
+[autoload]
+
+Assets="*res://game/scripts/Storage/Files/Assets.cs"
+GameSettings="*res://game/scripts/Storage/GameSettings.cs"
+ClassSaves="*res://game/scripts/Storage/ClassSaves.cs"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="viewport"
+
+[dotnet]
+
+project/assembly_name="AAReborn"
+
+[gui]
+
+theme/custom_font="res://game/themes/ui_font.tres"
+
+[input]
+
+menu_back={
+"deadzone": 0.5,
+"events": [Object(InputEventMouseButton,"resource_local_to_scene":false,"resource_name":"","device":32,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"button_mask":0,"position":Vector2(0, 0),"global_position":Vector2(0, 0),"factor":1.0,"button_index":2,"canceled":false,"pressed":false,"double_click":false,"script":null)
+]
+}
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"

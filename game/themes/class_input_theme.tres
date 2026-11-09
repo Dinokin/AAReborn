@@ -1,0 +1,30 @@
+[gd_resource type="Theme" format=3]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_form"]
+content_margin_left = 4.0
+content_margin_right = 2.0
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_club"]
+content_margin_left = 32.0
+content_margin_right = 4.0
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_focus"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_number"]
+content_margin_left = 2.0
+
+[resource]
+ClassNumber/base_type = &"LineEdit"
+ClassNumber/styles/normal = SubResource("StyleBoxEmpty_number")
+ClubName/base_type = &"LineEdit"
+ClubName/font_sizes/font_size = 18
+ClubName/styles/normal = SubResource("StyleBoxEmpty_club")
+LineEdit/colors/font_color = Color(0.09, 0.14, 0.24, 1)
+LineEdit/colors/font_selected_color = Color(0.09, 0.14, 0.24, 1)
+LineEdit/colors/caret_color = Color(0.09, 0.14, 0.24, 1)
+LineEdit/colors/selection_color = Color(0.26, 0.25, 0.39, 0.22)
+LineEdit/constants/caret_width = 3
+LineEdit/constants/minimum_character_width = 1
+LineEdit/font_sizes/font_size = 19
+LineEdit/styles/normal = SubResource("StyleBoxEmpty_form")
+LineEdit/styles/focus = SubResource("StyleBoxEmpty_focus")

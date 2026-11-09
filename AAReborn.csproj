@@ -1,0 +1,14 @@
+<Project Sdk="Godot.NET.Sdk/4.7.2">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="game/scripts/**/*.cs" />
+    <PackageReference Include="Concentus" Version="2.2.2" />
+    <None Include="docs/Concentus-LICENSE.txt" CopyToPublishDirectory="PreserveNewest" Link="Concentus-LICENSE.txt" />
+  </ItemGroup>
+</Project>

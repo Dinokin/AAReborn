@@ -1,0 +1,5 @@
+.godot/
+/.idea/
+/prototype/
+/build/*
+!/build/.gdignore
