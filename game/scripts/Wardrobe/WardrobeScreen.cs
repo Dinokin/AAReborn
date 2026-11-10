@@ -30,35 +30,41 @@ public partial class WardrobeScreen : ClassMenuScreen
 
         var background = Member.Gender == 0 ? "sp_00_08_00_00.bmp" : "sp_00_08_00_01.bmp";
         AddArt(new Rect2(0, 0, 1280, 720), Texture(background));
-        AddArt(new Rect2(0, 0, 1280, 64), Texture("sp_00_08_00_02.bmp"));
-        AddArt(new Rect2(0, 656, 1280, 64), Texture("sp_00_08_00_03.bmp"));
-
+        var marker = new TextureRect
+        {
+            Name = "CameraCenter",
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            MouseFilter = MouseFilterEnum.Ignore,
+            Visible = false,
+        };
         _preview = new CharacterPreview
         {
             Name = "CharacterPreview",
-            Position = new Vector2(272, 64),
-            Size = new Vector2(736, 592),
-            RenderSize = new Vector2I(736, 592),
-            // The original projects onto the full frame before compositing the wardrobe UI.
-            ReferenceProjectionHeight = 720,
+            Size = new Vector2(1280, 720),
+            RenderSize = new Vector2I(1280, 720),
+            CameraInputArea = new Rect2(272, 64, 736, 592),
+            CameraCenterMarker = marker,
             IsWardrobe = true,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
         };
+        AddArt(new Rect2(0, 0, 1280, 64), Texture("sp_00_08_00_02.bmp"));
+        AddArt(new Rect2(0, 656, 1280, 64), Texture("sp_00_08_00_03.bmp"));
+        AddChild(marker);
         AddChild(_preview);
 
         BuildClothesPanel();
         BuildEditingPanels();
-        AddFooter("SaveOutfit", "sp_07_01_02.tga", 864, OpenPresetSave);
-        AddFooter("LoadOutfit", "sp_07_01_03.tga", 936, OpenPresetLoad);
-        _reset = AddFooter("Reset", "sp_07_01_04.tga", 1008, ResetPalette);
-        AddFooter("CameraReset", "sp_07_01_05.tga", 1080, () =>
+        AddFooter("SaveOutfit", "sp_07_01_02.tga", 792, OpenPresetSave);
+        AddFooter("LoadOutfit", "sp_07_01_03.tga", 864, OpenPresetLoad);
+        _reset = AddFooter("Reset", "sp_07_01_04.tga", 936, ResetPalette);
+        AddFooter("CameraReset", "sp_07_01_05.tga", 1008, () =>
         {
             _preview.ResetCamera();
             SelectionChanged?.Invoke();
         });
-        AddFooter("Single", "sp_07_01_06.tga", 1152, () => Applied?.Invoke(_wardrobe, false));
-        AddFooter("All", "sp_07_01_07.tga", 1224, () => Applied?.Invoke(_wardrobe, true));
-        AddFooter("End", "sp_07_01_09.tga", 8, Back);
+        AddFooter("Single", "sp_07_01_06.tga", 1080, () => Applied?.Invoke(_wardrobe, false));
+        AddFooter("All", "sp_07_01_07.tga", 1152, () => Applied?.Invoke(_wardrobe, true));
+        AddFooter("End", "sp_07_01_09.tga", 1224, Back);
         RefreshOutfit(resetCamera: true);
     }
 

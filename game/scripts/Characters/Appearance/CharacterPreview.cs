@@ -44,19 +44,17 @@ public partial class CharacterPreview : TextureRect
     private uint _dirtyOutfitParts;
 
     internal Vector2I RenderSize { get; init; } = new(629, 584);
-    internal int? ReferenceProjectionHeight { get; init; }
+    internal Rect2? CameraInputArea { get; init; }
+    internal TextureRect? CameraCenterMarker { get; init; }
     internal bool IsWardrobe { get; init; }
 
     public override void _Ready()
     {
         AddChild(_viewport);
         ViewportResolution.FitWindow(_viewport, RenderSize);
-        if (ReferenceProjectionHeight is > 0 and int referenceHeight)
-        {
-            float crop = (float)RenderSize.Y / referenceHeight;
-            _camera.Fov = Mathf.RadToDeg(2 * Mathf.Atan(Mathf.Tan(NativeVerticalFov * 0.5f) * crop));
-        }
         _viewport.AddChild(_camera);
+        if (CameraCenterMarker is { } marker)
+            marker.Texture = LoadCameraCenter();
         _shadowsEnabled = GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true;
         var light = new DirectionalLight3D
         {
@@ -96,6 +94,7 @@ public partial class CharacterPreview : TextureRect
         _dirtyOutfitParts = 0;
         SetProcess(false);
         _unavailable.Hide();
+        CameraCenterMarker?.Hide();
         try
         {
             _model = CharacterModel.Build(selected, useCase, outdoorShoes, editingPose: !resetCamera,
@@ -160,9 +159,11 @@ public partial class CharacterPreview : TextureRect
             _blinkClock = -(1.5f + 3 * Random.Shared.NextSingle());
     }
 
+    public override bool _HasPoint(Vector2 point) => (CameraInputArea ?? new Rect2(Vector2.Zero, Size)).HasPoint(point);
+
     internal bool HandlesCameraButton(InputEvent input) =>
         _model is not null && IsVisibleInTree() &&
-        MakeInputLocal(input) is InputEventMouseButton mouse && new Rect2(Vector2.Zero, Size).HasPoint(mouse.Position);
+        MakeInputLocal(input) is InputEventMouseButton mouse && _HasPoint(mouse.Position);
 
     public override void _Input(InputEvent input)
     {
@@ -175,9 +176,20 @@ public partial class CharacterPreview : TextureRect
 
     public override void _GuiInput(InputEvent input)
     {
-        if (_model is null || input is not InputEventMouseMotion motion)
+        if (_model is null)
+            return;
+        if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left or MouseButton.Right } button)
+        {
+            if (CameraCenterMarker is { } marker)
+                marker.Visible = button.Pressed ||
+                    (button.ButtonMask & (MouseButtonMask.Left | MouseButtonMask.Right)) != 0;
+            return;
+        }
+        if (input is not InputEventMouseMotion motion)
             return;
         var buttons = motion.ButtonMask & (MouseButtonMask.Left | MouseButtonMask.Right);
+        if (CameraCenterMarker is { } center)
+            center.Visible = buttons != 0;
         var delta = motion.Relative;
         switch (buttons)
         {
@@ -204,6 +216,7 @@ public partial class CharacterPreview : TextureRect
 
     internal void ResetCamera()
     {
+        CameraCenterMarker?.Hide();
         _focus = new Vector3(0, _conversation ? 17 : 11, 0);
         _yaw = _pitch = 0;
         _distance = _conversation ? 29 : 60;
@@ -214,5 +227,30 @@ public partial class CharacterPreview : TextureRect
     {
         var orbit = Basis.FromEuler(new Vector3(_pitch, _yaw, 0));
         _camera.Transform = new Transform3D(orbit, _focus + orbit.Z * _distance);
+        if (CameraCenterMarker is { } marker)
+        {
+            // The native marker is a two-unit billboard at the center of projection.
+            float diameter = Size.Y / (Mathf.Tan(NativeVerticalFov * 0.5f) * _distance);
+            marker.Size = new Vector2(diameter, diameter);
+            marker.Position = Position + (Size - marker.Size) * 0.5f;
+        }
+    }
+
+    private static Texture2D? LoadCameraCenter()
+    {
+        try
+        {
+            if (Assets.Instance.ReadMember("base", "centerXX.xx") is not { } bytes ||
+                !XxModel.Read(bytes).Textures.TryGetValue("Target.tga", out var target))
+                return null;
+
+            using var image = new Image();
+            return image.LoadTgaFromBuffer(target) == Error.Ok ? ImageTexture.CreateFromImage(image) : null;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException)
+        {
+            GD.PushWarning($"Could not load the wardrobe camera marker. {error.Message}");
+            return null;
+        }
     }
 }

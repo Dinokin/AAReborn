@@ -19,17 +19,17 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
     {
         private const int MaximumFrameDepth = 128;
         private const int MaximumNameBytes = 4096;
-        private const int VertexBytes = 70;
         private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(932)!;
 
         private int _offset;
         private int _format;
+        private int VertexBytes => _format == 1 ? 52 : 70;
 
         public XxModel ReadModel()
         {
             var header = Take(26);
             _format = BinaryPrimitives.ReadInt32LittleEndian(header);
-            if (_format is < 5 or > 8 || header[4] != 0)
+            if (_format is not (1 or >= 5 and <= 8) || header[4] != 0)
                 throw new InvalidDataException("Unsupported AA2 model format.");
 
             var root = ReadFrame(1);
@@ -50,7 +50,8 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                     textures.Add(name, image.ToArray());
             }
 
-            Skip(10); // Footer.
+            if (_format != 1)
+                Skip(10); // Footer.
             if (_offset != bytes.Length)
                 throw new InvalidDataException("Unexpected data after the AA2 model footer.");
             ValidateMaterialIndices(root, materials.Length);
@@ -66,7 +67,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
             int childCount = ReadCount("child frames", _format >= 7 ? 200 : _format == 6 ? 136 : 132);
             var transform = ReadTransform();
             Skip(_format >= 7 ? 32 : 16);
-            int minimumSurfaceBytes = _format switch { 5 => 212, 6 => 240, 7 => 480, _ => 501 };
+            int minimumSurfaceBytes = _format switch { 1 => 28, 5 => 212, 6 => 240, 7 => 480, _ => 501 };
             int surfaceCount = ReadCount("surfaces", minimumSurfaceBytes);
             Skip(24); // Bounds.
             bool toon = Take(_format >= 7 ? 64 : 16)[4] == 1;
@@ -115,13 +116,14 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
             var vertices = new XxVertex[ReadCount("vertices", VertexBytes)];
             for (int i = 0; i < vertices.Length; i++)
             {
-                Skip(2); // Native vertex ID.
+                Skip(_format == 1 ? 4 : 2); // Native vertex ID.
                 var position = ReadVector3();
                 var weights = ReadVector3();
                 uint boneIndices = BinaryPrimitives.ReadUInt32LittleEndian(Take(4));
                 var normal = ReadVector3();
                 var uv = new Vector2(ReadFloat(), ReadFloat());
-                Skip(20);
+                if (_format != 1)
+                    Skip(20);
                 vertices[i] = new XxVertex(position, normal, uv, weights, boneIndices);
             }
 
@@ -140,8 +142,9 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                 throw new InvalidDataException("The AA2 model's extra UV data is truncated.");
             Skip(vertices.Length * uvBytesPerVertex);
 
-            Skip(100);
-            var surfaceData = Take(_format >= 7 ? 284 : _format == 6 ? 112 : 84);
+            if (_format != 1)
+                Skip(100);
+            var surfaceData = Take(_format switch { 1 => 0, 6 => 112, >= 7 => 284, _ => 84 });
             XxHairGloss? sphericalGloss = null;
             if (_format >= 8)
             {

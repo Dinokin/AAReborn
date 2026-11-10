@@ -520,7 +520,7 @@ internal static class CharacterModel
         var frames = FrameTransforms(start, origin, shared, pose);
         var closedFrames = closedPose is null ? null : FrameTransforms(start, origin, shared, closedPose);
         skinRig?.AddFrames(start, frames);
-        var materials = new Dictionary<(int, bool, bool, byte, XxOutline?, bool, XxHairGloss?), Material>();
+        var materials = new Dictionary<(int, bool, bool, byte, XxOutline?, bool, XxHairGloss?, bool), Material>();
         foreach (var frame in Frames(start))
         {
             if (frame.Surfaces.Length == 0 || !visible(frame.Name))
@@ -565,7 +565,7 @@ internal static class CharacterModel
                 var native = source.Materials[surface.MaterialIndex];
                 var outline = appearance.Outline(source.Name, frame.Name, native, surface);
                 var materialKey = (surface.MaterialIndex, frame.Toon, surface.TwoSided, surface.AlphaCutoff,
-                    outline, surface.Gloss, surface.SphericalGloss);
+                    outline, surface.Gloss, surface.SphericalGloss, (surface.Flags & 0x02) != 0);
                 if (!materials.TryGetValue(materialKey, out var material))
                 {
                     var glossFrame = surface.SphericalGloss is { } gloss
@@ -733,14 +733,14 @@ internal static class CharacterModel
         if (bodyVariant == 0)
             return BodyFrame(name, prefix, male, male ? 3 : 5);
         return BodyFrame(name, prefix, male, slot) || part is "bura00" or "bura00U" or "pantu00U" or
-            "tikubi00" or "Kmoza00" or "KP00" || part.StartsWith("body", StringComparison.Ordinal) ||
+            "tikubi00" or "Kmoza00" or "Kmoza01" or "KP00" || part.StartsWith("body", StringComparison.Ordinal) ||
             part.StartsWith("vest", StringComparison.Ordinal) || part.StartsWith("blazer", StringComparison.Ordinal) ||
             part.StartsWith("shirt", StringComparison.Ordinal) || part.StartsWith("necktie", StringComparison.Ordinal) ||
             part.StartsWith("suit", StringComparison.Ordinal);
     }
 
     private static bool IsNudeDetailFrame(ReadOnlySpan<char> part, bool male) =>
-        part is "tikubi00" or "Kmoza00" ||
+        part is "tikubi00" or "Kmoza00" or "Kmoza01" ||
         (male ? part is "dan0" or "dan1" or "dan01" : part is "Smoza00" or "Smoza01");
 
     private static string LegFrame(bool male, int sock, int shoe)
@@ -836,7 +836,7 @@ internal static class CharacterModel
             _highlight = card[0x453];
             _skin = ReadColor(card, 0x438);
             _bodyHairTexture = FormattableString.Invariant($"{_prefix}_02_00_00_{card[0x43c]:D2}.tga");
-            _bodyHairTint = ReadColor(card, 0x43e) with { A = Mathf.Min(1, card[0x43d] * 0.01f) };
+            _bodyHairTint = ReadColor(card, 0x43e) with { A = card[0x43d] * 0.01f };
             _bodyDetailTexture = FormattableString.Invariant($"{_prefix}_01_{(male ? 0 : card[0x442]):D2}_00_{card[0x443]:D2}.tga");
             _bodyDetailOpacity = Mathf.Min(1, card[0x444] * 0.01f);
             _bodyTextureSlot = card[0x447];
@@ -888,7 +888,7 @@ internal static class CharacterModel
             {
                 bool hair = part == "Kmoza_00";
                 return BodyDetailMaterial(native, textures, surface, hair ? _bodyHairTexture : _bodyDetailTexture,
-                    hair ? _bodyHairTint : new Color(1, 1, 1, _bodyDetailOpacity));
+                    hair ? _bodyHairTint : new Color(1, 1, 1, _bodyDetailOpacity), hair);
             }
             (string File, Color Tint, Palette Palette) layer = part switch
             {
@@ -999,12 +999,26 @@ internal static class CharacterModel
             current.NextPass = updated.NextPass;
         }
 
-        private StandardMaterial3D BodyDetailMaterial(XxMaterial native, Dictionary<string, byte[]> textures,
-            XxSurface surface, string name, Color tint)
+        private Material BodyDetailMaterial(XxMaterial native, Dictionary<string, byte[]> textures,
+            XxSurface surface, string name, Color tint, bool hair)
         {
             var texture = ArchiveTexture(MakerTextures, name, Palette.None, Colors.White);
             if (texture is null && textures.TryGetValue(native.Texture, out var raw))
                 texture = Decode(native.Texture, _overrides?.FindTexture(native.Texture) ?? raw);
+            if (hair && texture is not null)
+            {
+                var material = new ShaderMaterial
+                {
+                    ResourceName = native.Name,
+                    Shader = GD.Load<Shader>("res://game/shaders/character_body_hair.gdshader"),
+                };
+                material.SetShaderParameter("hair_mask", texture);
+                material.SetShaderParameter("sharp_hair_mask", texture);
+                material.SetShaderParameter("use_sharp_hair_mask", (surface.Flags & 0x02) != 0);
+                material.SetShaderParameter("card_tint", new Vector4(tint.R, tint.G, tint.B, tint.A));
+                material.SetShaderParameter("two_sided", surface.TwoSided);
+                return material;
+            }
             return new StandardMaterial3D
             {
                 ResourceName = native.Name,
