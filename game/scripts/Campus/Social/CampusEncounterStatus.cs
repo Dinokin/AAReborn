@@ -1,0 +1,74 @@
+using System.Buffers.Binary;
+using System.Text;
+
+internal sealed partial class CampusSocialStatus
+{
+    private const int FixedStart = 0x1dc;
+    private const int PartnerNameStart = 0x20c;
+    private const int PartnerNameSize = 32;
+    private static readonly Encoding PartnerEncoding = CodePagesEncodingProvider.Instance.GetEncoding(932)!;
+    private readonly Dictionary<int, int> _encounterWords = new();
+    private readonly string?[] _encounterPartners = new string?[3];
+
+    internal int EncounterWord(int offset)
+    {
+        if (_encounterWords.TryGetValue(offset, out int changed))
+            return changed;
+        return _original is null ? 0 : BinaryPrimitives.ReadInt32LittleEndian(
+            _original.Status.AsSpan(_original.StatusLayout.FixedStart + offset - FixedStart));
+    }
+
+    internal void IncrementEncounterWord(int offset, int amount, bool capped = true)
+    {
+        if (amount == 0)
+            return;
+        int total = EncounterWord(offset) + amount;
+        SetEncounterWord(offset, capped ? Math.Clamp(total, 0, 9999) : total);
+    }
+
+    internal void SetEncounterWord(int offset, int value)
+    {
+        if (EncounterWord(offset) == value)
+            return;
+        _encounterWords[offset] = value;
+        Changed = true;
+    }
+
+    internal string? EncounterPartner(int index)
+    {
+        if (_encounterPartners[index] is { } name)
+            return name;
+        if (_original is null)
+            return null;
+        int offset = _original.StatusLayout.FixedStart + PartnerNameStart - FixedStart + index * PartnerNameSize;
+        var bytes = _original.Status.AsSpan(offset, PartnerNameSize);
+        int end = bytes.IndexOf((byte)0);
+        return PartnerEncoding.GetString(end < 0 ? bytes : bytes[..end]);
+    }
+
+    internal void SetEncounterPartner(int index, string name)
+    {
+        _encounterPartners[index] = name;
+        Changed = true;
+    }
+
+    private byte[] WithEncounterStatus(byte[] bytes, NativeStatusLayout layout)
+    {
+        if (_encounterWords.Count == 0 && _encounterPartners.All(name => name is null))
+            return bytes;
+
+        byte[] updated = (byte[])bytes.Clone();
+        foreach (var (offset, value) in _encounterWords)
+            BinaryPrimitives.WriteInt32LittleEndian(updated.AsSpan(layout.FixedStart + offset - FixedStart), value);
+        for (int index = 0; index < _encounterPartners.Length; index++)
+        {
+            if (_encounterPartners[index] is not { } name)
+                continue;
+            int offset = layout.FixedStart + PartnerNameStart - FixedStart + index * PartnerNameSize;
+            var field = updated.AsSpan(offset, PartnerNameSize);
+            field.Clear();
+            PartnerEncoding.GetEncoder().Convert(name, field[..^1], flush: true, out _, out _, out _);
+        }
+        return updated;
+    }
+}

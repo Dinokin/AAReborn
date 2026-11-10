@@ -1,0 +1,224 @@
+using Godot;
+
+internal sealed class WardrobeContactShadows
+{
+    private const uint CasterLayer = 1u << 19;
+    private const float ProjectionWidth = 40;
+    private const string PreviewShader = "res://game/shaders/character_preview.gdshader";
+    private enum CasterRegion { Other, Torso, Head }
+    private static ImageTexture3D? _jitter;
+    private readonly Dictionary<MeshInstance3D, MeshInstance3D> _animatedCasters = [];
+
+    internal static WardrobeContactShadows? Attach(Node3D model, Camera3D viewCamera, Vector3 lightDirection, bool shadowsEnabled)
+    {
+        var meshes = model.GetChildren().OfType<MeshInstance3D>().ToArray();
+        var receivers = new List<(ShaderMaterial Material, Texture2D Joints)>();
+        foreach (var mesh in meshes)
+        {
+            if (mesh.Skin is not { } skin || mesh.GetNodeOrNull<Skeleton3D>(mesh.Skeleton) is not { } rig)
+                continue;
+            Texture2D? joints = null;
+            for (int surface = 0; surface < mesh.Mesh.GetSurfaceCount(); surface++)
+            {
+                if (ToonMaterial(mesh, surface) is not { } source || !IsTorsoSkin(source))
+                    continue;
+                var outline = source.NextPass as ShaderMaterial;
+                if (!shadowsEnabled && outline is null)
+                    continue;
+                var material = (ShaderMaterial)source.Duplicate();
+                if (outline is not null)
+                {
+                    var depthOutline = (ShaderMaterial)outline.Duplicate();
+                    depthOutline.Shader = GD.Load<Shader>("res://game/shaders/wardrobe_torso_outline.gdshader");
+                    material.NextPass = depthOutline;
+                }
+                mesh.SetSurfaceOverrideMaterial(surface, material);
+                if (shadowsEnabled)
+                {
+                    joints ??= CreateNeckJoints(skin, rig);
+                    receivers.Add((material, joints));
+                }
+            }
+        }
+        if (receivers.Count == 0)
+            return null;
+
+        _jitter ??= CreateJitter();
+        if (_jitter is null)
+            return null;
+
+        var map = new SubViewport
+        {
+            Name = "ContactShadowMap",
+            Size = new Vector2I(2048, 2048),
+            UseHdr2D = true,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.WhenParentVisible,
+        };
+        model.AddChild(map);
+        var lightCamera = new Camera3D
+        {
+            Projection = Camera3D.ProjectionType.Orthogonal,
+            Size = ProjectionWidth,
+            Near = 0.1f,
+            Far = ProjectionWidth + 0.1f,
+            Current = true,
+            CullMask = CasterLayer,
+            Environment = new Godot.Environment
+            {
+                BackgroundMode = Godot.Environment.BGMode.Color,
+                BackgroundColor = new Color(1, 0, 0),
+            },
+        };
+        map.AddChild(lightCamera);
+        var target = new Vector3(0, 15, 0);
+        lightCamera.LookAtFromPosition(target + lightDirection * (ProjectionWidth / 2 + lightCamera.Near),
+            target, Vector3.Up);
+        viewCamera.CullMask &= ~CasterLayer;
+
+        var shadows = new WardrobeContactShadows();
+        var depthShader = GD.Load<Shader>("res://game/shaders/wardrobe_shadow_depth.gdshader");
+        var skipSurface = new ShaderMaterial { Shader = depthShader };
+        skipSurface.SetShaderParameter("skip_surface", true);
+        var depthMaterials = new Dictionary<(ShaderMaterial Material, CasterRegion Region), ShaderMaterial>();
+        foreach (var source in meshes)
+        {
+            var caster = new MeshInstance3D
+            {
+                Mesh = source.Mesh,
+                Skin = source.Skin,
+                Layers = CasterLayer,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            };
+            source.AddChild(caster);
+            if (source.Skin is not null && source.GetNodeOrNull<Skeleton3D>(source.Skeleton) is { } rig)
+                caster.Skeleton = caster.GetPathTo(rig);
+
+            bool isHead = source.Name.ToString().EndsWith("_O_kao", StringComparison.Ordinal);
+
+            for (int surface = 0; surface < source.Mesh.GetSurfaceCount(); surface++)
+            {
+                var material = ToonMaterial(source, surface);
+                if (material is null)
+                {
+                    caster.SetSurfaceOverrideMaterial(surface, skipSurface);
+                    continue;
+                }
+                var region = IsTorsoSkin(material) ? CasterRegion.Torso : isHead ? CasterRegion.Head : CasterRegion.Other;
+                var key = (material, region);
+                if (!depthMaterials.TryGetValue(key, out var depth))
+                {
+                    depth = new ShaderMaterial { Shader = depthShader };
+                    depth.SetShaderParameter("two_sided", material.GetShaderParameter("two_sided"));
+                    depth.SetShaderParameter("caster_region", (int)region);
+                    var cutoff = material.GetShaderParameter("alpha_cutoff").AsSingle();
+                    depth.SetShaderParameter("alpha_cutoff", cutoff);
+                    if (cutoff > 0)
+                    {
+                        string decal = material.GetShaderParameter("use_sharp_decal").AsBool() ? "sharp_decal" : "decal";
+                        depth.SetShaderParameter("use_sharp_decal", decal == "sharp_decal");
+                        depth.SetShaderParameter(decal, material.GetShaderParameter(decal));
+                    }
+                    depthMaterials.Add(key, depth);
+                }
+                caster.SetSurfaceOverrideMaterial(surface, depth);
+            }
+            if (source.GetBlendShapeCount() > 0)
+                shadows._animatedCasters.Add(source, caster);
+        }
+
+        foreach (var (material, joints) in receivers)
+        {
+            material.SetShaderParameter("use_wardrobe_contact_shadow", true);
+            material.SetShaderParameter("wardrobe_shadow_map", map.GetTexture());
+            material.SetShaderParameter("wardrobe_shadow_jitter", _jitter);
+            material.SetShaderParameter("wardrobe_shadow_joints", joints);
+            material.SetShaderParameter("wardrobe_shadow_direction", lightDirection);
+            material.SetShaderParameter("wardrobe_shadow_up", lightCamera.GlobalBasis.Y);
+        }
+        return shadows;
+    }
+
+    internal void Blink(MeshInstance3D source, float closure)
+    {
+        if (_animatedCasters.TryGetValue(source, out var caster))
+            caster.SetBlendShapeValue(0, closure);
+    }
+
+    private static ShaderMaterial? ToonMaterial(MeshInstance3D mesh, int surface) =>
+        mesh.GetActiveMaterial(surface) is ShaderMaterial material &&
+        material.Shader.ResourcePath == PreviewShader ? material : null;
+
+    private static bool IsTorsoSkin(ShaderMaterial material) =>
+        material.ResourceName.EndsWith("_M_body_00", StringComparison.Ordinal);
+
+    private static Texture2D CreateNeckJoints(Skin skin, Skeleton3D rig)
+    {
+        using var regions = Image.CreateEmpty(skin.GetBindCount(), 1, false, Image.Format.R8);
+        for (int bind = 0; bind < skin.GetBindCount(); bind++)
+        {
+            int bone = skin.GetBindBone(bind);
+            if (bone < 0 || bone >= rig.GetBoneCount())
+                continue;
+            if (rig.GetBoneName(bone).Contains("_J_Neck", StringComparison.Ordinal))
+                regions.SetPixel(bind, 0, new Color(1, 0, 0));
+        }
+        return ImageTexture.CreateFromImage(regions);
+    }
+
+    private static ImageTexture3D? CreateJitter()
+    {
+        const int size = 32;
+        var volume = new byte[size][];
+        for (int z = 0; z < size; z++)
+            volume[z] = new byte[size * size * 4];
+        // Reproduce AA2's CRT random sequence and paired radial/angle strata with a fixed seed.
+        uint state = 1;
+        for (int x = 0; x < size; x++)
+        for (int y = 0; y < size; y++)
+        {
+            float rotation = (Next() - 1) * Mathf.Tau;
+            for (int z = 0; z < size; z++)
+            {
+                int angle = z % 4 * 2;
+                int radius = 7 - z / 4;
+                var first = Sample(angle, radius, rotation);
+                var second = Sample(angle + 1, radius, rotation);
+                int offset = (x + y * size) * 4;
+                // Preserve the channel order read from AA2's A8R8G8B8 texture.
+                volume[z][offset] = Pack(second.X);
+                volume[z][offset + 1] = Pack(first.Y);
+                volume[z][offset + 2] = Pack(first.X);
+                volume[z][offset + 3] = Pack(second.Y);
+            }
+        }
+
+        var images = new Godot.Collections.Array<Image>();
+        foreach (var slice in volume)
+            images.Add(Image.CreateFromData(size, size, false, Image.Format.Rgba8, slice));
+        var result = new ImageTexture3D();
+        var error = result.Create(Image.Format.Rgba8, size, size, size, false, images);
+        foreach (var image in images)
+            image.Dispose();
+        if (error == Error.Ok)
+            return result;
+
+        result.Dispose();
+        GD.PushWarning($"Could not create AA2 wardrobe shadow filter ({error}).");
+        return null;
+
+        float Next()
+        {
+            state = unchecked(state * 214013u + 2531011u);
+            return ((state >> 16) & 0x7fff) / 32767f;
+        }
+
+        Vector2 Sample(int angle, int radius, float rotation)
+        {
+            float phi = (angle + 2 * Next() - 0.5f) * Mathf.Tau / 8 + rotation;
+            float r = Mathf.Sqrt(Mathf.Max(0, (radius + 2 * Next() - 0.5f) / 8));
+            return r * new Vector2(Mathf.Cos(phi), Mathf.Sin(phi));
+        }
+
+        static byte Pack(float value) => (byte)Mathf.Clamp(Mathf.RoundToInt((value + 1) * 127.5f), 0, 255);
+    }
+}

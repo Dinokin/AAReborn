@@ -1,0 +1,484 @@
+internal sealed partial class CampusSocialState
+{
+    private static readonly int[] GroupMoodRows = [14, 15, 16, 18, 17, 19, 20, 21, 22];
+    private static readonly int[] GroupTrainingWeights = [35, 20, 25, 10, 5, 0, 15, 40, 30];
+    private static readonly int[] GroupBreakWeights = [40, 25, 10, 5, 0, 15, 35, 20, 30];
+    private static readonly float[] GroupTeacherFactors = [0.6f, 0.8f, 1f, 1.1f, 1.2f, 1.4f, 1.6f, 1.8f, 2f];
+
+    private readonly HashSet<(int Seat, int Action)> _groupCompletions = [];
+    private float[][]? _groupResponses;
+    private int[][]? _groupRelationships;
+    private float[][]? _groupEncounterResponses;
+    private int[][]? _activityRelationships;
+    private bool _groupTablesLoaded;
+    private bool _groupEncounterResponsesLoaded;
+    private bool _activityRelationshipsLoaded;
+
+    internal bool HasGroupCompletion(int seat, int action) => _groupCompletions.Contains((seat, action));
+
+    internal int IntroductionPopularityTier(int seat) => Rank(seat);
+
+    // 57E960 passes [seat, low byte of popularity] records to the stable signed-byte sort at 584F30.
+    internal bool IsIntroductionBottomThree(int seat) => _actors.Count >= 3 && _actors.Keys.Order()
+        .OrderByDescending(other => unchecked((sbyte)Popularity(other))).TakeLast(3).Contains(seat);
+
+    partial void ClearGroupState() => _groupCompletions.Clear();
+
+    internal bool AcceptGroup(int action, int initiatorSeat, int participantSeat, SchoolPeriod period,
+        ClassData details, Func<int> draw, int recipientOutfit = 0, int initiatorDestination = -1)
+    {
+        bool outing = CampusGroupRules.IsOuting(action);
+        bool autoPlayer = outing && CampusSocialRules.AdditionalFlag("pc_auto_mode");
+        if (!CampusGroupRules.SupportsPlayer(action) || initiatorSeat == participantSeat ||
+            participantSeat == _playerSeat && !autoPlayer ||
+            !_actors.TryGetValue(initiatorSeat, out var initiator) || !_actors.TryGetValue(participantSeat, out var recipient) ||
+            !_relationships.TryGetValue((participantSeat, initiatorSeat), out var relation) ||
+            !(action == 117 ? LoadGroupEncounterResponses() : LoadGroupTables()))
+            return false;
+
+        var key = (initiatorSeat, participantSeat, action);
+        var prior = _recent.GetValueOrDefault(key);
+        int score = GroupResponseScore(action, period, details, initiator, recipient, relation, prior,
+            recipientOutfit, autoPlayer, initiatorDestination);
+        if (score != 0 && initiator.IsPlayer && CampusSocialRules.AdditionalFlag("always_accept_pc_action"))
+            score = 1000; // 587C00 calls 5889E0 for group responses too.
+        int roll = draw() % 101;
+        int response = score >= 100 || score > 0 && roll <= score ? 1 : 0;
+        if (response == 1 && score < 100 && recipient.HasTrait(34) && GetRules()?.Ignores(action, draw()) == true)
+            response = 2;
+        // 59FA70 records the recipient-side answer and keeps only an acceptance.
+        recipient.Status.RecordAction(initiatorSeat, action, response, sent: false);
+        _recent[key] = prior.Add(response);
+        return response == 1;
+    }
+
+    private int GroupResponseScore(int action, SchoolPeriod period, ClassData details, Actor initiator, Actor recipient,
+        CampusSocialRelation relation, CampusActionRecord prior, int recipientOutfit, bool autoPlayer, int initiatorDestination)
+    {
+        // 58D4D0 shares the first 27 response factors with the ordinary conversation families.
+        int baseRow = relation.Levels[0] == 0 ? 0 : relation.Levels[1] == 0 ? 1 :
+            relation.Levels[0] == 1 || relation.Levels[1] == 1 ? 2 : relation.Levels[2] != 2 ? 3 :
+            relation.Levels[3] != 2 ? 4 : 5;
+        float common = (int)Factor(baseRow) * Factor(13);
+        int mood = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? 6 : recipient.Mood.Mode;
+        common *= Factor(GroupMoodRows[mood]);
+        if (prior.Refusals > 0)
+            common *= Factor(22 + (int)Math.Min(3, prior.Refusals));
+        bool outing = CampusGroupRules.IsOuting(action);
+        if (prior.Total >= 3 && initiator.IsPlayer && !CampusSocialRules.AdditionalFlag("pc_auto_mode"))
+            common *= Factor(26);
+
+        double score = common;
+        if (recipient.Opinion(initiator.Seat, 6))
+            score *= Factor(27);
+        if (action == 117)
+        {
+            // 58E430 uses the recipient's per-seat experience counters to choose its virtue row.
+            bool experienced = Enumerable.Range(0, ClassSaves.SeatCount)
+                .Any(seat => recipient.Status.PairEncounterCount(seat) != 0);
+            if ((uint)recipient.Virtue <= 4)
+                score *= Factor((experienced ? 33 : 28) + recipient.Virtue);
+            if ((uint)recipient.Sociability <= 4)
+                score *= Factor(38 + recipient.Sociability);
+            return RoundScore(score);
+        }
+        if ((uint)recipient.Sociability <= 4)
+            score *= Factor(28 + recipient.Sociability);
+        bool schoolDay = IsSchoolTime(details, period);
+        if (schoolDay)
+        {
+            score *= Factor(33);
+            if (recipient.HasTrait(14))
+                score *= Factor(34);
+            if (recipient.HasTrait(21))
+                score *= Factor(35);
+            if (recipient.Seat == 24)
+                score *= Factor(36);
+            if (initiator.Seat == 24 && (!outing || !initiator.IsPlayer || autoPlayer))
+                score *= Factor(37);
+        }
+
+        bool sameClub = initiator.Club == recipient.Club;
+        if (initiator.Seat == 24)
+        {
+            score *= Factor(38);
+            if (sameClub)
+                score *= Factor(39);
+        }
+        if (recipient.Values[0] < initiator.Values[0])
+            score *= Factor(40);
+        if (recipient.Values[1] < initiator.Values[1])
+            score *= Factor(41);
+        if (!sameClub)
+            score *= Factor(43);
+        else if (recipient.Values[2] < initiator.Values[2])
+            score *= Factor(42);
+        if (recipient.HasTrait(23))
+            score *= Factor(44);
+        else if (HasGroupCompletion(recipient.Seat, 56))
+            score *= Factor(45);
+        if (recipient.HasTrait(22))
+            score *= Factor(46);
+        if (HasGroupCompletion(recipient.Seat, 57))
+            score *= Factor(47);
+
+        bool restrictedRoom = recipient.Gender == 1 ? initiatorDestination is 4 or 6 or 20 or 45 or 47 :
+            initiatorDestination is 5 or 7 or 21 or 46 or 48;
+        if (restrictedRoom)
+        {
+            score *= Factor(48);
+            if ((uint)recipient.Virtue <= 4)
+                score *= Factor(50 + recipient.Virtue);
+        }
+        if (recipientOutfit == 0)
+            score *= Factor(49);
+        else
+            score *= Factor(55);
+        if (period == SchoolPeriod.BeforeClass)
+            score *= Factor(56);
+        if (schoolDay && recipient.IsPlayer && autoPlayer)
+            score *= Factor(57);
+        return RoundScore(score);
+
+        float Factor(int row) => action == 117 ? _groupEncounterResponses![row][0] : _groupResponses![row][action - 53];
+        static int RoundScore(double value) => value is >= 0.01 and <= 1 ? 1 :
+            (int)Math.Round(value, MidpointRounding.AwayFromZero);
+    }
+
+    internal int? ApplyGroup(int action, int initiatorSeat, IReadOnlyList<int> participants, Func<int> draw, int? playerChoice = null,
+        SchoolPeriod? absencePeriod = null, bool contactsApplied = false)
+    {
+        if (action is not (>= 53 and <= 60) ||
+            !_actors.TryGetValue(initiatorSeat, out var initiator) || GetRules() is not { } rules || !LoadGroupTables())
+            return null;
+
+        var attendees = GroupAttendees(initiatorSeat, participants);
+        if (attendees.Length == 0)
+            return null;
+
+        // 5A94E0 and 5A95D0 commit the same ordered updates on arrival and timeout.
+        if (!contactsApplied)
+            ApplyGroupContacts(initiator, attendees, rules, draw);
+        return ApplyActivityOutcome(action, action <= 55 ? action - 53 : 3, initiator, attendees, draw, playerChoice, absencePeriod);
+    }
+
+    internal void BeginSocialGathering(CampusGroupTask group, Func<int> draw)
+    {
+        if (GetRules() is not { } rules || !LoadGroupTables() || !_actors.TryGetValue(group.Initiator, out var initiator))
+            return;
+
+        if (group.Action == 61 && group.SubjectSeat is { } subject && _actors.ContainsKey(subject))
+        {
+            if (group.PlayerResponded)
+                return;
+            // 5A4F80 records the introduction for each observer before the response finishes.
+            if (group.Participants.Count == 0)
+                rules.ApplySpecialMood(12, initiator, draw);
+            if (initiator.IsPlayer)
+                RecordFriendIntroduction(group, subject);
+        }
+        else if (group.Action == 62 || group.PlayerResponded && group.Action is >= 53 and <= 57)
+        {
+            // 5A5440 calls 5A0BC0 and 5A0C10 before the accepted group moves.
+            var attendees = GroupAttendees(group.Initiator, group.Participants);
+            if (attendees.Length != 0)
+                ApplyGroupContacts(initiator, attendees, rules, draw);
+        }
+    }
+
+    internal void CompleteFriendIntroduction(CampusGroupTask group, Func<int> draw)
+    {
+        if (group.SubjectSeat is not { } subject || group.Participants.Count == 0 ||
+            !_actors.TryGetValue(group.Initiator, out var initiator) || !_actors.TryGetValue(subject, out var partner) ||
+            GetRules() is not { } rules || !LoadGroupTables())
+            return;
+
+        // 5A530E..5A537A keeps these changes directional and applies them in this order.
+        rules.ApplySpecialMood(10, partner, draw);
+        ApplyGroupRelationship(3, partner, initiator, rules, draw);
+        rules.ApplySpecialMood(11, initiator, draw);
+        foreach (int seat in group.Participants)
+        {
+            if (seat == initiator.Seat || seat == subject || !_actors.TryGetValue(seat, out var observer))
+                continue;
+            ApplyGroupRelationship(5, initiator, observer, rules, draw);
+            ApplyGroupRelationship(4, partner, observer, rules, draw);
+        }
+        // The non-chat variant 5A99C0 writes the same observer event after the effects.
+        if (!initiator.IsPlayer && !group.PlayerResponded)
+            RecordFriendIntroduction(group, subject);
+    }
+
+    internal void RecordIncomingFriendIntroduction(CampusGroupTask group)
+    {
+        if (group.Action == 61 && group.SubjectSeat is { } subject)
+            RecordFriendIntroduction(group, subject);
+    }
+
+    private Actor[] GroupAttendees(int initiator, IReadOnlyList<int> participants) =>
+        participants.Where(seat => seat != initiator && _actors.ContainsKey(seat))
+            .Distinct().Select(seat => _actors[seat]).ToArray();
+
+    private void RecordFriendIntroduction(CampusGroupTask group, int subject)
+    {
+        foreach (int seat in group.Participants)
+            if (seat != group.Initiator && seat != subject && _actors.TryGetValue(seat, out var observer))
+                observer.RecordEvent(62, 1, group.Initiator, seat, subject);
+    }
+
+    private void ApplyGroupRelationship(int row, Actor owner, Actor other, CampusSocialRules rules, Func<int> draw)
+    {
+        if (_relationships.TryGetValue((owner.Seat, other.Seat), out var relation))
+            rules.ApplyRelationshipValues(_groupRelationships![row], owner, other, relation, draw, requireTransformedSum: false);
+    }
+
+    private void ApplyGroupContacts(Actor initiator, Actor[] attendees, CampusSocialRules rules, Func<int> draw)
+    {
+        foreach (var attendee in attendees)
+            ApplyGroupRelationship(5, initiator, attendee, rules, draw);
+
+        var contacts = attendees.Append(initiator).ToArray();
+        foreach (var owner in contacts)
+        foreach (var other in contacts)
+        {
+            if (owner == other)
+                continue;
+            owner.RecordEvent(0, 1, other.Seat);
+            owner.RecordEvent(1, 1, other.Seat);
+        }
+        foreach (var owner in contacts)
+        foreach (var other in contacts)
+            if (owner != other && owner.HasOpinion(other.Seat))
+                owner.RefreshContactHistory(other.Seat);
+
+    }
+
+    internal int? CompletePlayerGroupOuting(int action, int initiatorSeat, IReadOnlyList<int> participants, ClassData details,
+        SchoolPeriod period, Func<int>? draw = null) => CampusGroupRules.IsOuting(action)
+        ? ApplyGroup(action, initiatorSeat, participants, draw ?? Draw, absencePeriod: IsSchoolTime(details, period) ? period : null)
+        : null;
+
+    internal int? ApplyPairedActivity(int action, int initiatorSeat, int partnerSeat, Func<int> draw, int? playerChoice = null)
+    {
+        if (action is not (>= 15 and <= 27 or 31) || initiatorSeat == partnerSeat ||
+            !_actors.TryGetValue(initiatorSeat, out var initiator) || !_actors.TryGetValue(partnerSeat, out var partner))
+            return null;
+
+        int mode = action switch
+        {
+            >= 20 and <= 22 => action - 20,
+            23 => 4,
+            24 or 31 => 0,
+            _ => 3,
+        };
+        // The manual player's With handler (5AAE20) stops at attendance and observer effects.
+        int? outcome = action == 27 || action == 24 && (initiatorSeat == _playerSeat || partnerSeat == _playerSeat)
+            ? null : ApplyActivityOutcome(action, mode, initiator, [partner], draw, playerChoice);
+        if (action is 24 or 27 && GetRules() is { } rules)
+        {
+            // 5A1050 checks observers' directed love level independently for each member of the pair.
+            foreach (var observer in _actors.Values)
+            {
+                if (observer == initiator || observer == partner)
+                    continue;
+                if (RelationshipLevel(observer.Seat, initiatorSeat, 0) == 0)
+                    rules.ApplySpecialMood(action == 24 ? 25 : 26, observer, draw);
+                if (RelationshipLevel(observer.Seat, partnerSeat, 0) == 0)
+                    rules.ApplySpecialMood(action == 24 ? 25 : 26, observer, draw);
+            }
+        }
+        return outcome;
+    }
+
+    internal int? CompletePlayerOuting(int action, int initiatorSeat, int partnerSeat, ClassData details, SchoolPeriod period)
+    {
+        if (action is not (>= 28 and <= 30) || !_actors.TryGetValue(initiatorSeat, out var initiator) ||
+            !_actors.TryGetValue(partnerSeat, out var partner))
+            return null;
+        int? result = ApplyActivityOutcome(action, 3, initiator, [partner], Draw, null);
+        if (result is not null && IsSchoolTime(details, period))
+        {
+            foreach (var actor in new[] { initiator, partner })
+                RecordOutingAbsence(actor, period, [initiatorSeat, partnerSeat]);
+        }
+        return result;
+    }
+
+    private static bool IsSchoolTime(ClassData details, SchoolPeriod period) =>
+        details.Weekday != DayOfWeek.Sunday &&
+        period is SchoolPeriod.BeforeClass or SchoolPeriod.Lunch or SchoolPeriod.BeforeClubs &&
+        !(period == SchoolPeriod.BeforeClass && details.Weekday == DayOfWeek.Saturday && details.CycleDay % 14 == 0);
+
+    private void RecordOutingAbsence(Actor actor, SchoolPeriod period, int[] seats)
+    {
+        actor.RecordEvent(44, (int)period, seats);
+        actor.RecordEvent(45, 0, seats);
+        RecordClassSkipped(actor.Seat);
+    }
+
+    private int? ApplyActivityOutcome(int action, int mode, Actor initiator, IReadOnlyList<Actor> attendees, Func<int> draw,
+        int? playerChoice, SchoolPeriod? absencePeriod = null)
+    {
+        // 59EE50 dispatches 568910. The three opening rolls are taken even in NPC-only groups.
+        float allOut = draw() % 2 == 0 ? 0 : 40;
+        float slackOff = draw() % 2 == 0 ? 5 : 35;
+        float normal = 10f + draw() * (1f / 32767f) * 20f;
+
+        var group = attendees.Prepend(initiator).ToArray();
+        bool training = mode < 3;
+        var scored = group.Where(actor => mode == 3 || actor.Seat != 24).ToArray();
+        if (scored.Length == 0)
+            return null;
+
+        float factor = 1f;
+        if (training && group.FirstOrDefault(actor => actor.Seat == 24) is { } teacher)
+        {
+            _ = draw();
+            _ = draw();
+            factor = GroupTeacherFactors[Math.Clamp(teacher.Grades[mode], 0, GroupTeacherFactors.Length - 1)];
+        }
+
+        float total = 0;
+        int scoreCount = 0;
+        foreach (var actor in scored)
+        {
+            if (actor.IsPlayer && playerChoice is null)
+                continue;
+            float effort = actor.IsPlayer
+                ? playerChoice switch { 0 => allOut, 1 => slackOff, _ => normal }
+                : actor.Mood.CurrentAverage(mode == 3 ? GroupBreakWeights : GroupTrainingWeights);
+            total += factor * effort;
+            scoreCount++;
+        }
+        if (scoreCount == 0)
+            return null;
+        int outcome = group.Any(actor => actor.IsPlayer) && CampusSocialRules.AdditionalFlag("max_training_bonus")
+            ? 3 : CampusSocialRules.PickTrainingOutcome(total / scoreCount, draw);
+
+        if (training)
+        {
+            foreach (var actor in scored)
+            {
+                int category = (uint)actor.Club < _clubs.Count ? _clubs[actor.Club].Category : 0;
+                CampusSocialRules.ApplyTrainingGains(mode, category, outcome, actor);
+            }
+        }
+
+        int? eventType = action switch
+        {
+            20 or 53 => 34,
+            21 or 54 => 35,
+            22 or 55 => 36,
+            23 => 57,
+            25 or 56 => 37,
+            26 or 57 => 38,
+            28 or 58 => 40,
+            29 or 59 => 39,
+            30 or 60 => 41,
+            31 => 42,
+            _ => null,
+        };
+        var seats = group.Select(actor => actor.Seat).ToArray();
+        if (absencePeriod is { } skipped)
+            foreach (var actor in group)
+                RecordOutingAbsence(actor, skipped, seats);
+        foreach (var actor in group)
+        {
+            if (outcome == 3)
+                actor.RecordEvent(18, outcome, seats);
+            if (eventType is { } type)
+            {
+                actor.RecordEvent(type, outcome, seats);
+                if (type is 37 or 38)
+                    _groupCompletions.Add((actor.Seat, type == 37 ? 56 : 57));
+            }
+        }
+        ApplyActivityEffects(action, outcome, initiator, attendees, draw);
+        return outcome;
+    }
+
+    private void ApplyActivityEffects(int action, int outcome, Actor initiator, IReadOnlyList<Actor> attendees, Func<int> draw)
+    {
+        if (GetRules() is not { } rules)
+            return;
+
+        // 569900 and 569870 dispatch the post-result rows via 545140 and 53DF80.
+        int row = action switch
+        {
+            >= 15 and <= 17 => 0,
+            18 => 4,
+            19 => 8,
+            >= 20 and <= 22 => 12,
+            23 => 16,
+            25 or 26 => 20,
+            >= 28 and <= 30 => 24,
+            31 => 28,
+            >= 53 and <= 55 => 39,
+            56 or 57 => 43,
+            >= 58 and <= 60 => 47,
+            _ => -1,
+        };
+        if (row < 0)
+            return;
+
+        var contacts = attendees.Append(initiator).ToArray();
+        if (LoadActivityRelationships() is { } rows)
+        {
+            var points = rows[row + outcome];
+            foreach (var owner in contacts)
+            foreach (var other in contacts)
+                if (owner != other && _relationships.TryGetValue((owner.Seat, other.Seat), out var relation))
+                    rules.ApplyRelationshipValues(points, owner, other, relation, draw);
+        }
+
+        int moodRow = row + outcome + (action >= 53 ? 1 : 0);
+        foreach (var actor in contacts)
+            rules.ApplyTrainingMood(moodRow, actor, draw);
+    }
+
+    private bool LoadGroupTables()
+    {
+        if (!_groupTablesLoaded)
+        {
+            _groupTablesLoaded = true;
+            _groupResponses = ReadActivityTable("jg2_01_00_11.lst", 58, 10, skipIndex: true);
+            _groupRelationships = ReadActivityTable("jg2_01_02_07.lst", 32, 4)
+                ?.Select(row => row.Select(value => (int)value).ToArray()).ToArray();
+        }
+        return _groupResponses is not null && _groupRelationships is not null;
+    }
+
+    private bool LoadGroupEncounterResponses()
+    {
+        if (!_groupEncounterResponsesLoaded)
+        {
+            _groupEncounterResponsesLoaded = true;
+            _groupEncounterResponses = ReadActivityTable("jg2_01_00_17.lst", 43, 1, skipIndex: true);
+        }
+        return _groupEncounterResponses is not null;
+    }
+
+    private int[][]? LoadActivityRelationships()
+    {
+        if (!_activityRelationshipsLoaded)
+        {
+            _activityRelationshipsLoaded = true;
+            _activityRelationships = ReadActivityTable("jg2_01_02_03.lst", 53, 4)
+                ?.Select(row => row.Select(value => (int)value).ToArray()).ToArray();
+        }
+        return _activityRelationships;
+    }
+
+    private float[][]? ReadActivityTable(string file, int rows, int columns, bool skipIndex = false)
+    {
+        try
+        {
+            return CampusSocialRules.ReadTable(_read, file, rows, columns, skipIndex);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException)
+        {
+            Godot.GD.PushWarning($"Could not load the original campus activity table. {error.Message}");
+            return null;
+        }
+    }
+}

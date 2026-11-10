@@ -1,0 +1,65 @@
+using System.Globalization;
+using System.Text;
+using Godot;
+
+internal static class EncounterProps
+{
+    private const string Tables = "jg2p09_00_00";
+    private const string Models = "jg2p01_00_00";
+    private static readonly string[] Standard = ["11", "09", "14", "15", "10", "10"];
+    private static readonly string[] RoomFallback = ["14", "15", "10", "10"];
+    private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(932)!;
+
+    internal static string? ForIntro(int room, int slot)
+    {
+        var row = Rows("H_Intro.lst").FirstOrDefault(row =>
+            row.Length > 1 && int.TryParse(row[0], out int id) && id == slot);
+        return row is null ? null : ForStyle(room, row[1]);
+    }
+
+    internal static string? ForStyle(int room, string flags)
+    {
+        var indices = flags.Split(',').Select(value => int.TryParse(value, out int id) ? id - 1 : -1)
+            .Where(index => index >= 0 && index < Standard.Length + RoomFallback.Length).Order().ToArray();
+        if (indices.Length == 0)
+            return null;
+
+        var key = FormattableString.Invariant($"MP{room:00}");
+        var roomRow = Rows("MP_ITEM.lst").FirstOrDefault(row => row.Length >= 5 && row[0] == key);
+        // 0x493BB0 takes the first available set bit. An empty room slot has a prop fallback.
+        foreach (int index in indices)
+        {
+            if (index < Standard.Length)
+                return "MP_ITEM_" + Standard[index] + ".xx";
+            int column = index - Standard.Length + 1;
+            if (roomRow is not null && roomRow[column] is not ("" or "-"))
+                return roomRow[column] + ".xx";
+        }
+        return "MP_ITEM_" + RoomFallback[indices[0] - Standard.Length] + ".xx";
+    }
+
+    internal static Node3D? Build(string member) =>
+        Assets.Instance.ReadMember(Models, member) is { } data ? new CampusRoomGeometry(XxModel.Read(data), null).Build() : null;
+
+    internal static Transform3D? FinishPlacement(int slot)
+    {
+        var row = slot > 0 ? Rows("H_BkkWait.lst").ElementAtOrDefault(slot - 1) : null;
+        if (row is null || row.Length < 4)
+            return null;
+        Span<float> values = stackalloc float[4];
+        for (int i = 0; i < values.Length; i++)
+            if (!float.TryParse(row[i], NumberStyles.Float, CultureInfo.InvariantCulture, out values[i]) ||
+                !float.IsFinite(values[i]))
+                return null;
+        return new(new Basis(Vector3.Up, Mathf.DegToRad(values[3])), new Vector3(values[0], values[1], values[2]));
+    }
+
+    private static IEnumerable<string[]> Rows(string file)
+    {
+        if (Assets.Instance.ReadMember(Tables, file) is not { } bytes)
+            yield break;
+        using var rows = new StringReader(ShiftJis.GetString(bytes));
+        while (rows.ReadLine() is { } line)
+            yield return line.Split('\t', StringSplitOptions.TrimEntries);
+    }
+}

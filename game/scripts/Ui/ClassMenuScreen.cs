@@ -76,10 +76,10 @@ public partial class ClassMenuScreen : Control
         Shade.Shader = GD.Load<Shader>("res://game/shaders/class_button_dim.gdshader");
     }
 
-    protected void StyleButton(TextureButton button)
+    protected void StyleButton(TextureButton button, string hoverArt = HoverArt, string disabledArt = DisabledArt)
     {
-        Overlay(button, "HoverGlow", HoverArt, Glow);
-        Overlay(button, "DisabledShade", DisabledArt, Shade);
+        Overlay(button, "HoverGlow", hoverArt, Glow);
+        Overlay(button, "DisabledShade", disabledArt, Shade);
         void Refresh() => RefreshButtonArt(button);
         button.MouseEntered += Refresh;
         button.MouseExited += Refresh;

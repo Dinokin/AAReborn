@@ -1,0 +1,284 @@
+using Godot;
+
+public partial class CampusScreen
+{
+    private static readonly (string Label, Rect2 Bounds)[] EffortChoices =
+    [
+        ("Work hard", new(112, 312, 192, 88)),
+        ("Work quick", new(928, 312, 280, 88)),
+        ("Work normally", new(544, 528, 192, 72)),
+    ];
+
+    private Control? _effortPrompt;
+    private double _effortDelay;
+    private double _effortElapsed;
+    private Action<int>? _applyEffort;
+    private (int Partner, Transform3D PlayerPose, Transform3D PartnerPose)? _gesturePose;
+    private double _gestureRemaining;
+    private CampusSocialOutcome? _fight;
+    private ColorRect? _fightFade;
+    private bool? _fightPartnerWon;
+    private int _fightStep;
+    private double _fightRemaining;
+    private Control? _activityResult;
+    private double _activityResultRemaining;
+
+    private void StartFight(CampusSocialOutcome outcome)
+    {
+        _fight = outcome;
+        _fightStep = 0;
+        _playerActivity = true;
+        PlayFightStance();
+        _fightRemaining = 0.5;
+        _fightFade = new ColorRect { Name = "FightFade", Color = Colors.Transparent };
+        AddChild(_fightFade);
+        _fightFade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+    }
+
+    private bool ProcessFight(double delta)
+    {
+        if (_fight is not { } fight)
+            return false;
+        _fightRemaining -= delta;
+        if (_fightStep is 0 or 2 && _fightFade is { } fade)
+            fade.Color = new Color(0, 0, 0, (float)Math.Clamp(_fightStep == 0 ? 1 - 2 * _fightRemaining : 2 * _fightRemaining, 0, 1));
+        if (_fightRemaining > 0)
+            return true;
+
+        int player = _details.PlayerSeat;
+        int partner = fight.InitiatorSeat == player ? fight.RecipientSeat : fight.InitiatorSeat;
+        switch (++_fightStep)
+        {
+            case 1:
+                // 45CAD0 and 45CB40 use 500 ms fades and wait for effect slot 6.
+                _fightRemaining = PlayActivitySound(6);
+                break;
+            case 2:
+                if (ClassSaves.Instance.Social.CompleteFight(fight) is not { } winner)
+                    break;
+                _fightPartnerWon = winner == partner;
+                if (winner == player)
+                    _population.SetMotion(partner, false, action: 34, partner: player, gesture: CampusGesture.FightFall);
+                else
+                    _avatar?.PlayGesture(CampusGesture.FightFall);
+                _fightRemaining = 0.5;
+                break;
+            default:
+                _fight = null;
+                _fightFade?.QueueFree();
+                _fightFade = null;
+                _avatar?.ClearGesture();
+                _population.SetMotion(partner, false);
+                _playerActivity = false;
+                if (_fightPartnerWon is { } won)
+                    OpenConversation(partner, fightWon: won);
+                _fightPartnerWon = null;
+                RefreshHud();
+                break;
+        }
+        return true;
+    }
+
+    private void PlayFightStance()
+    {
+        int player = _details.PlayerSeat;
+        var fight = _fight!;
+        int partner = fight.InitiatorSeat == player ? fight.RecipientSeat : fight.InitiatorSeat;
+        var social = ClassSaves.Instance.Social;
+        var playerGesture = (CampusGesture)(43 + 2 * social.FightStyle(player));
+        var partnerGesture = (CampusGesture)(43 + 2 * social.FightStyle(partner));
+        _avatar?.PlayGesture(playerGesture);
+        _population.SetMotion(partner, false, action: 34, partner: player, gesture: partnerGesture);
+    }
+
+    private double PlayActivitySound(int slot)
+    {
+        if (Assets.Instance.Sound($"dse_00_{slot:00}.wav") is not { } stream)
+            return 0;
+        var player = new AudioStreamPlayer { Stream = stream, VolumeDb = GameSettings.Instance.ChannelVolumeDb("effects") };
+        player.Finished += player.QueueFree;
+        AddChild(player);
+        player.Play();
+        return stream.GetLength();
+    }
+
+    private void StartPairedGesture(CampusSocialOutcome outcome)
+    {
+        bool playerInitiated = outcome.InitiatorSeat == _details.PlayerSeat;
+        int partner = playerInitiated ? outcome.RecipientSeat : outcome.InitiatorSeat;
+        if (_avatar is null || !_population.TryGetLocation(partner, out var location) || location.Room != _currentRoom)
+            return;
+        var initiatorMember = _details.Roster[outcome.InitiatorSeat];
+        var recipientMember = _details.Roster[outcome.RecipientSeat];
+        int difference = HeightCategory(initiatorMember) - HeightCategory(recipientMember);
+        var (initiator, recipient) = CampusMotion.Affection(outcome.Action, difference, recipientMember.Gender);
+        var playerGesture = playerInitiated ? initiator : recipient;
+        var partnerGesture = playerInitiated ? recipient : initiator;
+        _gestureRemaining = Math.Max(_avatar.GestureDuration(playerGesture), _population.GestureDuration(partner, partnerGesture));
+        if (_gestureRemaining <= 0)
+            return;
+
+        AlignPairedGesture(outcome.Action, partner, playerGesture, partnerGesture, location.Pose, playerInitiated);
+        _playerActivity = true;
+    }
+
+    private bool ProcessPairedGesture(double delta)
+    {
+        if (_gesturePose is not { } pose)
+            return false;
+        _gestureRemaining -= delta;
+        if (_gestureRemaining <= 0)
+        {
+            RestorePairedGesture(pose);
+            _playerActivity = false;
+            RefreshHud();
+        }
+        return true;
+    }
+
+    private void AlignPairedGesture(int action, int partner, CampusGesture playerGesture, CampusGesture partnerGesture,
+        Transform3D partnerPose, bool playerInitiated)
+    {
+        // 56DAD0 starts both clips from the same midpoint and the recipient's facing.
+        _gesturePose = (partner, _actor.Transform, partnerPose);
+        var origin = _actor.Position.Lerp(partnerPose.Origin, 0.5f);
+        _actor.Transform = new Transform3D(playerInitiated ? partnerPose.Basis : _actor.Basis, origin);
+        _population.Move(partner, _currentRoom, _actor.Transform);
+        _avatar?.PlayGesture(playerGesture);
+        _population.SetMotion(partner, false, action: action, partner: _details.PlayerSeat, gesture: partnerGesture);
+    }
+
+    private void RestorePairedGesture((int Partner, Transform3D PlayerPose, Transform3D PartnerPose) pose)
+    {
+        _gesturePose = null;
+        _actor.Transform = pose.PlayerPose;
+        _population.Move(pose.Partner, _currentRoom, pose.PartnerPose);
+        _avatar?.ClearGesture();
+        _population.SetMotion(pose.Partner, false);
+    }
+
+    private static int HeightCategory(RosterMember member)
+    {
+        if (member.NativeCard is not { } card)
+            return 1;
+        int field = RosterCard.PreviewLength(card) + 0x42a;
+        return (uint)field < card.Length ? card[field] : 1;
+    }
+
+    private void StartEffortPrompt(int action, int initiator, int recipient)
+        => StartEffortPrompt(action, initiator, recipient, choice => _autonomy?.ChooseEffort(choice),
+            delay: action is >= 53 and <= 55 && initiator == _details.PlayerSeat ? 4 : 2);
+
+    private void StartEffortPrompt(int action, int initiator, int recipient, Action<int> applyEffort, double delay)
+    {
+        // 59ED90 uses TriSelect mode 1 and defaults to the third choice after 10 seconds.
+        _applyEffort = applyEffort;
+        _effortDelay = delay;
+        _effortElapsed = 0;
+        if (action == 23)
+        {
+            bool playerGives = initiator == _details.PlayerSeat;
+            int partner = playerGives ? recipient : initiator;
+            if (_population.TryGetLocation(partner, out var location) && location.Room == _currentRoom)
+                AlignPairedGesture(action, partner, playerGives ? CampusGesture.MassageGive : CampusGesture.MassageReceive,
+                    playerGives ? CampusGesture.MassageReceive : CampusGesture.MassageGive, location.Pose, playerGives);
+        }
+        _effortPrompt = new Control { Name = "ActivityEffort", MouseFilter = MouseFilterEnum.Stop, Visible = false };
+        AddChild(_effortPrompt);
+        _effortPrompt.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _effortPrompt.AddChild(new ColorRect
+        {
+            Size = new Vector2(1280, 720), Color = new Color(0.02f, 0.03f, 0.11f, 0.61f),
+            MouseFilter = MouseFilterEnum.Ignore,
+        });
+        for (int index = 0; index < EffortChoices.Length; index++)
+        {
+            int choice = index;
+            var (label, bounds) = EffortChoices[index];
+            var normal = Assets.Instance.Texture($"sp_05_{10 + index:00}_04.tga");
+            var glow = Assets.Instance.Texture($"sp_05_{10 + index:00}_05.tga");
+            var button = new TextureButton
+            {
+                Name = $"Choice{index}", AccessibilityName = label, TextureNormal = normal, TextureHover = glow,
+                TextureFocused = glow, IgnoreTextureSize = true, StretchMode = TextureButton.StretchModeEnum.Scale,
+                Position = bounds.Position, Size = bounds.Size,
+            };
+            _effortPrompt.AddChild(button);
+            button.Pressed += () => ChooseEffort(choice);
+        }
+    }
+
+    private bool ProcessEffortPrompt(double delta)
+    {
+        if (_effortPrompt is not { } prompt)
+            return false;
+        if (!prompt.Visible)
+        {
+            _effortDelay -= delta;
+            if (_effortDelay <= 0)
+                prompt.Show();
+        }
+        else
+        {
+            _effortElapsed += delta;
+            if (_effortElapsed >= 10)
+                ChooseEffort(2);
+        }
+        return true;
+    }
+
+    private void ChooseEffort(int choice)
+    {
+        if (_effortPrompt is not { Visible: true } prompt)
+            return;
+        _effortPrompt = null;
+        prompt.Hide();
+        prompt.QueueFree();
+        if (_gesturePose is { } pose)
+            RestorePairedGesture(pose);
+        CueRequested?.Invoke(CampusCue.Confirm);
+        var applyEffort = _applyEffort;
+        _applyEffort = null;
+        applyEffort?.Invoke(choice);
+    }
+
+    private bool ShowActivityResult(int action, int initiator, int outcome)
+    {
+        // Native result table starts at the per-action row in 59E550.
+        int baseRow = action switch
+        {
+            >= 15 and <= 19 => 118,
+            >= 20 and <= 22 => 122 + (action - 20) * 4,
+            31 => 122,
+            23 => initiator == _details.PlayerSeat ? 134 : 138,
+            25 or 26 => 142 + (action - 25) * 4,
+            >= 53 and <= 57 => 162 + (action - 53) * 4,
+            _ => -1,
+        };
+        if (baseRow < 0)
+            return false;
+        var panel = new ColorRect { Name = "ActivityOutcome", Color = new Color(0, 0, 0, 0.55f) };
+        _activityResult = panel;
+        _activityResultRemaining = 2;
+        AddChild(panel);
+        panel.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        AddActivityResultText(panel, baseRow + outcome);
+        PlayActivitySound(outcome + 8);
+        return true;
+    }
+
+    private bool ProcessActivityResult(double delta)
+    {
+        if (_activityResult is not { } result)
+            return false;
+        _activityResultRemaining -= delta;
+        if (_activityResultRemaining <= 0)
+        {
+            _activityResult = null;
+            result.QueueFree();
+            _playerActivity = false;
+            RefreshHud();
+        }
+        return true;
+    }
+}
