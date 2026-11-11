@@ -188,7 +188,7 @@ public partial class CampusScreen : Control
         // The native campus controller keeps its clock running while ordinary dialogue is open.
         if (_conversation is not null)
             return;
-        if (ProcessIncomingGroup(delta) || ProcessEffortPrompt(delta) || ProcessPairedGesture(delta) || ProcessFight(delta) || ProcessOuting(delta) ||
+        if (ProcessActivityPresentation(delta) || ProcessIncomingGroup(delta) || ProcessEffortPrompt(delta) || ProcessPairedGesture(delta) || ProcessFight(delta) || ProcessOuting(delta) ||
             ProcessActivityResult(delta))
             return;
         var settings = GameSettings.Instance;
@@ -324,6 +324,13 @@ public partial class CampusScreen : Control
         if (_pursuitSeat is not { } seat || _arriving || _crossing is not null ||
             !_population.TryGetLocation(seat, out var target))
             return;
+        // Native 559330 tests the current target position during movement,
+        // not just at the end of the previously queued route.
+        if (target.Room == _currentRoom && _actor.Position.DistanceTo(target.Pose.Origin) <= ClassmateClearance)
+        {
+            FinishApproach(target.Pose.Origin);
+            return;
+        }
         _pursuitRefresh -= delta;
         if (_pursuitRefresh > 0)
             return;
@@ -331,7 +338,7 @@ public partial class CampusScreen : Control
         int plannedRoom = _route.Count > 0 ? _route.Last() : _currentRoom;
         if (target.Room != plannedRoom)
             StartPursuit(seat);
-        else if (_approachingClassmate && HorizontalDistance(_approachGoal, target.Pose.Origin) > 18)
+        else if (_approachingClassmate && !_approachGoal.IsEqualApprox(target.Pose.Origin))
         {
             _waypoints.Clear();
             ApproachClassmate(target.Pose.Origin);
@@ -515,6 +522,11 @@ public partial class CampusScreen : Control
         }
         if (success && result is { } score && ShowActivityResult(action, initiator, score))
             return;
+        if (_activityPresentation is not null)
+        {
+            RevealActivity();
+            return;
+        }
         _playerActivity = false;
         RefreshHud();
     }

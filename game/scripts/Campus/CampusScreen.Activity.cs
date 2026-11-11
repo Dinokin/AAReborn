@@ -10,7 +10,6 @@ public partial class CampusScreen
     ];
 
     private Control? _effortPrompt;
-    private double _effortDelay;
     private double _effortElapsed;
     private Action<int>? _applyEffort;
     private (int Partner, Transform3D PlayerPose, Transform3D PartnerPose)? _gesturePose;
@@ -22,6 +21,7 @@ public partial class CampusScreen
     private double _fightRemaining;
     private Control? _activityResult;
     private double _activityResultRemaining;
+    private int? _activityResultCue;
 
     private void StartFight(CampusSocialOutcome outcome)
     {
@@ -166,14 +166,14 @@ public partial class CampusScreen
     }
 
     private void StartEffortPrompt(int action, int initiator, int recipient)
-        => StartEffortPrompt(action, initiator, recipient, choice => _autonomy?.ChooseEffort(choice),
-            delay: action is >= 53 and <= 55 && initiator == _details.PlayerSeat ? 4 : 2);
+        => StartEffortPrompt(action, initiator, recipient, choice => _autonomy?.ChooseEffort(choice));
 
-    private void StartEffortPrompt(int action, int initiator, int recipient, Action<int> applyEffort, double delay)
+    private void StartEffortPrompt(int action, int initiator, int recipient, Action<int> applyEffort)
     {
         // 59ED90 uses TriSelect mode 1 and defaults to the third choice after 10 seconds.
         _applyEffort = applyEffort;
-        _effortDelay = delay;
+        // Native AD0 is initialized to AD4: the readiness wait is already
+        // satisfied here. The fade, not a second 2/4-second delay, gates UI.
         _effortElapsed = 0;
         if (action == 23)
         {
@@ -183,14 +183,10 @@ public partial class CampusScreen
                 AlignPairedGesture(action, partner, playerGives ? CampusGesture.MassageGive : CampusGesture.MassageReceive,
                     playerGives ? CampusGesture.MassageReceive : CampusGesture.MassageGive, location.Pose, playerGives);
         }
+        BeginActivityPresentation();
         _effortPrompt = new Control { Name = "ActivityEffort", MouseFilter = MouseFilterEnum.Stop, Visible = false };
-        AddChild(_effortPrompt);
+        _activityPresentation!.AddChild(_effortPrompt);
         _effortPrompt.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        _effortPrompt.AddChild(new ColorRect
-        {
-            Size = new Vector2(1280, 720), Color = new Color(0.02f, 0.03f, 0.11f, 0.61f),
-            MouseFilter = MouseFilterEnum.Ignore,
-        });
         for (int index = 0; index < EffortChoices.Length; index++)
         {
             int choice = index;
@@ -212,12 +208,10 @@ public partial class CampusScreen
     {
         if (_effortPrompt is not { } prompt)
             return false;
+        if (!ActivityBlack)
+            return true;
         if (!prompt.Visible)
-        {
-            _effortDelay -= delta;
-            if (_effortDelay <= 0)
-                prompt.Show();
-        }
+            prompt.Show();
         else
         {
             _effortElapsed += delta;
@@ -256,13 +250,14 @@ public partial class CampusScreen
         };
         if (baseRow < 0)
             return false;
-        var panel = new ColorRect { Name = "ActivityOutcome", Color = new Color(0, 0, 0, 0.55f) };
+        BeginActivityPresentation();
+        var panel = new Control { Name = "ActivityOutcome", Visible = false };
         _activityResult = panel;
         _activityResultRemaining = 2;
-        AddChild(panel);
+        _activityPresentation!.AddChild(panel);
         panel.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddActivityResultText(panel, baseRow + outcome);
-        PlayActivitySound(outcome + 8);
+        _activityResultCue = outcome + 8;
         return true;
     }
 
@@ -270,13 +265,22 @@ public partial class CampusScreen
     {
         if (_activityResult is not { } result)
             return false;
+        if (!ActivityBlack)
+            return true;
+        if (!result.Visible)
+        {
+            result.Show();
+            if (_activityResultCue is { } cue)
+                PlayActivitySound(cue);
+            _activityResultCue = null;
+        }
         _activityResultRemaining -= delta;
         if (_activityResultRemaining <= 0)
         {
             _activityResult = null;
+            result.Hide();
             result.QueueFree();
-            _playerActivity = false;
-            RefreshHud();
+            RevealActivity();
         }
         return true;
     }

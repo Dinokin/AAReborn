@@ -623,6 +623,17 @@ internal sealed partial class CampusAutonomy
             EndMovement(routine);
             return;
         }
+        // 559330 checks contact with the moving target on every update.
+        // A queued approach endpoint can already be behind the other actor.
+        if (routine.Stage == Stage.Approach && !routine.FollowingPlayer && routine.Plan.TargetSeat is { } approached &&
+            TryTargetLocation(approached, out var currentTarget) && currentTarget.Room == location.Room &&
+            location.Pose.Origin.DistanceTo(currentTarget.Pose.Origin) <= ConversationSpacing)
+        {
+            routine.Points.Clear();
+            if (!BeginActivity(routine))
+                EndMovement(routine);
+            return;
+        }
         float speed = CampusMotion.MovementSpeed(_class.Roster[routine.Seat], routine.Running, routine.AnimationRate);
         if (routine.FollowingPlayer)
         {

@@ -4,12 +4,12 @@ using Godot;
 public partial class CampusScreen
 {
     private sealed record StationDeparture(int Action, int Initiator, IReadOnlyList<int> Participants);
-    private enum OutingPhase { Departing, Karaoke, Result }
+    private enum OutingPhase { Departing, Karaoke, Returning, Result }
 
     private StationDeparture? _outing;
     private OutingPhase _outingPhase;
     private double _outingRemaining;
-    private ColorRect? _outingShade;
+    private Control? _outingResult;
     private Transform3D _stationPlayerPose;
     private readonly Dictionary<int, Transform3D> _stationCompanionPoses = [];
 
@@ -29,11 +29,8 @@ public partial class CampusScreen
     {
         _outing = departure;
         _outingPhase = OutingPhase.Departing;
-        _outingRemaining = departure.Action == 31 ? 2 : 2.6;
-        _hud.Hide();
-        _outingShade = new ColorRect { Name = "Outing", Color = Colors.Transparent };
-        AddChild(_outingShade);
-        _outingShade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _outingRemaining = 0;
+        BeginActivityPresentation();
     }
 
     private bool ProcessOuting(double delta)
@@ -41,55 +38,58 @@ public partial class CampusScreen
         if (_outing is not { } outing)
             return false;
         _outingRemaining -= delta;
-        if (_outingPhase == OutingPhase.Departing)
-            _outingShade!.Color = new Color(0, 0, 0, (float)Math.Clamp(1 - _outingRemaining / 0.6, 0, 1));
         if (_outingRemaining > 0)
             return true;
 
         if (outing.Action == 31)
         {
             _outing = null;
-            _outingShade!.QueueFree();
-            _outingShade = null;
             int partner = outing.Participants[0];
             StartEffortPrompt(31, outing.Initiator, partner, choice =>
             {
                 int? result = ClassSaves.Instance.Social.ApplyPairedActivity(31, outing.Initiator, partner,
                     CampusSocialState.Draw, choice);
-                _hud.Show();
                 if (result is not { } score || !ShowActivityResult(31, outing.Initiator, score))
-                {
-                    _playerActivity = false;
-                    RefreshHud();
-                }
-            }, delay: 0);
+                    RevealActivity();
+            });
             return true;
         }
 
         if (_outingPhase == OutingPhase.Departing && outing.Action is 30 or 60 && ShowKaraoke(outing))
         {
             _outingPhase = OutingPhase.Karaoke;
-            _outingShade!.Color = Colors.Transparent;
+            RevealActivity(() => { }); // Keep the activity locked while the song plays.
+            return true;
+        }
+        if (_outingPhase == OutingPhase.Karaoke)
+        {
+            _outingPhase = OutingPhase.Returning;
+            BeginActivityPresentation();
             return true;
         }
         if (_outingPhase != OutingPhase.Result)
         {
-            if (_outingPhase == OutingPhase.Karaoke)
+            if (_outingPhase == OutingPhase.Returning)
                 ReturnFromKaraoke(outing);
             ShowOutingResult(outing);
             return true;
         }
 
         _outing = null;
-        _outingShade!.QueueFree();
-        _outingShade = null;
+        _outingResult?.Hide();
+        _outingResult = null;
+        RevealActivity(CompleteOutingReturn);
+        return true;
+    }
+
+    private void CompleteOutingReturn()
+    {
         _playerActivity = false;
         _hud.Show();
         if (_details.Weekday != DayOfWeek.Sunday && _period != SchoolPeriod.Evening)
             Advance(false);
         else
             RefreshHud();
-        return true;
     }
 
     private bool ShowKaraoke(StationDeparture outing)
@@ -155,7 +155,6 @@ public partial class CampusScreen
     {
         _outingPhase = OutingPhase.Result;
         _outingRemaining = 2;
-        _outingShade!.Color = new Color(0, 0, 0, 0.55f);
         var social = ClassSaves.Instance.Social;
         bool group = outing.Action >= 58;
         int? result = group
@@ -164,7 +163,9 @@ public partial class CampusScreen
         if (result is not { } outcome)
             return;
         int baseRow = group ? 182 + (outing.Action - 58) * 4 : 150 + (outing.Action - 28) * 4;
-        AddActivityResultText(_outingShade, baseRow + outcome);
+        _outingResult = new Control { Name = "OutingResult", MouseFilter = MouseFilterEnum.Ignore };
+        _activityPresentation!.AddChild(_outingResult);
+        AddActivityResultText(_outingResult, baseRow + outcome);
         PlayActivitySound(outcome + 8);
     }
 
