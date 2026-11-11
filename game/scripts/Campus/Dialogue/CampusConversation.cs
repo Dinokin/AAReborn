@@ -463,7 +463,10 @@ internal sealed partial class CampusConversation : Control
         var preview = seat == _interruptedPartner ? _interruptionPreview! : _preview;
         preview.SetConversationPose(PresentationClip(line.Clip), line.Face);
         int listener = seat == _details.PlayerSeat ? _partner : _details.PlayerSeat;
-        preview.SetConversationCamera(line.CameraMode, CameraHeight(member), CameraHeight(_details.Roster[listener]));
+        // The native conversation has one camera for both participants. These
+        // separate viewports must receive the same shot, including the listener.
+        _preview.SetConversationCamera(line.CameraMode, CameraHeight(member), CameraHeight(_details.Roster[listener]));
+        _interruptionPreview?.SetConversationCamera(line.CameraMode, CameraHeight(member), CameraHeight(_details.Roster[listener]));
         _remaining = Math.Clamp(line.Caption.Length * 0.045, 0.8, 4);
         var settings = GameSettings.Instance;
         if ((uint)member.Personality >= GameSettings.Personalities.Length)

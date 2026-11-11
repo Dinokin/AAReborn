@@ -54,6 +54,7 @@ internal static class CharacterModel
         int editingClip = male ? 1 : editable ? PreviewClip(personality, editing: true) : openingClip;
         // Build the skeleton, colliders and joint frames in the same pose before physics starts.
         int initialClip = dialoguePoses is not null && conversationClip is { } clip && CharacterPose.IsClipIndex(clip) ? clip
+            : dialoguePoses is not null ? PreviewClip(personality, conversation: true)
             : editingPose && editable ? WardrobePose.EditClip(male, openingClip, editingClip) : openingClip;
         var rig = ReadPreviewRig(initialClip);
         var model = new Node3D { Name = "CharacterModel" };
@@ -186,7 +187,7 @@ internal static class CharacterModel
                         {
                             string bps = FormattableString.Invariant($"A02_{slot:D2}_00_01.bps");
                             physics?.AddCarrier(bodyRig, ReadPhysics(slot == 0 ? Maker : Clothing, bps, "jg2p01_", overrides),
-                                floorGravity: true);
+                                floorGravity: true, tuneMotion: true);
                             if (wardrobe is not null)
                             {
                                 selectSkirt = () =>
@@ -251,7 +252,7 @@ internal static class CharacterModel
                 AddMeshes(model, hair.Model, hairRoot, head, colors,
                     name => name.StartsWith("A00_O_kami", StringComparison.Ordinal), pose: hairPose, skinRig: hairRig);
                 if (hairRig is not null)
-                    physics?.AddCarrier(hairRig, hair.Physics, floorGravity: true);
+                    physics?.AddCarrier(hairRig, hair.Physics, floorGravity: true, tuneMotion: true);
             }
             if (appearance[0x66f] > 0 && faceRig.TryGetValue("AS00_N_megane", out var glassesAnchor))
             {
@@ -278,7 +279,8 @@ internal static class CharacterModel
                             if (!male && figure <= 2)
                                 ApplyChestSize(skeleton.Root, samples, figure, chest);
                             return FrameTransforms(skeleton.Root, Transform3D.Identity, pose: samples);
-                        }, constraints: faceController is null ? null : faceController.ConstrainNeck)
+                        }, constraints: faceController is null ? null : faceController.ConstrainNeck,
+                        rebuildPhysics: physics.RebuildForPose)
                     : null;
                 byte[] faceCard = appearance.ToArray();
                 CharacterFaceExpression? activeFace = null;
@@ -347,6 +349,10 @@ internal static class CharacterModel
                     faceController?.Select(expression);
                     activeFace = expression;
                 };
+                // Before the first spoken line (notably while choosing an
+                // interruption), use the personality's original resting face.
+                if (conversationClip is < 0 && ConversationRestingFace(personality) is { } restingFace)
+                    changeConversationPose(-1, restingFace);
             }
             else if (wardrobeActions is { } actions && editable && physics is not null)
             {
@@ -491,17 +497,53 @@ internal static class CharacterModel
         CharacterFigure.ApplyChestSurface(model, from, to, small ? size : Math.Min(size - 50, 50), blendNormals: false);
     }
 
-    private static int PreviewClip(int personality, bool editing = false)
+    private static CharacterFaceExpression? ConversationRestingFace(int personality)
+    {
+        // Personality selectors 5/6/7/8 feed brow, eyes, openness and mouth
+        // (5359A0 / 5372F0); 5343D0 maps the base and registered columns.
+        const string registry = "jg2p_00_00_00_00.lst";
+        foreach (string pack in Assets.Instance.MemberPacks("jg2p05_", registry))
+            if (Read(Assets.Instance.ReadMember(pack, registry), registered: true) is { } face)
+                return face;
+        return Read(Assets.Instance.ReadMember("jg2e00_00_00", "jg2e_00_01_00_00.lst"), registered: false);
+
+        CharacterFaceExpression? Read(byte[]? bytes, bool registered)
+        {
+            if (bytes is null) return null;
+            foreach (string row in ShiftJis.GetString(bytes).Split('\n'))
+            {
+                var columns = row.TrimEnd('\r').Split('\t');
+                if (columns.Length < (registered ? 21 : 17) ||
+                    !int.TryParse(columns[registered ? 1 : 0], out int id) || id != personality)
+                    continue;
+                float Number(int column, float fallback) => float.TryParse(columns[column],
+                    System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture,
+                    out float value) && float.IsFinite(value) ? value : fallback;
+                return new((int)Number(registered ? 11 : 7, 0), Number(registered ? 12 : 8, 9),
+                    (int)Number(registered ? 13 : 9, 0), Number(registered ? 16 : 10, 9), false)
+                {
+                    Brow = (int)Number(registered ? 10 : 6, 0),
+                    MouthWidthMaximum = Number(registered ? 17 : 11, 1.2f),
+                    MouthWidthMinimum = Number(registered ? 18 : 12, 0.8f),
+                };
+            }
+            return null;
+        }
+    }
+
+    private static int PreviewClip(int personality, bool editing = false, bool conversation = false)
     {
         var assets = Assets.Instance;
         const string registry = "jg2p_00_00_00_00.lst";
         // The wardrobe opens on selector 4. Its general editing stance is selector 2 plus four.
         int offset = editing ? 4 : 0;
         foreach (string pack in assets.MemberPacks("jg2p05_", registry))
-            if (FindClip(assets.ReadMember(pack, registry), 1, editing ? 8 : 9) is { } registered)
+            if (FindClip(assets.ReadMember(pack, registry), 1, conversation ? 14 : editing ? 8 : 9) is { } registered)
                 return registered + offset;
-        return (FindClip(assets.ReadMember("jg2e00_00_00", "jg2e_00_01_00_00.lst"), 0, editing ? 3 : 5)
-            ?? (editing ? 0 : 1)) + offset;
+        // 449B70 -> 53A2C0(selector 9) uses the conversation idle, not
+        // selector 4's wardrobe pose in the unrelated HAE animation file.
+        return (FindClip(assets.ReadMember("jg2e00_00_00", "jg2e_00_01_00_00.lst"), 0, conversation ? 15 : editing ? 3 : 5)
+            ?? (conversation ? 59 : editing ? 0 : 1)) + offset;
 
         int? FindClip(byte[]? bytes, int idColumn, int clipColumn)
         {

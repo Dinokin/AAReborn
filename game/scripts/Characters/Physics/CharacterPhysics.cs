@@ -4,19 +4,22 @@ using Param = Godot.PhysicsServer3D.G6DofJointAxisParam;
 
 internal partial class CharacterPhysics : Node3D
 {
+    // Firmer accessory motion; only hair/clothing carriers opt in.
+    private const float MotionStiffnessScale = 1.10f;
+    private const float MotionDampingScale = 1.15f;
     private sealed record Body(CharacterRig Rig, int Bone, BpsBody Data, RigidBody3D Node,
         Transform3D BoneRest, Transform3D RigidRest, int ParentBone, Vector3 ParentRestOrigin, float Inertia);
     private sealed record Joint(Rid Rid, Body A, Body B, BpsJoint Data, Transform3D FrameA,
         Transform3D FrameB, Vector3 AngularRest);
-    private readonly List<(CharacterRig Rig, BpsModel Model, bool FloorGravity)> _carriers = [];
+    private readonly List<(CharacterRig Rig, BpsModel Model, bool FloorGravity, bool TuneMotion)> _carriers = [];
     private readonly List<Body> _bodies = [];
     private readonly List<Joint> _joints = [];
     private Body[] _writeback = [];
 
-    public void AddCarrier(CharacterRig rig, BpsModel? model, bool floorGravity = false)
+    public void AddCarrier(CharacterRig rig, BpsModel? model, bool floorGravity = false, bool tuneMotion = false)
     {
         if (model is not null)
-            _carriers.Add((rig, model, floorGravity));
+            _carriers.Add((rig, model, floorGravity, tuneMotion));
     }
 
     internal void RebuildForPose(Action setPose)
@@ -38,7 +41,7 @@ internal partial class CharacterPhysics : Node3D
 
     private void BindBodies()
     {
-        foreach (var (rig, model, floorGravity) in _carriers)
+        foreach (var (rig, model, floorGravity, tuneMotion) in _carriers)
         {
             var bodies = new Body?[model.Bodies.Length];
             for (int i = 0; i < bodies.Length; i++)
@@ -47,12 +50,17 @@ internal partial class CharacterPhysics : Node3D
                 if (index >= 0)
                 {
                     var data = model.Bodies[i];
-                    bodies[i] = CreateBody(rig, index, floorGravity ? data with { LocalGravity = false } : data);
+                    bodies[i] = CreateBody(rig, index, floorGravity ? data with { LocalGravity = false } : data,
+                        tuneMotion ? MotionDampingScale : 1);
                 }
             }
             foreach (var joint in model.Joints)
                 if (joint.Type == 0 && bodies[joint.A] is { } a && bodies[joint.B] is { } b && !(a.Node.Freeze && b.Node.Freeze))
-                    CreateJoint(a, b, joint);
+                    CreateJoint(a, b, tuneMotion ? joint with
+                    {
+                        LinearStiffness = joint.LinearStiffness * MotionStiffnessScale,
+                        AngularStiffness = joint.AngularStiffness * MotionStiffnessScale,
+                    } : joint);
         }
         // Bullet's BPS masks require permission from both bodies. Godot can collide on a one-way match.
         for (int i = 0; i < _bodies.Count; i++)
@@ -96,7 +104,7 @@ internal partial class CharacterPhysics : Node3D
             else if (body.Data.LocalGravity && !body.Node.Sleeping)
             {
                 var bone = body.Rig.Skeleton.GetBoneGlobalPose(body.Bone);
-                body.Node.ApplyCentralForce(bone.Basis.Y.Normalized() * (body.Data.Gravity * body.Node.Mass));
+                body.Node.ApplyCentralForce((GlobalBasis * bone.Basis.Y).Normalized() * (body.Data.Gravity * body.Node.Mass));
             }
         }
         foreach (var joint in _joints)
@@ -105,7 +113,7 @@ internal partial class CharacterPhysics : Node3D
             WriteBone(body);
     }
 
-    private Body? CreateBody(CharacterRig rig, int bone, BpsBody data)
+    private Body? CreateBody(CharacterRig rig, int bone, BpsBody data, float dampingScale)
     {
         var pose = rig.Skeleton.GetBoneGlobalPose(bone);
         if (!pose.IsFinite() || Mathf.IsZeroApprox(pose.Basis.Determinant()))
@@ -134,8 +142,8 @@ internal partial class CharacterPhysics : Node3D
             GravityScale = data.LocalGravity ? 0 : -data.Gravity / 9.8f,
             LinearDampMode = RigidBody3D.DampMode.Replace,
             AngularDampMode = RigidBody3D.DampMode.Replace,
-            LinearDamp = DampingRate(data.LinearDamping),
-            AngularDamp = DampingRate(data.AngularDamping),
+            LinearDamp = DampingRate(data.LinearDamping) * dampingScale,
+            AngularDamp = DampingRate(data.AngularDamping) * dampingScale,
             CollisionLayer = data.Group,
             CollisionMask = data.CollidesWith,
             AxisLockLinearX = data.LinearFactor.X == 0,
@@ -147,7 +155,11 @@ internal partial class CharacterPhysics : Node3D
             PhysicsMaterialOverride = new PhysicsMaterial
             {
                 Friction = Mathf.Clamp(data.Friction, 0, 1),
-                Bounce = Mathf.Clamp(data.Restitution, 0, 1),
+                // Bullet multiplies restitution: a fixed body with 1 leaves the
+                // accessory's bounce unchanged. Godot adds it instead, where
+                // the neutral value is 0. Copying 1 made every contact elastic.
+                Bounce = data.Mass <= 0 && data.Restitution == 1
+                    ? 0 : Mathf.Clamp(data.Restitution, 0, 1),
             },
         };
         node.AddChild(new CollisionShape3D { Shape = shape });
@@ -192,11 +204,14 @@ internal partial class CharacterPhysics : Node3D
         var b = joint.B.Node;
         if ((a.Freeze || a.Sleeping) && (b.Freeze || b.Sleeping))
             return;
-        var frameA = a.Transform * joint.FrameA;
-        var frameB = b.Transform * joint.FrameB;
+        // RigidBody velocities and applied forces are world-space. Conversation
+        // interruptions rotate/offset each model, so local frames cannot be mixed
+        // with those velocities (or passed as world-space force offsets).
+        var frameA = a.GlobalTransform * joint.FrameA;
+        var frameB = b.GlobalTransform * joint.FrameB;
         var inverse = frameA.Basis.Inverse();
-        var offsetA = frameA.Origin - a.Position;
-        var offsetB = frameB.Origin - b.Position;
+        var offsetA = frameA.Origin - a.GlobalPosition;
+        var offsetB = frameB.Origin - b.GlobalPosition;
         var separation = inverse * (frameB.Origin - frameA.Origin);
         var velocityA = a.LinearVelocity + a.AngularVelocity.Cross(offsetA);
         var velocityB = b.LinearVelocity + b.AngularVelocity.Cross(offsetB);

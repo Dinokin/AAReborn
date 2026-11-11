@@ -11,6 +11,8 @@ internal partial class CharacterConversationAnimation : Node
     private Func<Dictionary<string, Transform3D>, Dictionary<string, Transform3D>> _mapFrames = null!;
     private Func<int, bool>? _isDynamicBone;
     private Func<Dictionary<string, Transform3D>, Dictionary<string, Transform3D>, double, bool>? _constraints;
+    private Action<Action>? _rebuildPhysics;
+    private int _appliedClip;
     private readonly Dictionary<string, Transform3D> _locals = new(StringComparer.Ordinal);
     // Conversation setup 0x4498D4..0x44992E draws period and initial clock
     // independently as rand()%2001+3000; the native CRT rand returns 15 bits.
@@ -21,7 +23,8 @@ internal partial class CharacterConversationAnimation : Node
         Transform3D initialNeck, byte[] xa, int initialClip,
         Func<Dictionary<string, Transform3D>, Dictionary<string, Transform3D>> mapFrames,
         Func<int, bool>? isDynamicBone = null,
-        Func<Dictionary<string, Transform3D>, Dictionary<string, Transform3D>, double, bool>? constraints = null)
+        Func<Dictionary<string, Transform3D>, Dictionary<string, Transform3D>, double, bool>? constraints = null,
+        Action<Action>? rebuildPhysics = null)
     {
         var animation = new CharacterConversationAnimation
         {
@@ -36,6 +39,8 @@ internal partial class CharacterConversationAnimation : Node
             _mapFrames = mapFrames,
             _isDynamicBone = isDynamicBone,
             _constraints = constraints,
+            _rebuildPhysics = rebuildPhysics,
+            _appliedClip = initialClip,
         };
         model.AddChild(animation);
         return animation;
@@ -56,11 +61,31 @@ internal partial class CharacterConversationAnimation : Node
         frames = ApplyBreathing(delta, frames);
         if (_constraints?.Invoke(_locals, frames, delta) == true)
             frames = _mapFrames(_locals);
+        if (_appliedClip != _timeline.CurrentClip && _rebuildPhysics is { } rebuild)
+        {
+            // 472290 -> 50B770 resets secondary bodies on a body-clip change.
+            // Rebind in the completed pose so old velocities/joint anchors cannot
+            // keep colliding after a crossfade. Ordinary motion keeps simulating.
+            rebuild(() =>
+            {
+                _rig.ResetBonePoses();
+                ApplyFrames(frames, resetPoses: true);
+            });
+        }
+        else
+            ApplyFrames(frames, resetPoses: false);
+        _appliedClip = _timeline.CurrentClip;
+        _model.SetMeta("animation_clip", _timeline.CurrentClip);
+        _model.SetMeta("animation_frame", _timeline.Frame);
+    }
+
+    private void ApplyFrames(Dictionary<string, Transform3D> frames, bool resetPoses)
+    {
         for (int bone = 0; bone < _rig.GetBoneCount(); bone++)
         {
             // Preserve BPS output between ticks; the simulation owns these local poses.
             // TTY bones still receive the authored base pose and are solved afterwards.
-            if (_isDynamicBone?.Invoke(bone) == true || !frames.TryGetValue(_rig.GetBoneName(bone), out var target))
+            if ((!resetPoses && _isDynamicBone?.Invoke(bone) == true) || !frames.TryGetValue(_rig.GetBoneName(bone), out var target))
                 continue;
             int parent = _rig.GetBoneParent(bone);
             if (parent >= 0)
@@ -72,9 +97,7 @@ internal partial class CharacterConversationAnimation : Node
             _rig.SetBonePose(bone, target);
         }
         if (frames.TryGetValue("a01_J_Neck_03", out var neck))
-            CharacterModel.MoveHead(_attachments, neck * _initialNeckInverse, resetPoses: false);
-        _model.SetMeta("animation_clip", _timeline.CurrentClip);
-        _model.SetMeta("animation_frame", _timeline.Frame);
+            CharacterModel.MoveHead(_attachments, neck * _initialNeckInverse, resetPoses);
     }
 
     private Dictionary<string, Transform3D> ApplyBreathing(double delta, Dictionary<string, Transform3D> frames)
