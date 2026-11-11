@@ -94,6 +94,10 @@ public partial class CampusScreen : Control
         if (RoomAvailable)
         {
             _population.Configure(_details, _room, _currentRoom, _actor.Position);
+            if (_details.Weekday != DayOfWeek.Sunday)
+                _population.BeginMorning(ClassSaves.Instance.Social, CampusSocialState.Draw, _currentRoom, _actor.Position);
+            else
+                _population.BeginSunday(ClassSaves.Instance.Social, CampusSocialState.Draw, _currentRoom, _actor.Position);
             ShowClassmates();
             _autonomy = new CampusAutonomy(_details, _population, _room, ClassSaves.Instance.Social, GD.Randi(),
                 () => (_currentRoom, _actor.Transform),
@@ -194,6 +198,7 @@ public partial class CampusScreen : Control
         var settings = GameSettings.Instance;
         float npcSpeed = settings.GetValue("additional", "npc_speed_enabled").AsBool()
             ? settings.GetValue("additional", "npc_speed").AsSingle() : 1f;
+        _population.TickMorning(delta, _period, _details.Weekday, _currentRoom);
         _autonomy?.Update(delta, _period, npcSpeed, _currentRoom);
         if (!CanProcess() || _conversation is not null || _incomingGroup is not null)
             return;
@@ -867,6 +872,22 @@ public partial class CampusScreen : Control
 
     private void ApplyPeriodRoom(SchoolPeriod next)
     {
+        if (_details.Weekday == DayOfWeek.Sunday && next == SchoolPeriod.Evening)
+        {
+            // 55DAA0 resets Sunday attendance at period8. Date returnees
+            // bypass that lottery; the manual player always returns to station.
+            if (!ShowRoom(Station, evening: true))
+            {
+                _hud.ShowNotice("The original station could not be loaded.");
+                return;
+            }
+            if (_population.HasSundayDateReturn && _room.TryStationAnchor(43 + _player.Gender, 0, out var stationPose))
+                _actor.Transform = stationPose;
+            _population.BeginSundayEvening(ClassSaves.Instance.Social, CampusSocialState.Draw,
+                _currentRoom, _actor.Position);
+            ShowClassmates();
+            return;
+        }
         if (SchoolSchedule.ActivityRoom(next, _details, _player) is { } activityRoom && activityRoom != _currentRoom)
         {
             if (!ShowRoom(activityRoom))

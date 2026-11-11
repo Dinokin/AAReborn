@@ -15,6 +15,8 @@ public partial class CampusScreen
 
     private void ShowDateReturn(int companion)
     {
+        if (_details.Weekday == DayOfWeek.Sunday)
+            _population.MarkSundayDateReturn(companion);
         if (!ShowRoom(Station, evening: true))
             return;
         if (_room.TryStationAnchor(43, 0, out var anchor))

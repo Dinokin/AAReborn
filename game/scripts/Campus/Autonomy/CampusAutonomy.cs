@@ -249,6 +249,8 @@ internal sealed partial class CampusAutonomy
             if (busy.Contains(seat) || _clock < _ready.GetValueOrDefault(seat) ||
                 !_actors.TryGetLocation(seat, out var location))
                 continue;
+            if (location.Room is 43 or 44)
+                continue;
             if (PlanEncounterObservation(seat, busy))
                 continue;
             if (StartMeeting(seat))

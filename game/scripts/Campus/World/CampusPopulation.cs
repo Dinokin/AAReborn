@@ -212,7 +212,7 @@ public partial class CampusPopulation : Node3D
     {
         try
         {
-            var avatar = CampusAvatar.Build(_details.Roster[seat], controlled: false);
+            var avatar = CampusAvatar.Build(_details.Roster[seat], controlled: false, outfitIndex: _morningOutfits.GetValueOrDefault(seat));
             avatar.Name = $"Classmate{seat}";
             avatar.SetMeta("seat", seat);
             return avatar;

@@ -24,7 +24,7 @@ public partial class CampusAvatar : Node3D
     private CampusGesture? _gesture;
     private BoneAttachment3D _head = null!;
 
-    internal static CampusAvatar Build(RosterMember member, bool outdoorShoes = false, bool controlled = true)
+    internal static CampusAvatar Build(RosterMember member, bool outdoorShoes = false, bool controlled = true, int outfitIndex = 0)
     {
         var card = member.NativeCard ?? throw new InvalidDataException("Character card data is missing.");
         int cardStart = RosterCard.PreviewLength(card);
@@ -38,7 +38,7 @@ public partial class CampusAvatar : Node3D
         string rigPrefix = male ? "LPS" : "LPA";
         int height = appearance[male ? 0x429 : 0x42a];
         int size = male ? height : appearance[0x42b];
-        var outfit = WardrobeFile.Read(member)[..WardrobeFile.RecordSize];
+        var outfit = WardrobeFile.Read(member).Slice(outfitIndex * WardrobeFile.RecordSize, WardrobeFile.RecordSize).ToArray();
         int slot = BinaryPrimitives.ReadInt32LittleEndian(outfit);
         string bodyName = FormattableString.Invariant($"{meshPrefix}_{slot:D2}_{size:D2}_01.xx");
         var bodyBytes = CharacterModel.ReadModelBytes(PlayPack, bodyName, "jg2p01_", overrides);
