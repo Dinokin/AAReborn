@@ -325,7 +325,10 @@ internal sealed partial class CampusAutonomy
         {
             if (seat == _class.PlayerSeat)
                 continue;
-            var routine = new Routine(seat, plan, running: false) { Gathering = gathering };
+            // 59CCE0 assigns the group's action and destination before 575E10
+            // selects locomotion. Group travel must use that same gait rule.
+            int room = _actors.TryGetLocation(seat, out var location) ? location.Room : gathering.Room;
+            var routine = new Routine(seat, plan, ShouldRun(seat, room, plan)) { Gathering = gathering };
             _routines[seat] = routine;
             if (gathering.WaitingToGather || gathering.WaitingForPlayerGroupProposal)
                 WaitAtDestination(routine);
