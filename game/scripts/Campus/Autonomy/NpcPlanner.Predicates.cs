@@ -182,6 +182,8 @@ internal sealed partial class NpcPlanner
             weight = ConfessionActionWeight(weight, column, seat, roster, social);
         if (CampusSocialState.IsEncounterConversation(action))
             weight = EncounterActionWeight(weight, column, action, seat, room, mood, details, subjects, social);
+        if (action is 81 or 82)
+            weight = SpecialAttackActionWeight(weight, column, period, seat, social);
         return Apply(weight, _actionFactors, 256, column, mood == 4);
     }
 
@@ -200,6 +202,8 @@ internal sealed partial class NpcPlanner
         int recipientMood = Mood(recipient, social);
         int basis = love == 0 ? 2 : like == 0 ? 3 : love == 1 ? 4 : like == 1 ? 5 : hate < 2 ? 6 : dislike <= 1 ? 7 : 8;
         float weight = Factor(_targetFactors, 0, column) * Factor(_targetFactors, basis, column);
+        if (action is 81 or 82)
+            weight = SpecialAttackRecipientWeight(weight, column, recipient, social);
         if (action == 61)
             return IntroductionTargetWeight(weight, column, seat, target, recipientOfTopic, details, social, love, like, dislike, hate);
         weight = Apply(weight, _targetFactors, 13, column, social.HasOpinionFlag(seat, recipient, 6));

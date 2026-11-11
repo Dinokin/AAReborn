@@ -19,6 +19,16 @@ public partial class CampusPopulation : Node3D
 
     internal IEnumerable<int> Seats => _locations.Keys;
 
+    internal void RemoveClassmate(int seat)
+    {
+        _locations.Remove(seat);
+        _motions.Remove(seat);
+        if (_avatars.Remove(seat, out var avatar))
+            avatar?.QueueFree();
+        if (_markedSeat == seat)
+            _markedSeat = null;
+    }
+
     internal void Configure(ClassData details, CampusRoomView layout, int playerRoom, Vector3 playerPosition)
     {
         _details = details;

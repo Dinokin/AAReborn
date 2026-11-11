@@ -301,6 +301,7 @@ internal sealed partial class CampusSocialState
 
     internal void Load(ClassData? data)
     {
+        ClearSpecialNotices();
         _actors.Clear();
         _relationships.Clear();
         _daily.Clear();

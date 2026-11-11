@@ -127,6 +127,7 @@ internal sealed partial class NpcPlanner(Func<int> draw, Func<int, bool>? hasVis
 
         bool CanTarget(NpcCandidate target) => action switch
         {
+            81 or 82 => social.CanPlanSpecialAttack(action, seat, target.Seat, details.Weekday, period),
             41 => social.CanResolveRomance(action, seat, target.Seat, details, target.Room),
             _ when CampusSocialState.IsEncounterConversation(action) => social.CanResolveConflict(action, seat, target.Seat),
             _ => social.CanAttempt(action, seat, target.Seat),
@@ -134,6 +135,8 @@ internal sealed partial class NpcPlanner(Func<int> draw, Func<int, bool>? hasVis
 
         bool IsEnabled(int id) => _columns.ContainsKey(id) && (CampusGroupRules.Supports(id)
             ? !Setting("disable_everyone_actions") : CampusSocialState.IsEncounterConversation(id) ? IsEncounterEnabled(id) :
+                id is 81 or 82 ? targets.Any(target =>
+                    social.CanPlanSpecialAttack(id, seat, target.Seat, details.Weekday, period)) :
                 id == 41 || social.SupportsAction(id) && (id != 13 || !Setting("disable_insults_and_rumors")));
     }
 
@@ -253,7 +256,7 @@ internal sealed partial class NpcPlanner(Func<int> draw, Func<int, bool>? hasVis
         (uint)row < table.Length && (uint)column < table[row].Length ? table[row][column] : 0;
 
     private static bool IsOrdinary(int action) => CampusSocialState.IsEncounterConversation(action) ||
-        action is >= 0 and <= 26 or 31 or 41 or >= 53 and <= 57 or 61;
+        action is >= 0 and <= 26 or 31 or 41 or >= 53 and <= 57 or 61 or 81 or 82;
 
     private static Dictionary<int, ActionColumns> ReadColumns()
     {

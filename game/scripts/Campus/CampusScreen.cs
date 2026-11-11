@@ -5,7 +5,6 @@ internal enum CampusCue { Open, Confirm, Back }
 public partial class CampusScreen : Control
 {
     private const int Station = 39;
-    private const double ActivitySeconds = 1.5;
     private const float ClassmateClearance = CampusMotion.ConversationDistance;
     private readonly Queue<int> _route = new();
     private readonly Queue<Vector3> _waypoints = new();
@@ -100,6 +99,7 @@ public partial class CampusScreen : Control
                 () => (_currentRoom, _actor.Transform),
                 room => _currentRoom == room && _route.Count == 0 && _waypoints.Count == 0);
             _autonomy.SpeechStarted += PlayNpcLine;
+            _autonomy.SpecialNoticeRemovalRequested += QueueSpecialRemoval;
             _autonomy.PlayerEffortRequested += StartEffortPrompt;
             _autonomy.PlayerActivityFinished += FinishPlayerActivity;
             _autonomy.PlayerGroupLineStarted += ShowPlayerGroupLine;
@@ -144,6 +144,8 @@ public partial class CampusScreen : Control
 
     public override void _Input(InputEvent input)
     {
+        if (HandleScheduledInput(input))
+            return;
         if (_groupSubject is null || !input.IsActionPressed("menu_back"))
             return;
         GetViewport().SetInputAsHandled();
@@ -172,6 +174,8 @@ public partial class CampusScreen : Control
 
     public override void _Process(double delta)
     {
+        if (ProcessScheduledPeriod(delta))
+            return;
         if (HasActiveEncounter)
         {
             TickEncounterWorld(delta);
@@ -202,19 +206,11 @@ public partial class CampusScreen : Control
             return;
         UpdateClassmateRing();
 
-        if (!SchoolSchedule.IsFreeTime(_period))
-        {
-            _timeInPeriod += delta;
-            if (_timeInPeriod >= ActivitySeconds)
-                Advance(false);
-            return;
-        }
-
         if (periodExpired)
             Advance(false);
     }
 
-    private bool CanNavigate => !HasActiveEncounter && RoomAvailable && SchoolSchedule.IsFreeTime(_period) && !_goingHome &&
+    private bool CanNavigate => _periodTransition is null && !HasActiveEncounter && RoomAvailable && SchoolSchedule.IsFreeTime(_period) && !_goingHome &&
         _conversation is null && _groupSubject is null && !_playerActivity;
     private bool InDoorway => _arriving || (_crossing is not null && _waypoints.Count == 1);
 
@@ -814,14 +810,22 @@ public partial class CampusScreen : Control
 
     private void Advance(bool manual)
     {
-        if (_goingHome || _map.Visible || _conversation is not null || _groupSubject is not null || _playerActivity ||
+        if (_periodTransition is not null || _goingHome || _map.Visible || _conversation is not null || _groupSubject is not null || _playerActivity ||
             (manual && !SchoolSchedule.IsFreeTime(_period)))
             return;
+        // 564290 case 3 plays UI slot12 before requesting the period change.
+        if (manual)
+            CueRequested?.Invoke(CampusCue.Open);
+        BeginPeriodTransition(manual);
+    }
+
+    private void AdvancePeriodCore(bool manual)
+    {
         StopWalking();
         StopNpcVoice();
         ClearPlayerGroupLine();
-        ClassSaves.Instance.Social.AdvancePeriod();
-        _autonomy?.Reset();
+        if (!_periodAssetsPrepared)
+            PreparePeriodState();
         var next = SchoolSchedule.Next(_period, _details.Weekday, _details.CycleDay);
         if (SchoolSchedule.IsFreeTime(next) || next == SchoolPeriod.Home)
             ClassSaves.Instance.Social.ClearPendingMeetings();
@@ -836,6 +840,21 @@ public partial class CampusScreen : Control
         }
 
         _hud.ShowNotice("");
+        if (!_periodAssetsPrepared)
+            ApplyPeriodRoom(next);
+        _period = next;
+        ResetPeriodClock();
+        RefreshHud();
+    }
+
+    private void PreparePeriodState()
+    {
+        ClassSaves.Instance.Social.AdvancePeriod();
+        _autonomy?.Reset();
+    }
+
+    private void ApplyPeriodRoom(SchoolPeriod next)
+    {
         if (SchoolSchedule.ActivityRoom(next, _details, _player) is { } activityRoom && activityRoom != _currentRoom)
         {
             if (!ShowRoom(activityRoom))
@@ -845,11 +864,6 @@ public partial class CampusScreen : Control
             ShowRoom(_currentRoom, true);
         _population.ApplyPeriod(next, _currentRoom, _actor.Position);
         ShowClassmates();
-        if (manual)
-            CueRequested?.Invoke(CampusCue.Open);
-        _period = next;
-        ResetPeriodClock();
-        RefreshHud();
     }
 
     private void RefreshHud()

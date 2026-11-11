@@ -162,6 +162,21 @@ public partial class ClassSaves : Node
             Social.SyncRoster(_active);
     }
 
+    internal bool CompleteSpecialRemoval(CampusSpecialRemoval removal)
+    {
+        if (_active is null || removal.Reason is < 0 or > 2 || removal.Seat == _active.PlayerSeat ||
+            !_active.Roster.ContainsKey(removal.Seat))
+            return false;
+        var native = ClassSaveFile.RememberRemovedMember(_active, removal.Seat, removal.Reason,
+            (pack, member) => Assets.Instance.ReadMember(pack, member));
+        _active = _active with { NativeState = native };
+        _active.Roster.Remove(removal.Seat);
+        Social.SyncRoster(_active);
+        return true;
+    }
+
+    internal string? RemovedMemberName(int seat) => ClassSaveFile.RemovedMemberName(_active?.NativeState, seat);
+
     internal void ApplyWardrobe(int seat, byte[] wardrobe, bool all)
     {
         if (_active is null || !_active.Roster.TryGetValue(seat, out var source) || wardrobe.Length != WardrobeFile.Size)

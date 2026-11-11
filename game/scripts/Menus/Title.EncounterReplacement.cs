@@ -18,6 +18,9 @@ public partial class Title
             oldScreen.QueueFree();
             campus.EndEncounterWorld(oldRequest);
             campus.EncounterFinished(oldRequest);
+            // 43B7B0/415B50 apply a witnessed NPC-teacher dismissal after
+            // the visible interruption, before considering another scene.
+            campus.CompleteSpecialWitness(result.Interruption);
             var details = saves.ActiveDetails();
             if (details is not null && result.Interruption.Action == 66 && result.WinnerSeat is { } winner &&
                 winner != result.Interruption.OtherSeat && details.Roster.TryGetValue(winner, out var first) &&

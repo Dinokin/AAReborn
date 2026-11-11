@@ -14,8 +14,12 @@ internal sealed partial class CampusSocialStatus
     {
         if (_encounterWords.TryGetValue(offset, out int changed))
             return changed;
-        return _original is null ? 0 : BinaryPrimitives.ReadInt32LittleEndian(
-            _original.Status.AsSpan(_original.StatusLayout.FixedStart + offset - FixedStart));
+        if (_original is not null)
+            return BinaryPrimitives.ReadInt32LittleEndian(
+                _original.Status.AsSpan(_original.StatusLayout.FixedStart + offset - FixedStart));
+        // 518540 / InitialStatus: the three assessment grades and two ranks
+        // start at -1. Treating them as zero loses the first lowest-grade result.
+        return offset is >= 0x1f0 and <= 0x200 && offset % 4 == 0 ? -1 : 0;
     }
 
     internal void IncrementEncounterWord(int offset, int amount, bool capped = true)

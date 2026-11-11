@@ -721,6 +721,17 @@ internal sealed partial class CampusAutonomy
             // 559330 recomputes distance against the target's current pose before the transition.
             if (actor.Room != partner.Room || actor.Pose.Origin.DistanceTo(partner.Pose.Origin) > ConversationSpacing + 0.01f)
                 return PrepareLeg(routine);
+            if (plan.Action is 81 or 82)
+            {
+                if (SpecialNoticeRemovalRequested is null ||
+                    !_social.CanPlanSpecialAttack(plan.Action, routine.Seat, target, _class.Weekday, _period))
+                    return false;
+                var removals = _social.CompleteSpecialAttack(plan.Action, routine.Seat, target);
+                Finish(routine);
+                foreach (var removal in removals)
+                    SpecialNoticeRemovalRequested.Invoke(removal);
+                return true;
+            }
             if (target == _class.PlayerSeat)
             {
                 if (PlayerPrompt?.Invoke(routine.Seat, plan) != true)

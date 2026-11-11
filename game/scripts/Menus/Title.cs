@@ -371,7 +371,7 @@ public partial class Title : Control
                 return;
             _campus = Instantiate<CampusScreen>(CampusScene);
             _campus.Configure(details, player);
-            _campus.HomeRequested += () => FadeTo(ReturnFromCampus, _listSound);
+            _campus.HomeRequested += ReturnFromCampusTransition;
             _campus.CueRequested += cue => PlayClick(cue switch
             {
                 CampusCue.Open => _listSound,
@@ -395,6 +395,15 @@ public partial class Title : Control
             _bedroom.ProcessMode = ProcessModeEnum.Disabled;
             _campus.RefreshMusic();
         }, _confirmSound);
+    }
+
+    private void ReturnFromCampusTransition()
+    {
+        // Campus has already reached full black; reveal the bedroom directly.
+        var tween = BeginFade(Colors.Black, 1);
+        _campus?.ContinuePeriodBell(this);
+        ReturnFromCampus();
+        Reveal(tween, CampusScreen.PeriodRevealSeconds);
     }
 
     private void ReturnFromCampus()

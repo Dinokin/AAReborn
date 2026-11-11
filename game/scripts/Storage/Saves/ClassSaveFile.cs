@@ -15,7 +15,7 @@ internal readonly record struct NativeStatusLayout(int ActionsStart, int Actions
 internal sealed record NativeMemberState(RosterMember Member, byte[] Mood, Dictionary<int, byte[]> Relationships,
     byte[] Status, NativeStatusLayout StatusLayout, Dictionary<int, byte[]> Opinions, byte[] Lovers);
 
-internal static class ClassSaveFile
+internal static partial class ClassSaveFile
 {
     private const int CurrentVersion = 101;
     private const int Seats = ClassSaves.SeatCount;

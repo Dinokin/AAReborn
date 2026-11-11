@@ -54,7 +54,8 @@ internal sealed partial class CampusSocialState
                 partners[index] = actor.Status.EncounterPartner(index) ?? partners[index];
         }
         return new IndividualRecord(values,
-            grades.Select(offset => RecordWord(saved, offset, -1)).ToArray(), partners, items,
+            grades.Select(offset => LiveActor(seat, member)?.Status.EncounterWord(offset) ??
+                RecordWord(saved, offset, -1)).ToArray(), partners, items,
             fields.Length >= 0x41d ? ReadRecordText(fields.Slice(0x21d, 0x200), inverted: true) : "");
     }
 

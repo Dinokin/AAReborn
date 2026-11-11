@@ -236,7 +236,6 @@ public partial class CampusScreen
         prompt.QueueFree();
         if (_gesturePose is { } pose)
             RestorePairedGesture(pose);
-        CueRequested?.Invoke(CampusCue.Confirm);
         var applyEffort = _applyEffort;
         _applyEffort = null;
         applyEffort?.Invoke(choice);

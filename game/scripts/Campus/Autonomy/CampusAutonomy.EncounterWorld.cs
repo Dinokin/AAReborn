@@ -12,6 +12,7 @@ internal sealed partial class CampusAutonomy
     internal Func<bool>? EncounterObservationAllowed { get; set; }
 
     internal event Action<CampusEncounterInterruption>? EncounterInterruptionRequested;
+    internal event Action<CampusSpecialRemoval>? SpecialNoticeRemovalRequested;
 
     internal void ObserveEncounter(CampusEncounterRequest request) => _observedEncounter = request;
 
@@ -175,6 +176,16 @@ internal sealed partial class CampusAutonomy
             return false;
         if (actor.Room != partner.Room || FlatDistance(actor.Pose.Origin, partner.Pose.Origin) > ConversationSpacing + .01f)
             return PrepareLeg(routine);
+        // 43D7F0 resolves an offscreen teacher dismissal before starting dialogue.
+        // Visible player cases use 43B7B0/415B50 after the interruption finishes.
+        if (SpecialNoticeRemovalRequested is not null && routine.Seat != _class.PlayerSeat &&
+            target != _class.PlayerSeat && other != _class.PlayerSeat &&
+            _social.CompleteTeacherDismissal(routine.Plan.Action, routine.Seat, target, other) is { } removal)
+        {
+            Finish(routine);
+            SpecialNoticeRemovalRequested.Invoke(removal);
+            return true;
+        }
         routine.Stage = Stage.PlayerPrompt;
         _actors.Move(routine.Seat, actor.Room, Face(actor.Pose, partner.Pose.Origin));
         _actors.SetMotion(routine.Seat, false, action: routine.Plan.Action, partner: target);
