@@ -29,6 +29,7 @@ internal sealed class CampusSocialRelation
     internal int TokenCount => _tokens.Count;
     internal bool Changed { get; private set; }
     internal bool Dominates(int axis) => _tiedAxes.Contains(axis);
+    internal int? LeadingAxis => _tiedAxes.Length == 0 ? null : _tiedAxes[0];
 
     internal void Apply(ReadOnlySpan<int> points, Func<int> draw, Action? loveToken = null)
     {

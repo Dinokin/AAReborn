@@ -1,6 +1,25 @@
 using System.Text;
 using Godot;
 
+// Openness fields are the line's limits; blink/voice playback supplies the current 0..9 values.
+internal readonly record struct CharacterFaceExpression(int Eyes, float EyeOpenness, int Mouth, float MouthOpenness, bool Tears)
+{
+    // The dialogue table stores maximum coordinates, not the current blink/voice values.
+    public int Brow { get; init; }
+    public float MouthMinimum { get; init; }
+    public int Gaze { get; init; }
+    public bool NarrowEyes { get; init; }
+    public float MouthWidthMaximum { get; init; } = 1.2f;
+    public float MouthWidthMinimum { get; init; } = 0.8f;
+    public float Blush { get; init; }
+    public float BlushLines { get; init; }
+    public int TearMode { get; init; }
+    public bool EyeHighlights { get; init; } = true;
+    internal int PreviousEyes { get; init; } = -1;
+    internal int PreviousMouth { get; init; } = -1;
+    internal int PreviousBrow { get; init; } = -1;
+}
+
 internal static class CharacterAppearanceMotion
 {
     internal const string BrowBone = "A00_J_mayumaba";
@@ -20,7 +39,8 @@ internal static class CharacterAppearanceMotion
     ];
 
     public static Dictionary<string, Transform3D> ApplyFace(IEnumerable<XxFrame> frames, byte[]? expression, byte[]? edit,
-        ReadOnlySpan<byte> card, out Dictionary<string, XxVertex[]> blink, out Transform3D? closedBrow)
+        ReadOnlySpan<byte> card, out Dictionary<string, XxVertex[]> blink, out Transform3D? closedBrow,
+        CharacterFaceExpression? state = null, float? eyeOpenness = null, float? mouthOpenness = null)
     {
         blink = new Dictionary<string, XxVertex[]>(StringComparer.Ordinal);
         closedBrow = null;
@@ -55,10 +75,12 @@ internal static class CharacterAppearanceMotion
             using var reader = Open(expression);
             if (reader is not null)
             {
-                ReadMorphs(reader, byName, card[0x65e], blink);
+                ReadMorphs(reader, byName, card[0x65e], blink, state, eyeOpenness, mouthOpenness);
                 if (byName.TryGetValue(BrowBone, out var frame) &&
                     ReadTracks(reader, new HashSet<string>(StringComparer.Ordinal) { BrowBone }).TryGetValue(BrowBone, out var track) &&
-                    track.TryGetValue(9, out var open))
+                    TrySampleTrack(track, state?.Eyes is >= 4 and <= 7
+                        ? Math.Min(state?.EyeOpenness ?? 9, CharacterFaceAnimation.OpennessCap)
+                        : CharacterFaceAnimation.Coordinate(eyeOpenness ?? 9, state?.EyeOpenness ?? 9), out var open))
                 {
                     // The face XA evaluates this brow track with the same openness as the eyelids.
                     var local = locals.GetValueOrDefault(BrowBone, frame.Transform);
@@ -85,6 +107,22 @@ internal static class CharacterAppearanceMotion
             locals[eye] = local;
         }
         return locals;
+    }
+
+    public static CharacterFaceAnimation? ReadFaceAnimation(IEnumerable<XxFrame> frames, byte[]? expression,
+        int browStyle, CharacterFaceExpression state)
+    {
+        if (expression is null)
+            return null;
+        using var reader = Open(expression);
+        if (reader is null)
+            return null;
+        var tracks = new List<CharacterFaceAnimation.MorphTrack>();
+        ReadMorphs(reader, [], browStyle, collect: tracks);
+        var brows = ReadTracks(reader, new(StringComparer.Ordinal) { BrowBone });
+        var positions = brows.TryGetValue(BrowBone, out var browTrack)
+            ? browTrack.ToDictionary(pair => pair.Key, pair => pair.Value.Position) : [];
+        return new CharacterFaceAnimation(frames, tracks, positions, browStyle, state);
     }
 
     public static Dictionary<string, Transform3D>? AdjustHair(IEnumerable<XxFrame> frames, byte[]? motion, byte length)
@@ -142,7 +180,8 @@ internal static class CharacterAppearanceMotion
     }
 
     private static void ReadMorphs(BinaryReader reader, Dictionary<string, XxFrame> frames, int browStyle,
-        Dictionary<string, XxVertex[]>? blink = null)
+        Dictionary<string, XxVertex[]>? blink = null, CharacterFaceExpression? state = null,
+        float? eyeOpenness = null, float? mouthOpenness = null, List<CharacterFaceAnimation.MorphTrack>? collect = null)
     {
         if (reader.ReadByte() == 0)
             return;
@@ -180,46 +219,122 @@ internal static class CharacterAppearanceMotion
                 references.TryAdd(frame, ReadName(reader));
             }
             int mode = reader.ReadInt32();
-            int time = mode switch { 3 or 4 => 9, 5 => 0, 6 => browStyle * 70 + 9, _ => -1 };
-            if (time < 0 || !references.TryGetValue(time, out var keyName) || !keys.TryGetValue(keyName, out var key) ||
+            int neutral = mode switch { 3 or 4 => 9, 5 => 0, 6 => browStyle * 70 + 9, _ => -1 };
+            if (collect is not null && mode is >= 3 and <= 6 && sets.TryGetValue(set, out var collectedIndices))
+            {
+                long cursor = reader.BaseStream.Position;
+                var samples = new SortedDictionary<int, CharacterFaceAnimation.MorphKey>();
+                foreach (var (index, name) in references)
+                {
+                    if (!keys.TryGetValue(name, out var sourceKey))
+                        continue;
+                    reader.BaseStream.Position = sourceKey.Offset;
+                    var positions = new Vector3[sourceKey.Count];
+                    var normals = new Vector3[sourceKey.Count];
+                    for (int k = 0; k < positions.Length; k++) positions[k] = ReadVector(reader);
+                    for (int k = 0; k < normals.Length; k++) normals[k] = ReadVector(reader);
+                    samples[index] = new(positions, normals);
+                }
+                collect.Add(new(mesh, collectedIndices.Mesh, collectedIndices.Morph, mode, samples));
+                reader.BaseStream.Position = cursor;
+            }
+            float eyes = CharacterFaceAnimation.Coordinate(eyeOpenness ?? 9, state?.EyeOpenness ?? 9);
+            float mouth = CharacterFaceAnimation.Coordinate(mouthOpenness ?? 0, state?.MouthOpenness ?? 9,
+                state?.MouthMinimum ?? 0);
+            float time = state is { } face ? mode switch
+            {
+                3 or 4 => face.Eyes * 10 + eyes,
+                5 => face.Mouth * 10 + mouth,
+                6 => browStyle * 70 + face.Brow * 10 + eyes,
+                _ => neutral,
+            } : mode switch { 3 or 4 => eyes, 5 => mouth, 6 => browStyle * 70 + eyes, _ => neutral };
+            if (neutral < 0 || !Interval(time, out var lower, out var upper, out float fraction) ||
                 !sets.TryGetValue(set, out var indices) || !frames.TryGetValue(mesh, out var target) || target.Surfaces.Length != 1)
                 continue;
 
             var surface = target.Surfaces[0];
             long end = reader.BaseStream.Position;
             if (blink is not null && (mode is 3 or 4) &&
-                references.TryGetValue(0, out var closedName) && keys.TryGetValue(closedName, out var closed))
+                (references.TryGetValue((state?.Eyes ?? 0) * 10, out var closedName) ||
+                    references.TryGetValue(0, out closedName)) && keys.TryGetValue(closedName, out var closed))
             {
                 if (!blink.TryGetValue(mesh, out var closedVertices))
                     blink[mesh] = closedVertices = (XxVertex[])surface.Vertices.Clone();
-                Apply(closedVertices, closed);
+                Apply(closedVertices, closed, closed, 0);
             }
             else if (blink is not null && blink.TryGetValue(mesh, out var vertices))
-                Apply(vertices, key);
-            Apply(surface.Vertices, key);
+                Apply(vertices, lower, upper, fraction);
+            Apply(surface.Vertices, lower, upper, fraction);
             reader.BaseStream.Position = end;
 
-            void Apply(XxVertex[] vertices, MorphKey selected)
+            bool Interval(float coordinate, out MorphKey first, out MorphKey last, out float blend)
+            {
+                first = last = default;
+                blend = 0;
+                int block = (int)MathF.Floor(coordinate / 10);
+                var points = references.Where(pair => pair.Key / 10 == block).OrderBy(pair => pair.Key).ToArray();
+                if (points.Length == 0)
+                {
+                    if (!references.TryGetValue(neutral, out var fallback) || !keys.TryGetValue(fallback, out first))
+                        return false;
+                    last = first;
+                    return true;
+                }
+                for (int k = 0; k < points.Length - 1; k++)
+                    if (coordinate >= points[k].Key && coordinate <= points[k + 1].Key &&
+                        keys.TryGetValue(points[k].Value, out first) && keys.TryGetValue(points[k + 1].Value, out last))
+                    {
+                        blend = (coordinate - points[k].Key) / (points[k + 1].Key - points[k].Key);
+                        return true;
+                    }
+                if (!keys.TryGetValue(points[coordinate <= points[0].Key ? 0 : points.Length - 1].Value, out first))
+                    return false;
+                last = first;
+                return true;
+            }
+
+            void Apply(XxVertex[] vertices, MorphKey first, MorphKey last, float blend)
             {
                 for (int j = 0; j < indices.Mesh.Length; j++)
                 {
                     int index = indices.Mesh[j];
                     int morph = indices.Morph[j];
-                    if (index >= vertices.Length || morph >= selected.Count)
+                    if (index >= vertices.Length || morph >= first.Count || morph >= last.Count)
                         continue;
                     var vertex = vertices[index];
-                    reader.BaseStream.Position = selected.Offset + morph * 12;
-                    var position = ReadVector(reader);
+                    var position = Vector(first, morph, false).Lerp(Vector(last, morph, false), blend);
                     var normal = vertex.Normal;
                     if (surface.MorphNormals)
-                    {
-                        reader.BaseStream.Position += (selected.Count - 1) * 12;
-                        normal = ReadVector(reader);
-                    }
+                        normal = Vector(first, morph, true).Lerp(Vector(last, morph, true), blend);
                     vertices[index] = vertex with { Position = position, Normal = normal };
                 }
             }
+
+            Vector3 Vector(MorphKey key, int index, bool normal)
+            {
+                reader.BaseStream.Position = key.Offset + (index + (normal ? key.Count : 0)) * 12;
+                return ReadVector(reader);
+            }
         }
+    }
+
+    private static bool TrySampleTrack(Dictionary<int, BoneKey> track, float time, out BoneKey result)
+    {
+        var keys = track.OrderBy(pair => pair.Key).ToArray();
+        result = default;
+        if (keys.Length == 0) return false;
+        if (time <= keys[0].Key) { result = keys[0].Value; return true; }
+        for (int i = 0; i < keys.Length - 1; i++)
+        {
+            if (time > keys[i + 1].Key) continue;
+            float blend = (time - keys[i].Key) / (keys[i + 1].Key - keys[i].Key);
+            result = new(keys[i].Value.Rotation.Slerp(keys[i + 1].Value.Rotation, blend),
+                keys[i].Value.Position.Lerp(keys[i + 1].Value.Position, blend),
+                keys[i].Value.Scale.Lerp(keys[i + 1].Value.Scale, blend));
+            return true;
+        }
+        result = keys[^1].Value;
+        return true;
     }
 
     private static Dictionary<string, Dictionary<int, BoneKey>> ReadTracks(BinaryReader reader, HashSet<string> names)

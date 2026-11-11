@@ -105,6 +105,8 @@ internal sealed class CampusRoomNavigation
             return [];
 
         var sources = NearestAnchors(start).Where(index => SegmentIsWalkable(start, _anchors[index].Pose.Origin)).ToArray();
+        IReadOnlyList<Vector3> shortest = [];
+        float shortestLength = float.PositiveInfinity;
         foreach (int destination in NearestAnchors(goal))
         {
             if (!SegmentIsWalkable(_anchors[destination].Pose.Origin, goal))
@@ -117,6 +119,7 @@ internal sealed class CampusRoomNavigation
 
                 var path = new List<Vector3>(route.Length + 1);
                 var previous = start;
+                float length = 0;
                 foreach (int index in route)
                 {
                     var next = _anchors[index].Pose.Origin;
@@ -125,17 +128,24 @@ internal sealed class CampusRoomNavigation
                     next.Y = height;
                     if (!SegmentIsWalkable(previous, next))
                         break;
+                    length += previous.DistanceTo(next);
+                    if (length >= shortestLength)
+                        break;
                     path.Add(next);
                     previous = next;
                 }
                 if (path.Count != route.Length)
                     continue;
+                length += previous.DistanceTo(goal);
+                if (length >= shortestLength)
+                    continue;
                 if (!previous.IsEqualApprox(goal))
                     path.Add(goal);
-                return path;
+                shortestLength = length;
+                shortest = path;
             }
         }
-        return [];
+        return shortest;
     }
 
     internal Vector3? DoorInterior(Transform3D door)

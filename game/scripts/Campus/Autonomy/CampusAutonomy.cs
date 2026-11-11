@@ -2,9 +2,7 @@ using Godot;
 
 internal sealed partial class CampusAutonomy
 {
-    private const float WalkSpeed = 89;
-    private const float RunSpeed = 134;
-    private const float ConversationSpacing = 25;
+    private const float ConversationSpacing = CampusMotion.ConversationDistance;
     private const double PlanningInterval = 0.25;
     private const double ConversationEndDelay = 1;
     private const int RouteRetries = 4;
@@ -38,6 +36,7 @@ internal sealed partial class CampusAutonomy
         internal readonly int Seat = seat;
         internal readonly NpcPlan Plan = plan;
         internal readonly bool Running = running;
+        internal float AnimationRate = 1;
         internal readonly Queue<Vector3> Points = [];
         internal int MotionAction = plan.Action;
         internal Stage Stage;
@@ -76,6 +75,7 @@ internal sealed partial class CampusAutonomy
     private double _clock;
     private double _nextPlan;
     private SchoolPeriod _period;
+    private float _movementScale = 1;
 
     internal CampusAutonomy(ClassData details, CampusPopulation actors, CampusRoomView rooms, CampusSocialState social,
         uint seed, Func<(int Room, Transform3D Pose)> playerLocation, Func<int, bool> playerArrived)
@@ -100,6 +100,32 @@ internal sealed partial class CampusAutonomy
 
     internal bool CanStartPlayerActivity(int partner) =>
         !_gatherings.Any(gathering => gathering.Includes(partner) || gathering.Includes(_class.PlayerSeat));
+
+    private Routine? ActiveConversation(int seat) => _routines.Values.FirstOrDefault(routine =>
+        routine.Stage == Stage.Acting && routine.Plan.TargetSeat is { } partner &&
+        (routine.Seat == seat || partner == seat));
+
+    internal bool HasConversationPartner(int seat) => ActiveConversation(seat) is not null;
+
+    internal bool CanStartPlayerConversation(int seat) => CanStartPlayerActivity(seat) && !HasConversationPartner(seat);
+
+    internal int? InterruptiblePartner(int seat, int room)
+    {
+        if (ActiveConversation(seat) is not { } routine || !CanStartPlayerActivity(seat) ||
+            CampusSocialState.IsEncounterConversation(routine.Plan.Action))
+            return null;
+
+        int partner = routine.Seat == seat ? routine.Plan.TargetSeat!.Value : routine.Seat;
+        return partner != _class.PlayerSeat && CanStartPlayerActivity(partner) &&
+            _actors.TryGetLocation(partner, out var location) && location.Room == room ? partner : null;
+    }
+
+    internal void CompleteInterruption(int seat, int partner)
+    {
+        if (ActiveConversation(seat) is { } routine &&
+            (routine.Seat == partner || routine.Plan.TargetSeat == partner))
+            Finish(routine);
+    }
 
     internal void ReleasePlayerPrompt(int seat)
     {
@@ -152,6 +178,8 @@ internal sealed partial class CampusAutonomy
 
     internal void Reset()
     {
+        ReleaseEncounter();
+        ReleaseDoorFollower();
         foreach (var gathering in _gatherings)
             RestoreHomeStudyParticipants(gathering);
         foreach (var routine in _routines.Values)
@@ -177,15 +205,20 @@ internal sealed partial class CampusAutonomy
         if (!SchoolSchedule.IsFreeTime(period) || delta <= 0)
             return;
         _period = period;
+        _movementScale = movementScale;
         _clock += delta;
+        foreach (int observer in _actors.Seats)
+            _encounterObservationTime[observer] = Math.Min(10, _encounterObservationTime.GetValueOrDefault(observer) + delta);
         foreach (var routine in _routines.Values.ToArray())
-            UpdateRoutine(routine, (float)delta * movementScale);
+            if (_routines.GetValueOrDefault(routine.Seat) == routine)
+                UpdateRoutine(routine, (float)delta * movementScale);
         CompleteGatherings();
         if (_clock < _nextPlan)
             return;
         _nextPlan = _clock + PlanningInterval;
 
         var busy = new HashSet<int>(_routines.Keys);
+        busy.UnionWith(_encounterParticipants);
         foreach (var routine in _routines.Values)
             if (!routine.FollowingPlayer && routine.Plan.TargetSeat is { } target)
                 busy.Add(target);
@@ -207,10 +240,20 @@ internal sealed partial class CampusAutonomy
         }
         foreach (int seat in order)
         {
+            // An unoccupied wanderer can notice a pair without first finishing
+            // its walk (553220 excludes paired state 7, not locomotion).
+            if (_routines.TryGetValue(seat, out var wandering) && wandering.Plan.Action == -1 &&
+                !wandering.Plan.TargetSeat.HasValue &&
+                wandering.Stage is Stage.Door or Stage.Entry or Stage.Local && PlanEncounterObservation(seat, busy))
+                continue;
             if (busy.Contains(seat) || _clock < _ready.GetValueOrDefault(seat) ||
                 !_actors.TryGetLocation(seat, out var location))
                 continue;
-            if (!StartMeeting(seat) && Plan(seat, location.Room, period, subjects, busy))
+            if (PlanEncounterObservation(seat, busy))
+                continue;
+            if (StartMeeting(seat))
+                busy.Add(seat);
+            else if (Plan(seat, location.Room, period, subjects, busy))
                 break;
         }
     }
@@ -249,7 +292,7 @@ internal sealed partial class CampusAutonomy
                     _ready[seat] = _clock + IdleDelay();
                 return false;
             }
-            var routine = new Routine(seat, plan, ShouldRun(seat, room, plan.Action));
+            var routine = new Routine(seat, plan, ShouldRun(seat, room, plan));
             if (PrepareLeg(routine))
             {
                 _routines.Add(seat, routine);
@@ -376,7 +419,8 @@ internal sealed partial class CampusAutonomy
                 else
                 {
                     routine.MotionAction = -1;
-                    _actors.SetMotion(seat, true, routine.Running);
+                    _actors.SetMotion(seat, true, routine.Running,
+                        animationRate: routine.AnimationRate * _movementScale);
                 }
             }
             _gatherings.Remove(gathering);
@@ -456,6 +500,7 @@ internal sealed partial class CampusAutonomy
         if (!_actors.TryGetLocation(routine.Seat, out var location))
             return false;
         var plan = routine.Plan;
+        routine.AnimationRate = AnimationRate(routine);
         int destination = plan.Room;
         Vector3 targetPoint = default;
         if (plan.TargetSeat is { } target)
@@ -518,7 +563,7 @@ internal sealed partial class CampusAutonomy
         for (int index = 0; index < anchors.Count; index++)
         {
             var goal = anchors[(first + index) % anchors.Count].Origin;
-            if (FlatDistance(start, goal) < ConversationSpacing)
+            if (FlatDistance(start, goal) < 25)
                 continue;
             var path = _rooms.PathInRoom(location.Room, start, goal);
             if (Queue(routine, Stage.Local, path))
@@ -535,7 +580,7 @@ internal sealed partial class CampusAutonomy
         foreach (var point in points)
             routine.Points.Enqueue(point);
         _actors.SetMotion(routine.Seat, true, routine.Running, routine.MotionAction,
-            routine.Gathering?.Partner(routine.Seat) ?? -1);
+            routine.Gathering?.Partner(routine.Seat) ?? -1, animationRate: routine.AnimationRate * _movementScale);
         return true;
     }
 
@@ -575,12 +620,12 @@ internal sealed partial class CampusAutonomy
             EndMovement(routine);
             return;
         }
-        float speed = routine.Running ? RunSpeed : WalkSpeed;
+        float speed = CampusMotion.MovementSpeed(_class.Roster[routine.Seat], routine.Running, routine.AnimationRate);
         if (routine.FollowingPlayer)
         {
             var player = _playerLocation();
             if (player.Room == location.Room && FlatDistance(location.Pose.Origin, player.Pose.Origin) > 13)
-                speed = 2 * WalkSpeed;
+                speed = 2 * CampusMotion.MovementSpeed(_class.Roster[routine.Seat], false, routine.AnimationRate);
         }
         if (Move(routine, location.Room, location.Pose, delta * speed))
             return;
@@ -662,25 +707,28 @@ internal sealed partial class CampusAutonomy
 
     private bool BeginActivity(Routine routine)
     {
+        if (routine.Plan.Action is 66 or 67)
+            return BeginEncounterInterruption(routine);
         var plan = routine.Plan;
         if (!_actors.TryGetLocation(routine.Seat, out var actor))
             return false;
         if (plan.TargetSeat is { } target)
         {
+            if (HasConversationPartner(routine.Seat) || HasConversationPartner(target))
+                return false;
             if (!TryTargetLocation(target, out var partner))
                 return false;
+            // 559330 recomputes distance against the target's current pose before the transition.
+            if (actor.Room != partner.Room || actor.Pose.Origin.DistanceTo(partner.Pose.Origin) > ConversationSpacing + 0.01f)
+                return PrepareLeg(routine);
             if (target == _class.PlayerSeat)
             {
-                if (actor.Room != partner.Room || FlatDistance(actor.Pose.Origin, partner.Pose.Origin) > ConversationSpacing + 5)
-                    return PrepareLeg(routine);
                 if (PlayerPrompt?.Invoke(routine.Seat, plan) != true)
                     return false;
                 routine.Stage = Stage.PlayerPrompt;
                 _actors.SetMotion(routine.Seat, false, action: plan.Action, partner: target);
                 return true;
             }
-            if (actor.Room != partner.Room)
-                return false;
             CampusSocialOutcome? outcome;
             if (CampusSocialState.IsEncounterConversation(plan.Action))
             {
@@ -786,8 +834,15 @@ internal sealed partial class CampusAutonomy
         }
     }
 
-    private bool ShouldRun(int seat, int room, int action)
+    private bool ShouldRun(int seat, int room, NpcPlan plan)
     {
+        int action = plan.Action;
+        if (plan.Room is 43 or 44 && !plan.TargetSeat.HasValue)
+            return false;
+        if (action == 48)
+            return _rooms.GetRoute(room, plan.Room).Count > 2;
+        if (action is 81 or 82)
+            return false;
         if (action >= 0)
             return true;
         if (seat == ClassSaves.SeatCount - 1)
@@ -804,6 +859,29 @@ internal sealed partial class CampusAutonomy
             7 or 8 => roll > 40 - offset,
             _ => false,
         };
+    }
+
+    private float AnimationRate(Routine routine)
+    {
+        // 56C6A0 supplies the same scalar to locomotion and 5589D0 animation advancement.
+        float teacher = routine.Seat == ClassSaves.SeatCount - 1 ? 1.5f : 1;
+        float trait = _social.HasTrait(routine.Seat, 38) ? 3 : 1;
+        float bonus = routine.Plan.TargetSeat is { } partner &&
+            (_social.RelationshipLevel(routine.Seat, partner, 0) == 0 ||
+             _social.RelationshipLevel(routine.Seat, partner, 1) == 0) ? 0.2f : 0;
+        if (routine.Plan.Action is 81 or 82)
+            return (bonus + 0.7f) * teacher;
+        if (routine.Plan.Action == 48 && _actors.TryGetLocation(routine.Seat, out var location))
+        {
+            int count = _rooms.GetRoute(location.Room, routine.Plan.Room).Count;
+            return (bonus + (count > 2 ? 1.8f : count == 2 ? 1.3f : count == 1 ? 1.4f : 1)) * teacher * trait;
+        }
+        if (routine.Plan.Action != -1)
+            return (bonus + 1) * teacher * trait;
+        _ = Draw(); // 56C8CE consumes a draw even though its result is overwritten.
+        int mood = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? 6 : _social.Mood(routine.Seat);
+        float[] moodSpeed = [1.3f, 0.7f, 1.2f, 1.5f, 0.6f, 0.8f, 1, 1.1f, 0.9f];
+        return (bonus + ((uint)mood < moodSpeed.Length ? moodSpeed[mood] : 1)) * teacher * trait;
     }
 
     private static float FlatDistance(Vector3 from, Vector3 to) =>

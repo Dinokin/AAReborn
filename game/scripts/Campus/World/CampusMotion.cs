@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using System.Text;
 using Godot;
 
@@ -25,6 +26,11 @@ internal enum CampusGesture
 
 internal static class CampusMotion
 {
+    // 558C80 initializes the dynamic approach mover to ten model units.
+    internal const float ConversationDistance = 10;
+    // 5565C0/556CD0: delta(ms) * (1/17) * 90 * 0.003 * gait table * actor rate.
+    private const float TranslationPerSecond = 1000f * 0.05882353f * 90f * 0.003f;
+    private static readonly Dictionary<(int Gender, int Personality, int Height, bool Running), float> MovementSpeeds = [];
     private const int DefaultStanding = 59;
     private const int WalkBase = 1;
     private const int RunBase = 6;
@@ -139,6 +145,46 @@ internal static class CampusMotion
     }
 
     internal static int PersonalityMotionGroup(int personality) => ReadPersonalityMotion(personality)?.Group ?? 0;
+
+    internal static float MovementSpeed(RosterMember member, bool running, float rate = 1)
+    {
+        var card = member.NativeCard!;
+        var fields = card.AsSpan(RosterCard.PreviewLength(card));
+        int height = fields[member.Gender == 0 ? 0x429 : 0x42a];
+        var key = (member.Gender, member.Personality, height, running);
+        if (!MovementSpeeds.TryGetValue(key, out float speed))
+        {
+            var (_, gait) = ReadPersonalityMotion(member.Personality, member.Gender != 0, height);
+            int row = (running ? RunBase : WalkBase) + gait - 1;
+            if (member.Gender == 0 && row is >= 5 and <= 7)
+                row -= 2;
+            // 56C460 loads female then male tables; 56CAA0 selects the height column after the ID.
+            string name = member.Gender == 0 ? "jg2_00_00_01.lst" : "jg2_00_00_00.lst";
+            var data = Assets.Instance.ReadMember("jg2p00_00_00", name)
+                ?? throw new InvalidDataException($"Missing campus movement table '{name}'.");
+            var rows = Encoding.ASCII.GetString(data).Split('\n');
+            float coefficient = 1;
+            if ((uint)row < rows.Length)
+            {
+                var columns = rows[row].TrimEnd('\r', '\0').Split('\t');
+                if (height + 1 < columns.Length && float.TryParse(columns[height + 1],
+                    NumberStyles.Float, CultureInfo.InvariantCulture, out float value))
+                    coefficient = value;
+            }
+            MovementSpeeds[key] = speed = TranslationPerSecond * coefficient;
+        }
+        return speed * rate;
+    }
+
+    internal static float PlayerAnimationRate(RosterMember member)
+    {
+        var fields = member.NativeCard!.AsSpan(RosterCard.PreviewLength(member.NativeCard));
+        // 56C6A0: strength rank and Rainbow; the PC bypasses teacher/mood scaling.
+        float rate = (1 + fields[0x691] * 0.2f) * (fields[0x6c8] != 0 ? 3 : 1);
+        if (CampusSocialRules.AdditionalFlag("pc_speed_enabled"))
+            rate *= GameSettings.Instance.GetValue("additional", "pc_speed").AsSingle();
+        return rate;
+    }
 
     private static (int Standing, int GaitOffset) ReadPersonalityMotion(int personality, bool female, int height)
     {

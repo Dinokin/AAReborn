@@ -24,7 +24,7 @@ internal sealed partial class CampusConversation
         var question = _dialogue.Opening(_action, _partner, _details.PlayerSeat, _subject);
         _preview.Display(RosterCard.PreviewMember(_details.Roster[_partner]),
             conversationClip: question.Length > 0 ? PresentationClip(question[0].Clip) : -1);
-        BeginLines(Phase.IncomingQuestion, _partner, question);
+        BeginLines(Phase.IncomingQuestion, question);
         return true;
     }
 
@@ -38,6 +38,9 @@ internal sealed partial class CampusConversation
 
         _voice.Stop();
         _phase = Phase.IncomingChoice;
+        // 458210 -> 4582D1, category1 slot5 when the NPC finishes its question.
+        if (Assets.Instance.Sound("dse_00_05.wav") is { } cue)
+            PlayEffect(cue);
         _incomingElapsed = 0;
         bool deaf = _social.HasTrait(_details.PlayerSeat, 34);
         _defaultIncomingAnswer = deaf ? 2 : 0;
@@ -54,6 +57,15 @@ internal sealed partial class CampusConversation
 
     private void AddIncomingChoice(string name, int response, int artGroup, int artIndex, Rect2 bounds)
     {
+        AddDialogueChoice(_incomingChoices!, name, artGroup, artIndex, bounds).Pressed += () =>
+        {
+            if (_phase == Phase.IncomingChoice)
+                _pendingIncomingAnswer ??= response;
+        };
+    }
+
+    private static TextureButton AddDialogueChoice(Control parent, string name, int artGroup, int artIndex, Rect2 bounds)
+    {
         var normal = Assets.Instance.Texture(FormattableString.Invariant($"sp_05_{artGroup:D2}_{artIndex:D2}.tga"));
         var highlight = Assets.Instance.Texture(FormattableString.Invariant($"sp_05_{artGroup:D2}_{artIndex + 1:D2}.tga"));
         var button = new TextureButton
@@ -68,18 +80,14 @@ internal sealed partial class CampusConversation
             Position = bounds.Position,
             Size = bounds.Size,
         };
-        _incomingChoices!.AddChild(button);
+        parent.AddChild(button);
         if (normal is null)
         {
             var label = AddLabel(button, "Text", new(Vector2.Zero, bounds.Size), 25);
             label.Text = name;
             label.HorizontalAlignment = HorizontalAlignment.Center;
         }
-        button.Pressed += () =>
-        {
-            if (_phase == Phase.IncomingChoice)
-                _pendingIncomingAnswer ??= response;
-        };
+        return button;
     }
 
     private bool TickIncoming(double delta)
@@ -135,6 +143,6 @@ internal sealed partial class CampusConversation
             Closed?.Invoke();
             return;
         }
-        BeginLines(Phase.IncomingReply, _partner, _dialogue.IncomingReply(_action, _partner, _subject, response));
+        BeginLines(Phase.IncomingReply, _dialogue.IncomingReply(_action, _partner, _subject, response));
     }
 }

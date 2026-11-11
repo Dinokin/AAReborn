@@ -11,7 +11,7 @@ const float OUTLINE_WIDTH_SCALE = 1.6;
 void vertex() {
 	vec4 p = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
 	vec4 n = MODELVIEW_MATRIX * vec4(NORMAL, 0.0);
-#ifdef WARDROBE_NATIVE_TORSO_OUTLINE
+#ifdef CHARACTER_NATIVE_TORSO_OUTLINE
 	// Native VS3 EdgeZ_B applies both limits, even when the authored rate is zero.
 	// Undo the model reader's 0.5 rate multiplier for this pass.
 	float width = min(max(abs(p.z) * (edge_rate * 2.0), edge_limits.x), edge_limits.y);

@@ -70,7 +70,9 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
             int minimumSurfaceBytes = _format switch { 1 => 28, 5 => 212, 6 => 240, 7 => 480, _ => 501 };
             int surfaceCount = ReadCount("surfaces", minimumSurfaceBytes);
             Skip(24); // Bounds.
-            bool toon = Take(_format >= 7 ? 64 : 16)[4] == 1;
+            var meshFlags = Take(_format >= 7 ? 64 : 16);
+            bool toon = meshFlags[4] == 1;
+            bool shadowReceiver = (meshFlags[9] & 4) != 0;
             if (_format >= 6)
                 SkipName();
 
@@ -96,13 +98,13 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
             }
 
             if (childCount == 0)
-                return new XxFrame(name, transform, surfaces, bones, []) { Toon = toon };
+                return new XxFrame(name, transform, surfaces, bones, []) { Toon = toon, ShadowReceiver = shadowReceiver };
 
             // Grow as frames are consumed so nested counts cannot repeatedly reserve the same input bytes.
             var children = new List<XxFrame>();
             for (int i = 0; i < childCount; i++)
                 children.Add(ReadFrame(depth + 1));
-            return new XxFrame(name, transform, surfaces, bones, children.ToArray()) { Toon = toon };
+            return new XxFrame(name, transform, surfaces, bones, children.ToArray()) { Toon = toon, ShadowReceiver = shadowReceiver };
         }
 
         private XxSurface ReadSurface(int extraUvCount)
@@ -172,6 +174,10 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                 Outline = outline,
                 Gloss = (flags[10] & 1) != 0,
                 SphericalGloss = sphericalGloss,
+                ShadowReceiver = surfaceData.Length >= 284 && surfaceData[280] != 0,
+                ShadowColor = surfaceData.Length >= 284 ? new Color(Scalar(surfaceData, 256), Scalar(surfaceData, 260),
+                    Scalar(surfaceData, 264), Scalar(surfaceData, 268)) : Colors.Transparent,
+                ShadowFacing = surfaceData.Length >= 284 ? Scalar(surfaceData, 272) : 0,
             };
         }
 
@@ -283,6 +289,7 @@ internal sealed record XxFrame(string Name, Transform3D Transform, XxSurface[] S
     XxFrame[] Children)
 {
     public bool Toon { get; init; }
+    public bool ShadowReceiver { get; init; }
 }
 
 internal sealed record XxSurface(int MaterialIndex, int[] Indices, XxVertex[] Vertices, byte Flags)
@@ -293,6 +300,9 @@ internal sealed record XxSurface(int MaterialIndex, int[] Indices, XxVertex[] Ve
     public XxOutline? Outline { get; init; }
     public bool Gloss { get; init; }
     public XxHairGloss? SphericalGloss { get; init; }
+    public bool ShadowReceiver { get; init; }
+    public Color ShadowColor { get; init; }
+    public float ShadowFacing { get; init; }
 }
 
 internal readonly record struct XxVertex(Vector3 Position, Vector3 Normal, Vector2 Uv, Vector3 Weights,

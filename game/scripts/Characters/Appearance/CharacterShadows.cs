@@ -1,15 +1,65 @@
 using Godot;
 
-internal sealed class WardrobeContactShadows
+internal sealed partial class CharacterShadows : Node
 {
+    private static readonly Vector3 LightDirection = new(0, 0.34202006f, 0.93969256f);
     private const uint CasterLayer = 1u << 19;
     private const float ProjectionWidth = 40;
-    private const string PreviewShader = "res://game/shaders/character_preview.gdshader";
+    private const string CharacterShader = "res://game/shaders/character_toon.gdshader";
     private enum CasterRegion { Other, Torso, Head }
     private static ImageTexture3D? _jitter;
-    private readonly Dictionary<MeshInstance3D, MeshInstance3D> _animatedCasters = [];
+    private readonly Dictionary<MeshInstance3D, MeshInstance3D> _casters = [];
+    private Camera3D? _lightCamera;
+    private Vector3 _shadowDirection = LightDirection;
+    private readonly List<ShaderMaterial> _receivers = [];
 
-    internal static WardrobeContactShadows? Attach(Node3D model, Camera3D viewCamera, Vector3 lightDirection, bool shadowsEnabled)
+    internal static DirectionalLight3D CreateLight() => new()
+    {
+        Name = "CharacterKeyLight",
+        ShadowEnabled = GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true,
+        DirectionalShadowMode = DirectionalLight3D.ShadowMode.Orthogonal,
+        DirectionalShadowMaxDistance = 100,
+        ShadowBias = 0.03f,
+        ShadowNormalBias = 0.08f,
+        Position = LightDirection * 30,
+        RotationDegrees = new(-20, 0, 0),
+    };
+
+    public override void _Ready()
+    {
+        SetProcess(false);
+        // Views may add their camera after the model. Initialize once the view has finished assembling.
+        Callable.From(Initialize).CallDeferred();
+    }
+
+    private void Initialize()
+    {
+        if (!GodotObject.IsInstanceValid(this) || !IsInsideTree() ||
+            GetParent() is not Node3D model || GetViewport().GetCamera3D() is not { } camera)
+            return;
+        var direction = CharacterLighting.ForModel(model)?.ShadowDirection ?? LightDirection;
+        Attach(model, camera, direction,
+            GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true);
+        SetProcess(_casters.Count > 0);
+    }
+
+    public override void _Process(double delta)
+    {
+        if (GetParent() is not Node3D { } model || !model.IsVisibleInTree())
+            return;
+        var direction = CharacterLighting.ForModel(model)?.ShadowDirection ?? LightDirection;
+        if (!direction.IsEqualApprox(_shadowDirection))
+            UpdateProjection(direction);
+        foreach (var (source, caster) in _casters)
+        {
+            if (caster.Mesh != source.Mesh)
+                caster.Mesh = source.Mesh;
+            for (int shape = 0; shape < source.GetBlendShapeCount(); shape++)
+                caster.SetBlendShapeValue(shape, source.GetBlendShapeValue(shape));
+        }
+    }
+
+    private void Attach(Node3D model, Camera3D viewCamera, Vector3 lightDirection, bool shadowsEnabled)
     {
         var meshes = model.GetChildren().OfType<MeshInstance3D>().ToArray();
         var receivers = new List<(ShaderMaterial Material, Texture2D Joints)>();
@@ -29,7 +79,7 @@ internal sealed class WardrobeContactShadows
                 if (outline is not null)
                 {
                     var depthOutline = (ShaderMaterial)outline.Duplicate();
-                    depthOutline.Shader = GD.Load<Shader>("res://game/shaders/wardrobe_torso_outline.gdshader");
+                    depthOutline.Shader = GD.Load<Shader>("res://game/shaders/character_torso_outline.gdshader");
                     material.NextPass = depthOutline;
                 }
                 mesh.SetSurfaceOverrideMaterial(surface, material);
@@ -41,11 +91,11 @@ internal sealed class WardrobeContactShadows
             }
         }
         if (receivers.Count == 0)
-            return null;
+            return;
 
         _jitter ??= CreateJitter();
         if (_jitter is null)
-            return null;
+            return;
 
         var map = new SubViewport
         {
@@ -70,13 +120,11 @@ internal sealed class WardrobeContactShadows
             },
         };
         map.AddChild(lightCamera);
-        var target = new Vector3(0, 15, 0);
-        lightCamera.LookAtFromPosition(target + lightDirection * (ProjectionWidth / 2 + lightCamera.Near),
-            target, Vector3.Up);
+        _lightCamera = lightCamera;
+        UpdateProjection(lightDirection);
         viewCamera.CullMask &= ~CasterLayer;
 
-        var shadows = new WardrobeContactShadows();
-        var depthShader = GD.Load<Shader>("res://game/shaders/wardrobe_shadow_depth.gdshader");
+        var depthShader = GD.Load<Shader>("res://game/shaders/character_shadow_depth.gdshader");
         var skipSurface = new ShaderMaterial { Shader = depthShader };
         skipSurface.SetShaderParameter("skip_surface", true);
         var depthMaterials = new Dictionary<(ShaderMaterial Material, CasterRegion Region), ShaderMaterial>();
@@ -122,31 +170,40 @@ internal sealed class WardrobeContactShadows
                 }
                 caster.SetSurfaceOverrideMaterial(surface, depth);
             }
-            if (source.GetBlendShapeCount() > 0)
-                shadows._animatedCasters.Add(source, caster);
+            _casters.Add(source, caster);
         }
 
         foreach (var (material, joints) in receivers)
         {
-            material.SetShaderParameter("use_wardrobe_contact_shadow", true);
-            material.SetShaderParameter("wardrobe_shadow_map", map.GetTexture());
-            material.SetShaderParameter("wardrobe_shadow_jitter", _jitter);
-            material.SetShaderParameter("wardrobe_shadow_joints", joints);
-            material.SetShaderParameter("wardrobe_shadow_direction", lightDirection);
-            material.SetShaderParameter("wardrobe_shadow_up", lightCamera.GlobalBasis.Y);
+            _receivers.Add(material);
+            material.SetShaderParameter("use_character_contact_shadow", true);
+            material.SetShaderParameter("character_shadow_map", map.GetTexture());
+            material.SetShaderParameter("character_shadow_jitter", _jitter);
+            material.SetShaderParameter("character_shadow_joints", joints);
+            material.SetShaderParameter("character_shadow_direction", lightDirection);
+            material.SetShaderParameter("character_shadow_up", lightCamera.GlobalBasis.Y);
+            material.SetShaderParameter("character_shadow_right", lightCamera.GlobalBasis.X);
         }
-        return shadows;
     }
 
-    internal void Blink(MeshInstance3D source, float closure)
+    private void UpdateProjection(Vector3 direction)
     {
-        if (_animatedCasters.TryGetValue(source, out var caster))
-            caster.SetBlendShapeValue(0, closure);
+        _shadowDirection = direction;
+        if (_lightCamera is null || direction.LengthSquared() < 0.5f)
+            return;
+        var target = new Vector3(0, 15, 0);
+        _lightCamera.LookAtFromPosition(target + direction * (ProjectionWidth / 2 + _lightCamera.Near), target, Vector3.Up);
+        foreach (var material in _receivers)
+        {
+            material.SetShaderParameter("character_shadow_direction", direction);
+            material.SetShaderParameter("character_shadow_up", _lightCamera.GlobalBasis.Y);
+            material.SetShaderParameter("character_shadow_right", _lightCamera.GlobalBasis.X);
+        }
     }
 
     private static ShaderMaterial? ToonMaterial(MeshInstance3D mesh, int surface) =>
         mesh.GetActiveMaterial(surface) is ShaderMaterial material &&
-        material.Shader.ResourcePath == PreviewShader ? material : null;
+        material.Shader.ResourcePath == CharacterShader ? material : null;
 
     private static bool IsTorsoSkin(ShaderMaterial material) =>
         material.ResourceName.EndsWith("_M_body_00", StringComparison.Ordinal);
@@ -203,7 +260,7 @@ internal sealed class WardrobeContactShadows
             return result;
 
         result.Dispose();
-        GD.PushWarning($"Could not create AA2 wardrobe shadow filter ({error}).");
+        GD.PushWarning($"Could not create the character shadow filter ({error}).");
         return null;
 
         float Next()

@@ -3,7 +3,12 @@ using Godot;
 internal sealed partial class CampusConversation : Control
 {
     private const int InvitationsCategory = 4;
-    private enum Phase { Greeting, Choices, Opening, Reply, IncomingQuestion, IncomingChoice, IncomingReply, DateGreeting, DateResult }
+    private enum Phase
+    {
+        Greeting, Choices, Reply, IncomingQuestion, IncomingChoice, IncomingReply, DateGreeting, DateResult,
+        InterruptionChoice, InterruptionReply,
+        EncounterInterruptionChoice, EncounterInterruptionReply,
+    }
     private static readonly string[] Categories =
         ["Reassurance", "Suggestions", "Talk about someone", "Chat", "Invitations", "Conflict", "Romance", "Affection", "Commands"];
     // AA2Play 0x4668e0 registers these submenu rows and their artwork.
@@ -50,7 +55,6 @@ internal sealed partial class CampusConversation : Control
     private Phase _phase;
     private CampusConversationLine[] _lines = [];
     private int _lineIndex;
-    private int _lineSeat;
     private double _remaining;
     private int _partner;
     private int _category = -1;
@@ -61,15 +65,18 @@ internal sealed partial class CampusConversation : Control
     private CampusSocialOutcome? _outcome;
 
     internal event Action? Closed;
+    internal event Action<CampusSocialOutcome>? ActionResolved;
     internal event Action<CampusCue>? CueRequested;
     internal event Action? DateReturned;
     internal CampusSocialOutcome? Outcome => _outcome;
     internal int PartnerSeat => _partner;
+    internal int ActiveAction => _action;
     internal int Room { get; init; }
     internal int RoomOccupants { get; init; } = 2;
     internal SchoolPeriod Period { get; init; }
     internal bool IsPromisedDate { get; init; }
     internal bool? FightWon { get; init; }
+    internal CampusSocialOutcome? InitialReply { get; init; }
     internal bool CompletedDate { get; private set; }
     internal Func<int, bool>? CanMeetInRoom { get; init; }
 
@@ -91,8 +98,12 @@ internal sealed partial class CampusConversation : Control
             MouseFilter = MouseFilterEnum.Ignore });
         AddChild(new ColorRect { Position = new(0, 624), Size = new(1280, 96), Color = Colors.Black,
             MouseFilter = MouseFilterEnum.Ignore });
+        // 449B70: whole-model L03, or L04 only at native school period 8.
+        _preview.LightingProfile = Period == SchoolPeriod.Evening ? 4 : 3;
         AddChild(_preview);
         _preview.Size = new(1280, 720);
+        if (_interruptedPartner.HasValue)
+            AddInterruptionPreview();
         AddArt(this, "CaptionBand", "sp_06_01_02.tga", new(0, 624, 1280, 96));
         AddArt(this, "SpeakerPlate", "sp_06_01_01.tga", new(0, 592, 320, 32));
         var weekday = AddArt(this, "Weekday", $"sp_06_02_{(int)_details.Weekday:00}.tga", new(0, 0, 32, 32));
@@ -119,31 +130,42 @@ internal sealed partial class CampusConversation : Control
             selected.Hide();
             button.Pressed += () => ShowActions(category);
         }
-        if (StartIncoming())
+        if (StartEncounterInterruption() || StartInterruption() || StartIncoming())
             return;
+        if (InitialReply is { } resolved)
+        {
+            _outcome = resolved;
+            _action = resolved.Action;
+            var lines = resolved is { Action: 102, Response: 0 } ? _dialogue.SpecialDoorRefusal(_partner)
+                : _dialogue.Reply(resolved.Action, _partner, _details.PlayerSeat, null, resolved.Response,
+                    score: resolved.Score);
+            _preview.Display(RosterCard.PreviewMember(_details.Roster[_partner]), conversationClip: lines.FirstOrDefault().Clip);
+            BeginLines(Phase.Reply, lines);
+            return;
+        }
         if (FightWon is { } won)
         {
             var lines = _dialogue.FightResult(_partner, won);
             _preview.Display(RosterCard.PreviewMember(_details.Roster[_partner]), conversationClip: lines.FirstOrDefault().Clip);
-            BeginLines(Phase.Reply, _partner, lines);
+            BeginLines(Phase.Reply, lines);
             return;
         }
         if (IsPromisedDate)
         {
             var lines = _dialogue.DateGreeting(_partner, initiatedGreeting: false);
             _preview.Display(RosterCard.PreviewMember(_details.Roster[_partner]), conversationClip: lines.FirstOrDefault().Clip);
-            BeginLines(Phase.DateGreeting, _partner, lines);
+            BeginLines(Phase.DateGreeting, lines);
             return;
         }
         var greeting = _dialogue.Greeting(_partner);
         _preview.Display(RosterCard.PreviewMember(_details.Roster[_partner]),
             conversationClip: greeting.FirstOrDefault().Clip);
-        BeginLines(Phase.Greeting, _partner, greeting);
+        BeginLines(Phase.Greeting, greeting);
     }
 
     public override void _Process(double delta)
     {
-        if (TickIncoming(delta) || _phase == Phase.Choices || _remaining <= 0)
+        if (TickEncounterInterruption(delta) || TickInterruption(delta) || TickIncoming(delta) || _phase == Phase.Choices || _remaining <= 0)
             return;
         _remaining -= delta;
         if (_remaining > 0)
@@ -154,6 +176,8 @@ internal sealed partial class CampusConversation : Control
 
     public override void _Input(InputEvent input)
     {
+        if (_encounterInterruption is not null)
+            return;
         if (_meetingMap is not null || !IsVisibleInTree() ||
             (!input.IsActionPressed("ui_cancel") && !input.IsActionPressed("menu_back")))
             return;
@@ -171,7 +195,7 @@ internal sealed partial class CampusConversation : Control
             return;
         if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
         {
-            if (_phase is not (Phase.Choices or Phase.IncomingChoice or Phase.DateResult))
+            if (_phase is not (Phase.Choices or Phase.IncomingChoice or Phase.DateResult or Phase.InterruptionChoice or Phase.EncounterInterruptionChoice))
                 AdvanceLine();
             else if (_category >= 0)
             {
@@ -301,7 +325,17 @@ internal sealed partial class CampusConversation : Control
         _action = action;
         _subject = subject;
         CueRequested?.Invoke(CampusCue.Confirm);
-        BeginLines(Phase.Opening, _details.PlayerSeat, _dialogue.Opening(action, _details.PlayerSeat, _partner, subject));
+        CampusConversationLine[]? reply = null;
+        _outcome = ResolvePlayerAction(resolved =>
+            reply = _dialogue.Reply(action, _partner, _details.PlayerSeat, subject, resolved.Response, score: resolved.Score));
+        if (_outcome is { } result)
+        {
+            ActionResolved?.Invoke(result);
+            ShowChance(result.Score);
+        }
+        BeginLines(Phase.Reply, reply ??
+            _dialogue.Reply(action, _partner, _details.PlayerSeat, subject, _outcome?.Response ?? 0,
+                score: _outcome?.Score ?? 0));
     }
 
     private void AdvanceLine()
@@ -319,19 +353,15 @@ internal sealed partial class CampusConversation : Control
                 _categories.Show();
                 _actions.Show();
                 break;
-            case Phase.Opening:
-                CampusConversationLine[]? reply = null;
-                _outcome = ResolvePlayerAction(resolved =>
-                    reply = _dialogue.Reply(_action, _partner, _details.PlayerSeat, _subject, resolved.Response, score: resolved.Score));
-                if (_outcome is { } result)
-                    ShowChance(result.Score);
-                BeginLines(Phase.Reply, _partner, reply ??
-                    _dialogue.Reply(_action, _partner, _details.PlayerSeat, _subject, _outcome?.Response ?? 0,
-                        score: _outcome?.Score ?? 0));
-                break;
             case Phase.IncomingQuestion:
             case Phase.IncomingReply:
                 AdvanceIncoming();
+                break;
+            case Phase.InterruptionReply:
+                AdvanceInterruption();
+                break;
+            case Phase.EncounterInterruptionReply:
+                AdvanceEncounterInterruption();
                 break;
             case Phase.DateGreeting:
                 int player = _details.PlayerSeat;
@@ -352,7 +382,7 @@ internal sealed partial class CampusConversation : Control
                 break;
             case Phase.DateResult:
                 DateReturned?.Invoke();
-                BeginLines(Phase.Reply, _partner, _dialogue.DateResult(_partner, _dateResult));
+                BeginLines(Phase.Reply, _dialogue.DateResult(_partner, _dateResult));
                 PlayDateResultCue(_dateResult);
                 break;
             case Phase.Reply:
@@ -376,16 +406,20 @@ internal sealed partial class CampusConversation : Control
     {
         if (CampusConversationLines.DateResultCue(outcome) is not { } stream)
             return;
+        PlayEffect(stream);
+    }
+
+    private void PlayEffect(AudioStream stream)
+    {
         var cue = new AudioStreamPlayer { Stream = stream, VolumeDb = GameSettings.Instance.ChannelVolumeDb("effects") };
         cue.Finished += cue.QueueFree;
         AddChild(cue);
         cue.Play();
     }
 
-    private void BeginLines(Phase phase, int seat, CampusConversationLine[] lines)
+    private void BeginLines(Phase phase, CampusConversationLine[] lines)
     {
         _phase = phase;
-        _lineSeat = seat;
         _lineIndex = 0;
         _lines = lines;
         _categories.Hide();
@@ -418,13 +452,18 @@ internal sealed partial class CampusConversation : Control
     private void DisplayLine(int index)
     {
         _voice.Stop();
-        var member = _details.Roster[_lineSeat];
-        var onScreen = _details.Roster[_partner];
-        _speaker.Text = $"{onScreen.Family} {onScreen.Given}".Trim();
+        _preview.SetConversationVoice(null);
+        _interruptionPreview?.SetConversationVoice(null);
+        int seat = _phase == Phase.EncounterInterruptionReply ? _encounterInterruptionSpeaker :
+            _phase == Phase.InterruptionReply ? _interruptionSpeaker : _partner;
+        var member = _details.Roster[seat];
+        _speaker.Text = $"{member.Family} {member.Given}".Trim();
         var line = index < _lines.Length ? _lines[index] : new CampusConversationLine("…", "", -1);
         _caption.Text = line.Caption;
-        if (_lineSeat == _partner)
-            _preview.SetConversationPose(PresentationClip(line.Clip));
+        var preview = seat == _interruptedPartner ? _interruptionPreview! : _preview;
+        preview.SetConversationPose(PresentationClip(line.Clip), line.Face);
+        int listener = seat == _details.PlayerSeat ? _partner : _details.PlayerSeat;
+        preview.SetConversationCamera(line.CameraMode, CameraHeight(member), CameraHeight(_details.Roster[listener]));
         _remaining = Math.Clamp(line.Caption.Length * 0.045, 0.8, 4);
         var settings = GameSettings.Instance;
         if ((uint)member.Personality >= GameSettings.Personalities.Length)
@@ -434,12 +473,18 @@ internal sealed partial class CampusConversation : Control
             return;
         _voice.VolumeDb = settings.ChannelVolumeDb("voice", settings.GetValue("sound", key + "_volume").AsSingle() / 100);
         _voice.Stream = voice;
+        _voice.PitchScale = member.NativeCard is { } card
+            ? CharacterVoice.PitchScale(card.AsSpan(RosterCard.PreviewLength(card))) : 1;
         _voice.Play();
-        _remaining = Math.Max(_remaining, voice.GetLength());
+        preview.SetConversationVoice(_voice);
+        _remaining = Math.Max(_remaining, voice.GetLength() / _voice.PitchScale);
     }
 
     // The explicit reveal pose belongs to the encounter presentation.
     private int PresentationClip(int clip) => _action == 36 && clip == 50 ? -1 : clip;
+
+    private static int CameraHeight(RosterMember member) => member.NativeCard is { } card &&
+        card.Length > RosterCard.PreviewLength(card) + 0x42a ? card[RosterCard.PreviewLength(card) + 0x42a] : 1;
 
     private void ClearActions()
     {

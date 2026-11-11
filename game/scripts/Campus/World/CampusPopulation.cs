@@ -10,11 +10,12 @@ public partial class CampusPopulation : Node3D
     private readonly Dictionary<int, (int Room, Transform3D Pose)> _locations = [];
     private readonly Dictionary<int, CampusAvatar?> _avatars = [];
     private readonly Dictionary<int, IReadOnlyList<Transform3D>> _anchors = [];
-    private readonly Dictionary<int, (bool Walking, bool Running, int Action, int Partner, CampusGesture? Gesture)> _motions = [];
+    private readonly Dictionary<int, (bool Walking, bool Running, int Action, int Partner, CampusGesture? Gesture, float Rate)> _motions = [];
     private ClassData _details = null!;
     private CampusRoomView _layout = null!;
     private int _visibleRoom = -1;
     private Node3D? _visibleActors;
+    private int? _markedSeat;
 
     internal IEnumerable<int> Seats => _locations.Keys;
 
@@ -46,6 +47,15 @@ public partial class CampusPopulation : Node3D
         return picked;
     }
 
+    internal void MarkClassmate(int? seat, CampusRing ring = CampusRing.None)
+    {
+        if (_markedSeat is { } previous && previous != seat)
+            _avatars.GetValueOrDefault(previous)?.SetRing(CampusRing.None);
+        if (seat is { } current)
+            _avatars.GetValueOrDefault(current)?.SetRing(ring);
+        _markedSeat = seat;
+    }
+
     internal void ApplyPeriod(SchoolPeriod period, int playerRoom, Vector3 playerPosition)
     {
         var assignments = Classmates()
@@ -56,6 +66,7 @@ public partial class CampusPopulation : Node3D
 
     internal void ShowRoom(int room, Node3D actorRoot)
     {
+        MarkClassmate(null);
         _visibleRoom = room;
         _visibleActors = actorRoot;
         foreach (var seat in _locations.Keys)
@@ -73,9 +84,9 @@ public partial class CampusPopulation : Node3D
     }
 
     internal void SetMotion(int seat, bool walking, bool running = false, int action = -1, int partner = -1,
-        CampusGesture? gesture = null)
+        CampusGesture? gesture = null, float animationRate = 1)
     {
-        _motions[seat] = (walking, running, action, partner, gesture);
+        _motions[seat] = (walking, running, action, partner, gesture, animationRate);
         if (_avatars.GetValueOrDefault(seat) is { } avatar)
             ApplyMotion(seat, avatar);
     }
@@ -91,6 +102,7 @@ public partial class CampusPopulation : Node3D
         var actorRoot = _visibleActors;
         if (actorRoot is null || location.Room != _visibleRoom)
         {
+            _avatars.GetValueOrDefault(seat)?.Hide();
             if (_avatars.GetValueOrDefault(seat) is { } hidden && hidden.GetParent() != this)
             {
                 hidden.Reparent(this, keepGlobalTransform: false);
@@ -108,6 +120,7 @@ public partial class CampusPopulation : Node3D
         avatar.Transform = location.Pose;
         avatar.SetRoomFootwear(location.Room);
         avatar.ProcessMode = ProcessModeEnum.Inherit;
+        avatar.Show();
         if (avatar.GetParent() is null)
             actorRoot.AddChild(avatar);
         else if (avatar.GetParent() != actorRoot)
@@ -118,7 +131,8 @@ public partial class CampusPopulation : Node3D
     private void ApplyMotion(int seat, CampusAvatar avatar)
     {
         var motion = _motions.GetValueOrDefault(seat, (Walking: false, Running: false, Action: -1, Partner: -1,
-            Gesture: (CampusGesture?)null));
+            Gesture: (CampusGesture?)null, Rate: 1f));
+        avatar.SetAnimationRate(motion.Rate);
         if (motion.Walking && motion.Running)
             avatar.SetRunning(true);
         else

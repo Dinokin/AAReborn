@@ -24,7 +24,7 @@ public partial class EncounterScreen
     private void AddEncounterControls(IReadOnlyList<EncounterStyle> styles, int pairMode,
         Func<EncounterStyle, bool> tryPosition, Func<int> compatibility, Func<bool>? trySwapRoles,
         Func<EncounterWardrobeControl, bool>? tryWardrobe, Action? playSelectSound,
-        Func<EncounterWardrobeControl, bool>? canWardrobe = null)
+        Func<EncounterWardrobeControl, EncounterWardrobeState>? wardrobeState = null)
     {
         var layer = AddControlLayer(this, "EncounterControls");
         var categories = AddControlLayer(layer, "Categories");
@@ -233,7 +233,11 @@ public partial class EncounterScreen
                 if (wardrobeButtons[index] is not { } button)
                     continue;
                 var command = (EncounterWardrobeControl)index;
-                button.Visible = canWardrobe?.Invoke(command) ?? (command == EncounterWardrobeControl.MaleDisplay ? pairMode != 1 : pairMode != 2);
+                var state = wardrobeState?.Invoke(command) ?? new EncounterWardrobeState(
+                    command == EncounterWardrobeControl.MaleDisplay ? pairMode != 1 : pairMode != 2, true);
+                button.Visible = state.Visible;
+                button.Disabled = !state.Enabled;
+                button.Modulate = new Color(1f, 1f, 1f, button.Disabled ? 0.5f : 1f);
                 if (button.Visible)
                     button.Position = new Vector2(FrameSize.X - 80 - 42 * shown++, FrameSize.Y - 32);
             }

@@ -181,11 +181,16 @@ internal sealed partial class CampusSocialState
     }
 
     internal int Mood(int seat) => _actors.TryGetValue(seat, out var actor) ? actor.Mood.Mode : 8;
+    internal int SocialRank(int seat) => Rank(seat);
+    internal int? LeadingRelationshipAxis(int owner, int other) =>
+        _relationships.TryGetValue((owner, other), out var relation) ? relation.LeadingAxis : null;
     internal int Sociability(int seat) => _actors.TryGetValue(seat, out var actor) ? actor.Sociability : 2;
     internal int Virtue(int seat) => _actors.TryGetValue(seat, out var actor) ? actor.Virtue : 2;
     internal int Orientation(int seat) => _actors.TryGetValue(seat, out var actor) ? actor.Orientation : 2;
     internal int Grade(int seat, int kind) => _actors.TryGetValue(seat, out var actor) && (uint)kind < 3
         ? actor.Grades[kind] : 0;
+    internal int StaminaCapacity(int seat) => _actors.TryGetValue(seat, out var actor)
+        ? Math.Max(0, (actor.Values[0] + actor.Values[1]) / 2) : 0;
     internal bool HasTrait(int seat, int nativeIndex) =>
         _actors.TryGetValue(seat, out var actor) && actor.HasTrait(nativeIndex);
     internal int RelationshipLevel(int ownerSeat, int otherSeat, int axis) =>
@@ -251,6 +256,7 @@ internal sealed partial class CampusSocialState
 
     internal void BeginPeriod()
     {
+        ClearEncounterInterruptionMoodSources();
         _recent.Clear();
         _pendingFights.Clear();
         _pendingEncounters.Clear();

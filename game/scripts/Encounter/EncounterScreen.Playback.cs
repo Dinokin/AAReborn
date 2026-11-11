@@ -20,11 +20,29 @@ public partial class EncounterScreen
         internal double Remaining;
     }
 
+    public override void _Input(InputEvent input)
+    {
+        if (HandleInterruptionInput(input))
+            return;
+        if (_ending || !IsVisibleInTree())
+            return;
+        if (input is InputEventMouseMotion motion)
+            EmitPreferenceHearts(motion);
+        // The original wheel state is global, including while the pointer is
+        // over a control. Do not depend on the root control receiving GUI input.
+        if (HandlePlaybackMouse(input))
+            GetViewport().SetInputAsHandled();
+    }
+
     public override void _UnhandledInput(InputEvent input)
     {
+        if (HandleInterruptionInput(input))
+            return;
         if (_ending || input is not InputEventKey { Pressed: true, Echo: false } key)
             return;
-        if (key.PhysicalKeycode == Key.R)
+        if (key.PhysicalKeycode == Key.Space)
+            RotateLighting();
+        else if (key.PhysicalKeycode == Key.R)
             ApplyCamera(_resetCamera);
         else if (CanAdjustPlayback && key.PhysicalKeycode is Key.A or Key.S)
             ChangeSpeed(key.PhysicalKeycode == Key.S ? 0.24f : -0.24f);
@@ -35,6 +53,8 @@ public partial class EncounterScreen
 
     public override void _GuiInput(InputEvent input)
     {
+        if (HandleInterruptionInput(input))
+            return;
         if (_ending)
             return;
         if (input is InputEventMouseMotion motion && MoveCamera(motion))
@@ -42,8 +62,14 @@ public partial class EncounterScreen
             AcceptEvent();
             return;
         }
-        if (!CanAdjustPlayback || input is not InputEventMouseButton { Pressed: true } mouse)
-            return;
+        if (HandlePlaybackMouse(input))
+            AcceptEvent();
+    }
+
+    private bool HandlePlaybackMouse(InputEvent input)
+    {
+        if (_ending || !CanAdjustPlayback || input is not InputEventMouseButton { Pressed: true } mouse)
+            return false;
 
         // 0x4ED5F0 and 0x4953E0 map a 120-unit wheel detent to 0.24x speed.
         switch (mouse.ButtonIndex)
@@ -58,9 +84,9 @@ public partial class EncounterScreen
                 ChangeSpeed(-0.24f);
                 break;
             default:
-                return;
+                return false;
         }
-        AcceptEvent();
+        return true;
     }
 
     private bool CanAdjustPlayback => !_finishing && _style is { Category: < 5 };
@@ -177,6 +203,7 @@ public partial class EncounterScreen
 
         // 0x495D60, 0x496490, 0x4967D0 and 0x496CA0 advance the original phase clips.
         int phase = ++_endingPhase;
+        EncounterAudioPhaseChanged(phase);
         if (phase == 1)
         {
             SetEncounterTerminalChoice(null);

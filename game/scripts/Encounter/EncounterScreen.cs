@@ -23,19 +23,27 @@ public partial class EncounterScreen : Control
 
     internal event Action? EndRequested;
     internal event Action? SelectCueRequested;
+    internal event Action<EncounterStyle>? PositionChanged;
     internal CampusEncounterSession Session { get; private init; } = null!;
 
     internal static EncounterScreen Build(CampusEncounterRequest request, RosterMember initiator, RosterMember recipient,
-        int playerSeat, Control backdrop, CampusEncounterSession session, IReadOnlyList<EncounterStyle> styles)
+        int playerSeat, Control backdrop, CampusEncounterSession session, IReadOnlyList<EncounterStyle> styles,
+        SchoolPeriod period = SchoolPeriod.BeforeClass)
     {
         EncounterMotion? motion = null;
         Texture2D end;
         CameraPose camera;
+        EncounterLighting lightingState;
         try
         {
             end = Assets.Instance.Texture("sph_99_00_00.tga") ??
                 throw new InvalidDataException("The original End button artwork is missing.");
-            motion = EncounterMotion.Build(initiator, recipient, request.Route);
+            // Native original slot zero is the context player, unless flag 0x80000
+            // reverses the initial ordering. Role swaps do not change this identity.
+            bool initiatorFirst = (request.InitiatorSeat == playerSeat) == ((session.RouteFlags & 0x80000) == 0);
+            lightingState = new EncounterLighting(period, initiatorFirst);
+            motion = EncounterMotion.Build(initiator, recipient, request.Route,
+                initiatorLighting: lightingState.InitiatorBinding, recipientLighting: lightingState.RecipientBinding);
             string member = FormattableString.Invariant($"cam_intro_{motion.IntroCameraId:00}.icf");
             camera = LoadCamera(member) ?? throw new FileNotFoundException($"The original encounter camera '{member}' is missing.", member);
         }
@@ -52,6 +60,7 @@ public partial class EncounterScreen : Control
             Name = "EncounterScreen",
             _motion = motion, _request = request, _playerSeat = playerSeat, Session = session,
             _male = initiator.Gender == 0 ? motion.Initiator : recipient.Gender == 0 ? motion.Recipient : null,
+            _lighting = lightingState,
         };
         screen.AddChild(backdrop);
         backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -60,7 +69,10 @@ public partial class EncounterScreen : Control
         screen.SetProp(EncounterProps.ForIntro(request.Room, motion.IntroCameraId));
         screen.AddEndButton(end);
         screen.AddEncounterControls(styles, session.PairMode, screen.TryPosition, () => session.CompatibilityBand,
-            screen.TrySwapRoles, screen.TryWardrobe, () => screen.SelectCueRequested?.Invoke());
+            screen.TrySwapRoles, screen.TryWardrobe, () => screen.SelectCueRequested?.Invoke(), screen._motion.WardrobeState);
+        screen.InitializeEncounterAudio(initiator, recipient);
+        screen.InitializePreferenceHearts();
+        screen.RotateLighting();
         return screen;
     }
 
@@ -95,7 +107,6 @@ public partial class EncounterScreen : Control
             Size = FrameSize,
             OwnWorld3D = true,
             TransparentBg = true,
-            Msaa3D = Viewport.Msaa.Msaa4X,
             RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible,
         };
         AddChild(viewport);
@@ -110,16 +121,10 @@ public partial class EncounterScreen : Control
         };
         ApplyCamera(_resetCamera = camera);
         viewport.AddChild(_camera);
-        var light = new DirectionalLight3D
-        {
-            RotationDegrees = new Vector3(-20, 0, 0),
-            ShadowEnabled = GameSettings.Instance.GetValue("system", "show_shadows").AsBool(),
-            DirectionalShadowMode = DirectionalLight3D.ShadowMode.Orthogonal,
-            DirectionalShadowMaxDistance = 100,
-            ShadowBias = 0.1f,
-            ShadowNormalBias = 1.25f,
-        };
-        viewport.AddChild(light);
+        _lightingPass = CharacterShadows.CreateLight();
+        viewport.AddChild(_lightingPass);
+        _lighting.Source.Changed += ApplyShadowLight;
+        ApplyShadowLight();
 
         var output = new TextureRect
         {
@@ -134,6 +139,10 @@ public partial class EncounterScreen : Control
 
     public override void _Process(double delta)
     {
+        if (ProcessInterruption(delta))
+            return;
+        TickEncounterAudio(delta);
+        TickPreferenceHearts(delta);
         if (_ending || _paused)
             return;
         _elapsed += delta * _speed;
@@ -172,6 +181,7 @@ public partial class EncounterScreen : Control
             return false;
         }
 
+        var previousStyle = _style;
         _style = style;
         _elapsed = 0;
         ResetLoopVariation();
@@ -189,12 +199,16 @@ public partial class EncounterScreen : Control
             Session.RecordStyle(style, _motion.InitiatorIsPrimary, complete: style.Category < 5);
         if (sequence.Length > 0)
             BeginEndingSequence(sequence);
+        RefreshPreferenceHearts();
+        EncounterAudioPositionChanged(previousStyle, style);
+        PositionChanged?.Invoke(style);
         return true;
     }
 
     private bool TryWardrobe(EncounterWardrobeControl control)
     {
-        if (_ending || _finishing)
+        var state = _motion.WardrobeState(control);
+        if (_ending || _finishing || !state.Visible || !state.Enabled)
             return false;
         try
         {
@@ -234,7 +248,10 @@ public partial class EncounterScreen : Control
             return;
         try
         {
-            Node3D? prop = member is null ? null : EncounterProps.Build(member);
+            // 493BB0 loads a new prop's authored XL matrices. It is not rotated
+            // with the actors until the next explicit 483870 update.
+            _lighting.Prop.Reset();
+            Node3D? prop = member is null ? null : EncounterProps.Build(member, _lighting.PropBinding);
             _prop?.Hide();
             _prop?.QueueFree();
             _prop = prop;
@@ -261,6 +278,7 @@ public partial class EncounterScreen : Control
             if (_ending || _finishing)
                 return;
             _ending = true;
+            StopEncounterAudio();
             _endButton.Disabled = true;
             EndRequested?.Invoke();
         };

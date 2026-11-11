@@ -15,6 +15,9 @@ internal sealed partial class CampusAutonomy
         InterruptForPlayer(seat);
         if (outcome.Action == 49)
         {
+            // The original PC controller owns one follower pointer (+15C).
+            foreach (var previous in _routines.Values.Where(routine => routine.FollowingPlayer).ToArray())
+                Finish(previous);
             // 56FF40 starts the two native chasing timers. Action 49 uses the first.
             var follower = new Routine(seat, new NpcPlan(49, player, location.Room), running: false)
             {
@@ -92,7 +95,7 @@ internal sealed partial class CampusAutonomy
             routine.FollowRoom = player.Room;
             routine.FollowElapsed = 0;
         }
-        else if (follower.Room == player.Room && player.Room is < 40 or > 60)
+        else if (_doorFollower != routine.Seat && follower.Room == player.Room && player.Room is < 40 or > 60)
             routine.FollowElapsed += _clock - routine.LastFollowUpdate;
         routine.LastFollowUpdate = _clock;
         if (routine.FollowElapsed >= routine.Until)

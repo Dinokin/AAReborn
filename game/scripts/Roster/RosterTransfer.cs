@@ -58,6 +58,7 @@ public partial class RosterTransfer : ClassMenuScreen
         _preview = new CharacterPreview
         {
             Name = "CharacterPreview",
+            LightingProfile = 0,
             Position = previewBounds.Position,
             Size = previewBounds.Size,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,

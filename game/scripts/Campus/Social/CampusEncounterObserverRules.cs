@@ -1,0 +1,32 @@
+// Original 0x590E10, category 1, jg2_01_06_01.lst. Columns are native reaction tokens,
+// not conversation action numbers. Selection and settings filters belong to the world planner.
+internal static class CampusEncounterObserverRules
+{
+    internal static readonly int[] Tokens = [21, 20, 3, 4, 19, 8, 9, 10, 11, 12, 18, 2];
+
+    internal static int[] Evaluate(float[][] table, ReadOnlySpan<bool> rows)
+    {
+        if (table.Length != 136 || rows.Length != 136 || table.Any(row => row.Length != Tokens.Length))
+            throw new ArgumentException("Encounter observer coefficients must contain 136 rows and 12 columns.");
+        var weights = new int[Tokens.Length];
+        for (int column = 0; column < weights.Length; column++)
+        {
+            // The native prefix stays in an x87 accumulator until the group eligibility call.
+            double value = table[0][column];
+            for (int row = 1; row <= 76; row++)
+                if (rows[row]) value *= table[row][column];
+            value = (float)value;
+            // Calls between these predicates reload the stored single-precision value.
+            for (int row = 82; row <= 125; row++)
+                if (rows[row]) value = (float)(value * table[row][column]);
+            for (int row = 129; row <= 135; row++)
+                if (rows[row]) value *= table[row][column];
+            weights[column] = Round(value);
+        }
+        return weights;
+    }
+
+    // Native floor for small positive weights, then half-away-from-zero conversion.
+    internal static int Round(double value) => value is >= 0.01 and <= 1 ? 1 :
+        (int)Math.Round(value, MidpointRounding.AwayFromZero);
+}

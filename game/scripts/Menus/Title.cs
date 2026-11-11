@@ -5,7 +5,6 @@ public partial class Title : Control
     private const string TitleMusic = "Bgm11.ogg";
     private const string SundayBedroomMusic = "Bgm13.ogg";
     private const string WeekdayBedroomMusic = "Bgm11.ogg";
-    private const string CampusMusic = "Bgm06.ogg";
     private const string NewGameScene = "res://game/scenes/NewGameScreen.tscn";
     private const string ClubSetupScene = "res://game/scenes/ClubSetupScreen.tscn";
     private const string BedroomScene = "res://game/scenes/BedroomScreen.tscn";
@@ -115,31 +114,6 @@ public partial class Title : Control
         }
         if (_cursor is not null)
             Input.SetCustomMouseCursor(null);
-    }
-
-    private void PlayMusic(string name)
-    {
-        _encounterMusicFade?.Kill();
-        _encounterMusicFade = null;
-        ApplyMusicGain(1);
-        PlayMusicTrack(Assets.Instance.Music(name));
-    }
-
-    private void PlayMusicTrack(AudioStream? track)
-    {
-        _music.Stop();
-        if (track is null)
-            return;
-
-        if (track is AudioStreamOggVorbis vorbis)
-            vorbis.Loop = true;
-        else if (track is AudioStreamWav wav)
-        {
-            wav.LoopMode = AudioStreamWav.LoopModeEnum.Forward;
-            wav.LoopEnd = (int)Math.Round(wav.GetLength() * wav.MixRate);
-        }
-        _music.Stream = track;
-        _music.Play();
     }
 
     private bool LoadMenuFeedback()
@@ -407,6 +381,8 @@ public partial class Title : Control
             _campus.RosterRequested += () => FadeTo(OpenRoster, _listSound, Colors.Black, ConfigFadeSeconds);
             _campus.StatueRequested += () => FadeTo(() => OpenRoster(statue: true), _listSound, Colors.Black, ConfigFadeSeconds);
             _campus.EncountersRequested += OpenEncounter;
+            _campus.ReadMusicPlayback = MusicPlayback;
+            _campus.MusicRequested += RequestCampusMusic;
             AddChild(_campus);
             if (!_campus.RoomAvailable || !saves.TryLeaveBedroom())
             {
@@ -417,7 +393,7 @@ public partial class Title : Control
             _submenuButton = null;
             _bedroom.Hide();
             _bedroom.ProcessMode = ProcessModeEnum.Disabled;
-            PlayMusic(CampusMusic);
+            _campus.RefreshMusic();
         }, _confirmSound);
     }
 

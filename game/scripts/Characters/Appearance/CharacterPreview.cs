@@ -3,7 +3,6 @@ using Godot;
 public partial class CharacterPreview : TextureRect
 {
     private const float NativeVerticalFov = 0.4f;
-    private static readonly Vector3 KeyLightDirection = new(0, 0.34202006f, 0.93969256f);
 
     private readonly SubViewport _viewport = new()
     {
@@ -12,7 +11,6 @@ public partial class CharacterPreview : TextureRect
         OwnWorld3D = true,
         TransparentBg = true,
         RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled,
-        Msaa3D = Viewport.Msaa.Msaa4X,
     };
     private readonly Camera3D _camera = new()
     {
@@ -35,18 +33,20 @@ public partial class CharacterPreview : TextureRect
     private float _pitch;
     private float _distance;
     private MeshInstance3D[] _blinkMeshes = [];
-    private WardrobeContactShadows? _contactShadows;
-    private bool _shadowsEnabled;
     private float _blinkClock;
     private CharacterModel.WardrobeActions? _wardrobeActions;
-    private Action<int>? _changeConversationPose;
+    private Action<int, CharacterFaceExpression?>? _changeConversationPose;
+    private Action<float, float, double>? _animateFace;
+    private Action<Func<int, Vector3?>?>? _setGazeTarget;
+    private NativeBlink _nativeBlink = new();
+    private AudioStreamPlayer? _voice;
+    private VoiceMouth? _voiceMouth;
     private bool _conversation;
     private uint _dirtyOutfitParts;
 
     internal Vector2I RenderSize { get; init; } = new(629, 584);
     internal Rect2? CameraInputArea { get; init; }
     internal TextureRect? CameraCenterMarker { get; init; }
-    internal bool IsWardrobe { get; init; }
 
     public override void _Ready()
     {
@@ -55,20 +55,7 @@ public partial class CharacterPreview : TextureRect
         _viewport.AddChild(_camera);
         if (CameraCenterMarker is { } marker)
             marker.Texture = LoadCameraCenter();
-        _shadowsEnabled = GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true;
-        var light = new DirectionalLight3D
-        {
-            Name = "CharacterKeyLight",
-            ShadowEnabled = _shadowsEnabled,
-            DirectionalShadowMode = DirectionalLight3D.ShadowMode.Orthogonal,
-            DirectionalShadowMaxDistance = 100,
-            // Close-up skin contours need a small offset to keep self-shadows attached.
-            ShadowBias = 0.03f,
-            ShadowNormalBias = 0.08f,
-            Position = KeyLightDirection * 30,
-        };
-        _viewport.AddChild(light);
-        light.LookAt(Vector3.Zero);
+        _viewport.AddChild(_lightingPass);
         Texture = _viewport.GetTexture();
         _unavailable.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(_unavailable);
@@ -87,9 +74,12 @@ public partial class CharacterPreview : TextureRect
             _model = null;
         }
         _blinkMeshes = [];
-        _contactShadows = null;
         _wardrobeActions = null;
         _changeConversationPose = null;
+        _animateFace = null;
+        _setGazeTarget = null;
+        _nativeBlink = new();
+        SetConversationVoice(null);
         _conversation = conversationClip.HasValue;
         _dirtyOutfitParts = 0;
         SetProcess(false);
@@ -97,17 +87,18 @@ public partial class CharacterPreview : TextureRect
         CameraCenterMarker?.Hide();
         try
         {
+            var lighting = PrepareLighting(resetCamera);
             _model = CharacterModel.Build(selected, useCase, outdoorShoes, editingPose: !resetCamera,
-                out var wardrobeActions, conversationClip, out _changeConversationPose, wardrobeLighting: IsWardrobe);
+                out var wardrobeActions, conversationClip, out _changeConversationPose,
+                bindFaceAnimation: animate => _animateFace = animate,
+                bindGazeTarget: setter => _setGazeTarget = setter, lighting: lighting);
             _wardrobeActions = wardrobeActions;
             _viewport.AddChild(_model);
             _blinkMeshes = _model.GetChildren().OfType<MeshInstance3D>()
                 .Where(mesh => mesh.GetBlendShapeCount() > 0).ToArray();
-            if (IsWardrobe)
-                _contactShadows = WardrobeContactShadows.Attach(_model, _camera, KeyLightDirection, _shadowsEnabled);
             if (resetCamera)
                 _blinkClock = -0.85f;
-            SetProcess(_blinkMeshes.Length > 0 || _wardrobeActions is not null);
+            SetProcess(_conversation || _blinkMeshes.Length > 0 || _wardrobeActions is not null);
             if (resetCamera)
                 ResetCamera();
             _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible;
@@ -126,13 +117,70 @@ public partial class CharacterPreview : TextureRect
     }
 
     internal void OutfitPartChanged(int part) => _dirtyOutfitParts |= 1u << part;
-    internal void ChangeLegwear(bool outdoorShoes) => _wardrobeActions?.UpdateLegs(outdoorShoes);
+    internal void ChangeLegwear(bool outdoorShoes)
+    {
+        _wardrobeActions?.UpdateLegs(outdoorShoes);
+        if (_model is not null)
+            CharacterLighting.ForModel(_model)?.Refresh();
+    }
     internal void ChangeSkirtLength() => _wardrobeActions?.UpdateSkirt();
     internal void ChangeWardrobePose(bool underwear = false) => _wardrobeActions?.UpdatePose?.Invoke(underwear);
-    internal void SetConversationPose(int clip)
+    internal void SetConversationPose(int clip, CharacterFaceExpression? face)
     {
-        if (CharacterPose.IsClipIndex(clip))
-            _changeConversationPose?.Invoke(clip);
+        _changeConversationPose?.Invoke(clip, face);
+        // Expression variants replace face meshes and their materials.
+        if (_model is not null)
+            CharacterLighting.ForModel(_model)?.Refresh();
+    }
+
+    internal void SetConversationCamera(int mode, int speakerHeight, int listenerHeight)
+    {
+        if (!_conversation || (uint)mode >= 15 || (uint)speakerHeight >= 3 || (uint)listenerHeight >= 3)
+            return;
+        var table = Assets.Instance.ReadMember("jg2p00_00_00", "jg2_00_00_02.lst") ??
+            Assets.Instance.ReadRegisteredMember("jg2p00_", "jg2_00_00_02.lst");
+        if (table is null) return;
+        if (CharacterConversationCamera.Filename(table, mode, speakerHeight, listenerHeight) is not { } name)
+            return;
+        var bytes = Assets.Instance.ReadMember("jg2p01_00_00", name) ??
+            Assets.Instance.ReadRegisteredMember("jg2p01_", name);
+        if (bytes is null || CharacterConversationCamera.Read(bytes) is not { } native ||
+            native.Fov <= 0 || native.Fov >= Mathf.Pi)
+            return;
+        // 5B41E0: native row-vector Tz * RyRxRz * anchor. The conversation
+        // camera's anchor starts as identity (4F2B80); these offsets are ICF data.
+        var rotation = new Basis(Vector3.Up, native.Yaw) * new Basis(Vector3.Right, native.Pitch) *
+            new Basis(Vector3.Back, native.Roll);
+        _camera.Fov = Mathf.RadToDeg(native.Fov);
+        _camera.Transform = new(rotation, new Vector3(native.AnchorX, native.AnchorY, native.AnchorZ) +
+            rotation.Z * native.Distance);
+    }
+
+    internal void SetConversationVoice(AudioStreamPlayer? voice)
+    {
+        _voice = voice;
+        _voiceMouth = voice?.Stream is { } stream ? new VoiceMouth(stream) : null;
+    }
+
+    internal void PlaceConversationModel(float x, float yawDegrees)
+    {
+        if (_model is not { } model)
+            return;
+        model.Position = new(x, 0, 0);
+        model.RotationDegrees = new(0, yawDegrees, 0);
+    }
+
+    internal void SetConversationPartner(CharacterPreview? other) =>
+        _setGazeTarget?.Invoke(other is null ? null : other.ConversationTarget);
+
+    private Vector3? ConversationTarget(int frame)
+    {
+        if (_model is not { } model || !GodotObject.IsInstanceValid(model)) return null;
+        string name = frame == 19 ? "AS00_N_megane" : "a01_J_Kokan_010";
+        foreach (var rig in model.GetChildren().OfType<Skeleton3D>())
+            if (rig.FindBone(name) is var bone && bone >= 0)
+                return model.ToGlobal(rig.GetBoneGlobalPose(bone).Origin);
+        return null;
     }
 
     public override void _Process(double delta)
@@ -146,14 +194,21 @@ public partial class CharacterPreview : TextureRect
             _dirtyOutfitParts &= ~(1u << part);
             _wardrobeActions?.UpdateMaterial(part);
         }
+        if (_conversation)
+        {
+            float mouth = _voice is { } voice && GodotObject.IsInstanceValid(voice)
+                ? _voiceMouth?.Sample(voice.GetPlaybackPosition(), voice.Playing) ?? 0 : 0;
+            _animateFace?.Invoke(_nativeBlink.Update(delta), mouth, delta);
+            return;
+        }
         _blinkClock += (float)delta;
         float closure = _blinkClock < 0.08f
             ? Mathf.Clamp(_blinkClock / 0.08f, 0, 1)
             : Mathf.Clamp((0.22f - _blinkClock) / 0.14f, 0, 1);
         foreach (var mesh in _blinkMeshes)
         {
-            mesh.SetBlendShapeValue(0, closure);
-            _contactShadows?.Blink(mesh, closure);
+            if (mesh.GetBlendShapeCount() > 0)
+                mesh.SetBlendShapeValue(0, closure);
         }
         if (_blinkClock >= 0.22f)
             _blinkClock = -(1.5f + 3 * Random.Shared.NextSingle());
@@ -216,6 +271,7 @@ public partial class CharacterPreview : TextureRect
 
     internal void ResetCamera()
     {
+        _camera.Fov = Mathf.RadToDeg(NativeVerticalFov);
         CameraCenterMarker?.Hide();
         _focus = new Vector3(0, _conversation ? 17 : 11, 0);
         _yaw = _pitch = 0;

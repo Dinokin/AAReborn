@@ -2,6 +2,8 @@ using System.Buffers.Binary;
 using System.Text;
 using Godot;
 
+internal enum CampusRing { None, Player, Available, Busy, Unavailable }
+
 public partial class CampusAvatar : Node3D
 {
     private const string PlayPack = "jg2p01_00_00";
@@ -15,6 +17,7 @@ public partial class CampusAvatar : Node3D
     ];
     private readonly AnimationPlayer _motion = new() { Name = "AnimationPlayer" };
     private readonly List<(Node3D Node, int Modes)> _footwearMeshes = [];
+    private readonly Dictionary<CampusRing, Node3D> _rings = [];
     private enum Gait { Idle, Walk, Run }
     private int _footwear;
     private Gait _gait;
@@ -64,13 +67,11 @@ public partial class CampusAvatar : Node3D
                 HiddenBodyFrames(body.Root, rigPrefix, member.Gender, outfit[5], 5, skirt, outfit[4], appearance[0x445], groups),
                 HiddenBodyFrames(body.Root, rigPrefix, member.Gender, 0, 0, skirt, outfit[4], appearance[0x445], groups),
             };
-            if (!controlled)
-                foreach (var mode in hidden)
-                    mode.Add("LP_O_circle_ao");
             var rig = new Skeleton3D { Name = "Rig" };
             avatar.AddChild(rig);
             float scale = !male && height == 0 ? 0.867f : !male && height == 2 ? 1.131f : 1f;
             avatar.AddBody(rig, body, palette, outdoorPalette, hidden, rigPrefix, scale);
+            avatar.SetRing(controlled ? CampusRing.Player : CampusRing.None);
 
             string headName = rigPrefix + "_N_kao";
             string faceName = FormattableString.Invariant($"{meshPrefix}_10_{(male ? appearance[0x448] : 0):D2}_00.xx");
@@ -122,6 +123,12 @@ public partial class CampusAvatar : Node3D
         }
     }
 
+    internal void SetRing(CampusRing ring)
+    {
+        foreach (var (type, mesh) in _rings)
+            mesh.Visible = type == ring;
+    }
+
     public override void _Ready()
     {
         PlayMotion();
@@ -167,6 +174,8 @@ public partial class CampusAvatar : Node3D
     internal void SetWalking(bool walking) => SetGait(walking ? Gait.Walk : Gait.Idle);
 
     internal void SetRunning(bool running) => SetGait(running ? Gait.Run : Gait.Idle);
+
+    internal void SetAnimationRate(float rate) => _motion.SpeedScale = rate;
 
     internal double GestureDuration(CampusGesture gesture)
     {
@@ -288,6 +297,19 @@ public partial class CampusAvatar : Node3D
                 rig.AddChild(mesh);
                 instance = mesh;
             }
+            var ring = frame.Name switch
+            {
+                "LP_O_circle_ao" => CampusRing.Player,
+                "LP_O_circle_midori" => CampusRing.Available,
+                "LP_O_circle_kiiro" => CampusRing.Busy,
+                "LP_O_circle_aka" => CampusRing.Unavailable,
+                _ => CampusRing.None,
+            };
+            if (ring != CampusRing.None)
+            {
+                _rings[ring] = instance;
+                return;
+            }
             if (modes == 15)
                 return;
             _footwearMeshes.Add((instance, modes));
@@ -334,7 +356,7 @@ public partial class CampusAvatar : Node3D
                 slots, fallback, null, null, Transform3D.Identity);
         }
         var instance = new MeshInstance3D { Name = frame.Name, Mesh = mesh };
-        if (frame.Name == "LP_O_circle_ao")
+        if (frame.Name.StartsWith("LP_O_circle_", StringComparison.Ordinal))
             instance.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
         return instance;
     }
@@ -343,8 +365,7 @@ public partial class CampusAvatar : Node3D
         int socks, int shoes, bool skirt, int skirtLength, int detail, Dictionary<int, string[]> groups)
     {
         var frames = CharacterModel.Frames(root).Select(frame => frame.Name).ToHashSet(StringComparer.Ordinal);
-        var hidden = frames.Where(name => name is "LP_O_bag00" or "LP_O_karadaatari" ||
-            name != "LP_O_circle_ao" && name.StartsWith("LP_O_circle_", StringComparison.Ordinal))
+        var hidden = frames.Where(name => name is "LP_O_bag00" or "LP_O_karadaatari" or "LP_O_circle_murasaki")
             .ToHashSet(StringComparer.Ordinal);
         int sockGroup = SelectGroup(Enumerable.Range(8, 6), socks + 8);
         int shoeGroup = socks == 5 && sockGroup == 13 && shoes == 5 && Available(20) ? 20 : 14 + shoes;

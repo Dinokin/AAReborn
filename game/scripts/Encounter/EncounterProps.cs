@@ -38,8 +38,21 @@ internal static class EncounterProps
         return "MP_ITEM_" + RoomFallback[indices[0] - Standard.Length] + ".xx";
     }
 
-    internal static Node3D? Build(string member) =>
-        Assets.Instance.ReadMember(Models, member) is { } data ? new CampusRoomGeometry(XxModel.Read(data), null).Build() : null;
+    internal static Node3D? Build(string member, CharacterLightingBinding? lighting = null)
+    {
+        if (Assets.Instance.ReadMember(Models, member) is not { } data)
+            return null;
+        var model = XxModel.Read(data);
+        var root = new CampusRoomGeometry(model, null, lighting is null ? null :
+            (frame, surface, native, texture) => EncounterPropMaterial.Create(frame, surface, native, texture, lighting)).Build();
+        if (lighting is not null)
+        {
+            var binding = new CharacterLighting { Name = "CharacterLighting" };
+            binding.Configure(lighting);
+            root.AddChild(binding);
+        }
+        return root;
+    }
 
     internal static Transform3D? FinishPlacement(int slot)
     {

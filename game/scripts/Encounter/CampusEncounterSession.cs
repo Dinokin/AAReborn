@@ -237,6 +237,23 @@ internal sealed class CampusEncounterSession
         return mask;
     }
 
+    internal (int Initiator, int Recipient, bool Shared) CurrentPreferenceMatches(EncounterStyle style)
+    {
+        int mask = PreferenceMask(style);
+        int mode = style.Category >= 5 ? ClimaxMode(style) : 0;
+        if (mode == 1)
+            mask |= PartFlags(style.Fields[3]) == 8 || PartFlags(style.Fields[4]) == 8 ? 0x400 : 0x800;
+        if (mode == 2)
+            mask |= 0x1000;
+        if (Condom || PairMode == 1)
+            mask &= ~0xa00;
+        uint first = (uint)(Initiator.Preferences & mask);
+        uint second = (uint)(Recipient.Preferences & mask);
+        // 479060 retains current matches separately from the accumulated result
+        // history. UI feedback must not record the selected style a second time.
+        return (BitOperations.PopCount(first), BitOperations.PopCount(second), (first & second) != 0);
+    }
+
     private static int ClimaxMode(EncounterStyle style) => style.Fields[22] switch { "2" => 2, "3" => 1, _ => 0 };
 
     private static int PartFlags(string field)

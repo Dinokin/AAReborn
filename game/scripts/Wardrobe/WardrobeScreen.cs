@@ -40,11 +40,11 @@ public partial class WardrobeScreen : ClassMenuScreen
         _preview = new CharacterPreview
         {
             Name = "CharacterPreview",
+            LightingProfile = 0,
             Size = new Vector2(1280, 720),
             RenderSize = new Vector2I(1280, 720),
             CameraInputArea = new Rect2(272, 64, 736, 592),
             CameraCenterMarker = marker,
-            IsWardrobe = true,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
         };
         AddArt(new Rect2(0, 0, 1280, 64), Texture("sp_00_08_00_02.bmp"));

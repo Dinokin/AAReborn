@@ -83,7 +83,9 @@ internal sealed class CampusSocialRules
         if (refusals > 0)
             common *= Factor(22 + Math.Min(3, refusals));
         bool autoPc = AdditionalFlag("pc_auto_mode");
-        if (action >= 20 && priorAttempts >= 3 && initiator.IsPlayer && !autoPc)
+        // 5891D0 is shared by every ordinary response family: its fourth-attempt row
+        // depends on total attempts (including accepted/ignored), only for the manual PC.
+        if (priorAttempts >= 3 && initiator.IsPlayer && !autoPc)
             common *= Factor(26);
 
         bool opinion = recipient.Opinion(initiator.Seat, 6);

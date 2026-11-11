@@ -2,20 +2,27 @@ using System.Buffers.Binary;
 
 internal sealed partial class CampusSocialState
 {
-    internal CampusEncounterSession? BeginEncounter(CampusEncounterRequest request, int cycleDay)
+    internal CampusEncounterSession? BeginEncounter(CampusEncounterRequest request, int cycleDay) =>
+        CreateEncounterSession(request, cycleDay, null);
+
+    // 44DC90 assigns global+9C=1 before 47A170 constructs the replacement.
+    internal CampusEncounterSession? BeginRestartedEncounter(CampusEncounterRequest request, int cycleDay) =>
+        CreateEncounterSession(request, cycleDay, 1);
+
+    private CampusEncounterSession? CreateEncounterSession(CampusEncounterRequest request, int cycleDay, int? nativeFlags)
     {
         if (!TryEncounterActors(request, out var initiator, out var recipient))
             return null;
 
         var woman = initiator.Gender == 1 ? initiator : recipient;
         int risk = initiator.Gender != recipient.Gender ? woman.CycleRisk(cycleDay) : -1;
-        int flags = request.Route switch
+        int flags = nativeFlags ?? (request.Route switch
         {
             CampusEncounterRoute.ForcedByLovedOne => 2,
             CampusEncounterRoute.Forced => 4,
             CampusEncounterRoute.SavedAgreement => 0x800,
             _ => 0,
-        };
+        });
         bool protection = initiator.Gender != recipient.Gender && UseProtection(initiator, recipient, risk, flags);
         return new CampusEncounterSession(request, initiator, recipient, risk, flags, protection);
     }
@@ -48,17 +55,33 @@ internal sealed partial class CampusSocialState
 
     internal bool SimulateEncounter(CampusEncounterRequest request, int cycleDay, IReadOnlyList<EncounterStyle> styles,
         Func<int>? draw = null)
+        => SimulatePreparedEncounter(BeginEncounter(request, cycleDay), styles, draw);
+
+    internal bool SimulateRestartedEncounter(CampusEncounterRequest request, int cycleDay,
+        IReadOnlyList<EncounterStyle> styles, Func<int>? draw = null)
+        => SimulatePreparedEncounter(BeginRestartedEncounter(request, cycleDay), styles, draw);
+
+    private bool SimulatePreparedEncounter(CampusEncounterSession? session, IReadOnlyList<EncounterStyle> styles,
+        Func<int>? draw)
     {
-        if (BeginEncounter(request, cycleDay) is not { } session || styles.Count == 0)
+        if (session is null || styles.Count == 0)
             return false;
         draw ??= Draw;
         session.Simulate(styles, draw);
-        RecordEncounterExit(request, session, draw);
+        RecordEncounterExit(session.Request, session, draw);
         return true;
     }
 
     internal void RecordEncounterExit(CampusEncounterRequest request, CampusEncounterSession? session = null,
-        Func<int>? draw = null)
+        Func<int>? draw = null) => FinalizeEncounter(request, session, draw, applyAftermath: true);
+
+    // 4839D0 records 490CE0 snapshots and compatibility before the intervenor's
+    // dialogue. 43B7B0 skips the ordinary pair aftermath when a third actor exists.
+    internal void RecordInterruptedEncounterExit(CampusEncounterRequest request, CampusEncounterSession session,
+        Func<int>? draw = null) => FinalizeEncounter(request, session, draw, applyAftermath: false);
+
+    private void FinalizeEncounter(CampusEncounterRequest request, CampusEncounterSession? session,
+        Func<int>? draw, bool applyAftermath)
     {
         if (!TryEncounterActors(request, out var initiator, out var recipient) ||
             session is not null && (session.Request != request || !session.TryFinalize()))
@@ -68,7 +91,7 @@ internal sealed partial class CampusSocialState
         ApplySnapshot(initiator, recipient, session?.Initiator, session?.Recipient, session);
         ApplySnapshot(recipient, initiator, session?.Recipient, session?.Initiator, session);
         ApplyCompatibility(initiator, recipient, session?.CompatibilityDelta ?? 0);
-        if (session is not null)
+        if (session is not null && applyAftermath)
             ApplyEncounterAftermath(initiator, recipient, session, draw ?? Draw);
     }
 

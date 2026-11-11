@@ -20,8 +20,9 @@ internal static class CharacterModel
         Action<Skeleton3D, Node3D[], Transform3D> Bind, EncounterOutfit Outfit);
 
     public static Node3D Build(CharacterCard selected, int useCase, bool outdoorShoes, bool editingPose,
-        out WardrobeActions? wardrobeActions, int? conversationClip, out Action<int>? changeConversationPose,
-        EncounterBinding? encounter = null, bool wardrobeLighting = false)
+        out WardrobeActions? wardrobeActions, int? conversationClip, out Action<int, CharacterFaceExpression?>? changeConversationPose,
+        EncounterBinding? encounter = null, Action<Action<float, float, double>>? bindFaceAnimation = null,
+        Action<Action<Func<int, Vector3?>?>>? bindGazeTarget = null, CharacterLightingBinding? lighting = null)
     {
         wardrobeActions = null;
         changeConversationPose = null;
@@ -118,7 +119,7 @@ internal static class CharacterModel
             if (!male && (slot == 5 || bodyVariant is 0 or 2 or 4))
                 ApplyBodyDetailUv(bodyModel, appearance[0x430]);
             var colors = new Appearance(appearance, outfit, male, height, slot, overrides, outdoorShoes,
-                member.Wardrobe is not null, wardrobeLighting);
+                member.Wardrobe is not null);
             AddMeshes(model, bodyModel, bodyModel.Root, Transform3D.Identity, colors,
                 name => encounter is null || bodyVariant == 1 ? BodyFrame(name, prefix, male, slot) :
                     EncounterBodyFrame(name, prefix, male, slot, bodyVariant), rig, skinRig: bodyRig);
@@ -149,7 +150,7 @@ internal static class CharacterModel
                 if (!legChoices.TryGetValue(key, out var choice))
                 {
                     choice = (new Appearance(characterFields, record, male, height, slot, overrides, outdoor,
-                        editWardrobe: true, wardrobeLighting), []);
+                        editWardrobe: true), []);
                     AddLegs(key.Item1, key.Item2, choice.Colors, choice.Meshes);
                     legChoices.Add(key, choice);
                 }
@@ -164,33 +165,38 @@ internal static class CharacterModel
             }
 
             Action selectSkirt = static () => { };
-            if (!male && bodyVariant != 0 && encounter?.Outfit.HideSkirt != true &&
+            model.SetMeta("encounter_skirt_available", false);
+            if (!male && bodyVariant != 0 &&
                 (slot is 0 or 3 || slot >= 4 && outfit[0x4a] != 0))
             {
                 string skirtName = FormattableString.Invariant($"A02_{slot:D2}_00_{figure:D2}.xx");
                 if (ReadModelBytes(slot == 0 ? Maker : Clothing, skirtName, "jg2p01_", overrides) is { } skirtBytes)
                 {
-                    var skirt = ParseModel(skirtName, skirtBytes);
-                    var branches = SkirtBranches(skirt.Root);
-                    int length = encounter?.Outfit.LiftSkirt == true ? 2 : Math.Min(outfit[4], (byte)2);
-                    var meshes = new List<MeshInstance3D>();
-                    AddMeshes(model, skirt, skirt.Root, Transform3D.Identity, colors,
-                        name => wardrobe is null ? branches[length].Contains(name) : branches.Any(branch => branch.Contains(name)),
-                        rig, skinRig: bodyRig, created: meshes);
-                    if (meshes.Count > 0)
+                    model.SetMeta("encounter_skirt_available", true);
+                    if (encounter?.Outfit.HideSkirt != true)
                     {
-                        string bps = FormattableString.Invariant($"A02_{slot:D2}_00_01.bps");
-                        physics?.AddCarrier(bodyRig, ReadPhysics(slot == 0 ? Maker : Clothing, bps, "jg2p01_", overrides),
-                            floorGravity: true);
-                        if (wardrobe is not null)
+                        var skirt = ParseModel(skirtName, skirtBytes);
+                        var branches = SkirtBranches(skirt.Root);
+                        int length = encounter?.Outfit.LiftSkirt == true ? 2 : Math.Min(outfit[4], (byte)2);
+                        var meshes = new List<MeshInstance3D>();
+                        AddMeshes(model, skirt, skirt.Root, Transform3D.Identity, colors,
+                            name => wardrobe is null ? branches[length].Contains(name) : branches.Any(branch => branch.Contains(name)),
+                            rig, skinRig: bodyRig, created: meshes);
+                        if (meshes.Count > 0)
                         {
-                            selectSkirt = () =>
+                            string bps = FormattableString.Invariant($"A02_{slot:D2}_00_01.bps");
+                            physics?.AddCarrier(bodyRig, ReadPhysics(slot == 0 ? Maker : Clothing, bps, "jg2p01_", overrides),
+                                floorGravity: true);
+                            if (wardrobe is not null)
                             {
-                                var visible = branches[Math.Min(wardrobe[recordOffset + 4], (byte)2)];
-                                foreach (var mesh in meshes)
-                                    mesh.Visible = visible.Contains(mesh.Name.ToString());
-                            };
-                            selectSkirt();
+                                selectSkirt = () =>
+                                {
+                                    var visible = branches[Math.Min(wardrobe[recordOffset + 4], (byte)2)];
+                                    foreach (var mesh in meshes)
+                                        mesh.Visible = visible.Contains(mesh.Name.ToString());
+                                };
+                                selectSkirt();
+                            }
                         }
                     }
                 }
@@ -211,16 +217,29 @@ internal static class CharacterModel
             float headLength = Proportion(appearance[0x42d], 0.90f, 1.10f);
             head *= new Transform3D(Basis.FromScale(new Vector3(headWidth, headWidth * headLength, headWidth)), Vector3.Zero);
             string faceName = FormattableString.Invariant($"{prefix}_10_{faceSlot:D2}_00.xx");
-            var face = ReadModel(Maker, faceName, registry: "jg2e01_", overrides: overrides);
-            var faceRoot = Attachment(face, prefix + "_N_kao");
+            var faceBytes = ReadModelBytes(Maker, faceName, "jg2e01_", overrides);
+            var face = ParseModel(faceName, faceBytes);
             byte[]? faceMotion = ReadModelBytes(Maker, Path.ChangeExtension(faceName, ".xa"), "jg2e01_", overrides);
             byte[]? faceEdit = Assets.Instance.ReadMember(Maker, male ? "SEditFaceParts01.xa" : "AEditFaceParts02.xa");
-            var facePose = CharacterAppearanceMotion.ApplyFace(Frames(faceRoot), faceMotion, faceEdit, appearance,
-                out var blink, out var brow);
-            Dictionary<string, Transform3D>? closedPose = brow is { } closedBrow
-                ? new(facePose, StringComparer.Ordinal) { [CharacterAppearanceMotion.BrowBone] = closedBrow } : null;
-            var faceRig = AddMeshes(model, face, faceRoot, head, colors, name => FaceFrame(name, prefix, colors),
-                pose: facePose, blink: blink, closedPose: closedPose);
+            var faceMeshes = conversationClip.HasValue ? new List<MeshInstance3D>() : null;
+            var faceRenderRig = faceMeshes is not null ? new CharacterRig(model, "FaceRig") : null;
+            var faceRig = BuildFace(model, face, appearance, null, faceMeshes, out var activeFaceAnimation);
+            CharacterConversationFace? faceController = null;
+            if (faceRenderRig is not null && faceMeshes is not null)
+            {
+                var eyeData = ReadModelBytes(Maker, Path.ChangeExtension(faceName, ".eyes"), "jg2e01_", overrides);
+                var neckData = ReadModelBytes(Maker, male ? "s00_00_00_00.neck" : "a00_00_00_00.neck", null, overrides);
+                var gaze = eyeData is not null && neckData is not null
+                    ? new CharacterConversationGaze(CharacterConversationGaze.ReadEyes(eyeData),
+                        CharacterConversationGaze.ReadNeck(neckData)) : null;
+                var routingBytes = Assets.Instance.ReadMember("jg2e00_00_00", "jg2_EyeNeck.lst");
+                faceController = new(model, faceRenderRig.Skeleton, bodyRig.Skeleton, faceMeshes, gaze,
+                    routingBytes is null ? null : CharacterConversationGaze.ReadRouting(routingBytes),
+                    CharacterConversationGaze.ReadLookTargets(ReadModelBytes(Maker,
+                        Path.ChangeExtension(faceName, ".dat"), "jg2e01_", overrides)),
+                    CharacterConversationGaze.ReadLookTargets(ReadModelBytes(Maker, "LookTarget_00.dat", null, overrides)));
+                bindGazeTarget?.Invoke(target => faceController.OtherCharacterFrame = target);
+            }
 
             for (int kind = 0; kind < 4; kind++)
             {
@@ -249,10 +268,86 @@ internal static class CharacterModel
             if (encounter is { } animated)
                 animated.Bind(bodyRig.Skeleton, model.GetChildren().Skip(headAttachmentStart).OfType<Node3D>().ToArray(),
                     rig["a01_J_Neck_03"]);
-            else if (dialoguePoses is not null && physics is not null)
-                changeConversationPose = WardrobePose.CreateClipChange(model, bodyRig.Skeleton, physics,
-                    model.GetChildren().Skip(headAttachmentStart).OfType<Node3D>().ToArray(),
-                    rig["a01_J_Neck_03"], ReadPreviewRig, initialClip);
+            else if (faceMeshes is not null)
+            {
+                var bodyAnimation = dialoguePoses is not null && physics is not null
+                    ? CharacterConversationAnimation.Create(model, bodyRig.Skeleton,
+                        model.GetChildren().Skip(headAttachmentStart).OfType<Node3D>().ToArray(),
+                        rig["a01_J_Neck_03"], dialoguePoses, initialClip, samples =>
+                        {
+                            if (!male && figure <= 2)
+                                ApplyChestSize(skeleton.Root, samples, figure, chest);
+                            return FrameTransforms(skeleton.Root, Transform3D.Identity, pose: samples);
+                        }, constraints: faceController is null ? null : faceController.ConstrainNeck)
+                    : null;
+                byte[] faceCard = appearance.ToArray();
+                CharacterFaceExpression? activeFace = null;
+                var eyeTransition = new CharacterExpressionTransition();
+                var mouthTransition = new CharacterExpressionTransition();
+                var browTransition = new CharacterExpressionTransition();
+                double faceClock = 0;
+                bindFaceAnimation?.Invoke((eyes, mouth, delta) =>
+                {
+                    faceClock += Math.Max(0, delta) * 1000;
+                    faceController?.Apply(eyes, mouth, delta, activeFaceAnimation,
+                        eyeTransition.Sample(faceClock).Progress, mouthTransition.Sample(faceClock).Progress,
+                        browTransition.Sample(faceClock).Progress);
+                });
+                var variants = new Dictionary<CharacterFaceExpression,
+                    (Dictionary<StringName, Mesh> Meshes, CharacterFaceAnimation? Animation)>();
+                var variantOrder = new Queue<CharacterFaceExpression>();
+                changeConversationPose = (clip, state) =>
+                {
+                    if (CharacterPose.IsClipIndex(clip))
+                        bodyAnimation?.SelectClip(clip);
+                    if (state is not { } expression)
+                        return;
+                    if (expression == activeFace)
+                    {
+                        faceController?.Select(expression);
+                        return;
+                    }
+                    eyeTransition.Select(expression.Eyes, faceClock);
+                    mouthTransition.Select(expression.Mouth, faceClock);
+                    browTransition.Select(expression.Brow, faceClock);
+                    // Non-morph effects must not multiply the cached mesh variants.
+                    var shape = new CharacterFaceExpression(expression.Eyes, expression.EyeOpenness,
+                        expression.Mouth, expression.MouthOpenness, false)
+                        {
+                            Brow = expression.Brow, MouthMinimum = expression.MouthMinimum,
+                            PreviousEyes = eyeTransition.Sample(faceClock).Previous,
+                            PreviousMouth = mouthTransition.Sample(faceClock).Previous,
+                            PreviousBrow = browTransition.Sample(faceClock).Previous,
+                        };
+                    if (!variants.TryGetValue(shape, out var variant))
+                    {
+                        var temporary = new Node3D();
+                        try
+                        {
+                            var generated = new List<MeshInstance3D>();
+                            BuildFace(temporary, ParseModel(faceName, faceBytes), faceCard, shape, generated, out var animation,
+                                new CharacterRig(temporary, "FaceRig"));
+                            variant = (generated.ToDictionary(mesh => mesh.Name, mesh => mesh.Mesh), animation);
+                            variants.Add(shape, variant);
+                            variantOrder.Enqueue(shape);
+                            if (variantOrder.Count > 32)
+                                variants.Remove(variantOrder.Dequeue());
+                        }
+                        finally
+                        {
+                            temporary.Free();
+                        }
+                    }
+                    foreach (var mesh in faceMeshes)
+                        if (variant.Meshes.TryGetValue(mesh.Name, out var replacement))
+                            mesh.Mesh = replacement;
+                    activeFaceAnimation = variant.Animation;
+                    activeFaceAnimation?.Retarget(faceMeshes);
+                    activeFaceAnimation?.Apply(9, 0);
+                    faceController?.Select(expression);
+                    activeFace = expression;
+                };
+            }
             else if (wardrobeActions is { } actions && editable && physics is not null)
             {
                 var headAttachments = model.GetChildren().Skip(headAttachmentStart).OfType<Node3D>().ToArray();
@@ -262,7 +357,31 @@ internal static class CharacterModel
                         rig["a01_J_Neck_03"], ReadPreviewRig, male, initialClip, editingClip)
                 };
             }
+            if (lighting is not null)
+            {
+                var lightBinding = new CharacterLighting { Name = "CharacterLighting" };
+                lightBinding.Configure(lighting);
+                model.AddChild(lightBinding);
+            }
+            model.AddChild(new CharacterShadows { Name = "CharacterShadows" });
             return model;
+
+            Dictionary<string, Transform3D> BuildFace(Node3D target, XxModel source, ReadOnlySpan<byte> fields,
+                CharacterFaceExpression? expression, List<MeshInstance3D>? created, out CharacterFaceAnimation? animation,
+                CharacterRig? temporaryRig = null)
+            {
+                var root = Attachment(source, prefix + "_N_kao");
+                animation = conversationClip.HasValue ? CharacterAppearanceMotion.ReadFaceAnimation(Frames(root),
+                    faceMotion, fields[0x65e], expression ?? new(0, 9, 0, 0, false)) : null;
+                var facePose = CharacterAppearanceMotion.ApplyFace(Frames(root), faceMotion, faceEdit, fields,
+                    out var blink, out var brow, expression);
+                Dictionary<string, Transform3D>? closedPose = brow is { } closedBrow
+                    ? new(facePose, StringComparer.Ordinal) { [CharacterAppearanceMotion.BrowBone] = closedBrow } : null;
+                return AddMeshes(target, source, root, head, colors, name =>
+                    (conversationClip.HasValue && CharacterFaceEffects.IsEffectFrame(name)) || FaceFrame(name, prefix, colors),
+                    pose: facePose, skinRig: temporaryRig ?? faceRenderRig, blink: blink, closedPose: closedPose,
+                    created: created, faceAnimation: animation);
+            }
         }
         catch
         {
@@ -271,13 +390,14 @@ internal static class CharacterModel
         }
     }
 
-    internal static void MoveHead(Node3D[] attachments, Transform3D headDelta)
+    internal static void MoveHead(Node3D[] attachments, Transform3D headDelta, bool resetPoses = true)
     {
         foreach (var attachment in attachments)
         {
             if (attachment is Skeleton3D hair)
             {
-                hair.ResetBonePoses();
+                if (resetPoses)
+                    hair.ResetBonePoses();
                 for (int bone = 0; bone < hair.GetBoneCount(); bone++)
                     if (hair.GetBoneParent(bone) < 0)
                         hair.SetBonePose(bone, headDelta * hair.GetBoneRest(bone));
@@ -515,7 +635,8 @@ internal static class CharacterModel
         Transform3D origin, Appearance appearance, Func<string, bool> visible,
         IReadOnlyDictionary<string, Transform3D>? shared = null, IReadOnlyDictionary<string, Transform3D>? pose = null,
         CharacterRig? skinRig = null, IReadOnlyDictionary<string, XxVertex[]>? blink = null,
-        IReadOnlyDictionary<string, Transform3D>? closedPose = null, List<MeshInstance3D>? created = null)
+        IReadOnlyDictionary<string, Transform3D>? closedPose = null, List<MeshInstance3D>? created = null,
+        CharacterFaceAnimation? faceAnimation = null)
     {
         var frames = FrameTransforms(start, origin, shared, pose);
         var closedFrames = closedPose is null ? null : FrameTransforms(start, origin, shared, closedPose);
@@ -532,7 +653,7 @@ internal static class CharacterModel
             var bones = new Dictionary<int, Transform3D>();
             Dictionary<int, Transform3D>? closedBones = null;
             var slots = new Dictionary<int, int>();
-            Skin? skin = skinRig is not null && frame.Bones.Length != 0 ? new Skin() : null;
+            Skin? skin = skinRig is not null && (frame.Bones.Length != 0 || faceAnimation is not null) ? new Skin() : null;
             foreach (var bone in frame.Bones)
             {
                 if (frames.TryGetValue(bone.Name, out var transform) ||
@@ -549,7 +670,7 @@ internal static class CharacterModel
                     skin.AddBind(index, bone.Bind);
                 }
             }
-            if (skin?.GetBindCount() == 0)
+            if (skin?.GetBindCount() == 0 && faceAnimation is null)
                 skin = null;
             if (skin is not null)
                 skin.AddBind(skinRig!.Find(frame.Name), Transform3D.Identity);
@@ -586,6 +707,23 @@ internal static class CharacterModel
                 }
                 model.AddChild(instance);
                 created?.Add(instance);
+                if (faceAnimation is not null)
+                {
+                    faceAnimation.Attach(instance, frame, bones, openFrame, openness =>
+                    {
+                        var local = pose is null ? new Dictionary<string, Transform3D>(StringComparer.Ordinal)
+                            : new Dictionary<string, Transform3D>(pose, StringComparer.Ordinal);
+                        if (frames.ContainsKey(CharacterAppearanceMotion.BrowBone))
+                        {
+                            var brow = Frames(start).First(bone => bone.Name == CharacterAppearanceMotion.BrowBone);
+                            local[CharacterAppearanceMotion.BrowBone] = faceAnimation.GetBrowPose(openness,
+                                local.GetValueOrDefault(CharacterAppearanceMotion.BrowBone, brow.Transform));
+                        }
+                        var sample = FrameTransforms(start, origin, shared, local);
+                        return (frame.Bones.Where(bone => sample.ContainsKey(bone.Name)).ToDictionary(
+                            bone => bone.Index, bone => sample[bone.Name] * bone.Bind), sample[frame.Name]);
+                    });
+                }
             }
         }
         return frames;
@@ -810,7 +948,6 @@ internal static class CharacterModel
         private WardrobePatterns.Settings _underwear;
         private readonly CardModelOverrides? _overrides;
         private readonly bool _outdoorShoes;
-        private readonly bool _wardrobeLighting;
         private readonly Dictionary<int, (WardrobePatterns.Settings Style, Pattern? Texture)> _patterns = new();
         private ImageTexture? _hairGloss;
         private bool _hairGlossRead;
@@ -819,12 +956,11 @@ internal static class CharacterModel
         public HashSet<string> FaceLayers { get; }
 
         public Appearance(ReadOnlySpan<byte> card, ReadOnlySpan<byte> outfit, bool male, int height, int slot,
-            CardModelOverrides? overrides, bool outdoorShoes, bool editWardrobe, bool wardrobeLighting)
+            CardModelOverrides? overrides, bool outdoorShoes, bool editWardrobe)
         {
             _garmentUpdates = editWardrobe ? [] : null;
             _overrides = overrides;
             _outdoorShoes = outdoorShoes;
-            _wardrobeLighting = wardrobeLighting;
             _prefix = male ? "s00" : "a00";
             _height = male ? height : 0;
             _slot = slot;
@@ -882,6 +1018,12 @@ internal static class CharacterModel
         public Material Material(XxMaterial native, Dictionary<string, byte[]> textures, bool toon, XxSurface surface,
             XxOutline? outline, Transform3D glossFrame, bool track = true)
         {
+            if (CharacterFaceEffects.IsEffectMaterial(native.Name))
+            {
+                var effectTexture = textures.TryGetValue(native.Texture, out var effectBytes)
+                    ? Decode(native.Texture, _overrides?.FindTexture(native.Texture) ?? effectBytes) : null;
+                return CharacterFaceEffects.CreateMaterial(native, effectTexture, surface);
+            }
             int separator = native.Name.IndexOf("_M_", StringComparison.Ordinal);
             string part = separator >= 0 ? native.Name[(separator + 3)..] : native.Name;
             if (part is "tikubi_00" or "Kmoza_00")
@@ -1039,7 +1181,7 @@ internal static class CharacterModel
             var material = new ShaderMaterial
             {
                 ResourceName = native.Name,
-                Shader = GD.Load<Shader>("res://game/shaders/character_preview.gdshader"),
+                Shader = GD.Load<Shader>("res://game/shaders/character_toon.gdshader"),
             };
             var rampPrefix = _prefix == "s00" ? "ss00" : "aa00";
             ImageTexture? ramp = null;
@@ -1047,7 +1189,7 @@ internal static class CharacterModel
             {
                 ramp = ArchiveTexture(MakerTextures, $"{rampPrefix}_00_00_00.bmp", Palette.Ramp, RampFloor(_skin, true));
                 material.SetShaderParameter("shadow_tint", new Vector3(100f, 30f, 30f) / 255f);
-                material.SetShaderParameter("wardrobe_skin_lighting", _wardrobeLighting);
+                material.SetShaderParameter("skin_lighting", true);
             }
             else if (palette == Palette.Hair)
             {
@@ -1075,6 +1217,9 @@ internal static class CharacterModel
             material.SetShaderParameter("emissive", Rgb(native.Emissive));
             material.SetShaderParameter("two_sided", surface.TwoSided);
             material.SetShaderParameter("alpha_cutoff", cutoff);
+            material.SetShaderParameter("native_shadow_tint", new Vector4(surface.ShadowColor.R, surface.ShadowColor.G,
+                surface.ShadowColor.B, surface.ShadowColor.A));
+            material.SetShaderParameter("native_shadow_facing", surface.ShadowFacing);
             if (applyGloss)
                 ApplyGloss(material, native, surface, textures, palette, glossFrame);
             return material;

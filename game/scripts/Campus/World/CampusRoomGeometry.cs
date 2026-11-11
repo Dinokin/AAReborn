@@ -1,7 +1,8 @@
 using System.Buffers.Binary;
 using Godot;
 
-internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive)
+internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive,
+    Func<XxFrame, XxSurface, XxMaterial, Texture2D?, Material>? materialFactory = null)
 {
     private readonly Dictionary<(int, bool, bool, bool), Material> _materials = [];
     private readonly Dictionary<string, (ImageTexture, bool)> _textures = new(StringComparer.OrdinalIgnoreCase);
@@ -22,7 +23,7 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive)
             arrays[(int)Mesh.ArrayType.TexUV] = surface.Vertices.Select(vertex => vertex.Uv).ToArray();
             arrays[(int)Mesh.ArrayType.Index] = surface.Indices;
             mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
-            mesh.SurfaceSetMaterial(mesh.GetSurfaceCount() - 1, ReadMaterial(surface));
+            mesh.SurfaceSetMaterial(mesh.GetSurfaceCount() - 1, ReadMaterial(frame, surface));
         }
         Node3D node = mesh.GetSurfaceCount() > 0
             ? new MeshInstance3D { Mesh = mesh, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }
@@ -35,16 +36,24 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive)
         return node;
     }
 
-    private Material ReadMaterial(XxSurface surface)
+    private Material ReadMaterial(XxFrame frame, XxSurface surface)
     {
+        var native = model.Materials[surface.MaterialIndex];
+        var (texture, hasAlpha) = ReadTexture(native.Texture);
+        // A supplied renderer may consume additional per-surface fields (blend,
+        // cutoff and shadow parameters). Do not alias those through the room cache.
+        if (materialFactory is not null)
+        {
+            var custom = materialFactory(frame, surface, native, texture);
+            custom.ResourceName = native.Name;
+            return custom;
+        }
         bool alphaBlend = ((surface.Flags >> 2) & 7) == 3;
         bool alphaDepthWrite = alphaBlend && (surface.Flags & 0x80) == 0;
         var key = (surface.MaterialIndex, surface.TwoSided, alphaBlend, alphaDepthWrite);
         if (_materials.TryGetValue(key, out var material))
             return material;
 
-        var native = model.Materials[surface.MaterialIndex];
-        var (texture, hasAlpha) = ReadTexture(native.Texture);
         if (additive is not null && texture is not null && !alphaBlend && !surface.TwoSided && !hasAlpha)
         {
             var lit = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/room_additive.gdshader") };

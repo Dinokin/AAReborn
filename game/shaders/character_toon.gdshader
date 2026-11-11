@@ -2,7 +2,7 @@ shader_type spatial;
 
 render_mode ambient_light_disabled, specular_disabled, fog_disabled, cull_disabled;
 
-#include "res://game/shaders/wardrobe_contact_shadow.gdshaderinc"
+#include "res://game/shaders/character_contact_shadow.gdshaderinc"
 
 // Base and ramp stages from the prototype's Unified S1T shader.
 uniform sampler2D decal : hint_default_white, filter_linear_mipmap, repeat_enable;
@@ -11,7 +11,7 @@ uniform sampler2D toon_ramp : hint_default_white, filter_linear, repeat_disable;
 // The original specular pass wraps UVs, including the repeated skin atlas on the legs.
 uniform sampler2D gloss_map : hint_default_black, filter_linear, repeat_enable;
 uniform bool use_sharp_decal = false;
-uniform bool wardrobe_skin_lighting = false;
+uniform bool skin_lighting = false;
 uniform vec3 base_color = vec3(1.0);
 uniform vec3 diffuse;
 uniform vec3 ambient;
@@ -27,6 +27,9 @@ uniform vec3 gloss_up;
 uniform float gloss_power;
 uniform float gloss_dot_max;
 uniform float gloss_opacity;
+uniform vec4 native_shadow_tint;
+uniform float native_shadow_facing;
+#include "res://game/shaders/character_lighting.gdshaderinc"
 
 const vec3 KEY = vec3(-0.25479123, 0.64278764, 0.72243029);
 const vec3 FILL = vec3(0.0, 0.0, 1.0);
@@ -44,16 +47,18 @@ varying vec3 highlight;
 varying vec3 shadow_world_position;
 varying vec3 shadow_surface_normal;
 varying float shadow_neck_weight;
+varying float shadow_suppression;
+varying vec3 native_gloss_weight;
 
 void vertex() {
 	vec3 n = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	shadow_surface_normal = n;
 	shadow_world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	shadow_neck_weight = 0.0;
-	if (use_wardrobe_contact_shadow) {
+	if (use_character_contact_shadow) {
 		for (int i = 0; i < 4; i++) {
 			if (BONE_WEIGHTS[i] > 0.0) {
-				shadow_neck_weight += wardrobe_shadow_neck(BONE_INDICES[i]) * BONE_WEIGHTS[i];
+				shadow_neck_weight += character_shadow_neck(BONE_INDICES[i]) * BONE_WEIGHTS[i];
 			}
 		}
 	}
@@ -64,8 +69,8 @@ void vertex() {
 	vec3 side = SIDE;
 	vec3 light_diffuse = vec3(0.3, 0.2, 0.2);
 	vec3 light_ambient = vec3(0.35);
-	if (wardrobe_skin_lighting) {
-		// Native wardrobe draw constants. Only the fill light follows the camera.
+	if (skin_lighting) {
+        // Shared high-quality skin lighting. Only the fill light follows the camera.
 		key = vec3(-0.13302229, 0.64278758, 0.75440651);
 		fill = INV_VIEW_MATRIX[2].xyz;
 		side = vec3(-0.91276383, 0.0, -0.40848753);
@@ -76,10 +81,36 @@ void vertex() {
 	toon_uv = vec2(facing.x, 1.0 - max(dot(n, eye), 0.0));
 	vertex_diffuse = clamp(ambient * (127.0 / 255.0 + light_ambient) + emissive
 		+ diffuse * dot(facing, light_diffuse), vec3(0.0), vec3(1.0));
+	shadow_suppression = 0.0;
+	if (native_lighting) {
+		vec3 contribution = vec3(0.0);
+		float ramp_x = 0.0;
+		for (int i = 0; i < native_light_count; i++) {
+			vec3 direction = native_light_flags[i].z > 0.5 ? normalize(INV_VIEW_MATRIX[2].xyz) : native_light_directions[i];
+			float amount = clamp(dot(n, direction), 0.0, 1.0);
+			contribution += native_light_diffuse[i] * amount;
+			ramp_x += native_light_flags[i].x * amount;
+			shadow_suppression += native_light_flags[i].y * amount;
+			if (i == 0) { key = direction; }
+		}
+		toon_uv.x = clamp(ramp_x, 0.0, 1.0);
+		shadow_suppression = clamp(shadow_suppression, 0.0, 1.0);
+		shadow_facing = dot(n, native_shadow_direction);
+		vertex_diffuse = clamp(ambient * (native_global_ambient + native_light_ambient) + emissive
+			+ diffuse * contribution, vec3(0.0), vec3(1.0));
+	}
 	gloss_uv = UV;
 	gloss_weight = 0.0;
+	native_gloss_weight = vec3(0.0);
 	if (gloss_mode == 1) {
 		gloss_weight = pow(clamp(dot(n, normalize(eye + key)), 0.0, 1.0), gloss_power);
+		if (native_lighting) {
+			gloss_weight = 0.0;
+			for (int i = 0; i < native_light_count; i++) {
+				vec3 direction = native_light_flags[i].z > 0.5 ? normalize(INV_VIEW_MATRIX[2].xyz) : native_light_directions[i];
+				native_gloss_weight += native_light_specular[i] * pow(clamp(dot(n, normalize(eye + direction)), 0.0, 1.0), gloss_power);
+			}
+		}
 	} else if (gloss_mode == 2) {
 		vec3 radial = normalize((gloss_reference * vec4(VERTEX, 1.0)).xyz);
 		vec4 camera_in_model = inverse(MODELVIEW_MATRIX)[3];
@@ -105,6 +136,9 @@ void fragment() {
 		vec4 gloss = texture(gloss_map, gloss_uv);
 		vec3 color = gloss_mode == 1 ? gloss_color * gloss_opacity : vec3(gloss.a);
 		highlight = gloss.rgb * color * (base.a * gloss_weight);
+		if (native_lighting && gloss_mode == 1) {
+			highlight = gloss.rgb * color * base.a * native_gloss_weight;
+		}
 	}
 	ALBEDO = vec3(1.0);
 }
@@ -112,13 +146,22 @@ void fragment() {
 void light() {
 	if (LIGHT_IS_DIRECTIONAL) {
 		float facing_shadow = shadow_facing > 0.0 ? 0.6 - 2.0 * shadow_facing : 0.6 - shadow_facing;
+		if (native_lighting) {
+			facing_shadow = shadow_facing >= 0.5 ? 0.0 : native_shadow_facing
+				- (shadow_facing > 0.0 ? 2.0 * shadow_facing : shadow_facing);
+		}
 		float occlusion = 1.0 - ATTENUATION;
-		if (use_wardrobe_contact_shadow) {
-			float contact = wardrobe_contact_shadow(shadow_world_position, shadow_surface_normal, FRAGCOORD.xy, shadow_neck_weight);
+		if (use_character_contact_shadow) {
+			float contact = character_contact_shadow(shadow_world_position, shadow_surface_normal, FRAGCOORD.xy, shadow_neck_weight);
 			occlusion = max(occlusion, contact);
 		}
 		float shadow = clamp(max(occlusion, facing_shadow), 0.0, 1.0);
-		vec3 shaded = mix(base_rgb, shadow_tint, shadow * (50.0 / 255.0));
+		if (native_lighting) {
+			shadow *= 1.0 - shadow_suppression;
+			if (!native_shadow_enabled) { shadow = 0.0; }
+		}
+		vec3 shaded = native_lighting ? mix(base_rgb, native_shadow_tint.rgb, shadow * native_shadow_tint.a)
+			: mix(base_rgb, shadow_tint, shadow * (50.0 / 255.0));
 		vec3 rgb = clamp(shaded * ramp_rgb * vertex_diffuse + highlight, vec3(0.0), vec3(1.0));
 		// The lit pass is accumulated in linear space, including in Compatibility mode.
 		DIFFUSE_LIGHT += mix(rgb / 12.92, pow((rgb + 0.055) / 1.055, vec3(2.4)),

@@ -13,7 +13,7 @@ public partial class CampusRoomView : Control
     private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(932)!;
 
     private sealed record Backdrop(string File, Rect2 Bounds, int Mode);
-    private sealed record Door(int Destination, Rect2 Bounds, string[] Anchors, Vector2? HintPosition);
+    private sealed record Door(int Destination, Rect2 Bounds, string[] Anchors, Vector2? HintPosition, bool RequiresFollower = false);
     private sealed record Statue(Rect2 Bounds, Vector2 HintPosition);
     private sealed record Room(Backdrop[] Backdrops, string Model, string Navigation, string WanderGroup,
         string ExitGroup, string RouteTable, string LocalRoutes, float[] Camera, Door[] Doors, int[] Exits,
@@ -33,6 +33,8 @@ public partial class CampusRoomView : Control
     internal Transform3D SpawnTransform { get; private set; } = Transform3D.Identity;
     internal IReadOnlyList<Vector3> ArrivalPath { get; private set; } = [];
     internal event Action<int>? DoorSelected;
+    internal event Action<int>? SpecialDoorSelected;
+    internal Func<bool>? HasFollower { get; set; }
     internal event Action<Vector2>? FloorSelected;
     internal event Action? StatueSelected;
     internal Func<Vector2, bool>? ClassmatePressed { get; set; }
@@ -165,6 +167,9 @@ public partial class CampusRoomView : Control
     internal IReadOnlyList<Vector3> PathToDoor(int origin, Vector3 start, int destination, out string? exitFrame) =>
         PathToDoor(origin, start, destination, out exitFrame, null);
 
+    internal IReadOnlyList<Vector3> PathToSpecialDoor(Vector3 start, int destination) =>
+        PathToDoor(_room, start, destination, out _, _clickedDoor, special: true);
+
     internal IReadOnlyList<Vector3> PathToStationExit(Vector3 start, int destination, int variant)
     {
         // 4E13B0 selects the appropriate TO anchor in MP39 for the activity's destination.
@@ -188,18 +193,19 @@ public partial class CampusRoomView : Control
         return Navigation(KaraokeRoom)?.TryAnchor($"MP40_isu_GC_{seat:00}", out pose) == true;
     }
 
-    private IReadOnlyList<Vector3> PathToDoor(int origin, Vector3 start, int destination, out string? exitFrame, Door? selected)
+    private IReadOnlyList<Vector3> PathToDoor(int origin, Vector3 start, int destination, out string? exitFrame,
+        Door? selected, bool special = false)
     {
         exitFrame = null;
         if (!Rooms.TryGetValue(origin, out var room) || Navigation(origin) is not { } navigation)
             return [];
-        IEnumerable<Door> doors = selected is { } clicked && clicked.Destination == destination
-            ? [clicked] : room.Doors.Where(door => door.Destination == destination);
+        IEnumerable<Door> doors = selected is { } clicked && clicked.Destination == destination && clicked.RequiresFollower == special
+            ? [clicked] : room.Doors.Where(door => door.Destination == destination && door.RequiresFollower == special);
         float distance = float.PositiveInfinity;
         IReadOnlyList<Vector3> shortest = [];
         foreach (string name in doors.SelectMany(door => door.Anchors).Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            if (!navigation.TryAnchor(name, out var anchor) || Reciprocal(origin, destination, name) is null)
+            if (!navigation.TryAnchor(name, out var anchor) || !special && Reciprocal(origin, destination, name) is null)
                 continue;
             var inside = navigation.DoorInterior(anchor);
             var path = navigation.PathTo(start, inside ?? anchor.Origin);
@@ -265,6 +271,12 @@ public partial class CampusRoomView : Control
                 }
             }
 
+            var hint = new TextureRect
+            {
+                Name = "DoorHint", Visible = false, MouseFilter = MouseFilterEnum.Ignore,
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            };
+            layers.AddChild(hint);
             var viewport = AddViewport(layers);
             var camera = MakeCamera(room.Camera);
             viewport.AddChild(camera);
@@ -289,17 +301,12 @@ public partial class CampusRoomView : Control
             foreach (var backdrop in room.Backdrops.Where(layer => layer.Mode == 3))
                 if (LoadBackdrop(backdrop.File, evening) is { } texture)
                     AddBackdrop(layers, backdrop, texture);
-            var hint = new TextureRect
-            {
-                Name = "DoorHint", Visible = false, MouseFilter = MouseFilterEnum.Ignore,
-                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            };
+            _specialDoorButtons.Clear();
             foreach (var door in room.Doors)
-                if (CanShowRoom(door.Destination))
+                if (door.RequiresFollower || CanShowRoom(door.Destination))
                     AddDoor(layers, door, hint);
             if (room.Statue is { } statue)
                 AddStatue(layers, statue, hint);
-            layers.AddChild(hint);
 
             _layers?.Hide();
             _layers?.QueueFree();
@@ -364,6 +371,9 @@ public partial class CampusRoomView : Control
                 if (row[0] == "0" && ReadId(row[7], out int destination))
                     doors.Add(new Door(destination, area,
                         row[5..7].Where(name => name.Length > 0 && name != "-1").ToArray(), hint));
+                else if (row[0] == "5" && int.TryParse(row[7], out destination) && destination is >= 45 and <= 52)
+                    doors.Add(new Door(destination, area,
+                        row[5..7].Where(name => name.Length > 0 && name != "-1").ToArray(), hint, RequiresFollower: true));
                 else if (row[0] == "1" && row[5].Equals(StatueFrame, StringComparison.OrdinalIgnoreCase) && hint is { } position)
                     statue = new Statue(area, position);
             }
@@ -371,7 +381,7 @@ public partial class CampusRoomView : Control
                 id == KaraokeRoom ? "MP40_isu_GP_00" : end3D + 2 < rows.Length ? rows[end3D + 2][0] : "",
                 end3D + 1 < rows.Length ? rows[end3D + 1][0] : "",
                 registration[3], registration[4], camera, doors.ToArray(),
-                doors.Select(door => door.Destination).Distinct().ToArray(), statue));
+                doors.Where(door => !door.RequiresFollower).Select(door => door.Destination).Distinct().ToArray(), statue));
         }
         return rooms;
     }
@@ -439,7 +449,10 @@ public partial class CampusRoomView : Control
     {
         var layers = new Control { Name = "CampusBackdrop", MouseFilter = MouseFilterEnum.Ignore };
         if (!Rooms.TryGetValue(id, out var room))
+        {
+            AddPrivateBackdrop(layers, id, evening);
             return layers;
+        }
         foreach (var backdrop in room.Backdrops.Where(layer => layer.Mode != 3))
         {
             if (LoadBackdrop(backdrop.File, evening) is not { } texture)
@@ -448,20 +461,18 @@ public partial class CampusRoomView : Control
             if (backdrop.Mode == 1)
                 image.Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
         }
-        // 0x4F1850 keeps the ordinary room viewport behind the encounter's separate 3D pass.
-        if (id == _room && ActorRoot is { } actors)
+        // 4F1850 retains the live ordinary-room pass behind the scene. Sharing
+        // its viewport texture keeps moving background actors live; duplicating
+        // their current meshes here freezes both movement and animation.
+        if (id == _room && _layers?.GetNodeOrNull<TextureRect>("RoomGeometry") is { Texture: { } liveRoom })
         {
-            var viewport = AddViewport(layers);
-            viewport.AddChild(MakeCamera(room.Camera));
-            if (_geometry is not null)
-                viewport.AddChild(_geometry.Duplicate(0));
-            if (GameSettings.Instance.GetValue("system", "show_background_characters").AsBool())
-                foreach (var actor in actors.GetChildren().OfType<Node3D>())
-                {
-                    int seat = actor.GetMeta("seat", -1).AsInt32();
-                    if (actor.Visible && seat >= 0 && seat != initiator && seat != recipient)
-                        viewport.AddChild(actor.Duplicate(0));
-                }
+            var background = new TextureRect
+            {
+                Name = "LiveRoomGeometry", Texture = liveRoom,
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore,
+            };
+            layers.AddChild(background);
+            background.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         }
         foreach (var backdrop in room.Backdrops.Where(layer => layer.Mode == 3))
             if (LoadBackdrop(backdrop.File, evening) is { } texture)
@@ -600,15 +611,23 @@ public partial class CampusRoomView : Control
         };
         button.Pressed += () =>
         {
+            if (door.RequiresFollower && HasFollower?.Invoke() != true)
+                return;
             if (ClassmatePressed?.Invoke(GetLocalMousePosition()) == true)
                 return;
             _clickedDoor = door;
-            try { DoorSelected?.Invoke(door.Destination); }
+            try
+            {
+                if (door.RequiresFollower)
+                    SpecialDoorSelected?.Invoke(door.Destination);
+                else
+                    DoorSelected?.Invoke(door.Destination);
+            }
             finally { _clickedDoor = null; }
         };
         button.MouseEntered += () =>
         {
-            if (door.HintPosition is not { } position)
+            if (door.HintPosition is not { } position || door.RequiresFollower && HasFollower?.Invoke() != true)
                 return;
             hint.Texture = Assets.Instance.Texture(FormattableString.Invariant($"mpsp_00_00_{door.Destination:D2}.tga"));
             hint.Position = position;
@@ -617,6 +636,11 @@ public partial class CampusRoomView : Control
             hint.Visible = hint.Texture is not null;
         };
         button.MouseExited += hint.Hide;
+        if (door.RequiresFollower)
+        {
+            _specialDoorButtons.Add((button, hint));
+            RefreshSpecialDoors();
+        }
         parent.AddChild(button);
     }
 

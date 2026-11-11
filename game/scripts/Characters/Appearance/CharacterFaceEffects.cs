@@ -1,0 +1,85 @@
+using Godot;
+
+// Ordinary conversation overlays use the original face meshes and texture UVs.
+// Native 0x50D260/0x50D2A0 update the two bound materials' diffuse alpha;
+// 0x472290 separately controls the tear mesh and eye-highlight movement.
+internal sealed class CharacterFaceEffects
+{
+    private readonly List<MeshInstance3D> _meshes = [];
+    private float _blush;
+    private float _blushLines;
+    private int _tearMode;
+
+    public CharacterFaceEffects(IEnumerable<MeshInstance3D> meshes) => Retarget(meshes);
+
+    internal static bool IsEffectMaterial(string name) =>
+        name.EndsWith("_M_hoho", StringComparison.Ordinal) ||
+        name.EndsWith("_M_hohosen", StringComparison.Ordinal) ||
+        name.EndsWith("_M_namida", StringComparison.Ordinal);
+
+    internal static bool IsEffectFrame(string name) =>
+        name.EndsWith("_O_hoho", StringComparison.Ordinal) ||
+        name.EndsWith("_O_hohosen", StringComparison.Ordinal) ||
+        name.EndsWith("_O_namida", StringComparison.Ordinal);
+
+    internal static bool TearsVisible(int mode) => mode is 1 or 3;
+    internal static bool HighlightShimmer(int mode) => mode is 2 or 3;
+
+    internal static Material CreateMaterial(XxMaterial native, Texture2D? originalTexture, XxSurface surface)
+    {
+        bool tears = native.Name.EndsWith("_M_namida", StringComparison.Ordinal);
+        var material = new ShaderMaterial
+        {
+            ResourceName = native.Name,
+            Shader = GD.Load<Shader>(tears ? "res://game/shaders/character_face_tears.gdshader"
+                : "res://game/shaders/character_face_overlay.gdshader"),
+            // Both cheeks have native submesh priority100. Keep them over opaque
+            // skin, without writing depth or introducing new outline passes.
+            RenderPriority = tears ? 2 : 1,
+        };
+        if (originalTexture is not null)
+            material.SetShaderParameter("decal", originalTexture);
+        material.SetShaderParameter("diffuse", new Vector3(native.Color.R, native.Color.G, native.Color.B));
+        material.SetShaderParameter("opacity", tears ? native.Color.A : 0f);
+        material.SetShaderParameter("two_sided", surface.TwoSided);
+        material.SetShaderParameter("alpha_cutoff", surface.AlphaCutoff / 255f);
+        return material;
+    }
+
+    public void Retarget(IEnumerable<MeshInstance3D> meshes)
+    {
+        _meshes.Clear();
+        _meshes.AddRange(meshes.Where(mesh => IsEffectFrame(mesh.Name)));
+        foreach (var mesh in _meshes)
+            mesh.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+        Refresh();
+    }
+
+    // Inputs are normalized material alphas, already decoded from line columns.
+    // Applying immediately matches the native setter, without an invented fade.
+    public void Apply(float blush, float blushLines, int tearMode)
+    {
+        _blush = Alpha(blush);
+        _blushLines = Alpha(blushLines);
+        _tearMode = tearMode;
+        Refresh();
+    }
+
+    private static float Alpha(float value) => float.IsFinite(value) ? Mathf.Clamp(value, 0, 1) : 0;
+
+    private void Refresh()
+    {
+        foreach (var mesh in _meshes)
+        {
+            string name = mesh.Name;
+            bool tears = name.EndsWith("_O_namida", StringComparison.Ordinal);
+            float opacity = tears ? 1 : name.EndsWith("_O_hohosen", StringComparison.Ordinal) ? _blushLines : _blush;
+            mesh.Visible = tears ? TearsVisible(_tearMode) : opacity > 0;
+            if (tears || mesh.Mesh is null)
+                continue;
+            for (int surface = 0; surface < mesh.Mesh.GetSurfaceCount(); surface++)
+                if (mesh.GetActiveMaterial(surface) is ShaderMaterial material)
+                    material.SetShaderParameter("opacity", opacity);
+        }
+    }
+}
