@@ -1,4 +1,5 @@
 .godot/
+docs/
 /.idea/
 /prototype/
 /build/*

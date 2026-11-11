@@ -9,6 +9,6 @@
   <ItemGroup>
     <Compile Include="game/scripts/**/*.cs" />
     <PackageReference Include="Concentus" Version="2.2.2" />
-    <None Include="docs/Concentus-LICENSE.txt" CopyToPublishDirectory="PreserveNewest" Link="Concentus-LICENSE.txt" />
+    <None Include="licenses/Concentus-LICENSE.txt" CopyToPublishDirectory="PreserveNewest" Link="Concentus-LICENSE.txt" />
   </ItemGroup>
 </Project>
