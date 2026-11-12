@@ -34,6 +34,7 @@ public sealed record ClassData(string School, int Year, int ClassNumber, IReadOn
 public sealed record RosterMember(string Family, string Given, int Gender, int Club, string Portrait, string CardFilename = "")
 {
     internal byte[]? NativeCard { get; init; }
+    internal byte[]? ImportedCardData { get; init; }
     internal byte[]? Wardrobe { get; init; }
     internal int Personality { get; init; } = -1;
 }

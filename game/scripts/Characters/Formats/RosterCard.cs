@@ -48,10 +48,12 @@ public static class RosterCard
     {
         try
         {
-            var member = ReadNative(CardBytes(path), path.GetFile(), out _);
+            var document = CreatorCardFile.Read(path, out bool original);
+            var member = original ? ReadNative(document.ImportedCard, path.GetFile(), out _)
+                : document.ToMember(path.GetFile());
             return new(member, path, FileAccess.GetModifiedTime(path));
         }
-        catch (InvalidDataException)
+        catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException)
         {
             return null;
         }
@@ -71,6 +73,24 @@ public static class RosterCard
         if (folder is null || folder.IsLink(filename))
             return new(member, "", 0);
         return new(member, Path.Combine(path, filename), 0);
+    }
+
+    internal static CardModelOverrides? ModelOverrides(CharacterCard selected)
+    {
+        byte[]? bytes = selected.Member.ImportedCardData;
+        if (bytes is null && selected.Path.Length > 0)
+        {
+            try
+            {
+                if (selected.Path.EndsWith(CreatorCardFile.Extension, StringComparison.OrdinalIgnoreCase))
+                    bytes = CreatorCardFile.Read(selected.Path).ImportedCard;
+                else if (selected.Member.NativeCard is { } native && native.AsSpan(0, PreviewLength(native)).IndexOf("aaUd"u8) >= 0)
+                    bytes = CardBytes(selected.Path);
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+            { GD.PushWarning($"Could not load character overrides: {error.Message}"); }
+        }
+        return bytes is { Length: > 0 } ? CardModelOverrides.Read(bytes, PreviewLength(bytes)) : null;
     }
 
     internal static int PreviewLength(ReadOnlySpan<byte> bytes)

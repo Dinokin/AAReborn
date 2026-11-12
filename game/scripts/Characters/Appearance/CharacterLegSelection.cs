@@ -1,0 +1,49 @@
+using System.Text;
+
+/// <summary>Resolves the native shoe/sock table to complete leg branches.</summary>
+internal static class CharacterLegSelection
+{
+    internal static HashSet<string>? Frames(XxFrame root, bool male, int socks, int shoes)
+    {
+        if ((uint)socks >= 6 || (uint)shoes >= 5)
+            return null;
+
+        // AA2Play 52FFD0 reads rows 12..16 into a five-by-six frame table.
+        // 5415C0 selects a whole branch, including pantyhose skin companions.
+        string file = $"jg2p_00_{(male ? 0 : 1):00}_00_03.lst";
+        var bytes = Assets.Instance.ReadMember("jg2e00_00_00", file);
+        if (bytes is null)
+            return null;
+        foreach (string line in Encoding.ASCII.GetString(bytes).Split('\n'))
+        {
+            var fields = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (fields.Length <= socks + 1 || !int.TryParse(fields[0], out int row) || row != shoes + 12)
+                continue;
+            string name = fields[socks + 1];
+            if (name == "0" || Find(root, name) is not { } branch)
+                return null;
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            Collect(branch, names);
+            return names;
+        }
+        return null;
+    }
+
+    private static XxFrame? Find(XxFrame frame, string name)
+    {
+        if (frame.Name == name)
+            return frame;
+        foreach (var child in frame.Children)
+            if (Find(child, name) is { } found)
+                return found;
+        return null;
+    }
+
+    private static void Collect(XxFrame frame, HashSet<string> names)
+    {
+        if (frame.Surfaces.Length > 0)
+            names.Add(frame.Name);
+        foreach (var child in frame.Children)
+            Collect(child, names);
+    }
+}

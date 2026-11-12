@@ -61,6 +61,14 @@ public partial class Assets : Node
             DecodeTexture(installation.Read(UiPack, name) ?? installation.ReadRegisteredMember("jg2p05_", name), name));
     }
 
+    internal byte[]? ReadFaceNames()
+    {
+        if (_installation is null) return null;
+        string path = Path.Combine(_installation.Root, "data", "aaface-items.txt");
+        try { return File.Exists(path) && new FileInfo(path).Length <= 1024 * 1024 ? File.ReadAllBytes(path) : null; }
+        catch (Exception error) when (IsAssetError(error)) { return null; }
+    }
+
     internal byte[]? ReadMember(string pack, string name) => _installation?.Read(pack, name);
 
     internal byte[]? ReadRegisteredMember(string packPrefix, string name) =>

@@ -94,6 +94,7 @@ public partial class Title : Control
         yes.Pressed += ConfirmExit;
         no.Pressed += CancelExit;
 
+        AddCreatorLauncher();
         _menu.Show();
         ClassSaves.Instance.CatalogChanged += RefreshTitleLoad;
         GameSettings.Instance.ValueChanged += ApplySoundSettings;
@@ -621,7 +622,7 @@ public partial class Title : Control
 
     private void SetMenuActive(bool active)
     {
-        Control target = (Control?)_settings ?? (Control?)_roster ?? (Control?)_campus ?? (Control?)_bedroom ?? _menu;
+        Control target = (Control?)_creator ?? (Control?)_settings ?? (Control?)_roster ?? (Control?)_campus ?? (Control?)_bedroom ?? _menu;
         target.ProcessMode = active ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
     }
 

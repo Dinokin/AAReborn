@@ -30,8 +30,7 @@ public partial class CampusAvatar : Node3D
         int cardStart = RosterCard.PreviewLength(card);
         var appearance = card.AsSpan(cardStart);
         var selected = RosterCard.PreviewMember(member);
-        var overrides = selected.Path.Length > 0 && card.AsSpan(0, cardStart).IndexOf("aaUd"u8) >= 0
-            ? CardModelOverrides.Read(RosterCard.CardBytes(selected.Path), cardStart) : null;
+        var overrides = RosterCard.ModelOverrides(selected);
 
         bool male = member.Gender == 0;
         string meshPrefix = male ? "LS00" : "LA00";

@@ -28,6 +28,7 @@ public partial class CharacterPreview : TextureRect
         MouseFilter = MouseFilterEnum.Ignore,
     };
     private Node3D? _model;
+    private Action<byte[]>? _updatePalette;
     private Vector3 _focus;
     private float _yaw;
     private float _pitch;
@@ -47,6 +48,31 @@ public partial class CharacterPreview : TextureRect
     internal Vector2I RenderSize { get; init; } = new(629, 584);
     internal Rect2? CameraInputArea { get; init; }
     internal TextureRect? CameraCenterMarker { get; init; }
+    internal bool EditorInput { get; init; }
+    internal bool PreviewAvailable => _model is not null && !_unavailable.Visible;
+    internal void FrameCreator()
+    {
+        _focus = new Vector3(0, 10.5f, 0); _yaw = _pitch = 0; _distance = 58; UpdateCamera();
+    }
+    internal void ResizeEditorViewport(Vector2I logicalSize)
+    {
+        if(!IsInsideTree())return;
+        var scale=GetWindow().GetFinalTransform().Scale;float pixels=Mathf.Min(scale.X,scale.Y);
+        _viewport.Size=new(Math.Max(2,Mathf.RoundToInt(logicalSize.X*pixels)),Math.Max(2,Mathf.RoundToInt(logicalSize.Y*pixels)));
+    }
+    internal void SetEditorPhysics(bool enabled)
+    {
+        if (_model is null) return;
+        foreach (var node in _model.GetChildren())
+            if (node is CharacterPhysics or CharacterChestPhysics) node.ProcessMode = enabled ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
+    }
+    internal void FrameHead()
+    {
+        _focus = new Vector3(0, 18, 0); _yaw = _pitch = 0; _distance = 10; UpdateCamera();
+    }
+    internal void RenderOnce() => _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+    internal void ResumeRendering() => _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible;
+    internal Image Capture() => _viewport.GetTexture().GetImage();
 
     public override void _Ready()
     {
@@ -65,7 +91,7 @@ public partial class CharacterPreview : TextureRect
     }
 
     internal void Display(CharacterCard selected, int useCase = 0, bool resetCamera = true, bool outdoorShoes = false,
-        int? conversationClip = null)
+        int? conversationClip = null, int? thumbnailKind = null, CharacterModel.EncounterOutfit? previewOutfit = null)
     {
         if (_model is not null)
         {
@@ -75,6 +101,8 @@ public partial class CharacterPreview : TextureRect
         }
         _blinkMeshes = [];
         _wardrobeActions = null;
+        _updatePalette = null;
+        _updateShape = null;
         _changeConversationPose = null;
         _animateFace = null;
         _setGazeTarget = null;
@@ -88,11 +116,15 @@ public partial class CharacterPreview : TextureRect
         try
         {
             var lighting = PrepareLighting(resetCamera);
-            _model = CharacterModel.Build(selected, useCase, outdoorShoes, editingPose: !resetCamera,
-                out var wardrobeActions, conversationClip, out _changeConversationPose,
-                bindFaceAnimation: animate => _animateFace = animate,
-                bindGazeTarget: setter => _setGazeTarget = setter, lighting: lighting);
-            _wardrobeActions = wardrobeActions;
+            if (thumbnailKind is { } kind) _model = CharacterModel.BuildThumbnail(selected, kind, lighting);
+            else
+            {
+                _model = CharacterModel.Build(selected, useCase, outdoorShoes, editingPose: !resetCamera,
+                    out var wardrobeActions, conversationClip, out _changeConversationPose,
+                    bindFaceAnimation: animate => _animateFace = animate,
+                    bindGazeTarget: setter => _setGazeTarget = setter, lighting: lighting, bindPalette: update => _updatePalette = update, previewOutfit: previewOutfit, bindShape: EditorInput ? update => _updateShape = update : null);
+                _wardrobeActions = wardrobeActions;
+            }
             _viewport.AddChild(_model);
             _blinkMeshes = _model.GetChildren().OfType<MeshInstance3D>()
                 .Where(mesh => mesh.GetBlendShapeCount() > 0).ToArray();
@@ -115,6 +147,26 @@ public partial class CharacterPreview : TextureRect
         }
         Show();
     }
+
+    internal void FrameCatalogThumbnail()
+    {
+        var meshes = _model?.GetChildren().OfType<MeshInstance3D>().ToArray();
+        if (meshes is null || meshes.Length == 0) return;
+        var bounds = meshes[0].GetAabb();
+        foreach (var mesh in meshes.Skip(1)) bounds = bounds.Merge(mesh.GetAabb());
+        _focus = bounds.GetCenter(); _yaw = _pitch = 0;
+        _distance = Mathf.Max(bounds.Size.X, bounds.Size.Y) * 0.6f / Mathf.Tan(NativeVerticalFov * 0.5f) + bounds.Size.Z * 0.5f;
+        UpdateCamera();
+    }
+
+    internal void FreezeAnimation()
+    {
+        SetProcess(false);
+        if (_model is not null) _model.ProcessMode = ProcessModeEnum.Disabled;
+    }
+    private Action<byte[]>? _updateShape;
+    internal void UpdateShape(byte[] fields) => _updateShape?.Invoke(fields);
+    internal void UpdatePalette(byte[] fields) => _updatePalette?.Invoke(fields);
 
     internal void OutfitPartChanged(int part) => _dirtyOutfitParts |= 1u << part;
     internal void ChangeLegwear(bool outdoorShoes)
@@ -222,7 +274,7 @@ public partial class CharacterPreview : TextureRect
 
     public override void _Input(InputEvent input)
     {
-        if (_conversation || _model is null || !IsVisibleInTree() || input is not InputEventKey { Pressed: true, Echo: false } key ||
+        if (EditorInput || _conversation || _model is null || !IsVisibleInTree() || input is not InputEventKey { Pressed: true, Echo: false } key ||
             (key.PhysicalKeycode != Key.R && key.Keycode != Key.R))
             return;
         ResetCamera();
@@ -233,6 +285,11 @@ public partial class CharacterPreview : TextureRect
     {
         if (_model is null)
             return;
+        if (EditorInput && input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown } wheel)
+        {
+            _distance = Mathf.Clamp(_distance + (wheel.ButtonIndex == MouseButton.WheelUp ? -2 : 2), 10, 80);
+            UpdateCamera(); AcceptEvent(); return;
+        }
         if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left or MouseButton.Right } button)
         {
             if (CameraCenterMarker is { } marker)

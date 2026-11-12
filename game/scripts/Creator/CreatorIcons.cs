@@ -1,0 +1,30 @@
+using Godot;
+
+internal static class CreatorIcons
+{
+    private static readonly Dictionary<string,Texture2D> Cache=[];
+    internal static Texture2D Get(string name)
+    {
+        if(Cache.TryGetValue(name,out var texture))return texture;
+        string paths=name switch
+        {
+            "Identity"=>"<circle cx='12' cy='7' r='4'/><path d='M3 22v-3c0-6 18-6 18 0v3z'/>",
+            "Face"=>"<circle cx='12' cy='12' r='10'/><path d='M8 15q4 5 8 0M8 9h.1M16 9h.1'/>",
+            "Hair"=>"<path d='M6 20C0 23 2 10 4 6c4-8 16-5 17 4l1 11-5-2M6 9c1 12 10 14 13 0M6 10l7-6 5 6'/>",
+            "Body"=>"<circle cx='12' cy='4' r='2.5'/><path d='M8 9h8l4 8M8 9l-4 8m4-8 1 8-2 6m9-14-1 8 2 6M9 17h6'/>",
+            "Clothing"=>"<path d='m8 3-6 4 3 5 3-2v12h8V10l3 2 3-5-6-4q-4 5-8 0z'/>",
+            "Personality"=>"<path d='M3 3h14q5 0 5 5v5q0 5-5 5H9l-6 4v-7q-2-1-2-5V8q0-5 2-5zM6 10h.1M11 10h.1M16 10h.1'/>",
+            "new"=>"<path d='M5 2h9l5 5v15H5zM14 2v6h5'/>",
+            "load"=>"<path d='M2 6h8l2 3h10v12H2z'/>",
+            "save"=>"<path d='M3 2h15l3 3v17H3zM7 2v7h10V2M7 22v-9h10v9'/>",
+            "copy"=>"<rect x='6' y='6' width='15' height='16' rx='1'/><path d='M3 18H1V1h16v2M10 6v6h7V6'/>",
+            "back"=>"<path d='m10 3-9 9 9 9M2 12h20'/>",
+            "undo" or "reset"=>"<path d='M5 7a9 9 0 1 1-1 10M5 1v7h7'/>",
+            "redo"=>"<path d='M19 7a9 9 0 1 0 1 10M19 1v7h-7'/>",
+            "knob"=>"<circle cx='12' cy='12' r='8' fill='#f4f5f7' stroke='#f4f5f7'/>",
+            _=>"<circle cx='12' cy='12' r='8'/>"
+        };
+        using var image=new Image();image.LoadSvgFromString($"<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><g fill='none' stroke='#edf0f5' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'>{paths}</g></svg>",name=="knob"?.75f:2);
+        return Cache[name]=ImageTexture.CreateFromImage(image);
+    }
+}
