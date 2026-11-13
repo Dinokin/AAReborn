@@ -27,6 +27,7 @@ public partial class CampusScreen
             _hud.ShowNotice("This location is unavailable.");
             return;
         }
+        _autonomy.TakeManualPlayerControl();
         StopWalking();
         if (outcome.Response != 1)
         {

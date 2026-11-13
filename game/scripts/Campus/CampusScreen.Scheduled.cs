@@ -85,7 +85,7 @@ public partial class CampusScreen
                 var next = CampusSchedule.Next(_period, _details.Weekday, _details.CycleDay);
                 if (next != CampusPeriod.Home)
                 {
-                    PreparePeriodState();
+                    PreparePeriodState(next);
                     ApplyPeriodRoom(next);
                     _periodAssetsPrepared = true;
                     UpdatePeriodBell(0);

@@ -14,7 +14,9 @@ internal enum CampusGesture
     HeadPatReceive, HeadPatGive,
     TouchFemaleReceive, TouchFemaleGive,
     TouchMaleGive = 29, TouchMaleReceive,
-    FightStance0 = 43, FightStance1 = 45, FightStance2 = 47, FightFall = 49,
+    FightStance0 = 43, FightReceive0 = 44,
+    FightStance1 = 45, FightReceive1 = 46,
+    FightStance2 = 47, FightReceive2 = 48, FightFall = 49,
     CallGroup = 51,
     MassageReceive, MassageGive,
     RefusalFirst = 54,
@@ -30,7 +32,7 @@ internal static class CampusMotion
     internal const float ConversationDistance = 10;
     // 5565C0/556CD0: delta(ms) * (1/17) * 90 * 0.003 * gait table * actor rate.
     private const float TranslationPerSecond = 1000f * 0.05882353f * 90f * 0.003f;
-    private static readonly Dictionary<(int Gender, int Personality, int Height, bool Running), float> MovementSpeeds = [];
+    private static readonly Dictionary<(int Gender, int Personality, int Height, bool Running), float> MovementCoefficients = [];
     private const int DefaultStanding = 59;
     private const int WalkBase = 1;
     private const int RunBase = 6;
@@ -51,7 +53,7 @@ internal static class CampusMotion
     {
         // 56D010 supplies the paired slots; 56CCB0 adjusts the kiss for both figures.
         if (action == 44)
-            return (CampusGesture.HeadPatGive, CampusGesture.HeadPatReceive);
+            return (CampusGesture.HeadPatReceive, CampusGesture.HeadPatGive);
         if (action == 45)
             return (CampusGesture.HugGive, CampusGesture.HugReceive);
         // 56D010 mode 15 selects both Touch slots using the recipient's gender.
@@ -62,6 +64,16 @@ internal static class CampusMotion
         int difference = Math.Clamp(heightDifference, -2, 2);
         int index = difference < 0 ? 2 - difference : difference;
         return ((CampusGesture)(12 + 2 * index), (CampusGesture)(11 + 2 * index));
+    }
+
+    internal static Basis AffectionFacing(int action, Basis initiator, Basis recipient) =>
+        action == 44 ? initiator : recipient;
+
+    internal static int HeightCategory(RosterMember member)
+    {
+        if (member.NativeCard is not { } card) return 1;
+        int field = RosterCard.PreviewLength(card) + 0x42a;
+        return (uint)field < card.Length ? card[field] : 1;
     }
 
     internal static AnimationLibrary Read(byte[] bytes, Skeleton3D rig, bool female, int personality, int height)
@@ -146,13 +158,21 @@ internal static class CampusMotion
 
     internal static int PersonalityMotionGroup(int personality) => ReadPersonalityMotion(personality)?.Group ?? 0;
 
-    internal static float MovementSpeed(RosterMember member, bool running, float rate = 1)
+    internal static CampusGesture StandingGesture(RosterMember member) =>
+        (CampusGesture)(ReadPersonalityMotion(member.Personality)?.Standing ?? DefaultStanding);
+
+    internal static float MovementSpeed(RosterMember member, bool running, float rate = 1) =>
+        TranslationPerSecond * MovementCoefficient(member, running) * rate;
+
+    internal static float TurningRate(RosterMember member, float rate) => MovementCoefficient(member, false) * rate;
+
+    private static float MovementCoefficient(RosterMember member, bool running)
     {
         var card = member.NativeCard!;
         var fields = card.AsSpan(RosterCard.PreviewLength(card));
         int height = fields[member.Gender == 0 ? 0x429 : 0x42a];
         var key = (member.Gender, member.Personality, height, running);
-        if (!MovementSpeeds.TryGetValue(key, out float speed))
+        if (!MovementCoefficients.TryGetValue(key, out float speed))
         {
             var (_, gait) = ReadPersonalityMotion(member.Personality, member.Gender != 0, height);
             int row = (running ? RunBase : WalkBase) + gait - 1;
@@ -171,9 +191,9 @@ internal static class CampusMotion
                     NumberStyles.Float, CultureInfo.InvariantCulture, out float value))
                     coefficient = value;
             }
-            MovementSpeeds[key] = speed = TranslationPerSecond * coefficient;
+            MovementCoefficients[key] = speed = coefficient;
         }
-        return speed * rate;
+        return speed;
     }
 
     internal static float PlayerAnimationRate(RosterMember member)

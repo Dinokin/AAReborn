@@ -18,6 +18,10 @@ public partial class CampusAvatar : Node3D
     private readonly AnimationPlayer _motion = new() { Name = "AnimationPlayer" };
     private readonly List<(Node3D Node, int Modes)> _footwearMeshes = [];
     private readonly Dictionary<CampusRing, Node3D> _rings = [];
+    private readonly List<Node3D> _bagMeshes = [];
+    private bool _carryingBag;
+    private int _roomId = -1;
+    private int _gender;
     private enum Gait { Idle, Walk, Run }
     private int _footwear;
     private Gait _gait;
@@ -50,7 +54,7 @@ public partial class CampusAvatar : Node3D
         var body = CharacterModel.ParseModel(bodyName, bodyBytes);
         var palette = new CampusAvatarMaterials(appearance, outfit, male, false, overrides);
         var outdoorPalette = new CampusAvatarMaterials(appearance, outfit, male, true, overrides);
-        var avatar = new CampusAvatar { Name = "CampusAvatar", _footwear = outdoorShoes ? 1 : 0 };
+        var avatar = new CampusAvatar { Name = "CampusAvatar", _footwear = outdoorShoes ? 1 : 0, _gender = member.Gender };
         avatar.AddChild(avatar._motion);
         avatar.SetMeta("body_asset", bodyName);
         try
@@ -174,6 +178,9 @@ public partial class CampusAvatar : Node3D
 
     internal void SetRunning(bool running) => SetGait(running ? Gait.Run : Gait.Idle);
 
+    internal (bool Walking, bool Running, float Rate) ControllerMotion =>
+        (_gesture is null && _gait != Gait.Idle, _gesture is null && _gait == Gait.Run, (float)_motion.SpeedScale);
+
     internal void SetAnimationRate(float rate) => _motion.SpeedScale = rate;
 
     internal double GestureDuration(CampusGesture gesture)
@@ -214,12 +221,28 @@ public partial class CampusAvatar : Node3D
 
     internal void SetRoomFootwear(int roomId)
     {
+        _roomId = roomId;
+        RefreshBag();
         int footwear = (uint)roomId < RoomFootwear.Length ? RoomFootwear[roomId] : 0;
         if (_footwear == footwear)
             return;
         _footwear = footwear;
         foreach (var (node, modes) in _footwearMeshes)
             node.Visible = (modes & (1 << footwear)) != 0;
+    }
+
+    internal void SetCarryingBag(bool carrying)
+    {
+        _carryingBag = carrying;
+        RefreshBag();
+    }
+
+    private void RefreshBag()
+    {
+        // 50ED60 retains carried state while suppressing the mesh in own changing/shower rooms and karaoke.
+        bool visible = _carryingBag && _roomId != 40 && _roomId != 4 + _gender && _roomId != 6 + _gender;
+        foreach (var mesh in _bagMeshes)
+            mesh.Visible = visible;
     }
 
     private void PlayMotion()
@@ -304,6 +327,12 @@ public partial class CampusAvatar : Node3D
                 "LP_O_circle_aka" => CampusRing.Unavailable,
                 _ => CampusRing.None,
             };
+            if (frame.Name == "LP_O_bag00")
+            {
+                _bagMeshes.Add(instance);
+                instance.Visible = false;
+                return;
+            }
             if (ring != CampusRing.None)
             {
                 _rings[ring] = instance;
@@ -364,7 +393,7 @@ public partial class CampusAvatar : Node3D
         int socks, int shoes, bool skirt, int skirtLength, int detail, Dictionary<int, string[]> groups)
     {
         var frames = CharacterModel.Frames(root).Select(frame => frame.Name).ToHashSet(StringComparer.Ordinal);
-        var hidden = frames.Where(name => name is "LP_O_bag00" or "LP_O_karadaatari" or "LP_O_circle_murasaki")
+        var hidden = frames.Where(name => name is "LP_O_karadaatari" or "LP_O_circle_murasaki")
             .ToHashSet(StringComparer.Ordinal);
         int sockGroup = SelectGroup(Enumerable.Range(8, 6), socks + 8);
         int shoeGroup = socks == 5 && sockGroup == 13 && shoes == 5 && Available(20) ? 20 : 14 + shoes;

@@ -39,7 +39,7 @@ internal static class CampusSchedule
 
     internal static int? ActivityRoom(CampusPeriod period, ClassData details, RosterMember player) => period switch
     {
-        CampusPeriod.Homeroom or CampusPeriod.MorningLessons or CampusPeriod.Exam => 19,
+        CampusPeriod.Homeroom or CampusPeriod.MorningLessons or CampusPeriod.Exam => (int)CampusRoom.Classroom,
         CampusPeriod.AfternoonLessons => details.Weekday switch
         {
             DayOfWeek.Tuesday or DayOfWeek.Thursday => 28,

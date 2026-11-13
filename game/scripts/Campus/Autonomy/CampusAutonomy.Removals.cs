@@ -12,6 +12,7 @@ internal sealed partial class CampusAutonomy
             item.Plan.TargetSeat == seat || item.Plan.AboutSeat == seat).ToArray())
             Finish(routine);
         _ready.Remove(seat);
+        _publicContactIdle.Remove(seat);
         _visitedClassroom.Remove(seat);
         _encounterObservationTime.Remove(seat);
         _encounterIgnoredBy.Remove(seat);

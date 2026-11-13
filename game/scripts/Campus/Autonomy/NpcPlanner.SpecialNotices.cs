@@ -7,7 +7,4 @@ internal sealed partial class NpcPlanner
         weight = Apply(weight, _actionFactors, 12, column, period != CampusPeriod.Evening);
         return Apply(weight, _actionFactors, 95, column, social.HasTrait(seat, 37));
     }
-
-    private float SpecialAttackRecipientWeight(float weight, int column, int recipient, CampusSocialState social) =>
-        Apply(weight, _targetFactors, 115, column, social.HasTrait(recipient, 38));
 }

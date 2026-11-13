@@ -6,6 +6,7 @@ internal sealed partial class CampusSocialState
     private static readonly float[] GroupTeacherFactors = [0.6f, 0.8f, 1f, 1.1f, 1.2f, 1.4f, 1.6f, 1.8f, 2f];
 
     private readonly HashSet<(int Seat, int Action)> _groupCompletions = [];
+    private readonly HashSet<(int Seat, int Event)> _periodEventCompletions = [];
     private float[][]? _groupResponses;
     private int[][]? _groupRelationships;
     private float[][]? _groupEncounterResponses;
@@ -15,6 +16,8 @@ internal sealed partial class CampusSocialState
     private bool _activityRelationshipsLoaded;
 
     internal bool HasGroupCompletion(int seat, int action) => _groupCompletions.Contains((seat, action));
+    internal bool HasPeriodEventCompletion(int seat, int eventType) =>
+        _periodEventCompletions.Contains((seat, eventType));
 
     internal int IntroductionPopularityTier(int seat) => Rank(seat);
 
@@ -22,13 +25,17 @@ internal sealed partial class CampusSocialState
     internal bool IsIntroductionBottomThree(int seat) => _actors.Count >= 3 && _actors.Keys.Order()
         .OrderByDescending(other => unchecked((sbyte)Popularity(other))).TakeLast(3).Contains(seat);
 
-    partial void ClearGroupState() => _groupCompletions.Clear();
+    partial void ClearGroupState()
+    {
+        _groupCompletions.Clear();
+        _periodEventCompletions.Clear();
+    }
 
     internal bool AcceptGroup(int action, int initiatorSeat, int participantSeat, CampusPeriod period,
         ClassData details, Func<int> draw, int recipientOutfit = 0, int initiatorDestination = -1)
     {
         bool outing = CampusGroupRules.IsOuting(action);
-        bool autoPlayer = outing && CampusSocialRules.AdditionalFlag("pc_auto_mode");
+        bool autoPlayer = CampusSocialRules.AdditionalFlag("pc_auto_mode");
         if (!CampusGroupRules.SupportsPlayer(action) || initiatorSeat == participantSeat ||
             participantSeat == _playerSeat && !autoPlayer ||
             !_actors.TryGetValue(initiatorSeat, out var initiator) || !_actors.TryGetValue(participantSeat, out var recipient) ||
@@ -68,20 +75,23 @@ internal sealed partial class CampusSocialState
         if (prior.Total >= 3 && initiator.IsPlayer && !CampusSocialRules.AdditionalFlag("pc_auto_mode"))
             common *= Factor(26);
 
-        double score = common;
-        if (recipient.Opinion(initiator.Seat, 6))
-            score *= Factor(27);
         if (action == 117)
         {
+            float encounterScore = common;
+            if (recipient.Opinion(initiator.Seat, 6))
+                encounterScore *= Factor(27);
             // 58E430 uses the recipient's per-seat experience counters to choose its virtue row.
             bool experienced = Enumerable.Range(0, ClassSaves.SeatCount)
                 .Any(seat => recipient.Status.PairEncounterCount(seat) != 0);
             if ((uint)recipient.Virtue <= 4)
-                score *= Factor((experienced ? 33 : 28) + recipient.Virtue);
+                encounterScore *= Factor((experienced ? 33 : 28) + recipient.Virtue);
             if ((uint)recipient.Sociability <= 4)
-                score *= Factor(38 + recipient.Sociability);
-            return RoundScore(score);
+                encounterScore *= Factor(38 + recipient.Sociability);
+            return RoundScore(encounterScore);
         }
+        float score = common;
+        if (recipient.Opinion(initiator.Seat, 6))
+            score *= Factor(27);
         if ((uint)recipient.Sociability <= 4)
             score *= Factor(28 + recipient.Sociability);
         bool campusDay = IsCampusTime(details, period);
@@ -138,11 +148,11 @@ internal sealed partial class CampusSocialState
             score *= Factor(56);
         if (campusDay && recipient.IsPlayer && autoPlayer)
             score *= Factor(57);
-        return RoundScore(score);
+        return CampusAiMath.RoundWeight(score);
 
         float Factor(int row) => action == 117 ? _groupEncounterResponses![row][0] : _groupResponses![row][action - 53];
-        static int RoundScore(double value) => value is >= 0.01 and <= 1 ? 1 :
-            (int)Math.Round(value, MidpointRounding.AwayFromZero);
+        static int RoundScore(float value) => value is >= 0.01f and <= 1 ? 1 :
+            (int)MathF.Round(value, MidpointRounding.AwayFromZero);
     }
 
     internal int? ApplyGroup(int action, int initiatorSeat, IReadOnlyList<int> participants, Func<int> draw, int? playerChoice = null,
@@ -271,10 +281,15 @@ internal sealed partial class CampusSocialState
             24 or 31 => 0,
             _ => 3,
         };
+        bool manualPlayerPair = !CampusSocialRules.AdditionalFlag("pc_auto_mode") &&
+            (initiatorSeat == _playerSeat || partnerSeat == _playerSeat);
         // The manual player's With handler (5AAE20) stops at attendance and observer effects.
-        int? outcome = action == 27 || action == 24 && (initiatorSeat == _playerSeat || partnerSeat == _playerSeat)
+        int? outcome = action == 27 || action == 24 && manualPlayerPair
             ? null : ApplyActivityOutcome(action, mode, initiator, [partner], draw, playerChoice);
-        if (action is 24 or 27 && GetRules() is { } rules)
+        // WithNonChat 5ACF80 tests action24 only after 59EB90 clears the action.
+        // The manual With24 handler and the shared action27 handler call it directly.
+        if ((action == 27 || action == 24 && manualPlayerPair) &&
+            GetRules() is { } rules)
         {
             // 5A1050 checks observers' directed love level independently for each member of the pair.
             foreach (var observer in _actors.Values)
@@ -389,6 +404,9 @@ internal sealed partial class CampusSocialState
             if (eventType is { } type)
             {
                 actor.RecordEvent(type, outcome, seats);
+                // 568910 writes A5/A7/A6 for native events37/38/39; 519D30 clears them per period.
+                if (type is 37 or 38 or 39)
+                    _periodEventCompletions.Add((actor.Seat, type));
                 if (type is 37 or 38)
                     _groupCompletions.Add((actor.Seat, type == 37 ? 56 : 57));
             }

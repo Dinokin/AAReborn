@@ -10,7 +10,9 @@ internal sealed record CampusGroupTask(int Action, int Initiator, int Room, IRea
 
 internal sealed class CampusGroupRules
 {
-    internal static bool Supports(int action) => action is >= 53 and <= 57 or 61;
+    private static bool IsManualPlayer(int seat, ClassData details) => seat == details.PlayerSeat &&
+        !CampusSocialRules.AdditionalFlag("pc_auto_mode");
+    internal static bool Supports(int action) => action is >= 53 and <= 62;
 
     internal static bool SupportsPlayer(int action) => Supports(action) || IsOuting(action) || action is 62 or 117;
 
@@ -31,9 +33,12 @@ internal sealed class CampusGroupRules
 
     internal static bool CanInvite(int action, int initiatorSeat, int initiatorRoom, NpcCandidate candidate, ClassData details,
         Func<int, int, bool>? reachable = null, bool includeManualPlayer = false) =>
-        (Supports(action) || initiatorSeat == details.PlayerSeat && SupportsPlayer(action)) &&
-        initiatorSeat != candidate.Seat && (candidate.Seat != details.PlayerSeat || includeManualPlayer) &&
-        (candidate.Room == initiatorRoom || action == 62 && reachable?.Invoke(initiatorRoom, candidate.Room) == true) &&
+        (Supports(action) || IsManualPlayer(initiatorSeat, details) && SupportsPlayer(action)) &&
+        !(IsOuting(action) && !IsManualPlayer(initiatorSeat, details) && IsManualPlayer(candidate.Seat, details)) &&
+        initiatorSeat != candidate.Seat && (!IsManualPlayer(candidate.Seat, details) || includeManualPlayer) &&
+        (action == 62 && !IsManualPlayer(initiatorSeat, details)
+            ? reachable?.Invoke(initiatorRoom, candidate.Room) == true
+            : candidate.Room == initiatorRoom || action == 62 && reachable?.Invoke(initiatorRoom, candidate.Room) == true) &&
         candidate.Room is >= 0 and < 40 &&
         details.Roster.TryGetValue(initiatorSeat, out var initiator) &&
         details.Roster.TryGetValue(candidate.Seat, out var participant) &&
@@ -47,9 +52,9 @@ internal sealed class CampusGroupRules
 
     internal CampusGroupTask? BeginIncoming(int action, int initiatorSeat, int initiatorRoom, ClassData details,
         CampusPeriod period, IReadOnlyList<NpcCandidate> available, CampusSocialState social, Func<int> draw, double clock,
-        int? subjectSeat) =>
+        int? subjectSeat, Func<int, int, bool>? reachable = null) =>
         BeginCore(action, initiatorSeat, initiatorRoom, details, period, available, social, draw, clock,
-            subjectSeat, reachable: null, includeManualPlayer: true);
+            subjectSeat, reachable, includeManualPlayer: true);
 
     private static CampusGroupTask? BeginCore(int action, int initiatorSeat, int initiatorRoom, ClassData details,
         CampusPeriod period, IReadOnlyList<NpcCandidate> available, CampusSocialState social, Func<int> draw, double clock,
@@ -68,9 +73,9 @@ internal sealed class CampusGroupRules
             .Select(candidate => candidate.Seat).ToHashSet();
         // 55BA10 gives the task the roster vector, not the single seat selected by the planner.
         var participants = details.Roster.Keys.Where(eligible.Contains)
-            .Where(seat => seat == details.PlayerSeat || social.AcceptGroup(action, initiatorSeat, seat, period, details, draw)).ToArray();
+            .Where(seat => IsManualPlayer(seat, details) || social.AcceptGroup(action, initiatorSeat, seat, period, details, draw)).ToArray();
         // EveryOnePcActor plays its invitation even if the final participant list is empty.
-        return participants.Length == 0 && initiatorSeat != details.PlayerSeat && action is not (61 or 62 or 117) ? null :
+        return participants.Length == 0 && !IsManualPlayer(initiatorSeat, details) && action is not (61 or 62 or 117) ? null :
             new CampusGroupTask(action, initiatorSeat, room, participants, clock + 30) { SubjectSeat = subjectSeat };
     }
 }

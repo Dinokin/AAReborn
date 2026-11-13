@@ -34,7 +34,9 @@ internal sealed partial class CampusAutonomy
         _encounterParticipants.Add(second);
         foreach (var routine in _routines.Values.ToArray())
             if (_encounterParticipants.Contains(routine.Seat) ||
-                routine.Plan.TargetSeat is { } target && _encounterParticipants.Contains(target))
+                routine.Plan.TargetSeat is { } target && _encounterParticipants.Contains(target) ||
+                routine.Plan.Action is 63 or 64 or 65 && routine.Plan.AboutSeat is { } other &&
+                    _encounterParticipants.Contains(other))
                 Finish(routine);
         foreach (var gathering in _gatherings.Where(task =>
                      task.Seats.Any(_encounterParticipants.Contains)).ToArray())
@@ -56,8 +58,8 @@ internal sealed partial class CampusAutonomy
         EncounterObservationAllowed = null;
         _encounterIgnoredBy.Clear();
         foreach (int seat in _encounterParticipants)
-            if (seat != _class.PlayerSeat)
-                _ready[seat] = _clock + IdleDelay();
+            if (!IsManualPlayer(seat))
+                _ready[seat] = _clock + IdleDelay(seat);
         _encounterParticipants.Clear();
     }
 
@@ -95,13 +97,16 @@ internal sealed partial class CampusAutonomy
 
         var others = _actors.Seats.Where(seat => seat != observer &&
             _actors.TryGetLocation(seat, out var other) && other.Room == actor.Room).ToList();
-        if (observer != _class.PlayerSeat && _playerLocation().Room == actor.Room)
+        if (IsManualPlayer(_class.PlayerSeat) && observer != _class.PlayerSeat && _playerLocation().Room == actor.Room &&
+            !others.Contains(_class.PlayerSeat))
             others.Add(_class.PlayerSeat);
         var engaged = _routines.Values.Where(routine => routine.Stage is
-            Stage.Acting or Stage.Gathering or Stage.PlayerPrompt or Stage.HoldingMeeting)
+            Stage.Acting or Stage.Gathering or Stage.PlayerPrompt)
             .Select(routine => routine.Seat).ToHashSet();
         engaged.UnionWith(_encounterParticipants);
-        var paired = _routines.Values.Where(routine => routine.Plan.TargetSeat.HasValue)
+        //590E10 row119 reads A.64!=−1.106/107 never assign that role on
+        //either actor merely by storing their one-sided selected model.
+        var paired = _routines.Values.Where(routine => routine.Plan.TargetSeat.HasValue && !IsOrdinaryLink(routine))
             .SelectMany(routine => new[] { routine.Seat, routine.Plan.TargetSeat!.Value }).ToHashSet();
         paired.UnionWith(_encounterParticipants);
         var weights = _social.EncounterObserverWeights(observer, request.InitiatorSeat, request.RecipientSeat,

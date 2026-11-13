@@ -11,14 +11,11 @@ internal static class CampusEncounterObserverRules
         var weights = new int[Tokens.Length];
         for (int column = 0; column < weights.Length; column++)
         {
-            // The native prefix stays in an x87 accumulator until the group eligibility call.
-            double value = table[0][column];
+            float value = table[0][column];
             for (int row = 1; row <= 76; row++)
                 if (rows[row]) value *= table[row][column];
-            value = (float)value;
-            // Calls between these predicates reload the stored single-precision value.
             for (int row = 82; row <= 125; row++)
-                if (rows[row]) value = (float)(value * table[row][column]);
+                if (rows[row]) value *= table[row][column];
             for (int row = 129; row <= 135; row++)
                 if (rows[row]) value *= table[row][column];
             weights[column] = Round(value);
@@ -27,6 +24,5 @@ internal static class CampusEncounterObserverRules
     }
 
     // Native floor for small positive weights, then half-away-from-zero conversion.
-    internal static int Round(double value) => value is >= 0.01 and <= 1 ? 1 :
-        (int)Math.Round(value, MidpointRounding.AwayFromZero);
+    internal static int Round(float value) => CampusAiMath.RoundWeight(value);
 }

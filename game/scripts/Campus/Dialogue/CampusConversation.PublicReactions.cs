@@ -1,0 +1,57 @@
+using Godot;
+
+internal sealed partial class CampusConversation
+{
+    private bool _publicSlap;
+    private CampusManualSlap? _manualSlap;
+    private double _publicSlapElapsed;
+    internal bool PublicSlapCompleted => _manualSlap?.Completed == true;
+
+    internal void ConfigurePublicSlap() { _publicSlap = true; _action = 83; }
+
+    private bool StartPublicSlap()
+    {
+        if (!_publicSlap) return false;
+        _manualSlap = _social.BeginManualPublicSlap(_partner, _details.PlayerSeat);
+        if (_manualSlap is null) { Closed?.Invoke(); return true; }
+        //460CF0:83+153h selects the original one-shot row422. It has no menu.
+        var lines = _dialogue.Interruption(_partner, 422);
+        _preview.Display(RosterCard.PreviewMember(_details.Roster[_partner]),
+            conversationClip: lines.FirstOrDefault().Clip);
+        BeginLines(Phase.PublicReactionReply, lines);
+        return true;
+    }
+
+    private bool TickPublicSlap(double delta)
+    {
+        if (!_publicSlap) return false;
+        if (_manualSlap is null || _manualSlap.Completed) return true;
+        if (_remaining > 0)
+        {
+            _remaining -= delta;
+            if (_remaining > 0) return true;
+            if (_lineIndex + 1 < _lines.Length) { DisplayLine(++_lineIndex); return true; }
+            delta = -_remaining;
+            _remaining = 0;
+        }
+        //459D40: ten seconds after the line records finish, still waiting for
+        //the voice owner if it is playing. A click may complete sooner.
+        _publicSlapElapsed += delta;
+        if (_publicSlapElapsed >= 10 && !_voice.Playing) CompletePublicSlap();
+        return true;
+    }
+
+    private void AdvancePublicSlap()
+    {
+        if (_voice.Playing) return;
+        if (_lineIndex + 1 < _lines.Length) { DisplayLine(++_lineIndex); return; }
+        CompletePublicSlap();
+    }
+
+    private void CompletePublicSlap()
+    {
+        if (_manualSlap is null || !_social.CompleteManualPublicSlap(_manualSlap, CampusSocialState.Draw)) return;
+        _voice.Stop();
+        Closed?.Invoke();
+    }
+}

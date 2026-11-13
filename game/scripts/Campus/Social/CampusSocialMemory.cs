@@ -176,7 +176,7 @@ internal sealed class CampusSocialMood
     }
 }
 
-internal sealed record CampusSocialEvent(int Value, sbyte Class, byte[] Seats, byte Kind)
+internal sealed record CampusSocialEvent(int Value, sbyte Class, byte[] Seats, byte Kind, int RuntimeValue = 0)
 {
     internal bool Matches(int first, int second = -1, int third = -1) =>
         MatchesSeat(0, first) && MatchesSeat(1, second) && MatchesSeat(2, third);
@@ -381,30 +381,78 @@ internal sealed partial class CampusSocialStatus
         _actions[sent ? 1 : 0].FirstOrDefault(entry => entry.Seat == target)?.Actions
             .FirstOrDefault(item => item.Id == action).Record ?? default;
 
-    internal void RecordMeeting(int seat, int room, bool sent, int routeContext = 0)
+    internal void RecordMeeting(
+        int seat,
+        int room,
+        bool sent,
+        int routeContext = 0,
+        int savedAction = -1,
+        int aboutSeat = -1)
     {
-        // Native 0x51AAC0/0x51A2A0 replace the room for an existing counterpart.
+        //51AAC0/51A2A0 update an existing counterpart without reviving its state.
         var requests = _roomRequests[sent ? 0 : 2];
         int index = requests.FindIndex(request => request.Seat == seat);
-        var previous = index < 0 ? new RoomRequest(0, seat, -1, -1, -1, -1) : requests[index];
-        var updated = previous with { State = 0, Room = room };
+        var previous = new RoomRequest(
+            0,
+            seat,
+            -1,
+            -1,
+            -1,
+            -1);
+        if (index >= 0)
+        {
+            previous = requests[index];
+        }
+        var updated = previous with { Room = room };
         if (sent)
-            updated = updated with { Field08 = -1, Field14 = routeContext, Field10 = 0 };
+        {
+            updated = updated with { Field08 = aboutSeat, Field14 = routeContext, Field10 = savedAction };
+        }
         if (index < 0)
+        {
             requests.Add(updated);
+        }
         else
+        {
             requests[index] = updated;
-        Changed = _meetingsChanged = true;
+        }
+        Changed = true;
+        _meetingsChanged = true;
     }
 
-    internal void CompleteMeeting(int seat, int room, bool sent)
+    internal void PromoteMeetings()
     {
-        var requests = _roomRequests[sent ? 0 : 2];
-        int index = requests.FindIndex(request => request.Seat == seat && request.Room == room && request.State == 0);
-        if (index < 0)
-            return;
+        //519D30 copy-assigns both future vectors, including empty replacements.
+        for (int future = 0; future < _roomRequests.Length; future += 2)
+        {
+            var active = _roomRequests[future + 1];
+            active.Clear();
+            active.AddRange(_roomRequests[future]);
+            _roomRequests[future].Clear();
+        }
+        Changed = true;
+        _meetingsChanged = true;
+    }
+
+    internal bool FulfillActiveMeeting(int seat, int room, bool sent)
+    {
+        int vector = 3;
+        if (sent)
+        {
+            vector = 1;
+        }
+        var requests = _roomRequests[vector];
+        //51AC10 first finds the pending counterpart, then checks that record's room.
+        int index = requests.FindIndex(request => request.Seat == seat && request.State == 0);
+        if (index < 0 || requests[index].Room != room)
+        {
+            return false;
+        }
         requests[index] = requests[index] with { State = 1 };
-        Changed = _meetingsChanged = true;
+        Changed = true;
+        _meetingsChanged = true;
+
+        return true;
     }
 
     internal void ClearMeetings(int? seat = null)
@@ -432,7 +480,11 @@ internal sealed partial class CampusSocialStatus
         Changed = true;
     }
 
-    internal void RecordEvent(int type, int value, params int[] seats)
+    internal void RecordEvent(int type, int value, params int[] seats) => RecordRuntimeEvent(type, value, 0, seats);
+
+    // Native history dword8 is copied/accumulated separately from dword4.
+    // 51C230 initializes it to 0 on load; 51BDF0 omits it from the save format.
+    internal void RecordRuntimeEvent(int type, int value, int runtimeValue, params int[] seats)
     {
         if ((uint)type >= Flags.Length)
             return;
@@ -454,13 +506,14 @@ internal sealed partial class CampusSocialStatus
         {
             int match = entries.FindIndex(entry => entry.Seats.AsSpan().SequenceEqual(tuple));
             if (match >= 0 && (flags & 16) != 0)
-                entries[match] = entries[match] with { Value = entries[match].Value + value };
+                entries[match] = entries[match] with { Value = entries[match].Value + value,
+                    RuntimeValue = entries[match].RuntimeValue + runtimeValue };
             else
             {
                 if (match >= 0 && (flags & 32) != 0)
                     entries.RemoveAt(match);
                 int index = entries.FindIndex(entry => entry.Class > 0);
-                entries.Insert(index < 0 ? entries.Count : index, new(value, 0, tuple, (byte)type));
+                entries.Insert(index < 0 ? entries.Count : index, new(value, 0, tuple, (byte)type, runtimeValue));
             }
         }
         Changed = true;

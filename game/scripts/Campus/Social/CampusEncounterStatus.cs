@@ -12,6 +12,12 @@ internal sealed partial class CampusSocialStatus
 
     internal int EncounterWord(int offset)
     {
+        // These serialized words also have live typed owners. Read those
+        // owners first so daily aging and fixed-counter writers are visible.
+        if (offset >= FixedStart && offset < FixedStart + sizeof(int) * _fixedCounters.Length && offset % 4 == 0)
+            return _fixedCounters[(offset - FixedStart) / sizeof(int)];
+        if (offset >= 0x26c && offset < 0x26c + _activityFlags.Length && offset % 4 == 0)
+            return ReadFlag(offset - 0x26c);
         if (_encounterWords.TryGetValue(offset, out int changed))
             return changed;
         if (_original is not null)
@@ -34,6 +40,18 @@ internal sealed partial class CampusSocialStatus
     {
         if (EncounterWord(offset) == value)
             return;
+        if (offset >= FixedStart && offset < FixedStart + sizeof(int) * _fixedCounters.Length && offset % 4 == 0)
+        {
+            _fixedCounters[(offset - FixedStart) / sizeof(int)] = value;
+            Changed = _fixedCountersChanged = true;
+            return;
+        }
+        if (offset >= 0x26c && offset < 0x26c + _activityFlags.Length && offset % 4 == 0)
+        {
+            BinaryPrimitives.WriteInt32LittleEndian(_activityFlags.AsSpan(offset - 0x26c), value);
+            Changed = _flagsChanged = true;
+            return;
+        }
         _encounterWords[offset] = value;
         Changed = true;
     }

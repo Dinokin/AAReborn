@@ -5,7 +5,7 @@ internal readonly record struct CampusMusicPlayback(int CurrentTrack, int Pendin
 
 public partial class CampusScreen
 {
-    private readonly CampusMusicTiming _musicTiming = new();
+    private readonly CampusMusicTiming _musicTiming = new(CampusSocialState.Draw);
     private double _musicMillisecondFraction;
 
     internal event Action<CampusMusicRequest>? MusicRequested;

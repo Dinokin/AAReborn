@@ -1,0 +1,77 @@
+using Godot;
+
+internal sealed partial class CampusAutonomy
+{
+    internal bool AutoPlayerActive { get; private set; }
+    internal bool AutoPlayerControlled => _actors.HasAutoPlayer;
+    internal bool AutoPlayerFinishedDay
+    {
+        get
+        {
+            if (!AutoPlayerActive || !_actors.TryGetLocation(_class.PlayerSeat, out var location) ||
+                location.Room is not (43 or 44))
+                return false;
+            // 55EBE0 requires both the commanded destination and current room to
+            // be home, with action -1 or27. Temporary home-study visits do not end school.
+            if (_routines.TryGetValue(_class.PlayerSeat, out var routine))
+                return routine.Plan.Room is 43 or 44 && routine.Plan.Action is -1 or 27;
+            return !_gatherings.Any(gathering => gathering.Includes(_class.PlayerSeat) && gathering.Action != 27);
+        }
+    }
+
+    private bool IsManualPlayer(int seat) => seat == _class.PlayerSeat && !AutoPlayerActive;
+    private bool HasManualPlayer(Gathering gathering) => !AutoPlayerActive && gathering.Includes(_class.PlayerSeat);
+
+    // 55BA10 dispatches the auto PC through 56E430/56E210 in the same shuffled
+    // roster pass as everybody else. There is no separate player planner.
+    internal void SyncAutoPlayer(bool enabled)
+    {
+        AutoPlayerActive = enabled && _class.Roster.ContainsKey(_class.PlayerSeat);
+        int player = _class.PlayerSeat;
+        bool inFlight = _routines.Values.Any(routine => routine.Seat == player ||
+                !routine.FollowingPlayer && !IsOrdinaryLink(routine) && (routine.Plan.TargetSeat == player ||
+                    routine.Plan.Action is 63 or 64 or 65 && routine.Plan.AboutSeat == player)) ||
+            _gatherings.Any(gathering => gathering.Includes(player)) || _encounterParticipants.Contains(player);
+        var location = _playerLocation();
+        if (AutoPlayerActive || _actors.HasAutoPlayer && inFlight)
+        {
+            if (!_actors.HasAutoPlayer)
+            {
+                _actors.SetAutoPlayer(true, location.Room, location.Pose);
+                _ready.TryAdd(player, _clock);
+            }
+        }
+        else
+            _actors.SetAutoPlayer(false, location.Room, location.Pose);
+    }
+
+    // Period placement is owned by the campus screen; copy that placement back
+    // into the shared controller rather than retaining a pre-transition pose.
+    internal void RefreshAutoPlayerPose()
+    {
+        if (!_actors.HasAutoPlayer)
+            return;
+        var location = _playerLocation();
+        _actors.RefreshAutoPlayerPose(location.Room, location.Pose);
+    }
+
+    internal void TakeManualPlayerControl()
+    {
+        if (AutoPlayerActive || !_actors.HasAutoPlayer)
+            return;
+        CancelPlayerActivity();
+        int player = _class.PlayerSeat;
+        // A Follow Me order belongs to the companion, so ordinary movement and
+        // handing back a retained auto task must leave that order running.
+        foreach (var routine in _routines.Values.ToArray())
+            if (routine.Seat == player || !routine.FollowingPlayer && !IsOrdinaryLink(routine) && (routine.Plan.TargetSeat == player ||
+                routine.Plan.Action is 63 or 64 or 65 && routine.Plan.AboutSeat == player))
+            {
+                if (!TryCancelPublicConversationReaction(routine))
+                    Finish(routine);
+            }
+        SyncAutoPlayer(false);
+    }
+}
+
+

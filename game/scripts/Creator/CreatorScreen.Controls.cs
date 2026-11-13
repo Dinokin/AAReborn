@@ -206,7 +206,26 @@ public partial class CreatorScreen
     private VBoxContainer? _clothingOptions;
     private void BuildClothing()
     {
-        Choice("Use case", [(0, "Uniform"), (1, "Sports"), (2, "Swimsuit"), (3, "Club")], _useCase, id => { _useCase = id; BuildProperties(); QueuePreview(); });
+        List<(int Id, string Name)> useCases =
+        [
+            ((int)WardrobeSlot.Uniform, "Uniform"),
+            ((int)WardrobeSlot.Sports, "Sports"),
+            ((int)WardrobeSlot.Swimsuit, "Swimsuit"),
+            ((int)WardrobeSlot.Club, "Club"),
+        ];
+        Choice(
+            "Use case",
+            useCases,
+            _useCase,
+            SelectUseCase);
+
+        void SelectUseCase(int id)
+        {
+            _useCase = id;
+            BuildProperties();
+            QueuePreview();
+        }
+
         var styles = WardrobeFile.Styles(Document.ToMember()).OrderBy(style => style.Id).ToList();
         int selected = WardrobeFile.StyleId(Document.Wardrobe, _useCase);
         if (Section == "Outfit")

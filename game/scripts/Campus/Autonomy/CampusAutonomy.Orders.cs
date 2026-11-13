@@ -30,16 +30,10 @@ internal sealed partial class CampusAutonomy
         }
         int destination = _rooms.DismissalRoom(location.Room);
         if (destination >= 0 && destination != location.Room)
-            StartTravel(seat, 50, destination, null);
+        {
+            StartTravel(seat, 50, destination);
+        }
         return true;
-    }
-
-    private bool StartMeeting(int seat)
-    {
-        foreach (var (requester, room) in _social.PendingMeetings(seat))
-            if (StartTravel(seat, 51, room, requester))
-                return true;
-        return false;
     }
 
     internal void WalkCompanionToStationExit(int seat, int destination, int variant)
@@ -52,33 +46,26 @@ internal sealed partial class CampusAutonomy
             _routines[seat] = routine;
     }
 
-    internal void MeetPlayer(int seat, int room)
-    {
-        int player = _class.PlayerSeat;
-        if (_routines.TryGetValue(seat, out var routine) && routine.Stage == Stage.HoldingMeeting &&
-            routine.MeetingRequester == player && routine.Plan.Room == room)
-        {
-            _social.CompleteMeeting(seat, player, room);
-            Finish(routine);
-        }
-    }
-
-    private bool StartTravel(int seat, int action, int destination, int? requester)
+    private bool StartTravel(int seat, int action, int destination)
     {
         var routine = new Routine(seat, new NpcPlan(action, null, destination), running: false)
         {
-            TravelOnly = true, MeetingRequester = requester,
+            TravelOnly = true,
         };
         if (!PrepareLeg(routine))
+        {
             return false;
+        }
         _routines[seat] = routine;
+
         return true;
     }
 
     private void InterruptForPlayer(int seat)
     {
         foreach (var routine in _routines.Values.ToArray())
-            if (routine.Seat == seat || routine.Plan.TargetSeat == seat)
+            if (routine.Seat == seat || !IsOrdinaryLink(routine) && (routine.Plan.TargetSeat == seat ||
+                routine.Plan.Action is 63 or 64 or 65 && routine.Plan.AboutSeat == seat))
                 Finish(routine);
     }
 

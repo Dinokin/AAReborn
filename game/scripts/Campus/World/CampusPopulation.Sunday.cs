@@ -27,11 +27,9 @@ public partial class CampusPopulation
         _arrivalDraw = draw;
         _arrivalPlayerRoom = playerRoom;
         _morningArrivals.Clear();
-        _morningOutfits.Clear();
         var present = new List<(int Seat, int Room)>();
         foreach (var (seat, member) in Classmates())
         {
-            _morningOutfits[seat] = 0;
             // 55DAA0's initial call disables the relationship/date fallback.
             if ((returning && _sundayReturnees.Contains(seat)) ||
                 SundayWantsToArrive(seat, social, draw, retry: false, returning ? CampusPeriod.Evening : CampusPeriod.BeforeClass))

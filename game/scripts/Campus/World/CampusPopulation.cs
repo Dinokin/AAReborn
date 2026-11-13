@@ -18,9 +18,11 @@ public partial class CampusPopulation : Node3D
     private int? _markedSeat;
 
     internal IEnumerable<int> Seats => _locations.Keys;
+    internal CampusSchoolDay SchoolDay { get; private set; } = null!;
 
     internal void RemoveClassmate(int seat)
     {
+        SchoolDay.Remove(seat);
         _locations.Remove(seat);
         _motions.Remove(seat);
         if (_avatars.Remove(seat, out var avatar))
@@ -33,6 +35,9 @@ public partial class CampusPopulation : Node3D
     {
         _details = details;
         _layout = layout;
+        SchoolDay = new CampusSchoolDay(details);
+        foreach (int seat in details.Roster.Keys)
+            SchoolDay.Start(seat, 0, seat == details.PlayerSeat ? playerRoom : -1);
         var assignments = Classmates().Select((entry, index) =>
             (entry.Key, entry.Key == ClassSaves.SeatCount - 1 ? StaffRoom : ArrivalRooms[index % ArrivalRooms.Length]));
         Place(assignments, playerRoom, playerPosition);
@@ -68,10 +73,39 @@ public partial class CampusPopulation : Node3D
 
     internal void ApplyPeriod(CampusPeriod period, int playerRoom, Vector3 playerPosition)
     {
+        SetPeriod(period);
         var assignments = Classmates()
             .Select(entry => (Seat: entry.Key, Room: CampusSchedule.ActivityRoom(period, _details, entry.Value)))
             .Where(entry => entry.Room.HasValue).Select(entry => (entry.Seat, entry.Room!.Value)).ToArray();
         Place(assignments, playerRoom, playerPosition);
+    }
+
+    internal void SetPeriod(CampusPeriod period)
+    {
+        SchoolDay.BeginPeriod(period);
+        foreach (int seat in _locations.Keys)
+            RefreshAppearance(seat);
+    }
+
+    internal bool PrepareForPeriod(int seat, int room)
+    {
+        if (!SchoolDay.Prepare(seat, room))
+            return false;
+        RefreshAppearance(seat);
+        return true;
+    }
+
+    private void RefreshAppearance(int seat)
+    {
+        if (_avatars.TryGetValue(seat, out var prior) && prior is null)
+            _avatars.Remove(seat);
+        if (_avatars.GetValueOrDefault(seat) is { } avatar &&
+            avatar.GetMeta("outfit_index", 0).AsInt32() != SchoolDay.Outfit(seat))
+        {
+            avatar.QueueFree();
+            _avatars.Remove(seat);
+        }
+        SyncAvatar(seat);
     }
 
     internal void ShowRoom(int room, Node3D actorRoot)
@@ -87,6 +121,7 @@ public partial class CampusPopulation : Node3D
     {
         var previous = _locations[seat];
         _locations[seat] = (room, pose);
+        SchoolDay.EnterRoom(seat, room);
         if (room != previous.Room)
             SyncAvatar(seat);
         else if (room == _visibleRoom && _avatars.GetValueOrDefault(seat) is { } avatar)
@@ -97,6 +132,8 @@ public partial class CampusPopulation : Node3D
         CampusGesture? gesture = null, float animationRate = 1)
     {
         _motions[seat] = (walking, running, action, partner, gesture, animationRate);
+        if (seat == _details.PlayerSeat && _autoPlayerAvatar is { } playerAvatar)
+            ApplyMotion(seat, playerAvatar);
         if (_avatars.GetValueOrDefault(seat) is { } avatar)
             ApplyMotion(seat, avatar);
     }
@@ -104,10 +141,12 @@ public partial class CampusPopulation : Node3D
     internal IReadOnlyList<Transform3D> WalkableAnchors(int room) => Anchors(room);
 
     internal double GestureDuration(int seat, CampusGesture gesture) =>
-        _avatars.GetValueOrDefault(seat)?.GestureDuration(gesture) ?? 0;
+        (seat == _details.PlayerSeat ? _autoPlayerAvatar : _avatars.GetValueOrDefault(seat))?.GestureDuration(gesture) ?? 0;
 
     private void SyncAvatar(int seat)
     {
+        if (seat == _details.PlayerSeat)
+            return;
         var location = _locations[seat];
         var actorRoot = _visibleActors;
         if (actorRoot is null || location.Room != _visibleRoom)
@@ -129,6 +168,7 @@ public partial class CampusPopulation : Node3D
             return;
         avatar.Transform = location.Pose;
         avatar.SetRoomFootwear(location.Room);
+        avatar.SetCarryingBag(SchoolDay.CarryingBag(seat));
         avatar.ProcessMode = ProcessModeEnum.Inherit;
         avatar.Show();
         if (avatar.GetParent() is null)
@@ -198,6 +238,7 @@ public partial class CampusPopulation : Node3D
             }
             used.Add(best.Origin);
             _locations[seat] = (room, best);
+            SchoolDay.EnterRoom(seat, room);
         }
     }
 
@@ -212,7 +253,8 @@ public partial class CampusPopulation : Node3D
     {
         try
         {
-            var avatar = CampusAvatar.Build(_details.Roster[seat], controlled: false, outfitIndex: _morningOutfits.GetValueOrDefault(seat));
+            var avatar = CampusAvatar.Build(_details.Roster[seat], controlled: false, outfitIndex: SchoolDay.Outfit(seat));
+            avatar.SetMeta("outfit_index", SchoolDay.Outfit(seat));
             avatar.Name = $"Classmate{seat}";
             avatar.SetMeta("seat", seat);
             return avatar;

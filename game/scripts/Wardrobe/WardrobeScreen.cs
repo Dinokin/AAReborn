@@ -2,7 +2,13 @@ using Godot;
 
 public partial class WardrobeScreen : ClassMenuScreen
 {
-    private static readonly string[] UseCases = ["Uniform", "Sports", "Swimsuit", "Club"];
+    private static readonly (WardrobeSlot Slot, string Label)[] UseCases =
+    [
+        (WardrobeSlot.Uniform, "Uniform"),
+        (WardrobeSlot.Sports, "Sports"),
+        (WardrobeSlot.Swimsuit, "Swimsuit"),
+        (WardrobeSlot.Club, "Club"),
+    ];
     private const int StylesPerPage = 12;
 
     internal RosterMember Member { get; init; } = null!;
@@ -18,7 +24,7 @@ public partial class WardrobeScreen : ClassMenuScreen
     private TextureButton _reset = null!;
     private TextureButton? _previous;
     private TextureButton? _next;
-    private int _useCase;
+    private int _useCase = (int)WardrobeSlot.Uniform;
     private int _page;
     private bool _expandedClothes;
 
@@ -82,8 +88,12 @@ public partial class WardrobeScreen : ClassMenuScreen
         AddArt(new Rect2(8, 64, 256, _expandedClothes ? 296 : 168), panel);
         for (int index = 0; index < UseCases.Length; index++)
         {
-            int useCase = index;
-            var button = AddButton(UseCases[index], new Rect2(26 + 56 * index, 96, 52, 24),
+            var use = UseCases[index];
+            int useCase = (int)use.Slot;
+            var bounds = new Rect2(26 + 56 * index, 96, 52, 24);
+            var button = AddButton(
+                use.Label,
+                bounds,
                 () => SelectUseCase(useCase));
             AddSelection(button);
             _tabs.Add(button);

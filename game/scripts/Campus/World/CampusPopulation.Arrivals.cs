@@ -3,12 +3,10 @@ using Godot;
 public partial class CampusPopulation
 {
     private readonly Dictionary<int, double> _morningArrivals = [];
-    private readonly Dictionary<int, int> _morningOutfits = [];
 
     internal void BeginMorning(CampusSocialState social, Func<int> draw, int playerRoom, Vector3 playerPosition)
     {
         _morningArrivals.Clear();
-        _morningOutfits.Clear();
         var placements = new List<(int Seat, int Room)>();
         foreach (var (seat, member) in Classmates())
         {
@@ -28,7 +26,7 @@ public partial class CampusPopulation
                 seat == 24 ? 2 : fields[0x6d9] != 0 ? 3 :
                 social.RelationshipLevel(seat, _details.PlayerSeat, 0) == 0 ? 4 : 5;
             int room = state switch { 1 => CampusSchedule.ClubRoom(seat, _details), 2 => 16, 3 => 19, 4 => 39, _ => 43 + member.Gender };
-            _morningOutfits[seat] = state == 1 && seat != 24 ? 3 : 0;
+            SchoolDay.Start(seat, state == 1 && seat != 24 ? 3 : 0, room);
             if (state == 5)
                 _morningArrivals[seat] = (60000 + draw() % 240001) / 1000.0;
             if (room >= 40)

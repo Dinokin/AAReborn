@@ -47,6 +47,7 @@ public partial class ClassSaves : Node
     private enum ClassPhase { Night, Morning, Campus }
 
     public const int SeatCount = 25;
+    public const int TeacherSeat = SeatCount - 1;
 
     private static string Directory => Path.Combine(Assets.DataDirectory, "save", "class");
     private const int MaxSaveBytes = 128 * 1024 * 1024;
@@ -120,10 +121,13 @@ public partial class ClassSaves : Node
     internal bool TryLeaveBedroom()
     {
         if (!CanLeaveBedroom)
+        {
             return false;
-
+        }
+    
         _phase = ClassPhase.Campus;
-        Social.BeginPeriod();
+        int[] loadedSeats = _active!.Roster.Keys.ToArray();
+        Social.SettlePeriod(CampusPeriod.BeforeClass, _active.Weekday, loadedSeats);
         return true;
     }
 

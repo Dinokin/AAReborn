@@ -108,7 +108,7 @@ public partial class CampusHud : ClassMenuScreen
         AddChild(_notice);
     }
 
-    internal void Refresh(CampusPeriod period, bool interactive)
+    internal void Refresh(CampusPeriod period, bool interactive, bool? canAdvance = null)
     {
         bool freeTime = CampusSchedule.IsFreeTime(period);
         if (!interactive || _period != period)
@@ -132,7 +132,7 @@ public partial class CampusHud : ClassMenuScreen
         SetEnabled(_commands, interactive);
         SetEnabled(_map, interactive);
         SetEnabled(_roster, interactive && RosterRequested is not null);
-        SetEnabled(_advance, interactive);
+        SetEnabled(_advance, canAdvance ?? interactive);
     }
 
     internal void ShowNotice(string notice) => _notice.Text = notice;

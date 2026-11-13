@@ -10,7 +10,7 @@ internal sealed partial class NpcPlanner
         _ => false,
     };
 
-    private float EncounterActionWeight(float weight, int column, int action, int seat, int room, int mood,
+    private void EmitEncounterActionFlags(SortedSet<int> flags, int column, int action, int seat, int room, int mood,
         ClassData details, IReadOnlyList<NpcCandidate> subjects, CampusSocialState social)
     {
         // The remaining stock 05_02 factors for these four actions are emitted by 0x57B1E0.
@@ -18,14 +18,14 @@ internal sealed partial class NpcPlanner
         int virtue = social.Virtue(seat);
         Multiply(93, social.HasTrait(seat, 35));
         if (virtue is 3 or 4)
-            weight *= Factor(_actionFactors, 150 + virtue, column);
+            Flag(flags, 150 + virtue, true);
         Multiply(212, social.HasDailyAcceptedReceived(seat, 9));
         if (action is 36 or 38)
         {
             bool scheming = social.HasTrait(seat, 28);
             Multiply(208, !scheming);
             Multiply(233, scheming && roster.Any(other => social.HasTrait(other, 35)));
-            return weight;
+            return;
         }
 
         var lovers = roster.Where(other => social.HasLover(seat, other)).ToArray();
@@ -43,13 +43,12 @@ internal sealed partial class NpcPlanner
                 !AcceptedRecently(other, 47) && !AcceptedRecently(other, 70) &&
                 !Enumerable.Range(84, 3).Any(id => social.HasRecentAction(seat, other, id) ||
                     social.HasRecentAction(other, seat, id))));
-            return weight;
+            return;
         }
 
         Multiply(16, details.Roster[seat].Gender != 0 && virtue > 2 && social.CycleRisk(seat, details.CycleDay) == 2);
         Multiply(177, roster.Any(other => social.RelationshipLevel(seat, other, 0) == 0 &&
             social.HasHistoryEvent(other, 8, null, 1, seat)));
-        Multiply(178, roster.Any(other => social.HasDatePromise(seat, other) && social.HasHistoryEvent(seat, 8, null, 1, other)));
         Multiply(180, roster.Any(other => social.DailyConversation(seat, other, 89).Total != 0));
         Multiply(192, social.HasHistoryEvent(seat, 53, null, 1));
         Multiply(199, social.History(seat, 47).Where(entry => entry.Class < 3).Sum(entry => entry.Value) > 299);
@@ -58,15 +57,15 @@ internal sealed partial class NpcPlanner
         Multiply(228, lovers.Any(other => social.EncounterTargetState(seat, other).ContactCount == 0));
         Multiply(237, social.HasTrait(seat, 5) && !strongLove);
         Multiply(255, mood != 6);
-        return weight;
+        return;
 
         bool AcceptedRecently(int other, int id) => social.RecentAcceptances(seat, other, id) != 0 ||
             social.RecentAcceptances(other, seat, id) != 0;
 
-        void Multiply(int row, bool applies) => weight = Apply(weight, _actionFactors, row, column, applies);
+        void Multiply(int row, bool applies) => Flag(flags, row, applies);
     }
 
-    private float EncounterRecipientWeight(float weight, int column, int action, int seat, NpcCandidate target,
+    private void EmitEncounterRecipientFlags(SortedSet<int> flags, int column, int action, int seat, NpcCandidate target,
         ClassData details, CampusSocialState social, int love, bool lover)
     {
         // The remaining stock 05_03 factors for these actions come from 0x57E960.
@@ -93,8 +92,8 @@ internal sealed partial class NpcPlanner
             Multiply(290, virtue == 2 && targetHasOtherLover);
             Multiply(291, virtue > 2 && targetHasOtherLover);
             Multiply(319, orientation == 0);
-            if (action == 38 || weight == 0)
-                return weight;
+            if (action == 38)
+                return;
 
             var history = social.EncounterTargetState(seat, recipient);
             bool indecisive = social.HasTrait(seat, 26);
@@ -119,7 +118,7 @@ internal sealed partial class NpcPlanner
             if (action == 47)
             {
                 Multiply(295, lover && !hadTouchToday);
-                return weight;
+                return;
             }
 
             Multiply(35, history.AgreementTo == 0);
@@ -151,9 +150,9 @@ internal sealed partial class NpcPlanner
             Multiply(338, social.Virtue(recipient) > 2);
             Multiply(346, social.HasTrait(seat, 13) && history.PairCount == 0);
         }
-        return weight;
+        return;
 
-        void Multiply(int row, bool applies) => weight = Apply(weight, _targetFactors, row, column, applies);
+        void Multiply(int row, bool applies) => Flag(flags, row, applies);
 
     }
 }

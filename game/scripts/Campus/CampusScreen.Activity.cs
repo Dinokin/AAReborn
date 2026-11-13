@@ -98,6 +98,7 @@ public partial class CampusScreen
         var player = new AudioStreamPlayer { Stream = stream, VolumeDb = GameSettings.Instance.ChannelVolumeDb("effects") };
         player.Finished += player.QueueFree;
         AddChild(player);
+        if (slot == 6 && _fight is not null) _manualFightEffect = player;
         player.Play();
         return stream.GetLength();
     }
@@ -139,10 +140,13 @@ public partial class CampusScreen
     private void AlignPairedGesture(int action, int partner, CampusGesture playerGesture, CampusGesture partnerGesture,
         Transform3D partnerPose, bool playerInitiated)
     {
-        // 56DAD0 starts both clips from the same midpoint and the recipient's facing.
+        //56DAD0 uses one midpoint;44 takes the initiator's facing, the other
+        //paired gestures take the recipient's facing.
         _gesturePose = (partner, _actor.Transform, partnerPose);
         var origin = _actor.Position.Lerp(partnerPose.Origin, 0.5f);
-        _actor.Transform = new Transform3D(playerInitiated ? partnerPose.Basis : _actor.Basis, origin);
+        _actor.Transform = new Transform3D(CampusMotion.AffectionFacing(action,
+            playerInitiated ? _actor.Basis : partnerPose.Basis,
+            playerInitiated ? partnerPose.Basis : _actor.Basis), origin);
         _population.Move(partner, _currentRoom, _actor.Transform);
         _avatar?.PlayGesture(playerGesture);
         _population.SetMotion(partner, false, action: action, partner: _details.PlayerSeat, gesture: partnerGesture);
@@ -158,12 +162,7 @@ public partial class CampusScreen
     }
 
     private static int HeightCategory(RosterMember member)
-    {
-        if (member.NativeCard is not { } card)
-            return 1;
-        int field = RosterCard.PreviewLength(card) + 0x42a;
-        return (uint)field < card.Length ? card[field] : 1;
-    }
+        => CampusMotion.HeightCategory(member);
 
     private void StartEffortPrompt(int action, int initiator, int recipient)
         => StartEffortPrompt(action, initiator, recipient, choice => _autonomy?.ChooseEffort(choice));

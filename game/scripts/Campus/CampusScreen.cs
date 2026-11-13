@@ -59,6 +59,8 @@ public partial class CampusScreen : Control
         _room.HasFollower = () => CanNavigate && _autonomy?.PlayerFollower is not null;
         _room.FloorSelected += WalkToFloor;
         _room.StatueSelected += WalkToStatue;
+        _room.ClothesSelected += WalkToClothes;
+        _room.CanChangeClothes = CanChangeClothes;
         _room.ClassmatePressed = TrySelectClassmate;
 
         _population = new CampusPopulation { Name = "Classmates", Visible = false };
@@ -99,9 +101,11 @@ public partial class CampusScreen : Control
             else
                 _population.BeginSunday(ClassSaves.Instance.Social, CampusSocialState.Draw, _currentRoom, _actor.Position);
             ShowClassmates();
-            _autonomy = new CampusAutonomy(_details, _population, _room, ClassSaves.Instance.Social, GD.Randi(),
+            _autonomy = new CampusAutonomy(_details, _population, _room, ClassSaves.Instance.Social, 0,
                 () => (_currentRoom, _actor.Transform),
-                room => _currentRoom == room && _route.Count == 0 && _waypoints.Count == 0);
+                room => _currentRoom == room && _route.Count == 0 && _waypoints.Count == 0,
+                CampusSocialState.Draw);
+            _autonomy.ManualPlayerMotion = () => _avatar?.ControllerMotion ?? (false, false, 1f);
             _autonomy.SpeechStarted += PlayNpcLine;
             _autonomy.SpecialNoticeRemovalRequested += QueueSpecialRemoval;
             _autonomy.PlayerEffortRequested += StartEffortPrompt;
@@ -110,6 +114,10 @@ public partial class CampusScreen : Control
             _autonomy.PlayerGroupCall = PlayPlayerGroupCall;
             _autonomy.EncountersReady += RequestEncounters;
             _autonomy.PlayerPrompt = OpenIncomingConversation;
+            _autonomy.ClubMembershipChanged += ChangeClub;
+            _autonomy.PublicSlapPrompt = OpenPublicSlap;
+            _autonomy.ManualInterventionPrompt = OpenManualIntervention;
+            _autonomy.ManualInterventionCancelled += CancelManualIntervention;
             _autonomy.CanAskPlayerToJoinGroup = CanOpenIncomingGroup;
             _autonomy.OpenIncomingGroup = OpenIncomingGroup;
             _autonomy.MovePlayerForGroup = MovePlayerForGroup;
@@ -119,6 +127,7 @@ public partial class CampusScreen : Control
                 _avatar = CampusAvatar.Build(_player, outdoorShoes: true);
                 _actor.AddChild(_avatar);
                 _avatar.SetRoomFootwear(Station);
+                _avatar.SetCarryingBag(_population.SchoolDay.CarryingBag(_details.PlayerSeat));
             }
             catch (Exception error) when (error is IOException or ArgumentException or InvalidDataException or NotSupportedException)
             {
@@ -128,6 +137,7 @@ public partial class CampusScreen : Control
         }
         else
             _actor.Free();
+        SyncAutoPlayerControl();
         RefreshHud();
     }
 
@@ -178,6 +188,11 @@ public partial class CampusScreen : Control
 
     public override void _Process(double delta)
     {
+        SyncAutoPlayerControl();
+        if (ProcessClothes(delta))
+        {
+            return;
+        }
         if (ProcessScheduledPeriod(delta))
             return;
         if (HasActiveEncounter)
@@ -189,24 +204,23 @@ public partial class CampusScreen : Control
         if (!RoomAvailable || _map.Visible || _goingHome || _groupSubject is not null)
             return;
         bool periodExpired = TickPeriodClock(delta);
+        TickCampusSimulation(delta);
         // The native campus controller keeps its clock running while ordinary dialogue is open.
         if (_conversation is not null)
             return;
         if (ProcessActivityPresentation(delta) || ProcessIncomingGroup(delta) || ProcessEffortPrompt(delta) || ProcessPairedGesture(delta) || ProcessFight(delta) || ProcessOuting(delta) ||
             ProcessActivityResult(delta))
             return;
-        var settings = GameSettings.Instance;
-        float npcSpeed = settings.GetValue("additional", "npc_speed_enabled").AsBool()
-            ? settings.GetValue("additional", "npc_speed").AsSingle() : 1f;
-        _population.TickMorning(delta, _period, _details.Weekday, _currentRoom);
-        _autonomy?.Update(delta, _period, npcSpeed, _currentRoom);
         if (!CanProcess() || _conversation is not null || _incomingGroup is not null)
             return;
-        RefreshPursuit(delta);
-        float playerRate = CampusMotion.PlayerAnimationRate(_player);
-        _avatar?.SetAnimationRate(playerRate);
-        if (_waypoints.Count > 0)
-            FollowRoute((float)delta * CampusMotion.MovementSpeed(_player, running: true, playerRate));
+        if (!AutoPlayer)
+        {
+            RefreshPursuit(delta);
+            float playerRate = CampusMotion.PlayerAnimationRate(_player);
+            _avatar?.SetAnimationRate(playerRate);
+            if (_waypoints.Count > 0)
+                FollowRoute((float)delta * CampusMotion.MovementSpeed(_player, running: true, playerRate));
+        }
         if (_conversation is not null)
             return;
         UpdateClassmateRing();
@@ -215,7 +229,8 @@ public partial class CampusScreen : Control
             Advance(false);
     }
 
-    private bool CanNavigate => _periodTransition is null && !HasActiveEncounter && RoomAvailable && CampusSchedule.IsFreeTime(_period) && !_goingHome &&
+    private bool CanNavigate => !AutoPlayer && CanUseCampusControls;
+    private bool CanUseCampusControls => _periodTransition is null && !HasActiveEncounter && RoomAvailable && CampusSchedule.IsFreeTime(_period) && !_goingHome &&
         _conversation is null && _groupSubject is null && !_playerActivity;
     private bool InDoorway => _arriving || (_crossing is not null && _waypoints.Count == 1);
 
@@ -251,6 +266,9 @@ public partial class CampusScreen : Control
     {
         if (!CanNavigate || InDoorway)
             return;
+        if (_room.GetRoute(_currentRoom,destination).Count < 2)
+            return;
+        _autonomy?.TakeManualPlayerControl();
         if (!QueueRoomRoute(destination))
             return;
         if (_map.Visible)
@@ -277,6 +295,12 @@ public partial class CampusScreen : Control
     {
         if (!_population.TryGetLocation(seat, out var target))
             return;
+        if (target.Room != _currentRoom && _room.GetRoute(_currentRoom,target.Room).Count < 2)
+        {
+            _hud.ShowNotice("There is no walkable route to that classmate.");
+            return;
+        }
+        _autonomy?.TakeManualPlayerControl();
         if (target.Room == _currentRoom)
             StopWalking();
         else if (!QueueRoomRoute(target.Room))
@@ -392,12 +416,19 @@ public partial class CampusScreen : Control
         return OpenConversation(seat, plan);
     }
 
-    private bool OpenConversation(int seat, NpcPlan? incoming = null, bool? fightWon = null,
-        CampusSocialOutcome? initialReply = null)
+    private bool OpenConversation(
+        int seat,
+        NpcPlan? incoming = null,
+        bool? fightWon = null,
+        CampusSocialOutcome? initialReply = null,
+        bool publicSlap = false)
     {
         if (!CanNavigate || !_population.TryGetLocation(seat, out var partner) ||
             partner.Room != _currentRoom && initialReply is null)
+        {
             return false;
+        }
+
         int? interruptedPartner = null;
         if (incoming is null && fightWon is null && initialReply is null && _autonomy?.CanStartPlayerConversation(seat) == false)
         {
@@ -405,84 +436,158 @@ public partial class CampusScreen : Control
             if (interruptedPartner is null)
             {
                 _hud.ShowNotice("That classmate is busy.");
+
                 return false;
             }
         }
+
         _population.MarkClassmate(null);
         StopWalking();
         StopNpcVoice();
         var towardPartner = partner.Pose.Origin - _actor.Position;
         if (partner.Room == _currentRoom && (towardPartner.X != 0 || towardPartner.Z != 0))
-            _actor.Rotation = new Vector3(0, Mathf.Atan2(towardPartner.X, towardPartner.Z), 0);
-        if (interruptedPartner is null)
         {
-            _autonomy?.MeetPlayer(seat, _currentRoom);
+            float partnerYaw = Mathf.Atan2(towardPartner.X, towardPartner.Z);
+            _actor.Rotation = new Vector3(0, partnerYaw, 0);
+        }
+
+        if (interruptedPartner is null && !publicSlap)
+        {
             var towardPlayer = _actor.Position - partner.Pose.Origin;
             if (partner.Room == _currentRoom && (towardPlayer.X != 0 || towardPlayer.Z != 0))
-                _population.Move(seat, _currentRoom, new Transform3D(
-                    new Basis(Vector3.Up, Mathf.Atan2(towardPlayer.X, towardPlayer.Z)), partner.Pose.Origin));
+            {
+                float playerYaw = Mathf.Atan2(towardPlayer.X, towardPlayer.Z);
+                var facing = new Basis(Vector3.Up, playerYaw);
+                var partnerPose = new Transform3D(facing, partner.Pose.Origin);
+                _population.Move(seat, _currentRoom, partnerPose);
+            }
         }
+
         GetViewport().GuiGetFocusOwner()?.ReleaseFocus();
+        var social = ClassSaves.Instance.Social;
+        bool ordinaryGreeting = !publicSlap && interruptedPartner is null && incoming is null && fightWon is null;
+        bool sundayMorningGreeting = ordinaryGreeting && _period == CampusPeriod.BeforeClass &&
+            _details.Weekday == DayOfWeek.Sunday;
+        bool promisedDate = sundayMorningGreeting && social.HasDatePromise(_details.PlayerSeat, seat);
+        int roomOccupants = _autonomy!.RoomOccupants(_currentRoom);
+
+        bool CanMeetInRoom(int room)
+        {
+            var route = _room.GetRoute(_currentRoom, room);
+
+            return route.Count > 0;
+        }
+
+        void DateReturned()
+        {
+            ShowDateReturn(seat);
+        }
+
+        void RequestCue(CampusCue cue)
+        {
+            CueRequested?.Invoke(cue);
+        }
+
         _conversation = new CampusConversation
         {
-            Name = "Conversation", Room = _currentRoom, Period = _period,
-            RoomOccupants = _autonomy?.RoomOccupants(_currentRoom) ?? 2,
-            CanMeetInRoom = room => _room.GetRoute(_currentRoom, room).Count > 0,
+            Name = "Conversation",
+            Room = _currentRoom,
+            Period = _period,
+            RoomOccupants = roomOccupants,
+            CanMeetInRoom = CanMeetInRoom,
             FightWon = fightWon,
             InitialReply = initialReply,
-            IsPromisedDate = interruptedPartner is null && incoming is null && fightWon is null && _period == CampusPeriod.BeforeClass &&
-                _details.Weekday == DayOfWeek.Sunday &&
-                ClassSaves.Instance.Social.HasDatePromise(_details.PlayerSeat, seat),
+            IsPromisedDate = promisedDate,
         };
-        _conversation.Configure(_details, ClassSaves.Instance.Social, seat);
-        if (incoming is { } proposal)
+        _conversation.Configure(_details, social, seat);
+        if (publicSlap)
+        {
+            _conversation.ConfigurePublicSlap();
+        }
+        else if (incoming is { } proposal)
+        {
             _conversation.ConfigureIncoming(proposal.Action, seat, proposal.AboutSeat);
+        }
         else if (interruptedPartner is { } other)
+        {
             _conversation.ConfigureInterruption(other);
+        }
+
         _conversation.Closed += CloseConversation;
         _conversation.ActionResolved += ApplyConversationCost;
-        _conversation.DateReturned += () => ShowDateReturn(seat);
-        _conversation.CueRequested += cue => CueRequested?.Invoke(cue);
+        _conversation.DateReturned += DateReturned;
+        _conversation.CueRequested += RequestCue;
         _hud.Hide();
         PauseRoomActors(true);
         AddChild(_conversation);
         _conversation.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        RefreshSimulationReservations();
+
         return true;
     }
 
     private void CloseConversation()
     {
         if (_conversation is not { } conversation)
+        {
             return;
+        }
+
         _conversation = null;
         if (conversation.ResolvedInterruptionPartner is { } other)
+        {
             _autonomy?.CompleteInterruption(conversation.PartnerSeat, other);
-        _autonomy?.ReleasePlayerPrompt(conversation.PartnerSeat);
+        }
+
+        if (!CloseManualIntervention(conversation) && !ClosePublicSlap(conversation))
+        {
+            _autonomy?.ReleasePlayerPrompt(conversation.PartnerSeat);
+        }
+
         RemoveChild(conversation);
         conversation.QueueFree();
         PauseRoomActors(false);
+        RefreshSimulationReservations();
         _hud.SetTarget("");
         _hud.Show();
         if (conversation.CompletedDate)
         {
             if (_currentRoom != Station)
+            {
                 ShowDateReturn(conversation.PartnerSeat);
+            }
+
             Advance(false);
+
             return;
         }
+
         if (conversation.Outcome is { Response: 1 } result)
         {
             if (ClassSaves.Instance.Social.GetEncounterRequest(result, _currentRoom) is { } encounter)
+            {
                 RequestEncounters([encounter]);
+            }
             else if (result.Action == 39)
-                ChangeClub(result.RecipientSeat, _details.Roster[result.InitiatorSeat].Club);
+            {
+                int club = _details.Roster[result.InitiatorSeat].Club;
+                ChangeClub(result.RecipientSeat, club);
+            }
             else if (result.Action == 34)
+            {
                 StartFight(result);
+            }
             else if (result.Action is >= 44 and <= 47)
+            {
                 StartPairedGesture(result);
-            else if (_autonomy?.ExecutePlayerOrder(result) != true)
+            }
+            else if (!HandleIncomingReaction(result) && _autonomy?.ExecutePlayerOrder(result) != true)
+            {
                 StartPlayerActivity(result);
+            }
         }
+
+        RefreshSimulationReservations();
         RefreshHud();
     }
 
@@ -617,6 +722,7 @@ public partial class CampusScreen : Control
         var points = _room.PathToFloor(_actor.Position, position);
         if (points.Count == 0)
             return;
+        _autonomy?.TakeManualPlayerControl();
         StopWalking();
         SetWaypoints(points);
     }
@@ -628,6 +734,7 @@ public partial class CampusScreen : Control
         var points = _room.PathToStatue(_actor.Position, out var pose);
         if (points.Count == 0)
             return;
+        _autonomy?.TakeManualPlayerControl();
         StopWalking();
         _statueArrival = pose;
         SetWaypoints(points);
@@ -658,6 +765,7 @@ public partial class CampusScreen : Control
     private void StopWalking()
     {
         CancelSpecialDoor();
+        _clothesArrival = null;
         _route.Clear();
         _waypoints.Clear();
         _crossing = null;
@@ -693,6 +801,12 @@ public partial class CampusScreen : Control
 
         bool arrived = _arriving;
         _arriving = false;
+        if (_clothesArrival is { } clothes)
+        {
+            OpenClothesSelector(clothes);
+
+            return;
+        }
         if (_specialDoorTrip is not null)
         {
             ArriveAtSpecialDoor();
@@ -778,7 +892,13 @@ public partial class CampusScreen : Control
         _room.ActorRoot!.AddChild(_actor);
         _currentRoom = room;
         _avatar?.SetRoomFootwear(room);
+        if (_population.SchoolDay is { } schoolDay)
+        {
+            schoolDay.EnterRoom(_details.PlayerSeat, room);
+            _avatar?.SetCarryingBag(schoolDay.CarryingBag(_details.PlayerSeat));
+        }
         SetMeta("room_id", room);
+        _room.RefreshClothesControl();
         return true;
     }
 
@@ -841,13 +961,12 @@ public partial class CampusScreen : Control
         StopWalking();
         StopNpcVoice();
         ClearPlayerGroupLine();
-        if (!_periodAssetsPrepared)
-            PreparePeriodState();
         var next = CampusSchedule.Next(_period, _details.Weekday, _details.CycleDay);
-        if (CampusSchedule.IsFreeTime(next) || next == CampusPeriod.Home)
-            ClassSaves.Instance.Social.ClearPendingMeetings();
-        if (_details.Weekday == DayOfWeek.Sunday && _period == CampusPeriod.BeforeClass && next == CampusPeriod.Evening)
-            ClassSaves.Instance.Social.SettleSundayDates();
+        if (!_periodAssetsPrepared)
+        {
+            PreparePeriodState(next);
+        }
+    
         if (next == CampusPeriod.Home)
         {
             _goingHome = true;
@@ -855,23 +974,29 @@ public partial class CampusScreen : Control
             HomeRequested?.Invoke();
             return;
         }
-
+    
         _hud.ShowNotice("");
         if (!_periodAssetsPrepared)
+        {
             ApplyPeriodRoom(next);
+        }
+    
         _period = next;
         ResetPeriodClock();
         RefreshHud();
     }
 
-    private void PreparePeriodState()
+    private void PreparePeriodState(CampusPeriod next)
     {
-        ClassSaves.Instance.Social.AdvancePeriod();
+        int[] loadedSeats = _details.Roster.Keys.ToArray();
+        ClassSaves.Instance.Social.SettlePeriod(next, _details.Weekday, loadedSeats);
         _autonomy?.Reset();
     }
 
     private void ApplyPeriodRoom(CampusPeriod next)
     {
+        _population.SetPeriod(next);
+        _avatar?.SetCarryingBag(_population.SchoolDay.CarryingBag(_details.PlayerSeat));
         if (_details.Weekday == DayOfWeek.Sunday && next == CampusPeriod.Evening)
         {
             // 55DAA0 resets Sunday attendance at period8. Date returnees
@@ -886,6 +1011,7 @@ public partial class CampusScreen : Control
             _population.BeginSundayEvening(ClassSaves.Instance.Social, CampusSocialState.Draw,
                 _currentRoom, _actor.Position);
             ShowClassmates();
+            RefreshAutoPlayerPopulationPose();
             return;
         }
         if (CampusSchedule.ActivityRoom(next, _details, _player) is { } activityRoom && activityRoom != _currentRoom)
@@ -897,11 +1023,13 @@ public partial class CampusScreen : Control
             ShowRoom(_currentRoom, true);
         _population.ApplyPeriod(next, _currentRoom, _actor.Position);
         ShowClassmates();
+        RefreshAutoPlayerPopulationPose();
     }
 
     private void RefreshHud()
     {
         SetMeta("period", (int)_period);
-        _hud.Refresh(_period, CanNavigate && !_map.Visible);
+        _hud.Refresh(_period, CanNavigate && !_map.Visible, CanUseCampusControls && !_map.Visible);
+        _room.RefreshClothesControl();
     }
 }

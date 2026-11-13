@@ -1,0 +1,257 @@
+internal sealed partial class CampusSocialState
+{
+    private const int ReactionCoefficientRows = 136;
+    private readonly Dictionary<int, float[][]?> _intrusionReactionTables = [];
+    private float[][]? _reactionRelationships;
+    private float[][]? _reactionMoods;
+    private float[][]? _reactionMoodTraits;
+    private bool _loadedReactionEffects;
+
+    internal int[] IntrusionReactionWeights(
+        int category, 
+        int observer, 
+        int target, 
+        int sameRoomOthers,
+        int observerClothingState = 1, 
+        int targetClothingState = 1, 
+        bool mutualNative68 = false)
+    {
+        int columns = category == (int)NpcReactionCategory.Intrusion ? 6 : category == (int)NpcReactionCategory.WrongRoom ? 2 :
+            throw new ArgumentOutOfRangeException(nameof(category));
+        if (!_intrusionReactionTables.TryGetValue(category, out var table))
+        {
+            table = ReadActivityTable($"jg2_01_06_{category:D2}.lst", ReactionCoefficientRows, columns);
+            _intrusionReactionTables[category] = table;
+        }
+        if (table is null || observer == target || !_actors.TryGetValue(observer, out var actor) ||
+            !_actors.TryGetValue(target, out var other) ||
+            !_relationships.TryGetValue((observer, target), out var relation))
+
+            return new int[columns];
+
+        var rows = new bool[ReactionCoefficientRows];
+        for (int trait = 0; trait < 39; trait++)
+            rows[1 + trait] = actor.HasTrait(trait) && (trait != 18 || actor.Gender == 1);
+        int mood = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? 6 : actor.Mood.Mode;
+        if ((uint)mood < 9) rows[40 + mood] = true;
+        if ((uint)actor.Virtue < 5) rows[49 + actor.Virtue] = true;
+        if (category == (int)NpcReactionCategory.Intrusion && (uint)actor.Sociability < 5)
+        {
+            rows[54 + actor.Sociability] = true;
+        }
+        rows[59] = observer == ClassSaves.TeacherSeat;
+        rows[61] = actor.Gender == 0;
+        rows[62] = actor.Gender == 1;
+        rows[67] = category == (int)NpcReactionCategory.Intrusion && actor.HasLover(target);
+        rows[relation.Levels[0] == 0 ? 77 : 78] = true;
+        rows[103] = observerClothingState == 3;
+        rows[104] = observerClothingState == 0;
+        rows[sameRoomOthers < 2 ? 105 : 106] = true;
+        int sentiment = relation.Levels[0] == 0 ? 113 : relation.Levels[1] == 0 ? 114 :
+            relation.Levels[0] == 1 || relation.Levels[1] == 1 ? 115 : relation.Levels[2] != 2 ? 116 :
+            relation.Levels[3] != 2 ? 117 : -1;
+        if (sentiment >= 0) rows[sentiment] = true;
+        if (category == (int)NpcReactionCategory.WrongRoom)
+        {
+            rows[120] = targetClothingState == 3;
+            rows[121] = targetClothingState == 0;
+        }
+        else
+        {
+            rows[122] = _recent.Any(
+                entry => entry.Key.Recipient == observer && entry.Key.Action == 8 &&
+                entry.Value.Acceptances != 0);
+            rows[128] = mutualNative68;
+            rows[129] = actor.HasTrait(2) && other.Gender == 0;
+            rows[130] = actor.HasTrait(3) && other.Gender == 1;
+            rows[131] = actor.Events(65).Any(
+                entry => entry.Class < 3 && entry.Value == 1 &&
+                entry.Matches(-1, observer, target));
+        }
+
+        return CampusIntrusionReactionRules.Evaluate(category, table, rows);
+    }
+
+    internal void RecordIntrusionReaction(
+        int category, 
+        int token, 
+        int observer, 
+        int target, 
+        int clothingState = 1)
+    {
+        // 592D80: only the category3/token18 branch emits event58. Its value
+        // tests native byte42!=1; the tuple contains the observed target alone.
+        if (category == (int)NpcReactionCategory.Intrusion && token == 18 && _actors.TryGetValue(observer, out var actor))
+            actor.RecordEvent(58, clothingState == 1 ? 0 : 1, target);
+    }
+
+    internal bool ApplyIntrusionReaction(
+        int category, 
+        int token, 
+        int observer, 
+        int target, 
+        Func<int> draw)
+    {
+        if (category != (int)NpcReactionCategory.Intrusion && category != (int)NpcReactionCategory.WrongRoom ||
+            !_actors.TryGetValue(observer, out var actor) ||
+            !_actors.TryGetValue(target, out var other) ||
+            !_relationships.TryGetValue((observer, target), out var relation))
+
+            return false;
+        if (!_loadedReactionEffects)
+        {
+            _loadedReactionEffects = true;
+            _reactionRelationships = ReadActivityTable("jg2_01_02_08.lst", 25, 4);
+            _reactionMoods = ReadActivityTable("jg2_01_01_07.lst", 28, 9);
+            _reactionMoodTraits = ReadActivityTable("jg2_00_00_04.lst", 40, 2);
+        }
+        if (_reactionRelationships is null || _reactionMoods is null || _reactionMoodTraits is null ||
+            GetRules() is not { } rules)
+
+            return false;
+
+        // 592D80's common tail applies543740 before53E5A0, including token0.
+        // Categories3/7 have only one target, so the copied second block has no
+        // recipient. The zero BASE sum suppresses the relationship pipeline.
+        int relationshipRow = CampusIntrusionReactionRules.RelationshipRow(category, token);
+        int[] points = _reactionRelationships[relationshipRow].Select(
+            value => (int)value).ToArray();
+        if (points.Sum() != 0)
+        {
+            rules.ApplyRelationshipValues(
+                points, 
+                actor, 
+                other, 
+                relation, 
+                draw, 
+                requireTransformedSum: false);
+            actor.RefreshContactHistory(target);
+            actor.RefreshGrievance(target);
+        }
+
+        int moodRow = CampusIntrusionReactionRules.MoodRow(category, token);
+        int[] moods = CampusEncounterInterruptionEffects.MoodPoints(_reactionMoods[moodRow],
+            _reactionMoodTraits, actor.HasTrait);
+        if (moods.Sum() == 0)
+        {
+            return true;
+        }
+
+        actor.Mood.Apply(moods, draw);
+        // 53E5A0->53F480 attributes every transformed axis>=30 to the
+        // observed target, followed by the same3A/3B/3C/3D refresh as interruptions.
+        actor.RecordMoodSources(other, moods);
+
+        return true;
+    }
+
+    internal bool CanResolvePublicSlap(int initiator, int recipient) => initiator != recipient &&
+        _actors.ContainsKey(initiator) && _actors.TryGetValue(recipient, out var responder) &&
+        !CampusSocialRules.AdditionalFlag("disable_violence") && GetRules() is not null &&
+        // 43C610's matching Ignore history takes a separate888 continuation.
+        // That branch must not be converted into an automatically completed slap.
+        !responder.Events(65).Any(
+            entry => entry.Class < 3 && entry.Value == 1 &&
+            entry.Matches(-1, recipient, initiator));
+
+    internal CampusSocialOutcome? ResolvePublicSlap(int initiator, int recipient, Func<int> draw)
+    {
+        if (!CanResolvePublicSlap(initiator, recipient))
+
+            return null;
+        var actor = _actors[initiator];
+        var other = _actors[recipient];
+        var rules = _rules!;
+        // 43C610 calls455610 before the forced-response effect stage.
+        Contact();
+        int actorRow = other.HasTrait(31) ? 172 : 171;
+        int otherRow = actor.HasTrait(31) ? 172 : 171;
+        // 43C827..43C84A: initiator-owned relation first, then recipient-owned.
+        rules.ApplyRelationship(
+            actorRow, 
+            0, 
+            actor, 
+            other, 
+            _relationships[(initiator, recipient)], 
+            draw);
+        rules.ApplyRelationship(
+            otherRow, 
+            4, 
+            other, 
+            actor, 
+            _relationships[(recipient, initiator)], 
+            draw);
+        // 53C7A0 tests the mood OWNER's Masochist flag, independently per role.
+        int actorMoodRow = 176;
+        if (actor.HasTrait(31))
+        {
+            actorMoodRow = 177;
+        }
+
+        int otherMoodRow = 176;
+        if (other.HasTrait(31))
+        {
+            otherMoodRow = 177;
+        }
+
+        rules.ApplyMood(
+            actorMoodRow,
+            0,
+            actor,
+            draw,
+            other);
+        rules.ApplyMood(
+            otherMoodRow,
+            9,
+            other,
+            draw,
+            actor);
+        // 43DC30 performs a second455610, then4561F0 emits28 to both owners.
+        Contact();
+        actor.RecordEvent(
+            28, 
+            0, 
+            initiator, 
+            recipient);
+        other.RecordEvent(
+            28, 
+            0, 
+            initiator, 
+            recipient);
+        actor.Status.RecordAction(
+            recipient, 
+            83, 
+            1, 
+            sent: true);
+        other.Status.RecordAction(
+            initiator, 
+            83, 
+            1, 
+            sent: false);
+        var key = (initiator, recipient, 83);
+        _recent[key] = _recent.GetValueOrDefault(key).Add(1);
+        _daily[key] = _daily.GetValueOrDefault(key).Add(1);
+        // 521560 writes the victim's4E opinion toward the initiating actor.
+        other.SetOpinion(initiator, 0x4e, true);
+        actor.RefreshContactHistory(recipient);
+        other.RefreshContactHistory(initiator);
+        other.RefreshGrievance(initiator);
+
+        // 43C610 bypasses587C00 for83: no response or ignore lottery.
+        return new(
+            83, 
+            initiator, 
+            recipient, 
+            1, 
+            100, 
+            actorRow);
+
+        void Contact()
+        {
+            actor.RecordEvent(0, 1, recipient);
+            other.RecordEvent(0, 1, initiator);
+            actor.RecordEvent(1, 1, recipient);
+            other.RecordEvent(1, 1, initiator);
+        }
+    }
+}

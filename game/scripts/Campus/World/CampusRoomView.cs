@@ -15,9 +15,14 @@ public partial class CampusRoomView : Control
     private sealed record Backdrop(string File, Rect2 Bounds, int Mode);
     private sealed record Door(int Destination, Rect2 Bounds, string[] Anchors, Vector2? HintPosition, bool RequiresFollower = false);
     private sealed record Statue(Rect2 Bounds, Vector2 HintPosition);
+    private sealed record Clothes(
+        Rect2 Bounds,
+        string Anchor,
+        Vector2 HintPosition,
+        int Gender);
     private sealed record Room(Backdrop[] Backdrops, string Model, string Navigation, string WanderGroup,
         string ExitGroup, string RouteTable, string LocalRoutes, float[] Camera, Door[] Doors, int[] Exits,
-        Statue? Statue);
+        Statue? Statue, Clothes? Clothes);
 
     private Dictionary<int, Room>? _rooms;
     private readonly Dictionary<int, Dictionary<int, int[]>> _routes = [];
@@ -28,6 +33,7 @@ public partial class CampusRoomView : Control
     private Node3D? _geometry;
     private Door? _clickedDoor;
     private int _room = -1;
+    private TextureButton? _clothesButton;
 
     internal Node3D? ActorRoot { get; private set; }
     internal Transform3D SpawnTransform { get; private set; } = Transform3D.Identity;
@@ -37,6 +43,8 @@ public partial class CampusRoomView : Control
     internal Func<bool>? HasFollower { get; set; }
     internal event Action<Vector2>? FloorSelected;
     internal event Action? StatueSelected;
+    internal event Action? ClothesSelected;
+    internal Func<bool>? CanChangeClothes { get; set; }
     internal Func<Vector2, bool>? ClassmatePressed { get; set; }
 
     internal IReadOnlyList<Vector3> PathToStatue(Vector3 start, out Transform3D pose)
@@ -46,6 +54,26 @@ public partial class CampusRoomView : Control
             Navigation(_room) is not { } navigation || !navigation.TryAnchor(StatueFrame, out pose))
             return [];
         return navigation.PathTo(start, pose.Origin);
+    }
+
+    internal IReadOnlyList<Vector3> PathToClothes(Vector3 start, out Transform3D pose)
+    {
+        pose = Transform3D.Identity;
+        if (!Rooms.TryGetValue(_room, out var room) || room.Clothes is not { } clothes ||
+            Navigation(_room) is not { } navigation || !navigation.TryAnchor(clothes.Anchor, out pose))
+        {
+            return [];
+        }
+
+        return navigation.PathTo(start, pose.Origin);
+    }
+
+    internal void RefreshClothesControl()
+    {
+        if (_clothesButton is not null)
+        {
+            _clothesButton.Disabled = CanChangeClothes?.Invoke() != true;
+        }
     }
 
     internal bool CanShowRoom(int id) => Rooms.ContainsKey(id);
@@ -307,6 +335,11 @@ public partial class CampusRoomView : Control
                     AddDoor(layers, door, hint);
             if (room.Statue is { } statue)
                 AddStatue(layers, statue, hint);
+            _clothesButton = null;
+            if (room.Clothes is { } clothes)
+            {
+                AddClothes(layers, clothes, hint);
+            }
 
             _layers?.Hide();
             _layers?.QueueFree();
@@ -361,6 +394,7 @@ public partial class CampusRoomView : Control
             var carriers = rows[end2D + 1];
             var doors = new List<Door>();
             Statue? statue = null;
+            Clothes? clothes = null;
             foreach (var row in ReadRows(registration[1] + "_2D.lst"))
             {
                 if (row.Length < 8 || !ReadNumbers(row, 1, 4, out var bounds) ||
@@ -376,12 +410,55 @@ public partial class CampusRoomView : Control
                         row[5..7].Where(name => name.Length > 0 && name != "-1").ToArray(), hint, RequiresFollower: true));
                 else if (row[0] == "1" && row[5].Equals(StatueFrame, StringComparison.OrdinalIgnoreCase) && hint is { } position)
                     statue = new Statue(area, position);
+                else if (row[0] == "2" && hint is { } clothesPosition &&
+                    int.TryParse(row[7], out int gender))
+                {
+                    clothes = new Clothes(
+                        area,
+                        row[5],
+                        clothesPosition,
+                        gender);
+                }
             }
-            rooms.TryAdd(id, new Room(backdrops.ToArray(), MemberName(carriers, 0), MemberName(carriers, 1),
-                id == KaraokeRoom ? "MP40_isu_GP_00" : end3D + 2 < rows.Length ? rows[end3D + 2][0] : "",
-                end3D + 1 < rows.Length ? rows[end3D + 1][0] : "",
-                registration[3], registration[4], camera, doors.ToArray(),
-                doors.Where(door => !door.RequiresFollower).Select(door => door.Destination).Distinct().ToArray(), statue));
+            string model = MemberName(carriers, 0);
+            string navigation = MemberName(carriers, 1);
+            string wanderGroup = "";
+            if (id == KaraokeRoom)
+            {
+                wanderGroup = "MP40_isu_GP_00";
+            }
+            else if (end3D + 2 < rows.Length)
+            {
+                wanderGroup = rows[end3D + 2][0];
+            }
+
+            string exitGroup = "";
+            if (end3D + 1 < rows.Length)
+            {
+                exitGroup = rows[end3D + 1][0];
+            }
+
+            int[] exits = doors
+                .Where(
+                    door => !door.RequiresFollower)
+                .Select(
+                    door => door.Destination)
+                .Distinct()
+                .ToArray();
+            var room = new Room(
+                backdrops.ToArray(),
+                model,
+                navigation,
+                wanderGroup,
+                exitGroup,
+                registration[3],
+                registration[4],
+                camera,
+                doors.ToArray(),
+                exits,
+                statue,
+                clothes);
+            rooms.TryAdd(id, room);
         }
         return rooms;
     }
@@ -670,5 +747,46 @@ public partial class CampusRoomView : Control
         };
         button.MouseExited += hint.Hide;
         parent.AddChild(button);
+    }
+
+    private void AddClothes(Control parent, Clothes clothes, TextureRect hint)
+    {
+        var button = new TextureButton
+        {
+            Name = "ChangeClothes",
+            AccessibilityName = "Change clothes",
+            Position = clothes.Bounds.Position,
+            Size = clothes.Bounds.Size,
+            IgnoreTextureSize = true,
+            FocusMode = FocusModeEnum.None,
+        };
+        button.Pressed += () =>
+        {
+            if (CanChangeClothes?.Invoke() == true && ClassmatePressed?.Invoke(GetLocalMousePosition()) != true)
+            {
+                ClothesSelected?.Invoke();
+            }
+        };
+        button.MouseEntered += () =>
+        {
+            if (CanChangeClothes?.Invoke() != true)
+            {
+                return;
+            }
+
+            //561480 uses the changing-room action hint, separate from room labels.
+            string file = FormattableString.Invariant($"mpsp_02_00_{clothes.Gender:00}.tga");
+            hint.Texture = Assets.Instance.Texture(file);
+            hint.Position = clothes.HintPosition;
+            if (hint.Texture is { } texture)
+            {
+                hint.Size = texture.GetSize() * 0.5f;
+            }
+            hint.Visible = hint.Texture is not null;
+        };
+        button.MouseExited += hint.Hide;
+        parent.AddChild(button);
+        _clothesButton = button;
+        RefreshClothesControl();
     }
 }

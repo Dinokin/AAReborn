@@ -3,10 +3,11 @@ internal sealed partial class NpcPlanner
     private float IntroductionActionWeight(float weight, int column, int seat, int room, IReadOnlyList<NpcCandidate> subjects,
         CampusSocialState social)
     {
-        // 57B1E0 writes the four active filters in the shipped column for action 61.
+        // 57B1E0 writes these active filters; row96 is unit-valued in the shipped introduction column.
         weight = Apply(weight, _actionFactors, 6, column, subjects.Count(candidate => candidate.Seat != seat && candidate.Room == room) < 3);
         weight = Apply(weight, _actionFactors, 52, column, social.HasTrait(seat, 10));
         weight = Apply(weight, _actionFactors, 63, column, social.HasTrait(seat, 20));
+        weight = Apply(weight, _actionFactors, 96, column, social.HasTrait(seat, 38));
         return Apply(weight, _actionFactors, 173, column, social.IntroductionPopularityTier(seat) >= 3);
     }
 
@@ -20,10 +21,13 @@ internal sealed partial class NpcPlanner
         Apply(20, social.HasHistoryEvent(seat, 65, 1, 2, -1, seat, candidate));
         Apply(31, social.HasHistorySeat(seat, 20, 2, candidate));
         Apply(51, social.History(seat, 71).Any(entry => entry.Class < 2 && entry.Value > 3 && entry.Matches(candidate)));
-        // Native filter 310 checks transient Force handoff flags. Active encounters run outside the room scheduler.
         Apply(311, target.Room == 17);
         if (listener is null || weight <= 0)
+        {
+            // The listener uses this native flag too; its stock column64 coefficient happens to be1.
+            Apply(115, social.HasTrait(candidate, 38));
             return weight;
+        }
 
         var owner = details.Roster[seat];
         var member = details.Roster[candidate];

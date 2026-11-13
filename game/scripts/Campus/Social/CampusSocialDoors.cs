@@ -36,7 +36,8 @@ internal sealed partial class CampusSocialState
             DominantDesire = relation.Dominates(2), DominantHate = relation.Dominates(3),
             Lover = recipient.HasLover(initiator), ExperiencedPair = recipient.Status.PairEncounterCount(initiator) != 0,
             DaysLovers = recipient.DaysLovers(initiator),
-            HighestLove = !_relationships.Any(entry => entry.Key.Owner == follower && entry.Value.Counts[0] > relation.Counts[0]),
+            //58CEE1 copies recipient16A24, including saved self/absent slots.
+            HighestLove = IsHighestLove(follower, initiator),
             KissedInitiator = recipient.Events(4).Any(entry => entry.Seats.Contains((byte)initiator)),
             InitiatorTouchedRecipient = asker.Events(5).Any(entry => entry.Seats.Contains((byte)follower)),
             InitiatorHasRecentRejection = asker.Events(49).Any(entry => entry.Class < 3 && entry.Seats.Length >= 2 && entry.Seats[1] == follower),
@@ -64,8 +65,18 @@ internal sealed partial class CampusSocialState
         {
             rules.ApplyRelationship(relationshipRow, 0, asker, recipient, towardRecipient, draw);
             rules.ApplyRelationship(relationshipRow, 4, recipient, asker, relation, draw);
-            rules.ApplyMood(moodRow, 0, asker, draw);
-            rules.ApplyMood(moodRow, 9, recipient, draw);
+            rules.ApplyMood(
+                moodRow,
+                0,
+                asker,
+                draw,
+                recipient);
+            rules.ApplyMood(
+                moodRow,
+                9,
+                recipient,
+                draw,
+                asker);
         }
         // This decision does not consume the ordinary 38/48 pending requests.
         return new(102, initiator, follower, accepted ? 1 : 0, score, relationshipRow);

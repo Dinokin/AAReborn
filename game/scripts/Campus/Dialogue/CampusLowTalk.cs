@@ -7,7 +7,7 @@ internal readonly record struct CampusSpeechLine(int Seat, string Voice, string 
         Assets.Instance.Voice(Voice, FormattableString.Invariant($"_{Suffix}{variant:D2}"));
 }
 
-internal sealed class CampusLowTalk
+internal sealed partial class CampusLowTalk
 {
     private readonly record struct Row(string Role, int Response, string[] Conditions, string Female, string Male);
 
@@ -25,7 +25,7 @@ internal sealed class CampusLowTalk
             int listener = answers ? outcome.InitiatorSeat : outcome.RecipientSeat;
             if (!details.Roster.TryGetValue(speaker, out var member) ||
                 VoiceCode(member.Personality) is not { } voice ||
-                role == "Ans" && outcome.Response == 0 && outcome.Action != 3 &&
+                role == "Ans" && outcome.Response == 0 && !RetainsRepeatedRefusal(outcome.Action) &&
                 social.RecentAttempts(listener, speaker, outcome.Action) > 2)
                 continue;
 
@@ -36,7 +36,8 @@ internal sealed class CampusLowTalk
                 // 4639B0 picks the first matching row. Leave a phase silent if an earlier row's
                 // conditions cannot be evaluated, since its fallback may be the wrong line.
                 var conditions = row.Conditions.Select(condition => Matches(condition, speaker, listener,
-                    outcome.AboutSeat, details, social, studyIntent: outcome.Action == 31 ? true : null)).ToArray();
+                    outcome.AboutSeat, details, social, studyIntent: outcome.Action == 31 ? true : null,
+                    action: outcome.Action, answerPhase: role == "Ans")).ToArray();
                 if (conditions.Contains(false))
                     continue;
                 string suffix = member.Gender == 1 ? row.Female : row.Male;
@@ -50,17 +51,18 @@ internal sealed class CampusLowTalk
 
     // Predicate names and enum order are in AA2Play 0x722628. Evaluation follows 441E60.
     internal static bool? Matches(string token, int speaker, int listener, int? about, ClassData details,
-        CampusSocialState social, bool? studyIntent = null)
+        CampusSocialState social, bool? studyIntent = null, int? action = null, bool answerPhase = false)
     {
         bool negated = token.StartsWith('!');
         string condition = negated ? token[1..] : token;
         int Love(int owner, int target) => social.RelationshipLevel(owner, target, 0);
         int Like(int owner, int target) => social.RelationshipLevel(owner, target, 1);
+        int mood = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? 6 : social.Mood(speaker);
         bool? value = condition switch
         {
             "-" => true,
-            "落胆" => social.Mood(speaker) == 4,
-            "立腹" => social.Mood(speaker) == 3,
+            "落胆" => mood == 4,
+            "立腹" => mood == 3,
             "愛か友中以上" => Love(speaker, listener) < 2 || Like(speaker, listener) < 2,
             "絶許" => social.HasOpinionFlag(speaker, listener, 6),
             "あの人嫌中以上" => about is { } seat && social.RelationshipLevel(speaker, seat, 3) < 2,
@@ -69,18 +71,23 @@ internal sealed class CampusLowTalk
             "あの人愛高" => about is { } seat && Love(speaker, seat) == 0,
             "愛高" => Love(speaker, listener) == 0,
             "初キス" => !social.History(speaker, 4).Any(),
-            "発情" => social.Mood(speaker) == 6,
-            "オートPC" => CampusSocialRules.AdditionalFlag("pc_auto_mode"),
+            "発情" => mood == 6,
+            // 441E60:00442772 compares ordinal36 then jumps directly to false.
+            "オートPC" => false,
             "愛中以上" => Love(speaker, listener) < 2,
             "友高" => Like(speaker, listener) == 0,
             "生徒→先生" => listener == ClassSaves.SeatCount - 1,
             "先生→生徒" => speaker == ClassSaves.SeatCount - 1,
-            "生徒同士知力高" => BothStudents() && social.Grade(speaker, 0) > social.Grade(listener, 0),
-            "生徒同士知力低" => BothStudents() && social.Grade(speaker, 0) <= social.Grade(listener, 0),
+            "生徒同士知力高" => BothStudents() && social.OrdinaryAbilityValue(speaker, 0) > social.OrdinaryAbilityValue(listener, 0),
+            "生徒同士知力低" => BothStudents() && social.OrdinaryAbilityValue(speaker, 0) <= social.OrdinaryAbilityValue(listener, 0),
             "同部活" => details.Roster[speaker].Club == details.Roster[listener].Club,
             "勉強のつもり" => studyIntent,
             "Hのつもり" => !studyIntent,
             "恋人" => social.HasLover(speaker, listener),
+            "食事済み" => social.HasGroupCompletion(speaker, 56),
+            "サボりになる" => social.SchoolDay is { } day ? CampusTime(day.Period) : null,
+            "Y返答済み" => action is { } id ? social.DailyConversation(listener, speaker, id).Acceptances >= (answerPhase ? 2u : 1u) : null,
+            "N返答済み" => action is { } id ? social.DailyConversation(listener, speaker, id).Refusals != 0 : null,
             "他の恋人がいる" => social.HasOtherLover(speaker, listener),
             "デート約束" => social.HasDatePromise(speaker, listener),
             "デート先約" => social.HasOtherDatePromise(speaker, listener),
@@ -88,6 +95,8 @@ internal sealed class CampusLowTalk
             "相手が元恋人" => social.IsFormerLover(speaker, listener),
             "心の闇" => social.HasTrait(speaker, 33),
             "どちらかが先生" => !BothStudents(),
+            "愛がない" => social.RelationshipCount(speaker, listener, 0) == 0,
+            "愛>友" => social.RelationshipCount(speaker, listener, 0) > social.RelationshipCount(speaker, listener, 1),
             "異性同士" => !SameGender(),
             "同性同士" => SameGender(),
             "嫌最多" => social.IsDominantRelationship(speaker, listener, 3),
@@ -100,17 +109,36 @@ internal sealed class CampusLowTalk
             },
             "浮気者" => social.HasOpinionFlag(speaker, listener, 7),
             "愛高が他にいる" => details.Roster.Keys.Any(seat => seat != listener && Love(speaker, seat) == 0),
+            "相手以外に浮気者" => details.Roster.Keys.Any(seat => seat != listener && social.HasOpinionFlag(speaker, seat, 7)),
+            "羞恥" => mood == 1,
+            // 441E60 ordinals52/53 explicitly return false in this executable.
+            "二人きり" or "同マップで他にH中" => false,
             "嫌か無中以上" => social.RelationshipLevel(speaker, listener, 2) < 2 ||
                 social.RelationshipLevel(speaker, listener, 3) < 2,
             "あの人自分" => about == speaker,
             "相手があの人を好き" => about is { } seat && Love(listener, seat) == 0,
+            "女" => details.Roster[speaker].Gender == 1,
+            "男" => details.Roster[speaker].Gender == 0,
+            "相手女" => details.Roster[listener].Gender == 1,
+            "相手男" => details.Roster[listener].Gender == 0,
+            "貞操高め以上" => social.Virtue(speaker) > 2,
+            "貞操低め以下" => social.Virtue(speaker) < 2,
+            "貞操普通以上" => social.Virtue(speaker) >= 2,
+            "帰宅前" => social.SchoolDay is { } day ? day.Period == CampusPeriod.Evening : null,
             _ => null,
         };
         return negated ? !value : value;
 
         bool BothStudents() => speaker != ClassSaves.SeatCount - 1 && listener != ClassSaves.SeatCount - 1;
         bool SameGender() => details.Roster[speaker].Gender == details.Roster[listener].Gender;
+        bool CampusTime(CampusPeriod period) => details.Weekday != DayOfWeek.Sunday &&
+            (period is CampusPeriod.Lunch or CampusPeriod.BeforeClubs || period == CampusPeriod.BeforeClass &&
+                !(details.Weekday == DayOfWeek.Saturday && details.CycleDay % 14 == 0));
     }
+
+    // Explicit 4639B0 exemptions63..66, plus the exact 4E0EE0 action set.
+    private static bool RetainsRepeatedRefusal(int action) => action is >= 63 and <= 66 or 3 or
+        >= 33 and <= 38 or 49 or 52 or >= 80 and <= 83 or 86 or >= 89 and <= 99;
 
     private static IEnumerable<(int Action, Row Row)> ReadRows()
     {

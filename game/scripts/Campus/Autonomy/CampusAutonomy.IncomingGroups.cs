@@ -13,7 +13,7 @@ internal sealed partial class CampusAutonomy
         var participants = joins ? invitation.Participants : invitation.Participants.Where(seat => seat != player).ToArray();
         if (participants.Count == 0)
         {
-            _ready[invitation.Initiator] = _clock + IdleDelay();
+            _ready[invitation.Initiator] = _clock + IdleDelay(invitation.Initiator);
             return false;
         }
 

@@ -4,7 +4,7 @@ using System.Text;
 internal static class WardrobeFile
 {
     internal const int Offset = 0xa57;
-    internal const int SlotCount = 4;
+    internal const int SlotCount = (int)WardrobeSlot.Club + 1;
     internal const int RecordSize = 91;
     internal const int Size = SlotCount * RecordSize;
 
@@ -16,8 +16,13 @@ internal static class WardrobeFile
         return card.AsSpan(RosterCard.PreviewLength(card) + Offset, Size);
     }
 
-    internal static int StyleId(ReadOnlySpan<byte> wardrobe, int useCase) =>
-        BinaryPrimitives.ReadInt32LittleEndian(wardrobe.Slice(useCase * RecordSize, RecordSize));
+    internal static int StyleId(ReadOnlySpan<byte> wardrobe, int useCase)
+    {
+        int offset = useCase * RecordSize;
+        var record = wardrobe.Slice(offset, RecordSize);
+
+        return BinaryPrimitives.ReadInt32LittleEndian(record);
+    }
 
     internal static void SetStyle(Span<byte> record, Style style)
     {

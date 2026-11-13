@@ -6,8 +6,9 @@ internal sealed partial class CampusConversation : Control
     private enum Phase
     {
         Greeting, Choices, Reply, IncomingQuestion, IncomingChoice, IncomingReply, DateGreeting, DateResult,
-        InterruptionChoice, InterruptionReply,
+        InterruptionChoice, InterruptionReply, ManualInterventionReply,
         EncounterInterruptionChoice, EncounterInterruptionReply,
+        PublicReactionReply,
     }
     private static readonly string[] Categories =
         ["Reassurance", "Suggestions", "Talk about someone", "Chat", "Invitations", "Conflict", "Romance", "Affection", "Commands"];
@@ -15,11 +16,25 @@ internal sealed partial class CampusConversation : Control
     private static readonly int[] ActionTops = [112, 112, 176, 240, 208, 304, 400, 464, 528];
     // Class, lunch, rest, and going home occupy the same row.
     private static readonly int[] InvitationRows = [0, 1, 2, 3, 4, 4, 4, 4, 5, 6, 7, 8];
-    private static readonly int[][] ActionIds =
+    private static readonly CampusAction[][] ActionIds =
     [
-        [0, 1, 2, 3, 4, 52], [5, 6, 7, 8, 9], [10, 11, 12, 13, 14], [15, 16, 17, 18, 19],
-        [20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31],
-        [33, 34, 35, 36, 37, 38], [39, 40, 41, 42, 43], [44, 45, 46, 47, 48], [49, 50, 51],
+        [CampusAction.Encourage, CampusAction.Calm, CampusAction.Praise, CampusAction.Grumble,
+            CampusAction.Apologize, CampusAction.NeverMind],
+        [CampusAction.EncourageStudy, CampusAction.EncourageTraining, CampusAction.EncourageClubStudy,
+            CampusAction.EncourageFriendliness, CampusAction.Reprimand],
+        [CampusAction.SpreadGoodRumor, CampusAction.GetAlongWithSomeone, CampusAction.WantToGetAlongWithSomeone,
+            CampusAction.SpreadBadRumor, CampusAction.AskAboutLove],
+        [CampusAction.ChatDailyLife, CampusAction.ChatHobbies, CampusAction.ChatFood,
+            CampusAction.ChatLove, CampusAction.ChatLewdTopics],
+        [CampusAction.StudyTogether, CampusAction.DoSports, CampusAction.DoClubActivity, CampusAction.Massage,
+            CampusAction.GoToClass, CampusAction.HaveLunch, CampusAction.TakeRest, CampusAction.GoHome,
+            CampusAction.HaveFun, CampusAction.GoEat, CampusAction.GoToKaraoke, CampusAction.StudyAtHome],
+        [CampusAction.Insult, CampusAction.Fight, CampusAction.AskToIgnore, CampusAction.AskToShow,
+            CampusAction.AskToWear, CampusAction.ForceEncounter],
+        [CampusAction.RecruitToClub, CampusAction.InviteOnDate, CampusAction.Confess,
+            CampusAction.AskToBeLovers, CampusAction.BreakUp],
+        [CampusAction.Caress, CampusAction.Hug, CampusAction.Kiss, CampusAction.Touch, CampusAction.InviteToEncounter],
+        [CampusAction.FollowMe, CampusAction.GoAway, CampusAction.MeetLater],
     ];
     private static readonly string[][] Actions =
     [
@@ -102,7 +117,7 @@ internal sealed partial class CampusConversation : Control
         _preview.LightingProfile = Period == CampusPeriod.Evening ? 4 : 3;
         AddChild(_preview);
         _preview.Size = new(1280, 720);
-        if (_interruptedPartner.HasValue)
+        if (_interruptedPartner.HasValue || _manualIntervention is not null)
             AddInterruptionPreview();
         AddArt(this, "CaptionBand", "sp_06_01_02.tga", new(0, 624, 1280, 96));
         AddArt(this, "SpeakerPlate", "sp_06_01_01.tga", new(0, 592, 320, 32));
@@ -130,7 +145,7 @@ internal sealed partial class CampusConversation : Control
             selected.Hide();
             button.Pressed += () => ShowActions(category);
         }
-        if (StartEncounterInterruption() || StartInterruption() || StartIncoming())
+        if (StartManualIntervention() || StartPublicSlap() || StartEncounterInterruption() || StartInterruption() || StartIncoming())
             return;
         if (InitialReply is { } resolved)
         {
@@ -165,7 +180,7 @@ internal sealed partial class CampusConversation : Control
 
     public override void _Process(double delta)
     {
-        if (TickEncounterInterruption(delta) || TickInterruption(delta) || TickIncoming(delta) || _phase == Phase.Choices || _remaining <= 0)
+        if (TickManualIntervention(delta) || TickPublicSlap(delta) || TickEncounterInterruption(delta) || TickInterruption(delta) || TickIncoming(delta) || _phase == Phase.Choices || _remaining <= 0)
             return;
         _remaining -= delta;
         if (_remaining > 0)
@@ -176,6 +191,24 @@ internal sealed partial class CampusConversation : Control
 
     public override void _Input(InputEvent input)
     {
+        if (_manualIntervention is not null)
+        {
+            if (input.IsActionPressed("ui_cancel") || input.IsActionPressed("menu_back"))
+            {
+                GetViewport().SetInputAsHandled();
+                AdvanceManualIntervention();
+            }
+            return;
+        }
+        if (_publicSlap)
+        {
+            if (input.IsActionPressed("ui_cancel") || input.IsActionPressed("menu_back"))
+            {
+                GetViewport().SetInputAsHandled();
+                AdvancePublicSlap();
+            }
+            return;
+        }
         if (_encounterInterruption is not null)
             return;
         if (_meetingMap is not null || !IsVisibleInTree() ||
@@ -236,7 +269,7 @@ internal sealed partial class CampusConversation : Control
         CategorySelection(category).Show();
         for (int item = 0; item < Actions[category].Length; item++)
         {
-            int action = ActionIds[category][item];
+            int action = (int)ActionIds[category][item];
             if (!ActionVisible(action))
                 continue;
             bool available = ActionAvailable(action);
@@ -340,6 +373,8 @@ internal sealed partial class CampusConversation : Control
 
     private void AdvanceLine()
     {
+        if (_manualIntervention is not null) { AdvanceManualIntervention(); return; }
+        if (_publicSlap) { AdvancePublicSlap(); return; }
         if (_lineIndex + 1 < _lines.Length)
         {
             DisplayLine(++_lineIndex);
@@ -391,16 +426,41 @@ internal sealed partial class CampusConversation : Control
         }
     }
 
-    private CampusSocialOutcome? ResolvePlayerAction(Action<CampusSocialOutcome> beforeEffects) => _action switch
+    private CampusSocialOutcome? ResolvePlayerAction(Action<CampusSocialOutcome> beforeEffects)
     {
-        52 => null,
-        >= 39 and <= 43 => _social.ResolveRomance(_action, _details.PlayerSeat, _partner, _details, Room,
-            beforeEffects: beforeEffects),
-        >= 33 and <= 38 or >= 44 and <= 51 => _social.ResolveConflict(_action, _details.PlayerSeat, _partner,
-            _subject, meetingRoom: _meetingRoom, beforeEffects: beforeEffects, conversationRoom: Room,
-            cycleDay: _details.CycleDay, roomOccupants: RoomOccupants),
-        _ => _social.ResolvePlayerConversation(_action, _partner, _subject, _details, Period),
-    };
+        switch (_action)
+        {
+            case 52:
+                return null;
+            case >= 39 and <= 43:
+                return _social.ResolveRomance(
+                    _action,
+                    _details.PlayerSeat,
+                    _partner,
+                    _details,
+                    Room,
+                    beforeEffects: beforeEffects);
+            case >= 33 and <= 38 or >= 44 and <= 51:
+                return _social.ResolveConflict(
+                    _action,
+                    _details.PlayerSeat,
+                    _partner,
+                    _subject,
+                    meetingRoom: _meetingRoom,
+                    beforeEffects: beforeEffects,
+                    conversationRoom: Room,
+                    cycleDay: _details.CycleDay,
+                    roomOccupants: RoomOccupants);
+            default:
+                return _social.ResolvePlayerConversation(
+                    _action,
+                    _partner,
+                    _subject,
+                    _details,
+                    Period,
+                    beforeEffects);
+        }
+    }
 
     private void PlayDateResultCue(int outcome)
     {
@@ -454,13 +514,15 @@ internal sealed partial class CampusConversation : Control
         _voice.Stop();
         _preview.SetConversationVoice(null);
         _interruptionPreview?.SetConversationVoice(null);
-        int seat = _phase == Phase.EncounterInterruptionReply ? _encounterInterruptionSpeaker :
+        int seat = _phase == Phase.ManualInterventionReply ? _manualInterventionSpeaker :
+            _phase == Phase.EncounterInterruptionReply ? _encounterInterruptionSpeaker :
             _phase == Phase.InterruptionReply ? _interruptionSpeaker : _partner;
         var member = _details.Roster[seat];
         _speaker.Text = $"{member.Family} {member.Given}".Trim();
         var line = index < _lines.Length ? _lines[index] : new CampusConversationLine("…", "", -1);
         _caption.Text = line.Caption;
-        var preview = seat == _interruptedPartner ? _interruptionPreview! : _preview;
+        var preview = _manualIntervention is { } intervention ? seat == intervention.Observer ? _preview : _interruptionPreview! :
+            seat == _interruptedPartner ? _interruptionPreview! : _preview;
         preview.SetConversationPose(PresentationClip(line.Clip), line.Face);
         int listener = seat == _details.PlayerSeat ? _partner : _details.PlayerSeat;
         // The native conversation has one camera for both participants. These

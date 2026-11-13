@@ -28,14 +28,16 @@ internal sealed class CampusRomanceRules(float[][] response)
         float score = (int)response[row][column] * response[13][column];
         int mood = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? 6 : recipient.Mood.Mode;
         score *= response[MoodRows[mood]][column];
-        Apply(22 + (int)Math.Min(3, attempts.Refusals), attempts.Refusals != 0);
-        Apply(26, !auto && attempts.Total >= 3);
+        if (attempts.Refusals != 0)
+            score *= response[22 + (int)Math.Min(3, attempts.Refusals)][column];
+        if (!auto && attempts.Total >= 3) score *= response[26][column];
 
         Apply(27, recipient.Opinion(initiator.Seat, 6));
         Apply(28 + recipient.Sociability, (uint)recipient.Sociability < 5);
         Apply(33, context.TopLove);
         Apply(34, recipient.Club == initiator.Club);
-        Apply(35, context.CycleDay is >= 37 and <= 41);
+        //58AE79 divides by14, admits quotients1/2 and remainders9..13.
+        Apply(35, context.CycleDay is >= 23 and <= 27 or >= 37 and <= 41);
         Apply(36, recipient.HasRecruitmentRecord(initiator.Seat));
         Apply(37, context.NoClubmates);
         Apply(38, context.NeutralClubmate);
@@ -75,13 +77,14 @@ internal sealed class CampusRomanceRules(float[][] response)
             Apply(49, recipient.Virtue == 3);
             Apply(64, recipient.Virtue == 4);
         }
-        return score is >= 0.01f and <= 1 ? 1 : (int)Math.Round(score, MidpointRounding.AwayFromZero);
+        return CampusAiMath.RoundWeight(score);
 
         void Apply(int factorRow, bool applies)
         {
             if (applies)
                 score *= response[factorRow][column];
         }
+
     }
 
     // 543A10 selects relationship rows. 53C7A0 inserts five mood-only rows before this family.

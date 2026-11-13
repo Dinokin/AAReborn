@@ -2,8 +2,8 @@ using Godot;
 
 internal sealed partial class CampusAutonomy
 {
-    internal int RoomOccupants(int room) => (_playerLocation().Room == room ? 1 : 0) +
-        _actors.Seats.Count(seat => _actors.TryGetLocation(seat, out var location) && location.Room == room);
+    internal int RoomOccupants(int room) => _actors.Seats.Append(_class.PlayerSeat).Distinct()
+        .Count(seat => TryTargetLocation(seat, out var location) && location.Room == room);
 
     private bool FinishNpcEncounterConversation(Routine routine)
     {

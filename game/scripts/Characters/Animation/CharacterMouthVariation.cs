@@ -9,9 +9,8 @@ internal sealed class CharacterMouthVariation
 
     internal CharacterMouthVariation(Func<int>? random = null)
     {
-        // Native rand() is shared by the whole game. Inject its output for a
-        // reproducible sequence; independent Godot playback uses the same range.
-        _random = random ?? (() => Random.Shared.Next(0x8000));
+        // Explicit samples allow isolated tests; runtime shares the native CRT stream.
+        _random = random ?? CampusRandom.Shared.Draw;
         _interval = Next() % 101 + 100;
     }
 

@@ -1,0 +1,132 @@
+using Godot;
+
+public partial class CampusScreen
+{
+    private IEnumerable<int> ManualInteractionSeats()
+    {
+        if (_conversation is { } conversation)
+        {
+            yield return _details.PlayerSeat;
+            foreach (int seat in conversation.SimulationParticipants)
+                yield return seat;
+        }
+        if (_incomingGroup is { } incoming)
+        {
+            yield return _details.PlayerSeat;
+            yield return incoming.Initiator;
+            foreach (int seat in incoming.Participants)
+                yield return seat;
+        }
+        if (_fight is { } fight)
+        {
+            yield return fight.InitiatorSeat;
+            yield return fight.RecipientSeat;
+        }
+        if (_gesturePose is { } gesture)
+        {
+            yield return _details.PlayerSeat;
+            yield return gesture.Partner;
+        }
+        if (_outing is { } outing)
+        {
+            yield return outing.Initiator;
+            foreach (int seat in outing.Participants)
+                yield return seat;
+        }
+        if (_playerActivity)
+            yield return _details.PlayerSeat;
+    }
+
+    private void RefreshSimulationReservations()
+    {
+        if (_autonomy is null)
+            return;
+        if (_fight is { } fight)
+        {
+            int firstMotion = 43 + 2 * ClassSaves.Instance.Social.FightStyle(fight.InitiatorSeat);
+            int secondMotion = 43 + 2 * ClassSaves.Instance.Social.FightStyle(fight.RecipientSeat);
+            if (_fightStep >= 2 && _fightPartnerWon is { } partnerWon)
+            {
+                int partner = fight.InitiatorSeat == _details.PlayerSeat ? fight.RecipientSeat : fight.InitiatorSeat;
+                int loser = partnerWon ? _details.PlayerSeat : partner;
+                if (loser == fight.InitiatorSeat) firstMotion = (int)CampusGesture.FightFall;
+                else secondMotion = (int)CampusGesture.FightFall;
+            }
+            _autonomy.SetManualFightContext(fight.InitiatorSeat, fight.RecipientSeat, firstMotion, secondMotion);
+        }
+        else if (_conversation is { ManualIntervention: { } intervention })
+            _autonomy.SetManualInterventionContext(intervention);
+        else if (_conversation is { } conversation)
+            _autonomy.SetManualConversationContext(_details.PlayerSeat, conversation.PartnerSeat,
+                conversation.SimulationAction, conversation.SimulationOther);
+        else
+            _autonomy.ClearManualAiContext();
+        var seats = ManualInteractionSeats().ToHashSet();
+        _autonomy.SetManualInteractionSeats(seats);
+        // The native free-time update continues55BA10 with an ADV controller
+        // present. Only the interaction's controllers are held, not the roster.
+        if (!_map.Visible && _groupSubject is null && _periodTransition is null && !HasActiveEncounter &&
+            _room.ActorRoot is { } actorRoot)
+            actorRoot.ProcessMode = ProcessModeEnum.Inherit;
+        _population.SetManualInteractionActors(seats);
+        _actor.ProcessMode = ProcessModeEnum.Inherit;
+    }
+
+    public override void _ExitTree() => _autonomy?.DetachAiActivitySource();
+
+    private void TickCampusSimulation(double delta)
+    {
+        if (!RoomAvailable || _map.Visible || _goingHome || _groupSubject is not null ||
+            _periodTransition is not null || HasActiveEncounter || !CampusSchedule.IsFreeTime(_period))
+            return;
+        RefreshSimulationReservations();
+        var settings = GameSettings.Instance;
+        float npcSpeed = settings.GetValue("additional", "npc_speed_enabled").AsBool()
+            ? settings.GetValue("additional", "npc_speed").AsSingle() : 1f;
+        _population.TickMorning(delta, _period, _details.Weekday, _currentRoom);
+        _autonomy?.Update(delta, _period, npcSpeed, _currentRoom);
+        UpdatePublicSlapPose();
+        MirrorAutoPlayer();
+    }
+}
+
+internal sealed partial class CampusConversation
+{
+    internal int SimulationAction => _manualIntervention?.Action ?? (_publicSlap || _incoming ? _action : _outcome?.Action ?? -1);
+    internal int? SimulationOther => _interruptedPartner;
+
+    internal IEnumerable<int> SimulationParticipants
+    {
+        get
+        {
+            yield return _partner;
+            if (_manualIntervention is { } intervention)
+                yield return intervention.Selected == _details.PlayerSeat ? intervention.Other : intervention.Selected;
+            if (_interruptedPartner is { } other)
+                yield return other;
+        }
+    }
+}
+
+public partial class CampusPopulation
+{
+    private readonly HashSet<int> _manualIdleActors = [];
+
+    internal void SetManualInteractionActors(IReadOnlySet<int> reserved)
+    {
+        foreach (var (seat, avatar) in _avatars)
+        {
+            if (avatar is null || avatar.GetParent() != _visibleActors)
+                continue;
+            //55BA10 still advances animations while a manual interaction holds
+            //the controllers. Stop gait without stopping gestures or idle motion.
+            if (reserved.Contains(seat))
+                avatar.SetWalking(false);
+            else if (_manualIdleActors.Contains(seat))
+                ApplyMotion(seat, avatar);
+        }
+        _manualIdleActors.Clear();
+        _manualIdleActors.UnionWith(reserved);
+    }
+}
+

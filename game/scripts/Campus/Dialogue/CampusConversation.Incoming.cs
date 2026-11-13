@@ -129,14 +129,7 @@ internal sealed partial class CampusConversation
         _incomingChoices!.Hide();
         _incomingElapsed = 0;
         CueRequested?.Invoke(CampusCue.Confirm);
-        _outcome = _action switch
-        {
-            41 => _social.ResolveRomance(41, _partner, _details.PlayerSeat, _details, Room, playerResponse: response),
-            _ when CampusSocialState.IsEncounterConversation(_action) =>
-                _social.ResolveConflict(_action, _partner, _details.PlayerSeat, playerResponse: response,
-                    conversationRoom: Room, cycleDay: _details.CycleDay, roomOccupants: RoomOccupants),
-            _ => _social.ResolveIncomingConversation(_action, _partner, _subject, response, _details, Period),
-        };
+        _outcome = ResolveIncomingOutcome(response);
         if (_action == 34 && _outcome?.Response == 1)
         {
             // 0x458d70 switches to the fight controller on acceptance.
@@ -145,4 +138,17 @@ internal sealed partial class CampusConversation
         }
         BeginLines(Phase.IncomingReply, _dialogue.IncomingReply(_action, _partner, _subject, response));
     }
+
+    private CampusSocialOutcome? ResolveIncomingOutcome(int response) => _action switch
+    {
+        41 => _social.ResolveRomance(41, _partner, _details.PlayerSeat, _details, Room, playerResponse: response),
+        // Reaction tokens14/15 emit native GoAway50/direct Insult33. These
+        // use the same original response/effect family as the player menu.
+        33 or 50 => _social.ResolveConflict(_action, _partner, _details.PlayerSeat, playerResponse: response,
+            conversationRoom: Room, cycleDay: _details.CycleDay, roomOccupants: RoomOccupants),
+        _ when CampusSocialState.IsEncounterConversation(_action) =>
+            _social.ResolveConflict(_action, _partner, _details.PlayerSeat, playerResponse: response,
+                conversationRoom: Room, cycleDay: _details.CycleDay, roomOccupants: RoomOccupants),
+        _ => _social.ResolveIncomingConversation(_action, _partner, _subject, response, _details, Period),
+    };
 }
