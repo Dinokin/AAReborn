@@ -124,9 +124,15 @@ internal sealed class CreatorHistory
 
     private static bool Same(CreatorDocument a, CreatorDocument b)
     {
+        bool SameItem((CreatorItem Value, string Label) item)
+        {
+            return a.GetItem(item.Value) == b.GetItem(item.Value);
+        }
+
         return a.Id == b.Id && a.Family == b.Family && a.Given == b.Given && a.Description == b.Description && a.Gender == b.Gender &&
         a.ImportedCard.AsSpan().SequenceEqual(b.ImportedCard) && a.Cover.AsSpan().SequenceEqual(b.Cover) &&
         a.Portrait.AsSpan().SequenceEqual(b.Portrait) && a.Wardrobe.AsSpan().SequenceEqual(b.Wardrobe) &&
+        CreatorPersonality.Items.All(SameItem) &&
         a.Values.Count == b.Values.Count && a.Values.All(
             p => b.Values.TryGetValue(p.Key, out uint value) && value == p.Value);
     }

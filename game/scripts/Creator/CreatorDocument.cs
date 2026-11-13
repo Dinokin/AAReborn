@@ -5,7 +5,7 @@ using Godot;
 
 // Named editor values are authoritative. The imported card retains fields and
 // AAU metadata that the editor does not yet expose; it is never overwritten.
-internal sealed class CreatorDocument
+internal sealed partial class CreatorDocument
 {
     public string Format
     {
@@ -343,6 +343,7 @@ internal sealed class CreatorDocument
             "Rainbow card",
             0x6c8,
             1),
+        .. CreatorPersonality.Preferences.Select(CreatePreferenceField),
         .. Traits.Select(
             t => new Field(
                 $"trait{t.Index}",
@@ -350,6 +351,18 @@ internal sealed class CreatorDocument
                 0x6a2 + t.Index,
                 1))
     ];
+
+    private static Field CreatePreferenceField((CreatorPreference Value, string Label) preference)
+    {
+        string key = CreatorPersonality.PreferenceKey(preference.Value);
+        int offset = CreatorPersonality.PreferenceOffset + (int)preference.Value;
+
+        return new Field(
+            key,
+            preference.Label,
+            offset,
+            1);
+    }
 
     internal uint Get(string key)
     {
@@ -469,6 +482,9 @@ internal sealed class CreatorDocument
             Family = Family,
             Given = Given,
             Description = Description,
+            LoverItem = LoverItem,
+            FriendItem = FriendItem,
+            SexualItem = SexualItem,
             Gender = Gender,
             ImportedCard = ImportedCard,
             Cover = Cover,
@@ -584,6 +600,19 @@ internal sealed class CreatorDocument
         WriteText(payload.AsSpan(0x15, 260), Family);
         WriteText(payload.AsSpan(0x119, 260), Given);
         WriteText(payload.AsSpan(0x21d, 512), Description);
+        foreach (var item in CreatorPersonality.Items)
+        {
+            if (EditedItem(item.Value) is null)
+            {
+                continue;
+            }
+
+            int offset = CreatorPersonality.ItemOffset(item.Value);
+            var target = payload.AsSpan(offset, CreatorPersonality.ItemBufferLength);
+            string value = GetItem(item.Value);
+            WriteText(target, value);
+        }
+
         Wardrobe.CopyTo(payload, WardrobeFile.Offset);
         byte[] cover = Cover.Length > 0 ? Cover : BlankPreview();
         using var stream = new MemoryStream();

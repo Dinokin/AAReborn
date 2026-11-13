@@ -267,6 +267,13 @@ public partial class CreatorScreen
 
     private void BuildPersonality()
     {
+        if (Section == "Preferences")
+        {
+            BuildPreferences();
+
+            return;
+        }
+
         if (Section == "Voice")
         {
             Choice(

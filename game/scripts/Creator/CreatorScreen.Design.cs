@@ -363,7 +363,7 @@ public partial class CreatorScreen
             "Hair" => ["Style", "Color"],
             "Body" => Document.Gender == 1 ? ["Figure", "Chest", "Skin", "Details"] : ["Figure", "Skin", "Details"],
             "Clothing" => ["Outfit", "Colors"],
-            "Personality" => ["Character", "Voice", "Traits"],
+            "Personality" => ["Character", "Voice", "Traits", "Preferences"],
             _ => ["Profile"]
         };
         if (!names.Contains(Section))
