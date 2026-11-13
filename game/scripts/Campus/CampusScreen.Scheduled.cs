@@ -20,8 +20,8 @@ public partial class CampusScreen
     private bool _periodAssetsPrepared;
     private bool _periodBellCoversTransition;
 
-    private static bool HasScheduledEffort(SchoolPeriod period) =>
-        period is SchoolPeriod.MorningLessons or SchoolPeriod.AfternoonLessons or SchoolPeriod.ClubActivity;
+    private static bool HasScheduledEffort(CampusPeriod period) =>
+        period is CampusPeriod.MorningLessons or CampusPeriod.AfternoonLessons or CampusPeriod.ClubActivity;
     private static bool AutoPlayer => CampusSocialRules.AdditionalFlag("pc_auto_mode");
 
     private void BeginPeriodTransition(bool manual)
@@ -33,7 +33,7 @@ public partial class CampusScreen
         _periodAssetsPrepared = false;
         _periodBellCoversTransition = false;
         // 447E50 -> 448A50 plays slot4 once, excluding morning0/night9.
-        if ((int)_period != 0 && _period != SchoolPeriod.Home && Assets.Instance.Sound("dse_00_04.wav") is { } bell)
+        if ((int)_period != 0 && _period != CampusPeriod.Home && Assets.Instance.Sound("dse_00_04.wav") is { } bell)
         {
             _periodBell = new AudioStreamPlayer
             {
@@ -82,8 +82,8 @@ public partial class CampusScreen
             // rather than adding their load time to its final800ms reveal.
             if (_transitionElapsed >= 1 && !_periodAssetsPrepared)
             {
-                var next = SchoolSchedule.Next(_period, _details.Weekday, _details.CycleDay);
-                if (next != SchoolPeriod.Home)
+                var next = CampusSchedule.Next(_period, _details.Weekday, _details.CycleDay);
+                if (next != CampusPeriod.Home)
                 {
                     PreparePeriodState();
                     ApplyPeriodRoom(next);
@@ -98,7 +98,7 @@ public partial class CampusScreen
                 AdvancePeriodCore(_scheduledManualAdvance);
                 if (_goingHome)
                     return true;
-                SetScheduledPresentation(!SchoolSchedule.IsFreeTime(_period));
+                SetScheduledPresentation(!CampusSchedule.IsFreeTime(_period));
                 _scheduledChoice = null;
                 _scheduledElapsed = 0;
                 _transitionElapsed = 0;
@@ -127,7 +127,7 @@ public partial class CampusScreen
             {
                 StopPeriodBell();
                 fade.MouseFilter = MouseFilterEnum.Ignore;
-                if (SchoolSchedule.IsFreeTime(_period))
+                if (CampusSchedule.IsFreeTime(_period))
                     EndPeriodTransition();
                 else if (HasScheduledEffort(_period) && _scheduledChoice is null)
                     _scheduledPhase = ScheduledPhase.Effort;
@@ -201,7 +201,7 @@ public partial class CampusScreen
     {
         var table = Assets.Instance.ReadMember("jg2p00_00_00", "jg2_00_00_03.lst");
         string[] lines = [];
-        if (_period == SchoolPeriod.Homeroom)
+        if (_period == CampusPeriod.Homeroom)
         {
             var selection = ClassSaves.Instance.Social.SelectHomeroomAnnouncement(_details.Weekday, _details.CycleDay,
                 CampusSocialState.Draw);
@@ -211,7 +211,7 @@ public partial class CampusScreen
             if (table is not null)
                 lines = CampusScheduledMessages.Read(table, selection);
         }
-        else if (_period == SchoolPeriod.Exam)
+        else if (_period == CampusPeriod.Exam)
         {
             if (ClassSaves.Instance.Social.ApplyAssessment(_details.CycleDay) is { } assessment)
             {

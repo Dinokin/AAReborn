@@ -15,7 +15,7 @@ public partial class CampusScreen
     {
         get
         {
-            if (!SchoolSchedule.IsFreeTime(_period) || _map.Visible)
+            if (!CampusSchedule.IsFreeTime(_period) || _map.Visible)
                 return null;
             double remaining = TimedPeriod
                 ? 1 - _timeInPeriod / (60 * GameSettings.Instance.GetValue("additional", "period_minutes").AsDouble())
@@ -34,7 +34,7 @@ public partial class CampusScreen
 
     private bool TickPeriodClock(double delta)
     {
-        if (!SchoolSchedule.IsFreeTime(_period))
+        if (!CampusSchedule.IsFreeTime(_period))
             return false;
         if (TimedPeriod)
         {

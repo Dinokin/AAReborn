@@ -3,6 +3,7 @@ using Godot;
 public partial class CreatorScreen : Control
 {
     internal event Action? Closed;
+    internal int? InitialGender { get; init; }
     private readonly CreatorHistory _history = new();
     private CreatorDocument Document => _history.Document;
     private CharacterPreview _preview = null!;
@@ -34,7 +35,7 @@ public partial class CreatorScreen : Control
     private readonly CreatorThumbnailCache _thumbnailCache = new();
     private double _thumbnailDelay = -1;
     private bool _thumbnailBusy;
-    private readonly Queue<(Button Button, CreatorDocument Document, string Key, int Generation)> _thumbnailQueue = new();
+    private readonly List<Control> _continuousControls = [];
 
     private static readonly Color Surface = new("24272e"), Ink = new("f1f2f5"), Muted = new("a9adb8"), Accent = new("318cf2");
 
@@ -47,12 +48,17 @@ public partial class CreatorScreen : Control
         window.SizeChanged += Layout;
         TreeExiting += () => window.SizeChanged -= Layout;
         Layout();
-        try { LoadDocument(CreatorDocument.New(1), null); }
+        try
+        {
+            if (InitialGender is int gender) LoadDocument(CreatorDocument.New(gender), null);
+            else OpenNew();
+        }
         catch (Exception error) when (error is IOException or InvalidDataException) { ShowError(error.Message); }
     }
 
     private void LoadDocument(CreatorDocument document, string? path)
     {
+        ResetPropertyScroll();
         _history.Load(document); _savePath = path;
         BuildProperties(); RefreshHistory(); RefreshPreview(true);
     }
@@ -64,8 +70,9 @@ public partial class CreatorScreen : Control
     }
     private void RefreshHistory()
     {
-        _name.Text = $"{Document.Family} {Document.Given}".Trim() + (_history.Dirty ? "  •" : "");
-        _undo.Disabled = !_history.CanUndo; _redo.Disabled = !_history.CanRedo;
+        string displayName = $"{Document.Family} {Document.Given}".Trim();
+        _name.Text = (displayName.Length == 0 ? "New character" : displayName) + (_history.Dirty ? "  •" : "");
+        _undo.Disabled = _saving || !_history.CanUndo; _redo.Disabled = _saving || !_history.CanRedo;
     }
     private void QueuePreview() { if (_refreshDelay < 0) _refreshDelay = 0.08; }
     public override void _Process(double delta)
@@ -73,7 +80,7 @@ public partial class CreatorScreen : Control
         if (_thumbnailDelay >= 0)
         {
             _thumbnailDelay -= delta;
-            if (_thumbnailDelay <= 0) { _thumbnailDelay = -1; QueueVisibleThumbnails(); }
+            if (_thumbnailDelay <= 0) { _thumbnailDelay = -1; QueueVisibleCatalogThumbnails(); }
         }
         if (_refreshDelay < 0) return;
         _refreshDelay -= delta; if (_refreshDelay <= 0) { _refreshDelay = -1; RefreshPreview(false); }
@@ -92,7 +99,7 @@ public partial class CreatorScreen : Control
     }
     private static readonly string[] PaletteFields = ["skinColor", "hairColor", "glassesColor", "eyebrowColor", "leftEyeColor", "rightEyeColor", "lipColor", "lipOpacity", "pubicShape", "pubicOpacity", "pubicColor", "nippleType", "nippleColor", "nippleOpacity"];
     private static readonly HashSet<string> ShapeFields = ["headSize", "headLength", "waist", "chestSize", "areolaSize", "chestShape", "chestRoundness", "chestDirection", "chestHeight", "chestSpacing", "chestDepth", "chestSoftness", "eyeWidth", "eyeHeight", "eyePosition", "eyeSpacing", "eyeAngle", "irisWidth", "irisHeight", "irisPosition", "eyebrowAngle", "hairAdjust0", "hairAdjust1", "hairAdjust2", "hairAdjust3"];
-    private static readonly HashSet<string> NonVisualFields = ["personality", "sociability", "voicePitch", "fightingStyle"];
+    private static readonly HashSet<string> NonVisualFields = ["personality", "sociability", "voicePitch", "fightingStyle", "rainbowCard"];
     private bool TryRefreshMaterials()
     {
         if (_renderedDocument is not { } previous || _previewMember is null || !_preview.PreviewAvailable ||
@@ -150,6 +157,7 @@ public partial class CreatorScreen : Control
     }
     public override void _UnhandledKeyInput(InputEvent input)
     {
+        if (_saving) { AcceptEvent(); return; }
         if (input is not InputEventKey { Pressed: true, Echo: false } key) return;
         if (key.Keycode == Key.Escape) { Guard(() => Closed?.Invoke()); AcceptEvent(); }
         else if (key.CtrlPressed && key.Keycode == Key.S) { Save(false); AcceptEvent(); }

@@ -20,7 +20,7 @@ public partial class CampusScreen : Control
     private readonly Dictionary<int, AudioStreamPlayer> _npcVoices = [];
     private readonly Node3D _actor = new() { Name = "Player" };
     private CampusAvatar? _avatar;
-    private SchoolPeriod _period = SchoolPeriod.BeforeClass;
+    private CampusPeriod _period = CampusPeriod.BeforeClass;
     private int _currentRoom = Station;
     private string? _crossing;
     private Transform3D? _statueArrival;
@@ -215,7 +215,7 @@ public partial class CampusScreen : Control
             Advance(false);
     }
 
-    private bool CanNavigate => _periodTransition is null && !HasActiveEncounter && RoomAvailable && SchoolSchedule.IsFreeTime(_period) && !_goingHome &&
+    private bool CanNavigate => _periodTransition is null && !HasActiveEncounter && RoomAvailable && CampusSchedule.IsFreeTime(_period) && !_goingHome &&
         _conversation is null && _groupSubject is null && !_playerActivity;
     private bool InDoorway => _arriving || (_crossing is not null && _waypoints.Count == 1);
 
@@ -430,7 +430,7 @@ public partial class CampusScreen : Control
             CanMeetInRoom = room => _room.GetRoute(_currentRoom, room).Count > 0,
             FightWon = fightWon,
             InitialReply = initialReply,
-            IsPromisedDate = interruptedPartner is null && incoming is null && fightWon is null && _period == SchoolPeriod.BeforeClass &&
+            IsPromisedDate = interruptedPartner is null && incoming is null && fightWon is null && _period == CampusPeriod.BeforeClass &&
                 _details.Weekday == DayOfWeek.Sunday &&
                 ClassSaves.Instance.Social.HasDatePromise(_details.PlayerSeat, seat),
         };
@@ -608,7 +608,7 @@ public partial class CampusScreen : Control
     internal void ShowEncounterNotice(string message) => _hud.ShowNotice(message);
 
     internal Control EncounterBackdrop(CampusEncounterRequest request) =>
-        _room.CreateEncounterBackdrop(request.Room, _period == SchoolPeriod.Evening, request.InitiatorSeat, request.RecipientSeat);
+        _room.CreateEncounterBackdrop(request.Room, _period == CampusPeriod.Evening, request.InitiatorSeat, request.RecipientSeat);
 
     private void WalkToFloor(Vector2 position)
     {
@@ -767,7 +767,7 @@ public partial class CampusScreen : Control
 
     private bool ShowRoom(int room, bool? evening = null, string? crossing = null)
     {
-        if (!_room.ShowRoom(room, evening ?? _period == SchoolPeriod.Evening, crossing))
+        if (!_room.ShowRoom(room, evening ?? _period == CampusPeriod.Evening, crossing))
             return false;
         if (room != _currentRoom)
             StopNpcVoice();
@@ -828,7 +828,7 @@ public partial class CampusScreen : Control
     private void Advance(bool manual)
     {
         if (_periodTransition is not null || _goingHome || _map.Visible || _conversation is not null || _groupSubject is not null || _playerActivity ||
-            (manual && !SchoolSchedule.IsFreeTime(_period)))
+            (manual && !CampusSchedule.IsFreeTime(_period)))
             return;
         // 564290 case 3 plays UI slot12 before requesting the period change.
         if (manual)
@@ -843,12 +843,12 @@ public partial class CampusScreen : Control
         ClearPlayerGroupLine();
         if (!_periodAssetsPrepared)
             PreparePeriodState();
-        var next = SchoolSchedule.Next(_period, _details.Weekday, _details.CycleDay);
-        if (SchoolSchedule.IsFreeTime(next) || next == SchoolPeriod.Home)
+        var next = CampusSchedule.Next(_period, _details.Weekday, _details.CycleDay);
+        if (CampusSchedule.IsFreeTime(next) || next == CampusPeriod.Home)
             ClassSaves.Instance.Social.ClearPendingMeetings();
-        if (_details.Weekday == DayOfWeek.Sunday && _period == SchoolPeriod.BeforeClass && next == SchoolPeriod.Evening)
+        if (_details.Weekday == DayOfWeek.Sunday && _period == CampusPeriod.BeforeClass && next == CampusPeriod.Evening)
             ClassSaves.Instance.Social.SettleSundayDates();
-        if (next == SchoolPeriod.Home)
+        if (next == CampusPeriod.Home)
         {
             _goingHome = true;
             RefreshHud();
@@ -870,9 +870,9 @@ public partial class CampusScreen : Control
         _autonomy?.Reset();
     }
 
-    private void ApplyPeriodRoom(SchoolPeriod next)
+    private void ApplyPeriodRoom(CampusPeriod next)
     {
-        if (_details.Weekday == DayOfWeek.Sunday && next == SchoolPeriod.Evening)
+        if (_details.Weekday == DayOfWeek.Sunday && next == CampusPeriod.Evening)
         {
             // 55DAA0 resets Sunday attendance at period8. Date returnees
             // bypass that lottery; the manual player always returns to station.
@@ -888,12 +888,12 @@ public partial class CampusScreen : Control
             ShowClassmates();
             return;
         }
-        if (SchoolSchedule.ActivityRoom(next, _details, _player) is { } activityRoom && activityRoom != _currentRoom)
+        if (CampusSchedule.ActivityRoom(next, _details, _player) is { } activityRoom && activityRoom != _currentRoom)
         {
             if (!ShowRoom(activityRoom))
                 _hud.ShowNotice("The original activity room could not be loaded.");
         }
-        else if (next == SchoolPeriod.Evening)
+        else if (next == CampusPeriod.Evening)
             ShowRoom(_currentRoom, true);
         _population.ApplyPeriod(next, _currentRoom, _actor.Position);
         ShowClassmates();

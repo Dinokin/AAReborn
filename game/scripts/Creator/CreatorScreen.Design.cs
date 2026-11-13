@@ -44,8 +44,8 @@ public partial class CreatorScreen
             button.Alignment=HorizontalAlignment.Center; button.AddThemeFontSizeOverride("font_size",17);
             button.AddThemeConstantOverride("h_separation",14); _categories[category]=button;
         }
-        _undo=ToolbarButton(_nav,"","undo",new(9,0,38,32),()=>{_history.Undo();ReloadControls();});
-        _redo=ToolbarButton(_nav,"","redo",new(9,0,38,32),()=>{_history.Redo();ReloadControls();});
+        _undo=ToolbarButton(_nav,"","undo",new(9,0,38,32),Undo);
+        _redo=ToolbarButton(_nav,"","redo",new(9,0,38,32),Redo);
         _undo.AccessibilityName="Undo";_redo.AccessibilityName="Redo";
         _voicePreview=new AudioStreamPlayer {Name="CreatorVoicePreview"};AddChild(_voicePreview);
         _heading=Text(_right,"Identity",24);_heading.Position=new(18,12);
@@ -53,6 +53,7 @@ public partial class CreatorScreen
         _sectionTabs.AddThemeConstantOverride("separation",6);_right.AddChild(_sectionTabs);
         _propertyScroll=new ScrollContainer {Name="PropertiesScroll",HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled};
         _right.AddChild(_propertyScroll);
+        _propertyScroll.GetVScrollBar().ValueChanged += _ => ScheduleCatalogThumbnails();
         _properties=new VBoxContainer {SizeFlagsHorizontal=SizeFlags.ExpandFill};_properties.AddThemeConstantOverride("separation",14);_propertyMargin=new MarginContainer {SizeFlagsHorizontal=SizeFlags.ExpandFill};_propertyMargin.AddThemeConstantOverride("margin_right",12);_propertyScroll.AddChild(_propertyMargin);_propertyMargin.AddChild(_properties);
         _cameraTools=new Control {MouseFilter=MouseFilterEnum.Ignore};AddChild(_cameraTools);
         ToolbarButton(_cameraTools,"Full body","Body",new(0,0,102,28),()=>{_headView=false;_preview.FrameCreator();});
@@ -90,7 +91,7 @@ public partial class CreatorScreen
         foreach(var child in _sectionTabs.GetChildren()){_sectionTabs.RemoveChild(child);child.QueueFree();}
         string[] names=_category switch
         {
-            "Face"=>["Shape","Eyes","Brows","Details","Color"],
+            "Face"=>["Shape","Eyes","Brows","Details"],
             "Hair"=>["Style","Color"],
             "Body"=>Document.Gender==1?["Figure","Chest","Skin","Details"]:["Figure","Skin","Details"],
             "Clothing"=>["Outfit","Colors"],
@@ -108,7 +109,7 @@ public partial class CreatorScreen
         }
         _propertyMargin.AddThemeConstantOverride("margin_right",_category=="Hair"&&Section=="Style"?0:12);
         Layout();
-        _propertyScroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical,0);
+
         _propertyScroll.VerticalScrollMode=_category=="Hair"&&Section=="Style"?ScrollContainer.ScrollMode.Disabled:ScrollContainer.ScrollMode.Auto;
     }
     private static Button IconButton(Node parent,string label,string icon,Rect2 bounds,Action action)

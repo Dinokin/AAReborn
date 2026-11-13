@@ -13,7 +13,7 @@ internal readonly record struct CampusConversationLine(string Caption, string Fi
     }
 }
 
-internal sealed partial class CampusConversationLines(ClassData details, CampusSocialState social, SchoolPeriod period)
+internal sealed partial class CampusConversationLines(ClassData details, CampusSocialState social, CampusPeriod period)
 {
     private const string Pack = "jg2p00_00_00";
     private const int LineColumns = 18;
@@ -65,10 +65,10 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         string condition = negated ? token[1..] : token;
         bool? value = condition switch
         {
-            "帰宅前" => period == SchoolPeriod.Evening,
-            "サボりになる" => period is SchoolPeriod.BeforeClass or SchoolPeriod.Lunch or SchoolPeriod.BeforeClubs &&
+            "帰宅前" => period == CampusPeriod.Evening,
+            "サボりになる" => period is CampusPeriod.BeforeClass or CampusPeriod.Lunch or CampusPeriod.BeforeClubs &&
                 details.Weekday != DayOfWeek.Sunday &&
-                !(period == SchoolPeriod.BeforeClass && details.Weekday == DayOfWeek.Saturday && details.CycleDay % 14 == 0),
+                !(period == CampusPeriod.BeforeClass && details.Weekday == DayOfWeek.Saturday && details.CycleDay % 14 == 0),
             "Y返答済み" => social.HadAcceptedAction(listener, speaker, action),
             // 45B360 records the listener's intent before the accepted Study at Home reply.
             "勉強のつもり" when action == 31 => studyIntent,

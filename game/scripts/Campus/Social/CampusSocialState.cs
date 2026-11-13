@@ -50,7 +50,7 @@ internal sealed partial class CampusSocialState
             : subject is null);
 
     internal CampusSocialOutcome? ResolvePlayerConversation(int action, int recipient, int? subject,
-        ClassData? details = null, SchoolPeriod period = SchoolPeriod.Home) =>
+        ClassData? details = null, CampusPeriod period = CampusPeriod.Home) =>
         CanPlayerConverse(action, recipient, subject)
             ? ResolvePair(action, _playerSeat, recipient, subject, null, null, details: details, period: period) : null;
 
@@ -58,7 +58,7 @@ internal sealed partial class CampusSocialState
         action is >= 0 and <= 27 or 31;
 
     internal CampusSocialOutcome? ResolveIncomingConversation(int action, int initiator, int? subject, int response,
-        ClassData? details = null, SchoolPeriod period = SchoolPeriod.Home)
+        ClassData? details = null, CampusPeriod period = CampusPeriod.Home)
     {
         bool validSubject = action is >= 10 and <= 14
             ? subject is { } seat && CanDiscuss(action, initiator, _playerSeat, seat)
@@ -78,13 +78,13 @@ internal sealed partial class CampusSocialState
             ? ResolvePair(action, initiatorSeat, recipientSeat, null, draw, beforeEffects) : null;
 
     internal CampusSocialOutcome? ResolveNpcConversation(int action, int initiatorSeat, int recipientSeat,
-        ClassData details, SchoolPeriod period, Func<int> draw, Action<CampusSocialOutcome> beforeEffects) =>
+        ClassData details, CampusPeriod period, Func<int> draw, Action<CampusSocialOutcome> beforeEffects) =>
         action is not (>= 10 and <= 14) && CanAttempt(action, initiatorSeat, recipientSeat)
             ? ResolvePair(action, initiatorSeat, recipientSeat, null, draw, beforeEffects, details: details, period: period) : null;
 
     private CampusSocialOutcome? ResolvePair(int action, int initiatorSeat, int recipientSeat, int? aboutSeat,
         Func<int>? draw, Action<CampusSocialOutcome>? beforeEffects, int? playerResponse = null,
-        ClassData? details = null, SchoolPeriod period = SchoolPeriod.Home)
+        ClassData? details = null, CampusPeriod period = CampusPeriod.Home)
     {
         if (_rules is not { } rules)
             return null;
@@ -125,17 +125,17 @@ internal sealed partial class CampusSocialState
             _ = draw();
 
         bool repeatedRefusal = response == 0 && action != 3 && prior.Total >= 3;
-        bool schoolTime = details is not null && IsSchoolTime(details, period);
-        int row = CampusSocialRules.EffectRow(action, response, repeatedRefusal, towardInitiator, hadLunch, schoolTime);
+        bool campusTime = details is not null && IsCampusTime(details, period);
+        int row = CampusSocialRules.EffectRow(action, response, repeatedRefusal, towardInitiator, hadLunch, campusTime);
         if ((row < 0 || !rules.ApplyRelationship(row, 4, recipient, initiator, towardInitiator, draw)) && subject is not null)
             rules.ApplyAboutRelationship(action, response, false, aboutIsInitiator, recipient, initiator, subject,
                 towardInitiator, recipientTowardSubject, draw);
-        int reverseRow = CampusSocialRules.EffectRow(action, response, repeatedRefusal, towardInitiator, hadLunch, schoolTime);
+        int reverseRow = CampusSocialRules.EffectRow(action, response, repeatedRefusal, towardInitiator, hadLunch, campusTime);
         if ((reverseRow < 0 || !rules.ApplyRelationship(reverseRow, 0, initiator, recipient, towardRecipient, draw)) && subject is not null)
             rules.ApplyAboutRelationship(action, response, true, aboutIsInitiator, initiator, recipient, subject,
                 towardRecipient, initiatorTowardSubject, draw);
         int moodRow = response == 2 ? 189 : repeatedRefusal ? 190 :
-            CampusSocialRules.EffectRow(action, response, false, towardInitiator, hadLunch, schoolTime);
+            CampusSocialRules.EffectRow(action, response, false, towardInitiator, hadLunch, campusTime);
         if ((moodRow < 0 || !rules.ApplyMood(moodRow, 0, initiator, draw)) && subject is not null)
             rules.ApplyAboutMood(action, response, true, aboutIsInitiator, initiator, recipient, towardRecipient, initiatorTowardSubject, draw);
         if ((moodRow < 0 || !rules.ApplyMood(moodRow, 9, recipient, draw)) && subject is not null)

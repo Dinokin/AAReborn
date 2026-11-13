@@ -23,7 +23,7 @@ internal static partial class ClassSaveFile
     private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(932,
         EncoderFallback.ExceptionFallback, DecoderFallback.ReplacementFallback)!;
 
-    public static string Name(ClassData data) => FormattableString.Invariant($"{data.School}学園{data.Year}年{data.ClassNumber}組");
+    public static string Name(ClassData data) => FormattableString.Invariant($"{data.University}学園{data.Year}年{data.ClassNumber}組");
 
     public static ClassSave Read(ReadOnlySpan<byte> bytes, string id, long savedAt)
     {
@@ -32,12 +32,12 @@ internal static partial class ClassSaveFile
         if (version is not (100 or CurrentVersion))
             throw new InvalidDataException($"Unsupported class save version {version}.");
 
-        string school = ReadText(reader.Take(64));
+        string university = ReadText(reader.Take(64));
         int year = ReadNumber(reader.Take(16));
         int number = ReadNumber(reader.Take(16));
         int boys = reader.Count(Seats);
         int girls = reader.Count(Seats);
-        if (boys + girls > Seats || school.Length == 0)
+        if (boys + girls > Seats || university.Length == 0)
             throw new InvalidDataException("Invalid class header.");
         long hours = reader.UInt16();
         int minutes = reader.UInt16();
@@ -86,7 +86,7 @@ internal static partial class ClassSaveFile
         int player = reader.Seat();
         if (reader.Position != bytes.Length)
             throw new InvalidDataException("Unexpected bytes at the end of the class save.");
-        return new(id, savedAt, playtime, new(school, year, number, clubs)
+        return new(id, savedAt, playtime, new(university, year, number, clubs)
         {
             Roster = roster,
             NativeState = new(header, members, removed, freeSeats, player),
@@ -240,7 +240,7 @@ internal static partial class ClassSaveFile
     {
         var header = new byte[317];
         BinaryPrimitives.WriteInt32LittleEndian(header, CurrentVersion);
-        WriteText(header.AsSpan(4, 64), data.School);
+        WriteText(header.AsSpan(4, 64), data.University);
         WriteText(header.AsSpan(68, 16), data.Year.ToString(CultureInfo.InvariantCulture));
         WriteText(header.AsSpan(84, 16), data.ClassNumber.ToString(CultureInfo.InvariantCulture));
         for (int i = 0; i < data.Clubs.Count; i++)

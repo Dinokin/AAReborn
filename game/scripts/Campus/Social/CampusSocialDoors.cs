@@ -4,7 +4,7 @@ internal sealed partial class CampusSocialState
     private bool _loadedSpecialDoorResponses;
 
     internal CampusSocialOutcome? ResolveSpecialDoor(int initiator, int follower, ClassData details,
-        SchoolPeriod period, int room, int occupants, Func<int>? draw = null)
+        CampusPeriod period, int room, int occupants, Func<int>? draw = null)
     {
         if (initiator == follower || !_actors.TryGetValue(initiator, out var asker) ||
             !_actors.TryGetValue(follower, out var recipient) || !recipient.HasOpinion(initiator) ||
@@ -23,8 +23,8 @@ internal sealed partial class CampusSocialState
         bool autoPlayer = CampusSocialRules.AdditionalFlag("pc_auto_mode");
         var prior = recipient.Status.Action(initiator, 102, sent: false);
         bool busyPeriod = details.Weekday != DayOfWeek.Sunday &&
-            period is SchoolPeriod.BeforeClass or SchoolPeriod.Lunch or SchoolPeriod.BeforeClubs &&
-            !(details.Weekday == DayOfWeek.Saturday && details.CycleDay % 14 == 0 && period == SchoolPeriod.BeforeClass);
+            period is CampusPeriod.BeforeClass or CampusPeriod.Lunch or CampusPeriod.BeforeClubs &&
+            !(details.Weekday == DayOfWeek.Saturday && details.CycleDay % 14 == 0 && period == CampusPeriod.BeforeClass);
         var state = new CampusSpecialDoorRules.State
         {
             Love = relation.Levels[0], Like = relation.Levels[1], Desire = relation.Levels[2], Hate = relation.Levels[3],
@@ -45,7 +45,7 @@ internal sealed partial class CampusSocialState
             RecipientTeacher = follower == 24, InitiatorTeacher = initiator == 24,
             InitiatorManualPlayer = asker.IsPlayer && !autoPlayer, Occupants = occupants, Room = room,
             Compatibility = recipient.CompatibilityWith(initiator), Fertile = recipient.Gender != 0 && recipient.CycleRisk(details.CycleDay) == 2,
-            BusyPeriod = busyPeriod, Morning = period == SchoolPeriod.BeforeClass,
+            BusyPeriod = busyPeriod, Morning = period == CampusPeriod.BeforeClass,
             Serious = recipient.HasTrait(11), ScheduleTrait18 = recipient.HasTrait(18),
             RecipientHasOtherLover = HasOtherLover(follower, initiator), InitiatorHasOtherLover = HasOtherLover(initiator, follower),
             SingleMinded = recipient.HasTrait(25), Orientation = recipient.Orientation, SameGender = asker.Gender == recipient.Gender,

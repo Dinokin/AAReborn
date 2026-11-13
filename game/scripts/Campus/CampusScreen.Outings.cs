@@ -88,7 +88,7 @@ public partial class CampusScreen
     {
         _playerActivity = false;
         _hud.Show();
-        if (_details.Weekday != DayOfWeek.Sunday && _period != SchoolPeriod.Evening)
+        if (_details.Weekday != DayOfWeek.Sunday && _period != CampusPeriod.Evening)
             Advance(false);
         else
             RefreshHud();

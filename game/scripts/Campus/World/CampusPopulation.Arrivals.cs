@@ -27,7 +27,7 @@ public partial class CampusPopulation
             int state = absent ? 0 : _details.Clubs[club].Category < 5 ? 1 :
                 seat == 24 ? 2 : fields[0x6d9] != 0 ? 3 :
                 social.RelationshipLevel(seat, _details.PlayerSeat, 0) == 0 ? 4 : 5;
-            int room = state switch { 1 => SchoolSchedule.ClubRoom(seat, _details), 2 => 16, 3 => 19, 4 => 39, _ => 43 + member.Gender };
+            int room = state switch { 1 => CampusSchedule.ClubRoom(seat, _details), 2 => 16, 3 => 19, 4 => 39, _ => 43 + member.Gender };
             _morningOutfits[seat] = state == 1 && seat != 24 ? 3 : 0;
             if (state == 5)
                 _morningArrivals[seat] = (60000 + draw() % 240001) / 1000.0;
@@ -39,11 +39,11 @@ public partial class CampusPopulation
         Place(placements, playerRoom, playerPosition);
     }
 
-    internal void TickMorning(double delta, SchoolPeriod period, DayOfWeek weekday, int playerRoom = 39)
+    internal void TickMorning(double delta, CampusPeriod period, DayOfWeek weekday, int playerRoom = 39)
     {
         _arrivalPlayerRoom = playerRoom;
         bool sunday = weekday == DayOfWeek.Sunday;
-        if (delta <= 0 || (sunday ? period is not (SchoolPeriod.BeforeClass or SchoolPeriod.Evening) : period != SchoolPeriod.BeforeClass))
+        if (delta <= 0 || (sunday ? period is not (CampusPeriod.BeforeClass or CampusPeriod.Evening) : period != CampusPeriod.BeforeClass))
             return;
         foreach (int seat in _morningArrivals.Keys.ToArray())
         {

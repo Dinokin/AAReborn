@@ -46,6 +46,7 @@ public partial class CharacterPreview : TextureRect
     private uint _dirtyOutfitParts;
 
     internal Vector2I RenderSize { get; init; } = new(629, 584);
+    internal bool FixedResolution { get; init; }
     internal Rect2? CameraInputArea { get; init; }
     internal TextureRect? CameraCenterMarker { get; init; }
     internal bool EditorInput { get; init; }
@@ -77,7 +78,13 @@ public partial class CharacterPreview : TextureRect
     public override void _Ready()
     {
         AddChild(_viewport);
-        ViewportResolution.FitWindow(_viewport, RenderSize);
+        if (FixedResolution)
+        {
+            _viewport.Size = RenderSize;
+            _viewport.Msaa3D = (Viewport.Msaa)ProjectSettings.GetSetting(
+                "rendering/anti_aliasing/quality/msaa_3d", (int)Viewport.Msaa.Msaa8X).AsInt32();
+        }
+        else ViewportResolution.FitWindow(_viewport, RenderSize);
         _viewport.AddChild(_camera);
         if (CameraCenterMarker is { } marker)
             marker.Texture = LoadCameraCenter();
@@ -148,10 +155,18 @@ public partial class CharacterPreview : TextureRect
         Show();
     }
 
-    internal void FrameCatalogThumbnail()
+    internal void FrameCatalogThumbnail(int kind = -1)
     {
+        if (kind == -2) { FrameCreator(); return; }
         var meshes = _model?.GetChildren().OfType<MeshInstance3D>().ToArray();
         if (meshes is null || meshes.Length == 0) return;
+        if (kind is -3 or -4)
+        {
+            var details = meshes.Where(mesh => kind == -4
+                ? mesh.Name.ToString().Contains("_mayu", StringComparison.Ordinal)
+                : mesh.Name.ToString().Contains("_meL", StringComparison.Ordinal) || mesh.Name.ToString().Contains("_meR", StringComparison.Ordinal)).ToArray();
+            if (details.Length > 0) meshes = details;
+        }
         var bounds = meshes[0].GetAabb();
         foreach (var mesh in meshes.Skip(1)) bounds = bounds.Merge(mesh.GetAabb());
         _focus = bounds.GetCenter(); _yaw = _pitch = 0;

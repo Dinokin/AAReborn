@@ -1,6 +1,6 @@
 internal sealed partial class NpcPlanner
 {
-    private float GroupWeight(int group, int seat, int room, SchoolPeriod period, int mood, int sociability, ClassData details,
+    private float GroupWeight(int group, int seat, int room, CampusPeriod period, int mood, int sociability, ClassData details,
         NpcCandidate[] targets, CampusSocialState social)
     {
         // 57AF40 emits the shared sociability, mood, virtue, and trait flags in consecutive rows.
@@ -22,7 +22,7 @@ internal sealed partial class NpcPlanner
         if (group is 1 or 2 or 3 or 12)
             weight = Apply(weight, _groupFactors, 60, group, social.HasNpcRoomReservation(seat, room));
         if (group == 1 && room == 39 && details.Weekday == DayOfWeek.Sunday &&
-            period is >= SchoolPeriod.BeforeClass and <= SchoolPeriod.BeforeClubs &&
+            period is >= CampusPeriod.BeforeClass and <= CampusPeriod.BeforeClubs &&
             related.Any(other => social.HasDatePromise(seat, other)))
             weight *= Factor(_groupFactors, 61, group);
         if (group is 2 or 3 or 12)
@@ -32,7 +32,7 @@ internal sealed partial class NpcPlanner
         return weight;
     }
 
-    private float ActionWeight(int action, int seat, int room, SchoolPeriod period, int mood, ClassData details, NpcCandidate[] targets,
+    private float ActionWeight(int action, int seat, int room, CampusPeriod period, int mood, ClassData details, NpcCandidate[] targets,
         IReadOnlyList<NpcCandidate> subjects, CampusSocialState social)
     {
         int column = _columns[action].Action;
@@ -40,7 +40,7 @@ internal sealed partial class NpcPlanner
         if (action == 61)
             return IntroductionActionWeight(weight, column, seat, room, subjects, social);
         // 05_02 column 31 has a zero multiplier outside period 8.
-        if (action == 31 && period != SchoolPeriod.Evening)
+        if (action == 31 && period != CampusPeriod.Evening)
             return 0;
         if (action == 4 && !targets.Any(target => social.HasApologyCause(seat, target.Seat)))
             return 0;
@@ -51,12 +51,12 @@ internal sealed partial class NpcPlanner
         bool visited = HasVisitedClassroom(seat, room);
         bool ate = social.HasGroupCompletion(seat, 56);
         bool rested = social.HasGroupCompletion(seat, 57);
-        weight = Apply(weight, _actionFactors, 5, column, period != SchoolPeriod.BeforeClass);
+        weight = Apply(weight, _actionFactors, 5, column, period != CampusPeriod.BeforeClass);
         weight = Apply(weight, _actionFactors, 6, column, groupAction && targets.Count(target => target.Room == room) < 3);
         weight = Apply(weight, _actionFactors, 8, column, seat == 24);
         weight = Apply(weight, _actionFactors, 9, column, roster.All(other => details.Roster[other].Club != member.Club));
-        weight = Apply(weight, _actionFactors, 10, column, period != SchoolPeriod.Lunch);
-        weight = Apply(weight, _actionFactors, 11, column, period != SchoolPeriod.BeforeClubs);
+        weight = Apply(weight, _actionFactors, 10, column, period != CampusPeriod.Lunch);
+        weight = Apply(weight, _actionFactors, 11, column, period != CampusPeriod.BeforeClubs);
         weight = Apply(weight, _actionFactors, 13, column, !ready);
         weight = Apply(weight, _actionFactors, 19, column, details.Weekday == DayOfWeek.Sunday);
         weight = Apply(weight, _actionFactors, 47, column, social.HasTrait(seat, 5));
@@ -131,18 +131,18 @@ internal sealed partial class NpcPlanner
                 social.HasDailyReceived(seat, 5 + encouragement, acceptedOnly: true));
         // Campus avatars currently display the ordinary uniform record, which is native outfit mode 0.
         weight *= Factor(_actionFactors, 138, column);
-        weight = Apply(weight, _actionFactors, 143, column, period == SchoolPeriod.Evening &&
+        weight = Apply(weight, _actionFactors, 143, column, period == CampusPeriod.Evening &&
             social.History(seat, 33).Any(entry => entry.Class == 3));
         weight = Apply(weight, _actionFactors, 144, column, details.Weekday != DayOfWeek.Sunday &&
-            period == SchoolPeriod.BeforeClass && social.HasHistoryEvent(seat, 32, null, 2));
+            period == CampusPeriod.BeforeClass && social.HasHistoryEvent(seat, 32, null, 2));
         weight = Apply(weight, _actionFactors, 145, column, details.Weekday != DayOfWeek.Sunday &&
-            period == SchoolPeriod.BeforeClass && social.History(seat, 33).Any(entry => entry.Class == 3));
+            period == CampusPeriod.BeforeClass && social.History(seat, 33).Any(entry => entry.Class == 3));
         weight = Apply(weight, _actionFactors, 150, column, social.Virtue(seat) == 0);
         weight = Apply(weight, _actionFactors, 151, column, social.Virtue(seat) == 1);
         weight = Apply(weight, _actionFactors, 157, column, action == 13 && social.History(seat, 30).Any(entry =>
             entry.Value == 1 && entry.Seats.Length > 0 && (social.RelationshipLevel(seat, entry.Seats[0], 0) == 2 ||
                 social.RelationshipLevel(seat, entry.Seats[0], 1) == 2)));
-        int? clubRoom = SchoolSchedule.ActivityRoom(SchoolPeriod.ClubActivity, details, member);
+        int? clubRoom = CampusSchedule.ActivityRoom(CampusPeriod.ClubActivity, details, member);
         weight = Apply(weight, _actionFactors, 172, column, room == 4 + member.Gender || room == clubRoom);
         weight = Apply(weight, _actionFactors, 190, column, social.HasHistoryEvent(seat, 7, null, 1));
         weight = Apply(weight, _actionFactors, 193, column, social.HasHistoryEvent(seat, 56, null, 1));
@@ -150,13 +150,13 @@ internal sealed partial class NpcPlanner
             roster.Any(other => social.RelationshipLevel(seat, other, 3) < 2));
         weight = Apply(weight, _actionFactors, 207, column,
             roster.All(other => Affinity(seat, other, social) >= 2));
-        weight = Apply(weight, _actionFactors, 234, column, period == SchoolPeriod.BeforeClass && visited);
-        weight = Apply(weight, _actionFactors, 242, column, period == SchoolPeriod.BeforeClass && ready && !visited);
-        weight = Apply(weight, _actionFactors, 243, column, period == SchoolPeriod.Lunch && !ready && !ate && room == 19);
-        weight = Apply(weight, _actionFactors, 244, column, period == SchoolPeriod.BeforeClubs && ready && !rested);
-        weight = Apply(weight, _actionFactors, 245, column, period == SchoolPeriod.BeforeClubs && !ready && !rested);
-        weight = Apply(weight, _actionFactors, 247, column, period == SchoolPeriod.BeforeClubs && !ready && room is 28 or 29 or 32);
-        weight = Apply(weight, _actionFactors, 248, column, period == SchoolPeriod.Evening && !ready && room == clubRoom &&
+        weight = Apply(weight, _actionFactors, 234, column, period == CampusPeriod.BeforeClass && visited);
+        weight = Apply(weight, _actionFactors, 242, column, period == CampusPeriod.BeforeClass && ready && !visited);
+        weight = Apply(weight, _actionFactors, 243, column, period == CampusPeriod.Lunch && !ready && !ate && room == 19);
+        weight = Apply(weight, _actionFactors, 244, column, period == CampusPeriod.BeforeClubs && ready && !rested);
+        weight = Apply(weight, _actionFactors, 245, column, period == CampusPeriod.BeforeClubs && !ready && !rested);
+        weight = Apply(weight, _actionFactors, 247, column, period == CampusPeriod.BeforeClubs && !ready && room is 28 or 29 or 32);
+        weight = Apply(weight, _actionFactors, 248, column, period == CampusPeriod.Evening && !ready && room == clubRoom &&
             (uint)member.Club < details.Clubs.Count && details.Clubs[member.Club].Category < 5);
         if (action == 23)
         {
@@ -188,7 +188,7 @@ internal sealed partial class NpcPlanner
     }
 
     private float RecipientWeight(int action, int column, int seat, NpcCandidate target, int? recipientOfTopic,
-        SchoolPeriod period, int mood, ClassData details, CampusSocialState social)
+        CampusPeriod period, int mood, ClassData details, CampusSocialState social)
     {
         int recipient = target.Seat;
         var actor = details.Roster[seat];
@@ -263,7 +263,7 @@ internal sealed partial class NpcPlanner
         weight = Apply(weight, _targetFactors, 84, column, social.HasTrait(seat, 21) && others.Any(other =>
             social.RelationshipLevel(recipient, other, 3) < 2 && social.RelationshipLevel(other, recipient, 3) < 2));
         weight = Apply(weight, _targetFactors, 86, column, social.HasTrait(seat, 23) &&
-            period == SchoolPeriod.Lunch && !social.HasGroupCompletion(recipient, 56));
+            period == CampusPeriod.Lunch && !social.HasGroupCompletion(recipient, 56));
         weight = Apply(weight, _targetFactors, 87, column, social.HasTrait(seat, 23) &&
             !social.HasGroupCompletion(recipient, 57));
         weight = Apply(weight, _targetFactors, 89, column,
@@ -367,7 +367,7 @@ internal sealed partial class NpcPlanner
         weight = Apply(weight, _targetFactors, 292, column, refusals > 0);
         weight = Apply(weight, _targetFactors, 300, column, social.HasTrait(seat, 5) &&
             social.RelationshipCount(seat, recipient, 0) < social.RelationshipCount(seat, recipient, 3));
-        weight = Apply(weight, _targetFactors, 304, column, period == SchoolPeriod.BeforeClass &&
+        weight = Apply(weight, _targetFactors, 304, column, period == CampusPeriod.BeforeClass &&
             UniformReady(recipient, period, details) && !HasVisitedClassroom(recipient, target.Room));
         weight = Apply(weight, _targetFactors, 307, column, social.History(seat, 71).Any(entry =>
             entry.Class < 2 && entry.Value > 2 && entry.Matches(recipient, -1, -1)) ||
@@ -411,7 +411,7 @@ internal sealed partial class NpcPlanner
         weight = Apply(weight, _targetFactors, 182, column, social.History(seat, 57).Any(entry =>
             entry.Class == 3 && entry.Value > 1 && entry.Matches(seat)));
         weight = Apply(weight, _targetFactors, 186, column, IsOwnChangingRoom(target.Room, details.Roster[recipient].Gender) ||
-            target.Room == SchoolSchedule.ClubRoom(recipient, details));
+            target.Room == CampusSchedule.ClubRoom(recipient, details));
         return Apply(weight, _targetFactors, 218, column, social.History(seat, 12).Any(entry =>
             entry.Class < 3 && entry.Seats.Length >= 2 &&
             (entry.Seats[0] == recipient && social.RelationshipLevel(seat, entry.Seats[1], 0) == 0 ||
@@ -485,7 +485,7 @@ internal sealed partial class NpcPlanner
 
     // 55E4C0 and 4EC590 mark the teacher, Sunday, and actors already wearing the period's expected outfit ready.
     // The campus renderer equips wardrobe record 0. Periods 4 and 6 expect the activity outfits instead.
-    private static bool UniformReady(int seat, SchoolPeriod period, ClassData details) =>
-        seat == 24 || details.Weekday == DayOfWeek.Sunday || period == SchoolPeriod.Evening ||
-        period == SchoolPeriod.BeforeClass && (details.Weekday != DayOfWeek.Saturday || details.CycleDay != 42);
+    private static bool UniformReady(int seat, CampusPeriod period, ClassData details) =>
+        seat == 24 || details.Weekday == DayOfWeek.Sunday || period == CampusPeriod.Evening ||
+        period == CampusPeriod.BeforeClass && (details.Weekday != DayOfWeek.Saturday || details.CycleDay != 42);
 }

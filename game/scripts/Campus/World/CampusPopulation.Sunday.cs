@@ -34,7 +34,7 @@ public partial class CampusPopulation
             _morningOutfits[seat] = 0;
             // 55DAA0's initial call disables the relationship/date fallback.
             if ((returning && _sundayReturnees.Contains(seat)) ||
-                SundayWantsToArrive(seat, social, draw, retry: false, returning ? SchoolPeriod.Evening : SchoolPeriod.BeforeClass))
+                SundayWantsToArrive(seat, social, draw, retry: false, returning ? CampusPeriod.Evening : CampusPeriod.BeforeClass))
                 present.Add((seat, 39));
             else
             {
@@ -45,7 +45,7 @@ public partial class CampusPopulation
         Place(present, playerRoom, playerPosition);
     }
 
-    private bool SundayWantsToArrive(int seat, CampusSocialState social, Func<int> draw, bool retry, SchoolPeriod period)
+    private bool SundayWantsToArrive(int seat, CampusSocialState social, Func<int> draw, bool retry, CampusPeriod period)
     {
         // 55DE30 reads native sociability at card+6C4, not personality.
         var member = _details.Roster[seat];
@@ -73,7 +73,7 @@ public partial class CampusPopulation
         if (attraction >= 100 || SundayLottery(attraction, draw))
             return true;
         // 5199A0 checks either date-promise vector; this third roll is morning-only.
-        return period == SchoolPeriod.BeforeClass &&
+        return period == CampusPeriod.BeforeClass &&
             _details.Roster.Keys.Any(other => social.HasDatePromise(seat, other)) && SundayLottery(70, draw);
     }
 

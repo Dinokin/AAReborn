@@ -73,7 +73,7 @@ internal sealed partial class CampusConversation : Control
     internal int ActiveAction => _action;
     internal int Room { get; init; }
     internal int RoomOccupants { get; init; } = 2;
-    internal SchoolPeriod Period { get; init; }
+    internal CampusPeriod Period { get; init; }
     internal bool IsPromisedDate { get; init; }
     internal bool? FightWon { get; init; }
     internal CampusSocialOutcome? InitialReply { get; init; }
@@ -98,8 +98,8 @@ internal sealed partial class CampusConversation : Control
             MouseFilter = MouseFilterEnum.Ignore });
         AddChild(new ColorRect { Position = new(0, 624), Size = new(1280, 96), Color = Colors.Black,
             MouseFilter = MouseFilterEnum.Ignore });
-        // 449B70: whole-model L03, or L04 only at native school period 8.
-        _preview.LightingProfile = Period == SchoolPeriod.Evening ? 4 : 3;
+        // 449B70: whole-model L03, or L04 only at native campus period 8.
+        _preview.LightingProfile = Period == CampusPeriod.Evening ? 4 : 3;
         AddChild(_preview);
         _preview.Size = new(1280, 720);
         if (_interruptedPartner.HasValue)
@@ -252,11 +252,11 @@ internal sealed partial class CampusConversation : Control
     // 470E10 filters invitation and romance widgets using the period and relationship state.
     private bool ActionVisible(int action) => action switch
     {
-        24 => Period == SchoolPeriod.BeforeClass,
-        25 => Period == SchoolPeriod.Lunch,
-        26 => Period == SchoolPeriod.BeforeClubs,
-        27 => Period == SchoolPeriod.Evening,
-        31 => Period == SchoolPeriod.Evening || (Period == SchoolPeriod.BeforeClass && _details.Weekday == DayOfWeek.Sunday),
+        24 => Period == CampusPeriod.BeforeClass,
+        25 => Period == CampusPeriod.Lunch,
+        26 => Period == CampusPeriod.BeforeClubs,
+        27 => Period == CampusPeriod.Evening,
+        31 => Period == CampusPeriod.Evening || (Period == CampusPeriod.BeforeClass && _details.Weekday == DayOfWeek.Sunday),
         >= 39 and <= 43 => _social.IsRomanceChoiceVisible(action, _details.PlayerSeat, _partner, _details.Weekday),
         _ => true,
     };

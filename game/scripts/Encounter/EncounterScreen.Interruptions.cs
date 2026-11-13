@@ -18,7 +18,7 @@ public partial class EncounterScreen
     }
 
     internal bool PresentInterruption(CampusEncounterInterruption interruption, ClassData details,
-        SchoolPeriod period, Action<CampusEncounterInterruptionResult> finished)
+        CampusPeriod period, Action<CampusEncounterInterruptionResult> finished)
     {
         if (_ending || _encounterInterruptionOverlay is not null)
             return false;

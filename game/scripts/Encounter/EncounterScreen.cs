@@ -28,7 +28,7 @@ public partial class EncounterScreen : Control
 
     internal static EncounterScreen Build(CampusEncounterRequest request, RosterMember initiator, RosterMember recipient,
         int playerSeat, Control backdrop, CampusEncounterSession session, IReadOnlyList<EncounterStyle> styles,
-        SchoolPeriod period = SchoolPeriod.BeforeClass)
+        CampusPeriod period = CampusPeriod.BeforeClass)
     {
         EncounterMotion? motion = null;
         Texture2D end;

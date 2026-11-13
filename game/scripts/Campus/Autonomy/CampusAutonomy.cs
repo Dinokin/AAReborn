@@ -74,7 +74,7 @@ internal sealed partial class CampusAutonomy
     private uint _random;
     private double _clock;
     private double _nextPlan;
-    private SchoolPeriod _period;
+    private CampusPeriod _period;
     private float _movementScale = 1;
 
     internal CampusAutonomy(ClassData details, CampusPopulation actors, CampusRoomView rooms, CampusSocialState social,
@@ -166,7 +166,7 @@ internal sealed partial class CampusAutonomy
         >= 15 and <= 19 => room,
         20 => 18,
         21 => 29,
-        22 => SchoolSchedule.ClubRoom(initiator, _class),
+        22 => CampusSchedule.ClubRoom(initiator, _class),
         23 => room,
         24 => 19,
         25 => 22,
@@ -196,13 +196,13 @@ internal sealed partial class CampusAutonomy
         _social.BeginPeriod();
     }
 
-    internal void Update(double delta, SchoolPeriod period, float movementScale, int playerRoom)
+    internal void Update(double delta, CampusPeriod period, float movementScale, int playerRoom)
     {
         // 55BA10 latches classroom entry until the daily reset in 519FD0.
         foreach (int seat in _actors.Seats)
             if (_actors.TryGetLocation(seat, out var location) && location.Room == 19)
                 _visitedClassroom.Add(seat);
-        if (!SchoolSchedule.IsFreeTime(period) || delta <= 0)
+        if (!CampusSchedule.IsFreeTime(period) || delta <= 0)
             return;
         _period = period;
         _movementScale = movementScale;
@@ -260,7 +260,7 @@ internal sealed partial class CampusAutonomy
         }
     }
 
-    private bool Plan(int seat, int room, SchoolPeriod period, List<NpcCandidate> subjects, HashSet<int> busy)
+    private bool Plan(int seat, int room, CampusPeriod period, List<NpcCandidate> subjects, HashSet<int> busy)
     {
         var candidates = subjects.Where(candidate => candidate.Seat != seat &&
             (candidate.Seat != _class.PlayerSeat || PlayerPrompt is not null) &&

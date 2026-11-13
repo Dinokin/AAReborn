@@ -10,7 +10,7 @@ public partial class CampusHud : ClassMenuScreen
 
     private DayOfWeek _day;
     private int _classSize;
-    private SchoolPeriod _period;
+    private CampusPeriod _period;
     private TextureButton _map = null!;
     private TextureButton _advance = null!;
     private TextureButton _roster = null!;
@@ -108,9 +108,9 @@ public partial class CampusHud : ClassMenuScreen
         AddChild(_notice);
     }
 
-    internal void Refresh(SchoolPeriod period, bool interactive)
+    internal void Refresh(CampusPeriod period, bool interactive)
     {
-        bool freeTime = SchoolSchedule.IsFreeTime(period);
+        bool freeTime = CampusSchedule.IsFreeTime(period);
         if (!interactive || _period != period)
             _commandList.Hide();
         _period = period;
@@ -118,11 +118,11 @@ public partial class CampusHud : ClassMenuScreen
 
         var (asset, action) = (period, _day) switch
         {
-            (SchoolPeriod.BeforeClass, DayOfWeek.Sunday) => (7, "Evening"),
-            (SchoolPeriod.BeforeClass, _) => (3, "Go to class"),
-            (SchoolPeriod.Lunch, DayOfWeek.Saturday) => (5, "Club time"),
-            (SchoolPeriod.Lunch, _) => (4, "Lessons"),
-            (SchoolPeriod.BeforeClubs, _) => (5, "Club time"),
+            (CampusPeriod.BeforeClass, DayOfWeek.Sunday) => (7, "Evening"),
+            (CampusPeriod.BeforeClass, _) => (3, "Go to class"),
+            (CampusPeriod.Lunch, DayOfWeek.Saturday) => (5, "Club time"),
+            (CampusPeriod.Lunch, _) => (4, "Lessons"),
+            (CampusPeriod.BeforeClubs, _) => (5, "Club time"),
             _ => (6, "Go home"),
         };
         _advance.TextureNormal = Texture($"sp_03_00_{asset:00}.tga");
@@ -182,8 +182,8 @@ public partial class CampusHud : ClassMenuScreen
                 var choice = _commandChoices[index];
                 choice.Visible = index switch
                 {
-                    3 => _period == SchoolPeriod.Lunch,
-                    4 => _period == SchoolPeriod.BeforeClubs,
+                    3 => _period == CampusPeriod.Lunch,
+                    4 => _period == CampusPeriod.BeforeClubs,
                     _ => true,
                 };
                 if (!choice.Visible)

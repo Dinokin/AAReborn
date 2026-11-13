@@ -21,7 +21,7 @@ internal sealed class CampusGroupRules
         // 59CCE0 requests one destination for the entire group. 4EC4C0 resolves the club room.
         53 => 19,
         54 => 32,
-        55 => SchoolSchedule.ClubRoom(initiatorSeat, details),
+        55 => CampusSchedule.ClubRoom(initiatorSeat, details),
         56 => 38,
         57 => 25,
         >= 58 and <= 60 => 39,
@@ -40,24 +40,24 @@ internal sealed class CampusGroupRules
         (action != 55 || initiator.Club == participant.Club);
 
     internal CampusGroupTask? Begin(int action, int initiatorSeat, int initiatorRoom, ClassData details,
-        SchoolPeriod period, IReadOnlyList<NpcCandidate> available, CampusSocialState social, Func<int> draw, double clock,
+        CampusPeriod period, IReadOnlyList<NpcCandidate> available, CampusSocialState social, Func<int> draw, double clock,
         int? subjectSeat = null, Func<int, int, bool>? reachable = null) =>
         BeginCore(action, initiatorSeat, initiatorRoom, details, period, available, social, draw, clock,
             subjectSeat, reachable, includeManualPlayer: false);
 
     internal CampusGroupTask? BeginIncoming(int action, int initiatorSeat, int initiatorRoom, ClassData details,
-        SchoolPeriod period, IReadOnlyList<NpcCandidate> available, CampusSocialState social, Func<int> draw, double clock,
+        CampusPeriod period, IReadOnlyList<NpcCandidate> available, CampusSocialState social, Func<int> draw, double clock,
         int? subjectSeat) =>
         BeginCore(action, initiatorSeat, initiatorRoom, details, period, available, social, draw, clock,
             subjectSeat, reachable: null, includeManualPlayer: true);
 
     private static CampusGroupTask? BeginCore(int action, int initiatorSeat, int initiatorRoom, ClassData details,
-        SchoolPeriod period, IReadOnlyList<NpcCandidate> available, CampusSocialState social, Func<int> draw, double clock,
+        CampusPeriod period, IReadOnlyList<NpcCandidate> available, CampusSocialState social, Func<int> draw, double clock,
         int? subjectSeat, Func<int, int, bool>? reachable, bool includeManualPlayer)
     {
         int room = Destination(action, initiatorSeat, details, initiatorRoom);
-        if (!SchoolSchedule.IsFreeTime(period) || room is not (>= 0 and < 40) ||
-            action == 56 && period != SchoolPeriod.Lunch || action == 57 && period != SchoolPeriod.BeforeClubs ||
+        if (!CampusSchedule.IsFreeTime(period) || room is not (>= 0 and < 40) ||
+            action == 56 && period != CampusPeriod.Lunch || action == 57 && period != CampusPeriod.BeforeClubs ||
             action == 61 && (details.Roster.Count < 3 || subjectSeat is not { } subject ||
                 subject == initiatorSeat || !details.Roster.ContainsKey(subject)))
             return null;

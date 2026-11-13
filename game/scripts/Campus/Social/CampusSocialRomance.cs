@@ -191,7 +191,7 @@ internal sealed partial class CampusSocialState
                 RelationshipLevel(responder.Seat, seat, 1) == 0),
             RecipientHasLover: _actors.Keys.Any(responder.HasLover),
             InitiatorHasLover: _actors.Keys.Any(asker.HasLover),
-            InRecipientClubRoom: room == SchoolSchedule.ClubRoom(responder.Seat, details),
+            InRecipientClubRoom: room == CampusSchedule.ClubRoom(responder.Seat, details),
             CycleDay: details.CycleDay,
             Weekday: details.Weekday);
 

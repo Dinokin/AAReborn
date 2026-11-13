@@ -71,7 +71,7 @@ public partial class BedroomScreen : ClassMenuScreen
         if (morning)
         {
             depart.TextureNormal = Texture(sunday ? "sp_07_00_03.tga" : "sp_07_00_01.tga");
-            depart.AccessibilityName = sunday ? "Go out" : "Go to school";
+            depart.AccessibilityName = sunday ? "Go out" : "Go to campus";
         }
     }
 

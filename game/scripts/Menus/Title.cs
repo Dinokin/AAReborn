@@ -410,7 +410,7 @@ public partial class Title : Control
     private void ReturnFromCampus()
     {
         DiscardCampus();
-        ClassSaves.Instance.ReturnFromSchool();
+        ClassSaves.Instance.ReturnFromCampus();
         _submenuButton = null;
         if (_bedroom is not null)
         {

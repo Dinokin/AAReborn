@@ -12,6 +12,16 @@ internal sealed partial class CharacterShadows : Node
     private Camera3D? _lightCamera;
     private Vector3 _shadowDirection = LightDirection;
     private readonly List<ShaderMaterial> _receivers = [];
+    private readonly List<(ShaderMaterial Source, ShaderMaterial Receiver)> _appearanceCopies = [];
+
+    internal void RefreshAppearance()
+    {
+        // Torso receivers need per-mesh shadow uniforms, but their palette still
+        // belongs to the source material updated by the creator/wardrobe.
+        foreach (var (source, receiver) in _appearanceCopies)
+            foreach (string parameter in new[] { "toon_ramp", "base_color", "sharp_decal", "decal", "use_sharp_decal", "alpha_cutoff" })
+                receiver.SetShaderParameter(parameter, source.GetShaderParameter(parameter));
+    }
 
     internal static DirectionalLight3D CreateLight() => new()
     {
@@ -83,6 +93,7 @@ internal sealed partial class CharacterShadows : Node
                     material.NextPass = depthOutline;
                 }
                 mesh.SetSurfaceOverrideMaterial(surface, material);
+                _appearanceCopies.Add((source, material));
                 if (shadowsEnabled)
                 {
                     joints ??= CreateNeckJoints(skin, rig);

@@ -5,14 +5,14 @@ internal sealed partial class CampusSocialState
 
     // 45DB40 / 569460 / 5696C0. Attendance is supplied by the campus transition that owns
     // native actor flag +22; distance or a room number alone does not establish that flag.
-    internal ScheduledActivityResult? ApplyScheduledActivity(SchoolPeriod period, int effort,
+    internal ScheduledActivityResult? ApplyScheduledActivity(CampusPeriod period, int effort,
         IReadOnlySet<int>? absentSeats = null, Func<int>? draw = null)
     {
         int kind = period switch
         {
-            SchoolPeriod.MorningLessons => 0,
-            SchoolPeriod.AfternoonLessons => 1,
-            SchoolPeriod.ClubActivity => 2,
+            CampusPeriod.MorningLessons => 0,
+            CampusPeriod.AfternoonLessons => 1,
+            CampusPeriod.ClubActivity => 2,
             _ => -1,
         };
         if (kind < 0 || effort is < -1 or > 2 || !_actors.TryGetValue(_playerSeat, out var player) ||

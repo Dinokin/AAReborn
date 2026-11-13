@@ -4,7 +4,7 @@ using GodotFile = Godot.FileAccess;
 
 public sealed record Club(string Name, int Category);
 
-public sealed record ClassData(string School, int Year, int ClassNumber, IReadOnlyList<Club> Clubs)
+public sealed record ClassData(string University, int Year, int ClassNumber, IReadOnlyList<Club> Clubs)
 {
     public Dictionary<int, RosterMember> Roster { get; init; } = new();
     internal NativeClassState? NativeState { get; init; }
@@ -127,7 +127,7 @@ public partial class ClassSaves : Node
         return true;
     }
 
-    internal void ReturnFromSchool()
+    internal void ReturnFromCampus()
     {
         if (_phase == ClassPhase.Campus)
             _phase = ClassPhase.Night;
@@ -323,7 +323,7 @@ public partial class ClassSaves : Node
         return result;
     }
 
-    public static string ClassNameText(ClassData data) => FormattableString.Invariant($"{data.School}  {data.Year}-{data.ClassNumber}");
+    public static string ClassNameText(ClassData data) => FormattableString.Invariant($"{data.University}  {data.Year}-{data.ClassNumber}");
 
     private static string SavePath(string id)
     {
@@ -347,7 +347,7 @@ public partial class ClassSaves : Node
 
     private static ClassData? NormalizeClass(ClassData data)
     {
-        if (!IsText(data.School, 63) || !data.School.Any(character => character > ' ') ||
+        if (!IsText(data.University, 63) || !data.University.Any(character => character > ' ') ||
             data.Year is < 1 or > 9 || data.ClassNumber is < 1 or > 9 ||
             data.Clubs.Count != 8 || data.Roster.Count > SeatCount)
             return null;

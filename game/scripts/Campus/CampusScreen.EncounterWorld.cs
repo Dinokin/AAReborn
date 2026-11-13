@@ -7,7 +7,7 @@ public partial class CampusScreen
     private readonly List<(Node3D Actor, bool Visible)> _encounterBackgroundActors = [];
 
     internal bool HasActiveEncounter => _worldEncounter is not null;
-    internal SchoolPeriod EncounterPeriod => _period;
+    internal CampusPeriod EncounterPeriod => _period;
     internal event Action<CampusEncounterInterruption>? EncounterInterruptionRequested;
 
     internal void CompleteEncounterInterruption() => _autonomy?.CompleteEncounterInterruption();

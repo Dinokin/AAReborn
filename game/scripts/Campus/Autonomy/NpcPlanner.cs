@@ -22,7 +22,7 @@ internal sealed partial class NpcPlanner(Func<int> draw, Func<int, bool>? hasVis
     private readonly float[][] _targetFactors = ReadTable("05_03");
     private readonly Dictionary<int, ActionColumns> _columns = ReadColumns();
 
-    internal NpcPlan Plan(int actorSeat, int actorRoom, SchoolPeriod period, ClassData details,
+    internal NpcPlan Plan(int actorSeat, int actorRoom, CampusPeriod period, ClassData details,
         IReadOnlyList<NpcCandidate> candidates, CampusSocialState social, int attempt = 0,
         IReadOnlyList<NpcCandidate>? aboutCandidates = null)
     {
@@ -72,7 +72,7 @@ internal sealed partial class NpcPlanner(Func<int> draw, Func<int, bool>? hasVis
         }
     }
 
-    private NpcPlan? TryTargeted(int seat, int room, SchoolPeriod period, int mood, int sociability, ClassData details,
+    private NpcPlan? TryTargeted(int seat, int room, CampusPeriod period, int mood, int sociability, ClassData details,
         NpcCandidate[] targets, IReadOnlyList<NpcCandidate> subjects, CampusSocialState social)
     {
         // 579A30 draws a group, an action, and a recipient. Action and recipient have separate acceptance rolls.
@@ -140,10 +140,10 @@ internal sealed partial class NpcPlanner(Func<int> draw, Func<int, bool>? hasVis
                 id == 41 || social.SupportsAction(id) && (id != 13 || !Setting("disable_insults_and_rumors")));
     }
 
-    private NpcPlan PlanPassive(int seat, int room, SchoolPeriod period, ClassData details, RosterMember member,
+    private NpcPlan PlanPassive(int seat, int room, CampusPeriod period, ClassData details, RosterMember member,
         IReadOnlyList<NpcCandidate> candidates, int sociability, int mood, CampusSocialState social)
     {
-        int clubRoom = SchoolSchedule.ActivityRoom(SchoolPeriod.ClubActivity, details, member) ?? 29;
+        int clubRoom = CampusSchedule.ActivityRoom(CampusPeriod.ClubActivity, details, member) ?? 29;
         int category = member.Club >= 0 && member.Club < details.Clubs.Count ? details.Clubs[member.Club].Category : 0;
         bool diligent = social.HasTrait(seat, 29);
         // The remaining native passive tokens are clothing changes and leaving campus.
@@ -164,7 +164,7 @@ internal sealed partial class NpcPlanner(Func<int> draw, Func<int, bool>? hasVis
             float weight = Factor(_passive, 0, column) * Factor(_passive, 1 + mood, column);
             weight = Apply(weight, _passive, 10, column, social.HasTrait(seat, 14));
             weight = Apply(weight, _passive, 11, column, diligent);
-            weight = Apply(weight, _passive, 12, column, period != SchoolPeriod.Evening);
+            weight = Apply(weight, _passive, 12, column, period != CampusPeriod.Evening);
             weight = Apply(weight, _passive, 22, column, member.Gender == 0 ? room is 4 or 6 : room is 5 or 7);
             return Apply(weight, _passive, 27, column, seat == 24);
         }
@@ -183,12 +183,12 @@ internal sealed partial class NpcPlanner(Func<int> draw, Func<int, bool>? hasVis
         {
             float weight = Factor(_rooms, 0, id);
             int weekday = (int)details.Weekday;
-            weight *= Factor(_rooms, seat == 24 ? 11 : weekday == 0 ? 10 : period == SchoolPeriod.BeforeClass ? 1 : 1 + weekday, id);
+            weight *= Factor(_rooms, seat == 24 ? 11 : weekday == 0 ? 10 : period == CampusPeriod.BeforeClass ? 1 : 1 + weekday, id);
             weight *= Factor(_rooms, weekday == 0 ? 15 : 16, id);
             weight = Apply(weight, _rooms, 18, id, social.HasTrait(seat, 23));
             weight = Apply(weight, _rooms, 19, id, diligent);
-            if (id == clubRoom && period is SchoolPeriod.BeforeClass or SchoolPeriod.Evening)
-                weight *= Factor(_rooms, period == SchoolPeriod.BeforeClass ? 23 : 24, id);
+            if (id == clubRoom && period is CampusPeriod.BeforeClass or CampusPeriod.Evening)
+                weight *= Factor(_rooms, period == CampusPeriod.BeforeClass ? 23 : 24, id);
             if (sociability <= 1 && id != room && !candidates.Any(candidate => candidate.Room == id))
                 weight *= Factor(_rooms, 25 + sociability, id);
             weight *= Factor(_rooms, 32 + member.Gender, id);

@@ -38,14 +38,14 @@ internal sealed partial class CampusSocialState
         return removals.ToArray();
     }
 
-    internal bool CanPlanSpecialAttack(int action, int initiator, int recipient, DayOfWeek weekday, SchoolPeriod period)
+    internal bool CanPlanSpecialAttack(int action, int initiator, int recipient, DayOfWeek weekday, CampusPeriod period)
     {
         // Verified zero gates in 57B1E0 rows1..4/91/203/257 and
         // 57E960 rows9/11/348. Only saved native intentions are consumed;
         // producing those intentions and player ending scenes remain separate.
         if (action is not (81 or 82) || initiator == recipient ||
             initiator == _playerSeat || recipient == _playerSeat ||
-            period == SchoolPeriod.BeforeClass || weekday is DayOfWeek.Friday or DayOfWeek.Saturday ||
+            period == CampusPeriod.BeforeClass || weekday is DayOfWeek.Friday or DayOfWeek.Saturday ||
             CampusSocialRules.AdditionalFlag("disable_violence") ||
             !_actors.TryGetValue(initiator, out var actor) || !_actors.ContainsKey(recipient) || !actor.HasTrait(33))
             return false;

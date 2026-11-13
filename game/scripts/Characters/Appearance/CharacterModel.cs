@@ -21,23 +21,26 @@ internal static partial class CharacterModel
 
     internal static Node3D BuildThumbnail(CharacterCard selected, int kind, CharacterLightingBinding? lighting)
     {
+        if (kind == -2)
+            return Build(selected, 0, false, true, out _, null, out _, lighting: lighting);
         var member = selected.Member;
         var bytes = member.NativeCard!;
         var fields = bytes.AsSpan(RosterCard.PreviewLength(bytes));
         var outfit = WardrobeFile.Read(member).Slice(0, WardrobeFile.RecordSize);
-        var colors = new Appearance(fields, outfit, false, 1, 0, null, false, false);
+        var colors = new Appearance(fields, outfit, member.Gender == 0, 1, 0, null, false, false);
         var model = new Node3D { Name = "CatalogHead" };
         try
         {
             var head = new Transform3D(Basis.Identity, new Vector3(0, 18, 0));
-            string faceName = $"A00_10_{fields[0x448]:00}_00.xx";
-            var face = ReadModel(Maker, faceName);
-            var faceRoot = Attachment(face, "A00_N_kao");
+            string prefix = member.Gender == 0 ? "S00" : "A00";
+            string faceName = $"{prefix}_10_{fields[0x448]:00}_00.xx";
+            var face = ParseModel(faceName, ReadModelBytes(Maker, faceName, "jg2e01_", null));
+            var faceRoot = Attachment(face, prefix + "_N_kao");
             var facePose = CharacterAppearanceMotion.ApplyFace(Frames(faceRoot),
-                ReadModelBytes(Maker, Path.ChangeExtension(faceName, ".xa"), null, null),
-                Assets.Instance.ReadMember(Maker, "AEditFaceParts02.xa"), fields, out _, out _, null);
-            AddMeshes(model, face, faceRoot, head, colors, name => FaceFrame(name, "A00", colors), pose: facePose);
-            if (ReadHair(kind, fields[0x67a + kind], 0, null) is { } hair)
+                ReadModelBytes(Maker, Path.ChangeExtension(faceName, ".xa"), "jg2e01_", null),
+                Assets.Instance.ReadMember(Maker, member.Gender == 0 ? "SEditFaceParts01.xa" : "AEditFaceParts02.xa"), fields, out _, out _, null);
+            AddMeshes(model, face, faceRoot, head, colors, name => FaceFrame(name, prefix, colors), pose: facePose);
+            if (kind >= 0 && ReadHair(kind, fields[0x67a + kind], 0, null) is { } hair)
             {
                 var root = Attachment(hair.Model, "AS00_N_kami");
                 var pose = CharacterAppearanceMotion.AdjustHair(Frames(root), hair.Motion, fields[0x67e + kind]);
@@ -56,7 +59,7 @@ internal static partial class CharacterModel
     public static Node3D Build(CharacterCard selected, int useCase, bool outdoorShoes, bool editingPose,
         out WardrobeActions? wardrobeActions, int? conversationClip, out Action<int, CharacterFaceExpression?>? changeConversationPose,
         EncounterBinding? encounter = null, Action<Action<float, float, double>>? bindFaceAnimation = null,
-        Action<Action<Func<int, Vector3?>?>>? bindGazeTarget = null, CharacterLightingBinding? lighting = null, Action<Action<byte[]>>? bindPalette = null, EncounterOutfit? previewOutfit = null, Action<Action<byte[]>>? bindShape = null)
+        Action<Action<Func<int, Vector3?>?>>? bindGazeTarget = null, CharacterLightingBinding? lighting = null, Action<Action<byte[]>>? bindPalette = null, EncounterOutfit? previewOutfit = null, Action<Action<byte[]>>? bindShape = null, CardRenderPose? cardPose = null)
     {
         wardrobeActions = null;
         changeConversationPose = null;
@@ -87,9 +90,9 @@ internal static partial class CharacterModel
         bool editable = member.Wardrobe is not null && poseBytes is not null;
         int editingClip = male ? 1 : editable ? PreviewClip(personality, editing: true) : openingClip;
         // Build the skeleton, colliders and joint frames in the same pose before physics starts.
-        int initialClip = dialoguePoses is not null && conversationClip is { } clip && CharacterPose.IsClipIndex(clip) ? clip
+        int initialClip = cardPose?.Clip ?? (dialoguePoses is not null && conversationClip is { } clip && CharacterPose.IsClipIndex(clip) ? clip
             : dialoguePoses is not null ? PreviewClip(personality, conversation: true)
-            : editingPose && editable ? WardrobePose.EditClip(male, openingClip, editingClip) : openingClip;
+            : editingPose && editable ? WardrobePose.EditClip(male, openingClip, editingClip) : openingClip);
         var rig = ReadPreviewRig(initialClip);
         var model = new Node3D { Name = "CharacterModel" };
         model.SetMeta("preview_clip", initialClip);
@@ -99,6 +102,8 @@ internal static partial class CharacterModel
             var motion = dialoguePoses ?? poseBytes;
             var pose = encounter is { } animation ? new Dictionary<string, Transform3D>(animation.Pose, StringComparer.Ordinal)
                 : motion is null ? null : CharacterPose.Read(motion, clip);
+            if (cardPose is not null && pose is null)
+                throw new InvalidDataException($"Missing card animation pose {clip} in {poseName}.");
             if (!male && figure <= 2)
                 ApplyChestSize(skeleton.Root, pose ??= new(StringComparer.Ordinal), figure, chest);
             var frames = FrameTransforms(skeleton.Root, Transform3D.Identity, pose: pose);
@@ -160,13 +165,17 @@ internal static partial class CharacterModel
                 ApplyBodyDetailUv(bodyModel, appearance[0x430]);
             var colors = new Appearance(appearance, outfit, male, height, slot, overrides, outdoorShoes,
                 member.Wardrobe is not null);
-            colors.KeepLip = bindShape is not null;
+            colors.KeepLip = bindShape is not null || cardPose is not null;
             // Stock banks have explicit alternate-mesh selections. Custom banks are complete
             // outfit variants: their drawable meshes need not use stock frame or material names.
             // Native draw traversal (60CA00) likewise uses visibility flags, not a name whitelist.
-            var hiddenPreviewFrames = encounter is null ? CharacterBodyVisibility.HiddenPreviewFrames(bodyModel.Root, male) : [];
+            // The native male initializer also hides the table's accessory subtree.
+            // A mod may add meshes below it that are not in the stock name whitelist.
+            var hiddenPreviewFrames = encounter is null ? CharacterBodyVisibility.HiddenPreviewFrames(bodyModel.Root, male,
+                hideAccessory: !male || (slot != 3 && bodyVariant != 0)) : [];
             AddMeshes(model, bodyModel, bodyModel.Root, Transform3D.Identity, colors,
-                name => !hiddenPreviewFrames.Contains(name) && ClothingFrame(name, prefix, male, slot, bodyVariant), rig, skinRig: bodyRig);
+                name => !hiddenPreviewFrames.Contains(name) && ClothingFrame(name, prefix, male, slot, bodyVariant), rig, skinRig: bodyRig,
+                hiddenMaterials: encounter is null ? CharacterBodyVisibility.TransparentPreviewMaterials(male) : null);
 
             var wardrobe = encounter is null ? member.Wardrobe : null;
             int recordOffset = useCase * WardrobeFile.RecordSize;
@@ -256,6 +265,8 @@ internal static partial class CharacterModel
                         fields.AsSpan(offset, 4).CopyTo(characterFields.AsSpan(offset, 4));
                 foreach (var choice in legChoices.Values)
                     choice.Colors.RefreshPalette(fields);
+                foreach (var shadows in model.GetChildren().OfType<CharacterShadows>())
+                    shadows.RefreshAppearance();
             });
 
             if (wardrobe is not null)
@@ -280,7 +291,7 @@ internal static partial class CharacterModel
             var faceMeshes = conversationClip.HasValue ? new List<MeshInstance3D>() : null;
             var faceRenderRig = faceMeshes is not null ? new CharacterRig(model, "FaceRig") : null;
             var creatorFaceMeshes = bindShape is null ? null : new List<MeshInstance3D>();
-            var faceRig = BuildFace(model, face, appearance, null, faceMeshes ?? creatorFaceMeshes, out var activeFaceAnimation);
+            var faceRig = BuildFace(model, face, appearance, cardPose?.Face, faceMeshes ?? creatorFaceMeshes, out var activeFaceAnimation);
             CharacterConversationFace? faceController = null;
             if (faceRenderRig is not null && faceMeshes is not null)
             {
@@ -430,7 +441,7 @@ internal static partial class CharacterModel
                 if (conversationClip is < 0 && ConversationRestingFace(personality) is { } restingFace)
                     changeConversationPose(-1, restingFace);
             }
-            else if (wardrobeActions is { } actions && editable && physics is not null)
+            else if (cardPose is null && wardrobeActions is { } actions && editable && physics is not null)
             {
                 var headAttachments = model.GetChildren().Skip(headAttachmentStart).OfType<Node3D>().ToArray();
                 wardrobeActions = actions with
@@ -831,7 +842,8 @@ internal static partial class CharacterModel
         IReadOnlyDictionary<string, Transform3D>? shared = null, IReadOnlyDictionary<string, Transform3D>? pose = null,
         CharacterRig? skinRig = null, IReadOnlyDictionary<string, XxVertex[]>? blink = null,
         IReadOnlyDictionary<string, Transform3D>? closedPose = null, List<MeshInstance3D>? created = null,
-        CharacterFaceAnimation? faceAnimation = null, IReadOnlyDictionary<string, MeshInstance3D>? materialSources = null)
+        CharacterFaceAnimation? faceAnimation = null, IReadOnlyDictionary<string, MeshInstance3D>? materialSources = null,
+        IReadOnlySet<string>? hiddenMaterials = null)
     {
         var frames = FrameTransforms(start, origin, shared, pose);
         var closedFrames = closedPose is null ? null : FrameTransforms(start, origin, shared, closedPose);
@@ -879,6 +891,7 @@ internal static partial class CharacterModel
                 if (surface.MaterialIndex < 0)
                     continue;
                 var native = source.Materials[surface.MaterialIndex];
+                if (hiddenMaterials?.Contains(native.Name) == true) continue;
                 var outline = appearance.Outline(source.Name, frame.Name, native, surface);
                 var materialKey = (surface.MaterialIndex, frame.Toon, surface.TwoSided, surface.AlphaCutoff,
                     outline, surface.Gloss, surface.SphericalGloss, (surface.Flags & 0x02) != 0);
@@ -1036,10 +1049,9 @@ internal static partial class CharacterModel
 
         // The optional accessory is present even in dressed banks and is not part of the outfit.
         if (name == prefix + "_O_dan00") return false;
-        if (name.StartsWith(prefix + "_O_", StringComparison.Ordinal) &&
-            IsNudeDetailFrame(name.AsSpan(6), male))
-            return bodyVariant == 1 ? BodyFrame(name, prefix, male, slot) :
-                EncounterBodyFrame(name, prefix, male, slot, bodyVariant);
+        // Custom banks author their own body/detail coverage. Native 60CA00
+        // draws their visible surfaces without the stock-bank name whitelist.
+        // The table-driven accessory and inactive effect rules still apply.
         return true;
     }
 
@@ -1301,6 +1313,9 @@ internal static partial class CharacterModel
             {
                 "body_00" => ($"{_prefix}_00_00_{_height:D2}_00.tga", _skin, Palette.Skin),
                 "ude_00" => ($"{_prefix}_00_00_{_height:D2}_01.tga", _skin, Palette.Skin),
+                // Native female material table jg2p_00_01_00_02 rows0/1, column6.
+                // Mods also use this skin atlas for thigh/body companion surfaces.
+                "ana_00" when _prefix == "a00" => ("a00_00_00_00_02.tga", _skin, Palette.Skin),
                 "tume_00" => (_prefix == "s00" ? $"s00_00_00_{_height:D2}_02.tga" : "a00_00_00_00_03.tga", _skin, Palette.Skin),
                 "kao" => ($"{_prefix}_10_00_00_00.tga", _skin, Palette.Skin),
                 "kami" => ("a00_20_00_00_00.tga", _hair, Palette.Hair),
@@ -1391,7 +1406,7 @@ internal static partial class CharacterModel
             {
                 int colorOffset = part switch
                 {
-                    "body_00" or "ude_00" or "tume_00" or "kao" => 0x438,
+                    "body_00" or "ude_00" or "ana_00" or "tume_00" or "kao" => 0x438,
                     "kami" => 0x686, "megane_00" => 0x676, "mayu" => 0x660,
                     "meL" => 0x664, "meR" => 0x668, _ => -1
                 };

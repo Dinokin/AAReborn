@@ -2,7 +2,7 @@ internal sealed partial class CampusAutonomy
 {
     internal Func<double>? PlayerGroupCall { get; set; }
 
-    internal CampusGroupTask? PreparePlayerGroup(int action, int room, SchoolPeriod period, int? subjectSeat = null)
+    internal CampusGroupTask? PreparePlayerGroup(int action, int room, CampusPeriod period, int? subjectSeat = null)
     {
         int player = _class.PlayerSeat;
         var available = new List<NpcCandidate>();

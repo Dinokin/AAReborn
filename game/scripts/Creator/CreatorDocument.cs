@@ -11,7 +11,7 @@ internal sealed class CreatorDocument
     public int Version { get; set; } = 1;
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Family { get; set; } = "";
-    public string Given { get; set; } = "New character";
+    public string Given { get; set; } = "";
     public string Description { get; set; } = "";
     public int Gender { get; set; } = 1;
     public byte[] ImportedCard { get; set; } = [];
@@ -76,6 +76,7 @@ internal sealed class CreatorDocument
         new("intelligenceValue", "Intelligence value", 0x68c, 999, 4),
         new("strength", "Strength", 0x690, 5), new("strengthRank", "Strength rank", 0x691, 8),
         new("strengthValue", "Strength value", 0x692, 999, 4),
+        new("rainbowCard", "Rainbow card", 0x6c8, 1),
         .. Traits.Select(t => new Field($"trait{t.Index}", t.Label, 0x6a2 + t.Index, 1))
     ];
     internal uint Get(string key)
@@ -91,6 +92,7 @@ internal sealed class CreatorDocument
     }
     private static uint DefaultValue(Field field) => field.Key switch
     {
+        // Preserve version-1 documents that omitted values before native defaults were verified.
         "chestShape" or "chestSoftness" or "mosaic" => 1, "pubicColor" => 0xff704735, "chestRoundness" or "lipOpacity" => 0,
         _ => field.Maximum == 100 ? 50u : 0u
     };
@@ -165,28 +167,23 @@ internal sealed class CreatorDocument
 
     internal static CreatorDocument New(int gender)
     {
-        var result = new CreatorDocument { Gender = gender };
-        foreach (var f in Fields) result.Values[f.Key] = DefaultValue(f);
-        result.Values["maleHeight"] = result.Values["height"] = result.Values["figure"] = 1;
-        result.Values["face"] = result.Values["hair0"] = result.Values["hair2"] = 1;
-        result.Values["personality"] = gender == 0 ? 21u : 0u;
-        result.Values["voicePitch"] = 2;
-        result.SetStatistic("intelligence", 2); result.SetStatistic("strength", 2);
-        result.Values["skinColor"] = 0xffffddd5;
-        result.Values["hairColor"] = result.Values["eyebrowColor"] = 0xff704735;
-        result.Values["leftEyeColor"] = result.Values["rightEyeColor"] = 0xff846644;
-        result.Values["glassesColor"] = 0xff555555;
-        result.Wardrobe = new byte[WardrobeFile.Size];
-        var member = new RosterMember("", "", gender, 0, "");
-        var styles = WardrobeFile.Styles(member);
+        if (gender is not (0 or 1)) throw new ArgumentOutOfRangeException(nameof(gender));
+        // AA2Edit 0x41bb40 (command 0x2731) loads these bundled presets.
+        // Constructor defaults are only a fallback and do not describe this character.
+        string name = $"def{gender:00}.png";
+        var packed = Assets.Instance.ReadMember("jg2e01_00_00", name)
+            ?? throw new InvalidDataException($"The original creator preset {name} is missing.");
+        var result = Import(CreatorNativePreset.Upgrade(packed), "");
+        if (result.Gender != gender) throw new InvalidDataException($"The original creator preset {name} has the wrong gender.");
+        result.Cover = []; result.Portrait = [];
+        // 0x41caf0 clears garment patterns and installs the native garment flags.
+        byte[] flags = gender == 0 ? new byte[12] : [0, 1, 1, 0, 1, 0, 1, 0, 0, 0, 1, 0];
         for (int i = 0; i < 4; i++)
         {
-            var style = styles.FirstOrDefault(s => s.Id == i) ?? styles.FirstOrDefault();
-            if (style is null) throw new InvalidDataException("The original clothing catalog is missing.");
             var record = result.Wardrobe.AsSpan(i * WardrobeFile.RecordSize, WardrobeFile.RecordSize);
-            WardrobeFile.SetStyle(record, style);
-            if (WardrobeFile.DefaultPalette(gender == 0, style.Id) is { } palette)
-                WardrobeFile.ResetPalette(record, palette);
+            record[0x30..0x48].Clear(); record[0x4b..].Clear();
+            flags.AsSpan(i * 3, 3).CopyTo(record[0x48..]);
+            if (gender == 0 && i == 2) record[6] = 3;
         }
         return result;
     }
@@ -206,10 +203,11 @@ internal sealed class CreatorDocument
             payload = new byte[0xbc3];
             Convert.FromHexString("817983478366834283628367817a0000").CopyTo(payload, 0);
             BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(0x10), 103);
-            // Neutral appearance defaults for fields not yet exposed.
+            // AA2Edit 0x529080: defaults for fields not yet exposed.
             payload.AsSpan(0x42f, 9).Fill(50);
             payload[0x431] = 1; payload[0x432] = 0; payload[0x437] = 1;
-            payload[0x447] = 1;
+            payload[0x446] = 10; // tan opacity
+            payload.AsSpan(0x456, 260 * 2).Fill(255); // empty encoded external eye paths
             payload.AsSpan(0x74b, 260 * 3).Fill(255);
         }
         payload[0x14] = (byte)Gender;

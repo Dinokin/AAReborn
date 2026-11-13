@@ -24,7 +24,7 @@ internal sealed partial class CampusSocialState
 
     partial void ClearGroupState() => _groupCompletions.Clear();
 
-    internal bool AcceptGroup(int action, int initiatorSeat, int participantSeat, SchoolPeriod period,
+    internal bool AcceptGroup(int action, int initiatorSeat, int participantSeat, CampusPeriod period,
         ClassData details, Func<int> draw, int recipientOutfit = 0, int initiatorDestination = -1)
     {
         bool outing = CampusGroupRules.IsOuting(action);
@@ -52,7 +52,7 @@ internal sealed partial class CampusSocialState
         return response == 1;
     }
 
-    private int GroupResponseScore(int action, SchoolPeriod period, ClassData details, Actor initiator, Actor recipient,
+    private int GroupResponseScore(int action, CampusPeriod period, ClassData details, Actor initiator, Actor recipient,
         CampusSocialRelation relation, CampusActionRecord prior, int recipientOutfit, bool autoPlayer, int initiatorDestination)
     {
         // 58D4D0 shares the first 27 response factors with the ordinary conversation families.
@@ -84,8 +84,8 @@ internal sealed partial class CampusSocialState
         }
         if ((uint)recipient.Sociability <= 4)
             score *= Factor(28 + recipient.Sociability);
-        bool schoolDay = IsSchoolTime(details, period);
-        if (schoolDay)
+        bool campusDay = IsCampusTime(details, period);
+        if (campusDay)
         {
             score *= Factor(33);
             if (recipient.HasTrait(14))
@@ -134,9 +134,9 @@ internal sealed partial class CampusSocialState
             score *= Factor(49);
         else
             score *= Factor(55);
-        if (period == SchoolPeriod.BeforeClass)
+        if (period == CampusPeriod.BeforeClass)
             score *= Factor(56);
-        if (schoolDay && recipient.IsPlayer && autoPlayer)
+        if (campusDay && recipient.IsPlayer && autoPlayer)
             score *= Factor(57);
         return RoundScore(score);
 
@@ -146,7 +146,7 @@ internal sealed partial class CampusSocialState
     }
 
     internal int? ApplyGroup(int action, int initiatorSeat, IReadOnlyList<int> participants, Func<int> draw, int? playerChoice = null,
-        SchoolPeriod? absencePeriod = null, bool contactsApplied = false)
+        CampusPeriod? absencePeriod = null, bool contactsApplied = false)
     {
         if (action is not (>= 53 and <= 60) ||
             !_actors.TryGetValue(initiatorSeat, out var initiator) || GetRules() is not { } rules || !LoadGroupTables())
@@ -254,8 +254,8 @@ internal sealed partial class CampusSocialState
     }
 
     internal int? CompletePlayerGroupOuting(int action, int initiatorSeat, IReadOnlyList<int> participants, ClassData details,
-        SchoolPeriod period, Func<int>? draw = null) => CampusGroupRules.IsOuting(action)
-        ? ApplyGroup(action, initiatorSeat, participants, draw ?? Draw, absencePeriod: IsSchoolTime(details, period) ? period : null)
+        CampusPeriod period, Func<int>? draw = null) => CampusGroupRules.IsOuting(action)
+        ? ApplyGroup(action, initiatorSeat, participants, draw ?? Draw, absencePeriod: IsCampusTime(details, period) ? period : null)
         : null;
 
     internal int? ApplyPairedActivity(int action, int initiatorSeat, int partnerSeat, Func<int> draw, int? playerChoice = null)
@@ -290,13 +290,13 @@ internal sealed partial class CampusSocialState
         return outcome;
     }
 
-    internal int? CompletePlayerOuting(int action, int initiatorSeat, int partnerSeat, ClassData details, SchoolPeriod period)
+    internal int? CompletePlayerOuting(int action, int initiatorSeat, int partnerSeat, ClassData details, CampusPeriod period)
     {
         if (action is not (>= 28 and <= 30) || !_actors.TryGetValue(initiatorSeat, out var initiator) ||
             !_actors.TryGetValue(partnerSeat, out var partner))
             return null;
         int? result = ApplyActivityOutcome(action, 3, initiator, [partner], Draw, null);
-        if (result is not null && IsSchoolTime(details, period))
+        if (result is not null && IsCampusTime(details, period))
         {
             foreach (var actor in new[] { initiator, partner })
                 RecordOutingAbsence(actor, period, [initiatorSeat, partnerSeat]);
@@ -304,12 +304,12 @@ internal sealed partial class CampusSocialState
         return result;
     }
 
-    private static bool IsSchoolTime(ClassData details, SchoolPeriod period) =>
+    private static bool IsCampusTime(ClassData details, CampusPeriod period) =>
         details.Weekday != DayOfWeek.Sunday &&
-        period is SchoolPeriod.BeforeClass or SchoolPeriod.Lunch or SchoolPeriod.BeforeClubs &&
-        !(period == SchoolPeriod.BeforeClass && details.Weekday == DayOfWeek.Saturday && details.CycleDay % 14 == 0);
+        period is CampusPeriod.BeforeClass or CampusPeriod.Lunch or CampusPeriod.BeforeClubs &&
+        !(period == CampusPeriod.BeforeClass && details.Weekday == DayOfWeek.Saturday && details.CycleDay % 14 == 0);
 
-    private void RecordOutingAbsence(Actor actor, SchoolPeriod period, int[] seats)
+    private void RecordOutingAbsence(Actor actor, CampusPeriod period, int[] seats)
     {
         actor.RecordEvent(44, (int)period, seats);
         actor.RecordEvent(45, 0, seats);
@@ -317,7 +317,7 @@ internal sealed partial class CampusSocialState
     }
 
     private int? ApplyActivityOutcome(int action, int mode, Actor initiator, IReadOnlyList<Actor> attendees, Func<int> draw,
-        int? playerChoice, SchoolPeriod? absencePeriod = null)
+        int? playerChoice, CampusPeriod? absencePeriod = null)
     {
         // 59EE50 dispatches 568910. The three opening rolls are taken even in NPC-only groups.
         float allOut = draw() % 2 == 0 ? 0 : 40;

@@ -64,7 +64,7 @@ internal sealed class CampusSocialRules
 
     internal int Score(int action, Actor initiator, Actor recipient, CampusSocialRelation relation, int refusals,
         int initiatorRank, Func<int, bool> acceptedTalk, int pendingInvitationRow, bool hadLunch, bool hadBreak,
-        int? aboutSeat, CampusSocialRelation? aboutRelation, SchoolPeriod period = SchoolPeriod.Home,
+        int? aboutSeat, CampusSocialRelation? aboutRelation, CampusPeriod period = CampusPeriod.Home,
         DayOfWeek weekday = DayOfWeek.Monday, int cycleDay = 1, int priorAttempts = 0,
         int recipientOutfit = 0, bool recipientOutfitReady = true, bool highestLove = false)
     {
@@ -174,10 +174,10 @@ internal sealed class CampusSocialRules
             common = (float)score;
             if ((uint)recipient.Sociability <= 4)
                 common *= Factor(28 + recipient.Sociability);
-            bool schoolTime = weekday != DayOfWeek.Sunday &&
-                period is SchoolPeriod.BeforeClass or SchoolPeriod.Lunch or SchoolPeriod.BeforeClubs &&
-                !(period == SchoolPeriod.BeforeClass && weekday == DayOfWeek.Saturday && cycleDay % 14 == 0);
-            if (schoolTime)
+            bool campusTime = weekday != DayOfWeek.Sunday &&
+                period is CampusPeriod.BeforeClass or CampusPeriod.Lunch or CampusPeriod.BeforeClubs &&
+                !(period == CampusPeriod.BeforeClass && weekday == DayOfWeek.Saturday && cycleDay % 14 == 0);
+            if (campusTime)
             {
                 common *= Factor(33);
                 if (recipient.HasTrait(14))
@@ -230,11 +230,11 @@ internal sealed class CampusSocialRules
                 if (recipient.Virtue > 2 && recipient.Gender == 1 && recipient.CycleRisk(cycleDay) == 2)
                     score *= Factor(73);
             }
-            if (period == SchoolPeriod.BeforeClass)
+            if (period == CampusPeriod.BeforeClass)
                 score *= Factor(74);
             if (recipientOutfit == 0)
                 score *= Factor(75);
-            if (schoolTime && recipient.HasTrait(30))
+            if (campusTime && recipient.HasTrait(30))
                 score *= Factor(76);
             if (action == 31 && !recipient.HasLover(initiator.Seat))
             {
@@ -259,7 +259,7 @@ internal sealed class CampusSocialRules
                 if (!sameGender && recipient.Orientation == 3)
                     score *= Factor(85);
             }
-            if (schoolTime && recipient.IsPlayer && autoPc)
+            if (campusTime && recipient.IsPlayer && autoPc)
                 score *= Factor(86);
         }
 
@@ -317,7 +317,7 @@ internal sealed class CampusSocialRules
     }
 
     internal static int EffectRow(int action, int response, bool repeatedRefusal, CampusSocialRelation relation,
-        bool hadLunch = false, bool schoolTime = false)
+        bool hadLunch = false, bool campusTime = false)
     {
         if (response == 2)
             return 184;
@@ -336,7 +336,7 @@ internal sealed class CampusSocialRules
             20 or 21 or 22 or 23 or 26 => response == 1 ? -1 : neutral ? 13 : 14,
             24 or 27 => response == 1 ? relation.Levels[0] == 0 ? 19 : 18 : neutral ? 20 : 21,
             25 => response == 1 ? -1 : neutral ? 15 : hadLunch ? 17 : 16,
-            >= 28 and <= 30 => response == 1 ? -1 : neutral ? 22 : schoolTime ? 24 : 23,
+            >= 28 and <= 30 => response == 1 ? -1 : neutral ? 22 : campusTime ? 24 : 23,
             31 => response == 1 ? -1 : neutral ? 25 : relation.Levels[0] == 0 ? 26 : 27,
             _ => -1,
         };

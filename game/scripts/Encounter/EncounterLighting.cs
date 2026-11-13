@@ -7,7 +7,7 @@ internal sealed class EncounterLighting
     private CharacterLightingState Other { get; }
     internal CharacterLightingState Prop { get; }
 
-    internal EncounterLighting(SchoolPeriod period, bool initiatorIsOriginalSlotZero)
+    internal EncounterLighting(CampusPeriod period, bool initiatorIsOriginalSlotZero)
     {
         Selector = SelectProfile(period);
         Initiator = CharacterLightingState.Load(Selector);
@@ -18,7 +18,7 @@ internal sealed class EncounterLighting
     }
 
     // 47A4B6..47A4C8: room IDs do not participate in this choice.
-    internal static int SelectProfile(SchoolPeriod period) => (int)period == 8 ? 2 : 1;
+    internal static int SelectProfile(CampusPeriod period) => (int)period == 8 ? 2 : 1;
 
     internal CharacterLightingBinding InitiatorBinding => new(Initiator, Source);
     internal CharacterLightingBinding RecipientBinding => new(Recipient, Source);

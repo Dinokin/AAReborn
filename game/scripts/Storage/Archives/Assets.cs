@@ -61,6 +61,11 @@ public partial class Assets : Node
             DecodeTexture(installation.Read(UiPack, name) ?? installation.ReadRegisteredMember("jg2p05_", name), name));
     }
 
+    internal Texture2D? CreatorCardArt(string name) =>
+        GetAsset(_textures, $"creator-card/{name}", installation =>
+            DecodeTexture(installation.Read("jg2e06_00_00", name) ??
+                installation.ReadRegisteredMember("jg2p05_", name), name));
+
     internal byte[]? ReadFaceNames()
     {
         if (_installation is null) return null;
@@ -69,14 +74,14 @@ public partial class Assets : Node
         catch (Exception error) when (IsAssetError(error)) { return null; }
     }
 
-    internal byte[]? ReadMember(string pack, string name) => _installation?.Read(pack, name);
+    internal byte[]? ReadMember(string pack, string name) => TrackCreatorRead("member", pack, name, _installation?.Read(pack, name));
 
     internal byte[]? ReadRegisteredMember(string packPrefix, string name) =>
-        _installation?.ReadRegisteredMember(packPrefix, name);
+        TrackCreatorRead("registered", packPrefix, name, _installation?.ReadRegisteredMember(packPrefix, name));
     internal IEnumerable<string> MemberPacks(string packPrefix, string name) =>
-        _installation?.MemberPacks(packPrefix, name) ?? [];
+        TrackCreatorPacks(packPrefix, name, _installation?.MemberPacks(packPrefix, name) ?? []);
     internal byte[]? ReadClothingPattern(int slot, int pattern, bool skirt) =>
-        _installation?.ReadClothingPattern(slot, pattern, skirt);
+        TrackCreatorRead("pattern", slot.ToString(), $"{pattern}{(skirt ? 's' : 'u')}", _installation?.ReadClothingPattern(slot, pattern, skirt));
 
     internal IReadOnlyList<int> ClothingPatternIds(int slot, bool skirt)
     {

@@ -66,10 +66,10 @@ public partial class CampusPopulation : Node3D
         _markedSeat = seat;
     }
 
-    internal void ApplyPeriod(SchoolPeriod period, int playerRoom, Vector3 playerPosition)
+    internal void ApplyPeriod(CampusPeriod period, int playerRoom, Vector3 playerPosition)
     {
         var assignments = Classmates()
-            .Select(entry => (Seat: entry.Key, Room: SchoolSchedule.ActivityRoom(period, _details, entry.Value)))
+            .Select(entry => (Seat: entry.Key, Room: CampusSchedule.ActivityRoom(period, _details, entry.Value)))
             .Where(entry => entry.Room.HasValue).Select(entry => (entry.Seat, entry.Room!.Value)).ToArray();
         Place(assignments, playerRoom, playerPosition);
     }
