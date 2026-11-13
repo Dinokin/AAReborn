@@ -10,6 +10,8 @@ AAReborn is in an early stage. It has a **working skeleton**, but it is not yet 
 
 AAReborn requires the original game's `data` folder beside the AAReborn executable. It reads assets from the original archives and files at runtime; the original game data is not included here. Use your own copy of the game.
 
+You can obtain AA2 [HERE](https://tsukiyo.me/AAA/AA2MiniPPX.xml)
+
 ## Help wanted
 
 This project needs help to become a complete game. You do not need to be a programmer to contribute. In particular, help with any of the following would be welcome:
