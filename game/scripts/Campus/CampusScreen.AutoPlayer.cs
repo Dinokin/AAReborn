@@ -8,7 +8,10 @@ public partial class CampusScreen
     private void SyncAutoPlayerControl()
     {
         if (_autonomy is not { } autonomy)
+        {
             return;
+        }
+
         bool changed = _autoPlayerControl != AutoPlayer;
         if (AutoPlayer && !_autoPlayerControl)
         {
@@ -24,20 +27,30 @@ public partial class CampusScreen
         _population.SetAutoPlayerAvatar(_avatar);
         SetMeta("auto_player", AutoPlayer);
         if (changed)
+        {
             RefreshHud();
+        }
     }
 
-    private void RefreshAutoPlayerPopulationPose() => _autonomy?.RefreshAutoPlayerPose();
+    private void RefreshAutoPlayerPopulationPose()
+    {
+        _autonomy?.RefreshAutoPlayerPose();
+    }
 
     private void MirrorAutoPlayer()
     {
         if (_autonomy?.AutoPlayerControlled != true ||
             !_population.TryGetLocation(_details.PlayerSeat, out var location))
+        {
             return;
+        }
+
         if (location.Room != _currentRoom)
         {
             if (_room.CanShowRoom(location.Room) && ShowRoom(location.Room))
+            {
                 ShowClassmates();
+            }
             else
             {
                 _currentRoom = location.Room;
@@ -51,7 +64,9 @@ public partial class CampusScreen
         _avatar?.SetCarryingBag(_population.SchoolDay.CarryingBag(_details.PlayerSeat));
         _population.SetAutoPlayerAvatar(_avatar);
         if (_period == CampusPeriod.Evening && _autonomy.AutoPlayerFinishedDay)
+        {
             Advance(false);
+        }
     }
 
     private void RefreshPlayerAppearance(bool force = false)

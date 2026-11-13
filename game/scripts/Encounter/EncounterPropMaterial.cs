@@ -2,7 +2,11 @@ using Godot;
 
 internal static class EncounterPropMaterial
 {
-    internal static Material Create(XxFrame frame, XxSurface surface, XxMaterial native, Texture2D? texture,
+    internal static Material Create(
+        XxFrame frame,
+        XxSurface surface,
+        XxMaterial native,
+        Texture2D? texture,
         CharacterLightingBinding lighting)
     {
         int blend = surface.Flags >> 2 & 7;
@@ -15,7 +19,10 @@ internal static class EncounterPropMaterial
             Shader = GD.Load<Shader>($"res://game/shaders/encounter_prop{suffix}.gdshader"),
         };
         if (texture is not null)
+        {
             material.SetShaderParameter("decal", texture);
+        }
+
         material.SetShaderParameter("diffuse", Rgb(native.Color));
         material.SetShaderParameter("diffuse_alpha", native.Color.A);
         material.SetShaderParameter("ambient", Rgb(native.Ambient));
@@ -27,11 +34,19 @@ internal static class EncounterPropMaterial
         material.SetShaderParameter("receive_native_shadow", frame.ShadowReceiver && surface.ShadowReceiver &&
             GameSettings.Instance.GetValue("system", "show_shadows").AsBool());
         var shadow = surface.ShadowColor;
-        material.SetShaderParameter("prop_shadow", new Vector4(shadow.R, shadow.G, shadow.B, shadow.A));
+        material.SetShaderParameter("prop_shadow", new Vector4(
+            shadow.R,
+            shadow.G,
+            shadow.B,
+            shadow.A));
         material.SetShaderParameter("prop_shadow_facing", surface.ShadowFacing);
         CharacterLighting.ApplyTo(material, lighting);
+
         return material;
     }
 
-    private static Vector3 Rgb(Color color) => new(color.R, color.G, color.B);
+    private static Vector3 Rgb(Color color)
+    {
+        return new(color.R, color.G, color.B);
+    }
 }

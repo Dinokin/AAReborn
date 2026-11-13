@@ -1,10 +1,25 @@
 internal sealed partial class NpcPlanner
 {
-    private float SpecialAttackActionWeight(float weight, int column, CampusPeriod period, int seat,
+    private float SpecialAttackActionWeight(
+        float weight,
+        int column,
+        CampusPeriod period,
+        int seat,
         CampusSocialState social)
     {
         // Remaining nonunit coefficients for native action columns70/71.
-        weight = Apply(weight, _actionFactors, 12, column, period != CampusPeriod.Evening);
-        return Apply(weight, _actionFactors, 95, column, social.HasTrait(seat, 37));
+        weight = Apply(
+            weight,
+            _actionFactors,
+            12,
+            column,
+            period != CampusPeriod.Evening);
+
+        return Apply(
+            weight,
+            _actionFactors,
+            95,
+            column,
+            social.HasTrait(seat, 37));
     }
 }

@@ -75,7 +75,11 @@ internal sealed class CharacterChestFit
     private readonly byte[] _slots;
     private readonly float _weight;
 
-    internal CharacterChestFit(Dictionary<string, Transform3D> rest, int figure, bool clothed, ReadOnlySpan<byte> fields)
+    internal CharacterChestFit(
+        Dictionary<string, Transform3D> rest,
+        int figure,
+        bool clothed,
+        ReadOnlySpan<byte> fields)
     {
         _rest = rest;
         _fields = fields.ToArray();
@@ -91,7 +95,10 @@ internal sealed class CharacterChestFit
         TipDepth = Mathf.Lerp(depth.Low, depth.High, 0.3f);
     }
 
-    internal float TipDepth { get; }
+    internal float TipDepth
+    {
+        get;
+    }
 
     internal void Configure(Span<float> values, int chain)
     {
@@ -139,20 +146,31 @@ internal sealed class CharacterChestFit
     {
         var rest = _rest.TryGetValue(HelperName(names, slot), out var original) ? original : (Transform3D?)null;
         if (chain >= 3 || slot is not (16 or 1))
+        {
             return rest;
+        }
+
         int index = chain * 4 + (slot == 16 ? 0 : 2);
+
         return _rest.TryGetValue(HelperName(names, _slots[index]), out var lower) &&
             _rest.TryGetValue(HelperName(names, _slots[index + 1]), out var upper)
             ? lower.InterpolateWith(upper, _weight) : rest;
     }
 
-    internal static string HelperName(string[] names, int slot) => slot + 2 < names.Length ? names[slot + 2] : "";
+    internal static string HelperName(string[] names, int slot)
+    {
+        return slot + 2 < names.Length ? names[slot + 2] : "";
+    }
 
     private float Control(byte input, int low, int high)
     {
         float offset = Math.Min((int)input, 100) * 0.01f - 0.5f;
+
         return Interpolate(ControlCurves[_controlRow], offset < 0 ? low : high) * (2 * Mathf.Abs(offset));
     }
 
-    private float Interpolate(float[] values, int index) => Mathf.Lerp(values[index], values[index + 1], _weight);
+    private float Interpolate(float[] values, int index)
+    {
+        return Mathf.Lerp(values[index], values[index + 1], _weight);
+    }
 }

@@ -79,10 +79,17 @@ public partial class SettingsScreen : Control
     private readonly Dictionary<string, Texture2D> _textures = new();
     private readonly List<Control> _pages = new();
     private readonly Dictionary<(string Group, string Key), List<Action>> _bindings = new();
-    private readonly CanvasItemMaterial _highlightMaterial = new() { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
+    private readonly CanvasItemMaterial _highlightMaterial = new()
+    {
+        BlendMode = CanvasItemMaterial.BlendModeEnum.Add
+    };
     private readonly StyleBoxEmpty _emptyStyle = new();
     // Center the visible digits within the original inset.
-    private readonly StyleBoxEmpty _numberStyle = new() { ContentMarginRight = 6f, ContentMarginBottom = 8f };
+    private readonly StyleBoxEmpty _numberStyle = new()
+    {
+        ContentMarginRight = 6f,
+        ContentMarginBottom = 8f
+    };
     private int _pageIndex;
     private int _additionalPage = 3;
     private int _soundPage = 1;
@@ -98,11 +105,17 @@ public partial class SettingsScreen : Control
     public override void _Ready()
     {
         _settings = GameSettings.Instance;
-        _errorDialog = new AcceptDialog { Title = "Settings" };
+        _errorDialog = new AcceptDialog
+        {
+            Title = "Settings"
+        };
         AddChild(_errorDialog);
         _cue = new AudioStreamPlayer();
         AddChild(_cue);
-        _preview = new AudioStreamPlayer { Name = "VolumePreview" };
+        _preview = new AudioStreamPlayer
+        {
+            Name = "VolumePreview"
+        };
         AddChild(_preview);
 
         foreach (string fileName in PageArt.Concat(ControlArt))
@@ -110,6 +123,7 @@ public partial class SettingsScreen : Control
             if (Assets.Instance.Texture(fileName) is not { } texture)
             {
                 ShowMissingArt();
+
                 return;
             }
             _textures[fileName] = texture;
@@ -117,10 +131,18 @@ public partial class SettingsScreen : Control
 
         for (int index = 0; index < PageArt.Length; index++)
         {
-            var page = new Control { Name = PageNames[index], MouseFilter = MouseFilterEnum.Ignore };
+            var page = new Control
+            {
+                Name = PageNames[index],
+                MouseFilter = MouseFilterEnum.Ignore
+            };
             page.Hide();
             AddChild(page);
-            AddSprite(page, new Rect2(0, 0, 1280, 720), PageArt[index]);
+            AddSprite(page, new Rect2(
+                0,
+                0,
+                1280,
+                720), PageArt[index]);
             _pages.Add(page);
         }
 
@@ -156,12 +178,18 @@ public partial class SettingsScreen : Control
     public bool SaveChanges()
     {
         if (GetViewport().GuiGetFocusOwner() is LineEdit focused)
+        {
             focused.ReleaseFocus();
+        }
+
         if (_settings.Save() == Error.Ok)
+        {
             return true;
+        }
 
         _errorDialog.DialogText = "Settings are still active but could not be saved. Try Back again.";
         _errorDialog.PopupCentered();
+
         return false;
     }
 
@@ -178,21 +206,46 @@ public partial class SettingsScreen : Control
     {
         Control page = _pages[0];
         AddCheckRows(page, "system", SystemToggles);
-        AddSlider(page, "system", "boy_opacity", "Transparency when activated",
-            new Vector2(896, 431), 176, "sp_16_00_05.tga");
+        AddSlider(
+            page,
+            "system",
+            "boy_opacity",
+            "Transparency when activated",
+            new Vector2(896, 431),
+            176,
+            "sp_16_00_05.tga");
         string[] colorChannels = ["red", "green", "blue"];
         for (int index = 0; index < colorChannels.Length; index++)
         {
             string channel = colorChannels[index];
-            AddSlider(page, "system", "boy_" + channel, "Set color " + channel,
-                new Vector2(798 + index * 111, 484), 88, $"sp_16_00_{9 + index:D2}.tga");
+            AddSlider(
+                page,
+                "system",
+                "boy_" + channel,
+                "Set color " + channel,
+                new Vector2(798 + index * 111, 484),
+                88,
+                $"sp_16_00_{9 + index:D2}.tga");
         }
 
-        var opacity = AddSprite(page, new Rect2(1130, 398, 40, 40), "sp_16_00_07.bmp");
+        var opacity = AddSprite(page, new Rect2(
+            1130,
+            398,
+            40,
+            40), "sp_16_00_07.bmp");
         opacity.Name = "OpacityPreview";
-        var color = AddSprite(page, new Rect2(1130, 462, 40, 40), "sp_16_00_08.bmp");
+        var color = AddSprite(page, new Rect2(
+            1130,
+            462,
+            40,
+            40), "sp_16_00_08.bmp");
         color.Name = "ColorPreview";
-        AddSprite(page, new Rect2(1128, 392, 48, 112), "sp_16_00_06.tga");
+        AddSprite(page, new Rect2(
+            1128,
+            392,
+            48,
+            112), "sp_16_00_06.tga");
+
         void UpdatePreview()
         {
             color.Modulate = new Color(
@@ -204,8 +257,16 @@ public partial class SettingsScreen : Control
             opacity.Modulate = tint;
         }
 
-        foreach (string key in new[] { "boy_opacity", "boy_red", "boy_green", "boy_blue" })
+        foreach (string key in new[]
+        {
+            "boy_opacity",
+            "boy_red",
+            "boy_green",
+            "boy_blue"
+        })
+        {
             Bind("system", key, UpdatePreview);
+        }
     }
 
     private void BuildSound()
@@ -216,8 +277,18 @@ public partial class SettingsScreen : Control
         for (int index = 0; index < GameSettings.SoundChannels.Length; index++)
         {
             string key = GameSettings.SoundChannels[index];
-            AddSoundRow(page, key, channelLabels[index], index, 179);
-            AddSoundRow(expansion, key, channelLabels[index], index, 179);
+            AddSoundRow(
+                page,
+                key,
+                channelLabels[index],
+                index,
+                179);
+            AddSoundRow(
+                expansion,
+                key,
+                channelLabels[index],
+                index,
+                179);
         }
 
         for (int index = 0; index < GameSettings.BasePersonalityCount; index++)
@@ -225,7 +296,13 @@ public partial class SettingsScreen : Control
             string personality = GameSettings.Personalities[index];
             string personalityId = index < 21 ? $"a{index:D2}" : $"s{index - 21:D2}";
             int y = 307 + index / 4 * 40;
-            AddSoundRow(page, personality.ToLowerInvariant(), personality, index % 4, y, personalityId);
+            AddSoundRow(
+                page,
+                personality.ToLowerInvariant(),
+                personality,
+                index % 4,
+                y,
+                personalityId);
         }
 
         for (int index = 0; index < GameSettings.ExpansionVoiceIds.Length; index++)
@@ -234,31 +311,84 @@ public partial class SettingsScreen : Control
             string id = GameSettings.ExpansionVoiceIds[index];
             string fileName = FormattableString.Invariant($"sp_16_02_{index + 1:D2}.tga");
             if (Assets.Instance.Texture($"jg2p05_{id}_01", fileName) is not { } art)
+            {
                 continue;
+            }
 
             // The native sprite includes the name, checkbox outline, and slider track.
             var origin = new Vector2(96 + index % 4 * 280, 288 + index / 4 * 40);
             AddSprite(expansion, new Rect2(origin, art.GetSize()), art);
-            AddSoundControls(expansion, personality.ToLowerInvariant(), personality,
-                origin + new Vector2(56, 0), origin + new Vector2(107, 19), id);
+            AddSoundControls(
+                expansion,
+                personality.ToLowerInvariant(),
+                personality,
+                origin + new Vector2(56, 0),
+                origin + new Vector2(107, 19),
+                id);
         }
 
-        AddPageButton(page, new Rect2(1040, 560, 152, 40), "sp_16_01_01.bmp", "sp_16_01_02.bmp", SoundExpansionPage);
-        AddPageButton(expansion, new Rect2(1040, 560, 152, 40), "sp_16_01_01.bmp", "sp_16_01_02.bmp", 1);
+        AddPageButton(
+            page,
+            new Rect2(
+                1040,
+                560,
+                152,
+                40),
+            "sp_16_01_01.bmp",
+            "sp_16_01_02.bmp",
+            SoundExpansionPage);
+        AddPageButton(
+            expansion,
+            new Rect2(
+                1040,
+                560,
+                152,
+                40),
+            "sp_16_01_01.bmp",
+            "sp_16_01_02.bmp",
+            1);
     }
 
-    private void AddSoundRow(Control page, string key, string label, int column, int y, string personalityId = "")
+    private void AddSoundRow(
+        Control page,
+        string key,
+        string label,
+        int column,
+        int y,
+        string personalityId = "")
     {
         int x = 148 + column * 280;
-        AddSoundControls(page, key, label, new Vector2(x, y - 16), new Vector2(x + 55, y), personalityId);
+        AddSoundControls(
+            page,
+            key,
+            label,
+            new Vector2(x, y - 16),
+            new Vector2(x + 55, y),
+            personalityId);
     }
 
-    private void AddSoundControls(Control page, string key, string label, Vector2 checkboxPosition,
-        Vector2 sliderStart, string personalityId)
+    private void AddSoundControls(
+        Control page,
+        string key,
+        string label,
+        Vector2 checkboxPosition,
+        Vector2 sliderStart,
+        string personalityId)
     {
-        AddCheckbox(page, "sound", key + "_enabled", label + " enabled", checkboxPosition);
-        var slider = AddSlider(page, "sound", key + "_volume", label + " volume",
-            sliderStart, 128, "sp_16_00_05.tga");
+        AddCheckbox(
+            page,
+            "sound",
+            key + "_enabled",
+            label + " enabled",
+            checkboxPosition);
+        var slider = AddSlider(
+            page,
+            "sound",
+            key + "_volume",
+            label + " volume",
+            sliderStart,
+            128,
+            "sp_16_00_05.tga");
         if (key is "effects" or "intimate_effects" || personalityId.Length > 0)
         {
             slider.DragStarted += () =>
@@ -270,7 +400,9 @@ public partial class SettingsScreen : Control
             slider.ValueChanged += _ =>
             {
                 if (!_previewDragging && !(_previewKey == key && _preview.Playing))
+                {
                     QueuePreview(key, personalityId);
+                }
             };
         }
     }
@@ -279,21 +411,63 @@ public partial class SettingsScreen : Control
     {
         Control first = _pages[3];
         AddCheckRows(first, "additional", AdditionalOneToggles);
-        AddSlider(first, "additional", "background_voice_volume", "NPC background voice volume",
-            new Vector2(451, 210), 128, "sp_16_00_05.tga");
-        AddNumber(first, "pc_speed", "PC movement speed", new Vector2(526, 447), decimalValue: true);
-        AddNumber(first, "npc_speed", "NPC movement speed", new Vector2(526, 511), decimalValue: true);
-        AddNumber(first, "global_speed", "Global speed", new Vector2(1090, 191), decimalValue: true);
-        AddNumber(first, "period_minutes", "Period length in minutes", new Vector2(1090, 255));
+        AddSlider(
+            first,
+            "additional",
+            "background_voice_volume",
+            "NPC background voice volume",
+            new Vector2(451, 210),
+            128,
+            "sp_16_00_05.tga");
+        AddNumber(
+            first,
+            "pc_speed",
+            "PC movement speed",
+            new Vector2(526, 447),
+            decimalValue: true);
+        AddNumber(
+            first,
+            "npc_speed",
+            "NPC movement speed",
+            new Vector2(526, 511),
+            decimalValue: true);
+        AddNumber(
+            first,
+            "global_speed",
+            "Global speed",
+            new Vector2(1090, 191),
+            decimalValue: true);
+        AddNumber(
+            first,
+            "period_minutes",
+            "Period length in minutes",
+            new Vector2(1090, 255));
         string[] pregnancyLabels = ["Normal", "Safe", "Risky"];
         for (int index = 0; index < pregnancyLabels.Length; index++)
         {
-            AddChoice(first, "pregnancy_chance", pregnancyLabels[index], index,
-                new Vector2(1005 + index * 56, 320), $"sp_16_00_{12 + index:D2}.bmp");
+            AddChoice(
+                first,
+                "pregnancy_chance",
+                pregnancyLabels[index],
+                index,
+                new Vector2(1005 + index * 56, 320),
+                $"sp_16_00_{12 + index:D2}.bmp");
         }
 
-        AddChoice(first, "force_condom", "On", true, new Vector2(1005, 385), "sp_16_00_15.bmp");
-        AddChoice(first, "force_condom", "Off", false, new Vector2(1061, 385), "sp_16_00_16.bmp");
+        AddChoice(
+            first,
+            "force_condom",
+            "On",
+            true,
+            new Vector2(1005, 385),
+            "sp_16_00_15.bmp");
+        AddChoice(
+            first,
+            "force_condom",
+            "Off",
+            false,
+            new Vector2(1061, 385),
+            "sp_16_00_16.bmp");
 
         int[] columnPositions = [400, 766, 1133];
         for (int column = 0; column < AdditionalTwoColumns.Length; column++)
@@ -301,7 +475,11 @@ public partial class SettingsScreen : Control
             for (int row = 0; row < AdditionalTwoColumns[column].Length; row++)
             {
                 string key = AdditionalTwoColumns[column][row];
-                AddCheckbox(_pages[4], "additional", key, key.Capitalize(),
+                AddCheckbox(
+                    _pages[4],
+                    "additional",
+                    key,
+                    key.Capitalize(),
                     new Vector2(columnPositions[column], 191 + row * 64));
             }
         }
@@ -322,19 +500,40 @@ public partial class SettingsScreen : Control
             string label = rate.Capitalize();
             bool leftColumn = index < 4;
             int rowY = leftColumn ? 319 + index * 64 : 191 + (index - 4) * 64;
-            AddCheckbox(third, "additional", rate + "_enabled", "Override " + label,
+            AddCheckbox(
+                third,
+                "additional",
+                rate + "_enabled",
+                "Override " + label,
                 new Vector2(leftColumn ? 400 : 964, rowY));
-            AddNumber(third, rate, label + " point ratio", new Vector2(leftColumn ? 526 : 1090, rowY));
+            AddNumber(
+                third,
+                rate,
+                label + " point ratio",
+                new Vector2(leftColumn ? 526 : 1090, rowY));
         }
 
         for (int index = 3; index < 6; index++)
         {
-            AddPageButton(_pages[index], new Rect2(1048, 91, 136, 32), "sp_16_03_01.tga",
-                "sp_16_03_02.tga", 3 + (index - 2) % 3);
+            AddPageButton(
+                _pages[index],
+                new Rect2(
+                    1048,
+                    91,
+                    136,
+                    32),
+                "sp_16_03_01.tga",
+                "sp_16_03_02.tga",
+                3 + (index - 2) % 3);
         }
     }
 
-    private void AddPageButton(Control page, Rect2 bounds, string normal, string hover, int destination)
+    private void AddPageButton(
+        Control page,
+        Rect2 bounds,
+        string normal,
+        string hover,
+        int destination)
     {
         var button = new TextureButton
         {
@@ -358,7 +557,15 @@ public partial class SettingsScreen : Control
         {
             int tabIndex = index;
             string label = tabLabels[index];
-            var tab = AddButton(this, "Tab" + label, label, new Rect2(704 + index * 144, 24, 136, 40));
+            var tab = AddButton(
+                this,
+                "Tab" + label,
+                label,
+                new Rect2(
+                    704 + index * 144,
+                    24,
+                    136,
+                    40));
             AddHighlight(tab, "sp_16_00_03.bmp");
             tab.Pressed += () => SelectTab(tabIndex);
         }
@@ -377,9 +584,22 @@ public partial class SettingsScreen : Control
 
     private Button AddFooterButton(string label, int x, string art)
     {
-        var button = AddButton(this, label, label, new Rect2(x, 664, 48, 48));
-        AddSprite(button, new Rect2(0, 0, 48, 48), art);
+        var button = AddButton(
+            this,
+            label,
+            label,
+            new Rect2(
+                x,
+                664,
+                48,
+                48));
+        AddSprite(button, new Rect2(
+            0,
+            0,
+            48,
+            48), art);
         AddHighlight(button, "sp_07_02_00.bmp");
+
         return button;
     }
 
@@ -397,15 +617,38 @@ public partial class SettingsScreen : Control
     private void AddCheckRows(Control page, string group, (string Key, string Label, int X, int Y)[] rows)
     {
         foreach (var (key, label, x, y) in rows)
-            AddCheckbox(page, group, key, label, new Vector2(x, y));
+        {
+            AddCheckbox(
+                page,
+                group,
+                key,
+                label,
+                new Vector2(x, y));
+        }
     }
 
-    private void AddCheckbox(Control page, string group, string key, string label, Vector2 position)
+    private void AddCheckbox(
+        Control page,
+        string group,
+        string key,
+        string label,
+        Vector2 position)
     {
-        var button = AddButton(page, key, label, new Rect2(position, new Vector2(32, 32)));
+        var button = AddButton(
+            page,
+            key,
+            label,
+            new Rect2(position, new Vector2(32, 32)));
         button.ToggleMode = true;
-        var mark = AddSprite(button, new Rect2(0, 0, 32, 32), "sp_16_00_04.tga");
-        Bind(group, key, () =>
+        var mark = AddSprite(button, new Rect2(
+            0,
+            0,
+            32,
+            32), "sp_16_00_04.tga");
+        Bind(
+            group,
+            key,
+            () =>
         {
             bool enabled = _settings.GetValue(group, key).AsBool();
             button.SetPressedNoSignal(enabled);
@@ -418,7 +661,14 @@ public partial class SettingsScreen : Control
         };
     }
 
-    private HSlider AddSlider(Control page, string group, string key, string label, Vector2 start, int length, string art)
+    private HSlider AddSlider(
+        Control page,
+        string group,
+        string key,
+        string label,
+        Vector2 start,
+        int length,
+        string art)
     {
         var slider = new HSlider
         {
@@ -429,18 +679,44 @@ public partial class SettingsScreen : Control
             Scrollable = false,
         };
         Texture2D grabber = _textures[art];
-        foreach (string icon in new[] { "grabber", "grabber_highlight", "grabber_disabled" })
+        foreach (string icon in new[]
+        {
+            "grabber",
+            "grabber_highlight",
+            "grabber_disabled"
+        })
+        {
             slider.AddThemeIconOverride(icon, grabber);
-        foreach (string style in new[] { "slider", "grabber_area", "grabber_area_highlight", "focus" })
+        }
+
+        foreach (string style in new[]
+        {
+            "slider",
+            "grabber_area",
+            "grabber_area_highlight",
+            "focus"
+        })
+        {
             slider.AddThemeStyleboxOverride(style, _emptyStyle);
+        }
+
         Vector2 grabberSize = grabber.GetSize();
         Place(page, slider, new Rect2(start - grabberSize / 2f, new Vector2(length, 0) + grabberSize));
-        Bind(group, key, () => slider.SetValueNoSignal(_settings.GetValue(group, key).AsDouble()));
+        Bind(
+            group,
+            key,
+            () => slider.SetValueNoSignal(_settings.GetValue(group, key).AsDouble()));
         slider.ValueChanged += value => _settings.SetValue(group, key, value);
+
         return slider;
     }
 
-    private void AddNumber(Control page, string key, string label, Vector2 position, bool decimalValue = false)
+    private void AddNumber(
+        Control page,
+        string key,
+        string label,
+        Vector2 position,
+        bool decimalValue = false)
     {
         var field = new LineEdit
         {
@@ -453,10 +729,15 @@ public partial class SettingsScreen : Control
         field.AddThemeConstantOverride("caret_width", 3);
         field.AddThemeColorOverride("font_color", Colors.White);
         field.AddThemeColorOverride("font_selected_color", Colors.White);
-        field.AddThemeColorOverride("selection_color", new Color(1, 1, 1, 0.18f));
+        field.AddThemeColorOverride("selection_color", new Color(
+            1,
+            1,
+            1,
+            0.18f));
         field.AddThemeStyleboxOverride("normal", _numberStyle);
         field.AddThemeStyleboxOverride("focus", _emptyStyle);
         Place(page, field, new Rect2(position, new Vector2(75, 30)));
+
         void Refresh()
         {
             Variant value = _settings.GetValue("additional", key);
@@ -470,21 +751,50 @@ public partial class SettingsScreen : Control
         field.FocusExited += () =>
         {
             string text = field.Text.StripEdges();
-            if (decimalValue && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double number))
+            if (decimalValue && double.TryParse(
+                text,
+                NumberStyles.Float,
+                CultureInfo.InvariantCulture,
+                out double number))
+            {
                 _settings.SetValue("additional", key, number);
-            else if (!decimalValue && int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int integer))
+            }
+            else if (!decimalValue && int.TryParse(
+                text,
+                NumberStyles.Integer,
+                CultureInfo.InvariantCulture,
+                out int integer))
+            {
                 _settings.SetValue("additional", key, integer);
+            }
+
             Refresh();
         };
         field.TextSubmitted += _ => field.ReleaseFocus();
     }
 
-    private void AddChoice(Control page, string key, string label, Variant value, Vector2 position, string art)
+    private void AddChoice(
+        Control page,
+        string key,
+        string label,
+        Variant value,
+        Vector2 position,
+        string art)
     {
-        var button = AddButton(page, key + label, key.Capitalize() + " " + label,
+        var button = AddButton(
+            page,
+            key + label,
+            key.Capitalize() + " " + label,
             new Rect2(position, new Vector2(54, 32)));
-        var selected = AddSprite(button, new Rect2(0, 0, 54, 32), art);
-        Bind("additional", key, () => selected.Visible = _settings.GetValue("additional", key).Equals(value));
+        var selected = AddSprite(button, new Rect2(
+            0,
+            0,
+            54,
+            32), art);
+        Bind(
+            "additional",
+            key,
+            () => selected.Visible = _settings.GetValue("additional", key).Equals(value));
         button.Pressed += () =>
         {
             _settings.SetValue("additional", key, value);
@@ -494,7 +804,12 @@ public partial class SettingsScreen : Control
 
     private void SelectTab(int index)
     {
-        Navigate(index switch { 3 => _additionalPage, 1 => _soundPage, _ => index });
+        Navigate(index switch
+        {
+            3 => _additionalPage,
+            1 => _soundPage,
+            _ => index
+        });
     }
 
     private void Navigate(int index)
@@ -509,13 +824,21 @@ public partial class SettingsScreen : Control
     private void ShowPage(int index)
     {
         if (PageGroups[_pageIndex] == "sound" && index != _pageIndex)
+        {
             StopPreview();
+        }
+
         _pages[_pageIndex].Hide();
         _pageIndex = index;
         if (PageGroups[index] == "additional")
+        {
             _additionalPage = index;
+        }
         else if (PageGroups[index] == "sound")
+        {
             _soundPage = index;
+        }
+
         _pages[index].Show();
         _reset.Visible = index != 2;
     }
@@ -549,28 +872,48 @@ public partial class SettingsScreen : Control
     {
         _previewPending = false;
         if (PageGroups[_pageIndex] != "sound" || !IsVisibleInTree())
+        {
             return;
+        }
 
         var assets = Assets.Instance;
         AudioStream? next;
         if (personalityId.Length > 0)
         {
             var candidates = new List<AudioStream>();
-            foreach (string suffix in new[] { "", "_k0_000_14_00", "_k0_001_00_00" })
+            foreach (string suffix in new[]
+            {
+                "",
+                "_k0_000_14_00",
+                "_k0_001_00_00"
+            })
             {
                 if (assets.Voice(personalityId, suffix) is { } voice)
+                {
                     candidates.Add(voice);
+                }
             }
             if (candidates.Count == 0)
+            {
                 return;
+            }
+
             if (candidates.Count > 1 && _preview.Stream is { } stream)
+            {
                 candidates.Remove(stream);
+            }
+
             next = candidates[GD.RandRange(0, candidates.Count - 1)];
         }
         else
+        {
             next = assets.Sound(key == "intimate_effects" ? "hse_01_00.wav" : "dse_00_01.wav");
+        }
+
         if (next is null)
+        {
             return;
+        }
 
         _preview.Stop();
         _preview.Stream = next;
@@ -582,12 +925,17 @@ public partial class SettingsScreen : Control
     private void UpdatePreviewVolume()
     {
         if (_previewKey is "effects" or "intimate_effects")
+        {
             _preview.VolumeDb = _settings.ChannelVolumeDb(_previewKey);
+        }
         else if (_previewKey.Length > 0)
         {
             float gain = _settings.GetValue("sound", _previewKey + "_volume").AsSingle() / 100f;
             if (!_settings.GetValue("sound", _previewKey + "_enabled").AsBool())
+            {
                 gain = 0f;
+            }
+
             _preview.VolumeDb = _settings.ChannelVolumeDb("voice", gain);
         }
     }
@@ -616,23 +964,48 @@ public partial class SettingsScreen : Control
         if (_bindings.TryGetValue((group, key), out var updates))
         {
             foreach (Action update in updates)
+            {
                 update();
+            }
         }
         if (group == "sound")
+        {
             UpdatePreviewVolume();
+        }
     }
 
-    private Button AddButton(Control parent, string id, string label, Rect2 bounds)
+    private Button AddButton(
+        Control parent,
+        string id,
+        string label,
+        Rect2 bounds)
     {
-        var button = new Button { Name = id, AccessibilityName = label };
-        foreach (string style in new[] { "normal", "pressed", "disabled", "hover", "focus" })
+        var button = new Button
+        {
+            Name = id,
+            AccessibilityName = label
+        };
+        foreach (string style in new[]
+        {
+            "normal",
+            "pressed",
+            "disabled",
+            "hover",
+            "focus"
+        })
+        {
             button.AddThemeStyleboxOverride(style, _emptyStyle);
+        }
+
         Place(parent, button, bounds);
+
         return button;
     }
 
-    private TextureRect AddSprite(Control parent, Rect2 bounds, string fileName) =>
-        AddSprite(parent, bounds, _textures[fileName]);
+    private TextureRect AddSprite(Control parent, Rect2 bounds, string fileName)
+    {
+        return AddSprite(parent, bounds, _textures[fileName]);
+    }
 
     private static TextureRect AddSprite(Control parent, Rect2 bounds, Texture2D texture)
     {
@@ -643,6 +1016,7 @@ public partial class SettingsScreen : Control
             MouseFilter = MouseFilterEnum.Ignore,
         };
         Place(parent, sprite, bounds);
+
         return sprite;
     }
 
@@ -655,16 +1029,34 @@ public partial class SettingsScreen : Control
 
     private void ShowMissingArt()
     {
-        var backdrop = new ColorRect { Color = new Color(0.04f, 0.07f, 0.14f) };
-        Place(this, backdrop, new Rect2(0, 0, 1280, 720));
+        var backdrop = new ColorRect
+        {
+            Color = new Color(0.04f, 0.07f, 0.14f)
+        };
+        Place(this, backdrop, new Rect2(
+            0,
+            0,
+            1280,
+            720));
         var message = new Label
         {
             Text = "Settings artwork is missing from the AA2 data folder beside the executable.",
             HorizontalAlignment = HorizontalAlignment.Center,
         };
-        Place(this, message, new Rect2(0, 315, 1280, 40));
-        var back = new Button { Text = "Back" };
-        Place(this, back, new Rect2(580, 365, 120, 40));
+        Place(this, message, new Rect2(
+            0,
+            315,
+            1280,
+            40));
+        var back = new Button
+        {
+            Text = "Back"
+        };
+        Place(this, back, new Rect2(
+            580,
+            365,
+            120,
+            40));
         back.Pressed += () => CloseSettings();
         back.GrabFocus();
     }

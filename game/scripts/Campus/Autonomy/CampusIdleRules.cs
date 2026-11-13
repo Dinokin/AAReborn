@@ -8,6 +8,7 @@ internal static class CampusIdleRules
         int duration = fallen ? 11000 + draw() % 4001 : 3000 + draw() % 3001;
         int? turn = !fallen && allowTurn ? draw() % 8 : null;
         int secondary = 3000 + draw() % 2001;
+
         return new(duration, secondary, turn);
     }
 }

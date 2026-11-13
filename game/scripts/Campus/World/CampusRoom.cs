@@ -1,4 +1,4 @@
-//Confirmed public room IDs from the original2DMap table. Other room IDs remain integers.
+// Confirmed public room IDs from the original 2DMap table. Other room IDs remain integers.
 internal enum CampusRoom
 {
     MaleLockerRoom = 4,

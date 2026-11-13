@@ -17,27 +17,39 @@ internal sealed class PpAssetIndex
 
     private readonly record struct Member(long Offset, uint Size);
 
-    private sealed record Archive(long Length, DateTime Modified, bool IsRetail, Dictionary<string, Member> Members);
+    private sealed record Archive(
+        long Length,
+        DateTime Modified,
+        bool IsRetail,
+        Dictionary<string, Member> Members);
 
     public PpAssetIndex(string installationRoot)
     {
         dataDirectory = Path.Combine(installationRoot, "data");
     }
 
-    internal IEnumerable<string> Packs(string prefix) =>
-        Directory.EnumerateFiles(dataDirectory, "*.pp")
-            .Select(path => Path.GetFileNameWithoutExtension(path))
-            .Where(name => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+    internal IEnumerable<string> Packs(string prefix)
+    {
+        return Directory.EnumerateFiles(dataDirectory, "*.pp")
+            .Select(
+                path => Path.GetFileNameWithoutExtension(path))
+            .Where(
+                name => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             .Order(StringComparer.Ordinal);
+    }
 
     public byte[]? Read(string pack, string member)
     {
         if (string.IsNullOrWhiteSpace(pack) || pack.IndexOfAny(['/', '\\', ':']) >= 0 ||
             pack.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        {
             return null;
+        }
 
         if (!pack.EndsWith(".pp", StringComparison.OrdinalIgnoreCase))
+        {
             pack += ".pp";
+        }
 
         try
         {
@@ -52,6 +64,7 @@ internal sealed class PpAssetIndex
                     if (archive is null)
                     {
                         archives.Remove(pack);
+
                         return null;
                     }
 
@@ -60,15 +73,21 @@ internal sealed class PpAssetIndex
             }
 
             if (!archive.Members.TryGetValue(member, out var entry) || entry.Size > Array.MaxLength)
+            {
                 return null;
+            }
 
             stream.Position = entry.Offset;
             var bytes = new byte[(int)entry.Size];
             stream.ReadExactly(bytes);
             if (archive.IsRetail)
+            {
                 DecodeRetailPayload(bytes);
+            }
             else
+            {
                 DecodeSb3(bytes);
+            }
 
             return bytes;
         }
@@ -85,13 +104,20 @@ internal sealed class PpAssetIndex
     private static Archive? ReadDirectory(FileStream stream, DateTime modified)
     {
         if (stream.Length < Sb3HeaderPrefixSize)
+        {
             return null;
+        }
 
         Span<byte> prefix = stackalloc byte[Sb3HeaderPrefixSize];
         stream.ReadExactly(prefix);
         bool isRetail = prefix.SequenceEqual("[PPVER]\0"u8);
         var members = isRetail ? ReadRetailDirectory(stream) : ReadSb3Directory(stream, prefix);
-        return members is null ? null : new Archive(stream.Length, modified, isRetail, members);
+
+        return members is null ? null : new Archive(
+            stream.Length,
+            modified,
+            isRetail,
+            members);
     }
 
     private static Dictionary<string, Member>? ReadSb3Directory(FileStream stream, ReadOnlySpan<byte> prefix)
@@ -102,7 +128,9 @@ internal sealed class PpAssetIndex
         long payloadOffset = sizeTable + (long)count * sizeof(uint);
         long length = stream.Length;
         if (count <= 0 || payloadOffset > length || declaredSize != length - payloadOffset)
+        {
             return null;
+        }
 
         var members = new Dictionary<string, Member>(StringComparer.OrdinalIgnoreCase);
         Span<byte> name = stackalloc byte[Sb3NameSize];
@@ -113,7 +141,9 @@ internal sealed class PpAssetIndex
             stream.ReadExactly(sizeBytes);
             uint size = BinaryPrimitives.ReadUInt32LittleEndian(sizeBytes);
             if (size > length - payloadOffset)
+            {
                 return null;
+            }
 
             stream.Position = Sb3HeaderPrefixSize + (long)i * Sb3NameSize;
             stream.ReadExactly(name);
@@ -129,7 +159,9 @@ internal sealed class PpAssetIndex
     {
         long length = stream.Length;
         if (length < RetailDirectoryOffset + sizeof(uint))
+        {
             return null;
+        }
 
         // The flag, count, directory and footer each start a separate header cipher stream.
         stream.Position = RetailFlagOffset;
@@ -142,13 +174,17 @@ internal sealed class PpAssetIndex
         int count = BinaryPrimitives.ReadInt32LittleEndian(field);
         long headerSize = RetailDirectoryOffset + (long)count * RetailEntrySize + sizeof(uint);
         if (flag[0] != 1 || count <= 0 || headerSize > length)
+        {
             return null;
+        }
 
         stream.Position = headerSize - sizeof(uint);
         stream.ReadExactly(field);
         DecodeRetailHeader(field, 0);
         if (BinaryPrimitives.ReadUInt32LittleEndian(field) != headerSize)
+        {
             return null;
+        }
 
         stream.Position = RetailDirectoryOffset;
         var members = new Dictionary<string, Member>(StringComparer.OrdinalIgnoreCase);
@@ -160,7 +196,9 @@ internal sealed class PpAssetIndex
             uint size = BinaryPrimitives.ReadUInt32LittleEndian(record[RetailNameSize..]);
             uint offset = BinaryPrimitives.ReadUInt32LittleEndian(record[(RetailNameSize + sizeof(uint))..]);
             if (offset < headerSize || offset > length || size > length - offset)
+            {
                 return null;
+            }
 
             members.TryAdd(ReadName(record[..RetailNameSize]), new Member(offset, size));
         }
@@ -171,13 +209,16 @@ internal sealed class PpAssetIndex
     private static string ReadName(ReadOnlySpan<byte> bytes)
     {
         int end = bytes.IndexOf((byte)0);
+
         return ShiftJis.GetString(end < 0 ? bytes : bytes[..end]);
     }
 
     private static void DecodeSb3(Span<byte> bytes)
     {
         for (int i = 0; i < bytes.Length; i++)
+        {
             bytes[i] = unchecked((byte)-bytes[i]);
+        }
     }
 
     private static void DecodeRetailHeader(Span<byte> bytes, long position)
@@ -205,6 +246,8 @@ internal sealed class PpAssetIndex
         ];
         int encodedLength = bytes.Length - bytes.Length % sizeof(uint);
         for (int i = 0; i < encodedLength; i++)
+        {
             bytes[i] ^= key[i % key.Length];
+        }
     }
 }

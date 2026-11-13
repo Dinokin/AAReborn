@@ -20,29 +20,47 @@ public partial class EncounterScreen
     {
         var bytes = Assets.Instance.ReadMember("jg2p09_00_00", "H_Voice.lst");
         if (bytes is null)
+        {
             return;
+        }
+
         _encounterVoices = new(bytes);
         if (Assets.Instance.ReadMember("jg2p09_00_00", "H_TasteHitVoice.lst") is { } linked)
+        {
             _preferenceVoices = new(linked);
+        }
+
         Add(initiator, true);
         Add(recipient, false);
         if (IsNodeReady())
+        {
             Start();
+        }
         else
+        {
             Ready += Start;
+        }
 
         void Start()
         {
             foreach (var speaker in _encounterSpeakers)
+            {
                 PlayEncounterVoice(speaker, 0, force: true);
+            }
         }
 
         void Add(RosterMember member, bool first)
         {
             // 483160 dispatches these voice requests only for the female actor rig.
             if (member.Gender != 1 || CampusLowTalk.VoiceCode(member.Personality) is null)
+            {
                 return;
-            var player = new AudioStreamPlayer { Name = first ? "InitiatorVoice" : "RecipientVoice" };
+            }
+
+            var player = new AudioStreamPlayer
+            {
+                Name = first ? "InitiatorVoice" : "RecipientVoice"
+            };
             AddChild(player);
             _encounterSpeakers.Add(new(member, first, player));
         }
@@ -59,7 +77,10 @@ public partial class EncounterScreen
                 continue;
             }
             if (_finishing)
+            {
                 continue;
+            }
+
             if (!speaker.Player.Playing && speaker.Queued.TryDequeue(out var queued))
             {
                 PlayEncounterEntry(speaker, queued);
@@ -77,10 +98,14 @@ public partial class EncounterScreen
                 bool linked = preferred && _speed > 1 && _speed <= 2.5f && speaker.Current?.Kind != 12 &&
                     PlayEncounterPreference(speaker);
                 if (!linked)
+                {
                     PlayEncounterVoice(speaker, 4, force: changedSpeed);
+                }
             }
             if (!speaker.Player.Playing)
+            {
                 PlayEncounterVoice(speaker, 0);
+            }
         }
     }
 
@@ -89,19 +114,27 @@ public partial class EncounterScreen
         if (current.Category >= 5)
         {
             EncounterAudioPhaseChanged(0);
+
             return;
         }
         int oldContact = previous?.Category is 3 ? 1 : previous?.Category is 4 ? 2 : 0;
         int newContact = current.Category is 3 ? 1 : current.Category is 4 ? 2 : 0;
         if (newContact != 0 && oldContact != newContact)
+        {
             foreach (var speaker in _encounterSpeakers)
+            {
                 PlayEncounterVoice(speaker, 3, force: true);
+            }
+        }
     }
 
     private void EncounterAudioPhaseChanged(int phase)
     {
         if (_style is not { } style)
+        {
             return;
+        }
+
         string roles = style.Fields[2];
         bool both = roles.Contains('両');
         bool hasResultRole = both || roles.Contains('責') || roles.Contains('受');
@@ -119,7 +152,9 @@ public partial class EncounterScreen
                 _ => -1,
             };
             if (kind >= 0)
+            {
                 PlayEncounterVoice(speaker, kind, force: true);
+            }
         }
     }
 
@@ -135,12 +170,23 @@ public partial class EncounterScreen
     private bool PlayEncounterVoice(EncounterSpeaker speaker, int kind, bool force = false)
     {
         if (_encounterVoices is null || CampusLowTalk.VoiceCode(speaker.Member.Personality) is not { } voice)
+        {
             return false;
+        }
+
         var state = EncounterVoiceContext(speaker);
-        var entry = _encounterVoices.Select(kind, state, speaker.Played, speaker.Current?.Stem, () => Random.Shared.Next());
+        var entry = _encounterVoices.Select(
+            kind,
+            state,
+            speaker.Played,
+            speaker.Current?.Stem,
+            () => Random.Shared.Next());
         if (entry is null || !force && speaker.Player.Playing && speaker.Current is { } current &&
             (entry.Priority < current.Priority || entry.Priority == current.Priority && !entry.EqualPriorityInterrupt))
+        {
             return false;
+        }
+
         return PlayEncounterEntry(speaker, entry);
     }
 
@@ -148,7 +194,10 @@ public partial class EncounterScreen
     {
         if (CampusLowTalk.VoiceCode(speaker.Member.Personality) is not { } voice ||
             Assets.Instance.Voice(voice, "_" + entry.Stem) is not { } stream)
+        {
             return false;
+        }
+
         speaker.Current = entry;
         speaker.Played.Add(entry.Stem);
         speaker.Player.Stream = stream;
@@ -156,6 +205,7 @@ public partial class EncounterScreen
             ? CharacterVoice.PitchScale(card.AsSpan(RosterCard.PreviewLength(card))) : 1;
         ApplyEncounterVoiceVolume(speaker);
         speaker.Player.Play();
+
         return true;
     }
 
@@ -163,21 +213,40 @@ public partial class EncounterScreen
     {
         if (_preferenceVoices is null || _encounterVoices is null || _style is not { } style ||
             speaker.Player.Playing && speaker.Current is { Priority: >= 4 })
+        {
             return false;
+        }
+
         bool primary = speaker.Initiator == _motion.InitiatorIsPrimary;
         var self = speaker.Initiator ? Session.Initiator : Session.Recipient;
         var context = new EncounterPreferenceVoices.Context(
             EncounterVoiceTable.Parts(style.Fields[primary ? 3 : 4]),
-            EncounterVoiceTable.Parts(style.Fields[primary ? 4 : 3]), Session.CompatibilityBand, false,
-            self.FirstExperience, Session.PairMode == 1);
-        if (_preferenceVoices.Select(context, () => Random.Shared.Next()) is not { } pair ||
+            EncounterVoiceTable.Parts(style.Fields[primary ? 4 : 3]),
+            Session.CompatibilityBand,
+            false,
+            self.FirstExperience,
+            Session.PairMode == 1);
+        if (_preferenceVoices.Select(
+            context,
+            () => Random.Shared.Next()) is not { } pair ||
             !PlayEncounterEntry(speaker, pair.First.Voice))
+        {
             return false;
-        var interlude = _encounterVoices.Select(13, EncounterVoiceContext(speaker), speaker.Played,
-            speaker.Current?.Stem, () => Random.Shared.Next());
+        }
+
+        var interlude = _encounterVoices.Select(
+            13,
+            EncounterVoiceContext(speaker),
+            speaker.Played,
+            speaker.Current?.Stem,
+            () => Random.Shared.Next());
         if (interlude is not null)
+        {
             speaker.Queued.Enqueue(interlude);
+        }
+
         speaker.Queued.Enqueue(pair.Second.Voice);
+
         return true;
     }
 
@@ -207,9 +276,16 @@ public partial class EncounterScreen
         // constrained rows are skipped instead of guessing their dialogue.
         bool? preference = _style is { } currentStyle && Session.CurrentPreferenceMatches(currentStyle) is var matches
             ? (speaker.Initiator ? matches.Initiator : matches.Recipient) > 0 : null;
-        return new(_style is { } current ? EncounterVoiceTable.Parts(current.Fields[primary ? 3 : 4]) : 0,
-            EncounterVoiceTable.SpeedClass(_speed), _style?.Fields[12] != "0" && _style is not null,
-            null, preference, false, null, conditions);
+
+        return new(
+            _style is { } current ? EncounterVoiceTable.Parts(current.Fields[primary ? 3 : 4]) : 0,
+            EncounterVoiceTable.SpeedClass(_speed),
+            _style?.Fields[12] != "0" && _style is not null,
+            null,
+            preference,
+            false,
+            null,
+            conditions);
     }
 
     private static void ApplyEncounterVoiceVolume(EncounterSpeaker speaker)

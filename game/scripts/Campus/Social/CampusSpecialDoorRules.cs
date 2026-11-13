@@ -5,47 +5,177 @@ internal static class CampusSpecialDoorRules
 
     internal sealed record State
     {
-        internal int Love { get; init; } = 2;
-        internal int Like { get; init; } = 2;
-        internal int Desire { get; init; } = 2;
-        internal int Hate { get; init; } = 2;
-        internal int LoveCount { get; init; }
-        internal int Mood { get; init; }
-        internal int WorldMode { get; init; } = 6;
-        internal int Refusals { get; init; }
-        internal int Attempts { get; init; }
-        internal bool ManualPlayer { get; init; }
-        internal bool Grievance { get; init; }
-        internal int InitiatorSociability { get; init; }
-        internal int Virtue { get; init; }
-        internal bool WasForcedByInitiator { get; init; }
-        internal bool DominantDesire { get; init; }
-        internal bool DominantHate { get; init; }
-        internal bool Lover { get; init; }
-        internal bool ExperiencedPair { get; init; }
-        internal int DaysLovers { get; init; }
-        internal bool HighestLove { get; init; }
-        internal bool KissedInitiator { get; init; }
-        internal bool InitiatorTouchedRecipient { get; init; }
-        internal bool InitiatorHasRecentRejection { get; init; }
-        internal byte? ReceivedAgreement { get; init; }
-        internal byte? SentAgreement { get; init; }
-        internal bool RecipientTeacher { get; init; }
-        internal bool InitiatorTeacher { get; init; }
-        internal bool InitiatorManualPlayer { get; init; }
-        internal int Occupants { get; init; } = 2;
-        internal int Room { get; init; }
-        internal int Compatibility { get; init; }
-        internal bool Fertile { get; init; }
-        internal bool BusyPeriod { get; init; }
-        internal bool Morning { get; init; }
-        internal bool Serious { get; init; }
-        internal bool ScheduleTrait18 { get; init; }
-        internal bool RecipientHasOtherLover { get; init; }
-        internal bool InitiatorHasOtherLover { get; init; }
-        internal bool SingleMinded { get; init; }
-        internal int Orientation { get; init; } = 2;
-        internal bool SameGender { get; init; }
+        internal int Love
+        {
+            get;
+            init;
+        } = 2;
+        internal int Like
+        {
+            get;
+            init;
+        } = 2;
+        internal int Desire
+        {
+            get;
+            init;
+        } = 2;
+        internal int Hate
+        {
+            get;
+            init;
+        } = 2;
+        internal int LoveCount
+        {
+            get; init;
+        }
+        internal int Mood
+        {
+            get; init;
+        }
+        internal int WorldMode
+        {
+            get;
+            init;
+        } = 6;
+        internal int Refusals
+        {
+            get; init;
+        }
+        internal int Attempts
+        {
+            get; init;
+        }
+        internal bool ManualPlayer
+        {
+            get; init;
+        }
+        internal bool Grievance
+        {
+            get; init;
+        }
+        internal int InitiatorSociability
+        {
+            get; init;
+        }
+        internal int Virtue
+        {
+            get; init;
+        }
+        internal bool WasForcedByInitiator
+        {
+            get; init;
+        }
+        internal bool DominantDesire
+        {
+            get; init;
+        }
+        internal bool DominantHate
+        {
+            get; init;
+        }
+        internal bool Lover
+        {
+            get; init;
+        }
+        internal bool ExperiencedPair
+        {
+            get; init;
+        }
+        internal int DaysLovers
+        {
+            get; init;
+        }
+        internal bool HighestLove
+        {
+            get; init;
+        }
+        internal bool KissedInitiator
+        {
+            get; init;
+        }
+        internal bool InitiatorTouchedRecipient
+        {
+            get; init;
+        }
+        internal bool InitiatorHasRecentRejection
+        {
+            get; init;
+        }
+        internal byte? ReceivedAgreement
+        {
+            get; init;
+        }
+        internal byte? SentAgreement
+        {
+            get; init;
+        }
+        internal bool RecipientTeacher
+        {
+            get; init;
+        }
+        internal bool InitiatorTeacher
+        {
+            get; init;
+        }
+        internal bool InitiatorManualPlayer
+        {
+            get; init;
+        }
+        internal int Occupants
+        {
+            get;
+            init;
+        } = 2;
+        internal int Room
+        {
+            get; init;
+        }
+        internal int Compatibility
+        {
+            get; init;
+        }
+        internal bool Fertile
+        {
+            get; init;
+        }
+        internal bool BusyPeriod
+        {
+            get; init;
+        }
+        internal bool Morning
+        {
+            get; init;
+        }
+        internal bool Serious
+        {
+            get; init;
+        }
+        internal bool ScheduleTrait18
+        {
+            get; init;
+        }
+        internal bool RecipientHasOtherLover
+        {
+            get; init;
+        }
+        internal bool InitiatorHasOtherLover
+        {
+            get; init;
+        }
+        internal bool SingleMinded
+        {
+            get; init;
+        }
+        internal int Orientation
+        {
+            get;
+            init;
+        } = 2;
+        internal bool SameGender
+        {
+            get; init;
+        }
     }
 
     // 587680 loads 00_10 at +CC. 58CA60 uses its single column for action 102,
@@ -53,7 +183,10 @@ internal static class CampusSpecialDoorRules
     internal static int Score(IReadOnlyList<float> factors, State state)
     {
         if (factors.Count != 76)
+        {
             throw new ArgumentException("Special-door response table must have 76 rows.", nameof(factors));
+        }
+
         int baseRow = state.Love == 0 ? 0 : state.Like == 0 ? 1 : state.Love == 1 || state.Like == 1 ? 2 :
             state.Desire != 2 ? 3 : state.Hate != 2 ? 4 : 5;
         float score = (int)factors[baseRow] * factors[WorldRows[Math.Clamp(state.WorldMode, 0, 7)]];
@@ -62,7 +195,10 @@ internal static class CampusSpecialDoorRules
         Apply(26, state.ManualPlayer && state.Attempts >= 3);
         Apply(27, state.Grievance);
         if ((uint)state.InitiatorSociability <= 4)
+        {
             score *= factors[28 + state.InitiatorSociability];
+        }
+
         Apply(33, state.LoveCount == 0);
         Apply(34, state.Love == 2);
         Apply(35, state.Love != 0 && state.WasForcedByInitiator);
@@ -102,9 +238,15 @@ internal static class CampusSpecialDoorRules
 
         Apply(47, state.InitiatorHasRecentRejection);
         if (state.ReceivedAgreement is { } received)
+        {
             score *= factors[received == 0 ? 48 : 49];
+        }
+
         if (state.SentAgreement is { } sent)
+        {
             score *= factors[sent == 0 ? 50 : 51];
+        }
+
         Apply(57, state.RecipientTeacher && virtue > 1);
         Apply(58, state.Occupants >= 3 && virtue > 2);
         Apply(59, virtue == 4 && state.Room is 0 or 1 or 2 or 3 or 22 or 24 or 25 or 27 or 28 or 29 or 30 or 36 or 37 or 39);
@@ -128,12 +270,15 @@ internal static class CampusSpecialDoorRules
             (state.Orientation == 4 || state.SameGender));
         Apply(74, state.Orientation == 1 && state.SameGender);
         Apply(75, state.Orientation == 3 && !state.SameGender);
+
         return score is >= 0.01f and <= 1 ? 1 : (int)MathF.Round(score, MidpointRounding.AwayFromZero);
 
         void Apply(int row, bool condition)
         {
             if (condition)
+            {
                 score *= factors[row];
+            }
         }
     }
 
@@ -141,6 +286,7 @@ internal static class CampusSpecialDoorRules
     internal static bool Accept(int score, Func<int> draw)
     {
         int roll = draw() % 101;
+
         return score > 0 && (score >= 100 || roll <= score);
     }
 }

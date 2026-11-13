@@ -68,12 +68,37 @@ public partial class CampusHud : ClassMenuScreen
         });
 
         // These slots and their original hit bounds are defined by AA2Play 0x561480.
-        _commands = AddButton("Commands", "Commands", "sp_03_00_00.tga", 8, ToggleCommands);
-        _map = AddButton("Map", "Map", "sp_03_00_01.tga", 64, () => MapRequested?.Invoke());
-        _roster = AddButton("Roster", "Roster", "sp_03_00_02.tga", 120, () => RosterRequested?.Invoke());
-        _advance = AddButton("AdvancePeriod", "Go to class", "sp_03_00_03.tga", 664, () => AdvanceRequested?.Invoke());
+        _commands = AddButton(
+            "Commands",
+            "Commands",
+            "sp_03_00_00.tga",
+            8,
+            ToggleCommands);
+        _map = AddButton(
+            "Map",
+            "Map",
+            "sp_03_00_01.tga",
+            64,
+            () => MapRequested?.Invoke());
+        _roster = AddButton(
+            "Roster",
+            "Roster",
+            "sp_03_00_02.tga",
+            120,
+            () => RosterRequested?.Invoke());
+        _advance = AddButton(
+            "AdvancePeriod",
+            "Go to class",
+            "sp_03_00_03.tga",
+            664,
+            () => AdvanceRequested?.Invoke());
 
-        _commandList = new Control { Name = "CommandList", MouseFilter = MouseFilterEnum.Ignore, Visible = false };
+        _commandList = new Control
+        {
+            Name = "CommandList",
+            MouseFilter = MouseFilterEnum.Ignore,
+            Visible = false
+        };
         AddChild(_commandList);
         for (int index = 0; index < CommandLabels.Length; index++)
         {
@@ -96,13 +121,21 @@ public partial class CampusHud : ClassMenuScreen
             choice.Pressed += () =>
             {
                 if (!choice.IsVisibleInTree() || choice.Disabled)
+                {
                     return;
+                }
+
                 _commandList.Hide();
                 CommandSelected?.Invoke(command);
             };
         }
 
-        _notice = new Label { Name = "Notice", Position = new Vector2(8, 40), MouseFilter = MouseFilterEnum.Ignore };
+        _notice = new Label
+        {
+            Name = "Notice",
+            Position = new Vector2(8, 40),
+            MouseFilter = MouseFilterEnum.Ignore
+        };
         _notice.AddThemeColorOverride("font_outline_color", new Color(0.06f, 0.10f, 0.22f));
         _notice.AddThemeConstantOverride("outline_size", 5);
         AddChild(_notice);
@@ -112,7 +145,10 @@ public partial class CampusHud : ClassMenuScreen
     {
         bool freeTime = CampusSchedule.IsFreeTime(period);
         if (!interactive || _period != period)
+        {
             _commandList.Hide();
+        }
+
         _period = period;
         _commands.Visible = _map.Visible = _roster.Visible = _advance.Visible = freeTime;
 
@@ -135,26 +171,38 @@ public partial class CampusHud : ClassMenuScreen
         SetEnabled(_advance, canAdvance ?? interactive);
     }
 
-    internal void ShowNotice(string notice) => _notice.Text = notice;
+    internal void ShowNotice(string notice)
+    {
+        _notice.Text = notice;
+    }
 
-    internal void SetTarget(string name) => _targetName.Text = name;
+    internal void SetTarget(string name)
+    {
+        _targetName.Text = name;
+    }
 
     internal void RestoreMapFocus()
     {
         if (_map.Visible && !_map.Disabled)
+        {
             _map.GrabFocus();
+        }
     }
 
     internal void RestoreRosterFocus()
     {
         if (_roster.IsVisibleInTree() && !_roster.Disabled)
+        {
             _roster.GrabFocus();
+        }
     }
 
     public override void _Input(InputEvent input)
     {
         if (_commandList is not { Visible: true } || !IsVisibleInTree())
+        {
             return;
+        }
 
         if (input.IsActionPressed("ui_cancel"))
         {
@@ -165,8 +213,11 @@ public partial class CampusHud : ClassMenuScreen
         {
             var pointer = GetGlobalMousePosition();
             if (!_commands.GetGlobalRect().HasPoint(pointer) &&
-                !_commandChoices.Any(choice => choice.Visible && choice.GetGlobalRect().HasPoint(pointer)))
+                !_commandChoices.Any(
+                    choice => choice.Visible && choice.GetGlobalRect().HasPoint(pointer)))
+            {
                 _commandList.Hide();
+            }
         }
     }
 
@@ -187,7 +238,10 @@ public partial class CampusHud : ClassMenuScreen
                     _ => true,
                 };
                 if (!choice.Visible)
+                {
                     continue;
+                }
+
                 choice.Position = new Vector2(1080, y);
                 y += 32;
             }
@@ -195,7 +249,12 @@ public partial class CampusHud : ClassMenuScreen
         CommandsRequested?.Invoke();
     }
 
-    private TextureButton AddButton(string name, string label, string file, int y, Action pressed)
+    private TextureButton AddButton(
+        string name,
+        string label,
+        string file,
+        int y,
+        Action pressed)
     {
         var button = new TextureButton
         {
@@ -212,8 +271,11 @@ public partial class CampusHud : ClassMenuScreen
         button.Pressed += () =>
         {
             if (button.IsVisibleInTree() && !button.Disabled)
+            {
                 pressed();
+            }
         };
+
         return button;
     }
 

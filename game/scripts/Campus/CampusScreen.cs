@@ -1,6 +1,9 @@
 using Godot;
 
-internal enum CampusCue { Open, Confirm, Back }
+internal enum CampusCue
+{
+    Open, Confirm, Back
+}
 
 public partial class CampusScreen : Control
 {
@@ -18,7 +21,10 @@ public partial class CampusScreen : Control
     private CampusConversation? _conversation;
     private RosterScreen? _groupSubject;
     private readonly Dictionary<int, AudioStreamPlayer> _npcVoices = [];
-    private readonly Node3D _actor = new() { Name = "Player" };
+    private readonly Node3D _actor = new()
+    {
+        Name = "Player"
+    };
     private CampusAvatar? _avatar;
     private CampusPeriod _period = CampusPeriod.BeforeClass;
     private int _currentRoom = Station;
@@ -40,7 +46,10 @@ public partial class CampusScreen : Control
     internal event Action? StatueRequested;
     internal event Action<CampusCue>? CueRequested;
     internal event Action<IReadOnlyList<CampusEncounterRequest>>? EncountersRequested;
-    internal bool RoomAvailable { get; private set; }
+    internal bool RoomAvailable
+    {
+        get; private set;
+    }
 
     internal void Configure(ClassData details, RosterMember player)
     {
@@ -51,7 +60,11 @@ public partial class CampusScreen : Control
 
     public override void _Ready()
     {
-        _room = new CampusRoomView { Name = "Room", MouseFilter = MouseFilterEnum.Pass };
+        _room = new CampusRoomView
+        {
+            Name = "Room",
+            MouseFilter = MouseFilterEnum.Pass
+        };
         AddChild(_room);
         _room.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _room.DoorSelected += WalkTo;
@@ -63,10 +76,17 @@ public partial class CampusScreen : Control
         _room.CanChangeClothes = CanChangeClothes;
         _room.ClassmatePressed = TrySelectClassmate;
 
-        _population = new CampusPopulation { Name = "Classmates", Visible = false };
+        _population = new CampusPopulation
+        {
+            Name = "Classmates",
+            Visible = false
+        };
         AddChild(_population);
 
-        _hud = new CampusHud { Name = "HUD" };
+        _hud = new CampusHud
+        {
+            Name = "HUD"
+        };
         _hud.Configure(_details.Weekday, _details.Roster.Count);
         _hud.MapRequested += OpenMap;
         _hud.AdvanceRequested += () => Advance(true);
@@ -80,7 +100,10 @@ public partial class CampusScreen : Control
         AddChild(_hud);
         _hud.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
-        _map = new CampusMap { Name = "MapOverlay" };
+        _map = new CampusMap
+        {
+            Name = "MapOverlay"
+        };
         AddChild(_map);
         _map.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _map.RoomSelected += WalkTo;
@@ -95,13 +118,35 @@ public partial class CampusScreen : Control
         RoomAvailable = ShowRoom(Station);
         if (RoomAvailable)
         {
-            _population.Configure(_details, _room, _currentRoom, _actor.Position);
+            _population.Configure(
+                _details,
+                _room,
+                _currentRoom,
+                _actor.Position);
             if (_details.Weekday != DayOfWeek.Sunday)
-                _population.BeginMorning(ClassSaves.Instance.Social, CampusSocialState.Draw, _currentRoom, _actor.Position);
+            {
+                _population.BeginMorning(
+                    ClassSaves.Instance.Social,
+                    CampusSocialState.Draw,
+                    _currentRoom,
+                    _actor.Position);
+            }
             else
-                _population.BeginSunday(ClassSaves.Instance.Social, CampusSocialState.Draw, _currentRoom, _actor.Position);
+            {
+                _population.BeginSunday(
+                    ClassSaves.Instance.Social,
+                    CampusSocialState.Draw,
+                    _currentRoom,
+                    _actor.Position);
+            }
+
             ShowClassmates();
-            _autonomy = new CampusAutonomy(_details, _population, _room, ClassSaves.Instance.Social, 0,
+            _autonomy = new CampusAutonomy(
+                _details,
+                _population,
+                _room,
+                ClassSaves.Instance.Social,
+                0,
                 () => (_currentRoom, _actor.Transform),
                 room => _currentRoom == room && _route.Count == 0 && _waypoints.Count == 0,
                 CampusSocialState.Draw);
@@ -136,7 +181,10 @@ public partial class CampusScreen : Control
             }
         }
         else
+        {
             _actor.Free();
+        }
+
         SyncAutoPlayerControl();
         RefreshHud();
     }
@@ -144,24 +192,38 @@ public partial class CampusScreen : Control
     internal void SelectRosterTarget(int seat)
     {
         if (!CanNavigate || !_population.TryGetLocation(seat, out _))
+        {
             return;
+        }
+
         if (InDoorway)
         {
             _queuedSeat = seat;
             ShowTarget(seat);
         }
         else
+        {
             StartPursuit(seat);
+        }
     }
 
-    internal void RestoreRosterFocus() => _hud.RestoreRosterFocus();
+    internal void RestoreRosterFocus()
+    {
+        _hud.RestoreRosterFocus();
+    }
 
     public override void _Input(InputEvent input)
     {
         if (HandleScheduledInput(input))
+        {
             return;
+        }
+
         if (_groupSubject is null || !input.IsActionPressed("menu_back"))
+        {
             return;
+        }
+
         GetViewport().SetInputAsHandled();
         CloseGroupSubject();
     }
@@ -173,16 +235,27 @@ public partial class CampusScreen : Control
             StopWalking();
             RefreshHud();
             GetViewport().SetInputAsHandled();
+
             return;
         }
         if (!CanNavigate || _map.Visible || InDoorway)
+        {
             return;
+        }
+
         if (input is InputEventKey { Pressed: true, Echo: false, Keycode: Key.M })
+        {
             OpenMap();
+        }
         else if (input.IsActionPressed("menu_back") && _waypoints.Count > 0)
+        {
             StopWalking();
+        }
         else
+        {
             return;
+        }
+
         GetViewport().SetInputAsHandled();
     }
 
@@ -194,45 +267,88 @@ public partial class CampusScreen : Control
             return;
         }
         if (ProcessScheduledPeriod(delta))
+        {
             return;
+        }
+
         if (HasActiveEncounter)
         {
             TickEncounterWorld(delta);
+
             return;
         }
         UpdateCampusMusic(delta);
         if (!RoomAvailable || _map.Visible || _goingHome || _groupSubject is not null)
+        {
             return;
+        }
+
         bool periodExpired = TickPeriodClock(delta);
         TickCampusSimulation(delta);
         // The native campus controller keeps its clock running while ordinary dialogue is open.
         if (_conversation is not null)
+        {
             return;
+        }
+
         if (ProcessActivityPresentation(delta) || ProcessIncomingGroup(delta) || ProcessEffortPrompt(delta) || ProcessPairedGesture(delta) || ProcessFight(delta) || ProcessOuting(delta) ||
             ProcessActivityResult(delta))
+        {
             return;
+        }
+
         if (!CanProcess() || _conversation is not null || _incomingGroup is not null)
+        {
             return;
+        }
+
         if (!AutoPlayer)
         {
             RefreshPursuit(delta);
             float playerRate = CampusMotion.PlayerAnimationRate(_player);
             _avatar?.SetAnimationRate(playerRate);
             if (_waypoints.Count > 0)
+            {
                 FollowRoute((float)delta * CampusMotion.MovementSpeed(_player, running: true, playerRate));
+            }
         }
         if (_conversation is not null)
+        {
             return;
+        }
+
         UpdateClassmateRing();
 
         if (periodExpired)
+        {
             Advance(false);
+        }
     }
 
-    private bool CanNavigate => !AutoPlayer && CanUseCampusControls;
-    private bool CanUseCampusControls => _periodTransition is null && !HasActiveEncounter && RoomAvailable && CampusSchedule.IsFreeTime(_period) && !_goingHome &&
-        _conversation is null && _groupSubject is null && !_playerActivity;
-    private bool InDoorway => _arriving || (_crossing is not null && _waypoints.Count == 1);
+    private bool CanNavigate
+    {
+        get
+        {
+            return !AutoPlayer && CanUseCampusControls;
+        }
+    }
+
+    private bool CanUseCampusControls
+    {
+        get
+        {
+            return _periodTransition is null && !HasActiveEncounter && RoomAvailable && CampusSchedule.IsFreeTime(_period) && !_goingHome &&
+                _conversation is null && _groupSubject is null && !_playerActivity;
+        }
+    }
+
+    private bool InDoorway
+    {
+        get
+        {
+            return _arriving || (_crossing is not null && _waypoints.Count == 1);
+        }
+    }
 
     private void UpdateClassmateRing()
     {
@@ -241,6 +357,7 @@ public partial class CampusScreen : Control
             !_population.TryGetLocation(seat, out var location) || location.Room != _currentRoom)
         {
             _population.MarkClassmate(null);
+
             return;
         }
         var ring = _autonomy?.InterruptiblePartner(seat, _currentRoom) is not null ? CampusRing.Busy :
@@ -251,8 +368,13 @@ public partial class CampusScreen : Control
     private void OpenMap()
     {
         if (!CanNavigate || InDoorway)
+        {
             return;
-        _map.Open(_currentRoom, destination => _room.GetRoute(_currentRoom, destination).Count > 0);
+        }
+
+        _map.Open(
+            _currentRoom,
+            destination => _room.GetRoute(_currentRoom, destination).Count > 0);
         if (_map.Visible)
         {
             StopNpcVoice();
@@ -265,12 +387,21 @@ public partial class CampusScreen : Control
     private void WalkTo(int destination)
     {
         if (!CanNavigate || InDoorway)
+        {
             return;
-        if (_room.GetRoute(_currentRoom,destination).Count < 2)
+        }
+
+        if (_room.GetRoute(_currentRoom, destination).Count < 2)
+        {
             return;
+        }
+
         _autonomy?.TakeManualPlayerControl();
         if (!QueueRoomRoute(destination))
+        {
             return;
+        }
+
         if (_map.Visible)
         {
             _map.Close();
@@ -284,28 +415,41 @@ public partial class CampusScreen : Control
     {
         var path = _room.GetRoute(_currentRoom, destination);
         if (path.Count < 2)
+        {
             return false;
+        }
+
         StopWalking();
         for (int i = 1; i < path.Count; i++)
+        {
             _route.Enqueue(path[i]);
+        }
+
         return StartNextLeg();
     }
 
     private void StartPursuit(int seat)
     {
         if (!_population.TryGetLocation(seat, out var target))
+        {
             return;
-        if (target.Room != _currentRoom && _room.GetRoute(_currentRoom,target.Room).Count < 2)
+        }
+
+        if (target.Room != _currentRoom && _room.GetRoute(_currentRoom, target.Room).Count < 2)
         {
             _hud.ShowNotice("There is no walkable route to that classmate.");
+
             return;
         }
         _autonomy?.TakeManualPlayerControl();
         if (target.Room == _currentRoom)
+        {
             StopWalking();
+        }
         else if (!QueueRoomRoute(target.Room))
         {
             _hud.ShowNotice("There is no walkable route to that classmate.");
+
             return;
         }
 
@@ -313,7 +457,9 @@ public partial class CampusScreen : Control
         _pursuitRefresh = 0.25;
         ShowTarget(seat);
         if (target.Room == _currentRoom)
+        {
             ApproachClassmate(target.Pose.Origin);
+        }
     }
 
     private void ShowTarget(int seat)
@@ -329,22 +475,31 @@ public partial class CampusScreen : Control
         {
             StopWalking();
             _hud.ShowNotice("There is no walkable route to that classmate.");
+
             return;
         }
 
         _hud.ShowNotice("");
         // Keep the path's corners and stop short on the final unobstructed leg.
         for (int index = 0; index < path.Count - 1; index++)
+        {
             _waypoints.Enqueue(path[index]);
+        }
+
         var previous = path.Count > 1 ? path[^2] : _actor.Position;
         float distance = HorizontalDistance(previous, path[^1]);
         if (distance > ClassmateClearance)
+        {
             _waypoints.Enqueue(previous.Lerp(path[^1], 1 - ClassmateClearance / distance));
+        }
+
         _approachingClassmate = true;
         _approachGoal = target;
         _avatar?.SetRunning(_waypoints.Count > 0);
         if (_waypoints.Count == 0)
+        {
             FinishApproach(target);
+        }
     }
 
     private void RefreshPursuit(double delta)
@@ -352,21 +507,29 @@ public partial class CampusScreen : Control
         // Finish the selected doorway leg before routing toward a moving classmate again.
         if (_pursuitSeat is not { } seat || _arriving || _crossing is not null ||
             !_population.TryGetLocation(seat, out var target))
+        {
             return;
+        }
         // Native 559330 tests the current target position during movement,
         // not just at the end of the previously queued route.
         if (target.Room == _currentRoom && _actor.Position.DistanceTo(target.Pose.Origin) <= ClassmateClearance)
         {
             FinishApproach(target.Pose.Origin);
+
             return;
         }
         _pursuitRefresh -= delta;
         if (_pursuitRefresh > 0)
+        {
             return;
+        }
+
         _pursuitRefresh = 0.25;
         int plannedRoom = _route.Count > 0 ? _route.Last() : _currentRoom;
         if (target.Room != plannedRoom)
+        {
             StartPursuit(seat);
+        }
         else if (_approachingClassmate && !_approachGoal.IsEqualApprox(target.Pose.Origin))
         {
             _waypoints.Clear();
@@ -380,39 +543,56 @@ public partial class CampusScreen : Control
         if (seat.HasValue && HorizontalDistance(_actor.Position, target) > ClassmateClearance + 0.01f)
         {
             ApproachClassmate(target);
+
             return;
         }
         var facing = target - _actor.Position;
         if (facing.X != 0 || facing.Z != 0)
+        {
             _actor.Rotation = new Vector3(0, Mathf.Atan2(facing.X, facing.Z), 0);
+        }
+
         _pursuitSeat = null;
         _approachingClassmate = false;
         _avatar?.SetWalking(false);
         if (seat is { } partner)
+        {
             OpenConversation(partner);
+        }
     }
 
-    private static float HorizontalDistance(Vector3 start, Vector3 end) =>
-        new Vector2(end.X - start.X, end.Z - start.Z).Length();
+    private static float HorizontalDistance(Vector3 start, Vector3 end)
+    {
+        return new Vector2(end.X - start.X, end.Z - start.Z).Length();
+    }
 
     private bool TrySelectClassmate(Vector2 position)
     {
         if (!CanNavigate || _map.Visible || InDoorway || ClassmateAt(position) is not { } seat)
+        {
             return false;
+        }
+
         StartPursuit(seat);
+
         return true;
     }
 
-    private int? ClassmateAt(Vector2 position) =>
-        new Rect2(Vector2.Zero, _room.Size).HasPoint(position) && _room.TryPointerRay(position, out var origin, out var ray)
+    private int? ClassmateAt(Vector2 position)
+    {
+        return new Rect2(Vector2.Zero, _room.Size).HasPoint(position) && _room.TryPointerRay(position, out var origin, out var ray)
             ? _population.PickVisibleClassmate(origin, ray, _avatar?.PickDistance(origin, ray) ?? float.PositiveInfinity)
             : null;
+    }
 
     private bool OpenIncomingConversation(int seat, NpcPlan plan)
     {
         if (_map.Visible || InDoorway || _pursuitSeat is not null ||
             (_waypoints.Count > 0 && GameSettings.Instance.GetValue("additional", "disable_npc_to_pc_interruption").AsBool()))
+        {
             return false;
+        }
+
         return OpenConversation(seat, plan);
     }
 
@@ -593,48 +773,82 @@ public partial class CampusScreen : Control
 
     private void ChangeClub(int seat, int club)
     {
-        var member = _details.Roster[seat] with { Club = club };
+        var member = _details.Roster[seat] with
+        {
+            Club = club
+        };
         if (ClassSaves.Instance.SetMember(seat, member))
+        {
             _details.Roster[seat] = member;
+        }
     }
 
     private void StartPlayerActivity(CampusSocialOutcome outcome)
     {
         if (_autonomy is not { } autonomy)
+        {
             return;
+        }
+
         int partner = outcome.InitiatorSeat == _details.PlayerSeat ? outcome.RecipientSeat : outcome.InitiatorSeat;
         int destination = autonomy.PairDestination(outcome.Action, outcome.InitiatorSeat, _currentRoom);
         if (destination < 0 || !autonomy.CanStartPlayerActivity(partner) ||
             (destination != _currentRoom && !QueueRoomRoute(destination)))
+        {
             return;
+        }
+
         _playerActivity = true;
         autonomy.StartPlayerActivity(outcome, destination);
     }
 
-    private void FinishPlayerActivity(int action, int initiator, IReadOnlyList<int> participants, bool success, int? result)
+    private void FinishPlayerActivity(
+        int action,
+        int initiator,
+        IReadOnlyList<int> participants,
+        bool success,
+        int? result)
     {
         ClearPlayerGroupLine();
         if (initiator == _details.PlayerSeat && action is >= 53 and <= 60)
+        {
             ClearPlayerGroupCall();
+        }
+
         if (success && action is (>= 27 and <= 31 or >= 58 and <= 60) && _currentRoom == Station)
         {
-            int exit = action switch { 28 or 58 => 41, 29 or 59 => 42, 30 or 60 => 40, _ => 43 + _details.Roster[initiator].Gender };
+            int exit = action switch
+            {
+                28 or 58 => 41,
+                29 or 59 => 42,
+                30 or 60 => 40,
+                _ => 43 + _details.Roster[initiator].Gender
+            };
             const int variant = 0;
             var path = _room.PathToStationExit(_actor.Position, exit, variant);
             if (path.Count != 0)
             {
-                foreach (int companion in participants.Prepend(initiator).Where(seat => seat != _details.PlayerSeat))
+                foreach (int companion in participants.Prepend(initiator).Where(
+                    seat => seat != _details.PlayerSeat))
+                {
                     _autonomy?.WalkCompanionToStationExit(companion, exit, variant);
+                }
+
                 _stationDeparture = new(action, initiator, participants);
                 SetWaypoints(path);
+
                 return;
             }
         }
         if (success && result is { } score && ShowActivityResult(action, initiator, score))
+        {
             return;
+        }
+
         if (_activityPresentation is not null)
         {
             RevealActivity();
+
             return;
         }
         _playerActivity = false;
@@ -644,11 +858,17 @@ public partial class CampusScreen : Control
     private void StartPlayerGroup(int action)
     {
         if (!CanNavigate || InDoorway)
+        {
             return;
+        }
+
         if (action == 61)
         {
             if (_details.Roster.Count >= 3)
+            {
                 OpenGroupSubject();
+            }
+
             return;
         }
         StartPlayerGroup(action, null);
@@ -662,7 +882,8 @@ public partial class CampusScreen : Control
         _hud.Hide();
         var roster = GD.Load<PackedScene>("res://game/scenes/RosterScreen.tscn").Instantiate<RosterScreen>();
         roster.Name = "GroupSubject";
-        roster.ConfigureConversationSubjects(seat => seat != _details.PlayerSeat && _details.Roster.ContainsKey(seat));
+        roster.ConfigureConversationSubjects(
+            seat => seat != _details.PlayerSeat && _details.Roster.ContainsKey(seat));
         roster.CampusTargetSelected += seat =>
         {
             CloseGroupSubject();
@@ -677,7 +898,10 @@ public partial class CampusScreen : Control
     private void CloseGroupSubject()
     {
         if (_groupSubject is not { } roster)
+        {
             return;
+        }
+
         _groupSubject = null;
         RemoveChild(roster);
         roster.QueueFree();
@@ -689,10 +913,18 @@ public partial class CampusScreen : Control
     private void StartPlayerGroup(int action, int? subject)
     {
         if (!CanNavigate || InDoorway || _autonomy is not { } autonomy)
+        {
             return;
-        if (autonomy.PreparePlayerGroup(action, _currentRoom, _period, subject) is not { } group)
+        }
+
+        if (autonomy.PreparePlayerGroup(
+            action,
+            _currentRoom,
+            _period,
+            subject) is not { } group)
         {
             _hud.ShowNotice("No one agreed to join.");
+
             return;
         }
         StopWalking();
@@ -705,23 +937,43 @@ public partial class CampusScreen : Control
     private void RequestEncounters(IReadOnlyList<CampusEncounterRequest> encounters)
     {
         if (EncountersRequested is { } open)
+        {
             open(encounters);
-        else if (encounters.Any(pair => pair.InitiatorSeat == _details.PlayerSeat || pair.RecipientSeat == _details.PlayerSeat))
+        }
+        else if (encounters.Any(
+            pair => pair.InitiatorSeat == _details.PlayerSeat || pair.RecipientSeat == _details.PlayerSeat))
+        {
             _hud.ShowNotice("This encounter scene is unavailable.");
+        }
     }
 
-    internal void ShowEncounterNotice(string message) => _hud.ShowNotice(message);
+    internal void ShowEncounterNotice(string message)
+    {
+        _hud.ShowNotice(message);
+    }
 
-    internal Control EncounterBackdrop(CampusEncounterRequest request) =>
-        _room.CreateEncounterBackdrop(request.Room, _period == CampusPeriod.Evening, request.InitiatorSeat, request.RecipientSeat);
+    internal Control EncounterBackdrop(CampusEncounterRequest request)
+    {
+        return _room.CreateEncounterBackdrop(
+            request.Room,
+            _period == CampusPeriod.Evening,
+            request.InitiatorSeat,
+            request.RecipientSeat);
+    }
 
     private void WalkToFloor(Vector2 position)
     {
         if (!CanNavigate || _map.Visible || InDoorway)
+        {
             return;
+        }
+
         var points = _room.PathToFloor(_actor.Position, position);
         if (points.Count == 0)
+        {
             return;
+        }
+
         _autonomy?.TakeManualPlayerControl();
         StopWalking();
         SetWaypoints(points);
@@ -730,10 +982,16 @@ public partial class CampusScreen : Control
     private void WalkToStatue()
     {
         if (!CanNavigate || _map.Visible || InDoorway)
+        {
             return;
+        }
+
         var points = _room.PathToStatue(_actor.Position, out var pose);
         if (points.Count == 0)
+        {
             return;
+        }
+
         _autonomy?.TakeManualPlayerControl();
         StopWalking();
         _statueArrival = pose;
@@ -748,17 +1006,22 @@ public partial class CampusScreen : Control
             StopWalking();
             _autonomy?.CancelPlayerActivity();
             _hud.ShowNotice("There is no walkable route to that doorway.");
+
             return false;
         }
         _hud.ShowNotice("");
         SetWaypoints(points);
+
         return true;
     }
 
     private void SetWaypoints(IReadOnlyList<Vector3> points)
     {
         foreach (var point in points)
+        {
             _waypoints.Enqueue(point);
+        }
+
         _avatar?.SetRunning(points.Count > 0);
     }
 
@@ -785,13 +1048,20 @@ public partial class CampusScreen : Control
             var offset = target - _actor.Position;
             float length = new Vector2(offset.X, offset.Z).Length();
             if (length > 0.001f)
+            {
                 _actor.Rotation = new Vector3(0, Mathf.Atan2(offset.X, offset.Z), 0);
+            }
+
             if (distance < length)
             {
                 var next = _actor.Position.Lerp(target, distance / length);
                 if (_room.TryFloorHeight(next, out float height))
+                {
                     next.Y = height;
+                }
+
                 _actor.Position = next;
+
                 return;
             }
             _actor.Position = target;
@@ -810,6 +1080,7 @@ public partial class CampusScreen : Control
         if (_specialDoorTrip is not null)
         {
             ArriveAtSpecialDoor();
+
             return;
         }
         if (_stationDeparture is { } departure)
@@ -822,7 +1093,10 @@ public partial class CampusScreen : Control
                 Advance(false);
             }
             else
+            {
                 BeginOuting(departure);
+            }
+
             return;
         }
         if (_statueArrival is { } statue)
@@ -832,6 +1106,7 @@ public partial class CampusScreen : Control
             _avatar?.SetWalking(false);
             StopNpcVoice();
             StatueRequested?.Invoke();
+
             return;
         }
         if (_crossing is { } exit)
@@ -842,6 +1117,7 @@ public partial class CampusScreen : Control
                 StopWalking();
                 _autonomy?.CancelPlayerActivity();
                 _hud.ShowNotice("The original room artwork could not be loaded.");
+
                 return;
             }
             ShowClassmates();
@@ -849,22 +1125,31 @@ public partial class CampusScreen : Control
             if (_waypoints.Count > 0)
             {
                 _arriving = true;
+
                 return;
             }
         }
         if (_queuedSeat is { } queued)
+        {
             StartPursuit(queued);
+        }
         else if (_pursuitSeat is { } seat && _population.TryGetLocation(seat, out var target))
         {
             if (target.Room != _currentRoom)
             {
                 if (_route.Count > 0 && _route.Last() == target.Room)
+                {
                     StartNextLeg();
+                }
                 else
+                {
                     StartPursuit(seat);
+                }
             }
             else if (_approachingClassmate)
+            {
                 FinishApproach(target.Pose.Origin);
+            }
             else
             {
                 _route.Clear();
@@ -872,19 +1157,31 @@ public partial class CampusScreen : Control
             }
         }
         else if (_route.Count > 0)
+        {
             StartNextLeg();
+        }
         else if (arrived)
+        {
             SetWaypoints(_room.PathIntoView(_actor.Position));
+        }
         else
+        {
             _avatar?.SetWalking(false);
+        }
     }
 
     private bool ShowRoom(int room, bool? evening = null, string? crossing = null)
     {
         if (!_room.ShowRoom(room, evening ?? _period == CampusPeriod.Evening, crossing))
+        {
             return false;
+        }
+
         if (room != _currentRoom)
+        {
             StopNpcVoice();
+        }
+
         var transform = crossing is null && room == _currentRoom && _actor.GetParent() is not null
             ? _actor.Transform : _room.SpawnTransform;
         _actor.GetParent()?.RemoveChild(_actor);
@@ -899,15 +1196,22 @@ public partial class CampusScreen : Control
         }
         SetMeta("room_id", room);
         _room.RefreshClothesControl();
+
         return true;
     }
 
-    private void ShowClassmates() => _population.ShowRoom(_currentRoom, _room.ActorRoot!);
+    private void ShowClassmates()
+    {
+        _population.ShowRoom(_currentRoom, _room.ActorRoot!);
+    }
 
     private void PauseRoomActors(bool paused)
     {
         if (paused)
+        {
             _population.MarkClassmate(null);
+        }
+
         _room.ActorRoot!.ProcessMode = paused ? ProcessModeEnum.Disabled : ProcessModeEnum.Inherit;
     }
 
@@ -916,21 +1220,33 @@ public partial class CampusScreen : Control
         var settings = GameSettings.Instance;
         if (room != _currentRoom || !settings.GetValue("additional", "background_voices_enabled").AsBool() ||
             !_details.Roster.TryGetValue(seat, out var speaker))
+        {
             return;
+        }
+
         float gain = settings.GetValue("additional", "background_voice_volume").AsSingle() / 100f;
         if ((uint)speaker.Personality < GameSettings.Personalities.Length)
         {
             string key = GameSettings.Personalities[speaker.Personality].ToLowerInvariant();
             if (!settings.GetValue("sound", key + "_enabled").AsBool())
+            {
                 return;
+            }
+
             gain *= settings.GetValue("sound", key + "_volume").AsSingle() / 100f;
         }
         float volume = settings.ChannelVolumeDb("voice", gain);
         if (volume <= -100)
+        {
             return;
+        }
+
         if (!_npcVoices.TryGetValue(seat, out var voice))
         {
-            voice = new AudioStreamPlayer { Name = $"NpcVoice{seat:D2}" };
+            voice = new AudioStreamPlayer
+            {
+                Name = $"NpcVoice{seat:D2}"
+            };
             _npcVoices.Add(seat, voice);
             AddChild(voice);
         }
@@ -942,17 +1258,24 @@ public partial class CampusScreen : Control
     private void StopNpcVoice()
     {
         foreach (var voice in _npcVoices.Values)
+        {
             voice.Stop();
+        }
     }
 
     private void Advance(bool manual)
     {
         if (_periodTransition is not null || _goingHome || _map.Visible || _conversation is not null || _groupSubject is not null || _playerActivity ||
             (manual && !CampusSchedule.IsFreeTime(_period)))
+        {
             return;
+        }
         // 564290 case 3 plays UI slot12 before requesting the period change.
         if (manual)
+        {
             CueRequested?.Invoke(CampusCue.Open);
+        }
+
         BeginPeriodTransition(manual);
     }
 
@@ -966,21 +1289,22 @@ public partial class CampusScreen : Control
         {
             PreparePeriodState(next);
         }
-    
+
         if (next == CampusPeriod.Home)
         {
             _goingHome = true;
             RefreshHud();
             HomeRequested?.Invoke();
+
             return;
         }
-    
+
         _hud.ShowNotice("");
         if (!_periodAssetsPrepared)
         {
             ApplyPeriodRoom(next);
         }
-    
+
         _period = next;
         ResetPeriodClock();
         RefreshHud();
@@ -1004,23 +1328,36 @@ public partial class CampusScreen : Control
             if (!ShowRoom(Station, evening: true))
             {
                 _hud.ShowNotice("The original station could not be loaded.");
+
                 return;
             }
             if (_population.HasSundayDateReturn && _room.TryStationAnchor(43 + _player.Gender, 0, out var stationPose))
+            {
                 _actor.Transform = stationPose;
-            _population.BeginSundayEvening(ClassSaves.Instance.Social, CampusSocialState.Draw,
-                _currentRoom, _actor.Position);
+            }
+
+            _population.BeginSundayEvening(
+                ClassSaves.Instance.Social,
+                CampusSocialState.Draw,
+                _currentRoom,
+                _actor.Position);
             ShowClassmates();
             RefreshAutoPlayerPopulationPose();
+
             return;
         }
         if (CampusSchedule.ActivityRoom(next, _details, _player) is { } activityRoom && activityRoom != _currentRoom)
         {
             if (!ShowRoom(activityRoom))
+            {
                 _hud.ShowNotice("The original activity room could not be loaded.");
+            }
         }
         else if (next == CampusPeriod.Evening)
+        {
             ShowRoom(_currentRoom, true);
+        }
+
         _population.ApplyPeriod(next, _currentRoom, _actor.Position);
         ShowClassmates();
         RefreshAutoPlayerPopulationPose();

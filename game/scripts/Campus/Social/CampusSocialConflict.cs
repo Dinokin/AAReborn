@@ -9,11 +9,11 @@ internal enum CampusEncounterRoute
 }
 
 internal sealed record CampusEncounterRequest(
-    int Action, 
-    int InitiatorSeat, 
-    int RecipientSeat, 
+    int Action,
+    int InitiatorSeat,
+    int RecipientSeat,
     int Room,
-    CampusEncounterRoute Route, 
+    CampusEncounterRoute Route,
     int? GroupAction = null);
 
 internal sealed partial class CampusSocialState
@@ -23,31 +23,41 @@ internal sealed partial class CampusSocialState
     private readonly HashSet<CampusSocialOutcome> _pendingFights = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<CampusSocialOutcome> _pendingEncounters = new(ReferenceEqualityComparer.Instance);
 
-    internal static bool IsEncounterConversation(int action) => action is 36 or 38 or 47 or 48;
+    internal static bool IsEncounterConversation(int action)
+    {
+        return action is 36 or 38 or 47 or 48;
+    }
 
     internal bool CanResolveConflict(
-        int action, 
-        int initiator, 
-        int recipient, 
+        int action,
+        int initiator,
+        int recipient,
         int? subject = null)
     {
         if (action is not (>= 33 and <= 38 or >= 44 and <= 51) || initiator == recipient ||
             !_actors.ContainsKey(initiator) || !_actors.ContainsKey(recipient))
-
+        {
             return false;
+        }
+
         if (action == 33 && CampusSocialRules.AdditionalFlag("disable_insults_and_rumors"))
-
+        {
             return false;
+        }
+
         if (action == 34 && CampusSocialRules.AdditionalFlag("disable_violence"))
-
+        {
             return false;
+        }
+
         if (action == 35 ? subject is not { } seat || !CanDiscuss(
-            action, 
-            initiator, 
-            recipient, 
+            action,
+            initiator,
+            recipient,
             seat) : subject is not null)
-
+        {
             return false;
+        }
 
         return GetConflictRules() is not null && GetRules() is not null &&
             (action != 34 || LoadActivityRelationships() is not null);
@@ -64,10 +74,12 @@ internal sealed partial class CampusSocialState
         return _conflictRules;
     }
 
-    internal bool CanPlanPublicCommand(int action, int initiator, int recipient) =>
-        action is 35 or 37 && initiator != recipient && _actors.ContainsKey(initiator) &&
+    internal bool CanPlanPublicCommand(int action, int initiator, int recipient)
+    {
+        return action is 35 or 37 && initiator != recipient && _actors.ContainsKey(initiator) &&
         _actors.ContainsKey(recipient) && !HasFightIgnoreHistory(recipient, initiator) &&
         GetConflictRules() is not null && GetRules() is not null;
+    }
 
     internal CampusSocialOutcome? ResolveConflict(
         int action,
@@ -423,14 +435,17 @@ internal sealed partial class CampusSocialState
         if (!_pendingEncounters.Remove(outcome) ||
             !_actors.TryGetValue(outcome.InitiatorSeat, out var initiator) ||
             !_actors.TryGetValue(outcome.RecipientSeat, out var recipient))
-
+        {
             return null;
+        }
 
         // 0x45BC80 finalizes the accepted conversation and consumes a matching prior agreement.
         var route = CampusEncounterRoute.Invitation;
         if (outcome.Action == 38)
+        {
             route = RelationshipLevel(recipient.Seat, initiator.Seat, 0) == 0
                 ? CampusEncounterRoute.ForcedByLovedOne : CampusEncounterRoute.Forced;
+        }
         else if (initiator.Status.EncounterAgreement(0, recipient.Seat) is > 0)
         {
             initiator.Status.ConsumeEncounterAgreements(recipient.Seat);
@@ -441,19 +456,23 @@ internal sealed partial class CampusSocialState
         }
 
         return new(
-            outcome.Action, 
-            initiator.Seat, 
-            recipient.Seat, 
-            room, 
+            outcome.Action,
+            initiator.Seat,
+            recipient.Seat,
+            room,
             route);
 
         // 521200 refreshes both directions after 519560 and 519700 remove the records.
-        static void RefreshAgreementOpinion(Actor actor, int other) => actor.SetOpinion(other, 0x3f,
+        static void RefreshAgreementOpinion(Actor actor, int other)
+        {
+            actor.SetOpinion(other, 0x3f,
             actor.Status.EncounterAgreement(0, other) is not null || actor.Status.EncounterAgreement(1, other) is not null);
+        }
     }
 
-    internal bool IsHighestLove(int owner, int other) =>
-        _relationships.TryGetValue((owner, other), out var relation) && relation.Levels[0] == 0 &&
+    internal bool IsHighestLove(int owner, int other)
+    {
+        return _relationships.TryGetValue((owner, other), out var relation) && relation.Levels[0] == 0 &&
         !_relationships.Any(
             entry => entry.Key.Owner == owner && entry.Value.Levels[0] == 0 &&
             entry.Value.Counts[0] > relation.Counts[0]) &&
@@ -463,48 +482,82 @@ internal sealed partial class CampusSocialState
         !_actors[owner].SavedLoveRelationships.Any(
             entry => entry.Level == 0 &&
             !_relationships.ContainsKey((owner, entry.Seat)) && entry.Count > relation.Counts[0]);
+    }
 
-    internal bool HasNpcRoomReservation(int owner, int room) =>
-        _actors.TryGetValue(owner, out var actor) && actor.Status.HasNpcRoomReservation(room);
+    internal bool HasNpcRoomReservation(int owner, int room)
+    {
+        return _actors.TryGetValue(owner, out var actor) && actor.Status.HasNpcRoomReservation(room);
+    }
 
-    internal int CycleRisk(int owner, int day) => _actors.TryGetValue(owner, out var actor) ? actor.CycleRisk(day) : 0;
+    internal int CycleRisk(int owner, int day)
+    {
+        return _actors.TryGetValue(owner, out var actor) ? actor.CycleRisk(day) : 0;
+    }
 
     internal (int DaysLovers, int PairCount, int ContactCount, int Compatibility, byte? AgreementFrom, byte? AgreementTo)
-        EncounterTargetState(int owner, int other) => _actors.TryGetValue(owner, out var actor)
+        EncounterTargetState(int owner, int other)
+    {
+        return _actors.TryGetValue(owner, out var actor)
             ? (actor.DaysLovers(other), actor.Status.PairEncounterCount(other), actor.Status.PairContactCount(other),
                 actor.CompatibilityWith(other), actor.Status.EncounterAgreement(0, other), actor.Status.EncounterAgreement(1, other))
             : default;
+    }
 
-    internal CampusActionRecord DailyConversation(int initiator, int recipient, int action) =>
-        _daily.GetValueOrDefault((initiator, recipient, action));
+    internal CampusActionRecord DailyConversation(int initiator, int recipient, int action)
+    {
+        return _daily.GetValueOrDefault((initiator, recipient, action));
+    }
 
     internal sealed partial class Actor
     {
-        internal bool HasEncounterExperience => (_encounterExperience & 1) != 0 || EncounterCardFields[0x69f] != 0;
-        internal bool PrefersEncounterType => Card[RosterCard.PreviewLength(Card) + 0x6d1] != 0;
+        internal bool HasEncounterExperience
+        {
+            get
+            {
+                return (_encounterExperience & 1) != 0 || EncounterCardFields[0x69f] != 0;
+            }
+        }
 
-        internal int CompatibilityWith(int seat) => (uint)seat >= ClassSaves.SeatCount ? 0 :
+        internal bool PrefersEncounterType
+        {
+            get
+            {
+                return Card[RosterCard.PreviewLength(Card) + 0x6d1] != 0;
+            }
+        }
+
+        internal int CompatibilityWith(int seat)
+        {
+            return (uint)seat >= ClassSaves.SeatCount ? 0 :
             _encounterCompatibility.TryGetValue(seat, out int changed) ? changed :
             BinaryPrimitives.ReadInt32LittleEndian(EncounterCardFields[(0x6e7 + seat * 4)..]);
+        }
 
         internal int CycleRisk(int cycleDay)
         {
             if (CampusSocialRules.AdditionalFlag("pregnancy_chance_enabled"))
-
+            {
                 return GameSettings.Instance!.GetValue("additional", "pregnancy_chance").AsInt32();
+            }
 
             return HasTrait(36) ? 0 : Card[RosterCard.PreviewLength(Card) + 0x6d9 + (Math.Max(1, cycleDay) - 1) % 14];
         }
 
-        internal int DaysLovers(int seat) => (uint)seat >= ClassSaves.SeatCount || _clearedContacts.Contains(seat) ? 0 :
+        internal int DaysLovers(int seat)
+        {
+            return (uint)seat >= ClassSaves.SeatCount || _clearedContacts.Contains(seat) ? 0 :
             _romanceLovers.TryGetValue(seat, out var entry) ? (byte)entry.Secondary : _lovers?[seat * 5 + 1] ?? 0;
+        }
 
         internal void AdvanceLoverDays()
         {
             for (int seat = 0; seat < ClassSaves.SeatCount; seat++)
             {
                 if (!HasLover(seat))
+                {
                     continue;
+                }
+
                 int raw = _romanceLovers.TryGetValue(seat, out var entry) ? entry.Secondary :
                     BinaryPrimitives.ReadInt32LittleEndian(_lovers!.AsSpan(seat * 5 + 1));
                 int days = Math.Min(16, (raw & 0xff) + 1);
@@ -513,8 +566,10 @@ internal sealed partial class CampusSocialState
         }
     }
 
-    internal bool HadAcceptedAction(int initiator, int recipient, int action) =>
-        _actors.TryGetValue(recipient, out var actor) && actor.Status.Action(initiator, action, sent: false).Acceptances > 0;
+    internal bool HadAcceptedAction(int initiator, int recipient, int action)
+    {
+        return _actors.TryGetValue(recipient, out var actor) && actor.Status.Action(initiator, action, sent: false).Acceptances > 0;
+    }
 
     internal int? CompleteFight(CampusSocialOutcome outcome, Func<int>? draw = null, int? predeterminedWinner = null)
     {
@@ -522,8 +577,9 @@ internal sealed partial class CampusSocialState
             !_actors.TryGetValue(outcome.InitiatorSeat, out var initiator) ||
             !_actors.TryGetValue(outcome.RecipientSeat, out var recipient) ||
             GetRules() is not { } rules || LoadActivityRelationships() is not { } rows)
-
+        {
             return null;
+        }
 
         draw ??= Draw;
         bool initiatorWon = predeterminedWinner is { } selected
@@ -538,55 +594,74 @@ internal sealed partial class CampusSocialState
         loser.SetOpinion(winner.Seat, 0x48, true);
         loser.RefreshGrievance(winner.Seat);
         initiator.RecordEvent(
-            30, 
-            initiatorWon ? 0 : 1, 
-            initiator.Seat, 
+            30,
+            initiatorWon ? 0 : 1,
+            initiator.Seat,
             recipient.Seat);
         recipient.RecordEvent(
-            30, 
-            initiatorWon ? 1 : 0, 
-            initiator.Seat, 
+            30,
+            initiatorWon ? 1 : 0,
+            initiator.Seat,
             recipient.Seat);
         winner.Status.IncrementFixedCounter(0);
 
         return winner.Seat;
 
-        void ApplyResult(Actor owner, Actor other, bool won) =>
+        void ApplyResult(Actor owner, Actor other, bool won)
+        {
             rules.ApplyRelationshipValues(
-                rows[won ? 32 : 33], 
-                owner, 
-                other, 
-                _relationships[(owner.Seat, other.Seat)], 
+                rows[won ? 32 : 33],
+                owner,
+                other,
+                _relationships[(owner.Seat, other.Seat)],
                 draw);
+        }
     }
 
-    internal int FightStyle(int seat) => _actors.TryGetValue(seat, out var actor) ? CampusConflictRules.FightStyle(actor) : 0;
+    internal int FightStyle(int seat)
+    {
+        return _actors.TryGetValue(seat, out var actor) ? CampusConflictRules.FightStyle(actor) : 0;
+    }
 
-    internal int LiveVictoryCount(int seat) => _actors.TryGetValue(seat, out var actor) ? actor.Status.FixedCounter(0) : 0;
+    internal int LiveVictoryCount(int seat)
+    {
+        return _actors.TryGetValue(seat, out var actor) ? actor.Status.FixedCounter(0) : 0;
+    }
 
-    internal int LiveClassesSkipped(int seat) => _actors.TryGetValue(seat, out var actor) ? actor.Status.FixedCounter(1) : 0;
+    internal int LiveClassesSkipped(int seat)
+    {
+        return _actors.TryGetValue(seat, out var actor) ? actor.Status.FixedCounter(1) : 0;
+    }
 
     internal void RecordClassSkipped(int seat)
     {
         if (_actors.TryGetValue(seat, out var actor))
+        {
             actor.Status.IncrementFixedCounter(1); // 0x51AF00 increments the native status at +0x1E0.
+        }
     }
 
-    internal IEnumerable<(int Requester, int Room)> PendingMeetings(int recipient) =>
-        _actors.TryGetValue(recipient, out var actor)
+    internal IEnumerable<(int Requester, int Room)> PendingMeetings(int recipient)
+    {
+        return _actors.TryGetValue(recipient, out var actor)
             ? actor.Status.IncomingMeetings.Where(
                 meeting => _actors.ContainsKey(meeting.Requester))
             : [];
+    }
 
     internal void ClearPendingMeetings()
     {
         foreach (var actor in _actors.Values)
+        {
             actor.Status.ClearMeetings();
+        }
     }
 
     internal void RecordFollowTimeout(int follower, int leader)
     {
         if (_actors.TryGetValue(leader, out var actor))
+        {
             actor.RecordEvent(67, 0, follower); // 0x570170 records the departing follower on the leader.
+        }
     }
 }

@@ -9,7 +9,9 @@ public partial class Title
         var saves = ClassSaves.Instance;
         if (_campus is not { } campus || (!campus.Visible && !campus.HasActiveEncounter) ||
             !campus.CanProcess() || saves.ActiveDetails() is not { } details)
+        {
             return;
+        }
 
         IReadOnlyList<EncounterStyle> styles;
         try
@@ -21,7 +23,10 @@ public partial class Title
             GD.PushWarning($"Could not load the original encounter tables. {error.Message}");
             campus.ShowEncounterNotice("This encounter scene is unavailable.");
             foreach (var request in requests)
+            {
                 campus.EncounterFinished(request);
+            }
+
             return;
         }
 
@@ -42,25 +47,52 @@ public partial class Title
                 campus.EncounterFinished(request);
             }
             else if (!campus.HasActiveEncounter && !_fade.Visible && saves.Social.BeginEncounter(request, details.CycleDay) is { } session)
-                ShowEncounter(campus, request, initiator, recipient, details.PlayerSeat, session, styles);
+            {
+                ShowEncounter(
+                    campus,
+                    request,
+                    initiator,
+                    recipient,
+                    details.PlayerSeat,
+                    session,
+                    styles);
+            }
             else
+            {
                 campus.EncounterFinished(request);
+            }
         }
     }
 
-    private void ShowEncounter(CampusScreen campus, CampusEncounterRequest request, RosterMember initiator,
-        RosterMember recipient, int playerSeat, CampusEncounterSession session, IReadOnlyList<EncounterStyle> styles,
+    private void ShowEncounter(
+        CampusScreen campus,
+        CampusEncounterRequest request,
+        RosterMember initiator,
+        RosterMember recipient,
+        int playerSeat,
+        CampusEncounterSession session,
+        IReadOnlyList<EncounterStyle> styles,
         bool coveredByFade = false)
     {
         if (!campus.BeginEncounterWorld(request))
+        {
             return;
+        }
+
         void LoadEncounter()
         {
             EncounterScreen screen;
             try
             {
-                screen = EncounterScreen.Build(request, initiator, recipient, playerSeat,
-                    campus.EncounterBackdrop(request), session, styles, campus.EncounterPeriod);
+                screen = EncounterScreen.Build(
+                    request,
+                    initiator,
+                    recipient,
+                    playerSeat,
+                    campus.EncounterBackdrop(request),
+                    session,
+                    styles,
+                    campus.EncounterPeriod);
             }
             catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
             {
@@ -68,6 +100,7 @@ public partial class Title
                 campus.EndEncounterWorld(request);
                 campus.ShowEncounterNotice("This encounter scene is unavailable.");
                 campus.EncounterFinished(request);
+
                 return;
             }
 
@@ -77,36 +110,58 @@ public partial class Title
             screen.PositionChanged += campus.UpdateEncounterStyle;
             bool closing = false;
             campus.EncounterInterruptionRequested += PresentInterruption;
+
             void PresentInterruption(CampusEncounterInterruption interruption)
             {
                 if (closing || _fade.Visible || !screen.PrepareForInterruption())
                 {
                     campus.CompleteEncounterInterruption();
+
                     return;
                 }
                 // 43BDA0 covers the old renderer before entering the original
                 // three-person dialogue; keep the campus scheduler running.
-                FadeTo(() =>
+                FadeTo(
+                    () =>
                 {
-                    if (!screen.PresentInterruption(interruption, ClassSaves.Instance.ActiveDetails()!,
-                        campus.EncounterPeriod, result =>
+                    if (!screen.PresentInterruption(
+                        interruption,
+                        ClassSaves.Instance.ActiveDetails()!,
+                        campus.EncounterPeriod,
+                        result =>
                         {
                             if (closing)
+                            {
                                 return;
+                            }
+
                             closing = true;
                             campus.EncounterInterruptionRequested -= PresentInterruption;
-                            FinishEncounterInterruption(campus, screen, request, result, styles);
+                            FinishEncounterInterruption(
+                                campus,
+                                screen,
+                                request,
+                                result,
+                                styles);
                         }))
+                    {
                         campus.CompleteEncounterInterruption();
-                }, null, duration: 0.5);
+                    }
+                },
+                    null,
+                    duration: 0.5);
             }
             screen.EndRequested += () =>
             {
                 if (closing)
+                {
                     return;
+                }
+
                 closing = true;
                 campus.EncounterInterruptionRequested -= PresentInterruption;
-                FadeTo(() =>
+                FadeTo(
+                    () =>
                 {
                     ClassSaves.Instance.Social.RecordEncounterExit(request, screen.Session);
                     screen.Hide();
@@ -115,16 +170,23 @@ public partial class Title
                     campus.Show();
                     campus.EncounterFinished(request);
                     campus.RefreshMusic();
-                }, _cancelSound, revealDuration: 0.8);
+                },
+                    _cancelSound,
+                    revealDuration: 0.8);
             };
             AddChild(screen);
             screen.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-            campus.EnableEncounterInterruptions(() => !_fade.Visible);
+            campus.EnableEncounterInterruptions(
+                () => !_fade.Visible);
         }
         if (coveredByFade)
+        {
             LoadEncounter();
+        }
         else
+        {
             FadeTo(LoadEncounter, null);
+        }
     }
 
 }

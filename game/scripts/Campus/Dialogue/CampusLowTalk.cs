@@ -3,60 +3,109 @@ using Godot;
 
 internal readonly record struct CampusSpeechLine(int Seat, string Voice, string Suffix)
 {
-    internal AudioStream? Load(int variant) =>
-        Assets.Instance.Voice(Voice, FormattableString.Invariant($"_{Suffix}{variant:D2}"));
+    internal AudioStream? Load(int variant)
+    {
+        return Assets.Instance.Voice(Voice, FormattableString.Invariant($"_{Suffix}{variant:D2}"));
+    }
 }
 
 internal sealed partial class CampusLowTalk
 {
-    private readonly record struct Row(string Role, int Response, string[] Conditions, string Female, string Male);
+    private readonly record struct Row(
+        string Role,
+        int Response,
+        string[] Conditions,
+        string Female,
+        string Male);
 
-    private readonly ILookup<int, Row> _rows = ReadRows().ToLookup(entry => entry.Action, entry => entry.Row);
+    private readonly ILookup<int, Row> _rows = ReadRows().ToLookup(
+        entry => entry.Action,
+        entry => entry.Row);
 
     internal IEnumerable<CampusSpeechLine> Select(CampusSocialOutcome outcome, ClassData details, CampusSocialState social)
     {
         var rows = _rows[outcome.Action];
-        foreach (string role in rows.Select(row => row.Role).Distinct())
+        foreach (string role in rows.Select(
+            row => row.Role).Distinct())
         {
             bool answers = role is "Psv" or "Ans";
             if (role is "Win" or "Lose")
+            {
                 continue;
+            }
+
             int speaker = answers ? outcome.RecipientSeat : outcome.InitiatorSeat;
             int listener = answers ? outcome.InitiatorSeat : outcome.RecipientSeat;
             if (!details.Roster.TryGetValue(speaker, out var member) ||
                 VoiceCode(member.Personality) is not { } voice ||
                 role == "Ans" && outcome.Response == 0 && !RetainsRepeatedRefusal(outcome.Action) &&
                 social.RecentAttempts(listener, speaker, outcome.Action) > 2)
+            {
                 continue;
+            }
 
             foreach (var row in rows)
             {
                 if (row.Role != role || row.Response != -1 && row.Response != outcome.Response)
+                {
                     continue;
+                }
                 // 4639B0 picks the first matching row. Leave a phase silent if an earlier row's
                 // conditions cannot be evaluated, since its fallback may be the wrong line.
-                var conditions = row.Conditions.Select(condition => Matches(condition, speaker, listener,
-                    outcome.AboutSeat, details, social, studyIntent: outcome.Action == 31 ? true : null,
-                    action: outcome.Action, answerPhase: role == "Ans")).ToArray();
+                var conditions = row.Conditions.Select(
+                    condition => Matches(
+                        condition,
+                        speaker,
+                        listener,
+                        outcome.AboutSeat,
+                        details,
+                        social,
+                        studyIntent: outcome.Action == 31 ? true : null,
+                        action: outcome.Action,
+                        answerPhase: role == "Ans")).ToArray();
                 if (conditions.Contains(false))
+                {
                     continue;
+                }
+
                 string suffix = member.Gender == 1 ? row.Female : row.Male;
                 if (!conditions.Contains(null) && suffix.EndsWith('_') &&
-                    suffix.All(character => char.IsAsciiLetterOrDigit(character) || character == '_'))
+                    suffix.All(
+                        character => char.IsAsciiLetterOrDigit(character) || character == '_'))
+                {
                     yield return new(speaker, voice, suffix.ToLowerInvariant());
+                }
+
                 break;
             }
         }
     }
 
     // Predicate names and enum order are in AA2Play 0x722628. Evaluation follows 441E60.
-    internal static bool? Matches(string token, int speaker, int listener, int? about, ClassData details,
-        CampusSocialState social, bool? studyIntent = null, int? action = null, bool answerPhase = false)
+    internal static bool? Matches(
+        string token,
+        int speaker,
+        int listener,
+        int? about,
+        ClassData details,
+        CampusSocialState social,
+        bool? studyIntent = null,
+        int? action = null,
+        bool answerPhase = false)
     {
         bool negated = token.StartsWith('!');
         string condition = negated ? token[1..] : token;
-        int Love(int owner, int target) => social.RelationshipLevel(owner, target, 0);
-        int Like(int owner, int target) => social.RelationshipLevel(owner, target, 1);
+
+        int Love(int owner, int target)
+        {
+            return social.RelationshipLevel(owner, target, 0);
+        }
+
+        int Like(int owner, int target)
+        {
+            return social.RelationshipLevel(owner, target, 1);
+        }
+
         int mood = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? 6 : social.Mood(speaker);
         bool? value = condition switch
         {
@@ -108,8 +157,10 @@ internal sealed partial class CampusLowTalk
                 _ => false,
             },
             "浮気者" => social.HasOpinionFlag(speaker, listener, 7),
-            "愛高が他にいる" => details.Roster.Keys.Any(seat => seat != listener && Love(speaker, seat) == 0),
-            "相手以外に浮気者" => details.Roster.Keys.Any(seat => seat != listener && social.HasOpinionFlag(speaker, seat, 7)),
+            "愛高が他にいる" => details.Roster.Keys.Any(
+                seat => seat != listener && Love(speaker, seat) == 0),
+            "相手以外に浮気者" => details.Roster.Keys.Any(
+                seat => seat != listener && social.HasOpinionFlag(speaker, seat, 7)),
             "羞恥" => mood == 1,
             // 441E60 ordinals52/53 explicitly return false in this executable.
             "二人きり" or "同マップで他にH中" => false,
@@ -127,23 +178,40 @@ internal sealed partial class CampusLowTalk
             "帰宅前" => social.SchoolDay is { } day ? day.Period == CampusPeriod.Evening : null,
             _ => null,
         };
+
         return negated ? !value : value;
 
-        bool BothStudents() => speaker != ClassSaves.SeatCount - 1 && listener != ClassSaves.SeatCount - 1;
-        bool SameGender() => details.Roster[speaker].Gender == details.Roster[listener].Gender;
-        bool CampusTime(CampusPeriod period) => details.Weekday != DayOfWeek.Sunday &&
-            (period is CampusPeriod.Lunch or CampusPeriod.BeforeClubs || period == CampusPeriod.BeforeClass &&
-                !(details.Weekday == DayOfWeek.Saturday && details.CycleDay % 14 == 0));
+        bool BothStudents()
+        {
+            return speaker != ClassSaves.SeatCount - 1 && listener != ClassSaves.SeatCount - 1;
+        }
+
+        bool SameGender()
+        {
+            return details.Roster[speaker].Gender == details.Roster[listener].Gender;
+        }
+
+        bool CampusTime(CampusPeriod period)
+        {
+            return details.Weekday != DayOfWeek.Sunday &&
+                    (period is CampusPeriod.Lunch or CampusPeriod.BeforeClubs || period == CampusPeriod.BeforeClass &&
+                        !(details.Weekday == DayOfWeek.Saturday && details.CycleDay % 14 == 0));
+        }
     }
 
     // Explicit 4639B0 exemptions63..66, plus the exact 4E0EE0 action set.
-    private static bool RetainsRepeatedRefusal(int action) => action is >= 63 and <= 66 or 3 or
+    private static bool RetainsRepeatedRefusal(int action)
+    {
+        return action is >= 63 and <= 66 or 3 or
         >= 33 and <= 38 or 49 or 52 or >= 80 and <= 83 or 86 or >= 89 and <= 99;
+    }
 
     private static IEnumerable<(int Action, Row Row)> ReadRows()
     {
         if (Assets.Instance.ReadMember("jg2p00_00_00", "LowTalk.lst") is not { } data)
+        {
             yield break;
+        }
 
         var encoding = CodePagesEncodingProvider.Instance.GetEncoding(932)!;
         using var reader = new StringReader(encoding.GetString(data));
@@ -151,22 +219,39 @@ internal sealed partial class CampusLowTalk
         {
             var columns = line.TrimEnd('\0').Split('\t');
             if (columns.Length < 6 || !int.TryParse(columns[0], out int action))
+            {
                 continue;
+            }
+
             int response = -1;
             if (columns[2] != "-" && !int.TryParse(columns[2], out response))
+            {
                 continue;
-            yield return (action, new(columns[1], response, columns[3].Split(','), columns[4], columns[5]));
+            }
+
+            yield return (action, new(
+                columns[1],
+                response,
+                columns[3].Split(','),
+                columns[4],
+                columns[5]));
         }
     }
 
     internal static string? VoiceCode(int personality)
     {
         if (personality is >= 0 and < 21)
+        {
             return FormattableString.Invariant($"a{personality:D2}");
+        }
+
         if (personality is >= 21 and < GameSettings.BasePersonalityCount)
+        {
             return FormattableString.Invariant($"s{personality - 21:D2}");
+        }
 
         int expansion = personality - GameSettings.BasePersonalityCount;
+
         return (uint)expansion < GameSettings.ExpansionVoiceIds.Length ? GameSettings.ExpansionVoiceIds[expansion] : null;
     }
 }

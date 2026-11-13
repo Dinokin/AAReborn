@@ -14,12 +14,22 @@ internal readonly record struct CampusAiActivity(
     bool Flag14 = false,
     bool Flag16 = false)
 {
-    internal static CampusAiActivity Initial => new(State: -1, Action: -1, Activity68: -1);
+    internal static CampusAiActivity Initial
+    {
+        get
+        {
+            return new(State: -1, Action: -1, Activity68: -1);
+        }
+    }
 }
 
 internal sealed partial class CampusSocialState
 {
-    internal Func<int, CampusAiActivity>? AiActivitySource { get; set; }
+    internal Func<int, CampusAiActivity>? AiActivitySource
+    {
+        get; set;
+    }
+
     internal CampusAiActivity AiActivity(int seat)
     {
         return AiActivitySource?.Invoke(seat) ?? CampusAiActivity.Initial;

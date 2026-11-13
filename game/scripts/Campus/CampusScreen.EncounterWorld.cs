@@ -6,18 +6,38 @@ public partial class CampusScreen
     private int _encounterLowMotion = -1;
     private readonly List<(Node3D Actor, bool Visible)> _encounterBackgroundActors = [];
 
-    internal bool HasActiveEncounter => _worldEncounter is not null;
-    internal CampusPeriod EncounterPeriod => _period;
+    internal bool HasActiveEncounter
+    {
+        get
+        {
+            return _worldEncounter is not null;
+        }
+    }
+
+    internal CampusPeriod EncounterPeriod
+    {
+        get
+        {
+            return _period;
+        }
+    }
+
     internal event Action<CampusEncounterInterruption>? EncounterInterruptionRequested;
 
-    internal void CompleteEncounterInterruption() => _autonomy?.CompleteEncounterInterruption();
+    internal void CompleteEncounterInterruption()
+    {
+        _autonomy?.CompleteEncounterInterruption();
+    }
 
     internal void EnableEncounterInterruptions(Func<bool>? ready = null)
     {
         if (_worldEncounter is { } request)
         {
             if (_autonomy is not null)
+            {
                 _autonomy.EncounterObservationAllowed = ready;
+            }
+
             _autonomy?.ObserveEncounter(request);
         }
     }
@@ -33,7 +53,10 @@ public partial class CampusScreen
     {
         if (_worldEncounter is not null || _autonomy is null ||
             request.InitiatorSeat != _details.PlayerSeat && request.RecipientSeat != _details.PlayerSeat)
+        {
             return false;
+        }
+
         _worldEncounter = request;
         _route.Clear();
         _waypoints.Clear();
@@ -51,65 +74,100 @@ public partial class CampusScreen
         StopNpcVoice();
         RefreshEncounterBackground();
         RefreshHud();
+
         return true;
     }
 
     private void RefreshEncounterBackground()
     {
         if (_worldEncounter is not { } request)
+        {
             return;
+        }
+
         bool showOthers = GameSettings.Instance.GetValue("system", "show_background_characters").AsBool();
         if (_room.ActorRoot is { } root)
+        {
             foreach (var actor in root.GetChildren().OfType<Node3D>())
             {
                 int seat = actor == _actor ? _details.PlayerSeat : actor.GetMeta("seat", -1).AsInt32();
                 if (seat == request.InitiatorSeat || seat == request.RecipientSeat || !showOthers && seat >= 0)
                 {
-                    if (!_encounterBackgroundActors.Any(entry => entry.Actor == actor))
+                    if (!_encounterBackgroundActors.Any(
+                        entry => entry.Actor == actor))
+                    {
                         _encounterBackgroundActors.Add((actor, actor.Visible));
+                    }
+
                     actor.Hide();
                 }
             }
+        }
     }
 
     internal void EndEncounterWorld(CampusEncounterRequest request)
     {
         if (_worldEncounter != request)
+        {
             return;
+        }
+
         _worldEncounter = null;
         _encounterLowMotion = -1;
         _autonomy?.ReleaseEncounter();
         if (_autonomy is not null)
+        {
             _autonomy.EncounterInterruptionRequested -= ForwardEncounterInterruption;
+        }
+
         foreach (var (actor, visible) in _encounterBackgroundActors)
+        {
             if (GodotObject.IsInstanceValid(actor))
+            {
                 actor.Visible = visible;
+            }
+        }
+
         _encounterBackgroundActors.Clear();
         // Movement may have reparented these actors while the overlay was open.
         // Room membership, rather than their old visibility, owns the final state.
         if (_room.ActorRoot is { } actorRoot)
+        {
             _population.ShowRoom(_currentRoom, actorRoot);
+        }
+
         _playerActivity = false;
         RefreshHud();
     }
 
-    private void ForwardEncounterInterruption(CampusEncounterInterruption interruption) =>
+    private void ForwardEncounterInterruption(CampusEncounterInterruption interruption)
+    {
         EncounterInterruptionRequested?.Invoke(interruption);
+    }
 
     private void TickEncounterWorld(double delta)
     {
         if (!double.IsFinite(delta) || delta <= 0 || _worldEncounter is null)
+        {
             return;
+        }
         // 43AC30 still calls 55BA10 during the player scene. 448AC0's idle
         // stamina drain, however, requires PC.F79 == 0 and is not run here.
         // The timed period keeps elapsed time, with its transition deferred
         // until control returns to the normal campus controller.
         if (TimedPeriod)
+        {
             _timeInPeriod += delta;
+        }
+
         var settings = GameSettings.Instance;
         float npcSpeed = settings.GetValue("additional", "npc_speed_enabled").AsBool()
             ? settings.GetValue("additional", "npc_speed").AsSingle() : 1f;
-        _autonomy?.Update(delta, _period, npcSpeed, _currentRoom);
+        _autonomy?.Update(
+            delta,
+            _period,
+            npcSpeed,
+            _currentRoom);
         RefreshEncounterBackground();
     }
 }

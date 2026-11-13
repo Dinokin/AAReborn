@@ -18,12 +18,25 @@ internal sealed class CharacterConversationFace
     private readonly NativeEyeHighlight _highlight = new();
     private readonly CharacterMouthVariation _mouth = new();
     private readonly CharacterConversationGaze.MillisecondDelta _mouthMilliseconds = new();
-    private CharacterFaceExpression _state = new(0, 9, 0, 0, false);
-    internal Func<int, Vector3?>? OtherCharacterFrame { get; set; }
+    private CharacterFaceExpression _state = new(
+        0,
+        9,
+        0,
+        0,
+        false);
+    internal Func<int, Vector3?>? OtherCharacterFrame
+    {
+        get; set;
+    }
 
-    internal CharacterConversationFace(Node3D model, Skeleton3D rig, Skeleton3D body,
-        IEnumerable<MeshInstance3D> meshes, CharacterConversationGaze? gaze,
-        CharacterConversationGaze.RoutingTable? routing, CharacterConversationGaze.LookTargets eyeTargets,
+    internal CharacterConversationFace(
+        Node3D model,
+        Skeleton3D rig,
+        Skeleton3D body,
+        IEnumerable<MeshInstance3D> meshes,
+        CharacterConversationGaze? gaze,
+        CharacterConversationGaze.RoutingTable? routing,
+        CharacterConversationGaze.LookTargets eyeTargets,
         CharacterConversationGaze.LookTargets neckTargets)
     {
         _model = model;
@@ -41,41 +54,93 @@ internal sealed class CharacterConversationFace
     {
         // 472290 skips both setters for out-of-range values (one installed
         // line uses 5); it does not clear an effect left by the previous line.
-        if ((uint)state.TearMode >= 4) state = state with { TearMode = _state.TearMode };
-        else _highlight.Restart(); // 50C0E0 restarts at25ms, retaining the alternating phase.
+        if ((uint)state.TearMode >= 4)
+        {
+            state = state with
+            {
+                TearMode = _state.TearMode
+            };
+        }
+        else
+        {
+            _highlight.Restart(); // 50C0E0 restarts at25ms, retaining the alternating phase.
+        }
+
         _state = state;
         if (_gaze is not null && _routing is not null)
-            _route = _gaze.SelectSelection(_routing, state.Gaze, true, state.EyeOpenness);
+        {
+            _route = _gaze.SelectSelection(
+                _routing,
+                state.Gaze,
+                true,
+                state.EyeOpenness);
+        }
+
         _effects.Retarget(_meshes);
         _effects.Apply(state.Blush, state.BlushLines, state.TearMode == 0 && state.Tears ? 1 : state.TearMode);
         foreach (var mesh in _meshes)
+        {
             if (mesh.Name.ToString().Contains("_O_mehi", StringComparison.Ordinal))
+            {
                 mesh.Visible = state.EyeHighlights;
+            }
+        }
     }
 
     internal bool ConstrainNeck(Dictionary<string, Transform3D> locals,
         Dictionary<string, Transform3D> frames, double delta)
     {
-        if (_gaze is null || !TryTarget(out var target)) return false;
+        if (_gaze is null || !TryTarget(out var target))
+        {
+            return false;
+        }
+
         int bone = _body.FindBone(_gaze.NeckName);
-        if (bone < 0 || !frames.TryGetValue(_gaze.NeckName, out var global)) return false;
+        if (bone < 0 || !frames.TryGetValue(_gaze.NeckName, out var global))
+        {
+            return false;
+        }
+
         int parent = _body.GetBoneParent(bone);
         var parentGlobal = parent < 0 ? Transform3D.Identity
             : frames.GetValueOrDefault(_body.GetBoneName(parent), _body.GetBoneGlobalPose(parent));
         var authored = parentGlobal.AffineInverse() * global;
         var anchor = frames.GetValueOrDefault("a01_J_Spin_020", Transform3D.Identity);
-        target = CharacterConversationGaze.ResolveTarget(_route.NeckTarget, target, _neckTargets, anchor, OtherFrame);
-        locals[_gaze.NeckName] = _gaze.UpdateNeck(authored, parentGlobal, target, delta);
+        target = CharacterConversationGaze.ResolveTarget(
+            _route.NeckTarget,
+            target,
+            _neckTargets,
+            anchor,
+            OtherFrame);
+        locals[_gaze.NeckName] = _gaze.UpdateNeck(
+            authored,
+            parentGlobal,
+            target,
+            delta);
+
         return true;
     }
 
-    internal void Apply(float eyes, float mouth, double delta, CharacterFaceAnimation? animation,
-        float eyeBlend = 1, float mouthBlend = 1, float browBlend = 1)
+    internal void Apply(
+        float eyes,
+        float mouth,
+        double delta,
+        CharacterFaceAnimation? animation,
+        float eyeBlend = 1,
+        float mouthBlend = 1,
+        float browBlend = 1)
     {
-        animation?.Apply(eyes, mouth, eyeBlend, mouthBlend, browBlend);
+        animation?.Apply(
+            eyes,
+            mouth,
+            eyeBlend,
+            mouthBlend,
+            browBlend);
         int brow = _rig.FindBone(CharacterAppearanceMotion.BrowBone);
         if (brow >= 0 && animation is not null)
+        {
             _rig.SetBonePose(brow, animation.GetBrowPose(eyes, _rig.GetBoneRest(brow)));
+        }
 
         if (_gaze is not null && TryTarget(out var target))
         {
@@ -83,12 +148,25 @@ internal sealed class CharacterConversationFace
             if (right >= 0 && left >= 0)
             {
                 int center = Enumerable.Range(0, _rig.GetBoneCount()).FirstOrDefault(
-                    bone => _rig.GetBoneName(bone).ToString().EndsWith("_J_meC", StringComparison.Ordinal), -1);
+                    bone => _rig.GetBoneName(bone)
+                        .ToString()
+                        .EndsWith("_J_meC", StringComparison.Ordinal),
+                    -1);
                 var anchor = center < 0 ? Transform3D.Identity : Parent(center) *
                     new Transform3D(Basis.Identity, _rig.GetBoneRest(center).Origin);
-                target = CharacterConversationGaze.ResolveTarget(_route.EyeTarget, target, _eyeTargets, anchor, OtherFrame);
-                var poses = _gaze.UpdateEyes(_rig.GetBoneRest(right), Parent(right),
-                    _rig.GetBoneRest(left), Parent(left), target, delta,
+                target = CharacterConversationGaze.ResolveTarget(
+                    _route.EyeTarget,
+                    target,
+                    _eyeTargets,
+                    anchor,
+                    OtherFrame);
+                var poses = _gaze.UpdateEyes(
+                    _rig.GetBoneRest(right),
+                    Parent(right),
+                    _rig.GetBoneRest(left),
+                    Parent(left),
+                    target,
+                    delta,
                     _state.EyeOpenness);
                 _rig.SetBonePose(right, poses.Right);
                 _rig.SetBonePose(left, poses.Left);
@@ -117,40 +195,58 @@ internal sealed class CharacterConversationFace
             else if (IsNumbered(name, "_O_mehiL") || IsNumbered(name, "_O_mehiR"))
             {
                 var pose = _rig.GetBoneRest(bone);
-                if (CharacterFaceEffects.HighlightShimmer(_state.TearMode)) pose.Origin.X += shimmer;
+                if (CharacterFaceEffects.HighlightShimmer(_state.TearMode))
+                {
+                    pose.Origin.X += shimmer;
+                }
+
                 _rig.SetBonePose(bone, pose);
             }
         }
     }
 
-    private Transform3D Parent(int bone) => _rig.GetBoneParent(bone) is var parent && parent >= 0
+    private Transform3D Parent(int bone)
+    {
+        return _rig.GetBoneParent(bone) is var parent && parent >= 0
         ? _rig.GetBoneGlobalPose(parent) : Transform3D.Identity;
+    }
 
     private void CopyEyeOrientation(string observationFrame, Basis orientation)
     {
         // 5CB732..5CB7B9 copies the observation frame's 3x3 matrix into
         // its sibling sisen frame, which actually owns the iris hierarchy.
         int bone = _rig.FindBone(observationFrame.Replace("_N_kansoku", "_N_sisen", StringComparison.Ordinal));
-        if (bone < 0) return;
+        if (bone < 0)
+        {
+            return;
+        }
+
         var pose = _rig.GetBoneRest(bone);
         pose.Basis = orientation;
         _rig.SetBonePose(bone, pose);
     }
 
-    private Vector3? OtherFrame(int index) => OtherCharacterFrame?.Invoke(index) is { } world
+    private Vector3? OtherFrame(int index)
+    {
+        return OtherCharacterFrame?.Invoke(index) is { } world
         ? _model.ToLocal(world) : null;
+    }
 
     private bool TryTarget(out Vector3 target)
     {
         if (_model.IsInsideTree() && _model.GetViewport().GetCamera3D() is { } camera)
         {
             target = _model.ToLocal(camera.GlobalPosition);
+
             return true;
         }
         target = default;
+
         return false;
     }
 
-    private static bool IsNumbered(string name, string part) =>
-        name.Length > part.Length && name.EndsWith(part + name[^1], StringComparison.Ordinal) && name[^1] is >= '0' and <= '3';
+    private static bool IsNumbered(string name, string part)
+    {
+        return name.Length > part.Length && name.EndsWith(part + name[^1], StringComparison.Ordinal) && name[^1] is >= '0' and <= '3';
+    }
 }

@@ -8,12 +8,12 @@ internal sealed partial class CampusSocialState
     private bool _loadedReactionEffects;
 
     internal int[] IntrusionReactionWeights(
-        int category, 
-        int observer, 
-        int target, 
+        int category,
+        int observer,
+        int target,
         int sameRoomOthers,
-        int observerClothingState = 1, 
-        int targetClothingState = 1, 
+        int observerClothingState = 1,
+        int targetClothingState = 1,
         bool mutualNative68 = false)
     {
         int columns = category == (int)NpcReactionCategory.Intrusion ? 6 : category == (int)NpcReactionCategory.WrongRoom ? 2 :
@@ -26,15 +26,27 @@ internal sealed partial class CampusSocialState
         if (table is null || observer == target || !_actors.TryGetValue(observer, out var actor) ||
             !_actors.TryGetValue(target, out var other) ||
             !_relationships.TryGetValue((observer, target), out var relation))
-
+        {
             return new int[columns];
+        }
 
         var rows = new bool[ReactionCoefficientRows];
         for (int trait = 0; trait < 39; trait++)
+        {
             rows[1 + trait] = actor.HasTrait(trait) && (trait != 18 || actor.Gender == 1);
+        }
+
         int mood = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? 6 : actor.Mood.Mode;
-        if ((uint)mood < 9) rows[40 + mood] = true;
-        if ((uint)actor.Virtue < 5) rows[49 + actor.Virtue] = true;
+        if ((uint)mood < 9)
+        {
+            rows[40 + mood] = true;
+        }
+
+        if ((uint)actor.Virtue < 5)
+        {
+            rows[49 + actor.Virtue] = true;
+        }
+
         if (category == (int)NpcReactionCategory.Intrusion && (uint)actor.Sociability < 5)
         {
             rows[54 + actor.Sociability] = true;
@@ -50,7 +62,11 @@ internal sealed partial class CampusSocialState
         int sentiment = relation.Levels[0] == 0 ? 113 : relation.Levels[1] == 0 ? 114 :
             relation.Levels[0] == 1 || relation.Levels[1] == 1 ? 115 : relation.Levels[2] != 2 ? 116 :
             relation.Levels[3] != 2 ? 117 : -1;
-        if (sentiment >= 0) rows[sentiment] = true;
+        if (sentiment >= 0)
+        {
+            rows[sentiment] = true;
+        }
+
         if (category == (int)NpcReactionCategory.WrongRoom)
         {
             rows[120] = targetClothingState == 3;
@@ -73,31 +89,35 @@ internal sealed partial class CampusSocialState
     }
 
     internal void RecordIntrusionReaction(
-        int category, 
-        int token, 
-        int observer, 
-        int target, 
+        int category,
+        int token,
+        int observer,
+        int target,
         int clothingState = 1)
     {
         // 592D80: only the category3/token18 branch emits event58. Its value
         // tests native byte42!=1; the tuple contains the observed target alone.
         if (category == (int)NpcReactionCategory.Intrusion && token == 18 && _actors.TryGetValue(observer, out var actor))
+        {
             actor.RecordEvent(58, clothingState == 1 ? 0 : 1, target);
+        }
     }
 
     internal bool ApplyIntrusionReaction(
-        int category, 
-        int token, 
-        int observer, 
-        int target, 
+        int category,
+        int token,
+        int observer,
+        int target,
         Func<int> draw)
     {
         if (category != (int)NpcReactionCategory.Intrusion && category != (int)NpcReactionCategory.WrongRoom ||
             !_actors.TryGetValue(observer, out var actor) ||
             !_actors.TryGetValue(target, out var other) ||
             !_relationships.TryGetValue((observer, target), out var relation))
-
+        {
             return false;
+        }
+
         if (!_loadedReactionEffects)
         {
             _loadedReactionEffects = true;
@@ -107,8 +127,9 @@ internal sealed partial class CampusSocialState
         }
         if (_reactionRelationships is null || _reactionMoods is null || _reactionMoodTraits is null ||
             GetRules() is not { } rules)
-
+        {
             return false;
+        }
 
         // 592D80's common tail applies543740 before53E5A0, including token0.
         // Categories3/7 have only one target, so the copied second block has no
@@ -119,11 +140,11 @@ internal sealed partial class CampusSocialState
         if (points.Sum() != 0)
         {
             rules.ApplyRelationshipValues(
-                points, 
-                actor, 
-                other, 
-                relation, 
-                draw, 
+                points,
+                actor,
+                other,
+                relation,
+                draw,
                 requireTransformedSum: false);
             actor.RefreshContactHistory(target);
             actor.RefreshGrievance(target);
@@ -145,7 +166,9 @@ internal sealed partial class CampusSocialState
         return true;
     }
 
-    internal bool CanResolvePublicSlap(int initiator, int recipient) => initiator != recipient &&
+    internal bool CanResolvePublicSlap(int initiator, int recipient)
+    {
+        return initiator != recipient &&
         _actors.ContainsKey(initiator) && _actors.TryGetValue(recipient, out var responder) &&
         !CampusSocialRules.AdditionalFlag("disable_violence") && GetRules() is not null &&
         // 43C610's matching Ignore history takes a separate888 continuation.
@@ -153,12 +176,15 @@ internal sealed partial class CampusSocialState
         !responder.Events(65).Any(
             entry => entry.Class < 3 && entry.Value == 1 &&
             entry.Matches(-1, recipient, initiator));
+    }
 
     internal CampusSocialOutcome? ResolvePublicSlap(int initiator, int recipient, Func<int> draw)
     {
         if (!CanResolvePublicSlap(initiator, recipient))
-
+        {
             return null;
+        }
+
         var actor = _actors[initiator];
         var other = _actors[recipient];
         var rules = _rules!;
@@ -168,18 +194,18 @@ internal sealed partial class CampusSocialState
         int otherRow = actor.HasTrait(31) ? 172 : 171;
         // 43C827..43C84A: initiator-owned relation first, then recipient-owned.
         rules.ApplyRelationship(
-            actorRow, 
-            0, 
-            actor, 
-            other, 
-            _relationships[(initiator, recipient)], 
+            actorRow,
+            0,
+            actor,
+            other,
+            _relationships[(initiator, recipient)],
             draw);
         rules.ApplyRelationship(
-            otherRow, 
-            4, 
-            other, 
-            actor, 
-            _relationships[(recipient, initiator)], 
+            otherRow,
+            4,
+            other,
+            actor,
+            _relationships[(recipient, initiator)],
             draw);
         // 53C7A0 tests the mood OWNER's Masochist flag, independently per role.
         int actorMoodRow = 176;
@@ -209,24 +235,24 @@ internal sealed partial class CampusSocialState
         // 43DC30 performs a second455610, then4561F0 emits28 to both owners.
         Contact();
         actor.RecordEvent(
-            28, 
-            0, 
-            initiator, 
+            28,
+            0,
+            initiator,
             recipient);
         other.RecordEvent(
-            28, 
-            0, 
-            initiator, 
+            28,
+            0,
+            initiator,
             recipient);
         actor.Status.RecordAction(
-            recipient, 
-            83, 
-            1, 
+            recipient,
+            83,
+            1,
             sent: true);
         other.Status.RecordAction(
-            initiator, 
-            83, 
-            1, 
+            initiator,
+            83,
+            1,
             sent: false);
         var key = (initiator, recipient, 83);
         _recent[key] = _recent.GetValueOrDefault(key).Add(1);
@@ -239,11 +265,11 @@ internal sealed partial class CampusSocialState
 
         // 43C610 bypasses587C00 for83: no response or ignore lottery.
         return new(
-            83, 
-            initiator, 
-            recipient, 
-            1, 
-            100, 
+            83,
+            initiator,
+            recipient,
+            1,
+            100,
             actorRow);
 
         void Contact()

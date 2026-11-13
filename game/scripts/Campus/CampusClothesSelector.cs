@@ -5,6 +5,17 @@ using Godot;
 public partial class CampusClothesSelector : ClassMenuScreen
 {
     private const string LayoutFile = "ClothSelectUI.lst";
+    private const string LayoutPack = "jg2p00_00_00";
+    private const int ShiftJisCodePage = 932;
+    private const int TextureDefinitionFieldCount = 3;
+    private const int TextureFileColumn = 2;
+    private const int SpriteFieldCount = 6;
+    private const int SpriteNameColumn = 0;
+    private const int SpriteTextureColumn = 1;
+    private const int SpriteWidthColumn = 2;
+    private const int SpriteHeightColumn = 3;
+    private const int SpriteXColumn = 4;
+    private const int SpriteYColumn = 5;
     private static readonly (WardrobeSlot Slot, string Label)[] Outfits =
     [
         (WardrobeSlot.Uniform, "Uniform"),
@@ -12,7 +23,7 @@ public partial class CampusClothesSelector : ClassMenuScreen
         (WardrobeSlot.Swimsuit, "Swimsuit"),
         (WardrobeSlot.Club, "Club"),
     ];
-    private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(932)!;
+    private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
     private sealed record Sprite(string File, Rect2 Bounds);
     private int _currentOutfit;
     private bool _finished;
@@ -40,7 +51,8 @@ public partial class CampusClothesSelector : ClassMenuScreen
         {
             var outfit = Outfits[index];
             int selectedOutfit = (int)outfit.Slot;
-            string key = FormattableString.Invariant($"SEL_{selectedOutfit:00}");
+            FormattableString choiceKey = $"SEL_{selectedOutfit:00}";
+            string key = FormattableString.Invariant(choiceKey);
             var sprite = sprites[key];
             var button = new TextureButton
             {
@@ -58,7 +70,10 @@ public partial class CampusClothesSelector : ClassMenuScreen
             };
             if (selectedOutfit == _currentOutfit)
             {
-                var highlight = current with { Bounds = sprite.Bounds };
+                var highlight = current with
+                {
+                    Bounds = sprite.Bounds
+                };
                 AddArt("CurrentOutfit", highlight);
                 button.GrabFocus();
             }
@@ -114,7 +129,7 @@ public partial class CampusClothesSelector : ClassMenuScreen
     private static Dictionary<string, Sprite> ReadLayout()
     {
         var sprites = new Dictionary<string, Sprite>(StringComparer.Ordinal);
-        byte[]? data = Assets.Instance.ReadMember("jg2p00_00_00", LayoutFile);
+        byte[]? data = Assets.Instance.ReadMember(LayoutPack, LayoutFile);
         if (data is null)
         {
             return sprites;
@@ -122,7 +137,8 @@ public partial class CampusClothesSelector : ClassMenuScreen
 
         var textures = new List<string>();
         bool spriteRows = false;
-        using var reader = new StringReader(ShiftJis.GetString(data));
+        string layout = ShiftJis.GetString(data);
+        using var reader = new StringReader(layout);
         while (reader.ReadLine() is { } line)
         {
             if (line == "SP")
@@ -131,24 +147,25 @@ public partial class CampusClothesSelector : ClassMenuScreen
             }
 
             string[] fields = line.Split('\t');
-            if (!spriteRows && fields.Length >= 3)
+            if (!spriteRows && fields.Length >= TextureDefinitionFieldCount)
             {
-                textures.Add(fields[2]);
+                textures.Add(fields[TextureFileColumn]);
             }
-            else if (spriteRows && fields.Length >= 6 &&
-                int.TryParse(fields[1], CultureInfo.InvariantCulture, out int texture) &&
+            else if (spriteRows && fields.Length >= SpriteFieldCount &&
+                int.TryParse(fields[SpriteTextureColumn], CultureInfo.InvariantCulture, out int texture) &&
                 texture >= 0 && texture < textures.Count &&
-                int.TryParse(fields[2], CultureInfo.InvariantCulture, out int width) &&
-                int.TryParse(fields[3], CultureInfo.InvariantCulture, out int height) &&
-                int.TryParse(fields[4], CultureInfo.InvariantCulture, out int x) &&
-                int.TryParse(fields[5], CultureInfo.InvariantCulture, out int y))
+                int.TryParse(fields[SpriteWidthColumn], CultureInfo.InvariantCulture, out int width) &&
+                int.TryParse(fields[SpriteHeightColumn], CultureInfo.InvariantCulture, out int height) &&
+                int.TryParse(fields[SpriteXColumn], CultureInfo.InvariantCulture, out int x) &&
+                int.TryParse(fields[SpriteYColumn], CultureInfo.InvariantCulture, out int y))
             {
                 var bounds = new Rect2(
                     x,
                     y,
                     width,
                     height);
-                sprites[fields[0]] = new Sprite(textures[texture], bounds);
+                string textureFile = textures[texture];
+                sprites[fields[SpriteNameColumn]] = new Sprite(textureFile, bounds);
             }
         }
 

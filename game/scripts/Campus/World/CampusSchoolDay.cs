@@ -11,15 +11,34 @@ internal sealed class CampusSchoolDay(ClassData details)
         internal bool Bag;
     }
 
-    private readonly Dictionary<int, Student> _students = details.Roster.Keys.ToDictionary(seat => seat, _ => new Student());
-    internal CampusPeriod Period { get; private set; } = CampusPeriod.BeforeClass;
+    private readonly Dictionary<int, Student> _students = details.Roster.Keys.ToDictionary(
+        seat => seat,
+        _ => new Student());
+    internal CampusPeriod Period
+    {
+        get;
+        private set;
+    } = CampusPeriod.BeforeClass;
+
     internal int Outfit(int seat)
     {
         return _students.GetValueOrDefault(seat)?.Outfit ?? (int)WardrobeSlot.Uniform;
     }
-    internal bool Ready(int seat) => _students.GetValueOrDefault(seat)?.Ready ?? true;
-    internal bool CarryingBag(int seat) => _students.GetValueOrDefault(seat)?.Bag == true;
-    internal void Remove(int seat) => _students.Remove(seat);
+
+    internal bool Ready(int seat)
+    {
+        return _students.GetValueOrDefault(seat)?.Ready ?? true;
+    }
+
+    internal bool CarryingBag(int seat)
+    {
+        return _students.GetValueOrDefault(seat)?.Bag == true;
+    }
+
+    internal void Remove(int seat)
+    {
+        _students.Remove(seat);
+    }
 
     internal void Start(int seat, int outfit, int room)
     {
@@ -34,7 +53,10 @@ internal sealed class CampusSchoolDay(ClassData details)
     internal void BeginPeriod(CampusPeriod period)
     {
         if (Period == period)
+        {
             return;
+        }
+
         Period = period;
         foreach (var (seat, student) in _students)
         {
@@ -61,7 +83,9 @@ internal sealed class CampusSchoolDay(ClassData details)
                 student.Outfit = (int)WardrobeSlot.Uniform;
             }
             if (period != CampusPeriod.Evening || details.Weekday == DayOfWeek.Sunday)
+            {
                 student.Bag = false;
+            }
             else if (examEvening)
             {
                 student.Bag = seat != ClassSaves.TeacherSeat;
@@ -93,6 +117,7 @@ internal sealed class CampusSchoolDay(ClassData details)
         // 56E980 action105, shared with the manual wardrobe handler 4D95E0.
         student.Bag = outfit == (int)WardrobeSlot.Uniform && Period == CampusPeriod.Evening &&
             details.Weekday != DayOfWeek.Sunday && seat != ClassSaves.TeacherSeat;
+
         return true;
     }
 

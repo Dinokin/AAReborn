@@ -3,12 +3,18 @@ internal sealed partial class CampusAutonomy
     private bool IsAvailableOrdinaryTarget(int seat, HashSet<int> busy)
     {
         if (!busy.Contains(seat))
+        {
             return true;
+        }
         // A solo physical1 wander may be approached while it keeps walking.
         // Its own routine is not a paired reservation; other owners still are.
         if (!_routines.ContainsKey(seat) || ReadAiActivity(seat).CanBeContacted != true)
+        {
             return false;
-        return !_routines.Values.Any(routine => routine.Seat != seat &&
+        }
+
+        return !_routines.Values.Any(
+            routine => routine.Seat != seat &&
             !routine.FollowingPlayer && !routine.ObservingFight && !IsOrdinaryLink(routine) &&
             (routine.Plan.TargetSeat == seat ||
                 routine.Plan.Action is 63 or 64 or 65 && routine.Plan.AboutSeat == seat));
@@ -19,11 +25,18 @@ internal sealed partial class CampusAutonomy
     private bool TryDetachContactTarget(int seat)
     {
         if (!_routines.TryGetValue(seat, out var routine))
+        {
             return true;
+        }
+
         if (ReadAiActivity(seat).CanBeContacted != true)
+        {
             return false;
+        }
+
         _routines.Remove(seat);
         _actors.SetMotion(seat, false);
+
         return true;
     }
 }

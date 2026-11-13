@@ -7,9 +7,9 @@ internal sealed partial class CampusSocialState
     private int[]? _missedMeetingRelationshipPoints;
 
     internal void SettlePeriod(
-        CampusPeriod incoming, 
-        DayOfWeek weekday, 
-        IReadOnlyList<int> loadedSeats, 
+        CampusPeriod incoming,
+        DayOfWeek weekday,
+        IReadOnlyList<int> loadedSeats,
         Func<int>? draw = null)
     {
         draw ??= Draw;
@@ -66,9 +66,9 @@ internal sealed partial class CampusSocialState
             //Valid producers reject self pairs. Imported self requests still
             //receive mood, but the remake has no native self-relationship slot.
             ApplyPeriodSpecialMood(
-                owner, 
-                other, 
-                MissedMeetingMoodRow, 
+                owner,
+                other,
+                MissedMeetingMoodRow,
                 draw);
             if (other is null || other == owner || GetRules() is not { } rules)
             {
@@ -95,11 +95,11 @@ internal sealed partial class CampusSocialState
 
             var relation = _relationships[(owner.Seat, other.Seat)];
             rules.ApplyRelationshipValues(
-                _missedMeetingRelationshipPoints, 
-                owner, 
-                other, 
-                relation, 
-                draw, 
+                _missedMeetingRelationshipPoints,
+                owner,
+                other,
+                relation,
+                draw,
                 requireTransformedSum: false);
             owner.RefreshContactHistory(other.Seat);
             owner.RefreshGrievance(other.Seat);

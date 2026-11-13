@@ -7,7 +7,10 @@ internal sealed class CharacterLightingState
 {
     private readonly Matrix[] _matrices;
     private readonly float[] _yaw;
-    internal XlModel Profile { get; }
+    internal XlModel Profile
+    {
+        get;
+    }
     internal event Action? Changed;
 
     internal CharacterLightingState(XlModel profile)
@@ -21,11 +24,15 @@ internal sealed class CharacterLightingState
     internal static CharacterLightingState Load(int selector)
     {
         if ((uint)selector > 99)
+        {
             throw new ArgumentOutOfRangeException(nameof(selector));
+        }
+
         string archive = selector == 0 ? "jg2e01_00_00" : "jg2p01_00_00";
         string member = FormattableString.Invariant($"L{selector:00}_00_00_00.xl");
         var bytes = Assets.Instance.ReadMember(archive, member) ??
             throw new FileNotFoundException($"The original lighting profile '{member}' is missing.", member);
+
         return new CharacterLightingState(XlModel.Read(bytes));
     }
 
@@ -42,7 +49,9 @@ internal sealed class CharacterLightingState
     internal void Rotate(int nativeRandom)
     {
         if ((uint)nativeRandom > 32767)
+        {
             throw new ArgumentOutOfRangeException(nameof(nativeRandom));
+        }
         // 483870: one draw for all lights, with the original float32 constants.
         // X87 keeps the products wider until the single FSTP to float32.
         float delta = (float)(nativeRandom * (double)0.000030518509447574615f * 360f * 0.01745329238474369f);
@@ -59,7 +68,10 @@ internal sealed class CharacterLightingState
     internal void CopyOrientationFrom(CharacterLightingState source)
     {
         if (_matrices.Length != source._matrices.Length)
+        {
             throw new InvalidDataException("The paired original light sets have different sizes.");
+        }
+
         Array.Copy(source._matrices, _matrices, _matrices.Length);
         Array.Copy(source._yaw, _yaw, _yaw.Length);
         Changed?.Invoke();
@@ -68,6 +80,7 @@ internal sealed class CharacterLightingState
     internal Vector3 Direction(int index)
     {
         var matrix = _matrices[index];
+
         return new Vector3(-matrix.M31, -matrix.M32, -matrix.M33).Normalized();
     }
 
@@ -76,17 +89,36 @@ internal sealed class CharacterLightingState
         get
         {
             for (int i = 0; i < Profile.Lights.Count; i++)
+            {
                 if (Profile.Lights[i].EngineKind == 15)
+                {
                     return Direction(i);
+                }
+            }
+
             return Vector3.Zero;
         }
     }
 
-    internal Vector3 GlobalAmbient => new((Profile.GlobalAmbient >> 16 & 255) / 255f,
+    internal Vector3 GlobalAmbient
+    {
+        get
+        {
+            return new((Profile.GlobalAmbient >> 16 & 255) / 255f,
         (Profile.GlobalAmbient >> 8 & 255) / 255f, (Profile.GlobalAmbient & 255) / 255f);
+        }
+    }
 
-    internal IEnumerable<int> OrdinaryLights => Enumerable.Range(0, Profile.Lights.Count)
-        .Where(i => Profile.Lights[i].EngineKind is not (14 or 15) && (Profile.Lights[i].Flags & 1) == 0).Take(3);
+    internal IEnumerable<int> OrdinaryLights
+    {
+        get
+        {
+            return Enumerable.Range(0, Profile.Lights.Count)
+        .Where(
+            i => Profile.Lights[i].EngineKind is not (14 or 15) && (Profile.Lights[i].Flags & 1) == 0)
+                .Take(3);
+        }
+    }
 }
 
 internal sealed record CharacterLightingBinding(CharacterLightingState Actor, CharacterLightingState ShadowSource);

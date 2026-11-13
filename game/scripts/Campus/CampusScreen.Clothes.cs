@@ -49,7 +49,10 @@ public partial class CampusScreen
         StopNpcVoice();
         _playerActivity = true;
         PauseRoomActors(true);
-        var selector = new CampusClothesSelector { Name = "ClothesSelector" };
+        var selector = new CampusClothesSelector
+        {
+            Name = "ClothesSelector"
+        };
         int outfit = _population.SchoolDay.Outfit(_details.PlayerSeat);
         selector.Configure(outfit);
         selector.OutfitSelected += ApplyClothes;
@@ -69,7 +72,7 @@ public partial class CampusScreen
 
         if (_population.SchoolDay.ChangeOutfit(_details.PlayerSeat, outfit))
         {
-            //4D95E0 reloads even when the selected outfit equals the current one.
+            // 4D95E0 reloads even when the selected outfit equals the current one.
             RefreshPlayerAppearance(force: true);
             CueRequested?.Invoke(CampusCue.Confirm);
         }
@@ -110,7 +113,7 @@ public partial class CampusScreen
             return true;
         }
 
-        //4D9811 requests500ms out and500ms back in; campus time stays paused.
+        // 4D9811 requests 500 ms out and 500 ms back in; campus time stays paused.
         _clothesFadeElapsed += delta;
         double opacity = _clothesFadeElapsed / ClothesFadeSeconds;
         if (_clothesFadeElapsed >= ClothesFadeSeconds)

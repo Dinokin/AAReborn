@@ -2,17 +2,40 @@ internal readonly record struct CampusPublicFightOutcome(CampusSocialOutcome Con
 
 internal sealed partial class CampusSocialState
 {
-    internal bool CanResolvePublicFight(int initiator, int recipient) =>
-        CanResolveConflict(34, initiator, recipient) && !HasFightIgnoreHistory(recipient, initiator);
-
-    internal CampusPublicFightOutcome? ResolvePublicFight(int initiator, int recipient, Func<int> draw,
-        int room, int cycleDay, int roomOccupants, bool witnessedFight = false)
+    internal bool CanResolvePublicFight(int initiator, int recipient)
     {
-        if (!CanResolvePublicFight(initiator, recipient)) return null;
+        return CanResolveConflict(34, initiator, recipient) && !HasFightIgnoreHistory(recipient, initiator);
+    }
+
+    internal CampusPublicFightOutcome? ResolvePublicFight(
+        int initiator,
+        int recipient,
+        Func<int> draw,
+        int room,
+        int cycleDay,
+        int roomOccupants,
+        bool witnessedFight = false)
+    {
+        if (!CanResolvePublicFight(initiator, recipient))
+        {
+            return null;
+        }
+
         Contact(); //43C610 prelude455610.
-        var outcome = ResolveConflict(34, initiator, recipient, draw: draw, conversationRoom: room,
-            cycleDay: cycleDay, roomOccupants: roomOccupants, witnessedFight: witnessedFight);
-        if (outcome is null) return null;
+        var outcome = ResolveConflict(
+            34,
+            initiator,
+            recipient,
+            draw: draw,
+            conversationRoom: room,
+            cycleDay: cycleDay,
+            roomOccupants: roomOccupants,
+            witnessedFight: witnessedFight);
+        if (outcome is null)
+        {
+            return null;
+        }
+
         int? winner = null;
         int duration = 0;
         if (outcome.Response == 1)
@@ -24,6 +47,7 @@ internal sealed partial class CampusSocialState
             duration = (draw() % 51 + 10) * 1000;
         }
         Contact();
+
         return new(outcome, winner, duration);
 
         void Contact()
@@ -35,5 +59,8 @@ internal sealed partial class CampusSocialState
         }
     }
 
-    internal void CancelPublicFight(CampusSocialOutcome outcome) => _pendingFights.Remove(outcome);
+    internal void CancelPublicFight(CampusSocialOutcome outcome)
+    {
+        _pendingFights.Remove(outcome);
+    }
 }

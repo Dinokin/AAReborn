@@ -5,26 +5,49 @@ internal sealed class NativeMusicTransition
     private uint _elapsedMs;
     private uint _durationMs;
 
-    internal NativeMusicTransition(int initialTrack = -1) => CurrentTrack = initialTrack;
+    internal NativeMusicTransition(int initialTrack = -1)
+    {
+        CurrentTrack = initialTrack;
+    }
 
-    internal int CurrentTrack { get; private set; }
-    internal int QueuedTrack { get; private set; } = -1;
-    internal float Gain { get; private set; } = 1;
-    internal bool IsActive { get; private set; }
-    internal bool IsFadingIn { get; private set; }
+    internal int CurrentTrack
+    {
+        get; private set;
+    }
+    internal int QueuedTrack
+    {
+        get;
+        private set;
+    } = -1;
+    internal float Gain
+    {
+        get;
+        private set;
+    } = 1;
+    internal bool IsActive
+    {
+        get; private set;
+    }
+    internal bool IsFadingIn
+    {
+        get; private set;
+    }
 
     // Resolve the asset before requesting it. Same-current/queued requests do not
     // interrupt an existing fade. A stopped track can restart only while idle.
     internal bool Request(int track, uint durationMs = 300, bool isPlaying = true)
     {
         if ((track == CurrentTrack || track == QueuedTrack) && (isPlaying || IsActive))
+        {
             return false;
+        }
 
         QueuedTrack = track;
         _durationMs = durationMs;
         _elapsedMs = 0;
         IsFadingIn = false;
         IsActive = true;
+
         return true;
     }
 
@@ -33,7 +56,9 @@ internal sealed class NativeMusicTransition
     internal int? Update(uint deltaMs)
     {
         if (!IsActive)
+        {
             return null;
+        }
 
         _elapsedMs = unchecked(_elapsedMs + deltaMs);
         double progress = _durationMs == 0 ? 0 : Math.Clamp((double)_elapsedMs / _durationMs, 0, 1);
@@ -44,10 +69,14 @@ internal sealed class NativeMusicTransition
             IsFadingIn = true;
             CurrentTrack = QueuedTrack;
             QueuedTrack = -1;
+
             return CurrentTrack;
         }
         if (IsFadingIn && Gain == 1)
+        {
             IsActive = false;
+        }
+
         return null;
     }
 

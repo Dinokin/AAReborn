@@ -57,6 +57,7 @@ public partial class Title : Control
         if (background is null || _quitPanel is null || yesArt is null || noArt is null)
         {
             ShowMissingAssets();
+
             return;
         }
 
@@ -68,6 +69,7 @@ public partial class Title : Control
             if (normal is null || hover is null)
             {
                 ShowMissingAssets();
+
                 return;
             }
             button.TextureNormal = normal;
@@ -82,6 +84,7 @@ public partial class Title : Control
         if (!LoadMenuFeedback())
         {
             ShowMissingAssets();
+
             return;
         }
 
@@ -114,7 +117,9 @@ public partial class Title : Control
             GameSettings.Instance.ValueChanged -= ApplySoundSettings;
         }
         if (_cursor is not null)
+        {
             Input.SetCustomMouseCursor(null);
+        }
     }
 
     private bool LoadMenuFeedback()
@@ -126,18 +131,29 @@ public partial class Title : Control
         _cursor = Texture("sp_08_00_02.tga");
         if (_selectSound is null || _confirmSound is null || _cancelSound is null ||
             _listSound is null || _cursor is null)
+        {
             return false;
+        }
 
         Input.SetCustomMouseCursor(_cursor, Input.CursorShape.Arrow, Vector2.Zero);
+
         return true;
     }
 
-    private static AudioStream? Sound(int slot) => Assets.Instance.Sound($"dse_00_{slot:00}.wav");
+    private static AudioStream? Sound(int slot)
+    {
+        return Assets.Instance.Sound($"dse_00_{slot:00}.wav");
+    }
 
-    private static Texture2D? Texture(string file) => Assets.Instance.Texture(file);
+    private static Texture2D? Texture(string file)
+    {
+        return Assets.Instance.Texture(file);
+    }
 
-    private static T Instantiate<T>(string path) where T : Node =>
-        GD.Load<PackedScene>(path).Instantiate<T>();
+    private static T Instantiate<T>(string path) where T : Node
+    {
+        return GD.Load<PackedScene>(path).Instantiate<T>();
+    }
 
     private void Choose(int index, TextureButton button)
     {
@@ -145,7 +161,9 @@ public partial class Title : Control
         {
             RefreshTitleLoad();
             if (button.Disabled)
+            {
                 return;
+            }
         }
 
         _returnFocus = button;
@@ -155,10 +173,16 @@ public partial class Title : Control
                 OpenPrompt("quit", _quitPanel);
                 break;
             case 2:
-                FadeTo(OpenSettings, _confirmSound, Colors.Black, ConfigFadeSeconds);
+                FadeTo(
+                    OpenSettings,
+                    _confirmSound,
+                    Colors.Black,
+                    ConfigFadeSeconds);
                 break;
             default:
-                FadeTo(() => OpenClassScreen(index == 0), _confirmSound);
+                FadeTo(
+                    () => OpenClassScreen(index == 0),
+                    _confirmSound);
                 break;
         }
     }
@@ -204,7 +228,10 @@ public partial class Title : Control
         ReturnFromClassScreen();
     }
 
-    private void OpenRoster() => OpenRoster(statue: false);
+    private void OpenRoster()
+    {
+        OpenRoster(statue: false);
+    }
 
     private void OpenRoster(bool statue)
     {
@@ -238,7 +265,10 @@ public partial class Title : Control
         AddChild(_roster);
     }
 
-    private void CloseRoster() => CloseRoster(_cancelSound);
+    private void CloseRoster()
+    {
+        CloseRoster(_cancelSound);
+    }
 
     private void CloseRoster(AudioStream? cue)
     {
@@ -247,9 +277,14 @@ public partial class Title : Control
         _bedroom?.RefreshRoom();
         SetMenuActive(true);
         if (origin is not null && IsInstanceValid(origin))
+        {
             origin.GrabFocus();
+        }
         else
+        {
             _campus?.RestoreRosterFocus();
+        }
+
         PlayClick(cue);
     }
 
@@ -274,7 +309,10 @@ public partial class Title : Control
     private void OpenClubSetup()
     {
         if (_classScreen is null)
+        {
             return;
+        }
+
         _classScreen.Hide();
         _classScreen.ProcessMode = ProcessModeEnum.Disabled;
         if (_clubSetup is null)
@@ -293,7 +331,10 @@ public partial class Title : Control
     private void ReturnFromClubSetup()
     {
         if (_clubSetup is null || _classScreen is null)
+        {
             return;
+        }
+
         _clubSetup.Hide();
         _clubSetup.ProcessMode = ProcessModeEnum.Disabled;
         _classScreen.Show();
@@ -311,7 +352,10 @@ public partial class Title : Control
     private void EnterBedroom()
     {
         if (_classScreen is not NewGameScreen screen || _clubSetup is null)
+        {
             return;
+        }
+
         var draft = screen.CreateClass(_clubSetup.ClubDetails());
         DiscardClubSetup();
         screen.QueueFree();
@@ -325,9 +369,13 @@ public partial class Title : Control
         if (_settings is not null && !_settings.SaveChanges())
         {
             ReturnFromClassScreen();
+
             return;
         }
-        FadeTo(() => LoadBedroom(record), _confirmSound, Colors.White);
+        FadeTo(
+            () => LoadBedroom(record),
+            _confirmSound,
+            Colors.White);
     }
 
     private void LoadBedroom(ClassSave record)
@@ -357,19 +405,28 @@ public partial class Title : Control
         PlayBedroomMusic();
     }
 
-    private void PlayBedroomMusic() =>
+    private void PlayBedroomMusic()
+    {
         PlayMusic(ClassSaves.Instance.Weekday == DayOfWeek.Sunday ? SundayBedroomMusic : WeekdayBedroomMusic);
+    }
 
     private void DepartForCampus()
     {
         var saves = ClassSaves.Instance;
         if (!saves.CanLeaveBedroom)
+        {
             return;
-        FadeTo(() =>
+        }
+
+        FadeTo(
+            () =>
         {
             var details = saves.ActiveDetails();
             if (_bedroom is null || details is null || !details.Roster.TryGetValue(details.PlayerSeat, out var player))
+            {
                 return;
+            }
+
             _campus = Instantiate<CampusScreen>(CampusScene);
             _campus.Configure(details, player);
             _campus.HomeRequested += ReturnFromCampusTransition;
@@ -379,8 +436,16 @@ public partial class Title : Control
                 CampusCue.Confirm => _confirmSound,
                 _ => _cancelSound,
             });
-            _campus.RosterRequested += () => FadeTo(OpenRoster, _listSound, Colors.Black, ConfigFadeSeconds);
-            _campus.StatueRequested += () => FadeTo(() => OpenRoster(statue: true), _listSound, Colors.Black, ConfigFadeSeconds);
+            _campus.RosterRequested += () => FadeTo(
+                OpenRoster,
+                _listSound,
+                Colors.Black,
+                ConfigFadeSeconds);
+            _campus.StatueRequested += () => FadeTo(
+                () => OpenRoster(statue: true),
+                _listSound,
+                Colors.Black,
+                ConfigFadeSeconds);
             _campus.EncountersRequested += OpenEncounter;
             _campus.ReadMusicPlayback = MusicPlayback;
             _campus.MusicRequested += RequestCampusMusic;
@@ -389,13 +454,15 @@ public partial class Title : Control
             {
                 DiscardCampus();
                 ShowSaveError("The original campus data could not be loaded.");
+
                 return;
             }
             _submenuButton = null;
             _bedroom.Hide();
             _bedroom.ProcessMode = ProcessModeEnum.Disabled;
             _campus.RefreshMusic();
-        }, _confirmSound);
+        },
+            _confirmSound);
     }
 
     private void ReturnFromCampusTransition()
@@ -431,15 +498,25 @@ public partial class Title : Control
     private void Sleep()
     {
         if (!ClassSaves.Instance.CanSleep)
+        {
             return;
-        FadeTo(() =>
+        }
+
+        FadeTo(
+            () =>
         {
             if (!ClassSaves.Instance.TrySleep())
+            {
                 return;
+            }
+
             _submenuButton = null;
             _bedroom?.RefreshRoom();
             PlayBedroomMusic();
-        }, _confirmSound, duration: 1.0, revealDuration: 0.8);
+        },
+            _confirmSound,
+            duration: 1.0,
+            revealDuration: 0.8);
     }
 
     private void ReturnFromBedroom()
@@ -462,6 +539,7 @@ public partial class Title : Control
         if (confirmed)
         {
             FadeTo(CloseSettingsToTitle, _confirmSound);
+
             return;
         }
 
@@ -484,7 +562,9 @@ public partial class Title : Control
     {
         CloseSettings();
         if (_bedroom is not null)
+        {
             ReturnFromBedroom();
+        }
     }
 
     private void OnSubmenuAction(string action, Control button)
@@ -492,6 +572,7 @@ public partial class Title : Control
         if (action == "clothes" && _roster is { } roster)
         {
             FadeTo(roster.OpenWardrobe, _confirmSound);
+
             return;
         }
 
@@ -501,7 +582,10 @@ public partial class Title : Control
         {
             case "load":
                 if (!fromBedroom)
+                {
                     PlayClick(_selectSound);
+                }
+
                 OpenClassScreen(false);
                 break;
             case "save":
@@ -514,17 +598,31 @@ public partial class Title : Control
                 DepartForCampus();
                 break;
             case "roster":
-                FadeTo(OpenRoster, _confirmSound, Colors.Black, ConfigFadeSeconds);
+                FadeTo(
+                    OpenRoster,
+                    _confirmSound,
+                    Colors.Black,
+                    ConfigFadeSeconds);
                 break;
             case "config":
-                FadeTo(OpenSettings, _selectSound, Colors.Black, ConfigFadeSeconds);
+                FadeTo(
+                    OpenSettings,
+                    _selectSound,
+                    Colors.Black,
+                    ConfigFadeSeconds);
                 break;
             default:
                 if (!fromBedroom)
+                {
                     PlayClick(_selectSound);
+                }
+
                 var panel = action == "title" ? Texture("sp_02_00_01.tga") : _quitPanel;
                 if (panel is not null)
+                {
                     OpenPrompt(action, panel);
+                }
+
                 break;
         }
     }
@@ -536,6 +634,7 @@ public partial class Title : Control
         {
             PlayClick(_confirmSound);
             OpenPrompt("overwrite_save", Texture("sp_02_00_02.tga"));
+
             return;
         }
 
@@ -575,13 +674,19 @@ public partial class Title : Control
         if (panel is null)
         {
             ShowSaveError("The original confirmation artwork is missing.");
+
             return;
         }
         _promptAction = action;
         if (_classScreen is not null)
+        {
             _classScreen.ProcessMode = ProcessModeEnum.Disabled;
+        }
         else
+        {
             SetMenuActive(false);
+        }
+
         GetNode<TextureRect>("ExitPrompt/PanelArt").Texture = panel;
         MoveChild(_exitPrompt, -1);
         _exitPrompt.Show();
@@ -591,7 +696,10 @@ public partial class Title : Control
     private void ApplySoundSettings(string group, string key)
     {
         if (group != "sound")
+        {
             return;
+        }
+
         ApplyMusicGain(_musicGain);
         _clickSound.VolumeDb = GameSettings.Instance.ChannelVolumeDb("effects");
     }
@@ -599,7 +707,10 @@ public partial class Title : Control
     private void CancelExit()
     {
         if (_quitting)
+        {
             return;
+        }
+
         PlayClick(_cancelSound);
         DismissPrompt();
     }
@@ -611,13 +722,18 @@ public partial class Title : Control
         {
             _classScreen.ProcessMode = ProcessModeEnum.Inherit;
             _classScreen.RestoreActionFocus();
+
             return;
         }
         SetMenuActive(true);
         if (_promptAction == "transfer_out" && _roster is not null)
+        {
             _roster.RestoreActionFocus();
+        }
         else
+        {
             RestoreFocus();
+        }
     }
 
     private void SetMenuActive(bool active)
@@ -632,6 +748,7 @@ public partial class Title : Control
         {
             _submenuButton.GrabFocus();
             _submenuButton = null;
+
             return;
         }
         if (_returnFocus is not null && IsInstanceValid(_returnFocus))
@@ -645,21 +762,27 @@ public partial class Title : Control
     private async void ConfirmExit()
     {
         if (_quitting)
+        {
             return;
+        }
+
         switch (_promptAction)
         {
             case "overwrite_save":
                 DismissPrompt();
                 SaveBedroom(true);
+
                 return;
             case "delete_save":
                 DismissPrompt();
                 PlayClick(_confirmSound);
                 (_classScreen as LoadGameScreen)?.EraseSelected();
+
                 return;
             case "transfer_out":
                 DismissPrompt();
                 _roster?.TransferOut();
+
                 return;
         }
 
@@ -669,11 +792,13 @@ public partial class Title : Control
             {
                 DismissPrompt();
                 _settings.CloseSettings(true);
+
                 return;
             }
             if (!_settings.SaveChanges())
             {
                 DismissPrompt();
+
                 return;
             }
         }
@@ -681,6 +806,7 @@ public partial class Title : Control
         if (_promptAction == "title" && _bedroom is not null)
         {
             FadeTo(ReturnFromBedroom, _confirmSound);
+
             return;
         }
 
@@ -699,14 +825,25 @@ public partial class Title : Control
         _clickSound.Play();
     }
 
-    private void FadeTo(Action swap, AudioStream? cue, Color? tint = null, double duration = FadeSeconds,
+    private void FadeTo(
+        Action swap,
+        AudioStream? cue,
+        Color? tint = null,
+        double duration = FadeSeconds,
         double? revealDuration = null)
     {
         if (_fade.Visible)
+        {
             return;
+        }
+
         PlayClick(cue);
         var tween = BeginFade(tint ?? Colors.Black, 0);
-        tween.TweenProperty(_fade, "color:a", 1.0, duration);
+        tween.TweenProperty(
+            _fade,
+            "color:a",
+            1.0,
+            duration);
         tween.TweenCallback(Callable.From(swap));
         Reveal(tween, revealDuration ?? duration);
     }
@@ -715,19 +852,26 @@ public partial class Title : Control
     {
         _fade.Color = new Color(tint, alpha);
         _fade.Show();
+
         return CreateTween();
     }
 
     private void Reveal(Tween tween, double duration)
     {
-        tween.TweenProperty(_fade, "color:a", 0.0, duration);
+        tween.TweenProperty(
+            _fade,
+            "color:a",
+            0.0,
+            duration);
         tween.TweenCallback(Callable.From(_fade.Hide));
     }
 
     public override void _Input(InputEvent input)
     {
         if (_fade.Visible || (input.IsActionPressed("menu_back") && _roster?.HandlesCameraButton(input) != true && BackWithMouse()))
+        {
             GetViewport().SetInputAsHandled();
+        }
     }
 
     private bool BackWithMouse()
@@ -735,18 +879,31 @@ public partial class Title : Control
         if (_exitPrompt.Visible)
         {
             if (!_quitting)
+            {
                 DismissPrompt();
+            }
         }
         else if (_clubSetup is { Visible: true })
+        {
             _clubSetup.Back();
+        }
         else if (_classScreen is not null)
+        {
             _classScreen.Back();
+        }
         else if (_settings is not null)
+        {
             _settings.CloseSettings();
+        }
         else if (_roster is not null)
+        {
             _roster.Back();
+        }
         else
+        {
             return false;
+        }
+
         return true;
     }
 
@@ -759,7 +916,9 @@ public partial class Title : Control
     public override void _Notification(int what)
     {
         if (what == NotificationApplicationFocusIn && IsNodeReady() && _menu.Visible)
+        {
             RefreshTitleLoad();
+        }
     }
 
     public override void _UnhandledInput(InputEvent input)
@@ -779,12 +938,18 @@ public partial class Title : Control
         }
     }
 
-    private void ShowMissingAssets() => GetNode<Label>("MissingAssets").Show();
-
-    private static string ErrorDescription(Error error) => error switch
+    private void ShowMissingAssets()
     {
-        Error.FileCorrupt => "File corrupt",
-        Error.InvalidData => "Invalid data",
-        _ => error.ToString(),
-    };
+        GetNode<Label>("MissingAssets").Show();
+    }
+
+    private static string ErrorDescription(Error error)
+    {
+        return error switch
+        {
+            Error.FileCorrupt => "File corrupt",
+            Error.InvalidData => "Invalid data",
+            _ => error.ToString(),
+        };
+    }
 }

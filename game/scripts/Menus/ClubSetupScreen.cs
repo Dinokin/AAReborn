@@ -27,7 +27,9 @@ public partial class ClubSetupScreen : ClassMenuScreen
     {
         base._Ready();
         if (MissingAssets)
+        {
             return;
+        }
 
         _rowSelection = GetNode<TextureRect>("RowSelection");
         _typeSelection = GetNode<TextureRect>("TypeSelection");
@@ -80,7 +82,9 @@ public partial class ClubSetupScreen : ClassMenuScreen
     private void OnNameInput(InputEvent input)
     {
         if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true })
+        {
             NameClicked?.Invoke();
+        }
     }
 
     private void BuildTypeButton(int index, Texture2D? hoverArt)
@@ -95,9 +99,19 @@ public partial class ClubSetupScreen : ClassMenuScreen
         _typeButtons.Add(button);
         button.Pressed += () => SetCategory(index);
 
-        var glow = new TextureRect { Texture = hoverArt, Material = Glow, MouseFilter = MouseFilterEnum.Ignore };
+        var glow = new TextureRect
+        {
+            Texture = hoverArt,
+            Material = Glow,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
         button.AddChild(glow);
-        void Refresh() => glow.Visible = button.IsHovered() || button.HasFocus();
+
+        void Refresh()
+        {
+            glow.Visible = button.IsHovered() || button.HasFocus();
+        }
+
         button.MouseEntered += Refresh;
         button.MouseExited += Refresh;
         button.FocusEntered += Refresh;
@@ -116,13 +130,18 @@ public partial class ClubSetupScreen : ClassMenuScreen
     {
         CategoryClicked?.Invoke();
         if (_categories[_selectedRow] == index)
+        {
             return;
+        }
 
         _categories[_selectedRow] = index;
         _icons[_selectedRow].Texture = _iconArt[index];
         _typeSelection.Position = _typeButtons[index].Position;
     }
 
-    public IReadOnlyList<Club> ClubDetails() =>
-        _names.Select((field, index) => new Club(field.Text.StripEdges(), _categories[index])).ToArray();
+    public IReadOnlyList<Club> ClubDetails()
+    {
+        return _names.Select(
+            (field, index) => new Club(field.Text.StripEdges(), _categories[index])).ToArray();
+    }
 }

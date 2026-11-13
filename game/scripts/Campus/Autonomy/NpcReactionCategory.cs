@@ -1,4 +1,4 @@
-//Perception categories are distinct from reaction tokens and conversation action IDs.
+// Perception categories are distinct from reaction tokens and conversation action IDs.
 internal enum NpcReactionCategory
 {
     Encounter = 1,

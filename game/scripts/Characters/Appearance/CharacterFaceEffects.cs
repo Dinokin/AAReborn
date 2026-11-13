@@ -10,20 +10,34 @@ internal sealed class CharacterFaceEffects
     private float _blushLines;
     private int _tearMode;
 
-    public CharacterFaceEffects(IEnumerable<MeshInstance3D> meshes) => Retarget(meshes);
+    public CharacterFaceEffects(IEnumerable<MeshInstance3D> meshes)
+    {
+        Retarget(meshes);
+    }
 
-    internal static bool IsEffectMaterial(string name) =>
-        name.EndsWith("_M_hoho", StringComparison.Ordinal) ||
+    internal static bool IsEffectMaterial(string name)
+    {
+        return name.EndsWith("_M_hoho", StringComparison.Ordinal) ||
         name.EndsWith("_M_hohosen", StringComparison.Ordinal) ||
         name.EndsWith("_M_namida", StringComparison.Ordinal);
+    }
 
-    internal static bool IsEffectFrame(string name) =>
-        name.EndsWith("_O_hoho", StringComparison.Ordinal) ||
+    internal static bool IsEffectFrame(string name)
+    {
+        return name.EndsWith("_O_hoho", StringComparison.Ordinal) ||
         name.EndsWith("_O_hohosen", StringComparison.Ordinal) ||
         name.EndsWith("_O_namida", StringComparison.Ordinal);
+    }
 
-    internal static bool TearsVisible(int mode) => mode is 1 or 3;
-    internal static bool HighlightShimmer(int mode) => mode is 2 or 3;
+    internal static bool TearsVisible(int mode)
+    {
+        return mode is 1 or 3;
+    }
+
+    internal static bool HighlightShimmer(int mode)
+    {
+        return mode is 2 or 3;
+    }
 
     internal static Material CreateMaterial(XxMaterial native, Texture2D? originalTexture, XxSurface surface)
     {
@@ -38,20 +52,29 @@ internal sealed class CharacterFaceEffects
             RenderPriority = tears ? 2 : 1,
         };
         if (originalTexture is not null)
+        {
             material.SetShaderParameter("decal", originalTexture);
+        }
+
         material.SetShaderParameter("diffuse", new Vector3(native.Color.R, native.Color.G, native.Color.B));
         material.SetShaderParameter("opacity", tears ? native.Color.A : 0f);
         material.SetShaderParameter("two_sided", surface.TwoSided);
         material.SetShaderParameter("alpha_cutoff", surface.AlphaCutoff / 255f);
+
         return material;
     }
 
     public void Retarget(IEnumerable<MeshInstance3D> meshes)
     {
         _meshes.Clear();
-        _meshes.AddRange(meshes.Where(mesh => IsEffectFrame(mesh.Name)));
+        _meshes.AddRange(
+            meshes.Where(
+                mesh => IsEffectFrame(mesh.Name)));
         foreach (var mesh in _meshes)
+        {
             mesh.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+        }
+
         Refresh();
     }
 
@@ -65,7 +88,10 @@ internal sealed class CharacterFaceEffects
         Refresh();
     }
 
-    private static float Alpha(float value) => float.IsFinite(value) ? Mathf.Clamp(value, 0, 1) : 0;
+    private static float Alpha(float value)
+    {
+        return float.IsFinite(value) ? Mathf.Clamp(value, 0, 1) : 0;
+    }
 
     private void Refresh()
     {
@@ -76,10 +102,17 @@ internal sealed class CharacterFaceEffects
             float opacity = tears ? 1 : name.EndsWith("_O_hohosen", StringComparison.Ordinal) ? _blushLines : _blush;
             mesh.Visible = tears ? TearsVisible(_tearMode) : opacity > 0;
             if (tears || mesh.Mesh is null)
+            {
                 continue;
+            }
+
             for (int surface = 0; surface < mesh.Mesh.GetSurfaceCount(); surface++)
+            {
                 if (mesh.GetActiveMaterial(surface) is ShaderMaterial material)
+                {
                     material.SetShaderParameter("opacity", opacity);
+                }
+            }
         }
     }
 }

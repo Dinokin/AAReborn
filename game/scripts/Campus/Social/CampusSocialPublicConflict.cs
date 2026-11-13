@@ -1,14 +1,36 @@
 internal sealed partial class CampusSocialState
 {
-    internal CampusSocialOutcome? ResolvePublicConflict(int action, int initiator, int recipient,
-        Func<int> draw, int room, int cycleDay, int roomOccupants,
-        Action<CampusSocialOutcome>? beforeEffects = null, int? subject = null)
+    internal CampusSocialOutcome? ResolvePublicConflict(
+        int action,
+        int initiator,
+        int recipient,
+        Func<int> draw,
+        int room,
+        int cycleDay,
+        int roomOccupants,
+        Action<CampusSocialOutcome>? beforeEffects = null,
+        int? subject = null)
     {
-        if (action is not (33 or 35 or 37 or 50) || !CanResolveConflict(action, initiator, recipient, subject) ||
-            HasFightIgnoreHistory(recipient, initiator)) return null;
+        if (action is not (33 or 35 or 37 or 50) || !CanResolveConflict(
+            action,
+            initiator,
+            recipient,
+            subject) ||
+            HasFightIgnoreHistory(recipient, initiator))
+        {
+            return null;
+        }
+
         RecordPublicPairContact(initiator, recipient); //43C610→455610.
-        var outcome = ResolveConflict(action, initiator, recipient, subject, draw: draw,
-            conversationRoom: room, cycleDay: cycleDay, roomOccupants: roomOccupants,
+        var outcome = ResolveConflict(
+            action,
+            initiator,
+            recipient,
+            subject,
+            draw: draw,
+            conversationRoom: room,
+            cycleDay: cycleDay,
+            roomOccupants: roomOccupants,
             beforeOutcomeHistory: result =>
         {
             //587C00 applies relationship/mood effects before43E600 selects
@@ -18,7 +40,11 @@ internal sealed partial class CampusSocialState
             if (subject is { } third)
             {
                 //43DC30 also contacts the named subject with both speakers.
-                foreach (int speaker in new[] { initiator, recipient })
+                foreach (int speaker in new[]
+                {
+                    initiator,
+                    recipient
+                })
                 {
                     RecordPublicPairContact(speaker, third);
                     _actors[speaker].RefreshContactHistory(third);
@@ -26,6 +52,7 @@ internal sealed partial class CampusSocialState
                 }
             }
         });
+
         return outcome;
     }
 

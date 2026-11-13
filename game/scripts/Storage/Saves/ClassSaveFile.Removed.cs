@@ -4,10 +4,18 @@ using System.Text;
 
 internal static partial class ClassSaveFile
 {
-    internal static NativeClassState RememberRemovedMember(ClassData data, int seat, int reason,
+    internal static NativeClassState RememberRemovedMember(
+        ClassData data,
+        int seat,
+        int reason,
         Func<string, string, byte[]?> read)
     {
-        var native = data.NativeState ?? new NativeClassState(CreateHeader(data), [], new byte[4], [], data.PlayerSeat);
+        var native = data.NativeState ?? new NativeClassState(
+            CreateHeader(data),
+            [],
+            new byte[4],
+            [],
+            data.PlayerSeat);
         var records = ReadRemovedRecords(native.Removed);
         // Native 494950 uses unique insertion: reusing a seat does not replace
         // its earlier removed record. Preserve those original bytes unchanged.
@@ -45,19 +53,28 @@ internal static partial class ClassSaveFile
         using var output = new MemoryStream();
         using var removedWriter = new BinaryWriter(output);
         removedWriter.Write(records.Count);
-        foreach (var record in records.OrderBy(entry => entry.Key))
+        foreach (var record in records.OrderBy(
+            entry => entry.Key))
+        {
             removedWriter.Write(record.Value);
+        }
+
         return native with
         {
             Removed = output.ToArray(),
-            FreeSeats = native.FreeSeats.Append(seat).Distinct().ToArray(),
+            FreeSeats = native.FreeSeats.Append(seat)
+                .Distinct()
+                .ToArray(),
         };
     }
 
     internal static string? RemovedMemberName(NativeClassState? native, int seat)
     {
         if (native is null || !ReadRemovedRecords(native.Removed).TryGetValue(seat, out var record))
+        {
             return null;
+        }
+
         // Serialized packed fields (4BAAA0), not their padded runtime offsets.
         return (ReadText(record.AsSpan(33, 16)) + " " + ReadText(record.AsSpan(49, 16))).Trim();
     }
@@ -73,28 +90,45 @@ internal static partial class ClassSaveFile
             var fixedFields = reader.Take(589);
             int seat = fixedFields[4];
             if (seat >= Seats)
+            {
                 throw new InvalidDataException("Invalid removed character seat.");
+            }
+
             reader.Take(reader.Count(bytes.Length));
             if (!result.TryAdd(seat, reader.Slice(start)))
+            {
                 throw new InvalidDataException("Duplicate removed character seat.");
+            }
         }
         if (reader.Position != bytes.Length)
+        {
             throw new InvalidDataException("Unexpected removed character data.");
+        }
+
         return result;
     }
 
     private static string PersonalityResource(int personality, Func<string, string, byte[]?> read)
     {
         if (read("jg2e00_00_00", "jg2e_00_01_00_00.lst") is not { } table)
+        {
             return "";
+        }
+
         using var reader = new StringReader(ShiftJis.GetString(table));
         while (reader.ReadLine() is { } line)
         {
             var columns = line.Split('\t');
-            if (columns.Length > 1 && int.TryParse(columns[0], NumberStyles.Integer,
-                CultureInfo.InvariantCulture, out int id) && id == personality)
+            if (columns.Length > 1 && int.TryParse(
+                columns[0],
+                NumberStyles.Integer,
+                CultureInfo.InvariantCulture,
+                out int id) && id == personality)
+            {
                 return columns[1];
+            }
         }
+
         return "";
     }
 

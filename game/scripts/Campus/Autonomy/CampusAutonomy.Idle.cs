@@ -16,6 +16,7 @@ internal sealed partial class CampusAutonomy
             var basis = location.Pose.Basis * new Basis(Vector3.Up, radians);
             _actors.Move(seat, location.Room, new Transform3D(basis, location.Pose.Origin));
         }
+
         return choice.DurationMs / 1000.0;
     }
 }

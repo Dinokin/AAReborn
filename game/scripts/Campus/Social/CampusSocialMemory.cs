@@ -9,32 +9,72 @@ internal sealed class CampusSocialRelation
     internal CampusSocialRelation(byte[]? saved)
     {
         if (saved is null)
+        {
             return;
+        }
 
         using var reader = new BinaryReader(new MemoryStream(saved, writable: false));
         reader.ReadInt32(); // Target seat is the dictionary key.
         for (int axis = 0; axis < 4; axis++)
+        {
             _pending[axis] = reader.ReadInt32();
+        }
+
         _tokens.AddRange(CampusSocialEvent.ReadIntVector(reader));
         for (int axis = 0; axis < 4; axis++)
+        {
             Counts[axis] = reader.ReadInt32();
+        }
+
         for (int axis = 0; axis < 4; axis++)
+        {
             Levels[axis] = reader.ReadInt32();
+        }
+
         _tiedAxes = CampusSocialEvent.ReadIntVector(reader);
         _maxCount = reader.ReadInt32();
     }
 
-    internal int[] Counts { get; } = new int[4];
-    internal int[] Levels { get; } = [2, 2, 2, 2];
-    internal int TokenCount => _tokens.Count;
-    internal bool Changed { get; private set; }
-    internal bool Dominates(int axis) => _tiedAxes.Contains(axis);
-    internal int? LeadingAxis => _tiedAxes.Length == 0 ? null : _tiedAxes[0];
+    internal int[] Counts
+    {
+        get;
+    } = new int[4];
+    internal int[] Levels
+    {
+        get;
+    } = [2, 2, 2, 2];
+    internal int TokenCount
+    {
+        get
+        {
+            return _tokens.Count;
+        }
+    }
+
+    internal bool Changed
+    {
+        get; private set;
+    }
+
+    internal bool Dominates(int axis)
+    {
+        return _tiedAxes.Contains(axis);
+    }
+
+    internal int? LeadingAxis
+    {
+        get
+        {
+            return _tiedAxes.Length == 0 ? null : _tiedAxes[0];
+        }
+    }
 
     internal void Apply(ReadOnlySpan<int> points, Func<int> draw, Action? loveToken = null)
     {
         if (points[0] == 0 && points[1] == 0 && points[2] == 0 && points[3] == 0)
+        {
             return;
+        }
 
         Changed = true;
         var batch = new List<int>();
@@ -49,36 +89,70 @@ internal sealed class CampusSocialRelation
             _pending[axis] = total;
         }
         if (batch.Count == 0)
+        {
             return;
+        }
 
         CampusSocialState.Shuffle(batch, draw);
         _tokens.AddRange(batch);
         foreach (int axis in batch)
+        {
             if (axis == 0)
+            {
                 loveToken?.Invoke();
+            }
+        }
+
         if (_tokens.Count > Threshold)
+        {
             _tokens.RemoveRange(0, _tokens.Count - Threshold);
+        }
 
         Array.Clear(Counts);
         foreach (int token in _tokens)
+        {
             if ((uint)token < 4)
+            {
                 Counts[token]++;
+            }
+        }
+
         for (int axis = 0; axis < 4; axis++)
-            Levels[axis] = Counts[axis] switch { >= 21 => 0, >= 11 => 1, _ => 2 };
+        {
+            Levels[axis] = Counts[axis] switch
+            {
+                >= 21 => 0,
+                >= 11 => 1,
+                _ => 2
+            };
+        }
+
         _maxCount = Counts.Max();
-        _tiedAxes = Enumerable.Range(0, 4).Where(axis => Counts[axis] == _maxCount).ToArray();
+        _tiedAxes = Enumerable.Range(0, 4)
+            .Where(
+                axis => Counts[axis] == _maxCount)
+            .ToArray();
     }
 
     internal void Write(BinaryWriter writer, int target)
     {
         writer.Write(target);
         foreach (int points in _pending)
+        {
             writer.Write(points);
+        }
+
         CampusSocialEvent.WriteIntVector(writer, _tokens);
         foreach (int count in Counts)
+        {
             writer.Write(count);
+        }
+
         foreach (int level in Levels)
+        {
             writer.Write(level);
+        }
+
         CampusSocialEvent.WriteIntVector(writer, _tiedAxes);
         writer.Write(_maxCount);
     }
@@ -97,12 +171,21 @@ internal sealed class CampusSocialMood
         if (saved is null)
         {
             foreach (var (trait, axis) in BaselineTraits)
+            {
                 if (actor.HasTrait(trait))
+                {
                     _baseline.AddRange([axis, axis]);
+                }
+            }
+
             if (_baseline.Count == 0)
+            {
                 _baseline.AddRange([8, 8, 8]);
+            }
             else if (_baseline.Count == 2)
+            {
                 _baseline.Add(_baseline[0]);
+            }
             else
             {
                 CampusSocialState.Shuffle(_baseline, CampusSocialState.Draw);
@@ -118,20 +201,37 @@ internal sealed class CampusSocialMood
         Mode = SelectMode(_current.Concat(_baseline), CampusSocialState.Draw);
     }
 
-    internal int Mode { get; private set; }
-    internal bool Changed { get; private set; }
+    internal int Mode
+    {
+        get; private set;
+    }
+    internal bool Changed
+    {
+        get; private set;
+    }
 
-    internal float CurrentAverage(IReadOnlyList<int> weights) => _current.Count == 0 ? 0 :
-        (float)_current.Sum(axis => (uint)axis < weights.Count ? weights[axis] : 0) / _current.Count;
+    internal float CurrentAverage(IReadOnlyList<int> weights)
+    {
+        return _current.Count == 0 ? 0 :
+        (float)_current.Sum(
+            axis => (uint)axis < weights.Count ? weights[axis] : 0) / _current.Count;
+    }
 
     internal void Apply(ReadOnlySpan<int> points, Func<int> draw)
     {
         var generated = new List<int>();
         for (int axis = 0; axis < 9; axis++)
+        {
             if (points[axis] > 0)
+            {
                 generated.AddRange(Enumerable.Repeat(axis, points[axis]));
+            }
+        }
+
         if (generated.Count == 0)
+        {
             return;
+        }
 
         Changed = true;
         CampusSocialState.Shuffle(generated, draw);
@@ -148,7 +248,10 @@ internal sealed class CampusSocialMood
         if (_removed.Count >= 100)
         {
             if (_baseline.Count >= 3)
+            {
                 _baseline.RemoveAt(0);
+            }
+
             _baseline.Add(SelectMode(_removed, draw));
             _removed.Clear();
         }
@@ -165,29 +268,54 @@ internal sealed class CampusSocialMood
     {
         var counts = new int[9];
         foreach (int token in tokens)
+        {
             if ((uint)token < 9)
+            {
                 counts[token]++;
+            }
+        }
+
         int maximum = counts.Max();
         if (maximum == 0)
+        {
             return 8;
-        var tied = Enumerable.Range(0, 9).Where(axis => counts[axis] == maximum).ToArray();
+        }
+
+        var tied = Enumerable.Range(0, 9)
+            .Where(
+                axis => counts[axis] == maximum)
+            .ToArray();
         CampusSocialState.Shuffle(tied, draw);
+
         return tied[0];
     }
 }
 
-internal sealed record CampusSocialEvent(int Value, sbyte Class, byte[] Seats, byte Kind, int RuntimeValue = 0)
+internal sealed record CampusSocialEvent(
+    int Value,
+    sbyte Class,
+    byte[] Seats,
+    byte Kind,
+    int RuntimeValue = 0)
 {
-    internal bool Matches(int first, int second = -1, int third = -1) =>
-        MatchesSeat(0, first) && MatchesSeat(1, second) && MatchesSeat(2, third);
+    internal bool Matches(int first, int second = -1, int third = -1)
+    {
+        return MatchesSeat(0, first) && MatchesSeat(1, second) && MatchesSeat(2, third);
+    }
 
-    private bool MatchesSeat(int index, int seat) => seat < 0 || index < Seats.Length && Seats[index] == seat;
+    private bool MatchesSeat(int index, int seat)
+    {
+        return seat < 0 || index < Seats.Length && Seats[index] == seat;
+    }
 
     internal static int[] ReadIntVector(BinaryReader reader)
     {
         var values = new int[reader.ReadInt32()];
         for (int index = 0; index < values.Length; index++)
+        {
             values[index] = reader.ReadInt32();
+        }
+
         return values;
     }
 
@@ -195,28 +323,49 @@ internal sealed record CampusSocialEvent(int Value, sbyte Class, byte[] Seats, b
     {
         writer.Write(values.Count);
         foreach (int value in values)
+        {
             writer.Write(value);
+        }
     }
 
 }
 
-internal readonly record struct CampusActionRecord(uint Total, uint Acceptances, uint Refusals, uint Ignored)
+internal readonly record struct CampusActionRecord(
+    uint Total,
+    uint Acceptances,
+    uint Refusals,
+    uint Ignored)
 {
-    internal CampusActionRecord Add(int response) => response switch
+    internal CampusActionRecord Add(int response)
     {
-        0 => this with { Total = Total + 1, Refusals = Refusals + 1 },
-        1 => this with { Total = Total + 1, Acceptances = Acceptances + 1 },
-        _ => this with { Total = Total + 1, Ignored = Ignored + 1 },
-    };
+        return response switch
+        {
+            0 => this with
+            {
+                Total = Total + 1,
+                Refusals = Refusals + 1
+            },
+            1 => this with
+            {
+                Total = Total + 1,
+                Acceptances = Acceptances + 1
+            },
+            _ => this with
+            {
+                Total = Total + 1,
+                Ignored = Ignored + 1
+            },
+        };
+    }
 }
 
 internal sealed partial class CampusSocialStatus
 {
     // AA2Play history policy records at 0x720DE0, ordered by event type.
     private static readonly int[] MaxClass =
-    [5,2,2,2,5,5,5,4,2,2,2,2,2,2,2,2,2,5,2,5,4,5,3,5,5,5,5,2,2,0,5,1,3,3,3,3,3,3,3,3,3,3,3,3,3,5,5,2,2,2,1,1,2,2,1,0,1,3,1,4,4,4,4,4,4,2,5,1,1,1,2,1,1,2,1,1,1,1,1,1,1];
+    [5, 2, 2, 2, 5, 5, 5, 4, 2, 2, 2, 2, 2, 2, 2, 2, 2, 5, 2, 5, 4, 5, 3, 5, 5, 5, 5, 2, 2, 0, 5, 1, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 5, 5, 2, 2, 2, 1, 1, 2, 2, 1, 0, 1, 3, 1, 4, 4, 4, 4, 4, 4, 2, 5, 1, 1, 1, 2, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1];
     private static readonly int[] Flags =
-    [16,16,72,72,72,72,72,32,32,32,32,32,32,32,32,32,32,72,0,2,0,1,0,34,34,34,34,0,0,0,34,0,64,64,64,64,64,64,64,64,64,64,0,0,0,72,72,0,0,0,0,0,0,0,0,0,0,0,0,36,36,36,36,36,36,36,16,0,0,8,0,16,0,0,8,8,8,8,8,8,8];
+    [16, 16, 72, 72, 72, 72, 72, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 72, 0, 2, 0, 1, 0, 34, 34, 34, 34, 0, 0, 0, 34, 0, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 0, 0, 0, 72, 72, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 36, 36, 36, 36, 36, 36, 36, 16, 0, 0, 8, 0, 16, 0, 0, 8, 8, 8, 8, 8, 8, 8];
 
     private readonly Dictionary<int, List<CampusSocialEvent>> _events = new();
     private readonly List<SeatActions>[] _actions = [new(), new()];
@@ -238,7 +387,10 @@ internal sealed partial class CampusSocialStatus
     {
         _original = saved;
         if (saved is null)
+        {
             return;
+        }
+
         var layout = saved.StatusLayout;
         using var reader = new BinaryReader(new MemoryStream(saved.Status, writable: false));
         _outgoingDates.AddRange(CampusSocialEvent.ReadIntVector(reader));
@@ -254,7 +406,11 @@ internal sealed partial class CampusSocialStatus
                 for (int action = 0; action < count; action++)
                 {
                     int id = reader.ReadInt32();
-                    entry.Actions.Add(new(id, new(reader.ReadUInt32(), reader.ReadUInt32(), reader.ReadUInt32(), reader.ReadUInt32())));
+                    entry.Actions.Add(new(id, new(
+                        reader.ReadUInt32(),
+                        reader.ReadUInt32(),
+                        reader.ReadUInt32(),
+                        reader.ReadUInt32())));
                 }
             }
         }
@@ -273,91 +429,182 @@ internal sealed partial class CampusSocialStatus
             int count = reader.ReadInt32();
             for (int index = 0; index < count; index++)
             {
-                var request = new RoomRequest(reader.ReadByte(), reader.ReadInt32(), reader.ReadInt32(),
-                    reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32());
+                var request = new RoomRequest(
+                    reader.ReadByte(),
+                    reader.ReadInt32(),
+                    reader.ReadInt32(),
+                    reader.ReadInt32(),
+                    reader.ReadInt32(),
+                    reader.ReadInt32());
                 _roomRequests[vector].Add(request);
                 if ((vector & 1) != 0 && request.State == 0)
+                {
                     _outstandingInvitations.Add(request.Seat);
+                }
             }
         }
 
         reader.BaseStream.Position = layout.FixedStart;
         for (int index = 0; index < _fixedCounters.Length; index++)
+        {
             _fixedCounters[index] = reader.ReadInt32();
+        }
+
         saved.Status.AsSpan(ActivityFlagsOffset(layout), _activityFlags.Length).CopyTo(_activityFlags);
         reader.BaseStream.Position = layout.HistoryStart;
         for (int type = 0; type < layout.HistoryTypes; type++)
         {
             int count = reader.ReadInt32();
             if (count == 0)
+            {
                 continue;
+            }
+
             var entries = new List<CampusSocialEvent>(count);
             for (int row = 0; row < count; row++)
             {
                 byte kind = reader.ReadByte();
                 int value = reader.ReadInt32();
                 sbyte classification = reader.ReadSByte();
-                entries.Add(new(value, classification, reader.ReadBytes(reader.ReadUInt16()), kind));
+                entries.Add(new(
+                    value,
+                    classification,
+                    reader.ReadBytes(reader.ReadUInt16()),
+                    kind));
             }
             _events.Add(type, entries);
         }
     }
 
-    internal bool Changed { get; private set; }
-    internal IReadOnlyList<int> OutgoingDates => _outgoingDates;
-    internal IReadOnlyList<int> IncomingDates => _incomingDates;
-    internal IEnumerable<int> DatePartners => _outgoingDates.Concat(_incomingDates);
-    internal bool HasRecruitmentRecord(int asker) => _agreements[0].Any(record => record.Seat == asker && record.State == 2);
-    internal byte? EncounterAgreement(int vector, int seat) => _agreements[vector]
-        .Where(record => record.Seat == seat).Select(record => (byte?)unchecked((byte)record.Flag)).FirstOrDefault();
+    internal bool Changed
+    {
+        get; private set;
+    }
+    internal IReadOnlyList<int> OutgoingDates
+    {
+        get
+        {
+            return _outgoingDates;
+        }
+    }
+
+    internal IReadOnlyList<int> IncomingDates
+    {
+        get
+        {
+            return _incomingDates;
+        }
+    }
+
+    internal IEnumerable<int> DatePartners
+    {
+        get
+        {
+            return _outgoingDates.Concat(_incomingDates);
+        }
+    }
+
+    internal bool HasRecruitmentRecord(int asker)
+    {
+        return _agreements[0].Any(
+            record => record.Seat == asker && record.State == 2);
+    }
+
+    internal byte? EncounterAgreement(int vector, int seat)
+    {
+        return _agreements[vector]
+            .Where(
+                record => record.Seat == seat)
+            .Select(
+                record => (byte?)unchecked((byte)record.Flag))
+            .FirstOrDefault();
+    }
 
     internal void ConsumeEncounterAgreements(int seat)
     {
         foreach (var entries in _agreements)
         {
-            int index = entries.FindIndex(record => record.Seat == seat);
+            int index = entries.FindIndex(
+                record => record.Seat == seat);
             if (index < 0)
+            {
                 continue;
+            }
+
             entries.RemoveAt(index);
             Changed = _agreementsChanged = true;
         }
     }
 
-    internal int PairEncounterCount(int seat) => PairWord(0x334, seat);
-    internal int PairContactCount(int seat) => PairWord(0x2d0, seat);
-    internal bool PairEncounterFlag(int seat) => PairWord(0x71c, seat) != 0;
+    internal int PairEncounterCount(int seat)
+    {
+        return PairWord(0x334, seat);
+    }
 
-    private int PairWord(int offset, int seat) =>
-        (uint)seat < ClassSaves.SeatCount ? EncounterWord(offset + seat * sizeof(int)) : 0;
-    internal int FixedCounter(int index) => _fixedCounters[index];
-    internal int RomanceCounter(int index) => FixedCounter(index + 3);
+    internal int PairContactCount(int seat)
+    {
+        return PairWord(0x2d0, seat);
+    }
+
+    internal bool PairEncounterFlag(int seat)
+    {
+        return PairWord(0x71c, seat) != 0;
+    }
+
+    private int PairWord(int offset, int seat)
+    {
+        return (uint)seat < ClassSaves.SeatCount ? EncounterWord(offset + seat * sizeof(int)) : 0;
+    }
+
+    internal int FixedCounter(int index)
+    {
+        return _fixedCounters[index];
+    }
+
+    internal int RomanceCounter(int index)
+    {
+        return FixedCounter(index + 3);
+    }
 
     internal void AddDate(int other, bool outgoing)
     {
         var dates = outgoing ? _outgoingDates : _incomingDates;
         if (dates.Contains(other))
+        {
             return;
+        }
+
         dates.Add(other);
         Changed = true;
     }
 
     internal void RemoveDate(int other)
     {
-        int removed = _outgoingDates.RemoveAll(seat => seat == other) + _incomingDates.RemoveAll(seat => seat == other);
+        int removed = _outgoingDates.RemoveAll(
+            seat => seat == other) + _incomingDates.RemoveAll(
+                seat => seat == other);
         if (removed != 0)
+        {
             Changed = true;
+        }
     }
 
     internal void ClearDates()
     {
         if (_outgoingDates.Count + _incomingDates.Count == 0)
+        {
             return;
+        }
+
         _outgoingDates.Clear();
         _incomingDates.Clear();
         Changed = true;
     }
 
-    internal void IncrementRomanceCounter(int index) => IncrementFixedCounter(index + 3);
+    internal void IncrementRomanceCounter(int index)
+    {
+        IncrementFixedCounter(index + 3);
+    }
 
     internal void IncrementFixedCounter(int index)
     {
@@ -366,20 +613,55 @@ internal sealed partial class CampusSocialStatus
         Changed = _fixedCountersChanged = true;
     }
 
-    internal IEnumerable<int> OtherInvitations(int excludingSeat) => _outstandingInvitations.Where(seat => seat != excludingSeat);
-    internal IEnumerable<CampusSocialEvent> Events(int type) => _events.TryGetValue(type, out var entries) ? entries : [];
-    internal bool HasSeatFlag(int seat) => (uint)seat < ClassSaves.SeatCount &&
-        ReadFlag(ClassSaves.SeatCount * 4 + seat * 4) != 0;
+    internal IEnumerable<int> OtherInvitations(int excludingSeat)
+    {
+        return _outstandingInvitations.Where(
+            seat => seat != excludingSeat);
+    }
 
-    internal bool HasMeetings => _roomRequests[0].Count != 0 || _roomRequests[2].Count != 0;
-    internal bool HasNpcRoomReservation(int room) => _roomRequests[1].Any(request => request.State == 0 && request.Room == room);
-    internal IEnumerable<(int Requester, int Room)> IncomingMeetings =>
-        _roomRequests[2].Where(request => request.State == 0 && request.Room >= 0)
-            .Select(request => (request.Seat, request.Room));
+    internal IEnumerable<CampusSocialEvent> Events(int type)
+    {
+        return _events.TryGetValue(type, out var entries) ? entries : [];
+    }
 
-    internal CampusActionRecord Action(int target, int action, bool sent) =>
-        _actions[sent ? 1 : 0].FirstOrDefault(entry => entry.Seat == target)?.Actions
-            .FirstOrDefault(item => item.Id == action).Record ?? default;
+    internal bool HasSeatFlag(int seat)
+    {
+        return (uint)seat < ClassSaves.SeatCount &&
+            ReadFlag(ClassSaves.SeatCount * 4 + seat * 4) != 0;
+    }
+
+    internal bool HasMeetings
+    {
+        get
+        {
+            return _roomRequests[0].Count != 0 || _roomRequests[2].Count != 0;
+        }
+    }
+
+    internal bool HasNpcRoomReservation(int room)
+    {
+        return _roomRequests[1].Any(
+            request => request.State == 0 && request.Room == room);
+    }
+
+    internal IEnumerable<(int Requester, int Room)> IncomingMeetings
+    {
+        get
+        {
+            return _roomRequests[2].Where(
+                request => request.State == 0 && request.Room >= 0)
+            .Select(
+                request => (request.Seat, request.Room));
+        }
+    }
+
+    internal CampusActionRecord Action(int target, int action, bool sent)
+    {
+        return _actions[sent ? 1 : 0].FirstOrDefault(
+            entry => entry.Seat == target)?.Actions
+            .FirstOrDefault(
+                item => item.Id == action).Record ?? default;
+    }
 
     internal void RecordMeeting(
         int seat,
@@ -391,7 +673,8 @@ internal sealed partial class CampusSocialStatus
     {
         //51AAC0/51A2A0 update an existing counterpart without reviving its state.
         var requests = _roomRequests[sent ? 0 : 2];
-        int index = requests.FindIndex(request => request.Seat == seat);
+        int index = requests.FindIndex(
+            request => request.Seat == seat);
         var previous = new RoomRequest(
             0,
             seat,
@@ -403,10 +686,18 @@ internal sealed partial class CampusSocialStatus
         {
             previous = requests[index];
         }
-        var updated = previous with { Room = room };
+        var updated = previous with
+        {
+            Room = room
+        };
         if (sent)
         {
-            updated = updated with { Field08 = aboutSeat, Field14 = routeContext, Field10 = savedAction };
+            updated = updated with
+            {
+                Field08 = aboutSeat,
+                Field14 = routeContext,
+                Field10 = savedAction
+            };
         }
         if (index < 0)
         {
@@ -443,12 +734,16 @@ internal sealed partial class CampusSocialStatus
         }
         var requests = _roomRequests[vector];
         //51AC10 first finds the pending counterpart, then checks that record's room.
-        int index = requests.FindIndex(request => request.Seat == seat && request.State == 0);
+        int index = requests.FindIndex(
+            request => request.Seat == seat && request.State == 0);
         if (index < 0 || requests[index].Room != room)
         {
             return false;
         }
-        requests[index] = requests[index] with { State = 1 };
+        requests[index] = requests[index] with
+        {
+            State = 1
+        };
         Changed = true;
         _meetingsChanged = true;
 
@@ -457,63 +752,122 @@ internal sealed partial class CampusSocialStatus
 
     internal void ClearMeetings(int? seat = null)
     {
-        int removed = _roomRequests[0].RemoveAll(request => seat is null || request.Seat == seat);
-        removed += _roomRequests[2].RemoveAll(request => seat is null || request.Seat == seat);
+        int removed = _roomRequests[0].RemoveAll(
+            request => seat is null || request.Seat == seat);
+        removed += _roomRequests[2].RemoveAll(
+            request => seat is null || request.Seat == seat);
         if (removed > 0)
+        {
             Changed = _meetingsChanged = true;
+        }
     }
 
-    internal void RecordAction(int target, int action, int response, bool sent)
+    internal void RecordAction(
+        int target,
+        int action,
+        int response,
+        bool sent)
     {
         var entries = _actions[sent ? 1 : 0];
-        var entry = entries.FirstOrDefault(entry => entry.Seat == target);
+        var entry = entries.FirstOrDefault(
+            entry => entry.Seat == target);
         if (entry is null)
         {
             entry = new(target, new());
             entries.Add(entry);
         }
-        int index = entry.Actions.FindIndex(item => item.Id == action);
+        int index = entry.Actions.FindIndex(
+            item => item.Id == action);
         if (index < 0)
-            entry.Actions.Add(new(action, default(CampusActionRecord).Add(response)));
-        else
-            entry.Actions[index] = new(action, entry.Actions[index].Record.Add(response));
-        Changed = true;
-    }
-
-    internal void RecordEvent(int type, int value, params int[] seats) => RecordRuntimeEvent(type, value, 0, seats);
-
-    // Native history dword8 is copied/accumulated separately from dword4.
-    // 51C230 initializes it to 0 on load; 51BDF0 omits it from the save format.
-    internal void RecordRuntimeEvent(int type, int value, int runtimeValue, params int[] seats)
-    {
-        if ((uint)type >= Flags.Length)
-            return;
-        if (!_events.TryGetValue(type, out var entries))
-            _events.Add(type, entries = new());
-        int flags = Flags[type];
-        byte[] tuple = seats.Select(seat => unchecked((byte)seat)).ToArray();
-        if ((flags & 1) != 0)
-            entries.Clear();
-        int limit = (flags & 4) != 0 ? 24 : (flags & 2) != 0 ? 2 : int.MaxValue;
-        if (entries.Count > limit)
-            entries.RemoveRange(0, entries.Count - limit);
-        if ((flags & 8) != 0 && entries.Count != 0)
         {
-            for (int index = 0; index < entries.Count; index++)
-                entries[index] = entries[index] with { Seats = entries[index].Seats.Union(tuple).ToArray() };
+            entry.Actions.Add(new(action, default(CampusActionRecord).Add(response)));
         }
         else
         {
-            int match = entries.FindIndex(entry => entry.Seats.AsSpan().SequenceEqual(tuple));
+            entry.Actions[index] = new(action, entry.Actions[index].Record.Add(response));
+        }
+
+        Changed = true;
+    }
+
+    internal void RecordEvent(int type, int value, params int[] seats)
+    {
+        RecordRuntimeEvent(
+            type,
+            value,
+            0,
+            seats);
+    }
+
+    // Native history dword8 is copied/accumulated separately from dword4.
+    // 51C230 initializes it to 0 on load; 51BDF0 omits it from the save format.
+    internal void RecordRuntimeEvent(
+        int type,
+        int value,
+        int runtimeValue,
+        params int[] seats)
+    {
+        if ((uint)type >= Flags.Length)
+        {
+            return;
+        }
+
+        if (!_events.TryGetValue(type, out var entries))
+        {
+            _events.Add(type, entries = new());
+        }
+
+        int flags = Flags[type];
+        byte[] tuple = seats.Select(
+            seat => unchecked((byte)seat)).ToArray();
+        if ((flags & 1) != 0)
+        {
+            entries.Clear();
+        }
+
+        int limit = (flags & 4) != 0 ? 24 : (flags & 2) != 0 ? 2 : int.MaxValue;
+        if (entries.Count > limit)
+        {
+            entries.RemoveRange(0, entries.Count - limit);
+        }
+
+        if ((flags & 8) != 0 && entries.Count != 0)
+        {
+            for (int index = 0; index < entries.Count; index++)
+            {
+                entries[index] = entries[index] with
+                {
+                    Seats = entries[index].Seats.Union(tuple).ToArray()
+                };
+            }
+        }
+        else
+        {
+            int match = entries.FindIndex(
+                entry => entry.Seats.AsSpan().SequenceEqual(tuple));
             if (match >= 0 && (flags & 16) != 0)
-                entries[match] = entries[match] with { Value = entries[match].Value + value,
-                    RuntimeValue = entries[match].RuntimeValue + runtimeValue };
+            {
+                entries[match] = entries[match] with
+                {
+                    Value = entries[match].Value + value,
+                    RuntimeValue = entries[match].RuntimeValue + runtimeValue
+                };
+            }
             else
             {
                 if (match >= 0 && (flags & 32) != 0)
+                {
                     entries.RemoveAt(match);
-                int index = entries.FindIndex(entry => entry.Class > 0);
-                entries.Insert(index < 0 ? entries.Count : index, new(value, 0, tuple, (byte)type, runtimeValue));
+                }
+
+                int index = entries.FindIndex(
+                    entry => entry.Class > 0);
+                entries.Insert(index < 0 ? entries.Count : index, new(
+                    value,
+                    0,
+                    tuple,
+                    (byte)type,
+                    runtimeValue));
             }
         }
         Changed = true;
@@ -522,11 +876,21 @@ internal sealed partial class CampusSocialStatus
     internal void ResolveApology(int initiator, int recipient)
     {
         if (!_events.TryGetValue(22, out var entries))
+        {
             return;
-        int index = entries.FindLastIndex(entry => entry.Matches(initiator, recipient));
+        }
+
+        int index = entries.FindLastIndex(
+            entry => entry.Matches(initiator, recipient));
         if (index < 0)
+        {
             return;
-        entries[index] = entries[index] with { Value = 1 };
+        }
+
+        entries[index] = entries[index] with
+        {
+            Value = 1
+        };
         Changed = true;
     }
 
@@ -537,16 +901,29 @@ internal sealed partial class CampusSocialStatus
             for (int index = entries.Count - 1; index >= 0; index--)
             {
                 if (type >= MaxClass.Length || age != 3 && entries[index].Class >= age)
+                {
                     continue;
+                }
+
                 if (age > MaxClass[type])
+                {
                     entries.RemoveAt(index);
+                }
                 else
-                    entries[index] = entries[index] with { Class = age };
+                {
+                    entries[index] = entries[index] with
+                    {
+                        Class = age
+                    };
+                }
+
                 Changed = true;
             }
         }
         if (age != 3)
+        {
             return;
+        }
 
         for (int seat = 0; seat < ClassSaves.SeatCount; seat++)
         {
@@ -554,7 +931,10 @@ internal sealed partial class CampusSocialStatus
             int flagOffset = ClassSaves.SeatCount * 4 + offset;
             int previous = ReadFlag(offset), flag = ReadFlag(flagOffset);
             if (previous == 0 && flag == 0)
+            {
                 continue;
+            }
+
             System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(_activityFlags.AsSpan(offset), flag == 0 ? 0 : previous + 1);
             System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(_activityFlags.AsSpan(flagOffset), 0);
             Changed = _flagsChanged = true;
@@ -623,7 +1003,10 @@ internal sealed partial class CampusSocialStatus
         {
             writer.Write(bytes.AsSpan(fixedStart, layout.FixedStart - fixedStart));
             foreach (int counter in _fixedCounters)
+            {
                 writer.Write(counter);
+            }
+
             fixedStart = layout.FixedStart + sizeof(int) * _fixedCounters.Length;
         }
         if (_flagsChanged)
@@ -634,7 +1017,9 @@ internal sealed partial class CampusSocialStatus
             writer.Write(bytes.AsSpan(flagsStart + _activityFlags.Length, layout.HistoryStart - flagsStart - _activityFlags.Length));
         }
         else
+        {
             writer.Write(bytes.AsSpan(fixedStart, layout.HistoryStart - fixedStart));
+        }
 
         for (int type = 0; type < layout.HistoryTypes; type++)
         {
@@ -655,10 +1040,24 @@ internal sealed partial class CampusSocialStatus
         }
     }
 
-    private int ReadFlag(int offset) => System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(_activityFlags.AsSpan(offset));
-    private static int ActivityFlagsOffset(NativeStatusLayout layout) => layout.FixedStart + 12 * 4 + 3 * 32;
+    private int ReadFlag(int offset)
+    {
+        return System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(_activityFlags.AsSpan(offset));
+    }
+
+    private static int ActivityFlagsOffset(NativeStatusLayout layout)
+    {
+        return layout.FixedStart + 12 * 4 + 3 * 32;
+    }
+
     private sealed record SeatActions(int Seat, List<StoredAction> Actions);
     private readonly record struct StoredAction(int Id, CampusActionRecord Record);
     private readonly record struct Agreement(int Seat, int State, int Flag);
-    private readonly record struct RoomRequest(byte State, int Seat, int Field08, int Field14, int Room, int Field10);
+    private readonly record struct RoomRequest(
+        byte State,
+        int Seat,
+        int Field08,
+        int Field14,
+        int Room,
+        int Field10);
 }

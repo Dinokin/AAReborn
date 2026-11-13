@@ -1,17 +1,41 @@
 internal sealed partial class CampusSocialState
 {
-    internal int? ApplyNpcOuting(int action, int initiatorSeat, IReadOnlyList<int> participants, ClassData details,
-        CampusPeriod period, Func<int> draw)
+    internal int? ApplyNpcOuting(
+        int action,
+        int initiatorSeat,
+        IReadOnlyList<int> participants,
+        ClassData details,
+        CampusPeriod period,
+        Func<int> draw)
     {
         bool manualPlayer = !CampusSocialRules.AdditionalFlag("pc_auto_mode");
         if (action is not (>= 28 and <= 30 or >= 58 and <= 60) || manualPlayer &&
             (initiatorSeat == _playerSeat || participants.Contains(_playerSeat)) ||
             !_actors.TryGetValue(initiatorSeat, out var initiator))
+        {
             return null;
+        }
+
         CampusPeriod? absence = IsCampusTime(details, period) ? period : null;
         if (action >= 58)
-            return ApplyGroup(action, initiatorSeat, participants, draw, absencePeriod: absence);
+        {
+            return ApplyGroup(
+                action,
+                initiatorSeat,
+                participants,
+                draw,
+                absencePeriod: absence);
+        }
+
         var attendees = GroupAttendees(initiatorSeat, participants);
-        return attendees.Length == 0 ? null : ApplyActivityOutcome(action, 3, initiator, attendees, draw, null, absence);
+
+        return attendees.Length == 0 ? null : ApplyActivityOutcome(
+            action,
+            3,
+            initiator,
+            attendees,
+            draw,
+            null,
+            absence);
     }
 }

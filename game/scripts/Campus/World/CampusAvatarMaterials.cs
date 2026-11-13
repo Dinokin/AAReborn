@@ -17,7 +17,11 @@ internal sealed class CampusAvatarMaterials
     private readonly CardModelOverrides? _overrides;
     private readonly Dictionary<(string Model, string Material, bool TwoSided, byte Flags, byte Cutoff), Material> _materials = [];
 
-    internal CampusAvatarMaterials(ReadOnlySpan<byte> card, ReadOnlySpan<byte> outfit, bool male, bool outdoorShoes,
+    internal CampusAvatarMaterials(
+        ReadOnlySpan<byte> card,
+        ReadOnlySpan<byte> outfit,
+        bool male,
+        bool outdoorShoes,
         CardModelOverrides? overrides)
     {
         _skin = ReadColor(card, 0x438);
@@ -30,14 +34,18 @@ internal sealed class CampusAvatarMaterials
         _shoeChannel = outdoorShoes ? 9 : 8;
         _overrides = overrides;
         for (int index = 0; index < _outfit.Length; index++)
+        {
             _outfit[index] = ReadColor(outfit, 8 + 4 * index);
+        }
     }
 
     internal Material Get(XxModel source, XxMaterial native, XxSurface surface)
     {
         var key = (source.Name, native.Name, surface.TwoSided, surface.Flags, surface.AlphaCutoff);
         if (_materials.TryGetValue(key, out var cached))
+        {
             return cached;
+        }
 
         int separator = native.Name.IndexOf("_M_", StringComparison.Ordinal);
         string part = separator >= 0 ? native.Name[(separator + 3)..] : native.Name;
@@ -53,7 +61,10 @@ internal sealed class CampusAvatarMaterials
 
         using var image = raw is null || palette?.Flat == true ? null : Decode(textureName, raw);
         if (image is not null && palette is { } colors)
+        {
             Modulate(image, colors);
+        }
+
         image?.FixAlphaEdges();
         image?.GenerateMipmaps();
         bool eyeHighlight = part.StartsWith("mehi", StringComparison.Ordinal);
@@ -75,8 +86,12 @@ internal sealed class CampusAvatarMaterials
             AlphaScissorThreshold = surface.AlphaCutoff > 0 ? surface.AlphaCutoff / 255f : 0.5f,
         };
         if (material.AlbedoTexture is { } texture)
+        {
             texture.ResourceName = textureName;
+        }
+
         _materials.Add(key, material);
+
         return material;
     }
 
@@ -84,6 +99,7 @@ internal sealed class CampusAvatarMaterials
     {
         var clothFill = new Vector3(18, 23, 25);
         var skinFill = new Vector3(0, 12, 12);
+
         return part switch
         {
             "body_00" => new(_skin, skinFill, Flat: true),
@@ -126,8 +142,12 @@ internal sealed class CampusAvatarMaterials
             _ => Error.FileUnrecognized,
         };
         if (status == Error.Ok)
+        {
             return image;
+        }
+
         image.Dispose();
+
         return null;
     }
 
@@ -137,20 +157,34 @@ internal sealed class CampusAvatarMaterials
         image.Convert(Image.Format.Rgba8);
         var pixels = image.GetData();
         for (int offset = 0; offset < pixels.Length; offset += 4)
+        {
             for (int channel = 0; channel < 3; channel++)
+            {
                 pixels[offset + channel] = (byte)Mathf.Clamp(Mathf.RoundToInt(
                     pixels[offset + channel] * palette.Tint[channel] + palette.Fill[channel]), 0, 255);
-        image.SetData(image.GetWidth(), image.GetHeight(), false, Image.Format.Rgba8, pixels);
+            }
+        }
+
+        image.SetData(
+            image.GetWidth(),
+            image.GetHeight(),
+            false,
+            Image.Format.Rgba8,
+            pixels);
     }
 
-    private static Color TintWithFill(Palette palette) => new(
+    private static Color TintWithFill(Palette palette)
+    {
+        return new(
         Mathf.Min(palette.Tint.R + palette.Fill.X / 255, 1),
         Mathf.Min(palette.Tint.G + palette.Fill.Y / 255, 1),
         Mathf.Min(palette.Tint.B + palette.Fill.Z / 255, 1));
+    }
 
     private static Color ReadColor(ReadOnlySpan<byte> bytes, int offset)
     {
         uint argb = BinaryPrimitives.ReadUInt32LittleEndian(bytes[offset..]);
+
         return new Color((argb << 8) | 0xffu);
     }
 }

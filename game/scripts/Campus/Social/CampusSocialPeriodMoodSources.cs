@@ -5,11 +5,16 @@ internal sealed partial class CampusSocialState
     private const int AngryMoodSourceOpinion = 0x3b;
     private const int SadMoodSourceOpinion = 0x3c;
     private const int ArousedMoodSourceOpinion = 0x3d;
+    private const int FirstPositiveMoodAxis = 0;
+    private const int SecondPositiveMoodAxis = 1;
+    private const int AngryMoodAxis = 3;
+    private const int SadMoodAxis = 4;
+    private const int ArousedMoodAxis = 6;
 
     private void ApplyPeriodSpecialMood(
-        Actor owner, 
-        Actor? other, 
-        int row, 
+        Actor owner,
+        Actor? other,
+        int row,
         Func<int> draw)
     {
         if (GetRules() is not { } rules)
@@ -61,9 +66,10 @@ internal sealed partial class CampusSocialState
                     continue;
                 }
 
-                _moodSources.Add((axis, other.Seat));
+                var source = (axis, other.Seat);
+                _moodSources.Add(source);
                 //53F480 recomputes grievance even when the source was already present.
-                if (refreshOpinions && axis is 3 or 4)
+                if (refreshOpinions && axis is AngryMoodAxis or SadMoodAxis)
                 {
                     RefreshGrievance(other.Seat);
                 }
@@ -95,14 +101,21 @@ internal sealed partial class CampusSocialState
                 return;
             }
 
-            bool positive = _moodSources.Contains((0, other)) || _moodSources.Contains((1, other));
-            bool angry = _moodSources.Contains((3, other));
-            bool sad = _moodSources.Contains((4, other));
-            bool aroused = _moodSources.Contains((6, other));
+            bool positive = HasMoodSource(FirstPositiveMoodAxis, other) || HasMoodSource(SecondPositiveMoodAxis, other);
+            bool angry = HasMoodSource(AngryMoodAxis, other);
+            bool sad = HasMoodSource(SadMoodAxis, other);
+            bool aroused = HasMoodSource(ArousedMoodAxis, other);
             SetOpinion(other, PositiveMoodSourceOpinion, positive);
             SetOpinion(other, AngryMoodSourceOpinion, angry);
             SetOpinion(other, SadMoodSourceOpinion, sad);
             SetOpinion(other, ArousedMoodSourceOpinion, aroused);
+        }
+
+        private bool HasMoodSource(int axis, int other)
+        {
+            var source = (axis, other);
+
+            return _moodSources.Contains(source);
         }
 
         internal bool HasSavedOpinionSlot(int target)

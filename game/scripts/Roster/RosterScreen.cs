@@ -2,8 +2,14 @@ using Godot;
 
 public partial class RosterScreen : ClassMenuScreen
 {
-    private sealed record Seat(TextureButton Button, TextureRect Selection, TextureRect Portrait, TextureRect Badge,
-        Label Family, Label Given, Label Club);
+    private sealed record Seat(
+        TextureButton Button,
+        TextureRect Selection,
+        TextureRect Portrait,
+        TextureRect Badge,
+        Label Family,
+        Label Given,
+        Label Club);
 
     public event Action<string>? OperationFailed;
     public event Action? TransferOutRequested;
@@ -59,27 +65,49 @@ public partial class RosterScreen : ClassMenuScreen
     {
         if (_conversationSubject is null)
         {
-            AddFooterButton("Quit", "sp_07_01_00.tga", 8, "quit");
-            AddFooterButton("Title", "sp_07_01_01.tga", 80, "title");
-            AddFooterButton("Load", "sp_07_01_03.tga", 152, "load");
-            AddFooterButton("Config", "sp_07_01_16.tga", 224, "config");
+            AddFooterButton(
+                "Quit",
+                "sp_07_01_00.tga",
+                8,
+                "quit");
+            AddFooterButton(
+                "Title",
+                "sp_07_01_01.tga",
+                80,
+                "title");
+            AddFooterButton(
+                "Load",
+                "sp_07_01_03.tga",
+                152,
+                "load");
+            AddFooterButton(
+                "Config",
+                "sp_07_01_16.tga",
+                224,
+                "config");
         }
         _clothes = AddFooterButton("Clothes", "sp_07_01_12.tga", 936);
         _clothes.Pressed += () =>
         {
             if (!_clothes.Disabled)
+            {
                 ActionRequested?.Invoke("clothes", _clothes);
+            }
         };
         _random = AddFooterButton("Random", "sp_07_01_15.tga", 1152);
         _random.Pressed += Randomize;
         if (_statueRoster)
+        {
             AddRecordButtons();
+        }
 
         _transferIn = GetNode<TextureButton>("TransferIn");
         _transferOut = GetNode<TextureButton>("TransferOut");
         base._Ready();
         if (MissingAssets)
+        {
             return;
+        }
 
         _selectPlayer = !_campusRoster && ClassSaves.Instance.IsMorning;
         _clothes.Visible = _transferIn.Visible = _transferOut.Visible = _random.Visible = !_selectPlayer && !_campusRoster;
@@ -87,7 +115,9 @@ public partial class RosterScreen : ClassMenuScreen
         _emptyStudent = Texture("sp_09_01_06.bmp");
         _emptyTeacher = Texture("sp_09_01_07.bmp");
         for (var index = 0; index < _memberArt.Length; index++)
+        {
             _memberArt[index] = Texture($"sp_09_01_{index:00}.tga");
+        }
 
         var cancel = GetNode<TextureButton>("Cancel");
         cancel.TextureNormal = Texture("sp_07_01_08.tga");
@@ -99,12 +129,18 @@ public partial class RosterScreen : ClassMenuScreen
 
         var seatContainer = GetNode<Control>("Seats");
         for (var index = 0; index < SeatPositions.Length; index++)
+        {
             AddSeat(seatContainer, index);
+        }
 
         ReloadRoster();
     }
 
-    private TextureButton AddFooterButton(string name, string asset, int x, string? action = null)
+    private TextureButton AddFooterButton(
+        string name,
+        string asset,
+        int x,
+        string? action = null)
     {
         var button = new TextureButton
         {
@@ -117,8 +153,12 @@ public partial class RosterScreen : ClassMenuScreen
             TextureNormal = Texture(asset),
         };
         if (action is not null)
+        {
             button.Pressed += () => ActionRequested?.Invoke(action, button);
+        }
+
         AddChild(button);
+
         return button;
     }
 
@@ -164,10 +204,18 @@ public partial class RosterScreen : ClassMenuScreen
             MouseFilter = MouseFilterEnum.Ignore,
         };
         button.AddChild(badge);
-        _seats.Add(new Seat(button, selection, portrait, badge, AddSeatLabel(button, "Family", 29),
-            AddSeatLabel(button, "Given", 50), AddSeatLabel(button, "Club", 71)));
+        _seats.Add(new Seat(
+            button,
+            selection,
+            portrait,
+            badge,
+            AddSeatLabel(button, "Family", 29),
+            AddSeatLabel(button, "Given", 50),
+            AddSeatLabel(button, "Club", 71)));
         if (_campusRoster)
+        {
             StyleButton(button, "sp_09_01_03.bmp", "sp_09_01_04.bmp");
+        }
     }
 
     private static Label AddSeatLabel(Control parent, string name, int y)
@@ -183,6 +231,7 @@ public partial class RosterScreen : ClassMenuScreen
         label.AddThemeFontSizeOverride("font_size", 17);
         label.AddThemeColorOverride("font_color", new Color("#17233b"));
         parent.AddChild(label);
+
         return label;
     }
 
@@ -190,7 +239,10 @@ public partial class RosterScreen : ClassMenuScreen
     {
         _draft = ClassSaves.Instance.ActiveDetails();
         for (var index = 0; index < _seats.Count; index++)
+        {
             RefreshSeat(index);
+        }
+
         RefreshActions();
     }
 
@@ -215,6 +267,7 @@ public partial class RosterScreen : ClassMenuScreen
                 seat.Button.MouseFilter = MouseFilterEnum.Stop;
                 RefreshButtonArt(seat.Button);
             }
+
             return;
         }
 
@@ -239,13 +292,17 @@ public partial class RosterScreen : ClassMenuScreen
         if (_statueRoster)
         {
             SelectRecordSeat(index);
+
             return;
         }
         if (_campusRoster)
         {
             if (_draft is not null && _draft.Roster.ContainsKey(index) &&
                 (_conversationSubject?.Invoke(index) ?? index != _draft.PlayerSeat))
+            {
                 CampusTargetSelected?.Invoke(index);
+            }
+
             return;
         }
 
@@ -256,15 +313,22 @@ public partial class RosterScreen : ClassMenuScreen
             {
                 _draft = ClassSaves.Instance.ActiveDetails();
                 if (previous is { } oldSeat)
+                {
                     RefreshSeat(oldSeat);
+                }
+
                 RefreshSeat(index);
             }
             SeatClicked?.Invoke();
+
             return;
         }
 
         if (_selected >= 0)
+        {
             _seats[_selected].Selection.Hide();
+        }
+
         _selected = index;
         _seats[index].Selection.Show();
         RefreshActions();
@@ -288,19 +352,28 @@ public partial class RosterScreen : ClassMenuScreen
     internal void OpenWardrobe()
     {
         if (_wardrobe is not null || _draft is null || !_draft.Roster.TryGetValue(_selected, out var member))
+        {
             return;
+        }
 
         int seat = _selected;
-        _wardrobe = new WardrobeScreen { Name = "Wardrobe", Member = member, ProcessMode = ProcessModeEnum.Always };
+        _wardrobe = new WardrobeScreen
+        {
+            Name = "Wardrobe",
+            Member = member,
+            ProcessMode = ProcessModeEnum.Always
+        };
         _wardrobe.SelectionChanged += () => CardSelected?.Invoke();
         _wardrobe.PresetCue += cue => WardrobePresetCue?.Invoke(cue);
         _wardrobe.Closed += () => WardrobeClosing?.Invoke(CloseWardrobe, false);
-        _wardrobe.Applied += (clothes, all) => WardrobeClosing?.Invoke(() =>
+        _wardrobe.Applied += (clothes, all) => WardrobeClosing?.Invoke(
+            () =>
         {
             ClassSaves.Instance.ApplyWardrobe(seat, clothes, all);
             ReloadRoster();
             CloseWardrobe();
-        }, true);
+        },
+            true);
         GetViewport().GuiGetFocusOwner()?.ReleaseFocus();
         ProcessMode = ProcessModeEnum.Disabled;
         AddChild(_wardrobe);
@@ -319,7 +392,10 @@ public partial class RosterScreen : ClassMenuScreen
     private void PickCard()
     {
         if (_transferIn.Disabled || _transfer is not null || _draft is null)
+        {
             return;
+        }
+
         _transfer = new RosterTransfer
         {
             Name = "CharacterSelector",
@@ -353,9 +429,13 @@ public partial class RosterScreen : ClassMenuScreen
     {
         ClosePicker();
         if (_draft is null || _draft.Roster.ContainsKey(_selected) || club < 0 || club >= _draft.Clubs.Count ||
-            !ClassSaves.Instance.SetMember(_selected, member with { Club = club }))
+            !ClassSaves.Instance.SetMember(_selected, member with
+            {
+                Club = club
+            }))
         {
             OperationFailed?.Invoke("The character could not be added to this class.");
+
             return;
         }
 
@@ -366,20 +446,29 @@ public partial class RosterScreen : ClassMenuScreen
     private void Randomize()
     {
         if (_random.Disabled || _draft is null)
+        {
             return;
+        }
 
         using var lowercase = new Expression();
-        using var input = new Godot.Collections.Array { "" };
+        using var input = new Godot.Collections.Array
+        {
+            ""
+        };
         lowercase.Parse("filename.to_lower()", ["filename"]);
+
         string FilenameKey(RosterMember member)
         {
             input[0] = member.CardFilename;
+
             return lowercase.Execute(input).AsString();
         }
 
         var roster = _draft.Roster.Count == _seats.Count ? new Dictionary<int, RosterMember>() : new(_draft.Roster);
         var usedNames = roster.Values.Select(FilenameKey).ToHashSet();
-        var vacancies = new Queue<int>(Enumerable.Range(0, _seats.Count).Where(index => !roster.ContainsKey(index)));
+        var vacancies = new Queue<int>(
+            Enumerable.Range(0, _seats.Count).Where(
+                index => !roster.ContainsKey(index)));
         var initialSize = roster.Count;
         var cards = RosterCard.Catalog();
         for (var index = cards.Count - 1; index > 0; index--)
@@ -391,22 +480,32 @@ public partial class RosterScreen : ClassMenuScreen
         foreach (var card in cards)
         {
             if (vacancies.Count == 0)
+            {
                 break;
+            }
+
             if (!usedNames.Add(FilenameKey(card.Member)))
+            {
                 continue;
+            }
 
             var club = GD.RandRange(0, _draft.Clubs.Count - 1);
-            roster[vacancies.Dequeue()] = card.Member with { Club = club };
+            roster[vacancies.Dequeue()] = card.Member with
+            {
+                Club = club
+            };
         }
 
         if (roster.Count == initialSize)
         {
             OperationFailed?.Invoke("No unused character cards were found in data/save/Female or data/save/Male.");
+
             return;
         }
         if (!ClassSaves.Instance.ReplaceRoster(roster))
         {
             OperationFailed?.Invoke("The class roster could not be randomized.");
+
             return;
         }
 
@@ -414,19 +513,29 @@ public partial class RosterScreen : ClassMenuScreen
         MemberChanged?.Invoke();
     }
 
-    internal bool HandlesCameraButton(InputEvent input) =>
-        _wardrobe?.HandlesCameraButton(input) == true || _transfer?.HandlesCameraButton(input) == true;
+    internal bool HandlesCameraButton(InputEvent input)
+    {
+        return _wardrobe?.HandlesCameraButton(input) == true || _transfer?.HandlesCameraButton(input) == true;
+    }
 
     public override void Back()
     {
         if (_recordModal is not null)
+        {
             CloseRecordModal();
+        }
         else if (_wardrobe is not null)
+        {
             _wardrobe.Back();
+        }
         else if (_transfer is not null)
+        {
             _transfer.Back();
+        }
         else
+        {
             EmitClosed();
+        }
     }
 
     public void TransferOut()
@@ -439,6 +548,8 @@ public partial class RosterScreen : ClassMenuScreen
     public override void RestoreActionFocus()
     {
         if (_selected >= 0)
+        {
             _seats[_selected].Button.GrabFocus();
+        }
     }
 }

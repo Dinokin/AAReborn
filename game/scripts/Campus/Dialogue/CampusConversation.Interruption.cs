@@ -10,9 +10,15 @@ internal sealed partial class CampusConversation
     private bool? _pendingContest;
     private double _interruptionElapsed;
 
-    internal int? ResolvedInterruptionPartner { get; private set; }
+    internal int? ResolvedInterruptionPartner
+    {
+        get; private set;
+    }
 
-    internal void ConfigureInterruption(int other) => _interruptedPartner = other;
+    internal void ConfigureInterruption(int other)
+    {
+        _interruptedPartner = other;
+    }
 
     private void AddInterruptionPreview()
     {
@@ -30,7 +36,9 @@ internal sealed partial class CampusConversation
     private bool StartInterruption()
     {
         if (_interruptedPartner is not { } other)
+        {
             return false;
+        }
 
         _categories.Hide();
         _actions.Hide();
@@ -42,26 +50,56 @@ internal sealed partial class CampusConversation
         _preview.SetConversationPartner(_interruptionPreview);
         _interruptionPreview.SetConversationPartner(_preview);
         _phase = Phase.InterruptionChoice;
-        _interruptionChoices = new Control { Name = "InterruptionChoices", MouseFilter = MouseFilterEnum.Ignore };
+        _interruptionChoices = new Control
+        {
+            Name = "InterruptionChoices",
+            MouseFilter = MouseFilterEnum.Ignore
+        };
         AddChild(_interruptionChoices);
         // Native menu mode 4 uses the Contest and Whatdo buttons from TriSelect.lst.
-        AddDialogueChoice(_interruptionChoices, "Argue", 10, 6, new(112, 312, 192, 88)).Pressed +=
+        AddDialogueChoice(
+            _interruptionChoices,
+            "Argue",
+            10,
+            6,
+            new(
+                112,
+                312,
+                192,
+                88)).Pressed +=
             () => _pendingContest ??= true;
-        AddDialogueChoice(_interruptionChoices, "What are you doing?", 11, 6, new(928, 312, 280, 88)).Pressed +=
+        AddDialogueChoice(
+            _interruptionChoices,
+            "What are you doing?",
+            11,
+            6,
+            new(
+                928,
+                312,
+                280,
+                88)).Pressed +=
             () => _pendingContest ??= false;
+
         return true;
     }
 
     private bool TickInterruption(double delta)
     {
         if (_phase != Phase.InterruptionChoice)
+        {
             return false;
+        }
 
         _interruptionElapsed += delta;
         if (_interruptionElapsed >= 10)
+        {
             ResolveInterruption(contest: false);
+        }
         else if (_pendingContest is { } contest)
+        {
             ResolveInterruption(contest);
+        }
+
         return true;
     }
 
@@ -74,7 +112,9 @@ internal sealed partial class CampusConversation
         if (contest)
         {
             foreach (var reply in _social.InterruptionContest(_details.PlayerSeat, _partner, other))
+            {
                 _interruptionReplies.Enqueue(reply);
+            }
         }
         else
         {
@@ -92,9 +132,13 @@ internal sealed partial class CampusConversation
         {
             var lines = _dialogue.Interruption(reply.Seat, reply.Row);
             if (lines.Length == 0)
+            {
                 continue;
+            }
+
             _interruptionSpeaker = reply.Seat;
             BeginLines(Phase.InterruptionReply, lines);
+
             return;
         }
 

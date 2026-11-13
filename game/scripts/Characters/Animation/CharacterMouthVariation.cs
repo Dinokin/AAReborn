@@ -14,7 +14,10 @@ internal sealed class CharacterMouthVariation
         _interval = Next() % 101 + 100;
     }
 
-    internal float Sample(int deltaMilliseconds, float maximum = 1.2f, float minimum = 0.8f,
+    internal float Sample(
+        int deltaMilliseconds,
+        float maximum = 1.2f,
+        float minimum = 0.8f,
         bool enabled = true)
     {
         bool changed = false;
@@ -35,13 +38,20 @@ internal sealed class CharacterMouthVariation
                         ? (Next() % (high - low + 1) + low) * 0.1f : 1;
                 }
                 else
+                {
                     _target = 1;
+                }
+
                 changed = true;
             }
         }
         float progress = changed ? 0 : Math.Min(_elapsed, 50) * 0.02f;
+
         return (_target - _previous) * progress + _previous;
     }
 
-    private int Next() => _random() & 0x7fffffff;
+    private int Next()
+    {
+        return _random() & 0x7fffffff;
+    }
 }

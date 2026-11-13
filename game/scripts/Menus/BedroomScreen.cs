@@ -13,7 +13,10 @@ public partial class BedroomScreen : ClassMenuScreen
             ? "MP44_00.bmp"
             : "MP43_00.bmp";
         if (!saves.IsMorning)
+        {
             room = "Y_" + room;
+        }
+
         return Assets.Instance.Texture("jg2p08_00_00", room);
     }
 
@@ -31,7 +34,9 @@ public partial class BedroomScreen : ClassMenuScreen
         AddFooterButton("Load", "sp_07_01_03.tga", 224);
         base._Ready();
         if (MissingAssets)
+        {
             return;
+        }
 
         var roster = GetNode<TextureButton>("HUD/Roster");
         roster.TextureNormal = Texture("sp_07_00_00.tga");

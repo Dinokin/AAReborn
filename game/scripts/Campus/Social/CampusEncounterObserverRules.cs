@@ -6,23 +6,49 @@ internal static class CampusEncounterObserverRules
 
     internal static int[] Evaluate(float[][] table, ReadOnlySpan<bool> rows)
     {
-        if (table.Length != 136 || rows.Length != 136 || table.Any(row => row.Length != Tokens.Length))
+        if (table.Length != 136 || rows.Length != 136 || table.Any(
+            row => row.Length != Tokens.Length))
+        {
             throw new ArgumentException("Encounter observer coefficients must contain 136 rows and 12 columns.");
+        }
+
         var weights = new int[Tokens.Length];
         for (int column = 0; column < weights.Length; column++)
         {
             float value = table[0][column];
             for (int row = 1; row <= 76; row++)
-                if (rows[row]) value *= table[row][column];
+            {
+                if (rows[row])
+                {
+                    value *= table[row][column];
+                }
+            }
+
             for (int row = 82; row <= 125; row++)
-                if (rows[row]) value *= table[row][column];
+            {
+                if (rows[row])
+                {
+                    value *= table[row][column];
+                }
+            }
+
             for (int row = 129; row <= 135; row++)
-                if (rows[row]) value *= table[row][column];
+            {
+                if (rows[row])
+                {
+                    value *= table[row][column];
+                }
+            }
+
             weights[column] = Round(value);
         }
+
         return weights;
     }
 
     // Native floor for small positive weights, then half-away-from-zero conversion.
-    internal static int Round(float value) => CampusAiMath.RoundWeight(value);
+    internal static int Round(float value)
+    {
+        return CampusAiMath.RoundWeight(value);
+    }
 }
