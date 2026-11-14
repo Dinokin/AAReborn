@@ -12,6 +12,7 @@ internal static class CreatorCardFile
     private const int MaximumPreviewDimension = 4096;
     private const int MaximumNameCharacters = 64;
     private const int MaximumDescriptionCharacters = 4096;
+    private const int MaximumCardNumber = 9999;
     private const int PngSignatureBytes = 8;
     private const int PngWordBytes = sizeof(uint);
     private const int PngChunkHeaderBytes = PngWordBytes * 2;
@@ -87,8 +88,7 @@ internal static class CreatorCardFile
         string path;
         if (overwrite is null)
         {
-            string filename = document.Id + Extension;
-            path = Path.Combine(directory, filename);
+            path = NewCardPath(directory, document.Gender);
         }
         else
         {
@@ -154,6 +154,24 @@ internal static class CreatorCardFile
         }
 
         return path;
+    }
+
+    private static string NewCardPath(string directory, int gender)
+    {
+        string genderCode = gender == 0 ? "m" : "f";
+        var filenames = Directory.EnumerateFiles(directory).Select(
+            path => Path.GetFileName(path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        for (int number = 1; number <= MaximumCardNumber; number++)
+        {
+            FormattableString filename = $"aar_{genderCode}_{number:D4}{Extension}";
+            string name = FormattableString.Invariant(filename);
+            if (!filenames.Contains(name))
+            {
+                return Path.Combine(directory, name);
+            }
+        }
+
+        throw new IOException("All four-digit character card filenames are already in use.");
     }
 
     // arCd: ancillary, private, reserved-bit valid, safe-to-copy PNG chunk.

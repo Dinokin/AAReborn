@@ -64,8 +64,7 @@ internal sealed partial class CreatorDocument
             return value;
         }
 
-        // The original maker joins the nonempty names, の, then the selected item.
-        return owner + "の" + value;
+        return owner + "'s " + value;
     }
 
     private static void ValidateItemText(string value)

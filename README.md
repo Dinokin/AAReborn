@@ -4,11 +4,19 @@ AAReborn is a recreation of **Artificial Academy 2** in Godot and C#. Its goal i
 
 ## Current state
 
-AAReborn is in an early stage. It has a **working skeleton**, but it is not yet playable. The character creator, AA2 Unlimited support, and proper modding support are among the major pieces still needed. Existing behavior and presentation also need to be compared with the original.
+AAReborn is in an early stage. It has a **working skeleton**, but it is not yet playable. AI, AA2 Unlimited support, and proper modding support are among the major pieces still need work. Existing behavior and presentation also need to be compared with the original.
 
 ## Running the project
 
-AAReborn requires the original game's `data` folder beside the AAReborn executable. It reads assets from the original archives and files at runtime; the original game data is not included here. Use your own copy of the game.
+AAReborn requires the original game's `data` folder. Create a `config.json` beside the AAReborn executable and set `dataPath` to the full path of that folder. Relative paths are resolved from the folder containing `config.json`. For example:
+
+```json
+{
+  "dataPath": "C:/Games/AA2/data"
+}
+```
+
+AAReborn reads assets from the original archives and files at runtime; the original game data is not included here. Use your own copy of the game.
 
 You can obtain AA2 [HERE](https://tsukiyo.me/AAA/AA2MiniPPX.xml)
 

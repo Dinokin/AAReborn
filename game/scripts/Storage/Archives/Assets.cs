@@ -1,16 +1,19 @@
 using System.Globalization;
+using System.Text.Json;
 using Godot;
 using File = System.IO.File;
 using Mutex = System.Threading.Mutex;
 
 public partial class Assets : Node
 {
+    private const string ConfigFileName = "config.json";
     private const string UiPack = "jg2p06_00_00";
     private const string AudioPack = "jg2p07_00_00";
     private const int MaximumLooseBytes = 128 * 1024 * 1024;
     private const int MaximumFaceNamesBytes = 1024 * 1024;
     private const int PatternIdDigits = 3;
     private const int MaximumPatternId = 999;
+    private static string? _dataDirectory;
 
     public static Assets Instance
     {
@@ -21,10 +24,7 @@ public partial class Assets : Node
     {
         get
         {
-            string executablePath = OS.GetExecutablePath();
-            string executableDirectory = Path.GetDirectoryName(executablePath)!;
-
-            return Path.Combine(executableDirectory, "data");
+            return _dataDirectory ?? "";
         }
     }
 
@@ -74,13 +74,22 @@ public partial class Assets : Node
         _instanceLease = lease;
         string executablePath = OS.GetExecutablePath();
         string executableDirectory = Path.GetDirectoryName(executablePath)!;
-        Open(executableDirectory);
+        if (!TryGetDataDirectory(executableDirectory, out string dataDirectory, out string error))
+        {
+            LastError = error;
+
+            return;
+        }
+
+        _dataDirectory = dataDirectory;
+        Open(dataDirectory);
     }
 
     public override void _ExitTree()
     {
         _installation?.Dispose();
         _installation = null;
+        _dataDirectory = null;
         _textures.Clear();
         _sounds.Clear();
         if (Instance == this)
@@ -331,21 +340,66 @@ installation.ReadRegisteredMember("jg2p05_", name);
             });
     }
 
-    private void Open(string root)
+    private static bool TryGetDataDirectory(string executableDirectory, out string dataDirectory, out string error)
+    {
+        string configPath = Path.Combine(executableDirectory, ConfigFileName);
+        try
+        {
+            using var config = JsonDocument.Parse(File.ReadAllText(configPath));
+            if (config.RootElement.ValueKind != JsonValueKind.Object ||
+                !config.RootElement.TryGetProperty("dataPath", out var pathElement) ||
+                pathElement.ValueKind != JsonValueKind.String ||
+                string.IsNullOrWhiteSpace(pathElement.GetString()))
+            {
+                dataDirectory = "";
+                error = $"Set the path to the original AA2 data folder in {ConfigFileName}. Expected a JSON property named dataPath.";
+
+                return false;
+            }
+
+            dataDirectory = Path.GetFullPath(pathElement.GetString()!, executableDirectory);
+            error = "";
+
+            return true;
+        }
+        catch (FileNotFoundException)
+        {
+            dataDirectory = "";
+            error = $"Create {configPath} and set dataPath to the original AA2 data folder.";
+
+            return false;
+        }
+        catch (JsonException)
+        {
+            dataDirectory = "";
+            error = $"Could not read {configPath}. Make sure it contains valid JSON with a dataPath string.";
+
+            return false;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            dataDirectory = "";
+            error = $"Could not read the AA2 data folder path from {configPath}: {exception.Message}";
+
+            return false;
+        }
+    }
+
+    private void Open(string dataDirectory)
     {
         Installation? candidate = null;
         try
         {
-            var data = Path.Combine(root, "data");
-            if (!Directory.Exists(data) || !Directory.EnumerateFiles(data)
+            if (!Directory.Exists(dataDirectory) || !Directory.EnumerateFiles(dataDirectory)
                     .Any(
                         file => Path.GetExtension(file).ToLowerInvariant() is ".pp" or ".ppx"))
             {
-                LastError = $"Copy the original AA2 data folder beside the executable.\nExpected: {data}";
+                LastError = $"The configured AA2 data folder is missing or contains no .pp/.ppx archives:\n{dataDirectory}";
 
                 return;
             }
 
+            string root = Directory.GetParent(dataDirectory)?.FullName ?? dataDirectory;
             candidate = new Installation(root);
             byte[]? computedBytes = candidate.Read(UiPack, "sp_14_00_00.bmp");
             var background = DecodeTexture(computedBytes, "sp_14_00_00.bmp");
@@ -354,7 +408,7 @@ installation.ReadRegisteredMember("jg2p05_", name);
             var cue = receiverCandidate.Decode(computedBytes2, "dse_00_00.wav");
             if (background is null || cue is null)
             {
-                LastError = $"The AA2 data folder is missing the original title artwork or menu sounds.\n{data}";
+                LastError = $"The configured AA2 data folder is missing the original title artwork or menu sounds.\n{dataDirectory}";
 
                 return;
             }

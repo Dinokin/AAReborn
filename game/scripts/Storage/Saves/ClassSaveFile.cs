@@ -101,7 +101,7 @@ internal static partial class ClassSaveFile
 
     public static string Name(ClassData data)
     {
-        global::System.FormattableString computedFormattable = $"{data.University}学園{data.Year}年{data.ClassNumber}組";
+        global::System.FormattableString computedFormattable = $"{data.University}_{data.Year}_{data.ClassNumber}";
 
         return FormattableString.Invariant(computedFormattable);
     }
