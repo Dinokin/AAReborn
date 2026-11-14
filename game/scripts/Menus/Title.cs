@@ -2,6 +2,23 @@ using Godot;
 
 public partial class Title : Control
 {
+    private enum TitleChoice
+    {
+        NewGame = 0,
+        LoadGame = 1,
+        Config = 2,
+        Quit = 3,
+    }
+
+    private enum PromptAction
+    {
+        Quit = 0,
+        Title = 1,
+        OverwriteSave = 2,
+        DeleteSave = 3,
+        TransferOut = 4,
+    }
+
     private const string TitleMusic = "Bgm11.ogg";
     private const string SundayBedroomMusic = "Bgm13.ogg";
     private const string WeekdayBedroomMusic = "Bgm11.ogg";
@@ -14,6 +31,8 @@ public partial class Title : Control
     private const string SettingsScene = "res://game/scenes/SettingsScreen.tscn";
     private const double FadeSeconds = 0.5;
     private const double ConfigFadeSeconds = 0.25;
+    private const double SleepFadeSeconds = 1.0;
+    private const double SleepRevealSeconds = 0.8;
     private static readonly string[] MenuActions = ["New Game", "Load Game", "Config", "Quit"];
 
     private Control _menu = null!;
@@ -38,7 +57,7 @@ public partial class Title : Control
     private CampusScreen? _campus;
     private RosterScreen? _roster;
     private Control? _rosterOrigin;
-    private string _promptAction = "quit";
+    private PromptAction _promptAction = PromptAction.Quit;
     private bool _quitting;
     private bool _subscribed;
 
@@ -64,8 +83,10 @@ public partial class Title : Control
         for (var index = 0; index < MenuActions.Length; index++)
         {
             var button = _menu.GetChild<TextureButton>(index);
-            var normal = Texture($"sp_14_01_{index:00}.tga");
-            var hover = Texture($"sp_14_02_{index:00}.tga");
+            string computedFile = $"sp_14_01_{index:00}.tga";
+            var normal = Texture(computedFile);
+            string computedFile2 = $"sp_14_02_{index:00}.tga";
+            var hover = Texture(computedFile2);
             if (normal is null || hover is null)
             {
                 ShowMissingAssets();
@@ -77,7 +98,7 @@ public partial class Title : Control
             button.TextureFocused = hover;
             button.TextureDisabled = normal;
             button.AccessibilityName = MenuActions[index];
-            var choice = index;
+            var choice = (TitleChoice)index;
             button.Pressed += () => Choose(choice, button);
         }
 
@@ -106,7 +127,8 @@ public partial class Title : Control
         ApplySoundSettings("sound", "");
 
         PlayMusic(TitleMusic);
-        Reveal(BeginFade(Colors.White, 1), FadeSeconds);
+        global::Godot.Tween computedTween = BeginFade(Colors.White, 1);
+        Reveal(computedTween, FadeSeconds);
     }
 
     public override void _ExitTree()
@@ -124,10 +146,10 @@ public partial class Title : Control
 
     private bool LoadMenuFeedback()
     {
-        _selectSound = Sound(0);
-        _confirmSound = Sound(1);
-        _cancelSound = Sound(2);
-        _listSound = Sound(12);
+        _selectSound = Sound(MenuSound.Select);
+        _confirmSound = Sound(MenuSound.Confirm);
+        _cancelSound = Sound(MenuSound.Cancel);
+        _listSound = Sound(MenuSound.List);
         _cursor = Texture("sp_08_00_02.tga");
         if (_selectSound is null || _confirmSound is null || _cancelSound is null ||
             _listSound is null || _cursor is null)
@@ -140,9 +162,13 @@ public partial class Title : Control
         return true;
     }
 
-    private static AudioStream? Sound(int slot)
+    private static AudioStream? Sound(MenuSound cue)
     {
-        return Assets.Instance.Sound($"dse_00_{slot:00}.wav");
+        global::Assets receiverInstance = Assets.Instance;
+        int slot = (int)cue;
+        string computedName = $"dse_00_{slot:00}.wav";
+
+        return receiverInstance.Sound(computedName);
     }
 
     private static Texture2D? Texture(string file)
@@ -155,9 +181,9 @@ public partial class Title : Control
         return GD.Load<PackedScene>(path).Instantiate<T>();
     }
 
-    private void Choose(int index, TextureButton button)
+    private void Choose(TitleChoice choice, TextureButton button)
     {
-        if (index == 1)
+        if (choice == TitleChoice.LoadGame)
         {
             RefreshTitleLoad();
             if (button.Disabled)
@@ -167,21 +193,27 @@ public partial class Title : Control
         }
 
         _returnFocus = button;
-        switch (index)
+        switch (choice)
         {
-            case 3:
-                OpenPrompt("quit", _quitPanel);
+            case TitleChoice.Quit:
+                OpenPrompt(PromptAction.Quit, _quitPanel);
                 break;
-            case 2:
+            case TitleChoice.Config:
                 FadeTo(
                     OpenSettings,
                     _confirmSound,
                     Colors.Black,
                     ConfigFadeSeconds);
                 break;
+            case TitleChoice.NewGame:
+            case TitleChoice.LoadGame:
             default:
                 FadeTo(
-                    () => OpenClassScreen(index == 0),
+                    () =>
+                    {
+                        bool computedNewClass = choice == TitleChoice.NewGame;
+                        OpenClassScreen(computedNewClass);
+                    },
                     _confirmSound);
                 break;
         }
@@ -205,8 +237,12 @@ public partial class Title : Control
         if (newClass)
         {
             var screen = Instantiate<NewGameScreen>(NewGameScene);
-            screen.Closed += () => FadeTo(ReturnFromClassScreen, _cancelSound);
-            screen.ConfirmRequested += () => FadeTo(OpenClubSetup, _confirmSound);
+            screen.Closed += () => FadeTo(
+                ReturnFromClassScreen,
+                _cancelSound);
+            screen.ConfirmRequested += () => FadeTo(
+                OpenClubSetup,
+                _confirmSound);
             _classScreen = screen;
         }
         else
@@ -258,8 +294,19 @@ public partial class Title : Control
         _roster.PickerOpened += () => PlayClick(_selectSound);
         _roster.PickerBacked += () => PlayClick(_cancelSound);
         _roster.CardSelected += () => PlayClick(_listSound);
-        _roster.WardrobeClosing += (close, applied) => FadeTo(close, applied ? _confirmSound : _cancelSound);
-        _roster.WardrobePresetCue += cue => PlayClick(Sound(cue));
+        _roster.WardrobeClosing += (close, applied) =>
+        {
+            global::System.Action computedSwap = close;
+            global::Godot.AudioStream? computedCue = applied ? _confirmSound : _cancelSound;
+            FadeTo(
+                computedSwap,
+                computedCue);
+        };
+        _roster.WardrobePresetCue += cue =>
+        {
+            global::Godot.AudioStream? computedStream = Sound(cue);
+            PlayClick(computedStream);
+        };
         _roster.SeatClicked += () => PlayClick(_confirmSound);
         _roster.ActionRequested += OnSubmenuAction;
         AddChild(_roster);
@@ -318,8 +365,13 @@ public partial class Title : Control
         if (_clubSetup is null)
         {
             _clubSetup = Instantiate<ClubSetupScreen>(ClubSetupScene);
-            _clubSetup.Closed += () => FadeTo(ReturnFromClubSetup, _cancelSound);
-            _clubSetup.Confirmed += () => FadeTo(EnterBedroom, _confirmSound, Colors.White);
+            _clubSetup.Closed += () => FadeTo(
+                ReturnFromClubSetup,
+                _cancelSound);
+            _clubSetup.Confirmed += () => FadeTo(
+                EnterBedroom,
+                _confirmSound,
+                Colors.White);
             _clubSetup.NameClicked += () => PlayClick(_selectSound);
             _clubSetup.CategoryClicked += () => PlayClick(_confirmSound);
             AddChild(_clubSetup);
@@ -356,7 +408,9 @@ public partial class Title : Control
             return;
         }
 
-        var draft = screen.CreateClass(_clubSetup.ClubDetails());
+        global::NewGameScreen receiverScreen = screen;
+        global::System.Collections.Generic.IReadOnlyList<global::Club> computedClubs = _clubSetup.ClubDetails();
+        var draft = receiverScreen.CreateClass(computedClubs);
         DiscardClubSetup();
         screen.QueueFree();
         _classScreen = null;
@@ -400,14 +454,17 @@ public partial class Title : Control
     {
         _bedroom = Instantiate<BedroomScreen>(BedroomScene);
         _bedroom.ActionRequested += OnSubmenuAction;
-        _bedroom.Closed += () => FadeTo(ReturnFromBedroom, _cancelSound);
+        _bedroom.Closed += () => FadeTo(
+            ReturnFromBedroom,
+            _cancelSound);
         AddChild(_bedroom);
         PlayBedroomMusic();
     }
 
     private void PlayBedroomMusic()
     {
-        PlayMusic(ClassSaves.Instance.Weekday == DayOfWeek.Sunday ? SundayBedroomMusic : WeekdayBedroomMusic);
+        string computedName2 = ClassSaves.Instance.Weekday == DayOfWeek.Sunday ? SundayBedroomMusic : WeekdayBedroomMusic;
+        PlayMusic(computedName2);
     }
 
     private void DepartForCampus()
@@ -430,12 +487,17 @@ public partial class Title : Control
             _campus = Instantiate<CampusScreen>(CampusScene);
             _campus.Configure(details, player);
             _campus.HomeRequested += ReturnFromCampusTransition;
-            _campus.CueRequested += cue => PlayClick(cue switch
+            _campus.CueRequested += cue =>
             {
-                CampusCue.Open => _listSound,
-                CampusCue.Confirm => _confirmSound,
-                _ => _cancelSound,
-            });
+                var sound = cue switch
+                {
+                    CampusCue.Open => _listSound,
+                    CampusCue.Confirm => _confirmSound,
+                    CampusCue.Back => _cancelSound,
+                    _ => _cancelSound,
+                };
+                PlayClick(sound);
+            };
             _campus.RosterRequested += () => FadeTo(
                 OpenRoster,
                 _listSound,
@@ -447,6 +509,8 @@ public partial class Title : Control
                 Colors.Black,
                 ConfigFadeSeconds);
             _campus.EncountersRequested += OpenEncounter;
+            _campus.EncounterInterruptionResolved += ContinueCampusEncounterInterruption;
+            _campus.EncounterTerminalFinished += FinishEncounterTerminal;
             _campus.ReadMusicPlayback = MusicPlayback;
             _campus.MusicRequested += RequestCampusMusic;
             AddChild(_campus);
@@ -490,6 +554,7 @@ public partial class Title : Control
 
     private void DiscardCampus()
     {
+        _campus?.FinalizePendingEncounters();
         _campus?.Hide();
         _campus?.QueueFree();
         _campus = null;
@@ -515,8 +580,8 @@ public partial class Title : Control
             PlayBedroomMusic();
         },
             _confirmSound,
-            duration: 1.0,
-            revealDuration: 0.8);
+            duration: SleepFadeSeconds,
+            revealDuration: SleepRevealSeconds);
     }
 
     private void ReturnFromBedroom()
@@ -538,7 +603,9 @@ public partial class Title : Control
     {
         if (confirmed)
         {
-            FadeTo(CloseSettingsToTitle, _confirmSound);
+            FadeTo(
+                CloseSettingsToTitle,
+                _confirmSound);
 
             return;
         }
@@ -567,11 +634,13 @@ public partial class Title : Control
         }
     }
 
-    private void OnSubmenuAction(string action, Control button)
+    private void OnSubmenuAction(MenuAction action, Control button)
     {
-        if (action == "clothes" && _roster is { } roster)
+        if (action == MenuAction.Clothes && _roster is { } roster)
         {
-            FadeTo(roster.OpenWardrobe, _confirmSound);
+            FadeTo(
+                roster.OpenWardrobe,
+                _confirmSound);
 
             return;
         }
@@ -580,50 +649,63 @@ public partial class Title : Control
         var fromBedroom = _bedroom?.IsAncestorOf(button) == true;
         switch (action)
         {
-            case "load":
-                if (!fromBedroom)
-                {
-                    PlayClick(_selectSound);
-                }
-
-                OpenClassScreen(false);
+            case MenuAction.Load:
+                LoadFromSubmenu(fromBedroom);
                 break;
-            case "save":
+            case MenuAction.Save:
                 SaveBedroom();
                 break;
-            case "sleep":
+            case MenuAction.Sleep:
                 Sleep();
                 break;
-            case "depart":
+            case MenuAction.Depart:
                 DepartForCampus();
                 break;
-            case "roster":
+            case MenuAction.Roster:
                 FadeTo(
                     OpenRoster,
                     _confirmSound,
                     Colors.Black,
                     ConfigFadeSeconds);
                 break;
-            case "config":
+            case MenuAction.Config:
                 FadeTo(
                     OpenSettings,
                     _selectSound,
                     Colors.Black,
                     ConfigFadeSeconds);
                 break;
+            case MenuAction.Quit:
+            case MenuAction.Title:
+            case MenuAction.Clothes:
             default:
-                if (!fromBedroom)
-                {
-                    PlayClick(_selectSound);
-                }
-
-                var panel = action == "title" ? Texture("sp_02_00_01.tga") : _quitPanel;
-                if (panel is not null)
-                {
-                    OpenPrompt(action, panel);
-                }
-
+                OpenSubmenuPrompt(action, fromBedroom);
                 break;
+        }
+    }
+
+    private void LoadFromSubmenu(bool fromBedroom)
+    {
+        if (!fromBedroom)
+        {
+            PlayClick(_selectSound);
+        }
+
+        OpenClassScreen(false);
+    }
+
+    private void OpenSubmenuPrompt(MenuAction action, bool fromBedroom)
+    {
+        if (!fromBedroom)
+        {
+            PlayClick(_selectSound);
+        }
+
+        var panel = action == MenuAction.Title ? Texture("sp_02_00_01.tga") : _quitPanel;
+        if (panel is not null)
+        {
+            var prompt = action == MenuAction.Title ? PromptAction.Title : PromptAction.Quit;
+            OpenPrompt(prompt, panel);
         }
     }
 
@@ -633,7 +715,8 @@ public partial class Title : Control
         if (result == Error.AlreadyExists)
         {
             PlayClick(_confirmSound);
-            OpenPrompt("overwrite_save", Texture("sp_02_00_02.tga"));
+            global::Godot.Texture2D? computedPanel = Texture("sp_02_00_02.tga");
+            OpenPrompt(PromptAction.OverwriteSave, computedPanel);
 
             return;
         }
@@ -646,20 +729,23 @@ public partial class Title : Control
         }
         else
         {
-            ShowSaveError($"Could not save this class. {ErrorDescription(result)}.");
+            string computedMessage = $"Could not save this class. {ErrorDescription(result)}.";
+            ShowSaveError(computedMessage);
         }
     }
 
     private void RequestDelete()
     {
         PlayClick(_listSound);
-        OpenPrompt("delete_save", Texture("sp_02_00_03.tga"));
+        global::Godot.Texture2D? computedPanel2 = Texture("sp_02_00_03.tga");
+        OpenPrompt(PromptAction.DeleteSave, computedPanel2);
     }
 
     private void RequestTransferOut()
     {
         PlayClick(_selectSound);
-        OpenPrompt("transfer_out", Texture("sp_02_00_04.tga"));
+        global::Godot.Texture2D? computedPanel3 = Texture("sp_02_00_04.tga");
+        OpenPrompt(PromptAction.TransferOut, computedPanel3);
     }
 
     private void ShowSaveError(string message)
@@ -669,7 +755,7 @@ public partial class Title : Control
         dialog.PopupCentered();
     }
 
-    private void OpenPrompt(string action, Texture2D? panel)
+    private void OpenPrompt(PromptAction action, Texture2D? panel)
     {
         if (panel is null)
         {
@@ -726,7 +812,7 @@ public partial class Title : Control
             return;
         }
         SetMenuActive(true);
-        if (_promptAction == "transfer_out" && _roster is not null)
+        if (_promptAction == PromptAction.TransferOut && _roster is not null)
         {
             _roster.RestoreActionFocus();
         }
@@ -766,29 +852,14 @@ public partial class Title : Control
             return;
         }
 
-        switch (_promptAction)
+        if (HandleSavePrompt())
         {
-            case "overwrite_save":
-                DismissPrompt();
-                SaveBedroom(true);
-
-                return;
-            case "delete_save":
-                DismissPrompt();
-                PlayClick(_confirmSound);
-                (_classScreen as LoadGameScreen)?.EraseSelected();
-
-                return;
-            case "transfer_out":
-                DismissPrompt();
-                _roster?.TransferOut();
-
-                return;
+            return;
         }
 
         if (_settings is not null)
         {
-            if (_promptAction == "title")
+            if (_promptAction == PromptAction.Title)
             {
                 DismissPrompt();
                 _settings.CloseSettings(true);
@@ -803,9 +874,11 @@ public partial class Title : Control
             }
         }
 
-        if (_promptAction == "title" && _bedroom is not null)
+        if (_promptAction == PromptAction.Title && _bedroom is not null)
         {
-            FadeTo(ReturnFromBedroom, _confirmSound);
+            FadeTo(
+                ReturnFromBedroom,
+                _confirmSound);
 
             return;
         }
@@ -816,6 +889,33 @@ public partial class Title : Control
         PlayClick(_confirmSound);
         await ToSignal(_clickSound, AudioStreamPlayer.SignalName.Finished);
         GetTree().Quit();
+    }
+
+    private bool HandleSavePrompt()
+    {
+        switch (_promptAction)
+        {
+            case PromptAction.OverwriteSave:
+                DismissPrompt();
+                SaveBedroom(true);
+
+                return true;
+            case PromptAction.DeleteSave:
+                DismissPrompt();
+                PlayClick(_confirmSound);
+                (_classScreen as LoadGameScreen)?.EraseSelected();
+
+                return true;
+            case PromptAction.TransferOut:
+                DismissPrompt();
+                _roster?.TransferOut();
+
+                return true;
+            case PromptAction.Quit:
+            case PromptAction.Title:
+            default:
+                return false;
+        }
     }
 
     private void PlayClick(AudioStream? stream)
@@ -838,14 +938,21 @@ public partial class Title : Control
         }
 
         PlayClick(cue);
-        var tween = BeginFade(tint ?? Colors.Black, 0);
+        global::Godot.Color computedTint = tint ?? Colors.Black;
+        var tween = BeginFade(computedTint, 0);
         tween.TweenProperty(
             _fade,
             "color:a",
             1.0,
             duration);
-        tween.TweenCallback(Callable.From(swap));
-        Reveal(tween, revealDuration ?? duration);
+        global::Godot.Tween receiverTween = tween;
+        global::Godot.Callable computedCallback = Callable.From(
+            swap);
+        receiverTween.TweenCallback(
+            computedCallback);
+        global::Godot.Tween computedTween2 = tween;
+        double computedDuration = revealDuration ?? duration;
+        Reveal(computedTween2, computedDuration);
     }
 
     private Tween BeginFade(Color tint, float alpha)
@@ -863,7 +970,11 @@ public partial class Title : Control
             "color:a",
             0.0,
             duration);
-        tween.TweenCallback(Callable.From(_fade.Hide));
+        global::Godot.Tween receiverTween2 = tween;
+        global::Godot.Callable computedCallback2 = Callable.From(
+            _fade.Hide);
+        receiverTween2.TweenCallback(
+            computedCallback2);
     }
 
     public override void _Input(InputEvent input)

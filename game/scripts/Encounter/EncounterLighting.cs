@@ -1,5 +1,9 @@
 internal sealed class EncounterLighting
 {
+    private const int LightingRandomRange = 32768;
+    private const int EveningLightingProfile = 2;
+    private const int DayLightingProfile = 1;
+
     internal int Selector
     {
         get;
@@ -38,7 +42,7 @@ internal sealed class EncounterLighting
     // 47A4B6..47A4C8: room IDs do not participate in this choice.
     internal static int SelectProfile(CampusPeriod period)
     {
-        return (int)period == 8 ? 2 : 1;
+        return period == CampusPeriod.Evening ? EveningLightingProfile : DayLightingProfile;
     }
 
     internal CharacterLightingBinding InitiatorBinding
@@ -67,8 +71,8 @@ internal sealed class EncounterLighting
 
     internal void Rotate(bool propPresent, Func<int>? draw = null)
     {
-        Source.Rotate(
-            (draw ?? (() => Random.Shared.Next(32768)))());
+        int rotation = draw is null ? Random.Shared.Next(LightingRandomRange) : draw();
+        Source.Rotate(rotation);
         Other.CopyOrientationFrom(Source);
         if (propPresent)
         {

@@ -2,9 +2,19 @@ using Godot;
 
 public partial class CampusPopulation
 {
+    private const int SundaySociabilityOffset = 0x6c4;
+    private const int SundayLoveAxis = 0;
+    private const int SundayFriendshipAxis = 1;
+    private const int SundayHighRelationshipLevel = 0;
+    private const int SundayMiddleRelationshipLevel = 1;
+    private const int SundayHighLoveAttraction = 10;
+    private const int SundayMiddleLoveAttraction = 7;
+    private const int SundayHighFriendshipAttraction = 5;
+    private const int SundayMiddleFriendshipAttraction = 3;
+    private const int SundayDateArrivalChance = 70;
     private CampusSocialState? _arrivalSocial;
     private Func<int>? _arrivalDraw;
-    private int _arrivalPlayerRoom = 39;
+    private int _arrivalPlayerRoom = (int)CampusRoom.Station;
     private readonly HashSet<int> _sundayReturnees = [];
 
     internal void MarkSundayDateReturn(int companion)
@@ -35,9 +45,16 @@ public partial class CampusPopulation
         // 55E4C0 uses the home-exit station anchor for marked returnees.
         foreach (int seat in _sundayReturnees)
         {
-            if (_locations.ContainsKey(seat) && _layout.TryStationAnchor(43 + _details.Roster[seat].Gender, 0, out var pose))
+            if (!_locations.ContainsKey(seat))
             {
-                Move(seat, 39, pose);
+                continue;
+            }
+
+            var layout = _layout;
+            int homeRoom = (int)CampusRoom.MaleHome + _details.Roster[seat].Gender;
+            if (layout.TryStationAnchor(homeRoom, 0, out var pose))
+            {
+                Move(seat, (int)CampusRoom.Station, pose);
             }
         }
         // This set records pending placement only, not the native task's lifetime.
@@ -59,20 +76,26 @@ public partial class CampusPopulation
         foreach (var (seat, member) in Classmates())
         {
             // 55DAA0's initial call disables the relationship/date fallback.
-            if ((returning && _sundayReturnees.Contains(seat)) ||
-                SundayWantsToArrive(
+            bool arrives = returning && _sundayReturnees.Contains(seat);
+            if (!arrives)
+            {
+                CampusPeriod arrivalPeriod = returning ? CampusPeriod.Evening : CampusPeriod.BeforeClass;
+                arrives = SundayWantsToArrive(
                     seat,
                     social,
                     draw,
                     retry: false,
-                    returning ? CampusPeriod.Evening : CampusPeriod.BeforeClass))
+                    arrivalPeriod);
+            }
+            if (arrives)
             {
-                present.Add((seat, 39));
+                present.Add((seat, (int)CampusRoom.Station));
             }
             else
             {
-                _locations[seat] = (43 + member.Gender, Transform3D.Identity);
-                _morningArrivals[seat] = (30000 + draw() % 30001) / 1000.0;
+                int homeRoom = (int)CampusRoom.MaleHome + member.Gender;
+                _locations[seat] = new(homeRoom, Transform3D.Identity);
+                _morningArrivals[seat] = (ArrivalMinimumMilliseconds + draw() % ArrivalDelayChoices) / ArrivalMillisecondsPerSecond;
             }
         }
         Place(present, playerRoom, playerPosition);
@@ -92,14 +115,17 @@ public partial class CampusPopulation
             return false;
         }
 
-        int sociability = card[RosterCard.PreviewLength(card) + 0x6c4];
+        int sociabilityOffset = RosterCard.PreviewLength(card) + SundaySociabilityOffset;
+        int sociability = card[sociabilityOffset];
         int[] rates = [10, 25, 40, 55, 70];
         if ((uint)sociability >= rates.Length)
         {
             return false;
         }
 
-        if (SundayLottery(rates[sociability], draw))
+        if (SundayLottery(
+            rates[sociability],
+            draw))
         {
             return true;
         }
@@ -109,14 +135,12 @@ public partial class CampusPopulation
             return false;
         }
         // 55F2C0 includes all activities outside homes 43/44, including the PC.
-        var present = _locations.Where(
-            pair => pair.Value.Room is not (43 or 44))
+        var presentActors = _locations.Where(
+            pair => pair.Value.Room is not ((int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome))
             .Select(
-                pair => pair.Key)
-            .Concat(_arrivalPlayerRoom is 43 or 44 ? Array.Empty<int>() : new[]
-            {
-                _details.PlayerSeat
-            })
+                pair => pair.Key);
+        int[] playerSeats = _arrivalPlayerRoom is (int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome ? [] : [_details.PlayerSeat];
+        var present = presentActors.Concat(playerSeats)
             .Distinct()
             .ToArray();
         if (present.Length == 0)
@@ -127,20 +151,22 @@ public partial class CampusPopulation
         int attraction = 0;
         foreach (int other in present)
         {
-            attraction += social.RelationshipLevel(seat, other, 0) switch
+            attraction += social.RelationshipLevel(seat, other, SundayLoveAxis) switch
             {
-                0 => 10,
-                1 => 7,
+                SundayHighRelationshipLevel => SundayHighLoveAttraction,
+                SundayMiddleRelationshipLevel => SundayMiddleLoveAttraction,
                 _ => 0
             };
-            attraction += social.RelationshipLevel(seat, other, 1) switch
+            attraction += social.RelationshipLevel(seat, other, SundayFriendshipAxis) switch
             {
-                0 => 5,
-                1 => 3,
+                SundayHighRelationshipLevel => SundayHighFriendshipAttraction,
+                SundayMiddleRelationshipLevel => SundayMiddleFriendshipAttraction,
                 _ => 0
             };
         }
-        if (attraction >= 100 || SundayLottery(attraction, draw))
+        if (attraction >= ArrivalLotteryTickets || SundayLottery(
+            attraction,
+            draw))
         {
             return true;
         }
@@ -148,12 +174,14 @@ public partial class CampusPopulation
         // 5199A0 checks either date-promise vector; this third roll is morning-only.
         return period == CampusPeriod.BeforeClass &&
             _details.Roster.Keys.Any(
-                other => social.HasDatePromise(seat, other)) && SundayLottery(70, draw);
+                other => social.HasDatePromise(seat, other)) && SundayLottery(
+                    SundayDateArrivalChance,
+                    draw);
     }
 
     private static bool SundayLottery(int chance, Func<int> draw)
     {
-        var tickets = Enumerable.Range(0, 100)
+        var tickets = Enumerable.Range(0, ArrivalLotteryTickets)
             .Select(
                 i => i < chance)
             .ToArray();
@@ -163,6 +191,8 @@ public partial class CampusPopulation
             (tickets[i], tickets[j]) = (tickets[j], tickets[i]);
         }
 
-        return tickets[draw() % 100];
+        int ticket = draw() % ArrivalLotteryTickets;
+
+        return tickets[ticket];
     }
 }

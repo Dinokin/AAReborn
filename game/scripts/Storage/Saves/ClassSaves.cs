@@ -3,6 +3,7 @@ using Godot;
 using GodotFile = Godot.FileAccess;
 
 public sealed record Club(string Name, int Category);
+internal readonly record struct SelectedPlayerIdentity(int Seat, byte[] Card);
 
 public sealed record ClassData(
     string University,
@@ -28,7 +29,7 @@ public sealed record ClassData(
     {
         get; init;
     }
-    internal (int Seat, byte[] Card)? SelectedPlayer
+    internal SelectedPlayerIdentity? SelectedPlayer
     {
         get; init;
     }
@@ -69,6 +70,7 @@ public sealed record RosterMember(
     string Portrait,
     string CardFilename = "")
 {
+    private const int UnassignedPersonality = -1;
     internal byte[]? NativeCard
     {
         get; init;
@@ -85,7 +87,7 @@ public sealed record RosterMember(
     {
         get;
         init;
-    } = -1;
+    } = UnassignedPersonality;
 }
 
 public sealed record ClassSave(
@@ -99,7 +101,8 @@ public partial class ClassSaves : Node
 {
     private enum ClassPhase
     {
-        Night, Morning, Campus
+        Night = 0, Morning = 1, Campus
+= 2
     }
 
     public const int SeatCount = 25;
@@ -115,6 +118,16 @@ public partial class ClassSaves : Node
 
     private const int MaxSaveBytes = 128 * 1024 * 1024;
     private const int MaxPortraitLength = 64 * 1024;
+    private const int CycleDays = 42;
+    private const int DaysPerWeek = 7;
+    private const int MaximumRemovalReason = 2;
+    private const int MaximumUniversityCharacters = 63;
+    private const int MaximumClassNumber = 9;
+    private const int ClubCount = 8;
+    private const int MaximumClubCharacters = 23;
+    private const int MaximumClubCategory = ClubCount - 1;
+    private const int MaximumMemberNameCharacters = 64;
+    private const int MaximumCardFilenameCharacters = 255;
 
     private ClassData? _active;
     private string _savedId = "";
@@ -220,8 +233,8 @@ public partial class ClassSaves : Node
 
         _active = active with
         {
-            CycleDay = active.CycleDay % 42 + 1,
-            Weekday = (DayOfWeek)(((int)active.Weekday + 1) % 7),
+            CycleDay = active.CycleDay % CycleDays + 1,
+            Weekday = (DayOfWeek)(((int)active.Weekday + 1) % DaysPerWeek),
         };
         Social.AdvanceDay();
         _phase = ClassPhase.Morning;
@@ -261,7 +274,7 @@ public partial class ClassSaves : Node
 
         _active = active with
         {
-            SelectedPlayer = (seat, card)
+            SelectedPlayer = new(seat, card)
         };
         Social.SyncRoster(_active);
 
@@ -301,7 +314,7 @@ public partial class ClassSaves : Node
 
     internal bool CompleteSpecialRemoval(CampusSpecialRemoval removal)
     {
-        if (_active is null || removal.Reason is < 0 or > 2 || removal.Seat == _active.PlayerSeat ||
+        if (_active is null || removal.Reason is < 0 or > MaximumRemovalReason || removal.Seat == _active.PlayerSeat ||
             !_active.Roster.ContainsKey(removal.Seat))
         {
             return false;
@@ -359,10 +372,15 @@ public partial class ClassSaves : Node
 
     public bool ReplaceRoster(Dictionary<int, RosterMember> roster)
     {
-        if (_active is null || NormalizeClass(_active with
+        if (_active is null)
+        {
+            return false;
+        }
+        var candidate = _active with
         {
             Roster = roster
-        }) is not { } normalized)
+        };
+        if (NormalizeClass(candidate) is not { } normalized)
         {
             return false;
         }
@@ -377,7 +395,10 @@ public partial class ClassSaves : Node
     {
         if (!DirAccess.DirExistsAbsolute(Directory))
         {
-            return new([], GodotFile.FileExists(Directory) ? 1 : 0);
+            global::System.Collections.Generic.IReadOnlyList<global::ClassSave> computedRecords = [];
+            int computedUnreadable = GodotFile.FileExists(Directory) ? 1 : 0;
+
+            return new(computedRecords, computedUnreadable);
         }
 
         using var folder = DirAccess.Open(Directory);
@@ -395,7 +416,9 @@ public partial class ClassSaves : Node
                 continue;
             }
 
-            if (ReadPath(Path.Combine(Directory, file), file.GetBaseName()) is { } record)
+            string path = Path.Combine(Directory, file);
+            string id = file.GetBaseName();
+            if (ReadPath(path, id) is { } record)
             {
                 records.Add(record);
             }
@@ -410,7 +433,14 @@ public partial class ClassSaves : Node
 
     public ClassSave? ReadSave(string id)
     {
-        return IsSaveName(id) ? ReadPath(SavePath(id), id) : null;
+        if (!IsSaveName(id))
+        {
+            return null;
+        }
+
+        string path = SavePath(id);
+
+        return ReadPath(path, id);
     }
 
     private static ClassSave? ReadPath(string path, string id)
@@ -423,7 +453,11 @@ public partial class ClassSaves : Node
 
         try
         {
-            return ClassSaveFile.Read(file.GetBuffer((long)file.GetLength()), id, (long)GodotFile.GetModifiedTime(path));
+            long length = (long)file.GetLength();
+            byte[] bytes = file.GetBuffer(length);
+            long savedAt = (long)GodotFile.GetModifiedTime(path);
+
+            return ClassSaveFile.Read(bytes, id, savedAt);
         }
         catch (InvalidDataException)
         {
@@ -433,7 +467,12 @@ public partial class ClassSaves : Node
 
     public Error SaveActive(bool replace = false)
     {
-        if (_active is null || NormalizeClass(_active) is not { } data || !IsSaveName(ActiveId()))
+        if (_active is null || NormalizeClass(_active) is not { } data)
+        {
+            return Error.InvalidData;
+        }
+        string activeId = ActiveId();
+        if (!IsSaveName(activeId))
         {
             return Error.InvalidData;
         }
@@ -474,7 +513,8 @@ public partial class ClassSaves : Node
         }
         catch (Exception error) when (error is InvalidDataException or EncoderFallbackException)
         {
-            GD.PushWarning($"Could not encode class save. {error.Message}");
+            string computedMessage = $"Could not encode class save. {error.Message}";
+            GD.PushWarning(computedMessage);
 
             return Error.InvalidData;
         }
@@ -523,7 +563,8 @@ public partial class ClassSaves : Node
             return Error.FileNotFound;
         }
 
-        var result = DirAccess.RemoveAbsolute(SavePath(id));
+        string computedPath = SavePath(id);
+        var result = DirAccess.RemoveAbsolute(computedPath);
         if (result == Error.Ok)
         {
             CatalogChanged?.Invoke();
@@ -534,7 +575,9 @@ public partial class ClassSaves : Node
 
     public static string ClassNameText(ClassData data)
     {
-        return FormattableString.Invariant($"{data.University}  {data.Year}-{data.ClassNumber}");
+        global::System.FormattableString computedFormattable = $"{data.University}  {data.Year}-{data.ClassNumber}";
+
+        return FormattableString.Invariant(computedFormattable);
     }
 
     private static string SavePath(string id)
@@ -547,7 +590,10 @@ public partial class ClassSaves : Node
             ?? files?.FirstOrDefault(
                 file => file.Equals(name, StringComparison.OrdinalIgnoreCase));
 
-        return Path.Combine(Directory, existing ?? name);
+        string computedPath1 = Directory;
+        string computedPath2 = existing ?? name;
+
+        return Path.Combine(computedPath1, computedPath2);
     }
 
     private static bool IsSaveName(string id)
@@ -568,17 +614,17 @@ public partial class ClassSaves : Node
 
     private static ClassData? NormalizeClass(ClassData data)
     {
-        if (!IsText(data.University, 63) || !data.University.Any(
+        if (!IsText(data.University, MaximumUniversityCharacters) || !data.University.Any(
             character => character > ' ') ||
-            data.Year is < 1 or > 9 || data.ClassNumber is < 1 or > 9 ||
-            data.Clubs.Count != 8 || data.Roster.Count > SeatCount)
+            data.Year is < 1 or > MaximumClassNumber || data.ClassNumber is < 1 or > MaximumClassNumber ||
+            data.Clubs.Count != ClubCount || data.Roster.Count > SeatCount)
         {
             return null;
         }
 
         foreach (var club in data.Clubs)
         {
-            if (!IsText(club.Name, 23) || club.Category is < 0 or > 7)
+            if (!IsText(club.Name, MaximumClubCharacters) || club.Category is < 0 or > MaximumClubCategory)
             {
                 return null;
             }
@@ -603,9 +649,9 @@ public partial class ClassSaves : Node
 
     private static RosterMember? NormalizeMember(RosterMember member)
     {
-        if (!IsText(member.Family, 64) || !IsText(member.Given, 64) ||
+        if (!IsText(member.Family, MaximumMemberNameCharacters) || !IsText(member.Given, MaximumMemberNameCharacters) ||
             (member.Family.Length == 0 && member.Given.Length == 0) || member.NativeCard is null ||
-            member.Gender is < 0 or > 1 || member.Club is < 0 or > 7 ||
+            member.Gender is < 0 or > 1 || member.Club is < 0 or > MaximumClubCategory ||
             member.Portrait.EnumerateRunes().Count() > MaxPortraitLength)
         {
             return null;
@@ -613,7 +659,7 @@ public partial class ClassSaves : Node
 
         var filename = member.CardFilename;
 
-        return IsText(filename, 255) && filename.GetFile() == filename &&
+        return IsText(filename, MaximumCardFilenameCharacters) && filename.GetFile() == filename &&
             filename.GetExtension().Equals("png", StringComparison.OrdinalIgnoreCase)
             ? member
             : member with

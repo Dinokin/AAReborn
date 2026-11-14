@@ -3,6 +3,14 @@ using Godot;
 
 internal static class CharacterFigure
 {
+    private const int CarrierVersion = 100;
+    private const int MinimumSectionBytes = 20;
+    private const int Vector3Bytes = 3 * sizeof(float);
+    private const int Vector2Bytes = 2 * sizeof(float);
+    private const int MinimumBoneBytes = 72;
+    private const int MaximumNameBytes = 1024;
+    private const int ChestSizeMidpoint = 50;
+    private const float ChestHalfReciprocal = 0.02f;
     private sealed record Section(
         string Name,
         int Surface,
@@ -69,7 +77,9 @@ internal static class CharacterFigure
             return frame with
             {
                 Bones = bindings.GetValueOrDefault(frame, frame.Bones),
-                Children = Array.ConvertAll(frame.Children, Rebind),
+                Children = Array.ConvertAll(
+                    frame.Children,
+                    Rebind),
             };
         }
     }
@@ -81,7 +91,7 @@ internal static class CharacterFigure
         int size,
         bool blendNormals = true)
     {
-        if (large is null || (size <= 50 && small is null))
+        if (large is null || (size <= ChestSizeMidpoint && small is null))
         {
             return;
         }
@@ -89,16 +99,18 @@ internal static class CharacterFigure
         var upper = new Dictionary<(string, int), Section>();
         foreach (var section in ReadSections(large))
         {
-            upper.TryAdd((section.Name, section.Surface), section);
+            var key = (section.Name, section.Surface);
+            upper.TryAdd(key, section);
         }
 
-        var lower = size <= 50 ? ReadSections(small!) : upper.Values;
-        float weight = size <= 50 ? size * 0.02f : 1;
+        var lower = size <= ChestSizeMidpoint ? ReadSections(small!) : upper.Values;
+        float weight = size <= ChestSizeMidpoint ? size * ChestHalfReciprocal : 1;
         var frames = new Dictionary<string, XxFrame>(StringComparer.Ordinal);
         Register(model.Root);
         foreach (var from in lower)
         {
-            if (!upper.TryGetValue((from.Name, from.Surface), out var to) ||
+            var key = (from.Name, from.Surface);
+            if (!upper.TryGetValue(key, out var to) ||
                 !from.Indices.AsSpan().SequenceEqual(to.Indices) ||
                 !frames.TryGetValue(from.Name, out var frame) || Vertices(frame, from) is not { } vertices)
             {
@@ -148,15 +160,15 @@ internal static class CharacterFigure
     {
         using var stream = new MemoryStream(carrier, writable: false);
         using var reader = new BinaryReader(stream);
-        if (reader.ReadInt32() != 100)
+        if (reader.ReadInt32() != CarrierVersion)
         {
             throw new InvalidDataException("Unsupported SVIEX version.");
         }
 
-        int count = ReadCount(reader, 20);
+        int count = ReadCount(reader, MinimumSectionBytes);
         for (int i = 0; i < count; i++)
         {
-            if (reader.ReadInt32() != 100)
+            if (reader.ReadInt32() != CarrierVersion)
             {
                 throw new InvalidDataException("Unsupported SVI version.");
             }
@@ -165,13 +177,13 @@ internal static class CharacterFigure
             int surface = reader.ReadInt32();
             var indices = ReadArray(
                 reader,
-                2,
+                sizeof(ushort),
                 r => r.ReadUInt16());
             int length = indices.Length;
             var positions = ReadFlag(reader) ? ReadArray(
                 reader,
                 length,
-                12,
+                Vector3Bytes,
                 ReadVector) : null;
             Vector3[]? weights = null;
             uint[]? boneIndices = null;
@@ -181,25 +193,34 @@ internal static class CharacterFigure
                 weights = ReadArray(
                     reader,
                     length,
-                    12,
+                    Vector3Bytes,
                     ReadVector);
                 boneIndices = ReadArray(
                     reader,
                     length,
-                    4,
+                    sizeof(uint),
                     r => r.ReadUInt32());
-                bones = ReadArray(reader, 72, ReadBone);
+                bones = ReadArray(
+                    reader,
+                    MinimumBoneBytes,
+                    ReadBone);
             }
             var normals = ReadFlag(reader) ? ReadArray(
                 reader,
                 length,
-                12,
+                Vector3Bytes,
                 ReadVector) : null;
             var uvs = ReadFlag(reader) ? ReadArray(
                 reader,
                 length,
-                8,
-                r => new Vector2(r.ReadSingle(), r.ReadSingle())) : null;
+                Vector2Bytes,
+                r =>
+                {
+                    float computedX12 = r.ReadSingle();
+                    float computedY10 = r.ReadSingle();
+
+                    return new Vector2(computedX12, computedY10);
+                }) : null;
             if (ReadFlag(reader))
             {
                 throw new InvalidDataException("Unsupported SVI vertex data.");
@@ -220,19 +241,23 @@ internal static class CharacterFigure
 
     private static bool ReadFlag(BinaryReader reader)
     {
-        return reader.ReadByte() switch
+        byte flag = reader.ReadByte();
+        if (flag > 1)
         {
-            0 => false,
-            1 => true,
-            _ => throw new InvalidDataException("Invalid SVI vertex data flag."),
-        };
+            throw new InvalidDataException("Invalid SVI vertex data flag.");
+        }
+
+        return flag != 0;
     }
 
     private static T[] ReadArray<T>(BinaryReader reader, int size, Func<BinaryReader, T> read)
     {
+        global::System.IO.BinaryReader computedReader = reader;
+        int computedCount = ReadCount(reader, size);
+
         return ReadArray(
-            reader,
-            ReadCount(reader, size),
+            computedReader,
+            computedCount,
             size,
             read);
     }
@@ -272,7 +297,7 @@ internal static class CharacterFigure
     private static string ReadName(BinaryReader reader)
     {
         int length = ReadCount(reader, 1);
-        if (length > 1024)
+        if (length > MaximumNameBytes)
         {
             throw new InvalidDataException("An SVI name exceeds the supported length.");
         }
@@ -280,7 +305,7 @@ internal static class CharacterFigure
         byte[] bytes = reader.ReadBytes(length);
         for (int i = 0; i < length; i++)
         {
-            bytes[i] ^= 0xff;
+            bytes[i] ^= byte.MaxValue;
         }
 
         return Encoding.ASCII.GetString(bytes).TrimEnd('\0');
@@ -295,11 +320,13 @@ internal static class CharacterFigure
         var z = ReadMatrixRow(reader);
         var origin = ReadMatrixRow(reader);
 
-        return new XxBone(name, new Transform3D(
+        var transform = new Transform3D(
             x,
             y,
             z,
-            origin))
+            origin);
+
+        return new XxBone(name, transform)
         {
             Index = index
         };
@@ -315,6 +342,10 @@ internal static class CharacterFigure
 
     private static Vector3 ReadVector(BinaryReader reader)
     {
-        return new(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+        float computedX = reader.ReadSingle();
+        float computedY = reader.ReadSingle();
+        float computedZ = reader.ReadSingle();
+
+        return new(computedX, computedY, computedZ);
     }
 }

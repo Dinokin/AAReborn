@@ -9,6 +9,9 @@ internal readonly record struct CharacterFaceExpression(
     float MouthOpenness,
     bool Tears)
 {
+    private const float DefaultMouthWidthMaximum = 1.2f;
+    private const float DefaultMouthWidthMinimum = 0.8f;
+    private const int NoPreviousExpression = -1;
     // The dialogue table stores maximum coordinates, not the current blink/voice values.
     public int Brow
     {
@@ -30,12 +33,12 @@ internal readonly record struct CharacterFaceExpression(
     {
         get;
         init;
-    } = 1.2f;
+    } = DefaultMouthWidthMaximum;
     public float MouthWidthMinimum
     {
         get;
         init;
-    } = 0.8f;
+    } = DefaultMouthWidthMinimum;
     public float Blush
     {
         get; init;
@@ -57,21 +60,41 @@ internal readonly record struct CharacterFaceExpression(
     {
         get;
         init;
-    } = -1;
+    } = NoPreviousExpression;
     internal int PreviousMouth
     {
         get;
         init;
-    } = -1;
+    } = NoPreviousExpression;
     internal int PreviousBrow
     {
         get;
         init;
-    } = -1;
+    } = NoPreviousExpression;
 }
 
 internal static class CharacterAppearanceMotion
 {
+    private const float PercentReciprocal = 0.01f;
+    private const int BrowStyleOffset = 0x65e;
+    private const int EyeWidthOffset = 0x449;
+    private const int EyeHeightOffset = 0x44a;
+    private const float EyeWidthBase = 0.85f;
+    private const float EyeWidthRange = 0.25f;
+    private const float EyeHeightBase = 0.80f;
+    private const float EyeHeightRange = 0.20f;
+    private const float EyeDepthBase = 0.50f;
+    private const float EyeDepthRange = 0.55f;
+    private const int MaximumOpenness = 9;
+    private const int ChannelSampleCount = 10;
+    private const int BrowStyleKeySpan = 70;
+    private const int FirstFixedBrowEyeExpression = 4;
+    private const int LastFixedBrowEyeExpression = 7;
+    private const int MaximumNameBytes = 4096;
+    private const int VectorBytes = 3 * sizeof(float);
+    internal sealed record FacePose(Dictionary<string, Transform3D> Pose, Dictionary<string, XxVertex[]> Blink, Transform3D? ClosedBrow);
+    private readonly record struct MorphInterval(MorphKey First, MorphKey Last, float Blend);
+
     internal const string BrowBone = "A00_J_mayumaba";
     private readonly record struct MorphIndices(ushort[] Mesh, ushort[] Morph);
     private readonly record struct MorphKey(long Offset, int Count);
@@ -88,19 +111,17 @@ internal static class CharacterAppearanceMotion
         (32, 30, 0x451, true, false, false),
     ];
 
-    public static Dictionary<string, Transform3D> ApplyFace(
+    public static FacePose ApplyFace(
         IEnumerable<XxFrame> frames,
         byte[]? expression,
         byte[]? edit,
         ReadOnlySpan<byte> card,
-        out Dictionary<string, XxVertex[]> blink,
-        out Transform3D? closedBrow,
         CharacterFaceExpression? state = null,
         float? eyeOpenness = null,
         float? mouthOpenness = null)
     {
-        blink = new Dictionary<string, XxVertex[]>(StringComparer.Ordinal);
-        closedBrow = null;
+        var blink = new Dictionary<string, XxVertex[]>(StringComparer.Ordinal);
+        Transform3D? closedBrow = null;
         var byName = new Dictionary<string, XxFrame>(StringComparer.Ordinal);
         foreach (var frame in frames)
         {
@@ -110,7 +131,9 @@ internal static class CharacterAppearanceMotion
         var locals = new Dictionary<string, Transform3D>(StringComparer.Ordinal);
         if (edit is not null)
         {
-            var keys = ReadKeys(edit, byName.Keys.ToHashSet(StringComparer.Ordinal));
+            byte[] computedBytes = edit;
+            global::System.Collections.Generic.HashSet<string> computedNames = byName.Keys.ToHashSet(StringComparer.Ordinal);
+            var keys = ReadKeys(computedBytes, computedNames);
             foreach (var (name, track) in keys)
             {
                 var local = byName[name].Transform;
@@ -121,7 +144,7 @@ internal static class CharacterAppearanceMotion
                         continue;
                     }
 
-                    float blend = card[adjustment.Offset] * 0.01f;
+                    float blend = card[adjustment.Offset] * PercentReciprocal;
                     if (adjustment.Move)
                     {
                         local.Origin = first.Position.Lerp(last.Position, blend);
@@ -129,13 +152,16 @@ internal static class CharacterAppearanceMotion
 
                     if (adjustment.Rotate)
                     {
-                        local.Basis = new Basis(first.Rotation.Slerp(last.Rotation, blend).Normalized()) *
-                            Basis.FromScale(AxisLengths(local.Basis));
+                        var rotation = first.Rotation.Slerp(last.Rotation, blend).Normalized();
+                        var rotationBasis = new Basis(rotation);
+                        var scale = AxisLengths(local.Basis);
+                        local.Basis = rotationBasis * Basis.FromScale(scale);
                     }
 
                     if (adjustment.Scale)
                     {
-                        local.Basis = WithScale(local.Basis, first.Scale.Lerp(last.Scale, blend));
+                        var scale = first.Scale.Lerp(last.Scale, blend);
+                        local.Basis = WithScale(local.Basis, scale);
                     }
                 }
                 locals[name] = local;
@@ -149,36 +175,56 @@ internal static class CharacterAppearanceMotion
                 ReadMorphs(
                     reader,
                     byName,
-                    card[0x65e],
+                    card[BrowStyleOffset],
                     blink,
                     state,
                     eyeOpenness,
                     mouthOpenness);
-                if (byName.TryGetValue(BrowBone, out var frame) &&
-                    ReadTracks(reader, new HashSet<string>(StringComparer.Ordinal)
+                if (byName.TryGetValue(BrowBone, out var frame))
+                {
+                    var browNames = new HashSet<string>(StringComparer.Ordinal)
                     {
                         BrowBone
-                    }).TryGetValue(BrowBone, out var track) &&
-                    TrySampleTrack(track, state?.Eyes is >= 4 and <= 7
-                        ? Math.Min(state?.EyeOpenness ?? 9, CharacterFaceAnimation.OpennessCap)
-                        : CharacterFaceAnimation.Coordinate(eyeOpenness ?? 9, state?.EyeOpenness ?? 9), out var open))
-                {
-                    // The face XA evaluates this brow track with the same openness as the eyelids.
-                    var local = locals.GetValueOrDefault(BrowBone, frame.Transform);
-                    local.Origin = open.Position;
-                    locals[BrowBone] = local;
-                    if (track.TryGetValue(0, out var closed))
+                    };
+                    var browTracks = ReadTracks(reader, browNames);
+                    if (browTracks.TryGetValue(BrowBone, out var track))
                     {
-                        local.Origin = closed.Position;
-                        closedBrow = local;
+                        float time;
+                        if (state?.Eyes is >= FirstFixedBrowEyeExpression and <= LastFixedBrowEyeExpression)
+                        {
+                            float maximum = state?.EyeOpenness ?? MaximumOpenness;
+                            time = Math.Min(maximum, CharacterFaceAnimation.OpennessCap);
+                        }
+                        else
+                        {
+                            float openness = eyeOpenness ?? MaximumOpenness;
+                            float maximum = state?.EyeOpenness ?? MaximumOpenness;
+                            time = CharacterFaceAnimation.Coordinate(openness, maximum);
+                        }
+                        if (TrySampleTrack(track, time, out var open))
+                        {
+                            // The face XA evaluates this brow track with the same openness as the eyelids.
+                            var local = locals.GetValueOrDefault(BrowBone, frame.Transform);
+                            local.Origin = open.Position;
+                            locals[BrowBone] = local;
+                            if (track.TryGetValue(0, out var closed))
+                            {
+                                local.Origin = closed.Position;
+                                closedBrow = local;
+                            }
+                        }
                     }
                 }
             }
         }
 
-        float width = card[0x449] * 0.01f;
-        float height = card[0x44a] * 0.01f;
-        var eyeScale = Basis.FromScale(new Vector3(0.85f + width * 0.25f, 0.80f + height * 0.20f, 0.50f + height * 0.55f));
+        float width = card[EyeWidthOffset] * PercentReciprocal;
+        float height = card[EyeHeightOffset] * PercentReciprocal;
+        float computedX4 = EyeWidthBase + width * EyeWidthRange;
+        float computedY4 = EyeHeightBase + height * EyeHeightRange;
+        float computedZ4 = EyeDepthBase + height * EyeDepthRange;
+        global::Godot.Vector3 computedScale = new Vector3(computedX4, computedY4, computedZ4);
+        var eyeScale = Basis.FromScale(computedScale);
         foreach (string eye in new[]
         {
             "A00_J_meL2",
@@ -195,7 +241,7 @@ internal static class CharacterAppearanceMotion
             locals[eye] = local;
         }
 
-        return locals;
+        return new FacePose(locals, blink, closedBrow);
     }
 
     public static CharacterFaceAnimation? ReadFaceAnimation(
@@ -216,15 +262,17 @@ internal static class CharacterAppearanceMotion
         }
 
         var tracks = new List<CharacterFaceAnimation.MorphTrack>();
+        var emptyFrames = new Dictionary<string, XxFrame>();
         ReadMorphs(
             reader,
-            [],
+            emptyFrames,
             browStyle,
             collect: tracks);
-        var brows = ReadTracks(reader, new(StringComparer.Ordinal)
+        var browNames = new HashSet<string>(StringComparer.Ordinal)
         {
             BrowBone
-        });
+        };
+        var brows = ReadTracks(reader, browNames);
         var positions = brows.TryGetValue(BrowBone, out var browTrack)
             ? browTrack.ToDictionary(
                 pair => pair.Key,
@@ -252,7 +300,9 @@ internal static class CharacterAppearanceMotion
         }
 
         var locals = new Dictionary<string, Transform3D>(StringComparer.Ordinal);
-        var keys = ReadKeys(motion, byName.Keys.ToHashSet(StringComparer.Ordinal));
+        byte[] computedBytes2 = motion;
+        global::System.Collections.Generic.HashSet<string> computedNames2 = byName.Keys.ToHashSet(StringComparer.Ordinal);
+        var keys = ReadKeys(computedBytes2, computedNames2);
         foreach (var (name, track) in keys)
         {
             // The original length control only changes scale on tracks with both endpoint keys.
@@ -262,7 +312,9 @@ internal static class CharacterAppearanceMotion
             }
 
             var local = byName[name].Transform;
-            local.Basis = WithScale(local.Basis, first.Scale.Lerp(last.Scale, length * 0.01f));
+            float blend = length * PercentReciprocal;
+            var scale = first.Scale.Lerp(last.Scale, blend);
+            local.Basis = WithScale(local.Basis, scale);
             locals[name] = local;
         }
 
@@ -277,7 +329,8 @@ internal static class CharacterAppearanceMotion
             return [];
         }
 
-        ReadMorphs(reader, new Dictionary<string, XxFrame>(), 0);
+        var emptyFrames = new Dictionary<string, XxFrame>();
+        ReadMorphs(reader, emptyFrames, 0);
 
         return ReadTracks(reader, names);
     }
@@ -289,14 +342,17 @@ internal static class CharacterAppearanceMotion
             return null;
         }
 
-        var reader = new BinaryReader(new MemoryStream(bytes, writable: false));
+        var stream = new MemoryStream(bytes, writable: false);
+        var reader = new BinaryReader(stream);
         reader.BaseStream.Position = 5;
         if (reader.ReadByte() != 0)
         {
             for (int i = Count(reader, 8); i > 0; i--)
             {
                 ReadName(reader);
-                Skip(reader, 72 * Count(reader, 72));
+                global::System.IO.BinaryReader computedReader = reader;
+                int computedLength = 72 * Count(reader, 72);
+                Skip(computedReader, computedLength);
             }
         }
 
@@ -308,7 +364,9 @@ internal static class CharacterAppearanceMotion
                 ReadName(reader);
                 Skip(reader, 8);
                 int blocks = Count(reader, 5);
-                Skip(reader, 5 + 5 * blocks);
+                global::System.IO.BinaryReader computedReader2 = reader;
+                int computedLength2 = 5 + 5 * blocks;
+                Skip(computedReader2, computedLength2);
             }
         }
 
@@ -348,14 +406,21 @@ internal static class CharacterAppearanceMotion
                 morph[j] = reader.ReadUInt16();
             }
 
-            sets.TryAdd(ReadName(reader), new MorphIndices(mesh, morph));
+            global::System.Collections.Generic.Dictionary<string, global::CharacterAppearanceMotion.MorphIndices> receiverSets = sets;
+            string computedKey = ReadName(reader);
+            var indices = new MorphIndices(mesh, morph);
+            receiverSets.TryAdd(computedKey, indices);
         }
         for (int i = Count(reader, 8); i > 0; i--)
         {
             int count = Count(reader, 24);
             var key = new MorphKey(reader.BaseStream.Position, count);
-            Skip(reader, 24 * count);
-            keys.TryAdd(ReadName(reader), key);
+            global::System.IO.BinaryReader computedReader3 = reader;
+            int computedLength3 = 24 * count;
+            Skip(computedReader3, computedLength3);
+            global::System.Collections.Generic.Dictionary<string, global::CharacterAppearanceMotion.MorphKey> receiverKeys = keys;
+            string computedKey2 = ReadName(reader);
+            receiverKeys.TryAdd(computedKey2, key);
         }
         for (int i = Count(reader, 16); i > 0; i--)
         {
@@ -367,17 +432,20 @@ internal static class CharacterAppearanceMotion
                 reader.ReadByte();
                 int frame = reader.ReadInt32();
                 reader.ReadByte();
-                references.TryAdd(frame, ReadName(reader));
+                global::System.Collections.Generic.Dictionary<int, string> receiverReferences = references;
+                int computedKey3 = frame;
+                string computedValue = ReadName(reader);
+                receiverReferences.TryAdd(computedKey3, computedValue);
             }
-            int mode = reader.ReadInt32();
+            var mode = (CharacterMorphMode)reader.ReadInt32();
             int neutral = mode switch
             {
-                3 or 4 => 9,
-                5 => 0,
-                6 => browStyle * 70 + 9,
+                CharacterMorphMode.Eyes or CharacterMorphMode.AlternateEyes => MaximumOpenness,
+                CharacterMorphMode.Mouth => 0,
+                CharacterMorphMode.Brows => browStyle * BrowStyleKeySpan + 9,
                 _ => -1
             };
-            if (collect is not null && mode is >= 3 and <= 6 && sets.TryGetValue(set, out var collectedIndices))
+            if (collect is not null && mode is CharacterMorphMode.Eyes or CharacterMorphMode.AlternateEyes or CharacterMorphMode.Mouth or CharacterMorphMode.Brows && sets.TryGetValue(set, out var collectedIndices))
             {
                 long cursor = reader.BaseStream.Position;
                 var samples = new SortedDictionary<int, CharacterFaceAnimation.MorphKey>();
@@ -403,45 +471,49 @@ internal static class CharacterAppearanceMotion
 
                     samples[index] = new(positions, normals);
                 }
-                collect.Add(new(
+                var collectedTrack = new CharacterFaceAnimation.MorphTrack(
                     mesh,
                     collectedIndices.Mesh,
                     collectedIndices.Morph,
                     mode,
-                    samples));
+                    samples);
+                collect.Add(collectedTrack);
                 reader.BaseStream.Position = cursor;
             }
-            float eyes = CharacterFaceAnimation.Coordinate(eyeOpenness ?? 9, state?.EyeOpenness ?? 9);
-            float mouth = CharacterFaceAnimation.Coordinate(mouthOpenness ?? 0, state?.MouthOpenness ?? 9,
-                state?.MouthMinimum ?? 0);
+            float computedOpenness = eyeOpenness ?? MaximumOpenness;
+            float computedMaximum = state?.EyeOpenness ?? MaximumOpenness;
+            float eyes = CharacterFaceAnimation.Coordinate(computedOpenness, computedMaximum);
+            float computedOpenness2 = mouthOpenness ?? 0;
+            float computedMaximum2 = state?.MouthOpenness ?? MaximumOpenness;
+            float computedMinimum = state?.MouthMinimum ?? 0;
+            float mouth = CharacterFaceAnimation.Coordinate(computedOpenness2, computedMaximum2,
+                computedMinimum);
             float time = state is { } face ? mode switch
             {
-                3 or 4 => face.Eyes * 10 + eyes,
-                5 => face.Mouth * 10 + mouth,
-                6 => browStyle * 70 + face.Brow * 10 + eyes,
+                CharacterMorphMode.Eyes or CharacterMorphMode.AlternateEyes => face.Eyes * ChannelSampleCount + eyes,
+                CharacterMorphMode.Mouth => face.Mouth * ChannelSampleCount + mouth,
+                CharacterMorphMode.Brows => browStyle * BrowStyleKeySpan + face.Brow * ChannelSampleCount + eyes,
                 _ => neutral,
             } : mode switch
             {
-                3 or 4 => eyes,
-                5 => mouth,
-                6 => browStyle * 70 + eyes,
+                CharacterMorphMode.Eyes or CharacterMorphMode.AlternateEyes => eyes,
+                CharacterMorphMode.Mouth => mouth,
+                CharacterMorphMode.Brows => browStyle * BrowStyleKeySpan + eyes,
                 _ => neutral
             };
-            if (neutral < 0 || !Interval(
-                time,
-                out var lower,
-                out var upper,
-                out float fraction) ||
+            if (neutral < 0 || Interval(time) is not { } interval ||
                 !sets.TryGetValue(set, out var indices) || !frames.TryGetValue(mesh, out var target) || target.Surfaces.Length != 1)
             {
                 continue;
             }
 
+            var lower = interval.First;
+            var upper = interval.Last;
+            float fraction = interval.Blend;
             var surface = target.Surfaces[0];
             long end = reader.BaseStream.Position;
-            if (blink is not null && (mode is 3 or 4) &&
-                (references.TryGetValue((state?.Eyes ?? 0) * 10, out var closedName) ||
-                    references.TryGetValue(0, out closedName)) && keys.TryGetValue(closedName, out var closed))
+            if (blink is not null && (mode is CharacterMorphMode.Eyes or CharacterMorphMode.AlternateEyes) &&
+                ClosedKey() is { } closed)
             {
                 if (!blink.TryGetValue(mesh, out var closedVertices))
                 {
@@ -470,17 +542,24 @@ internal static class CharacterAppearanceMotion
                 fraction);
             reader.BaseStream.Position = end;
 
-            bool Interval(
-                float coordinate,
-                out MorphKey first,
-                out MorphKey last,
-                out float blend)
+            MorphKey? ClosedKey()
             {
-                first = last = default;
-                blend = 0;
-                int block = (int)MathF.Floor(coordinate / 10);
+                int closedIndex = (state?.Eyes ?? 0) * ChannelSampleCount;
+
+                return (references.TryGetValue(closedIndex, out var closedName) ||
+                    references.TryGetValue(0, out closedName)) && keys.TryGetValue(closedName, out var closed)
+                    ? closed : null;
+            }
+
+            MorphInterval? Interval(float coordinate)
+            {
+                MorphKey first;
+                MorphKey last;
+                float blend = 0;
+                float expressionBlock = coordinate / ChannelSampleCount;
+                int block = (int)MathF.Floor(expressionBlock);
                 var points = references.Where(
-                    pair => pair.Key / 10 == block)
+                    pair => pair.Key / ChannelSampleCount == block)
                     .OrderBy(
                         pair => pair.Key)
                     .ToArray();
@@ -488,12 +567,12 @@ internal static class CharacterAppearanceMotion
                 {
                     if (!references.TryGetValue(neutral, out var fallback) || !keys.TryGetValue(fallback, out first))
                     {
-                        return false;
+                        return null;
                     }
 
                     last = first;
 
-                    return true;
+                    return new MorphInterval(first, last, blend);
                 }
                 for (int k = 0; k < points.Length - 1; k++)
                 {
@@ -502,18 +581,18 @@ internal static class CharacterAppearanceMotion
                     {
                         blend = (coordinate - points[k].Key) / (points[k + 1].Key - points[k].Key);
 
-                        return true;
+                        return new MorphInterval(first, last, blend);
                     }
                 }
 
                 if (!keys.TryGetValue(points[coordinate <= points[0].Key ? 0 : points.Length - 1].Value, out first))
                 {
-                    return false;
+                    return null;
                 }
 
                 last = first;
 
-                return true;
+                return new MorphInterval(first, last, blend);
             }
 
             void Apply(
@@ -532,11 +611,15 @@ internal static class CharacterAppearanceMotion
                     }
 
                     var vertex = vertices[index];
-                    var position = Vector(first, morph, false).Lerp(Vector(last, morph, false), blend);
+                    var firstPosition = Vector(first, morph, false);
+                    var lastPosition = Vector(last, morph, false);
+                    var position = firstPosition.Lerp(lastPosition, blend);
                     var normal = vertex.Normal;
                     if (surface.MorphNormals)
                     {
-                        normal = Vector(first, morph, true).Lerp(Vector(last, morph, true), blend);
+                        var firstNormal = Vector(first, morph, true);
+                        var lastNormal = Vector(last, morph, true);
+                        normal = firstNormal.Lerp(lastNormal, blend);
                     }
 
                     vertices[index] = vertex with
@@ -549,7 +632,7 @@ internal static class CharacterAppearanceMotion
 
             Vector3 Vector(MorphKey key, int index, bool normal)
             {
-                reader.BaseStream.Position = key.Offset + (index + (normal ? key.Count : 0)) * 12;
+                reader.BaseStream.Position = key.Offset + (index + (normal ? key.Count : 0)) * VectorBytes;
 
                 return ReadVector(reader);
             }
@@ -580,9 +663,10 @@ internal static class CharacterAppearanceMotion
             }
 
             float blend = (time - keys[i].Key) / (keys[i + 1].Key - keys[i].Key);
-            result = new(keys[i].Value.Rotation.Slerp(keys[i + 1].Value.Rotation, blend),
-                keys[i].Value.Position.Lerp(keys[i + 1].Value.Position, blend),
-                keys[i].Value.Scale.Lerp(keys[i + 1].Value.Scale, blend));
+            var rotation = keys[i].Value.Rotation.Slerp(keys[i + 1].Value.Rotation, blend);
+            var position = keys[i].Value.Position.Lerp(keys[i + 1].Value.Position, blend);
+            var scale = keys[i].Value.Scale.Lerp(keys[i + 1].Value.Scale, blend);
+            result = new(rotation, position, scale);
 
             return true;
         }
@@ -602,7 +686,9 @@ internal static class CharacterAppearanceMotion
         {
             for (int i = Count(reader, 4); i > 0; i--)
             {
-                Skip(reader, Count(reader, 172) * 172);
+                global::System.IO.BinaryReader computedReader4 = reader;
+                int computedLength4 = Count(reader, 172) * 172;
+                Skip(computedReader4, computedLength4);
             }
         }
 
@@ -611,7 +697,9 @@ internal static class CharacterAppearanceMotion
             return result;
         }
 
-        Skip(reader, (version == 3 ? 1024 : 512) * 108);
+        global::System.IO.BinaryReader computedReader5 = reader;
+        int computedLength5 = (version == 3 ? 1024 : 512) * 108;
+        Skip(computedReader5, computedLength5);
         for (int i = Count(reader, 12); i > 0; i--)
         {
             string name = ReadName(reader);
@@ -619,20 +707,32 @@ internal static class CharacterAppearanceMotion
             Skip(reader, 4);
             if (!names.Contains(name))
             {
-                Skip(reader, count * 52);
+                global::System.IO.BinaryReader computedReader6 = reader;
+                int computedLength6 = count * 52;
+                Skip(computedReader6, computedLength6);
                 continue;
             }
             var track = new Dictionary<int, BoneKey>();
             for (int j = 0; j < count; j++)
             {
                 int index = reader.ReadInt32();
+                float computedX = reader.ReadSingle();
+                float computedY = reader.ReadSingle();
+                float computedZ = reader.ReadSingle();
+                float computedW = reader.ReadSingle();
                 var rotation = new Quaternion(
-                    reader.ReadSingle(),
-                    reader.ReadSingle(),
-                    reader.ReadSingle(),
-                    reader.ReadSingle());
+                    computedX,
+                    computedY,
+                    computedZ,
+                    computedW);
                 Skip(reader, 8);
-                track.TryAdd(index, new BoneKey(rotation.Normalized(), ReadVector(reader), ReadVector(reader)));
+                global::System.Collections.Generic.Dictionary<int, global::CharacterAppearanceMotion.BoneKey> receiverTrack = track;
+                int computedKey4 = index;
+                global::Godot.Quaternion computedRotation2 = rotation.Normalized();
+                global::Godot.Vector3 computedPosition5 = ReadVector(reader);
+                global::Godot.Vector3 computedScale2 = ReadVector(reader);
+                global::CharacterAppearanceMotion.BoneKey computedValue2 = new BoneKey(computedRotation2, computedPosition5, computedScale2);
+                receiverTrack.TryAdd(computedKey4, computedValue2);
             }
             result.TryAdd(name, track);
         }
@@ -644,26 +744,36 @@ internal static class CharacterAppearanceMotion
     {
         var current = AxisLengths(basis);
 
-        return basis * Basis.FromScale(new Vector3(
-            current.X == 0 ? 0 : target.X / current.X,
-            current.Y == 0 ? 0 : target.Y / current.Y,
-            current.Z == 0 ? 0 : target.Z / current.Z));
+        float x = current.X == 0 ? 0 : target.X / current.X;
+        float y = current.Y == 0 ? 0 : target.Y / current.Y;
+        float z = current.Z == 0 ? 0 : target.Z / current.Z;
+        var scale = new Vector3(x, y, z);
+
+        return basis * Basis.FromScale(scale);
     }
 
     private static Vector3 AxisLengths(Basis basis)
     {
-        return new(basis.X.Length(), basis.Y.Length(), basis.Z.Length());
+        float computedX2 = basis.X.Length();
+        float computedY2 = basis.Y.Length();
+        float computedZ2 = basis.Z.Length();
+
+        return new(computedX2, computedY2, computedZ2);
     }
 
     private static Vector3 ReadVector(BinaryReader reader)
     {
-        return new(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+        float computedX3 = reader.ReadSingle();
+        float computedY3 = reader.ReadSingle();
+        float computedZ3 = reader.ReadSingle();
+
+        return new(computedX3, computedY3, computedZ3);
     }
 
     private static string ReadName(BinaryReader reader)
     {
         int count = Count(reader, 1);
-        if (count > 4096)
+        if (count > MaximumNameBytes)
         {
             throw new InvalidDataException("The character animation name is too long.");
         }
@@ -671,7 +781,7 @@ internal static class CharacterAppearanceMotion
         byte[] bytes = reader.ReadBytes(count);
         for (int i = 0; i < count; i++)
         {
-            bytes[i] ^= 0xff;
+            bytes[i] ^= byte.MaxValue;
         }
 
         return Encoding.ASCII.GetString(bytes).TrimEnd('\0');

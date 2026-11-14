@@ -3,6 +3,16 @@ using Godot;
 public partial class CampusScreen
 {
     private const double ActivityFadeSeconds = 0.6;
+    private static readonly Rect2 ActivityCaptionBounds = new(
+        0,
+        624,
+        1280,
+        96);
+    private static readonly Rect2 ActivitySpeakerBounds = new(
+        0,
+        592,
+        320,
+        32);
     private ColorRect? _activityPresentation;
     private Control? _activityChrome;
     private double _activityFadeElapsed;
@@ -38,19 +48,12 @@ public partial class CampusScreen
         _activityPresentation.AddChild(_activityChrome);
         foreach (var (name, file, bounds) in new (string, string, Rect2)[]
         {
-            ("CaptionBand", "sp_06_01_02.tga", new(
-                0,
-                624,
-                1280,
-                96)),
-            ("SpeakerPlate", "sp_06_01_01.tga", new(
-                0,
-                592,
-                320,
-                32)),
+            ("CaptionBand", "sp_06_01_02.tga", ActivityCaptionBounds),
+            ("SpeakerPlate", "sp_06_01_01.tga", ActivitySpeakerBounds),
         })
         {
-            _activityChrome.AddChild(new TextureRect
+            global::Godot.Control receiverActivityChrome = _activityChrome;
+            global::Godot.Node computedNode = new TextureRect
             {
                 Name = name,
                 Texture = Assets.Instance.Texture(file),
@@ -58,7 +61,8 @@ public partial class CampusScreen
                 Size = bounds.Size,
                 ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
                 MouseFilter = MouseFilterEnum.Ignore,
-            });
+            };
+            receiverActivityChrome.AddChild(computedNode);
         }
     }
 
@@ -86,13 +90,16 @@ public partial class CampusScreen
             return false;
         }
 
-        _activityFadeElapsed = Math.Min(ActivityFadeSeconds, _activityFadeElapsed + delta);
+        double elapsed = _activityFadeElapsed + delta;
+        _activityFadeElapsed = Math.Min(ActivityFadeSeconds, elapsed);
         float blend = (float)(_activityFadeElapsed / ActivityFadeSeconds);
-        view.Color = new Color(
+        var fadeTarget = view;
+        float alpha = _activityRevealing ? 1 - blend : blend;
+        fadeTarget.Color = new Color(
             0,
             0,
             0,
-            _activityRevealing ? 1 - blend : blend);
+            alpha);
         if (blend < 1)
         {
             return true;

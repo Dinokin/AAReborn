@@ -5,6 +5,9 @@ public partial class EncounterScreen : Control
 {
     private static readonly Vector2I FrameSize = new(1280, 720);
     private const int EndButtonInset = 10;
+    private const int CameraFloatCount = 8;
+    private const float CameraFarDistance = 200;
+    private const int StylePropColumn = 23;
     private EncounterMotion _motion = null!;
     private CampusEncounterRequest _request = null!;
     private int _playerSeat;
@@ -23,7 +26,8 @@ public partial class EncounterScreen : Control
 
     internal event Action? EndRequested;
     internal event Action? SelectCueRequested;
-    internal event Action<EncounterStyle>? PositionChanged;
+    internal event Action<EncounterStyle, bool>? PositionChanged;
+    internal event Action<CampusThreeCharacterEncounter>? ThreeCharacterEncounterStarted;
     internal CampusEncounterSession Session
     {
         get;
@@ -50,7 +54,7 @@ public partial class EncounterScreen : Control
                 throw new InvalidDataException("The original End button artwork is missing.");
             // Native original slot zero is the context player, unless flag 0x80000
             // reverses the initial ordering. Role swaps do not change this identity.
-            bool initiatorFirst = (request.InitiatorSeat == playerSeat) == ((session.RouteFlags & 0x80000) == 0);
+            bool initiatorFirst = (request.InitiatorSeat == playerSeat) == ((session.RouteFlags & CampusEncounterSession.ReversedOriginalOrderFlag) == 0);
             lightingState = new EncounterLighting(period, initiatorFirst);
             motion = EncounterMotion.Build(
                 initiator,
@@ -58,7 +62,8 @@ public partial class EncounterScreen : Control
                 request.Route,
                 initiatorLighting: lightingState.InitiatorBinding,
                 recipientLighting: lightingState.RecipientBinding);
-            string member = FormattableString.Invariant($"cam_intro_{motion.IntroCameraId:00}.icf");
+            FormattableString cameraName = $"cam_intro_{motion.IntroCameraId:00}.icf";
+            string member = FormattableString.Invariant(cameraName);
             camera = LoadCamera(member) ?? throw new FileNotFoundException($"The original encounter camera '{member}' is missing.", member);
         }
         catch
@@ -83,7 +88,8 @@ public partial class EncounterScreen : Control
         backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         screen.AddModels(camera);
         screen.ApplyBodyVisibility();
-        screen.SetProp(EncounterProps.ForIntro(request.Room, motion.IntroCameraId));
+        var prop = EncounterProps.ForIntro(request.Room, motion.IntroCameraId);
+        screen.SetProp(prop);
         screen.AddEndButton(end);
         screen.AddEncounterControls(
             styles,
@@ -114,31 +120,40 @@ public partial class EncounterScreen : Control
             return null;
         }
 
-        Span<float> values = stackalloc float[8];
+        Span<float> values = stackalloc float[CameraFloatCount];
         if (bytes.Length < values.Length * sizeof(float))
         {
-            throw new InvalidDataException($"The original encounter camera '{member}' is truncated.");
+            string computedMessage4 = $"The original encounter camera '{member}' is truncated.";
+            throw new InvalidDataException(computedMessage4);
         }
 
         for (int index = 0; index < values.Length; index++)
         {
-            values[index] = BinaryPrimitives.ReadSingleLittleEndian(bytes.AsSpan(index * sizeof(float)));
+            int offset = index * sizeof(float);
+            var encoded = bytes.AsSpan(offset);
+            values[index] = BinaryPrimitives.ReadSingleLittleEndian(encoded);
             if (!float.IsFinite(values[index]))
             {
-                throw new InvalidDataException($"The original encounter camera '{member}' has invalid coordinates.");
+                string computedMessage5 = $"The original encounter camera '{member}' has invalid coordinates.";
+                throw new InvalidDataException(computedMessage5);
             }
         }
         if (values[4] is <= 0 or >= Mathf.Pi)
         {
-            throw new InvalidDataException($"The original encounter camera '{member}' has an invalid field of view.");
+            string computedMessage6 = $"The original encounter camera '{member}' has an invalid field of view.";
+            throw new InvalidDataException(computedMessage6);
         }
 
         // 0x5B41E0 composes the local Z dolly, yaw/pitch/roll and scene anchor.
+        var angles = new Vector3(values[0], values[1], values[2]);
+        var target = new Vector3(values[5], values[6], values[7]);
+        float fov = Mathf.RadToDeg(values[4]);
+
         return new(
-            new Vector3(values[0], values[1], values[2]),
-            new Vector3(values[5], values[6], values[7]),
+            angles,
+            target,
             values[3],
-            Mathf.RadToDeg(values[4]));
+            fov);
     }
 
     private void AddModels(CameraPose camera)
@@ -165,9 +180,10 @@ public partial class EncounterScreen : Control
             Name = "EncounterCamera",
             Current = true,
             KeepAspect = Camera3D.KeepAspectEnum.Height,
-            Far = 200,
+            Far = CameraFarDistance,
         };
-        ApplyCamera(_resetCamera = camera);
+        _resetCamera = camera;
+        ApplyCamera(_resetCamera);
         viewport.AddChild(_camera);
         _lightingPass = CharacterShadows.CreateLight();
         viewport.AddChild(_lightingPass);
@@ -205,7 +221,7 @@ public partial class EncounterScreen : Control
         }
 
         _elapsed += delta * _speed;
-        if (_style is { Category: < 5 })
+        if (_style is { Category: < (int)EncounterStyleCategory.CaressClimax })
         {
             SampleLoop(delta);
         }
@@ -224,7 +240,13 @@ public partial class EncounterScreen : Control
 
     private bool TrySwapRoles()
     {
-        if (_style is not { } style || !ChangePosition(style, !_swapped, false))
+        if (_style is not { } style)
+        {
+            return false;
+        }
+
+        bool swapped = !_swapped;
+        if (!ChangePosition(style, swapped, false))
         {
             return false;
         }
@@ -245,13 +267,16 @@ public partial class EncounterScreen : Control
         int[] sequence;
         try
         {
-            camera = LoadCamera($"cam_{style.Stem}.icf");
-            sequence = style.Category >= 5 ? EncounterStyle.LoadMotionSlots("【絶頂】") : [];
-            _motion.StartPosition(style, sequence.Length > 0 ? sequence[0] : null, swapRoles: swapped);
+            string cameraName = $"cam_{style.Stem}.icf";
+            camera = LoadCamera(cameraName);
+            sequence = style.Category >= (int)EncounterStyleCategory.CaressClimax ? EncounterStyle.LoadMotionSlots("【絶頂】") : [];
+            int? slot = sequence.Length > 0 ? sequence[0] : null;
+            _motion.StartPosition(style, slot, swapRoles: swapped);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
         {
-            GD.PushWarning($"Could not load encounter position '{style.Stem}'. {error.Message}");
+            string message = $"Could not load encounter position '{style.Stem}'. {error.Message}";
+            GD.PushWarning(message);
 
             return false;
         }
@@ -260,7 +285,9 @@ public partial class EncounterScreen : Control
         _style = style;
         _elapsed = 0;
         ResetLoopVariation();
-        _stage.Transform = new Transform3D(new Basis(Vector3.Up, Mathf.DegToRad(style.YawDegrees)), style.Placement);
+        float yaw = Mathf.DegToRad(style.YawDegrees);
+        var basis = new Basis(Vector3.Up, yaw);
+        _stage.Transform = new Transform3D(basis, style.Placement);
         _motion.Sample(0);
         ApplyBodyVisibility();
         if (camera is { } pose)
@@ -271,10 +298,12 @@ public partial class EncounterScreen : Control
                 ApplyCamera(pose);
             }
         }
-        SetProp(EncounterProps.ForStyle(_request.Room, style.Fields[23]));
+        string? prop = EncounterProps.ForStyle(_request.Room, style.Fields[StylePropColumn]);
+        SetProp(prop);
         if (record)
         {
-            Session.RecordStyle(style, _motion.InitiatorIsPrimary, complete: style.Category < 5);
+            bool complete = style.Category < (int)EncounterStyleCategory.CaressClimax;
+            Session.RecordStyle(style, _motion.InitiatorIsPrimary, complete: complete);
         }
 
         if (sequence.Length > 0)
@@ -284,7 +313,7 @@ public partial class EncounterScreen : Control
 
         RefreshPreferenceHearts();
         EncounterAudioPositionChanged(previousStyle, style);
-        PositionChanged?.Invoke(style);
+        PositionChanged?.Invoke(style, _motion.InitiatorIsPrimary);
 
         return true;
     }
@@ -306,7 +335,8 @@ public partial class EncounterScreen : Control
         }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
         {
-            GD.PushWarning($"Could not load encounter wardrobe variation. {error.Message}");
+            string message = $"Could not load encounter wardrobe variation. {error.Message}";
+            GD.PushWarning(message);
 
             return false;
         }
@@ -316,7 +346,8 @@ public partial class EncounterScreen : Control
     {
         _cameraPose = pose;
         var basis = Basis.FromEuler(pose.Angles);
-        _camera.Transform = new Transform3D(basis, pose.Target + basis.Z * pose.Dolly);
+        var origin = pose.Target + basis.Z * pose.Dolly;
+        _camera.Transform = new Transform3D(basis, origin);
         _camera.Fov = pose.Fov;
     }
 
@@ -358,18 +389,20 @@ public partial class EncounterScreen : Control
         }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
         {
-            GD.PushWarning($"Could not load encounter prop '{member}'. {error.Message}");
+            string message = $"Could not load encounter prop '{member}'. {error.Message}";
+            GD.PushWarning(message);
         }
     }
 
     private void AddEndButton(Texture2D art)
     {
+        float y = FrameSize.Y - EndButtonInset - art.GetHeight();
         _endButton = new TextureButton
         {
             Name = "End",
             AccessibilityName = "End",
             TextureNormal = art,
-            Position = new Vector2(EndButtonInset, FrameSize.Y - EndButtonInset - art.GetHeight()),
+            Position = new Vector2(EndButtonInset, y),
         };
         AddChild(_endButton);
         _endButton.Pressed += () =>

@@ -2,6 +2,10 @@ using Godot;
 
 public partial class CampusScreen
 {
+    private const int FirstSpecialDoorRoom = 45;
+    private const int LastSpecialDoorRoom = 52;
+    private const int SpecialDoorEncounterAction = 102;
+
     private sealed class SpecialDoorTrip(int destination, int follower, CampusSocialOutcome outcome)
     {
         internal readonly int Destination = destination;
@@ -15,7 +19,7 @@ public partial class CampusScreen
     private void WalkToSpecialDoor(int destination)
     {
         if (!CanNavigate || _map.Visible || InDoorway || _autonomy?.PlayerFollower is not { } follower ||
-            destination is < 45 or > 52)
+            destination is < FirstSpecialDoorRoom or > LastSpecialDoorRoom)
         {
             return;
         }
@@ -26,13 +30,20 @@ public partial class CampusScreen
             return;
         }
 
-        var outcome = ClassSaves.Instance.Social.ResolveSpecialDoor(
-            _details.PlayerSeat,
-            follower,
-            _details,
-            _period,
-            _currentRoom,
-            _autonomy.RoomOccupants(_currentRoom));
+        global::CampusSocialState receiverSocial = ClassSaves.Instance.Social;
+        int computedInitiator = _details.PlayerSeat;
+        int computedFollower = follower;
+        global::ClassData computedDetails = _details;
+        global::CampusPeriod computedPeriod = _period;
+        int computedRoom = _currentRoom;
+        int computedOccupants = _autonomy.RoomOccupants(_currentRoom);
+        var outcome = receiverSocial.ResolveSpecialDoor(
+            computedInitiator,
+            computedFollower,
+            computedDetails,
+            computedPeriod,
+            computedRoom,
+            computedOccupants);
         if (outcome is null)
         {
             _hud.ShowNotice("This location is unavailable.");
@@ -41,7 +52,7 @@ public partial class CampusScreen
         }
         _autonomy.TakeManualPlayerControl();
         StopWalking();
-        if (outcome.Response != 1)
+        if (outcome.Response != (int)CampusResponse.Accepted)
         {
             _autonomy.EndPlayerFollowing(follower);
             OpenConversation(follower, initialReply: outcome);
@@ -78,12 +89,13 @@ public partial class CampusScreen
         StopNpcVoice();
         ApplyConversationCost(trip.Outcome);
         trip.Request = new(
-            102,
+            SpecialDoorEncounterAction,
             _details.PlayerSeat,
             trip.Follower,
             trip.Destination,
             CampusEncounterRoute.Invitation);
-        RequestEncounters([trip.Request]);
+        CampusEncounterRequest[] requests = [trip.Request];
+        RequestEncounters(requests);
         if (EncountersRequested is null)
         {
             EncounterFinished(trip.Request);

@@ -2,6 +2,11 @@ using Godot;
 
 internal sealed partial class CampusAutonomy
 {
+    private const double AffectionPostVoiceSeconds = 1;
+    private const double AffectionFinalWaitMilliseconds = 1000;
+    private const float AffectionSpacingTolerance = .01f;
+    private const float AffectionAlignmentWeight = .5f;
+
     private sealed class PublicAffection(CampusSocialOutcome outcome, double clock)
     {
         internal readonly CampusSocialOutcome Outcome = outcome;
@@ -16,14 +21,14 @@ internal sealed partial class CampusAutonomy
 
     private bool BeginPublicAffection(Routine routine)
     {
-        if (routine.Plan.Action is not (>= 44 and <= 46) || routine.Plan.TargetSeat is not { } target ||
+        if (routine.Plan.Action is not (>= (int)CampusAction.Caress and <= (int)CampusAction.Kiss) || routine.Plan.TargetSeat is not { } target ||
             IsManualPlayer(target) || !_actors.TryGetLocation(routine.Seat, out var actor) ||
             !TryTargetLocation(target, out var partner) || HasConversationPartner(routine.Seat) || HasConversationPartner(target))
         {
             return false;
         }
 
-        if (actor.Room != partner.Room || FlatDistance(actor.Pose.Origin, partner.Pose.Origin) > ConversationSpacing + .01f)
+        if (actor.Room != partner.Room || FlatDistance(actor.Pose.Origin, partner.Pose.Origin) > ConversationSpacing + AffectionSpacingTolerance)
         {
             return PrepareLeg(routine);
         }
@@ -38,14 +43,22 @@ internal sealed partial class CampusAutonomy
             target,
             actor.Room,
             Draw);
-        var outcome = _social.ResolvePublicAffection(
-            routine.Plan.Action,
-            routine.Seat,
-            target,
-            Draw,
-            actor.Room,
-            _class.CycleDay,
-            RoomOccupants(actor.Room),
+        global::CampusSocialState receiverSocial = _social;
+        int computedAction = routine.Plan.Action;
+        int computedInitiator = routine.Seat;
+        int computedRecipient = target;
+        global::System.Func<int> computedDraw = Draw;
+        int computedRoom = actor.Room;
+        int computedCycleDay = _class.CycleDay;
+        int computedRoomOccupants = RoomOccupants(actor.Room);
+        var outcome = receiverSocial.ResolvePublicAffection(
+            computedAction,
+            computedInitiator,
+            computedRecipient,
+            computedDraw,
+            computedRoom,
+            computedCycleDay,
+            computedRoomOccupants,
             result =>
             {
                 //43E600 selects Act/Ans/Re before455760 commits first-kiss history.
@@ -60,9 +73,17 @@ internal sealed partial class CampusAutonomy
         }
 
         routine.Stage = Stage.Acting;
-        routine.Accepted = outcome.Response == 1;
-        _actors.Move(routine.Seat, actor.Room, Face(actor.Pose, partner.Pose.Origin));
-        _actors.Move(target, partner.Room, Face(partner.Pose, actor.Pose.Origin));
+        routine.Accepted = outcome.Response == (int)CampusResponse.Accepted;
+        global::CampusPopulation receiverActors = _actors;
+        int computedSeat = routine.Seat;
+        int computedRoom2 = actor.Room;
+        global::Godot.Transform3D computedPose = Face(actor.Pose, partner.Pose.Origin);
+        receiverActors.Move(computedSeat, computedRoom2, computedPose);
+        global::CampusPopulation receiverActors2 = _actors;
+        int computedSeat2 = target;
+        int computedRoom3 = partner.Room;
+        global::Godot.Transform3D computedPose2 = Face(partner.Pose, actor.Pose.Origin);
+        receiverActors2.Move(computedSeat2, computedRoom3, computedPose2);
         _actors.SetMotion(
             routine.Seat,
             false,
@@ -85,7 +106,9 @@ internal sealed partial class CampusAutonomy
         state.VoiceFinished = false;
         if (routine.Speech.TryPeek(out var line))
         {
-            if (line.Load(routine.VoiceVariant++) is { } stream && stream.GetLength() > 0)
+            var voiceLine = line;
+            int variant = routine.VoiceVariant++;
+            if (voiceLine.Load(variant) is { } stream && stream.GetLength() > 0)
             {
                 routine.Until = _clock + stream.GetLength();
                 if (_actors.TryGetLocation(line.Seat, out var speaker))
@@ -101,7 +124,7 @@ internal sealed partial class CampusAutonomy
             return;
         }
         state.WaitingAfterVoice = true;
-        routine.Until = _clock + 1;
+        routine.Until = _clock + AffectionPostVoiceSeconds;
     }
 
     private bool UpdatePublicAffection(Routine routine)
@@ -111,7 +134,8 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        double milliseconds = Math.Max(0, (_clock - state.LastClock) * 1000);
+        double computedVal2 = (_clock - state.LastClock) * ReactionMillisecondsPerSecond;
+        double milliseconds = Math.Max(0, computedVal2);
         state.LastClock = _clock;
         if (_clock < routine.Until)
         {
@@ -124,30 +148,27 @@ internal sealed partial class CampusAutonomy
 
             return true;
         }
-        if (!state.WaitingAfterVoice)
+        if (!state.VoiceFinished)
         {
-            if (!state.VoiceFinished)
-            {
-                AdvancePublicAffectionVoice(routine);
-                if (!state.VoiceFinished && !state.WaitingAfterVoice)
-                {
-                    return true;
-                }
-            }
-            if (routine.Speech.Count != 0)
-            {
-                routine.Speech.Dequeue();
-            }
-
-            routine.VoiceVariant = 0;
             AdvancePublicAffectionVoice(routine);
-            if (!state.GestureProcessed)
+            if (!state.VoiceFinished && !state.WaitingAfterVoice)
             {
-                //43EBE0→43EC40 runs once, on the first completed voice phase,
-                //after advancing the next phase. No animation-duration lottery.
-                state.GestureProcessed = true;
-                BeginPublicAffectionGesture(routine, state.Outcome.Response);
+                return true;
             }
+        }
+        if (routine.Speech.Count != 0)
+        {
+            routine.Speech.Dequeue();
+        }
+
+        routine.VoiceVariant = 0;
+        AdvancePublicAffectionVoice(routine);
+        if (!state.GestureProcessed)
+        {
+            //43EBE0→43EC40 runs once, on the first completed voice phase,
+            //after advancing the next phase. No animation-duration lottery.
+            state.GestureProcessed = true;
+            BeginPublicAffectionGesture(routine, state.Outcome.Response);
         }
         if (!state.WaitingAfterVoice)
         {
@@ -155,8 +176,11 @@ internal sealed partial class CampusAutonomy
         }
         //43EBE0 adds the current frame only when no voice phase remains.
         state.FinalWaitMilliseconds += milliseconds;
-        routine.Until = _clock + Math.Max(0, 1000 - state.FinalWaitMilliseconds) / 1000;
-        if (state.FinalWaitMilliseconds < 1000)
+        double finalWaitStartedAt = _clock;
+        double remainingWait = AffectionFinalWaitMilliseconds - state.FinalWaitMilliseconds;
+        double finalWait = Math.Max(0, remainingWait) / ReactionMillisecondsPerSecond;
+        routine.Until = finalWaitStartedAt + finalWait;
+        if (state.FinalWaitMilliseconds < AffectionFinalWaitMilliseconds)
         {
             return true;
         }
@@ -168,19 +192,33 @@ internal sealed partial class CampusAutonomy
 
     private void BeginPublicAffectionGesture(Routine routine, int response)
     {
-        if (response == 2 || routine.Plan.TargetSeat is not { } target ||
+        if (response == (int)CampusResponse.Pardon || routine.Plan.TargetSeat is not { } target ||
             !_actors.TryGetLocation(routine.Seat, out var actor) || !TryTargetLocation(target, out var partner))
         {
             return;
         }
 
-        var gestures = response == 0 ? (CampusGesture.RefusalFirst, CampusGesture.RefusalSecond) :
-            CampusMotion.Affection(routine.Plan.Action,
-                CampusMotion.HeightCategory(_class.Roster[routine.Seat]) - CampusMotion.HeightCategory(_class.Roster[target]),
-                _class.Roster[target].Gender);
+        CampusAffectionGestures gestures;
+        if (response == (int)CampusResponse.Refused)
+        {
+            gestures = new(CampusGesture.RefusalFirst, CampusGesture.RefusalSecond);
+        }
+        else
+        {
+            int action = routine.Plan.Action;
+            var initiator = _class.Roster[routine.Seat];
+            int initiatorHeight = CampusMotion.HeightCategory(initiator);
+            var recipient = _class.Roster[target];
+            int recipientHeight = CampusMotion.HeightCategory(recipient);
+            int heightDifference = initiatorHeight - recipientHeight;
+            int recipientGender = _class.Roster[target].Gender;
+            gestures = CampusMotion.Affection(action, heightDifference, recipientGender);
+        }
         routine.TouchPoses = (actor.Room, actor.Pose, partner.Pose);
-        var facing = response == 0 ? partner.Pose.Basis : CampusMotion.AffectionFacing(routine.Plan.Action, actor.Pose.Basis, partner.Pose.Basis);
-        var aligned = new Transform3D(facing, actor.Pose.Origin.Lerp(partner.Pose.Origin, .5f));
+        var facing = response == (int)CampusResponse.Refused ? partner.Pose.Basis : CampusMotion.AffectionFacing(routine.Plan.Action, actor.Pose.Basis, partner.Pose.Basis);
+        global::Godot.Basis computedBasis = facing;
+        global::Godot.Vector3 computedOrigin = actor.Pose.Origin.Lerp(partner.Pose.Origin, AffectionAlignmentWeight);
+        var aligned = new Transform3D(computedBasis, computedOrigin);
         _actors.Move(routine.Seat, actor.Room, aligned);
         _actors.Move(target, partner.Room, aligned);
         _actors.SetMotion(
@@ -188,13 +226,13 @@ internal sealed partial class CampusAutonomy
             false,
             action: routine.Plan.Action,
             partner: target,
-            gesture: gestures.Item1);
+            gesture: gestures.Initiator);
         _actors.SetMotion(
             target,
             false,
             action: routine.Plan.Action,
             partner: routine.Seat,
-            gesture: gestures.Item2);
+            gesture: gestures.Recipient);
     }
 
     private void ForgetPublicAffection(Routine routine)

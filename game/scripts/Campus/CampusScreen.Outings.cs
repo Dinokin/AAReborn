@@ -3,10 +3,24 @@ using Godot;
 
 public partial class CampusScreen
 {
+    private const double OutingResultHoldSeconds = 2;
+    private const double KaraokeOutroSeconds = 2;
+    private const int MaximumKaraokeCompanions = 5;
+    private const int GroupOutingResultBaseRow = 182;
+    private const int PairOutingResultBaseRow = 150;
+    private const int OutingTextCodePage = 932;
+    private const int OutingResultFontSize = 23;
+    private const int OutingResultOutlineSize = 3;
+    private static readonly Vector2 OutingResultPosition = new(280, 630);
+    private static readonly Vector2 OutingResultSize = new(984, 72);
+
     private sealed record StationDeparture(int Action, int Initiator, IReadOnlyList<int> Participants);
     private enum OutingPhase
     {
-        Departing, Karaoke, Returning, Result
+        Departing = 0,
+        Karaoke = 1,
+        Returning = 2,
+        Result = 3
     }
 
     private StationDeparture? _outing;
@@ -23,19 +37,19 @@ public partial class CampusScreen
             _population.MarkSundayDateReturn(companion);
         }
 
-        if (!ShowRoom(Station, evening: true))
+        if (!ShowRoom((int)CampusRoom.Station, evening: true))
         {
             return;
         }
 
-        if (_room.TryStationAnchor(43, 0, out var anchor))
+        if (_room.TryStationAnchor((int)CampusRoom.MaleHome, 0, out var anchor))
         {
             _actor.Transform = anchor;
         }
 
-        if (_room.TryStationAnchor(43, 1, out var companionAnchor))
+        if (_room.TryStationAnchor((int)CampusRoom.MaleHome, 1, out var companionAnchor))
         {
-            _population.Move(companion, Station, companionAnchor);
+            _population.Move(companion, (int)CampusRoom.Station, companionAnchor);
         }
 
         ShowClassmates();
@@ -63,23 +77,23 @@ public partial class CampusScreen
             return true;
         }
 
-        if (outing.Action == 31)
+        if (outing.Action == (int)CampusAction.StudyAtHome)
         {
             _outing = null;
             int partner = outing.Participants[0];
             StartEffortPrompt(
-                31,
+                (int)CampusAction.StudyAtHome,
                 outing.Initiator,
                 partner,
                 choice =>
             {
                 int? result = ClassSaves.Instance.Social.ApplyPairedActivity(
-                    31,
+                    (int)CampusAction.StudyAtHome,
                     outing.Initiator,
                     partner,
                     CampusSocialState.Draw,
                     choice);
-                if (result is not { } score || !ShowActivityResult(31, outing.Initiator, score))
+                if (result is not { } score || !ShowActivityResult((int)CampusAction.StudyAtHome, outing.Initiator, score))
                 {
                     RevealActivity();
                 }
@@ -88,7 +102,7 @@ public partial class CampusScreen
             return true;
         }
 
-        if (_outingPhase == OutingPhase.Departing && outing.Action is 30 or 60 && ShowKaraoke(outing))
+        if (_outingPhase == OutingPhase.Departing && outing.Action is (int)CampusAction.GoToKaraoke or (int)CampusAction.GroupGoToKaraoke && ShowKaraoke(outing))
         {
             _outingPhase = OutingPhase.Karaoke;
             RevealActivity(
@@ -118,7 +132,8 @@ public partial class CampusScreen
         _outing = null;
         _outingResult?.Hide();
         _outingResult = null;
-        RevealActivity(CompleteOutingReturn);
+        RevealActivity(
+            CompleteOutingReturn);
 
         return true;
     }
@@ -149,14 +164,14 @@ public partial class CampusScreen
         foreach (int companion in outing.Participants.Prepend(outing.Initiator).Where(
             seat => seat != _details.PlayerSeat))
         {
-            if (_population.TryGetLocation(companion, out var location) && location.Room == Station &&
-                _stationCompanionPoses.Count < 5)
+            if (_population.TryGetLocation(companion, out var location) && location.Room == (int)CampusRoom.Station &&
+                _stationCompanionPoses.Count < MaximumKaraokeCompanions)
             {
                 _stationCompanionPoses.Add(companion, location.Pose);
             }
         }
 
-        if (!ShowRoom(40))
+        if (!ShowRoom((int)CampusRoom.Karaoke))
         {
             return false;
         }
@@ -165,15 +180,17 @@ public partial class CampusScreen
         int index = 1;
         foreach (int companion in _stationCompanionPoses.Keys)
         {
-            if (_room.TryKaraokeSeat(index++, out var seat))
+            var layout = _room;
+            int seatIndex = index++;
+            if (layout.TryKaraokeSeat(seatIndex, out var seat))
             {
-                _population.Move(companion, 40, seat);
+                _population.Move(companion, (int)CampusRoom.Karaoke, seat);
             }
         }
 
         ShowClassmates();
         _avatar?.PlayGesture(CampusGesture.KaraokeSeated);
-        _outingRemaining = 2;
+        _outingRemaining = OutingResultHoldSeconds;
         AudioStream? song = null;
         foreach (int companion in _stationCompanionPoses.Keys)
         {
@@ -198,7 +215,7 @@ public partial class CampusScreen
             audio.Finished += audio.QueueFree;
             AddChild(audio);
             audio.Play();
-            _outingRemaining = song.GetLength() + 2;
+            _outingRemaining = song.GetLength() + KaraokeOutroSeconds;
         }
 
         return true;
@@ -206,7 +223,7 @@ public partial class CampusScreen
 
     private void ReturnFromKaraoke(StationDeparture outing)
     {
-        if (!ShowRoom(Station))
+        if (!ShowRoom((int)CampusRoom.Station))
         {
             return;
         }
@@ -215,7 +232,7 @@ public partial class CampusScreen
         _avatar?.ClearGesture();
         foreach (var (companion, pose) in _stationCompanionPoses)
         {
-            _population.Move(companion, Station, pose);
+            _population.Move(companion, (int)CampusRoom.Station, pose);
             _population.SetMotion(companion, false);
         }
         _stationCompanionPoses.Clear();
@@ -225,9 +242,9 @@ public partial class CampusScreen
     private void ShowOutingResult(StationDeparture outing)
     {
         _outingPhase = OutingPhase.Result;
-        _outingRemaining = 2;
+        _outingRemaining = OutingResultHoldSeconds;
         var social = ClassSaves.Instance.Social;
-        bool group = outing.Action >= 58;
+        bool group = outing.Action >= (int)CampusAction.GroupHaveFun;
         int? result = group
             ? social.CompletePlayerGroupOuting(
                 outing.Action,
@@ -246,15 +263,18 @@ public partial class CampusScreen
             return;
         }
 
-        int baseRow = group ? 182 + (outing.Action - 58) * 4 : 150 + (outing.Action - 28) * 4;
+        int baseRow = group ? GroupOutingResultBaseRow + (outing.Action - (int)CampusAction.GroupHaveFun) * ActivityResultRowsPerAction : PairOutingResultBaseRow + (outing.Action - (int)CampusAction.HaveFun) * ActivityResultRowsPerAction;
         _outingResult = new Control
         {
             Name = "OutingResult",
             MouseFilter = MouseFilterEnum.Ignore
         };
         _activityPresentation!.AddChild(_outingResult);
-        AddActivityResultText(_outingResult, baseRow + outcome);
-        PlayActivitySound(outcome + 8);
+        global::Godot.Control computedPanel = _outingResult;
+        int computedRow = baseRow + outcome;
+        AddActivityResultText(computedPanel, computedRow);
+        int computedSlot = outcome + ActivityResultEffectBaseSlot;
+        PlayActivitySound(computedSlot);
     }
 
     private static void AddActivityResultText(Control panel, int row)
@@ -264,7 +284,8 @@ public partial class CampusScreen
             return;
         }
 
-        using var reader = new StringReader(CodePagesEncodingProvider.Instance.GetEncoding(932)!.GetString(table));
+        string decodedTable = CodePagesEncodingProvider.Instance.GetEncoding(OutingTextCodePage)!.GetString(table);
+        using var reader = new StringReader(decodedTable);
         for (int index = 0; index < row; index++)
         {
             reader.ReadLine();
@@ -280,12 +301,12 @@ public partial class CampusScreen
         {
             Name = "ActivityResult",
             Text = caption,
-            Position = new Vector2(280, 630),
-            Size = new Vector2(984, 72),
+            Position = OutingResultPosition,
+            Size = OutingResultSize,
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        text.AddThemeFontSizeOverride("font_size", 23);
-        text.AddThemeConstantOverride("outline_size", 3);
+        text.AddThemeFontSizeOverride("font_size", OutingResultFontSize);
+        text.AddThemeConstantOverride("outline_size", OutingResultOutlineSize);
         panel.AddChild(text);
     }
 }

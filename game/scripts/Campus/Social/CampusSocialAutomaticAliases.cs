@@ -1,6 +1,13 @@
 internal sealed partial class CampusSocialState
 {
-    private const int AutomaticAcceptedResponse = 1;
+    private const int AutomaticAction84 = 84;
+    private const int AutomaticAction85 = 85;
+    private const int AutomaticAction86 = 86;
+    private const int AutomaticAction91 = 91;
+    private const int AutomaticContactHistoryType = 4;
+    private const int AutomaticRepeatedHistoryType = 69;
+    private const int AutomaticPartingHistoryType = 3;
+    private const int AutomaticAcceptedResponse = (int)CampusResponse.Accepted;
     private const int AutomaticAcceptedScore = 100;
     private const uint AutomaticRepeatThreshold = 3;
     private const int AutomaticSenderRelationshipColumn = 0;
@@ -20,7 +27,7 @@ internal sealed partial class CampusSocialState
 
     internal bool CanResolveAutomaticAlias(int action, int initiator, int recipient)
     {
-        if (action is not (84 or 85 or 86 or 91) || initiator == recipient)
+        if (action is not (AutomaticAction84 or AutomaticAction85 or AutomaticAction86 or AutomaticAction91) || initiator == recipient)
         {
             return false;
         }
@@ -30,12 +37,12 @@ internal sealed partial class CampusSocialState
             return false;
         }
 
-        if (action != 91 && CampusSocialRules.AdditionalFlag("disable_close_contact"))
+        if (action != AutomaticAction91 && CampusSocialRules.AdditionalFlag("disable_close_contact"))
         {
             return false;
         }
 
-        if (action == 85 && CampusSocialRules.AdditionalFlag("prevent_npc_going_home"))
+        if (action == AutomaticAction85 && CampusSocialRules.AdditionalFlag("prevent_npc_going_home"))
         {
             return false;
         }
@@ -64,7 +71,7 @@ internal sealed partial class CampusSocialState
 
         //43C610 forces accepted metadata, but passes response0 to the effects.
         uint previousAttempts = receiver.Status.Action(initiator, action, sent: false).Total;
-        bool repeated = action is 84 or 85 && previousAttempts >= AutomaticRepeatThreshold;
+        bool repeated = action is AutomaticAction84 or AutomaticAction85 && previousAttempts >= AutomaticRepeatThreshold;
         int relationshipRow = AutomaticAliasRelationshipRow(action, repeated);
         int moodRow = AutomaticAliasMoodRow(action, repeated);
         var outcome = new CampusSocialOutcome(
@@ -76,19 +83,21 @@ internal sealed partial class CampusSocialState
             relationshipRow);
 
         //43C827..43C872 updates initiator, recipient, then both moods.
+        var senderRelation = _relationships[(initiator, recipient)];
         rules.ApplyRelationship(
             relationshipRow,
             AutomaticSenderRelationshipColumn,
             sender,
             receiver,
-            _relationships[(initiator, recipient)],
+            senderRelation,
             draw);
+        var recipientRelation = _relationships[(recipient, initiator)];
         rules.ApplyRelationship(
             relationshipRow,
             AutomaticRecipientRelationshipColumn,
             receiver,
             sender,
-            _relationships[(recipient, initiator)],
+            recipientRelation,
             draw);
         ApplyAliasMood(sender, AutomaticSenderMoodColumn);
         ApplyAliasMood(receiver, AutomaticRecipientMoodColumn);
@@ -97,10 +106,10 @@ internal sealed partial class CampusSocialState
         startController(outcome);
         RecordPublicPairContact(initiator, recipient);
 
-        if (action is 84 or 85 or 86)
+        if (action is AutomaticAction84 or AutomaticAction85 or AutomaticAction86)
         {
-            sender.RecordEvent(4, 0, recipient);
-            receiver.RecordEvent(4, 0, initiator);
+            sender.RecordEvent(AutomaticContactHistoryType, 0, recipient);
+            receiver.RecordEvent(AutomaticContactHistoryType, 0, initiator);
         }
 
         sender.Status.RecordAction(
@@ -128,7 +137,7 @@ internal sealed partial class CampusSocialState
             //history merge policy determines the resulting single entry.
             if (repeated)
             {
-                receiver.RecordEvent(69, 0, initiator);
+                receiver.RecordEvent(AutomaticRepeatedHistoryType, 0, initiator);
             }
 
             var other = receiver;
@@ -155,9 +164,10 @@ internal sealed partial class CampusSocialState
 
         return action switch
         {
-            84 => Automatic84RelationshipRow,
-            85 => Automatic85RelationshipRow,
-            86 => Automatic86RelationshipRow,
+            AutomaticAction84 => Automatic84RelationshipRow,
+            AutomaticAction85 => Automatic85RelationshipRow,
+            AutomaticAction86 => Automatic86RelationshipRow,
+            AutomaticAction91 => Automatic91RelationshipRow,
             _ => Automatic91RelationshipRow,
         };
     }
@@ -171,9 +181,10 @@ internal sealed partial class CampusSocialState
 
         return action switch
         {
-            84 => Automatic84MoodRow,
-            85 => Automatic85MoodRow,
-            86 => Automatic86MoodRow,
+            AutomaticAction84 => Automatic84MoodRow,
+            AutomaticAction85 => Automatic85MoodRow,
+            AutomaticAction86 => Automatic86MoodRow,
+            AutomaticAction91 => Automatic91MoodRow,
             _ => Automatic91MoodRow,
         };
     }
@@ -183,7 +194,7 @@ internal sealed partial class CampusSocialState
         //439510→51AE00: only the departing sender owns event3.
         if (_actors.TryGetValue(initiator, out var sender))
         {
-            sender.RecordEvent(3, 0, recipient);
+            sender.RecordEvent(AutomaticPartingHistoryType, 0, recipient);
         }
     }
 }

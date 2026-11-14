@@ -2,21 +2,24 @@
 // category1 encounter collector and from native action IDs63/64.
 internal static class CampusConversationReactionRules
 {
+    private const int TableRows = 136;
+    private const int TableColumns = 4;
+
     internal static int[] Evaluate(int category, float[][] table, ReadOnlySpan<bool> rows)
     {
-        if (category is not (5 or 6))
+        if ((NpcReactionCategory)category is not (NpcReactionCategory.Conversation or NpcReactionCategory.Affection))
         {
             throw new ArgumentOutOfRangeException(nameof(category));
         }
 
-        if (table.Length != 136 || rows.Length != 136 || table.Any(
-            row => row.Length != 4))
+        if (table.Length != TableRows || rows.Length != TableRows || table.Any(
+            row => row.Length != TableColumns))
         {
             throw new ArgumentException("Conversation reactions require136 rows and four native columns.");
         }
 
-        var weights = new int[4];
-        for (int column = 0; column < 4; column++)
+        var weights = new int[TableColumns];
+        for (int column = 0; column < TableColumns; column++)
         {
             float value = table[0][column];
             for (int row = 1; row <= 81; row++)
@@ -27,7 +30,7 @@ internal static class CampusConversationReactionRules
                 }
             }
 
-            if (category == 5)
+            if ((NpcReactionCategory)category == NpcReactionCategory.Conversation)
             {
                 for (int row = 103; row <= 104; row++)
                 {

@@ -8,39 +8,62 @@ internal sealed partial class NpcPlanner
         IReadOnlyList<NpcCandidate> subjects,
         CampusSocialState social)
     {
+        const int minimumIntroductionPopulation = 3;
+        const int popularityThreshold = 3;
         // 57B1E0 writes these active filters; row96 is unit-valued in the shipped introduction column.
+        float computedWeight2 = weight;
+        float[][] computedTable3 = _actionFactors;
+        int computedColumn5 = column;
+        bool computedEnabled21 = subjects.Count(
+            candidate => candidate.Seat != seat && candidate.Room == room) < minimumIntroductionPopulation;
         weight = Apply(
-            weight,
-            _actionFactors,
+            computedWeight2,
+            computedTable3,
             6,
-            column,
-            subjects.Count(
-                candidate => candidate.Seat != seat && candidate.Room == room) < 3);
+            computedColumn5,
+            computedEnabled21);
+        float computedWeight3 = weight;
+        float[][] computedTable4 = _actionFactors;
+        int computedColumn6 = column;
+        bool computedEnabled22 = social.HasTrait(seat, 10);
         weight = Apply(
-            weight,
-            _actionFactors,
+            computedWeight3,
+            computedTable4,
             52,
-            column,
-            social.HasTrait(seat, 10));
+            computedColumn6,
+            computedEnabled22);
+        float computedWeight4 = weight;
+        float[][] computedTable5 = _actionFactors;
+        int computedColumn7 = column;
+        bool computedEnabled23 = social.HasTrait(seat, 20);
         weight = Apply(
-            weight,
-            _actionFactors,
+            computedWeight4,
+            computedTable5,
             63,
-            column,
-            social.HasTrait(seat, 20));
+            computedColumn7,
+            computedEnabled23);
+        float computedWeight5 = weight;
+        float[][] computedTable6 = _actionFactors;
+        int computedColumn8 = column;
+        bool computedEnabled24 = social.HasTrait(seat, 38);
         weight = Apply(
-            weight,
-            _actionFactors,
+            computedWeight5,
+            computedTable6,
             96,
-            column,
-            social.HasTrait(seat, 38));
+            computedColumn8,
+            computedEnabled24);
+
+        float computedWeight = weight;
+        float[][] computedTable = _actionFactors;
+        int computedColumn = column;
+        bool computedEnabled = social.IntroductionPopularityTier(seat) >= popularityThreshold;
 
         return Apply(
-            weight,
-            _actionFactors,
+            computedWeight,
+            computedTable,
             173,
-            column,
-            social.IntroductionPopularityTier(seat) >= 3);
+            computedColumn,
+            computedEnabled);
     }
 
     private float IntroductionTargetWeight(
@@ -56,35 +79,62 @@ internal sealed partial class NpcPlanner
         int dislike,
         int hate)
     {
+        const int grievanceOpinionOffset = 6;
+        const int history66 = 66;
+        const int history65 = 65;
+        const int history20 = 20;
+        const int history71 = 71;
+        const int history24 = 24;
+        const int history26 = 26;
+        const int history61 = 61;
+        const int history62 = 62;
+        const int history63 = 63;
+        const int historyMaximumClassExclusive = 3;
+        const int comparisonHistoryMaximumClassExclusive = 2;
+        const int historyValueThreshold = 3;
+        const int twoSeatHistoryMinimum = 2;
+        const int lowPopularityThreshold = 2;
+        const int lowSociabilityThreshold = 2;
+        const int genderTraitStart = 2;
         int candidate = target.Seat;
         // 57E960 applies these to both columns (64 for the listener and 13 for the introduced classmate).
-        Apply(13, social.HasOpinionFlag(seat, candidate, 6));
-        Apply(
-            19,
-            love != 0 && social.History(seat, 66).Any(
-                entry => entry.Value > 0 && entry.Matches(candidate, seat)));
-        Apply(20, social.HasHistoryEvent(
+        bool row13Applies = social.HasOpinionFlag(seat, candidate, grievanceOpinionOffset);
+
+        Apply(13, row13Applies);
+        bool row19Applies = love != 0 && social.History(seat, history66).Any(
+            entry => entry.Value > 0 && entry.Matches(candidate, seat));
+
+        Apply(19, row19Applies);
+        bool row20Applies = social.HasHistoryEvent(
             seat,
-            65,
+            history65,
             1,
             2,
             -1,
             seat,
-            candidate));
-        Apply(31, social.HasHistorySeat(
+            candidate);
+
+        Apply(20, row20Applies);
+        bool row31Applies = social.HasHistorySeat(
             seat,
-            20,
+            history20,
             2,
-            candidate));
-        Apply(
-            51,
-            social.History(seat, 71).Any(
-                entry => entry.Class < 2 && entry.Value > 3 && entry.Matches(candidate)));
-        Apply(311, target.Room == 17);
+            candidate);
+
+        Apply(31, row31Applies);
+        bool row51Applies = social.History(seat, history71).Any(
+            entry => entry.Class < comparisonHistoryMaximumClassExclusive && entry.Value > historyValueThreshold && entry.Matches(candidate));
+
+        Apply(51, row51Applies);
+        bool row311Applies = target.Room == (int)CampusRoom.Infirmary;
+
+        Apply(311, row311Applies);
         if (listener is null || weight <= 0)
         {
             // The listener uses this native flag too; its stock column64 coefficient happens to be1.
-            Apply(115, social.HasTrait(candidate, 38));
+            bool row115Applies = social.HasTrait(candidate, 38);
+
+            Apply(115, row115Applies);
 
             return weight;
         }
@@ -95,36 +145,54 @@ internal sealed partial class NpcPlanner
             other => other != seat && other != candidate).ToArray();
         bool sameGender = owner.Gender == member.Gender;
         int candidateTier = social.IntroductionPopularityTier(candidate);
-        Apply(57 + member.Gender, social.HasTrait(seat, 2 + member.Gender) && love != 0 && like != 0);
-        Apply(67, social.HasTrait(seat, 8) && like == 0 && Level(candidate, seat, 1) == 0);
-        Apply(68, social.HasTrait(seat, 8) && love == 0 && Level(candidate, seat, 0) == 0);
-        Apply(
-            71,
-            social.HasTrait(seat, 11) && others.Any(
-                other => Level(seat, other, 0) == 0 && Level(other, candidate, 0) < 2));
+        int coefficientRow = 57 + member.Gender;
+        int genderTrait = genderTraitStart + member.Gender;
+        bool coefficientApplies = social.HasTrait(seat, genderTrait) && love != 0 && like != 0;
+
+        Apply(coefficientRow, coefficientApplies);
+        bool row67Applies = social.HasTrait(seat, 8) && like == 0 && Level(candidate, seat, 1) == 0;
+
+        Apply(67, row67Applies);
+        bool row68Applies = social.HasTrait(seat, 8) && love == 0 && Level(candidate, seat, 0) == 0;
+
+        Apply(68, row68Applies);
+        bool row71Applies = social.HasTrait(seat, 11) && others.Any(
+            other => Level(seat, other, 0) == 0 && Level(other, candidate, 0) < 2);
+
+        Apply(71, row71Applies);
         if (social.HasTrait(seat, 20))
         {
-            Apply(80, like < 2 && candidateTier < 2);
-            Apply(
-                81,
-                others.Any(
-                    other => Level(seat, other, 1) < 2 && Level(candidate, other, 1) >= 2));
-            Apply(
-                82,
-                others.Any(
-                    other => Level(seat, other, 1) < 2 && Level(other, candidate, 0) == 0));
+            bool row80Applies = like < 2 && candidateTier < lowPopularityThreshold;
+
+            Apply(80, row80Applies);
+            bool row81Applies = others.Any(
+                other => Level(seat, other, 1) < 2 && Level(candidate, other, 1) >= 2);
+
+            Apply(81, row81Applies);
+            bool row82Applies = others.Any(
+                other => Level(seat, other, 1) < 2 && Level(other, candidate, 0) == 0);
+
+            Apply(82, row82Applies);
             if (hate == 2 && dislike == 2)
             {
-                Apply(331, owner.Club == member.Club);
-                Apply(332, social.IsIntroductionBottomThree(candidate));
-                Apply(333, social.Sociability(candidate) < 2);
-                Apply(334, Level(listener.Value, candidate, 0) == 0);
+                bool row331Applies = owner.Club == member.Club;
+
+                Apply(331, row331Applies);
+                bool row332Applies = social.IsIntroductionBottomThree(candidate);
+
+                Apply(332, row332Applies);
+                bool row333Applies = social.Sociability(candidate) < lowSociabilityThreshold;
+
+                Apply(333, row333Applies);
+                bool row334Applies = Level(listener.Value, candidate, 0) == 0;
+
+                Apply(334, row334Applies);
             }
         }
-        Apply(
-            84,
-            social.HasTrait(seat, 21) && others.Any(
-                other => Level(candidate, other, 3) < 2 && Level(other, candidate, 3) < 2));
+        bool row84Applies = social.HasTrait(seat, 21) && others.Any(
+            other => Level(candidate, other, 3) < 2 && Level(other, candidate, 3) < 2);
+
+        Apply(84, row84Applies);
         if (social.HasTrait(seat, 26))
         {
             if (love < 2)
@@ -144,46 +212,54 @@ internal sealed partial class NpcPlanner
                     highest = count;
                 }
                 int candidateLove = social.RelationshipCount(seat, candidate, 0);
-                Apply(92, candidateLove == highest);
-                Apply(93, candidateLove == previous);
+                bool row92Applies = candidateLove == highest;
+
+                Apply(92, row92Applies);
+                bool row93Applies = candidateLove == previous;
+
+                Apply(93, row93Applies);
             }
-            Apply(
-                94,
-                social.History(seat, 24)
-                    .Concat(social.History(seat, 26))
+            var firstHistory = social.History(seat, history24);
+            var secondHistory = social.History(seat, history26);
+            bool row94Applies = firstHistory
+                    .Concat(secondHistory)
                     .Any(
                         entry =>
-                entry.Class < 3 && entry.Seats.Length >= 2 && (entry.Seats[0] == candidate || entry.Seats[1] == candidate) &&
-                Level(seat, entry.Seats[0], 0) == 0 && Level(seat, entry.Seats[1], 0) == 0));
+                entry.Class < historyMaximumClassExclusive && entry.Seats.Length >= twoSeatHistoryMinimum && (entry.Seats[0] == candidate || entry.Seats[1] == candidate) &&
+                Level(seat, entry.Seats[0], 0) == 0 && Level(seat, entry.Seats[1], 0) == 0);
+
+            Apply(94, row94Applies);
         }
         if (social.HasTrait(seat, 28))
         {
-            Apply(
-                100,
-                love == 0 && others.Any(
-                    other => Level(other, candidate, 0) < 2));
-            Apply(
-                101,
-                love == 0 && others.Any(
-                    other => Level(candidate, other, 0) == 0));
-            Apply(102, hate < 2);
+            bool row100Applies = love == 0 && others.Any(
+                other => Level(other, candidate, 0) < 2);
+
+            Apply(100, row100Applies);
+            bool row101Applies = love == 0 && others.Any(
+                other => Level(candidate, other, 0) == 0);
+
+            Apply(101, row101Applies);
+            bool row102Applies = hate < 2;
+
+            Apply(102, row102Applies);
             if (owner.Gender == 1 && member.Gender == 1 && OrientationPair(seat, true, social) >= 0)
             {
                 int loveCount = StrongLoveCount(candidate);
-                Apply(
-                    104,
-                    details.Roster.Keys.All(
-                        other => StrongLoveCount(other) <= loveCount));
+                bool row104Applies = details.Roster.Keys.All(
+                    other => StrongLoveCount(other) <= loveCount);
+
+                Apply(104, row104Applies);
             }
         }
-        Apply(115, social.HasTrait(candidate, 38));
-        Apply(
-            120,
-            seat == 24 && details.Roster.Keys.All(
-                other => social.IntroductionPopularityTier(other) >= candidateTier));
-        Apply(
-            152,
-            new[]
+        bool row115Applies2 = social.HasTrait(candidate, 38);
+
+        Apply(115, row115Applies2);
+        bool row120Applies = seat == ClassSaves.TeacherSeat && details.Roster.Keys.All(
+            other => social.IntroductionPopularityTier(other) >= candidateTier);
+
+        Apply(120, row120Applies);
+        bool row152Applies = new[]
             {
                 30,
                 23,
@@ -193,31 +269,43 @@ internal sealed partial class NpcPlanner
                     candidate,
                     type,
                     null,
-                    2)));
-        Apply(154, social.HasHistoryEvent(
+                    2));
+
+        Apply(152, row152Applies);
+        bool row154Applies = social.HasHistoryEvent(
             seat,
-            61,
+            history61,
             1,
             null,
             candidate,
-            seat));
-        Apply(159, social.HasHistoryEvent(
+            seat);
+
+        Apply(154, row154Applies);
+        bool row159Applies = social.HasHistoryEvent(
             seat,
-            62,
+            history62,
             null,
             null,
             -1,
             seat,
-            candidate));
-        Apply(166, social.HasHistoryEvent(
+            candidate);
+
+        Apply(159, row159Applies);
+        bool row166Applies = social.HasHistoryEvent(
             seat,
-            63,
+            history63,
             1,
             null,
             seat,
-            candidate));
-        Apply(339, !sameGender && social.HasTrait(candidate, 4));
-        Apply(352, sameGender && social.HasTrait(candidate, 6));
+            candidate);
+
+        Apply(166, row166Applies);
+        bool row339Applies = !sameGender && social.HasTrait(candidate, 4);
+
+        Apply(339, row339Applies);
+        bool row352Applies = sameGender && social.HasTrait(candidate, 6);
+
+        Apply(352, row352Applies);
 
         return weight;
 

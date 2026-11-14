@@ -28,44 +28,44 @@ internal sealed partial class CampusSocialState
 
     internal int PeriodConversationAcceptances(int owner, int action, bool sent)
     {
-        return (int)Math.Min(
-            int.MaxValue,
-            _recent.Where(
-                entry => entry.Key.Action == action &&
+        long total = _recent.Where(
+            entry => entry.Key.Action == action &&
                 (sent ? entry.Key.Initiator == owner : entry.Key.Recipient == owner))
             .Sum(
-                entry => (long)entry.Value.Acceptances));
+                entry => (long)entry.Value.Acceptances);
+
+        return (int)Math.Min(int.MaxValue, total);
     }
 
     // 5852F0/5872A0 inspect status84/94, retained across periods and cleared by 519FD0.
     internal int DailyConversationAcceptances(int owner, int action, bool sent)
     {
-        return (int)Math.Min(
-            int.MaxValue,
-            _daily.Where(
-                entry => entry.Key.Action == action &&
+        long total = _daily.Where(
+            entry => entry.Key.Action == action &&
                 (sent ? entry.Key.Initiator == owner : entry.Key.Recipient == owner))
             .Sum(
-                entry => (long)entry.Value.Acceptances));
+                entry => (long)entry.Value.Acceptances);
+
+        return (int)Math.Min(int.MaxValue, total);
     }
 
     // 5858A0 sums responses in status70; these are transient sent actions, cleared each period.
     internal int PeriodSentAttempts(int owner)
     {
-        return (int)Math.Min(
-            int.MaxValue,
-            _recent.Where(
-                entry => entry.Key.Initiator == owner).Sum(
-                    entry => (long)entry.Value.Total));
+        long total = _recent.Where(
+            entry => entry.Key.Initiator == owner).Sum(
+                entry => (long)entry.Value.Total);
+
+        return (int)Math.Min(int.MaxValue, total);
     }
 
     internal int PeriodSentRefusals(int owner)
     {
-        return (int)Math.Min(
-            int.MaxValue,
-            _recent.Where(
-                entry => entry.Key.Initiator == owner).Sum(
-                    entry => (long)entry.Value.Refusals));
+        long total = _recent.Where(
+            entry => entry.Key.Initiator == owner).Sum(
+                entry => (long)entry.Value.Refusals);
+
+        return (int)Math.Min(int.MaxValue, total);
     }
 }
 

@@ -2,18 +2,120 @@ using Godot;
 
 internal sealed partial class CampusConversation : Control
 {
-    private const int InvitationsCategory = 4;
+    private const double CaptionSecondsPerCharacter = 0.045;
+    private const double MinimumCaptionDurationSeconds = 0.8;
+    private const double MaximumCaptionDurationSeconds = 4;
+
+    private const int ConversationWidth = 1280;
+    private const int ConversationHeight = 720;
+    private const int ConversationBandHeight = 96;
+    private const int CaptionBandTop = 624;
+    private const int SpeakerFontSize = 22;
+    private const int CaptionFontSize = 23;
+    private const int ConversationDayLighting = 3;
+    private const int ConversationEveningLighting = 4;
+    private const int CategoryButtonLeft = 1224;
+    private const int CategoryButtonTop = 112;
+    private const int CategoryButtonStride = 56;
+    private const int CategoryButtonSize = 48;
+    private const int ActionButtonLeft = 1080;
+    private const int ActionButtonStride = 32;
+    private const int ActionButtonWidth = 136;
+    private const int ActionButtonHeight = 24;
+    private const int NativePrivateDoorAction102 = 102;
+    private const int DefaultConversationOccupants = 2;
+    private const double DateResultDelaySeconds = 2;
+    private const int MaximumChanceScore = 100;
+    private const int ChanceFrameBaseWidth = 56;
+    private const int ChanceDigitWidth = 32;
+    private const int ChanceDigitHeight = 48;
+    private const int ChanceDigitLeft = 32;
+    private const int ChanceFrameLeftMargin = 16;
+    private const int ChanceFrameRightMargin = 28;
+    private const int ChanceDigitFallbackFontSize = 27;
+    private const int ChancePercentWidth = 24;
+    private const int ChancePercentFontSize = 19;
+    private const int RevealPresentationClip = 50;
+    private const int ConversationHeightOffset = 0x42a;
+    private const int FallbackConversationHeight = 1;
+    private const int ConversationLabelOutlineSize = 3;
+    private const int ReassuranceActionTop = 112;
+    private const int SuggestionsActionTop = 112;
+    private const int SomeoneActionTop = 176;
+    private const int ChatActionTop = 240;
+    private const int InvitationsActionTop = 208;
+    private const int ConflictActionTop = 304;
+    private const int RomanceActionTop = 400;
+    private const int AffectionActionTop = 464;
+    private const int CommandsActionTop = 528;
+    private static readonly Vector2 ConversationSize = new(ConversationWidth, ConversationHeight);
+    private static readonly Vector2I ConversationRenderSize = new(ConversationWidth, ConversationHeight);
+    private static readonly Rect2 CaptionBandBounds = new(
+        0,
+        CaptionBandTop,
+        ConversationWidth,
+        ConversationBandHeight);
+    private static readonly Rect2 SpeakerPlateBounds = new(
+        0,
+        592,
+        320,
+        32);
+    private static readonly Rect2 WeekdayBounds = new(
+        0,
+        0,
+        32,
+        32);
+    private static readonly Rect2 SpeakerBounds = new(
+        8,
+        592,
+        304,
+        32);
+    private static readonly Rect2 CaptionBounds = new(
+        280,
+        630,
+        984,
+        84);
+    private static readonly Rect2 CategorySelectionBounds = new(
+        0,
+        0,
+        CategoryButtonSize,
+        CategoryButtonSize);
+
+    private enum ConversationCategory
+    {
+        None = -1,
+        Reassurance = 0,
+        Suggestions = 1,
+        Someone = 2,
+        Chat = 3,
+        Invitations = 4,
+        Conflict = 5,
+        Romance = 6,
+        Affection = 7,
+        Commands = 8,
+    }
+
     private enum Phase
     {
-        Greeting, Choices, Reply, IncomingQuestion, IncomingChoice, IncomingReply, DateGreeting, DateResult,
-        InterruptionChoice, InterruptionReply, ManualInterventionReply,
-        EncounterInterruptionChoice, EncounterInterruptionReply,
-        PublicReactionReply,
+        Greeting = 0,
+        Choices = 1,
+        Reply = 2,
+        IncomingQuestion = 3,
+        IncomingChoice = 4,
+        IncomingReply = 5,
+        DateGreeting = 6,
+        DateResult = 7,
+        InterruptionChoice = 8,
+        InterruptionReply = 9,
+        ManualInterventionReply = 10,
+        EncounterInterruptionChoice = 11,
+        EncounterInterruptionReply = 12,
+        PublicReactionReply = 13,
     }
     private static readonly string[] Categories =
         ["Reassurance", "Suggestions", "Talk about someone", "Chat", "Invitations", "Conflict", "Romance", "Affection", "Commands"];
     // AA2Play 0x4668e0 registers these submenu rows and their artwork.
-    private static readonly int[] ActionTops = [112, 112, 176, 240, 208, 304, 400, 464, 528];
+    private static readonly int[] ActionTops = [ReassuranceActionTop, SuggestionsActionTop, SomeoneActionTop, ChatActionTop, InvitationsActionTop, ConflictActionTop, RomanceActionTop, AffectionActionTop, CommandsActionTop];
     // Class, lunch, rest, and going home occupy the same row.
     private static readonly int[] InvitationRows = [0, 1, 2, 3, 4, 4, 4, 4, 5, 6, 7, 8];
     private static readonly CampusAction[][] ActionIds =
@@ -72,7 +174,7 @@ internal sealed partial class CampusConversation : Control
     private readonly CharacterPreview _preview = new()
     {
         Name = "Closeup",
-        RenderSize = new Vector2I(1280, 720),
+        RenderSize = ConversationRenderSize,
         ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
     };
     private ClassData _details = null!;
@@ -88,7 +190,7 @@ internal sealed partial class CampusConversation : Control
     private int _lineIndex;
     private double _remaining;
     private int _partner;
-    private int _category = -1;
+    private ConversationCategory _category = ConversationCategory.None;
     private int _action;
     private int? _subject;
     private int? _meetingRoom;
@@ -131,7 +233,7 @@ internal sealed partial class CampusConversation : Control
     {
         get;
         init;
-    } = 2;
+    } = DefaultConversationOccupants;
     internal CampusPeriod Period
     {
         get; init;
@@ -169,33 +271,36 @@ internal sealed partial class CampusConversation : Control
     {
         MouseFilter = MouseFilterEnum.Stop;
         _shade.Shader = GD.Load<Shader>("res://game/shaders/class_button_dim.gdshader");
-        AddChild(new ColorRect
+        var backdrop = new ColorRect
         {
-            Size = new(1280, 720),
+            Size = ConversationSize,
             Color = new(
                 0.02f,
                 0.03f,
                 0.11f,
                 0.61f),
             MouseFilter = MouseFilterEnum.Ignore
-        });
-        AddChild(new ColorRect
+        };
+        AddChild(backdrop);
+        var header = new ColorRect
         {
-            Size = new(1280, 96),
+            Size = new(ConversationWidth, ConversationBandHeight),
             Color = new(0.01f, 0.01f, 0.07f),
             MouseFilter = MouseFilterEnum.Ignore
-        });
-        AddChild(new ColorRect
+        };
+        AddChild(header);
+        var footer = new ColorRect
         {
-            Position = new(0, 624),
-            Size = new(1280, 96),
+            Position = new(0, CaptionBandTop),
+            Size = new(ConversationWidth, ConversationBandHeight),
             Color = Colors.Black,
             MouseFilter = MouseFilterEnum.Ignore
-        });
+        };
+        AddChild(footer);
         // 449B70: whole-model L03, or L04 only at native campus period 8.
-        _preview.LightingProfile = Period == CampusPeriod.Evening ? 4 : 3;
+        _preview.LightingProfile = Period == CampusPeriod.Evening ? ConversationEveningLighting : ConversationDayLighting;
         AddChild(_preview);
-        _preview.Size = new(1280, 720);
+        _preview.Size = ConversationSize;
         if (_interruptedPartner.HasValue || _manualIntervention is not null)
         {
             AddInterruptionPreview();
@@ -205,55 +310,37 @@ internal sealed partial class CampusConversation : Control
             this,
             "CaptionBand",
             "sp_06_01_02.tga",
-            new(
-                0,
-                624,
-                1280,
-                96));
+            CaptionBandBounds);
         AddArt(
             this,
             "SpeakerPlate",
             "sp_06_01_01.tga",
-            new(
-                0,
-                592,
-                320,
-                32));
+            SpeakerPlateBounds);
+        global::Godot.Control computedParent = this;
+        string computedFile = $"sp_06_02_{(int)_details.Weekday:00}.tga";
         var weekday = AddArt(
-            this,
+            computedParent,
             "Weekday",
-            $"sp_06_02_{(int)_details.Weekday:00}.tga",
-            new(
-                0,
-                0,
-                32,
-                32));
+            computedFile,
+            WeekdayBounds);
         weekday.AccessibilityName = _details.Weekday.ToString();
         _speaker = AddLabel(
             this,
             "Speaker",
-            new(
-                8,
-                592,
-                304,
-                32),
-            22);
+            SpeakerBounds,
+            SpeakerFontSize);
         _speaker.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         _caption = AddLabel(
             this,
             "Caption",
-            new(
-                280,
-                630,
-                984,
-                84),
-            23);
+            CaptionBounds,
+            CaptionFontSize);
         _caption.VerticalAlignment = VerticalAlignment.Top;
         _caption.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _chance = new Control
         {
             Name = "SuccessChance",
-            Position = new(0, 96),
+            Position = new(0, ConversationBandHeight),
             MouseFilter = MouseFilterEnum.Ignore
         };
         AddChild(_chance);
@@ -264,41 +351,39 @@ internal sealed partial class CampusConversation : Control
         for (int index = 0; index < Categories.Length; index++)
         {
             int category = index;
+            global::Godot.Control computedParent2 = _categories;
+            string computedName = $"Category{index}";
+            string computedLabel = Categories[index];
+            string computedFile2 = $"sp_05_00_{index:00}.tga";
+            float computedY4 = CategoryButtonTop + index * CategoryButtonStride;
+            global::Godot.Rect2 computedBounds = new(
+                CategoryButtonLeft,
+                computedY4,
+                CategoryButtonSize,
+                CategoryButtonSize);
             var button = AddButton(
-                _categories,
-                $"Category{index}",
-                Categories[index],
-                $"sp_05_00_{index:00}.tga",
-                new(
-                    1224,
-                    112 + index * 56,
-                    48,
-                    48),
+                computedParent2,
+                computedName,
+                computedLabel,
+                computedFile2,
+                computedBounds,
                 false,
                 "sp_03_00_10.bmp");
             var selected = AddArt(
                 button,
                 "Selected",
                 "sp_03_00_08.bmp",
-                new(
-                    0,
-                    0,
-                    48,
-                    48));
+                CategorySelectionBounds);
             selected.Material = _glow;
             AddArt(
                 selected,
                 "Border",
                 "sp_03_00_11.tga",
-                new(
-                    0,
-                    0,
-                    48,
-                    48));
+                CategorySelectionBounds);
             selected.Hide();
             button.Pressed += () => ShowActions(category);
         }
-        if (StartManualIntervention() || StartPublicSlap() || StartEncounterInterruption() || StartInterruption() || StartIncoming())
+        if (StartTeacherDismissal() || StartManualIntervention() || StartPublicSlap() || StartEncounterInterruption() || StartInterruption() || StartIncoming())
         {
             return;
         }
@@ -307,7 +392,7 @@ internal sealed partial class CampusConversation : Control
         {
             _outcome = resolved;
             _action = resolved.Action;
-            var lines = resolved is { Action: 102, Response: 0 } ? _dialogue.SpecialDoorRefusal(_partner)
+            var lines = resolved is { Action: NativePrivateDoorAction102, Response: (int)CampusResponse.Refused } ? _dialogue.SpecialDoorRefusal(_partner)
                 : _dialogue.Reply(
                     resolved.Action,
                     _partner,
@@ -315,7 +400,11 @@ internal sealed partial class CampusConversation : Control
                     null,
                     resolved.Response,
                     score: resolved.Score);
-            _preview.Display(RosterCard.PreviewMember(_details.Roster[_partner]), conversationClip: lines.FirstOrDefault().Clip);
+            global::CharacterPreview receiverPreview = _preview;
+            var resolvedMember = _details.Roster[_partner];
+            global::CharacterCard computedSelected = RosterCard.PreviewMember(resolvedMember);
+            int? computedConversationClip = lines.FirstOrDefault().Clip;
+            receiverPreview.Display(computedSelected, conversationClip: computedConversationClip);
             BeginLines(Phase.Reply, lines);
 
             return;
@@ -323,7 +412,11 @@ internal sealed partial class CampusConversation : Control
         if (FightWon is { } won)
         {
             var lines = _dialogue.FightResult(_partner, won);
-            _preview.Display(RosterCard.PreviewMember(_details.Roster[_partner]), conversationClip: lines.FirstOrDefault().Clip);
+            global::CharacterPreview receiverPreview2 = _preview;
+            var fightMember = _details.Roster[_partner];
+            global::CharacterCard computedSelected2 = RosterCard.PreviewMember(fightMember);
+            int? computedConversationClip2 = lines.FirstOrDefault().Clip;
+            receiverPreview2.Display(computedSelected2, conversationClip: computedConversationClip2);
             BeginLines(Phase.Reply, lines);
 
             return;
@@ -331,20 +424,28 @@ internal sealed partial class CampusConversation : Control
         if (IsPromisedDate)
         {
             var lines = _dialogue.DateGreeting(_partner, initiatedGreeting: false);
-            _preview.Display(RosterCard.PreviewMember(_details.Roster[_partner]), conversationClip: lines.FirstOrDefault().Clip);
+            global::CharacterPreview receiverPreview3 = _preview;
+            var dateMember = _details.Roster[_partner];
+            global::CharacterCard computedSelected3 = RosterCard.PreviewMember(dateMember);
+            int? computedConversationClip3 = lines.FirstOrDefault().Clip;
+            receiverPreview3.Display(computedSelected3, conversationClip: computedConversationClip3);
             BeginLines(Phase.DateGreeting, lines);
 
             return;
         }
         var greeting = _dialogue.Greeting(_partner);
-        _preview.Display(RosterCard.PreviewMember(_details.Roster[_partner]),
-            conversationClip: greeting.FirstOrDefault().Clip);
+        global::CharacterPreview receiverPreview4 = _preview;
+        var greetingMember = _details.Roster[_partner];
+        global::CharacterCard computedSelected4 = RosterCard.PreviewMember(greetingMember);
+        int? computedConversationClip4 = greeting.FirstOrDefault().Clip;
+        receiverPreview4.Display(computedSelected4,
+            conversationClip: computedConversationClip4);
         BeginLines(Phase.Greeting, greeting);
     }
 
     public override void _Process(double delta)
     {
-        if (TickManualIntervention(delta) || TickPublicSlap(delta) || TickEncounterInterruption(delta) || TickInterruption(delta) || TickIncoming(delta) || _phase == Phase.Choices || _remaining <= 0)
+        if (TickTeacherDismissal(delta) || TickManualIntervention(delta) || TickPublicSlap(delta) || TickEncounterInterruption(delta) || TickInterruption(delta) || TickIncoming(delta) || _phase == Phase.Choices || _remaining <= 0)
         {
             return;
         }
@@ -363,6 +464,11 @@ internal sealed partial class CampusConversation : Control
 
     public override void _Input(InputEvent input)
     {
+        if (_teacherDismissal)
+        {
+            return;
+        }
+
         if (_manualIntervention is not null)
         {
             if (input.IsActionPressed("ui_cancel") || input.IsActionPressed("menu_back"))
@@ -419,7 +525,7 @@ internal sealed partial class CampusConversation : Control
             {
                 AdvanceLine();
             }
-            else if (_category >= 0)
+            else if (_category >= ConversationCategory.Reassurance)
             {
                 ClearActions();
                 CueRequested?.Invoke(CampusCue.Open);
@@ -430,7 +536,7 @@ internal sealed partial class CampusConversation : Control
 
     private bool ActionAvailable(int action)
     {
-        return action == 52 || (NeedsSubject(action)
+        return action == (int)CampusAction.NeverMind || (NeedsSubject(action)
             ? _details.Roster.Keys.Any(
                 seat => CanChoose(action, seat))
             : CanChoose(action));
@@ -438,27 +544,30 @@ internal sealed partial class CampusConversation : Control
 
     private static bool NeedsSubject(int action)
     {
-        return action is >= 10 and <= 14 or 35;
+        return action is >= (int)CampusAction.SpreadGoodRumor and <= (int)CampusAction.AskAboutLove or (int)CampusAction.AskToIgnore;
     }
 
     private bool CanChoose(int action, int? subject = null)
     {
-        return action switch
+        switch (action)
         {
-            >= 39 and <= 43 => _social.CanResolveRomance(
-                action,
-                _details.PlayerSeat,
-                _partner,
-                _details,
-                Room),
-            >= 33 and <= 38 or >= 44 and <= 51 => _social.CanResolveConflict(
-                action,
-                _details.PlayerSeat,
-                _partner,
-                subject) &&
-                (action != 51 || CanMeetInRoom is not null),
-            _ => _social.CanPlayerConverse(action, _partner, subject),
-        };
+            case >= (int)CampusAction.RecruitToClub and <= (int)CampusAction.BreakUp:
+                return _social.CanResolveRomance(
+                    action,
+                    _details.PlayerSeat,
+                    _partner,
+                    _details,
+                    Room);
+            case >= (int)CampusAction.Insult and <= (int)CampusAction.ForceEncounter or >= (int)CampusAction.Caress and <= (int)CampusAction.MeetLater:
+                return _social.CanResolveConflict(
+                    action,
+                    _details.PlayerSeat,
+                    _partner,
+                    subject) &&
+                (action != (int)CampusAction.MeetLater || CanMeetInRoom is not null);
+            default:
+                return _social.CanPlayerConverse(action, _partner, subject);
+        }
     }
 
     private void ShowActions(int category)
@@ -468,7 +577,7 @@ internal sealed partial class CampusConversation : Control
             return;
         }
 
-        bool toggledOff = _category == category;
+        bool toggledOff = _category == (ConversationCategory)category;
         ClearActions();
         CueRequested?.Invoke(CampusCue.Open);
         if (toggledOff)
@@ -476,7 +585,7 @@ internal sealed partial class CampusConversation : Control
             return;
         }
 
-        _category = category;
+        _category = (ConversationCategory)category;
         CategorySelection(category).Show();
         for (int item = 0; item < Actions[category].Length; item++)
         {
@@ -487,18 +596,25 @@ internal sealed partial class CampusConversation : Control
             }
 
             bool available = ActionAvailable(action);
-            int row = category == InvitationsCategory ? InvitationRows[item] : item;
+            int row = category == (int)ConversationCategory.Invitations ? InvitationRows[item] : item;
+            global::Godot.Control computedParent3 = _actions;
+            string computedName2 = $"Action{action}";
+            string computedLabel2 = Actions[category][item];
+            string computedFile3 = $"sp_05_{category + 1:00}_{item:00}.tga";
+            float computedY5 = ActionTops[category] + row * ActionButtonStride;
+            global::Godot.Rect2 computedBounds2 = new(
+                ActionButtonLeft,
+                computedY5,
+                ActionButtonWidth,
+                ActionButtonHeight);
+            bool computedDisabled = !available;
             var button = AddButton(
-                _actions,
-                $"Action{action}",
-                Actions[category][item],
-                $"sp_05_{category + 1:00}_{item:00}.tga",
-                new(
-                    1080,
-                    ActionTops[category] + row * 32,
-                    136,
-                    24),
-                !available,
+                computedParent3,
+                computedName2,
+                computedLabel2,
+                computedFile3,
+                computedBounds2,
+                computedDisabled,
                 "sp_03_02_00.bmp");
             if (available)
             {
@@ -510,25 +626,35 @@ internal sealed partial class CampusConversation : Control
     // 470E10 filters invitation and romance widgets using the period and relationship state.
     private bool ActionVisible(int action)
     {
-        return action switch
+        switch (action)
         {
-            24 => Period == CampusPeriod.BeforeClass,
-            25 => Period == CampusPeriod.Lunch,
-            26 => Period == CampusPeriod.BeforeClubs,
-            27 => Period == CampusPeriod.Evening,
-            31 => Period == CampusPeriod.Evening || (Period == CampusPeriod.BeforeClass && _details.Weekday == DayOfWeek.Sunday),
-            >= 39 and <= 43 => _social.IsRomanceChoiceVisible(
-                action,
-                _details.PlayerSeat,
-                _partner,
-                _details.Weekday),
-            _ => true,
-        };
+            case (int)CampusAction.GoToClass:
+                return Period == CampusPeriod.BeforeClass;
+            case (int)CampusAction.HaveLunch:
+                return Period == CampusPeriod.Lunch;
+            case (int)CampusAction.TakeRest:
+                return Period == CampusPeriod.BeforeClubs;
+            case (int)CampusAction.GoHome:
+                return Period == CampusPeriod.Evening;
+            case (int)CampusAction.StudyAtHome:
+                return Period == CampusPeriod.Evening || Period == CampusPeriod.BeforeClass && _details.Weekday == DayOfWeek.Sunday;
+            case >= (int)CampusAction.RecruitToClub and <= (int)CampusAction.BreakUp:
+                return _social.IsRomanceChoiceVisible(
+                    action,
+                    _details.PlayerSeat,
+                    _partner,
+                    _details.Weekday);
+            default:
+                return true;
+        }
     }
 
     private TextureRect CategorySelection(int category)
     {
-        return _categories.GetNode<TextureRect>($"Category{category}/Selected");
+        global::Godot.Control receiverCategories = _categories;
+        global::Godot.NodePath computedPath = $"Category{category}/Selected";
+
+        return receiverCategories.GetNode<TextureRect>(computedPath);
     }
 
     private void ChooseAction(int action)
@@ -556,7 +682,7 @@ internal sealed partial class CampusConversation : Control
 
             return;
         }
-        if (action == 51 && CanMeetInRoom is { } canMeet)
+        if (action == (int)CampusAction.MeetLater && CanMeetInRoom is { } canMeet)
         {
             var map = new CampusMap
             {
@@ -565,7 +691,10 @@ internal sealed partial class CampusConversation : Control
             _meetingMap = map;
             AddChild(map);
             map.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-            map.Open(Room, canMeet, allowCurrent: true);
+            map.Open(
+                Room,
+                canMeet,
+                allowCurrent: true);
             map.RoomSelected += room =>
             {
                 _meetingRoom = room;
@@ -574,7 +703,7 @@ internal sealed partial class CampusConversation : Control
             };
             map.Closed += CloseMeetingMap;
         }
-        else if (action == 52 || CanChoose(action))
+        else if (action == (int)CampusAction.NeverMind || CanChoose(action))
         {
             StartAction(action, null);
         }
@@ -624,18 +753,43 @@ internal sealed partial class CampusConversation : Control
             ActionResolved?.Invoke(result);
             ShowChance(result.Score);
         }
-        BeginLines(Phase.Reply, reply ??
-            _dialogue.Reply(
-                action,
-                _partner,
-                _details.PlayerSeat,
-                subject,
-                _outcome?.Response ?? 0,
-                score: _outcome?.Score ?? 0));
+        var computedLines = reply;
+        if (computedLines is null)
+        {
+            var dialogue = _dialogue;
+            int replyAction = action;
+            int partner = _partner;
+            int player = _details.PlayerSeat;
+            var replySubject = subject;
+            int response = _outcome?.Response ?? (int)CampusResponse.Refused;
+            int score = _outcome?.Score ?? 0;
+            computedLines = dialogue.Reply(
+                replyAction,
+                partner,
+                player,
+                replySubject,
+                response,
+                score: score);
+        }
+        BeginLines(Phase.Reply, computedLines);
     }
 
     private void AdvanceLine()
     {
+        if (_teacherDismissal)
+        {
+            AdvanceTeacherDismissal();
+
+            return;
+        }
+
+        if (_encounterInterruption is not null)
+        {
+            AdvanceEncounterInterruptionMessage();
+
+            return;
+        }
+
         if (_manualIntervention is not null)
         {
             AdvanceManualIntervention();
@@ -650,17 +804,15 @@ internal sealed partial class CampusConversation : Control
         }
         if (_lineIndex + 1 < _lines.Length)
         {
-            DisplayLine(++_lineIndex);
+            int computedIndex = ++_lineIndex;
+            DisplayLine(computedIndex);
 
             return;
         }
         switch (_phase)
         {
             case Phase.Greeting:
-                _voice.Stop();
-                _phase = Phase.Choices;
-                _categories.Show();
-                _actions.Show();
+                ShowConversationChoices();
                 break;
             case Phase.IncomingQuestion:
             case Phase.IncomingReply:
@@ -673,40 +825,68 @@ internal sealed partial class CampusConversation : Control
                 AdvanceEncounterInterruption();
                 break;
             case Phase.DateGreeting:
-                int player = _details.PlayerSeat;
-                bool playerInvited = _social.HasOutgoingDatePromise(player, _partner);
-                if (_social.CompletePromisedDate(playerInvited ? player : _partner,
-                        playerInvited ? _partner : player, null) is not { } outcome)
-                {
-                    Closed?.Invoke();
-                    break;
-                }
-                CompletedDate = true;
-                _voice.Stop();
-                _caption.Text = "";
-                _phase = Phase.DateResult;
-                _remaining = 2;
-                _lines = [];
-                _dateResult = outcome;
+                CompleteDateGreeting();
                 break;
             case Phase.DateResult:
-                DateReturned?.Invoke();
-                BeginLines(Phase.Reply, _dialogue.DateResult(_partner, _dateResult));
-                PlayDateResultCue(_dateResult);
+                ShowDateResultReply();
                 break;
             case Phase.Reply:
                 Closed?.Invoke();
                 break;
+            case Phase.Choices:
+            case Phase.IncomingChoice:
+            case Phase.InterruptionChoice:
+            case Phase.ManualInterventionReply:
+            case Phase.EncounterInterruptionChoice:
+            case Phase.PublicReactionReply:
+                break;
         }
+    }
+
+    private void ShowConversationChoices()
+    {
+        _voice.Stop();
+        _phase = Phase.Choices;
+        _categories.Show();
+        _actions.Show();
+    }
+
+    private void ShowDateResultReply()
+    {
+        DateReturned?.Invoke();
+        var lines = _dialogue.DateResult(_partner, _dateResult);
+        BeginLines(Phase.Reply, lines);
+        PlayDateResultCue(_dateResult);
+    }
+
+    private void CompleteDateGreeting()
+    {
+        int player = _details.PlayerSeat;
+        bool playerInvited = _social.HasOutgoingDatePromise(player, _partner);
+        int inviter = playerInvited ? player : _partner;
+        int recipient = playerInvited ? _partner : player;
+        if (_social.CompletePromisedDate(inviter, recipient, null) is not { } outcome)
+        {
+            Closed?.Invoke();
+
+            return;
+        }
+        CompletedDate = true;
+        _voice.Stop();
+        _caption.Text = "";
+        _phase = Phase.DateResult;
+        _remaining = DateResultDelaySeconds;
+        _lines = [];
+        _dateResult = outcome;
     }
 
     private CampusSocialOutcome? ResolvePlayerAction(Action<CampusSocialOutcome> beforeEffects)
     {
         switch (_action)
         {
-            case 52:
+            case (int)CampusAction.NeverMind:
                 return null;
-            case >= 39 and <= 43:
+            case >= (int)CampusAction.RecruitToClub and <= (int)CampusAction.BreakUp:
                 return _social.ResolveRomance(
                     _action,
                     _details.PlayerSeat,
@@ -714,7 +894,7 @@ internal sealed partial class CampusConversation : Control
                     _details,
                     Room,
                     beforeEffects: beforeEffects);
-            case >= 33 and <= 38 or >= 44 and <= 51:
+            case >= (int)CampusAction.Insult and <= (int)CampusAction.ForceEncounter or >= (int)CampusAction.Caress and <= (int)CampusAction.MeetLater:
                 return _social.ResolveConflict(
                     _action,
                     _details.PlayerSeat,
@@ -770,53 +950,68 @@ internal sealed partial class CampusConversation : Control
 
     private void ShowChance(int score)
     {
-        string digits = Math.Clamp(score, 0, 100).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        string digits = Math.Clamp(score, 0, MaximumChanceScore).ToString(System.Globalization.CultureInfo.InvariantCulture);
         _chance.AccessibilityName = digits + "%";
         var frame = new NinePatchRect
         {
             Name = "Frame",
             Texture = Assets.Instance.Texture("sp_06_01_00.tga"),
-            Size = new(56 + 32 * digits.Length, 48),
-            PatchMarginLeft = 16,
-            PatchMarginRight = 28,
+            Size = FrameSize(),
+            PatchMarginLeft = ChanceFrameLeftMargin,
+            PatchMarginRight = ChanceFrameRightMargin,
             MouseFilter = MouseFilterEnum.Ignore,
         };
         _chance.AddChild(frame);
         for (int i = 0; i < digits.Length; i++)
         {
+            global::Godot.Control computedParent4 = _chance;
+            string computedName3 = $"Digit{i}";
+            string computedFile4 = $"sp_06_00_{digits[i] - '0':00}.tga";
+            float computedX4 = ChanceDigitLeft + ChanceDigitWidth * i;
+            global::Godot.Rect2 computedBounds3 = new(
+                computedX4,
+                0,
+                ChanceDigitWidth,
+                ChanceDigitHeight);
             var digit = AddArt(
-                _chance,
-                $"Digit{i}",
-                $"sp_06_00_{digits[i] - '0':00}.tga",
-                new(
-                    32 + 32 * i,
-                    0,
-                    32,
-                    48));
+                computedParent4,
+                computedName3,
+                computedFile4,
+                computedBounds3);
             if (digit.Texture is null)
             {
+                var fallbackBounds = new Rect2(
+                    0,
+                    0,
+                    ChanceDigitWidth,
+                    ChanceDigitHeight);
                 AddLabel(
                     digit,
                     "Fallback",
-                    new(
-                        0,
-                        0,
-                        32,
-                        48),
-                    27).Text = digits[i].ToString();
+                    fallbackBounds,
+                    ChanceDigitFallbackFontSize).Text = digits[i].ToString();
             }
         }
         if (frame.Texture is null)
         {
+            int percentLeft = ChanceDigitLeft + ChanceDigitWidth * digits.Length;
+            var percentBounds = new Rect2(
+                percentLeft,
+                0,
+                ChancePercentWidth,
+                ChanceDigitHeight);
             AddLabel(
                 _chance,
                 "Percent",
-                new(
-                    32 + 32 * digits.Length,
-                    0,
-                    24,
-                    48),
-                19).Text = "%";
+                percentBounds,
+                ChancePercentFontSize).Text = "%";
+        }
+
+        Vector2 FrameSize()
+        {
+            int width = ChanceFrameBaseWidth + ChanceDigitWidth * digits.Length;
+
+            return new(width, ChanceDigitHeight);
         }
     }
 
@@ -825,22 +1020,47 @@ internal sealed partial class CampusConversation : Control
         _voice.Stop();
         _preview.SetConversationVoice(null);
         _interruptionPreview?.SetConversationVoice(null);
-        int seat = _phase == Phase.ManualInterventionReply ? _manualInterventionSpeaker :
-            _phase == Phase.EncounterInterruptionReply ? _encounterInterruptionSpeaker :
-            _phase == Phase.InterruptionReply ? _interruptionSpeaker : _partner;
+        int seat = _phase switch
+        {
+            Phase.ManualInterventionReply => _manualInterventionSpeaker,
+            Phase.EncounterInterruptionReply => _encounterInterruptionSpeaker,
+            Phase.InterruptionReply => _interruptionSpeaker,
+            Phase.Greeting or Phase.Choices or Phase.Reply or Phase.IncomingQuestion or Phase.IncomingChoice or Phase.IncomingReply or Phase.DateGreeting or Phase.DateResult or Phase.InterruptionChoice or Phase.EncounterInterruptionChoice or Phase.PublicReactionReply => _partner,
+            _ => _partner,
+        };
         var member = _details.Roster[seat];
         _speaker.Text = $"{member.Family} {member.Given}".Trim();
-        var line = index < _lines.Length ? _lines[index] : new CampusConversationLine("…", "", -1);
+        var line = index < _lines.Length ? _lines[index] : new CampusConversationLine("…", "", NoInterruptionClip);
         _caption.Text = line.Caption;
         var preview = _manualIntervention is { } intervention ? seat == intervention.Observer ? _preview : _interruptionPreview! :
             seat == _interruptedPartner ? _interruptionPreview! : _preview;
-        preview.SetConversationPose(PresentationClip(line.Clip), line.Face);
+        global::CharacterPreview receiverPreview5 = preview;
+        int computedClip = PresentationClip(line.Clip);
+        receiverPreview5.SetConversationPose(computedClip, line.Face);
         int listener = seat == _details.PlayerSeat ? _partner : _details.PlayerSeat;
         // The native conversation has one camera for both participants. These
         // separate viewports must receive the same shot, including the listener.
-        _preview.SetConversationCamera(line.CameraMode, CameraHeight(member), CameraHeight(_details.Roster[listener]));
-        _interruptionPreview?.SetConversationCamera(line.CameraMode, CameraHeight(member), CameraHeight(_details.Roster[listener]));
-        _remaining = Math.Clamp(line.Caption.Length * 0.045, 0.8, 4);
+        global::CharacterPreview receiverPreview6 = _preview;
+        int computedMode = line.CameraMode;
+        int computedSpeakerHeight = CameraHeight(member);
+        var listenerMember = _details.Roster[listener];
+        int computedListenerHeight = CameraHeight(listenerMember);
+        receiverPreview6.SetConversationCamera(computedMode, computedSpeakerHeight, computedListenerHeight);
+        if (_interruptionPreview is { } interruptionPreview)
+        {
+            int mode = line.CameraMode;
+            int speakerHeight = CameraHeight(member);
+            var secondListenerMember = _details.Roster[listener];
+            int listenerHeight = CameraHeight(secondListenerMember);
+            interruptionPreview.SetConversationCamera(mode, speakerHeight, listenerHeight);
+        }
+        double captionDuration = line.Caption.Length * CaptionSecondsPerCharacter;
+        _remaining = Math.Clamp(captionDuration, MinimumCaptionDurationSeconds, MaximumCaptionDurationSeconds);
+        if (_encounterInterruption is not null)
+        {
+            return;
+        }
+
         var settings = GameSettings.Instance;
         if ((uint)member.Personality >= GameSettings.Personalities.Length)
         {
@@ -848,41 +1068,58 @@ internal sealed partial class CampusConversation : Control
         }
 
         string key = GameSettings.Personalities[member.Personality].ToLowerInvariant();
-        if (!settings.GetValue("sound", key + "_enabled").AsBool() || line.LoadVoice(member.Personality) is not { } voice)
+        string enabledKey = key + "_enabled";
+        if (!settings.GetValue("sound", enabledKey).AsBool() || line.LoadVoice(member.Personality) is not { } voice)
         {
             return;
         }
 
-        _voice.VolumeDb = settings.ChannelVolumeDb("voice", settings.GetValue("sound", key + "_volume").AsSingle() / 100);
+        var volumePlayer = _voice;
+        var volumeSettings = settings;
+        string volumeKey = key + "_volume";
+        float volume = settings.GetValue("sound", volumeKey).AsSingle() / EncounterVoiceVolumePercent;
+        volumePlayer.VolumeDb = volumeSettings.ChannelVolumeDb("voice", volume);
         _voice.Stream = voice;
-        _voice.PitchScale = member.NativeCard is { } card
-            ? CharacterVoice.PitchScale(card.AsSpan(RosterCard.PreviewLength(card))) : 1;
+        var pitchPlayer = _voice;
+        float pitch = 1;
+        if (member.NativeCard is { } card)
+        {
+            int previewLength = RosterCard.PreviewLength(card);
+            var voiceFields = card.AsSpan(previewLength);
+            pitch = CharacterVoice.PitchScale(voiceFields);
+        }
+        pitchPlayer.PitchScale = pitch;
         _voice.Play();
         preview.SetConversationVoice(_voice);
-        _remaining = Math.Max(_remaining, voice.GetLength() / _voice.PitchScale);
+        double previousRemaining = _remaining;
+        double voiceLength = voice.GetLength();
+        float currentPitch = _voice.PitchScale;
+        double voiceDuration = voiceLength / currentPitch;
+        _remaining = Math.Max(previousRemaining, voiceDuration);
     }
 
     // The explicit reveal pose belongs to the encounter presentation.
     private int PresentationClip(int clip)
     {
-        return _action == 36 && clip == 50 ? -1 : clip;
+        return _action == (int)CampusAction.AskToShow && clip == RevealPresentationClip ? NoInterruptionClip : clip;
     }
 
     private static int CameraHeight(RosterMember member)
     {
         return member.NativeCard is { } card &&
-        card.Length > RosterCard.PreviewLength(card) + 0x42a ? card[RosterCard.PreviewLength(card) + 0x42a] : 1;
+        card.Length > RosterCard.PreviewLength(card) + ConversationHeightOffset ? card[RosterCard.PreviewLength(card) + ConversationHeightOffset] : FallbackConversationHeight;
     }
 
     private void ClearActions()
     {
-        if (_category < 0)
+        if (_category < ConversationCategory.Reassurance)
         {
             return;
         }
 
-        CategorySelection(_category).Hide();
-        _category = -1;
+        int category = (int)_category;
+        CategorySelection(category).Hide();
+        _category = ConversationCategory.None;
         foreach (var child in _actions.GetChildren())
         {
             _actions.RemoveChild(child);
@@ -925,7 +1162,7 @@ internal sealed partial class CampusConversation : Control
             VerticalAlignment = VerticalAlignment.Center,
         };
         label.AddThemeFontSizeOverride("font_size", size);
-        label.AddThemeConstantOverride("outline_size", 3);
+        label.AddThemeConstantOverride("outline_size", ConversationLabelOutlineSize);
         parent.AddChild(label);
 
         return label;
@@ -956,20 +1193,22 @@ internal sealed partial class CampusConversation : Control
         parent.AddChild(button);
         if (disabled)
         {
+            var shadeBounds = new Rect2(Vector2.Zero, bounds.Size);
             var shade = AddArt(
                 button,
                 "DisabledShade",
                 "sp_03_02_01.bmp",
-                new(Vector2.Zero, bounds.Size));
+                shadeBounds);
             shade.Material = _shade;
 
             return button;
         }
+        var hoverBounds = new Rect2(Vector2.Zero, bounds.Size);
         var hover = AddArt(
             button,
             "Hover",
             hoverFile,
-            new(Vector2.Zero, bounds.Size));
+            hoverBounds);
         hover.Material = _glow;
         button.MouseEntered += RefreshHover;
         button.MouseExited += RefreshHover;

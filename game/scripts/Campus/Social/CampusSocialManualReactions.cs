@@ -31,21 +31,24 @@ internal sealed partial class CampusSocialState
             return null;
         }
 
+        const int firstContactHistorySlot = 0;
+        const int secondContactHistorySlot = 1;
+        const int publicSlapEvent = 28;
         var actor = _actors[initiator];
         var victim = _actors[recipient];
         //459B60:455610 once, then4561F0 writes28 to both owners. The manual
         //stream skips43C610, including its Ignore888 branch and action tally.
-        actor.RecordEvent(0, 1, recipient);
-        victim.RecordEvent(0, 1, initiator);
-        actor.RecordEvent(1, 1, recipient);
-        victim.RecordEvent(1, 1, initiator);
+        actor.RecordEvent(firstContactHistorySlot, 1, recipient);
+        victim.RecordEvent(firstContactHistorySlot, 1, initiator);
+        actor.RecordEvent(secondContactHistorySlot, 1, recipient);
+        victim.RecordEvent(secondContactHistorySlot, 1, initiator);
         actor.RecordEvent(
-            28,
+            publicSlapEvent,
             0,
             initiator,
             recipient);
         victim.RecordEvent(
-            28,
+            publicSlapEvent,
             0,
             initiator,
             recipient);
@@ -63,50 +66,58 @@ internal sealed partial class CampusSocialState
             return false;
         }
 
+        const int alternateSlapTrait = 31;
+        const int ordinarySlapRelationshipRow = 171;
+        const int alternateSlapRelationshipRow = 172;
+        const int ordinarySlapMoodRow = 176;
+        const int alternateSlapMoodRow = 177;
+        const int publicSlapOpinionOffset = 0x4e;
         slap.Completed = true;
         //459D40 completes after the NPC one-shot line: player-owned relation
         //first, NPC-owned relation second, then player mood and NPC mood.
-        int actorRow = victim.HasTrait(31) ? 172 : 171;
-        int victimRow = actor.HasTrait(31) ? 172 : 171;
+        int actorRow = victim.HasTrait(alternateSlapTrait) ? alternateSlapRelationshipRow : ordinarySlapRelationshipRow;
+        int victimRow = actor.HasTrait(alternateSlapTrait) ? alternateSlapRelationshipRow : ordinarySlapRelationshipRow;
+        var victimRelation = _relationships[(slap.Recipient, slap.Initiator)];
         rules.ApplyRelationship(
             victimRow,
-            4,
+            RecipientRelationshipBlock,
             victim,
             actor,
-            _relationships[(slap.Recipient, slap.Initiator)],
+            victimRelation,
             draw);
+        var actorRelation = _relationships[(slap.Initiator, slap.Recipient)];
         rules.ApplyRelationship(
             actorRow,
-            0,
+            InitiatorRelationshipBlock,
             actor,
             victim,
-            _relationships[(slap.Initiator, slap.Recipient)],
+            actorRelation,
             draw);
-        int victimMoodRow = 176;
-        if (victim.HasTrait(31))
+        int victimMoodRow = ordinarySlapMoodRow;
+        if (victim.HasTrait(alternateSlapTrait))
         {
-            victimMoodRow = 177;
+            victimMoodRow = alternateSlapMoodRow;
         }
 
-        int actorMoodRow = 176;
-        if (actor.HasTrait(31))
+        int actorMoodRow = ordinarySlapMoodRow;
+        if (actor.HasTrait(alternateSlapTrait))
         {
-            actorMoodRow = 177;
+            actorMoodRow = alternateSlapMoodRow;
         }
 
         rules.ApplyMood(
             victimMoodRow,
-            9,
+            RecipientMoodBlock,
             victim,
             draw,
             actor);
         rules.ApplyMood(
             actorMoodRow,
-            0,
+            InitiatorMoodBlock,
             actor,
             draw,
             victim);
-        victim.SetOpinion(slap.Initiator, 0x4e, true);
+        victim.SetOpinion(slap.Initiator, publicSlapOpinionOffset, true);
         actor.RefreshContactHistory(slap.Recipient);
         victim.RefreshContactHistory(slap.Initiator);
         victim.RefreshGrievance(slap.Initiator);

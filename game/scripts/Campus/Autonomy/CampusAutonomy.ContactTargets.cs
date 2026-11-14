@@ -17,7 +17,7 @@ internal sealed partial class CampusAutonomy
             routine => routine.Seat != seat &&
             !routine.FollowingPlayer && !routine.ObservingFight && !IsOrdinaryLink(routine) &&
             (routine.Plan.TargetSeat == seat ||
-                routine.Plan.Action is 63 or 64 or 65 && routine.Plan.AboutSeat == seat));
+                routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction && routine.Plan.AboutSeat == seat));
     }
 
     //572A40 takes over the recipient at contact;570E60 then enters talk7.

@@ -9,6 +9,12 @@ uniform bool skip_surface = false;
 uniform float alpha_cutoff = 0.0;
 uniform int caster_region = 0;
 
+const float SHADOW_DEPTH_CAMERA_OFFSET = 0.1;
+const float SHADOW_DEPTH_PROJECTION_SIZE = 40.0;
+const float SHADOW_DEPTH_BIAS = 0.002;
+const float SHADOW_DEPTH_PACK_SCALE = 1024.0;
+const float SHADOW_DEPTH_REGION_SCALE = 0.5;
+
 void fragment() {
 	if (skip_surface || (!two_sided && FRONT_FACING)) {
 		discard;
@@ -20,9 +26,12 @@ void fragment() {
 		}
 	}
 	// AA2 offsets the normalized depth it writes. Split it across two FP16 channels.
-	float depth = clamp((-VERTEX.z - 0.1) / 40.0 + 0.002, 0.0, 1.0);
-	float coarse = floor(depth * 1024.0) / 1024.0;
+	float normalized_depth = (-VERTEX.z - SHADOW_DEPTH_CAMERA_OFFSET) / SHADOW_DEPTH_PROJECTION_SIZE + SHADOW_DEPTH_BIAS;
+	float depth = clamp(normalized_depth, 0.0, 1.0);
+	float packed_depth = depth * SHADOW_DEPTH_PACK_SCALE;
+	float coarse = floor(packed_depth) / SHADOW_DEPTH_PACK_SCALE;
 	// Record which surface actually blocks the light along with its depth.
-	float region = float(caster_region) * 0.5;
-	ALBEDO = vec3(coarse, (depth - coarse) * 1024.0, region);
+	float region = float(caster_region) * SHADOW_DEPTH_REGION_SCALE;
+	float fine = (depth - coarse) * SHADOW_DEPTH_PACK_SCALE;
+	ALBEDO = vec3(coarse, fine, region);
 }

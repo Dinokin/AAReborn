@@ -2,6 +2,37 @@ using Godot;
 
 public partial class CampusScreen
 {
+    private const double CaptionSecondsPerCharacter = 0.045;
+    private const double MinimumCaptionDurationSeconds = 0.8;
+    private const double MaximumCaptionDurationSeconds = 4;
+    private const double IncomingGroupAnswerSeconds = 10;
+    private const float IncomingGroupPromptOpacity = 0.5f;
+    private const int GroupBefriendLineRow = 47;
+    private const int FirstGroupInvitationRow = 39;
+    private const int IncomingGroupPardonTrait = 34;
+    private static readonly Rect2 IncomingGroupYesBounds = new(
+        112,
+        312,
+        192,
+        88);
+    private static readonly Rect2 IncomingGroupNoBounds = new(
+        928,
+        312,
+        280,
+        88);
+    private static readonly Rect2 IncomingGroupPardonBounds = new(
+        544,
+        528,
+        192,
+        72);
+
+    private enum IncomingGroupChoiceArt
+    {
+        Yes = 10,
+        No = 11,
+        Pardon = 12,
+    }
+
     private CampusGroupTask? _incomingGroup;
     private Control? _incomingGroupChoices;
     private double _incomingGroupTime;
@@ -21,12 +52,20 @@ public partial class CampusScreen
         _incomingGroupTime = 0;
         _playerActivity = true;
         StopWalking();
-        StopNpcVoice();
+        if (group.Action != (int)CampusAction.GroupEncounter)
+        {
+            StopNpcVoice();
+        }
         _hud.Hide();
+
+        if (group.Action == (int)CampusAction.GroupEncounter)
+        {
+            return;
+        }
 
         int seat = group.Initiator;
         var member = _details.Roster[seat];
-        int row = group.Action == 61 ? 47 : group.Action - 53 + 39;
+        int row = group.Action == (int)CampusAction.GroupBefriend ? GroupBefriendLineRow : group.Action - (int)CampusAction.GroupStudyTogether + FirstGroupInvitationRow;
         if (CampusConversationLines.GroupLine(
             _details,
             member.Personality,
@@ -34,9 +73,33 @@ public partial class CampusScreen
             group.SubjectSeat) is { } line)
         {
             var voice = line.LoadVoice(member.Personality);
-            _incomingGroupTime = Math.Max(Math.Clamp(line.Caption.Length * 0.045, 0.8, 4), voice?.GetLength() ?? 0);
+            double captionDuration = line.Caption.Length * CaptionSecondsPerCharacter;
+            double readingDuration = Math.Clamp(captionDuration, MinimumCaptionDurationSeconds, MaximumCaptionDurationSeconds);
+            double voiceDuration = voice?.GetLength() ?? 0;
+            _incomingGroupTime = Math.Max(readingDuration, voiceDuration);
             ShowPlayerGroupLine(seat, line.Caption, voice);
         }
+    }
+
+    private void StartPlayerEncounterGroupFall()
+    {
+        _avatar?.PlayGesture(CampusGesture.FightFall);
+        _playerSlapPose = true;
+    }
+
+    private void SpendPlayerEncounterGroupCost()
+    {
+        const int unusedRecipient = -1;
+        const int unusedScore = 0;
+        const int unusedEffect = -1;
+        var outcome = new CampusSocialOutcome(
+            (int)CampusAction.GroupEncounter,
+            _details.PlayerSeat,
+            unusedRecipient,
+            (int)CampusResponse.Accepted,
+            unusedScore,
+            unusedEffect);
+        ApplyConversationCost(outcome);
     }
 
     private bool ProcessIncomingGroup(double delta)
@@ -58,7 +121,7 @@ public partial class CampusScreen
         }
 
         // 5A0720 gives the timeout priority and uses No even when Pardon is available.
-        int? response = _incomingGroupTime <= 0 ? 0 : _incomingGroupResponse;
+        int? response = _incomingGroupTime <= 0 ? (int)CampusResponse.Refused : _incomingGroupResponse;
         if (response is null)
         {
             return true;
@@ -91,7 +154,7 @@ public partial class CampusScreen
 
     private void ShowIncomingGroupChoices()
     {
-        _incomingGroupTime = 10;
+        _incomingGroupTime = IncomingGroupAnswerSeconds;
         var prompt = new ColorRect
         {
             Name = "IncomingGroupChoices",
@@ -99,7 +162,7 @@ public partial class CampusScreen
                 0,
                 0,
                 0,
-                0.5f)
+                IncomingGroupPromptOpacity)
         };
         _incomingGroupChoices = prompt;
         AddChild(prompt);
@@ -111,43 +174,35 @@ public partial class CampusScreen
 
         AddChoice(
             "Yes",
-            1,
-            10,
-            new(
-                112,
-                312,
-                192,
-                88));
+            (int)CampusResponse.Accepted,
+            IncomingGroupChoiceArt.Yes,
+            IncomingGroupYesBounds);
         AddChoice(
             "No",
-            0,
-            11,
-            new(
-                928,
-                312,
-                280,
-                88));
-        if (ClassSaves.Instance.Social.HasTrait(_details.PlayerSeat, 34))
+            (int)CampusResponse.Refused,
+            IncomingGroupChoiceArt.No,
+            IncomingGroupNoBounds);
+        if (ClassSaves.Instance.Social.HasTrait(_details.PlayerSeat, IncomingGroupPardonTrait))
         {
             AddChoice(
                 "Pardon",
-                2,
-                12,
-                new(
-                    544,
-                    528,
-                    192,
-                    72));
+                (int)CampusResponse.Pardon,
+                IncomingGroupChoiceArt.Pardon,
+                IncomingGroupPardonBounds);
         }
 
         void AddChoice(
             string label,
             int answer,
-            int art,
+            IncomingGroupChoiceArt art,
             Rect2 bounds)
         {
-            var normal = Assets.Instance.Texture($"sp_05_{art:00}_00.tga");
-            var highlight = Assets.Instance.Texture($"sp_05_{art:00}_01.tga");
+            global::Assets receiverInstance = Assets.Instance;
+            string computedName = $"sp_05_{(int)art:00}_00.tga";
+            var normal = receiverInstance.Texture(computedName);
+            global::Assets receiverInstance2 = Assets.Instance;
+            string computedName2 = $"sp_05_{(int)art:00}_01.tga";
+            var highlight = receiverInstance2.Texture(computedName2);
             var button = new TextureButton
             {
                 Name = label,

@@ -2,6 +2,11 @@ using Godot;
 
 public partial class Title
 {
+    private const uint EncounterMusicFadeMilliseconds = 300;
+    private const int MillisecondsPerSecond = 1000;
+    private const int MusicIdOffset = 3;
+    private const int MusicIdWidth = 2;
+    private const int MinimumMusicNameLength = 5;
     private readonly NativeMusicTransition _musicTransition = new();
     private AudioStream? _queuedMusic;
     private float _musicGain = 1;
@@ -9,10 +14,13 @@ public partial class Title
 
     private void PlayMusic(string name)
     {
-        _musicTransition.Adopt(MusicId(name));
+        global::NativeMusicTransition receiverMusicTransition = _musicTransition;
+        int computedTrack = MusicId(name);
+        receiverMusicTransition.Adopt(computedTrack);
         _queuedMusic = null;
         ApplyMusicGain(1);
-        PlayMusicTrack(Assets.Instance.Music(name));
+        global::Godot.AudioStream? computedTrack2 = Assets.Instance.Music(name);
+        PlayMusicTrack(computedTrack2);
     }
 
     private void PlayMusicTrack(AudioStream? track)
@@ -30,7 +38,8 @@ public partial class Title
         else if (track is AudioStreamWav wav)
         {
             wav.LoopMode = AudioStreamWav.LoopModeEnum.Forward;
-            wav.LoopEnd = (int)Math.Round(wav.GetLength() * wav.MixRate);
+            double sampleCount = wav.GetLength() * wav.MixRate;
+            wav.LoopEnd = (int)Math.Round(sampleCount);
         }
         _music.Stream = track;
         _music.Play();
@@ -47,7 +56,7 @@ public partial class Title
 
     private void RequestCampusMusic(CampusMusicRequest request)
     {
-        if (_campus is { Visible: true } campus && campus.CanProcess())
+        if (_campus is { } campus && (campus.Visible || campus.HasActiveEncounter) && campus.CanProcess())
         {
             RequestMusic(request.TrackId, request.FadeMilliseconds);
         }
@@ -55,12 +64,20 @@ public partial class Title
 
     private void FadeEncounterMusic(string name)
     {
-        RequestMusic(MusicId(name), 300);
+        int computedTrackId = MusicId(name);
+        RequestMusic(computedTrackId, EncounterMusicFadeMilliseconds);
     }
 
     private void RequestMusic(int trackId, uint fadeMilliseconds)
     {
-        if (trackId < 0 || Assets.Instance.Music($"Bgm{trackId:00}.ogg") is not { } track)
+        if (trackId < 0)
+        {
+            return;
+        }
+
+        string fileName = $"Bgm{trackId:00}.ogg";
+        AudioStream? track = Assets.Instance.Music(fileName);
+        if (track is null)
         {
             return;
         }
@@ -86,7 +103,7 @@ public partial class Title
             return;
         }
 
-        double milliseconds = delta * 1000 + _musicMillisecondFraction;
+        double milliseconds = delta * MillisecondsPerSecond + _musicMillisecondFraction;
         uint elapsed = (uint)Math.Min(milliseconds, uint.MaxValue);
         _musicMillisecondFraction = milliseconds - elapsed;
         if (!_musicTransition.IsActive)
@@ -111,7 +128,13 @@ public partial class Title
 
     private static int MusicId(string name)
     {
-        return name.StartsWith("Bgm", StringComparison.OrdinalIgnoreCase) &&
-        name.Length >= 5 && int.TryParse(name.AsSpan(3, 2), out int id) ? id : -1;
+        if (!name.StartsWith("Bgm", StringComparison.OrdinalIgnoreCase) || name.Length < MinimumMusicNameLength)
+        {
+            return -1;
+        }
+
+        var digits = name.AsSpan(MusicIdOffset, MusicIdWidth);
+
+        return int.TryParse(digits, out int id) ? id : -1;
     }
 }

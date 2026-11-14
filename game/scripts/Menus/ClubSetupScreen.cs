@@ -3,6 +3,20 @@ using Godot;
 public partial class ClubSetupScreen : ClassMenuScreen
 {
     private const string InputThemePath = "res://game/themes/class_input_theme.tres";
+    private const int FirstClubRowY = 240;
+    private const int ClubRowHeight = 32;
+    private const int ClubIconX = 392;
+    private const int ClubIconSize = 32;
+    private const int ClubNameX = 424;
+    private const int ClubNameWidth = 256;
+    private const int MaximumClubNameCharacters = 9;
+    private const int CategoryColumns = 2;
+    private const int FirstCategoryX = 688;
+    private const int FirstCategoryY = 248;
+    private const int CategoryColumnSpacing = 96;
+    private const int CategoryRowSpacing = 48;
+    private const int CategoryButtonWidth = 96;
+    private const int CategoryButtonHeight = 40;
 
     private static readonly string[] DefaultNames =
         ["Track", "Swimming", "Baseball", "Volley", "Dojo", "Fine arts", "Culture", "Other"];
@@ -37,7 +51,10 @@ public partial class ClubSetupScreen : ClassMenuScreen
         var hoverArt = Texture("sp_11_00_02.bmp");
         for (var index = 0; index < CategoryNames.Length; index++)
         {
-            _iconArt.Add(Texture($"sp_11_01_{index:00}.tga"));
+            global::System.Collections.Generic.List<global::Godot.Texture2D?> receiverIconArt = _iconArt;
+            string computedFile5 = $"sp_11_01_{index:00}.tga";
+            global::Godot.Texture2D? computedItem = Texture(computedFile5);
+            receiverIconArt.Add(computedItem);
             BuildRow(index, inputTheme);
             BuildTypeButton(index, hoverArt);
         }
@@ -48,11 +65,11 @@ public partial class ClubSetupScreen : ClassMenuScreen
 
     private void BuildRow(int index, Theme inputTheme)
     {
-        var y = 240 + index * 32;
+        var y = FirstClubRowY + index * ClubRowHeight;
         var icon = new TextureRect
         {
-            Position = new Vector2(392, y),
-            Size = new Vector2(32, 32),
+            Position = new Vector2(ClubIconX, y),
+            Size = new Vector2(ClubIconSize, ClubIconSize),
             Texture = _iconArt[index],
             MouseFilter = MouseFilterEnum.Ignore,
         };
@@ -63,12 +80,12 @@ public partial class ClubSetupScreen : ClassMenuScreen
         var field = new LineEdit
         {
             Name = $"Club{index + 1}",
-            Position = new Vector2(424, y),
-            Size = new Vector2(256, 32),
+            Position = new Vector2(ClubNameX, y),
+            Size = new Vector2(ClubNameWidth, ClubRowHeight),
             Theme = inputTheme,
             ThemeTypeVariation = "ClubName",
             Text = DefaultNames[index],
-            MaxLength = 9,
+            MaxLength = MaximumClubNameCharacters,
             AccessibilityName = $"Club {index + 1} name",
             MouseDefaultCursorShape = CursorShape.Arrow,
         };
@@ -89,10 +106,12 @@ public partial class ClubSetupScreen : ClassMenuScreen
 
     private void BuildTypeButton(int index, Texture2D? hoverArt)
     {
+        int x = FirstCategoryX + index % CategoryColumns * CategoryColumnSpacing;
+        int y = FirstCategoryY + index / CategoryColumns * CategoryRowSpacing;
         var button = new TextureButton
         {
-            Position = new Vector2(688 + index % 2 * 96, 248 + index / 2 * 48),
-            Size = new Vector2(96, 40),
+            Position = new Vector2(x, y),
+            Size = new Vector2(CategoryButtonWidth, CategoryButtonHeight),
             AccessibilityName = CategoryNames[index],
         };
         GetNode<Control>("Categories").AddChild(button);
@@ -122,7 +141,10 @@ public partial class ClubSetupScreen : ClassMenuScreen
     private void SelectRow(int index)
     {
         _selectedRow = index;
-        _rowSelection.Position = new Vector2(_rowSelection.Position.X, 240 + index * 32);
+        var rowSelection = _rowSelection;
+        float x = _rowSelection.Position.X;
+        int y = FirstClubRowY + index * ClubRowHeight;
+        rowSelection.Position = new Vector2(x, y);
         _typeSelection.Position = _typeButtons[_categories[index]].Position;
     }
 
@@ -142,6 +164,11 @@ public partial class ClubSetupScreen : ClassMenuScreen
     public IReadOnlyList<Club> ClubDetails()
     {
         return _names.Select(
-            (field, index) => new Club(field.Text.StripEdges(), _categories[index])).ToArray();
+            (field, index) =>
+            {
+                string computedName22 = field.Text.StripEdges();
+
+                return new Club(computedName22, _categories[index]);
+            }).ToArray();
     }
 }

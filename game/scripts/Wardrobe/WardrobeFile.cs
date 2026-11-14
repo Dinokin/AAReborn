@@ -7,6 +7,25 @@ internal static class WardrobeFile
     internal const int SlotCount = (int)WardrobeSlot.Club + 1;
     internal const int RecordSize = 91;
     internal const int Size = SlotCount * RecordSize;
+    private const int LengthOffset = 4;
+    private const int SocksOffset = 5;
+    private const int IndoorShoesOffset = 6;
+    private const int OutdoorShoesOffset = 7;
+    private const int PaletteOffset = 8;
+    private const int PaletteSize = 40;
+    private const int PatternOffset = 0x30;
+    private const int OnePieceOffset = 0x48;
+    private const int UnderwearOffset = 0x49;
+    private const int SkirtOffset = 0x4a;
+    private const int ShadowAdjustmentOffset = 0x4b;
+    private const int SkirtFlagExemptStyle = 3;
+    private const int BaseStyleMinimumColumns = 17;
+    private const int RegisteredStyleMinimumColumns = 21;
+    private const int BaseEditablePartsColumn = 5;
+    private const int RegisteredEditablePartsColumn = 9;
+    private const int EditablePartCount = 10;
+    private const byte DefaultSocksSelection = 1;
+    private const byte AlternateSocksSelection = 5;
 
     internal static ReadOnlySpan<byte> Read(RosterMember member)
     {
@@ -17,7 +36,9 @@ internal static class WardrobeFile
 
         var card = member.NativeCard ?? throw new InvalidDataException("Character card data is missing.");
 
-        return card.AsSpan(RosterCard.PreviewLength(card) + Offset, Size);
+        int offset = RosterCard.PreviewLength(card) + Offset;
+
+        return card.AsSpan(offset, Size);
     }
 
     internal static int StyleId(ReadOnlySpan<byte> wardrobe, int useCase)
@@ -32,35 +53,37 @@ internal static class WardrobeFile
     {
         // The native style picker keeps the color palette and resets garment-specific selections.
         BinaryPrimitives.WriteInt32LittleEndian(record, style.Id);
-        record[4] = 0;
-        record[5] = style.Socks;
-        record[6] = style.IndoorShoes;
-        record[7] = style.OutdoorShoes;
-        record[0x48] = style.OnePiece ? (byte)1 : (byte)0;
-        record[0x49] = style.Underwear ? (byte)1 : (byte)0;
-        record[0x4a] = style.Skirt && style.Id != 3 ? (byte)1 : (byte)0;
+        record[LengthOffset] = 0;
+        record[SocksOffset] = style.Socks;
+        record[IndoorShoesOffset] = style.IndoorShoes;
+        record[OutdoorShoesOffset] = style.OutdoorShoes;
+        record[OnePieceOffset] = style.OnePiece ? (byte)1 : (byte)0;
+        record[UnderwearOffset] = style.Underwear ? (byte)1 : (byte)0;
+        record[SkirtOffset] = style.Skirt && style.Id != SkirtFlagExemptStyle ? (byte)1 : (byte)0;
         ClearPatterns(record);
     }
 
     internal static byte[]? DefaultPalette(bool male, int style)
     {
-        var name = FormattableString.Invariant($"{(male ? 'S' : 'A')}00_{style:D2}_00_00.color");
+        global::System.FormattableString computedFormattable = $"{(male ? 'S' : 'A')}00_{style:D2}_00_00.color";
+        var name = FormattableString.Invariant(computedFormattable);
         var assets = Assets.Instance;
 
         return (assets.ReadMember("jg2p01_00_00", name) ?? assets.ReadRegisteredMember("jg2p01_", name))
-            is { Length: 40 } palette ? palette : null;
+            is { Length: PaletteSize } palette ? palette : null;
     }
 
     internal static void ResetPalette(Span<byte> record, byte[] palette)
     {
-        palette.CopyTo(record[8..]);
+        var target = record[PaletteOffset..];
+        palette.CopyTo(target);
         ClearPatterns(record);
     }
 
     private static void ClearPatterns(Span<byte> record)
     {
-        record[0x30..0x48].Clear();
-        record[0x4b..].Clear();
+        record[PatternOffset..OnePieceOffset].Clear();
+        record[ShadowAdjustmentOffset..].Clear();
     }
 
     internal sealed record Style(
@@ -80,49 +103,74 @@ internal static class WardrobeFile
         bool male = member.Gender == 0;
         var styles = new Dictionary<int, Style>();
         var assets = Assets.Instance;
-        string baseTable = FormattableString.Invariant($"jg2p_00_{member.Gender:D2}_02_00.lst");
-        foreach (var row in Rows(assets.ReadMember("jg2p00_00_00", baseTable)))
+        global::System.FormattableString computedFormattable2 = $"jg2p_00_{member.Gender:D2}_02_00.lst";
+        string baseTable = FormattableString.Invariant(computedFormattable2);
+        byte[]? baseBytes = assets.ReadMember("jg2p00_00_00", baseTable);
+        foreach (var row in Rows(baseBytes))
         {
-            if (row.Length < 17 || !int.TryParse(row[1], out int id) || id < 0)
+            if (row.Length < BaseStyleMinimumColumns || !int.TryParse(row[1], out int id) || id < 0)
             {
                 continue;
             }
 
-            styles.TryAdd(id, new Style(
+            global::System.Collections.Generic.Dictionary<int, global::WardrobeFile.Style> receiverStyles = styles;
+            int computedKey = id;
+            bool onePiece = row[2] != "0";
+            bool skirt = row[3] != "0";
+            bool underwear = row[11] != "0";
+            byte socks = Socks(row[4]);
+            byte indoorShoes = Selection(row[15]);
+            byte outdoorShoes = Selection(row[16]);
+            int editableParts = Parts(row, BaseEditablePartsColumn);
+            bool selectableSocks = row[4] == "1";
+            global::WardrobeFile.Style computedValue = new Style(
                 id,
                 "jg2p06_00_00",
-                row[2] != "0",
-                row[3] != "0",
-                row[11] != "0",
-                Socks(row[4]),
-                Selection(row[15]),
-                Selection(row[16]),
-                Parts(row, 5),
-                row[4] == "1"));
+                onePiece,
+                skirt,
+                underwear,
+                socks,
+                indoorShoes,
+                outdoorShoes,
+                editableParts,
+                selectableSocks);
+            receiverStyles.TryAdd(computedKey, computedValue);
         }
 
         const string registry = "jg2p_00_00_00_00.lst";
         foreach (var pack in assets.MemberPacks("jg2p01_", registry))
         {
-            foreach (var row in Rows(assets.ReadMember(pack, registry)))
+            byte[]? registeredBytes = assets.ReadMember(pack, registry);
+            foreach (var row in Rows(registeredBytes))
             {
-                if (row.Length < 21 || row[2] != (male ? "3" : "4") ||
+                if (row.Length < RegisteredStyleMinimumColumns || row[2] != (male ? "3" : "4") ||
                     !int.TryParse(row[1], out int id) || id < 0)
                 {
                     continue;
                 }
 
-                styles.TryAdd(id, new Style(
+                global::System.Collections.Generic.Dictionary<int, global::WardrobeFile.Style> receiverStyles2 = styles;
+                int computedKey2 = id;
+                bool onePiece = row[6] != "0";
+                bool skirt = row[7] != "0";
+                bool underwear = row[15] != "0";
+                byte socks = Socks(row[8]);
+                byte indoorShoes = Selection(row[19]);
+                byte outdoorShoes = Selection(row[20]);
+                int editableParts = Parts(row, RegisteredEditablePartsColumn);
+                bool selectableSocks = row[8] == "1";
+                global::WardrobeFile.Style computedValue2 = new Style(
                     id,
                     pack,
-                    row[6] != "0",
-                    row[7] != "0",
-                    row[15] != "0",
-                    Socks(row[8]),
-                    Selection(row[19]),
-                    Selection(row[20]),
-                    Parts(row, 9),
-                    row[8] == "1"));
+                    onePiece,
+                    skirt,
+                    underwear,
+                    socks,
+                    indoorShoes,
+                    outdoorShoes,
+                    editableParts,
+                    selectableSocks);
+                receiverStyles2.TryAdd(computedKey2, computedValue2);
             }
         }
 
@@ -131,7 +179,7 @@ internal static class WardrobeFile
 
     private static byte Socks(string value)
     {
-        return value == "2" ? (byte)5 : (byte)1;
+        return value == "2" ? AlternateSocksSelection : DefaultSocksSelection;
     }
 
     private static byte Selection(string value)
@@ -142,7 +190,7 @@ internal static class WardrobeFile
     private static int Parts(string[] row, int start)
     {
         int mask = 0;
-        for (int part = 0; part < 10; part++)
+        for (int part = 0; part < EditablePartCount; part++)
         {
             if (row[start + part] != "0")
             {

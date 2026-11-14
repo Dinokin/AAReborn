@@ -3,6 +3,16 @@ using Godot;
 
 internal static class CharacterPose
 {
+    private const int MaximumBoneNameBytes = 1024;
+    private const int TrackCountFieldsBytes = 2 * sizeof(int);
+    private const int AnimationHeaderBytes = 10;
+    private const int MinimumAnimationBytes = AnimationHeaderBytes + sizeof(int);
+    private const int ClipStartOffset = 72;
+    private const int ClipUseEndOffset = 0x57;
+    private const int MaximumTrackCount = 8192;
+    private const int KeyReservedBytes = 8;
+
+    internal readonly record struct TrackHeader(string Name, int KeyCount, int Mode);
     internal const int ClipSize = 108;
     internal const int ClipCount = 1024;
     internal const int KeySize = 52;
@@ -22,11 +32,11 @@ internal static class CharacterPose
 
         using var stream = new MemoryStream(bytes, writable: false);
         using var reader = new BinaryReader(stream);
-        int clipOffset = 10 + clip * ClipSize;
-        stream.Position = clipOffset + 72;
+        int clipOffset = AnimationHeaderBytes + clip * ClipSize;
+        stream.Position = clipOffset + ClipStartOffset;
         float start = reader.ReadSingle();
         float endFrame = reader.ReadSingle();
-        if (bytes[clipOffset + 0x57] == 1)
+        if (bytes[clipOffset + ClipUseEndOffset] == 1)
         {
             start = endFrame;
         }
@@ -36,9 +46,9 @@ internal static class CharacterPose
             return null;
         }
 
-        stream.Position = 10 + ClipCount * ClipSize;
+        stream.Position = AnimationHeaderBytes + ClipCount * ClipSize;
         int tracks = reader.ReadInt32();
-        if (tracks is < 0 or > 8192)
+        if (tracks is < 0 or > MaximumTrackCount)
         {
             throw new InvalidDataException("Invalid character pose track count.");
         }
@@ -53,20 +63,27 @@ internal static class CharacterPose
             for (int key = 0; key < keys; key++)
             {
                 int index = reader.ReadInt32();
+                float computedX = reader.ReadSingle();
+                float computedY = reader.ReadSingle();
+                float computedZ = reader.ReadSingle();
+                float computedW = reader.ReadSingle();
                 var rotation = new Quaternion(
-                    reader.ReadSingle(),
-                    reader.ReadSingle(),
-                    reader.ReadSingle(),
-                    reader.ReadSingle());
-                stream.Position += 8;
+                    computedX,
+                    computedY,
+                    computedZ,
+                    computedW);
+                stream.Position += KeyReservedBytes;
                 var position = ReadVector(reader);
                 var scale = ReadVector(reader);
-                var transform = new Transform3D(new Basis(rotation.Normalized()) * Basis.FromScale(scale), position);
+                var normalizedRotation = rotation.Normalized();
+                global::Godot.Basis computedBasis = new Basis(normalizedRotation) * Basis.FromScale(scale);
+                var transform = new Transform3D(computedBasis, position);
                 if (index >= start)
                 {
                     if (previousIndex >= 0 && index > previousIndex)
                     {
-                        transform = previous.InterpolateWith(transform, (start - previousIndex) / (index - previousIndex));
+                        float progress = (start - previousIndex) / (index - previousIndex);
+                        transform = previous.InterpolateWith(transform, progress);
                     }
 
                     result[name] = transform;
@@ -88,15 +105,15 @@ internal static class CharacterPose
 
     internal static bool IsAnimationOnly(byte[] bytes)
     {
-        return bytes.Length >= 14 + ClipCount * ClipSize &&
+        return bytes.Length >= MinimumAnimationBytes + ClipCount * ClipSize &&
         bytes.AsSpan().StartsWith("\x03\0\0\0\0\0\0\0\0\x01"u8);
     }
 
-    internal static (string Name, int KeyCount, int Mode) ReadTrackHeader(BinaryReader reader)
+    internal static TrackHeader ReadTrackHeader(BinaryReader reader)
     {
         var stream = reader.BaseStream;
         int nameLength = reader.ReadInt32();
-        if (nameLength is < 0 or > 1024 || nameLength > stream.Length - stream.Position - 8)
+        if (nameLength is < 0 or > MaximumBoneNameBytes || nameLength > stream.Length - stream.Position - TrackCountFieldsBytes)
         {
             throw new InvalidDataException("Invalid character pose bone name.");
         }
@@ -104,7 +121,7 @@ internal static class CharacterPose
         var nameBytes = reader.ReadBytes(nameLength);
         for (int i = 0; i < nameBytes.Length; i++)
         {
-            nameBytes[i] ^= 0xff;
+            nameBytes[i] ^= byte.MaxValue;
         }
 
         string name = Encoding.ASCII.GetString(nameBytes).TrimEnd('\0');
@@ -115,11 +132,15 @@ internal static class CharacterPose
             throw new InvalidDataException("Invalid character pose key count.");
         }
 
-        return (name, keys, mode);
+        return new TrackHeader(name, keys, mode);
     }
 
     internal static Vector3 ReadVector(BinaryReader reader)
     {
-        return new(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+        float computedX2 = reader.ReadSingle();
+        float computedY2 = reader.ReadSingle();
+        float computedZ2 = reader.ReadSingle();
+
+        return new(computedX2, computedY2, computedZ2);
     }
 }

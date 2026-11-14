@@ -15,7 +15,7 @@ internal sealed partial class CampusAutonomy
         int selected,
         int other)
     {
-        if (action is not (64 or 65) || IsManualPlayer(observer) ||
+        if (action is not ((int)CampusAction.ConversationIntervention or (int)CampusAction.FightIntervention) || IsManualPlayer(observer) ||
             !(IsManualPlayer(selected) || IsManualPlayer(other)) || ManualInterventionPrompt is null ||
             !_social.CanBeginManualIntervention(
                 action,
@@ -29,9 +29,9 @@ internal sealed partial class CampusAutonomy
         var first = ReadAiActivity(selected);
         var second = ReadAiActivity(other);
 
-        return first.State == 7 && second.State == 7 && first.PartnerSeat == other && second.PartnerSeat == selected &&
+        return first.State == (int)CampusAiState.Executing && second.State == (int)CampusAiState.Executing && first.PartnerSeat == other && second.PartnerSeat == selected &&
             first.Action == second.Action && !first.Flag14 && !second.Flag14 && !first.Flag16 && !second.Flag16 &&
-            (action != 65 || first.Action == 34);
+            (action != (int)CampusAction.FightIntervention || first.Action == (int)CampusAction.Fight);
     }
 
     private bool BeginManualInterventionPrompt(Routine routine, int selected, int other)
@@ -124,19 +124,19 @@ internal sealed partial class CampusAutonomy
     {
         _manualAiActivities.Clear();
         _manualAiActivities[task.Observer] = new(
-            State: 7,
+            State: (int)CampusAiState.Executing,
             Action: task.Action,
             PartnerSeat: task.Selected,
             ControllerTargetSeat: task.Selected,
             CanBeContacted: false);
         _manualAiActivities[task.Selected] = new(
-            State: 7,
+            State: (int)CampusAiState.Executing,
             Action: task.Action,
             PartnerSeat: task.Observer,
             ControllerTargetSeat: task.Observer,
             CanBeContacted: false);
         _manualAiActivities[task.Other] = new(
-            State: 7,
+            State: (int)CampusAiState.Executing,
             Action: task.Action,
             PartnerSeat: task.Selected,
             ControllerTargetSeat: task.Selected,

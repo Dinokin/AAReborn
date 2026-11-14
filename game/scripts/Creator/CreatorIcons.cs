@@ -2,6 +2,8 @@ using Godot;
 
 internal static class CreatorIcons
 {
+    private const float KnobSvgScale = .75f;
+    private const float IconSvgScale = 2;
     private static readonly Dictionary<string, Texture2D> Cache = [];
 
     internal static Texture2D Get(string name)
@@ -31,7 +33,10 @@ internal static class CreatorIcons
             _ => "<circle cx='12' cy='12' r='8'/>"
         };
         using var image = new Image();
-        image.LoadSvgFromString($"<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><g fill='none' stroke='#edf0f5' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'>{paths}</g></svg>", name == "knob" ? .75f : 2);
+        global::Godot.Image receiverImage = image;
+        string computedSvgStr = $"<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><g fill='none' stroke='#edf0f5' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'>{paths}</g></svg>";
+        float computedScale = name == "knob" ? KnobSvgScale : IconSvgScale;
+        receiverImage.LoadSvgFromString(computedSvgStr, computedScale);
 
         return Cache[name] = ImageTexture.CreateFromImage(image);
     }

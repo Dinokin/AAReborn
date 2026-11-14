@@ -40,15 +40,26 @@ public partial class CreatorScreen
             {
                 _history.EndGesture();
                 if (_continuousControls.Any(
-                    c => IsInstanceValid(c) && c.IsVisibleInTree() &&
-                    c.GetGlobalRect().HasPoint(c.GetGlobalMousePosition())))
+                    c =>
+                    {
+                        if (!IsInstanceValid(c) || !c.IsVisibleInTree())
+                        {
+                            return false;
+                        }
+
+                        var bounds = c.GetGlobalRect();
+                        var mousePosition = c.GetGlobalMousePosition();
+
+                        return bounds.HasPoint(mousePosition);
+                    }))
                 {
                     _history.BeginGesture();
                 }
             }
             else
             {
-                Callable.From(EndContinuousEdit).CallDeferred();
+                Callable.From(
+                    EndContinuousEdit).CallDeferred();
             }
         }
         if (input is not InputEventKey key)
@@ -56,26 +67,9 @@ public partial class CreatorScreen
             return;
         }
 
-        if (key.Pressed && !key.Echo && (key.CtrlPressed || key.MetaPressed))
+        if (key.Pressed && !key.Echo && (key.CtrlPressed || key.MetaPressed) && ApplyHistoryShortcut(key))
         {
-            if (key.Keycode == Key.Z)
-            {
-                if (key.ShiftPressed)
-                {
-                    Redo();
-                }
-                else
-                {
-                    Undo();
-                }
-
-                GetViewport().SetInputAsHandled();
-            }
-            else if (key.Keycode == Key.Y)
-            {
-                Redo();
-                GetViewport().SetInputAsHandled();
-            }
+            GetViewport().SetInputAsHandled();
         }
         // Holding an arrow on a slider/spinner is one continuous edit too.
         if (key.Keycode is Key.Left or Key.Right or Key.Up or Key.Down or Key.Pageup or Key.Pagedown or Key.Home or Key.End)
@@ -90,9 +84,39 @@ public partial class CreatorScreen
                 }
                 else
                 {
-                    Callable.From(EndContinuousEdit).CallDeferred();
+                    Callable.From(
+                        EndContinuousEdit).CallDeferred();
                 }
             }
+        }
+    }
+
+    private bool ApplyHistoryShortcut(InputEventKey key)
+    {
+        switch (key.Keycode)
+        {
+            case Key.Z:
+                ApplyUndoShortcut(key.ShiftPressed);
+
+                return true;
+            case Key.Y:
+                Redo();
+
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void ApplyUndoShortcut(bool redo)
+    {
+        if (redo)
+        {
+            Redo();
+        }
+        else
+        {
+            Undo();
         }
     }
 }

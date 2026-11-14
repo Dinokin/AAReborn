@@ -1,14 +1,61 @@
 using System.Numerics;
 
+internal enum EncounterClimaxMode
+{
+    None = 0,
+    Internal = 1,
+    Outside = 2,
+}
+
 internal sealed class CampusEncounterSession
 {
+    private enum EncounterPart
+    {
+        Vaginal = 1,
+        Anal = 2,
+        Oral = 8,
+        Penile = 128,
+    }
+
+    private const int CompatibilityBandZeroMaximum = 99;
+    private const int CompatibilityBandOneMaximum = 199;
+    private const int CompatibilityBandTwoMaximum = 399;
+    private const int CompatibilityBandThreeMaximum = 699;
+    private const int SharedPreferenceRequiredCount = 2;
+    private const int DistinctPreferenceBonusCount = 3;
+    private const int RepeatedPreferenceCompatibilityBonus = 399;
+    private const int MultiplePreferenceCompatibilityBonus = 199;
+    private const int BothPreferenceCompatibilityBonus = 99;
+    private const int OnePreferenceCompatibilityBonus = 50;
+    private const int AnyStyleCompatibilityBonus = 25;
+    private const int SecondStyleIndex = 2;
+    private const int PrimaryPartsColumn = 3;
+    private const int SecondaryPartsColumn = 4;
+    private const int ClimaxRoleColumn = 2;
+    private const int ClimaxModeColumn = 22;
+    private const int KissingPreferenceMask = 1 << (int)CreatorPreference.Kissing;
+    private const int SwallowingPreferenceMask = 1 << (int)CreatorPreference.Swallowing;
+    private const int CreampiesPreferenceMask = 1 << (int)CreatorPreference.Creampies;
+    private const int BukkakePreferenceMask = 1 << (int)CreatorPreference.Bukkake;
+    private const int UnprotectedPreferenceMask = (1 << (int)CreatorPreference.NoCondom) | CreampiesPreferenceMask;
+    private const int MinimumSimulationCost = 30;
+    internal const int ReversedOriginalOrderFlag = 0x80000;
+    private const int MaximumCompatibility = 999;
+    private const int MaximumInitialEnergy = 999;
+    private const float MaximumPreferenceWeight = 4f;
+    private const float SimulationRankBonusRate = 0.05f;
+    private const float MaximumSimulationDraw = 32767f;
+    private const int PreferenceCount = 10;
+    private const int FirstPreferenceField = 12;
     private static readonly int[] SimulationGroups = [0, 0, 0, 1, 1, 2, 2, 2, 2];
     private readonly int _compatibility;
+    private readonly int _reversedCompatibility;
     private bool _protectionCounted;
     private int _styleCount;
     private int _matchedPreferences;
     private bool _finalized;
     private int? _pendingClimax;
+    private int _simulationEnergy;
 
     internal CampusEncounterSession(
         CampusEncounterRequest request,
@@ -21,9 +68,15 @@ internal sealed class CampusEncounterSession
         Request = request;
         Initiator = new(initiator);
         Recipient = new(recipient);
-        _compatibility = initiator.CompatibilityWith(recipient.Seat);
-        PairMode = initiator.Gender != recipient.Gender ? 0 : initiator.Gender == 1 ? 1 : 2;
-        InitialEnergy = Math.Clamp((initiator.Values[0] + initiator.Values[1]) / 2, 0, 999);
+        InitiatorIsFirst = InitiatorComesFirst(initiator, recipient);
+        var first = InitiatorIsFirst ? initiator : recipient;
+        var second = InitiatorIsFirst ? recipient : initiator;
+        _compatibility = first.CompatibilityWith(second.Seat);
+        _reversedCompatibility = second.CompatibilityWith(first.Seat);
+        PairMode = initiator.Gender != recipient.Gender ? (int)EncounterPairMode.Mixed : initiator.Gender == 1 ? (int)EncounterPairMode.Female : (int)EncounterPairMode.Male;
+        int averageEnergy = (first.Values[0] + first.Values[1]) / 2;
+        InitialEnergy = Math.Clamp(averageEnergy, 0, MaximumInitialEnergy);
+        _simulationEnergy = InitialEnergy;
         Condom = protection;
         CycleRisk = cycleRisk;
         RouteFlags = routeFlags;
@@ -41,18 +94,44 @@ internal sealed class CampusEncounterSession
     {
         get;
     }
+    internal bool InitiatorIsFirst
+    {
+        get;
+    }
+
+    // 4408A0 keeps the PC first; 440640 orders an NPC mixed pair male first.
+    internal static bool InitiatorComesFirst(CampusSocialState.Actor initiator, CampusSocialState.Actor recipient)
+    {
+        if (CampusSocialRules.AdditionalFlag("pc_auto_mode"))
+        {
+            return initiator.Gender == 0 || recipient.Gender == 1;
+        }
+
+        return initiator.IsPlayer || !recipient.IsPlayer && (initiator.Gender == 0 || recipient.Gender == 1);
+    }
+
     internal int CompatibilityBand
     {
         get
         {
-            return _compatibility switch
+            int compatibility = UsesReversedCompatibilityOrder ? _reversedCompatibility : _compatibility;
+
+            return compatibility switch
             {
-                <= 99 => 0,
-                <= 199 => 1,
-                <= 399 => 2,
-                <= 699 => 3,
+                <= CompatibilityBandZeroMaximum => 0,
+                <= CompatibilityBandOneMaximum => 1,
+                <= CompatibilityBandTwoMaximum => 2,
+                <= CompatibilityBandThreeMaximum => 3,
                 _ => 4
             };
+        }
+    }
+
+    internal bool UsesReversedCompatibilityOrder
+    {
+        get
+        {
+            return !Simulated && (RouteFlags & ReversedOriginalOrderFlag) != 0;
         }
     }
 
@@ -101,15 +180,36 @@ internal sealed class CampusEncounterSession
     {
         get
         {
-            return _matchedPreferences >= 2 ? 399 :
-        _matchedPreferences == 1 || BitOperations.PopCount((uint)Initiator.MatchedPreferences) >= 3 ||
-        BitOperations.PopCount((uint)Recipient.MatchedPreferences) >= 3 ? 199 :
-        (Initiator.MatchedPreferences != 0, Recipient.MatchedPreferences != 0) switch
-        {
-            (true, true) => 99,
-            (true, false) or (false, true) => 50,
-            _ => _styleCount > 0 ? 25 : 0,
-        };
+            if (_matchedPreferences >= SharedPreferenceRequiredCount)
+            {
+                return RepeatedPreferenceCompatibilityBonus;
+            }
+
+            if (_matchedPreferences == 1)
+            {
+                return MultiplePreferenceCompatibilityBonus;
+            }
+
+            uint initiatorPreferences = (uint)Initiator.MatchedPreferences;
+            int initiatorPreferenceCount = BitOperations.PopCount(initiatorPreferences);
+            if (initiatorPreferenceCount >= DistinctPreferenceBonusCount)
+            {
+                return MultiplePreferenceCompatibilityBonus;
+            }
+
+            uint recipientPreferences = (uint)Recipient.MatchedPreferences;
+            int recipientPreferenceCount = BitOperations.PopCount(recipientPreferences);
+            if (recipientPreferenceCount >= DistinctPreferenceBonusCount)
+            {
+                return MultiplePreferenceCompatibilityBonus;
+            }
+
+            return (Initiator.MatchedPreferences != 0, Recipient.MatchedPreferences != 0) switch
+            {
+                (true, true) => BothPreferenceCompatibilityBonus,
+                (true, false) or (false, true) => OnePreferenceCompatibilityBonus,
+                _ => _styleCount > 0 ? AnyStyleCompatibilityBonus : 0,
+            };
         }
     }
 
@@ -125,10 +225,17 @@ internal sealed class CampusEncounterSession
         return true;
     }
 
+    internal void RecordPublicReaction(bool stopped, bool first)
+    {
+        var participant = first == InitiatorIsFirst ? Initiator : Recipient;
+        participant.StoppedInPublic = stopped;
+        participant.ContinuedInPublic = !stopped;
+    }
+
     internal void RecordStyle(
         EncounterStyle style,
         bool initiatorIsPrimary,
-        int climaxMode = 0,
+        int climaxMode = (int)EncounterClimaxMode.None,
         bool complete = true)
     {
         var first = initiatorIsPrimary ? Initiator : Recipient;
@@ -141,7 +248,7 @@ internal sealed class CampusEncounterSession
             complete);
     }
 
-    internal void CompleteClimax(EncounterStyle style, bool initiatorIsPrimary, int climaxMode = 0)
+    internal void CompleteClimax(EncounterStyle style, bool initiatorIsPrimary, int climaxMode = (int)EncounterClimaxMode.None)
     {
         if (_finalized || _pendingClimax != style.Index)
         {
@@ -151,13 +258,16 @@ internal sealed class CampusEncounterSession
         _pendingClimax = null;
         var first = initiatorIsPrimary ? Initiator : Recipient;
         var second = first == Initiator ? Recipient : Initiator;
+        int firstPart = PartFlags(style.Fields[PrimaryPartsColumn]);
+        int secondPart = PartFlags(style.Fields[SecondaryPartsColumn]);
+        int mode = climaxMode != 0 ? climaxMode : ClimaxMode(style);
         RecordClimax(
             style,
             first,
             second,
-            PartFlags(style.Fields[3]),
-            PartFlags(style.Fields[4]),
-            climaxMode != 0 ? climaxMode : ClimaxMode(style));
+            firstPart,
+            secondPart,
+            mode);
     }
 
     private void ApplyStyle(
@@ -173,34 +283,34 @@ internal sealed class CampusEncounterSession
         }
 
         int category = style.Category;
-        int contact = category is 3 or 7 ? 1 : category is 4 or 8 ? 2 : 0;
+        int contact = category is (int)EncounterStyleCategory.Vaginal or (int)EncounterStyleCategory.VaginalClimax ? (int)EncounterPart.Vaginal : category is (int)EncounterStyleCategory.Anal or (int)EncounterStyleCategory.AnalClimax ? (int)EncounterPart.Anal : 0;
         ContactFlags |= contact;
         _styleCount++;
-        int firstPart = PartFlags(style.Fields[3]);
-        int secondPart = PartFlags(style.Fields[4]);
-        first.FirstExperience |= !first.Experienced && (first.Gender == 0 ? contact != 0 : (firstPart & contact & 1) != 0);
-        second.FirstExperience |= !second.Experienced && (second.Gender == 0 ? contact != 0 : (secondPart & contact & 1) != 0);
-        first.FirstAnalExperience |= !first.AnalExperience && (firstPart & contact & 2) != 0;
-        second.FirstAnalExperience |= !second.AnalExperience && (secondPart & contact & 2) != 0;
+        int firstPart = PartFlags(style.Fields[PrimaryPartsColumn]);
+        int secondPart = PartFlags(style.Fields[SecondaryPartsColumn]);
+        first.FirstExperience |= !first.Experienced && (first.Gender == 0 ? contact != 0 : (firstPart & contact & (int)EncounterPart.Vaginal) != 0);
+        second.FirstExperience |= !second.Experienced && (second.Gender == 0 ? contact != 0 : (secondPart & contact & (int)EncounterPart.Vaginal) != 0);
+        first.FirstAnalExperience |= !first.AnalExperience && (firstPart & contact & (int)EncounterPart.Anal) != 0;
+        second.FirstAnalExperience |= !second.AnalExperience && (secondPart & contact & (int)EncounterPart.Anal) != 0;
 
         // 0x4791F0 augments the original position preference bits with climax destination and protection.
         int mask = PreferenceMask(style);
-        bool climax = category is >= 5 and <= 8;
+        bool climax = category is >= (int)EncounterStyleCategory.CaressClimax and <= (int)EncounterStyleCategory.AnalClimax;
         _pendingClimax = climax && !complete ? style.Index : null;
         int mode = climax ? climaxMode != 0 ? climaxMode : ClimaxMode(style) : 0;
-        if (mode == 1)
+        if (mode == (int)EncounterClimaxMode.Internal)
         {
-            mask |= firstPart == 8 || secondPart == 8 ? 0x400 : 0x800;
+            mask |= firstPart == (int)EncounterPart.Oral || secondPart == (int)EncounterPart.Oral ? SwallowingPreferenceMask : CreampiesPreferenceMask;
         }
 
-        if (mode == 2)
+        if (mode == (int)EncounterClimaxMode.Outside)
         {
-            mask |= 0x1000;
+            mask |= BukkakePreferenceMask;
         }
 
-        if (Condom || PairMode == 1)
+        if (Condom || PairMode == (int)EncounterPairMode.Female)
         {
-            mask &= ~0xa00;
+            mask &= ~UnprotectedPreferenceMask;
         }
 
         int firstMatch = first.Preferences & mask;
@@ -212,12 +322,12 @@ internal sealed class CampusEncounterSession
             _matchedPreferences++;
         }
 
-        if ((mask & 1) != 0)
+        if ((mask & KissingPreferenceMask) != 0)
         {
             first.Kissed = second.Kissed = true;
         }
 
-        bool protectedContact = Condom && category is 3 or 7;
+        bool protectedContact = Condom && category is (int)EncounterStyleCategory.Vaginal or (int)EncounterStyleCategory.VaginalClimax;
         if (protectedContact && !_protectionCounted)
         {
             ProtectionUses++;
@@ -250,9 +360,9 @@ internal sealed class CampusEncounterSession
         int mode)
     {
         // 0x487940 applies separate marks for each eligible role and for a shared climax.
-        string role = style.Fields[2];
-        bool firstClimax = (role.Contains('責') || role.Contains('両')) && (mode != 2 || first.Gender == 0);
-        bool secondClimax = (role.Contains('受') || role.Contains('両')) && (mode != 2 || second.Gender == 0);
+        string role = style.Fields[ClimaxRoleColumn];
+        bool firstClimax = (role.Contains('責') || role.Contains('両')) && (mode != (int)EncounterClimaxMode.Outside || first.Gender == 0);
+        bool secondClimax = (role.Contains('受') || role.Contains('両')) && (mode != (int)EncounterClimaxMode.Outside || second.Gender == 0);
         if (firstClimax && secondClimax)
         {
             first.SharedClimaxes++;
@@ -267,47 +377,65 @@ internal sealed class CampusEncounterSession
             second.Climaxes++;
         }
 
-        if (_styleCount == 2)
+        if (_styleCount == SecondStyleIndex)
         {
             first.ClimaxOnSecondStyle = firstClimax;
             second.ClimaxOnSecondStyle = secondClimax;
         }
 
-        if (PairMode == 1)
+        if (PairMode == (int)EncounterPairMode.Female)
         {
             return;
         }
 
-        if (mode == 2)
+        switch ((EncounterClimaxMode)mode)
         {
-            first.Outside++;
-            second.Outside++;
+            case EncounterClimaxMode.None:
+                return;
+            case EncounterClimaxMode.Internal:
+                RecordInternalClimax(
+                    first,
+                    second,
+                    firstPart,
+                    secondPart);
+                break;
+            case EncounterClimaxMode.Outside:
+                first.Outside++;
+                second.Outside++;
+                break;
+            default:
+                return;
         }
-        else if (mode == 1)
+    }
+
+    private void RecordInternalClimax(
+        Participant first,
+        Participant second,
+        int firstPart,
+        int secondPart)
+    {
+        if (PairMode == (int)EncounterPairMode.Mixed && HasParts((int)EncounterPart.Vaginal, (int)EncounterPart.Penile))
         {
-            if (PairMode == 0 && HasParts(1, 128))
+            if (Condom)
             {
-                if (Condom)
-                {
-                    first.Protected++;
-                    second.Protected++;
-                }
-                else
-                {
-                    first.Internal++;
-                    second.Internal++;
-                }
+                first.Protected++;
+                second.Protected++;
             }
-            else if (HasParts(2, 128))
+            else
             {
-                first.Anal++;
-                second.Anal++;
+                first.Internal++;
+                second.Internal++;
             }
-            else if (HasParts(8, 128))
-            {
-                first.Oral++;
-                second.Oral++;
-            }
+        }
+        else if (HasParts((int)EncounterPart.Anal, (int)EncounterPart.Penile))
+        {
+            first.Anal++;
+            second.Anal++;
+        }
+        else if (HasParts((int)EncounterPart.Oral, (int)EncounterPart.Penile))
+        {
+            first.Oral++;
+            second.Oral++;
         }
 
         bool HasParts(int a, int b)
@@ -319,40 +447,58 @@ internal sealed class CampusEncounterSession
 
     internal void Simulate(IReadOnlyList<EncounterStyle> styles, Func<int> draw)
     {
-        Simulated = true;
-        // 0x4412C0 makes a non-climax choice first, then 0x440BD0 spends a minimum of 30 per selection.
-        for (int energy = InitialEnergy; energy > 0;)
+        while (AdvanceSimulation(
+            styles,
+            draw) is not null)
         {
-            var selected = ChooseStyle(styles, draw, first: energy == InitialEnergy);
-            if (selected is null)
-            {
-                break;
-            }
-
-            energy -= Math.Max(selected.StaminaCost, 30);
-            int climaxMode = selected.Category >= 5 ? ClimaxMode(selected) : 0;
-            if (selected.Fields[22] == "3" && selected.Category >= 5)
-            {
-                climaxMode = 1 + (draw() & 1);
-            }
-
-            ApplyStyle(
-                selected,
-                Initiator,
-                Recipient,
-                climaxMode,
-                complete: true);
         }
+    }
+
+    internal EncounterStyle? AdvanceSimulation(IReadOnlyList<EncounterStyle> styles, Func<int> draw)
+    {
+        Simulated = true;
+        if (_finalized || _simulationEnergy <= 0)
+        {
+            return null;
+        }
+
+        bool firstStyle = _styleCount == 0;
+        var selected = ChooseStyle(
+            styles,
+            draw,
+            first: firstStyle);
+        if (selected is null)
+        {
+            return null;
+        }
+
+        _simulationEnergy -= Math.Max(selected.StaminaCost, MinimumSimulationCost);
+        int climaxMode = selected.Category >= (int)EncounterStyleCategory.CaressClimax ? ClimaxMode(selected) : 0;
+        if (selected.Fields[ClimaxModeColumn] == "3" && selected.Category >= (int)EncounterStyleCategory.CaressClimax)
+        {
+            climaxMode = (int)EncounterClimaxMode.Internal + (draw() & 1);
+        }
+
+        var first = InitiatorIsFirst ? Initiator : Recipient;
+        var second = InitiatorIsFirst ? Recipient : Initiator;
+        ApplyStyle(
+            selected,
+            first,
+            second,
+            climaxMode,
+            complete: true);
+
+        return selected;
     }
 
     private EncounterStyle? ChooseStyle(IReadOnlyList<EncounterStyle> styles, Func<int> draw, bool first)
     {
         int preferences = Initiator.Preferences | Recipient.Preferences;
-        float preferenceWeight = Math.Clamp(_compatibility, 0, 999) * (4f / 999);
+        float preferenceWeight = Math.Clamp(_compatibility, 0, MaximumCompatibility) * (MaximumPreferenceWeight / MaximumCompatibility);
         var groups = styles
             .Where(
                 style => style.IsAvailableForPair(PairMode) && style.CompatibilityRequired <= CompatibilityBand &&
-                (uint)style.Category < SimulationGroups.Length && (!first || style.Category < 5))
+                (uint)style.Category < SimulationGroups.Length && (!first || style.Category < (int)EncounterStyleCategory.CaressClimax))
             .GroupBy(
                 style => SimulationGroups[style.Category])
             .ToDictionary(
@@ -367,25 +513,28 @@ internal sealed class CampusEncounterSession
             1,
             1,
             2
-        }.Where(groups.ContainsKey).ToArray();
+        }.Where(
+            groups.ContainsKey).ToArray();
         if (tickets.Length == 0)
         {
             return null;
         }
 
         var candidates = groups[tickets[draw() % tickets.Length]];
-        float rankBonus = Math.Max(1, candidates.Length * 0.05f);
+        float candidateBonus = candidates.Length * SimulationRankBonusRate;
+        float rankBonus = Math.Max(1, candidateBonus);
         float rankStep = rankBonus / candidates.Length;
         var weights = new float[candidates.Length];
         float total = 0;
         for (int index = 0; index < candidates.Length; index++)
         {
             float preferred = (PreferenceMask(candidates[index]) & preferences) != 0 ? preferenceWeight : 0;
-            float weight = preferred + Math.Max(1, rankBonus - rankStep * index);
+            float rankWeight = rankBonus - rankStep * index;
+            float weight = preferred + Math.Max(1, rankWeight);
             total += weight;
             weights[index] = total;
         }
-        float target = draw() / 32767f * total;
+        float target = draw() / MaximumSimulationDraw * total;
         int choice = Array.FindIndex(
             weights,
             weight => target < weight);
@@ -396,9 +545,9 @@ internal sealed class CampusEncounterSession
     private static int PreferenceMask(EncounterStyle style)
     {
         int mask = 0;
-        for (int bit = 0; bit < 10; bit++)
+        for (int bit = 0; bit < PreferenceCount; bit++)
         {
-            if (style.Fields[12 + bit] != "0")
+            if (style.Fields[FirstPreferenceField + bit] != "0")
             {
                 mask |= 1 << bit;
             }
@@ -407,23 +556,25 @@ internal sealed class CampusEncounterSession
         return mask;
     }
 
-    internal (int Initiator, int Recipient, bool Shared) CurrentPreferenceMatches(EncounterStyle style)
+    internal readonly record struct PreferenceMatches(int Initiator, int Recipient, bool Shared);
+
+    internal PreferenceMatches CurrentPreferenceMatches(EncounterStyle style)
     {
         int mask = PreferenceMask(style);
-        int mode = style.Category >= 5 ? ClimaxMode(style) : 0;
-        if (mode == 1)
+        int mode = style.Category >= (int)EncounterStyleCategory.CaressClimax ? ClimaxMode(style) : 0;
+        if (mode == (int)EncounterClimaxMode.Internal)
         {
-            mask |= PartFlags(style.Fields[3]) == 8 || PartFlags(style.Fields[4]) == 8 ? 0x400 : 0x800;
+            mask |= PartFlags(style.Fields[PrimaryPartsColumn]) == (int)EncounterPart.Oral || PartFlags(style.Fields[SecondaryPartsColumn]) == (int)EncounterPart.Oral ? SwallowingPreferenceMask : CreampiesPreferenceMask;
         }
 
-        if (mode == 2)
+        if (mode == (int)EncounterClimaxMode.Outside)
         {
-            mask |= 0x1000;
+            mask |= BukkakePreferenceMask;
         }
 
-        if (Condom || PairMode == 1)
+        if (Condom || PairMode == (int)EncounterPairMode.Female)
         {
-            mask &= ~0xa00;
+            mask &= ~UnprotectedPreferenceMask;
         }
 
         uint first = (uint)(Initiator.Preferences & mask);
@@ -431,16 +582,20 @@ internal sealed class CampusEncounterSession
 
         // 479060 retains current matches separately from the accumulated result
         // history. UI feedback must not record the selected style a second time.
-        return (BitOperations.PopCount(first), BitOperations.PopCount(second), (first & second) != 0);
+        int initiatorMatches = BitOperations.PopCount(first);
+        int recipientMatches = BitOperations.PopCount(second);
+        bool shared = (first & second) != 0;
+
+        return new(initiatorMatches, recipientMatches, shared);
     }
 
     private static int ClimaxMode(EncounterStyle style)
     {
-        return style.Fields[22] switch
+        return style.Fields[ClimaxModeColumn] switch
         {
-            "2" => 2,
-            "3" => 1,
-            _ => 0
+            "2" => (int)EncounterClimaxMode.Outside,
+            "3" => (int)EncounterClimaxMode.Internal,
+            _ => (int)EncounterClimaxMode.None
         };
     }
 
@@ -461,6 +616,19 @@ internal sealed class CampusEncounterSession
 
     internal sealed class Participant(CampusSocialState.Actor actor)
     {
+        internal int? Result
+        {
+            get; set;
+        }
+
+        internal bool StoppedInPublic
+        {
+            get; set;
+        }
+        internal bool ContinuedInPublic
+        {
+            get; set;
+        }
         internal int Gender
         {
             get;

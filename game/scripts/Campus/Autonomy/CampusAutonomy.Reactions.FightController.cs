@@ -1,12 +1,51 @@
 internal sealed partial class CampusAutonomy
 {
+    private const int PublicFightDefaultPhaseMilliseconds = 1000;
+    private const int PublicFightFallPhaseMilliseconds = 1500;
+    private const int PublicFightMotionMinimumMilliseconds = 500;
+    private const int PublicFightMotionDelayChoices = 1001;
+    private const int PublicFightDefensiveSelectorChoices = 4;
+    private const float PublicFightMinimumAnimationRate = 0.9f;
+    private const float PublicFightAnimationRateRange = 2.1f;
+    private const int PublicFightParticipantCount = 2;
+    private const int PublicFightStyleStride = 2;
+    private const int NativeFightStyle0 = 0;
+    private const int NativeFightStyle1 = 1;
+    private const int NativeFightStyle2 = 2;
+
+    private enum PublicFightMotionSelector
+    {
+        Fall = 7,
+        Stance = 9,
+        Receive = 10,
+    }
+
+    private enum PublicFightVoicePhase
+    {
+        Opening = 0,
+        Reply = 1,
+        Loser = 2,
+        Winner = 3,
+    }
+
+    private enum PublicFightPhase
+    {
+        Opening = 0,
+        Reply = 1,
+        Fighting = 2,
+        Fall = 3,
+        LoserVoice = 4,
+        WinnerVoice = 5,
+        Complete = 6,
+    }
+
     private sealed class PublicFight(CampusPublicFightOutcome outcome, double clock)
     {
         internal readonly CampusPublicFightOutcome Outcome = outcome;
         internal double LastClock = clock;
         internal double ElapsedMs;
         internal readonly int[] NextMotionMs = [0, 0];
-        internal int Phase;
+        internal PublicFightPhase Phase;
         internal bool VoiceFinished;
     }
 
@@ -21,7 +60,7 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        if (actor.Room != partner.Room || FlatDistance(actor.Pose.Origin, partner.Pose.Origin) > ConversationSpacing + .01f)
+        if (actor.Room != partner.Room || FlatDistance(actor.Pose.Origin, partner.Pose.Origin) > ConversationSpacing + PublicReactionSpacingTolerance)
         {
             return PrepareLeg(routine);
         }
@@ -36,23 +75,39 @@ internal sealed partial class CampusAutonomy
             target,
             actor.Room,
             Draw);
-        if (_social.ResolvePublicFight(
-            routine.Seat,
-            target,
-            Draw,
-            actor.Room,
-            _class.CycleDay,
-            RoomOccupants(actor.Room),
-            _fightReactionViews.TryGetValue(target, out var observed) && observed.Length != 0)
+        var social = _social;
+        int initiator = routine.Seat;
+        int recipient = target;
+        Func<int> draw = Draw;
+        int room = actor.Room;
+        int cycleDay = _class.CycleDay;
+        int roomOccupants = RoomOccupants(actor.Room);
+        bool witnessedFight = _fightReactionViews.TryGetValue(target, out var observed) && observed.Length != 0;
+        if (social.ResolvePublicFight(
+            initiator,
+            recipient,
+            draw,
+            room,
+            cycleDay,
+            roomOccupants,
+            witnessedFight)
             is not { } outcome)
         {
             return false;
         }
 
         routine.Stage = Stage.Acting;
-        routine.Accepted = outcome.Conversation.Response == 1;
-        _actors.Move(routine.Seat, actor.Room, Face(actor.Pose, partner.Pose.Origin));
-        _actors.Move(target, partner.Room, Face(partner.Pose, actor.Pose.Origin));
+        routine.Accepted = outcome.Conversation.Response == (int)CampusResponse.Accepted;
+        global::CampusPopulation receiverActors = _actors;
+        int computedSeat = routine.Seat;
+        int computedRoom = actor.Room;
+        global::Godot.Transform3D computedPose = Face(actor.Pose, partner.Pose.Origin);
+        receiverActors.Move(computedSeat, computedRoom, computedPose);
+        global::CampusPopulation receiverActors2 = _actors;
+        int computedSeat2 = target;
+        int computedRoom2 = partner.Room;
+        global::Godot.Transform3D computedPose2 = Face(partner.Pose, actor.Pose.Origin);
+        receiverActors2.Move(computedSeat2, computedRoom2, computedPose2);
         if (outcome.Winner is null)
         {
             foreach (var line in _lowTalk.Select(outcome.Conversation, _class, _social))
@@ -63,23 +118,23 @@ internal sealed partial class CampusAutonomy
             _actors.SetMotion(
                 routine.Seat,
                 false,
-                action: 34,
+                action: (int)CampusAction.Fight,
                 partner: target);
             _actors.SetMotion(
                 target,
                 false,
-                action: 34,
+                action: (int)CampusAction.Fight,
                 partner: routine.Seat);
             PlayNextLine(routine);
 
             return true;
         }
         _publicFights[routine] = new(outcome, _clock);
-        FightMotion(routine.Seat, target, 9);
-        FightMotion(target, routine.Seat, 9);
+        FightMotion(routine.Seat, target, PublicFightMotionSelector.Stance);
+        FightMotion(target, routine.Seat, PublicFightMotionSelector.Stance);
         StartFightVoice(
             routine,
-            "Act",
+            PublicFightVoicePhase.Opening,
             routine.Seat,
             target);
 
@@ -89,15 +144,20 @@ internal sealed partial class CampusAutonomy
     private void FightMotion(
         int actor,
         int partner,
-        int selector,
+        PublicFightMotionSelector selector,
         float animationRate = 1)
     {
-        var gesture = selector == 7 ? CampusGesture.FightFall :
-            (CampusGesture)((selector == 10 ? 44 : 43) + 2 * _social.FightStyle(actor));
+        var gesture = selector switch
+        {
+            PublicFightMotionSelector.Fall => CampusGesture.FightFall,
+            PublicFightMotionSelector.Receive => (CampusGesture)((int)CampusGesture.FightReceive0 + PublicFightStyleStride * _social.FightStyle(actor)),
+            PublicFightMotionSelector.Stance => (CampusGesture)((int)CampusGesture.FightStance0 + PublicFightStyleStride * _social.FightStyle(actor)),
+            _ => (CampusGesture)((int)CampusGesture.FightStance0 + PublicFightStyleStride * _social.FightStyle(actor)),
+        };
         _actors.SetMotion(
             actor,
             false,
-            action: 34,
+            action: (int)CampusAction.Fight,
             partner: partner,
             gesture: gesture,
             animationRate: animationRate);
@@ -105,19 +165,29 @@ internal sealed partial class CampusAutonomy
 
     private void StartFightVoice(
         Routine routine,
-        string phase,
+        PublicFightVoicePhase phase,
         int speaker,
         int listener)
     {
         routine.Speech.Clear();
         routine.VoiceVariant = 0;
-        if (_lowTalk.ReactionPhase(
-            34,
-            phase,
-            phase == "Ans" ? 1 : 0,
+        var lowTalk = _lowTalk;
+        string role = phase switch
+        {
+            PublicFightVoicePhase.Opening => "Act",
+            PublicFightVoicePhase.Reply => "Ans",
+            PublicFightVoicePhase.Loser => "Lose",
+            PublicFightVoicePhase.Winner => "Win",
+            _ => throw new ArgumentOutOfRangeException(nameof(phase)),
+        };
+        int response = phase == PublicFightVoicePhase.Reply ? (int)CampusResponse.Accepted : (int)CampusResponse.Refused;
+        if (lowTalk.ReactionPhase(
+            (int)CampusAction.Fight,
+            role,
+            response,
             speaker,
             listener,
-            -1,
+            NoActivitySeat,
             _class,
             _social) is { } line)
         {
@@ -131,15 +201,20 @@ internal sealed partial class CampusAutonomy
     private void AdvanceFightVoice(Routine routine)
     {
         var state = _publicFights[routine];
-        if (routine.Speech.TryPeek(out var line) && line.Load(routine.VoiceVariant++) is { } stream && stream.GetLength() > 0)
+        if (routine.Speech.TryPeek(out var line))
         {
-            routine.Until = _clock + stream.GetLength();
-            if (_actors.TryGetLocation(line.Seat, out var speaker))
+            var voiceLine = line;
+            int variant = routine.VoiceVariant++;
+            if (voiceLine.Load(variant) is { } stream && stream.GetLength() > 0)
             {
-                SpeechStarted?.Invoke(line.Seat, speaker.Room, stream);
-            }
+                routine.Until = _clock + stream.GetLength();
+                if (_actors.TryGetLocation(line.Seat, out var speaker))
+                {
+                    SpeechStarted?.Invoke(line.Seat, speaker.Room, stream);
+                }
 
-            return;
+                return;
+            }
         }
         state.VoiceFinished = true;
         routine.Until = _clock;
@@ -159,13 +234,14 @@ internal sealed partial class CampusAutonomy
 
             return true;
         }
-        double deltaMs = Math.Max(0, (_clock - state.LastClock) * 1000);
+        double computedVal2 = (_clock - state.LastClock) * ReactionMillisecondsPerSecond;
+        double deltaMs = Math.Max(0, computedVal2);
         state.LastClock = _clock;
         //43F200 processes each style's periodic motion BEFORE adding this
         //frame's delta; it never catches up multiple missed motion intervals.
-        if (state.Phase == 2)
+        if (state.Phase == PublicFightPhase.Fighting)
         {
-            for (int role = 0; role < 2; role++)
+            for (int role = 0; role < PublicFightParticipantCount; role++)
             {
                 if (state.NextMotionMs[role] > state.ElapsedMs)
                 {
@@ -174,21 +250,23 @@ internal sealed partial class CampusAutonomy
 
                 int seat = role == 0 ? routine.Seat : target;
                 int style = _social.FightStyle(seat);
-                int selector = style == 1 ? 9 : 10;
-                if (style == 0 && Draw() % 4 == 0)
+                PublicFightMotionSelector selector = style == NativeFightStyle1 ? PublicFightMotionSelector.Stance : PublicFightMotionSelector.Receive;
+                if (style == NativeFightStyle0 && Draw() % PublicFightDefensiveSelectorChoices == 0)
                 {
-                    selector = 9;
+                    selector = PublicFightMotionSelector.Stance;
                 }
                 //6010F0 multiplies clip frame advance by model+1C390. The
                 //43F200 style2 writer uses0.9f + rand*38000100h*2.1f.
-                float rate = style == 2 ? Draw() * BitConverter.Int32BitsToSingle(0x38000100) * 2.1f + .9f : 1;
+                float rate = style == NativeFightStyle2 ? Draw() * EncounterRandomUnit * PublicFightAnimationRateRange + PublicFightMinimumAnimationRate : 1;
+                int computedActor = seat;
+                int computedPartner = role == 0 ? target : routine.Seat;
                 FightMotion(
-                    seat,
-                    role == 0 ? target : routine.Seat,
+                    computedActor,
+                    computedPartner,
                     selector,
                     rate);
-                int interval = Draw() % 1001 + 500;
-                state.NextMotionMs[role] += style == 0 ? interval >> 1 : interval;
+                int interval = Draw() % PublicFightMotionDelayChoices + PublicFightMotionMinimumMilliseconds;
+                state.NextMotionMs[role] += style == NativeFightStyle0 ? interval >> 1 : interval;
             }
         }
 
@@ -200,66 +278,78 @@ internal sealed partial class CampusAutonomy
 
         int duration = state.Phase switch
         {
-            2 => state.Outcome.DurationMs,
-            3 => 1500,
-            _ => 1000
+            PublicFightPhase.Fighting => state.Outcome.DurationMs,
+            PublicFightPhase.Fall => PublicFightFallPhaseMilliseconds,
+            PublicFightPhase.Opening or PublicFightPhase.Reply or PublicFightPhase.LoserVoice or PublicFightPhase.WinnerVoice or PublicFightPhase.Complete => PublicFightDefaultPhaseMilliseconds,
+            _ => PublicFightDefaultPhaseMilliseconds
         };
         if (!state.VoiceFinished || state.ElapsedMs < duration)
         {
             return true;
         }
         //At most one of the six controller phases advances per update.
-        int selectorFirst = state.Phase switch
+        PublicFightMotionSelector selectorFirst = state.Phase switch
         {
-            0 => 9,
-            1 => _social.FightStyle(routine.Seat) == 1 ? 9 : 10,
-            2 => 10,
-            _ => state.Outcome.Winner == routine.Seat ? 9 : 7,
+            PublicFightPhase.Opening => PublicFightMotionSelector.Stance,
+            PublicFightPhase.Reply => _social.FightStyle(routine.Seat) == NativeFightStyle1 ? PublicFightMotionSelector.Stance : PublicFightMotionSelector.Receive,
+            PublicFightPhase.Fighting => PublicFightMotionSelector.Receive,
+            PublicFightPhase.Fall or PublicFightPhase.LoserVoice or PublicFightPhase.WinnerVoice or PublicFightPhase.Complete => state.Outcome.Winner == routine.Seat ? PublicFightMotionSelector.Stance : PublicFightMotionSelector.Fall,
+            _ => state.Outcome.Winner == routine.Seat ? PublicFightMotionSelector.Stance : PublicFightMotionSelector.Fall,
         };
-        int selectorSecond = state.Phase switch
+        PublicFightMotionSelector selectorSecond = state.Phase switch
         {
-            0 => 9,
-            1 => _social.FightStyle(target) == 1 ? 9 : 10,
-            2 => 10,
-            _ => state.Outcome.Winner == target ? 9 : 7,
+            PublicFightPhase.Opening => PublicFightMotionSelector.Stance,
+            PublicFightPhase.Reply => _social.FightStyle(target) == NativeFightStyle1 ? PublicFightMotionSelector.Stance : PublicFightMotionSelector.Receive,
+            PublicFightPhase.Fighting => PublicFightMotionSelector.Receive,
+            PublicFightPhase.Fall or PublicFightPhase.LoserVoice or PublicFightPhase.WinnerVoice or PublicFightPhase.Complete => state.Outcome.Winner == target ? PublicFightMotionSelector.Stance : PublicFightMotionSelector.Fall,
+            _ => state.Outcome.Winner == target ? PublicFightMotionSelector.Stance : PublicFightMotionSelector.Fall,
         };
         FightMotion(routine.Seat, target, selectorFirst);
         FightMotion(target, routine.Seat, selectorSecond);
         state.Phase++;
         state.ElapsedMs = 0;
-        if (state.Phase == 1)
+        if (state.Phase == PublicFightPhase.Reply)
         {
             StartFightVoice(
                 routine,
-                "Ans",
+                PublicFightVoicePhase.Reply,
                 target,
                 routine.Seat);
         }
 
-        if (state.Phase == 4)
+        if (state.Phase == PublicFightPhase.LoserVoice)
         {
+            global::CampusAutonomy.Routine computedRoutine = routine;
+            int computedSpeaker = state.Outcome.Winner == routine.Seat ? target : routine.Seat;
+            int computedListener = state.Outcome.Winner!.Value;
             StartFightVoice(
-                routine,
-                "Lose",
-                state.Outcome.Winner == routine.Seat ? target : routine.Seat,
-                state.Outcome.Winner!.Value);
+                computedRoutine,
+                PublicFightVoicePhase.Loser,
+                computedSpeaker,
+                computedListener);
         }
 
-        if (state.Phase == 5)
+        if (state.Phase == PublicFightPhase.WinnerVoice)
         {
+            global::CampusAutonomy.Routine computedRoutine2 = routine;
+            int computedSpeaker2 = state.Outcome.Winner!.Value;
+            int computedListener2 = state.Outcome.Winner == routine.Seat ? target : routine.Seat;
             StartFightVoice(
-                routine,
-                "Win",
-                state.Outcome.Winner!.Value,
-                state.Outcome.Winner == routine.Seat ? target : routine.Seat);
+                computedRoutine2,
+                PublicFightVoicePhase.Winner,
+                computedSpeaker2,
+                computedListener2);
         }
 
-        if (state.Phase < 6)
+        if (state.Phase < PublicFightPhase.Complete)
         {
             return true;
         }
 
-        _social.CompleteFight(state.Outcome.Conversation, Draw, state.Outcome.Winner);
+        _social.CompleteFight(
+            state.Outcome.Conversation,
+            Draw,
+            state.Outcome.Winner);
         EndPublicFight(routine, state.Outcome.Winner);
 
         return true;
@@ -295,7 +385,8 @@ internal sealed partial class CampusAutonomy
             _ready[seat] = until;
             if (fallen && _actors.TryGetLocation(seat, out var location))
             {
-                var idle = new Routine(seat, new NpcPlan(83, null, location.Room), running: false)
+                var plan = new NpcPlan((int)CampusAction.PublicSlap, null, location.Room);
+                var idle = new Routine(seat, plan, running: false)
                 {
                     Stage = Stage.Acting,
                     Until = until

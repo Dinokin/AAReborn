@@ -2,6 +2,8 @@ using Godot;
 
 public partial class EncounterScreen
 {
+    private const float MinimumShadowDirectionLengthSquared = 0.5f;
+    private const float ShadowLightDistance = 30;
     private EncounterLighting _lighting = null!;
     private DirectionalLight3D _lightingPass = null!;
 
@@ -14,11 +16,14 @@ public partial class EncounterScreen
     private void ApplyShadowLight()
     {
         var direction = _lighting.Source.ShadowDirection;
-        _lightingPass.ShadowEnabled = direction.LengthSquared() > 0.5f &&
+        _lightingPass.ShadowEnabled = direction.LengthSquared() > MinimumShadowDirectionLengthSquared &&
             GameSettings.Instance.GetValue("system", "show_shadows").AsBool();
-        if (direction.LengthSquared() > 0.5f)
+        if (direction.LengthSquared() > MinimumShadowDirectionLengthSquared)
         {
-            _lightingPass.Transform = new Transform3D(Basis.LookingAt(-direction, Vector3.Up), direction * 30);
+            global::Godot.Vector3 computedTarget = -direction;
+            var basis = Basis.LookingAt(computedTarget, Vector3.Up);
+            var origin = direction * ShadowLightDistance;
+            _lightingPass.Transform = new Transform3D(basis, origin);
         }
     }
 

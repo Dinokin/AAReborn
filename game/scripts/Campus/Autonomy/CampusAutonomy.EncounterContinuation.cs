@@ -1,0 +1,117 @@
+internal sealed partial class CampusAutonomy
+{
+    private readonly record struct EncounterRoleFlags(bool Aggressor, bool Reluctant);
+    private sealed record EncounterContinuation(int WinnerSeat, int OtherSeat);
+    private readonly Dictionary<int, EncounterRoleFlags> _encounterRoleFlags = [];
+    private readonly Dictionary<int, EncounterContinuation> _encounterContinuations = [];
+    private readonly HashSet<int> _encounterReactionActors = [];
+
+    private bool PlanEncounterContinuation(int observer, HashSet<int> busy)
+    {
+        if (!_encounterContinuations.TryGetValue(observer, out var continuation) ||
+            !_actors.TryGetLocation(observer, out var actor))
+        {
+            return false;
+        }
+
+        var nearby = _class.Roster.Keys.Where(
+            seat => seat != observer && TryTargetLocation(seat, out var location) && location.Room == actor.Room).ToArray();
+        int? selected = _social.SelectEncounterContinuationReaction(
+            observer,
+            nearby,
+            Draw);
+        if (selected is not { } operation)
+        {
+            return false;
+        }
+
+        var choice = new NpcReactionChoice(
+            (int)NpcReactionCategory.EncounterContinuation,
+            operation,
+            continuation.OtherSeat);
+        if (operation is (int)NpcReactionToken.Observe or (int)NpcReactionToken.ObserveAlternate && !TryTargetLocation(continuation.OtherSeat, out _))
+        {
+            return false;
+        }
+
+        PrepareEncounterReaction(observer, operation);
+        _social.ApplyEncounterObservation(
+            operation,
+            observer,
+            continuation.OtherSeat,
+            NoActivitySeat,
+            Draw,
+            category: (int)NpcReactionCategory.EncounterContinuation);
+        _social.RecordEncounterReactionHistory(
+            observer,
+            operation,
+            continuation.OtherSeat,
+            continuation.WinnerSeat,
+            continuation: true);
+        bool accepted;
+        switch ((NpcReactionToken)operation)
+        {
+            case NpcReactionToken.None:
+            case NpcReactionToken.Remember:
+                accepted = true;
+                break;
+            case NpcReactionToken.Escape:
+                accepted = BeginPublicReactionEscape(
+                    observer,
+                    actor.Room,
+                    choice,
+                    busy);
+                break;
+            case NpcReactionToken.Observe:
+            case NpcReactionToken.ObserveAlternate:
+                accepted = DispatchEncounterObserverTask(
+                    observer,
+                    actor.Room,
+                    choice,
+                    busy);
+                break;
+            case NpcReactionToken.Action65:
+            case NpcReactionToken.Action63:
+            case NpcReactionToken.Action64:
+            case NpcReactionToken.Gather:
+            case NpcReactionToken.OutgoingSummons:
+            case NpcReactionToken.IncomingSummons:
+            case NpcReactionToken.SummonTeacher:
+            case NpcReactionToken.GoAway:
+            case NpcReactionToken.Insult:
+            case NpcReactionToken.Fight:
+            case NpcReactionToken.PublicSlap:
+            case NpcReactionToken.NoneAlternate:
+            case NpcReactionToken.Action66:
+            case NpcReactionToken.Action67:
+            case NpcReactionToken.JoinThreeCharacter:
+            case NpcReactionToken.AlternatePartner:
+            case NpcReactionToken.EncounterGroup:
+            default:
+
+                throw new InvalidOperationException("Unknown native encounter continuation operation.");
+        }
+        if (!accepted)
+        {
+            return false;
+        }
+
+        CompleteEncounterReaction(observer, operation);
+
+        return true;
+    }
+
+    private void CompleteEncounterReaction(int observer, int operation)
+    {
+        _encounterContinuations.Remove(observer);
+    }
+
+    private void PrepareEncounterReaction(int observer, int operation)
+    {
+        if (operation != (int)NpcReactionToken.Remember)
+        {
+            _encounterRoleFlags.Remove(observer);
+            _encounterReactionActors.Add(observer);
+        }
+    }
+}

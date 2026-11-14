@@ -2,6 +2,12 @@ using Godot;
 
 public partial class CampusScreen
 {
+    private const int ScheduledBarHeight = 96;
+    private const int ScheduledViewHeight = 720;
+    private const float ScheduledBlueChannel = 25f / 255;
+    private const float ScheduledDimOpacity = 0.6f;
+    private static readonly Vector2 ScheduledBarSize = new(1280, ScheduledBarHeight);
+    private static readonly Vector2 ScheduledWeekdaySize = new(32, 32);
     private Control? _scheduledPresentation;
     private Control? _scheduledChrome;
     private ColorRect? _scheduledTopBar;
@@ -51,14 +57,14 @@ public partial class CampusScreen
         _scheduledTopBar = new ColorRect
         {
             Name = "TopBar",
-            Size = new(1280, 96),
+            Size = ScheduledBarSize,
             Color = Colors.Black,
             MouseFilter = MouseFilterEnum.Ignore,
         };
         _scheduledBottomBar = new ColorRect
         {
             Name = "BottomBar",
-            Size = new(1280, 96),
+            Size = ScheduledBarSize,
             Color = Colors.Black,
             MouseFilter = MouseFilterEnum.Ignore,
         };
@@ -79,22 +85,15 @@ public partial class CampusScreen
         };
         _scheduledPresentation.AddChild(_scheduledChrome);
         _scheduledChrome.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        AddScheduledChrome("CaptionBand", "sp_06_01_02.tga", new(
-            0,
-            624,
-            1280,
-            96));
-        AddScheduledChrome("SpeakerPlate", "sp_06_01_01.tga", new(
-            0,
-            592,
-            320,
-            32));
+        AddScheduledChrome("CaptionBand", "sp_06_01_02.tga", ActivityCaptionBounds);
+        AddScheduledChrome("SpeakerPlate", "sp_06_01_01.tga", ActivitySpeakerBounds);
         // 43A310 moves the global weekday from x320 to x0 for scheduled periods.
+        string weekdayArt = $"sp_06_02_{(int)_details.Weekday:00}.tga";
         _scheduledWeekday = new TextureRect
         {
             Name = "Weekday",
-            Texture = Assets.Instance.Texture($"sp_06_02_{(int)_details.Weekday:00}.tga"),
-            Size = new(32, 32),
+            Texture = Assets.Instance.Texture(weekdayArt),
+            Size = ScheduledWeekdaySize,
             MouseFilter = MouseFilterEnum.Ignore,
         };
         _scheduledPresentation.AddChild(_scheduledWeekday);
@@ -108,8 +107,12 @@ public partial class CampusScreen
         }
         // 4F16D0: dt is milliseconds; these are the original float constants.
         // This ~212.5ms inner animation is separate from the 800ms outer reveal.
-        float step = (float)(delta * 1000) * (1f / 17f) * 0.08f;
-        _scheduledViewBlend = Mathf.Clamp(_scheduledViewBlend + (_scheduledView ? step : -step), 0, 1);
+        const int millisecondsPerSecond = 1000;
+        const float referenceFrameMilliseconds = 17f;
+        const float presentationBlendStep = 0.08f;
+        float step = (float)(delta * millisecondsPerSecond) * (1f / referenceFrameMilliseconds) * presentationBlendStep;
+        float requestedBlend = _scheduledViewBlend + (_scheduledView ? step : -step);
+        _scheduledViewBlend = Mathf.Clamp(requestedBlend, 0, 1);
         UpdateScheduledPresentation();
         if (!_scheduledView && _scheduledViewBlend == 0)
         {
@@ -131,29 +134,37 @@ public partial class CampusScreen
             return;
         }
 
-        _scheduledTopBar!.Position = new(0, 96 * _scheduledViewBlend - 96);
-        _scheduledBottomBar!.Position = new(0, 720 - 96 * _scheduledViewBlend);
-        _scheduledDim!.Color = new Color(
+        var topBar = _scheduledTopBar!;
+        float top = ScheduledBarHeight * _scheduledViewBlend - ScheduledBarHeight;
+        topBar.Position = new(0, top);
+        var bottomBar = _scheduledBottomBar!;
+        float bottom = ScheduledViewHeight - ScheduledBarHeight * _scheduledViewBlend;
+        bottomBar.Position = new(0, bottom);
+        var dim = _scheduledDim!;
+        float opacity = ScheduledDimOpacity * _scheduledViewBlend;
+        dim.Color = new Color(
             0,
             0,
-            25f / 255,
-            0.6f * _scheduledViewBlend);
+            ScheduledBlueChannel,
+            opacity);
         bool revealed = _scheduledView && _scheduledViewBlend == 1;
         // 4F1850 draws the ADV view only at the inner transition endpoint.
         _scheduledChrome!.Visible = revealed;
         if (_scheduledEffort is { } effort)
         {
+            float effortOpacity = revealed ? 1 : 0;
             effort.Modulate = new Color(
                 1,
                 1,
                 1,
-                revealed ? 1 : 0);
+                effortOpacity);
         }
     }
 
     private void AddScheduledChrome(string name, string texture, Rect2 bounds)
     {
-        _scheduledChrome!.AddChild(new TextureRect
+        var chrome = _scheduledChrome!;
+        var panel = new TextureRect
         {
             Name = name,
             Texture = Assets.Instance.Texture(texture),
@@ -161,6 +172,7 @@ public partial class CampusScreen
             Size = bounds.Size,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             MouseFilter = MouseFilterEnum.Ignore,
-        });
+        };
+        chrome.AddChild(panel);
     }
 }

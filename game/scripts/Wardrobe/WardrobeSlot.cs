@@ -5,3 +5,11 @@ internal enum WardrobeSlot
     Swimsuit = 2,
     Club = 3,
 }
+
+internal enum ClothingPreviewState
+{
+    Naked = 0,
+    Dressed = 1,
+    PartlyUndressed = 2,
+    Underwear = 3
+}

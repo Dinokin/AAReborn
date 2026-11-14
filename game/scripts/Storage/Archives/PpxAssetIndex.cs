@@ -9,6 +9,14 @@ internal sealed class PpxAssetIndex : IDisposable
     private const int MaxPayloadBytes = 128 * 1024 * 1024;
     private const int CacheBudgetBytes = 64 * 1024 * 1024;
     private const int CacheEntryLimit = 8;
+    private const int ArchiveVersion = 8;
+    private const int ArchiveMagicBytes = 4;
+    private const int MaximumChunks = 1_000_000;
+    private const int ChunkRecordBytes = 33;
+    private const int MaximumMembers = 2_000_000;
+    private const int MinimumMemberRecordBytes = 44;
+    private const byte UncompressedChunk = 0;
+    private const byte ZstandardChunk = 2;
     private static readonly StringComparer ArchiveOrder =
         StringComparer.Create(CultureInfo.GetCultureInfo("en-150"), ignoreCase: false);
 
@@ -38,7 +46,8 @@ internal sealed class PpxAssetIndex : IDisposable
 
     public PpxAssetIndex(string installationRoot)
     {
-        string dataPath = Path.Combine(Path.GetFullPath(installationRoot), "data");
+        string computedPath1 = Path.GetFullPath(installationRoot);
+        string dataPath = Path.Combine(computedPath1, "data");
         foreach (string archive in Directory.EnumerateFiles(dataPath)
                      .Where(
                          path => path.EndsWith(".ppx", StringComparison.OrdinalIgnoreCase))
@@ -53,7 +62,8 @@ internal sealed class PpxAssetIndex : IDisposable
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or
                                                InvalidDataException or OverflowException)
             {
-                throw new InvalidDataException($"Cannot index PPX archive '{Path.GetFileName(archive)}'. {error.Message}", error);
+                string computedMessage4 = $"Cannot index PPX archive '{Path.GetFileName(archive)}'. {error.Message}";
+                throw new InvalidDataException(computedMessage4, error);
             }
         }
     }
@@ -78,7 +88,9 @@ internal sealed class PpxAssetIndex : IDisposable
 
     public byte[]? Read(string pack, string member)
     {
-        var key = new MemberKey(NormalizePack(pack), NormalizeName(member));
+        string normalizedPack = NormalizePack(pack);
+        string normalizedMember = NormalizeName(member);
+        var key = new MemberKey(normalizedPack, normalizedMember);
         lock (sync)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
@@ -97,7 +109,8 @@ internal sealed class PpxAssetIndex : IDisposable
             {
                 if (source.Type is not (0 or 11 or 12))
                 {
-                    throw new InvalidDataException($"Unsupported PPX member type {source.Type}.");
+                    string computedMessage5 = $"Unsupported PPX member type {source.Type}.";
+                    throw new InvalidDataException(computedMessage5);
                 }
 
                 if (source.Size > MaxPayloadBytes)
@@ -106,13 +119,24 @@ internal sealed class PpxAssetIndex : IDisposable
                 }
 
                 int size = (int)source.Size;
-                byte[] bytes = chunk.Compression switch
+                byte[] bytes;
+                switch (chunk.Compression)
                 {
-                    0 => ReadBytes(chunk.ArchivePath, chunk.Offset + (long)source.Offset, size),
-                    2 => ReadDecodedChunk(chunk).AsSpan((int)source.Offset, size).ToArray(),
-                    _ => throw new InvalidDataException($"Unsupported PPX chunk compression {chunk.Compression}.")
-                };
-                Span<byte> hash = stackalloc byte[16];
+                    case UncompressedChunk:
+                        long offset = chunk.Offset + (long)source.Offset;
+                        bytes = ReadBytes(chunk.ArchivePath, offset, size);
+                        break;
+                    case ZstandardChunk:
+                        var decoded = ReadDecodedChunk(chunk);
+                        int offsetInChunk = (int)source.Offset;
+                        bytes = decoded.AsSpan(offsetInChunk, size).ToArray();
+                        break;
+                    default:
+                        string message = $"Unsupported PPX chunk compression {chunk.Compression}.";
+                        throw new InvalidDataException(message);
+                }
+
+                Span<byte> hash = stackalloc byte[MD5.HashSizeInBytes];
                 MD5.HashData(bytes, hash);
                 if (!hash.SequenceEqual(source.Md5))
                 {
@@ -123,8 +147,9 @@ internal sealed class PpxAssetIndex : IDisposable
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
             {
-                throw new InvalidDataException($"Cannot read '{key.Pack}/{key.Name}' from PPX archive " +
-                    $"'{Path.GetFileName(chunk.ArchivePath)}', chunk {chunk.Id}. {error.Message}", error);
+                string computedMessage6 = $"Cannot read '{key.Pack}/{key.Name}' from PPX archive " +
+                    $"'{Path.GetFileName(chunk.ArchivePath)}', chunk {chunk.Id}. {error.Message}";
+                throw new InvalidDataException(computedMessage6, error);
             }
         }
     }
@@ -133,9 +158,9 @@ internal sealed class PpxAssetIndex : IDisposable
     {
         using var stream = File.OpenRead(path);
         using var reader = new BinaryReader(stream, Encoding.Unicode);
-        if (!reader.ReadBytes(4)
+        if (!reader.ReadBytes(ArchiveMagicBytes)
             .AsSpan()
-            .SequenceEqual("PPEX"u8) || reader.ReadUInt16() != 8)
+            .SequenceEqual("PPEX"u8) || reader.ReadUInt16() != ArchiveVersion)
         {
             throw new InvalidDataException("Expected a PPX version 8 header.");
         }
@@ -144,15 +169,15 @@ internal sealed class PpxAssetIndex : IDisposable
         long chunkTable = checked((long)reader.ReadUInt64());
         long fileTable = checked((long)reader.ReadUInt64());
         long payloadStart = stream.Position;
-        if (chunkTable < payloadStart || chunkTable > stream.Length - 4 ||
-            fileTable < chunkTable + 4 || fileTable > stream.Length - 4)
+        if (chunkTable < payloadStart || chunkTable > stream.Length - sizeof(uint) ||
+            fileTable < chunkTable + sizeof(uint) || fileTable > stream.Length - sizeof(uint))
         {
             throw new InvalidDataException("PPX table offset is outside the archive.");
         }
 
         stream.Position = chunkTable;
         uint chunkCount = reader.ReadUInt32();
-        if (chunkCount > 1_000_000 || chunkCount * 33L > fileTable - stream.Position)
+        if (chunkCount > MaximumChunks || chunkCount * (long)ChunkRecordBytes > fileTable - stream.Position)
         {
             throw new InvalidDataException("Invalid PPX chunk table size.");
         }
@@ -166,42 +191,54 @@ internal sealed class PpxAssetIndex : IDisposable
             long offset = checked((long)reader.ReadUInt64());
             long compressed = checked((long)reader.ReadUInt64());
             ulong decoded = reader.ReadUInt64();
-            if (offset < payloadStart || offset > chunkTable || compressed > chunkTable - offset ||
-                (compression == 0 && (ulong)compressed != decoded) ||
-                !chunks.TryAdd(id, new Chunk(
+            bool invalidChunk = offset < payloadStart || offset > chunkTable || compressed > chunkTable - offset ||
+                (compression == UncompressedChunk && (ulong)compressed != decoded);
+            if (!invalidChunk)
+            {
+                var chunk = new Chunk(
                     path,
                     id,
                     order,
                     compression,
                     offset,
                     compressed,
-                    decoded)))
+                    decoded);
+                invalidChunk = !chunks.TryAdd(id, chunk);
+            }
+            if (invalidChunk)
             {
-                throw new InvalidDataException($"Invalid PPX chunk {id} extent or duplicate chunk ID.");
+                string computedMessage7 = $"Invalid PPX chunk {id} extent or duplicate chunk ID.";
+                throw new InvalidDataException(computedMessage7);
             }
         }
 
         stream.Position = fileTable;
         uint memberCount = reader.ReadUInt32();
-        if (memberCount > 2_000_000 || memberCount * 44L > stream.Length - stream.Position)
+        if (memberCount > MaximumMembers || memberCount * (long)MinimumMemberRecordBytes > stream.Length - stream.Position)
         {
             throw new InvalidDataException("Invalid PPX member table size.");
         }
 
         for (int ordinal = 0; ordinal < memberCount; ordinal++)
         {
-            string pack = NormalizePack(ReadName(reader));
-            string storedName = NormalizeName(ReadName(reader));
-            var emulated = new MemberKey(pack, NormalizeName(ReadName(reader)));
+            string computedPack = ReadName(reader);
+            string pack = NormalizePack(computedPack);
+            string computedName = ReadName(reader);
+            string storedName = NormalizeName(computedName);
+            string computedPack2 = pack;
+            string computedName16 = ReadName(reader);
+            string computedName2 = NormalizeName(computedName16);
+            var emulated = new MemberKey(computedPack2, computedName2);
             ushort type = reader.ReadUInt16();
-            byte[] md5 = ReadExactly(reader, 16);
+            byte[] md5 = ReadExactly(reader, MD5.HashSizeInBytes);
             uint chunkId = reader.ReadUInt32();
             ulong offset = reader.ReadUInt64();
             ulong size = reader.ReadUInt64();
             if (!chunks.TryGetValue(chunkId, out var chunk) || offset > chunk.DecodedBytes ||
                 size > chunk.DecodedBytes - offset)
             {
-                throw new InvalidDataException($"PPX member '{pack}/{emulated.Name}' is outside its decoded chunk.");
+                string computedMessage8 = $"PPX member '{pack}/{emulated.Name}' is outside its decoded chunk.";
+                throw new InvalidDataException(computedMessage8);
             }
 
             var source = new Member(
@@ -214,7 +251,8 @@ internal sealed class PpxAssetIndex : IDisposable
             Select(members, emulated, source);
             if (storedName != emulated.Name)
             {
-                Select(aliases, new MemberKey(pack, storedName), source);
+                var aliasKey = new MemberKey(pack, storedName);
+                Select(aliases, aliasKey, source);
             }
         }
     }
@@ -249,8 +287,13 @@ internal sealed class PpxAssetIndex : IDisposable
             throw new InvalidDataException("PPX compressed chunk exceeds the runtime size limit or is empty.");
         }
 
-        var compressed = ReadBytes(chunk.ArchivePath, chunk.Offset, (int)chunk.CompressedBytes);
-        var decoded = GD.Decompress(compressed, (long)chunk.DecodedBytes, FileAccess.CompressionMode.Zstd);
+        string computedPath = chunk.ArchivePath;
+        long computedOffset = chunk.Offset;
+        int computedSize = (int)chunk.CompressedBytes;
+        var compressed = ReadBytes(computedPath, computedOffset, computedSize);
+        byte[] computedInstance = compressed;
+        long computedBufferSize = (long)chunk.DecodedBytes;
+        var decoded = GD.Decompress(computedInstance, computedBufferSize, FileAccess.CompressionMode.Zstd);
         if ((ulong)decoded.Length != chunk.DecodedBytes)
         {
             throw new InvalidDataException("PPX Zstandard decode length mismatch.");
@@ -264,7 +307,8 @@ internal sealed class PpxAssetIndex : IDisposable
                 cacheBytes -= last.Value.Bytes.Length;
                 decodedChunks.RemoveLast();
             }
-            decodedChunks.AddFirst((chunk, decoded));
+            var decodedEntry = (chunk, decoded);
+            decodedChunks.AddFirst(decodedEntry);
             cacheBytes += decoded.Length;
         }
 
@@ -289,12 +333,14 @@ internal sealed class PpxAssetIndex : IDisposable
     private static string ReadName(BinaryReader reader)
     {
         int length = reader.ReadUInt16();
-        if (length % 2 != 0)
+        if (length % sizeof(char) != 0)
         {
             throw new InvalidDataException("Invalid PPX UTF-16 name length.");
         }
 
-        return Encoding.Unicode.GetString(ReadExactly(reader, length));
+        byte[] bytes = ReadExactly(reader, length);
+
+        return Encoding.Unicode.GetString(bytes);
     }
 
     private static byte[] ReadExactly(BinaryReader reader, int size)
@@ -312,7 +358,9 @@ internal sealed class PpxAssetIndex : IDisposable
     {
         pack = NormalizeName(pack);
 
-        return pack.EndsWith(".pp", StringComparison.Ordinal) ? pack[..^3] : pack;
+        const string extension = ".pp";
+
+        return pack.EndsWith(extension, StringComparison.Ordinal) ? pack[..^extension.Length] : pack;
     }
 
     private static string NormalizeName(string name)

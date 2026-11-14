@@ -4,6 +4,16 @@ using Godot;
 
 public partial class CampusScreen
 {
+    private const int PeriodSecondsPerMinute = 60;
+    private const float PeriodIdleStaminaFraction = 0.03f;
+    private const int MaximumPeriodStamina = 999;
+    private const int MaximumCursorHue = 240;
+    private const int FirstShiftedCostAction = 32;
+    private const int SpecialDoorCommandCostRow = 49;
+    private const int FirstGroupCostAction = 116;
+    private const int SecondGroupCostAction = (int)CampusAction.GroupEncounter;
+    private const int GroupCommandCostOffset = 48;
+
     private int[]? _commandCosts;
     private int _periodStamina;
     private double _periodIdleElapsed;
@@ -34,11 +44,11 @@ public partial class CampusScreen
             }
 
             double remaining = TimedPeriod
-                ? 1 - _timeInPeriod / (60 * GameSettings.Instance.GetValue("additional", "period_minutes").AsDouble())
+                ? 1 - _timeInPeriod / (PeriodSecondsPerMinute * GameSettings.Instance.GetValue("additional", "period_minutes").AsDouble())
                 : PeriodCapacity > 0 ? (double)_periodStamina / PeriodCapacity : 0;
 
             // 4E6F90/4E70A0 convert remaining capacity/time into integer HSV degrees, blue to red.
-            return (int)(240 * Math.Clamp(remaining, 0, 1));
+            return (int)(MaximumCursorHue * Math.Clamp(remaining, 0, 1));
         }
     }
 
@@ -60,14 +70,22 @@ public partial class CampusScreen
         {
             _timeInPeriod += delta;
 
-            return _timeInPeriod >= 60 * GameSettings.Instance.GetValue("additional", "period_minutes").AsDouble();
+            return _timeInPeriod >= PeriodSecondsPerMinute * GameSettings.Instance.GetValue("additional", "period_minutes").AsDouble();
+        }
+
+        if (_autonomy?.ReadAiActivity(_details.PlayerSeat).F79 == true)
+        {
+            return false;
         }
 
         // 448AC0 applies a three-percent capacity cost once per minute in the campus controller.
         _periodIdleElapsed += delta;
-        if (_periodIdleElapsed >= 60)
+        if (_periodIdleElapsed >= PeriodSecondsPerMinute)
         {
-            _periodStamina = Math.Clamp(_periodStamina - (int)(PeriodCapacity * 0.03f), -1, 999);
+            int previousStamina = _periodStamina;
+            int idleCost = (int)(PeriodCapacity * PeriodIdleStaminaFraction);
+            int remainingStamina = previousStamina - idleCost;
+            _periodStamina = Math.Clamp(remainingStamina, -1, MaximumPeriodStamina);
             _periodIdleElapsed = 0;
         }
 
@@ -77,7 +95,7 @@ public partial class CampusScreen
 
     private void ApplyConversationCost(CampusSocialOutcome? outcome)
     {
-        if (TimedPeriod || outcome is not { Response: 1 } result || result.InitiatorSeat != _details.PlayerSeat)
+        if (TimedPeriod || outcome is not { Response: (int)CampusResponse.Accepted } result || result.InitiatorSeat != _details.PlayerSeat)
         {
             return;
         }
@@ -85,15 +103,17 @@ public partial class CampusScreen
         _commandCosts ??= ReadCommandCosts();
         int row = result.Action switch
         {
-            >= 0 and <= 31 or >= 50 and <= 62 => result.Action,
-            >= 32 and <= 49 => result.Action - 1,
-            102 => 49,
-            116 or 117 => result.Action - 48,
+            >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHome or >= (int)CampusAction.GoAway and <= (int)CampusAction.GatherAround => result.Action,
+            >= FirstShiftedCostAction and <= (int)CampusAction.FollowMe => result.Action - 1,
+            SpecialDoorEncounterAction => SpecialDoorCommandCostRow,
+            FirstGroupCostAction or SecondGroupCostAction => result.Action - GroupCommandCostOffset,
             _ => -1,
         };
         if ((uint)row < _commandCosts.Length)
         {
-            _periodStamina = Math.Clamp(_periodStamina - _commandCosts[row], -1, 999);
+            int previousStamina = _periodStamina;
+            int remainingStamina = previousStamina - _commandCosts[row];
+            _periodStamina = Math.Clamp(remainingStamina, -1, MaximumPeriodStamina);
         }
     }
 

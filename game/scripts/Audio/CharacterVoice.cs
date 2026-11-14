@@ -5,14 +5,16 @@ internal static class CharacterVoice
 
     internal static float PitchScale(int selector)
     {
-        return BitConverter.Int32BitsToSingle(selector switch
+        int pitchBits = selector switch
         {
             0 => 0x3f7139eb,
             1 => 0x3f78811b,
             3 => 0x3f83dc9c,
             4 => 0x3f87d70a,
             _ => 0x3f800000,
-        });
+        };
+
+        return BitConverter.Int32BitsToSingle(pitchBits);
     }
 
     // The serialized v103 payload starts after the preview PNG. Runtime field +6CA

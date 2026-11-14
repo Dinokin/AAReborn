@@ -1,5 +1,25 @@
 internal sealed partial class CampusSocialState
 {
+    private enum ScheduledKind
+    {
+        MorningLesson = 0,
+        AfternoonLesson = 1,
+        Club = 2
+    }
+
+    private const int ScheduledAbsent = -1;
+    private const int ScheduledNoPupils = -2;
+    private const int ScheduledMaximumGrade = 8;
+    private const float ScheduledHardBonus = 40;
+    private const float ScheduledQuickMinimum = 5;
+    private const float ScheduledQuickMaximum = 35;
+    private const float ScheduledNormalBase = 10f;
+    private const float ScheduledNormalRange = 20f;
+    private const float ScheduledRandomMaximum = 32767f;
+    private const int ScheduledTeacherAloneRow = 216;
+    private const int ScheduledPrimaryAbsencePenalty = -6;
+    private const int ScheduledSecondaryAbsencePenalty = -2;
+    private const int ScheduledFallbackAbsencePenalty = -3;
     internal sealed record ScheduledActivityResult(
         int PlayerOutcome,
         bool PlayerIsTeacher,
@@ -16,9 +36,11 @@ internal sealed partial class CampusSocialState
     {
         int kind = period switch
         {
-            CampusPeriod.MorningLessons => 0,
-            CampusPeriod.AfternoonLessons => 1,
-            CampusPeriod.ClubActivity => 2,
+            CampusPeriod.MorningLessons => (int)ScheduledKind.MorningLesson,
+            CampusPeriod.AfternoonLessons => (int)ScheduledKind.AfternoonLesson,
+            CampusPeriod.ClubActivity => (int)ScheduledKind.Club,
+            CampusPeriod.BeforeClass or CampusPeriod.Homeroom or CampusPeriod.Lunch or CampusPeriod.BeforeClubs or
+                CampusPeriod.Evening or CampusPeriod.Home or CampusPeriod.Exam => -1,
             _ => -1,
         };
         if (kind < 0 || effort is < -1 or > 2 || !_actors.TryGetValue(_playerSeat, out var player) ||
@@ -36,7 +58,7 @@ internal sealed partial class CampusSocialState
 
         var outcomes = new Dictionary<int, int>();
         // 5694B5..C5 removes an absent teacher from the instruction bonus.
-        Actor? teacher = _actors.GetValueOrDefault(24);
+        Actor? teacher = _actors.GetValueOrDefault(ClassSaves.TeacherSeat);
         if (teacher is not null && Absent(teacher.Seat))
         {
             teacher = null;
@@ -56,7 +78,7 @@ internal sealed partial class CampusSocialState
             else
             {
                 float factor = 1;
-                if (teacher is not null && (kind != 2 || actor.Club == teacher.Club))
+                if (teacher is not null && ((ScheduledKind)kind != ScheduledKind.Club || actor.Club == teacher.Club))
                 {
                     // 56AE20 consumes both opening rolls even for an NPC teacher.
                     int hardShift = draw() % 2 == 0 ? 254 : 2;
@@ -68,23 +90,28 @@ internal sealed partial class CampusSocialState
                         // the nominal -2/-1 branches are 254/255 before clamping.
                         grade += effort switch
                         {
-                            0 => hardShift,
-                            1 => quickShift,
+                            (int)CampusEffortChoice.WorkHard => hardShift,
+                            (int)CampusEffortChoice.WorkQuick => quickShift,
+                            (int)CampusEffortChoice.WorkNormally => 0,
                             _ => 0
                         };
                     }
-                    factor = GroupTeacherFactors[Math.Clamp(grade, 0, 8)];
+                    factor = GroupTeacherFactors[Math.Clamp(grade, 0, ScheduledMaximumGrade)];
                 }
-                Complete(actor, CampusSocialRules.PickTrainingOutcome(
-                    actor.Mood.CurrentAverage(GroupTrainingWeights) * factor, draw));
+                global::CampusSocialState.Actor computedActor = actor;
+                float computedAverage = actor.Mood.CurrentAverage(GroupTrainingWeights) * factor;
+                int computedOutcome = CampusSocialRules.PickTrainingOutcome(
+                    computedAverage,
+                    draw);
+                Complete(computedActor, computedOutcome);
             }
         }
 
         // 45DB63..DBCB rolls all three efforts after resolving the NPC pupils.
-        float hard = draw() % 2 == 0 ? 0 : 40;
-        float quick = draw() % 2 == 0 ? 5 : 35;
-        float normal = 10f + draw() * (1f / 32767f) * 20f;
-        bool playerTeacher = player.Seat == 24;
+        float hard = draw() % 2 == 0 ? 0 : ScheduledHardBonus;
+        float quick = draw() % 2 == 0 ? ScheduledQuickMinimum : ScheduledQuickMaximum;
+        float normal = ScheduledNormalBase + draw() * (1f / ScheduledRandomMaximum) * ScheduledNormalRange;
+        bool playerTeacher = player.Seat == ClassSaves.TeacherSeat;
         int playerOutcome;
         if (playerTeacher)
         {
@@ -92,21 +119,23 @@ internal sealed partial class CampusSocialState
             // the mean of completed, non-absent pupils rather than running a lottery.
             var pupils = outcomes.Values.Where(
                 outcome => outcome != -1).ToArray();
-            playerOutcome = Absent(player.Seat) ? -1 : pupils.Length == 0 ? -2 : pupils.Sum() / pupils.Length;
+            playerOutcome = Absent(player.Seat) ? ScheduledAbsent : pupils.Length == 0 ? ScheduledNoPupils : pupils.Sum() / pupils.Length;
             outcomes[player.Seat] = playerOutcome;
         }
         else
         {
             float score = effort switch
             {
-                0 => hard,
-                1 => quick,
-                2 => normal,
+                (int)CampusEffortChoice.WorkHard => hard,
+                (int)CampusEffortChoice.WorkQuick => quick,
+                (int)CampusEffortChoice.WorkNormally => normal,
                 _ => 0
             };
             playerOutcome = Absent(player.Seat) ? -1
                 : CampusSocialRules.AdditionalFlag("max_training_bonus") ? 3
-                : CampusSocialRules.PickTrainingOutcome(score, draw);
+                : CampusSocialRules.PickTrainingOutcome(
+                    score,
+                    draw);
             Complete(player, playerOutcome);
         }
 
@@ -119,11 +148,13 @@ internal sealed partial class CampusSocialState
             {
                 foreach (var other in _actors.Values)
                 {
-                    if (owner != other && _relationships.TryGetValue((owner.Seat, other.Seat), out var relation))
+                    var relationshipKey = (owner.Seat, other.Seat);
+                    if (owner != other && _relationships.TryGetValue(relationshipKey, out var relation))
                     {
+                        int relationshipRow = outcomes.GetValueOrDefault(owner.Seat) != ScheduledAbsent &&
+                            outcomes.GetValueOrDefault(other.Seat) == ScheduledAbsent ? 51 : 52;
                         rules.ApplyRelationshipValues(
-                            rows[outcomes.GetValueOrDefault(owner.Seat) != -1 &&
-                        outcomes.GetValueOrDefault(other.Seat) == -1 ? 51 : 52],
+                            rows[relationshipRow],
                             owner,
                             other,
                             relation,
@@ -135,13 +166,14 @@ internal sealed partial class CampusSocialState
 
         int baseRow = kind switch
         {
-            0 => 82,
-            1 => 90,
+            (int)ScheduledKind.MorningLesson => 82,
+            (int)ScheduledKind.AfternoonLesson => 90,
+            (int)ScheduledKind.Club => 98,
             _ => 98
         };
         // Native absence rows213/214 depend on a separate runtime mode at actor+54.
         // Return no presentation row until the caller supplies that provenance.
-        int row = playerOutcome == -1 ? -1 : playerTeacher && _actors.Count == 1 ? 216
+        int row = playerOutcome == ScheduledAbsent ? ScheduledAbsent : playerTeacher && _actors.Count == 1 ? ScheduledTeacherAloneRow
             : baseRow + (playerTeacher ? 4 : 0) + playerOutcome;
 
         return new(
@@ -157,9 +189,9 @@ internal sealed partial class CampusSocialState
             {
                 var (intelligence, strength) = (kind, category) switch
                 {
-                    (0, _) or (2, 5 or 6) => (-6, -2),
-                    (1, _) or (2, < 5) => (-2, -6),
-                    _ => (-3, -3),
+                    ((int)ScheduledKind.MorningLesson, _) or ((int)ScheduledKind.Club, 5 or 6) => (ScheduledPrimaryAbsencePenalty, ScheduledSecondaryAbsencePenalty),
+                    ((int)ScheduledKind.AfternoonLesson, _) or ((int)ScheduledKind.Club, < 5) => (ScheduledSecondaryAbsencePenalty, ScheduledPrimaryAbsencePenalty),
+                    _ => (ScheduledFallbackAbsencePenalty, ScheduledFallbackAbsencePenalty),
                 };
                 actor.Train(intelligence, strength, category);
             }
@@ -174,7 +206,12 @@ internal sealed partial class CampusSocialState
 
             outcomes[actor.Seat] = outcome;
             // 53DF80 uses the scheduled flag and selects54+result, including absence53.
-            rules.ApplyTrainingMood(54 + outcome, actor, draw);
+            global::CampusSocialRules receiverRules = rules;
+            int computedRow = 54 + outcome;
+            receiverRules.ApplyTrainingMood(
+                computedRow,
+                actor,
+                draw);
         }
     }
 }

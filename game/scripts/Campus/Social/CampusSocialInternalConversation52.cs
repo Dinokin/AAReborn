@@ -1,7 +1,7 @@
 internal sealed partial class CampusSocialState
 {
-    private const int InternalConversation52Action = 52;
-    private const int InternalConversation52Response = 0;
+    private const int InternalConversation52Action = (int)CampusAction.NeverMind;
+    private const int InternalConversation52Response = (int)CampusResponse.Refused;
     private const int InternalConversation52Score = 0;
     private const int InternalConversation52RelationshipRow = 137;
     private const int InternalConversation52MoodRow = 142;

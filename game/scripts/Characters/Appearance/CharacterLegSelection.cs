@@ -3,13 +3,17 @@ using System.Text;
 /// <summary>Resolves the native shoe/sock table to complete leg branches.</summary>
 internal static class CharacterLegSelection
 {
+    private const int SockCount = 6;
+    private const int ShoeCount = 5;
+    private const int FirstShoeRow = 12;
+
     internal static HashSet<string>? Frames(
         XxFrame root,
         bool male,
         int socks,
         int shoes)
     {
-        if ((uint)socks >= 6 || (uint)shoes >= 5)
+        if ((uint)socks >= SockCount || (uint)shoes >= ShoeCount)
         {
             return null;
         }
@@ -26,7 +30,7 @@ internal static class CharacterLegSelection
         foreach (string line in Encoding.ASCII.GetString(bytes).Split('\n'))
         {
             var fields = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            if (fields.Length <= socks + 1 || !int.TryParse(fields[0], out int row) || row != shoes + 12)
+            if (fields.Length <= socks + 1 || !int.TryParse(fields[0], out int row) || row != shoes + FirstShoeRow)
             {
                 continue;
             }

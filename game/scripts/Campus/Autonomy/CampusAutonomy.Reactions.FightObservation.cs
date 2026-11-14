@@ -2,14 +2,20 @@ using Godot;
 
 internal sealed partial class CampusAutonomy
 {
-    private sealed class PublicFightObservation(double clock)
+    private const int NoEncounterObservationMode = -1;
+    private const int ReactiveEncounterObservationMode = 1;
+    private const int PassiveEncounterObservationMode = 0;
+
+    private sealed class PublicFightObservation(double clock, bool reactsToEncounter)
     {
         internal double LastClock = clock;
+        internal readonly bool ReactsToEncounter = reactsToEncounter;
         internal int MovementLimitMs;
         internal double MovementElapsedMs;
         internal double WaitingElapsedMs;
         internal bool Initialized;
         internal bool MovementExpired;
+        internal bool ReactInitially;
     }
     private readonly Dictionary<Routine, PublicFightObservation> _publicFightObservations = [];
 
@@ -24,11 +30,13 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        var routine = new Routine(observer, new NpcPlan(-1, choice.TargetSeat, room), running: true)
+        var plan = new NpcPlan((int)CampusAction.None, choice.TargetSeat, room);
+        var routine = new Routine(observer, plan, running: true)
         {
             ObservingFight = true
         };
-        _publicFightObservations[routine] = new(_clock);
+        bool reactsToEncounter = choice.Token == (int)NpcReactionToken.ObserveAlternate;
+        _publicFightObservations[routine] = new(_clock, reactsToEncounter);
         if (!PrepareLeg(routine))
         {
             //56FF40 retains activity4 even when its dynamic mover cannot
@@ -37,10 +45,30 @@ internal sealed partial class CampusAutonomy
             InitializePublicFightObservationMotion(routine);
             routine.Stage = Stage.PendingRoute;
         }
+
+        if (_publicFightObservations[routine].ReactInitially)
+        {
+            _actors.SetMotion(
+                observer,
+                false,
+                partner: choice.TargetSeat,
+                gesture: CampusGesture.EncounterObservation);
+        }
+
         _routines[observer] = routine;
         busy.Add(observer);
 
         return true;
+    }
+
+    private int EncounterObservationMode(int seat)
+    {
+        if (_routines.TryGetValue(seat, out var routine) && _publicFightObservations.TryGetValue(routine, out var observation))
+        {
+            return observation.ReactsToEncounter ? ReactiveEncounterObservationMode : PassiveEncounterObservationMode;
+        }
+
+        return NoEncounterObservationMode;
     }
 
     //56FF40:5754F0 locomotion precedes557D40/5549F0's two mover draws,
@@ -54,11 +82,38 @@ internal sealed partial class CampusAutonomy
             return;
         }
 
-        state.MovementLimitMs = 30000 + Draw() % 20001;
+        state.MovementLimitMs = MovementMinimumLimitMilliseconds + Draw() % MovementLimitChoices;
         _ = Draw(); //literalfloat00736354 is0:10 + rand*unit*0, still draws.
-        routine.ApproachFollowMilliseconds = 15000 + Draw() % 5001;
-        routine.ApproachWaitMilliseconds = 20000 + Draw() % 10001;
+        state.ReactInitially = state.ReactsToEncounter && routine.Plan.TargetSeat is { } target &&
+            ReadAiActivity(target).F79 && CanStartEncounterObservationMotion(routine, target);
+        routine.ApproachFollowMilliseconds = ApproachFollowMinimumMilliseconds + Draw() % ApproachFollowDelayChoices;
+        routine.ApproachWaitMilliseconds = ApproachWaitMinimumMilliseconds + Draw() % ApproachWaitDelayChoices;
         state.Initialized = true;
+    }
+
+    private bool CanStartEncounterObservationMotion(Routine routine, int target)
+    {
+        const float immediateDistance = 5.5f;
+        if (!_actors.TryGetLocation(routine.Seat, out var actor) || !TryTargetLocation(target, out var partner) ||
+            actor.Room != partner.Room)
+        {
+            return false;
+        }
+
+        float distance = actor.Pose.Origin.DistanceTo(partner.Pose.Origin);
+        if (distance < immediateDistance)
+        {
+            return true;
+        }
+        if (distance > CampusMotion.ConversationDistance)
+        {
+            return false;
+        }
+
+        var start = actor.Pose.Origin;
+        var finish = start + actor.Pose.Basis.Z.Normalized() * CampusMotion.ConversationDistance;
+
+        return _rooms.CrossesWall(partner.Room, start, finish);
     }
 
     private bool UpdatePublicFightObservation(Routine routine)
@@ -75,11 +130,12 @@ internal sealed partial class CampusAutonomy
 
             return true;
         }
-        double deltaMs = Math.Max(0, (_clock - state.LastClock) * 1000);
+        double computedVal2 = (_clock - state.LastClock) * ReactionMillisecondsPerSecond;
+        double deltaMs = Math.Max(0, computedVal2);
         state.LastClock = _clock;
         //554FA0 increments the physical mover clock for a target outside43/44,
         //including stationary frames, then clears its moving flag at the limit.
-        if (partner.Room is not (43 or 44))
+        if (partner.Room is not (AutomaticFirstHomeRoom or AutomaticSecondHomeRoom))
         {
             state.MovementElapsedMs += deltaMs;
         }
@@ -89,8 +145,34 @@ internal sealed partial class CampusAutonomy
             state.MovementExpired = true;
         }
 
+        var activity = ReadAiActivity(target);
         bool moving = !state.MovementExpired && (actor.Room != partner.Room ||
-            FlatDistance(actor.Pose.Origin, partner.Pose.Origin) > ConversationSpacing + .01f);
+            FlatDistance(actor.Pose.Origin, partner.Pose.Origin) > ConversationSpacing + PublicReactionSpacingTolerance);
+        if (!moving)
+        {
+            routine.Points.Clear();
+            routine.MotionPending = false;
+            routine.Stage = Stage.Approach;
+            if (!activity.F79)
+            {
+                _ = AnimationRate(routine);
+            }
+
+            CampusGesture? gesture = activity.F79 && state.ReactsToEncounter ? CampusGesture.EncounterObservation : null;
+            _actors.SetMotion(
+                routine.Seat,
+                false,
+                partner: target,
+                gesture: gesture);
+        }
+
+        if (activity.State is (int)CampusAiState.NativeTask4 or (int)CampusAiState.Executing && activity.PartnerSeat == routine.Seat)
+        {
+            Finish(routine);
+
+            return true;
+        }
+
         if (moving)
         {
             if (routine.Points.Count == 0 && !routine.MotionPending && !PrepareLeg(routine))
@@ -105,25 +187,30 @@ internal sealed partial class CampusAutonomy
 
             return false;
         }
-        routine.Points.Clear();
-        routine.MotionPending = false;
-        routine.Stage = Stage.Approach;
-        var activity = ReadAiActivity(target);
-        //5707A0's standing branch calls56C6A0 before5706E0 resets the rate to1.
-        //For action-1 this includes its otherwise overwritten CRT draw.
-        _ = AnimationRate(routine);
-        _actors.SetMotion(routine.Seat, false, partner: target);
         state.WaitingElapsedMs += deltaMs;
-        if (activity.F79)
+        bool react = activity.F79 && state.ReactsToEncounter;
+        bool watch = (activity.Action == (int)CampusAction.Fight || activity.F79) && !state.ReactsToEncounter;
+        if (react)
         {
-            BlockPublicReaction(new(4, 8, target), "native F79 observation continuation outside nonsexual scope");
-            Finish(routine);
-
-            return true;
+            const float minimumRate = .7f;
+            const int rateRangeBits = 0x3f000001;
+            const int randomUnitBits = 0x38000100;
+            float range = BitConverter.Int32BitsToSingle(rateRangeBits);
+            float unit = BitConverter.Int32BitsToSingle(randomUnitBits);
+            float rate = Draw() * unit * range + minimumRate;
+            _actors.SetMotion(
+                routine.Seat,
+                false,
+                partner: target,
+                gesture: CampusGesture.EncounterObservation,
+                animationRate: rate);
         }
-        //570C50's represented reciprocal talk7 case cancels following. Its
-        //physical-model4 counterpart is not inferred from generic task state.
-        if (activity.State == 7 && activity.PartnerSeat == routine.Seat || activity.Action != 34 ||
+        else if (watch)
+        {
+            _actors.SetMotion(routine.Seat, false, partner: target);
+        }
+
+        if (!react && !watch ||
             state.WaitingElapsedMs >= routine.ApproachWaitMilliseconds)
         {
             Finish(routine);

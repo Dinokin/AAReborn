@@ -33,11 +33,12 @@ public partial class Assets
             var query = (kind, pack, member);
             if (!_reads.ContainsKey(query))
             {
+                string hash = CreatorAssetDependency.Hash(bytes);
                 _reads[query] = new(
                     kind,
                     pack,
                     member,
-                    CreatorAssetDependency.Hash(bytes));
+                    hash);
             }
         }
 
@@ -75,24 +76,61 @@ public partial class Assets
         }
 
         var result = packs.ToArray();
-        _creatorCapture.Record(
+        global::Assets.CreatorDependencyCapture receiverCreatorCapture = _creatorCapture;
+        string computedPack = prefix;
+        string computedMember = member;
+        global::System.Text.Encoding receiverUTF8 = Encoding.UTF8;
+        string computedS3 = string.Join("\n", result);
+        byte[] computedBytes = receiverUTF8.GetBytes(computedS3);
+        receiverCreatorCapture.Record(
             "packs",
-            prefix,
-            member,
-            Encoding.UTF8.GetBytes(string.Join("\n", result)));
+            computedPack,
+            computedMember,
+            computedBytes);
 
         return result;
     }
 
     internal byte[]? ReadCreatorDependency(CreatorAssetDependency dependency)
     {
-        return dependency.Kind switch
+        switch (dependency.Kind)
         {
-            "member" => _installation?.Read(dependency.Pack, dependency.Member),
-            "registered" => _installation?.ReadRegisteredMember(dependency.Pack, dependency.Member),
-            "packs" => Encoding.UTF8.GetBytes(string.Join("\n", _installation?.MemberPacks(dependency.Pack, dependency.Member) ?? [])),
-            "pattern" => _installation?.ReadClothingPattern(int.Parse(dependency.Pack), int.Parse(dependency.Member[..^1]), dependency.Member[^1] == 's'),
-            _ => null
-        };
+            case "member":
+                return _installation?.Read(dependency.Pack, dependency.Member);
+            case "registered":
+                return _installation?.ReadRegisteredMember(dependency.Pack, dependency.Member);
+            case "packs":
+                return ReadPackDependency(dependency);
+            case "pattern":
+                return ReadPatternDependency(dependency);
+            default:
+                return null;
+        }
     }
+
+    private byte[] ReadPackDependency(CreatorAssetDependency dependency)
+    {
+        var encoding = Encoding.UTF8;
+        var packs = _installation?.MemberPacks(dependency.Pack, dependency.Member) ?? [];
+        string listing = string.Join("\n", packs);
+
+        return encoding.GetBytes(listing);
+    }
+
+    private byte[]? ReadPatternDependency(CreatorAssetDependency dependency)
+    {
+        var installation = _installation;
+        if (installation is null)
+        {
+            return null;
+        }
+
+        int slot = int.Parse(dependency.Pack);
+        string patternName = dependency.Member[..^1];
+        int pattern = int.Parse(patternName);
+        bool skirt = dependency.Member[^1] == 's';
+
+        return installation.ReadClothingPattern(slot, pattern, skirt);
+    }
+
 }

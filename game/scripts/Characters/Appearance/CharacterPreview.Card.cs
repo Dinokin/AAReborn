@@ -2,6 +2,12 @@ using Godot;
 
 public partial class CharacterPreview
 {
+    private const int CardPortraitWidth = 740;
+    private const int CardPortraitHeight = 900;
+    private const int CardFullWidth = 800;
+    private const int CardFullHeight = 1200;
+    private const int CardSettleFrames = 100;
+
     private bool _cardRender;
 
     // Use a separate preview instance: this method never reads the creator's
@@ -28,19 +34,18 @@ public partial class CharacterPreview
         SetProcessInput(false);
         MouseFilter = MouseFilterEnum.Ignore;
         _unavailable.Hide();
-        _viewport.Size = portrait ? new(740, 900) : new(800, 1200);
+        _viewport.Size = portrait ? new(CardPortraitWidth, CardPortraitHeight) : new(CardFullWidth, CardFullHeight);
         _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
         LightingProfile = 0;
+        var lighting = PrepareLighting(true);
         _model = CharacterModel.Build(
             selected,
             useCase,
             false,
             false,
-            out _,
             null,
-            out _,
-            lighting: PrepareLighting(true),
-            cardPose: pose);
+            lighting: lighting,
+            cardPose: pose).Model;
         _viewport.AddChild(_model);
         var native = pose.Camera;
         // AA2Edit 4D2E90 consumes the same eight ICF floats as the conversation
@@ -48,8 +53,9 @@ public partial class CharacterPreview
         var rotation = new Basis(Vector3.Up, native.Yaw) * new Basis(Vector3.Right, native.Pitch) *
             new Basis(Vector3.Back, native.Roll);
         _camera.Fov = Mathf.RadToDeg(native.Fov);
-        _camera.Transform = new(rotation, new Vector3(native.AnchorX, native.AnchorY, native.AnchorZ) +
-            rotation.Z * native.Distance);
+        var cameraPosition = new Vector3(native.AnchorX, native.AnchorY, native.AnchorZ) +
+            rotation.Z * native.Distance;
+        _camera.Transform = new(rotation, cameraPosition);
         Texture = _viewport.GetTexture();
         Show();
     }
@@ -64,17 +70,23 @@ public partial class CharacterPreview
         var model = _model;
         // Native card export settles secondary motion for 100 iterations. Godot
         // rigid bodies must run through real physics ticks, not direct callbacks.
-        for (int i = 0; i < 100; i++)
+        for (int i = 0; i < CardSettleFrames; i++)
         {
-            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+            global::Godot.GodotObject computedSource4 = GetTree();
+            await ToSignal(computedSource4, SceneTree.SignalName.PhysicsFrame);
             if (!GodotObject.IsInstanceValid(model) || _model != model)
             {
                 throw new InvalidOperationException("The card model changed during capture.");
             }
 
-            progress?.Invoke((i + 1) / 100f);
+            if (progress is not null)
+            {
+                float fraction = (i + 1) / (float)CardSettleFrames;
+                progress.Invoke(fraction);
+            }
         }
-        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        global::Godot.GodotObject computedSource5 = GetTree();
+        await ToSignal(computedSource5, SceneTree.SignalName.ProcessFrame);
         foreach (var body in model.FindChildren(
             "*",
             "RigidBody3D",

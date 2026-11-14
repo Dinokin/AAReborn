@@ -4,12 +4,57 @@ using Godot;
 
 internal enum CampusRing
 {
-    None, Player, Available, Busy, Unavailable
+    None = 0,
+    Player = 1,
+    Available = 2,
+    Busy = 3,
+    Unavailable = 4
 }
 
 public partial class CampusAvatar : Node3D
 {
     private const string PlayPack = "jg2p01_00_00";
+    private const int MaleHeightOffset = 0x429;
+    private const int FemaleHeightOffset = 0x42a;
+    private const int FemaleFigureOffset = 0x42b;
+    private const int BodyDetailOffset = 0x445;
+    private const int MaleFaceOffset = 0x448;
+    private const int HairKindCount = 4;
+    private const int HairSlotOffset = 0x67a;
+    private const int HairFlipOffset = 0x682;
+    private const int GlassesOffset = 0x66f;
+    private const int OutfitSkirtLengthOffset = 4;
+    private const int OutfitSockOffset = 5;
+    private const int OutfitIndoorShoeOffset = 6;
+    private const int OutfitOutdoorShoeOffset = 7;
+    private const int OutfitSkirtFlagOffset = 0x4a;
+    private const int SocksOnlyShoeSelection = 5;
+    private const float ShortFemaleScale = 0.867f;
+    private const float TallFemaleScale = 1.131f;
+    private const float MinimumPickHeight = 1;
+    private const float BodyPickBottom = 0.16f;
+    private const float BodyPickTop = 0.63f;
+    private const float BodyPickPadding = 0.10f;
+    private const float HeadPickBottom = 0.62f;
+    private const float HeadPickPadding = 0.14f;
+    private const int OutdoorFootwearMask = 2;
+    private const int AllFootwearModesMask = 15;
+    private const int SockGroupStart = 8;
+    private const int SockGroupCount = 6;
+    private const int AlternateSockSelection = 5;
+    private const int AlternateSockGroup = 13;
+    private const int ShoeGroupStart = 14;
+    private const int ShoeGroupCount = 7;
+    private const int AlternateShoeGroup = 20;
+    private const int MaximumBodyDetail = 5;
+
+    private enum FootwearMode
+    {
+        Indoor = 0,
+        Outdoor = 1,
+        SocksOnly = 2,
+        Barefoot = 3,
+    }
     // Native 0x4e0dc0 maps rooms to indoor, outdoor, sock-only or barefoot footwear.
     private static readonly byte[] RoomFootwear =
     [
@@ -30,9 +75,11 @@ public partial class CampusAvatar : Node3D
     private int _gender;
     private enum Gait
     {
-        Idle, Walk, Run
+        Idle = 0,
+        Walk = 1,
+        Run = 2
     }
-    private int _footwear;
+    private FootwearMode _footwear;
     private Gait _gait;
     private CampusGesture? _gesture;
     private BoneAttachment3D _head = null!;
@@ -52,13 +99,14 @@ public partial class CampusAvatar : Node3D
         bool male = member.Gender == 0;
         string meshPrefix = male ? "LS00" : "LA00";
         string rigPrefix = male ? "LPS" : "LPA";
-        int height = appearance[male ? 0x429 : 0x42a];
-        int size = male ? height : appearance[0x42b];
-        var outfit = WardrobeFile.Read(member)
-            .Slice(outfitIndex * WardrobeFile.RecordSize, WardrobeFile.RecordSize)
-            .ToArray();
+        int height = appearance[male ? MaleHeightOffset : FemaleHeightOffset];
+        int size = male ? height : appearance[FemaleFigureOffset];
+        var wardrobe = WardrobeFile.Read(member);
+        int outfitOffset = outfitIndex * WardrobeFile.RecordSize;
+        var outfit = wardrobe.Slice(outfitOffset, WardrobeFile.RecordSize).ToArray();
         int slot = BinaryPrimitives.ReadInt32LittleEndian(outfit);
-        string bodyName = FormattableString.Invariant($"{meshPrefix}_{slot:D2}_{size:D2}_01.xx");
+        global::System.FormattableString computedFormattable = $"{meshPrefix}_{slot:D2}_{size:D2}_01.xx";
+        string bodyName = FormattableString.Invariant(computedFormattable);
         var bodyBytes = CharacterModel.ReadModelBytes(
             PlayPack,
             bodyName,
@@ -67,7 +115,8 @@ public partial class CampusAvatar : Node3D
         if (bodyBytes is null)
         {
             slot = 0;
-            bodyName = FormattableString.Invariant($"{meshPrefix}_00_{size:D2}_01.xx");
+            global::System.FormattableString computedFormattable13 = $"{meshPrefix}_00_{size:D2}_01.xx";
+            bodyName = FormattableString.Invariant(computedFormattable13);
             bodyBytes = CharacterModel.ReadModelBytes(
                 PlayPack,
                 bodyName,
@@ -90,15 +139,16 @@ public partial class CampusAvatar : Node3D
         var avatar = new CampusAvatar
         {
             Name = "CampusAvatar",
-            _footwear = outdoorShoes ? 1 : 0,
+            _footwear = outdoorShoes ? FootwearMode.Outdoor : FootwearMode.Indoor,
             _gender = member.Gender
         };
         avatar.AddChild(avatar._motion);
         avatar.SetMeta("body_asset", bodyName);
         try
         {
-            bool skirt = !male && (slot is 0 or 3 || slot >= 4 && outfit[0x4a] != 0);
-            string table = FormattableString.Invariant($"jg2pl_00_{member.Gender:D2}_00_03.lst");
+            bool skirt = !male && (slot is 0 or 3 || slot >= 4 && outfit[OutfitSkirtFlagOffset] != 0);
+            global::System.FormattableString computedFormattable2 = $"jg2pl_00_{member.Gender:D2}_00_03.lst";
+            string table = FormattableString.Invariant(computedFormattable2);
             var groups = ReadFrameGroups(table);
             // Native 0x50ec80 selects the active outfit's two shoe types, socks only or bare feet.
             var hidden = new[]
@@ -107,31 +157,31 @@ public partial class CampusAvatar : Node3D
                     body.Root,
                     rigPrefix,
                     member.Gender,
-                    outfit[5],
-                    outfit[6],
+                    outfit[OutfitSockOffset],
+                    outfit[OutfitIndoorShoeOffset],
                     skirt,
-                    outfit[4],
-                    appearance[0x445],
+                    outfit[OutfitSkirtLengthOffset],
+                    appearance[BodyDetailOffset],
                     groups),
                 HiddenBodyFrames(
                     body.Root,
                     rigPrefix,
                     member.Gender,
-                    outfit[5],
-                    outfit[7],
+                    outfit[OutfitSockOffset],
+                    outfit[OutfitOutdoorShoeOffset],
                     skirt,
-                    outfit[4],
-                    appearance[0x445],
+                    outfit[OutfitSkirtLengthOffset],
+                    appearance[BodyDetailOffset],
                     groups),
                 HiddenBodyFrames(
                     body.Root,
                     rigPrefix,
                     member.Gender,
-                    outfit[5],
-                    5,
+                    outfit[OutfitSockOffset],
+                    SocksOnlyShoeSelection,
                     skirt,
-                    outfit[4],
-                    appearance[0x445],
+                    outfit[OutfitSkirtLengthOffset],
+                    appearance[BodyDetailOffset],
                     groups),
                 HiddenBodyFrames(
                     body.Root,
@@ -140,8 +190,8 @@ public partial class CampusAvatar : Node3D
                     0,
                     0,
                     skirt,
-                    outfit[4],
-                    appearance[0x445],
+                    outfit[OutfitSkirtLengthOffset],
+                    appearance[BodyDetailOffset],
                     groups),
             };
             var rig = new Skeleton3D
@@ -149,7 +199,7 @@ public partial class CampusAvatar : Node3D
                 Name = "Rig"
             };
             avatar.AddChild(rig);
-            float scale = !male && height == 0 ? 0.867f : !male && height == 2 ? 1.131f : 1f;
+            float scale = !male && height == 0 ? ShortFemaleScale : !male && height == 2 ? TallFemaleScale : 1f;
             avatar.AddBody(
                 rig,
                 body,
@@ -158,14 +208,19 @@ public partial class CampusAvatar : Node3D
                 hidden,
                 rigPrefix,
                 scale);
-            avatar.SetRing(controlled ? CampusRing.Player : CampusRing.None);
+            global::CampusAvatar receiverAvatar = avatar;
+            global::CampusRing computedRing = controlled ? CampusRing.Player : CampusRing.None;
+            receiverAvatar.SetRing(computedRing);
 
             string headName = rigPrefix + "_N_kao";
-            string faceName = FormattableString.Invariant($"{meshPrefix}_10_{(male ? appearance[0x448] : 0):D2}_00.xx");
+            global::System.FormattableString computedFormattable3 = $"{meshPrefix}_10_{(male ? appearance[MaleFaceOffset] : 0):D2}_00.xx";
+            string faceName = FormattableString.Invariant(computedFormattable3);
+            string computedName = faceName;
+            string? computedRegistry = male ? "jg2p01_" : null;
             var faceBytes = CharacterModel.ReadModelBytes(
                 PlayPack,
-                faceName,
-                male ? "jg2p01_" : null,
+                computedName,
+                computedRegistry,
                 overrides);
             if (faceBytes is null)
             {
@@ -179,7 +234,8 @@ public partial class CampusAvatar : Node3D
             var face = CharacterModel.ParseModel(faceName, faceBytes);
             if (rig.FindBone(headName) < 0)
             {
-                throw new InvalidDataException($"Missing campus avatar attachment '{headName}'.");
+                string computedMessage4 = $"Missing campus avatar attachment '{headName}'.";
+                throw new InvalidDataException(computedMessage4);
             }
 
             var head = new BoneAttachment3D
@@ -189,36 +245,43 @@ public partial class CampusAvatar : Node3D
             };
             rig.AddChild(head);
             avatar._head = head;
+            global::XxModel computedModel = face;
+            global::XxFrame computedFrame = FindFrame(face, headName);
             var faceNode = StaticBranch(
-                face,
-                FindFrame(face, headName),
+                computedModel,
+                computedFrame,
                 palette,
                 true);
             faceNode.Name = "Face";
             head.AddChild(faceNode);
-            for (int kind = 0; kind < 4; kind++)
+            for (int kind = 0; kind < HairKindCount; kind++)
             {
+                byte hairSlot = appearance[HairSlotOffset + kind];
+                byte hairFlip = appearance[HairFlipOffset + kind];
                 if (CharacterModel.ReadHair(
                     kind,
-                    appearance[0x67a + kind],
-                    appearance[0x682 + kind],
+                    hairSlot,
+                    hairFlip,
                     overrides,
                     lowDetail: true) is not { Model: var hair })
                 {
                     continue;
                 }
 
+                global::XxModel computedModel2 = hair;
+                global::XxFrame computedFrame2 = FindFrame(hair, "LP_NP_kami");
                 var part = StaticBranch(
-                    hair,
-                    FindFrame(hair, "LP_NP_kami"),
+                    computedModel2,
+                    computedFrame2,
                     palette,
                     true);
                 part.Name = $"Hair{kind}";
                 head.AddChild(part);
             }
-            if (appearance[0x66f] > 0 && faceNode.FindChild("LP_N_megane", owned: false) is Node3D mount)
+            if (appearance[GlassesOffset] > 0 && faceNode.FindChild("LP_N_megane", owned: false) is Node3D mount)
             {
-                string glassesName = FormattableString.Invariant($"L00_3{appearance[0x66f] - 1}_00_00.xx");
+                global::System.FormattableString computedFormattable4 = $"L00_3{appearance[GlassesOffset] - 1}_00_00.xx";
+                string glassesName = FormattableString.Invariant(computedFormattable4);
                 if (CharacterModel.ReadModelBytes(
                     PlayPack,
                     glassesName,
@@ -226,28 +289,50 @@ public partial class CampusAvatar : Node3D
                     overrides) is { } glassesBytes)
                 {
                     var glasses = CharacterModel.ParseModel(glassesName, glassesBytes);
-                    mount.AddChild(StaticBranch(
-                        glasses,
-                        FindFrame(glasses, "LP_N_megane"),
+                    global::Godot.Node3D receiverMount = mount;
+                    global::XxModel computedModel12 = glasses;
+                    global::XxFrame computedFrame3 = FindFrame(glasses, "LP_N_megane");
+                    global::Godot.Node computedNode = StaticBranch(
+                        computedModel12,
+                        computedFrame3,
                         palette,
-                        true));
+                        true);
+                    receiverMount.AddChild(computedNode);
                 }
             }
 
-            string motionName = male ? FormattableString.Invariant($"LS00_00_{size:D2}_00.xa")
-                : FormattableString.Invariant($"LA00_00_00_{size:D2}.xa");
+            FormattableString motionFile;
+            if (male)
+            {
+                motionFile = $"LS00_00_{size:D2}_00.xa";
+            }
+            else
+            {
+                motionFile = $"LA00_00_00_{size:D2}.xa";
+            }
+            string motionName = FormattableString.Invariant(motionFile);
             var motion = CharacterModel.ReadModelBytes(
                 PlayPack,
                 motionName,
                 null,
-                overrides)
-                ?? throw new InvalidDataException($"Missing campus avatar animation '{motionName}'.");
-            avatar._motion.AddAnimationLibrary("", CampusMotion.Read(
-                motion,
-                rig,
-                !male,
+                overrides);
+            if (motion is null)
+            {
+                string message = $"Missing campus avatar animation '{motionName}'.";
+                throw new InvalidDataException(message);
+            }
+            global::Godot.AnimationPlayer receiverMotion = avatar._motion;
+            global::Godot.StringName computedName2 = "";
+            byte[] computedBytes4 = motion;
+            global::Godot.Skeleton3D computedRig4 = rig;
+            bool computedFemale = !male;
+            global::Godot.AnimationLibrary computedLibrary = CampusMotion.Read(
+                computedBytes4,
+                computedRig4,
+                computedFemale,
                 member.Personality,
-                height));
+                height);
+            receiverMotion.AddAnimationLibrary(computedName2, computedLibrary);
 
             return avatar;
         }
@@ -277,21 +362,31 @@ public partial class CampusAvatar : Node3D
         var feet = GlobalPosition;
         var head = _head.GlobalPosition;
         float height = feet.DistanceTo(head);
-        if (height < 1)
+        if (height < MinimumPickHeight)
         {
             return float.PositiveInfinity;
         }
 
         // Use the current rig pose so the hit area tracks walking, sitting and turning.
-        return Mathf.Min(Hit(feet.Lerp(head, 0.16f), feet.Lerp(head, 0.63f), height * 0.10f),
-            Hit(feet.Lerp(head, 0.62f), head, height * 0.14f));
+        global::Godot.Vector3 computedBottom = feet.Lerp(head, BodyPickBottom);
+        global::Godot.Vector3 computedTop = feet.Lerp(head, BodyPickTop);
+        float computedPadding = height * BodyPickPadding;
+        float computedA = Hit(computedBottom, computedTop, computedPadding);
+        global::Godot.Vector3 computedBottom2 = feet.Lerp(head, HeadPickBottom);
+        global::Godot.Vector3 computedTop2 = head;
+        float computedPadding2 = height * HeadPickPadding;
+        float computedB = Hit(computedBottom2, computedTop2, computedPadding2);
+
+        return Mathf.Min(computedA,
+            computedB);
 
         float Hit(Vector3 bottom, Vector3 top, float padding)
         {
             var margin = Vector3.One * padding;
             var min = bottom.Min(top) - margin;
             var max = bottom.Max(top) + margin;
-            float enter = 0, exit = float.PositiveInfinity;
+            float enter = 0;
+            float exit = float.PositiveInfinity;
             for (int axis = 0; axis < 3; axis++)
             {
                 if (Mathf.IsZeroApprox(direction[axis]))
@@ -305,8 +400,12 @@ public partial class CampusAvatar : Node3D
                 }
                 float near = (min[axis] - origin[axis]) / direction[axis];
                 float far = (max[axis] - origin[axis]) / direction[axis];
-                enter = Mathf.Max(enter, Mathf.Min(near, far));
-                exit = Mathf.Min(exit, Mathf.Max(near, far));
+                float computedA3 = enter;
+                float computedB3 = Mathf.Min(near, far);
+                enter = Mathf.Max(computedA3, computedB3);
+                float computedA4 = exit;
+                float computedB4 = Mathf.Max(near, far);
+                exit = Mathf.Min(computedA4, computedB4);
                 if (enter > exit)
                 {
                     return float.PositiveInfinity;
@@ -319,19 +418,25 @@ public partial class CampusAvatar : Node3D
 
     internal void SetWalking(bool walking)
     {
-        SetGait(walking ? Gait.Walk : Gait.Idle);
+        global::CampusAvatar.Gait computedGait = walking ? Gait.Walk : Gait.Idle;
+        SetGait(computedGait);
     }
 
     internal void SetRunning(bool running)
     {
-        SetGait(running ? Gait.Run : Gait.Idle);
+        global::CampusAvatar.Gait computedGait2 = running ? Gait.Run : Gait.Idle;
+        SetGait(computedGait2);
     }
 
-    internal (bool Walking, bool Running, float Rate) ControllerMotion
+    internal CampusControllerMotion ControllerMotion
     {
         get
         {
-            return (_gesture is null && _gait != Gait.Idle, _gesture is null && _gait == Gait.Run, (float)_motion.SpeedScale);
+            bool walking = _gesture is null && _gait != Gait.Idle;
+            bool running = _gesture is null && _gait == Gait.Run;
+            float rate = (float)_motion.SpeedScale;
+
+            return new(walking, running, rate);
         }
     }
 
@@ -349,7 +454,12 @@ public partial class CampusAvatar : Node3D
 
     internal void PlayGesture(CampusGesture gesture)
     {
-        if (_gesture == gesture || !_motion.HasAnimation(CampusMotion.GestureName(gesture)))
+        if (_gesture == gesture)
+
+            return;
+
+        string name = CampusMotion.GestureName(gesture);
+        if (!_motion.HasAnimation(name))
         {
             return;
         }
@@ -399,7 +509,7 @@ public partial class CampusAvatar : Node3D
     {
         _roomId = roomId;
         RefreshBag();
-        int footwear = (uint)roomId < RoomFootwear.Length ? RoomFootwear[roomId] : 0;
+        FootwearMode footwear = (uint)roomId < RoomFootwear.Length ? (FootwearMode)RoomFootwear[roomId] : FootwearMode.Indoor;
         if (_footwear == footwear)
         {
             return;
@@ -408,7 +518,7 @@ public partial class CampusAvatar : Node3D
         _footwear = footwear;
         foreach (var (node, modes) in _footwearMeshes)
         {
-            node.Visible = (modes & (1 << footwear)) != 0;
+            node.Visible = (modes & (1 << (int)footwear)) != 0;
         }
     }
 
@@ -421,7 +531,7 @@ public partial class CampusAvatar : Node3D
     private void RefreshBag()
     {
         // 50ED60 retains carried state while suppressing the mesh in own changing/shower rooms and karaoke.
-        bool visible = _carryingBag && _roomId != 40 && _roomId != 4 + _gender && _roomId != 6 + _gender;
+        bool visible = _carryingBag && _roomId != (int)CampusRoom.Karaoke && _roomId != (int)CampusRoom.MaleLockerRoom + _gender && _roomId != (int)CampusRoom.MaleShower + _gender;
         foreach (var mesh in _bagMeshes)
         {
             mesh.Visible = visible;
@@ -434,6 +544,8 @@ public partial class CampusAvatar : Node3D
         {
             Gait.Run when _motion.HasAnimation("run") => "run",
             Gait.Run or Gait.Walk => "walk",
+            Gait.Idle when _gesture is { } idleGesture => CampusMotion.GestureName(idleGesture),
+            Gait.Idle => "idle",
             _ when _gesture is { } gesture => CampusMotion.GestureName(gesture),
             _ => "idle",
         };
@@ -442,9 +554,15 @@ public partial class CampusAvatar : Node3D
 
     private static XxFrame FindFrame(XxModel model, string name)
     {
-        return CharacterModel.Frames(model.Root).FirstOrDefault(
-            frame => frame.Name == name)
-        ?? throw new InvalidDataException($"Missing campus avatar attachment '{name}' in '{model.Name}'.");
+        var frame = CharacterModel.Frames(model.Root).FirstOrDefault(
+            frame => frame.Name == name);
+        if (frame is null)
+        {
+            string message = $"Missing campus avatar attachment '{name}' in '{model.Name}'.";
+            throw new InvalidDataException(message);
+        }
+
+        return frame;
     }
 
     private void AddBody(
@@ -477,15 +595,19 @@ public partial class CampusAvatar : Node3D
             }
 
             // The same shoe geometry can have distinct indoor and outdoor card colors.
-            if ((modes & 2) != 0 && frame.Name.StartsWith(rigPrefix + "_O_foot_", StringComparison.Ordinal))
+            if ((modes & OutdoorFootwearMask) != 0)
             {
-                AddBodyFrame(
-                    frame,
-                    index,
-                    outdoorPalette,
-                    2,
-                    "Outdoor");
-                modes &= ~2;
+                string footPrefix = rigPrefix + "_O_foot_";
+                if (frame.Name.StartsWith(footPrefix, StringComparison.Ordinal))
+                {
+                    AddBodyFrame(
+                        frame,
+                        index,
+                        outdoorPalette,
+                        OutdoorFootwearMask,
+                        "Outdoor");
+                    modes &= ~OutdoorFootwearMask;
+                }
             }
             if (modes != 0)
             {
@@ -514,7 +636,9 @@ public partial class CampusAvatar : Node3D
                     BoneName = frame.Name
                 };
                 rig.AddChild(mount);
-                mount.AddChild(Mesh(body, frame, colors));
+                global::Godot.BoneAttachment3D receiverMount2 = mount;
+                global::Godot.Node computedNode2 = Mesh(body, frame, colors);
+                receiverMount2.AddChild(computedNode2);
                 instance = mount;
             }
             else
@@ -565,13 +689,14 @@ public partial class CampusAvatar : Node3D
 
                 return;
             }
-            if (modes == 15)
+            if (modes == AllFootwearModesMask)
             {
                 return;
             }
 
-            _footwearMeshes.Add((instance, modes));
-            instance.Visible = (modes & (1 << _footwear)) != 0;
+            var footwearMesh = (Node: instance, Modes: modes);
+            _footwearMeshes.Add(footwearMesh);
+            instance.Visible = (modes & (1 << (int)_footwear)) != 0;
         }
 
         void AddBones(XxFrame frame, int parent)
@@ -583,7 +708,8 @@ public partial class CampusAvatar : Node3D
             var rest = parent < 0 ? Transform3D.Identity : frame.Transform;
             if (frame.Name == heightRoot)
             {
-                rest.Basis = Basis.FromScale(Vector3.One * heightScale);
+                var scale = Vector3.One * heightScale;
+                rest.Basis = Basis.FromScale(scale);
             }
 
             rig.SetBoneRest(index, rest);
@@ -606,7 +732,9 @@ public partial class CampusAvatar : Node3D
         node.Transform = attachmentRoot ? Transform3D.Identity : frame.Transform;
         foreach (var child in frame.Children)
         {
-            node.AddChild(StaticBranch(model, child, palette));
+            global::Godot.Node3D receiverNode = node;
+            global::Godot.Node computedNode3 = StaticBranch(model, child, palette);
+            receiverNode.AddChild(computedNode3);
         }
 
         return node;
@@ -672,38 +800,55 @@ public partial class CampusAvatar : Node3D
         var hidden = frames.Where(
             name => name is "LP_O_karadaatari" or "LP_O_circle_murasaki")
             .ToHashSet(StringComparer.Ordinal);
-        int sockGroup = SelectGroup(Enumerable.Range(8, 6), socks + 8);
-        int shoeGroup = socks == 5 && sockGroup == 13 && shoes == 5 && Available(20) ? 20 : 14 + shoes;
-        SelectGroup(Enumerable.Range(14, 7), shoeGroup);
+        global::System.Collections.Generic.IEnumerable<int> computedGroupIds = Enumerable.Range(SockGroupStart, SockGroupCount);
+        int computedRequested = socks + SockGroupStart;
+        int sockGroup = SelectGroup(computedGroupIds, computedRequested);
+        int shoeGroup = socks == AlternateSockSelection && sockGroup == AlternateSockGroup && shoes == SocksOnlyShoeSelection && Available(AlternateShoeGroup) ? AlternateShoeGroup : ShoeGroupStart + shoes;
+        global::System.Collections.Generic.IEnumerable<int> computedGroupIds2 = Enumerable.Range(ShoeGroupStart, ShoeGroupCount);
+        SelectGroup(computedGroupIds2, shoeGroup);
 
         // Native body switch 0x5484a0 applies the variant groups in the low-model part table.
         string part = rigPrefix + "_O_";
-        detail = Math.Clamp(detail, 0, 5);
+        detail = Math.Clamp(detail, 0, MaximumBodyDetail);
         int[] spinByDetail = [0, 1, 1, 2, 3, 1];
         int[] hipByDetail = [0, 1, 1, 2, 2, 1];
-        SelectVariant(["spin", "spinS", "spinK", "spinB"], spinByDetail[detail], 0);
-        SelectVariant(["mune", "muneB"], detail == 0 ? 0 : 1, 0);
+        string[] spineVariants = ["spin", "spinS", "spinK", "spinB"];
+        int preferredSpine = spinByDetail[detail];
+        SelectVariant(spineVariants, preferredSpine, 0);
+        string[] computedVariants = ["mune", "muneB"];
+        int computedPreferred = detail == 0 ? 0 : 1;
+        SelectVariant(computedVariants, computedPreferred, 0);
         string[] hips = ["koshi", "koshiS", "koshiB", "koshiP", "pantu", "koshiPA", "koshiPN"];
-        if (gender == 1 && sockGroup == 13)
+        if (gender == 1 && sockGroup == AlternateSockGroup)
         {
-            SelectVariant(hips, detail == 0 ? 5 : 6, 5);
-            hidden.Remove(part + "koshiP");
+            string[] computedVariants2 = hips;
+            int computedPreferred2 = detail == 0 ? 5 : 6;
+            SelectVariant(computedVariants2, computedPreferred2, 5);
+            global::System.Collections.Generic.HashSet<string> receiverHidden = hidden;
+            string computedItem = part + "koshiP";
+            receiverHidden.Remove(computedItem);
         }
         else
         {
             SelectVariant(hips, hipByDetail[detail], 0);
-            hidden.Remove(part + "pantu");
+            global::System.Collections.Generic.HashSet<string> receiverHidden2 = hidden;
+            string computedItem2 = part + "pantu";
+            receiverHidden2.Remove(computedItem2);
         }
         if (gender == 1)
         {
             if (!skirt || skirtLength == 1)
             {
-                hidden.UnionWith([part + "sa_l", part + "sa_lU"]);
+                global::System.Collections.Generic.HashSet<string> receiverHidden3 = hidden;
+                global::System.Collections.Generic.IEnumerable<string> computedOther = [part + "sa_l", part + "sa_lU"];
+                receiverHidden3.UnionWith(computedOther);
             }
 
             if (!skirt || skirtLength != 1)
             {
-                hidden.UnionWith([part + "sa_s", part + "sa_sU"]);
+                global::System.Collections.Generic.HashSet<string> receiverHidden4 = hidden;
+                global::System.Collections.Generic.IEnumerable<string> computedOther2 = [part + "sa_s", part + "sa_sU"];
+                receiverHidden4.UnionWith(computedOther2);
             }
         }
 
@@ -711,12 +856,14 @@ public partial class CampusAvatar : Node3D
 
         bool Available(int group)
         {
-            return groups.TryGetValue(group, out var names) && names.Length > 0 && names.All(frames.Contains);
+            return groups.TryGetValue(group, out var names) && names.Length > 0 && names.All(
+                frames.Contains);
         }
 
         int SelectGroup(IEnumerable<int> groupIds, int requested)
         {
-            var available = groupIds.Where(Available).ToArray();
+            var available = groupIds.Where(
+                Available).ToArray();
             if (available.Length == 0)
             {
                 return -1;
@@ -735,17 +882,26 @@ public partial class CampusAvatar : Node3D
 
         void SelectVariant(string[] variants, int preferred, int fallback)
         {
-            hidden.UnionWith(
-                variants.Select(
-                    variant => part + variant));
-            hidden.Remove(part + variants[frames.Contains(part + variants[preferred]) ? preferred : fallback]);
+            global::System.Collections.Generic.HashSet<string> receiverHidden5 = hidden;
+            global::System.Collections.Generic.IEnumerable<string> computedOther3 = variants.Select(
+                variant => part + variant);
+            receiverHidden5.UnionWith(
+                computedOther3);
+            global::System.Collections.Generic.HashSet<string> receiverHidden6 = hidden;
+            string preferredFrame = part + variants[preferred];
+            string computedItem3 = part + variants[frames.Contains(preferredFrame) ? preferred : fallback];
+            receiverHidden6.Remove(computedItem3);
         }
     }
 
     private static Dictionary<int, string[]> ReadFrameGroups(string name)
     {
-        var bytes = Assets.Instance.ReadMember("jg2p00_00_00", name)
-            ?? throw new InvalidDataException($"Missing campus avatar frame table '{name}'.");
+        var bytes = Assets.Instance.ReadMember("jg2p00_00_00", name);
+        if (bytes is null)
+        {
+            string message = $"Missing campus avatar frame table '{name}'.";
+            throw new InvalidDataException(message);
+        }
         var groups = new Dictionary<int, string[]>();
         foreach (var row in Encoding.ASCII.GetString(bytes).Split('\n'))
         {

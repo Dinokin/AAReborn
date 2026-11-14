@@ -3,6 +3,7 @@ using Godot;
 public partial class CampusScreen
 {
     private const double ClothesFadeSeconds = 0.5;
+    private const int ClothesFadeLegCount = 2;
     private Transform3D? _clothesArrival;
     private CampusClothesSelector? _clothesSelector;
     private ColorRect? _clothesFade;
@@ -23,16 +24,16 @@ public partial class CampusScreen
             return;
         }
 
-        var points = _room.PathToClothes(_actor.Position, out var pose);
-        if (points.Count == 0)
+        var path = _room.PathToClothes(_actor.Position);
+        if (path.Points.Count == 0)
         {
             return;
         }
 
         _autonomy?.TakeManualPlayerControl();
         StopWalking();
-        _clothesArrival = pose;
-        SetWaypoints(points);
+        _clothesArrival = path.Pose;
+        SetWaypoints(path.Points);
     }
 
     private void OpenClothesSelector(Transform3D pose)
@@ -119,7 +120,7 @@ public partial class CampusScreen
         if (_clothesFadeElapsed >= ClothesFadeSeconds)
         {
             _clothesSelector.Hide();
-            opacity = 2 - opacity;
+            opacity = ClothesFadeLegCount - opacity;
         }
         float alpha = (float)Math.Clamp(opacity, 0, 1);
         fade.Color = new Color(
@@ -127,7 +128,7 @@ public partial class CampusScreen
             0,
             0,
             alpha);
-        if (_clothesFadeElapsed >= ClothesFadeSeconds * 2)
+        if (_clothesFadeElapsed >= ClothesFadeSeconds * ClothesFadeLegCount)
         {
             _clothesSelector.QueueFree();
             _clothesSelector = null;

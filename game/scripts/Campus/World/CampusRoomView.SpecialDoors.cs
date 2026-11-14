@@ -32,7 +32,7 @@ public partial class CampusRoomView
     // do not have navigation carriers between END_2D and END_3D.
     private static void AddPrivateBackdrop(Control parent, int destination, bool evening)
     {
-        if (destination is < 45 or > 52)
+        if (destination is < FirstPrivateBackdropRoom or > LastPrivateBackdropRoom)
         {
             return;
         }
@@ -55,20 +55,25 @@ public partial class CampusRoomView
             if (!ReadNumbers(
                 row,
                 1,
-                5,
+                BackdropValueCount,
                 out var values) || values[0] <= 0 || values[1] <= 0 ||
-                values[4] is not (0 or 1 or 3) || LoadBackdrop(row[0], evening) is not { } texture)
+                values[4] is not ((int)BackdropMode.Base or (int)BackdropMode.Additive or (int)BackdropMode.Foreground) || LoadBackdrop(row[0], evening) is not { } texture)
             {
                 continue;
             }
 
-            var image = AddBackdrop(parent, new Backdrop(row[0],
-                new Rect2(
-                    values[2],
-                    values[3],
-                    values[0],
-                    values[1]), (int)values[4]), texture);
-            if (values[4] == 1)
+            global::Godot.Control computedParent = parent;
+            string computedFile5 = row[0];
+            global::Godot.Rect2 computedBounds9 = new Rect2(
+                values[2],
+                values[3],
+                values[0],
+                values[1]);
+            BackdropMode computedMode2 = (BackdropMode)(int)values[4];
+            global::CampusRoomView.Backdrop computedBackdrop = new Backdrop(computedFile5,
+                computedBounds9, computedMode2);
+            var image = AddBackdrop(computedParent, computedBackdrop, texture);
+            if (values[4] == (int)BackdropMode.Additive)
             {
                 image.Material = new CanvasItemMaterial
                 {

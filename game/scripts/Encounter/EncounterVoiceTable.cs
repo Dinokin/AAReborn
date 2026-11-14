@@ -1,8 +1,53 @@
 using System.Globalization;
 using System.Text;
 
+internal enum EncounterVoiceKind
+{
+    Breathing = 0,
+    SelfAfter = 1,
+    PartnerAfter = 2,
+    Insertion = 3,
+    Action = 4,
+    PartnerBefore = 5,
+    SelfBefore = 6,
+    BothBefore = 7,
+    PartnerClimax = 8,
+    SelfClimax = 9,
+    BothClimax = 10,
+    Splash = 11,
+    Preference = 12,
+    Interlude = 13
+}
+
+internal enum EncounterVoiceSpeed
+{
+    Any = -1,
+    Slow = 0,
+    Medium = 1,
+    Fast = 2
+}
+
 internal sealed class EncounterVoiceTable
 {
+    private enum SelectionTier
+    {
+        Ordinary = 1,
+        Conditional = 2,
+        Once = 3,
+    }
+
+    private enum OptionalFlag
+    {
+        Unspecified = -1,
+        Disabled = 0,
+        Enabled = 1,
+    }
+
+    internal const float MinimumMediumSpeed = 1;
+    internal const float MaximumMediumSpeed = 2.5f;
+    private const int TableCodePage = 932;
+    private const int MinimumColumnCount = 15;
+    private const int MaximumVariants = 1000;
     // UTF-16 native type array 7274B0; parsed by 499110, selected by 49AE40.
     private static readonly string[] Kinds = ["呼吸", "自後", "相後", "挿入", "行為", "相前", "自前", "両前", "相絶", "自絶", "両絶", "精浴", "嗜好", "好間"];
     internal sealed record Entry(
@@ -26,7 +71,7 @@ internal sealed class EncounterVoiceTable
         {
             get
             {
-                return Conditions.Length != 0 ? 2 : Once ? 3 : 1;
+                return Conditions.Length != 0 ? (int)SelectionTier.Conditional : Once ? (int)SelectionTier.Once : (int)SelectionTier.Ordinary;
             }
         }
     }
@@ -49,13 +94,14 @@ internal sealed class EncounterVoiceTable
     internal EncounterVoiceTable(byte[] bytes)
     {
         var entries = new List<Entry>();
-        var encoding = CodePagesEncodingProvider.Instance.GetEncoding(932)!;
-        using var reader = new StringReader(encoding.GetString(bytes));
+        var encoding = CodePagesEncodingProvider.Instance.GetEncoding(TableCodePage)!;
+        string text = encoding.GetString(bytes);
+        using var reader = new StringReader(text);
         _ = reader.ReadLine();
         while (reader.ReadLine() is { } line)
         {
             var row = line.Split('\t', StringSplitOptions.TrimEntries);
-            if (row.Length < 15 || !int.TryParse(row[1], out int id) || row[2] is "" or "-")
+            if (row.Length < MinimumColumnCount || !int.TryParse(row[1], out int id) || row[2] is "" or "-")
             {
                 continue;
             }
@@ -74,7 +120,7 @@ internal sealed class EncounterVoiceTable
                 NumberStyles.Integer,
                 CultureInfo.InvariantCulture,
                 out int count) ? count : 0;
-            if (variants is < 0 or > 1000)
+            if (variants is < 0 or > MaximumVariants)
             {
                 throw new InvalidDataException("Original voice variant count is invalid.");
             }
@@ -83,28 +129,59 @@ internal sealed class EncounterVoiceTable
             {
                 for (int index = 0; index < Math.Max(1, variants); index++)
                 {
-                    entries.Add(new(
-                        id,
-                        variants == 0 ? row[2] : FormattableString.Invariant($"{row[2]}_{index:00}"),
-                        kind,
-                        row[4] == "1",
-                        row[5] == "-" ? -1 : Parts(row[5]),
-                        row[6].Length == 0 ? 0 : Math.Max(0, "FEDCBA".IndexOf(row[6][0])),
-                        row[6].Contains('+'),
-                        Flag(row[7]),
-                        Flag(row[8]),
-                        Flag(row[9]),
-                        Flag(row[10]),
-                        Flag(row[11]),
-                        row[12] switch
-                        {
-                            "遅" => 0,
-                            "中" => 1,
-                            "速" => 2,
-                            _ => -1
-                        },
-                        row[13] == "1",
-                        row[14] == "-" ? [] : row[14].Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)));
+                    global::System.Collections.Generic.List<global::EncounterVoiceTable.Entry> receiverEntries = entries;
+                    int computedId3 = id;
+                    string computedStem;
+                    if (variants == 0)
+                    {
+                        computedStem = row[2];
+                    }
+                    else
+                    {
+                        FormattableString stem = $"{row[2]}_{index:00}";
+                        computedStem = FormattableString.Invariant(stem);
+                    }
+                    int computedKind2 = kind;
+                    bool computedLoop2 = row[4] == "1";
+                    int computedPartMask2 = row[5] == "-" ? -1 : Parts(row[5]);
+                    int computedPriority = 0;
+                    if (row[6].Length != 0)
+                    {
+                        int priorityIndex = "FEDCBA".IndexOf(row[6][0]);
+                        computedPriority = Math.Max(0, priorityIndex);
+                    }
+                    bool computedEqualPriorityInterrupt = row[6].Contains('+');
+                    int computedKiss2 = Flag(row[7]);
+                    int computedPublicSpace = Flag(row[8]);
+                    int computedPreference = Flag(row[9]);
+                    int computedExpression = Flag(row[10]);
+                    int computedUnwilling = Flag(row[11]);
+                    int computedSpeed2 = row[12] switch
+                    {
+                        "遅" => (int)EncounterVoiceSpeed.Slow,
+                        "中" => (int)EncounterVoiceSpeed.Medium,
+                        "速" => (int)EncounterVoiceSpeed.Fast,
+                        _ => (int)EncounterVoiceSpeed.Any
+                    };
+                    bool computedOnce = row[13] == "1";
+                    string[] computedConditions = row[14] == "-" ? [] : row[14].Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+                    global::EncounterVoiceTable.Entry computedItem = new(
+                        computedId3,
+                        computedStem,
+                        computedKind2,
+                        computedLoop2,
+                        computedPartMask2,
+                        computedPriority,
+                        computedEqualPriorityInterrupt,
+                        computedKiss2,
+                        computedPublicSpace,
+                        computedPreference,
+                        computedExpression,
+                        computedUnwilling,
+                        computedSpeed2,
+                        computedOnce,
+                        computedConditions);
+                    receiverEntries.Add(computedItem);
                 }
             }
         }
@@ -144,7 +221,7 @@ internal sealed class EncounterVoiceTable
         return (entry.PartMask == -1 || (entry.PartMask & state.PartMask) != 0) &&
         Match(entry.Kiss, state.Kiss) && Match(entry.PublicSpace, state.PublicSpace) &&
         Match(entry.Preference, state.Preference) && Match(entry.Expression, state.Expression) &&
-        Match(entry.Unwilling, state.Unwilling) && (entry.Speed == -1 || entry.Speed == state.Speed) &&
+        Match(entry.Unwilling, state.Unwilling) && (entry.Speed == (int)EncounterVoiceSpeed.Any || entry.Speed == state.Speed) &&
         (!entry.Once || !played.Contains(entry.Stem)) &&
         entry.Conditions.All(
             condition => state.Conditions.TryGetValue(condition, out bool value) && value);
@@ -168,16 +245,16 @@ internal sealed class EncounterVoiceTable
     // 49B590 uses <1, 1..2.5 and >2.5 (float at 73656C).
     internal static int SpeedClass(float speed)
     {
-        return speed < 1 ? 0 : speed <= 2.5f ? 1 : 2;
+        return speed < MinimumMediumSpeed ? (int)EncounterVoiceSpeed.Slow : speed <= MaximumMediumSpeed ? (int)EncounterVoiceSpeed.Medium : (int)EncounterVoiceSpeed.Fast;
     }
 
     private static int Flag(string text)
     {
-        return int.TryParse(text, out int flag) ? flag : -1;
+        return int.TryParse(text, out int flag) ? flag : (int)OptionalFlag.Unspecified;
     }
 
     private static bool Match(int expected, bool? value)
     {
-        return expected == -1 || value.HasValue && (expected != 0) == value.Value;
+        return expected == (int)OptionalFlag.Unspecified || value.HasValue && (expected != (int)OptionalFlag.Disabled) == value.Value;
     }
 }

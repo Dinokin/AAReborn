@@ -1,6 +1,6 @@
 internal sealed partial class CampusAutonomy
 {
-    private const int InternalConversation52Action = 52;
+    private const int InternalConversation52Action = (int)CampusAction.NeverMind;
     private const float InternalConversation52ContactTolerance = .01f;
 
     private bool BeginNormalPublicConversation52(Routine routine)
@@ -34,7 +34,7 @@ internal sealed partial class CampusAutonomy
         {
             return false;
         }
-        if (actor.Room is < 0 or >= 40 || partner.Room is < 0 or >= 40)
+        if (actor.Room is < 0 or >= PublicActivityRoomLimit || partner.Room is < 0 or >= PublicActivityRoomLimit)
         {
             return false;
         }

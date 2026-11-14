@@ -1,48 +1,84 @@
+internal readonly record struct CampusInterruptionResponses(int Selected, int Partner);
+
+internal readonly record struct CampusInterruptionReply(int Seat, int Row);
+
 internal sealed partial class CampusSocialState
 {
+    private const int InterruptionResponseRows = 16;
+    private const int InterruptionResponseColumns = 2;
+    private const int ContestResponseRows = 22;
+    private const int ContestResponseColumns = 1;
+    private const int ContestWeightRows = 14;
+    private const int ContestOutcomeCount = 5;
+    private const int ContestOrdinaryOutcomeCount = 4;
+    private const int ContestFallbackOutcome = 2;
+    private const int ContestPriorityOutcome = 4;
+    private const int ContestResponseRelationStride = 3;
+    private const int ContestResponseMaximumRelationRow = 6;
+    private const int ContestDispositionFirstRow = 7;
+    private const int ContestMaximumDisposition = 4;
+    private const int ContestSelectedLoverRow = 12;
+    private const int ContestSelectedNonLoverRow = 13;
+    private const int ContestPlayerLoverRow = 14;
+    private const int ContestPartnerPlayerLoverRow = 15;
+    private const int ContestPartnerPlayerNonLoverRow = 16;
+    private const int ContestTeacherRow = 17;
+    private const int ContestBothLoversDifferenceThreshold = 7;
+    private const int ContestNeitherLoversDifferenceThreshold = 3;
+    private const int ContestPreferredDifferenceMinimum = 2;
+    private const int ContestOtherDifferenceMaximumExclusive = -5;
+    private const int ContestWinnerCount = 2;
+    private const float MinimumContestScore = 1;
+    private const float ContestScoreRoundingOffset = 0.5f;
+
     private float[][]? _interruptionResponses;
     private float[][]? _contestWeights;
     private float[][]? _contestResponse;
 
-    internal (int Selected, int Partner) InterruptionResponses(int player, int selected, int partner)
+    internal CampusInterruptionResponses InterruptionResponses(int player, int selected, int partner)
     {
         // 0x588840 indexes the two columns of jg2_01_00_16 by four directional love levels.
-        _interruptionResponses ??= ReadInterruptionTable("jg2_01_00_16.lst", 16, 2);
+        _interruptionResponses ??= ReadInterruptionTable("jg2_01_00_16.lst", InterruptionResponseRows, InterruptionResponseColumns);
         int row = (HasStrongLove(selected, partner) ? 0 : 8) + (HasStrongLove(partner, selected) ? 0 : 4) +
             (HasStrongLove(selected, player) ? 0 : 2) + (HasStrongLove(partner, player) ? 0 : 1);
         if (_interruptionResponses.Length == 0)
         {
-            return (1, 1);
+            return new(1, 1);
         }
 
-        return ((int)_interruptionResponses[row][0] + (IsNeutral(selected, player) ? 1 : 0),
-            (int)_interruptionResponses[row][1] + (IsNeutral(partner, player) ? 1 : 0));
+        int selectedResponse = (int)_interruptionResponses[row][0] + (IsNeutral(selected, player) ? 1 : 0);
+        int partnerResponse = (int)_interruptionResponses[row][1] + (IsNeutral(partner, player) ? 1 : 0);
+
+        return new(selectedResponse, partnerResponse);
     }
 
-    internal IEnumerable<(int Seat, int Row)> InterruptionContest(int player, int selected, int partner)
+    internal IEnumerable<CampusInterruptionReply> InterruptionContest(int player, int selected, int partner)
     {
         // 0x4578D0 assigns the selected NPC to answer the challenge and the other NPC to decide.
         int response = ContestResponse(player, selected, partner);
-        yield return (selected, response switch
+        int replyRow = response switch
         {
-            1 => 340,
-            2 => 443,
+            (int)CampusResponse.Refused => 341,
+            (int)CampusResponse.Accepted => 340,
+            (int)CampusResponse.Pardon => 443,
             _ => 341
-        });
-        if (response == 0)
+        };
+        yield return new(selected, replyRow);
+        if (response == (int)CampusResponse.Refused)
         {
             yield break;
         }
 
-        yield return (selected, 342);
+        yield return new(selected, 342);
         int result = ContestResult(player, selected, partner);
-        yield return (partner, result switch
+        int resultRow = result switch
         {
             0 or 1 => 343,
             2 => 344,
             3 => 443,
             _ => 345
-        });
+        };
+        yield return new(partner, resultRow);
         int reaction = result switch
         {
             0 => 347,
@@ -51,7 +87,7 @@ internal sealed partial class CampusSocialState
             3 => 529,
             _ => 349
         };
-        yield return (selected, reaction);
+        yield return new(selected, reaction);
     }
 
     private int ContestResponse(int player, int selected, int partner)
@@ -59,8 +95,8 @@ internal sealed partial class CampusSocialState
         // 0x58F170 builds the challenge response score from jg2_01_00_15.
         var table = _contestResponse ??= ReadInterruptionTable(
             "jg2_01_00_15.lst",
-            22,
-            1,
+            ContestResponseRows,
+            ContestResponseColumns,
             skipIndex: true);
         if (table.Length == 0)
         {
@@ -70,28 +106,51 @@ internal sealed partial class CampusSocialState
         int towardPartner = RelationshipLevel(selected, partner, 0);
         int towardPlayer = RelationshipLevel(selected, player, 0);
         var card = _actors[selected].EncounterCardFields;
-        int disposition = Math.Min(4, (int)card[0x6c4]);
-        float score = Factor(Math.Clamp(towardPartner * 3 + towardPlayer, 0, 6)) * Factor(7 + disposition) *
-            Factor(HasLover(selected, partner) ? 12 : 13) *
-            (HasLover(selected, player) ? Factor(14) : 1) *
-            Factor(HasLover(partner, player) ? 15 : 16) *
-            (selected == 24 ? Factor(17) : 1) *
-            (card[0x6d6] != 0 ? Factor(18) : 1) *
-            (card[0x6e5] != 0 ? Factor(19) : 1) *
-            (card[0x6dc] != 0 ? Factor(20) : 1) *
-            (card[0x6e6] != 0 ? Factor(21) : 1);
-        int roll = Draw() % 101;
-        if (score <= 0 || Math.Max(1, MathF.Floor(score + 0.5f)) < roll)
+        int computedVal2 = (int)card[0x6c4];
+        int disposition = Math.Min(ContestMaximumDisposition, computedVal2);
+        int relationIndex = towardPartner * ContestResponseRelationStride + towardPlayer;
+        int relationRow = Math.Clamp(relationIndex, 0, ContestResponseMaximumRelationRow);
+        float score = Factor(relationRow);
+        int dispositionRow = ContestDispositionFirstRow + disposition;
+        score *= Factor(dispositionRow);
+        int selectedLoverRow = HasLover(selected, partner) ? ContestSelectedLoverRow : ContestSelectedNonLoverRow;
+        score *= Factor(selectedLoverRow);
+        score *= HasLover(selected, player) ? Factor(ContestPlayerLoverRow) : 1;
+        int partnerLoverRow = HasLover(partner, player) ? ContestPartnerPlayerLoverRow : ContestPartnerPlayerNonLoverRow;
+        score *= Factor(partnerLoverRow);
+        score *= selected == ClassSaves.TeacherSeat ? Factor(ContestTeacherRow) : 1;
+        score *= card[0x6d6] != 0 ? Factor(18) : 1;
+        score *= card[0x6e5] != 0 ? Factor(19) : 1;
+        score *= card[0x6dc] != 0 ? Factor(20) : 1;
+        score *= card[0x6e6] != 0 ? Factor(21) : 1;
+        int roll = Draw() % ResponseLotterySize;
+        if (score <= 0)
         {
-            return 0;
+            return (int)CampusResponse.Refused;
         }
 
-        if (score < 100 && card[0x6ed] != 0 && GetRules()?.Ignores(52, Draw()) == true)
+        float roundingInput = score + ContestScoreRoundingOffset;
+        float roundedScore = MathF.Floor(roundingInput);
+        float threshold = Math.Max(MinimumContestScore, roundedScore);
+        if (threshold < roll)
         {
-            return 2;
+            return (int)CampusResponse.Refused;
         }
 
-        return 1;
+        if (score < GuaranteedResponseChance && card[0x6ed] != 0)
+        {
+            var rules = GetRules();
+            if (rules is not null)
+            {
+                int ignoreDraw = Draw();
+                if (rules.Ignores((int)CampusAction.NeverMind, ignoreDraw))
+                {
+                    return (int)CampusResponse.Pardon;
+                }
+            }
+        }
+
+        return (int)CampusResponse.Accepted;
 
         float Factor(int row)
         {
@@ -102,17 +161,17 @@ internal sealed partial class CampusSocialState
     private int ContestResult(int player, int selected, int partner)
     {
         // 0x588410 and 0x58F3A0 evaluate the five possible outcomes against jg2_01_00_14.
-        var weights = _contestWeights ??= ReadInterruptionTable("jg2_01_00_14.lst", 14, 5);
+        var weights = _contestWeights ??= ReadInterruptionTable("jg2_01_00_14.lst", ContestWeightRows, ContestOutcomeCount);
         if (weights.Length == 0)
         {
-            return 2;
+            return ContestFallbackOutcome;
         }
 
         bool playerLover = HasLover(partner, player);
         bool selectedLover = HasLover(partner, selected);
         int loveDifference = RelationshipCount(partner, player, 0) - RelationshipCount(partner, selected, 0);
         var card = _actors[partner].EncounterCardFields;
-        float[] scores = new float[5];
+        float[] scores = new float[ContestOutcomeCount];
         for (int index = 0; index < scores.Length; index++)
         {
             if (IsNeutral(partner, player) && IsNeutral(partner, selected))
@@ -122,9 +181,9 @@ internal sealed partial class CampusSocialState
             }
             int relation = (playerLover, selectedLover) switch
             {
-                (true, true) => Math.Abs(loveDifference) > 7 ? 6 : 5,
-                (false, false) => Math.Abs(loveDifference) > 3 ? 8 : 7,
-                _ => (playerLover ? loveDifference : -loveDifference) switch { >= 2 => 9, < -5 => 10, _ => 11 },
+                (true, true) => Math.Abs(loveDifference) > ContestBothLoversDifferenceThreshold ? 6 : 5,
+                (false, false) => Math.Abs(loveDifference) > ContestNeitherLoversDifferenceThreshold ? 8 : 7,
+                _ => (playerLover ? loveDifference : -loveDifference) switch { >= ContestPreferredDifferenceMinimum => 9, < ContestOtherDifferenceMaximumExclusive => 10, _ => 11 },
             };
             scores[index] = weights[relation][index] +
                 (card[0x6e5] != 0 ? weights[1][index] : 0) +
@@ -136,26 +195,26 @@ internal sealed partial class CampusSocialState
         float top = scores.Max();
         if (top == 0)
         {
-            return 2;
+            return ContestFallbackOutcome;
         }
 
-        if (scores[4] == top)
+        if (scores[ContestPriorityOutcome] == top)
         {
-            return 4;
+            return ContestPriorityOutcome;
         }
 
-        var leaders = Enumerable.Range(0, 4)
+        var leaders = Enumerable.Range(0, ContestOrdinaryOutcomeCount)
             .Where(
                 index => scores[index] == top)
             .ToArray();
         if (leaders.Length != 1)
         {
-            return 2;
+            return ContestFallbackOutcome;
         }
 
         return leaders[0] switch
         {
-            0 => loveDifference == 0 ? Draw() % 2 : loveDifference > 0 ? 0 : 1,
+            0 => loveDifference == 0 ? Draw() % ContestWinnerCount : loveDifference > 0 ? 0 : 1,
             1 => playerLover ? 0 : 1,
             2 => playerLover ? 1 : 0,
             _ => card[0x6ed] != 0 ? 3 : 2,
@@ -189,7 +248,8 @@ internal sealed partial class CampusSocialState
         }
         catch (Exception error) when (error is IOException or InvalidDataException)
         {
-            Godot.GD.PushWarning($"Could not load the original interruption table. {error.Message}");
+            string computedMessage = $"Could not load the original interruption table. {error.Message}";
+            Godot.GD.PushWarning(computedMessage);
 
             return [];
         }

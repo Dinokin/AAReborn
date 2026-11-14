@@ -1,11 +1,15 @@
 internal sealed partial class CampusSocialState
 {
+    private const int FightStopMoodRows = 62;
+    private const int FightStopMoodColumns = 9;
+    private const int FightStopTraitRows = 40;
+    private const int FightStopTraitColumns = 2;
     private float[][]? _fightStopMoods, _fightStopTraits;
 
     internal bool CanResolveFightInterruption(int observer, int selected, int other)
     {
-        _fightStopMoods ??= ReadActivityTable("jg2_01_01_03.lst", 62, 9);
-        _fightStopTraits ??= ReadActivityTable("jg2_00_00_04.lst", 40, 2);
+        _fightStopMoods ??= ReadActivityTable("jg2_01_01_03.lst", FightStopMoodRows, FightStopMoodColumns);
+        _fightStopTraits ??= ReadActivityTable("jg2_00_00_04.lst", FightStopTraitRows, FightStopTraitColumns);
 
         return observer != selected && observer != other && selected != other &&
             _actors.ContainsKey(observer) && _actors.ContainsKey(selected) && _actors.ContainsKey(other) &&
@@ -33,15 +37,15 @@ internal sealed partial class CampusSocialState
         Contact(0, 1);
         roles[0].Status.RecordAction(
             selected,
-            65,
+            (int)CampusAction.FightIntervention,
             0,
             sent: true);
         roles[1].Status.RecordAction(
             observer,
-            65,
+            (int)CampusAction.FightIntervention,
             0,
             sent: false);
-        var key = (observer, selected, 65);
+        var key = (observer, selected, (int)CampusAction.FightIntervention);
         _recent[key] = _recent.GetValueOrDefault(key).Add(0);
         _daily[key] = _daily.GetValueOrDefault(key).Add(0);
         //43C280 emits31 on the intervening actor, with original fighter order.
@@ -84,7 +88,7 @@ internal sealed partial class CampusSocialState
         }
 
         return new(
-            65,
+            (int)CampusAction.FightIntervention,
             observer,
             selected,
             other,
@@ -110,13 +114,18 @@ internal sealed partial class CampusSocialState
         void ApplyMood(int role, int row, int target)
         {
             var actor = roles[role];
-            int[] mood = CampusEncounterInterruptionEffects.MoodPoints(_fightStopMoods![row], _fightStopTraits!, actor.HasTrait);
+            int[] mood = CampusEncounterInterruptionEffects.MoodPoints(
+                _fightStopMoods![row],
+                _fightStopTraits!,
+                actor.HasTrait);
             if (mood.Sum() == 0)
             {
                 return;
             }
 
-            actor.Mood.Apply(mood, draw);
+            actor.Mood.Apply(
+                mood,
+                draw);
             var other = roles[target];
             actor.RecordMoodSources(other, mood);
         }

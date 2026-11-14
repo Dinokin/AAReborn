@@ -5,6 +5,18 @@ using Matrix = System.Numerics.Matrix4x4;
 // third row as the outgoing ray; shading uses its normalized negative.
 internal sealed class CharacterLightingState
 {
+    internal const int MaximumOrdinaryLights = 3;
+    private const int MaximumProfileSelector = 99;
+    private const int NativeRandomMaximum = 32767;
+    private const float NativeRandomReciprocal = 0.000030518509447574615f;
+    private const float DegreesPerRevolution = 360f;
+    private const float RadiansPerDegree = 0.01745329238474369f;
+    private const byte ExcludedOrdinaryLightKind = 14;
+    private const byte ShadowLightKind = 15;
+    private const int ExcludedOrdinaryLightFlag = 1;
+    private const int RedChannelShift = 16;
+    private const int GreenChannelShift = 8;
+
     private readonly Matrix[] _matrices;
     private readonly float[] _yaw;
     internal XlModel Profile
@@ -23,17 +35,24 @@ internal sealed class CharacterLightingState
 
     internal static CharacterLightingState Load(int selector)
     {
-        if ((uint)selector > 99)
+        if ((uint)selector > MaximumProfileSelector)
         {
             throw new ArgumentOutOfRangeException(nameof(selector));
         }
 
         string archive = selector == 0 ? "jg2e01_00_00" : "jg2p01_00_00";
-        string member = FormattableString.Invariant($"L{selector:00}_00_00_00.xl");
-        var bytes = Assets.Instance.ReadMember(archive, member) ??
-            throw new FileNotFoundException($"The original lighting profile '{member}' is missing.", member);
+        global::System.FormattableString computedFormattable = $"L{selector:00}_00_00_00.xl";
+        string member = FormattableString.Invariant(computedFormattable);
+        var bytes = Assets.Instance.ReadMember(archive, member);
+        if (bytes is null)
+        {
+            string message = $"The original lighting profile '{member}' is missing.";
+            throw new FileNotFoundException(message, member);
+        }
 
-        return new CharacterLightingState(XlModel.Read(bytes));
+        global::XlModel computedProfile = XlModel.Read(bytes);
+
+        return new CharacterLightingState(computedProfile);
     }
 
     internal void Reset()
@@ -48,18 +67,21 @@ internal sealed class CharacterLightingState
 
     internal void Rotate(int nativeRandom)
     {
-        if ((uint)nativeRandom > 32767)
+        if ((uint)nativeRandom > NativeRandomMaximum)
         {
             throw new ArgumentOutOfRangeException(nameof(nativeRandom));
         }
         // 483870: one draw for all lights, with the original float32 constants.
         // X87 keeps the products wider until the single FSTP to float32.
-        float delta = (float)(nativeRandom * (double)0.000030518509447574615f * 360f * 0.01745329238474369f);
+        float delta = (float)(nativeRandom * (double)NativeRandomReciprocal * DegreesPerRevolution * RadiansPerDegree);
         for (int i = 0; i < _matrices.Length; i++)
         {
             var light = Profile.Lights[i];
             _yaw[i] += delta;
-            _matrices[i] = Matrix.CreateFromYawPitchRoll(_yaw[i], light.Pitch ?? 0, light.Roll ?? 0);
+            float yaw = _yaw[i];
+            float pitch = light.Pitch ?? 0;
+            float roll = light.Roll ?? 0;
+            _matrices[i] = Matrix.CreateFromYawPitchRoll(yaw, pitch, roll);
             _matrices[i].Translation = light.Translation ?? System.Numerics.Vector3.Zero;
         }
         Changed?.Invoke();
@@ -81,7 +103,11 @@ internal sealed class CharacterLightingState
     {
         var matrix = _matrices[index];
 
-        return new Vector3(-matrix.M31, -matrix.M32, -matrix.M33).Normalized();
+        float x = -matrix.M31;
+        float y = -matrix.M32;
+        float z = -matrix.M33;
+
+        return new Vector3(x, y, z).Normalized();
     }
 
     internal Vector3 ShadowDirection
@@ -90,7 +116,7 @@ internal sealed class CharacterLightingState
         {
             for (int i = 0; i < Profile.Lights.Count; i++)
             {
-                if (Profile.Lights[i].EngineKind == 15)
+                if (Profile.Lights[i].EngineKind == ShadowLightKind)
                 {
                     return Direction(i);
                 }
@@ -104,8 +130,12 @@ internal sealed class CharacterLightingState
     {
         get
         {
-            return new((Profile.GlobalAmbient >> 16 & 255) / 255f,
-        (Profile.GlobalAmbient >> 8 & 255) / 255f, (Profile.GlobalAmbient & 255) / 255f);
+            float computedX = (Profile.GlobalAmbient >> RedChannelShift & byte.MaxValue) / (float)byte.MaxValue;
+            float computedY = (Profile.GlobalAmbient >> GreenChannelShift & byte.MaxValue) / (float)byte.MaxValue;
+            float computedZ = (Profile.GlobalAmbient & byte.MaxValue) / (float)byte.MaxValue;
+
+            return new(computedX,
+        computedY, computedZ);
         }
     }
 
@@ -115,8 +145,8 @@ internal sealed class CharacterLightingState
         {
             return Enumerable.Range(0, Profile.Lights.Count)
         .Where(
-            i => Profile.Lights[i].EngineKind is not (14 or 15) && (Profile.Lights[i].Flags & 1) == 0)
-                .Take(3);
+            i => Profile.Lights[i].EngineKind is not (ExcludedOrdinaryLightKind or ShadowLightKind) && (Profile.Lights[i].Flags & ExcludedOrdinaryLightFlag) == 0)
+                .Take(MaximumOrdinaryLights);
         }
     }
 }

@@ -2,9 +2,13 @@ internal readonly record struct CampusPublicFightOutcome(CampusSocialOutcome Con
 
 internal sealed partial class CampusSocialState
 {
+    private const int FightMinimumDurationSeconds = 10;
+    private const int FightDurationChoices = 51;
+    private const int FightMillisecondsPerSecond = 1000;
+
     internal bool CanResolvePublicFight(int initiator, int recipient)
     {
-        return CanResolveConflict(34, initiator, recipient) && !HasFightIgnoreHistory(recipient, initiator);
+        return CanResolveConflict((int)CampusAction.Fight, initiator, recipient) && !HasFightIgnoreHistory(recipient, initiator);
     }
 
     internal CampusPublicFightOutcome? ResolvePublicFight(
@@ -23,7 +27,7 @@ internal sealed partial class CampusSocialState
 
         Contact(); //43C610 prelude455610.
         var outcome = ResolveConflict(
-            34,
+            (int)CampusAction.Fight,
             initiator,
             recipient,
             draw: draw,
@@ -38,13 +42,16 @@ internal sealed partial class CampusSocialState
 
         int? winner = null;
         int duration = 0;
-        if (outcome.Response == 1)
+        if (outcome.Response == (int)CampusResponse.Accepted)
         {
             //5881C0 draws winner (ties only), then10..60-second duration at
             //43EC90 construction, before the later43DC30 contact prelude.
-            winner = CampusConflictRules.InitiatorWinsFight(_actors[initiator], _actors[recipient], draw)
+            winner = CampusConflictRules.InitiatorWinsFight(
+                _actors[initiator],
+                _actors[recipient],
+                draw)
                 ? initiator : recipient;
-            duration = (draw() % 51 + 10) * 1000;
+            duration = (draw() % FightDurationChoices + FightMinimumDurationSeconds) * FightMillisecondsPerSecond;
         }
         Contact();
 

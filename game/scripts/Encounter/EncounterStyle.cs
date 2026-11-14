@@ -2,10 +2,51 @@ using System.Globalization;
 using System.Text;
 using Godot;
 
+internal enum EncounterStyleCategory
+{
+    Caress = 0,
+    Oral = 1,
+    Mutual = 2,
+    Vaginal = 3,
+    Anal = 4,
+    CaressClimax = 5,
+    OralClimax = 6,
+    VaginalClimax = 7,
+    AnalClimax = 8
+}
+
+internal enum EncounterPairMode
+{
+    Mixed = 0,
+    Female = 1,
+    Male = 2,
+}
+
 internal sealed record EncounterStyle(int Index, int Category, string[] Fields)
 {
     private const string Archive = "jg2p09_00_00";
-    private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(932)!;
+    private const int TableCodePage = 932;
+    private const int MinimumStyleColumns = 41;
+    private const int MaximumMotionSlots = 64;
+    private const int MotionSlotColumn = 1;
+    private const int NameColumn = 0;
+    private const int CategoryColumn = 1;
+    private const int PrimaryGenderColumn = 5;
+    private const int SkirtLiftColumn = 24;
+    private const int HalfDressColumn = 25;
+    private const int ExposeMaleColumn = 26;
+    private const int FemalePairColumn = 27;
+    private const int MalePairColumn = 28;
+    private const int StaminaCostColumn = 32;
+    private const int CompatibilityColumn = 33;
+    private const int StemColumn = 35;
+    private const int PlacementXColumn = 36;
+    private const int PlacementYColumn = 37;
+    private const int PlacementZColumn = 38;
+    private const int YawColumn = 39;
+    private const int SRoleFlag = 1;
+    private const int URoleFlag = 2;
+    private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(TableCodePage)!;
     // These names and their order are the native category table at 0x477340.
     private static readonly string[] Categories =
         ["愛撫", "フェラ", "相互", "性器挿入", "アナル挿入", "愛撫絶頂", "フェラ絶頂", "性器挿入絶頂", "アナル挿入絶頂"];
@@ -14,7 +55,7 @@ internal sealed record EncounterStyle(int Index, int Category, string[] Fields)
     {
         get
         {
-            return Fields[0];
+            return Fields[NameColumn];
         }
     }
 
@@ -22,7 +63,7 @@ internal sealed record EncounterStyle(int Index, int Category, string[] Fields)
     {
         get
         {
-            return Fields[35];
+            return Fields[StemColumn];
         }
     }
 
@@ -30,7 +71,7 @@ internal sealed record EncounterStyle(int Index, int Category, string[] Fields)
     {
         get
         {
-            return ReadInt(Fields[32]);
+            return ReadInt(Fields[StaminaCostColumn]);
         }
     }
 
@@ -38,7 +79,7 @@ internal sealed record EncounterStyle(int Index, int Category, string[] Fields)
     {
         get
         {
-            return ReadInt(Fields[33]);
+            return ReadInt(Fields[CompatibilityColumn]);
         }
     }
 
@@ -46,7 +87,7 @@ internal sealed record EncounterStyle(int Index, int Category, string[] Fields)
     {
         get
         {
-            return ReadInt(Fields[27]) != 0;
+            return ReadInt(Fields[FemalePairColumn]) != 0;
         }
     }
 
@@ -54,7 +95,7 @@ internal sealed record EncounterStyle(int Index, int Category, string[] Fields)
     {
         get
         {
-            return ReadInt(Fields[28]) != 0;
+            return ReadInt(Fields[MalePairColumn]) != 0;
         }
     }
 
@@ -62,7 +103,7 @@ internal sealed record EncounterStyle(int Index, int Category, string[] Fields)
     {
         get
         {
-            return RoleMask(Fields[25]);
+            return RoleMask(Fields[HalfDressColumn]);
         }
     }
 
@@ -70,7 +111,7 @@ internal sealed record EncounterStyle(int Index, int Category, string[] Fields)
     {
         get
         {
-            return RoleMask(Fields[24]);
+            return RoleMask(Fields[SkirtLiftColumn]);
         }
     }
 
@@ -78,7 +119,7 @@ internal sealed record EncounterStyle(int Index, int Category, string[] Fields)
     {
         get
         {
-            return ReadInt(Fields[26]) != 0;
+            return ReadInt(Fields[ExposeMaleColumn]) != 0;
         }
     }
 
@@ -86,7 +127,7 @@ internal sealed record EncounterStyle(int Index, int Category, string[] Fields)
     {
         get
         {
-            return Fields[5] switch
+            return Fields[PrimaryGenderColumn] switch
             {
                 "M" => 0,
                 "F" => 1,
@@ -99,7 +140,11 @@ internal sealed record EncounterStyle(int Index, int Category, string[] Fields)
     {
         get
         {
-            return new(ReadFloat(Fields[36]), ReadFloat(Fields[37]), ReadFloat(Fields[38]));
+            float computedX = ReadFloat(Fields[PlacementXColumn]);
+            float computedY = ReadFloat(Fields[PlacementYColumn]);
+            float computedZ = ReadFloat(Fields[PlacementZColumn]);
+
+            return new(computedX, computedY, computedZ);
         }
     }
 
@@ -107,15 +152,15 @@ internal sealed record EncounterStyle(int Index, int Category, string[] Fields)
     {
         get
         {
-            return ReadFloat(Fields[39]);
+            return ReadFloat(Fields[YawColumn]);
         }
     }
 
     // 0x47E5F0 accepts a negative flag for that pairing only, and a positive flag for either pairing.
     internal bool IsAvailableForPair(int pairMode)
     {
-        return (pairMode == 1 ? SupportsFemalePair : Fields[27] != "-1") &&
-        (pairMode == 2 ? SupportsMalePair : Fields[28] != "-1");
+        return (pairMode == (int)EncounterPairMode.Female ? SupportsFemalePair : Fields[FemalePairColumn] != "-1") &&
+        (pairMode == (int)EncounterPairMode.Male ? SupportsMalePair : Fields[MalePairColumn] != "-1");
     }
 
     internal static IReadOnlyList<EncounterStyle> Load()
@@ -128,13 +173,15 @@ internal sealed record EncounterStyle(int Index, int Category, string[] Fields)
                 continue;
             }
 
-            int category = row.Length >= 41 ? Array.IndexOf(Categories, row[1]) : -1;
-            if (category < 0 || row[35].Length == 0)
+            int category = row.Length >= MinimumStyleColumns ? Array.IndexOf(Categories, row[CategoryColumn]) : -1;
+            if (category < 0 || row[StemColumn].Length == 0)
             {
-                throw new InvalidDataException($"The original encounter style row {styles.Count + 1} is invalid.");
+                string computedMessage4 = $"The original encounter style row {styles.Count + 1} is invalid.";
+                throw new InvalidDataException(computedMessage4);
             }
 
-            styles.Add(new EncounterStyle(styles.Count, category, row));
+            var style = new EncounterStyle(styles.Count, category, row);
+            styles.Add(style);
         }
 
         return styles;
@@ -154,7 +201,7 @@ internal sealed record EncounterStyle(int Index, int Category, string[] Fields)
                 countText,
                 NumberStyles.None,
                 CultureInfo.InvariantCulture,
-                out int count) || count is < 1 or > 64)
+                out int count) || count is < 1 or > MaximumMotionSlots)
             {
                 break;
             }
@@ -162,28 +209,31 @@ internal sealed record EncounterStyle(int Index, int Category, string[] Fields)
             var slots = new int[count];
             for (int index = 0; index < slots.Length; index++)
             {
-                if (!rows.MoveNext() || rows.Current.Length < 2 ||
+                if (!rows.MoveNext() || rows.Current.Length <= MotionSlotColumn ||
                     !int.TryParse(
-                        rows.Current[1],
+                        rows.Current[MotionSlotColumn],
                         NumberStyles.Integer,
                         CultureInfo.InvariantCulture,
                         out slots[index]) ||
                     !CharacterPose.IsClipIndex(slots[index]))
                 {
-                    throw new InvalidDataException($"The original encounter motion section '{section}' has invalid slots.");
+                    string computedMessage5 = $"The original encounter motion section '{section}' has invalid slots.";
+                    throw new InvalidDataException(computedMessage5);
                 }
             }
 
             return slots;
         }
-        throw new InvalidDataException($"The original encounter motion section '{section}' is missing.");
+        string computedMessage6 = $"The original encounter motion section '{section}' is missing.";
+        throw new InvalidDataException(computedMessage6);
     }
 
     private static IEnumerable<string[]> ReadRows(string member)
     {
         var bytes = Assets.Instance.ReadMember(Archive, member) ??
             throw new FileNotFoundException($"Original encounter table '{member}' is missing.", member);
-        using var reader = new StringReader(ShiftJis.GetString(bytes));
+        string text = ShiftJis.GetString(bytes);
+        using var reader = new StringReader(text);
         while (reader.ReadLine() is { } line)
         {
             yield return line.Split('\t', StringSplitOptions.TrimEntries);
@@ -202,6 +252,6 @@ internal sealed record EncounterStyle(int Index, int Category, string[] Fields)
 
     private static int RoleMask(string text)
     {
-        return (text.Contains('S') ? 1 : 0) | (text.Contains('U') ? 2 : 0);
+        return (text.Contains('S') ? SRoleFlag : 0) | (text.Contains('U') ? URoleFlag : 0);
     }
 }

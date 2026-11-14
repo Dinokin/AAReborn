@@ -47,10 +47,14 @@ public partial class NewGameScreen : ClassMenuScreen
 
     public ClassData CreateClass(IReadOnlyList<Club> clubs)
     {
+        string computedUniversity = _university.Text.StripEdges();
+        int computedYear = _year.Text[0] - '0';
+        int computedClassNumber = _classNumber.Text[0] - '0';
+
         return new(
-            _university.Text.StripEdges(),
-            _year.Text[0] - '0',
-            _classNumber.Text[0] - '0',
+            computedUniversity,
+            computedYear,
+            computedClassNumber,
             clubs);
     }
 }

@@ -3,7 +3,64 @@ using GodotArray = Godot.Collections.Array;
 
 public partial class LoadGameScreen : ClassMenuScreen
 {
+    private const int SaveRowHeight = 32;
+    private const int SaveListLeft = 408;
+    private const int SaveListWidth = 440;
+    private const int SaveNameFontSize = 18;
+    private const int SaveDateFontSize = 16;
+    private const int SaveDetailX = 912;
+    private const int SaveDetailWidth = 116;
+    private const int SaveDetailHeight = 26;
+    private const int SaveDetailFontSize = 18;
+    private const int SaveDateLabelLength = 16;
+    private const int DateSortArrowX = 800;
+    private const int NameSortArrowX = 622;
+    private static readonly Color SaveTextColor = new("#17233b");
+    private static readonly int[] SaveDetailRows = [166, 214, 262];
+    private static readonly Rect2 SaveSortNameBounds = new(
+        408,
+        168,
+        256,
+        24);
+    private static readonly Rect2 SaveSortDateBounds = new(
+        664,
+        168,
+        184,
+        24);
+    private static readonly Rect2 SaveScrollUpBounds = new(
+        848,
+        168,
+        24,
+        24);
+    private static readonly Rect2 SaveScrollDownBounds = new(
+        848,
+        488,
+        24,
+        24);
+    private static readonly Rect2 SaveScrollTrackBounds = new(
+        848,
+        TrackTop,
+        24,
+        TrackHeight);
+    private static readonly Rect2 SaveRowNameBounds = new(
+        28,
+        0,
+        226,
+        32);
+    private static readonly Rect2 SaveRowDateBounds = new(
+        259,
+        0,
+        178,
+        32);
+    private static readonly Rect2 SaveListWheelBounds = new(
+        408,
+        168,
+        464,
+        344);
     private const int RowCount = 10;
+    private const int PlaytimeMillisecondsPerSecond = 1000;
+    private const int SecondsPerMinute = 60;
+    private const int SecondsPerHour = 3600;
     private const float TrackTop = 192;
     private const float TrackHeight = 296;
 
@@ -43,33 +100,14 @@ public partial class LoadGameScreen : ClassMenuScreen
         _scrollThumb = GetNode<TextureRect>("ScrollThumb");
         _sortUp = Texture("sp_01_02_08.tga");
         _sortDown = _dateSort.Texture;
-        _compareNames.Parse("a.naturalnocasecmp_to(b)", ["a", "b"]);
+        string[] parameters = ["a", "b"];
+        _compareNames.Parse("a.naturalnocasecmp_to(b)", parameters);
 
-        Hotspot("SortName", "Sort by name", new(
-            408,
-            168,
-            256,
-            24)).Pressed += () => Sort(false);
-        Hotspot("SortDate", "Sort by date", new(
-            664,
-            168,
-            184,
-            24)).Pressed += () => Sort(true);
-        Hotspot("ScrollUp", "Scroll up", new(
-            848,
-            168,
-            24,
-            24)).Pressed += () => Scroll(-1);
-        Hotspot("ScrollDown", "Scroll down", new(
-            848,
-            488,
-            24,
-            24)).Pressed += () => Scroll(1);
-        var track = Hotspot("ScrollTrack", "Save list scroll track", new(
-            848,
-            TrackTop,
-            24,
-            TrackHeight));
+        Hotspot("SortName", "Sort by name", SaveSortNameBounds).Pressed += () => Sort(false);
+        Hotspot("SortDate", "Sort by date", SaveSortDateBounds).Pressed += () => Sort(true);
+        Hotspot("ScrollUp", "Scroll up", SaveScrollUpBounds).Pressed += () => Scroll(-1);
+        Hotspot("ScrollDown", "Scroll down", SaveScrollDownBounds).Pressed += () => Scroll(1);
+        var track = Hotspot("ScrollTrack", "Save list scroll track", SaveScrollTrackBounds);
         track.FocusMode = FocusModeEnum.None;
         track.GuiInput += TrackInput;
 
@@ -78,11 +116,14 @@ public partial class LoadGameScreen : ClassMenuScreen
         for (var index = 0; index < RowCount; index++)
         {
             var rowIndex = index;
-            var row = Hotspot($"SaveRow{index}", "", new(
-                408,
-                TrackTop + index * 32,
-                440,
-                32));
+            string computedName = $"SaveRow{index}";
+            float computedY4 = TrackTop + index * SaveRowHeight;
+            global::Godot.Rect2 computedBounds = new(
+                SaveListLeft,
+                computedY4,
+                SaveListWidth,
+                SaveRowHeight);
+            var row = Hotspot(computedName, "", computedBounds);
             row.TextureNormal = rowArt;
             row.Pressed += () => ActivateRow(rowIndex);
             var selection = new TextureRect
@@ -91,34 +132,22 @@ public partial class LoadGameScreen : ClassMenuScreen
                 Texture = selectionArt,
                 MouseFilter = MouseFilterEnum.Ignore
             };
-            var name = MakeLabel("Name", new(
-                28,
-                0,
-                226,
-                32), 18);
-            var date = MakeLabel("Date", new(
-                259,
-                0,
-                178,
-                32), 16);
+            var name = MakeLabel("Name", SaveRowNameBounds, SaveNameFontSize);
+            var date = MakeLabel("Date", SaveRowDateBounds, SaveDateFontSize);
             row.AddChild(selection);
             row.AddChild(name);
             row.AddChild(date);
             _rows.Add((row, selection, name, date));
         }
 
-        foreach (var y in new[]
+        foreach (var y in SaveDetailRows)
         {
-            166,
-            214,
-            262
-        })
-        {
-            var detail = MakeLabel("Detail", new(
-                912,
+            var bounds = new Rect2(
+                SaveDetailX,
                 y,
-                116,
-                26), 18);
+                SaveDetailWidth,
+                SaveDetailHeight);
+            var detail = MakeLabel("Detail", bounds, SaveDetailFontSize);
             AddChild(detail);
             _details.Add(detail);
         }
@@ -154,7 +183,7 @@ public partial class LoadGameScreen : ClassMenuScreen
             TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
             MouseFilter = MouseFilterEnum.Ignore
         };
-        label.AddThemeColorOverride("font_color", new Color("#17233b"));
+        label.AddThemeColorOverride("font_color", SaveTextColor);
         label.AddThemeFontSizeOverride("font_size", fontSize);
 
         return label;
@@ -181,13 +210,21 @@ public partial class LoadGameScreen : ClassMenuScreen
         _records.Sort(
             (a, b) =>
         {
-            var order = _sortByDate
-                ? a.SavedAt.CompareTo(b.SavedAt)
-                : _compareNames.Execute(new GodotArray
-                {
-                    ClassSaves.ClassNameText(a.Data),
-                    ClassSaves.ClassNameText(b.Data)
-                }).AsInt32();
+            int order;
+            if (_sortByDate)
+            {
+                order = a.SavedAt.CompareTo(b.SavedAt);
+            }
+            else
+            {
+                var compareNames = _compareNames;
+                var names = new GodotArray();
+                string leftName = ClassSaves.ClassNameText(a.Data);
+                names.Add(leftName);
+                string rightName = ClassSaves.ClassNameText(b.Data);
+                names.Add(rightName);
+                order = compareNames.Execute(names).AsInt32();
+            }
             if (order == 0)
             {
                 order = string.CompareOrdinal(a.Id, b.Id);
@@ -218,7 +255,9 @@ public partial class LoadGameScreen : ClassMenuScreen
         var index = SelectedIndex();
         if (index >= 0)
         {
-            _firstRow = Math.Clamp(_firstRow, Math.Max(index - RowCount + 1, 0), index);
+            int earliestRow = index - RowCount + 1;
+            int minimumRow = Math.Max(earliestRow, 0);
+            _firstRow = Math.Clamp(_firstRow, minimumRow, index);
         }
     }
 
@@ -234,7 +273,7 @@ public partial class LoadGameScreen : ClassMenuScreen
 
     private void Refresh()
     {
-        var timeZoneOffset = Time.GetTimeZoneFromSystem()["bias"].AsInt64() * 60;
+        var timeZoneOffset = Time.GetTimeZoneFromSystem()["bias"].AsInt64() * SecondsPerMinute;
         for (var index = 0; index < RowCount; index++)
         {
             var row = _rows[index];
@@ -247,7 +286,9 @@ public partial class LoadGameScreen : ClassMenuScreen
 
             var record = _records[recordIndex];
             row.Name.Text = ClassSaves.ClassNameText(record.Data);
-            row.Date.Text = Time.GetDatetimeStringFromUnixTime(record.SavedAt + timeZoneOffset, true).Left(16);
+            var date = row.Date;
+            long savedAt = record.SavedAt + timeZoneOffset;
+            date.Text = Time.GetDatetimeStringFromUnixTime(savedAt, true).Left(SaveDateLabelLength);
             row.Button.AccessibilityName = row.Name.Text;
             row.Selection.Visible = record.Id == _selected;
         }
@@ -259,12 +300,13 @@ public partial class LoadGameScreen : ClassMenuScreen
         RefreshButtonArt(_delete);
         _dateSort.Position = _dateSort.Position with
         {
-            X = _sortByDate ? 800 : 622
+            X = _sortByDate ? DateSortArrowX : NameSortArrowX
         };
         _dateSort.Texture = _ascending ? _sortUp : _sortDown;
         RefreshDetails(selectedIndex);
 
-        var height = TrackHeight * Math.Min(1f, (float)RowCount / Math.Max(1, _records.Count));
+        float rowFraction = (float)RowCount / Math.Max(1, _records.Count);
+        var height = TrackHeight * Math.Min(1f, rowFraction);
         _scrollThumb.ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize;
         _scrollThumb.Size = _scrollThumb.Size with
         {
@@ -301,23 +343,32 @@ public partial class LoadGameScreen : ClassMenuScreen
         var girls = record.Data.Roster.Values.Count(
             member => member.Gender == 1);
         var boys = record.Data.Roster.Count - girls;
-        var seconds = record.PlaytimeMs / 1000;
-        _details[0].Text = FormattableString.Invariant($"{girls:00}");
-        _details[1].Text = FormattableString.Invariant($"{boys:00}");
-        _details[2].Text = FormattableString.Invariant($"{seconds / 3600:00}:{seconds / 60 % 60:00}:{seconds % 60:00}");
+        var seconds = record.PlaytimeMs / PlaytimeMillisecondsPerSecond;
+        var girlDetail = _details[0];
+        FormattableString girlText = $"{girls:00}";
+        girlDetail.Text = FormattableString.Invariant(girlText);
+        var boyDetail = _details[1];
+        FormattableString boyText = $"{boys:00}";
+        boyDetail.Text = FormattableString.Invariant(boyText);
+        var timeDetail = _details[2];
+        FormattableString timeText = $"{seconds / SecondsPerHour:00}:{seconds / SecondsPerMinute % SecondsPerMinute:00}:{seconds % SecondsPerMinute:00}";
+        timeDetail.Text = FormattableString.Invariant(timeText);
     }
 
     private int MaxOffset
     {
         get
         {
-            return Math.Max(0, _records.Count - RowCount);
+            int computedVal2 = _records.Count - RowCount;
+
+            return Math.Max(0, computedVal2);
         }
     }
 
     private void Scroll(int change)
     {
-        _firstRow = Math.Clamp(_firstRow + change, 0, MaxOffset);
+        int requestedRow = _firstRow + change;
+        _firstRow = Math.Clamp(requestedRow, 0, MaxOffset);
         Refresh();
     }
 
@@ -326,7 +377,8 @@ public partial class LoadGameScreen : ClassMenuScreen
         if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left } button)
         {
             _draggingScroll = button.Pressed && MaxOffset > 0;
-            _scrollGrab = Math.Clamp(button.Position.Y - ((double)_scrollThumb.Position.Y - TrackTop), 0, _scrollThumb.Size.Y);
+            double grabOffset = button.Position.Y - ((double)_scrollThumb.Position.Y - TrackTop);
+            _scrollGrab = Math.Clamp(grabOffset, 0, _scrollThumb.Size.Y);
         }
         if (!_draggingScroll || input is not InputEventMouse mouse)
         {
@@ -336,7 +388,8 @@ public partial class LoadGameScreen : ClassMenuScreen
         var travel = TrackHeight - (double)_scrollThumb.Size.Y;
         if (travel > 0)
         {
-            var offset = Math.Clamp((mouse.Position.Y - _scrollGrab) / travel, 0, 1) * MaxOffset;
+            double normalizedOffset = (mouse.Position.Y - _scrollGrab) / travel;
+            var offset = Math.Clamp(normalizedOffset, 0, 1) * MaxOffset;
             _firstRow = (int)Math.Round(offset, MidpointRounding.AwayFromZero);
             Refresh();
         }
@@ -346,13 +399,10 @@ public partial class LoadGameScreen : ClassMenuScreen
     {
         if (input is InputEventMouseButton { Pressed: true } mouse &&
             mouse.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown &&
-            new Rect2(
-                408,
-                168,
-                464,
-                344).HasPoint(mouse.Position))
+            SaveListWheelBounds.HasPoint(mouse.Position))
         {
-            Scroll(mouse.ButtonIndex == MouseButton.WheelUp ? -1 : 1);
+            int computedChange = mouse.ButtonIndex == MouseButton.WheelUp ? -1 : 1;
+            Scroll(computedChange);
             GetViewport().SetInputAsHandled();
 
             return;

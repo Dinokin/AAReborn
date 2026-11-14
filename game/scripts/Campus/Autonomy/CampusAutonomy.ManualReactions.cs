@@ -24,7 +24,7 @@ internal sealed partial class CampusAutonomy
         _actors.SetMotion(
             routine.Seat,
             false,
-            action: 83,
+            action: (int)CampusAction.PublicSlap,
             partner: target);
 
         return true;
@@ -32,7 +32,7 @@ internal sealed partial class CampusAutonomy
 
     internal void CompleteManualSlapPrompt(int initiator)
     {
-        if (!_routines.TryGetValue(initiator, out var routine) || routine.Plan.Action != 83 ||
+        if (!_routines.TryGetValue(initiator, out var routine) || routine.Plan.Action != (int)CampusAction.PublicSlap ||
             routine.Stage != Stage.PlayerPrompt || routine.Plan.TargetSeat != _class.PlayerSeat)
         {
             return;
@@ -43,7 +43,10 @@ internal sealed partial class CampusAutonomy
         int player = _class.PlayerSeat;
         double until = _clock + IdleDelay(player, fallen: true);
         _ready[player] = until;
-        var fallen = new Routine(player, new NpcPlan(83, null, _playerLocation().Room), running: false)
+        int computedSeat = player;
+        int computedRoom6 = _playerLocation().Room;
+        global::NpcPlan computedPlan = new NpcPlan((int)CampusAction.PublicSlap, null, computedRoom6);
+        var fallen = new Routine(computedSeat, computedPlan, running: false)
         {
             Stage = Stage.Acting,
             Until = until

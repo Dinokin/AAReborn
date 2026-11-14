@@ -156,6 +156,8 @@ internal sealed class CampusSchoolDay(ClassData details)
             CampusPeriod.BeforeClass or CampusPeriod.Evening => (int)WardrobeSlot.Uniform,
             CampusPeriod.Lunch => LunchOutfit(),
             CampusPeriod.BeforeClubs => (int)WardrobeSlot.Club,
+            CampusPeriod.Homeroom or CampusPeriod.MorningLessons or CampusPeriod.AfternoonLessons or
+                CampusPeriod.ClubActivity or CampusPeriod.Home or CampusPeriod.Exam => null,
             _ => null,
         };
     }
@@ -166,6 +168,7 @@ internal sealed class CampusSchoolDay(ClassData details)
         {
             DayOfWeek.Tuesday or DayOfWeek.Thursday => (int)WardrobeSlot.Swimsuit,
             DayOfWeek.Saturday => (int)WardrobeSlot.Club,
+            DayOfWeek.Sunday or DayOfWeek.Monday or DayOfWeek.Wednesday or DayOfWeek.Friday => (int)WardrobeSlot.Sports,
             _ => (int)WardrobeSlot.Sports,
         };
     }

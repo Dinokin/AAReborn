@@ -3,8 +3,17 @@ using System.Collections.ObjectModel;
 using System.Numerics;
 using System.Text;
 
-internal sealed class XlModel
+internal sealed record XlModel
 {
+    private const int MaximumFileBytes = 128 * 1024 * 1024;
+    private const int MaximumNameBytes = 4096;
+    private const int ShiftJisCodePage = 932;
+    private const uint MinimumVersion = 1;
+    private const uint ExtendedHeaderVersion = 2;
+    private const uint ExtraHeaderFieldsVersion = 3;
+    private const uint LightFlagsVersion = 4;
+    private const uint LightOrientationVersion = 5;
+
     public uint Version
     {
         get;
@@ -21,7 +30,7 @@ internal sealed class XlModel
     {
         get;
     }
-    public (uint First, uint Second, uint Third, uint Fourth)? Version3Fields
+    public XlVersion3Fields? Version3Fields
     {
         get;
     }
@@ -35,7 +44,7 @@ internal sealed class XlModel
         byte headerByte,
         uint ambient,
         uint? version2,
-        (uint, uint, uint, uint)? version3,
+        XlVersion3Fields? version3,
         XlLight[] lights)
     {
         Version = version;
@@ -50,12 +59,14 @@ internal sealed class XlModel
     {
         ArgumentNullException.ThrowIfNull(bytes);
 
-        return Read(bytes.AsSpan());
+        var data = bytes.AsSpan();
+
+        return Read(data);
     }
 
     public static XlModel Read(ReadOnlySpan<byte> bytes)
     {
-        if (bytes.Length > 128 * 1024 * 1024)
+        if (bytes.Length > MaximumFileBytes)
         {
             throw new InvalidDataException("The AA2 lighting file exceeds the supported size.");
         }
@@ -66,7 +77,7 @@ internal sealed class XlModel
     private ref struct Reader
     {
         private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(
-            932, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback)!;
+            ShiftJisCodePage, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback)!;
         private int _offset;
         private readonly ReadOnlySpan<byte> _bytes;
 
@@ -78,17 +89,28 @@ internal sealed class XlModel
         public XlModel ReadModel()
         {
             uint version = UInt32();
-            if (version is < 1 or > 5)
+            if (version is < MinimumVersion or > LightOrientationVersion)
             {
                 throw new InvalidDataException("Unsupported AA2 lighting version.");
             }
 
             byte headerByte = Byte();
             uint ambient = UInt32();
-            uint? version2 = version >= 2 ? UInt32() : null;
+            uint? version2 = version >= ExtendedHeaderVersion ? UInt32() : null;
             // These header DWORDs are copied verbatim by 0x606650; their meaning is unconfirmed.
-            (uint, uint, uint, uint)? version3 = version >= 3 ?
-                (UInt32(), UInt32(), UInt32(), UInt32()) : null;
+            XlVersion3Fields? version3 = null;
+            if (version >= ExtraHeaderFieldsVersion)
+            {
+                uint first = UInt32();
+                uint second = UInt32();
+                uint third = UInt32();
+                uint fourth = UInt32();
+                version3 = new XlVersion3Fields(
+                    first,
+                    second,
+                    third,
+                    fourth);
+            }
             var lights = new XlLight[Byte()];
             for (int i = 0; i < lights.Length; i++)
             {
@@ -124,28 +146,44 @@ internal sealed class XlModel
             float range = Float(), falloff = Float();
             float attenuation0 = Float(), attenuation1 = Float(), attenuation2 = Float();
             float theta = Float(), phi = Float();
+            float computedM11 = Float();
+            float computedM12 = Float();
+            float computedM13 = Float();
+            float computedM14 = Float();
+            float computedM21 = Float();
+            float computedM22 = Float();
+            float computedM23 = Float();
+            float computedM24 = Float();
+            float computedM31 = Float();
+            float computedM32 = Float();
+            float computedM33 = Float();
+            float computedM34 = Float();
+            float computedM41 = Float();
+            float computedM42 = Float();
+            float computedM43 = Float();
+            float computedM44 = Float();
             var matrix = new Matrix4x4(
-                Float(),
-                Float(),
-                Float(),
-                Float(),
-                Float(),
-                Float(),
-                Float(),
-                Float(),
-                Float(),
-                Float(),
-                Float(),
-                Float(),
-                Float(),
-                Float(),
-                Float(),
-                Float());
-            uint? version2 = version >= 2 ? UInt32() : null;
-            byte flags = version >= 4 ? Byte() : (byte)0;
+                computedM11,
+                computedM12,
+                computedM13,
+                computedM14,
+                computedM21,
+                computedM22,
+                computedM23,
+                computedM24,
+                computedM31,
+                computedM32,
+                computedM33,
+                computedM34,
+                computedM41,
+                computedM42,
+                computedM43,
+                computedM44);
+            uint? version2 = version >= ExtendedHeaderVersion ? UInt32() : null;
+            byte flags = version >= LightFlagsVersion ? Byte() : (byte)0;
             float? pitch = null, yaw = null, roll = null;
             Vector3? translation = null;
-            if (version >= 5)
+            if (version >= LightOrientationVersion)
             {
                 // 0x483870 passes runtime +0x178/+0x174/+0x17c as yaw/pitch/roll.
                 pitch = Float();
@@ -185,12 +223,13 @@ internal sealed class XlModel
         private string Name()
         {
             uint length = UInt32();
-            if (length > 4096)
+            if (length > MaximumNameBytes)
             {
                 throw new InvalidDataException("The AA2 lighting name exceeds the supported size.");
             }
 
-            byte[] encoded = Take((int)length).ToArray();
+            int nameLength = (int)length;
+            byte[] encoded = Take(nameLength).ToArray();
             for (int i = 0; i < encoded.Length; i++)
             {
                 encoded[i] = (byte)~encoded[i];
@@ -213,12 +252,15 @@ internal sealed class XlModel
 
         private uint UInt32()
         {
-            return BinaryPrimitives.ReadUInt32LittleEndian(Take(4));
+            var field = Take(sizeof(uint));
+
+            return BinaryPrimitives.ReadUInt32LittleEndian(field);
         }
 
         private float Float()
         {
-            float value = BinaryPrimitives.ReadSingleLittleEndian(Take(4));
+            var field = Take(sizeof(float));
+            float value = BinaryPrimitives.ReadSingleLittleEndian(field);
 
             return float.IsFinite(value) ? value :
                 throw new InvalidDataException("Invalid AA2 lighting number.");
@@ -226,16 +268,25 @@ internal sealed class XlModel
 
         private Vector3 Vector3()
         {
-            return new(Float(), Float(), Float());
+            float computedX = Float();
+            float computedY = Float();
+            float computedZ = Float();
+
+            return new(computedX, computedY, computedZ);
         }
 
         private Vector4 Vector4()
         {
+            float computedX2 = Float();
+            float computedY2 = Float();
+            float computedZ2 = Float();
+            float computedW = Float();
+
             return new(
-                Float(),
-                Float(),
-                Float(),
-                Float());
+                computedX2,
+                computedY2,
+                computedZ2,
+                computedW);
         }
 
         private ReadOnlySpan<byte> Take(int length)
@@ -277,3 +328,9 @@ internal sealed record XlLight(
     float? Yaw,
     float? Roll,
     Vector3? Translation);
+
+internal readonly record struct XlVersion3Fields(
+    uint First,
+    uint Second,
+    uint Third,
+    uint Fourth);

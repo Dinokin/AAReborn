@@ -1,6 +1,18 @@
 internal sealed partial class CampusSocialState
 {
     private const int ReactionCoefficientRows = 136;
+    private const int IntrusionReactionColumns = 6;
+    private const int WrongRoomReactionColumns = 2;
+    private const int IntrusionTraitCount = 39;
+    private const int IntrusionMoodCount = 9;
+    private const int IntrusionVirtueCount = 5;
+    private const int IntrusionSociabilityCount = 5;
+    private const int ReactionRelationshipRows = 25;
+    private const int ReactionRelationshipColumns = 4;
+    private const int ReactionMoodRows = 28;
+    private const int ReactionMoodColumns = 9;
+    private const int ReactionMoodTraitRows = 40;
+    private const int ReactionMoodTraitColumns = 2;
     private readonly Dictionary<int, float[][]?> _intrusionReactionTables = [];
     private float[][]? _reactionRelationships;
     private float[][]? _reactionMoods;
@@ -16,38 +28,44 @@ internal sealed partial class CampusSocialState
         int targetClothingState = 1,
         bool mutualNative68 = false)
     {
-        int columns = category == (int)NpcReactionCategory.Intrusion ? 6 : category == (int)NpcReactionCategory.WrongRoom ? 2 :
-            throw new ArgumentOutOfRangeException(nameof(category));
+        int columns = category switch
+        {
+            (int)NpcReactionCategory.Intrusion => IntrusionReactionColumns,
+            (int)NpcReactionCategory.WrongRoom => WrongRoomReactionColumns,
+            _ => throw new ArgumentOutOfRangeException(nameof(category))
+        };
         if (!_intrusionReactionTables.TryGetValue(category, out var table))
         {
-            table = ReadActivityTable($"jg2_01_06_{category:D2}.lst", ReactionCoefficientRows, columns);
+            string computedFile5 = $"jg2_01_06_{category:D2}.lst";
+            table = ReadActivityTable(computedFile5, ReactionCoefficientRows, columns);
             _intrusionReactionTables[category] = table;
         }
+        var relationshipKey = (observer, target);
         if (table is null || observer == target || !_actors.TryGetValue(observer, out var actor) ||
             !_actors.TryGetValue(target, out var other) ||
-            !_relationships.TryGetValue((observer, target), out var relation))
+            !_relationships.TryGetValue(relationshipKey, out var relation))
         {
             return new int[columns];
         }
 
         var rows = new bool[ReactionCoefficientRows];
-        for (int trait = 0; trait < 39; trait++)
+        for (int trait = 0; trait < IntrusionTraitCount; trait++)
         {
             rows[1 + trait] = actor.HasTrait(trait) && (trait != 18 || actor.Gender == 1);
         }
 
         int mood = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? 6 : actor.Mood.Mode;
-        if ((uint)mood < 9)
+        if ((uint)mood < IntrusionMoodCount)
         {
             rows[40 + mood] = true;
         }
 
-        if ((uint)actor.Virtue < 5)
+        if ((uint)actor.Virtue < IntrusionVirtueCount)
         {
             rows[49 + actor.Virtue] = true;
         }
 
-        if (category == (int)NpcReactionCategory.Intrusion && (uint)actor.Sociability < 5)
+        if (category == (int)NpcReactionCategory.Intrusion && (uint)actor.Sociability < IntrusionSociabilityCount)
         {
             rows[54 + actor.Sociability] = true;
         }
@@ -75,7 +93,7 @@ internal sealed partial class CampusSocialState
         else
         {
             rows[122] = _recent.Any(
-                entry => entry.Key.Recipient == observer && entry.Key.Action == 8 &&
+                entry => entry.Key.Recipient == observer && entry.Key.Action == (int)CampusAction.EncourageFriendliness &&
                 entry.Value.Acceptances != 0);
             rows[128] = mutualNative68;
             rows[129] = actor.HasTrait(2) && other.Gender == 0;
@@ -97,9 +115,10 @@ internal sealed partial class CampusSocialState
     {
         // 592D80: only the category3/token18 branch emits event58. Its value
         // tests native byte42!=1; the tuple contains the observed target alone.
-        if (category == (int)NpcReactionCategory.Intrusion && token == 18 && _actors.TryGetValue(observer, out var actor))
+        if (category == (int)NpcReactionCategory.Intrusion && token == (int)NpcReactionToken.Remember && _actors.TryGetValue(observer, out var actor))
         {
-            actor.RecordEvent(58, clothingState == 1 ? 0 : 1, target);
+            int value = clothingState == 1 ? 0 : 1;
+            actor.RecordEvent(58, value, target);
         }
     }
 
@@ -110,10 +129,11 @@ internal sealed partial class CampusSocialState
         int target,
         Func<int> draw)
     {
-        if (category != (int)NpcReactionCategory.Intrusion && category != (int)NpcReactionCategory.WrongRoom ||
+        var relationshipKey = (observer, target);
+        if ((NpcReactionCategory)category is not (NpcReactionCategory.Intrusion or NpcReactionCategory.WrongRoom) ||
             !_actors.TryGetValue(observer, out var actor) ||
             !_actors.TryGetValue(target, out var other) ||
-            !_relationships.TryGetValue((observer, target), out var relation))
+            !_relationships.TryGetValue(relationshipKey, out var relation))
         {
             return false;
         }
@@ -121,9 +141,9 @@ internal sealed partial class CampusSocialState
         if (!_loadedReactionEffects)
         {
             _loadedReactionEffects = true;
-            _reactionRelationships = ReadActivityTable("jg2_01_02_08.lst", 25, 4);
-            _reactionMoods = ReadActivityTable("jg2_01_01_07.lst", 28, 9);
-            _reactionMoodTraits = ReadActivityTable("jg2_00_00_04.lst", 40, 2);
+            _reactionRelationships = ReadActivityTable("jg2_01_02_08.lst", ReactionRelationshipRows, ReactionRelationshipColumns);
+            _reactionMoods = ReadActivityTable("jg2_01_01_07.lst", ReactionMoodRows, ReactionMoodColumns);
+            _reactionMoodTraits = ReadActivityTable("jg2_00_00_04.lst", ReactionMoodTraitRows, ReactionMoodTraitColumns);
         }
         if (_reactionRelationships is null || _reactionMoods is null || _reactionMoodTraits is null ||
             GetRules() is not { } rules)
@@ -151,14 +171,18 @@ internal sealed partial class CampusSocialState
         }
 
         int moodRow = CampusIntrusionReactionRules.MoodRow(category, token);
-        int[] moods = CampusEncounterInterruptionEffects.MoodPoints(_reactionMoods[moodRow],
-            _reactionMoodTraits, actor.HasTrait);
+        int[] moods = CampusEncounterInterruptionEffects.MoodPoints(
+            _reactionMoods[moodRow],
+            _reactionMoodTraits,
+            actor.HasTrait);
         if (moods.Sum() == 0)
         {
             return true;
         }
 
-        actor.Mood.Apply(moods, draw);
+        actor.Mood.Apply(
+            moods,
+            draw);
         // 53E5A0->53F480 attributes every transformed axis>=30 to the
         // observed target, followed by the same3A/3B/3C/3D refresh as interruptions.
         actor.RecordMoodSources(other, moods);
@@ -246,15 +270,15 @@ internal sealed partial class CampusSocialState
             recipient);
         actor.Status.RecordAction(
             recipient,
-            83,
+            (int)CampusAction.PublicSlap,
             1,
             sent: true);
         other.Status.RecordAction(
             initiator,
-            83,
+            (int)CampusAction.PublicSlap,
             1,
             sent: false);
-        var key = (initiator, recipient, 83);
+        var key = (initiator, recipient, (int)CampusAction.PublicSlap);
         _recent[key] = _recent.GetValueOrDefault(key).Add(1);
         _daily[key] = _daily.GetValueOrDefault(key).Add(1);
         // 521560 writes the victim's4E opinion toward the initiating actor.
@@ -265,7 +289,7 @@ internal sealed partial class CampusSocialState
 
         // 43C610 bypasses587C00 for83: no response or ignore lottery.
         return new(
-            83,
+            (int)CampusAction.PublicSlap,
             initiator,
             recipient,
             1,

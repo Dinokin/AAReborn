@@ -2,6 +2,8 @@ using Godot;
 
 internal sealed partial class CampusConversation
 {
+    private const int PublicSlapReplyRow = 422;
+    private const double PublicSlapCompletionDelaySeconds = 10;
     private bool _publicSlap;
     private CampusManualSlap? _manualSlap;
     private double _publicSlapElapsed;
@@ -16,7 +18,7 @@ internal sealed partial class CampusConversation
     internal void ConfigurePublicSlap()
     {
         _publicSlap = true;
-        _action = 83;
+        _action = (int)CampusAction.PublicSlap;
     }
 
     private bool StartPublicSlap()
@@ -34,9 +36,13 @@ internal sealed partial class CampusConversation
             return true;
         }
         //460CF0:83+153h selects the original one-shot row422. It has no menu.
-        var lines = _dialogue.Interruption(_partner, 422);
-        _preview.Display(RosterCard.PreviewMember(_details.Roster[_partner]),
-            conversationClip: lines.FirstOrDefault().Clip);
+        var lines = _dialogue.Interruption(_partner, PublicSlapReplyRow);
+        global::CharacterPreview receiverPreview = _preview;
+        var partnerMember = _details.Roster[_partner];
+        global::CharacterCard computedSelected = RosterCard.PreviewMember(partnerMember);
+        int? computedConversationClip = lines.FirstOrDefault().Clip;
+        receiverPreview.Display(computedSelected,
+            conversationClip: computedConversationClip);
         BeginLines(Phase.PublicReactionReply, lines);
 
         return true;
@@ -64,7 +70,8 @@ internal sealed partial class CampusConversation
 
             if (_lineIndex + 1 < _lines.Length)
             {
-                DisplayLine(++_lineIndex);
+                int computedIndex = ++_lineIndex;
+                DisplayLine(computedIndex);
 
                 return true;
             }
@@ -74,7 +81,7 @@ internal sealed partial class CampusConversation
         //459D40: ten seconds after the line records finish, still waiting for
         //the voice owner if it is playing. A click may complete sooner.
         _publicSlapElapsed += delta;
-        if (_publicSlapElapsed >= 10 && !_voice.Playing)
+        if (_publicSlapElapsed >= PublicSlapCompletionDelaySeconds && !_voice.Playing)
         {
             CompletePublicSlap();
         }
@@ -91,7 +98,8 @@ internal sealed partial class CampusConversation
 
         if (_lineIndex + 1 < _lines.Length)
         {
-            DisplayLine(++_lineIndex);
+            int computedIndex2 = ++_lineIndex;
+            DisplayLine(computedIndex2);
 
             return;
         }
@@ -100,7 +108,9 @@ internal sealed partial class CampusConversation
 
     private void CompletePublicSlap()
     {
-        if (_manualSlap is null || !_social.CompleteManualPublicSlap(_manualSlap, CampusSocialState.Draw))
+        if (_manualSlap is null || !_social.CompleteManualPublicSlap(
+            _manualSlap,
+            CampusSocialState.Draw))
         {
             return;
         }

@@ -9,7 +9,14 @@ internal sealed record CreatorAssetDependency(
 {
     internal static string Hash(byte[]? bytes)
     {
-        return bytes is null ? "missing" : Convert.ToHexString(SHA256.HashData(bytes));
+        if (bytes is null)
+        {
+            return "missing";
+        }
+
+        byte[] digest = SHA256.HashData(bytes);
+
+        return Convert.ToHexString(digest);
     }
 
     internal bool Matches(byte[]? bytes)

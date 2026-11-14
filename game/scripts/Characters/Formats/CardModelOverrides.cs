@@ -6,6 +6,25 @@ internal sealed class CardModelOverrides
 {
     private const int FooterBytes = 20;
     private const int MaximumDecodedBytes = 64 * 1024 * 1024;
+    private const int MaximumTextCharacters = 8192;
+    private const int TagBytes = sizeof(uint);
+    private const int DefaultStyleBytes = 64;
+    private const int StyleDataBytes = 982;
+    private const int VectorBytes = 3 * sizeof(float);
+    private const int MatrixBytes = 16 * sizeof(float);
+    private const int ExtendedBoneTransformBytes = 36;
+    private const int FooterMarkerBytes = 8;
+    private const int FooterTagOffset = 12;
+    private const int FooterBlobOffset = 8;
+    private const int MinimumTagStart = 16;
+    private const int TagPrefixBytes = 8;
+    private const int SupportedVersion = 3;
+    private const int ModelBlobType = 2;
+    private const int RedirectTextCount = 4;
+    private const int OutlineWordCount = 4;
+    private const int MaximumRows = 65536;
+    private const float OutlineRateScale = 0.5f;
+
     private readonly record struct Blob(int Offset, int Length);
     private readonly record struct Rule(string Archive, string Member, string Replacement);
     private readonly record struct OutlineRule(
@@ -23,22 +42,29 @@ internal sealed class CardModelOverrides
 
     public static CardModelOverrides? Read(byte[] card, int previewLength)
     {
-        if (card.Length < FooterBytes || !card.AsSpan(card.Length - FooterBytes, 8).SequenceEqual("MODCARD3"u8))
-        {
-            return null;
-        }
-
         int footer = card.Length - FooterBytes;
-        long tagStart = card.Length - (long)BinaryPrimitives.ReadUInt32LittleEndian(card.AsSpan(footer + 12));
-        long blobStart = card.Length - (long)BinaryPrimitives.ReadUInt32LittleEndian(card.AsSpan(footer + 8));
-        if (tagStart < 16 || tagStart > previewLength - 4 ||
-            !card.AsSpan((int)tagStart - 4, 4).SequenceEqual("aaUd"u8))
+        if (card.Length < FooterBytes || !card.AsSpan(footer, FooterMarkerBytes).SequenceEqual("MODCARD3"u8))
         {
             return null;
         }
 
-        uint tagSize = BinaryPrimitives.ReadUInt32BigEndian(card.AsSpan((int)tagStart - 8, 4));
-        if (tagSize > previewLength - tagStart - 4)
+        int tagFieldOffset = footer + FooterTagOffset;
+        var tagField = card.AsSpan(tagFieldOffset);
+        long tagStart = card.Length - (long)BinaryPrimitives.ReadUInt32LittleEndian(tagField);
+        int blobFieldOffset = footer + FooterBlobOffset;
+        var blobField = card.AsSpan(blobFieldOffset);
+        long blobStart = card.Length - (long)BinaryPrimitives.ReadUInt32LittleEndian(blobField);
+        int tagMarkerOffset = (int)tagStart - TagBytes;
+        if (tagStart < MinimumTagStart || tagStart > previewLength - TagBytes ||
+            !card.AsSpan(tagMarkerOffset, TagBytes).SequenceEqual("aaUd"u8))
+        {
+            return null;
+        }
+
+        int tagSizeOffset = (int)tagStart - TagPrefixBytes;
+        var tagSizeField = card.AsSpan(tagSizeOffset, sizeof(uint));
+        uint tagSize = BinaryPrimitives.ReadUInt32BigEndian(tagSizeField);
+        if (tagSize > previewLength - tagStart - TagBytes)
         {
             return null;
         }
@@ -46,17 +72,22 @@ internal sealed class CardModelOverrides
         try
         {
             var result = new CardModelOverrides();
+            int tagOffset = (int)tagStart;
+            int tagLength = (int)tagSize;
             using var stream = new MemoryStream(
                 card,
-                (int)tagStart,
-                (int)tagSize,
+                tagOffset,
+                tagLength,
                 writable: false);
             using var reader = new BinaryReader(stream);
             int decodedSize = result.ReadTags(reader);
             if (blobStart >= previewLength && blobStart < footer && decodedSize > 0 &&
                 (result._rules.Count != 0 || result._textures.Count != 0 || result._hairHighlight.Length != 0))
             {
-                result._decoded = GD.Decompress(card.AsSpan((int)blobStart, footer - (int)blobStart).ToArray(),
+                int blobOffset = (int)blobStart;
+                int blobLength = footer - (int)blobStart;
+                byte[] compressed = card.AsSpan(blobOffset, blobLength).ToArray();
+                result._decoded = GD.Decompress(compressed,
                     decodedSize, Godot.FileAccess.CompressionMode.Zstd);
             }
 
@@ -72,11 +103,18 @@ internal sealed class CardModelOverrides
     {
         foreach (var rule in _rules)
         {
-            if (!rule.Member.Equals(member, StringComparison.OrdinalIgnoreCase) ||
-                (rule.Archive.Length != 0 && !Path.GetFileNameWithoutExtension(rule.Archive)
-                    .Equals(Path.GetFileNameWithoutExtension(archive), StringComparison.OrdinalIgnoreCase)))
+            if (!rule.Member.Equals(member, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
+            }
+            if (rule.Archive.Length != 0)
+            {
+                string ruleArchive = Path.GetFileNameWithoutExtension(rule.Archive);
+                string requestedArchive = Path.GetFileNameWithoutExtension(archive);
+                if (!ruleArchive.Equals(requestedArchive, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
             }
 
             if (ReadBlob(rule.Replacement) is { } replacement)
@@ -95,7 +133,13 @@ internal sealed class CardModelOverrides
 
     public byte[]? FindHairHighlight()
     {
-        return _hairHighlight.Length == 0 ? null : ReadBlob("hair_highlights\\" + _hairHighlight);
+        if (_hairHighlight.Length == 0)
+        {
+            return null;
+        }
+        string name = "hair_highlights\\" + _hairHighlight;
+
+        return ReadBlob(name);
     }
 
     public XxOutline? Outline(
@@ -140,63 +184,38 @@ internal sealed class CardModelOverrides
         var stream = reader.BaseStream;
         int decodedSize = 0;
         bool defaultStyle = true;
-        while (stream.Length - stream.Position >= 4)
+        while (stream.Length - stream.Position >= TagBytes)
         {
             // AAUnlimited writes DWORD tags in little-endian byte order.
-            var tag = Encoding.ASCII.GetString(reader.ReadBytes(4)
+            global::System.Text.Encoding receiverASCII = Encoding.ASCII;
+            byte[] computedBytes = reader.ReadBytes(TagBytes)
                 .Reverse()
-                .ToArray());
+                .ToArray();
+            var tag = receiverASCII.GetString(computedBytes);
             switch (tag)
             {
                 case "Vers":
-                    if (reader.ReadInt32() != 3)
+                    if (reader.ReadInt32() != SupportedVersion)
                     {
                         return 0;
                     }
 
                     break;
                 case "AUSS":
-                    defaultStyle = Encoding.Unicode.GetString(ReadBytes(reader, 64)).TrimEnd('\0') == "(default)";
+                    byte[] styleBytes = ReadBytes(reader, DefaultStyleBytes);
+                    defaultStyle = Encoding.Unicode.GetString(styleBytes).TrimEnd('\0') == "(default)";
                     break;
                 case "AUDS":
-                    Skip(reader, 982);
+                    Skip(reader, StyleDataBytes);
                     break;
                 case "Blob":
-                    foreach (int _ in Rows(reader))
-                    {
-                        int type = reader.ReadInt32();
-                        string name = ReadText(reader);
-                        uint length = reader.ReadUInt32();
-                        if (length > MaximumDecodedBytes - decodedSize)
-                        {
-                            throw new InvalidDataException("Invalid card blob extent.");
-                        }
-
-                        if (type == 2)
-                        {
-                            _blobs.TryAdd(name, new(decodedSize, (int)length));
-                        }
-
-                        decodedSize += (int)length;
-                    }
+                    decodedSize = ReadBlobs(reader, decodedSize);
                     break;
                 case "AOvT":
-                    foreach (int _ in Rows(reader))
-                    {
-                        var rule = new Rule(ReadText(reader), ReadText(reader), ReadText(reader));
-                        if (defaultStyle && Path.GetExtension(rule.Member).ToLowerInvariant() is ".xx" or ".xa" or ".bps" or ".bmp" or ".tga" or ".png" or ".dds")
-                        {
-                            _rules.Add(rule);
-                        }
-                    }
+                    ReadModelRules(reader, defaultStyle);
                     break;
                 case "HrHl":
-                    string highlight = ReadText(reader);
-                    if (defaultStyle)
-                    {
-                        _hairHighlight = highlight;
-                    }
-
+                    ReadHairHighlight(reader, defaultStyle);
                     break;
                 case "EtLN":
                 case "EtRN":
@@ -208,119 +227,50 @@ internal sealed class CardModelOverrides
                     Skip(reader, 1);
                     break;
                 case "OlCl":
-                    uint outline = reader.ReadUInt32();
-                    if (defaultStyle)
-                    {
-                        _outlines.Add(new(
-                            "",
-                            "",
-                            "",
-                            new Color((byte)outline / 255f,
-                            (byte)(outline >> 8) / 255f, (byte)(outline >> 16) / 255f),
-                            0.5f));
-                    }
-
+                    ReadOutlineColor(reader, defaultStyle);
                     break;
                 case "TnCl":
                 case "HrRd":
-                    Skip(reader, 4);
+                    Skip(reader, sizeof(uint));
                     break;
                 case "HrA0":
                 case "HrA1":
                 case "HrA2":
                 case "HrA3":
-                    Skip(reader, ReadCount(reader) * 4);
+                    int wordBytes = ReadCount(reader) * sizeof(uint);
+                    Skip(reader, wordBytes);
                     break;
                 case "Slds":
-                    Skip(reader, ReadCount(reader) * 12);
+                    int sliderBytes = ReadCount(reader) * VectorBytes;
+                    Skip(reader, sliderBytes);
                     break;
                 case "OvrT":
                 case "OOvr":
-                    foreach (int _ in Rows(reader))
-                    {
-                        string source = ReadText(reader);
-                        string target = ReadText(reader);
-                        if (defaultStyle)
-                        {
-                            _textures[source] = target;
-                        }
-                    }
+                    ReadTextureRules(reader, defaultStyle);
                     break;
                 case "ARdr":
-                    foreach (int _ in Rows(reader))
-                    {
-                        for (int i = 0; i < 4; i++)
-                        {
-                            ReadText(reader);
-                        }
-                    }
-
+                    SkipRedirects(reader);
                     break;
                 case "BnTr":
-                    foreach (int _ in Rows(reader))
-                    {
-                        ReadText(reader);
-                        Skip(reader, 64);
-                    }
+                    SkipBoneTransforms(reader);
                     break;
                 case "BnT2":
-                    foreach (int _ in Rows(reader))
-                    {
-                        Skip(reader, 4);
-                        ReadText(reader);
-                        ReadText(reader);
-                        Skip(reader, 36);
-                    }
+                    SkipExtendedBoneTransforms(reader);
                     break;
                 case "SMOL":
-                    foreach (int _ in Rows(reader))
-                    {
-                        string model = ReadText(reader);
-                        string frame = ReadText(reader);
-                        string material = ReadText(reader);
-                        int words = ReadCount(reader);
-                        if (!defaultStyle || words < 4)
-                        {
-                            Skip(reader, words * 4);
-                            continue;
-                        }
-                        float r = Mathf.Clamp(reader.ReadUInt32() / 255f, 0, 1);
-                        float g = Mathf.Clamp(reader.ReadUInt32() / 255f, 0, 1);
-                        float b = Mathf.Clamp(reader.ReadUInt32() / 255f, 0, 1);
-                        float rate = reader.ReadSingle();
-                        Skip(reader, (words - 4) * 4);
-                        if (float.IsFinite(rate))
-                        {
-                            _outlines.Add(new(
-                                model,
-                                frame,
-                                material,
-                                new Color(r, g, b),
-                                rate * 0.5f));
-                        }
-                    }
+                    ReadOutlineRules(reader, defaultStyle);
                     break;
                 case "SMSH":
-                    foreach (int _ in Rows(reader))
-                    {
-                        ReadText(reader);
-                        ReadText(reader);
-                        ReadText(reader);
-                        Skip(reader, ReadCount(reader) * 4);
-                    }
+                    SkipMeshShadows(reader);
                     break;
                 case "EtLF":
                 case "EtRF":
                 case "EhXF":
-                    Skip(reader, ReadCount(reader, MaximumDecodedBytes));
+                    int fileBytes = ReadCount(reader, MaximumDecodedBytes);
+                    Skip(reader, fileBytes);
                     break;
                 case "File":
-                    foreach (int _ in Rows(reader))
-                    {
-                        Skip(reader, 4);
-                        ReadText(reader);
-                        Skip(reader, ReadCount(reader, MaximumDecodedBytes));
-                    }
+                    SkipFiles(reader);
                     break;
                 default:
                     return decodedSize;
@@ -330,12 +280,200 @@ internal sealed class CardModelOverrides
         return decodedSize;
     }
 
-    private static IEnumerable<int> Rows(BinaryReader reader)
+    private int ReadBlobs(BinaryReader reader, int decodedSize)
     {
-        return Enumerable.Range(0, ReadCount(reader));
+        foreach (int _ in Rows(reader))
+        {
+            int type = reader.ReadInt32();
+            string name = ReadText(reader);
+            uint length = reader.ReadUInt32();
+            if (length > MaximumDecodedBytes - decodedSize)
+            {
+                throw new InvalidDataException("Invalid card blob extent.");
+            }
+
+            if (type == ModelBlobType)
+            {
+                global::System.Collections.Generic.Dictionary<string, global::CardModelOverrides.Blob> receiverBlobs = _blobs;
+                string computedKey = name;
+                int computedOffset15 = decodedSize;
+                int computedLength10 = (int)length;
+                global::CardModelOverrides.Blob computedValue = new(computedOffset15, computedLength10);
+                receiverBlobs.TryAdd(computedKey, computedValue);
+            }
+
+            decodedSize += (int)length;
+        }
+
+        return decodedSize;
     }
 
-    private static int ReadCount(BinaryReader reader, int maximum = 65536)
+    private void ReadModelRules(BinaryReader reader, bool defaultStyle)
+    {
+        foreach (int _ in Rows(reader))
+        {
+            string archive = ReadText(reader);
+            string member = ReadText(reader);
+            string replacement = ReadText(reader);
+            var rule = new Rule(archive, member, replacement);
+            if (defaultStyle && Path.GetExtension(rule.Member).ToLowerInvariant() is ".xx" or ".xa" or ".bps" or ".bmp" or ".tga" or ".png" or ".dds")
+            {
+                _rules.Add(rule);
+            }
+        }
+    }
+
+    private void ReadHairHighlight(BinaryReader reader, bool defaultStyle)
+    {
+        string highlight = ReadText(reader);
+        if (defaultStyle)
+        {
+            _hairHighlight = highlight;
+        }
+    }
+
+    private void ReadOutlineColor(BinaryReader reader, bool defaultStyle)
+    {
+        uint outline = reader.ReadUInt32();
+        if (defaultStyle)
+        {
+            global::System.Collections.Generic.List<global::CardModelOverrides.OutlineRule> receiverOutlines = _outlines;
+            float computedR5 = (byte)outline / (float)byte.MaxValue;
+            float computedG3 = (byte)(outline >> 8) / (float)byte.MaxValue;
+            float computedB5 = (byte)(outline >> 16) / (float)byte.MaxValue;
+            global::Godot.Color computedColor4 = new Color(computedR5,
+                computedG3, computedB5);
+            global::CardModelOverrides.OutlineRule computedItem = new(
+                "",
+                "",
+                "",
+                computedColor4,
+                OutlineRateScale);
+            receiverOutlines.Add(computedItem);
+        }
+    }
+
+    private void ReadTextureRules(BinaryReader reader, bool defaultStyle)
+    {
+        foreach (int _ in Rows(reader))
+        {
+            string source = ReadText(reader);
+            string target = ReadText(reader);
+            if (defaultStyle)
+            {
+                _textures[source] = target;
+            }
+        }
+    }
+
+    private void SkipRedirects(BinaryReader reader)
+    {
+        foreach (int _ in Rows(reader))
+        {
+            for (int i = 0; i < RedirectTextCount; i++)
+            {
+                ReadText(reader);
+            }
+        }
+    }
+
+    private void SkipBoneTransforms(BinaryReader reader)
+    {
+        foreach (int _ in Rows(reader))
+        {
+            ReadText(reader);
+            Skip(reader, MatrixBytes);
+        }
+    }
+
+    private void SkipExtendedBoneTransforms(BinaryReader reader)
+    {
+        foreach (int _ in Rows(reader))
+        {
+            Skip(reader, sizeof(uint));
+            ReadText(reader);
+            ReadText(reader);
+            Skip(reader, ExtendedBoneTransformBytes);
+        }
+    }
+
+    private void ReadOutlineRules(BinaryReader reader, bool defaultStyle)
+    {
+        foreach (int _ in Rows(reader))
+        {
+            string model = ReadText(reader);
+            string frame = ReadText(reader);
+            string material = ReadText(reader);
+            int words = ReadCount(reader);
+            if (!defaultStyle || words < OutlineWordCount)
+            {
+                global::System.IO.BinaryReader computedReader = reader;
+                int computedCount = words * sizeof(uint);
+                Skip(computedReader, computedCount);
+                continue;
+            }
+            float computedValue2 = reader.ReadUInt32() / (float)byte.MaxValue;
+            float r = Mathf.Clamp(computedValue2, 0, 1);
+            float computedValue3 = reader.ReadUInt32() / (float)byte.MaxValue;
+            float g = Mathf.Clamp(computedValue3, 0, 1);
+            float computedValue4 = reader.ReadUInt32() / (float)byte.MaxValue;
+            float b = Mathf.Clamp(computedValue4, 0, 1);
+            float rate = reader.ReadSingle();
+            global::System.IO.BinaryReader computedReader2 = reader;
+            int computedCount2 = (words - OutlineWordCount) * sizeof(uint);
+            Skip(computedReader2, computedCount2);
+            if (float.IsFinite(rate))
+            {
+                global::System.Collections.Generic.List<global::CardModelOverrides.OutlineRule> receiverOutlines2 = _outlines;
+                string computedModel12 = model;
+                string computedFrame3 = frame;
+                string computedMaterial3 = material;
+                global::Godot.Color computedColor5 = new Color(r, g, b);
+                float computedRate = rate * OutlineRateScale;
+                global::CardModelOverrides.OutlineRule computedItem2 = new(
+                    computedModel12,
+                    computedFrame3,
+                    computedMaterial3,
+                    computedColor5,
+                    computedRate);
+                receiverOutlines2.Add(computedItem2);
+            }
+        }
+    }
+
+    private void SkipMeshShadows(BinaryReader reader)
+    {
+        foreach (int _ in Rows(reader))
+        {
+            ReadText(reader);
+            ReadText(reader);
+            ReadText(reader);
+            global::System.IO.BinaryReader computedReader3 = reader;
+            int computedCount3 = ReadCount(reader) * sizeof(uint);
+            Skip(computedReader3, computedCount3);
+        }
+    }
+
+    private void SkipFiles(BinaryReader reader)
+    {
+        foreach (int _ in Rows(reader))
+        {
+            Skip(reader, sizeof(uint));
+            ReadText(reader);
+            global::System.IO.BinaryReader computedReader4 = reader;
+            int computedCount4 = ReadCount(reader, MaximumDecodedBytes);
+            Skip(computedReader4, computedCount4);
+        }
+    }
+
+    private static IEnumerable<int> Rows(BinaryReader reader)
+    {
+        int computedCount5 = ReadCount(reader);
+
+        return Enumerable.Range(0, computedCount5);
+    }
+
+    private static int ReadCount(BinaryReader reader, int maximum = MaximumRows)
     {
         int count = reader.ReadInt32();
 
@@ -344,12 +482,17 @@ internal sealed class CardModelOverrides
 
     private static string ReadText(BinaryReader reader)
     {
-        return Encoding.Unicode.GetString(ReadBytes(reader, ReadCount(reader, 8192) * 2)).TrimEnd('\0');
+        int count = ReadCount(reader, MaximumTextCharacters) * sizeof(char);
+        byte[] bytes = ReadBytes(reader, count);
+
+        return Encoding.Unicode.GetString(bytes).TrimEnd('\0');
     }
 
     private static byte[] ReadBytes(BinaryReader reader, int count)
     {
-        return reader.ReadBytes(count) is { } bytes && bytes.Length == count ? bytes : throw new EndOfStreamException();
+        byte[] bytes = reader.ReadBytes(count);
+
+        return bytes.Length == count ? bytes : throw new EndOfStreamException();
     }
 
     private static void Skip(BinaryReader reader, int count)

@@ -4,6 +4,16 @@ internal static class ClothingPresetFile
 {
     private const int FileSize = 1 + WardrobeFile.RecordSize;
     private const string Extension = ".cloth";
+    private const int MaximumFileStemCharacters = 249;
+    private const int PresetHeaderBytes = 8;
+    private const int PresetFlagsOffset = 9;
+    private const int PresetPaletteOffset = 12;
+    private const int PresetShadowOffset = 76;
+    private const int RecordFlagsOffset = 0x48;
+    private const int RecordShadowOffset = 0x4b;
+    private const int RecordSkirtOffset = 0x4a;
+    private const int MaleOnePieceStyle = 2;
+    private const int FemaleSkirtStyleLimit = 4;
     private static string Folder
     {
         get
@@ -31,9 +41,19 @@ internal static class ClothingPresetFile
             name = name[..^Extension.Length];
         }
 
-        if (name.Length is 0 or > 249 || name.EndsWith('.') || name.EndsWith(' ') ||
-            name.Any(char.IsControl) || name.IndexOfAny("<>:\"/\\|?*".ToCharArray()) >= 0 ||
-            name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        if (name.Length is 0 or > MaximumFileStemCharacters || name.EndsWith('.') || name.EndsWith(' ') ||
+            name.Any(
+                char.IsControl))
+        {
+            return null;
+        }
+        var invalidSymbols = "<>:\"/\\|?*".ToCharArray();
+        if (name.IndexOfAny(invalidSymbols) >= 0)
+        {
+            return null;
+        }
+        var invalidFileNameCharacters = Path.GetInvalidFileNameChars();
+        if (name.IndexOfAny(invalidFileNameCharacters) >= 0)
         {
             return null;
         }
@@ -65,7 +85,12 @@ internal static class ClothingPresetFile
             {
                 if (Read(file, gender) is { } record)
                 {
-                    presets.Add(new Preset(file, File.GetLastWriteTime(path), BinaryPrimitives.ReadInt32LittleEndian(record)));
+                    global::System.Collections.Generic.List<global::ClothingPresetFile.Preset> receiverPresets = presets;
+                    string computedFileName2 = file;
+                    global::System.DateTime computedModifiedAt = File.GetLastWriteTime(path);
+                    int computedStyle = BinaryPrimitives.ReadInt32LittleEndian(record);
+                    global::ClothingPresetFile.Preset computedItem = new Preset(computedFileName2, computedModifiedAt, computedStyle);
+                    receiverPresets.Add(computedItem);
                 }
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -99,7 +124,14 @@ internal static class ClothingPresetFile
 
     internal static bool Exists(string file)
     {
-        return PresetFolderExists() && File.Exists(PresetPath(file));
+        if (!PresetFolderExists())
+        {
+            return false;
+        }
+
+        string path = PresetPath(file);
+
+        return File.Exists(path);
     }
 
     internal static void Save(
@@ -115,10 +147,14 @@ internal static class ClothingPresetFile
             throw new IOException("The costume folder is a link.");
         }
 
-        string temporary = Path.Combine(Folder, $"{Guid.NewGuid():N}.tmp");
+        string computedPath1 = Folder;
+        string computedPath2 = $"{Guid.NewGuid():N}.tmp";
+        string temporary = Path.Combine(computedPath1, computedPath2);
         try
         {
-            File.WriteAllBytes(temporary, Encode(record, gender));
+            string computedPath = temporary;
+            byte[] computedBytes = Encode(record, gender);
+            File.WriteAllBytes(computedPath, computedBytes);
             File.Move(temporary, path, overwrite);
         }
         finally
@@ -131,7 +167,8 @@ internal static class ClothingPresetFile
     {
         if (PresetFolderExists())
         {
-            File.Delete(PresetPath(file));
+            string computedPath3 = PresetPath(file);
+            File.Delete(computedPath3);
         }
     }
 
@@ -143,21 +180,27 @@ internal static class ClothingPresetFile
         }
 
         var record = new byte[WardrobeFile.RecordSize];
-        packed[1..9].CopyTo(record);
+        packed[1..PresetFlagsOffset].CopyTo(record);
         // Standalone presets put the three garment flags before the palette.
-        packed[9..12].CopyTo(record.AsSpan(0x48));
-        packed[12..76].CopyTo(record.AsSpan(8));
-        packed[76..].CopyTo(record.AsSpan(0x4b));
+        var flags = packed[PresetFlagsOffset..PresetPaletteOffset];
+        var flagsDestination = record.AsSpan(RecordFlagsOffset);
+        flags.CopyTo(flagsDestination);
+        var palette = packed[PresetPaletteOffset..PresetShadowOffset];
+        var paletteDestination = record.AsSpan(PresetHeaderBytes);
+        palette.CopyTo(paletteDestination);
+        var shadows = packed[PresetShadowOffset..];
+        var shadowDestination = record.AsSpan(RecordShadowOffset);
+        shadows.CopyTo(shadowDestination);
 
         int style = BinaryPrimitives.ReadInt32LittleEndian(record);
-        if (gender == 0 && style == 2)
+        if (gender == 0 && style == MaleOnePieceStyle)
         {
-            record[0x48] = 1;
+            record[RecordFlagsOffset] = 1;
         }
 
-        if (gender == 1 && style < 4)
+        if (gender == 1 && style < FemaleSkirtStyleLimit)
         {
-            record[0x4a] = style == 0 ? (byte)1 : (byte)0;
+            record[RecordSkirtOffset] = style == 0 ? (byte)1 : (byte)0;
         }
 
         return record;
@@ -167,17 +210,27 @@ internal static class ClothingPresetFile
     {
         var packed = new byte[FileSize];
         packed[0] = gender;
-        record[..8].CopyTo(packed.AsSpan(1));
-        record[0x48..0x4b].CopyTo(packed.AsSpan(9));
-        record[8..0x48].CopyTo(packed.AsSpan(12));
-        record[0x4b..].CopyTo(packed.AsSpan(76));
+        var header = record[..PresetHeaderBytes];
+        var headerDestination = packed.AsSpan(1);
+        header.CopyTo(headerDestination);
+        var flags = record[RecordFlagsOffset..RecordShadowOffset];
+        var flagsDestination = packed.AsSpan(PresetFlagsOffset);
+        flags.CopyTo(flagsDestination);
+        var palette = record[PresetHeaderBytes..RecordFlagsOffset];
+        var paletteDestination = packed.AsSpan(PresetPaletteOffset);
+        palette.CopyTo(paletteDestination);
+        var shadows = record[RecordShadowOffset..];
+        var shadowDestination = packed.AsSpan(PresetShadowOffset);
+        shadows.CopyTo(shadowDestination);
 
         return packed;
     }
 
     private static bool ValidFileName(string file)
     {
-        return string.Equals(FileName(file), file, StringComparison.OrdinalIgnoreCase);
+        string? computedA = FileName(file);
+
+        return string.Equals(computedA, file, StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool PresetFolderExists()

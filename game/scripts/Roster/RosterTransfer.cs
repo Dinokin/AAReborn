@@ -2,6 +2,13 @@ using Godot;
 
 public partial class RosterTransfer : ClassMenuScreen
 {
+    private enum SortColumn
+    {
+        Name = 0,
+        Personality = 1,
+        Date = 2,
+    }
+
     internal event Action<RosterMember, int>? Completed;
     internal event Action? SelectionChanged;
     internal event Action? ListAction;
@@ -19,6 +26,110 @@ public partial class RosterTransfer : ClassMenuScreen
         init;
     } = [];
 
+    private const float TransferBackdropOpacity = .65f;
+    private const int DateSortColumnWidth = 86;
+    private const int OtherSortColumnWidth = 85;
+    private const int SortHeaderTop = 168;
+    private const int SortHeaderHeight = 24;
+    private const int FirstSortHeaderArt = 5;
+    private const int TransferListTop = 192;
+    private const int TransferRowHeight = 32;
+    private const int TransferListLeft = 728;
+    private const int TransferListWidth = 256;
+    private const int TransferClubTop = 240;
+    private const int TransferClubLeft = 496;
+    private const int TransferClubWidth = 288;
+    private const int TransferLabelFontSize = 17;
+    private const int SortArrowInset = 61;
+    private static readonly Vector2 TransferScrollPosition = new(984, 192);
+    private static readonly Vector2 TransferScrollSize = new(24, 296);
+    private static readonly Vector2 TransferShowPosition = new(764, 520);
+    private static readonly Vector2 TransferCancelPosition = new(844, 520);
+    private static readonly Vector2 TransferDonePosition = new(924, 520);
+    private static readonly Vector2 TransferClubDonePosition = new(704, 504);
+    private static readonly Vector2 TransferRoundButtonSize = new(48, 48);
+    private static readonly Color TransferEmptyTextColor = new("#e6e3ff");
+    private static readonly Color TransferLabelColor = new("#17233b");
+    private static readonly Rect2 TransferPreviewBounds = new(
+        63,
+        68,
+        629,
+        584);
+    private static readonly Rect2 TransferTabsBounds = new(
+        720,
+        128,
+        296,
+        448);
+    private static readonly Rect2 TransferGirlTabBounds = new(
+        720,
+        128,
+        120,
+        40);
+    private static readonly Rect2 TransferBoyTabBounds = new(
+        840,
+        128,
+        120,
+        40);
+    private static readonly Rect2 TransferSortIconBounds = new(
+        0,
+        168,
+        24,
+        24);
+    private static readonly Rect2 TransferScrollUpBounds = new(
+        984,
+        168,
+        24,
+        24);
+    private static readonly Rect2 TransferScrollDownBounds = new(
+        984,
+        488,
+        24,
+        24);
+    private static readonly Rect2 TransferRowSelectionBounds = new(
+        0,
+        0,
+        256,
+        32);
+    private static readonly Rect2 TransferRowTextBounds = new(
+        27,
+        0,
+        224,
+        32);
+    private static readonly Rect2 TransferEmptyBounds = new(
+        728,
+        208,
+        256,
+        32);
+    private static readonly Rect2 TransferCoverFrameBounds = new(
+        1042,
+        161,
+        176,
+        256);
+    private static readonly Rect2 TransferCoverBounds = new(
+        1050,
+        169,
+        160,
+        240);
+    private static readonly Rect2 TransferClubPanelBounds = new(
+        488,
+        192,
+        304,
+        368);
+    private static readonly Rect2 TransferClubIconBounds = new(
+        0,
+        0,
+        32,
+        32);
+    private static readonly Rect2 TransferClubSelectionBounds = new(
+        32,
+        0,
+        256,
+        32);
+    private static readonly Rect2 TransferClubTextBounds = new(
+        59,
+        0,
+        223,
+        32);
     private const int RowCount = 10;
     private static readonly Rect2 ListBounds = new(
         728,
@@ -53,7 +164,7 @@ public partial class RosterTransfer : ClassMenuScreen
     private CharacterCard? _selected;
     private int _club;
     private int _gender = 1;
-    private int _sortColumn;
+    private SortColumn _sortColumn;
     private bool _ascending = true;
 
     public override void _Ready()
@@ -65,7 +176,7 @@ public partial class RosterTransfer : ClassMenuScreen
                 0.01f,
                 0.02f,
                 0.07f,
-                0.65f)
+                TransferBackdropOpacity)
         };
         backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(backdrop);
@@ -79,11 +190,7 @@ public partial class RosterTransfer : ClassMenuScreen
 
     private void BuildCardPicker()
     {
-        var previewBounds = new Rect2(
-            63,
-            68,
-            629,
-            584);
+        var previewBounds = TransferPreviewBounds;
         AddArt(_picker, previewBounds, "sp_10_00_00.tga");
         AddArt(_picker, previewBounds, "sp_10_00_01.bmp");
         _preview = new CharacterPreview
@@ -97,49 +204,41 @@ public partial class RosterTransfer : ClassMenuScreen
         _picker.AddChild(_preview);
         AddArt(_picker, previewBounds, "sp_10_00_02.tga");
 
-        _tabArt = AddArt(_picker, new Rect2(
-            720,
-            128,
-            296,
-            448));
-        AddButton(_picker, "Girl", new Rect2(
-            720,
-            128,
-            120,
-            40)).Pressed += () => SwitchGender(1);
-        AddButton(_picker, "Boy", new Rect2(
-            840,
-            128,
-            120,
-            40)).Pressed += () => SwitchGender(0);
+        _tabArt = AddArt(_picker, TransferTabsBounds);
+        AddButton(_picker, "Girl", TransferGirlTabBounds).Pressed += () => SwitchGender(1);
+        AddButton(_picker, "Boy", TransferBoyTabBounds).Pressed += () => SwitchGender(0);
         for (var index = 0; index < SortX.Length; index++)
         {
-            var column = index;
+            var column = (SortColumn)index;
+            float computedX = SortX[index];
+            float computedWidth = index == (int)SortColumn.Date ? DateSortColumnWidth : OtherSortColumnWidth;
             var bounds = new Rect2(
-                SortX[index],
-                168,
-                index == 2 ? 86 : 85,
-                24);
-            AddArt(_picker, bounds, $"sp_10_00_{index + 5:00}.bmp");
-            AddButton(_picker, $"Sort{SortNames[index]}", bounds).Pressed += () => SortCards(column);
+                computedX,
+                SortHeaderTop,
+                computedWidth,
+                SortHeaderHeight);
+            global::Godot.Control computedParent = _picker;
+            global::Godot.Rect2 computedBounds = bounds;
+            string computedAsset = $"sp_10_00_{index + FirstSortHeaderArt:00}.bmp";
+            AddArt(computedParent, computedBounds, computedAsset);
+            string sortName = $"Sort{SortNames[index]}";
+            AddButton(_picker, sortName, bounds).Pressed += () => SortCards(column);
         }
-        _sortIcon = AddArt(_picker, new Rect2(
-            0,
-            168,
-            24,
-            24));
+        _sortIcon = AddArt(_picker, TransferSortIconBounds);
 
         _scroll = new VScrollBar
         {
             Name = "ScrollBar",
-            Position = new Vector2(984, 192),
-            Size = new Vector2(24, 296),
+            Position = TransferScrollPosition,
+            Size = TransferScrollSize,
             Step = 1,
             CustomStep = 1,
             Page = RowCount,
         };
-        _scroll.AddThemeStyleboxOverride("scroll", new StyleBoxEmpty());
-        _scroll.AddThemeStyleboxOverride("scroll_focus", new StyleBoxEmpty());
+        var scrollStyle = new StyleBoxEmpty();
+        _scroll.AddThemeStyleboxOverride("scroll", scrollStyle);
+        var scrollFocusStyle = new StyleBoxEmpty();
+        _scroll.AddThemeStyleboxOverride("scroll_focus", scrollFocusStyle);
         var grabber = new StyleBoxTexture
         {
             Texture = Texture("sp_01_02_03.tga")
@@ -157,110 +256,77 @@ public partial class RosterTransfer : ClassMenuScreen
         _scroll.ValueChanged += _ => RefreshRows();
         _picker.AddChild(_scroll);
 
-        var scrollUp = AddButton(_picker, "ScrollUp", new Rect2(
-            984,
-            168,
-            24,
-            24));
+        var scrollUp = AddButton(_picker, "ScrollUp", TransferScrollUpBounds);
         scrollUp.TextureHover = Texture("sp_01_02_04.bmp");
         scrollUp.Pressed += () => _scroll.Value--;
-        var scrollDown = AddButton(_picker, "ScrollDown", new Rect2(
-            984,
-            488,
-            24,
-            24));
+        var scrollDown = AddButton(_picker, "ScrollDown", TransferScrollDownBounds);
         scrollDown.TextureHover = Texture("sp_01_02_05.bmp");
         scrollDown.Pressed += () => _scroll.Value++;
 
         for (var index = 0; index < RowCount; index++)
         {
             var rowIndex = index;
-            var row = AddButton(_picker, $"CardRow{index}", new Rect2(
-                728,
-                192 + 32 * index,
-                256,
-                32));
+            global::Godot.Control computedParent2 = _picker;
+            string computedName = $"CardRow{index}";
+            float computedY4 = TransferListTop + TransferRowHeight * index;
+            global::Godot.Rect2 computedBounds2 = new Rect2(
+                TransferListLeft,
+                computedY4,
+                TransferListWidth,
+                TransferRowHeight);
+            var row = AddButton(computedParent2, computedName, computedBounds2);
             row.TextureNormal = Texture("sp_10_00_08.bmp");
-            AddArt(row, new Rect2(
-                0,
-                0,
-                256,
-                32), "sp_10_00_09.tga").Name = "Selection";
-            AddLabel(row, new Rect2(
-                27,
-                0,
-                224,
-                32)).Name = "Text";
+            AddArt(row, TransferRowSelectionBounds, "sp_10_00_09.tga").Name = "Selection";
+            AddLabel(row, TransferRowTextBounds).Name = "Text";
             row.Pressed += () => SelectCard(rowIndex);
             _rows.Add(row);
         }
 
-        _empty = AddLabel(_picker, new Rect2(
-            728,
-            208,
-            256,
-            32));
+        _empty = AddLabel(_picker, TransferEmptyBounds);
         _empty.Text = "No available cards";
         _empty.HorizontalAlignment = HorizontalAlignment.Center;
-        _empty.AddThemeColorOverride("font_color", new Color("#e6e3ff"));
+        _empty.AddThemeColorOverride("font_color", TransferEmptyTextColor);
         _empty.MouseFilter = MouseFilterEnum.Pass;
-        AddArt(_picker, new Rect2(
-            1042,
-            161,
-            176,
-            256), "sp_10_00_10.bmp");
-        _cover = AddArt(_picker, new Rect2(
-            1050,
-            169,
-            160,
-            240));
+        AddArt(_picker, TransferCoverFrameBounds, "sp_10_00_10.bmp");
+        _cover = AddArt(_picker, TransferCoverBounds);
         _cover.Name = "Cover";
         _cover.StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered;
 
-        _show = AddRoundButton(_picker, "Show", new Vector2(764, 520));
+        _show = AddRoundButton(_picker, "Show", TransferShowPosition);
         _show.Pressed += ShowCharacter;
-        AddRoundButton(_picker, "Cancel", new Vector2(844, 520)).Pressed += Back;
-        _done = AddRoundButton(_picker, "Done", new Vector2(924, 520));
+        AddRoundButton(_picker, "Cancel", TransferCancelPosition).Pressed += Back;
+        _done = AddRoundButton(_picker, "Done", TransferDonePosition);
         _done.Pressed += ChooseClub;
     }
 
     private void BuildClubPicker()
     {
-        AddArt(_clubPicker, new Rect2(
-            488,
-            192,
-            304,
-            368), "sp_11_02_00.tga");
+        AddArt(_clubPicker, TransferClubPanelBounds, "sp_11_02_00.tga");
         for (var index = 0; index < Clubs.Count; index++)
         {
             var clubIndex = index;
             var club = Clubs[index];
-            var row = AddButton(_clubPicker, $"ClubRow{index}", new Rect2(
-                496,
-                240 + 32 * index,
-                288,
-                32));
+            global::Godot.Control computedParent3 = _clubPicker;
+            string computedName2 = $"ClubRow{index}";
+            float computedY5 = TransferClubTop + TransferRowHeight * index;
+            global::Godot.Rect2 computedBounds3 = new Rect2(
+                TransferClubLeft,
+                computedY5,
+                TransferClubWidth,
+                TransferRowHeight);
+            var row = AddButton(computedParent3, computedName2, computedBounds3);
             row.AccessibilityName = club.Name;
-            AddArt(row, new Rect2(
-                0,
-                0,
-                32,
-                32), $"sp_11_01_{club.Category:00}.tga");
-            var selection = AddArt(row, new Rect2(
-                32,
-                0,
-                256,
-                32), "sp_11_00_01.tga");
+            global::Godot.Control computedParent4 = row;
+            global::Godot.Rect2 computedBounds4 = TransferClubIconBounds;
+            string computedAsset2 = $"sp_11_01_{club.Category:00}.tga";
+            AddArt(computedParent4, computedBounds4, computedAsset2);
+            var selection = AddArt(row, TransferClubSelectionBounds, "sp_11_00_01.tga");
             selection.Name = "Selection";
-            AddLabel(row, new Rect2(
-                59,
-                0,
-                223,
-                32)).Text = club.Name;
+            AddLabel(row, TransferClubTextBounds).Text = club.Name;
             row.Pressed += () => SelectClub(clubIndex);
             _clubSelections.Add(selection);
         }
-        AddRoundButton(_clubPicker, "ClubDone", new Vector2(704, 504)).Pressed += Finish;
+        AddRoundButton(_clubPicker, "ClubDone", TransferClubDonePosition).Pressed += Finish;
     }
 
     private TextureRect AddArt(Control parent, Rect2 bounds, string? asset = null)
@@ -296,7 +362,8 @@ public partial class RosterTransfer : ClassMenuScreen
 
     private TextureButton AddRoundButton(Control parent, string name, Vector2 position)
     {
-        var button = AddButton(parent, name, new Rect2(position, new Vector2(48, 48)));
+        var bounds = new Rect2(position, TransferRoundButtonSize);
+        var button = AddButton(parent, name, bounds);
         StyleButton(button);
 
         return button;
@@ -312,8 +379,8 @@ public partial class RosterTransfer : ClassMenuScreen
             MouseFilter = MouseFilterEnum.Ignore,
             TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
         };
-        label.AddThemeColorOverride("font_color", new Color("#17233b"));
-        label.AddThemeFontSizeOverride("font_size", 17);
+        label.AddThemeColorOverride("font_color", TransferLabelColor);
+        label.AddThemeFontSizeOverride("font_size", TransferLabelFontSize);
         parent.AddChild(label);
 
         return label;
@@ -344,13 +411,15 @@ public partial class RosterTransfer : ClassMenuScreen
         RefreshRows();
     }
 
-    private void SortCards(int column)
+    private void SortCards(SortColumn column)
     {
-        _ascending = _sortColumn == column ? !_ascending : column != 2;
+        _ascending = _sortColumn == column ? !_ascending : column != SortColumn.Date;
         _sortColumn = column;
         OrderCards();
         var selectedIndex = _selected is null ? -1 : _visibleCards.IndexOf(_selected);
-        _scroll.SetValueNoSignal(Math.Max(0, selectedIndex));
+        global::Godot.VScrollBar receiverScroll = _scroll;
+        double computedValue = Math.Max(0, selectedIndex);
+        receiverScroll.SetValueNoSignal(computedValue);
         RefreshRows();
         SelectionChanged?.Invoke();
     }
@@ -364,7 +433,8 @@ public partial class RosterTransfer : ClassMenuScreen
             "",
             ""
         };
-        naturalCompare.Parse("left.naturalnocasecmp_to(right)", ["left", "right"]);
+        string[] parameters = ["left", "right"];
+        naturalCompare.Parse("left.naturalnocasecmp_to(right)", parameters);
 
         int CompareText(string left, string right)
         {
@@ -377,15 +447,29 @@ public partial class RosterTransfer : ClassMenuScreen
         _visibleCards.Sort(
             (left, right) =>
         {
-            var order = _sortColumn switch
+            int order;
+            switch (_sortColumn)
             {
-                1 => CompareText(Personality(left), Personality(right)),
-                2 => left.Modified.CompareTo(right.Modified),
-                _ => 0,
-            };
+                case SortColumn.Name:
+                    order = 0;
+                    break;
+                case SortColumn.Personality:
+                    string leftPersonality = Personality(left);
+                    string rightPersonality = Personality(right);
+                    order = CompareText(leftPersonality, rightPersonality);
+                    break;
+                case SortColumn.Date:
+                    order = left.Modified.CompareTo(right.Modified);
+                    break;
+                default:
+                    order = 0;
+                    break;
+            }
             if (order == 0)
             {
-                order = CompareText(CardName(left), CardName(right));
+                string leftName = CardName(left);
+                string rightName = CardName(right);
+                order = CompareText(leftName, rightName);
             }
 
             if (order == 0)
@@ -396,8 +480,12 @@ public partial class RosterTransfer : ClassMenuScreen
             return _ascending ? order : -order;
         });
 
-        _sortIcon.Position = new Vector2(SortX[_sortColumn] + 61, _sortIcon.Position.Y);
-        _sortIcon.Texture = Texture(_ascending ? "sp_01_02_08.tga" : "sp_01_02_09.tga");
+        var sortIcon = _sortIcon;
+        int sortX = SortX[(int)_sortColumn] + SortArrowInset;
+        float sortY = _sortIcon.Position.Y;
+        sortIcon.Position = new Vector2(sortX, sortY);
+        string sortArt = _ascending ? "sp_01_02_08.tga" : "sp_01_02_09.tga";
+        _sortIcon.Texture = Texture(sortArt);
     }
 
     private void RefreshRows()

@@ -10,6 +10,68 @@ public partial class WardrobeScreen : ClassMenuScreen
         (WardrobeSlot.Club, "Club"),
     ];
     private const int StylesPerPage = 12;
+    private const int WardrobeFrameWidth = 1280;
+    private const int WardrobeFrameHeight = 720;
+    private const int SaveOutfitButtonX = 792;
+    private const int LoadOutfitButtonX = 864;
+    private const int ResetOutfitButtonX = 936;
+    private const int ResetCameraButtonX = 1008;
+    private const int ApplySingleButtonX = 1080;
+    private const int ApplyAllButtonX = 1152;
+    private const int EndWardrobeButtonX = 1224;
+    private const int FooterWardrobeButtonY = 664;
+    private const int FooterWardrobeButtonSize = 48;
+    private const int MaleStyleIconGroup = 2;
+    private const int FemaleStyleIconGroup = 1;
+    private const int CompactMaleStyleCount = 3;
+    private const int CompactFemaleStyleCount = 4;
+    private const int ExpandedClothesPanelHeight = 296;
+    private const int CompactClothesPanelHeight = 168;
+    private const int ClothesPanelX = 8;
+    private const int ClothesPanelY = 64;
+    private const int ClothesPanelWidth = 256;
+    private const int ClothesTabX = 26;
+    private const int ClothesTabStep = 56;
+    private const int ClothesTabY = 96;
+    private const int ClothesTabWidth = 52;
+    private const int ClothesTabHeight = 24;
+    private const int StyleGridX = 32;
+    private const int StyleGridY = 176;
+    private const int StyleGridColumns = 4;
+    private const int StyleGridColumnStep = 56;
+    private const int StyleGridRowStep = 48;
+    private const int StyleGridButtonSize = 40;
+    private const int SelectionBorderWidth = 2;
+    private static readonly Rect2 WardrobeFrameBounds = new(
+        0,
+        0,
+        1280,
+        720);
+    private static readonly Rect2 WardrobeCameraBounds = new(
+        272,
+        64,
+        736,
+        592);
+    private static readonly Rect2 WardrobeTopBounds = new(
+        0,
+        0,
+        1280,
+        64);
+    private static readonly Rect2 WardrobeBottomBounds = new(
+        0,
+        656,
+        1280,
+        64);
+    private static readonly Rect2 WardrobeNextBounds = new(
+        120,
+        328,
+        64,
+        24);
+    private static readonly Rect2 WardrobePreviousBounds = new(
+        192,
+        328,
+        64,
+        24);
 
     internal RosterMember Member
     {
@@ -28,7 +90,7 @@ public partial class WardrobeScreen : ClassMenuScreen
     private TextureButton _reset = null!;
     private TextureButton? _previous;
     private TextureButton? _next;
-    private int _useCase = (int)WardrobeSlot.Uniform;
+    private WardrobeSlot _useCase = WardrobeSlot.Uniform;
     private int _page;
     private bool _expandedClothes;
 
@@ -36,17 +98,16 @@ public partial class WardrobeScreen : ClassMenuScreen
     {
         PrepareButtonArt();
         _wardrobe = WardrobeFile.Read(Member).ToArray();
-        _card = RosterCard.PreviewMember(Member with
+        var previewMember = Member with
         {
             Wardrobe = _wardrobe
-        });
+        };
+        _card = RosterCard.PreviewMember(previewMember);
 
         var background = Member.Gender == 0 ? "sp_00_08_00_00.bmp" : "sp_00_08_00_01.bmp";
-        AddArt(new Rect2(
-            0,
-            0,
-            1280,
-            720), Texture(background));
+        global::Godot.Rect2 computedBounds = WardrobeFrameBounds;
+        global::Godot.Texture2D? computedTexture = Texture(background);
+        AddArt(computedBounds, computedTexture);
         var marker = new TextureRect
         {
             Name = "CameraCenter",
@@ -58,26 +119,18 @@ public partial class WardrobeScreen : ClassMenuScreen
         {
             Name = "CharacterPreview",
             LightingProfile = 0,
-            Size = new Vector2(1280, 720),
-            RenderSize = new Vector2I(1280, 720),
-            CameraInputArea = new Rect2(
-                272,
-                64,
-                736,
-                592),
+            Size = new Vector2(WardrobeFrameWidth, WardrobeFrameHeight),
+            RenderSize = new Vector2I(WardrobeFrameWidth, WardrobeFrameHeight),
+            CameraInputArea = WardrobeCameraBounds,
             CameraCenterMarker = marker,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
         };
-        AddArt(new Rect2(
-            0,
-            0,
-            1280,
-            64), Texture("sp_00_08_00_02.bmp"));
-        AddArt(new Rect2(
-            0,
-            656,
-            1280,
-            64), Texture("sp_00_08_00_03.bmp"));
+        global::Godot.Rect2 computedBounds2 = WardrobeTopBounds;
+        global::Godot.Texture2D? computedTexture2 = Texture("sp_00_08_00_02.bmp");
+        AddArt(computedBounds2, computedTexture2);
+        global::Godot.Rect2 computedBounds3 = WardrobeBottomBounds;
+        global::Godot.Texture2D? computedTexture3 = Texture("sp_00_08_00_03.bmp");
+        AddArt(computedBounds3, computedTexture3);
         AddChild(marker);
         AddChild(_preview);
 
@@ -86,22 +139,22 @@ public partial class WardrobeScreen : ClassMenuScreen
         AddFooter(
             "SaveOutfit",
             "sp_07_01_02.tga",
-            792,
+            SaveOutfitButtonX,
             OpenPresetSave);
         AddFooter(
             "LoadOutfit",
             "sp_07_01_03.tga",
-            864,
+            LoadOutfitButtonX,
             OpenPresetLoad);
         _reset = AddFooter(
             "Reset",
             "sp_07_01_04.tga",
-            936,
+            ResetOutfitButtonX,
             ResetPalette);
         AddFooter(
             "CameraReset",
             "sp_07_01_05.tga",
-            1008,
+            ResetCameraButtonX,
             () =>
         {
             _preview.ResetCamera();
@@ -110,46 +163,52 @@ public partial class WardrobeScreen : ClassMenuScreen
         AddFooter(
             "Single",
             "sp_07_01_06.tga",
-            1080,
+            ApplySingleButtonX,
             () => Applied?.Invoke(_wardrobe, false));
         AddFooter(
             "All",
             "sp_07_01_07.tga",
-            1152,
+            ApplyAllButtonX,
             () => Applied?.Invoke(_wardrobe, true));
         AddFooter(
             "End",
             "sp_07_01_09.tga",
-            1224,
+            EndWardrobeButtonX,
             Back);
         RefreshOutfit(resetCamera: true);
     }
 
     private void BuildClothesPanel()
     {
-        int iconGroup = Member.Gender == 0 ? 2 : 1;
+        int iconGroup = Member.Gender == 0 ? MaleStyleIconGroup : FemaleStyleIconGroup;
         foreach (var style in WardrobeFile.Styles(Member))
         {
-            string name = FormattableString.Invariant($"sp_00_00_{iconGroup:D2}_{style.Id:D2}.tga");
-            _styles.Add((style, Assets.Instance.Texture(style.Pack, name)));
+            global::System.FormattableString computedFormattable = $"sp_00_00_{iconGroup:D2}_{style.Id:D2}.tga";
+            string name = FormattableString.Invariant(computedFormattable);
+            var choice = (style, Assets.Instance.Texture(style.Pack, name));
+            _styles.Add(choice);
         }
 
-        _expandedClothes = _styles.Count > (Member.Gender == 0 ? 3 : 4);
-        var panel = Texture(_expandedClothes ? "sp_00_00_00_01.tga" : "sp_00_00_00_00.tga");
-        AddArt(new Rect2(
-            8,
-            64,
-            256,
-            _expandedClothes ? 296 : 168), panel);
+        _expandedClothes = _styles.Count > (Member.Gender == 0 ? CompactMaleStyleCount : CompactFemaleStyleCount);
+        string computedFile = _expandedClothes ? "sp_00_00_00_01.tga" : "sp_00_00_00_00.tga";
+        var panel = Texture(computedFile);
+        float computedHeight4 = _expandedClothes ? ExpandedClothesPanelHeight : CompactClothesPanelHeight;
+        global::Godot.Rect2 computedBounds4 = new Rect2(
+            ClothesPanelX,
+            ClothesPanelY,
+            ClothesPanelWidth,
+            computedHeight4);
+        AddArt(computedBounds4, panel);
         for (int index = 0; index < UseCases.Length; index++)
         {
             var use = UseCases[index];
-            int useCase = (int)use.Slot;
+            WardrobeSlot useCase = use.Slot;
+            float computedX = ClothesTabX + ClothesTabStep * index;
             var bounds = new Rect2(
-                26 + 56 * index,
-                96,
-                52,
-                24);
+                computedX,
+                ClothesTabY,
+                ClothesTabWidth,
+                ClothesTabHeight);
             var button = AddButton(
                 use.Label,
                 bounds,
@@ -161,13 +220,17 @@ public partial class WardrobeScreen : ClassMenuScreen
         for (int index = 0; index < Math.Min(_styles.Count, StylesPerPage); index++)
         {
             int row = index;
+            string computedName = $"Style{index}";
+            float computedX4 = StyleGridX + index % StyleGridColumns * StyleGridColumnStep;
+            float computedY4 = StyleGridY + index / StyleGridColumns * StyleGridRowStep;
+            global::Godot.Rect2 computedBounds5 = new Rect2(
+                computedX4,
+                computedY4,
+                StyleGridButtonSize,
+                StyleGridButtonSize);
             var button = AddButton(
-                $"Style{index}",
-                new Rect2(
-                    32 + index % 4 * 56,
-                    176 + index / 4 * 48,
-                    40,
-                    40),
+                computedName,
+                computedBounds5,
                 () => SelectStyle(row));
             AddSelection(button);
             _styleButtons.Add(button);
@@ -177,24 +240,16 @@ public partial class WardrobeScreen : ClassMenuScreen
         {
             _next = AddButton(
                 "Next",
-                new Rect2(
-                    120,
-                    328,
-                    64,
-                    24),
+                WardrobeNextBounds,
                 () => ChangePage(1));
             _previous = AddButton(
                 "Previous",
-                new Rect2(
-                    192,
-                    328,
-                    64,
-                    24),
+                WardrobePreviousBounds,
                 () => ChangePage(-1));
         }
     }
 
-    private void SelectUseCase(int useCase)
+    private void SelectUseCase(WardrobeSlot useCase)
     {
         if (_useCase == useCase)
         {
@@ -202,9 +257,15 @@ public partial class WardrobeScreen : ClassMenuScreen
         }
 
         _useCase = useCase;
-        _part = -1;
+        _part = WardrobePart.None;
         int index = _styles.FindIndex(
-            choice => choice.Style.Id == WardrobeFile.StyleId(_wardrobe, _useCase));
+            choice =>
+            {
+                int id = choice.Style.Id;
+                int useCase = (int)_useCase;
+
+                return id == WardrobeFile.StyleId(_wardrobe, useCase);
+            });
         _page = Math.Max(0, index) / StylesPerPage;
         RefreshOutfit();
         SelectionChanged?.Invoke();
@@ -213,25 +274,33 @@ public partial class WardrobeScreen : ClassMenuScreen
     private void SelectStyle(int row)
     {
         var (style, _) = _styles[_page * StylesPerPage + row];
-        if (style.Id == WardrobeFile.StyleId(_wardrobe, _useCase))
+        int styleId = style.Id;
+        int useCase = (int)_useCase;
+        if (styleId == WardrobeFile.StyleId(_wardrobe, useCase))
         {
             return;
         }
 
-        WardrobeFile.SetStyle(CurrentRecord(), style);
-        _part = -1;
+        var record = CurrentRecord();
+        WardrobeFile.SetStyle(record, style);
+        _part = WardrobePart.None;
         RefreshOutfit();
         SelectionChanged?.Invoke();
     }
 
     private void ResetPalette()
     {
-        if (WardrobeFile.DefaultPalette(Member.Gender == 0, WardrobeFile.StyleId(_wardrobe, _useCase)) is not { } palette)
+        bool male = Member.Gender == 0;
+        int useCase = (int)_useCase;
+        int style = WardrobeFile.StyleId(_wardrobe, useCase);
+        byte[]? palette = WardrobeFile.DefaultPalette(male, style);
+        if (palette is null)
         {
             return;
         }
 
-        WardrobeFile.ResetPalette(CurrentRecord(), palette);
+        var record = CurrentRecord();
+        WardrobeFile.ResetPalette(record, palette);
         RefreshEditingPanels();
         for (int part = 0; part < PartNames.Length; part++)
         {
@@ -243,19 +312,29 @@ public partial class WardrobeScreen : ClassMenuScreen
 
     private Span<byte> CurrentRecord()
     {
-        return _wardrobe.AsSpan(_useCase * WardrobeFile.RecordSize, WardrobeFile.RecordSize);
+        int offset = (int)_useCase * WardrobeFile.RecordSize;
+
+        return _wardrobe.AsSpan(offset, WardrobeFile.RecordSize);
     }
 
     private void RefreshOutfit(bool resetCamera = false)
     {
         RefreshSelection();
         RefreshEditingPanels();
-        _preview.Display(
-            _card,
-            _useCase,
-            resetCamera,
-            _part == 9);
-        _reset.Disabled = WardrobeFile.DefaultPalette(Member.Gender == 0, WardrobeFile.StyleId(_wardrobe, _useCase)) is null;
+        global::CharacterPreview receiverPreview = _preview;
+        global::CharacterCard computedSelected = _card;
+        int computedUseCase = (int)_useCase;
+        bool computedResetCamera = resetCamera;
+        bool computedOutdoorShoes = _part == WardrobePart.OutdoorShoes;
+        receiverPreview.Display(
+            computedSelected,
+            computedUseCase,
+            computedResetCamera,
+            computedOutdoorShoes);
+        bool male = Member.Gender == 0;
+        int useCase = (int)_useCase;
+        int style = WardrobeFile.StyleId(_wardrobe, useCase);
+        _reset.Disabled = WardrobeFile.DefaultPalette(male, style) is null;
         RefreshButtonArt(_reset);
     }
 
@@ -270,10 +349,11 @@ public partial class WardrobeScreen : ClassMenuScreen
     {
         for (int index = 0; index < _tabs.Count; index++)
         {
-            _tabs[index].GetNode<Panel>("Selection").Visible = index == _useCase;
+            _tabs[index].GetNode<Panel>("Selection").Visible = index == (int)_useCase;
         }
 
-        int style = WardrobeFile.StyleId(_wardrobe, _useCase);
+        int useCase = (int)_useCase;
+        int style = WardrobeFile.StyleId(_wardrobe, useCase);
         for (int row = 0; row < _styleButtons.Count; row++)
         {
             var button = _styleButtons[row];
@@ -309,7 +389,7 @@ public partial class WardrobeScreen : ClassMenuScreen
             DrawCenter = false,
             BorderColor = new Color("#fcdf53")
         };
-        outline.SetBorderWidthAll(2);
+        outline.SetBorderWidthAll(SelectionBorderWidth);
         highlight.AddThemeStyleboxOverride("panel", outline);
         button.AddChild(highlight);
     }
@@ -335,11 +415,15 @@ public partial class WardrobeScreen : ClassMenuScreen
         int x,
         Action action)
     {
-        var button = AddButton(name, new Rect2(
+        var bounds = new Rect2(
             x,
-            664,
-            48,
-            48), action);
+            FooterWardrobeButtonY,
+            FooterWardrobeButtonSize,
+            FooterWardrobeButtonSize);
+        var button = AddButton(
+            name,
+            bounds,
+            action);
         button.TextureNormal = Texture(asset);
         StyleButton(button);
 

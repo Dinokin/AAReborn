@@ -3,6 +3,23 @@ using Godot;
 
 internal sealed class CampusAvatarMaterials
 {
+    private const int SkinColorOffset = 0x438;
+    private const int HairColorOffset = 0x686;
+    private const int BrowColorOffset = 0x660;
+    private const int LeftEyeColorOffset = 0x664;
+    private const int RightEyeColorOffset = 0x668;
+    private const int GlassesColorOffset = 0x676;
+    private const int IrisTextureOffset = 0x452;
+    private const int OutfitColorCount = 10;
+    private const int OutfitColorsOffset = 8;
+    private const int IndoorShoeChannel = 8;
+    private const int OutdoorShoeChannel = 9;
+    private const int MaterialSeparatorLength = 3;
+    private const int BlendModeShift = 2;
+    private const int BlendModeMask = 7;
+    private const int AlphaBlendMode = 3;
+    private const int BitmapMinimumHeaderLength = 54;
+    private const float DefaultAlphaCutoff = 0.5f;
     private readonly record struct Palette(Color Tint, Vector3 Fill, bool Flat = false);
 
     private readonly Color _skin;
@@ -11,7 +28,7 @@ internal sealed class CampusAvatarMaterials
     private readonly Color _leftEye;
     private readonly Color _rightEye;
     private readonly Color _glasses;
-    private readonly Color[] _outfit = new Color[10];
+    private readonly Color[] _outfit = new Color[OutfitColorCount];
     private readonly string _irisTexture;
     private readonly int _shoeChannel;
     private readonly CardModelOverrides? _overrides;
@@ -24,18 +41,20 @@ internal sealed class CampusAvatarMaterials
         bool outdoorShoes,
         CardModelOverrides? overrides)
     {
-        _skin = ReadColor(card, 0x438);
-        _hair = ReadColor(card, 0x686);
-        _brow = ReadColor(card, 0x660);
-        _leftEye = ReadColor(card, 0x664);
-        _rightEye = ReadColor(card, 0x668);
-        _glasses = ReadColor(card, 0x676);
-        _irisTexture = FormattableString.Invariant($"{(male ? 's' : 'a')}00_12_00_00_{card[0x452]:D2}.bmp");
-        _shoeChannel = outdoorShoes ? 9 : 8;
+        _skin = ReadColor(card, SkinColorOffset);
+        _hair = ReadColor(card, HairColorOffset);
+        _brow = ReadColor(card, BrowColorOffset);
+        _leftEye = ReadColor(card, LeftEyeColorOffset);
+        _rightEye = ReadColor(card, RightEyeColorOffset);
+        _glasses = ReadColor(card, GlassesColorOffset);
+        FormattableString irisName = $"{(male ? 's' : 'a')}00_12_00_00_{card[IrisTextureOffset]:D2}.bmp";
+        _irisTexture = FormattableString.Invariant(irisName);
+        _shoeChannel = outdoorShoes ? OutdoorShoeChannel : IndoorShoeChannel;
         _overrides = overrides;
         for (int index = 0; index < _outfit.Length; index++)
         {
-            _outfit[index] = ReadColor(outfit, 8 + 4 * index);
+            int colorOffset = OutfitColorsOffset + sizeof(uint) * index;
+            _outfit[index] = ReadColor(outfit, colorOffset);
         }
     }
 
@@ -48,7 +67,7 @@ internal sealed class CampusAvatarMaterials
         }
 
         int separator = native.Name.IndexOf("_M_", StringComparison.Ordinal);
-        string part = separator >= 0 ? native.Name[(separator + 3)..] : native.Name;
+        string part = separator >= 0 ? native.Name[(separator + MaterialSeparatorLength)..] : native.Name;
         var palette = SelectPalette(part);
         string textureName = native.Texture;
         byte[]? raw = _overrides?.FindTexture(textureName) ?? source.Textures.GetValueOrDefault(textureName);
@@ -68,7 +87,7 @@ internal sealed class CampusAvatarMaterials
         image?.FixAlphaEdges();
         image?.GenerateMipmaps();
         bool eyeHighlight = part.StartsWith("mehi", StringComparison.Ordinal);
-        bool alphaBlend = eyeHighlight || ((surface.Flags >> 2) & 7) == 3;
+        bool alphaBlend = eyeHighlight || ((surface.Flags >> BlendModeShift) & BlendModeMask) == AlphaBlendMode;
         bool cutout = image?.DetectAlpha() is Image.AlphaMode.Blend or Image.AlphaMode.Bit;
         var material = new StandardMaterial3D
         {
@@ -83,7 +102,7 @@ internal sealed class CampusAvatarMaterials
             DepthDrawMode = alphaBlend ? BaseMaterial3D.DepthDrawModeEnum.Disabled : BaseMaterial3D.DepthDrawModeEnum.OpaqueOnly,
             Transparency = alphaBlend ? BaseMaterial3D.TransparencyEnum.Alpha :
                 cutout ? BaseMaterial3D.TransparencyEnum.AlphaScissor : BaseMaterial3D.TransparencyEnum.Disabled,
-            AlphaScissorThreshold = surface.AlphaCutoff > 0 ? surface.AlphaCutoff / 255f : 0.5f,
+            AlphaScissorThreshold = surface.AlphaCutoff > 0 ? surface.AlphaCutoff / 255f : DefaultAlphaCutoff,
         };
         if (material.AlbedoTexture is { } texture)
         {
@@ -99,6 +118,8 @@ internal sealed class CampusAvatarMaterials
     {
         var clothFill = new Vector3(18, 23, 25);
         var skinFill = new Vector3(0, 12, 12);
+        var primaryClothFill = new Vector3(18, 17, 20);
+        var sockFill = new Vector3(13, 16, 19);
 
         return part switch
         {
@@ -109,7 +130,7 @@ internal sealed class CampusAvatarMaterials
             "megane_00" => new(_glasses, Vector3.Zero),
             "meL" => new(_leftEye, Vector3.Zero),
             "meR" => new(_rightEye, Vector3.Zero),
-            "huku_00" => new(_outfit[0], new Vector3(18, 17, 20)),
+            "huku_00" => new(_outfit[0], primaryClothFill),
             "huku_01" => new(_outfit[1], clothFill),
             "huku_02" => new(_outfit[2], clothFill),
             "huku_03" => new(_outfit[3], clothFill),
@@ -117,7 +138,7 @@ internal sealed class CampusAvatarMaterials
             "Lo_01" => new(_outfit[5], clothFill),
             "sitagi_00" or "sitagi_01" or "sitagi_02" => new(_outfit[6], clothFill),
             "ko_00" or "kh_00" or "kr_00" or "kc_00" or "kp_00" or "kp_01" or "kutusita_00"
-                => new(_outfit[7], new Vector3(13, 16, 19)),
+                => new(_outfit[7], sockFill),
             "kutuU_00" or "kutuK_00" or "kutuS_00" or "kutuP_00" => new(_outfit[_shoeChannel], clothFill),
             _ => null,
         };
@@ -126,7 +147,7 @@ internal sealed class CampusAvatarMaterials
     private static Image? Decode(string name, byte[] bytes)
     {
         var image = new Image();
-        if (name.EndsWith(".bmp", StringComparison.OrdinalIgnoreCase) && bytes.Length >= 54 &&
+        if (name.EndsWith(".bmp", StringComparison.OrdinalIgnoreCase) && bytes.Length >= BitmapMinimumHeaderLength &&
             bytes[0] == 0 && bytes[1] == 0)
         {
             bytes = (byte[])bytes.Clone();
@@ -160,14 +181,18 @@ internal sealed class CampusAvatarMaterials
         {
             for (int channel = 0; channel < 3; channel++)
             {
-                pixels[offset + channel] = (byte)Mathf.Clamp(Mathf.RoundToInt(
-                    pixels[offset + channel] * palette.Tint[channel] + palette.Fill[channel]), 0, 255);
+                float modulated = pixels[offset + channel] * palette.Tint[channel] + palette.Fill[channel];
+                int rounded = Mathf.RoundToInt(modulated);
+                pixels[offset + channel] = (byte)Mathf.Clamp(rounded, 0, 255);
             }
         }
 
-        image.SetData(
-            image.GetWidth(),
-            image.GetHeight(),
+        global::Godot.Image receiverImage = image;
+        int computedWidth = image.GetWidth();
+        int computedHeight = image.GetHeight();
+        receiverImage.SetData(
+            computedWidth,
+            computedHeight,
             false,
             Image.Format.Rgba8,
             pixels);
@@ -175,16 +200,26 @@ internal sealed class CampusAvatarMaterials
 
     private static Color TintWithFill(Palette palette)
     {
+        float computedA3 = palette.Tint.R + palette.Fill.X / 255;
+        float computedR = Mathf.Min(computedA3, 1);
+        float computedA4 = palette.Tint.G + palette.Fill.Y / 255;
+        float computedG = Mathf.Min(computedA4, 1);
+        float computedA5 = palette.Tint.B + palette.Fill.Z / 255;
+        float computedB = Mathf.Min(computedA5, 1);
+
         return new(
-        Mathf.Min(palette.Tint.R + palette.Fill.X / 255, 1),
-        Mathf.Min(palette.Tint.G + palette.Fill.Y / 255, 1),
-        Mathf.Min(palette.Tint.B + palette.Fill.Z / 255, 1));
+        computedR,
+        computedG,
+        computedB);
     }
 
     private static Color ReadColor(ReadOnlySpan<byte> bytes, int offset)
     {
-        uint argb = BinaryPrimitives.ReadUInt32LittleEndian(bytes[offset..]);
+        var field = bytes[offset..];
+        uint argb = BinaryPrimitives.ReadUInt32LittleEndian(field);
 
-        return new Color((argb << 8) | 0xffu);
+        uint computedRgba = (argb << 8) | 0xffu;
+
+        return new Color(computedRgba);
     }
 }

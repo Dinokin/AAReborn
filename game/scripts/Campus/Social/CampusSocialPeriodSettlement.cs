@@ -28,10 +28,16 @@ internal sealed partial class CampusSocialState
                 continue;
             }
 
-            SettleMissedMeetings(owner, present, draw);
+            SettleMissedMeetings(
+                owner,
+                present,
+                draw);
             if (sundayDates)
             {
-                SettleSundayDateEffects(owner, present, draw);
+                SettleSundayDateEffects(
+                    owner,
+                    present,
+                    draw);
             }
 
             //519D30 runs for this owner before55EF10 advances its iterator.
@@ -84,7 +90,8 @@ internal sealed partial class CampusSocialState
                 }
 
                 _missedMeetingRelationshipPoints = table[MissedMeetingRelationshipRow]
-                    .Select(ConvertMeetingRelationshipPoint)
+                    .Select(
+                        ConvertMeetingRelationshipPoint)
                     .ToArray();
             }
 

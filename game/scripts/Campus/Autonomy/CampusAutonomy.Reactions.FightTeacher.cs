@@ -1,38 +1,36 @@
 internal sealed partial class CampusAutonomy
 {
+    private readonly record struct TeacherSummonsResult(bool Accepted, Routine? Teacher);
+
     //5959F0 resolves literal seat24 through416A00. It summons the teacher
     //to the observer's room; the observer's escape is a separate command.
-    private bool PrepareFightTeacherSummons(
-        int observer,
-        int room,
-        NpcReactionChoice choice,
-        out Routine? teacher)
+    private TeacherSummonsResult PrepareFightTeacherSummons(int observer, int room, NpcReactionChoice choice)
     {
-        teacher = null;
-        if (observer == 24 || choice.TargetSeat == 24 || choice.OtherSeat == 24 ||
-            !_class.Roster.ContainsKey(24) || IsManualPlayer(24))
+        if (observer == ClassSaves.TeacherSeat || choice.TargetSeat == ClassSaves.TeacherSeat || choice.OtherSeat == ClassSaves.TeacherSeat ||
+            !_class.Roster.ContainsKey(ClassSaves.TeacherSeat) || IsManualPlayer(ClassSaves.TeacherSeat))
         {
-            return true;
+            return new(true, null);
         }
 
-        var activity = ReadAiActivity(24);
+        var activity = ReadAiActivity(ClassSaves.TeacherSeat);
         if (activity.CanBeContacted == false)
         {
-            return true;
+            return new(true, null);
         }
         //595310 admits normal0/1/2, explicitly exempts106 from its task4
         //exclusion, and allows107's look-only task8. Typed eligibility retains
         //the independently verified physical/desired-state and flag gates.
-        bool supported = activity.State is 0 or 1 or 2 ||
-            activity is { State: 4, Action: 106 } or { State: 8, Action: 107 };
+        bool supported = activity.State is (int)CampusAiState.Idle or (int)CampusAiState.LocalRoute or (int)CampusAiState.RoomTravel ||
+            activity is { State: (int)CampusAiState.NativeTask4, Action: NativeObserverAction106 } or { State: (int)CampusAiState.LookOnly, Action: NativeOperation107 };
         if (activity.CanBeContacted != true || !supported || activity.F79)
         {
-            return false;
+            return new(false, null);
         }
 
-        teacher = new Routine(24, new NpcPlan(-1, null, room), running: true);
+        var plan = new NpcPlan((int)CampusAction.None, null, room);
+        var teacher = new Routine(ClassSaves.TeacherSeat, plan, running: true);
         _social.RecordFightTeacherSummons();
 
-        return true;
+        return new(true, teacher);
     }
 }

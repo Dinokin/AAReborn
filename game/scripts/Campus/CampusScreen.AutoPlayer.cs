@@ -61,7 +61,11 @@ public partial class CampusScreen
         _actor.Visible = _room.CanShowRoom(location.Room);
         RefreshPlayerAppearance();
         _avatar?.SetRoomFootwear(location.Room);
-        _avatar?.SetCarryingBag(_population.SchoolDay.CarryingBag(_details.PlayerSeat));
+        if (_avatar is { } avatar)
+        {
+            bool carryingBag = _population.SchoolDay.CarryingBag(_details.PlayerSeat);
+            avatar.SetCarryingBag(carryingBag);
+        }
         _population.SetAutoPlayerAvatar(_avatar);
         if (_period == CampusPeriod.Evening && _autonomy.AutoPlayerFinishedDay)
         {
@@ -74,7 +78,7 @@ public partial class CampusScreen
         int outfit = _population.SchoolDay.Outfit(_details.PlayerSeat);
         if (_playerOutfit < 0)
         {
-            _playerOutfit = _avatar?.GetMeta("outfit_index", 0).AsInt32() ?? 0;
+            _playerOutfit = _avatar?.GetMeta("outfit_index", (int)WardrobeSlot.Uniform).AsInt32() ?? (int)WardrobeSlot.Uniform;
         }
         if (_playerOutfit == outfit && !force)
         {
@@ -95,7 +99,8 @@ public partial class CampusScreen
         }
         catch (Exception error) when (error is IOException or ArgumentException or InvalidDataException or NotSupportedException)
         {
-            GD.PushWarning($"Could not load the player's campus model. {error.Message}");
+            string computedMessage = $"Could not load the player's campus model. {error.Message}";
+            GD.PushWarning(computedMessage);
         }
     }
 }

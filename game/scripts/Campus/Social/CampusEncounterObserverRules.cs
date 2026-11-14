@@ -2,11 +2,12 @@
 // not conversation action numbers. Selection and settings filters belong to the world planner.
 internal static class CampusEncounterObserverRules
 {
+    private const int TableRows = 136;
     internal static readonly int[] Tokens = [21, 20, 3, 4, 19, 8, 9, 10, 11, 12, 18, 2];
 
     internal static int[] Evaluate(float[][] table, ReadOnlySpan<bool> rows)
     {
-        if (table.Length != 136 || rows.Length != 136 || table.Any(
+        if (table.Length != TableRows || rows.Length != TableRows || table.Any(
             row => row.Length != Tokens.Length))
         {
             throw new ArgumentException("Encounter observer coefficients must contain 136 rows and 12 columns.");

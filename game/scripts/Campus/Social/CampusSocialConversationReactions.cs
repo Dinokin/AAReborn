@@ -5,52 +5,81 @@ internal sealed partial class CampusSocialState
         int observer,
         int first,
         int second,
-        int observerClothingState = 1)
+        int observerClothingState = (int)ClothingPreviewState.Dressed)
     {
-        if (category is not (5 or 6))
+        const int reactionColumns = 4;
+        const int traitCount = 39;
+        const int femaleOnlyTrait = 18;
+        const int everyoneMood = 6;
+        const int moodCount = 9;
+        const int virtueCount = 5;
+        const int sociabilityCount = 5;
+        const int moodFirstRow = 40;
+        const int virtueFirstRow = 49;
+        const int sociabilityFirstRow = 54;
+        const int teacherRow = 59;
+        const int lovesBothRow = 63;
+        const int lovesOneRow = 64;
+        const int lovesNeitherRow = 65;
+        const int agreementHistoryType = 65;
+        const int maximumHistoryClassExclusive = 3;
+        if (category is not ((int)NpcReactionCategory.Conversation or (int)NpcReactionCategory.Affection))
         {
             throw new ArgumentOutOfRangeException(nameof(category));
         }
 
         if (!_intrusionReactionTables.TryGetValue(category, out var table))
         {
-            table = ReadActivityTable($"jg2_01_06_{category:D2}.lst", 136, 4);
+            string computedFile5 = $"jg2_01_06_{category:D2}.lst";
+            table = ReadActivityTable(computedFile5, ReactionCoefficientRows, reactionColumns);
             _intrusionReactionTables[category] = table;
         }
         if (table is null || observer == first || observer == second || first == second ||
             !_actors.TryGetValue(observer, out var actor) || !_actors.TryGetValue(first, out var a) ||
-            !_actors.TryGetValue(second, out var b) ||
-            !_relationships.TryGetValue((observer, first), out var toFirst) ||
-            !_relationships.TryGetValue((observer, second), out var toSecond))
+            !_actors.TryGetValue(second, out var b))
         {
-            return new int[4];
+            return new int[reactionColumns];
         }
 
-        var rows = new bool[136];
-        for (int trait = 0; trait < 39; trait++)
+        var relationships = _relationships;
+        var firstKey = (observer, first);
+        if (!relationships.TryGetValue(firstKey, out var toFirst))
         {
-            rows[trait + 1] = actor.HasTrait(trait) && (trait != 18 || actor.Gender == 1);
+            return new int[reactionColumns];
         }
 
-        int mood = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? 6 : actor.Mood.Mode;
-        if ((uint)mood < 9)
+        relationships = _relationships;
+        var secondKey = (observer, second);
+        if (!relationships.TryGetValue(secondKey, out var toSecond))
         {
-            rows[40 + mood] = true;
+            return new int[reactionColumns];
         }
 
-        if ((uint)actor.Virtue < 5)
+        var rows = new bool[ReactionCoefficientRows];
+        for (int trait = 0; trait < traitCount; trait++)
         {
-            rows[49 + actor.Virtue] = true;
+            rows[trait + 1] = actor.HasTrait(trait) && (trait != femaleOnlyTrait || actor.Gender == 1);
         }
 
-        if ((uint)actor.Sociability < 5)
+        int mood = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? everyoneMood : actor.Mood.Mode;
+        if ((uint)mood < moodCount)
         {
-            rows[54 + actor.Sociability] = true;
+            rows[moodFirstRow + mood] = true;
         }
 
-        rows[59] = observer == 24;
+        if ((uint)actor.Virtue < virtueCount)
+        {
+            rows[virtueFirstRow + actor.Virtue] = true;
+        }
+
+        if ((uint)actor.Sociability < sociabilityCount)
+        {
+            rows[sociabilityFirstRow + actor.Sociability] = true;
+        }
+
+        rows[teacherRow] = observer == ClassSaves.TeacherSeat;
         bool lovesFirst = actor.HasLover(first), lovesSecond = actor.HasLover(second);
-        rows[lovesFirst && lovesSecond ? 63 : lovesFirst || lovesSecond ? 64 : 65] = true;
+        rows[lovesFirst && lovesSecond ? lovesBothRow : lovesFirst || lovesSecond ? lovesOneRow : lovesNeitherRow] = true;
         int low = Math.Min(toFirst.Levels[0], toSecond.Levels[0]);
         int high = Math.Max(toFirst.Levels[0], toSecond.Levels[0]);
         int loveRow = (low, high) switch
@@ -74,15 +103,15 @@ internal sealed partial class CampusSocialState
         rows[80] = toFirst.Levels[0] == 0 && toSecond.Levels[0] != 0 && RelationshipLevel(second, first, 0) == 0 ||
             toSecond.Levels[0] == 0 && toFirst.Levels[0] != 0 && RelationshipLevel(first, second, 0) == 0;
         rows[81] = toFirst.Levels[0] != 0 && toSecond.Levels[0] != 0;
-        rows[103] = observerClothingState == 3;
-        rows[104] = observerClothingState == 0;
+        rows[103] = observerClothingState == (int)ClothingPreviewState.Underwear;
+        rows[104] = observerClothingState == (int)ClothingPreviewState.Naked;
         rows[122] = _recent.Any(
-            entry => entry.Key.Recipient == observer && entry.Key.Action == 8 && entry.Value.Acceptances != 0);
+            entry => entry.Key.Recipient == observer && entry.Key.Action == (int)CampusAction.EncourageFriendliness && entry.Value.Acceptances != 0);
         rows[123] = actor.HasTrait(25) && lovesFirst == lovesSecond;
         rows[129] = actor.HasTrait(2) && (a.Gender == 0 || b.Gender == 0);
         rows[130] = actor.HasTrait(3) && (a.Gender == 1 || b.Gender == 1);
-        rows[131] = actor.Events(65).Any(
-            entry => entry.Class < 3 && entry.Value == 1 &&
+        rows[131] = actor.Events(agreementHistoryType).Any(
+            entry => entry.Class < maximumHistoryClassExclusive && entry.Value == 1 &&
             (entry.Matches(-1, observer, first) || entry.Matches(-1, observer, second)));
         rows[132] = a.HasTrait(26) || a.HasTrait(34) || b.HasTrait(26) || b.HasTrait(34);
 
@@ -93,10 +122,11 @@ internal sealed partial class CampusSocialState
     // native motion44/46/48. This is witness memory, not another slap outcome.
     internal void RecordPublicSlapWitness(int observer, int initiator, int victim)
     {
+        const int publicSlapWitnessEvent = 16;
         if (observer != initiator && observer != victim && _actors.TryGetValue(observer, out var actor))
         {
             actor.RecordEvent(
-                16,
+                publicSlapWitnessEvent,
                 0,
                 initiator,
                 victim);
@@ -105,10 +135,11 @@ internal sealed partial class CampusSocialState
 
     internal void RecordConversationContestWitness(int observer, int visible, int partner)
     {
+        const int contestWitnessEvent = 13;
         if (observer != visible && observer != partner && _actors.TryGetValue(observer, out var actor))
         {
             actor.RecordEvent(
-                13,
+                contestWitnessEvent,
                 0,
                 visible,
                 partner);

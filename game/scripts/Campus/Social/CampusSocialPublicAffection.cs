@@ -1,8 +1,11 @@
 internal sealed partial class CampusSocialState
 {
+    private const int PublicHugWitnessHistory = 10;
+    private const int PublicKissWitnessHistory = 9;
+
     internal bool CanResolvePublicAffection(int action, int initiator, int recipient)
     {
-        return action is >= 44 and <= 46 && !CampusSocialRules.AdditionalFlag("disable_close_contact") &&
+        return action is >= (int)CampusAction.Caress and <= (int)CampusAction.Kiss && !CampusSocialRules.AdditionalFlag("disable_close_contact") &&
         CanResolveConflict(action, initiator, recipient) && !HasFightIgnoreHistory(recipient, initiator);
     }
 
@@ -44,10 +47,11 @@ internal sealed partial class CampusSocialState
         int visible,
         int partner)
     {
-        if (action is 45 or 46 && observer != visible && observer != partner && _actors.TryGetValue(observer, out var actor))
+        if (action is (int)CampusAction.Hug or (int)CampusAction.Kiss && observer != visible && observer != partner && _actors.TryGetValue(observer, out var actor))
         {
+            int history = action == (int)CampusAction.Hug ? PublicHugWitnessHistory : PublicKissWitnessHistory;
             actor.RecordEvent(
-                action == 45 ? 10 : 9,
+                history,
                 0,
                 visible,
                 partner);

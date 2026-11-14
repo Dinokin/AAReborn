@@ -1,0 +1,50 @@
+public partial class CampusScreen
+{
+    private CampusEncounterRequest? _playerGroupEncounterApproach;
+
+    private bool StartPlayerGroupEncounterApproach(CampusEncounterRequest request)
+    {
+        if (!_population.TryGetLocation(request.RecipientSeat, out var target) || target.Room != _currentRoom)
+        {
+            return false;
+        }
+
+        StopWalking();
+        _playerGroupEncounterApproach = request;
+        _playerActivity = true;
+        _pursuitSeat = request.RecipientSeat;
+        _pursuitRefresh = 0;
+        ShowTarget(request.RecipientSeat);
+        ApproachClassmate(target.Pose.Origin);
+
+        return _playerGroupEncounterApproach is null || _pursuitSeat == request.RecipientSeat;
+    }
+
+    private bool CompletePlayerGroupEncounterApproach(int partner)
+    {
+        if (_playerGroupEncounterApproach is not { } request || request.RecipientSeat != partner)
+        {
+            return false;
+        }
+
+        _playerGroupEncounterApproach = null;
+        _playerActivity = false;
+        _autonomy?.CompletePlayerGroupEncounterApproach(partner);
+        RefreshHud();
+
+        return true;
+    }
+
+    private void CancelPlayerGroupEncounterApproach(CampusEncounterRequest request)
+    {
+        if (_playerGroupEncounterApproach != request)
+        {
+            return;
+        }
+
+        _playerGroupEncounterApproach = null;
+        _playerActivity = false;
+        StopWalking();
+        RefreshHud();
+    }
+}

@@ -2,6 +2,10 @@ using Godot;
 
 internal static class WardrobePose
 {
+    private const int DefaultEditClip = 1;
+    private const int FirstStandingClip = 4;
+    private const int LastStandingClip = 8;
+
     internal static int EditClip(
         bool male,
         int current,
@@ -10,10 +14,10 @@ internal static class WardrobePose
     {
         if (male || underwear)
         {
-            return 1;
+            return DefaultEditClip;
         }
 
-        return current is >= 4 and <= 8 ? current : editing;
+        return current is >= FirstStandingClip and <= LastStandingClip ? current : editing;
     }
 
     internal static Action<bool> Create(
@@ -36,11 +40,16 @@ internal static class WardrobePose
             readRig,
             initialClip);
 
-        return underwear => apply(EditClip(
-            male,
-            model.GetMeta("preview_clip").AsInt32(),
-            editingClip,
-            underwear));
+        return underwear =>
+        {
+            int currentClip = model.GetMeta("preview_clip").AsInt32();
+            int clip = EditClip(
+                male,
+                currentClip,
+                editingClip,
+                underwear);
+            apply(clip);
+        };
     }
 
     internal static Action<int> CreateClipChange(
@@ -65,7 +74,8 @@ internal static class WardrobePose
 
             if (!poses.TryGetValue(nextClip, out var frames))
             {
-                poses.Add(nextClip, frames = readRig(nextClip));
+                frames = readRig(nextClip);
+                poses.Add(nextClip, frames);
             }
 
             physics.RebuildForPose(
@@ -89,7 +99,8 @@ internal static class WardrobePose
         int boneCount = rig.GetBoneCount();
         for (int bone = 0; bone < boneCount; bone++)
         {
-            if (!frames.TryGetValue(rig.GetBoneName(bone), out var target))
+            string name = rig.GetBoneName(bone);
+            if (!frames.TryGetValue(name, out var target))
             {
                 continue;
             }
@@ -97,7 +108,8 @@ internal static class WardrobePose
             int parent = rig.GetBoneParent(bone);
             if (parent >= 0)
             {
-                if (!frames.TryGetValue(rig.GetBoneName(parent), out var parentPose))
+                string parentName = rig.GetBoneName(parent);
+                if (!frames.TryGetValue(parentName, out var parentPose))
                 {
                     parentPose = rig.GetBoneGlobalPose(parent);
                 }
@@ -107,6 +119,7 @@ internal static class WardrobePose
             rig.SetBonePose(bone, target);
         }
 
-        CharacterModel.MoveHead(attachments, frames["a01_J_Neck_03"] * initialNeckInverse);
+        var neck = frames["a01_J_Neck_03"] * initialNeckInverse;
+        CharacterModel.MoveHead(attachments, neck);
     }
 }

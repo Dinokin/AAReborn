@@ -7,4 +7,31 @@ internal enum NpcReactionCategory
     Conversation = 5,
     Affection = 6,
     WrongRoom = 7,
+    EncounterContinuation = 2,
+}
+
+internal enum NpcReactionToken
+{
+    None = 0,
+    Escape = 2,
+    Action65 = 5,
+    Action63 = 6,
+    Action64 = 7,
+    Observe = 8,
+    ObserveAlternate = 9,
+    Gather = 10,
+    OutgoingSummons = 11,
+    IncomingSummons = 12,
+    SummonTeacher = 13,
+    GoAway = 14,
+    Insult = 15,
+    Fight = 16,
+    PublicSlap = 17,
+    Remember = 18,
+    NoneAlternate = 1,
+    Action66 = 3,
+    Action67 = 4,
+    JoinThreeCharacter = 19,
+    AlternatePartner = 20,
+    EncounterGroup = 21,
 }

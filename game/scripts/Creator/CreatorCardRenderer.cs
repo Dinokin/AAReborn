@@ -5,6 +5,28 @@ internal static class CreatorCardRenderer
 {
     internal sealed record Images(byte[] Cover, byte[] Portrait);
 
+    private const int MaximumOrientation = 4;
+    private const int RainbowBackground = 5;
+    private const int RainbowChanceDenominator = 100;
+    private const float InitialProgress = 2;
+    private const float CoverProgressStart = 5;
+    private const float RenderProgressRange = 40;
+    private const float PortraitPreparingProgress = 50;
+    private const float PortraitProgressStart = 55;
+    private const float WritingProgress = 98;
+    private const int NameFontSize = 100;
+    private const int MinimumFontSize = 1;
+    private const float NameRightMargin = 20;
+    private const float NameRotationDegrees = -10;
+    private const int NameOutlineSize = 8;
+    private static readonly Vector2 PreviewPosition = new(-4000, -4000);
+    private static readonly Vector2I CoverRenderSize = new(800, 1200);
+    private static readonly Vector2I PortraitRenderSize = new(740, 900);
+    private static readonly Vector2I CoverOutputSize = new(200, 300);
+    private static readonly Vector2I PortraitOutputSize = new(74, 90);
+    private static readonly Vector2 FamilyPosition = new(64, 880);
+    private static readonly Vector2 GivenPosition = new(188, 1000);
+
     internal static async Task<Images> Render(
         Node owner,
         CreatorDocument document,
@@ -12,28 +34,32 @@ internal static class CreatorCardRenderer
         int useCase = 0,
         Action<float, string>? progress = null)
     {
-        int orientation = Math.Clamp((int)document.Get("orientation"), 0, 4);
-        int background = backgroundOverride ?? (Random.Shared.Next(100) == 0 ? 5 : orientation);
-        if (background is < 0 or > 5)
+        int computedValue = (int)document.Get("orientation");
+        int orientation = Math.Clamp(computedValue, 0, MaximumOrientation);
+        int background = backgroundOverride ?? (Random.Shared.Next(RainbowChanceDenominator) == 0 ? RainbowBackground : orientation);
+        if (background is < 0 or > RainbowBackground)
         {
             throw new ArgumentOutOfRangeException(nameof(backgroundOverride));
         }
 
-        document.Set("rainbowCard", background == 5 ? 1u : 0u);
-        var selected = new CharacterCard(document.ToMember(), "", 0);
+        global::CreatorDocument receiverDocument = document;
+        uint computedRainbowCard = background == RainbowBackground ? 1u : 0u;
+        receiverDocument.Set("rainbowCard", computedRainbowCard);
+        global::RosterMember computedMember = document.ToMember();
+        var selected = new CharacterCard(computedMember, "", 0);
         var preview = new CharacterPreview
         {
             Name = "CardRenderModel",
             LightingProfile = 0,
             FixedResolution = true,
-            Position = new(-4000, -4000),
-            Size = new(800, 1200),
+            Position = PreviewPosition,
+            Size = CoverRenderSize,
             MouseFilter = Control.MouseFilterEnum.Ignore
         };
         owner.AddChild(preview);
         try
         {
-            progress?.Invoke(2, "Preparing character card…");
+            progress?.Invoke(InitialProgress, "Preparing character card…");
             await owner.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             preview.DisplayCard(selected, false, useCase);
             if (!preview.PreviewAvailable)
@@ -42,7 +68,15 @@ internal static class CreatorCardRenderer
             }
 
             await preview.SettleCard(
-                value => progress?.Invoke(5 + value * 40, "Rendering character card…"));
+                value =>
+                {
+                    var callback = progress;
+                    if (callback is not null)
+                    {
+                        float percent = CoverProgressStart + value * RenderProgressRange;
+                        callback(percent, "Rendering character card…");
+                    }
+                });
             preview.RenderOnce();
             await owner.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             using var coverModel = preview.Capture();
@@ -52,7 +86,7 @@ internal static class CreatorCardRenderer
                 coverModel,
                 background,
                 false);
-            progress?.Invoke(50, "Preparing roster portrait…");
+            progress?.Invoke(PortraitPreparingProgress, "Preparing roster portrait…");
             preview.DisplayCard(selected, true, useCase);
             if (!preview.PreviewAvailable)
             {
@@ -60,7 +94,15 @@ internal static class CreatorCardRenderer
             }
 
             await preview.SettleCard(
-                value => progress?.Invoke(55 + value * 40, "Rendering roster portrait…"));
+                value =>
+                {
+                    var callback = progress;
+                    if (callback is not null)
+                    {
+                        float percent = PortraitProgressStart + value * RenderProgressRange;
+                        callback(percent, "Rendering roster portrait…");
+                    }
+                });
             preview.RenderOnce();
             await owner.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             using var portraitModel = preview.Capture();
@@ -70,7 +112,7 @@ internal static class CreatorCardRenderer
                 portraitModel,
                 orientation,
                 true);
-            progress?.Invoke(98, "Writing card…");
+            progress?.Invoke(WritingProgress, "Writing card…");
 
             return new(cover, portrait);
         }
@@ -90,7 +132,7 @@ internal static class CreatorCardRenderer
         int background,
         bool portrait)
     {
-        Vector2I size = portrait ? new(740, 900) : new(800, 1200);
+        Vector2I size = portrait ? PortraitRenderSize : CoverRenderSize;
         var viewport = new SubViewport
         {
             Name = "CardComposite",
@@ -102,44 +144,58 @@ internal static class CreatorCardRenderer
         owner.AddChild(viewport);
         try
         {
-            AddArt($"sp_04_{(portrait ? "03" : "01")}_{background:00}.bmp", size);
-            AddTexture(ImageTexture.CreateFromImage(model), size);
+            string computedName = $"sp_04_{(portrait ? "03" : "01")}_{background:00}.bmp";
+            AddArt(computedName, size);
+            global::Godot.Texture2D computedTexture = ImageTexture.CreateFromImage(model);
+            AddTexture(computedTexture, size);
             if (!portrait)
             {
-                var badge = RequiredArt($"sp_04_00_{document.Get("personality"):00}.tga");
-                AddTexture(badge, badge.GetSize());
-                AddArt($"sp_04_02_{background:00}.tga", size);
+                string computedName2 = $"sp_04_00_{document.Get("personality"):00}.tga";
+                var badge = RequiredArt(computedName2);
+                global::Godot.Texture2D computedTexture2 = badge;
+                global::Godot.Vector2 computedDimensions = badge.GetSize();
+                AddTexture(computedTexture2, computedDimensions);
+                string computedName3 = $"sp_04_02_{background:00}.tga";
+                AddArt(computedName3, size);
                 var font = new SystemFont
                 {
                     FontNames = ["MS PGothic", "Noto Sans CJK JP", "Noto Sans", "Segoe UI"],
                     MultichannelSignedDistanceField = true
                 };
-                AddName(document.Family, new(64, 880), font);
-                AddName(document.Given, new(188, 1000), font);
+                AddName(document.Family, FamilyPosition, font);
+                AddName(document.Given, GivenPosition, font);
             }
             viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
             await owner.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             using var output = viewport.GetTexture().GetImage();
-            output.Resize(portrait ? 74 : 200, portrait ? 90 : 300, Image.Interpolation.Lanczos);
+            global::Godot.Image receiverOutput = output;
+            int computedWidth = portrait ? PortraitOutputSize.X : CoverOutputSize.X;
+            int computedHeight = portrait ? PortraitOutputSize.Y : CoverOutputSize.Y;
+            receiverOutput.Resize(computedWidth, computedHeight, Image.Interpolation.Lanczos);
 
             return output.SavePngToBuffer();
         }
-        finally { viewport.QueueFree(); }
+        finally
+        {
+            viewport.QueueFree();
+        }
 
         void AddArt(string name, Vector2 dimensions)
         {
-            AddTexture(RequiredArt(name), dimensions);
+            global::Godot.Texture2D computedTexture3 = RequiredArt(name);
+            AddTexture(computedTexture3, dimensions);
         }
 
         void AddTexture(Texture2D texture, Vector2 dimensions)
         {
-            viewport.AddChild(new TextureRect
+            var textureRect = new TextureRect
             {
                 Texture = texture,
                 Size = dimensions,
                 ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
                 MouseFilter = Control.MouseFilterEnum.Ignore
-            });
+            };
+            viewport.AddChild(textureRect);
         }
 
         void AddName(string name, Vector2 position, Font font)
@@ -148,17 +204,25 @@ internal static class CreatorCardRenderer
             {
                 Text = name,
                 Position = position,
-                Rotation = Mathf.DegToRad(-10),
+                Rotation = Mathf.DegToRad(NameRotationDegrees),
                 MouseFilter = Control.MouseFilterEnum.Ignore
             };
             label.AddThemeFontOverride("font", font);
             // Keep long custom names on the card while retaining the original size for ordinary names.
-            int fontSize = Math.Min(100, (int)(100 * Math.Min(1, (size.X - position.X - 20) /
-                Math.Max(1, font.GetStringSize(name, fontSize: 100).X))));
-            label.AddThemeFontSizeOverride("font_size", Math.Max(1, fontSize));
+            float availableWidth = size.X - position.X - NameRightMargin;
+            float measuredWidth = font.GetStringSize(name, fontSize: NameFontSize).X;
+            float minimumWidth = Math.Max(MinimumFontSize, measuredWidth);
+            float widthRatio = availableWidth / minimumWidth;
+            float nameScale = Math.Min(1, widthRatio);
+            int computedVal2 = (int)(NameFontSize * nameScale);
+            int fontSize = Math.Min(NameFontSize, computedVal2);
+            global::Godot.Label receiverLabel = label;
+            global::Godot.StringName computedName4 = "font_size";
+            int computedFontSize = Math.Max(MinimumFontSize, fontSize);
+            receiverLabel.AddThemeFontSizeOverride(computedName4, computedFontSize);
             label.AddThemeColorOverride("font_color", Colors.White);
             label.AddThemeColorOverride("font_outline_color", Colors.Black);
-            label.AddThemeConstantOverride("outline_size", 8);
+            label.AddThemeConstantOverride("outline_size", NameOutlineSize);
             viewport.AddChild(label);
         }
     }

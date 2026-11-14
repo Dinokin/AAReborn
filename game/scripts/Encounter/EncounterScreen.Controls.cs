@@ -2,18 +2,36 @@ using Godot;
 
 internal enum EncounterWardrobeControl
 {
-    MaleDisplay, Skirt, Shoes, Underwear, Outfit
+    MaleDisplay = 0,
+    Skirt = 1,
+    Shoes = 2,
+    Underwear = 3,
+    Outfit = 4
 }
 
 public partial class EncounterScreen
 {
+    private const int SwapRightInset = 60;
+    private const int SwapTop = 32;
+    private const int DrawerRightInset = 40;
+    private const int DrawerBottomInset = 32;
+    private const int WardrobeRightInset = 80;
+    private const int WardrobeButtonStep = 42;
+    private const int FirstWardrobeIcon = 9;
+    private const int PositionCategoryGap = 20;
+    private const float DisabledControlAlpha = .5f;
+    private const int CategoryControlHalfHeight = 24;
+    private static readonly Vector2 CategoryControlSize = new(48, 48);
+    private static readonly Vector2 WardrobeControlSize = new(32, 32);
+    private static readonly Vector2 DrawerControlSize = new(24, 32);
+    private static readonly Vector2 PositionControlSize = new(PositionWidth, PositionHeight);
     private const int CategoryInset = 68;
     private const int CategoryStep = 58;
     private const int MenuHalfHeight = 260;
     private const int PositionWidth = 136;
     private const int PositionHeight = 24;
     private const int PositionGap = 5;
-    private const int PositionLeft = CategoryInset + PositionWidth + 20;
+    private const int PositionLeft = CategoryInset + PositionWidth + PositionCategoryGap;
 
     private static readonly string[] PositionCategories =
         ["Caress", "Oral", "Mutual", "Vaginal", "Anal", "Caress climax", "Oral climax", "Vaginal climax", "Anal climax"];
@@ -61,12 +79,16 @@ public partial class EncounterScreen
         for (int index = 0; index < icons.Length; index++)
         {
             int category = index;
+            global::Godot.Control computedParent = categories;
+            string computedName = $"Category{category}";
+            string computedLabel = PositionCategories[category];
+            string computedMember = $"sph_98_00_{category:00}.tga";
             var icon = AddEncounterButton(
-                categories,
-                $"Category{category}",
-                PositionCategories[category],
-                $"sph_98_00_{category:00}.tga",
-                new Vector2(48, 48),
+                computedParent,
+                computedName,
+                computedLabel,
+                computedMember,
+                CategoryControlSize,
                 () =>
                 {
                     if (_ending || _encounterControlsLocked)
@@ -92,7 +114,7 @@ public partial class EncounterScreen
             "SwapRoles",
             "Swap roles",
             "sph_99_01_00.tga",
-            new Vector2(32, 32),
+            WardrobeControlSize,
             () =>
             {
                 if (!_ending && !_encounterControlsLocked && trySwapRoles())
@@ -103,8 +125,11 @@ public partial class EncounterScreen
             });
         if (swap is not null)
         {
-            swap.Position = new Vector2(FrameSize.X - 60, 32);
-            AttachHover(swap, Assets.Instance.Texture("sph_99_01_01.bmp"));
+            float swapX = FrameSize.X - SwapRightInset;
+            swap.Position = new Vector2(swapX, SwapTop);
+            global::Godot.TextureButton computedButton = swap;
+            global::Godot.Texture2D? computedArt = Assets.Instance.Texture("sph_99_01_01.bmp");
+            AttachHover(computedButton, computedArt);
         }
 
         drawer = tryWardrobe is null ? null : AddEncounterButton(
@@ -112,7 +137,7 @@ public partial class EncounterScreen
             "WardrobeDrawer",
             "Show wardrobe controls",
             "sph_99_00_03.tga",
-            new Vector2(24, 32),
+            DrawerControlSize,
             () =>
             {
                 if (_ending || _encounterControlsLocked)
@@ -126,7 +151,9 @@ public partial class EncounterScreen
             });
         if (drawer is not null)
         {
-            drawer.Position = new Vector2(FrameSize.X - 40, FrameSize.Y - 32);
+            float drawerX = FrameSize.X - DrawerRightInset;
+            float drawerY = FrameSize.Y - DrawerBottomInset;
+            drawer.Position = new Vector2(drawerX, drawerY);
             drawerGlow = AttachHover(drawer, closeDrawerGlow);
         }
 
@@ -135,12 +162,16 @@ public partial class EncounterScreen
             for (int index = 0; index < wardrobeButtons.Length; index++)
             {
                 var command = (EncounterWardrobeControl)index;
+                global::Godot.Control computedParent2 = wardrobe;
+                string computedName2 = command.ToString();
+                string computedLabel2 = WardrobeLabels[index];
+                string computedMember2 = $"sph_99_00_{FirstWardrobeIcon - index:00}.tga";
                 var button = AddEncounterButton(
-                    wardrobe,
-                    command.ToString(),
-                    WardrobeLabels[index],
-                    $"sph_99_00_{9 - index:00}.tga",
-                    new Vector2(32, 32),
+                    computedParent2,
+                    computedName2,
+                    computedLabel2,
+                    computedMember2,
+                    WardrobeControlSize,
                     () =>
                     {
                         if (!_ending && !_encounterControlsLocked && tryWardrobe(command))
@@ -163,7 +194,7 @@ public partial class EncounterScreen
             "FinishOutside",
             "Finish outside",
             "sph_98_00_09.tga",
-            new Vector2(48, 48),
+            CategoryControlSize,
             () =>
         {
             if (!_ending && terminalChoice?.Invoke() == true)
@@ -173,7 +204,9 @@ public partial class EncounterScreen
         });
         if (terminal is not null)
         {
-            terminal.Position = new Vector2(FrameSize.X - CategoryInset, FrameSize.Y * 0.5f);
+            float terminalX = FrameSize.X - CategoryInset;
+            float terminalY = FrameSize.Y * 0.5f;
+            terminal.Position = new Vector2(terminalX, terminalY);
             terminal.Hide();
             AttachHover(terminal, categoryGlow);
             _setEncounterTerminalChoice = choice =>
@@ -189,7 +222,7 @@ public partial class EncounterScreen
         void Refresh()
         {
             int shown = 0;
-            int limit = _encounterControlsLoop ? icons.Length : 5;
+            int limit = _encounterControlsLoop ? icons.Length : (int)EncounterStyleCategory.CaressClimax;
             int rating = compatibility();
             for (int index = 0; index < icons.Length; index++)
             {
@@ -204,7 +237,9 @@ public partial class EncounterScreen
                         style => style.CompatibilityRequired <= rating);
                 if (button.Visible)
                 {
-                    button.Position = new Vector2(FrameSize.X - CategoryInset, FrameSize.Y / 2 - MenuHalfHeight + CategoryStep * shown++);
+                    float categoryX = FrameSize.X - CategoryInset;
+                    float categoryY = FrameSize.Y / 2 - MenuHalfHeight + CategoryStep * shown++;
+                    button.Position = new Vector2(categoryX, categoryY);
                 }
             }
             if (swap is not null)
@@ -244,18 +279,25 @@ public partial class EncounterScreen
             var rows = categoryRows[openCategory].ToArray();
             int height = rows.Length * PositionHeight + (rows.Length - 1) * PositionGap;
             float minimumTop = FrameSize.Y / 2 - MenuHalfHeight;
-            float maximumTop = Mathf.Max(minimumTop, FrameSize.Y / 2 + MenuHalfHeight - height);
-            float top = Mathf.Clamp(owner.Position.Y + 24 - height * 0.5f, minimumTop, maximumTop);
+            float computedA = minimumTop;
+            float computedB = FrameSize.Y / 2 + MenuHalfHeight - height;
+            float maximumTop = Mathf.Max(computedA, computedB);
+            float computedValue = owner.Position.Y + CategoryControlHalfHeight - height * 0.5f;
+            float top = Mathf.Clamp(computedValue, minimumTop, maximumTop);
             int rating = compatibility();
             for (int index = 0; index < rows.Length; index++)
             {
                 var style = rows[index];
+                global::Godot.Control computedParent3 = positions;
+                string computedName3 = $"Position{style.Index}";
+                string computedLabel3 = style.Name;
+                string computedMember3 = $"sp{style.Stem}_00.tga";
                 var button = AddEncounterButton(
-                    positions,
-                    $"Position{style.Index}",
-                    style.Name,
-                    $"sp{style.Stem}_00.tga",
-                    new Vector2(PositionWidth, PositionHeight),
+                    computedParent3,
+                    computedName3,
+                    computedLabel3,
+                    computedMember3,
+                    PositionControlSize,
                     () =>
                     {
                         if (_ending || _encounterControlsLocked || style.CompatibilityRequired > compatibility())
@@ -271,15 +313,19 @@ public partial class EncounterScreen
 
                         selectedPosition = style.Index;
                         openCategory = -1;
-                        drawerOpen = style.Category < 5;
-                        SetEncounterControlPhase(looping: style.Category < 5, locked: style.Category >= 5);
+                        drawerOpen = style.Category < (int)EncounterStyleCategory.CaressClimax;
+                        bool computedLooping = style.Category < (int)EncounterStyleCategory.CaressClimax;
+                        bool computedLocked = style.Category >= (int)EncounterStyleCategory.CaressClimax;
+                        SetEncounterControlPhase(looping: computedLooping, locked: computedLocked);
                     });
                 if (button is null)
                 {
                     continue;
                 }
 
-                button.Position = new Vector2(FrameSize.X - PositionLeft, top + index * (PositionHeight + PositionGap));
+                float positionX = FrameSize.X - PositionLeft;
+                float positionY = top + index * (PositionHeight + PositionGap);
+                button.Position = new Vector2(positionX, positionY);
                 button.Disabled = style.CompatibilityRequired > rating;
                 if (button.Disabled)
                 {
@@ -287,7 +333,7 @@ public partial class EncounterScreen
                         1f,
                         1f,
                         1f,
-                        0.5f);
+                        DisabledControlAlpha);
                 }
                 else if (style.Index == selectedPosition)
                 {
@@ -312,11 +358,12 @@ public partial class EncounterScreen
             }
 
             drawer.Disabled = !_encounterControlsLoop || _encounterControlsLocked;
+            float drawerAlpha = drawer.Disabled ? DisabledControlAlpha : 1f;
             drawer.Modulate = new Color(
                 1f,
                 1f,
                 1f,
-                drawer.Disabled ? 0.5f : 1f);
+                drawerAlpha);
             drawer.TextureNormal = drawerOpen ? closeDrawer : openDrawer;
             drawer.TextureDisabled = drawer.TextureNormal;
             drawer.AccessibilityName = drawerOpen ? "Hide wardrobe controls" : "Show wardrobe controls";
@@ -335,18 +382,29 @@ public partial class EncounterScreen
                 }
 
                 var command = (EncounterWardrobeControl)index;
-                var state = wardrobeState?.Invoke(command) ?? new EncounterWardrobeState(
-                    command == EncounterWardrobeControl.MaleDisplay ? pairMode != 1 : pairMode != 2, true);
+                EncounterWardrobeState state;
+                if (wardrobeState is not null)
+                {
+                    state = wardrobeState(command);
+                }
+                else
+                {
+                    bool visible = command == EncounterWardrobeControl.MaleDisplay ? pairMode != (int)EncounterPairMode.Female : pairMode != (int)EncounterPairMode.Male;
+                    state = new EncounterWardrobeState(visible, true);
+                }
                 button.Visible = state.Visible;
                 button.Disabled = !state.Enabled;
+                float buttonAlpha = button.Disabled ? DisabledControlAlpha : 1f;
                 button.Modulate = new Color(
                     1f,
                     1f,
                     1f,
-                    button.Disabled ? 0.5f : 1f);
+                    buttonAlpha);
                 if (button.Visible)
                 {
-                    button.Position = new Vector2(FrameSize.X - 80 - 42 * shown++, FrameSize.Y - 32);
+                    float wardrobeX = FrameSize.X - WardrobeRightInset - WardrobeButtonStep * shown++;
+                    float wardrobeY = FrameSize.Y - DrawerBottomInset;
+                    button.Position = new Vector2(wardrobeX, wardrobeY);
                 }
             }
         }
@@ -361,7 +419,8 @@ public partial class EncounterScreen
 
     private void SetEncounterTerminalChoice(Func<bool>? tryFinish)
     {
-        _setEncounterTerminalChoice?.Invoke(tryFinish);
+        _setEncounterTerminalChoice?.Invoke(
+            tryFinish);
     }
 
     private static Control AddControlLayer(Control parent, string name)

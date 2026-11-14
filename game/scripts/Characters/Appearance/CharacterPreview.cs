@@ -3,11 +3,49 @@ using Godot;
 public partial class CharacterPreview : TextureRect
 {
     private const float NativeVerticalFov = 0.4f;
+    private const int PreviewViewportWidth = 629;
+    private const int PreviewViewportHeight = 584;
+    private const float CameraYawSensitivity = 0.01f;
+    private const float CameraPitchSensitivity = 0.05f;
+    private const float CameraTranslationSensitivity = 0.1f;
+    private const float MinimumCameraDistance = 10;
+    private const float MaximumCameraDistance = 80;
+    private const int CameraWheelStep = 2;
+    private const float MaximumFocusHeight = 22;
+    private const float MaximumFocusRadius = 1.6f;
+    private const float CameraNearPlane = 0.1f;
+    private const float CameraFarPlane = 200;
+    private const float CreatorFocusHeight = 10.5f;
+    private const float CreatorCameraDistance = 58;
+    private const float HeadFocusHeight = 18;
+    private const float HeadCameraDistance = 10;
+    private const int MinimumViewportDimension = 2;
+    private const float InitialBlinkDelay = 0.85f;
+    private const float ThumbnailFrameScale = 0.6f;
+    private const int EyeTargetFrame = 19;
+    private const float BlinkClosingSeconds = 0.08f;
+    private const float BlinkOpeningSeconds = 0.14f;
+    private const float BlinkTotalSeconds = 0.22f;
+    private const float MinimumBlinkPauseSeconds = 1.5f;
+    private const float BlinkPauseRangeSeconds = 3;
+    private const float ConversationFocusHeight = 17;
+    private const float DefaultFocusHeight = 11;
+    private const float ConversationCameraDistance = 29;
+    private const float DefaultCameraDistance = 60;
+
+    private enum CatalogFrame
+    {
+        Bounds = -1,
+        Creator = -2,
+        Eyes = -3,
+        Brows = -4
+    }
+
 
     private readonly SubViewport _viewport = new()
     {
         Name = "ModelViewport",
-        Size = new Vector2I(629, 584),
+        Size = new Vector2I(PreviewViewportWidth, PreviewViewportHeight),
         OwnWorld3D = true,
         TransparentBg = true,
         RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled,
@@ -16,8 +54,8 @@ public partial class CharacterPreview : TextureRect
     {
         Name = "ModelCamera",
         Fov = Mathf.RadToDeg(NativeVerticalFov),
-        Near = 0.1f,
-        Far = 200,
+        Near = CameraNearPlane,
+        Far = CameraFarPlane,
         Current = true,
     };
     private readonly Label _unavailable = new()
@@ -49,7 +87,7 @@ public partial class CharacterPreview : TextureRect
     {
         get;
         init;
-    } = new(629, 584);
+    } = new(PreviewViewportWidth, PreviewViewportHeight);
     internal bool FixedResolution
     {
         get; init;
@@ -76,9 +114,9 @@ public partial class CharacterPreview : TextureRect
 
     internal void FrameCreator()
     {
-        _focus = new Vector3(0, 10.5f, 0);
+        _focus = new Vector3(0, CreatorFocusHeight, 0);
         _yaw = _pitch = 0;
-        _distance = 58;
+        _distance = CreatorCameraDistance;
         UpdateCamera();
     }
 
@@ -91,7 +129,13 @@ public partial class CharacterPreview : TextureRect
 
         var scale = GetWindow().GetFinalTransform().Scale;
         float pixels = Mathf.Min(scale.X, scale.Y);
-        _viewport.Size = new(Math.Max(2, Mathf.RoundToInt(logicalSize.X * pixels)), Math.Max(2, Mathf.RoundToInt(logicalSize.Y * pixels)));
+        float pixelWidth = logicalSize.X * pixels;
+        int roundedWidth = Mathf.RoundToInt(pixelWidth);
+        int width = Math.Max(MinimumViewportDimension, roundedWidth);
+        float pixelHeight = logicalSize.Y * pixels;
+        int roundedHeight = Mathf.RoundToInt(pixelHeight);
+        int height = Math.Max(MinimumViewportDimension, roundedHeight);
+        _viewport.Size = new(width, height);
     }
 
     internal void SetEditorPhysics(bool enabled)
@@ -112,9 +156,9 @@ public partial class CharacterPreview : TextureRect
 
     internal void FrameHead()
     {
-        _focus = new Vector3(0, 18, 0);
+        _focus = new Vector3(0, HeadFocusHeight, 0);
         _yaw = _pitch = 0;
-        _distance = 10;
+        _distance = HeadCameraDistance;
         UpdateCamera();
     }
 
@@ -200,21 +244,32 @@ public partial class CharacterPreview : TextureRect
             }
             else
             {
-                _model = CharacterModel.Build(
-                    selected,
-                    useCase,
-                    outdoorShoes,
-                    editingPose: !resetCamera,
-                    out var wardrobeActions,
-                    conversationClip,
-                    out _changeConversationPose,
-                    bindFaceAnimation: animate => _animateFace = animate,
-                    bindGazeTarget: setter => _setGazeTarget = setter,
-                    lighting: lighting,
-                    bindPalette: update => _updatePalette = update,
-                    previewOutfit: previewOutfit,
-                    bindShape: EditorInput ? update => _updateShape = update : null);
-                _wardrobeActions = wardrobeActions;
+                global::CharacterCard computedSelected = selected;
+                int computedUseCase = useCase;
+                bool computedOutdoorShoes = outdoorShoes;
+                bool computedEditingPose = !resetCamera;
+                int? computedConversationClip = conversationClip;
+                global::System.Action<global::System.Action<float, float, double>>? computedBindFaceAnimation = animate => _animateFace = animate;
+                global::System.Action<global::System.Action<global::System.Func<int, global::Godot.Vector3?>?>>? computedBindGazeTarget = setter => _setGazeTarget = setter;
+                global::CharacterLightingBinding? computedLighting = lighting;
+                global::System.Action<global::System.Action<byte[]>>? computedBindPalette = update => _updatePalette = update;
+                global::CharacterModel.EncounterOutfit? computedPreviewOutfit = previewOutfit;
+                global::System.Action<global::System.Action<byte[]>>? computedBindShape = EditorInput ? update => _updateShape = update : null;
+                var built = CharacterModel.Build(
+                    computedSelected,
+                    computedUseCase,
+                    computedOutdoorShoes,
+                    editingPose: computedEditingPose,
+                    computedConversationClip,
+                    bindFaceAnimation: computedBindFaceAnimation,
+                    bindGazeTarget: computedBindGazeTarget,
+                    lighting: computedLighting,
+                    bindPalette: computedBindPalette,
+                    previewOutfit: computedPreviewOutfit,
+                    bindShape: computedBindShape);
+                _model = built.Model;
+                _wardrobeActions = built.WardrobeActions;
+                _changeConversationPose = built.ChangeConversationPose;
             }
             _viewport.AddChild(_model);
             _blinkMeshes = _model.GetChildren()
@@ -224,10 +279,11 @@ public partial class CharacterPreview : TextureRect
                 .ToArray();
             if (resetCamera)
             {
-                _blinkClock = -0.85f;
+                _blinkClock = -InitialBlinkDelay;
             }
 
-            SetProcess(_conversation || _blinkMeshes.Length > 0 || _wardrobeActions is not null);
+            bool computedEnable = _conversation || _blinkMeshes.Length > 0 || _wardrobeActions is not null;
+            SetProcess(computedEnable);
             if (resetCamera)
             {
                 ResetCamera();
@@ -239,7 +295,8 @@ public partial class CharacterPreview : TextureRect
         }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException)
         {
-            GD.PushWarning($"Could not preview '{selected.Member.CardFilename}'. {error.Message}");
+            string computedMessage = $"Could not preview '{selected.Member.CardFilename}'. {error.Message}";
+            GD.PushWarning(computedMessage);
             _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
             MouseFilter = MouseFilterEnum.Ignore;
             Texture = null;
@@ -248,9 +305,10 @@ public partial class CharacterPreview : TextureRect
         Show();
     }
 
-    internal void FrameCatalogThumbnail(int kind = -1)
+    internal void FrameCatalogThumbnail(int kind = (int)CatalogFrame.Bounds)
     {
-        if (kind == -2)
+        var frame = (CatalogFrame)kind;
+        if (frame == CatalogFrame.Creator)
         {
             FrameCreator();
 
@@ -262,10 +320,10 @@ public partial class CharacterPreview : TextureRect
             return;
         }
 
-        if (kind is -3 or -4)
+        if (frame is CatalogFrame.Eyes or CatalogFrame.Brows)
         {
             var details = meshes.Where(
-                mesh => kind == -4
+                mesh => frame == CatalogFrame.Brows
                 ? mesh.Name.ToString().Contains("_mayu", StringComparison.Ordinal)
                 : mesh.Name.ToString().Contains("_meL", StringComparison.Ordinal) || mesh.Name.ToString().Contains("_meR", StringComparison.Ordinal)).ToArray();
             if (details.Length > 0)
@@ -276,12 +334,13 @@ public partial class CharacterPreview : TextureRect
         var bounds = meshes[0].GetAabb();
         foreach (var mesh in meshes.Skip(1))
         {
-            bounds = bounds.Merge(mesh.GetAabb());
+            var meshBounds = mesh.GetAabb();
+            bounds = bounds.Merge(meshBounds);
         }
 
         _focus = bounds.GetCenter();
         _yaw = _pitch = 0;
-        _distance = Mathf.Max(bounds.Size.X, bounds.Size.Y) * 0.6f / Mathf.Tan(NativeVerticalFov * 0.5f) + bounds.Size.Z * 0.5f;
+        _distance = Mathf.Max(bounds.Size.X, bounds.Size.Y) * ThumbnailFrameScale / Mathf.Tan(NativeVerticalFov * 0.5f) + bounds.Size.Z * 0.5f;
         UpdateCamera();
     }
 
@@ -341,7 +400,7 @@ public partial class CharacterPreview : TextureRect
 
     internal void SetConversationCamera(int mode, int speakerHeight, int listenerHeight)
     {
-        if (!_conversation || (uint)mode >= 15 || (uint)speakerHeight >= 3 || (uint)listenerHeight >= 3)
+        if (!_conversation || (uint)mode >= CharacterConversationCamera.PresetCount || (uint)speakerHeight >= CharacterConversationCamera.HeightCount || (uint)listenerHeight >= CharacterConversationCamera.HeightCount)
         {
             return;
         }
@@ -374,8 +433,9 @@ public partial class CharacterPreview : TextureRect
         var rotation = new Basis(Vector3.Up, native.Yaw) * new Basis(Vector3.Right, native.Pitch) *
             new Basis(Vector3.Back, native.Roll);
         _camera.Fov = Mathf.RadToDeg(native.Fov);
-        _camera.Transform = new(rotation, new Vector3(native.AnchorX, native.AnchorY, native.AnchorZ) +
-            rotation.Z * native.Distance);
+        var cameraPosition = new Vector3(native.AnchorX, native.AnchorY, native.AnchorZ) +
+            rotation.Z * native.Distance;
+        _camera.Transform = new(rotation, cameraPosition);
     }
 
     internal void SetConversationVoice(AudioStreamPlayer? voice)
@@ -397,7 +457,13 @@ public partial class CharacterPreview : TextureRect
 
     internal void SetConversationPartner(CharacterPreview? other)
     {
-        _setGazeTarget?.Invoke(other is null ? null : other.ConversationTarget);
+        var setter = _setGazeTarget;
+        if (setter is not null)
+        {
+            Func<int, Vector3?>? target = other is null ? null : other.ConversationTarget;
+            setter.Invoke(
+                target);
+        }
     }
 
     private Vector3? ConversationTarget(int frame)
@@ -407,12 +473,15 @@ public partial class CharacterPreview : TextureRect
             return null;
         }
 
-        string name = frame == 19 ? "AS00_N_megane" : "a01_J_Kokan_010";
+        string name = frame == EyeTargetFrame ? "AS00_N_megane" : "a01_J_Kokan_010";
         foreach (var rig in model.GetChildren().OfType<Skeleton3D>())
         {
             if (rig.FindBone(name) is var bone && bone >= 0)
             {
-                return model.ToGlobal(rig.GetBoneGlobalPose(bone).Origin);
+                global::Godot.Node3D receiverModel = model;
+                global::Godot.Vector3 computedLocalPoint = rig.GetBoneGlobalPose(bone).Origin;
+
+                return receiverModel.ToGlobal(computedLocalPoint);
             }
         }
 
@@ -434,16 +503,30 @@ public partial class CharacterPreview : TextureRect
         }
         if (_conversation)
         {
-            float mouth = _voice is { } voice && GodotObject.IsInstanceValid(voice)
-                ? _voiceMouth?.Sample(voice.GetPlaybackPosition(), voice.Playing) ?? 0 : 0;
-            _animateFace?.Invoke(_nativeBlink.Update(delta), mouth, delta);
+            float mouth = 0;
+            if (_voice is { } voice && GodotObject.IsInstanceValid(voice))
+            {
+                var voiceMouth = _voiceMouth;
+                if (voiceMouth is not null)
+                {
+                    double playbackPosition = voice.GetPlaybackPosition();
+                    mouth = voiceMouth.Sample(playbackPosition, voice.Playing);
+                }
+            }
+            var animateFace = _animateFace;
+            if (animateFace is not null)
+            {
+                float eyes = _nativeBlink.Update(delta);
+                animateFace.Invoke(eyes, mouth, delta);
+            }
 
             return;
         }
         _blinkClock += (float)delta;
-        float closure = _blinkClock < 0.08f
-            ? Mathf.Clamp(_blinkClock / 0.08f, 0, 1)
-            : Mathf.Clamp((0.22f - _blinkClock) / 0.14f, 0, 1);
+        float rawClosure = _blinkClock < BlinkClosingSeconds
+            ? _blinkClock / BlinkClosingSeconds
+            : (BlinkTotalSeconds - _blinkClock) / BlinkOpeningSeconds;
+        float closure = Mathf.Clamp(rawClosure, 0, 1);
         foreach (var mesh in _blinkMeshes)
         {
             if (mesh.GetBlendShapeCount() > 0)
@@ -451,9 +534,9 @@ public partial class CharacterPreview : TextureRect
                 mesh.SetBlendShapeValue(0, closure);
             }
         }
-        if (_blinkClock >= 0.22f)
+        if (_blinkClock >= BlinkTotalSeconds)
         {
-            _blinkClock = -(1.5f + 3 * Random.Shared.NextSingle());
+            _blinkClock = -(MinimumBlinkPauseSeconds + BlinkPauseRangeSeconds * Random.Shared.NextSingle());
         }
     }
 
@@ -489,7 +572,8 @@ public partial class CharacterPreview : TextureRect
 
         if (EditorInput && input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown } wheel)
         {
-            _distance = Mathf.Clamp(_distance + (wheel.ButtonIndex == MouseButton.WheelUp ? -2 : 2), 10, 80);
+            float wheelDistance = _distance + (wheel.ButtonIndex == MouseButton.WheelUp ? -CameraWheelStep : CameraWheelStep);
+            _distance = Mathf.Clamp(wheelDistance, MinimumCameraDistance, MaximumCameraDistance);
             UpdateCamera();
             AcceptEvent();
 
@@ -520,19 +604,17 @@ public partial class CharacterPreview : TextureRect
         switch (buttons)
         {
             case MouseButtonMask.Left:
-                _yaw = (_yaw + delta.X * 0.01f) % Mathf.Tau;
-                _pitch = (_pitch + delta.Y * 0.05f) % Mathf.Tau;
+                _yaw = (_yaw + delta.X * CameraYawSensitivity) % Mathf.Tau;
+                _pitch = (_pitch + delta.Y * CameraPitchSensitivity) % Mathf.Tau;
                 break;
             case MouseButtonMask.Right:
-                _distance = Mathf.Clamp(_distance + delta.X * 0.1f, 10, 80);
-                _focus.Y = Mathf.Clamp(_focus.Y - delta.Y * 0.1f, 0, 22);
+                TranslateCamera(delta);
                 break;
             case MouseButtonMask.Left | MouseButtonMask.Right:
-                var horizontal = Basis.FromEuler(new Vector3(0, _yaw, 0)) * new Vector3(delta.X, 0, delta.Y) * 0.1f;
-                var ground = new Vector2(_focus.X + horizontal.X, _focus.Z + horizontal.Z).LimitLength(1.6f);
-                _focus.X = ground.X;
-                _focus.Z = ground.Y;
+                TranslateFocus(delta);
                 break;
+            case 0:
+                return;
             default:
                 return;
         }
@@ -544,16 +626,19 @@ public partial class CharacterPreview : TextureRect
     {
         _camera.Fov = Mathf.RadToDeg(NativeVerticalFov);
         CameraCenterMarker?.Hide();
-        _focus = new Vector3(0, _conversation ? 17 : 11, 0);
+        float focusHeight = _conversation ? ConversationFocusHeight : DefaultFocusHeight;
+        _focus = new Vector3(0, focusHeight, 0);
         _yaw = _pitch = 0;
-        _distance = _conversation ? 29 : 60;
+        _distance = _conversation ? ConversationCameraDistance : DefaultCameraDistance;
         UpdateCamera();
     }
 
     private void UpdateCamera()
     {
-        var orbit = Basis.FromEuler(new Vector3(_pitch, _yaw, 0));
-        _camera.Transform = new Transform3D(orbit, _focus + orbit.Z * _distance);
+        var angles = new Vector3(_pitch, _yaw, 0);
+        var orbit = Basis.FromEuler(angles);
+        var cameraPosition = _focus + orbit.Z * _distance;
+        _camera.Transform = new Transform3D(orbit, cameraPosition);
         if (CameraCenterMarker is { } marker)
         {
             // The native marker is a two-unit billboard at the center of projection.
@@ -561,6 +646,25 @@ public partial class CharacterPreview : TextureRect
             marker.Size = new Vector2(diameter, diameter);
             marker.Position = Position + (Size - marker.Size) * 0.5f;
         }
+    }
+
+    private void TranslateFocus(Vector2 delta)
+    {
+        var angles = new Vector3(0, _yaw, 0);
+        var horizontal = Basis.FromEuler(angles) * new Vector3(delta.X, 0, delta.Y) * CameraTranslationSensitivity;
+        float groundX = _focus.X + horizontal.X;
+        float groundY = _focus.Z + horizontal.Z;
+        var ground = new Vector2(groundX, groundY).LimitLength(MaximumFocusRadius);
+        _focus.X = ground.X;
+        _focus.Z = ground.Y;
+    }
+
+    private void TranslateCamera(Vector2 delta)
+    {
+        float distance = _distance + delta.X * CameraTranslationSensitivity;
+        _distance = Mathf.Clamp(distance, MinimumCameraDistance, MaximumCameraDistance);
+        float height = _focus.Y - delta.Y * CameraTranslationSensitivity;
+        _focus.Y = Mathf.Clamp(height, 0, MaximumFocusHeight);
     }
 
     private static Texture2D? LoadCameraCenter()
@@ -579,7 +683,8 @@ public partial class CharacterPreview : TextureRect
         }
         catch (Exception error) when (error is IOException or InvalidDataException)
         {
-            GD.PushWarning($"Could not load the wardrobe camera marker. {error.Message}");
+            string computedMessage2 = $"Could not load the wardrobe camera marker. {error.Message}";
+            GD.PushWarning(computedMessage2);
 
             return null;
         }

@@ -16,7 +16,8 @@ public partial class CampusPopulation
         int player = _details.PlayerSeat;
         if (enabled)
         {
-            _locations.TryAdd(player, (room, pose));
+            var location = new CampusActorLocation(room, pose);
+            _locations.TryAdd(player, location);
             SchoolDay.EnterRoom(player, room);
         }
         else if (_locations.Remove(player))

@@ -1,5 +1,46 @@
+using System.Text;
+using Godot;
+
 internal sealed partial class CampusAutonomy
 {
+    private const double CaptionSecondsPerCharacter = 0.045;
+    private const double MinimumCaptionDurationSeconds = 0.8;
+    private const double MaximumCaptionDurationSeconds = 4;
+    private const int GroupReplyRow = 49;
+    private const int MaleProposalGender = 0;
+    private const int VoiceExtensionLength = 4;
+
+    internal static AudioStream? EncounterGroupProposalVoice(RosterMember member)
+    {
+        const int proposalRow = 8;
+        const int alternateMalePersonality = 27;
+        const string alternateMaleVoice = "s04";
+        const string alternateMaleSuffix = "_k0_099_00_00";
+        const string maleFallbackSuffix = "_k0_048_00_00";
+        if (CampusLowTalk.VoiceCode(member.Personality) is not { } voiceId ||
+            Assets.Instance.ReadMember("jg2p00_00_00", "jg2_05_00_000.lst") is not { } data)
+        {
+            return null;
+        }
+
+        var rows = Encoding.ASCII.GetString(data).Split('\n', StringSplitOptions.TrimEntries);
+        if (rows.Length <= proposalRow || !rows[proposalRow].EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        string suffix = "_" + rows[proposalRow][..^VoiceExtensionLength];
+        var voice = Assets.Instance.Voice(voiceId, suffix);
+        if (voice is null && member.Gender == MaleProposalGender)
+        {
+            voice = member.Personality == alternateMalePersonality
+                ? Assets.Instance.Voice(alternateMaleVoice, alternateMaleSuffix)
+                : Assets.Instance.Voice(voiceId, maleFallbackSuffix);
+        }
+
+        return voice;
+    }
+
     private bool BeginGroupReply(Gathering gathering, CampusGroupTask group)
     {
         if (group.Participants.Count == 0 || group.PlayerResponded || gathering.GroupReplyStarted ||
@@ -22,7 +63,7 @@ internal sealed partial class CampusAutonomy
         return PlayGroupSpeech(
             gathering,
             speaker,
-            49,
+            GroupReplyRow,
             null);
     }
 
@@ -43,8 +84,11 @@ internal sealed partial class CampusAutonomy
         }
 
         var voice = line.LoadVoice(speaker.Personality);
-        var duration = Math.Clamp(line.Caption.Length * 0.045, 0.8, 4);
-        gathering.GroupSpeechUntil = _clock + Math.Max(duration, voice?.GetLength() ?? 0);
+        double captionDuration = line.Caption.Length * CaptionSecondsPerCharacter;
+        var duration = Math.Clamp(captionDuration, MinimumCaptionDurationSeconds, MaximumCaptionDurationSeconds);
+        double startedAt = _clock;
+        double voiceDuration = voice?.GetLength() ?? 0;
+        gathering.GroupSpeechUntil = startedAt + Math.Max(duration, voiceDuration);
         PlayerGroupLineStarted?.Invoke(seat, line.Caption, voice);
 
         return true;

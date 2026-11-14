@@ -6,7 +6,7 @@ public partial class CampusScreen
 
     private bool OpenManualIntervention(int observer, NpcPlan plan)
     {
-        if (plan.Action is not (64 or 65) || plan.TargetSeat is not { } selected || plan.AboutSeat is not { } other ||
+        if (plan.Action is not ((int)CampusAction.ConversationIntervention or (int)CampusAction.FightIntervention) || plan.TargetSeat is not { } selected || plan.AboutSeat is not { } other ||
             _autonomy is null || _map.Visible || InDoorway || HasActiveEncounter ||
             !_population.TryGetLocation(observer, out var actor) || actor.Room != _currentRoom ||
             !ClassSaves.Instance.Social.CanBeginManualIntervention(
@@ -24,9 +24,9 @@ public partial class CampusScreen
             return false;
         }
 
-        bool oldConversation = plan.Action == 64 && _conversation is { ManualIntervention: null } current &&
-            current.PartnerSeat == npc && current.SimulationOther is null && current.SimulationAction != 83;
-        bool oldFight = plan.Action == 65 && _fight is { } fight && _fightStep < 2 && _fightPartnerWon is null &&
+        bool oldConversation = plan.Action == (int)CampusAction.ConversationIntervention && _conversation is { ManualIntervention: null } current &&
+            current.PartnerSeat == npc && current.SimulationOther is null && current.SimulationAction != (int)CampusAction.PublicSlap;
+        bool oldFight = plan.Action == (int)CampusAction.FightIntervention && _fight is { } fight && _fightStep < (int)ManualFightPhase.FadeIn && _fightPartnerWon is null &&
             (fight.InitiatorSeat == selected && fight.RecipientSeat == other || fight.InitiatorSeat == other && fight.RecipientSeat == selected);
         if (!oldConversation && !oldFight)
         {
@@ -49,7 +49,7 @@ public partial class CampusScreen
             ClassSaves.Instance.Social.CancelManualPendingFight(stopped);
             _fight = null;
             _fightPartnerWon = null;
-            _fightStep = 0;
+            _fightStep = (int)ManualFightPhase.FadeOut;
             _fightRemaining = 0;
             _fightFade?.QueueFree();
             _fightFade = null;

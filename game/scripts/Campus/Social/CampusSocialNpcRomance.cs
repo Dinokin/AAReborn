@@ -9,8 +9,8 @@ internal sealed partial class CampusSocialState
         ClassData details,
         int room)
     {
-        return action is >= 39 and <= 43 && initiator != recipient && _actors.ContainsKey(initiator) &&
-        _actors.ContainsKey(recipient) && (action != 39 || room >= 0) &&
+        return action is >= (int)CampusAction.RecruitToClub and <= (int)CampusAction.BreakUp && initiator != recipient && _actors.ContainsKey(initiator) &&
+        _actors.ContainsKey(recipient) && (action != (int)CampusAction.RecruitToClub || room >= 0) &&
         !HasFightIgnoreHistory(recipient, initiator) && GetRomanceRules() is not null && GetRules() is not null;
     }
 

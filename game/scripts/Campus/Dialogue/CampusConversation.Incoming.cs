@@ -3,6 +3,8 @@ using Godot;
 internal sealed partial class CampusConversation
 {
     private const double IncomingTimeout = 10;
+    private const int NormalIncomingChoiceSpriteIndex = 0;
+    private const int IncomingChoiceFallbackFontSize = 25;
     private Control? _incomingChoices;
     private bool _incoming;
     private int? _pendingIncomingAnswer;
@@ -29,8 +31,21 @@ internal sealed partial class CampusConversation
             _partner,
             _details.PlayerSeat,
             _subject);
-        _preview.Display(RosterCard.PreviewMember(_details.Roster[_partner]),
-            conversationClip: question.Length > 0 ? PresentationClip(question[0].Clip) : -1);
+        global::CharacterPreview receiverPreview = _preview;
+        var partnerMember = _details.Roster[_partner];
+        global::CharacterCard computedSelected = RosterCard.PreviewMember(partnerMember);
+        int? computedConversationClip;
+        if (question.Length > 0)
+        {
+            int questionClip = question[0].Clip;
+            computedConversationClip = PresentationClip(questionClip);
+        }
+        else
+        {
+            computedConversationClip = NoInterruptionClip;
+        }
+        receiverPreview.Display(computedSelected,
+            conversationClip: computedConversationClip);
         BeginLines(Phase.IncomingQuestion, question);
 
         return true;
@@ -54,8 +69,8 @@ internal sealed partial class CampusConversation
         }
 
         _incomingElapsed = 0;
-        bool deaf = _social.HasTrait(_details.PlayerSeat, 34);
-        _defaultIncomingAnswer = deaf ? 2 : 0;
+        bool deaf = _social.HasTrait(_details.PlayerSeat, DeafInterruptionTrait);
+        _defaultIncomingAnswer = deaf ? (int)CampusResponse.Pardon : (int)CampusResponse.Refused;
         _incomingChoices = new Control
         {
             Name = "IncomingChoices",
@@ -64,39 +79,31 @@ internal sealed partial class CampusConversation
         AddChild(_incomingChoices);
 
         // The option layout and original textures come from TriSelect.lst and 0x46e470.
-        bool fight = _action == 34;
+        bool fight = _action == (int)CampusAction.Fight;
+        string computedName = fight ? "Fight" : "Yes";
+        int computedArtIndex = fight ? FightInterruptionChoiceSpriteIndex : NormalIncomingChoiceSpriteIndex;
         AddIncomingChoice(
-            fight ? "Fight" : "Yes",
-            1,
-            10,
-            fight ? 8 : 0,
-            new(
-                112,
-                312,
-                192,
-                88));
+            computedName,
+            (int)CampusResponse.Accepted,
+            InterruptionFirstChoiceGroup,
+            computedArtIndex,
+            InterruptionFirstChoiceBounds);
+        string computedName2 = fight ? "Avoid" : "No";
+        int computedArtIndex2 = fight ? FightInterruptionChoiceSpriteIndex : NormalIncomingChoiceSpriteIndex;
         AddIncomingChoice(
-            fight ? "Avoid" : "No",
-            0,
-            11,
-            fight ? 8 : 0,
-            new(
-                928,
-                312,
-                280,
-                88));
+            computedName2,
+            (int)CampusResponse.Refused,
+            InterruptionSecondChoiceGroup,
+            computedArtIndex2,
+            InterruptionSecondChoiceBounds);
         if (deaf)
         {
             AddIncomingChoice(
                 "Pardon",
-                2,
-                12,
-                0,
-                new(
-                    544,
-                    528,
-                    192,
-                    72));
+                (int)CampusResponse.Pardon,
+                InterruptionThirdChoiceGroup,
+                NormalIncomingChoiceSpriteIndex,
+                InterruptionThirdChoiceBounds);
         }
     }
 
@@ -128,8 +135,14 @@ internal sealed partial class CampusConversation
         int artIndex,
         Rect2 bounds)
     {
-        var normal = Assets.Instance.Texture(FormattableString.Invariant($"sp_05_{artGroup:D2}_{artIndex:D2}.tga"));
-        var highlight = Assets.Instance.Texture(FormattableString.Invariant($"sp_05_{artGroup:D2}_{artIndex + 1:D2}.tga"));
+        global::Assets receiverInstance = Assets.Instance;
+        global::System.FormattableString computedFormattable13 = $"sp_05_{artGroup:D2}_{artIndex:D2}.tga";
+        string computedName3 = FormattableString.Invariant(computedFormattable13);
+        var normal = receiverInstance.Texture(computedName3);
+        global::Assets receiverInstance2 = Assets.Instance;
+        global::System.FormattableString computedFormattable14 = $"sp_05_{artGroup:D2}_{artIndex + 1:D2}.tga";
+        string computedName4 = FormattableString.Invariant(computedFormattable14);
+        var highlight = receiverInstance2.Texture(computedName4);
         var button = new TextureButton
         {
             Name = name,
@@ -145,11 +158,12 @@ internal sealed partial class CampusConversation
         parent.AddChild(button);
         if (normal is null)
         {
+            var labelBounds = new Rect2(Vector2.Zero, bounds.Size);
             var label = AddLabel(
                 button,
                 "Text",
-                new(Vector2.Zero, bounds.Size),
-                25);
+                labelBounds,
+                IncomingChoiceFallbackFontSize);
             label.Text = name;
             label.HorizontalAlignment = HorizontalAlignment.Center;
         }
@@ -211,57 +225,54 @@ internal sealed partial class CampusConversation
         _incomingElapsed = 0;
         CueRequested?.Invoke(CampusCue.Confirm);
         _outcome = ResolveIncomingOutcome(response);
-        if (_action == 34 && _outcome?.Response == 1)
+        if (_action == (int)CampusAction.Fight && _outcome?.Response == (int)CampusResponse.Accepted)
         {
             // 0x458d70 switches to the fight controller on acceptance.
             Closed?.Invoke();
 
             return;
         }
-        BeginLines(Phase.IncomingReply, _dialogue.IncomingReply(
+        global::CampusConversationLine[] computedLines = _dialogue.IncomingReply(
             _action,
             _partner,
             _subject,
-            response));
+            response);
+        BeginLines(Phase.IncomingReply, computedLines);
     }
 
     private CampusSocialOutcome? ResolveIncomingOutcome(int response)
     {
-        return _action switch
+        switch (_action)
         {
-            41 => _social.ResolveRomance(
-                41,
-                _partner,
-                _details.PlayerSeat,
-                _details,
-                Room,
-                playerResponse: response),
+            case (int)CampusAction.Confess:
+                return _social.ResolveRomance(
+                    (int)CampusAction.Confess,
+                    _partner,
+                    _details.PlayerSeat,
+                    _details,
+                    Room,
+                    playerResponse: response);
             // Reaction tokens14/15 emit native GoAway50/direct Insult33. These
             // use the same original response/effect family as the player menu.
-            33 or 50 => _social.ResolveConflict(
-                _action,
-                _partner,
-                _details.PlayerSeat,
-                playerResponse: response,
-                conversationRoom: Room,
-                cycleDay: _details.CycleDay,
-                roomOccupants: RoomOccupants),
-            _ when CampusSocialState.IsEncounterConversation(_action) =>
-                _social.ResolveConflict(
+            case (int)CampusAction.Insult:
+            case (int)CampusAction.GoAway:
+            case var action when CampusSocialState.IsEncounterConversation(action):
+                return _social.ResolveConflict(
                     _action,
                     _partner,
                     _details.PlayerSeat,
                     playerResponse: response,
                     conversationRoom: Room,
                     cycleDay: _details.CycleDay,
-                    roomOccupants: RoomOccupants),
-            _ => _social.ResolveIncomingConversation(
-                _action,
-                _partner,
-                _subject,
-                response,
-                _details,
-                Period),
-        };
+                    roomOccupants: RoomOccupants);
+            default:
+                return _social.ResolveIncomingConversation(
+                    _action,
+                    _partner,
+                    _subject,
+                    response,
+                    _details,
+                    Period);
+        }
     }
 }

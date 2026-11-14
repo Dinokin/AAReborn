@@ -36,6 +36,23 @@ const vec3 FILL = vec3(0.0, 0.0, 1.0);
 const vec3 SIDE = vec3(-0.916803, 0.0, -0.39933959);
 // The native shadow map uses a different direction from the toon ramp's key light.
 const vec3 SHADOW = vec3(0.0, 0.34202006, 0.93969256);
+const int CHARACTER_TOON_BONE_INFLUENCES = 4;
+const int CHARACTER_TOON_GLOSS_NONE = 0;
+const int CHARACTER_TOON_GLOSS_SPECULAR = 1;
+const int CHARACTER_TOON_GLOSS_REFLECTION = 2;
+const float CHARACTER_TOON_AMBIENT_BIAS = 127.0;
+const float CHARACTER_TOON_COLOR_CHANNEL_MAXIMUM = 255.0;
+const float CHARACTER_TOON_CAMERA_LIGHT_THRESHOLD = 0.5;
+const float CHARACTER_TOON_REFLECTION_HALF_RANGE = 0.5;
+const float CHARACTER_TOON_DEFAULT_SHADOW_FACING = 0.6;
+const float CHARACTER_TOON_POSITIVE_SHADOW_SLOPE = 2.0;
+const float CHARACTER_TOON_SHADOW_FACING_CUTOFF = 0.5;
+const float CHARACTER_TOON_SHADOW_OPACITY = 50.0;
+const float CHARACTER_TOON_SRGB_LINEAR_SCALE = 12.92;
+const float CHARACTER_TOON_SRGB_POWER_OFFSET = 0.055;
+const float CHARACTER_TOON_SRGB_POWER_SCALE = 1.055;
+const float CHARACTER_TOON_SRGB_GAMMA = 2.4;
+const float CHARACTER_TOON_SRGB_DISPLAY_BREAKPOINT = 0.04045;
 varying vec2 toon_uv;
 varying vec3 vertex_diffuse;
 varying float shadow_facing;
@@ -51,18 +68,20 @@ varying float shadow_suppression;
 varying vec3 native_gloss_weight;
 
 void vertex() {
-	vec3 n = normalize(MODEL_NORMAL_MATRIX * NORMAL);
+	vec3 model_normal = MODEL_NORMAL_MATRIX * NORMAL;
+	vec3 n = normalize(model_normal);
 	shadow_surface_normal = n;
 	shadow_world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	shadow_neck_weight = 0.0;
 	if (use_character_contact_shadow) {
-		for (int i = 0; i < 4; i++) {
+		for (int i = 0; i < CHARACTER_TOON_BONE_INFLUENCES; i++) {
 			if (BONE_WEIGHTS[i] > 0.0) {
 				shadow_neck_weight += character_shadow_neck(BONE_INDICES[i]) * BONE_WEIGHTS[i];
 			}
 		}
 	}
-	vec3 eye = normalize(CAMERA_POSITION_WORLD - shadow_world_position);
+	vec3 camera_direction = CAMERA_POSITION_WORLD - shadow_world_position;
+	vec3 eye = normalize(camera_direction);
 	shadow_facing = dot(n, SHADOW);
 	vec3 key = KEY;
 	vec3 fill = FILL;
@@ -77,47 +96,76 @@ void vertex() {
 		light_diffuse = vec3(0.7, 0.2, 0.4);
 		light_ambient = vec3(0.55, 0.55, 0.52);
 	}
-	vec3 facing = max(vec3(dot(n, key), dot(n, fill), dot(n, side)), vec3(0.0));
-	toon_uv = vec2(facing.x, 1.0 - max(dot(n, eye), 0.0));
-	vertex_diffuse = clamp(ambient * (127.0 / 255.0 + light_ambient) + emissive
-		+ diffuse * dot(facing, light_diffuse), vec3(0.0), vec3(1.0));
+	float key_facing = dot(n, key);
+	float fill_facing = dot(n, fill);
+	float side_facing = dot(n, side);
+	vec3 light_facing = vec3(key_facing, fill_facing, side_facing);
+	vec3 minimum_rgb = vec3(0.0);
+	vec3 maximum_rgb = vec3(1.0);
+	vec3 facing = max(light_facing, minimum_rgb);
+	float eye_facing = dot(n, eye);
+	float clamped_eye_facing = max(eye_facing, 0.0);
+	float ramp_y = 1.0 - clamped_eye_facing;
+	toon_uv = vec2(facing.x, ramp_y);
+	vec3 lighting = ambient * (CHARACTER_TOON_AMBIENT_BIAS / CHARACTER_TOON_COLOR_CHANNEL_MAXIMUM + light_ambient) + emissive
+		+ diffuse * dot(facing, light_diffuse);
+	vertex_diffuse = clamp(lighting, minimum_rgb, maximum_rgb);
 	shadow_suppression = 0.0;
 	if (native_lighting) {
 		vec3 contribution = vec3(0.0);
 		float ramp_x = 0.0;
 		for (int i = 0; i < native_light_count; i++) {
-			vec3 direction = native_light_flags[i].z > 0.5 ? normalize(INV_VIEW_MATRIX[2].xyz) : native_light_directions[i];
-			float amount = clamp(dot(n, direction), 0.0, 1.0);
+			vec3 direction = native_light_flags[i].z > CHARACTER_TOON_CAMERA_LIGHT_THRESHOLD ? normalize(INV_VIEW_MATRIX[2].xyz) : native_light_directions[i];
+			float direction_facing = dot(n, direction);
+			float amount = clamp(direction_facing, 0.0, 1.0);
 			contribution += native_light_diffuse[i] * amount;
 			ramp_x += native_light_flags[i].x * amount;
 			shadow_suppression += native_light_flags[i].y * amount;
-			if (i == 0) { key = direction; }
+			if (i == 0) {
+				key = direction;
+			}
 		}
 		toon_uv.x = clamp(ramp_x, 0.0, 1.0);
 		shadow_suppression = clamp(shadow_suppression, 0.0, 1.0);
 		shadow_facing = dot(n, native_shadow_direction);
-		vertex_diffuse = clamp(ambient * (native_global_ambient + native_light_ambient) + emissive
-			+ diffuse * contribution, vec3(0.0), vec3(1.0));
+		vec3 native_lighting_rgb = ambient * (native_global_ambient + native_light_ambient) + emissive
+			+ diffuse * contribution;
+		vertex_diffuse = clamp(native_lighting_rgb, minimum_rgb, maximum_rgb);
 	}
 	gloss_uv = UV;
 	gloss_weight = 0.0;
 	native_gloss_weight = vec3(0.0);
-	if (gloss_mode == 1) {
-		gloss_weight = pow(clamp(dot(n, normalize(eye + key)), 0.0, 1.0), gloss_power);
+	if (gloss_mode == CHARACTER_TOON_GLOSS_SPECULAR) {
+		vec3 half_direction = eye + key;
+		vec3 half_normal = normalize(half_direction);
+		float specular_facing = dot(n, half_normal);
+		float specular_amount = clamp(specular_facing, 0.0, 1.0);
+		gloss_weight = pow(specular_amount, gloss_power);
 		if (native_lighting) {
 			gloss_weight = 0.0;
 			for (int i = 0; i < native_light_count; i++) {
-				vec3 direction = native_light_flags[i].z > 0.5 ? normalize(INV_VIEW_MATRIX[2].xyz) : native_light_directions[i];
-				native_gloss_weight += native_light_specular[i] * pow(clamp(dot(n, normalize(eye + direction)), 0.0, 1.0), gloss_power);
+				vec3 direction = native_light_flags[i].z > CHARACTER_TOON_CAMERA_LIGHT_THRESHOLD ? normalize(INV_VIEW_MATRIX[2].xyz) : native_light_directions[i];
+				vec3 native_half_direction = eye + direction;
+				vec3 native_half_normal = normalize(native_half_direction);
+				float native_specular_facing = dot(n, native_half_normal);
+				float native_specular_amount = clamp(native_specular_facing, 0.0, 1.0);
+				native_gloss_weight += native_light_specular[i] * pow(native_specular_amount, gloss_power);
 			}
 		}
-	} else if (gloss_mode == 2) {
-		vec3 radial = normalize((gloss_reference * vec4(VERTEX, 1.0)).xyz);
+	} else if (gloss_mode == CHARACTER_TOON_GLOSS_REFLECTION) {
+		vec3 radial_position = (gloss_reference * vec4(VERTEX, 1.0)).xyz;
+		vec3 radial = normalize(radial_position);
 		vec4 camera_in_model = inverse(MODELVIEW_MATRIX)[3];
-		vec3 local_eye = normalize((gloss_reference * camera_in_model).xyz);
-		gloss_uv = vec2(0.5) + reflect(-local_eye, radial).xy * 0.5;
-		float facing_up = dot(normalize(VERTEX - gloss_center), gloss_up);
-		gloss_weight = 1.0 - clamp(-min(facing_up, 0.0) / gloss_dot_max, 0.0, 1.0);
+		vec3 local_camera_direction = (gloss_reference * camera_in_model).xyz;
+		vec3 local_eye = normalize(local_camera_direction);
+		vec3 reflected_eye = -local_eye;
+		gloss_uv = vec2(CHARACTER_TOON_REFLECTION_HALF_RANGE) + reflect(reflected_eye, radial).xy * CHARACTER_TOON_REFLECTION_HALF_RANGE;
+		vec3 center_direction = VERTEX - gloss_center;
+		vec3 center_normal = normalize(center_direction);
+		float facing_up = dot(center_normal, gloss_up);
+		float downward_facing = min(facing_up, 0.0);
+		float gloss_facing = -downward_facing / gloss_dot_max;
+		gloss_weight = 1.0 - clamp(gloss_facing, 0.0, 1.0);
 	}
 }
 
@@ -132,11 +180,11 @@ void fragment() {
 	base_rgb = base.rgb * base_color;
 	ramp_rgb = texture(toon_ramp, toon_uv).rgb;
 	highlight = vec3(0.0);
-	if (gloss_mode != 0) {
+	if (gloss_mode != CHARACTER_TOON_GLOSS_NONE) {
 		vec4 gloss = texture(gloss_map, gloss_uv);
-		vec3 color = gloss_mode == 1 ? gloss_color * gloss_opacity : vec3(gloss.a);
+		vec3 color = gloss_mode == CHARACTER_TOON_GLOSS_SPECULAR ? gloss_color * gloss_opacity : vec3(gloss.a);
 		highlight = gloss.rgb * color * (base.a * gloss_weight);
-		if (native_lighting && gloss_mode == 1) {
+		if (native_lighting && gloss_mode == CHARACTER_TOON_GLOSS_SPECULAR) {
 			highlight = gloss.rgb * color * base.a * native_gloss_weight;
 		}
 	}
@@ -145,26 +193,47 @@ void fragment() {
 
 void light() {
 	if (LIGHT_IS_DIRECTIONAL) {
-		float facing_shadow = shadow_facing > 0.0 ? 0.6 - 2.0 * shadow_facing : 0.6 - shadow_facing;
+		float facing_shadow = shadow_facing > 0.0 ? CHARACTER_TOON_DEFAULT_SHADOW_FACING - CHARACTER_TOON_POSITIVE_SHADOW_SLOPE * shadow_facing : CHARACTER_TOON_DEFAULT_SHADOW_FACING - shadow_facing;
 		if (native_lighting) {
-			facing_shadow = shadow_facing >= 0.5 ? 0.0 : native_shadow_facing
-				- (shadow_facing > 0.0 ? 2.0 * shadow_facing : shadow_facing);
+			facing_shadow = shadow_facing >= CHARACTER_TOON_SHADOW_FACING_CUTOFF ? 0.0 : native_shadow_facing
+				- (shadow_facing > 0.0 ? CHARACTER_TOON_POSITIVE_SHADOW_SLOPE * shadow_facing : shadow_facing);
 		}
 		float occlusion = 1.0 - ATTENUATION;
 		if (use_character_contact_shadow) {
-			float contact = character_contact_shadow(shadow_world_position, shadow_surface_normal, FRAGCOORD.xy, shadow_neck_weight);
+			float contact = character_contact_shadow(
+				shadow_world_position,
+				shadow_surface_normal,
+				FRAGCOORD.xy,
+				shadow_neck_weight);
 			occlusion = max(occlusion, contact);
 		}
-		float shadow = clamp(max(occlusion, facing_shadow), 0.0, 1.0);
+		float maximum_shadow = max(occlusion, facing_shadow);
+		float shadow = clamp(maximum_shadow, 0.0, 1.0);
 		if (native_lighting) {
 			shadow *= 1.0 - shadow_suppression;
-			if (!native_shadow_enabled) { shadow = 0.0; }
+			if (!native_shadow_enabled) {
+				shadow = 0.0;
+			}
 		}
-		vec3 shaded = native_lighting ? mix(base_rgb, native_shadow_tint.rgb, shadow * native_shadow_tint.a)
-			: mix(base_rgb, shadow_tint, shadow * (50.0 / 255.0));
-		vec3 rgb = clamp(shaded * ramp_rgb * vertex_diffuse + highlight, vec3(0.0), vec3(1.0));
+		vec3 shaded;
+		if (native_lighting) {
+			float native_shadow_amount = shadow * native_shadow_tint.a;
+			shaded = mix(base_rgb, native_shadow_tint.rgb, native_shadow_amount);
+		} else {
+			float shadow_amount = shadow * (CHARACTER_TOON_SHADOW_OPACITY / CHARACTER_TOON_COLOR_CHANNEL_MAXIMUM);
+			shaded = mix(base_rgb, shadow_tint, shadow_amount);
+		}
+		vec3 lighting_rgb = shaded * ramp_rgb * vertex_diffuse + highlight;
+		vec3 minimum_rgb = vec3(0.0);
+		vec3 maximum_rgb = vec3(1.0);
+		vec3 rgb = clamp(lighting_rgb, minimum_rgb, maximum_rgb);
 		// The lit pass is accumulated in linear space, including in Compatibility mode.
-		DIFFUSE_LIGHT += mix(rgb / 12.92, pow((rgb + 0.055) / 1.055, vec3(2.4)),
-			step(vec3(0.04045), rgb));
+		vec3 low = rgb / CHARACTER_TOON_SRGB_LINEAR_SCALE;
+		vec3 corrected = (rgb + CHARACTER_TOON_SRGB_POWER_OFFSET) / CHARACTER_TOON_SRGB_POWER_SCALE;
+		vec3 exponent = vec3(CHARACTER_TOON_SRGB_GAMMA);
+		vec3 high = pow(corrected, exponent);
+		vec3 threshold = vec3(CHARACTER_TOON_SRGB_DISPLAY_BREAKPOINT);
+		vec3 selection = step(threshold, rgb);
+		DIFFUSE_LIGHT += mix(low, high, selection);
 	}
 }

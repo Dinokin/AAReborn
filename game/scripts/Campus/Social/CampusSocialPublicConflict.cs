@@ -11,7 +11,7 @@ internal sealed partial class CampusSocialState
         Action<CampusSocialOutcome>? beforeEffects = null,
         int? subject = null)
     {
-        if (action is not (33 or 35 or 37 or 50) || !CanResolveConflict(
+        if (action is not ((int)CampusAction.Insult or (int)CampusAction.AskToIgnore or (int)CampusAction.AskToWear or (int)CampusAction.GoAway) || !CanResolveConflict(
             action,
             initiator,
             recipient,

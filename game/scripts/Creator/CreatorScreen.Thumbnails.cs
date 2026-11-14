@@ -2,6 +2,19 @@ using Godot;
 
 public partial class CreatorScreen
 {
+    private enum CatalogThumbnailKind
+    {
+        General = -1,
+        Outfit = -2,
+        Eye = -3,
+        Eyebrow = -4,
+    }
+
+    private const int HairFieldPrefixLength = 4;
+    private const int NearbyThumbnailScreens = 1;
+    private const int RetainedThumbnailScreens = 2;
+    private const int MaximumPropertyScrollPages = 64;
+    private const int PropertyScrollRestoreFrames = 2;
     private sealed record CatalogThumbnail(
         Button Button,
         string Field,
@@ -16,12 +29,24 @@ public partial class CreatorScreen
             {
                 return Field switch
                 {
-                    "outfit" => -2,
-                    "irisShape" or "eyeTexture" or "eyeHighlight" => -3,
-                    "eyebrow" => -4,
-                    _ => Field.StartsWith("hair", StringComparison.Ordinal) ? int.Parse(Field[4..]) : -1
+                    "outfit" => (int)CatalogThumbnailKind.Outfit,
+                    "irisShape" or "eyeTexture" or "eyeHighlight" => (int)CatalogThumbnailKind.Eye,
+                    "eyebrow" => (int)CatalogThumbnailKind.Eyebrow,
+                    _ => ReadHairKind(Field)
                 };
             }
+        }
+
+        private static int ReadHairKind(string field)
+        {
+            if (!field.StartsWith("hair", StringComparison.Ordinal))
+            {
+                return (int)CatalogThumbnailKind.General;
+            }
+
+            string suffix = field[HairFieldPrefixLength..];
+
+            return int.Parse(suffix);
         }
 
         internal string Key
@@ -94,22 +119,37 @@ public partial class CreatorScreen
 
     private bool ThumbnailNear(CatalogThumbnail item, int screens)
     {
-        return IsInstanceValid(item.Button) &&
-        !item.Button.IsQueuedForDeletion() && IsInstanceValid(item.Scroll) && item.Button.IsVisibleInTree() &&
-        item.Scroll.GetGlobalRect()
-            .GrowIndividual(
-                0,
-                item.Scroll.Size.Y * screens,
-                0,
-                item.Scroll.Size.Y * screens)
-            .Intersects(item.Button.GetGlobalRect()) &&
-        _propertyScroll.GetGlobalRect()
-            .GrowIndividual(
-                0,
-                _propertyScroll.Size.Y * screens,
-                0,
-                _propertyScroll.Size.Y * screens)
-            .Intersects(item.Button.GetGlobalRect());
+        if (!IsInstanceValid(item.Button) || item.Button.IsQueuedForDeletion() ||
+            !IsInstanceValid(item.Scroll) || !item.Button.IsVisibleInTree())
+        {
+            return false;
+        }
+
+        var scrollBounds = item.Scroll.GetGlobalRect();
+        float scrollTop = item.Scroll.Size.Y * screens;
+        float scrollBottom = item.Scroll.Size.Y * screens;
+        var nearbyScrollBounds = scrollBounds.GrowIndividual(
+            0,
+            scrollTop,
+            0,
+            scrollBottom);
+        var buttonBounds = item.Button.GetGlobalRect();
+        if (!nearbyScrollBounds.Intersects(buttonBounds))
+        {
+            return false;
+        }
+
+        var propertyBounds = _propertyScroll.GetGlobalRect();
+        float propertyTop = _propertyScroll.Size.Y * screens;
+        float propertyBottom = _propertyScroll.Size.Y * screens;
+        var nearbyPropertyBounds = propertyBounds.GrowIndividual(
+            0,
+            propertyTop,
+            0,
+            propertyBottom);
+        var currentButtonBounds = item.Button.GetGlobalRect();
+
+        return nearbyPropertyBounds.Intersects(currentButtonBounds);
     }
 
     private void QueueVisibleCatalogThumbnails()
@@ -119,18 +159,23 @@ public partial class CreatorScreen
         // resident on either side so reversing direction does not flicker or reread disk.
         foreach (var item in _catalogThumbnails)
         {
-            if (!ThumbnailNear(item, 2) && IsInstanceValid(item.Button))
+            if (!ThumbnailNear(item, RetainedThumbnailScreens) && IsInstanceValid(item.Button))
             {
                 item.Button.Icon = null;
             }
         }
 
         foreach (var item in _catalogThumbnails.Where(
-            item => item.Button.Icon is null && ThumbnailNear(item, 1))
+            item => item.Button.Icon is null && ThumbnailNear(item, NearbyThumbnailScreens))
             .OrderBy(
                 item => ThumbnailNear(item, 0) ? 0 : 1)
             .ThenBy(
-                item => Math.Abs(item.Button.GetGlobalRect().GetCenter().Y - item.Scroll.GetGlobalRect().GetCenter().Y)))
+                item =>
+                {
+                    float computedValue14 = item.Button.GetGlobalRect().GetCenter().Y - item.Scroll.GetGlobalRect().GetCenter().Y;
+
+                    return Math.Abs(computedValue14);
+                }))
         {
             _catalogThumbnailQueue.Enqueue((item, _thumbnailGeneration));
         }
@@ -151,7 +196,7 @@ public partial class CreatorScreen
             while (IsInsideTree() && _catalogThumbnailQueue.TryDequeue(out var request))
             {
                 var item = request.Item;
-                if (request.Generation != _thumbnailGeneration || !ThumbnailNear(item, 1) || item.Button.Icon is not null)
+                if (request.Generation != _thumbnailGeneration || !ThumbnailNear(item, NearbyThumbnailScreens) || item.Button.Icon is not null)
                 {
                     continue;
                 }
@@ -159,13 +204,14 @@ public partial class CreatorScreen
                 try
                 {
                     // Yield between entries, including disk hits: large catalogs never load in one UI callback.
-                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    global::Godot.GodotObject computedSource4 = GetTree();
+                    await ToSignal(computedSource4, SceneTree.SignalName.ProcessFrame);
                     if (!IsInstanceValid(this) || !IsInsideTree())
                     {
                         return;
                     }
 
-                    if (request.Generation != _thumbnailGeneration || !ThumbnailNear(item, 1) || item.Button.Icon is not null)
+                    if (request.Generation != _thumbnailGeneration || !ThumbnailNear(item, NearbyThumbnailScreens) || item.Button.Icon is not null)
                     {
                         continue;
                     }
@@ -184,7 +230,10 @@ public partial class CreatorScreen
                             item.Id,
                             item.Gender,
                             item.UseCase);
-                        _thumbnailPreview.Display(new(document.ToMember(), "", 0), thumbnailKind: item.Kind);
+                        global::CharacterPreview receiverThumbnailPreview = _thumbnailPreview;
+                        global::RosterMember computedMember9 = document.ToMember();
+                        global::CharacterCard computedSelected = new(computedMember9, "", 0);
+                        receiverThumbnailPreview.Display(computedSelected, thumbnailKind: item.Kind);
                         dependencies = capture.Dependencies;
                     }
                     _thumbnailPreview.FreezeAnimation();
@@ -215,7 +264,7 @@ public partial class CreatorScreen
                         _thumbnailChecksums[(dependency.Kind, dependency.Pack, dependency.Member)] = dependency.Checksum;
                     }
 
-                    if (request.Generation == _thumbnailGeneration && ThumbnailNear(item, 2))
+                    if (request.Generation == _thumbnailGeneration && ThumbnailNear(item, RetainedThumbnailScreens))
                     {
                         item.Button.Icon = texture;
                         item.Button.Text = "";
@@ -223,15 +272,20 @@ public partial class CreatorScreen
                 }
                 catch (Exception error) when (error is IOException or ArgumentException or InvalidOperationException)
                 {
-                    GD.PushWarning($"Could not generate creator thumbnail {item.Field}/{item.Id}: {error.Message}");
+                    string computedMessage = $"Could not generate creator thumbnail {item.Field}/{item.Id}: {error.Message}";
+                    GD.PushWarning(computedMessage);
                 }
             }
         }
         catch (Exception error) when (error is IOException or ArgumentException or InvalidOperationException)
         {
-            GD.PushWarning($"Could not generate creator catalog thumbnail: {error.Message}");
+            string computedMessage2 = $"Could not generate creator catalog thumbnail: {error.Message}";
+            GD.PushWarning(computedMessage2);
         }
-        finally { _thumbnailBusy = false; }
+        finally
+        {
+            _thumbnailBusy = false;
+        }
     }
 
     private void ResetPropertyScroll()
@@ -248,30 +302,36 @@ public partial class CreatorScreen
             return;
         }
 
-        _propertyScrollStates[_builtPropertyPage] = new(
-            _propertyScroll.ScrollVertical,
-            _catalogScrolls.ToDictionary(
-                scroll => scroll.Name.ToString(),
-                scroll => scroll.ScrollVertical));
+        var states = _propertyScrollStates;
+        string page = _builtPropertyPage;
+        int outer = _propertyScroll.ScrollVertical;
+        var catalogs = _catalogScrolls.ToDictionary(
+            scroll => scroll.Name.ToString(),
+            scroll => scroll.ScrollVertical);
+        states[page] = new(outer, catalogs);
         // Searching can create many distinct pages; keep the browsing history bounded.
-        while (_propertyScrollStates.Count > 64)
+        while (_propertyScrollStates.Count > MaximumPropertyScrollPages)
         {
-            _propertyScrollStates.Remove(_propertyScrollStates.Keys.First());
+            global::System.Collections.Generic.Dictionary<string, global::CreatorScreen.PropertyScrollState> receiverPropertyScrollStates = _propertyScrollStates;
+            string computedKey = _propertyScrollStates.Keys.First();
+            receiverPropertyScrollStates.Remove(computedKey);
         }
     }
 
     private async void RestorePropertyScroll()
     {
-        string page = $"{Document.Gender}/{_category}/{Section}" +
-            (_category == "Hair" && Section == "Style" ? $"/{_hairKind}/{_hairSearch}" : "") +
-            (_category == "Clothing" ? $"/{_useCase}" : "");
+        string section = Section == CreatorSection.None ? "" : Section.ToString();
+        string page = $"{Document.Gender}/{_category}/{section}" +
+            (_category == CreatorCategory.Hair && Section == CreatorSection.Style ? $"/{_hairKind}/{_hairSearch}" : "") +
+            (_category == CreatorCategory.Clothing ? $"/{_useCase}" : "");
         _builtPropertyPage = page;
         var state = _propertyScrollStates.GetValueOrDefault(page) ?? new PropertyScrollState(0, []);
         _restoringPropertyScroll = true;
         int generation = _thumbnailGeneration;
-        for (int frame = 0; frame < 2; frame++)
+        for (int frame = 0; frame < PropertyScrollRestoreFrames; frame++)
         {
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            global::Godot.GodotObject computedSource5 = GetTree();
+            await ToSignal(computedSource5, SceneTree.SignalName.ProcessFrame);
             if (!IsInstanceValid(this) || !IsInsideTree() || generation != _thumbnailGeneration)
             {
                 return;
@@ -280,7 +340,9 @@ public partial class CreatorScreen
             _propertyScroll.ScrollVertical = state.Outer;
             foreach (var scroll in _catalogScrolls)
             {
-                scroll.ScrollVertical = state.Catalogs.GetValueOrDefault(scroll.Name.ToString());
+                var catalogs = state.Catalogs;
+                string name = scroll.Name.ToString();
+                scroll.ScrollVertical = catalogs.GetValueOrDefault(name);
             }
         }
         _restoringPropertyScroll = false;

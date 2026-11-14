@@ -93,12 +93,12 @@ internal sealed partial class NpcPlanner
             mood,
             details,
             social);
-        Flag(
-            flags,
-            230,
-            actorRoom == target.Room && population.Count(
-                other => other.Seat != seat && other.Room == actorRoom) == 1 &&
-            social.RelationshipCount(seat, target.Seat, 0) > 29);
+        const int sameRoomLoveThreshold = 29;
+        bool row230Applies = actorRoom == target.Room && population.Count(
+            other => other.Seat != seat && other.Room == actorRoom) == 1 &&
+            social.RelationshipCount(seat, target.Seat, 0) > sameRoomLoveThreshold;
+
+        Flag(flags, 230, row230Applies);
 
         return CoefficientProduct(
             _targetFactors,
