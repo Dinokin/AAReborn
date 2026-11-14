@@ -243,7 +243,7 @@ installation.ReadRegisteredMember("jg2p05_", name);
             installation =>
             {
                 global::Assets.Installation receiverInstallation3 = installation;
-                byte[]? computedBytes9 = installation.Read(AudioPack, name, "!soundfx");
+                byte[]? computedBytes9 = installation.Read(AudioPack, name);
 
                 return receiverInstallation3.Decode(computedBytes9, name);
             });
@@ -251,12 +251,20 @@ installation.ReadRegisteredMember("jg2p05_", name);
 
     public AudioStream? Music(string name)
     {
+        bool custom = GameSettings.Instance?.GetValue("additional", "custom_bgm_enabled").AsBool() ?? false;
+        string key = $"music/{custom}/{name}";
+
         return GetAsset(
             _sounds,
-            name,
+            key,
             installation =>
             {
-                var bytes = installation.Read(AudioPack, name, "!bgm");
+                if (custom && installation.ReadCustomMusic(name) is { } replacement)
+                {
+                    return replacement;
+                }
+
+                var bytes = installation.Read(AudioPack, name);
                 var music = installation.Decode(bytes, name);
                 if (music is not null)
                 {
@@ -264,7 +272,7 @@ installation.ReadRegisteredMember("jg2p05_", name);
                 }
 
                 string waveReadName = Path.ChangeExtension(name, ".wav");
-                var waveBytes = installation.Read(AudioPack, waveReadName, "!bgm");
+                var waveBytes = installation.Read(AudioPack, waveReadName);
                 string waveDecodeName = Path.ChangeExtension(name, ".wav");
 
                 return installation.Decode(waveBytes, waveDecodeName);
@@ -404,7 +412,7 @@ installation.ReadRegisteredMember("jg2p05_", name);
             byte[]? computedBytes = candidate.Read(UiPack, "sp_14_00_00.bmp");
             var background = DecodeTexture(computedBytes, "sp_14_00_00.bmp");
             global::Assets.Installation receiverCandidate = candidate;
-            byte[]? computedBytes2 = candidate.Read(AudioPack, "dse_00_00.wav", "!soundfx");
+            byte[]? computedBytes2 = candidate.Read(AudioPack, "dse_00_00.wav");
             var cue = receiverCandidate.Decode(computedBytes2, "dse_00_00.wav");
             if (background is null || cue is null)
             {
@@ -510,7 +518,7 @@ installation.ReadRegisteredMember("jg2p05_", name);
         return texture;
     }
 
-    private sealed class Installation : IDisposable
+    private sealed partial class Installation : IDisposable
     {
         public string Root
         {
@@ -528,39 +536,32 @@ installation.ReadRegisteredMember("jg2p05_", name);
             _retail = new PpAssetIndex(root);
         }
 
-        public byte[]? Read(string pack, string member, string? set = null)
+        public byte[]? Read(string pack, string member)
         {
-            if (!IsLeaf(pack) || !IsLeaf(member) || (set is not null && !IsLeaf(set)))
+            if (!IsLeaf(pack) || !IsLeaf(member))
             {
                 throw new ArgumentException("Invalid AA2 archive or member name.");
             }
 
-            string computedPath = Path.Combine(
-                _data,
-                "override",
-                pack,
-                member);
-            var bytes = ReadLoose(computedPath);
-            if (bytes is null && set is not null)
-            {
-                string computedPath4 = Path.Combine(
-                    _data,
-                    "sets",
-                    set,
-                    pack,
-                    member);
-                bytes = ReadLoose(computedPath4);
-            }
-
+            string overridePath = $"override/{pack}/{member}";
+            string unpackedPath = $"{pack}/{member}";
+            var bytes = ReadDataFile(overridePath) ?? ReadDataFile(unpackedPath);
             if (bytes is not null)
             {
                 return bytes;
             }
 
-            string loosePath = Path.Combine(_data, pack, member);
-            var loose = ReadLoose(loosePath);
+            foreach (string directory in EnabledSets())
+            {
+                string path = $"{pack}/{member}";
+                string? resolved = ResolveLoosePath(directory, path);
+                if (resolved is not null && ReadLoose(resolved) is { } shadowed)
+                {
+                    return shadowed;
+                }
+            }
 
-            return loose ?? _packed.Read(pack, member) ?? _retail.Read(pack, member);
+            return _packed.Read(pack, member) ?? _retail.Read(pack, member);
         }
 
         private static bool IsLeaf(string name)
@@ -586,7 +587,8 @@ installation.ReadRegisteredMember("jg2p05_", name);
             var packedPacks = _packed.FindPacks(packPrefix, name);
             var retailPacks = _retail.Packs(packPrefix);
 
-            return packedPacks
+            return LooseMemberPacks(packPrefix, name)
+                .Concat(packedPacks)
                 .Concat(retailPacks)
                 .Distinct(StringComparer.OrdinalIgnoreCase);
         }
@@ -597,7 +599,9 @@ installation.ReadRegisteredMember("jg2p05_", name);
             global::System.FormattableString computedFormattable13 = $"{(skirt ? "skirt" : "sitagi")}{slot:D2}";
             string computedPath3 = FormattableString.Invariant(computedFormattable13);
 
-            return Path.Combine(computedPath1, "texture", computedPath3);
+            string relative = $"texture/{computedPath3}";
+
+            return ResolveLoosePath(computedPath1, relative) ?? Path.Combine(computedPath1, "texture", computedPath3);
         }
 
         private static string ClothingPatternPrefix(bool skirt)
@@ -608,21 +612,28 @@ installation.ReadRegisteredMember("jg2p05_", name);
         public byte[]? ReadClothingPattern(int slot, int pattern, bool skirt)
         {
             var directory = ClothingPatternDirectory(slot, skirt);
-            global::System.FormattableString computedFormattable2 = $"{ClothingPatternPrefix(skirt)}{pattern:D3}.bmp";
-            var name = FormattableString.Invariant(computedFormattable2);
-            var path = Path.Combine(directory, name);
-            if (File.Exists(path))
+            FormattableString pngPattern = $"tx_{pattern:D3}.png";
+            string pngName = FormattableString.Invariant(pngPattern);
+            string bitmapPrefix = ClothingPatternPrefix(skirt);
+            FormattableString bitmapPattern = $"{bitmapPrefix}{pattern:D3}.bmp";
+            string bitmapName = FormattableString.Invariant(bitmapPattern);
+            string[] names = [pngName, bitmapName];
+            foreach (string name in names)
             {
-                return ReadLoose(path);
-            }
-
-            if (!OperatingSystem.IsWindows() && Directory.Exists(directory))
-            {
-                var match = Directory.EnumerateFiles(directory).FirstOrDefault(
-                    file => Path.GetFileName(file).Equals(name, StringComparison.OrdinalIgnoreCase));
-                if (match is not null)
+                string path = Path.Combine(directory, name);
+                if (File.Exists(path))
                 {
-                    return ReadLoose(match);
+                    return ReadLoose(path);
+                }
+
+                if (!OperatingSystem.IsWindows() && Directory.Exists(directory))
+                {
+                    var match = Directory.EnumerateFiles(directory).FirstOrDefault(
+                        file => Path.GetFileName(file).Equals(name, StringComparison.OrdinalIgnoreCase));
+                    if (match is not null)
+                    {
+                        return ReadLoose(match);
+                    }
                 }
             }
 
@@ -638,12 +649,23 @@ installation.ReadRegisteredMember("jg2p05_", name);
             }
 
             var ids = new SortedSet<int>();
-            var prefix = ClothingPatternPrefix(skirt);
             foreach (var path in Directory.EnumerateFiles(directory))
             {
                 var stem = Path.GetFileNameWithoutExtension(path);
-                if (Path.GetExtension(path).Equals(".bmp", StringComparison.OrdinalIgnoreCase) &&
-                    stem.Length == prefix.Length + PatternIdDigits && stem.StartsWith(prefix, StringComparison.Ordinal))
+                string extension = Path.GetExtension(path).ToLowerInvariant();
+                string prefix;
+                switch (extension)
+                {
+                    case ".png":
+                        prefix = "tx_";
+                        break;
+                    case ".bmp":
+                        prefix = ClothingPatternPrefix(skirt);
+                        break;
+                    default:
+                        continue;
+                }
+                if (stem.Length == prefix.Length + PatternIdDigits && stem.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 {
                     var digits = stem.AsSpan(prefix.Length);
                     if (int.TryParse(
@@ -689,8 +711,9 @@ installation.ReadRegisteredMember("jg2p05_", name);
         public AudioStream? ReadKaraoke(string personality)
         {
             // 5A01E0 checks WAV and Ogg files in the singer's original sound folder.
-            var directory = Path.Combine(_data, "sound", personality);
-            if (!Directory.Exists(directory))
+            string relative = $"sound/{personality}";
+            var directory = ResolveLoosePath(_data, relative);
+            if (directory is null || !Directory.Exists(directory))
             {
                 return null;
             }

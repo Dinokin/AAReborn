@@ -75,7 +75,16 @@ public sealed record RosterMember(
     {
         get; init;
     }
+    internal CharacterLiquidState Liquid { get; } = new();
     internal byte[]? ImportedCardData
+    {
+        get; init;
+    }
+    internal bool EyeTextureEdited
+    {
+        get; init;
+    }
+    internal bool EyeHighlightEdited
     {
         get; init;
     }

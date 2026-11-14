@@ -53,7 +53,7 @@ internal sealed partial class CampusAutonomy
         {
             var first = ReadAiActivity(visible);
             if (!first.F79 || first.PartnerSeat is not { } partner || partner == observer ||
-                first.Motion is not (>= (int)CampusGesture.HugReceive and <= (int)CampusGesture.EncounterPrimary19 or >= (int)CampusGesture.EncounterSecondary20 and <= (int)CampusGesture.EncounterSecondary25))
+                first.Motion is not (>= (int)CampusGesture.HugReceive and <= (int)CampusGesture.EncounterPrimary19 or >= (int)CampusGesture.EncounterSecondary20 and <= (int)CampusGesture.EncounterPrimary25))
             {
                 continue;
             }

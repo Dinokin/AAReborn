@@ -1,7 +1,31 @@
+using System.Text;
+using Godot;
+
 internal sealed partial class CampusLowTalk
 {
     private const int AnyReactionResponse = -1;
     private const int FemaleSpeechGender = 1;
+
+    internal static AudioStream? EscapeVoice(int personality)
+    {
+        if (VoiceCode(personality) is not { } voice ||
+            Assets.Instance.ReadMember("jg2p00_00_00", "jg2_05_00_000.lst") is not { } data)
+        {
+            return null;
+        }
+
+        var encoding = CodePagesEncodingProvider.Instance.GetEncoding(LowTalkCodePage)!;
+        string text = encoding.GetString(data);
+        using var reader = new StringReader(text);
+        string? file = reader.ReadLine()?.TrimEnd('\0');
+        if (file is null || !file.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        string stem = Path.GetFileNameWithoutExtension(file).ToLowerInvariant();
+        string suffix = "_" + stem;
+
+        return Assets.Instance.Voice(voice, suffix);
+    }
 
     //4419C0/441BB0 select each explicit role independently. Unlike Select,
     //these controllers have three participants and roles Re/Contest.

@@ -3,6 +3,7 @@ using Godot;
 internal sealed partial class CampusAutonomy
 {
     private const int LastPrivateFollowerRoom = 60;
+    private const float FollowerCatchupMovementRate = 10;
 
     internal bool ExecutePlayerOrder(CampusSocialOutcome outcome)
     {
@@ -140,5 +141,91 @@ internal sealed partial class CampusAutonomy
         }
 
         return false;
+    }
+
+    private void AdvanceFollowerMotion(Routine routine)
+    {
+        if (routine.Stage is not (Stage.Door or Stage.Entry or Stage.Approach or Stage.Following) ||
+            !_actors.TryGetLocation(routine.Seat, out var follower))
+        {
+            return;
+        }
+
+        var player = _playerLocation();
+        bool sameRoom = follower.Room == player.Room;
+        float distance = sameRoom ? follower.Pose.Origin.DistanceTo(player.Pose.Origin) : float.PositiveInfinity;
+        if (sameRoom && distance < FollowContactDistance)
+        {
+            // Reverse-door spawns can remain inside NO_jimen until the authored entry finishes.
+            if (routine.Stage == Stage.Entry)
+            {
+                routine.MotionPending = routine.Points.Count > 0;
+            }
+            else
+            {
+                routine.Points.Clear();
+                routine.MotionPending = false;
+                routine.Stage = Stage.Following;
+            }
+            routine.MotionAdvanced = true;
+            float animationRate = _actors.ControllerMotion(routine.Seat).Rate;
+            _actors.SetMotion(
+                routine.Seat,
+                false,
+                partner: _class.PlayerSeat,
+                animationRate: animationRate);
+
+            return;
+        }
+        if (routine.Stage is Stage.Following or Stage.Approach)
+        {
+            routine.Points.Clear();
+            if (!PrepareLeg(routine))
+            {
+                return;
+            }
+        }
+
+        float speed;
+        if (sameRoom && distance is >= FollowContactDistance and <= FollowMaximumMatchingDistance)
+        {
+            var motion = IsManualPlayer(_class.PlayerSeat) && ManualPlayerMotion is { } manualMotion
+                ? manualMotion() : _actors.ControllerMotion(_class.PlayerSeat);
+            routine.Running = motion.Running;
+            routine.AnimationRate = motion.Rate;
+            var leader = _class.Roster[_class.PlayerSeat];
+            speed = motion.Walking ? CampusMotion.MovementSpeed(leader, motion.Running, motion.Rate) : 0;
+            _actors.SetMotion(
+                routine.Seat,
+                motion.Walking,
+                motion.Running,
+                partner: _class.PlayerSeat,
+                animationRate: motion.Rate);
+        }
+        else
+        {
+            routine.Running = sameRoom;
+            routine.AnimationRate = AnimationRate(routine);
+            var member = _class.Roster[routine.Seat];
+            speed = CampusMotion.MovementSpeed(member, routine.Running, FollowerCatchupMovementRate);
+            float animationRate = routine.AnimationRate * MovementScaleFor(routine.Seat);
+            _actors.SetMotion(
+                routine.Seat,
+                true,
+                routine.Running,
+                partner: _class.PlayerSeat,
+                animationRate: animationRate);
+        }
+
+        // 5709C0 copies the leader's physical rate or supplies gait*10;
+        // the NPC animation-speed setting must not multiply either again.
+        float elapsed = (float)(_publicContactFrameMilliseconds / CampusMillisecondsPerSecond);
+        float movementDistance = elapsed * speed;
+        routine.MotionPending = Move(
+            routine,
+            follower.Room,
+            follower.Pose,
+            movementDistance);
+        routine.MotionAdvanced = true;
     }
 }

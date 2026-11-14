@@ -67,7 +67,7 @@ internal static class EncounterProps
             return null;
         }
 
-        var model = XxModel.Read(data);
+        var model = Assets.Instance.ReadModel(data);
         Func<XxFrame, XxSurface, XxMaterial, Texture2D?, Material>? materialFactory = lighting is null ? null :
             (
                 frame,

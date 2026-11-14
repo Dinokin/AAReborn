@@ -265,7 +265,7 @@ internal sealed partial class CampusAutonomy
             int? computedPartnerSeat8 = routine.Plan.TargetSeat;
             int? computedControllerTargetSeat9 = routine.Plan.TargetSeat;
             int? computedMotion11 = _actors.NativeGesture(seat);
-            bool? computedCanBeContacted2 = contactableWander ? true : null;
+            bool? computedCanBeContacted2 = routine.PublicReactionEscape ? false : contactableWander ? true : null;
 
             return new(
                 State: computedState3,
@@ -273,6 +273,7 @@ internal sealed partial class CampusAutonomy
                 PartnerSeat: computedPartnerSeat8,
                 ControllerTargetSeat: computedControllerTargetSeat9,
                 Motion: computedMotion11,
+                Flag16: routine.PublicReactionEscape,
                 CanBeContacted: computedCanBeContacted2);
         }
         // 561160 initializes68 to-1. Its coupled scene-specific writers are not
@@ -341,6 +342,16 @@ internal sealed partial class CampusAutonomy
                 ControllerTargetSeat: partner,
                 CanBeContacted: false);
         }
+    }
+
+    internal void SetManualDismissalContext(int player)
+    {
+        _manualAiActivities.Clear();
+        _manualAiActivities[player] = new(
+            State: (int)CampusAiState.RoomTravel,
+            Action: (int)CampusAction.None,
+            Flag14: true,
+            CanBeContacted: false);
     }
 
     internal void ClearManualAiContext()

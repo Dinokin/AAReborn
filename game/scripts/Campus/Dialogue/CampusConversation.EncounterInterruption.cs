@@ -126,10 +126,18 @@ internal sealed partial class CampusConversation
         global::CharacterPreview receiverPreview = _preview;
         var partnerMember = _details.Roster[_partner];
         global::CharacterCard computedSelected = RosterCard.PreviewMember(partnerMember);
-        receiverPreview.Display(computedSelected, conversationClip: NoInterruptionClip);
+        bool preservePartnerLiquid = _action == (int)CampusAction.ContestEncounter && _partner != _encounterInterruption.ObserverSeat;
+        receiverPreview.Display(
+            computedSelected,
+            conversationClip: NoInterruptionClip,
+            preserveSkinLiquid: preservePartnerLiquid);
         global::RosterMember computedMember9 = _details.Roster[_interruptedPartner!.Value];
         var interruptionMember = RosterCard.PreviewMember(computedMember9);
-        _interruptionPreview!.Display(interruptionMember, conversationClip: NoInterruptionClip);
+        bool preserveOtherLiquid = _action == (int)CampusAction.ContestEncounter && _interruptedPartner != _encounterInterruption.ObserverSeat;
+        _interruptionPreview!.Display(
+            interruptionMember,
+            conversationClip: NoInterruptionClip,
+            preserveSkinLiquid: preserveOtherLiquid);
         float leftModelOffset = -InterruptionModelOffset;
         _preview.PlaceConversationModel(leftModelOffset, InterruptionModelYawDegrees);
         float rightModelYaw = -InterruptionModelYawDegrees;

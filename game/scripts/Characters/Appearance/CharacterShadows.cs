@@ -38,6 +38,20 @@ internal sealed partial class CharacterShadows : Node
     private readonly List<ShaderMaterial> _receivers = [];
     private readonly List<(ShaderMaterial Source, ShaderMaterial Receiver)> _appearanceCopies = [];
 
+    internal void RefreshSettings()
+    {
+        bool enabled = GameSettings.Instance.GetValue("system", "show_shadows").AsBool();
+        if (enabled && _lightCamera is null)
+        {
+            Initialize();
+        }
+
+        foreach (var material in _receivers)
+        {
+            material.SetShaderParameter("use_character_contact_shadow", enabled);
+        }
+    }
+
     internal void RefreshAppearance()
     {
         // Torso receivers need per-mesh shadow uniforms, but their palette still
@@ -87,7 +101,7 @@ internal sealed partial class CharacterShadows : Node
 
     private void Initialize()
     {
-        if (!GodotObject.IsInstanceValid(this) || !IsInsideTree() ||
+        if (_lightCamera is not null || !GodotObject.IsInstanceValid(this) || !IsInsideTree() ||
             GetParent() is not Node3D model || GetViewport().GetCamera3D() is not { } camera)
         {
             return;

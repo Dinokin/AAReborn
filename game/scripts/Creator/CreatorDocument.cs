@@ -561,6 +561,8 @@ internal sealed partial class CreatorDocument
             LoverItem = LoverItem,
             FriendItem = FriendItem,
             SexualItem = SexualItem,
+            EyeTextureFile = EyeTextureFile,
+            EyeHighlightFile = EyeHighlightFile,
             Gender = Gender,
             ImportedCard = ImportedCard,
             Cover = Cover,
@@ -718,6 +720,7 @@ internal sealed partial class CreatorDocument
             WriteText(target, value);
         }
 
+        WriteEyeTextureFiles(payload);
         Wardrobe.CopyTo(payload, WardrobeFile.Offset);
         byte[] cover = Cover.Length > 0 ? Cover : BlankPreview();
         using var stream = new MemoryStream();
@@ -747,6 +750,8 @@ internal sealed partial class CreatorDocument
             NativeCard = stream.ToArray(),
             Wardrobe = Wardrobe.ToArray(),
             Personality = (int)Get("personality"),
+            EyeTextureEdited = EyeTextureFile is not null,
+            EyeHighlightEdited = EyeHighlightFile is not null,
             ImportedCardData = ImportedCard.Length > 0 &&
                 ImportedCard[RosterCard.PreviewLength(ImportedCard) + NativeGenderOffset] == Gender ? ImportedCard : []
         };

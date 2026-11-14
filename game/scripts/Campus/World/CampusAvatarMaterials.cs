@@ -10,6 +10,7 @@ internal sealed class CampusAvatarMaterials
     private const int RightEyeColorOffset = 0x668;
     private const int GlassesColorOffset = 0x676;
     private const int IrisTextureOffset = 0x452;
+    private const int HighlightTextureOffset = 0x453;
     private const int OutfitColorCount = 10;
     private const int OutfitColorsOffset = 8;
     private const int IndoorShoeChannel = 8;
@@ -30,8 +31,10 @@ internal sealed class CampusAvatarMaterials
     private readonly Color _glasses;
     private readonly Color[] _outfit = new Color[OutfitColorCount];
     private readonly string _irisTexture;
+    private readonly string _highlightTexture;
     private readonly int _shoeChannel;
     private readonly CardModelOverrides? _overrides;
+    private readonly CharacterExternalTextures _externalTextures;
     private readonly Dictionary<(string Model, string Material, bool TwoSided, byte Flags, byte Cutoff), Material> _materials = [];
 
     internal CampusAvatarMaterials(
@@ -49,8 +52,11 @@ internal sealed class CampusAvatarMaterials
         _glasses = ReadColor(card, GlassesColorOffset);
         FormattableString irisName = $"{(male ? 's' : 'a')}00_12_00_00_{card[IrisTextureOffset]:D2}.bmp";
         _irisTexture = FormattableString.Invariant(irisName);
+        FormattableString highlightName = $"{(male ? 's' : 'a')}00_13_00_00_{card[HighlightTextureOffset]:D2}.bmp";
+        _highlightTexture = FormattableString.Invariant(highlightName);
         _shoeChannel = outdoorShoes ? OutdoorShoeChannel : IndoorShoeChannel;
         _overrides = overrides;
+        _externalTextures = CharacterExternalTextures.Read(card, overrides);
         for (int index = 0; index < _outfit.Length; index++)
         {
             int colorOffset = OutfitColorsOffset + sizeof(uint) * index;
@@ -70,18 +76,47 @@ internal sealed class CampusAvatarMaterials
         string part = separator >= 0 ? native.Name[(separator + MaterialSeparatorLength)..] : native.Name;
         var palette = SelectPalette(part);
         string textureName = native.Texture;
-        byte[]? raw = _overrides?.FindTexture(textureName) ?? source.Textures.GetValueOrDefault(textureName);
-        if (part is "meL" or "meR" && _overrides?.FindTexture(textureName) is null &&
-            Assets.Instance.ReadMember("jg2e03_00_00", _irisTexture) is { } iris)
+        var meshOverride = _overrides?.FindTexture(textureName);
+        byte[]? raw = meshOverride?.Bytes ?? source.Textures.GetValueOrDefault(textureName);
+        textureName = meshOverride?.Name ?? textureName;
+        string? selectedTexture = part switch
         {
-            textureName = _irisTexture;
-            raw = iris;
+            "meL" or "meR" => _irisTexture,
+            "mehi" or "mehi_00" => _highlightTexture,
+            _ => null,
+        };
+        AssetFile? external = part switch
+        {
+            "meL" => _externalTextures.LeftEye,
+            "meR" => _externalTextures.RightEye,
+            "mehi" or "mehi_00" => _externalTextures.Highlight,
+            _ => null
+        };
+        if (external is not null && meshOverride is null)
+        {
+            textureName = external.Name;
+            raw = external.Bytes;
+        }
+        else if (selectedTexture is not null && meshOverride is null)
+        {
+            var replacement = _overrides?.FindTexture(selectedTexture) ?? _overrides?.FindFile("jg2e03_00_00", selectedTexture);
+            byte[]? selected = replacement?.Bytes ?? Assets.Instance.ReadGlobalTexture(selectedTexture) ?? Assets.Instance.ReadMember("jg2e03_00_00", selectedTexture);
+            if (selected is not null)
+            {
+                textureName = replacement?.Name ?? selectedTexture;
+                raw = selected;
+            }
         }
 
         using var image = raw is null || palette?.Flat == true ? null : Decode(textureName, raw);
         if (image is not null && palette is { } colors)
         {
             Modulate(image, colors);
+            if (part is "meL" or "meR")
+            {
+                // Native iris alpha carries palette coverage, not surface transparency.
+                image.Convert(Image.Format.Rgb8);
+            }
         }
 
         image?.FixAlphaEdges();
@@ -147,14 +182,15 @@ internal sealed class CampusAvatarMaterials
     private static Image? Decode(string name, byte[] bytes)
     {
         var image = new Image();
-        if (name.EndsWith(".bmp", StringComparison.OrdinalIgnoreCase) && bytes.Length >= BitmapMinimumHeaderLength &&
+        string extension = CharacterTextureFormat.Extension(name, bytes);
+        if (extension == ".bmp" && bytes.Length >= BitmapMinimumHeaderLength &&
             bytes[0] == 0 && bytes[1] == 0)
         {
             bytes = (byte[])bytes.Clone();
             bytes[0] = (byte)'B';
             bytes[1] = (byte)'M';
         }
-        var status = Path.GetExtension(name).ToLowerInvariant() switch
+        var status = extension switch
         {
             ".bmp" => CharacterBitmap.Load(image, bytes),
             ".tga" => image.LoadTgaFromBuffer(bytes),

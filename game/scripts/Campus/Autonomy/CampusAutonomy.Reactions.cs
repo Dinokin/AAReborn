@@ -99,8 +99,9 @@ internal sealed partial class CampusAutonomy
     private bool TryPlanPublicReaction(int seat, double delta, HashSet<int> busy)
     {
         _publicReactionPromptOpened = false;
-        //517B60 rejects85's retained departure flag14 before5908F0.
-        if (ReadAiActivity(seat).Flag14)
+        //517B60 excludes retained departure14 and active reaction16.
+        var activity = ReadAiActivity(seat);
+        if (activity.Flag14 || activity.Flag16)
         {
             return false;
         }
@@ -112,7 +113,9 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        if (_routines.TryGetValue(seat, out var previous) &&
+        _routines.TryGetValue(seat, out var previous);
+        bool preparing = previous is { Plan.Action: NativePreparePeriodAction105, Plan.TargetSeat: null, Stage: Stage.Door or Stage.Entry or Stage.Local };
+        if (previous is not null && !preparing &&
             !OrdinaryLinkCanReact(previous) && (previous.Plan.Action != (int)CampusAction.None || previous.Plan.TargetSeat.HasValue ||
              previous.Stage is not (Stage.Door or Stage.Entry or Stage.Local or Stage.Acting)))
         {
@@ -126,17 +129,25 @@ internal sealed partial class CampusAutonomy
 
         int intrusionCategory = (int)NpcReactionCategory.Intrusion;
         int wrongRoomCategory = (int)NpcReactionCategory.WrongRoom;
+        int observerClothingState = (int)_actors.SchoolDay.ClothingState(seat);
         double milliseconds = delta * ReactionMillisecondsPerSecond;
         NpcReactionChoice? choice = _publicReactions.Plan(
             seat,
             intrusionCategory,
             milliseconds,
             view.Intruders,
-            target => _social.IntrusionReactionWeights(
-                intrusionCategory,
-                seat,
-                target,
-                view.Others),
+            target =>
+            {
+                int targetClothingState = (int)_actors.SchoolDay.ClothingState(target);
+
+                return _social.IntrusionReactionWeights(
+                    intrusionCategory,
+                    seat,
+                    target,
+                    view.Others,
+                    observerClothingState,
+                    targetClothingState);
+            },
             (token, target) => PublicReactionOperationEnabled(seat, token, target),
             Draw);
         choice ??= _publicReactions.Plan(
@@ -144,11 +155,18 @@ internal sealed partial class CampusAutonomy
             wrongRoomCategory,
             milliseconds,
             view.Occupants,
-            target => _social.IntrusionReactionWeights(
-                wrongRoomCategory,
-                seat,
-                target,
-                view.Others),
+            target =>
+            {
+                int targetClothingState = (int)_actors.SchoolDay.ClothingState(target);
+
+                return _social.IntrusionReactionWeights(
+                    wrongRoomCategory,
+                    seat,
+                    target,
+                    view.Others,
+                    observerClothingState,
+                    targetClothingState);
+            },
             (token, target) => PublicReactionOperationEnabled(seat, token, target),
             Draw);
         choice ??= PlanFightReaction(seat, delta);
@@ -183,7 +201,8 @@ internal sealed partial class CampusAutonomy
             selected.Category,
             selected.Token,
             seat,
-            selected.TargetSeat);
+            selected.TargetSeat,
+            observerClothingState);
         if (selected.Token is (int)NpcReactionToken.None or (int)NpcReactionToken.Remember)
         {
             return true;
@@ -264,11 +283,18 @@ internal sealed partial class CampusAutonomy
         }
 
         var plan = new NpcPlan((int)CampusAction.None, null, destination);
-        int computedSeat = seat;
-        global::NpcPlan computedPlan = plan;
-        bool computedRunning = ShouldRun(seat, room, plan);
-        var routine = new Routine(computedSeat, computedPlan, computedRunning);
-        if (!PrepareLeg(routine))
+        var routine = new Routine(seat, plan, running: true)
+        {
+            PublicReactionEscape = true
+        };
+        bool entering = false;
+        if (_routines.TryGetValue(seat, out var previous) && previous.Stage == Stage.Entry)
+        {
+            // Doorway anchors can lie outside ordinary walkable floor; finish their authored entry leg before rerouting.
+            var entry = previous.Points.ToArray();
+            entering = QueueLeg(routine, Stage.Entry, entry);
+        }
+        if (!entering && !PrepareLeg(routine))
         {
             //573E20 leaves the accepted escape pending when no route is ready.
             routine.Stage = Stage.PendingRoute;
@@ -276,6 +302,13 @@ internal sealed partial class CampusAutonomy
         }
         _routines[seat] = routine;
         busy.Add(seat);
+        int personality = _class.Roster[seat].Personality;
+        // 592D80 requests background voice row0 through 4E1610 when escape starts.
+        if (choice.Category != (int)NpcReactionCategory.EncounterContinuation &&
+            room == _playerLocation().Room && CampusLowTalk.EscapeVoice(personality) is { } voice)
+        {
+            EscapeVoiceStarted?.Invoke(seat, room, voice);
+        }
 
         return true;
     }

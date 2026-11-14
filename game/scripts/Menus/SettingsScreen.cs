@@ -165,7 +165,6 @@ public partial class SettingsScreen : Control
 
     private static readonly string[] PageNames =
         ["System", "Sound", "Shortcuts", "AdditionalOne", "AdditionalTwo", "AdditionalThree", "SoundExpansion"];
-    private static readonly string[] GroupKeys = ["", "system", "sound", "additional"];
     private static readonly SettingsGroup[] PageGroups =
     [
         SettingsGroup.System,
@@ -299,6 +298,11 @@ public partial class SettingsScreen : Control
     public override void _ExitTree()
     {
         _settings.ValueChanged -= RefreshBinding;
+    }
+
+    internal void ShowShortcuts()
+    {
+        ShowPage(SettingsPage.Shortcuts);
     }
 
     public override void _UnhandledInput(InputEvent @event)
@@ -767,7 +771,7 @@ public partial class SettingsScreen : Control
         title.Pressed += () => FooterActionRequested?.Invoke(MenuAction.Title, title);
         load.Pressed += () => FooterActionRequested?.Invoke(MenuAction.Load, load);
         _reset = AddFooterButton("Reset", SettingsResetX, "sp_07_01_04.tga");
-        _reset.Pressed += ResetTab;
+        _reset.Pressed += ResetSettings;
         var back = AddFooterButton("Back", SettingsBackX, "sp_07_01_08.tga");
         back.Pressed += () => CloseSettings();
     }
@@ -939,6 +943,11 @@ public partial class SettingsScreen : Control
 
         void Refresh()
         {
+            if (field.HasFocus())
+            {
+                return;
+            }
+
             Variant value = _settings.GetValue("additional", key);
             field.Text = decimalValue
                 ? value.AsDouble().ToString("F1", CultureInfo.InvariantCulture)
@@ -950,9 +959,10 @@ public partial class SettingsScreen : Control
             key,
             Refresh);
         field.FocusEntered += field.Clear;
-        field.FocusExited += () =>
+
+        void ApplyNumber(string value)
         {
-            string text = field.Text.StripEdges();
+            string text = value.StripEdges();
             if (decimalValue && double.TryParse(
                 text,
                 NumberStyles.Float,
@@ -969,9 +979,10 @@ public partial class SettingsScreen : Control
             {
                 _settings.SetValue("additional", key, integer);
             }
+        }
 
-            Refresh();
-        };
+        field.TextChanged += ApplyNumber;
+        field.FocusExited += Refresh;
         field.TextSubmitted += _ => field.ReleaseFocus();
     }
 
@@ -1057,11 +1068,10 @@ public partial class SettingsScreen : Control
         _reset.Visible = index != SettingsPage.Shortcuts;
     }
 
-    private void ResetTab()
+    private void ResetSettings()
     {
-        global::GameSettings receiverSettings = _settings;
-        string computedGroup = GroupKeys[(int)PageGroups[(int)_pageIndex]];
-        receiverSettings.ResetGroup(computedGroup);
+        GetViewport().GuiGetFocusOwner()?.ReleaseFocus();
+        _settings.ResetAll();
         PlayCue();
     }
 

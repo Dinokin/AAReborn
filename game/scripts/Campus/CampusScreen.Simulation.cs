@@ -39,7 +39,7 @@ public partial class CampusScreen
                 yield return seat;
             }
         }
-        if (_playerActivity)
+        if (_playerActivity || _dismissalDestination is not null)
         {
             yield return _details.PlayerSeat;
         }
@@ -52,7 +52,7 @@ public partial class CampusScreen
             return;
         }
 
-        if (_fight is { } fight)
+        if ((_fight ?? _fightResult) is { } fight)
         {
             int firstMotion = (int)CampusGesture.FightStance0 + FightGestureStyleStride * ClassSaves.Instance.Social.FightStyle(fight.InitiatorSeat);
             int secondMotion = (int)CampusGesture.FightStance0 + FightGestureStyleStride * ClassSaves.Instance.Social.FightStyle(fight.RecipientSeat);
@@ -87,6 +87,10 @@ public partial class CampusScreen
                 conversation.SimulationAction,
                 conversation.SimulationOther);
         }
+        else if (_dismissalDestination is not null)
+        {
+            _autonomy.SetManualDismissalContext(_details.PlayerSeat);
+        }
         else
         {
             _autonomy.ClearManualAiContext();
@@ -108,6 +112,7 @@ public partial class CampusScreen
 
     public override void _ExitTree()
     {
+        GameSettings.Instance.ValueChanged -= ApplyEncounterBackgroundSettings;
         _autonomy?.DetachAiActivitySource();
         if (_ambienceSocial is { } social && ReferenceEquals(social.AmbienceCategorySource?.Target, this))
         {

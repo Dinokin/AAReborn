@@ -19,11 +19,16 @@ internal sealed class CardModelOverrides
     private const int MinimumTagStart = 16;
     private const int TagPrefixBytes = 8;
     private const int SupportedVersion = 3;
-    private const int ModelBlobType = 2;
     private const int RedirectTextCount = 4;
     private const int OutlineWordCount = 4;
     private const int MaximumRows = 65536;
     private const float OutlineRateScale = 0.5f;
+    private enum BlobKind
+    {
+        Eye = 0,
+        Highlight = 1,
+        Override = 2
+    }
 
     private readonly record struct Blob(int Offset, int Length);
     private readonly record struct Rule(string Archive, string Member, string Replacement);
@@ -39,6 +44,9 @@ internal sealed class CardModelOverrides
     private readonly Dictionary<string, Blob> _blobs = new(StringComparer.OrdinalIgnoreCase);
     private byte[] _decoded = [];
     private string _hairHighlight = "";
+    private string _leftEye = "";
+    private string _rightEye = "";
+    private string _eyeHighlight = "";
 
     public static CardModelOverrides? Read(byte[] card, int previewLength)
     {
@@ -82,7 +90,7 @@ internal sealed class CardModelOverrides
             using var reader = new BinaryReader(stream);
             int decodedSize = result.ReadTags(reader);
             if (blobStart >= previewLength && blobStart < footer && decodedSize > 0 &&
-                (result._rules.Count != 0 || result._textures.Count != 0 || result._hairHighlight.Length != 0))
+                result._blobs.Count != 0)
             {
                 int blobOffset = (int)blobStart;
                 int blobLength = footer - (int)blobStart;
@@ -101,6 +109,11 @@ internal sealed class CardModelOverrides
 
     public byte[]? Find(string archive, string member)
     {
+        return FindFile(archive, member)?.Bytes;
+    }
+
+    internal AssetFile? FindFile(string archive, string member)
+    {
         foreach (var rule in _rules)
         {
             if (!rule.Member.Equals(member, StringComparison.OrdinalIgnoreCase))
@@ -117,29 +130,76 @@ internal sealed class CardModelOverrides
                 }
             }
 
-            if (ReadBlob(rule.Replacement) is { } replacement)
+            if (ReadOverride(rule.Replacement) is { } replacement)
             {
-                return replacement;
+                return new AssetFile(rule.Replacement, replacement);
             }
         }
 
         return null;
     }
 
-    public byte[]? FindTexture(string name)
+    public AssetFile? FindTexture(string name)
     {
-        return _textures.TryGetValue(name, out var target) ? ReadBlob(target) : null;
+        if (!_textures.TryGetValue(name, out var target) || ReadOverride(target) is not { } bytes)
+        {
+            return null;
+        }
+
+        return new AssetFile(target, bytes);
     }
 
-    public byte[]? FindHairHighlight()
+    public AssetFile? FindHairHighlight()
     {
         if (_hairHighlight.Length == 0)
         {
             return null;
         }
         string name = "hair_highlights\\" + _hairHighlight;
+        byte[]? bytes = ReadOverride(name);
 
-        return ReadBlob(name);
+        return bytes is null ? null : new AssetFile(_hairHighlight, bytes);
+    }
+
+    internal string EyeTextureName(ExternalTextureKind kind)
+    {
+        return kind switch
+        {
+            ExternalTextureKind.LeftEye => _leftEye,
+            ExternalTextureKind.RightEye => _rightEye,
+            ExternalTextureKind.Highlight => _eyeHighlight,
+            _ => throw new ArgumentOutOfRangeException(nameof(kind))
+        };
+    }
+
+    internal AssetFile? FindEyeTexture(ExternalTextureKind kind)
+    {
+        string name = EyeTextureName(kind);
+        if (name.Length == 0)
+        {
+            return null;
+        }
+
+        string folder = kind == ExternalTextureKind.Highlight ? "hilight" : "eye";
+        string path = $"texture/{folder}/{name}";
+        BlobKind blobKind = kind == ExternalTextureKind.Highlight ? BlobKind.Highlight : BlobKind.Eye;
+        byte[]? bytes = ReadBlob(name, blobKind) ?? Assets.Instance?.ReadDataFile(path);
+
+        return bytes is null ? null : new AssetFile(name, bytes);
+    }
+
+    internal void UseNativeEyeTextures(bool texture, bool highlight)
+    {
+        if (texture)
+        {
+            _leftEye = "";
+            _rightEye = "";
+        }
+
+        if (highlight)
+        {
+            _eyeHighlight = "";
+        }
     }
 
     public XxOutline? Outline(
@@ -173,10 +233,20 @@ internal sealed class CardModelOverrides
         }
     }
 
-    private byte[]? ReadBlob(string name)
+    private byte[]? ReadBlob(string name, BlobKind kind = BlobKind.Override)
     {
-        return _blobs.TryGetValue(name, out var blob) && blob.Offset + blob.Length <= _decoded.Length
+        string normalizedName = name.Replace('\\', '/');
+        string normalized = $"{kind}/{normalizedName}";
+
+        return _blobs.TryGetValue(normalized, out var blob) && blob.Offset + blob.Length <= _decoded.Length
             ? _decoded.AsSpan(blob.Offset, blob.Length).ToArray() : null;
+    }
+
+    private byte[]? ReadOverride(string name)
+    {
+        string path = $"override/{name}";
+
+        return ReadBlob(name) ?? Assets.Instance?.ReadDataFile(path);
     }
 
     private int ReadTags(BinaryReader reader)
@@ -218,8 +288,26 @@ internal sealed class CardModelOverrides
                     ReadHairHighlight(reader, defaultStyle);
                     break;
                 case "EtLN":
+                    string leftEye = ReadText(reader);
+                    if (defaultStyle)
+                    {
+                        _leftEye = leftEye;
+                    }
+                    break;
                 case "EtRN":
+                    string rightEye = ReadText(reader);
+                    if (defaultStyle)
+                    {
+                        _rightEye = rightEye;
+                    }
+                    break;
                 case "EhXN":
+                    string eyeHighlight = ReadText(reader);
+                    if (defaultStyle)
+                    {
+                        _eyeHighlight = eyeHighlight;
+                    }
+                    break;
                 case "TnRd":
                     ReadText(reader);
                     break;
@@ -292,14 +380,18 @@ internal sealed class CardModelOverrides
                 throw new InvalidDataException("Invalid card blob extent.");
             }
 
-            if (type == ModelBlobType)
+            BlobKind kind = (BlobKind)type;
+            bool supported = kind switch
             {
-                global::System.Collections.Generic.Dictionary<string, global::CardModelOverrides.Blob> receiverBlobs = _blobs;
-                string computedKey = name;
-                int computedOffset15 = decodedSize;
-                int computedLength10 = (int)length;
-                global::CardModelOverrides.Blob computedValue = new(computedOffset15, computedLength10);
-                receiverBlobs.TryAdd(computedKey, computedValue);
+                BlobKind.Eye or BlobKind.Highlight or BlobKind.Override => true,
+                _ => false
+            };
+            if (supported)
+            {
+                string normalizedName = name.Replace('\\', '/');
+                string normalized = $"{kind}/{normalizedName}";
+                var blob = new Blob(decodedSize, (int)length);
+                _blobs.TryAdd(normalized, blob);
             }
 
             decodedSize += (int)length;
@@ -316,7 +408,7 @@ internal sealed class CardModelOverrides
             string member = ReadText(reader);
             string replacement = ReadText(reader);
             var rule = new Rule(archive, member, replacement);
-            if (defaultStyle && Path.GetExtension(rule.Member).ToLowerInvariant() is ".xx" or ".xa" or ".bps" or ".bmp" or ".tga" or ".png" or ".dds")
+            if (defaultStyle)
             {
                 _rules.Add(rule);
             }

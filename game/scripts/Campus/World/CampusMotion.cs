@@ -167,6 +167,7 @@ internal static class CampusMotion
     private const int WalkBase = 1;
     private const int RunBase = 6;
     private const float StandingPeriod = 3.6f;
+    private const float StaticPosePeriod = 0.001f;
     private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
 
     private readonly record struct Clip(
@@ -189,6 +190,14 @@ internal static class CampusMotion
             get
             {
                 return Duration > 0 && End > Start;
+            }
+        }
+
+        internal bool IsStatic
+        {
+            get
+            {
+                return Duration == 0 && Start > 0;
             }
         }
     }
@@ -309,7 +318,7 @@ internal static class CampusMotion
             byte[] computedBytes3 = bytes;
             int computedIndex3 = (int)gesture;
             var clip = ReadClip(computedBytes3, computedIndex3);
-            if (clip.HasMotion)
+            if (clip.HasMotion || clip.IsStatic)
             {
                 string name = GestureName(gesture);
                 var animation = MakeAnimation(clip);
@@ -373,7 +382,7 @@ internal static class CampusMotion
                 string computedBone = bone;
                 global::CampusMotion.Key[] computedKeys = keys;
                 global::CampusMotion.Clip computedClip = clip;
-                bool computedBreathing = clip.IsStanding && (bone is "LPA_N_spin" or "LPS_N_spin");
+                bool computedBreathing = clip.Slot == standing.Slot && clip.IsStanding && (bone is "LPA_N_spin" or "LPS_N_spin");
                 AddTrack(
                     computedAnimation,
                     computedBone,
@@ -400,7 +409,7 @@ internal static class CampusMotion
     {
         var animation = new Animation
         {
-            Length = standing ? StandingPeriod : clip.Duration,
+            Length = standing ? StandingPeriod : clip.IsStatic ? StaticPosePeriod : clip.Duration,
             LoopMode = standing || clip.Loop ? Animation.LoopModeEnum.Linear : Animation.LoopModeEnum.None,
         };
         animation.SetMeta("native_clip", clip.Slot);
@@ -605,7 +614,7 @@ internal static class CampusMotion
         animation.TrackSetPath(scale, path);
         IEnumerable<float> fractions = breathing ? Enumerable.Range(0, BreathingSampleCount).Select(
             index => index / BreathingSampleIntervals)
-            : clip.IsStanding ? [0f]
+            : clip.IsStatic || clip.IsStanding ? [0f]
             : keys.Where(
                 key => key.Index > clip.Start && key.Index < clip.End)
                 .Select(

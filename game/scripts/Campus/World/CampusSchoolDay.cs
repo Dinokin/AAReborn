@@ -3,12 +3,17 @@ internal sealed class CampusSchoolDay(ClassData details)
 {
     private const int ExamIntervalDays = 14;
     private const int FinalCycleDay = 42;
+    private const int UnderwearOffset = 0x49;
+    private const int MalePrivateShower = 45;
+    private const int FemalePrivateShower = 46;
 
     private sealed class Student
     {
         internal int Outfit;
         internal bool Ready;
         internal bool Bag;
+        internal int Room = -1;
+        internal ClothingPreviewState Clothing = ClothingPreviewState.Dressed;
     }
 
     private readonly Dictionary<int, Student> _students = details.Roster.Keys.ToDictionary(
@@ -30,6 +35,11 @@ internal sealed class CampusSchoolDay(ClassData details)
         return _students.GetValueOrDefault(seat)?.Ready ?? true;
     }
 
+    internal ClothingPreviewState ClothingState(int seat)
+    {
+        return _students[seat].Clothing;
+    }
+
     internal bool CarryingBag(int seat)
     {
         return _students.GetValueOrDefault(seat)?.Bag == true;
@@ -44,6 +54,8 @@ internal sealed class CampusSchoolDay(ClassData details)
     {
         var student = _students[seat];
         student.Outfit = outfit;
+        student.Room = -1;
+        student.Clothing = ClothingPreviewState.Dressed;
         student.Bag = details.Weekday != DayOfWeek.Sunday && seat != ClassSaves.TeacherSeat &&
             outfit == (int)WardrobeSlot.Uniform;
         student.Ready = ExpectedOutfit(seat) is not { } expected || expected == outfit;
@@ -96,6 +108,13 @@ internal sealed class CampusSchoolDay(ClassData details)
 
     internal void EnterRoom(int seat, int room)
     {
+        var student = _students[seat];
+        if (student.Room != room)
+        {
+            student.Room = room;
+            student.Clothing = RoomClothing(seat, room);
+        }
+
         // 55C0B0/55C5C0 permanently put the morning bag away on classroom entry.
         if (Period == CampusPeriod.BeforeClass && room == (int)CampusRoom.Classroom && details.Weekday != DayOfWeek.Sunday)
         {
@@ -113,6 +132,7 @@ internal sealed class CampusSchoolDay(ClassData details)
 
         var student = _students[seat];
         student.Outfit = outfit;
+        student.Clothing = RoomClothing(seat, room);
         student.Ready = true;
         // 56E980 action105, shared with the manual wardrobe handler 4D95E0.
         student.Bag = outfit == (int)WardrobeSlot.Uniform && Period == CampusPeriod.Evening &&
@@ -130,6 +150,7 @@ internal sealed class CampusSchoolDay(ClassData details)
 
         //4D95E0 selects a wardrobe record without changing the readiness latch.
         student.Outfit = outfit;
+        student.Clothing = ClothingPreviewState.Dressed;
         if (outfit != (int)WardrobeSlot.Uniform)
         {
             student.Bag = false;
@@ -160,6 +181,26 @@ internal sealed class CampusSchoolDay(ClassData details)
                 CampusPeriod.ClubActivity or CampusPeriod.Home or CampusPeriod.Exam => null,
             _ => null,
         };
+    }
+
+    private ClothingPreviewState RoomClothing(int seat, int room)
+    {
+        var member = details.Roster[seat];
+        switch ((CampusRoom)room)
+        {
+            case CampusRoom.FemaleLockerRoom when member.Gender == 1:
+                var wardrobe = WardrobeFile.Read(member);
+                int offset = _students[seat].Outfit * WardrobeFile.RecordSize + UnderwearOffset;
+
+                return wardrobe[offset] != 0 ? ClothingPreviewState.Underwear : ClothingPreviewState.Naked;
+            case CampusRoom.MaleShower when member.Gender == 0:
+            case CampusRoom.FemaleShower when member.Gender == 1:
+            case (CampusRoom)MalePrivateShower when member.Gender == 0:
+            case (CampusRoom)FemalePrivateShower when member.Gender == 1:
+                return ClothingPreviewState.Naked;
+            default:
+                return ClothingPreviewState.Dressed;
+        }
     }
 
     private int LunchOutfit()

@@ -1,4 +1,5 @@
 using System.Text;
+using Godot;
 
 internal static class CharacterBodyVisibility
 {
@@ -13,6 +14,58 @@ internal static class CharacterBodyVisibility
     private const int OverlayMaterialCount = 2;
     private const int FemaleOverlayCount = 5;
     private const int BodyEffectCount = 6;
+    private const int BloodOverlayColumn = 4;
+    private const string BloodOverlayMetadata = "native_blood_overlay";
+
+    internal static HashSet<string> BloodFrames(XxFrame root)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        if (Assets.Instance.ReadMember("jg2e00_00_00", "jg2p_00_01_00_00.lst") is not { } bytes)
+        {
+            return names;
+        }
+
+        foreach (string line in Encoding.ASCII.GetString(bytes).Split('\n'))
+        {
+            var columns = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (columns.Length <= BloodOverlayColumn || !int.TryParse(columns[0], out int row) || row != (int)PreviewFrameRow.FemaleOverlay)
+            {
+                continue;
+            }
+
+            string name = columns[BloodOverlayColumn];
+            if (CharacterModel.Frames(root).FirstOrDefault(
+                frame => frame.Name == name) is { } branch)
+            {
+                foreach (var frame in CharacterModel.Frames(branch))
+                {
+                    names.Add(frame.Name);
+                }
+            }
+        }
+
+        return names;
+    }
+
+    internal static void InitializeBlood(IEnumerable<MeshInstance3D> meshes)
+    {
+        foreach (var mesh in meshes)
+        {
+            mesh.SetMeta(BloodOverlayMetadata, true);
+            mesh.Hide();
+        }
+    }
+
+    internal static void SetBloodVisible(Node3D model, bool visible)
+    {
+        foreach (var mesh in model.GetChildren().OfType<MeshInstance3D>())
+        {
+            if (mesh.GetMeta(BloodOverlayMetadata, false).AsBool())
+            {
+                mesh.Visible = visible;
+            }
+        }
+    }
 
     internal static HashSet<string> TransparentPreviewMaterials(bool male)
     {

@@ -45,6 +45,22 @@ public partial class Title
         _music.Play();
     }
 
+    private void RefreshMusicSources()
+    {
+        if (_musicTransition.CurrentTrack >= 0 && _music.Stream is not null)
+        {
+            string name = $"Bgm{_musicTransition.CurrentTrack:00}.ogg";
+            var track = Assets.Instance.Music(name);
+            PlayMusicTrack(track);
+        }
+
+        if (_musicTransition.QueuedTrack >= 0)
+        {
+            string name = $"Bgm{_musicTransition.QueuedTrack:00}.ogg";
+            _queuedMusic = Assets.Instance.Music(name);
+        }
+    }
+
     private CampusMusicPlayback MusicPlayback()
     {
         return new(

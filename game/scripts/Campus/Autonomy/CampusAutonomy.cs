@@ -34,7 +34,6 @@ internal sealed partial class CampusAutonomy
     private const int NativeSpecialAttackAction81 = 81;
     private const int NativeSpecialAttackAction82 = 82;
     private const float MinimumLocalRouteDistance = 25;
-    private const float FollowCatchupSpeedScale = 2;
     private const float MovementFacingTolerance = .001f;
     private const int NearbyInviteRouteRooms = 2;
     private const int WanderRunRollChoices = 100;
@@ -157,6 +156,7 @@ internal sealed partial class CampusAutonomy
         internal int PublicPursuitLimitMilliseconds;
         internal double PublicPursuitElapsedMilliseconds;
         internal bool ObservingFight;
+        internal bool PublicReactionEscape;
         internal Gathering? Gathering;
         internal readonly Queue<CampusSpeechLine> Speech = [];
         internal int VoiceVariant;
@@ -220,6 +220,7 @@ internal sealed partial class CampusAutonomy
     }
 
     internal event Action<int, int, AudioStream>? SpeechStarted;
+    internal event Action<int, int, AudioStream>? EscapeVoiceStarted;
     internal event Action<int>? SpeechStopped;
     internal event Action<int, int, IReadOnlyList<int>, bool, int?>? PlayerActivityFinished;
     internal event Action<int, int, int>? PlayerEffortRequested;
@@ -484,7 +485,7 @@ internal sealed partial class CampusAutonomy
             }
             // An unoccupied wanderer can notice a pair without first finishing
             // its walk (553220 excludes paired state 7, not locomotion).
-            bool wandering = _routines.TryGetValue(seat, out var current) && !current.AutomaticPartingDeparture && current.Plan.Action == (int)CampusAction.None &&
+            bool wandering = _routines.TryGetValue(seat, out var current) && !current.AutomaticPartingDeparture && !current.PublicReactionEscape && current.Plan.Action == (int)CampusAction.None &&
                 !current.Plan.TargetSeat.HasValue &&
                 current.Stage is Stage.Door or Stage.Entry or Stage.Local or Stage.Acting;
             bool unpairedLink = _routines.TryGetValue(seat, out var observationLink) && OrdinaryLinkCanReact(observationLink);
@@ -1535,6 +1536,10 @@ internal sealed partial class CampusAutonomy
             var spawn = crossing.Spawn;
             var inward = crossing.Inward;
             _actors.Move(routine.Seat, routine.NextRoom, spawn);
+            if (routine.NextRoom == routine.Plan.Room)
+            {
+                routine.PublicReactionEscape = false;
+            }
             // 574B80 requests local1 immediately at the final room.
             // Include the authored doorway entry in that same local
             // route rather than delaying its timer behind another state.
@@ -1589,11 +1594,6 @@ internal sealed partial class CampusAutonomy
         if (routine.FollowingPlayer)
         {
             routine.Stage = Stage.Following;
-            _actors.SetMotion(
-                routine.Seat,
-                false,
-                action: routine.Plan.Action,
-                partner: _class.PlayerSeat);
 
             return true;
         }
@@ -1612,6 +1612,12 @@ internal sealed partial class CampusAutonomy
 
     private void AdvanceMotion(Routine routine, float delta)
     {
+        if (routine.FollowingPlayer)
+        {
+            AdvanceFollowerMotion(routine);
+
+            return;
+        }
         if (AdvanceOrdinaryLinkMotion(routine, delta))
         {
             return;
@@ -1635,15 +1641,6 @@ internal sealed partial class CampusAutonomy
         }
         var member = _class.Roster[routine.Seat];
         float speed = CampusMotion.MovementSpeed(member, routine.Running, routine.AnimationRate);
-        if (routine.FollowingPlayer)
-        {
-            var player = _playerLocation();
-            if (player.Room == location.Room && FlatDistance(location.Pose.Origin, player.Pose.Origin) > FollowMaximumMatchingDistance)
-            {
-                var catchupMember = _class.Roster[routine.Seat];
-                speed = FollowCatchupSpeedScale * CampusMotion.MovementSpeed(catchupMember, false, routine.AnimationRate);
-            }
-        }
         float movementDistance = delta * speed;
         routine.MotionPending = Move(
             routine,
@@ -2173,7 +2170,7 @@ internal sealed partial class CampusAutonomy
             return (bonus + 1) * teacher * trait;
         }
 
-        if (routine.ObservingFight || _encounterReactionActors.Contains(routine.Seat))
+        if (routine.ObservingFight || routine.PublicReactionEscape || _encounterReactionActors.Contains(routine.Seat))
         {
             return (bonus + ObservationAnimationRate) * teacher * trait;
         }

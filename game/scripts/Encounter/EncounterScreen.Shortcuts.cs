@@ -1,0 +1,161 @@
+using Godot;
+
+public partial class EncounterScreen
+{
+    private TextureRect? _cameraMarker;
+    private bool _cameraMarkerActive;
+    private const ulong MaximumFocusClickMilliseconds = 200;
+    private const float MaximumFocusClickMovement = 5;
+    private bool _focusPointerDown;
+    private ulong _focusClickStarted;
+    private Vector2 _focusClickPosition;
+
+    private bool HandleFocusClick(InputEventMouseButton click)
+    {
+        if (click.Pressed)
+        {
+            _focusPointerDown = GameSettings.Instance.GetValue("system", "click_to_move_focus").AsBool() && GetViewport().GuiGetHoveredControl() == this;
+            _focusClickStarted = Time.GetTicksMsec();
+            _focusClickPosition = click.Position;
+
+            return false;
+        }
+
+        bool selecting = _focusPointerDown;
+        _focusPointerDown = false;
+        if (!selecting || !GameSettings.Instance.GetValue("system", "click_to_move_focus").AsBool() ||
+            Time.GetTicksMsec() - _focusClickStarted > MaximumFocusClickMilliseconds ||
+            click.Position.DistanceTo(_focusClickPosition) > MaximumFocusClickMovement)
+        {
+            return false;
+        }
+
+        Vector3? target = null;
+        float nearest = float.PositiveInfinity;
+        float halfFov = Mathf.DegToRad(_camera.Fov) * 0.5f;
+        var renderSize = _camera.GetViewport().GetVisibleRect().Size;
+        var logicalScale = (Vector2)FrameSize / renderSize;
+        foreach (bool initiator in new[] { true, false })
+        {
+            foreach (var point in Enum.GetValues<CameraFocusPoint>())
+            {
+                if (_motion.ParticipantFocusPoint(point, initiator) is not { } position || _camera.IsPositionBehind(position))
+                {
+                    continue;
+                }
+
+                var projected = _camera.UnprojectPosition(position) * logicalScale;
+                float distance = click.Position.DistanceTo(projected);
+                float depth = -_camera.ToLocal(position).Z;
+                if (depth < _camera.Near)
+                {
+                    continue;
+                }
+
+                float radius = FrameSize.Y / (Mathf.Tan(halfFov) * depth) * 0.5f;
+                if (distance <= radius && distance < nearest)
+                {
+                    nearest = distance;
+                    target = position;
+                }
+            }
+        }
+        if (target is not { } selected)
+        {
+            return false;
+        }
+
+        _cameraMarkerActive = false;
+        var pose = _cameraPose with
+        {
+            Target = selected
+        };
+        ApplyCamera(pose);
+
+        return true;
+    }
+
+    private bool HandleCameraShortcut(InputEventKey key)
+    {
+        if (key.CtrlPressed || key.AltPressed || key.MetaPressed)
+        {
+            return false;
+        }
+
+        Key code = GameCameraShortcuts.Code(key);
+        if (!key.Echo && GameSettings.Instance.ToggleDisplayShortcut(code))
+        {
+            return true;
+        }
+
+        CameraFocusPoint? focus = code switch
+        {
+            Key.Q => CameraFocusPoint.Head,
+            Key.W => CameraFocusPoint.Chest,
+            Key.E => CameraFocusPoint.Pelvis,
+            _ => null,
+        };
+        GameCameraPose pose;
+        if (focus is { } point)
+        {
+            if (key.Echo || key.ShiftPressed)
+            {
+                return false;
+            }
+
+            bool initiatorFirst = (_request.InitiatorSeat == _playerSeat) == ((Session.RouteFlags & CampusEncounterSession.ReversedOriginalOrderFlag) == 0);
+            if (_motion.FocusPoint(point, initiatorFirst) is not { } target)
+            {
+                return false;
+            }
+
+            pose = _cameraPose with
+            {
+                Target = target
+            };
+        }
+        else
+        {
+            CameraShortcut command = GameCameraShortcuts.Command(code);
+            if (command == CameraShortcut.None)
+            {
+                return false;
+            }
+
+            pose = GameCameraShortcuts.Apply(_cameraPose, _resetCamera, command);
+        }
+
+        _cameraMarkerActive = true;
+        ApplyCamera(pose);
+
+        return true;
+    }
+
+    private void AddCameraMarker()
+    {
+        _cameraMarker = new TextureRect
+        {
+            Name = "CameraFocus",
+            Texture = CharacterPreview.LoadCameraCenter(),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            MouseFilter = MouseFilterEnum.Ignore,
+            Visible = false,
+        };
+        AddChild(_cameraMarker);
+        RefreshCameraMarker();
+    }
+
+    private void RefreshCameraMarker()
+    {
+        if (_cameraMarker is not { } marker)
+        {
+            return;
+        }
+
+        float halfFov = Mathf.DegToRad(_cameraPose.Fov) * 0.5f;
+        float diameter = FrameSize.Y / (Mathf.Tan(halfFov) * _cameraPose.Dolly);
+        marker.Size = new Vector2(diameter, diameter);
+        marker.Position = ((Vector2)FrameSize - marker.Size) * 0.5f;
+        marker.Visible = _cameraMarkerActive && GameSettings.Instance.GetValue("system", "show_focus_point").AsBool();
+    }
+}

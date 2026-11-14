@@ -134,7 +134,7 @@ internal partial class CharacterPhysics : Node3D
             .ToArray();
         SetMeta("dynamic_bodies", _writeback.Length);
         SetMeta("constraints", _joints.Count);
-        bool computedEnable = _writeback.Length != 0;
+        bool computedEnable = _bodies.Count != 0;
         SetPhysicsProcess(computedEnable);
     }
 

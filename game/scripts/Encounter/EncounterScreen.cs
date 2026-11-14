@@ -8,13 +8,16 @@ public partial class EncounterScreen : Control
     private const int CameraFloatCount = 8;
     private const float CameraFarDistance = 200;
     private const int StylePropColumn = 23;
+    private const int BackgroundBarHeight = 96;
+    private const float BackgroundBlueChannel = 25f / 255;
+    private const float BackgroundDimOpacity = 0.6f;
     private EncounterMotion _motion = null!;
     private CampusEncounterRequest _request = null!;
     private int _playerSeat;
     private Node3D? _male;
     private Camera3D _camera = null!;
-    private CameraPose _resetCamera;
-    private CameraPose _cameraPose;
+    private GameCameraPose _resetCamera;
+    private GameCameraPose _cameraPose;
     private Node3D _stage = null!;
     private TextureButton _endButton = null!;
     private Node3D? _prop;
@@ -28,6 +31,7 @@ public partial class EncounterScreen : Control
     internal event Action? SelectCueRequested;
     internal event Action<EncounterStyle, bool>? PositionChanged;
     internal event Action<CampusThreeCharacterEncounter>? ThreeCharacterEncounterStarted;
+    internal bool InitiatorIsPrimary => _motion.InitiatorIsPrimary;
     internal CampusEncounterSession Session
     {
         get;
@@ -46,10 +50,12 @@ public partial class EncounterScreen : Control
     {
         EncounterMotion? motion = null;
         Texture2D end;
-        CameraPose camera;
+        GameCameraPose camera;
         EncounterLighting lightingState;
         try
         {
+            initiator.Liquid.Skin.Clear();
+            recipient.Liquid.Skin.Clear();
             end = Assets.Instance.Texture("sph_99_00_00.tga") ??
                 throw new InvalidDataException("The original End button artwork is missing.");
             // Native original slot zero is the context player, unless flag 0x80000
@@ -82,10 +88,12 @@ public partial class EncounterScreen : Control
             _playerSeat = playerSeat,
             Session = session,
             _male = initiator.Gender == 0 ? motion.Initiator : recipient.Gender == 0 ? motion.Recipient : null,
+            _liquidMember = initiator.Gender == 1 ? initiator : recipient,
             _lighting = lightingState,
         };
         screen.AddChild(backdrop);
         backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        screen.AddBackgroundPresentation();
         screen.AddModels(camera);
         screen.ApplyBodyVisibility();
         var prop = EncounterProps.ForIntro(request.Room, motion.IntroCameraId);
@@ -107,13 +115,43 @@ public partial class EncounterScreen : Control
         return screen;
     }
 
-    private readonly record struct CameraPose(
-        Vector3 Angles,
-        Vector3 Target,
-        float Dolly,
-        float Fov);
+    private void AddBackgroundPresentation()
+    {
+        // 43B5F0 enters view state3 through 4F16D0; 4F1850 draws these
+        // background masks and tint before the detailed encounter actors.
+        var barSize = new Vector2(FrameSize.X, BackgroundBarHeight);
+        var top = new ColorRect
+        {
+            Name = "BackgroundTopBar",
+            Size = barSize,
+            Color = Colors.Black,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        var bottom = new ColorRect
+        {
+            Name = "BackgroundBottomBar",
+            Position = new Vector2(0, FrameSize.Y - BackgroundBarHeight),
+            Size = barSize,
+            Color = Colors.Black,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        var dim = new ColorRect
+        {
+            Name = "BackgroundDim",
+            Color = new Color(
+                0,
+                0,
+                BackgroundBlueChannel,
+                BackgroundDimOpacity),
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        AddChild(top);
+        AddChild(bottom);
+        AddChild(dim);
+        dim.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+    }
 
-    private static CameraPose? LoadCamera(string member)
+    private static GameCameraPose? LoadCamera(string member)
     {
         if (Assets.Instance.ReadMember("jg2p09_01_00", member) is not { } bytes)
         {
@@ -156,7 +194,7 @@ public partial class EncounterScreen : Control
             fov);
     }
 
-    private void AddModels(CameraPose camera)
+    private void AddModels(GameCameraPose camera)
     {
         var viewport = new SubViewport
         {
@@ -199,11 +237,64 @@ public partial class EncounterScreen : Control
         };
         AddChild(output);
         output.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        AddCameraMarker();
     }
 
     public override void _Ready()
     {
         _motion.Sample(0);
+        GameSettings.Instance.ValueChanged += ApplyLiveSettings;
+    }
+
+    private void ApplyLiveSettings(string group, string key)
+    {
+        if (group == "sound")
+        {
+            foreach (var speaker in _encounterSpeakers)
+            {
+                ApplyEncounterVoiceVolume(speaker);
+            }
+
+            return;
+        }
+        if (group != "system")
+        {
+            return;
+        }
+
+        switch (key)
+        {
+            case "show_current_character":
+            case "show_partner":
+                ApplyBodyVisibility();
+                break;
+            case "show_shadows":
+                ApplyShadowLight();
+                break;
+            case "show_3d_objects":
+                RefreshProp();
+                break;
+            case "boy_transparency_enabled":
+                _motion.ApplyDisplaySettings(true);
+                break;
+            case "boy_opacity":
+                _motion.ApplyDisplaySettings(false);
+                break;
+            case "show_outlines":
+            case "show_body_detail":
+            case "show_focus_point":
+                RefreshCameraMarker();
+                break;
+            case "show_background_characters":
+            case "click_to_move_focus":
+            case "auto_reset_camera":
+            case "boy_red":
+            case "boy_green":
+            case "boy_blue":
+                break;
+            default:
+                throw new InvalidOperationException($"Unknown system setting '{key}'.");
+        }
     }
 
     public override void _Process(double delta)
@@ -217,20 +308,29 @@ public partial class EncounterScreen : Control
         TickPreferenceHearts(delta);
         if (_ending || _paused)
         {
+            if (!_ending)
+            {
+                TickEncounterQueuedAudio();
+            }
+
             return;
         }
 
+        UpdateEndingPlaybackSpeed(delta);
         _elapsed += delta * _speed;
-        if (_style is { Category: < (int)EncounterStyleCategory.CaressClimax })
+        if (!OutsideFinishEffectActive && _style is { Category: < (int)EncounterStyleCategory.CaressClimax })
         {
             SampleLoop(delta);
+            EncounterAudioMotionBoundary();
         }
         else
         {
-            _motion.Sample(_elapsed);
+            SampleEndingMotion(delta);
         }
 
+        TickOutsideFinishEffect(delta);
         UpdateEndingSequence();
+        TickEncounterQueuedAudio();
     }
 
     private bool TryPosition(EncounterStyle style)
@@ -263,7 +363,7 @@ public partial class EncounterScreen : Control
             return false;
         }
 
-        CameraPose? camera;
+        GameCameraPose? camera;
         int[] sequence;
         try
         {
@@ -271,7 +371,12 @@ public partial class EncounterScreen : Control
             camera = LoadCamera(cameraName);
             sequence = style.Category >= (int)EncounterStyleCategory.CaressClimax ? EncounterStyle.LoadMotionSlots("【絶頂】") : [];
             int? slot = sequence.Length > 0 ? sequence[0] : null;
-            _motion.StartPosition(style, slot, swapRoles: swapped);
+            _motion.StartPosition(
+                style,
+                slot,
+                swapRoles: swapped,
+                initiatorExperienced: Session.Initiator.Experienced,
+                recipientExperienced: Session.Recipient.Experienced);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
         {
@@ -281,6 +386,7 @@ public partial class EncounterScreen : Control
             return false;
         }
 
+        CancelOutsideFinishEffect();
         var previousStyle = _style;
         _style = style;
         _elapsed = 0;
@@ -342,13 +448,14 @@ public partial class EncounterScreen : Control
         }
     }
 
-    private void ApplyCamera(CameraPose pose)
+    private void ApplyCamera(GameCameraPose pose)
     {
         _cameraPose = pose;
         var basis = Basis.FromEuler(pose.Angles);
         var origin = pose.Target + basis.Z * pose.Dolly;
         _camera.Transform = new Transform3D(basis, origin);
         _camera.Fov = pose.Fov;
+        RefreshCameraMarker();
     }
 
     private void ApplyBodyVisibility()
@@ -392,6 +499,14 @@ public partial class EncounterScreen : Control
             string message = $"Could not load encounter prop '{member}'. {error.Message}";
             GD.PushWarning(message);
         }
+    }
+
+    private void RefreshProp()
+    {
+        string? member = _style is { } style
+            ? EncounterProps.ForStyle(_request.Room, style.Fields[StylePropColumn])
+            : EncounterProps.ForIntro(_request.Room, _motion.IntroCameraId);
+        SetProp(member);
     }
 
     private void AddEndButton(Texture2D art)

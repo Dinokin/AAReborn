@@ -71,6 +71,7 @@ public partial class CampusScreen : Control
 
     public override void _Ready()
     {
+        GameSettings.Instance.ValueChanged += ApplyEncounterBackgroundSettings;
         _room = new CampusRoomView
         {
             Name = "Room",
@@ -162,7 +163,22 @@ public partial class CampusScreen : Control
                 room => _currentRoom == room && _route.Count == 0 && _waypoints.Count == 0,
                 CampusSocialState.Draw);
             _autonomy.ManualPlayerMotion = () => _avatar?.ControllerMotion ?? new CampusControllerMotion(false, false, 1f);
-            _autonomy.SpeechStarted += PlayNpcLine;
+            _autonomy.SpeechStarted += (seat, room, stream) =>
+            {
+                PlayNpcLine(
+                    seat,
+                    room,
+                    stream,
+                    background: true);
+            };
+            _autonomy.EscapeVoiceStarted += (seat, room, stream) =>
+            {
+                PlayNpcLine(
+                    seat,
+                    room,
+                    stream,
+                    background: false);
+            };
             _autonomy.SpeechStopped += StopNpcLine;
             _ambienceSocial = ClassSaves.Instance.Social;
             _ambienceSocial.AmbienceCategorySource = ReadAmbienceCategory;
@@ -352,7 +368,7 @@ public partial class CampusScreen : Control
 
         UpdateClassmateRing();
 
-        if (periodExpired)
+        if (periodExpired || _dismissalAdvanceRequested)
         {
             Advance(false);
         }
@@ -362,7 +378,7 @@ public partial class CampusScreen : Control
     {
         get
         {
-            return !AutoPlayer && CanUseCampusControls;
+            return !AutoPlayer && _dismissalDestination is null && _autonomy?.IsPlayerSlapRecovering != true && CanUseCampusControls;
         }
     }
 
@@ -801,7 +817,7 @@ public partial class CampusScreen : Control
             _autonomy?.CompleteInterruption(conversation.PartnerSeat, other);
         }
 
-        if (!CloseManualIntervention(conversation) && !ClosePublicSlap(conversation))
+        if (!CloseManualIntervention(conversation) && !ClosePublicSlap(conversation) && !CloseManualFight(conversation))
         {
             _autonomy?.ReleasePlayerPrompt(conversation.PartnerSeat);
         }
@@ -1137,6 +1153,7 @@ public partial class CampusScreen : Control
 
     private void StopWalking()
     {
+        FinishDismissal();
         CancelSpecialDoor();
         _clothesArrival = null;
         _route.Clear();
@@ -1312,6 +1329,7 @@ public partial class CampusScreen : Control
         if (_population.SchoolDay is { } schoolDay)
         {
             schoolDay.EnterRoom(_details.PlayerSeat, room);
+            RefreshPlayerAppearance();
             if (_avatar is { } avatar)
             {
                 bool carryingBag = schoolDay.CarryingBag(_details.PlayerSeat);
@@ -1320,6 +1338,15 @@ public partial class CampusScreen : Control
         }
         SetMeta("room_id", room);
         _room.RefreshClothesControl();
+        if (_dismissalDestination == room)
+        {
+            // GetOut completes on room entry, before the arrival path finishes (5A8670).
+            FinishDismissal();
+        }
+        else if (_dismissalDestination is not null)
+        {
+            _room.SetHotspotsVisible(false);
+        }
 
         return true;
     }
@@ -1339,16 +1366,21 @@ public partial class CampusScreen : Control
         _room.ActorRoot!.ProcessMode = paused ? ProcessModeEnum.Disabled : ProcessModeEnum.Inherit;
     }
 
-    private void PlayNpcLine(int seat, int room, AudioStream stream)
+    private void PlayNpcLine(
+        int seat,
+        int room,
+        AudioStream stream,
+        bool background)
     {
         var settings = GameSettings.Instance;
-        if (room != _currentRoom || !settings.GetValue("additional", "background_voices_enabled").AsBool() ||
+        if (room != _currentRoom || background && !settings.GetValue("additional", "background_voices_enabled").AsBool() ||
             !_details.Roster.TryGetValue(seat, out var speaker))
         {
             return;
         }
 
-        float gain = settings.GetValue("additional", "background_voice_volume").AsSingle() / VolumePercentScale;
+        // 4E1610 uses full voice gain; Listen applies to overheard conversations.
+        float gain = background ? settings.GetValue("additional", "background_voice_volume").AsSingle() / VolumePercentScale : 1;
         if ((uint)speaker.Personality < GameSettings.Personalities.Length)
         {
             string key = GameSettings.Personalities[speaker.Personality].ToLowerInvariant();
@@ -1410,7 +1442,17 @@ public partial class CampusScreen : Control
             CueRequested?.Invoke(CampusCue.Open);
         }
 
-        BeginPeriodTransition(manual);
+        // 566490 requests expiry; 447E50 holds the transition until GetOut finishes.
+        if (_dismissalDestination is not null)
+        {
+            _dismissalAdvanceRequested |= manual;
+
+            return;
+        }
+
+        bool manualAdvance = manual || _dismissalAdvanceRequested;
+        _dismissalAdvanceRequested = false;
+        BeginPeriodTransition(manualAdvance);
     }
 
     private void AdvancePeriodCore(bool manual)
@@ -1515,7 +1557,14 @@ public partial class CampusScreen : Control
         global::CampusPeriod computedPeriod2 = _period;
         bool computedInteractive = CanNavigate && !_map.Visible;
         bool? computedCanAdvance = CanUseCampusControls && !_map.Visible;
-        receiverHud2.Refresh(computedPeriod2, computedInteractive, computedCanAdvance);
+        bool dismissed = _dismissalDestination is not null;
+        bool showHotspots = !dismissed;
+        receiverHud2.Refresh(
+            computedPeriod2,
+            computedInteractive,
+            computedCanAdvance,
+            dismissed);
+        _room.SetHotspotsVisible(showHotspots);
         _room.RefreshClothesControl();
     }
 }

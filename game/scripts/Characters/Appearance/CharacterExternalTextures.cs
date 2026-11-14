@@ -1,0 +1,62 @@
+using System.Text;
+
+internal enum ExternalTextureKind
+{
+    LeftEye = 0,
+    RightEye = 1,
+    Highlight = 2
+}
+
+internal sealed record CharacterExternalTextures(AssetFile? LeftEye, AssetFile? RightEye, AssetFile? Highlight)
+{
+    private const int EyeEnabledOffset = 0x454;
+    private const int HighlightEnabledOffset = 0x455;
+    private const int EyeNameOffset = 0x456;
+    private const int HighlightNameOffset = 0x55a;
+    private const int NameBytes = 260;
+    private const int ShiftJisCodePage = 932;
+    private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
+
+    internal static CharacterExternalTextures Read(ReadOnlySpan<byte> card, CardModelOverrides? overrides)
+    {
+        var eye = ReadNative(
+            card,
+            EyeEnabledOffset,
+            EyeNameOffset,
+            "eye");
+        var highlight = ReadNative(
+            card,
+            HighlightEnabledOffset,
+            HighlightNameOffset,
+            "hilight");
+        var left = overrides?.FindEyeTexture(ExternalTextureKind.LeftEye) ?? eye;
+        var right = overrides?.FindEyeTexture(ExternalTextureKind.RightEye) ?? eye;
+        highlight = overrides?.FindEyeTexture(ExternalTextureKind.Highlight) ?? highlight;
+
+        return new(left, right, highlight);
+    }
+
+    private static AssetFile? ReadNative(
+        ReadOnlySpan<byte> card,
+        int enabledOffset,
+        int nameOffset,
+        string folder)
+    {
+        if (card[enabledOffset] == 0)
+        {
+            return null;
+        }
+
+        byte[] field = card.Slice(nameOffset, NameBytes).ToArray();
+        for (int index = 0; index < field.Length; index++)
+        {
+            field[index] ^= byte.MaxValue;
+        }
+        int terminator = field.AsSpan().IndexOf((byte)0);
+        string name = ShiftJis.GetString(terminator < 0 ? field : field.AsSpan(0, terminator));
+        string relative = $"texture/{folder}/{name}";
+        byte[]? bytes = Assets.Instance.ReadDataFile(relative);
+
+        return bytes is null ? null : new AssetFile(name, bytes);
+    }
+}

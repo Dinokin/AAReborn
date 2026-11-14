@@ -258,6 +258,11 @@ public partial class CreatorScreen : Control
             return false;
         }
 
+        if (previous.EyeTextureFile != Document.EyeTextureFile || previous.EyeHighlightFile != Document.EyeHighlightFile)
+        {
+            return false;
+        }
+
         foreach (var field in CreatorDocument.Fields)
         {
             if (!PaletteFields.Contains(field.Key) && !ShapeFields.Contains(field.Key) && !NonVisualFields.Contains(field.Key) && field.Offset < PreviewPaletteLength &&
@@ -420,7 +425,19 @@ public partial class CreatorScreen : Control
 
             return;
         }
-        if (input is not InputEventKey { Pressed: true, Echo: false } key)
+        if (input is not InputEventKey { Pressed: true } key)
+        {
+            return;
+        }
+
+        if (!GetChildren().OfType<Window>().Any(
+            window => window.Visible) && _preview.HandleViewShortcut(key))
+        {
+            AcceptEvent();
+
+            return;
+        }
+        if (key.Echo)
         {
             return;
         }

@@ -148,6 +148,8 @@ public static class RosterCard
 
     internal static CardModelOverrides? ModelOverrides(CharacterCard selected)
     {
+        bool eyeTextureEdited = selected.Member.EyeTextureEdited;
+        bool eyeHighlightEdited = selected.Member.EyeHighlightEdited;
         byte[]? bytes = selected.Member.ImportedCardData;
         if (bytes is null && selected.Path.Length > 0)
         {
@@ -155,7 +157,10 @@ public static class RosterCard
             {
                 if (selected.Path.EndsWith(CreatorCardFile.Extension, StringComparison.OrdinalIgnoreCase))
                 {
-                    bytes = CreatorCardFile.Read(selected.Path).ImportedCard;
+                    var document = CreatorCardFile.Read(selected.Path);
+                    bytes = document.ImportedCard;
+                    eyeTextureEdited |= document.EyeTextureFile is not null;
+                    eyeHighlightEdited |= document.EyeHighlightFile is not null;
                 }
                 else if (selected.Member.NativeCard is { } native)
                 {
@@ -179,7 +184,10 @@ public static class RosterCard
         }
         int length = PreviewLength(bytes);
 
-        return CardModelOverrides.Read(bytes, length);
+        var overrides = CardModelOverrides.Read(bytes, length);
+        overrides?.UseNativeEyeTextures(eyeTextureEdited, eyeHighlightEdited);
+
+        return overrides;
     }
 
     internal static int PreviewLength(ReadOnlySpan<byte> bytes)

@@ -88,7 +88,8 @@ public partial class CampusAvatar : Node3D
         RosterMember member,
         bool outdoorShoes = false,
         bool controlled = true,
-        int outfitIndex = 0)
+        int outfitIndex = 0,
+        ClothingPreviewState clothingState = ClothingPreviewState.Dressed)
     {
         var card = member.NativeCard ?? throw new InvalidDataException("Character card data is missing.");
         int cardStart = RosterCard.PreviewLength(card);
@@ -105,7 +106,9 @@ public partial class CampusAvatar : Node3D
         int outfitOffset = outfitIndex * WardrobeFile.RecordSize;
         var outfit = wardrobe.Slice(outfitOffset, WardrobeFile.RecordSize).ToArray();
         int slot = BinaryPrimitives.ReadInt32LittleEndian(outfit);
-        global::System.FormattableString computedFormattable = $"{meshPrefix}_{slot:D2}_{size:D2}_01.xx";
+        bool undressed = clothingState is ClothingPreviewState.Naked or ClothingPreviewState.Underwear;
+        int bodySlot = undressed ? 0 : slot;
+        global::System.FormattableString computedFormattable = $"{meshPrefix}_{bodySlot:D2}_{size:D2}_{(int)clothingState:D2}.xx";
         string bodyName = FormattableString.Invariant(computedFormattable);
         var bodyBytes = CharacterModel.ReadModelBytes(
             PlayPack,
@@ -115,7 +118,7 @@ public partial class CampusAvatar : Node3D
         if (bodyBytes is null)
         {
             slot = 0;
-            global::System.FormattableString computedFormattable13 = $"{meshPrefix}_00_{size:D2}_01.xx";
+            global::System.FormattableString computedFormattable13 = $"{meshPrefix}_00_{size:D2}_{(int)clothingState:D2}.xx";
             bodyName = FormattableString.Invariant(computedFormattable13);
             bodyBytes = CharacterModel.ReadModelBytes(
                 PlayPack,
@@ -144,9 +147,15 @@ public partial class CampusAvatar : Node3D
         };
         avatar.AddChild(avatar._motion);
         avatar.SetMeta("body_asset", bodyName);
+        avatar.SetMeta("clothing_state", (int)clothingState);
         try
         {
-            bool skirt = !male && (slot is 0 or 3 || slot >= 4 && outfit[OutfitSkirtFlagOffset] != 0);
+            bool skirt = !undressed && !male && (slot is 0 or 3 || slot >= 4 && outfit[OutfitSkirtFlagOffset] != 0);
+            bool naked = clothingState == ClothingPreviewState.Naked;
+            int socks = naked ? 0 : outfit[OutfitSockOffset];
+            int indoorShoes = naked ? 0 : outfit[OutfitIndoorShoeOffset];
+            int outdoorShoeSelection = naked ? 0 : outfit[OutfitOutdoorShoeOffset];
+            int socksOnlyShoes = naked ? 0 : SocksOnlyShoeSelection;
             global::System.FormattableString computedFormattable2 = $"jg2pl_00_{member.Gender:D2}_00_03.lst";
             string table = FormattableString.Invariant(computedFormattable2);
             var groups = ReadFrameGroups(table);
@@ -157,8 +166,8 @@ public partial class CampusAvatar : Node3D
                     body.Root,
                     rigPrefix,
                     member.Gender,
-                    outfit[OutfitSockOffset],
-                    outfit[OutfitIndoorShoeOffset],
+                    socks,
+                    indoorShoes,
                     skirt,
                     outfit[OutfitSkirtLengthOffset],
                     appearance[BodyDetailOffset],
@@ -167,8 +176,8 @@ public partial class CampusAvatar : Node3D
                     body.Root,
                     rigPrefix,
                     member.Gender,
-                    outfit[OutfitSockOffset],
-                    outfit[OutfitOutdoorShoeOffset],
+                    socks,
+                    outdoorShoeSelection,
                     skirt,
                     outfit[OutfitSkirtLengthOffset],
                     appearance[BodyDetailOffset],
@@ -177,8 +186,8 @@ public partial class CampusAvatar : Node3D
                     body.Root,
                     rigPrefix,
                     member.Gender,
-                    outfit[OutfitSockOffset],
-                    SocksOnlyShoeSelection,
+                    socks,
+                    socksOnlyShoes,
                     skirt,
                     outfit[OutfitSkirtLengthOffset],
                     appearance[BodyDetailOffset],

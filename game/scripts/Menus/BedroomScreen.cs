@@ -48,6 +48,7 @@ public partial class BedroomScreen : ClassMenuScreen
         var roster = GetNode<TextureButton>("HUD/Roster");
         roster.TextureNormal = Texture("sp_07_00_00.tga");
         roster.Pressed += () => ActionRequested?.Invoke(MenuAction.Roster, roster);
+        StyleButton(roster, "sp_03_00_10.bmp", "sp_03_00_09.bmp");
         var sleep = GetNode<TextureButton>("HUD/Sleep");
         sleep.TextureNormal = Texture("sp_07_00_02.tga");
         sleep.Pressed += () => ActionRequested?.Invoke(MenuAction.Sleep, sleep);

@@ -16,6 +16,8 @@ public partial class EncounterScreen
         StopEncounterAudio();
         _endButton.Disabled = true;
         ClassSaves.Instance.Social.RecordInterruptedEncounterExit(_request, Session);
+        GetNode<CanvasItem>("Models").Hide();
+        _preferenceHeartLayer?.Hide();
         GetNode<SubViewport>("EncounterViewport").ProcessMode = ProcessModeEnum.Disabled;
 
         return true;
@@ -40,6 +42,9 @@ public partial class EncounterScreen
         // three-person dialogue; 43B7B0 skips ordinary two-person aftermath.
         ClassSaves.Instance.Social.RecordInterruptedEncounterExit(_request, Session);
         GetNodeOrNull<CanvasItem>("Models")?.Hide();
+        GetNode<CanvasItem>("BackgroundTopBar").Hide();
+        GetNode<CanvasItem>("BackgroundBottomBar").Hide();
+        GetNode<CanvasItem>("BackgroundDim").Hide();
         _preferenceHeartLayer?.Hide();
         if (GetNodeOrNull<SubViewport>("EncounterViewport") is { } viewport)
         {

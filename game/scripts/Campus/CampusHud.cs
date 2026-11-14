@@ -177,7 +177,11 @@ public partial class CampusHud : ClassMenuScreen
         AddChild(_notice);
     }
 
-    internal void Refresh(CampusPeriod period, bool interactive, bool? canAdvance = null)
+    internal void Refresh(
+        CampusPeriod period,
+        bool interactive,
+        bool? canAdvance = null,
+        bool dismissed = false)
     {
         bool freeTime = CampusSchedule.IsFreeTime(period);
         if (!interactive || _period != period)
@@ -186,7 +190,10 @@ public partial class CampusHud : ClassMenuScreen
         }
 
         _period = period;
-        _commands.Visible = _map.Visible = _roster.Visible = _advance.Visible = freeTime;
+        _commands.Visible = freeTime && !dismissed;
+        _map.Visible = freeTime && !dismissed;
+        _roster.Visible = freeTime && !dismissed;
+        _advance.Visible = freeTime;
 
         var (asset, action) = (period, _day) switch
         {
@@ -242,6 +249,11 @@ public partial class CampusHud : ClassMenuScreen
 
     public override void _Input(InputEvent input)
     {
+        if (Title.IsQuitShortcut(input))
+        {
+            return;
+        }
+
         if (_commandList is not { Visible: true } || !IsVisibleInTree())
         {
             return;

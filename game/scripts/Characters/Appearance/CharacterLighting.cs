@@ -11,6 +11,7 @@ internal sealed partial class CharacterLighting : Node
     private const float MinimumShadowDirectionSquared = 0.5f;
     private CharacterLightingBinding _binding = null!;
     private readonly List<ShaderMaterial> _materials = [];
+    internal CharacterLightingBinding Binding => _binding;
     internal Vector3 ShadowDirection
     {
         get

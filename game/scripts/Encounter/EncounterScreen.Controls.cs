@@ -105,7 +105,7 @@ public partial class EncounterScreen
                 continue;
             }
 
-            icons[index] = (icon, AddHighlight(icon, categorySelected));
+            icons[index] = (icon, AddHighlight(icon, categorySelected, additive: false));
             AttachHover(icon, categoryGlow);
         }
 
@@ -152,7 +152,7 @@ public partial class EncounterScreen
         if (drawer is not null)
         {
             float drawerX = FrameSize.X - DrawerRightInset;
-            float drawerY = FrameSize.Y - DrawerBottomInset;
+            float drawerY = FrameSize.Y - DrawerBottomInset - DrawerControlSize.Y;
             drawer.Position = new Vector2(drawerX, drawerY);
             drawerGlow = AttachHover(drawer, closeDrawerGlow);
         }
@@ -403,7 +403,7 @@ public partial class EncounterScreen
                 if (button.Visible)
                 {
                     float wardrobeX = FrameSize.X - WardrobeRightInset - WardrobeButtonStep * shown++;
-                    float wardrobeY = FrameSize.Y - DrawerBottomInset;
+                    float wardrobeY = FrameSize.Y - DrawerBottomInset - WardrobeControlSize.Y;
                     button.Position = new Vector2(wardrobeX, wardrobeY);
                 }
             }
@@ -465,7 +465,7 @@ public partial class EncounterScreen
         return button;
     }
 
-    private static TextureRect? AddHighlight(TextureButton owner, Texture2D? art)
+    private static TextureRect? AddHighlight(TextureButton owner, Texture2D? art, bool additive = true)
     {
         if (art is null)
         {
@@ -480,7 +480,7 @@ public partial class EncounterScreen
             Visible = false,
             Material = new CanvasItemMaterial
             {
-                BlendMode = CanvasItemMaterial.BlendModeEnum.Add
+                BlendMode = additive ? CanvasItemMaterial.BlendModeEnum.Add : CanvasItemMaterial.BlendModeEnum.Mix
             },
         };
         owner.AddChild(layer);

@@ -18,6 +18,16 @@ AAReborn requires the original game's `data` folder. Create a `config.json` besi
 
 AAReborn reads assets from the original archives and files at runtime; the original game data is not included here. Use your own copy of the game.
 
+Loose assets are read from that same `data` folder:
+
+- Archive members: `override/<pack>/<member>`, then `<pack>/<member>`, then enabled `sets/!<name>/<pack>/<member>`, then PPX/PP archives. Pack names omit `.pp`. Enabled sets are checked alphabetically; sets without `!` are disabled.
+- Custom music: `CustomBgm/AA2BgmNN.wav` when **Use custom BGM** is enabled. Missing or unreadable tracks fall back to original music.
+- Karaoke: WAV/Ogg songs in `sound/<personality>/`.
+- External eyes/highlights: card-referenced files in `texture/eye/` and `texture/hilight/`, shown alongside built-in choices in the creator's **Face > Eyes** preview grids. Clothing patterns use `texture/sitagiXX/` and `texture/skirtXX/`.
+- Global model textures: `override/Global/<texture filename>`. Supported AAU card archive, texture and hair-highlight rules can reference loose files beneath `override/`.
+
+Supported embedded AAU card assets are read in memory, with loose-file fallback; AAReborn does not extract them or overwrite existing files. Other AAU features and alternate card styles remain incomplete.
+
 You can obtain AA2 [HERE](https://tsukiyo.me/AAA/AA2MiniPPX.xml)
 
 ## Help wanted

@@ -54,4 +54,35 @@ internal sealed partial class CampusAutonomy
         _routines[player] = fallen;
         _publicSlapRecovery[player] = (fallen, until);
     }
+
+    internal void CompleteManualFight(CampusSocialOutcome outcome, int winner)
+    {
+        foreach (int seat in new[] { outcome.InitiatorSeat, outcome.RecipientSeat })
+        {
+            _routines.Remove(seat);
+            bool fallen = seat != winner;
+            double until = _clock + IdleDelay(seat, fallen: fallen, suppressTurn: !fallen);
+            _ready[seat] = until;
+            if (fallen)
+            {
+                TryTargetLocation(seat, out var location);
+                var plan = new NpcPlan((int)CampusAction.None, null, location.Room);
+                var idle = new Routine(seat, plan, running: false)
+                {
+                    Stage = Stage.Acting,
+                    Until = until
+                };
+                _routines[seat] = idle;
+                _publicSlapRecovery[seat] = (idle, until);
+                _actors.SetMotion(
+                    seat,
+                    false,
+                    gesture: CampusGesture.FightFall);
+            }
+            else
+            {
+                _actors.SetMotion(seat, false);
+            }
+        }
+    }
 }

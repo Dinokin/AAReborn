@@ -150,6 +150,21 @@ public partial class CampusRoomView : Control
         return new(points, pose);
     }
 
+    internal void SetHotspotsVisible(bool visible)
+    {
+        if (_layers is null)
+            return;
+
+        foreach (var button in _layers.GetChildren().OfType<TextureButton>())
+        {
+            button.Visible = visible;
+        }
+        if (!visible)
+        {
+            _layers.GetNode<TextureRect>("DoorHint").Hide();
+        }
+    }
+
     internal void RefreshClothesControl()
     {
         if (_clothesButton is not null)
@@ -524,14 +539,13 @@ public partial class CampusRoomView : Control
                 MouseFilter = MouseFilterEnum.Ignore,
                 ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             };
-            layers.AddChild(hint);
             var viewport = AddViewport(layers);
             var camera = MakeCamera(room.Camera);
             viewport.AddChild(camera);
             Node3D? geometry = null;
             if (room.Model.Length > 0 && ReadVariant(room.Model, evening) is { } model)
             {
-                var roomModel = XxModel.Read(model);
+                var roomModel = Assets.Instance.ReadModel(model);
                 var geometryBuilder = new CampusRoomGeometry(roomModel, additive);
                 geometry = geometryBuilder.Build();
                 viewport.AddChild(geometry);
@@ -581,6 +595,7 @@ public partial class CampusRoomView : Control
                 AddClothes(layers, clothes, hint);
             }
 
+            layers.AddChild(hint);
             _layers?.Hide();
             _layers?.QueueFree();
             AddChild(layers);
@@ -1077,7 +1092,7 @@ public partial class CampusRoomView : Control
             {
                 if (Assets.Instance.ReadMember(Artwork, room.Navigation) is { } bytes)
                 {
-                    global::XxModel computedModel12 = XxModel.Read(bytes);
+                    global::XxModel computedModel12 = Assets.Instance.ReadModel(bytes);
                     string computedWanderGroup2 = room.WanderGroup;
                     string computedExitGroup2 = room.ExitGroup;
                     string[][] computedRoutes = ReadRows(room.LocalRoutes);

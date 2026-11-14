@@ -2,7 +2,14 @@ using System.Text;
 
 internal static class CreatorCatalog
 {
-    internal readonly record struct Choice(int Id, string Name);
+    internal readonly record struct Choice(int Id, string Name)
+    {
+        internal string? FileName
+        {
+            get;
+            init;
+        }
+    }
 
     internal sealed record Hair(
         int Id,
@@ -27,6 +34,16 @@ internal static class CreatorCatalog
     private static readonly Dictionary<int, List<Hair>> HairCache = [];
     private static readonly Dictionary<int, List<Choice>> FaceCache = [];
     private static readonly Dictionary<int, List<Choice>> PersonalityCache = [];
+
+    internal static List<string> EyeTextures(bool highlight)
+    {
+        string directory = highlight ? "texture/hilight" : "texture/eye";
+
+        return Assets.Instance.DataFileNames(directory)
+            .Where(
+                name => Path.GetExtension(name).ToLowerInvariant() is ".bmp" or ".png" or ".tga" or ".dds")
+            .ToList();
+    }
 
     private static void CheckOwner()
     {

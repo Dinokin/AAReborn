@@ -18,6 +18,7 @@ internal sealed partial class CampusAutonomy
     private const int FemaleEncounterGender = 1;
     private const float EncounterFallbackWeight = 1;
     private const int NativeEncounterInterruption67 = 67;
+    private const int NativeIntroMotionSelector = 16;
     private static readonly float EncounterRandomUnit = BitConverter.Int32BitsToSingle(0x38000100);
     private readonly HashSet<int> _encounterParticipants = [];
     private readonly Dictionary<int, double> _encounterObservationTime = [];
@@ -47,9 +48,19 @@ internal sealed partial class CampusAutonomy
             return;
         }
 
-        int secondSeat = initiatorIsPrimary ? request.RecipientSeat : request.InitiatorSeat;
         string selectorField = style.Fields[EncounterStyleSelectorColumn];
         int selector = int.Parse(selectorField, System.Globalization.CultureInfo.InvariantCulture);
+        SetEncounterPairMotion(request, selector, initiatorIsPrimary);
+    }
+
+    internal void UpdateEncounterIntro(CampusEncounterRequest request, bool initiatorIsPrimary)
+    {
+        SetEncounterPairMotion(request, NativeIntroMotionSelector, initiatorIsPrimary);
+    }
+
+    private void SetEncounterPairMotion(CampusEncounterRequest request, int selector, bool initiatorIsPrimary)
+    {
+        int secondSeat = initiatorIsPrimary ? request.RecipientSeat : request.InitiatorSeat;
         int secondGender = _class.Roster[secondSeat].Gender;
         bool recipientIsPrimary = !initiatorIsPrimary;
         var firstGesture = CampusMotion.EncounterGesture(selector, initiatorIsPrimary, secondGender);
@@ -289,8 +300,8 @@ internal sealed partial class CampusAutonomy
 
     private bool HasVisibleEncounterMotion(CampusEncounterRequest request)
     {
-        return ReadAiActivity(request.InitiatorSeat).Motion is >= (int)CampusGesture.HugReceive and <= (int)CampusGesture.EncounterPrimary19 or >= (int)CampusGesture.EncounterSecondary20 and <= (int)CampusGesture.EncounterSecondary25 ||
-            ReadAiActivity(request.RecipientSeat).Motion is >= (int)CampusGesture.HugReceive and <= (int)CampusGesture.EncounterPrimary19 or >= (int)CampusGesture.EncounterSecondary20 and <= (int)CampusGesture.EncounterSecondary25;
+        return ReadAiActivity(request.InitiatorSeat).Motion is >= (int)CampusGesture.HugReceive and <= (int)CampusGesture.EncounterPrimary19 or >= (int)CampusGesture.EncounterSecondary20 and <= (int)CampusGesture.EncounterPrimary25 ||
+            ReadAiActivity(request.RecipientSeat).Motion is >= (int)CampusGesture.HugReceive and <= (int)CampusGesture.EncounterPrimary19 or >= (int)CampusGesture.EncounterSecondary20 and <= (int)CampusGesture.EncounterPrimary25;
     }
 
     private bool PlanEncounterPairObservation(int observer, HashSet<int> busy, CampusEncounterRequest request)

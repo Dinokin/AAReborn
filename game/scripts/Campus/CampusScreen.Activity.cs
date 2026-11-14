@@ -65,6 +65,7 @@ public partial class CampusScreen
     private (int Partner, Transform3D PlayerPose, Transform3D PartnerPose)? _gesturePose;
     private double _gestureRemaining;
     private CampusSocialOutcome? _fight;
+    private CampusSocialOutcome? _fightResult;
     private ColorRect? _fightFade;
     private bool? _fightPartnerWon;
     private int _fightStep;
@@ -76,6 +77,8 @@ public partial class CampusScreen
     private void StartFight(CampusSocialOutcome outcome)
     {
         _fight = outcome;
+        _fightResult = null;
+        _fightPartnerWon = null;
         _fightStep = (int)ManualFightPhase.FadeOut;
         _playerActivity = true;
         PlayFightStance();
@@ -162,19 +165,46 @@ public partial class CampusScreen
 
     private void FinishManualFight(int partner)
     {
+        _fightResult = _fightPartnerWon.HasValue ? _fight : null;
         _fight = null;
         _fightFade?.QueueFree();
         _fightFade = null;
-        _avatar?.ClearGesture();
-        _population.SetMotion(partner, false);
         _playerActivity = false;
         if (_fightPartnerWon is { } won)
         {
             OpenConversation(partner, fightWon: won);
         }
+        else
+        {
+            _avatar?.ClearGesture();
+            _population.SetMotion(partner, false);
+        }
 
-        _fightPartnerWon = null;
         RefreshHud();
+    }
+
+    private bool CloseManualFight(CampusConversation conversation)
+    {
+        if (_fightResult is not { } result || conversation.FightWon is not { } partnerWon)
+        {
+            return false;
+        }
+
+        int winner = partnerWon ? conversation.PartnerSeat : _details.PlayerSeat;
+        _autonomy?.CompleteManualFight(result, winner);
+        _fightResult = null;
+        _fightPartnerWon = null;
+        if (winner == _details.PlayerSeat)
+        {
+            _avatar?.ClearGesture();
+        }
+        else
+        {
+            _avatar?.PlayGesture(CampusGesture.FightFall);
+            _playerSlapPose = true;
+        }
+
+        return true;
     }
 
     private void PlayFightStance()

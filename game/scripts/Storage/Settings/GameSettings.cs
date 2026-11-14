@@ -7,7 +7,9 @@ public partial class GameSettings : Node
     private const int MaximumVolumePercent = 100;
     private const float MutedVolumeDb = -100f;
     private const float MinimumChannelVolumeDb = -40f;
-    private const int DefaultChannelVolumePercent = 80;
+    private const int DefaultChannelVolumePercent = 100;
+    private const int DefaultBoyOpacityPercent = 80;
+    private const int DefaultBackgroundVoiceVolumePercent = 80;
     private const int DefaultRedPercent = 50;
     private const double MaximumSpeed = 5;
     private const int DefaultPeriodMinutes = 20;
@@ -88,7 +90,7 @@ public partial class GameSettings : Node
             ["click_to_move_focus"] = new(true),
             ["auto_reset_camera"] = new(true),
             ["boy_transparency_enabled"] = new(false),
-            ["boy_opacity"] = new(DefaultChannelVolumePercent, 0, MaximumVolumePercent),
+            ["boy_opacity"] = new(DefaultBoyOpacityPercent, 0, MaximumVolumePercent),
             ["boy_red"] = new(DefaultRedPercent, 0, MaximumVolumePercent),
             ["boy_green"] = new(MaximumVolumePercent, 0, MaximumVolumePercent),
             ["boy_blue"] = new(MaximumVolumePercent, 0, MaximumVolumePercent),
@@ -97,9 +99,9 @@ public partial class GameSettings : Node
         ["additional"] = new()
         {
             ["background_voices_enabled"] = new(false),
-            ["background_voice_volume"] = new(DefaultChannelVolumePercent, 0, MaximumVolumePercent),
+            ["background_voice_volume"] = new(DefaultBackgroundVoiceVolumePercent, 0, MaximumVolumePercent),
             ["custom_bgm_enabled"] = new(false),
-            ["cursor_unlocked"] = new(true),
+            ["cursor_unlocked"] = new(false),
             ["pc_auto_mode"] = new(false),
             ["pc_speed_enabled"] = new(false),
             ["pc_speed"] = new(1.0, SettingPrecision, MaximumSpeed),
@@ -112,7 +114,7 @@ public partial class GameSettings : Node
             ["pregnancy_chance_enabled"] = new(false),
             ["pregnancy_chance"] = new(0, 0, MaximumPregnancyChance),
             ["force_condom_enabled"] = new(false),
-            ["force_condom"] = new(true),
+            ["force_condom"] = new(false),
             ["disable_npc_to_pc_action"] = new(false),
             ["disable_npc_to_pc_interruption"] = new(false),
             ["disable_npc_to_npc_action"] = new(false),
@@ -169,6 +171,7 @@ public partial class GameSettings : Node
 
         LoadSettings();
         Instance = this;
+        ApplyCursorMode();
     }
 
     public override void _ExitTree()
@@ -213,27 +216,58 @@ public partial class GameSettings : Node
             _values[group][key] = normalized;
             var dirtyKey = (group, key);
             _dirty.Add(dirtyKey);
+            if (group == "additional" && key == "cursor_unlocked")
+            {
+                ApplyCursorMode();
+            }
             ValueChanged?.Invoke(group, key);
         }
 
         return true;
     }
 
-    public void ResetGroup(string group)
+    public void ResetAll()
     {
-        if (!_schema.TryGetValue(group, out var settings))
+        foreach (var (group, settings) in _schema)
         {
-            return;
+            foreach (var (key, setting) in settings)
+            {
+                SetValue(group, key, setting.Default);
+            }
+        }
+    }
+
+    internal bool ToggleDisplayShortcut(Key key)
+    {
+        string? setting = key switch
+        {
+            Key.Key1 => "show_shadows",
+            Key.Key2 => "show_outlines",
+            Key.Key3 => "show_focus_point",
+            Key.Key4 => "show_current_character",
+            Key.Key5 => "show_partner",
+            Key.Key6 => "show_body_detail",
+            Key.Key7 => "show_background_characters",
+            Key.Key8 => "show_3d_objects",
+            Key.Key9 => "click_to_move_focus",
+            Key.Key0 => "boy_transparency_enabled",
+            _ => null,
+        };
+        if (setting is null)
+        {
+            return false;
         }
 
-        foreach (var (key, setting) in settings)
-        {
-            // Sound reset sets the sliders to maximum, including the main channels.
-            Variant resetValue = group == "sound" && key.EndsWith("_volume", StringComparison.Ordinal)
-                ? Variant.From(MaximumVolumePercent)
-                : setting.Default;
-            SetValue(group, key, resetValue);
-        }
+        bool enabled = !GetValue("system", setting).AsBool();
+        SetValue("system", setting, enabled);
+
+        return true;
+    }
+
+    private void ApplyCursorMode()
+    {
+        Input.MouseMode = GetValue("additional", "cursor_unlocked").AsBool()
+            ? Input.MouseModeEnum.Visible : Input.MouseModeEnum.Confined;
     }
 
     public float ChannelVolumeDb(string channel, float gain = 1f)

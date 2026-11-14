@@ -103,6 +103,8 @@ public partial class Assets
                 return ReadPackDependency(dependency);
             case "pattern":
                 return ReadPatternDependency(dependency);
+            case "loose":
+                return _installation?.ReadDataFile(dependency.Member);
             default:
                 return null;
         }

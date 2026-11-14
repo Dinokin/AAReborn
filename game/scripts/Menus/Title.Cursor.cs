@@ -15,7 +15,7 @@ public partial class Title
         }
 
         int? hue = _settings is null && _roster is null && !_exitPrompt.Visible &&
-            _campus is { Visible: true } campus && campus.CanProcess() ? campus.CursorHue : null;
+            _campus is { } campus && (campus.Visible || campus.HasActiveEncounter) && campus.CanProcess() ? campus.CursorHue : null;
         if (hue == _cursorHue)
         {
             return;

@@ -5,6 +5,7 @@ public partial class Title
     private const string EncounterMusic = "Bgm09.ogg";
     private const double EncounterRevealSeconds = 0.8;
     private const double EncounterInterruptionFadeSeconds = 0.5;
+    private const double EncounterInterruptionRevealSeconds = 0.8;
 
     private void OpenEncounter(IReadOnlyList<CampusEncounterRequest> requests)
     {
@@ -118,6 +119,7 @@ public partial class Title
                 return;
             }
 
+            campus.UpdateEncounterIntro(screen.InitiatorIsPrimary);
             campus.Hide();
             string encounterMusic = request.Action == (int)CampusAction.ForceEncounter ? "Bgm08.ogg" : EncounterMusic;
             FadeEncounterMusic(encounterMusic);
@@ -135,8 +137,8 @@ public partial class Title
 
                     return;
                 }
-                // 43BDA0 covers the old renderer before entering the original
-                // three-person dialogue; keep the campus scheduler running.
+                // 43BEC0 leaves the detailed view under a 500ms cover;
+                // 43B7B0 reveals the interruption dialogue over 800ms.
                 FadeTo(
                     () =>
                 {
@@ -167,7 +169,8 @@ public partial class Title
                     }
                 },
                     null,
-                    duration: EncounterInterruptionFadeSeconds);
+                    duration: EncounterInterruptionFadeSeconds,
+                    revealDuration: EncounterInterruptionRevealSeconds);
             }
             screen.EndRequested += () =>
             {

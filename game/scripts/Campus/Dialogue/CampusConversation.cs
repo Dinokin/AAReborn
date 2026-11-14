@@ -464,6 +464,17 @@ internal sealed partial class CampusConversation : Control
 
     public override void _Input(InputEvent input)
     {
+        if (Title.IsQuitShortcut(input))
+        {
+            return;
+        }
+
+        if (HandleConversationCameraInput(input))
+        {
+            GetViewport().SetInputAsHandled();
+
+            return;
+        }
         if (_teacherDismissal)
         {
             return;

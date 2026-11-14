@@ -1,0 +1,29 @@
+internal sealed class CharacterSkinLiquidState
+{
+    private const int RegionCount = 5;
+    private const int HitsPerTier = 3;
+    private readonly byte[] _tiers = new byte[RegionCount];
+
+    internal event Action? Changed;
+
+    internal byte this[CharacterLiquidRegion region] => _tiers[(int)region];
+
+    internal void SetHitCount(CharacterLiquidRegion region, int hits)
+    {
+        byte tier = (byte)(hits / HitsPerTier);
+        int index = (int)region;
+        if (_tiers[index] == tier)
+        {
+            return;
+        }
+
+        _tiers[index] = tier;
+        Changed?.Invoke();
+    }
+
+    internal void Clear()
+    {
+        Array.Clear(_tiers);
+        Changed?.Invoke();
+    }
+}

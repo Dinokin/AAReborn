@@ -60,6 +60,7 @@ public partial class Title : Control
     private PromptAction _promptAction = PromptAction.Quit;
     private bool _quitting;
     private bool _subscribed;
+    private bool _mouseNavigation;
 
     public override void _Ready()
     {
@@ -764,14 +765,11 @@ public partial class Title : Control
             return;
         }
         _promptAction = action;
-        if (_classScreen is not null)
+        if (action == PromptAction.Quit)
         {
-            _classScreen.ProcessMode = ProcessModeEnum.Disabled;
+            _quitReturnFocus = GetViewport().GuiGetFocusOwner();
         }
-        else
-        {
-            SetMenuActive(false);
-        }
+        SetMenuActive(false);
 
         GetNode<TextureRect>("ExitPrompt/PanelArt").Texture = panel;
         MoveChild(_exitPrompt, -1);
@@ -781,6 +779,11 @@ public partial class Title : Control
 
     private void ApplySoundSettings(string group, string key)
     {
+        if (group == "additional" && key == "custom_bgm_enabled")
+        {
+            RefreshMusicSources();
+        }
+
         if (group != "sound")
         {
             return;
@@ -804,14 +807,19 @@ public partial class Title : Control
     private void DismissPrompt()
     {
         _exitPrompt.Hide();
-        if (_classScreen is not null)
+        SetMenuActive(true);
+        if (_promptAction == PromptAction.Quit)
         {
-            _classScreen.ProcessMode = ProcessModeEnum.Inherit;
+            RestoreQuitFocus();
+
+            return;
+        }
+        if (_classScreen is { Visible: true } && _settings is null && _clubSetup is not { Visible: true })
+        {
             _classScreen.RestoreActionFocus();
 
             return;
         }
-        SetMenuActive(true);
         if (_promptAction == PromptAction.TransferOut && _roster is not null)
         {
             _roster.RestoreActionFocus();
@@ -824,12 +832,27 @@ public partial class Title : Control
 
     private void SetMenuActive(bool active)
     {
-        Control target = (Control?)_creator ?? (Control?)_settings ?? (Control?)_roster ?? (Control?)_campus ?? (Control?)_bedroom ?? _menu;
+        var encounter = GetChildren().OfType<Control>().LastOrDefault(
+            screen => screen.IsVisibleInTree() && screen is EncounterScreen or CampusConversation);
+        Control? classScreen = _clubSetup is { Visible: true } ? _clubSetup : _classScreen is { Visible: true } ? _classScreen : null;
+        Control target = (Control?)_settings ?? (Control?)_creator ?? classScreen ?? (Control?)_roster ?? encounter ?? (Control?)_campus ?? (Control?)_bedroom ?? _menu;
         target.ProcessMode = active ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
+        if (_campus is { HasActiveEncounter: true } campus && target != campus)
+        {
+            campus.ProcessMode = active && _settings is null ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
+        }
     }
 
     private void RestoreFocus()
     {
+        if (_mouseNavigation)
+        {
+            _submenuButton = null;
+            _returnFocus = null;
+
+            return;
+        }
+
         if (_submenuButton is not null && IsInstanceValid(_submenuButton))
         {
             _submenuButton.GrabFocus();
@@ -979,7 +1002,20 @@ public partial class Title : Control
 
     public override void _Input(InputEvent input)
     {
-        if (_fade.Visible || (input.IsActionPressed("menu_back") && _roster?.HandlesCameraButton(input) != true && BackWithMouse()))
+        if (input is InputEventMouse)
+        {
+            _mouseNavigation = true;
+            if (input is InputEventMouseMotion && GetViewport().GuiGetFocusOwner() is TextureButton button && _menu.IsAncestorOf(button))
+            {
+                button.ReleaseFocus();
+            }
+        }
+        else if (input is InputEventKey or InputEventJoypadButton or InputEventJoypadMotion)
+        {
+            _mouseNavigation = false;
+        }
+
+        if (_fade.Visible || HandleGlobalShortcut(input) || (input.IsActionPressed("menu_back") && _roster?.HandlesCameraButton(input) != true && BackWithMouse()))
         {
             GetViewport().SetInputAsHandled();
         }

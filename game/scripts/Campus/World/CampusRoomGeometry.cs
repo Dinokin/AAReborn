@@ -134,7 +134,7 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive,
             return texture;
         }
 
-        string extension = Path.GetExtension(name).ToLowerInvariant();
+        string extension = CharacterTextureFormat.Extension(name, bytes);
         if (extension == ".bmp" && bytes.Length >= BitmapMinimumHeaderLength && bytes[0] == 0 && bytes[1] == 0)
         {
             var dibHeader = bytes.AsSpan(BitmapDibHeaderOffset);

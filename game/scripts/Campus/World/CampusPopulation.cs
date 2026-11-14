@@ -157,7 +157,8 @@ public partial class CampusPopulation : Node3D
         }
 
         if (_avatars.GetValueOrDefault(seat) is { } avatar &&
-            avatar.GetMeta("outfit_index", 0).AsInt32() != SchoolDay.Outfit(seat))
+            (avatar.GetMeta("outfit_index", 0).AsInt32() != SchoolDay.Outfit(seat) ||
+             avatar.GetMeta("clothing_state", (int)ClothingPreviewState.Dressed).AsInt32() != (int)SchoolDay.ClothingState(seat)))
         {
             avatar.QueueFree();
             _avatars.Remove(seat);
@@ -172,7 +173,7 @@ public partial class CampusPopulation : Node3D
         _visibleActors = actorRoot;
         foreach (var seat in _locations.Keys)
         {
-            SyncAvatar(seat);
+            RefreshAppearance(seat);
         }
     }
 
@@ -183,7 +184,7 @@ public partial class CampusPopulation : Node3D
         SchoolDay.EnterRoom(seat, room);
         if (room != previous.Room)
         {
-            SyncAvatar(seat);
+            RefreshAppearance(seat);
         }
         else if (room == _visibleRoom && _avatars.GetValueOrDefault(seat) is { } avatar)
         {
@@ -394,7 +395,12 @@ public partial class CampusPopulation : Node3D
         {
             global::RosterMember computedMember = _details.Roster[seat];
             int computedOutfitIndex = SchoolDay.Outfit(seat);
-            var avatar = CampusAvatar.Build(computedMember, controlled: false, outfitIndex: computedOutfitIndex);
+            var clothing = SchoolDay.ClothingState(seat);
+            var avatar = CampusAvatar.Build(
+                computedMember,
+                controlled: false,
+                outfitIndex: computedOutfitIndex,
+                clothingState: clothing);
             global::CampusAvatar receiverAvatar2 = avatar;
             global::Godot.StringName computedName = "outfit_index";
             global::Godot.Variant computedOutfitIndex2 = SchoolDay.Outfit(seat);

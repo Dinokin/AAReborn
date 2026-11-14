@@ -139,6 +139,7 @@ internal sealed class CreatorHistory
         }
 
         return a.Id == b.Id && a.Family == b.Family && a.Given == b.Given && a.Description == b.Description && a.Gender == b.Gender &&
+        a.EyeTextureFile == b.EyeTextureFile && a.EyeHighlightFile == b.EyeHighlightFile &&
         a.ImportedCard.AsSpan().SequenceEqual(b.ImportedCard) && a.Cover.AsSpan().SequenceEqual(b.Cover) &&
         a.Portrait.AsSpan().SequenceEqual(b.Portrait) && a.Wardrobe.AsSpan().SequenceEqual(b.Wardrobe) &&
         CreatorPersonality.Items.All(

@@ -76,18 +76,22 @@ public partial class CampusScreen
     private void RefreshPlayerAppearance(bool force = false)
     {
         int outfit = _population.SchoolDay.Outfit(_details.PlayerSeat);
+        var clothing = _population.SchoolDay.ClothingState(_details.PlayerSeat);
         if (_playerOutfit < 0)
         {
             _playerOutfit = _avatar?.GetMeta("outfit_index", (int)WardrobeSlot.Uniform).AsInt32() ?? (int)WardrobeSlot.Uniform;
         }
-        if (_playerOutfit == outfit && !force)
+        if (_playerOutfit == outfit && _avatar?.GetMeta("clothing_state", (int)ClothingPreviewState.Dressed).AsInt32() == (int)clothing && !force)
         {
             return;
         }
 
         try
         {
-            var replacement = CampusAvatar.Build(_player, outfitIndex: outfit);
+            var replacement = CampusAvatar.Build(
+                _player,
+                outfitIndex: outfit,
+                clothingState: clothing);
             replacement.SetMeta("outfit_index", outfit);
             _avatar?.QueueFree();
             _avatar = replacement;

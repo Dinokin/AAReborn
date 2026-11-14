@@ -80,6 +80,7 @@ internal sealed partial class CampusAutonomy
     {
         (int First, int Second)[] pairs = _conversationReactionViews.GetValueOrDefault(seat) ?? [];
         int category = (int)NpcReactionCategory.Conversation;
+        int observerClothingState = (int)_actors.SchoolDay.ClothingState(seat);
         double milliseconds = delta * ReactionMillisecondsPerSecond;
 
         return _publicReactions.PlanPair(
@@ -91,7 +92,8 @@ internal sealed partial class CampusAutonomy
                 category,
                 seat,
                 pair.First,
-                pair.Second),
+                pair.Second,
+                observerClothingState),
             (token, pair) => ConversationReactionOperationEnabled(seat, token, pair),
             (owner, target) => _social.RelationshipLevel(owner, target, PublicReactionLoveAxis),
             Draw);

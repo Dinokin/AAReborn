@@ -1,6 +1,8 @@
 public partial class CampusScreen
 {
     private const int PublicNavigationRoomCount = 40;
+    private int? _dismissalDestination;
+    private bool _dismissalAdvanceRequested;
 
     private bool HandleIncomingReaction(CampusSocialOutcome outcome)
     {
@@ -16,10 +18,26 @@ public partial class CampusScreen
             int destination = _room.DismissalRoom(_currentRoom);
             if (destination is >= 0 and < PublicNavigationRoomCount && destination != _currentRoom)
             {
-                WalkTo(destination);
+                _autonomy?.TakeManualPlayerControl();
+                if (QueueRoomRoute(destination))
+                {
+                    _dismissalDestination = destination;
+                    RefreshSimulationReservations();
+                    RefreshHud();
+                }
             }
         }
 
         return true;
+    }
+
+    private void FinishDismissal()
+    {
+        if (_dismissalDestination is null)
+            return;
+
+        _dismissalDestination = null;
+        RefreshSimulationReservations();
+        RefreshHud();
     }
 }

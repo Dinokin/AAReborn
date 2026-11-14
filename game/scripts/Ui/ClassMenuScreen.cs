@@ -148,7 +148,11 @@ public partial class ClassMenuScreen : Control
         }
 
         button.MouseEntered += Refresh;
-        button.MouseExited += Refresh;
+        button.MouseExited += () =>
+        {
+            button.ReleaseFocus();
+            Refresh();
+        };
         button.FocusEntered += Refresh;
         button.FocusExited += Refresh;
         Refresh();

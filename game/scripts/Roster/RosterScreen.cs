@@ -251,10 +251,7 @@ public partial class RosterScreen : ClassMenuScreen
             computedGiven2,
             computedClub2);
         receiverSeats.Add(computedItem);
-        if (_campusRoster)
-        {
-            StyleButton(button, "sp_09_01_03.bmp", "sp_09_01_04.bmp");
-        }
+        StyleButton(button, "sp_09_01_03.bmp", "sp_09_01_04.bmp");
     }
 
     private static Label AddSeatLabel(Control parent, string name, int y)

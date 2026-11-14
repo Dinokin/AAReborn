@@ -21,7 +21,8 @@ public partial class CreatorScreen
         int Id,
         int Gender,
         ScrollContainer Scroll,
-        int UseCase)
+        int UseCase,
+        string? FileName)
     {
         internal int Kind
         {
@@ -57,7 +58,8 @@ public partial class CreatorScreen
                     Field,
                     Id,
                     Gender,
-                    UseCase);
+                    UseCase,
+                    FileName);
             }
         }
     }
@@ -94,7 +96,8 @@ public partial class CreatorScreen
         int id,
         int gender,
         ScrollContainer scroll,
-        int useCase = 0)
+        int useCase = 0,
+        string? fileName = null)
     {
         var item = new CatalogThumbnail(
             button,
@@ -102,7 +105,8 @@ public partial class CreatorScreen
             id,
             gender,
             scroll,
-            useCase);
+            useCase,
+            fileName);
         _catalogThumbnails.Add(item);
         if (_thumbnailCache.ReadMemory(item.Key, _thumbnailChecksums) is { } resident)
         {
@@ -229,7 +233,8 @@ public partial class CreatorScreen
                             item.Field,
                             item.Id,
                             item.Gender,
-                            item.UseCase);
+                            item.UseCase,
+                            item.FileName);
                         global::CharacterPreview receiverThumbnailPreview = _thumbnailPreview;
                         global::RosterMember computedMember9 = document.ToMember();
                         global::CharacterCard computedSelected = new(computedMember9, "", 0);

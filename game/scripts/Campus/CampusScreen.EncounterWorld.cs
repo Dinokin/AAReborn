@@ -72,6 +72,14 @@ public partial class CampusScreen
         _autonomy?.UpdateEncounterStyle(style, initiatorIsPrimary);
     }
 
+    internal void UpdateEncounterIntro(bool initiatorIsPrimary)
+    {
+        if (_worldEncounter is { } request)
+        {
+            _autonomy?.UpdateEncounterIntro(request, initiatorIsPrimary);
+        }
+    }
+
     internal bool BeginEncounterWorld(CampusEncounterRequest request)
     {
         if (_worldEncounter is not null || _autonomy is null ||
@@ -99,6 +107,23 @@ public partial class CampusScreen
         RefreshHud();
 
         return true;
+    }
+
+    private void ApplyEncounterBackgroundSettings(string group, string key)
+    {
+        if (group == "system" && key == "show_background_characters" && _worldEncounter is not null)
+        {
+            foreach (var (actor, visible) in _encounterBackgroundActors)
+            {
+                if (GodotObject.IsInstanceValid(actor))
+                {
+                    actor.Visible = visible;
+                }
+            }
+
+            _encounterBackgroundActors.Clear();
+            RefreshEncounterBackground();
+        }
     }
 
     private void RefreshEncounterBackground()

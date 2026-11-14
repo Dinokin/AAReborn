@@ -97,6 +97,11 @@ public partial class CampusMap : Control
 
     public override void _Input(InputEvent input)
     {
+        if (Title.IsQuitShortcut(input))
+        {
+            return;
+        }
+
         if (!IsVisibleInTree() || (!input.IsActionPressed("menu_back") && !input.IsActionPressed("ui_cancel")))
         {
             return;

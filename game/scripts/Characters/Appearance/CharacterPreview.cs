@@ -204,6 +204,30 @@ public partial class CharacterPreview : TextureRect
         _unavailable.Hide();
         Hide();
         SetProcess(false);
+        if (GameSettings.Instance is { } settings)
+        {
+            settings.ValueChanged += ApplyDisplaySettings;
+        }
+    }
+
+    public override void _ExitTree()
+    {
+        if (GameSettings.Instance is { } settings)
+        {
+            settings.ValueChanged -= ApplyDisplaySettings;
+        }
+    }
+
+    private void ApplyDisplaySettings(string group, string key)
+    {
+        if (group == "system" && key == "show_shadows")
+        {
+            PrepareLighting(false);
+        }
+        if (group == "system" && key == "show_focus_point" && !GameSettings.Instance.GetValue(group, key).AsBool())
+        {
+            CameraCenterMarker?.Hide();
+        }
     }
 
     internal void Display(
@@ -213,8 +237,13 @@ public partial class CharacterPreview : TextureRect
         bool outdoorShoes = false,
         int? conversationClip = null,
         int? thumbnailKind = null,
-        CharacterModel.EncounterOutfit? previewOutfit = null)
+        CharacterModel.EncounterOutfit? previewOutfit = null,
+        bool preserveSkinLiquid = false)
     {
+        if (resetCamera)
+        {
+            _conversationResetCamera = null;
+        }
         if (_model is not null)
         {
             _viewport.RemoveChild(_model);
@@ -266,7 +295,8 @@ public partial class CharacterPreview : TextureRect
                     lighting: computedLighting,
                     bindPalette: computedBindPalette,
                     previewOutfit: computedPreviewOutfit,
-                    bindShape: computedBindShape);
+                    bindShape: computedBindShape,
+                    preserveSkinLiquid: preserveSkinLiquid);
                 _model = built.Model;
                 _wardrobeActions = built.WardrobeActions;
                 _changeConversationPose = built.ChangeConversationPose;
@@ -430,12 +460,16 @@ public partial class CharacterPreview : TextureRect
         }
         // 5B41E0: native row-vector Tz * RyRxRz * anchor. The conversation
         // camera's anchor starts as identity (4F2B80); these offsets are ICF data.
-        var rotation = new Basis(Vector3.Up, native.Yaw) * new Basis(Vector3.Right, native.Pitch) *
-            new Basis(Vector3.Back, native.Roll);
-        _camera.Fov = Mathf.RadToDeg(native.Fov);
-        var cameraPosition = new Vector3(native.AnchorX, native.AnchorY, native.AnchorZ) +
-            rotation.Z * native.Distance;
-        _camera.Transform = new(rotation, cameraPosition);
+        var angles = new Vector3(native.Pitch, native.Yaw, native.Roll);
+        var target = new Vector3(native.AnchorX, native.AnchorY, native.AnchorZ);
+        float fov = Mathf.RadToDeg(native.Fov);
+        var pose = new GameCameraPose(
+            angles,
+            target,
+            native.Distance,
+            fov);
+        _conversationResetCamera = pose;
+        ApplyShortcutCamera(pose);
     }
 
     internal void SetConversationVoice(AudioStreamPlayer? voice)
@@ -553,13 +587,11 @@ public partial class CharacterPreview : TextureRect
 
     public override void _Input(InputEvent input)
     {
-        if (EditorInput || _conversation || _model is null || !IsVisibleInTree() || input is not InputEventKey { Pressed: true, Echo: false } key ||
-            (key.PhysicalKeycode != Key.R && key.Keycode != Key.R))
+        if (EditorInput || _conversation || input is not InputEventKey key || !HandleViewShortcut(key))
         {
             return;
         }
 
-        ResetCamera();
         GetViewport().SetInputAsHandled();
     }
 
@@ -570,7 +602,7 @@ public partial class CharacterPreview : TextureRect
             return;
         }
 
-        if (EditorInput && input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown } wheel)
+        if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown } wheel)
         {
             float wheelDistance = _distance + (wheel.ButtonIndex == MouseButton.WheelUp ? -CameraWheelStep : CameraWheelStep);
             _distance = Mathf.Clamp(wheelDistance, MinimumCameraDistance, MaximumCameraDistance);
@@ -583,8 +615,9 @@ public partial class CharacterPreview : TextureRect
         {
             if (CameraCenterMarker is { } marker)
             {
-                marker.Visible = button.Pressed ||
-                    (button.ButtonMask & (MouseButtonMask.Left | MouseButtonMask.Right)) != 0;
+                bool dragging = button.Pressed || (button.ButtonMask & (MouseButtonMask.Left | MouseButtonMask.Right)) != 0;
+                bool showFocus = GameSettings.Instance?.GetValue("system", "show_focus_point").AsBool() ?? true;
+                marker.Visible = dragging && showFocus;
             }
 
             return;
@@ -597,7 +630,8 @@ public partial class CharacterPreview : TextureRect
         var buttons = motion.ButtonMask & (MouseButtonMask.Left | MouseButtonMask.Right);
         if (CameraCenterMarker is { } center)
         {
-            center.Visible = buttons != 0;
+            bool showFocus = GameSettings.Instance?.GetValue("system", "show_focus_point").AsBool() ?? true;
+            center.Visible = buttons != 0 && showFocus;
         }
 
         var delta = motion.Relative;
@@ -624,25 +658,34 @@ public partial class CharacterPreview : TextureRect
 
     internal void ResetCamera()
     {
+        if (_conversation && _conversationResetCamera is { } pose)
+        {
+            ApplyShortcutCamera(pose);
+
+            return;
+        }
+
         _camera.Fov = Mathf.RadToDeg(NativeVerticalFov);
         CameraCenterMarker?.Hide();
         float focusHeight = _conversation ? ConversationFocusHeight : DefaultFocusHeight;
         _focus = new Vector3(0, focusHeight, 0);
         _yaw = _pitch = 0;
+        _roll = 0;
         _distance = _conversation ? ConversationCameraDistance : DefaultCameraDistance;
         UpdateCamera();
     }
 
     private void UpdateCamera()
     {
-        var angles = new Vector3(_pitch, _yaw, 0);
+        var angles = new Vector3(_pitch, _yaw, _roll);
         var orbit = Basis.FromEuler(angles);
         var cameraPosition = _focus + orbit.Z * _distance;
         _camera.Transform = new Transform3D(orbit, cameraPosition);
         if (CameraCenterMarker is { } marker)
         {
             // The native marker is a two-unit billboard at the center of projection.
-            float diameter = Size.Y / (Mathf.Tan(NativeVerticalFov * 0.5f) * _distance);
+            float halfFov = Mathf.DegToRad(_camera.Fov) * 0.5f;
+            float diameter = Size.Y / (Mathf.Tan(halfFov) * _distance);
             marker.Size = new Vector2(diameter, diameter);
             marker.Position = Position + (Size - marker.Size) * 0.5f;
         }
@@ -667,12 +710,12 @@ public partial class CharacterPreview : TextureRect
         _focus.Y = Mathf.Clamp(height, 0, MaximumFocusHeight);
     }
 
-    private static Texture2D? LoadCameraCenter()
+    internal static Texture2D? LoadCameraCenter()
     {
         try
         {
             if (Assets.Instance.ReadMember("base", "centerXX.xx") is not { } bytes ||
-                !XxModel.Read(bytes).Textures.TryGetValue("Target.tga", out var target))
+                !Assets.Instance.ReadModel(bytes).Textures.TryGetValue("Target.tga", out var target))
             {
                 return null;
             }

@@ -5,6 +5,7 @@ uniform vec4 edge_color : source_color;
 uniform vec2 edge_limits;
 uniform float edge_rate;
 uniform float alpha_cutoff;
+uniform bool outline_enabled = true;
 
 const float OUTLINE_WIDTH_SCALE = 1.6;
 const float CHARACTER_OUTLINE_NATIVE_RATE_SCALE = 2.0;
@@ -33,7 +34,7 @@ void vertex() {
 }
 
 void fragment() {
-	if (texture(decal, UV).a < alpha_cutoff) {
+	if (!outline_enabled || texture(decal, UV).a < alpha_cutoff) {
 		discard;
 	}
 	ALBEDO = edge_color.rgb;

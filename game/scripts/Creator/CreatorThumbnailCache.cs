@@ -40,9 +40,11 @@ internal sealed class CreatorThumbnailCache
         string field,
         int id,
         int gender,
-        int useCase = 0)
+        int useCase = 0,
+        string? fileName = null)
     {
-        string computedValue = $"{Recipe}/{field}/{id}/{gender}" + (field == "outfit" ? "/visibility-materials-v3" : "");
+        string identity = fileName is null ? id.ToString(System.Globalization.CultureInfo.InvariantCulture) : $"file/{fileName}";
+        string computedValue = $"{Recipe}/{field}/{identity}/{gender}" + (field == "outfit" ? "/visibility-materials-v3" : "");
 
         return Hash(computedValue);
     }
@@ -230,7 +232,8 @@ internal sealed class CreatorThumbnailCache
         string field,
         int id,
         int gender,
-        int useCase = 0)
+        int useCase = 0,
+        string? fileName = null)
     {
         var document = CreatorDocument.New(gender);
         for (int part = 0; part < NeutralHairPartCount; part++)
@@ -254,6 +257,11 @@ internal sealed class CreatorThumbnailCache
             {
                 WardrobeFile.ResetPalette(record, palette);
             }
+        }
+        else if (fileName is not null)
+        {
+            bool highlight = field == "eyeHighlight";
+            document.SetEyeTextureFile(highlight, fileName);
         }
         else
         {

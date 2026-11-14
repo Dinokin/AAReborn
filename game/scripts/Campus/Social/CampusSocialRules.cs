@@ -49,7 +49,6 @@ internal sealed partial class CampusSocialRules
     private const float TrainingSecondAverageBoundary = 26.1f;
     private const float TrainingThirdAverageBoundary = 30.1f;
     private const int TrainingTicketCount = 100;
-    private const int MaximumCoefficientMagnitude = 10000;
     private const int RelationshipMoodThreshold = 30;
     private const int LoveThresholdMoodRow = 13;
     private const int LikeThresholdMoodRow = 14;
@@ -1319,7 +1318,7 @@ internal sealed partial class CampusSocialRules
                     NumberStyles.Float,
                     CultureInfo.InvariantCulture,
                     out float value) ||
-                    !float.IsFinite(value) || Math.Abs(value) > MaximumCoefficientMagnitude)
+                    !float.IsFinite(value))
                 {
                     string computedMessage6 = $"Invalid coefficient in {name} at row {row}.";
                     throw new InvalidDataException(computedMessage6);

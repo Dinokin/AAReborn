@@ -37,5 +37,6 @@ public partial class CampusScreen
 
         _avatar?.ClearGesture();
         _playerSlapPose = false;
+        RefreshHud();
     }
 }

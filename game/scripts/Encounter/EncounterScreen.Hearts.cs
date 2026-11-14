@@ -104,6 +104,13 @@ public partial class EncounterScreen
         var direction = delta / length;
         float spacing = PreferenceHeartSpacing / _preferenceHeartCycle.Length;
         float distance = _preferenceHeartDistance;
+        var window = GetWindow();
+        float resolutionScale = (float)window.Size.X / FrameSize.X;
+        float stretchScale = window.GetStretchTransform().Scale.X;
+        // 48B2E0 and 613910 each apply the native width/1280 scale.
+        float size = PreferenceHeartSize * resolutionScale * resolutionScale / stretchScale;
+        var heartSize = Vector2.One * size;
+        var center = heartSize / 2;
         while (distance < length)
         {
             bool player = _preferenceHeartCycle[_preferenceHeartIndex];
@@ -120,15 +127,14 @@ public partial class EncounterScreen
                 float maximumSpeed = MaximumPreferenceHeartSpeed * factor;
                 float speedDraw = Random.Shared.NextSingle();
                 float speed = Mathf.Lerp(minimumSpeed, maximumSpeed, speedDraw);
-                var center = Vector2.One * (PreferenceHeartSize / 2);
                 var image = new TextureRect
                 {
                     Name = player ? "PlayerHeart" : "PartnerHeart",
                     Texture = texture,
-                    Position = start + direction * distance - center,
-                    Size = new(PreferenceHeartSize, PreferenceHeartSize),
-                    PivotOffset = center,
                     ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                    Position = start + direction * distance - center,
+                    Size = heartSize,
+                    PivotOffset = center,
                     MouseFilter = MouseFilterEnum.Ignore,
                     UseParentMaterial = true,
                 };

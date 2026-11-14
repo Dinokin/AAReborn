@@ -69,6 +69,7 @@ public partial class CreatorScreen
 
     private void CatalogField(string key, int count)
     {
+        bool eyeTexture = key is "eyeTexture" or "eyeHighlight";
         var field = CreatorDocument.Fields.First(
             f => f.Key == key);
         string computedLabel = field.Label;
@@ -84,6 +85,31 @@ public partial class CreatorScreen
                     })
                 .ToList();
         int computedSelected = (int)Document.Get(key);
+        bool highlight = key == "eyeHighlight";
+        if (eyeTexture)
+        {
+            string current = Document.GetEyeTextureFile(highlight);
+            var files = CreatorCatalog.EyeTextures(highlight);
+            if (current.Length > 0 && !files.Contains(current, StringComparer.OrdinalIgnoreCase))
+            {
+                files.Add(current);
+            }
+
+            foreach (string file in files)
+            {
+                int id = computedOptions.Count;
+                var choice = new CreatorCatalog.Choice(id, file)
+                {
+                    FileName = file
+                };
+                computedOptions.Add(choice);
+                if (file.Equals(current, StringComparison.OrdinalIgnoreCase))
+                {
+                    computedSelected = id;
+                }
+            }
+        }
+
         CatalogChoices(
             computedLabel,
             computedField,
@@ -92,10 +118,21 @@ public partial class CreatorScreen
             id => Change(
                 d =>
                 {
-                    global::CreatorDocument receiverD2 = d;
-                    string computedKey10 = key;
-                    uint computedValue14 = (uint)id;
-                    receiverD2.Set(computedKey10, computedValue14);
+                    var choice = computedOptions.First(
+                        option => option.Id == id);
+                    if (choice.FileName is { } filename)
+                    {
+                        d.SetEyeTextureFile(highlight, filename);
+                    }
+                    else
+                    {
+                        uint value = (uint)id;
+                        d.Set(key, value);
+                        if (eyeTexture)
+                        {
+                            d.SetEyeTextureFile(highlight, "");
+                        }
+                    }
                 }));
     }
 
@@ -130,8 +167,10 @@ public partial class CreatorScreen
         grid.AddThemeConstantOverride("v_separation", CatalogGridSeparation);
         scroll.AddChild(grid);
         var buttons = new List<(Button Button, int Id)>();
-        foreach (var (id, name) in options)
+        foreach (var option in options)
         {
+            int id = option.Id;
+            string name = option.Name;
             var button = new Button
             {
                 Name = field + id,
@@ -139,7 +178,8 @@ public partial class CreatorScreen
                 ExpandIcon = true,
                 CustomMinimumSize = new(CatalogTileWidth, CatalogTileHeight),
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                AccessibilityName = name
+                AccessibilityName = name,
+                TooltipText = name
             };
             global::Godot.Button receiverButton = button;
             global::Godot.StringName computedName = "normal";
@@ -164,7 +204,8 @@ public partial class CreatorScreen
                 id,
                 Document.Gender,
                 scroll,
-                _useCase);
+                _useCase,
+                option.FileName);
             button.Pressed += () =>
             {
                 PreserveCatalogSelection(

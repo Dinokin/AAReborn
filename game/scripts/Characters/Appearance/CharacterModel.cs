@@ -10,6 +10,7 @@ internal static partial class CharacterModel
     private const string Clothing = "jg2p01_00_00";
     private const int ShiftJisCodePage = 932;
     private const int CreatorThumbnailKind = -2;
+    private const int FramePartNameOffset = 6;
     private const float ThumbnailHeadHeight = 18;
     private const int FigureCount = 3;
     private const int HairPartCount = 4;
@@ -175,6 +176,8 @@ internal static partial class CharacterModel
                 model.AddChild(light);
             }
 
+            model.AddChild(new CharacterDisplaySettings());
+
             return model;
         }
         catch
@@ -197,7 +200,8 @@ internal static partial class CharacterModel
         Action<Action<byte[]>>? bindPalette = null,
         EncounterOutfit? previewOutfit = null,
         Action<Action<byte[]>>? bindShape = null,
-        CardRenderPose? cardPose = null)
+        CardRenderPose? cardPose = null,
+        bool preserveSkinLiquid = false)
     {
         WardrobeActions? wardrobeActions = null;
         Action<int, CharacterFaceExpression?>? changeConversationPose = null;
@@ -299,6 +303,17 @@ internal static partial class CharacterModel
 
             var bodyRig = new CharacterRig(model, "BodyRig");
             bodyRig.AddFrames(skeleton.Root, rig);
+            if (encounter is not null && !male && figure < FigureCount)
+            {
+                FormattableString collisionName = $"A00_00_{figure:D2}_00.bps";
+                string collisionMember = FormattableString.Invariant(collisionName);
+                var collisionData = ReadPhysics(
+                    Maker,
+                    collisionMember,
+                    null,
+                    overrides);
+                AddLiquidCollisions(model, bodyRig, collisionData);
+            }
             var displayOutfit = encounter?.Outfit ?? previewOutfit;
             int bodyVariant = displayOutfit?.BodyVariant ?? 1;
             // Creator Naked uses the same patched outfit model as the wardrobe.
@@ -426,6 +441,13 @@ internal static partial class CharacterModel
                 outdoorShoes,
                 member.Wardrobe is not null);
             colors.KeepLip = bindShape is not null || cardPose is not null;
+            if (!male && (encounter is not null || preserveSkinLiquid))
+            {
+                var skinLiquid = new CharacterSkinLiquidTextures();
+                skinLiquid.Configure(member.Liquid.Skin);
+                model.AddChild(skinLiquid);
+                colors.SkinLiquid = skinLiquid;
+            }
             // Stock banks have explicit alternate-mesh selections. Custom banks are complete
             // outfit variants: their drawable meshes need not use stock frame or material names.
             // Native draw traversal (60CA00) likewise uses visibility flags, not a name whitelist.
@@ -441,12 +463,13 @@ internal static partial class CharacterModel
             {
                 hiddenPreviewFrames = [];
             }
+            HashSet<string> bloodFramesInBody = encounter is not null && !male ? CharacterBodyVisibility.BloodFrames(bodyModel.Root) : [];
             global::Godot.Node3D computedModel4 = model;
             global::XxModel computedSource = bodyModel;
             global::XxFrame computedStart2 = bodyModel.Root;
             global::Godot.Transform3D computedOrigin = Transform3D.Identity;
             global::CharacterModel.Appearance computedAppearance = colors;
-            global::System.Func<string, bool> computedVisible = name => !hiddenPreviewFrames.Contains(name) && ClothingFrame(
+            global::System.Func<string, bool> computedVisible = name => !hiddenPreviewFrames.Contains(name) && !bloodFramesInBody.Contains(name) && ClothingFrame(
                 name,
                 prefix,
                 male,
@@ -465,6 +488,26 @@ internal static partial class CharacterModel
                 computedShared,
                 skinRig: computedSkinRig,
                 hiddenMaterials: computedHiddenMaterials);
+
+            if (encounter is not null && !male)
+            {
+                FormattableString bloodModelName = $"A00_00_{height:D2}_00.xx";
+                string bloodMember = FormattableString.Invariant(bloodModelName);
+                var bloodModel = ReadModel(Maker, bloodMember, overrides: overrides);
+                var bloodFrames = CharacterBodyVisibility.BloodFrames(bloodModel.Root);
+                var bloodMeshes = new List<MeshInstance3D>();
+                AddMeshes(
+                    model,
+                    bloodModel,
+                    bloodModel.Root,
+                    Transform3D.Identity,
+                    colors,
+                    bloodFrames.Contains,
+                    rig,
+                    skinRig: bodyRig,
+                    created: bloodMeshes);
+                CharacterBodyVisibility.InitializeBlood(bloodMeshes);
+            }
 
             var wardrobe = encounter is null ? member.Wardrobe : null;
             int recordOffset = useCase * WardrobeFile.RecordSize;
@@ -544,6 +587,7 @@ internal static partial class CharacterModel
                         overrides,
                         outdoor,
                         editWardrobe: true), []);
+                    choice.Colors.SkinLiquid = colors.SkinLiquid;
                     AddLegs(
                         key.Item1,
                         key.Item2,
@@ -1259,6 +1303,8 @@ internal static partial class CharacterModel
                 Name = "CharacterShadows"
             };
             model.AddChild(shadowController);
+            model.AddChild(new CharacterDisplaySettings());
+            member.Liquid.Attach(model);
 
             return new BuildResult(
                 model,
@@ -1727,7 +1773,7 @@ internal static partial class CharacterModel
 
         try
         {
-            return XxModel.Read(data) with
+            return Assets.Instance.ReadModel(data) with
             {
                 Name = name
             };
@@ -2054,6 +2100,15 @@ internal static partial class CharacterModel
                     Name = frame.Name,
                     Mesh = mesh
                 };
+                if (frame.Name.Length > FramePartNameOffset)
+                {
+                    var framePart = frame.Name.AsSpan(FramePartNameOffset);
+                    if (IsNudeDetailFrame(framePart, true) || IsNudeDetailFrame(framePart, false))
+                    {
+                        instance.SetMeta(CharacterDisplaySettings.BodyDetailMetadata, true);
+                        instance.Visible = GameSettings.Instance?.GetValue("system", "show_body_detail").AsBool() ?? true;
+                    }
+                }
                 if (skin is not null)
                 {
                     instance.Skin = skin;
@@ -2335,12 +2390,6 @@ internal static partial class CharacterModel
         }
 
         var part = name.AsSpan(6);
-        bool bodyDetail = GameSettings.Instance?.GetValue("system", "show_body_detail").AsBool() ?? true;
-        if (!bodyDetail && IsNudeDetailFrame(part, male))
-        {
-            return false;
-        }
-
         if (bodyVariant == 0)
         {
             string computedName14 = name;
@@ -2359,8 +2408,8 @@ internal static partial class CharacterModel
             name,
             prefix,
             male,
-            slot) || part is "bura00" or "bura00U" or "pantu00U" or
-            "tikubi00" or "Kmoza00" or "Kmoza01" or "KP00" || part.StartsWith("body", StringComparison.Ordinal) ||
+            slot) || IsNudeDetailFrame(part, male) || part is "bura00" or "bura00U" or "pantu00U" or
+            "KP00" || part.StartsWith("body", StringComparison.Ordinal) ||
             part.StartsWith("vest", StringComparison.Ordinal) || part.StartsWith("blazer", StringComparison.Ordinal) ||
             part.StartsWith("shirt", StringComparison.Ordinal) || part.StartsWith("necktie", StringComparison.Ordinal) ||
             part.StartsWith("suit", StringComparison.Ordinal);
@@ -2494,6 +2543,7 @@ internal static partial class CharacterModel
         private const int AlphaLookupStride = ByteValues * RgbChannels;
         private const int PaletteLookupLimit = 16;
         private const int MinimumBitmapBytes = 54;
+        private static readonly byte[] PngSignature = Convert.FromHexString("89504E470D0A1A0A");
         private const int LipShadeFirstColumn = 108;
         private const int LipShadeLastColumn = 148;
         private const float LipShadeBlend = 0.7f;
@@ -2506,7 +2556,7 @@ internal static partial class CharacterModel
         private readonly record struct Pattern(ImageTexture Decal, ImageTexture? Ramp);
 
         private readonly Dictionary<string, ImageTexture?> _textures = new(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, (byte[]? Source, Color Tint, ImageTexture? Texture)> _garmentTextures =
+        private readonly Dictionary<string, (AssetFile? Source, Color Tint, ImageTexture? Texture)> _garmentTextures =
             new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<int, List<Action>>? _garmentUpdates;
         private readonly Color[] _outfit = new Color[GarmentPartCount];
@@ -2531,16 +2581,20 @@ internal static partial class CharacterModel
         private WardrobePatterns.Settings _skirt;
         private WardrobePatterns.Settings _underwear;
         private readonly CardModelOverrides? _overrides;
+        private readonly CharacterExternalTextures _externalTextures;
         private readonly bool _outdoorShoes;
         private readonly Dictionary<int, (WardrobePatterns.Settings Style, Pattern? Texture)> _patterns = new();
         private ImageTexture? _hairGloss;
         private bool _hairGlossRead;
-        private readonly bool _showOutlines = GameSettings.Instance?.GetValue("system", "show_outlines").AsBool() ?? true;
         public bool Lipstick
         {
             get;
         }
         public bool KeepLip
+        {
+            get; set;
+        }
+        internal CharacterSkinLiquidTextures? SkinLiquid
         {
             get; set;
         }
@@ -2563,6 +2617,7 @@ internal static partial class CharacterModel
         {
             _garmentUpdates = editWardrobe ? [] : null;
             _overrides = overrides;
+            _externalTextures = CharacterExternalTextures.Read(card, overrides);
             _outdoorShoes = outdoorShoes;
             _prefix = male ? "s00" : "a00";
             _height = male ? height : 0;
@@ -2708,7 +2763,7 @@ internal static partial class CharacterModel
             XxMaterial material,
             XxSurface surface)
         {
-            if (!_showOutlines || material.Color.A != 1 || surface.Outline is not { } outline)
+            if (material.Color.A != 1 || surface.Outline is not { } outline)
             {
                 return null;
             }
@@ -2734,8 +2789,10 @@ internal static partial class CharacterModel
                 ImageTexture? effectTexture = null;
                 if (textures.TryGetValue(native.Texture, out var effectBytes))
                 {
-                    byte[] bytes = _overrides?.FindTexture(native.Texture) ?? effectBytes;
-                    effectTexture = Decode(native.Texture, bytes);
+                    var replacement = _overrides?.FindTexture(native.Texture);
+                    string name = replacement?.Name ?? native.Texture;
+                    byte[] bytes = replacement?.Bytes ?? effectBytes;
+                    effectTexture = Decode(name, bytes);
                 }
 
                 return CharacterFaceEffects.CreateMaterial(native, effectTexture, surface);
@@ -2829,7 +2886,23 @@ internal static partial class CharacterModel
                 "mehi" => ($"{_prefix}_13_00_00_{_highlight:D2}.bmp", Colors.White, Palette.None),
                 _ => ("", Colors.White, Palette.None),
             };
-            ImageTexture? texture = layer.File.Length == 0 ? null :
+            AssetFile? external = part switch
+            {
+                "meL" => _externalTextures.LeftEye,
+                "meR" => _externalTextures.RightEye,
+                "mehi" => _externalTextures.Highlight,
+                _ => null
+            };
+            var meshReplacement = _overrides?.FindTexture(native.Texture);
+            ImageTexture? texture = meshReplacement is not null
+                ? Decode(meshReplacement.Name, meshReplacement.Bytes)
+                : external is not null
+                ? Decode(
+                    external.Name,
+                    external.Bytes,
+                    layer.Palette,
+                    layer.Tint)
+                : layer.File.Length == 0 ? null :
                 ArchiveTexture(
                     MakerTextures,
                     layer.File,
@@ -2898,10 +2971,16 @@ internal static partial class CharacterModel
                 }
                 if (useEmbedded)
                 {
-                    string computedName20 = native.Texture;
-                    byte[] computedBytes4 = _overrides?.FindTexture(native.Texture) ?? raw;
+                    var replacement = _overrides?.FindTexture(native.Texture);
+                    string computedName20 = replacement?.Name ?? native.Texture;
+                    byte[] computedBytes4 = replacement?.Bytes ?? raw;
                     texture = Decode(computedName20, computedBytes4);
                 }
+            }
+
+            if (texture is not null && layer.Palette == Palette.Skin)
+            {
+                texture = ApplySkinLiquid(part, texture);
             }
 
             using var image = texture?.GetImage();
@@ -2952,6 +3031,8 @@ internal static partial class CharacterModel
                 }
 
                 pass.SetShaderParameter("alpha_cutoff", cutoff);
+                bool outlinesEnabled = GameSettings.Instance?.GetValue("system", "show_outlines").AsBool() ?? true;
+                pass.SetShaderParameter("outline_enabled", outlinesEnabled);
                 pass.SetShaderParameter("edge_color", edge.Color);
                 pass.SetShaderParameter("edge_rate", edge.Rate);
                 pass.SetShaderParameter("edge_limits", edge.Limits);
@@ -3096,8 +3177,9 @@ internal static partial class CharacterModel
                 Colors.White);
             if (texture is null && textures.TryGetValue(native.Texture, out var raw))
             {
-                string computedName21 = native.Texture;
-                byte[] computedBytes5 = _overrides?.FindTexture(native.Texture) ?? raw;
+                var replacement = _overrides?.FindTexture(native.Texture);
+                string computedName21 = replacement?.Name ?? native.Texture;
+                byte[] computedBytes5 = replacement?.Bytes ?? raw;
                 texture = Decode(computedName21, computedBytes5);
             }
 
@@ -3125,6 +3207,15 @@ internal static partial class CharacterModel
                 return material;
             }
 
+            if (!hair && texture is not null && SkinLiquid is not null)
+            {
+                texture = ApplySkinLiquid("tikubi_00", texture, tint.A);
+                tint = tint with
+                {
+                    A = 1
+                };
+            }
+
             return new StandardMaterial3D
             {
                 ResourceName = native.Name,
@@ -3136,6 +3227,25 @@ internal static partial class CharacterModel
                 DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.Disabled,
                 Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
             };
+        }
+
+        private ImageTexture ApplySkinLiquid(string part, ImageTexture texture, float opacity = 1)
+        {
+            if (SkinLiquid is null)
+            {
+                return texture;
+            }
+
+            var skin = SkinColor(_skin);
+            const float minimumShadow = MinimumShadowByte / byte.MaxValue;
+            var shadow = skin.S > ChromaticSaturationThreshold ? Color.FromHsv(skin.H, 1, skin.V) : new Color(minimumShadow, minimumShadow, minimumShadow);
+
+            return SkinLiquid.Texture(
+                part,
+                texture,
+                skin,
+                shadow,
+                opacity);
         }
 
         private ShaderMaterial ToonMaterial(
@@ -3289,12 +3399,12 @@ internal static partial class CharacterModel
             if (useHairHighlight && !_hairGlossRead)
             {
                 _hairGlossRead = true;
-                if (_overrides?.FindHairHighlight() is { } bytes)
+                if (_overrides?.FindHairHighlight() is { } replacement)
                 {
-                    _hairGloss = Decode("hair-highlight.bmp", bytes);
+                    _hairGloss = Decode(replacement.Name, replacement.Bytes);
                 }
             }
-            var gloss = _overrides?.FindTexture(native.Gloss) is { } replacement ? Decode(native.Gloss, replacement) : null;
+            var gloss = _overrides?.FindTexture(native.Gloss) is { } glossReplacement ? Decode(glossReplacement.Name, glossReplacement.Bytes) : null;
             gloss ??= useHairHighlight ? _hairGloss : null;
             if (gloss is null && textures.TryGetValue(native.Gloss, out var embedded))
             {
@@ -3458,7 +3568,8 @@ internal static partial class CharacterModel
                 if (decal is null && Assets.Instance.ReadClothingPattern(_slot, style.Id, skirt) is { } bytes)
                 {
                     using var image = new Image();
-                    if (CharacterBitmap.Load(image, bytes) == Error.Ok)
+                    Error status = bytes.AsSpan().StartsWith(PngSignature) ? image.LoadPngFromBuffer(bytes) : CharacterBitmap.Load(image, bytes);
+                    if (status == Error.Ok)
                     {
                         decal = RecolorPattern(
                             image,
@@ -3566,10 +3677,10 @@ internal static partial class CharacterModel
                     return cached.Texture;
                 }
 
-                var source = _garmentTextures.ContainsKey(mutableKey) ? cached.Source : ReadTextureBytes(pack, name);
+                var source = _garmentTextures.ContainsKey(mutableKey) ? cached.Source : ReadTextureFile(pack, name);
                 var result = source is null ? null : Decode(
-                    name,
-                    source,
+                    source.Name,
+                    source.Bytes,
                     palette,
                     tint);
                 if (result is not null)
@@ -3584,10 +3695,10 @@ internal static partial class CharacterModel
             string key = $"{pack}/{name}/{tint.ToHtml()}";
             if (!_textures.TryGetValue(key, out var texture))
             {
-                byte[]? bytes = ReadTextureBytes(pack, name);
-                texture = bytes is null ? null : Decode(
-                    name,
-                    bytes,
+                var file = ReadTextureFile(pack, name);
+                texture = file is null ? null : Decode(
+                    file.Name,
+                    file.Bytes,
                     palette,
                     tint);
                 if (texture is not null)
@@ -3601,10 +3712,17 @@ internal static partial class CharacterModel
             return texture;
         }
 
-        private byte[]? ReadTextureBytes(string pack, string name)
+        private AssetFile? ReadTextureFile(string pack, string name)
         {
-            return _overrides?.Find(pack, name) ?? Assets.Instance.ReadMember(pack, name) ??
-            (pack == "jg2p03_00_00" ? Assets.Instance.ReadRegisteredMember("jg2p03_", name) : null);
+            if ((_overrides?.FindTexture(name) ?? _overrides?.FindFile(pack, name)) is { } replacement)
+            {
+                return replacement;
+            }
+
+            byte[]? bytes = Assets.Instance.ReadGlobalTexture(name) ?? Assets.Instance.ReadMember(pack, name) ??
+                (pack == "jg2p03_00_00" ? Assets.Instance.ReadRegisteredMember("jg2p03_", name) : null);
+
+            return bytes is null ? null : new AssetFile(name, bytes);
         }
 
         private static ImageTexture? Decode(
@@ -3613,7 +3731,7 @@ internal static partial class CharacterModel
             Palette palette = Palette.None,
             Color tint = default)
         {
-            string extension = Path.GetExtension(name).ToLowerInvariant();
+            string extension = CharacterTextureFormat.Extension(name, bytes);
             if (extension == ".bmp" && bytes.Length >= MinimumBitmapBytes && bytes[0] == 0 && bytes[1] == 0)
             {
                 bytes = (byte[])bytes.Clone();
