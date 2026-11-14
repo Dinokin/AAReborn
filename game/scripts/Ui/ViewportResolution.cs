@@ -7,9 +7,13 @@ internal static class ViewportResolution
         viewport.Msaa3D = (Viewport.Msaa)ProjectSettings.GetSetting(
             "rendering/anti_aliasing/quality/msaa_3d", (int)Viewport.Msaa.Msaa8X).AsInt32();
         if (viewport.IsInsideTree())
+        {
             Attach();
+        }
         else
+        {
             viewport.Ready += Attach;
+        }
 
         void Attach()
         {

@@ -8,20 +8,30 @@ public partial class EncounterScreen
     internal bool PrepareForInterruption()
     {
         if (_ending || _encounterInterruptionPending || _encounterInterruptionOverlay is not null)
+        {
             return false;
+        }
+
         _encounterInterruptionPending = true;
         StopEncounterAudio();
         _endButton.Disabled = true;
         ClassSaves.Instance.Social.RecordInterruptedEncounterExit(_request, Session);
         GetNode<SubViewport>("EncounterViewport").ProcessMode = ProcessModeEnum.Disabled;
+
         return true;
     }
 
-    internal bool PresentInterruption(CampusEncounterInterruption interruption, ClassData details,
-        CampusPeriod period, Action<CampusEncounterInterruptionResult> finished)
+    internal bool PresentInterruption(
+        CampusEncounterInterruption interruption,
+        ClassData details,
+        CampusPeriod period,
+        Action<CampusEncounterInterruptionResult> finished)
     {
         if (_ending || _encounterInterruptionOverlay is not null)
+        {
             return false;
+        }
+
         _encounterInterruptionPending = false;
         StopEncounterAudio();
         _endButton.Disabled = true;
@@ -32,13 +42,27 @@ public partial class EncounterScreen
         GetNodeOrNull<CanvasItem>("Models")?.Hide();
         _preferenceHeartLayer?.Hide();
         if (GetNodeOrNull<SubViewport>("EncounterViewport") is { } viewport)
+        {
             viewport.ProcessMode = ProcessModeEnum.Disabled;
-        var conversation = new CampusConversation { Name = "EncounterInterruption", Room = _request.Room, Period = period };
+        }
+
+        var conversation = new CampusConversation
+        {
+            Name = "EncounterInterruption",
+            Room = _request.Room,
+            Period = period
+        };
         conversation.Configure(details, ClassSaves.Instance.Social, interruption.ObserverSeat);
-        conversation.ConfigureEncounterInterruption(interruption, _request, result =>
+        conversation.ConfigureEncounterInterruption(
+            interruption,
+            _request,
+            result =>
         {
             if (_encounterInterruptionOverlay != conversation)
+            {
                 return;
+            }
+
             _encounterInterruptionOverlay = null;
             _ending = true;
             StopEncounterAudio();
@@ -51,14 +75,21 @@ public partial class EncounterScreen
         _encounterInterruptionOverlay = conversation;
         AddChild(conversation);
         conversation.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+
         return true;
     }
 
     // Leave GUI events available to the overlaid original conversation controls,
     // but withhold them from the underlying scene's wheel/camera/playback handlers.
-    private bool HandleInterruptionInput(InputEvent input) => _encounterInterruptionPending || _encounterInterruptionOverlay is not null;
+    private bool HandleInterruptionInput(InputEvent input)
+    {
+        return _encounterInterruptionPending || _encounterInterruptionOverlay is not null;
+    }
 
     // The overlay owns speech, poses and timing through CampusConversation._Process.
     // Returning early only suspends this scene's progression; campus NPCs keep running.
-    private bool ProcessInterruption(double delta) => _encounterInterruptionPending || _encounterInterruptionOverlay is not null;
+    private bool ProcessInterruption(double delta)
+    {
+        return _encounterInterruptionPending || _encounterInterruptionOverlay is not null;
+    }
 }

@@ -1,4 +1,5 @@
 .godot/
+/.dotnet-numeric/
 docs/
 /.idea/
 /prototype/

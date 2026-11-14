@@ -4,7 +4,10 @@ public partial class CharacterPreview
 {
     // Owners select their native profile explicitly. Null keeps the previous
     // material defaults and 20-degree shadow pass, including for L00 rollback.
-    internal int? LightingProfile { get; set; }
+    internal int? LightingProfile
+    {
+        get; set;
+    }
     private readonly DirectionalLight3D _lightingPass = CharacterShadows.CreateLight();
     private CharacterLightingState? _lighting;
     private int? _loadedLightingProfile;
@@ -18,6 +21,7 @@ public partial class CharacterPreview
             _lightingPass.Transform = new Transform3D(new Basis(Vector3.Right, Mathf.DegToRad(-20)),
                 new Vector3(0, 0.34202006f, 0.93969256f) * 30);
             _lightingPass.ShadowEnabled = GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true;
+
             return null;
         }
 
@@ -32,7 +36,10 @@ public partial class CharacterPreview
         _lightingPass.ShadowEnabled = direction.LengthSquared() > 0.5f &&
             (GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true);
         if (direction.LengthSquared() > 0.5f)
+        {
             _lightingPass.Transform = new Transform3D(Basis.LookingAt(-direction, Vector3.Up), direction * 30);
+        }
+
         return new(_lighting, _lighting);
     }
 }

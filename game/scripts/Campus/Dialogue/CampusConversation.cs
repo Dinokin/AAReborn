@@ -6,8 +6,9 @@ internal sealed partial class CampusConversation : Control
     private enum Phase
     {
         Greeting, Choices, Reply, IncomingQuestion, IncomingChoice, IncomingReply, DateGreeting, DateResult,
-        InterruptionChoice, InterruptionReply,
+        InterruptionChoice, InterruptionReply, ManualInterventionReply,
         EncounterInterruptionChoice, EncounterInterruptionReply,
+        PublicReactionReply,
     }
     private static readonly string[] Categories =
         ["Reassurance", "Suggestions", "Talk about someone", "Chat", "Invitations", "Conflict", "Romance", "Affection", "Commands"];
@@ -15,11 +16,25 @@ internal sealed partial class CampusConversation : Control
     private static readonly int[] ActionTops = [112, 112, 176, 240, 208, 304, 400, 464, 528];
     // Class, lunch, rest, and going home occupy the same row.
     private static readonly int[] InvitationRows = [0, 1, 2, 3, 4, 4, 4, 4, 5, 6, 7, 8];
-    private static readonly int[][] ActionIds =
+    private static readonly CampusAction[][] ActionIds =
     [
-        [0, 1, 2, 3, 4, 52], [5, 6, 7, 8, 9], [10, 11, 12, 13, 14], [15, 16, 17, 18, 19],
-        [20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31],
-        [33, 34, 35, 36, 37, 38], [39, 40, 41, 42, 43], [44, 45, 46, 47, 48], [49, 50, 51],
+        [CampusAction.Encourage, CampusAction.Calm, CampusAction.Praise, CampusAction.Grumble,
+            CampusAction.Apologize, CampusAction.NeverMind],
+        [CampusAction.EncourageStudy, CampusAction.EncourageTraining, CampusAction.EncourageClubStudy,
+            CampusAction.EncourageFriendliness, CampusAction.Reprimand],
+        [CampusAction.SpreadGoodRumor, CampusAction.GetAlongWithSomeone, CampusAction.WantToGetAlongWithSomeone,
+            CampusAction.SpreadBadRumor, CampusAction.AskAboutLove],
+        [CampusAction.ChatDailyLife, CampusAction.ChatHobbies, CampusAction.ChatFood,
+            CampusAction.ChatLove, CampusAction.ChatLewdTopics],
+        [CampusAction.StudyTogether, CampusAction.DoSports, CampusAction.DoClubActivity, CampusAction.Massage,
+            CampusAction.GoToClass, CampusAction.HaveLunch, CampusAction.TakeRest, CampusAction.GoHome,
+            CampusAction.HaveFun, CampusAction.GoEat, CampusAction.GoToKaraoke, CampusAction.StudyAtHome],
+        [CampusAction.Insult, CampusAction.Fight, CampusAction.AskToIgnore, CampusAction.AskToShow,
+            CampusAction.AskToWear, CampusAction.ForceEncounter],
+        [CampusAction.RecruitToClub, CampusAction.InviteOnDate, CampusAction.Confess,
+            CampusAction.AskToBeLovers, CampusAction.BreakUp],
+        [CampusAction.Caress, CampusAction.Hug, CampusAction.Kiss, CampusAction.Touch, CampusAction.InviteToEncounter],
+        [CampusAction.FollowMe, CampusAction.GoAway, CampusAction.MeetLater],
     ];
     private static readonly string[][] Actions =
     [
@@ -35,14 +50,30 @@ internal sealed partial class CampusConversation : Control
         ["Follow me", "Go away", "Come here later"],
     ];
 
-    private readonly CanvasItemMaterial _glow = new() { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
+    private readonly CanvasItemMaterial _glow = new()
+    {
+        BlendMode = CanvasItemMaterial.BlendModeEnum.Add
+    };
     private readonly ShaderMaterial _shade = new();
-    private readonly AudioStreamPlayer _voice = new() { Name = "ConversationVoice" };
-    private readonly Control _categories = new() { Name = "Categories", MouseFilter = MouseFilterEnum.Ignore };
-    private readonly Control _actions = new() { Name = "Actions", MouseFilter = MouseFilterEnum.Ignore };
+    private readonly AudioStreamPlayer _voice = new()
+    {
+        Name = "ConversationVoice"
+    };
+    private readonly Control _categories = new()
+    {
+        Name = "Categories",
+        MouseFilter = MouseFilterEnum.Ignore
+    };
+    private readonly Control _actions = new()
+    {
+        Name = "Actions",
+        MouseFilter = MouseFilterEnum.Ignore
+    };
     private readonly CharacterPreview _preview = new()
     {
-        Name = "Closeup", RenderSize = new Vector2I(1280, 720), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+        Name = "Closeup",
+        RenderSize = new Vector2I(1280, 720),
+        ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
     };
     private ClassData _details = null!;
     private CampusSocialState _social = null!;
@@ -68,17 +99,63 @@ internal sealed partial class CampusConversation : Control
     internal event Action<CampusSocialOutcome>? ActionResolved;
     internal event Action<CampusCue>? CueRequested;
     internal event Action? DateReturned;
-    internal CampusSocialOutcome? Outcome => _outcome;
-    internal int PartnerSeat => _partner;
-    internal int ActiveAction => _action;
-    internal int Room { get; init; }
-    internal int RoomOccupants { get; init; } = 2;
-    internal CampusPeriod Period { get; init; }
-    internal bool IsPromisedDate { get; init; }
-    internal bool? FightWon { get; init; }
-    internal CampusSocialOutcome? InitialReply { get; init; }
-    internal bool CompletedDate { get; private set; }
-    internal Func<int, bool>? CanMeetInRoom { get; init; }
+    internal CampusSocialOutcome? Outcome
+    {
+        get
+        {
+            return _outcome;
+        }
+    }
+
+    internal int PartnerSeat
+    {
+        get
+        {
+            return _partner;
+        }
+    }
+
+    internal int ActiveAction
+    {
+        get
+        {
+            return _action;
+        }
+    }
+
+    internal int Room
+    {
+        get; init;
+    }
+    internal int RoomOccupants
+    {
+        get;
+        init;
+    } = 2;
+    internal CampusPeriod Period
+    {
+        get; init;
+    }
+    internal bool IsPromisedDate
+    {
+        get; init;
+    }
+    internal bool? FightWon
+    {
+        get; init;
+    }
+    internal CampusSocialOutcome? InitialReply
+    {
+        get; init;
+    }
+    internal bool CompletedDate
+    {
+        get; private set;
+    }
+    internal Func<int, bool>? CanMeetInRoom
+    {
+        get; init;
+    }
 
     internal void Configure(ClassData details, CampusSocialState social, int partner)
     {
@@ -92,28 +169,93 @@ internal sealed partial class CampusConversation : Control
     {
         MouseFilter = MouseFilterEnum.Stop;
         _shade.Shader = GD.Load<Shader>("res://game/shaders/class_button_dim.gdshader");
-        AddChild(new ColorRect { Size = new(1280, 720), Color = new(0.02f, 0.03f, 0.11f, 0.61f),
-            MouseFilter = MouseFilterEnum.Ignore });
-        AddChild(new ColorRect { Size = new(1280, 96), Color = new(0.01f, 0.01f, 0.07f),
-            MouseFilter = MouseFilterEnum.Ignore });
-        AddChild(new ColorRect { Position = new(0, 624), Size = new(1280, 96), Color = Colors.Black,
-            MouseFilter = MouseFilterEnum.Ignore });
+        AddChild(new ColorRect
+        {
+            Size = new(1280, 720),
+            Color = new(
+                0.02f,
+                0.03f,
+                0.11f,
+                0.61f),
+            MouseFilter = MouseFilterEnum.Ignore
+        });
+        AddChild(new ColorRect
+        {
+            Size = new(1280, 96),
+            Color = new(0.01f, 0.01f, 0.07f),
+            MouseFilter = MouseFilterEnum.Ignore
+        });
+        AddChild(new ColorRect
+        {
+            Position = new(0, 624),
+            Size = new(1280, 96),
+            Color = Colors.Black,
+            MouseFilter = MouseFilterEnum.Ignore
+        });
         // 449B70: whole-model L03, or L04 only at native campus period 8.
         _preview.LightingProfile = Period == CampusPeriod.Evening ? 4 : 3;
         AddChild(_preview);
         _preview.Size = new(1280, 720);
-        if (_interruptedPartner.HasValue)
+        if (_interruptedPartner.HasValue || _manualIntervention is not null)
+        {
             AddInterruptionPreview();
-        AddArt(this, "CaptionBand", "sp_06_01_02.tga", new(0, 624, 1280, 96));
-        AddArt(this, "SpeakerPlate", "sp_06_01_01.tga", new(0, 592, 320, 32));
-        var weekday = AddArt(this, "Weekday", $"sp_06_02_{(int)_details.Weekday:00}.tga", new(0, 0, 32, 32));
+        }
+
+        AddArt(
+            this,
+            "CaptionBand",
+            "sp_06_01_02.tga",
+            new(
+                0,
+                624,
+                1280,
+                96));
+        AddArt(
+            this,
+            "SpeakerPlate",
+            "sp_06_01_01.tga",
+            new(
+                0,
+                592,
+                320,
+                32));
+        var weekday = AddArt(
+            this,
+            "Weekday",
+            $"sp_06_02_{(int)_details.Weekday:00}.tga",
+            new(
+                0,
+                0,
+                32,
+                32));
         weekday.AccessibilityName = _details.Weekday.ToString();
-        _speaker = AddLabel(this, "Speaker", new(8, 592, 304, 32), 22);
+        _speaker = AddLabel(
+            this,
+            "Speaker",
+            new(
+                8,
+                592,
+                304,
+                32),
+            22);
         _speaker.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-        _caption = AddLabel(this, "Caption", new(280, 630, 984, 84), 23);
+        _caption = AddLabel(
+            this,
+            "Caption",
+            new(
+                280,
+                630,
+                984,
+                84),
+            23);
         _caption.VerticalAlignment = VerticalAlignment.Top;
         _caption.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        _chance = new Control { Name = "SuccessChance", Position = new(0, 96), MouseFilter = MouseFilterEnum.Ignore };
+        _chance = new Control
+        {
+            Name = "SuccessChance",
+            Position = new(0, 96),
+            MouseFilter = MouseFilterEnum.Ignore
+        };
         AddChild(_chance);
         AddChild(_voice);
         AddChild(_categories);
@@ -122,25 +264,60 @@ internal sealed partial class CampusConversation : Control
         for (int index = 0; index < Categories.Length; index++)
         {
             int category = index;
-            var button = AddButton(_categories, $"Category{index}", Categories[index], $"sp_05_00_{index:00}.tga",
-                new(1224, 112 + index * 56, 48, 48), false, "sp_03_00_10.bmp");
-            var selected = AddArt(button, "Selected", "sp_03_00_08.bmp", new(0, 0, 48, 48));
+            var button = AddButton(
+                _categories,
+                $"Category{index}",
+                Categories[index],
+                $"sp_05_00_{index:00}.tga",
+                new(
+                    1224,
+                    112 + index * 56,
+                    48,
+                    48),
+                false,
+                "sp_03_00_10.bmp");
+            var selected = AddArt(
+                button,
+                "Selected",
+                "sp_03_00_08.bmp",
+                new(
+                    0,
+                    0,
+                    48,
+                    48));
             selected.Material = _glow;
-            AddArt(selected, "Border", "sp_03_00_11.tga", new(0, 0, 48, 48));
+            AddArt(
+                selected,
+                "Border",
+                "sp_03_00_11.tga",
+                new(
+                    0,
+                    0,
+                    48,
+                    48));
             selected.Hide();
             button.Pressed += () => ShowActions(category);
         }
-        if (StartEncounterInterruption() || StartInterruption() || StartIncoming())
+        if (StartManualIntervention() || StartPublicSlap() || StartEncounterInterruption() || StartInterruption() || StartIncoming())
+        {
             return;
+        }
+
         if (InitialReply is { } resolved)
         {
             _outcome = resolved;
             _action = resolved.Action;
             var lines = resolved is { Action: 102, Response: 0 } ? _dialogue.SpecialDoorRefusal(_partner)
-                : _dialogue.Reply(resolved.Action, _partner, _details.PlayerSeat, null, resolved.Response,
+                : _dialogue.Reply(
+                    resolved.Action,
+                    _partner,
+                    _details.PlayerSeat,
+                    null,
+                    resolved.Response,
                     score: resolved.Score);
             _preview.Display(RosterCard.PreviewMember(_details.Roster[_partner]), conversationClip: lines.FirstOrDefault().Clip);
             BeginLines(Phase.Reply, lines);
+
             return;
         }
         if (FightWon is { } won)
@@ -148,6 +325,7 @@ internal sealed partial class CampusConversation : Control
             var lines = _dialogue.FightResult(_partner, won);
             _preview.Display(RosterCard.PreviewMember(_details.Roster[_partner]), conversationClip: lines.FirstOrDefault().Clip);
             BeginLines(Phase.Reply, lines);
+
             return;
         }
         if (IsPromisedDate)
@@ -155,6 +333,7 @@ internal sealed partial class CampusConversation : Control
             var lines = _dialogue.DateGreeting(_partner, initiatedGreeting: false);
             _preview.Display(RosterCard.PreviewMember(_details.Roster[_partner]), conversationClip: lines.FirstOrDefault().Clip);
             BeginLines(Phase.DateGreeting, lines);
+
             return;
         }
         var greeting = _dialogue.Greeting(_partner);
@@ -165,38 +344,81 @@ internal sealed partial class CampusConversation : Control
 
     public override void _Process(double delta)
     {
-        if (TickEncounterInterruption(delta) || TickInterruption(delta) || TickIncoming(delta) || _phase == Phase.Choices || _remaining <= 0)
+        if (TickManualIntervention(delta) || TickPublicSlap(delta) || TickEncounterInterruption(delta) || TickInterruption(delta) || TickIncoming(delta) || _phase == Phase.Choices || _remaining <= 0)
+        {
             return;
+        }
+
         _remaining -= delta;
         if (_remaining > 0)
+        {
             return;
+        }
+
         if (_phase != Phase.Reply || _lineIndex + 1 < _lines.Length)
+        {
             AdvanceLine();
+        }
     }
 
     public override void _Input(InputEvent input)
     {
-        if (_encounterInterruption is not null)
+        if (_manualIntervention is not null)
+        {
+            if (input.IsActionPressed("ui_cancel") || input.IsActionPressed("menu_back"))
+            {
+                GetViewport().SetInputAsHandled();
+                AdvanceManualIntervention();
+            }
+
             return;
+        }
+        if (_publicSlap)
+        {
+            if (input.IsActionPressed("ui_cancel") || input.IsActionPressed("menu_back"))
+            {
+                GetViewport().SetInputAsHandled();
+                AdvancePublicSlap();
+            }
+
+            return;
+        }
+        if (_encounterInterruption is not null)
+        {
+            return;
+        }
+
         if (_meetingMap is not null || !IsVisibleInTree() ||
             (!input.IsActionPressed("ui_cancel") && !input.IsActionPressed("menu_back")))
+        {
             return;
+        }
+
         GetViewport().SetInputAsHandled();
         CueRequested?.Invoke(CampusCue.Back);
         if (_subjects is not null)
+        {
             CloseSubjects();
+        }
         else
+        {
             Closed?.Invoke();
+        }
     }
 
     public override void _GuiInput(InputEvent input)
     {
         if (_subjects is not null)
+        {
             return;
+        }
+
         if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
         {
             if (_phase is not (Phase.Choices or Phase.IncomingChoice or Phase.DateResult or Phase.InterruptionChoice or Phase.EncounterInterruptionChoice))
+            {
                 AdvanceLine();
+            }
             else if (_category >= 0)
             {
                 ClearActions();
@@ -209,69 +431,119 @@ internal sealed partial class CampusConversation : Control
     private bool ActionAvailable(int action)
     {
         return action == 52 || (NeedsSubject(action)
-            ? _details.Roster.Keys.Any(seat => CanChoose(action, seat))
+            ? _details.Roster.Keys.Any(
+                seat => CanChoose(action, seat))
             : CanChoose(action));
     }
 
-    private static bool NeedsSubject(int action) => action is >= 10 and <= 14 or 35;
-
-    private bool CanChoose(int action, int? subject = null) => action switch
+    private static bool NeedsSubject(int action)
     {
-        >= 39 and <= 43 => _social.CanResolveRomance(action, _details.PlayerSeat, _partner, _details, Room),
-        >= 33 and <= 38 or >= 44 and <= 51 => _social.CanResolveConflict(action, _details.PlayerSeat, _partner, subject) &&
-            (action != 51 || CanMeetInRoom is not null),
-        _ => _social.CanPlayerConverse(action, _partner, subject),
-    };
+        return action is >= 10 and <= 14 or 35;
+    }
+
+    private bool CanChoose(int action, int? subject = null)
+    {
+        return action switch
+        {
+            >= 39 and <= 43 => _social.CanResolveRomance(
+                action,
+                _details.PlayerSeat,
+                _partner,
+                _details,
+                Room),
+            >= 33 and <= 38 or >= 44 and <= 51 => _social.CanResolveConflict(
+                action,
+                _details.PlayerSeat,
+                _partner,
+                subject) &&
+                (action != 51 || CanMeetInRoom is not null),
+            _ => _social.CanPlayerConverse(action, _partner, subject),
+        };
+    }
 
     private void ShowActions(int category)
     {
         if (_phase != Phase.Choices || _subjects is not null || _meetingMap is not null || (uint)category >= Actions.Length)
+        {
             return;
+        }
+
         bool toggledOff = _category == category;
         ClearActions();
         CueRequested?.Invoke(CampusCue.Open);
         if (toggledOff)
+        {
             return;
+        }
+
         _category = category;
         CategorySelection(category).Show();
         for (int item = 0; item < Actions[category].Length; item++)
         {
-            int action = ActionIds[category][item];
+            int action = (int)ActionIds[category][item];
             if (!ActionVisible(action))
+            {
                 continue;
+            }
+
             bool available = ActionAvailable(action);
             int row = category == InvitationsCategory ? InvitationRows[item] : item;
-            var button = AddButton(_actions, $"Action{action}", Actions[category][item],
-                $"sp_05_{category + 1:00}_{item:00}.tga", new(1080, ActionTops[category] + row * 32, 136, 24),
-                !available, "sp_03_02_00.bmp");
+            var button = AddButton(
+                _actions,
+                $"Action{action}",
+                Actions[category][item],
+                $"sp_05_{category + 1:00}_{item:00}.tga",
+                new(
+                    1080,
+                    ActionTops[category] + row * 32,
+                    136,
+                    24),
+                !available,
+                "sp_03_02_00.bmp");
             if (available)
+            {
                 button.Pressed += () => ChooseAction(action);
+            }
         }
     }
 
     // 470E10 filters invitation and romance widgets using the period and relationship state.
-    private bool ActionVisible(int action) => action switch
+    private bool ActionVisible(int action)
     {
-        24 => Period == CampusPeriod.BeforeClass,
-        25 => Period == CampusPeriod.Lunch,
-        26 => Period == CampusPeriod.BeforeClubs,
-        27 => Period == CampusPeriod.Evening,
-        31 => Period == CampusPeriod.Evening || (Period == CampusPeriod.BeforeClass && _details.Weekday == DayOfWeek.Sunday),
-        >= 39 and <= 43 => _social.IsRomanceChoiceVisible(action, _details.PlayerSeat, _partner, _details.Weekday),
-        _ => true,
-    };
+        return action switch
+        {
+            24 => Period == CampusPeriod.BeforeClass,
+            25 => Period == CampusPeriod.Lunch,
+            26 => Period == CampusPeriod.BeforeClubs,
+            27 => Period == CampusPeriod.Evening,
+            31 => Period == CampusPeriod.Evening || (Period == CampusPeriod.BeforeClass && _details.Weekday == DayOfWeek.Sunday),
+            >= 39 and <= 43 => _social.IsRomanceChoiceVisible(
+                action,
+                _details.PlayerSeat,
+                _partner,
+                _details.Weekday),
+            _ => true,
+        };
+    }
 
-    private TextureRect CategorySelection(int category) => _categories.GetNode<TextureRect>($"Category{category}/Selected");
+    private TextureRect CategorySelection(int category)
+    {
+        return _categories.GetNode<TextureRect>($"Category{category}/Selected");
+    }
 
     private void ChooseAction(int action)
     {
         if (_phase != Phase.Choices || _subjects is not null || _meetingMap is not null)
+        {
             return;
+        }
+
         if (NeedsSubject(action))
         {
             var roster = GD.Load<PackedScene>("res://game/scenes/RosterScreen.tscn").Instantiate<RosterScreen>();
             roster.Name = "ConversationSubjects";
-            roster.ConfigureConversationSubjects(seat => CanChoose(action, seat));
+            roster.ConfigureConversationSubjects(
+                seat => CanChoose(action, seat));
             roster.CloseOnEscape = false;
             roster.CampusTargetSelected += seat =>
             {
@@ -281,11 +553,15 @@ internal sealed partial class CampusConversation : Control
             roster.Closed += CloseSubjects;
             _subjects = roster;
             AddChild(roster);
+
             return;
         }
         if (action == 51 && CanMeetInRoom is { } canMeet)
         {
-            var map = new CampusMap { Name = "MeetingRoom" };
+            var map = new CampusMap
+            {
+                Name = "MeetingRoom"
+            };
             _meetingMap = map;
             AddChild(map);
             map.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -299,13 +575,18 @@ internal sealed partial class CampusConversation : Control
             map.Closed += CloseMeetingMap;
         }
         else if (action == 52 || CanChoose(action))
+        {
             StartAction(action, null);
+        }
     }
 
     private void CloseMeetingMap()
     {
         if (_meetingMap is not { } map)
+        {
             return;
+        }
+
         _meetingMap = null;
         map.Close();
         map.QueueFree();
@@ -314,7 +595,10 @@ internal sealed partial class CampusConversation : Control
     private void CloseSubjects()
     {
         if (_subjects is not { } roster)
+        {
             return;
+        }
+
         _subjects = null;
         roster.Hide();
         roster.QueueFree();
@@ -326,23 +610,48 @@ internal sealed partial class CampusConversation : Control
         _subject = subject;
         CueRequested?.Invoke(CampusCue.Confirm);
         CampusConversationLine[]? reply = null;
-        _outcome = ResolvePlayerAction(resolved =>
-            reply = _dialogue.Reply(action, _partner, _details.PlayerSeat, subject, resolved.Response, score: resolved.Score));
+        _outcome = ResolvePlayerAction(
+            resolved =>
+            reply = _dialogue.Reply(
+                action,
+                _partner,
+                _details.PlayerSeat,
+                subject,
+                resolved.Response,
+                score: resolved.Score));
         if (_outcome is { } result)
         {
             ActionResolved?.Invoke(result);
             ShowChance(result.Score);
         }
         BeginLines(Phase.Reply, reply ??
-            _dialogue.Reply(action, _partner, _details.PlayerSeat, subject, _outcome?.Response ?? 0,
+            _dialogue.Reply(
+                action,
+                _partner,
+                _details.PlayerSeat,
+                subject,
+                _outcome?.Response ?? 0,
                 score: _outcome?.Score ?? 0));
     }
 
     private void AdvanceLine()
     {
+        if (_manualIntervention is not null)
+        {
+            AdvanceManualIntervention();
+
+            return;
+        }
+        if (_publicSlap)
+        {
+            AdvancePublicSlap();
+
+            return;
+        }
         if (_lineIndex + 1 < _lines.Length)
         {
             DisplayLine(++_lineIndex);
+
             return;
         }
         switch (_phase)
@@ -391,27 +700,59 @@ internal sealed partial class CampusConversation : Control
         }
     }
 
-    private CampusSocialOutcome? ResolvePlayerAction(Action<CampusSocialOutcome> beforeEffects) => _action switch
+    private CampusSocialOutcome? ResolvePlayerAction(Action<CampusSocialOutcome> beforeEffects)
     {
-        52 => null,
-        >= 39 and <= 43 => _social.ResolveRomance(_action, _details.PlayerSeat, _partner, _details, Room,
-            beforeEffects: beforeEffects),
-        >= 33 and <= 38 or >= 44 and <= 51 => _social.ResolveConflict(_action, _details.PlayerSeat, _partner,
-            _subject, meetingRoom: _meetingRoom, beforeEffects: beforeEffects, conversationRoom: Room,
-            cycleDay: _details.CycleDay, roomOccupants: RoomOccupants),
-        _ => _social.ResolvePlayerConversation(_action, _partner, _subject, _details, Period),
-    };
+        switch (_action)
+        {
+            case 52:
+                return null;
+            case >= 39 and <= 43:
+                return _social.ResolveRomance(
+                    _action,
+                    _details.PlayerSeat,
+                    _partner,
+                    _details,
+                    Room,
+                    beforeEffects: beforeEffects);
+            case >= 33 and <= 38 or >= 44 and <= 51:
+                return _social.ResolveConflict(
+                    _action,
+                    _details.PlayerSeat,
+                    _partner,
+                    _subject,
+                    meetingRoom: _meetingRoom,
+                    beforeEffects: beforeEffects,
+                    conversationRoom: Room,
+                    cycleDay: _details.CycleDay,
+                    roomOccupants: RoomOccupants);
+            default:
+                return _social.ResolvePlayerConversation(
+                    _action,
+                    _partner,
+                    _subject,
+                    _details,
+                    Period,
+                    beforeEffects);
+        }
+    }
 
     private void PlayDateResultCue(int outcome)
     {
         if (CampusConversationLines.DateResultCue(outcome) is not { } stream)
+        {
             return;
+        }
+
         PlayEffect(stream);
     }
 
     private void PlayEffect(AudioStream stream)
     {
-        var cue = new AudioStreamPlayer { Stream = stream, VolumeDb = GameSettings.Instance.ChannelVolumeDb("effects") };
+        var cue = new AudioStreamPlayer
+        {
+            Stream = stream,
+            VolumeDb = GameSettings.Instance.ChannelVolumeDb("effects")
+        };
         cue.Finished += cue.QueueFree;
         AddChild(cue);
         cue.Play();
@@ -433,20 +774,50 @@ internal sealed partial class CampusConversation : Control
         _chance.AccessibilityName = digits + "%";
         var frame = new NinePatchRect
         {
-            Name = "Frame", Texture = Assets.Instance.Texture("sp_06_01_00.tga"),
-            Size = new(56 + 32 * digits.Length, 48), PatchMarginLeft = 16, PatchMarginRight = 28,
+            Name = "Frame",
+            Texture = Assets.Instance.Texture("sp_06_01_00.tga"),
+            Size = new(56 + 32 * digits.Length, 48),
+            PatchMarginLeft = 16,
+            PatchMarginRight = 28,
             MouseFilter = MouseFilterEnum.Ignore,
         };
         _chance.AddChild(frame);
         for (int i = 0; i < digits.Length; i++)
         {
-            var digit = AddArt(_chance, $"Digit{i}", $"sp_06_00_{digits[i] - '0':00}.tga",
-                new(32 + 32 * i, 0, 32, 48));
+            var digit = AddArt(
+                _chance,
+                $"Digit{i}",
+                $"sp_06_00_{digits[i] - '0':00}.tga",
+                new(
+                    32 + 32 * i,
+                    0,
+                    32,
+                    48));
             if (digit.Texture is null)
-                AddLabel(digit, "Fallback", new(0, 0, 32, 48), 27).Text = digits[i].ToString();
+            {
+                AddLabel(
+                    digit,
+                    "Fallback",
+                    new(
+                        0,
+                        0,
+                        32,
+                        48),
+                    27).Text = digits[i].ToString();
+            }
         }
         if (frame.Texture is null)
-            AddLabel(_chance, "Percent", new(32 + 32 * digits.Length, 0, 24, 48), 19).Text = "%";
+        {
+            AddLabel(
+                _chance,
+                "Percent",
+                new(
+                    32 + 32 * digits.Length,
+                    0,
+                    24,
+                    48),
+                19).Text = "%";
+        }
     }
 
     private void DisplayLine(int index)
@@ -454,13 +825,15 @@ internal sealed partial class CampusConversation : Control
         _voice.Stop();
         _preview.SetConversationVoice(null);
         _interruptionPreview?.SetConversationVoice(null);
-        int seat = _phase == Phase.EncounterInterruptionReply ? _encounterInterruptionSpeaker :
+        int seat = _phase == Phase.ManualInterventionReply ? _manualInterventionSpeaker :
+            _phase == Phase.EncounterInterruptionReply ? _encounterInterruptionSpeaker :
             _phase == Phase.InterruptionReply ? _interruptionSpeaker : _partner;
         var member = _details.Roster[seat];
         _speaker.Text = $"{member.Family} {member.Given}".Trim();
         var line = index < _lines.Length ? _lines[index] : new CampusConversationLine("…", "", -1);
         _caption.Text = line.Caption;
-        var preview = seat == _interruptedPartner ? _interruptionPreview! : _preview;
+        var preview = _manualIntervention is { } intervention ? seat == intervention.Observer ? _preview : _interruptionPreview! :
+            seat == _interruptedPartner ? _interruptionPreview! : _preview;
         preview.SetConversationPose(PresentationClip(line.Clip), line.Face);
         int listener = seat == _details.PlayerSeat ? _partner : _details.PlayerSeat;
         // The native conversation has one camera for both participants. These
@@ -470,10 +843,16 @@ internal sealed partial class CampusConversation : Control
         _remaining = Math.Clamp(line.Caption.Length * 0.045, 0.8, 4);
         var settings = GameSettings.Instance;
         if ((uint)member.Personality >= GameSettings.Personalities.Length)
+        {
             return;
+        }
+
         string key = GameSettings.Personalities[member.Personality].ToLowerInvariant();
         if (!settings.GetValue("sound", key + "_enabled").AsBool() || line.LoadVoice(member.Personality) is not { } voice)
+        {
             return;
+        }
+
         _voice.VolumeDb = settings.ChannelVolumeDb("voice", settings.GetValue("sound", key + "_volume").AsSingle() / 100);
         _voice.Stream = voice;
         _voice.PitchScale = member.NativeCard is { } card
@@ -484,15 +863,24 @@ internal sealed partial class CampusConversation : Control
     }
 
     // The explicit reveal pose belongs to the encounter presentation.
-    private int PresentationClip(int clip) => _action == 36 && clip == 50 ? -1 : clip;
+    private int PresentationClip(int clip)
+    {
+        return _action == 36 && clip == 50 ? -1 : clip;
+    }
 
-    private static int CameraHeight(RosterMember member) => member.NativeCard is { } card &&
+    private static int CameraHeight(RosterMember member)
+    {
+        return member.NativeCard is { } card &&
         card.Length > RosterCard.PreviewLength(card) + 0x42a ? card[RosterCard.PreviewLength(card) + 0x42a] : 1;
+    }
 
     private void ClearActions()
     {
         if (_category < 0)
+        {
             return;
+        }
+
         CategorySelection(_category).Hide();
         _category = -1;
         foreach (var child in _actions.GetChildren())
@@ -502,56 +890,98 @@ internal sealed partial class CampusConversation : Control
         }
     }
 
-    private static TextureRect AddArt(Control parent, string name, string file, Rect2 bounds)
+    private static TextureRect AddArt(
+        Control parent,
+        string name,
+        string file,
+        Rect2 bounds)
     {
         var art = new TextureRect
         {
-            Name = name, MouseFilter = MouseFilterEnum.Ignore, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            Texture = Assets.Instance.Texture(file), Position = bounds.Position, Size = bounds.Size,
+            Name = name,
+            MouseFilter = MouseFilterEnum.Ignore,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            Texture = Assets.Instance.Texture(file),
+            Position = bounds.Position,
+            Size = bounds.Size,
         };
         parent.AddChild(art);
+
         return art;
     }
 
-    private static Label AddLabel(Control parent, string name, Rect2 bounds, int size)
+    private static Label AddLabel(
+        Control parent,
+        string name,
+        Rect2 bounds,
+        int size)
     {
         var label = new Label
         {
-            Name = name, Position = bounds.Position, Size = bounds.Size,
-            MouseFilter = MouseFilterEnum.Ignore, VerticalAlignment = VerticalAlignment.Center,
+            Name = name,
+            Position = bounds.Position,
+            Size = bounds.Size,
+            MouseFilter = MouseFilterEnum.Ignore,
+            VerticalAlignment = VerticalAlignment.Center,
         };
         label.AddThemeFontSizeOverride("font_size", size);
         label.AddThemeConstantOverride("outline_size", 3);
         parent.AddChild(label);
+
         return label;
     }
 
-    private TextureButton AddButton(Control parent, string name, string label, string file, Rect2 bounds, bool disabled,
+    private TextureButton AddButton(
+        Control parent,
+        string name,
+        string label,
+        string file,
+        Rect2 bounds,
+        bool disabled,
         string hoverFile)
     {
         var texture = Assets.Instance.Texture(file);
         var button = new TextureButton
         {
-            Name = name, AccessibilityName = label, IgnoreTextureSize = true,
-            StretchMode = TextureButton.StretchModeEnum.Scale, TextureNormal = texture, TextureDisabled = texture,
-            Position = bounds.Position, Size = bounds.Size, Disabled = disabled,
+            Name = name,
+            AccessibilityName = label,
+            IgnoreTextureSize = true,
+            StretchMode = TextureButton.StretchModeEnum.Scale,
+            TextureNormal = texture,
+            TextureDisabled = texture,
+            Position = bounds.Position,
+            Size = bounds.Size,
+            Disabled = disabled,
         };
         parent.AddChild(button);
         if (disabled)
         {
-            var shade = AddArt(button, "DisabledShade", "sp_03_02_01.bmp", new(Vector2.Zero, bounds.Size));
+            var shade = AddArt(
+                button,
+                "DisabledShade",
+                "sp_03_02_01.bmp",
+                new(Vector2.Zero, bounds.Size));
             shade.Material = _shade;
+
             return button;
         }
-        var hover = AddArt(button, "Hover", hoverFile, new(Vector2.Zero, bounds.Size));
+        var hover = AddArt(
+            button,
+            "Hover",
+            hoverFile,
+            new(Vector2.Zero, bounds.Size));
         hover.Material = _glow;
         button.MouseEntered += RefreshHover;
         button.MouseExited += RefreshHover;
         button.FocusEntered += RefreshHover;
         button.FocusExited += RefreshHover;
         RefreshHover();
+
         return button;
 
-        void RefreshHover() => hover.Visible = button.IsHovered() || button.HasFocus();
+        void RefreshHover()
+        {
+            hover.Visible = button.IsHovered() || button.HasFocus();
+        }
     }
 }

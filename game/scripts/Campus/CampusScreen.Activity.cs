@@ -4,9 +4,21 @@ public partial class CampusScreen
 {
     private static readonly (string Label, Rect2 Bounds)[] EffortChoices =
     [
-        ("Work hard", new(112, 312, 192, 88)),
-        ("Work quick", new(928, 312, 280, 88)),
-        ("Work normally", new(544, 528, 192, 72)),
+        ("Work hard", new(
+            112,
+            312,
+            192,
+            88)),
+        ("Work quick", new(
+            928,
+            312,
+            280,
+            88)),
+        ("Work normally", new(
+            544,
+            528,
+            192,
+            72)),
     ];
 
     private Control? _effortPrompt;
@@ -30,7 +42,11 @@ public partial class CampusScreen
         _playerActivity = true;
         PlayFightStance();
         _fightRemaining = 0.5;
-        _fightFade = new ColorRect { Name = "FightFade", Color = Colors.Transparent };
+        _fightFade = new ColorRect
+        {
+            Name = "FightFade",
+            Color = Colors.Transparent
+        };
         AddChild(_fightFade);
         _fightFade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
     }
@@ -38,12 +54,24 @@ public partial class CampusScreen
     private bool ProcessFight(double delta)
     {
         if (_fight is not { } fight)
+        {
             return false;
+        }
+
         _fightRemaining -= delta;
         if (_fightStep is 0 or 2 && _fightFade is { } fade)
-            fade.Color = new Color(0, 0, 0, (float)Math.Clamp(_fightStep == 0 ? 1 - 2 * _fightRemaining : 2 * _fightRemaining, 0, 1));
+        {
+            fade.Color = new Color(
+                0,
+                0,
+                0,
+                (float)Math.Clamp(_fightStep == 0 ? 1 - 2 * _fightRemaining : 2 * _fightRemaining, 0, 1));
+        }
+
         if (_fightRemaining > 0)
+        {
             return true;
+        }
 
         int player = _details.PlayerSeat;
         int partner = fight.InitiatorSeat == player ? fight.RecipientSeat : fight.InitiatorSeat;
@@ -55,12 +83,25 @@ public partial class CampusScreen
                 break;
             case 2:
                 if (ClassSaves.Instance.Social.CompleteFight(fight) is not { } winner)
+                {
                     break;
+                }
+
                 _fightPartnerWon = winner == partner;
                 if (winner == player)
-                    _population.SetMotion(partner, false, action: 34, partner: player, gesture: CampusGesture.FightFall);
+                {
+                    _population.SetMotion(
+                        partner,
+                        false,
+                        action: 34,
+                        partner: player,
+                        gesture: CampusGesture.FightFall);
+                }
                 else
+                {
                     _avatar?.PlayGesture(CampusGesture.FightFall);
+                }
+
                 _fightRemaining = 0.5;
                 break;
             default:
@@ -71,11 +112,15 @@ public partial class CampusScreen
                 _population.SetMotion(partner, false);
                 _playerActivity = false;
                 if (_fightPartnerWon is { } won)
+                {
                     OpenConversation(partner, fightWon: won);
+                }
+
                 _fightPartnerWon = null;
                 RefreshHud();
                 break;
         }
+
         return true;
     }
 
@@ -88,17 +133,35 @@ public partial class CampusScreen
         var playerGesture = (CampusGesture)(43 + 2 * social.FightStyle(player));
         var partnerGesture = (CampusGesture)(43 + 2 * social.FightStyle(partner));
         _avatar?.PlayGesture(playerGesture);
-        _population.SetMotion(partner, false, action: 34, partner: player, gesture: partnerGesture);
+        _population.SetMotion(
+            partner,
+            false,
+            action: 34,
+            partner: player,
+            gesture: partnerGesture);
     }
 
     private double PlayActivitySound(int slot)
     {
         if (Assets.Instance.Sound($"dse_00_{slot:00}.wav") is not { } stream)
+        {
             return 0;
-        var player = new AudioStreamPlayer { Stream = stream, VolumeDb = GameSettings.Instance.ChannelVolumeDb("effects") };
+        }
+
+        var player = new AudioStreamPlayer
+        {
+            Stream = stream,
+            VolumeDb = GameSettings.Instance.ChannelVolumeDb("effects")
+        };
         player.Finished += player.QueueFree;
         AddChild(player);
+        if (slot == 6 && _fight is not null)
+        {
+            _manualFightEffect = player;
+        }
+
         player.Play();
+
         return stream.GetLength();
     }
 
@@ -107,7 +170,10 @@ public partial class CampusScreen
         bool playerInitiated = outcome.InitiatorSeat == _details.PlayerSeat;
         int partner = playerInitiated ? outcome.RecipientSeat : outcome.InitiatorSeat;
         if (_avatar is null || !_population.TryGetLocation(partner, out var location) || location.Room != _currentRoom)
+        {
             return;
+        }
+
         var initiatorMember = _details.Roster[outcome.InitiatorSeat];
         var recipientMember = _details.Roster[outcome.RecipientSeat];
         int difference = HeightCategory(initiatorMember) - HeightCategory(recipientMember);
@@ -116,16 +182,27 @@ public partial class CampusScreen
         var partnerGesture = playerInitiated ? recipient : initiator;
         _gestureRemaining = Math.Max(_avatar.GestureDuration(playerGesture), _population.GestureDuration(partner, partnerGesture));
         if (_gestureRemaining <= 0)
+        {
             return;
+        }
 
-        AlignPairedGesture(outcome.Action, partner, playerGesture, partnerGesture, location.Pose, playerInitiated);
+        AlignPairedGesture(
+            outcome.Action,
+            partner,
+            playerGesture,
+            partnerGesture,
+            location.Pose,
+            playerInitiated);
         _playerActivity = true;
     }
 
     private bool ProcessPairedGesture(double delta)
     {
         if (_gesturePose is not { } pose)
+        {
             return false;
+        }
+
         _gestureRemaining -= delta;
         if (_gestureRemaining <= 0)
         {
@@ -133,19 +210,33 @@ public partial class CampusScreen
             _playerActivity = false;
             RefreshHud();
         }
+
         return true;
     }
 
-    private void AlignPairedGesture(int action, int partner, CampusGesture playerGesture, CampusGesture partnerGesture,
-        Transform3D partnerPose, bool playerInitiated)
+    private void AlignPairedGesture(
+        int action,
+        int partner,
+        CampusGesture playerGesture,
+        CampusGesture partnerGesture,
+        Transform3D partnerPose,
+        bool playerInitiated)
     {
-        // 56DAD0 starts both clips from the same midpoint and the recipient's facing.
+        //56DAD0 uses one midpoint;44 takes the initiator's facing, the other
+        //paired gestures take the recipient's facing.
         _gesturePose = (partner, _actor.Transform, partnerPose);
         var origin = _actor.Position.Lerp(partnerPose.Origin, 0.5f);
-        _actor.Transform = new Transform3D(playerInitiated ? partnerPose.Basis : _actor.Basis, origin);
+        _actor.Transform = new Transform3D(CampusMotion.AffectionFacing(action,
+            playerInitiated ? _actor.Basis : partnerPose.Basis,
+            playerInitiated ? partnerPose.Basis : _actor.Basis), origin);
         _population.Move(partner, _currentRoom, _actor.Transform);
         _avatar?.PlayGesture(playerGesture);
-        _population.SetMotion(partner, false, action: action, partner: _details.PlayerSeat, gesture: partnerGesture);
+        _population.SetMotion(
+            partner,
+            false,
+            action: action,
+            partner: _details.PlayerSeat,
+            gesture: partnerGesture);
     }
 
     private void RestorePairedGesture((int Partner, Transform3D PlayerPose, Transform3D PartnerPose) pose)
@@ -159,16 +250,23 @@ public partial class CampusScreen
 
     private static int HeightCategory(RosterMember member)
     {
-        if (member.NativeCard is not { } card)
-            return 1;
-        int field = RosterCard.PreviewLength(card) + 0x42a;
-        return (uint)field < card.Length ? card[field] : 1;
+        return CampusMotion.HeightCategory(member);
     }
 
     private void StartEffortPrompt(int action, int initiator, int recipient)
-        => StartEffortPrompt(action, initiator, recipient, choice => _autonomy?.ChooseEffort(choice));
+    {
+        StartEffortPrompt(
+            action,
+            initiator,
+            recipient,
+            choice => _autonomy?.ChooseEffort(choice));
+    }
 
-    private void StartEffortPrompt(int action, int initiator, int recipient, Action<int> applyEffort)
+    private void StartEffortPrompt(
+        int action,
+        int initiator,
+        int recipient,
+        Action<int> applyEffort)
     {
         // 59ED90 uses TriSelect mode 1 and defaults to the third choice after 10 seconds.
         _applyEffort = applyEffort;
@@ -180,11 +278,23 @@ public partial class CampusScreen
             bool playerGives = initiator == _details.PlayerSeat;
             int partner = playerGives ? recipient : initiator;
             if (_population.TryGetLocation(partner, out var location) && location.Room == _currentRoom)
-                AlignPairedGesture(action, partner, playerGives ? CampusGesture.MassageGive : CampusGesture.MassageReceive,
-                    playerGives ? CampusGesture.MassageReceive : CampusGesture.MassageGive, location.Pose, playerGives);
+            {
+                AlignPairedGesture(
+                    action,
+                    partner,
+                    playerGives ? CampusGesture.MassageGive : CampusGesture.MassageReceive,
+                    playerGives ? CampusGesture.MassageReceive : CampusGesture.MassageGive,
+                    location.Pose,
+                    playerGives);
+            }
         }
         BeginActivityPresentation();
-        _effortPrompt = new Control { Name = "ActivityEffort", MouseFilter = MouseFilterEnum.Stop, Visible = false };
+        _effortPrompt = new Control
+        {
+            Name = "ActivityEffort",
+            MouseFilter = MouseFilterEnum.Stop,
+            Visible = false
+        };
         _activityPresentation!.AddChild(_effortPrompt);
         _effortPrompt.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         for (int index = 0; index < EffortChoices.Length; index++)
@@ -195,9 +305,15 @@ public partial class CampusScreen
             var glow = Assets.Instance.Texture($"sp_05_{10 + index:00}_05.tga");
             var button = new TextureButton
             {
-                Name = $"Choice{index}", AccessibilityName = label, TextureNormal = normal, TextureHover = glow,
-                TextureFocused = glow, IgnoreTextureSize = true, StretchMode = TextureButton.StretchModeEnum.Scale,
-                Position = bounds.Position, Size = bounds.Size,
+                Name = $"Choice{index}",
+                AccessibilityName = label,
+                TextureNormal = normal,
+                TextureHover = glow,
+                TextureFocused = glow,
+                IgnoreTextureSize = true,
+                StretchMode = TextureButton.StretchModeEnum.Scale,
+                Position = bounds.Position,
+                Size = bounds.Size,
             };
             _effortPrompt.AddChild(button);
             button.Pressed += () => ChooseEffort(choice);
@@ -207,29 +323,46 @@ public partial class CampusScreen
     private bool ProcessEffortPrompt(double delta)
     {
         if (_effortPrompt is not { } prompt)
+        {
             return false;
+        }
+
         if (!ActivityBlack)
+        {
             return true;
+        }
+
         if (!prompt.Visible)
+        {
             prompt.Show();
+        }
         else
         {
             _effortElapsed += delta;
             if (_effortElapsed >= 10)
+            {
                 ChooseEffort(2);
+            }
         }
+
         return true;
     }
 
     private void ChooseEffort(int choice)
     {
         if (_effortPrompt is not { Visible: true } prompt)
+        {
             return;
+        }
+
         _effortPrompt = null;
         prompt.Hide();
         prompt.QueueFree();
         if (_gesturePose is { } pose)
+        {
             RestorePairedGesture(pose);
+        }
+
         var applyEffort = _applyEffort;
         _applyEffort = null;
         applyEffort?.Invoke(choice);
@@ -249,29 +382,46 @@ public partial class CampusScreen
             _ => -1,
         };
         if (baseRow < 0)
+        {
             return false;
+        }
+
         BeginActivityPresentation();
-        var panel = new Control { Name = "ActivityOutcome", Visible = false };
+        var panel = new Control
+        {
+            Name = "ActivityOutcome",
+            Visible = false
+        };
         _activityResult = panel;
         _activityResultRemaining = 2;
         _activityPresentation!.AddChild(panel);
         panel.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddActivityResultText(panel, baseRow + outcome);
         _activityResultCue = outcome + 8;
+
         return true;
     }
 
     private bool ProcessActivityResult(double delta)
     {
         if (_activityResult is not { } result)
+        {
             return false;
+        }
+
         if (!ActivityBlack)
+        {
             return true;
+        }
+
         if (!result.Visible)
         {
             result.Show();
             if (_activityResultCue is { } cue)
+            {
                 PlayActivitySound(cue);
+            }
+
             _activityResultCue = null;
         }
         _activityResultRemaining -= delta;
@@ -282,6 +432,7 @@ public partial class CampusScreen
             result.QueueFree();
             RevealActivity();
         }
+
         return true;
     }
 }

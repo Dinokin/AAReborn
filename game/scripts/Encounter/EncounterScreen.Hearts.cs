@@ -20,14 +20,20 @@ public partial class EncounterScreen
     private void InitializePreferenceHearts()
     {
         if (_preferenceHeartLayer is not null)
+        {
             return;
+        }
         // 47BB50 loads the original UI sprites; 47FC70 emits them along the cursor path.
         _playerHeart = Assets.Instance.Texture("Heart_Blue.bmp");
         _partnerHeart = Assets.Instance.Texture("Heart_Red.bmp");
         _preferenceHeartLayer = new Control
         {
-            Name = "PreferenceHearts", MouseFilter = MouseFilterEnum.Ignore,
-            Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
+            Name = "PreferenceHearts",
+            MouseFilter = MouseFilterEnum.Ignore,
+            Material = new CanvasItemMaterial
+            {
+                BlendMode = CanvasItemMaterial.BlendModeEnum.Add
+            },
         };
         AddChild(_preferenceHeartLayer);
         _preferenceHeartLayer.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -40,6 +46,7 @@ public partial class EncounterScreen
         if (_style is not { } style)
         {
             _preferenceHeartCycle = [];
+
             return;
         }
         var matches = Session.CurrentPreferenceMatches(style);
@@ -49,9 +56,14 @@ public partial class EncounterScreen
         for (int index = 0; index < Math.Max(matches.Initiator, matches.Recipient); index++)
         {
             if (index < matches.Recipient)
+            {
                 cycle.Add(_request.RecipientSeat == _playerSeat);
+            }
+
             if (index < matches.Initiator)
+            {
                 cycle.Add(_request.InitiatorSeat == _playerSeat);
+            }
         }
         _preferenceHeartCycle = cycle.ToArray();
     }
@@ -59,7 +71,9 @@ public partial class EncounterScreen
     private void EmitPreferenceHearts(InputEventMouseMotion motion)
     {
         if (_ending || _preferenceHeartLayer is null || _preferenceHeartCycle.Length == 0)
+        {
             return;
+        }
         // The scene receives raw viewport input before GUI controls consume it.
         // Convert both endpoints so high-resolution canvas stretching does not
         // move the feedback away from the pointer or change its logical density.
@@ -69,7 +83,10 @@ public partial class EncounterScreen
         var delta = end - start;
         float length = delta.Length();
         if (length <= 0)
+        {
             return;
+        }
+
         var direction = delta / length;
         float spacing = 250f / _preferenceHeartCycle.Length;
         float distance = _preferenceHeartDistance;
@@ -85,10 +102,13 @@ public partial class EncounterScreen
                 float speed = Mathf.Lerp(30 * factor, 45 * factor, Random.Shared.NextSingle());
                 var image = new TextureRect
                 {
-                    Name = player ? "PlayerHeart" : "PartnerHeart", Texture = texture,
+                    Name = player ? "PlayerHeart" : "PartnerHeart",
+                    Texture = texture,
                     Position = start + direction * distance - new Vector2(5, 5),
-                    Size = new(10, 10), PivotOffset = new(5, 5),
-                    ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore,
+                    Size = new(10, 10),
+                    PivotOffset = new(5, 5),
+                    ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                    MouseFilter = MouseFilterEnum.Ignore,
                     UseParentMaterial = true,
                 };
                 _preferenceHeartLayer.AddChild(image);
@@ -110,7 +130,11 @@ public partial class EncounterScreen
             // age and damps velocity. These UI effects continue while playback is paused.
             heart.Image.Position += heart.Velocity * seconds;
             heart.Image.Scale = Vector2.One * (1 + 3.5f * heart.Age);
-            heart.Image.Modulate = new Color(1, 1, 1, 1 - heart.Age);
+            heart.Image.Modulate = new Color(
+                1,
+                1,
+                1,
+                1 - heart.Age);
             heart.Age += seconds;
             heart.Velocity *= Math.Max(0, 1 - heart.Age * 0.1f);
             if (heart.Age > 1)

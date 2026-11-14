@@ -4,18 +4,38 @@ internal sealed class CampusRomanceRules(float[][] response)
 {
     private static readonly int[] MoodRows = [14, 15, 16, 18, 17, 19, 20, 21, 22];
 
-    internal static CampusRomanceRules Load(Func<string, string, byte[]?> read) =>
-        new(CampusSocialRules.ReadTable(read, "jg2_01_00_06.lst", 65, 5, skipIndex: true));
+    internal static CampusRomanceRules Load(Func<string, string, byte[]?> read)
+    {
+        return new(CampusSocialRules.ReadTable(
+            read,
+            "jg2_01_00_06.lst",
+            65,
+            5,
+            skipIndex: true));
+    }
 
     internal readonly record struct Context(
-        bool TopLove, bool NoClubmates, bool NeutralClubmate, bool HostileClubmate,
-        bool IsDatePartner, bool HasOtherDatePartner, bool LovesOrLikesOtherDatePartner,
-        bool RecipientHasLover, bool InitiatorHasLover, bool InRecipientClubRoom,
-        int CycleDay, DayOfWeek Weekday);
+        bool TopLove,
+        bool NoClubmates,
+        bool NeutralClubmate,
+        bool HostileClubmate,
+        bool IsDatePartner,
+        bool HasOtherDatePartner,
+        bool LovesOrLikesOtherDatePartner,
+        bool RecipientHasLover,
+        bool InitiatorHasLover,
+        bool InRecipientClubRoom,
+        int CycleDay,
+        DayOfWeek Weekday);
 
     // AA2Play 58AC50 uses the romance response family at native action index minus 39.
-    internal int Score(int action, Actor initiator, Actor recipient, CampusSocialRelation relation,
-        CampusActionRecord attempts, Context context)
+    internal int Score(
+        int action,
+        Actor initiator,
+        Actor recipient,
+        CampusSocialRelation relation,
+        CampusActionRecord attempts,
+        Context context)
     {
         int column = action - 39;
         int love = relation.Levels[0], like = relation.Levels[1];
@@ -28,14 +48,22 @@ internal sealed class CampusRomanceRules(float[][] response)
         float score = (int)response[row][column] * response[13][column];
         int mood = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? 6 : recipient.Mood.Mode;
         score *= response[MoodRows[mood]][column];
-        Apply(22 + (int)Math.Min(3, attempts.Refusals), attempts.Refusals != 0);
-        Apply(26, !auto && attempts.Total >= 3);
+        if (attempts.Refusals != 0)
+        {
+            score *= response[22 + (int)Math.Min(3, attempts.Refusals)][column];
+        }
+
+        if (!auto && attempts.Total >= 3)
+        {
+            score *= response[26][column];
+        }
 
         Apply(27, recipient.Opinion(initiator.Seat, 6));
         Apply(28 + recipient.Sociability, (uint)recipient.Sociability < 5);
         Apply(33, context.TopLove);
         Apply(34, recipient.Club == initiator.Club);
-        Apply(35, context.CycleDay is >= 37 and <= 41);
+        //58AE79 divides by14, admits quotients1/2 and remainders9..13.
+        Apply(35, context.CycleDay is >= 23 and <= 27 or >= 37 and <= 41);
         Apply(36, recipient.HasRecruitmentRecord(initiator.Seat));
         Apply(37, context.NoClubmates);
         Apply(38, context.NeutralClubmate);
@@ -52,9 +80,13 @@ internal sealed class CampusRomanceRules(float[][] response)
         };
         Apply(virtueRow, virtueRow >= 0);
         if (context.IsDatePartner)
+        {
             Apply(56, true);
+        }
         else if (context.HasOtherDatePartner)
+        {
             Apply(context.LovesOrLikesOtherDatePartner ? 45 : 46, true);
+        }
 
         Apply(recipientLovesInitiator ? 47 : 48, true);
         Apply(50, initiator.Seat == 24);
@@ -75,22 +107,32 @@ internal sealed class CampusRomanceRules(float[][] response)
             Apply(49, recipient.Virtue == 3);
             Apply(64, recipient.Virtue == 4);
         }
-        return score is >= 0.01f and <= 1 ? 1 : (int)Math.Round(score, MidpointRounding.AwayFromZero);
+
+        return CampusAiMath.RoundWeight(score);
 
         void Apply(int factorRow, bool applies)
         {
             if (applies)
+            {
                 score *= response[factorRow][column];
+            }
         }
+
     }
 
     // 543A10 selects relationship rows. 53C7A0 inserts five mood-only rows before this family.
-    internal static int EffectRow(int action, int response, Actor initiator, Actor recipient,
-        CampusSocialRelation relation, bool initiatorHasLover)
+    internal static int EffectRow(
+        int action,
+        int response,
+        Actor initiator,
+        Actor recipient,
+        CampusSocialRelation relation,
+        bool initiatorHasLover)
     {
         bool loves = relation.Levels[0] == 0;
         bool neutral = relation.Levels[0] == 2 && relation.Levels[1] == 2;
         bool evil = recipient.HasTrait(33);
+
         return action switch
         {
             39 => response == 1 ? 60 : initiator.Club == recipient.Club ? 62 : 61,

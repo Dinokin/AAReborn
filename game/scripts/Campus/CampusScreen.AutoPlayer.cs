@@ -1,0 +1,104 @@
+using Godot;
+
+public partial class CampusScreen
+{
+    private bool _autoPlayerControl;
+    private int _playerOutfit = -1;
+
+    private void SyncAutoPlayerControl()
+    {
+        if (_autonomy is not { } autonomy)
+        {
+            return;
+        }
+
+        bool changed = _autoPlayerControl != AutoPlayer;
+        if (AutoPlayer && !_autoPlayerControl)
+        {
+            StopWalking();
+            if (_map.Visible)
+            {
+                _map.Close();
+                PauseRoomActors(false);
+            }
+        }
+        _autoPlayerControl = AutoPlayer;
+        autonomy.SyncAutoPlayer(AutoPlayer);
+        _population.SetAutoPlayerAvatar(_avatar);
+        SetMeta("auto_player", AutoPlayer);
+        if (changed)
+        {
+            RefreshHud();
+        }
+    }
+
+    private void RefreshAutoPlayerPopulationPose()
+    {
+        _autonomy?.RefreshAutoPlayerPose();
+    }
+
+    private void MirrorAutoPlayer()
+    {
+        if (_autonomy?.AutoPlayerControlled != true ||
+            !_population.TryGetLocation(_details.PlayerSeat, out var location))
+        {
+            return;
+        }
+
+        if (location.Room != _currentRoom)
+        {
+            if (_room.CanShowRoom(location.Room) && ShowRoom(location.Room))
+            {
+                ShowClassmates();
+            }
+            else
+            {
+                _currentRoom = location.Room;
+                SetMeta("room_id", location.Room);
+            }
+        }
+        _actor.Transform = location.Pose;
+        _actor.Visible = _room.CanShowRoom(location.Room);
+        RefreshPlayerAppearance();
+        _avatar?.SetRoomFootwear(location.Room);
+        _avatar?.SetCarryingBag(_population.SchoolDay.CarryingBag(_details.PlayerSeat));
+        _population.SetAutoPlayerAvatar(_avatar);
+        if (_period == CampusPeriod.Evening && _autonomy.AutoPlayerFinishedDay)
+        {
+            Advance(false);
+        }
+    }
+
+    private void RefreshPlayerAppearance(bool force = false)
+    {
+        int outfit = _population.SchoolDay.Outfit(_details.PlayerSeat);
+        if (_playerOutfit < 0)
+        {
+            _playerOutfit = _avatar?.GetMeta("outfit_index", 0).AsInt32() ?? 0;
+        }
+        if (_playerOutfit == outfit && !force)
+        {
+            return;
+        }
+
+        try
+        {
+            var replacement = CampusAvatar.Build(_player, outfitIndex: outfit);
+            replacement.SetMeta("outfit_index", outfit);
+            _avatar?.QueueFree();
+            _avatar = replacement;
+            _actor.AddChild(replacement);
+            replacement.SetRoomFootwear(_currentRoom);
+            bool carryingBag = _population.SchoolDay.CarryingBag(_details.PlayerSeat);
+            replacement.SetCarryingBag(carryingBag);
+            _playerOutfit = outfit;
+        }
+        catch (Exception error) when (error is IOException or ArgumentException or InvalidDataException or NotSupportedException)
+        {
+            GD.PushWarning($"Could not load the player's campus model. {error.Message}");
+        }
+    }
+}
+
+
+

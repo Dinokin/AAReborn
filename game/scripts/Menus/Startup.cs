@@ -15,13 +15,17 @@ public partial class Startup : ColorRect
     {
         var assets = Assets.Instance;
         if (!assets.IsPrimaryInstance)
+        {
             return;
+        }
+
         if (assets.InstallationPath is null)
         {
             Color = new Color("#202633");
             var message = GetNode<Label>("MissingData");
             message.Text = assets.LastError;
             message.Show();
+
             return;
         }
 
@@ -29,6 +33,7 @@ public partial class Startup : ColorRect
         if (logo is null)
         {
             Callable.From(OpenTitle).CallDeferred();
+
             return;
         }
 
@@ -36,7 +41,11 @@ public partial class Startup : ColorRect
         _logo.Texture = logo;
         _logo.Modulate = new Color(_logo.Modulate, 0);
         _sequence = CreateTween();
-        _sequence.TweenProperty(_logo, "modulate:a", 1.0, FadeSeconds);
+        _sequence.TweenProperty(
+            _logo,
+            "modulate:a",
+            1.0,
+            FadeSeconds);
         _sequence.TweenInterval(DisplaySeconds - FadeSeconds);
         _sequence.TweenCallback(Callable.From(Leave));
     }
@@ -44,7 +53,9 @@ public partial class Startup : ColorRect
     public override void _Input(InputEvent input)
     {
         if (_sequence is null)
+        {
             return;
+        }
 
         if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false } ||
             input.IsActionPressed("ui_accept") || input.IsActionPressed("ui_cancel"))
@@ -57,14 +68,23 @@ public partial class Startup : ColorRect
     private void Leave()
     {
         if (_leaving)
+        {
             return;
+        }
 
         _leaving = true;
         _sequence?.Kill();
         var fade = CreateTween();
-        fade.TweenProperty(_logo, "modulate:a", 0.0, FadeSeconds);
+        fade.TweenProperty(
+            _logo,
+            "modulate:a",
+            0.0,
+            FadeSeconds);
         fade.TweenCallback(Callable.From(OpenTitle));
     }
 
-    private void OpenTitle() => GetTree().ChangeSceneToFile(TitlePath);
+    private void OpenTitle()
+    {
+        GetTree().ChangeSceneToFile(TitlePath);
+    }
 }

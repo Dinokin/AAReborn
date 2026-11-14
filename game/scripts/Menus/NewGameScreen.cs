@@ -22,7 +22,9 @@ public partial class NewGameScreen : ClassMenuScreen
         _done.Pressed += () =>
         {
             if (!_done.Disabled)
+            {
                 ConfirmRequested?.Invoke();
+            }
         };
         UpdateForm();
     }
@@ -30,7 +32,10 @@ public partial class NewGameScreen : ClassMenuScreen
     private void FilterNumber(string value, LineEdit field)
     {
         if (value.Length > 0 && !"123456789".Contains(value, StringComparison.Ordinal))
+        {
             field.Text = "";
+        }
+
         UpdateForm();
     }
 
@@ -40,6 +45,12 @@ public partial class NewGameScreen : ClassMenuScreen
         RefreshButtonArt(_done);
     }
 
-    public ClassData CreateClass(IReadOnlyList<Club> clubs) =>
-        new(_university.Text.StripEdges(), _year.Text[0] - '0', _classNumber.Text[0] - '0', clubs);
+    public ClassData CreateClass(IReadOnlyList<Club> clubs)
+    {
+        return new(
+            _university.Text.StripEdges(),
+            _year.Text[0] - '0',
+            _classNumber.Text[0] - '0',
+            clubs);
+    }
 }

@@ -1,0 +1,41 @@
+public partial class CampusScreen
+{
+    private bool _playerSlapPose;
+
+    private bool OpenPublicSlap(int initiator, NpcPlan plan)
+    {
+        if (plan is not { Action: 83 } || plan.TargetSeat != _details.PlayerSeat ||
+            _map.Visible || InDoorway || _pursuitSeat is not null ||
+            !ClassSaves.Instance.Social.CanBeginManualPublicSlap(initiator, _details.PlayerSeat))
+        {
+            return false;
+        }
+
+        return OpenConversation(initiator, publicSlap: true);
+    }
+
+    private bool ClosePublicSlap(CampusConversation conversation)
+    {
+        if (!conversation.PublicSlapCompleted)
+        {
+            return false;
+        }
+
+        _autonomy?.CompleteManualSlapPrompt(conversation.PartnerSeat);
+        _avatar?.PlayGesture(CampusGesture.FightFall);
+        _playerSlapPose = true;
+
+        return true;
+    }
+
+    private void UpdatePublicSlapPose()
+    {
+        if (!_playerSlapPose || _autonomy?.IsPlayerSlapRecovering == true)
+        {
+            return;
+        }
+
+        _avatar?.ClearGesture();
+        _playerSlapPose = false;
+    }
+}

@@ -12,7 +12,9 @@ public partial class CampusScreen
     private void BeginActivityPresentation()
     {
         if (_activityPresentation is not null)
+        {
             return;
+        }
         // 59C940 creates the black view and the original caption sprites;
         // 59D6D0 / 59D810 require a 600 ms fade to full opacity.
         _playerActivity = true;
@@ -20,24 +22,53 @@ public partial class CampusScreen
         ClearPlayerGroupLine();
         _activityFadeElapsed = 0;
         _activityRevealing = false;
-        _activityPresentation = new ColorRect { Name = "ActivityPresentation", Color = Colors.Transparent };
+        _activityPresentation = new ColorRect
+        {
+            Name = "ActivityPresentation",
+            Color = Colors.Transparent
+        };
         AddChild(_activityPresentation);
         _activityPresentation.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        _activityChrome = new Control { Name = "DialogueChrome", Visible = false, MouseFilter = MouseFilterEnum.Ignore };
+        _activityChrome = new Control
+        {
+            Name = "DialogueChrome",
+            Visible = false,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
         _activityPresentation.AddChild(_activityChrome);
         foreach (var (name, file, bounds) in new (string, string, Rect2)[]
         {
-            ("CaptionBand", "sp_06_01_02.tga", new(0, 624, 1280, 96)),
-            ("SpeakerPlate", "sp_06_01_01.tga", new(0, 592, 320, 32)),
+            ("CaptionBand", "sp_06_01_02.tga", new(
+                0,
+                624,
+                1280,
+                96)),
+            ("SpeakerPlate", "sp_06_01_01.tga", new(
+                0,
+                592,
+                320,
+                32)),
         })
+        {
             _activityChrome.AddChild(new TextureRect
             {
-                Name = name, Texture = Assets.Instance.Texture(file), Position = bounds.Position, Size = bounds.Size,
-                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore,
+                Name = name,
+                Texture = Assets.Instance.Texture(file),
+                Position = bounds.Position,
+                Size = bounds.Size,
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                MouseFilter = MouseFilterEnum.Ignore,
             });
+        }
     }
 
-    private bool ActivityBlack => _activityPresentation is { } view && !_activityRevealing && view.Color.A >= 1;
+    private bool ActivityBlack
+    {
+        get
+        {
+            return _activityPresentation is { } view && !_activityRevealing && view.Color.A >= 1;
+        }
+    }
 
     private void RevealActivity(Action? finished = null)
     {
@@ -51,15 +82,26 @@ public partial class CampusScreen
     private bool ProcessActivityPresentation(double delta)
     {
         if (_activityPresentation is not { } view || ActivityBlack)
+        {
             return false;
+        }
+
         _activityFadeElapsed = Math.Min(ActivityFadeSeconds, _activityFadeElapsed + delta);
         float blend = (float)(_activityFadeElapsed / ActivityFadeSeconds);
-        view.Color = new Color(0, 0, 0, _activityRevealing ? 1 - blend : blend);
+        view.Color = new Color(
+            0,
+            0,
+            0,
+            _activityRevealing ? 1 - blend : blend);
         if (blend < 1)
+        {
             return true;
+        }
+
         if (!_activityRevealing)
         {
             _activityChrome!.Show();
+
             return true;
         }
         view.Hide();
@@ -70,13 +112,16 @@ public partial class CampusScreen
         var finished = _activityRevealFinished;
         _activityRevealFinished = null;
         if (finished is not null)
+        {
             finished();
+        }
         else
         {
             _playerActivity = false;
             _hud.Show();
             RefreshHud();
         }
+
         return true;
     }
 }

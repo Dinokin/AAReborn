@@ -21,9 +21,17 @@ internal static class CharacterDds
                 for (uint w = width, h = height; ; w = Math.Max(1u, w / 2), h = Math.Max(1u, h / 2))
                 {
                     long size = (long)Math.Max(1u, (w + 3) / 4) * Math.Max(1u, (h + 3) / 4) * blockBytes;
-                    if (levels == 0) top = size;
-                    total += size; levels++;
-                    if (w == 1 && h == 1) break;
+                    if (levels == 0)
+                    {
+                        top = size;
+                    }
+
+                    total += size;
+                    levels++;
+                    if (w == 1 && h == 1)
+                    {
+                        break;
+                    }
                 }
                 if (bytes.Length - 128 == total && Read(bytes, 28) != levels)
                 {
@@ -43,8 +51,17 @@ internal static class CharacterDds
             }
         }
         var result = image.LoadDdsFromBuffer(bytes);
+
         return result == Error.Ok && image.IsCompressed() ? image.Decompress() : result;
     }
-    private static uint Read(byte[] bytes, int offset) => BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(offset, 4));
-    private static void Write(byte[] bytes, int offset, uint value) => BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(offset, 4), value);
+
+    private static uint Read(byte[] bytes, int offset)
+    {
+        return BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(offset, 4));
+    }
+
+    private static void Write(byte[] bytes, int offset, uint value)
+    {
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(offset, 4), value);
+    }
 }

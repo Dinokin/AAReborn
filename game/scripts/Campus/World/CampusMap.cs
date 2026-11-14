@@ -29,7 +29,9 @@ public partial class CampusMap : Control
     internal void Open(int currentRoom, Func<int, bool> canNavigate, bool allowCurrent = false)
     {
         if (!_built)
+        {
             Build();
+        }
 
         GetViewport().GuiGetFocusOwner()?.ReleaseFocus();
         foreach (var (room, tile) in _rooms)
@@ -47,7 +49,10 @@ public partial class CampusMap : Control
             _markerTime = 0;
             _marker.Visible = _rooms.TryGetValue(currentRoom, out var tile);
             if (tile is not null)
+            {
                 _marker.Position = tile.Sprite.Bounds.GetCenter() - _marker.PivotOffset;
+            }
+
             _marker.Scale = Vector2.One * 0.5f;
         }
 
@@ -65,7 +70,9 @@ public partial class CampusMap : Control
     public override void _Input(InputEvent input)
     {
         if (!IsVisibleInTree() || (!input.IsActionPressed("menu_back") && !input.IsActionPressed("ui_cancel")))
+        {
             return;
+        }
 
         GetViewport().SetInputAsHandled();
         Cancel();
@@ -94,9 +101,15 @@ public partial class CampusMap : Control
             };
             AddChild(notice);
             notice.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-            var close = new Button { Text = "Back", Position = new Vector2(1200, 664), Size = new Vector2(72, 48) };
+            var close = new Button
+            {
+                Text = "Back",
+                Position = new Vector2(1200, 664),
+                Size = new Vector2(72, 48)
+            };
             AddChild(close);
             close.Pressed += Cancel;
+
             return;
         }
 
@@ -105,12 +118,18 @@ public partial class CampusMap : Control
         {
             if (name.Length != 6 || !name.StartsWith("MAP_", StringComparison.Ordinal) ||
                 !int.TryParse(name.AsSpan(4), CultureInfo.InvariantCulture, out int room))
+            {
                 continue;
+            }
 
             var button = AddButton(name, sprite.Bounds);
             var shade = new ColorRect
             {
-                Color = new Color(0, 0, 0, 0.55f),
+                Color = new Color(
+                    0,
+                    0,
+                    0,
+                    0.55f),
                 Size = sprite.Bounds.Size,
                 MouseFilter = MouseFilterEnum.Ignore,
                 Visible = false,
@@ -124,19 +143,29 @@ public partial class CampusMap : Control
             button.Pressed += () =>
             {
                 if (IsVisibleInTree() && !button.Disabled)
+                {
                     RoomSelected?.Invoke(room);
+                }
             };
         }
 
         var backButton = AddButton("Back", back.Bounds);
         backButton.AccessibilityName = "Back";
         backButton.Pressed += Cancel;
-        var glow = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
+        var glow = new CanvasItemMaterial
+        {
+            BlendMode = CanvasItemMaterial.BlendModeEnum.Add
+        };
         var backGlow = AddArt("BackGlow", back.Bounds);
         backGlow.Texture = Assets.Instance.Texture(back.File);
         backGlow.Material = glow;
         backGlow.Hide();
-        void RefreshBack() => backGlow.Visible = backButton.IsHovered() || backButton.HasFocus();
+
+        void RefreshBack()
+        {
+            backGlow.Visible = backButton.IsHovered() || backButton.HasFocus();
+        }
+
         backButton.MouseEntered += RefreshBack;
         backButton.MouseExited += RefreshBack;
         backButton.FocusEntered += RefreshBack;
@@ -147,9 +176,15 @@ public partial class CampusMap : Control
         _focusGlow = AddArt("FocusGlow", new Rect2());
         _focusGlow.Material = glow;
         if (sprites.TryGetValue("FOCUSBG", out var focus))
+        {
             _focusBackground.Texture = Assets.Instance.Texture(focus.File);
+        }
+
         if (sprites.TryGetValue("SEL_MAP", out var highlight))
+        {
             _focusGlow.Texture = Assets.Instance.Texture(highlight.File);
+        }
+
         if (sprites.TryGetValue("NOW_MAP", out var now))
         {
             _marker = AddArt("CurrentRoom", now.Bounds);
@@ -161,7 +196,9 @@ public partial class CampusMap : Control
     private void Cancel()
     {
         if (!IsVisibleInTree())
+        {
             return;
+        }
 
         Close();
         Closed?.Invoke();
@@ -170,15 +207,21 @@ public partial class CampusMap : Control
     private void RefreshRoomPreview()
     {
         if (_roomName is null)
+        {
             return;
+        }
 
-        var tile = _rooms.Values.FirstOrDefault(tile => tile.Button.IsHovered()) ??
-            _rooms.Values.FirstOrDefault(tile => tile.Button.HasFocus());
+        var tile = _rooms.Values.FirstOrDefault(
+            tile => tile.Button.IsHovered()) ??
+            _rooms.Values.FirstOrDefault(
+                tile => tile.Button.HasFocus());
         _focusBackground!.Visible = tile is not null;
         _roomName.Visible = tile is not null;
         _focusGlow!.Visible = tile is not null && !tile.Shade.Visible;
         if (tile is null)
+        {
             return;
+        }
 
         var bounds = tile.Sprite.Bounds;
         _focusBackground.Position = _roomName.Position = _focusGlow.Position = bounds.Position;
@@ -199,6 +242,7 @@ public partial class CampusMap : Control
             Size = bounds.Size,
         };
         AddChild(art);
+
         return art;
     }
 
@@ -212,6 +256,7 @@ public partial class CampusMap : Control
             Size = bounds.Size,
         };
         AddChild(button);
+
         return button;
     }
 
@@ -220,7 +265,9 @@ public partial class CampusMap : Control
         var sprites = new Dictionary<string, Sprite>(StringComparer.Ordinal);
         var data = Assets.Instance.ReadMember("jg2p00_00_00", "2DMap.lst");
         if (data is null)
+        {
             return sprites;
+        }
 
         var textures = new List<(string Label, string File)>();
         bool spriteRows = false;
@@ -228,7 +275,9 @@ public partial class CampusMap : Control
         while (reader.ReadLine() is { } line)
         {
             if (line == "SP")
+            {
                 spriteRows = true;
+            }
 
             var fields = line.Split('\t');
             if (!spriteRows && fields.Length >= 3)
@@ -246,9 +295,14 @@ public partial class CampusMap : Control
                 var (label, file) = textures[texture];
                 var name = fields[0].StartsWith("BG_", StringComparison.Ordinal) ? "BG" : fields[0];
                 var roomLabel = label.Split('_', 3).Last();
-                sprites[name] = new Sprite(file, roomLabel, new Rect2(x, y, width, height));
+                sprites[name] = new Sprite(file, roomLabel, new Rect2(
+                    x,
+                    y,
+                    width,
+                    height));
             }
         }
+
         return sprites;
     }
 }

@@ -8,19 +8,31 @@ internal static class WardrobePatterns
     internal const int MaxLightness = 100;
 
     internal readonly record struct Choice(int Id, string Label);
-    internal readonly record struct Settings(int Id, int Hue, int Lightness, int ShadowHue, int ShadowLightness);
+    internal readonly record struct Settings(
+        int Id,
+        int Hue,
+        int Lightness,
+        int ShadowHue,
+        int ShadowLightness);
 
     internal static IReadOnlyList<Choice> List(int style, bool skirt)
     {
-        var result = new List<Choice> { new(0, "Plain") };
+        var result = new List<Choice>
+        {
+            new(0, "Plain")
+        };
         foreach (int id in Assets.Instance.ClothingPatternIds(style, skirt))
+        {
             result.Add(new Choice(id, FormattableString.Invariant($"{id:D3}")));
+        }
+
         return result;
     }
 
     internal static Settings Read(ReadOnlySpan<byte> record, bool skirt)
     {
         int offset = skirt ? 0 : 8;
+
         return new Settings(
             BinaryPrimitives.ReadInt32LittleEndian(record[(skirt ? 0x30 : 0x34)..]),
             BinaryPrimitives.ReadInt32LittleEndian(record[(0x38 + offset)..]),

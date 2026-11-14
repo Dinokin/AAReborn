@@ -8,8 +8,16 @@ public partial class WardrobeScreen
         "Top 1", "Top 2", "Top 3", "Top 4", "Bottom 1", "Bottom 2", "Underwear", "Socks", "Indoor shoes", "Outdoor shoes"
     ];
     private static readonly string[] FemaleSocks = ["No socks", "Knee socks", "Short socks", "Loose socks", "Ankle socks"];
-    private static readonly Rect2 PaletteBounds = new(9, 25, 216, 142);
-    private static readonly Rect2 BrightnessBounds = new(230, 27, 13, 138);
+    private static readonly Rect2 PaletteBounds = new(
+        9,
+        25,
+        216,
+        142);
+    private static readonly Rect2 BrightnessBounds = new(
+        230,
+        27,
+        13,
+        138);
     private const int PatternRows = 6;
 
     private Control _socksPanel = null!;
@@ -45,35 +53,68 @@ public partial class WardrobeScreen
     private void BuildEditingPanels()
     {
         int offset = _expandedClothes ? 128 : 0;
-        _socksPanel = AddPanel("SocksPanel", new Rect2(8, 240 + offset, 256, 88), "sp_00_01_00_00.tga");
+        _socksPanel = AddPanel("SocksPanel", new Rect2(
+            8,
+            240 + offset,
+            256,
+            88), "sp_00_01_00_00.tga");
         int sockOptions = Member.Gender == 0 ? 2 : 5;
         for (int index = 0; index < sockOptions; index++)
         {
             int choice = index;
-            var button = AddButton($"Socks{index}", new Rect2(12 + index * 48, 32, 40, 40),
-                () => SetSelection(5, choice), _socksPanel);
+            var button = AddButton(
+                $"Socks{index}",
+                new Rect2(
+                    12 + index * 48,
+                    32,
+                    40,
+                    40),
+                () => SetSelection(5, choice),
+                _socksPanel);
             button.TextureNormal = Texture($"sp_00_01_{(Member.Gender == 0 ? 2 : 1):D2}_{index:D2}.tga");
             button.AccessibilityName = Member.Gender == 0 ? (index == 0 ? "No socks" : "Socks") : FemaleSocks[index];
             AddSelection(button);
             _socksButtons.Add(button);
         }
 
-        _lengthPanel = AddPanel("SkirtLength", new Rect2(8, 336 + offset, 256, 72), "sp_00_02_00_00.tga");
+        _lengthPanel = AddPanel("SkirtLength", new Rect2(
+            8,
+            336 + offset,
+            256,
+            72), "sp_00_02_00_00.tga");
         for (int index = 0; index < 2; index++)
         {
             int choice = index;
-            var button = AddButton(index == 0 ? "Long" : "Short", new Rect2(16 + index * 120, 32, 104, 24),
-                () => SetSelection(4, choice), _lengthPanel);
+            var button = AddButton(
+                index == 0 ? "Long" : "Short",
+                new Rect2(
+                    16 + index * 120,
+                    32,
+                    104,
+                    24),
+                () => SetSelection(4, choice),
+                _lengthPanel);
             AddSelection(button);
             _lengthButtons.Add(button);
         }
 
-        _partsPanel = AddPanel("Parts", new Rect2(1016, 64, 256, 136), "sp_00_04_00_00.tga");
+        _partsPanel = AddPanel("Parts", new Rect2(
+            1016,
+            64,
+            256,
+            136), "sp_00_04_00_00.tga");
         for (int index = 0; index < PartNames.Length; index++)
         {
             int part = index;
-            var button = AddButton($"Part{part}", new Rect2(12 + index % 5 * 48, 32 + index / 5 * 48, 40, 40),
-                () => SelectPart(part), _partsPanel);
+            var button = AddButton(
+                $"Part{part}",
+                new Rect2(
+                    12 + index % 5 * 48,
+                    32 + index / 5 * 48,
+                    40,
+                    40),
+                () => SelectPart(part),
+                _partsPanel);
             button.TextureNormal = Texture($"sp_00_04_01_{index:D2}.tga");
             button.AccessibilityName = PartNames[index];
             AddSelection(button);
@@ -86,38 +127,141 @@ public partial class WardrobeScreen
 
     private void BuildColorPanel()
     {
-        _colorPanel = AddPanel("Color", new Rect2(1016, 208, 256, 208), "sp_00_05_00_00.tga");
-        AddDrag("Palette", _colorPanel, PaletteBounds, PickPaletteColor, editPose: true);
-        AddDrag("Brightness", _colorPanel, BrightnessBounds, PickBrightness);
-        _paletteCursor = AddArt(new Rect2(0, 0, 16, 16), Texture("sp_00_05_01_01.tga"), _colorPanel);
-        _brightnessCursor = AddArt(new Rect2(0, 0, 24, 8), Texture("sp_00_05_01_00.tga"), _colorPanel);
+        _colorPanel = AddPanel("Color", new Rect2(
+            1016,
+            208,
+            256,
+            208), "sp_00_05_00_00.tga");
+        AddDrag(
+            "Palette",
+            _colorPanel,
+            PaletteBounds,
+            PickPaletteColor,
+            editPose: true);
+        AddDrag(
+            "Brightness",
+            _colorPanel,
+            BrightnessBounds,
+            PickBrightness);
+        _paletteCursor = AddArt(new Rect2(
+            0,
+            0,
+            16,
+            16), Texture("sp_00_05_01_01.tga"), _colorPanel);
+        _brightnessCursor = AddArt(new Rect2(
+            0,
+            0,
+            24,
+            8), Texture("sp_00_05_01_00.tga"), _colorPanel);
         _currentColor = AddSwatch(_colorPanel, new Vector2(11, 180));
         _copiedColor = AddSwatch(_colorPanel, new Vector2(43, 180));
         _copiedColor.Hide();
-        AddButton("Copy", new Rect2(112, 176, 64, 24), CopyColor, _colorPanel);
-        _paste = AddButton("Paste", new Rect2(184, 176, 64, 24), PasteColor, _colorPanel);
+        AddButton(
+            "Copy",
+            new Rect2(
+                112,
+                176,
+                64,
+                24),
+            CopyColor,
+            _colorPanel);
+        _paste = AddButton(
+            "Paste",
+            new Rect2(
+                184,
+                176,
+                64,
+                24),
+            PasteColor,
+            _colorPanel);
         _paste.Disabled = true;
     }
 
     private void BuildPatternPanels()
     {
-        _adjustPanel = AddPanel("TextureAdjustment", new Rect2(1016, 208, 256, 208), "sp_00_06_00_00.tga");
-        AddDrag("Hue", _adjustPanel, new Rect2(24, 50, 208, 20), point => SetAdjustment(point.X, hue: true), editPose: true);
-        AddDrag("Lightness", _adjustPanel, new Rect2(24, 114, 208, 20), point => SetAdjustment(point.X, hue: false), editPose: true);
+        _adjustPanel = AddPanel("TextureAdjustment", new Rect2(
+            1016,
+            208,
+            256,
+            208), "sp_00_06_00_00.tga");
+        AddDrag(
+            "Hue",
+            _adjustPanel,
+            new Rect2(
+                24,
+                50,
+                208,
+                20),
+            point => SetAdjustment(point.X, hue: true),
+            editPose: true);
+        AddDrag(
+            "Lightness",
+            _adjustPanel,
+            new Rect2(
+                24,
+                114,
+                208,
+                20),
+            point => SetAdjustment(point.X, hue: false),
+            editPose: true);
         var knob = Texture("sp_00_05_01_01.tga");
-        _hueCursor = AddArt(new Rect2(0, 52, 16, 16), knob, _adjustPanel);
-        _lightnessCursor = AddArt(new Rect2(0, 116, 16, 16), knob, _adjustPanel);
-        _textureTab = AddButton("Texture", new Rect2(8, 176, 50, 24), () => SelectAdjustment(false), _adjustPanel);
-        _shadowTab = AddButton("Shadow", new Rect2(64, 176, 50, 24), () => SelectAdjustment(true), _adjustPanel);
+        _hueCursor = AddArt(new Rect2(
+            0,
+            52,
+            16,
+            16), knob, _adjustPanel);
+        _lightnessCursor = AddArt(new Rect2(
+            0,
+            116,
+            16,
+            16), knob, _adjustPanel);
+        _textureTab = AddButton(
+            "Texture",
+            new Rect2(
+                8,
+                176,
+                50,
+                24),
+            () => SelectAdjustment(false),
+            _adjustPanel);
+        _shadowTab = AddButton(
+            "Shadow",
+            new Rect2(
+                64,
+                176,
+                50,
+                24),
+            () => SelectAdjustment(true),
+            _adjustPanel);
         AddSelection(_textureTab);
         AddSelection(_shadowTab);
-        AddButton("Reset", new Rect2(184, 176, 64, 24), ResetAdjustment, _adjustPanel);
+        AddButton(
+            "Reset",
+            new Rect2(
+                184,
+                176,
+                64,
+                24),
+            ResetAdjustment,
+            _adjustPanel);
 
-        _patternPanel = AddPanel("Texture", new Rect2(1016, 424, 256, 232), "sp_00_07_00_00.tga");
+        _patternPanel = AddPanel("Texture", new Rect2(
+            1016,
+            424,
+            256,
+            232), "sp_00_07_00_00.tga");
         for (int index = 0; index < PatternRows; index++)
         {
             int row = index;
-            var button = AddButton($"Pattern{index}", new Rect2(10, 27 + index * 32, 211, 32), () => SelectPattern(row), _patternPanel);
+            var button = AddButton(
+                $"Pattern{index}",
+                new Rect2(
+                    10,
+                    27 + index * 32,
+                    211,
+                    32),
+                () => SelectPattern(row),
+                _patternPanel);
             var label = new Label
             {
                 Name = "Text",
@@ -130,15 +274,32 @@ public partial class WardrobeScreen
             AddSelection(button);
             _patternButtons.Add(button);
         }
-        _patternUp = AddButton("Up", new Rect2(223, 25, 24, 24), () => ScrollPatterns(-1), _patternPanel);
-        _patternDown = AddButton("Down", new Rect2(223, 200, 24, 24), () => ScrollPatterns(1), _patternPanel);
+        _patternUp = AddButton(
+            "Up",
+            new Rect2(
+                223,
+                25,
+                24,
+                24),
+            () => ScrollPatterns(-1),
+            _patternPanel);
+        _patternDown = AddButton(
+            "Down",
+            new Rect2(
+                223,
+                200,
+                24,
+                24),
+            () => ScrollPatterns(1),
+            _patternPanel);
     }
 
     private void RefreshEditingPanels()
     {
         var record = CurrentRecord();
         int styleId = WardrobeFile.StyleId(_wardrobe, _useCase);
-        var style = _styles.Find(choice => choice.Style.Id == styleId).Style;
+        var style = _styles.Find(
+            choice => choice.Style.Id == styleId).Style;
         int parts = style?.EditableParts ?? 0;
         _socksPanel.Visible = style?.SelectableSocks == true;
         _lengthPanel.Visible = Member.Gender == 1 && style?.Skirt == true;
@@ -147,9 +308,15 @@ public partial class WardrobeScreen
 
         _partsPanel.Visible = parts != 0;
         if (_part < 0 || (parts & (1 << _part)) == 0)
+        {
             _part = parts == 0 ? -1 : System.Numerics.BitOperations.TrailingZeroCount(parts);
+        }
+
         for (int part = 0; part < _partButtons.Count; part++)
+        {
             _partButtons[part].Visible = (parts & (1 << part)) != 0;
+        }
+
         UpdateChoice(_partButtons, _part);
 
         _patternPanel.Visible = Member.Gender == 1 && (_part == 6 || _part == 4 && style?.Skirt == true);
@@ -162,31 +329,52 @@ public partial class WardrobeScreen
             _patterns = WardrobePatterns.List(styleId, _part == 4);
             _patternOffset = 0;
             for (int index = 0; index < _patterns.Count; index++)
+            {
                 if (_patterns[index].Id == selected)
+                {
                     _patternOffset = Math.Max(0, index - PatternRows + 1);
+                }
+            }
         }
-        bool patternSelected = selected > 0 && _patterns.Any(choice => choice.Id == selected);
+        bool patternSelected = selected > 0 && _patterns.Any(
+            choice => choice.Id == selected);
         _adjustPanel.Visible = patternSelected;
         _colorPanel.Visible = _part >= 0 && !patternSelected;
         if (_patternPanel.Visible)
+        {
             RefreshPatterns();
+        }
+
         if (_colorPanel.Visible)
+        {
             LoadColor();
+        }
+
         if (_adjustPanel.Visible)
+        {
             RefreshAdjustment();
+        }
     }
 
     private void SetSelection(int offset, int choice)
     {
         var record = CurrentRecord();
         if (record[offset] == choice)
+        {
             return;
+        }
+
         record[offset] = (byte)choice;
         RefreshEditingPanels();
         if (offset == 4)
+        {
             _preview.ChangeSkirtLength();
+        }
         else
+        {
             _preview.ChangeLegwear(_part == 9);
+        }
+
         _preview.ChangeWardrobePose();
         SelectionChanged?.Invoke();
     }
@@ -194,21 +382,32 @@ public partial class WardrobeScreen
     private void SelectPart(int part)
     {
         if (_part == part)
+        {
             return;
+        }
+
         bool shoeChanged = (_part == 9) != (part == 9);
         _part = part;
         _adjustShadow = false;
         RefreshEditingPanels();
         if (shoeChanged)
+        {
             _preview.ChangeLegwear(_part == 9);
+        }
+
         _preview.ChangeWardrobePose(underwear: part == 6);
         SelectionChanged?.Invoke();
     }
 
-    private uint ReadPartColor() => BinaryPrimitives.ReadUInt32LittleEndian(CurrentRecord()[(8 + _part * 4)..]);
+    private uint ReadPartColor()
+    {
+        return BinaryPrimitives.ReadUInt32LittleEndian(CurrentRecord()[(8 + _part * 4)..]);
+    }
 
-    private void WritePartColor(uint color) =>
+    private void WritePartColor(uint color)
+    {
         BinaryPrimitives.WriteUInt32LittleEndian(CurrentRecord()[(8 + _part * 4)..], color);
+    }
 
     private void SetColor(Vector3 hsv)
     {
@@ -224,12 +423,20 @@ public partial class WardrobeScreen
         RefreshColor();
     }
 
-    private static Color RgbColor(uint color) =>
-        Color.Color8((byte)(color >> 16), (byte)(color >> 8), (byte)color);
+    private static Color RgbColor(uint color)
+    {
+        return Color.Color8((byte)(color >> 16), (byte)(color >> 8), (byte)color);
+    }
 
-    private void PickPaletteColor(Vector2 point) => SetColor(new Vector3(point.X, 1 - point.Y, _paletteHsv.Z));
+    private void PickPaletteColor(Vector2 point)
+    {
+        SetColor(new Vector3(point.X, 1 - point.Y, _paletteHsv.Z));
+    }
 
-    private void PickBrightness(Vector2 point) => SetColor(new Vector3(_paletteHsv.X, _paletteHsv.Y, 1 - point.Y));
+    private void PickBrightness(Vector2 point)
+    {
+        SetColor(new Vector3(_paletteHsv.X, _paletteHsv.Y, 1 - point.Y));
+    }
 
     private void LoadColor()
     {
@@ -259,7 +466,10 @@ public partial class WardrobeScreen
     private void PasteColor()
     {
         if (_clipboard is not { } color)
+        {
             return;
+        }
+
         WritePartColor(color);
         LoadColor();
         _preview.OutfitPartChanged(_part);
@@ -275,7 +485,10 @@ public partial class WardrobeScreen
             int index = _patternOffset + row;
             button.Visible = index < _patterns.Count;
             if (!button.Visible)
+            {
                 continue;
+            }
+
             var choice = _patterns[index];
             button.AccessibilityName = choice.Label;
             button.GetNode<Label>("Text").Text = choice.Label;
@@ -295,13 +508,22 @@ public partial class WardrobeScreen
     {
         int index = _patternOffset + row;
         if (index >= _patterns.Count)
+        {
             return;
+        }
+
         bool skirt = _part == 4;
         var settings = WardrobePatterns.Read(CurrentRecord(), skirt);
         int id = _patterns[index].Id;
         if (settings.Id == id)
+        {
             return;
-        WardrobePatterns.Write(CurrentRecord(), skirt, settings with { Id = id });
+        }
+
+        WardrobePatterns.Write(CurrentRecord(), skirt, settings with
+        {
+            Id = id
+        });
         RefreshEditingPanels();
         _preview.OutfitPartChanged(_part);
         _preview.ChangeWardrobePose();
@@ -335,10 +557,22 @@ public partial class WardrobeScreen
             : Mathf.RoundToInt(Mathf.Lerp(WardrobePatterns.MinLightness, WardrobePatterns.MaxLightness, position));
         var edited = (hue, _adjustShadow) switch
         {
-            (true, true) => settings with { ShadowHue = value },
-            (true, false) => settings with { Hue = value },
-            (false, true) => settings with { ShadowLightness = value },
-            _ => settings with { Lightness = value },
+            (true, true) => settings with
+            {
+                ShadowHue = value
+            },
+            (true, false) => settings with
+            {
+                Hue = value
+            },
+            (false, true) => settings with
+            {
+                ShadowLightness = value
+            },
+            _ => settings with
+            {
+                Lightness = value
+            },
         };
         if (edited != settings)
         {
@@ -352,7 +586,15 @@ public partial class WardrobeScreen
     {
         bool skirt = _part == 4;
         var settings = WardrobePatterns.Read(CurrentRecord(), skirt);
-        settings = _adjustShadow ? settings with { ShadowHue = 0, ShadowLightness = 0 } : settings with { Hue = 0, Lightness = 0 };
+        settings = _adjustShadow ? settings with
+        {
+            ShadowHue = 0,
+            ShadowLightness = 0
+        } : settings with
+        {
+            Hue = 0,
+            Lightness = 0
+        };
         WardrobePatterns.Write(CurrentRecord(), skirt, settings);
         RefreshAdjustment();
         _preview.OutfitPartChanged(_part);
@@ -362,37 +604,68 @@ public partial class WardrobeScreen
     private static void UpdateChoice(List<TextureButton> buttons, int index)
     {
         for (int i = 0; i < buttons.Count; i++)
+        {
             buttons[i].GetNode<Panel>("Selection").Visible = i == index;
+        }
     }
 
     private Control AddPanel(string name, Rect2 bounds, string art)
     {
-        var panel = new Control { Name = name, Position = bounds.Position, Size = bounds.Size, MouseFilter = MouseFilterEnum.Ignore };
+        var panel = new Control
+        {
+            Name = name,
+            Position = bounds.Position,
+            Size = bounds.Size,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
         AddChild(panel);
         AddArt(new Rect2(Vector2.Zero, bounds.Size), Texture(art), panel);
+
         return panel;
     }
 
     private static ColorRect AddSwatch(Control parent, Vector2 position)
     {
-        var swatch = new ColorRect { Position = position, Size = new Vector2(17, 17), MouseFilter = MouseFilterEnum.Ignore };
+        var swatch = new ColorRect
+        {
+            Position = position,
+            Size = new Vector2(17, 17),
+            MouseFilter = MouseFilterEnum.Ignore
+        };
         parent.AddChild(swatch);
+
         return swatch;
     }
 
-    private void AddDrag(string name, Control panel, Rect2 bounds, Action<Vector2> change, bool editPose = false)
+    private void AddDrag(
+        string name,
+        Control panel,
+        Rect2 bounds,
+        Action<Vector2> change,
+        bool editPose = false)
     {
-        var target = new Control { Name = name, Position = bounds.Position, Size = bounds.Size };
+        var target = new Control
+        {
+            Name = name,
+            Position = bounds.Position,
+            Size = bounds.Size
+        };
         bool dragging = false;
         target.GuiInput += input =>
         {
             if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left } button)
             {
                 if (!button.Pressed && !dragging)
+                {
                     return;
+                }
+
                 dragging = button.Pressed;
                 if (dragging && editPose)
+                {
                     _preview.ChangeWardrobePose();
+                }
+
                 change((button.Position / bounds.Size).Clamp(Vector2.Zero, Vector2.One));
                 target.AcceptEvent();
             }

@@ -17,8 +17,13 @@ public partial class EncounterScreen
         _lightingPass.ShadowEnabled = direction.LengthSquared() > 0.5f &&
             GameSettings.Instance.GetValue("system", "show_shadows").AsBool();
         if (direction.LengthSquared() > 0.5f)
+        {
             _lightingPass.Transform = new Transform3D(Basis.LookingAt(-direction, Vector3.Up), direction * 30);
+        }
     }
 
-    public override void _ExitTree() => _lighting.Source.Changed -= ApplyShadowLight;
+    public override void _ExitTree()
+    {
+        _lighting.Source.Changed -= ApplyShadowLight;
+    }
 }
