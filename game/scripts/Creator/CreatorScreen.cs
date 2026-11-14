@@ -1,7 +1,59 @@
 using Godot;
 
+internal enum CreatorCategory
+{
+    Identity = 0,
+    Face = 1,
+    Hair = 2,
+    Body = 3,
+    Clothing = 4,
+    Personality = 5
+}
+
+internal enum CreatorSection
+{
+    None = 0,
+    Profile = 1,
+    Shape = 2,
+    Eyes = 3,
+    Brows = 4,
+    Details = 5,
+    Style = 6,
+    Color = 7,
+    Figure = 8,
+    Chest = 9,
+    Skin = 10,
+    Outfit = 11,
+    Colors = 12,
+    Character = 13,
+    Voice = 14,
+    Traits = 15,
+    Preferences = 16
+}
+
 public partial class CreatorScreen : Control
 {
+    private const int PreviewPaletteLength = 0x68a;
+    private const int PreviewPaletteOffset = 8;
+    private const int PreviewGarmentFlagsOffset = 0x48;
+    private const int PreviewShadowOffset = 0x4b;
+    private const int PreviewLegwearOffset = 5;
+    private const int PreviewIndoorShoesOffset = 6;
+    private const int PreviewOutdoorShoesOffset = 7;
+    private const int PreviewLegwearCount = 3;
+    private const int PreviewSkirtLengthOffset = 4;
+    private const int PreviewOutfitPartCount = 10;
+    private const int PreviewSkirtPart = 4;
+    private const int PreviewShirtPart = 6;
+    private const int DefaultTextFontSize = 14;
+    private const int PanelCornerRadius = 3;
+    private const int PanelHorizontalMargin = 10;
+    private const int PanelVerticalMargin = 6;
+    private const int PanelBorderWidth = 1;
+    private static readonly Vector2I UnsavedDialogSize = new(400, 140);
+    private static readonly Vector2I CreatorErrorDialogSize = new(460, 160);
+    private const double PreviewRefreshDelaySeconds = 0.08;
+    private const double ThumbnailLoadDelaySeconds = 0.15;
     internal event Action? Closed;
     internal int? InitialGender
     {
@@ -23,13 +75,14 @@ public partial class CreatorScreen : Control
     private TextureRect _stage = null!;
     private Label _name = null!, _status = null!;
     private Button _undo = null!, _redo = null!;
-    private readonly Dictionary<string, Button> _categories = [];
-    private string _category = "Identity";
+    private readonly Dictionary<CreatorCategory, Button> _categories = [];
+    private CreatorCategory _category = CreatorCategory.Identity;
     private string? _savePath;
     private double _refreshDelay = -1;
     private bool _headView;
     private int _useCase;
-    private int _clothingState = 1, _renderedClothingState = 1;
+    private int _clothingState = (int)ClothingPreviewState.Dressed;
+    private int _renderedClothingState = (int)ClothingPreviewState.Dressed;
     private bool _geometrySliderDragging;
     private AudioStreamPlayer _voicePreview = null!;
     private OptionButton _clothingStatePicker = null!;
@@ -62,14 +115,18 @@ public partial class CreatorScreen : Control
         {
             if (InitialGender is int gender)
             {
-                LoadDocument(CreatorDocument.New(gender), null);
+                global::CreatorDocument computedDocument = CreatorDocument.New(gender);
+                LoadDocument(computedDocument, null);
             }
             else
             {
                 OpenNew();
             }
         }
-        catch (Exception error) when (error is IOException or InvalidDataException) { ShowError(error.Message); }
+        catch (Exception error) when (error is IOException or InvalidDataException)
+        {
+            ShowError(error.Message);
+        }
     }
 
     private void LoadDocument(CreatorDocument document, string? path)
@@ -82,7 +139,7 @@ public partial class CreatorScreen : Control
         RefreshPreview(true);
     }
 
-    private void SelectCategory(string category)
+    private void SelectCategory(CreatorCategory category)
     {
         _category = category;
         BuildProperties();
@@ -97,7 +154,8 @@ public partial class CreatorScreen : Control
 
     private void Change(Action<CreatorDocument> change, bool rebuild = false)
     {
-        _history.Change(change);
+        _history.Change(
+            change);
         RefreshHistory();
         QueuePreview();
         if (rebuild)
@@ -118,7 +176,7 @@ public partial class CreatorScreen : Control
     {
         if (_refreshDelay < 0)
         {
-            _refreshDelay = 0.08;
+            _refreshDelay = PreviewRefreshDelaySeconds;
         }
     }
 
@@ -155,18 +213,24 @@ public partial class CreatorScreen : Control
 
         if (!reset && _geometrySliderDragging)
         {
-            _refreshDelay = .08;
+            _refreshDelay = PreviewRefreshDelaySeconds;
 
             return;
         }
         RefreshClothingStates();
         _previewMember = Document.ToMember();
-        _preview.Display(
-            new(_previewMember, "", 0),
-            _useCase,
-            reset,
-            outdoorShoes: _outdoorShoes,
-            previewOutfit: PreviewOutfit());
+        global::CharacterPreview receiverPreview = _preview;
+        global::CharacterCard computedSelected = new(_previewMember, "", 0);
+        int computedUseCase = _useCase;
+        bool computedResetCamera = reset;
+        bool computedOutdoorShoes = _outdoorShoes;
+        global::CharacterModel.EncounterOutfit? computedPreviewOutfit = PreviewOutfit();
+        receiverPreview.Display(
+            computedSelected,
+            computedUseCase,
+            computedResetCamera,
+            outdoorShoes: computedOutdoorShoes,
+            previewOutfit: computedPreviewOutfit);
         _preview.SetEditorPhysics(_previewPhysics);
         _renderedDocument = Document.Clone();
         _renderedUseCase = _useCase;
@@ -196,7 +260,7 @@ public partial class CreatorScreen : Control
 
         foreach (var field in CreatorDocument.Fields)
         {
-            if (!PaletteFields.Contains(field.Key) && !ShapeFields.Contains(field.Key) && !NonVisualFields.Contains(field.Key) && field.Offset < 0x68a &&
+            if (!PaletteFields.Contains(field.Key) && !ShapeFields.Contains(field.Key) && !NonVisualFields.Contains(field.Key) && field.Offset < PreviewPaletteLength &&
                 previous.Get(field.Key) != Document.Get(field.Key))
             {
                 return false;
@@ -206,7 +270,7 @@ public partial class CreatorScreen : Control
         for (int i = 0; i < Document.Wardrobe.Length; i++)
         {
             int within = i % WardrobeFile.RecordSize;
-            if (within is >= 8 and < 0x48 || within is >= 0x4b or 4 or 5 or 6 or 7)
+            if (within is >= PreviewPaletteOffset and < PreviewGarmentFlagsOffset || within is >= PreviewShadowOffset or PreviewSkirtLengthOffset or PreviewLegwearOffset or PreviewIndoorShoesOffset or PreviewOutdoorShoesOffset)
             {
                 continue;
             }
@@ -216,14 +280,16 @@ public partial class CreatorScreen : Control
                 return false;
             }
         }
-        var palette = new byte[0x68a];
+        var palette = new byte[PreviewPaletteLength];
         foreach (string key in PaletteFields)
         {
             var field = CreatorDocument.Fields.First(
                 f => f.Key == key);
-            if (field.Width == 4)
+            if (field.Width == sizeof(uint))
             {
-                System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(palette.AsSpan(field.Offset), Document.Get(key));
+                var target = palette.AsSpan(field.Offset);
+                uint value = Document.Get(key);
+                System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(target, value);
             }
             else
             {
@@ -240,14 +306,23 @@ public partial class CreatorScreen : Control
             key => previous.Get(key) != Document.Get(key)))
         {
             var native = Document.ToMember().NativeCard!;
-            _preview.UpdateShape(native.AsSpan(RosterCard.PreviewLength(native)).ToArray());
+            global::CharacterPreview receiverPreview2 = _preview;
+            int headerLength = RosterCard.PreviewLength(native);
+            byte[] computedFields = native.AsSpan(headerLength).ToArray();
+            receiverPreview2.UpdateShape(computedFields);
             _preview.SetEditorPhysics(_previewPhysics);
         }
         Document.Wardrobe.CopyTo(_previewMember.Wardrobe!, 0);
         int offset = _useCase * WardrobeFile.RecordSize;
-        for (int part = 0; part < 10; part++)
+        for (int part = 0; part < PreviewOutfitPartCount; part++)
         {
-            if (!previous.Wardrobe.AsSpan(offset + 8 + part * 4, 4).SequenceEqual(Document.Wardrobe.AsSpan(offset + 8 + part * 4, 4)))
+            byte[] previousWardrobe = previous.Wardrobe;
+            int previousPartOffset = offset + PreviewPaletteOffset + part * sizeof(uint);
+            var previousPart = previousWardrobe.AsSpan(previousPartOffset, sizeof(uint));
+            byte[] currentWardrobe = Document.Wardrobe;
+            int currentPartOffset = offset + PreviewPaletteOffset + part * sizeof(uint);
+            var currentPart = currentWardrobe.AsSpan(currentPartOffset, sizeof(uint));
+            if (!previousPart.SequenceEqual(currentPart))
             {
                 _preview.OutfitPartChanged(part);
             }
@@ -259,19 +334,37 @@ public partial class CreatorScreen : Control
             false
         })
         {
-            if (WardrobePatterns.Read(previous.Wardrobe.AsSpan(offset, WardrobeFile.RecordSize), skirt) != WardrobePatterns.Read(Document.Wardrobe.AsSpan(offset, WardrobeFile.RecordSize), skirt))
+            var previousRecord = previous.Wardrobe.AsSpan(offset, WardrobeFile.RecordSize);
+            var previousPattern = WardrobePatterns.Read(previousRecord, skirt);
+            var currentRecord = Document.Wardrobe.AsSpan(offset, WardrobeFile.RecordSize);
+            var currentPattern = WardrobePatterns.Read(currentRecord, skirt);
+            if (previousPattern != currentPattern)
             {
-                _preview.OutfitPartChanged(skirt ? 4 : 6);
+                global::CharacterPreview receiverPreview3 = _preview;
+                int computedPart = skirt ? PreviewSkirtPart : PreviewShirtPart;
+                receiverPreview3.OutfitPartChanged(computedPart);
             }
         }
 
-        if (_renderedOutdoorShoes != _outdoorShoes || !previous.Wardrobe.AsSpan(offset + 5, 3).SequenceEqual(Document.Wardrobe.AsSpan(offset + 5, 3)))
+        bool legwearChanged = _renderedOutdoorShoes != _outdoorShoes;
+        if (!legwearChanged)
+        {
+            byte[] previousWardrobe = previous.Wardrobe;
+            int previousLegwearOffset = offset + PreviewLegwearOffset;
+            var previousLegwear = previousWardrobe.AsSpan(previousLegwearOffset, PreviewLegwearCount);
+            byte[] currentWardrobe = Document.Wardrobe;
+            int currentLegwearOffset = offset + PreviewLegwearOffset;
+            var currentLegwear = currentWardrobe.AsSpan(currentLegwearOffset, PreviewLegwearCount);
+            legwearChanged = !previousLegwear.SequenceEqual(currentLegwear);
+        }
+
+        if (legwearChanged)
         {
             _preview.ChangeLegwear(_outdoorShoes);
         }
 
         _renderedOutdoorShoes = _outdoorShoes;
-        if (previous.Wardrobe[offset + 4] != Document.Wardrobe[offset + 4])
+        if (previous.Wardrobe[offset + PreviewSkirtLengthOffset] != Document.Wardrobe[offset + PreviewSkirtLengthOffset])
         {
             _preview.ChangeSkirtLength();
         }
@@ -297,9 +390,13 @@ public partial class CreatorScreen : Control
             CancelButtonText = "Keep editing"
         };
         AddChild(dialog);
-        dialog.Confirmed += () => { dialog.QueueFree(); action(); };
+        dialog.Confirmed += () =>
+        {
+            dialog.QueueFree();
+            action();
+        };
         dialog.Canceled += dialog.QueueFree;
-        dialog.PopupCentered(new(400, 140));
+        dialog.PopupCentered(UnsavedDialogSize);
     }
 
     private void ShowError(string message)
@@ -312,7 +409,7 @@ public partial class CreatorScreen : Control
         AddChild(dialog);
         dialog.Confirmed += dialog.QueueFree;
         dialog.Canceled += dialog.QueueFree;
-        dialog.PopupCentered(new(460, 160));
+        dialog.PopupCentered(CreatorErrorDialogSize);
     }
 
     public override void _UnhandledKeyInput(InputEvent input)
@@ -355,7 +452,7 @@ public partial class CreatorScreen : Control
         node.Size = r.Size;
     }
 
-    private static Label Text(Node parent, string text, int size = 14)
+    private static Label Text(Node parent, string text, int size = DefaultTextFontSize)
     {
         var label = new Label
         {
@@ -391,16 +488,16 @@ public partial class CreatorScreen : Control
         {
             BgColor = color,
             BorderColor = border ?? new Color("414956"),
-            CornerRadiusTopLeft = 3,
-            CornerRadiusTopRight = 3,
-            CornerRadiusBottomLeft = 3,
-            CornerRadiusBottomRight = 3,
-            ContentMarginLeft = 10,
-            ContentMarginRight = 10,
-            ContentMarginTop = 6,
-            ContentMarginBottom = 6
+            CornerRadiusTopLeft = PanelCornerRadius,
+            CornerRadiusTopRight = PanelCornerRadius,
+            CornerRadiusBottomLeft = PanelCornerRadius,
+            CornerRadiusBottomRight = PanelCornerRadius,
+            ContentMarginLeft = PanelHorizontalMargin,
+            ContentMarginRight = PanelHorizontalMargin,
+            ContentMarginTop = PanelVerticalMargin,
+            ContentMarginBottom = PanelVerticalMargin
         };
-        style.SetBorderWidthAll(1);
+        style.SetBorderWidthAll(PanelBorderWidth);
 
         return style;
     }

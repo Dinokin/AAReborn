@@ -2,6 +2,14 @@ using Godot;
 
 internal static class EncounterPropMaterial
 {
+    private const int AdditiveBlend = 1;
+    private const int TransparentBlend = 3;
+    private const int BlendShift = 2;
+    private const int BlendMask = 7;
+    private const int NoDepthFlag = 0x80;
+    private const float MinimumSpecularPower = 0.001f;
+    private const float MaximumAlphaByte = 255f;
+
     internal static Material Create(
         XxFrame frame,
         XxSurface surface,
@@ -9,36 +17,48 @@ internal static class EncounterPropMaterial
         Texture2D? texture,
         CharacterLightingBinding lighting)
     {
-        int blend = surface.Flags >> 2 & 7;
-        string suffix = blend == 1 ? "_additive" : blend == 3
-            ? (surface.Flags & 0x80) == 0 ? "_transparent" : "_transparent_no_depth"
-            : native.Color.A != 1 || (surface.Flags & 0x80) != 0 ? "_transparent_no_depth" : "";
+        int blend = surface.Flags >> BlendShift & BlendMask;
+        string suffix = blend switch
+        {
+            AdditiveBlend => "_additive",
+            TransparentBlend => (surface.Flags & NoDepthFlag) == 0 ? "_transparent" : "_transparent_no_depth",
+            _ => native.Color.A != 1 || (surface.Flags & NoDepthFlag) != 0 ? "_transparent_no_depth" : "",
+        };
+        string shaderPath = $"res://game/shaders/encounter_prop{suffix}.gdshader";
         var material = new ShaderMaterial
         {
             ResourceName = native.Name,
-            Shader = GD.Load<Shader>($"res://game/shaders/encounter_prop{suffix}.gdshader"),
+            Shader = GD.Load<Shader>(shaderPath),
         };
         if (texture is not null)
         {
             material.SetShaderParameter("decal", texture);
         }
 
-        material.SetShaderParameter("diffuse", Rgb(native.Color));
+        var diffuse = Rgb(native.Color);
+        material.SetShaderParameter("diffuse", diffuse);
         material.SetShaderParameter("diffuse_alpha", native.Color.A);
-        material.SetShaderParameter("ambient", Rgb(native.Ambient));
-        material.SetShaderParameter("emissive", Rgb(native.Emissive));
-        material.SetShaderParameter("material_specular", Rgb(native.Specular));
-        material.SetShaderParameter("material_power", MathF.Max(native.Power, 0.001f));
+        var ambient = Rgb(native.Ambient);
+        material.SetShaderParameter("ambient", ambient);
+        var emissive = Rgb(native.Emissive);
+        material.SetShaderParameter("emissive", emissive);
+        var specular = Rgb(native.Specular);
+        material.SetShaderParameter("material_specular", specular);
+        float power = MathF.Max(native.Power, MinimumSpecularPower);
+        material.SetShaderParameter("material_power", power);
         material.SetShaderParameter("two_sided", surface.TwoSided);
-        material.SetShaderParameter("alpha_cutoff", surface.AlphaCutoff / 255f);
-        material.SetShaderParameter("receive_native_shadow", frame.ShadowReceiver && surface.ShadowReceiver &&
-            GameSettings.Instance.GetValue("system", "show_shadows").AsBool());
+        float alphaCutoff = surface.AlphaCutoff / MaximumAlphaByte;
+        material.SetShaderParameter("alpha_cutoff", alphaCutoff);
+        bool receiveShadow = frame.ShadowReceiver && surface.ShadowReceiver &&
+            GameSettings.Instance.GetValue("system", "show_shadows").AsBool();
+        material.SetShaderParameter("receive_native_shadow", receiveShadow);
         var shadow = surface.ShadowColor;
-        material.SetShaderParameter("prop_shadow", new Vector4(
+        var shadowColor = new Vector4(
             shadow.R,
             shadow.G,
             shadow.B,
-            shadow.A));
+            shadow.A);
+        material.SetShaderParameter("prop_shadow", shadowColor);
         material.SetShaderParameter("prop_shadow_facing", surface.ShadowFacing);
         CharacterLighting.ApplyTo(material, lighting);
 

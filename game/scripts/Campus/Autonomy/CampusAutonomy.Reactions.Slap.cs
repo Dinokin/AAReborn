@@ -1,10 +1,13 @@
 internal sealed partial class CampusAutonomy
 {
+    private const double SlapGestureDelaySeconds = 2;
+    private const double SlapRecoveryDelaySeconds = 5;
+    private const int SlapFightStyleStride = 2;
     private sealed class PublicSlap(double started, CampusSocialOutcome outcome)
     {
         internal readonly double Started = started;
         internal readonly CampusSocialOutcome Outcome = outcome;
-        internal int Phase;
+        internal bool GestureStarted;
     }
 
     private readonly Dictionary<Routine, PublicSlap> _publicSlaps = [];
@@ -25,7 +28,7 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        if (actor.Room != partner.Room || FlatDistance(actor.Pose.Origin, partner.Pose.Origin) > ConversationSpacing + .01f)
+        if (actor.Room != partner.Room || FlatDistance(actor.Pose.Origin, partner.Pose.Origin) > ConversationSpacing + PublicReactionSpacingTolerance)
         {
             return PrepareLeg(routine);
         }
@@ -45,24 +48,35 @@ internal sealed partial class CampusAutonomy
             target,
             actor.Room,
             Draw);
-        if (_social.ResolvePublicSlap(routine.Seat, target, Draw) is not { } outcome)
+        if (_social.ResolvePublicSlap(
+            routine.Seat,
+            target,
+            Draw) is not { } outcome)
         {
             return false;
         }
 
-        _actors.Move(routine.Seat, actor.Room, Face(actor.Pose, partner.Pose.Origin));
-        _actors.Move(target, partner.Room, Face(partner.Pose, actor.Pose.Origin));
+        global::CampusPopulation receiverActors = _actors;
+        int computedSeat = routine.Seat;
+        int computedRoom = actor.Room;
+        global::Godot.Transform3D computedPose = Face(actor.Pose, partner.Pose.Origin);
+        receiverActors.Move(computedSeat, computedRoom, computedPose);
+        global::CampusPopulation receiverActors2 = _actors;
+        int computedSeat2 = target;
+        int computedRoom2 = partner.Room;
+        global::Godot.Transform3D computedPose2 = Face(partner.Pose, actor.Pose.Origin);
+        receiverActors2.Move(computedSeat2, computedRoom2, computedPose2);
         routine.Stage = Stage.Acting;
         _publicSlaps[routine] = new(_clock, outcome);
         _actors.SetMotion(
             routine.Seat,
             false,
-            action: 83,
+            action: (int)CampusAction.PublicSlap,
             partner: target);
         _actors.SetMotion(
             target,
             false,
-            action: 83,
+            action: (int)CampusAction.PublicSlap,
             partner: routine.Seat);
 
         return true;
@@ -99,18 +113,18 @@ internal sealed partial class CampusAutonomy
             return true;
         }
         double elapsed = _clock - slap.Started;
-        if (slap.Phase == 0)
+        if (!slap.GestureStarted)
         {
-            if (elapsed < 2)
+            if (elapsed < SlapGestureDelaySeconds)
             {
                 return true;
             }
             // 43F4B0/43F590 selector10 maps through56CDD0 to44/46/48.
-            var stance = (CampusGesture)(44 + 2 * _social.FightStyle(routine.Seat));
+            var stance = (CampusGesture)((int)CampusGesture.FightReceive0 + SlapFightStyleStride * _social.FightStyle(routine.Seat));
             _actors.SetMotion(
                 routine.Seat,
                 false,
-                action: 83,
+                action: (int)CampusAction.PublicSlap,
                 partner: target,
                 gesture: stance);
             foreach (var line in _lowTalk.Select(slap.Outcome, _class, _social))
@@ -119,11 +133,11 @@ internal sealed partial class CampusAutonomy
             }
 
             PlayNextLine(routine);
-            slap.Phase = 1;
+            slap.GestureStarted = true;
 
             return true;
         }
-        if (elapsed < 5)
+        if (elapsed < SlapRecoveryDelaySeconds)
         {
             if (_clock >= routine.Until && routine.Speech.Count != 0)
             {
@@ -133,16 +147,20 @@ internal sealed partial class CampusAutonomy
             return true;
         }
         // Selectors9/7 map to active fight stance43/45/47 and fall49.
-        _actors.SetMotion(
-            routine.Seat,
+        global::CampusPopulation receiverActors3 = _actors;
+        int computedSeat3 = routine.Seat;
+        int computedPartner = target;
+        global::CampusGesture? computedGesture = (CampusGesture)((int)CampusGesture.FightStance0 + SlapFightStyleStride * _social.FightStyle(routine.Seat));
+        receiverActors3.SetMotion(
+            computedSeat3,
             false,
-            action: 83,
-            partner: target,
-            gesture: (CampusGesture)(43 + 2 * _social.FightStyle(routine.Seat)));
+            action: (int)CampusAction.PublicSlap,
+            partner: computedPartner,
+            gesture: computedGesture);
         _actors.SetMotion(
             target,
             false,
-            action: 83,
+            action: (int)CampusAction.PublicSlap,
             partner: routine.Seat,
             gesture: CampusGesture.FightFall);
         _publicSlaps.Remove(routine);
@@ -153,7 +171,8 @@ internal sealed partial class CampusAutonomy
         _ready[routine.Seat] = _clock + IdleDelay(routine.Seat, suppressTurn: true);
         double until = _clock + IdleDelay(target, fallen: true);
         _ready[target] = until;
-        var fallen = new Routine(target, new NpcPlan(83, null, victim.Room), running: false)
+        var fallenPlan = new NpcPlan((int)CampusAction.PublicSlap, null, victim.Room);
+        var fallen = new Routine(target, fallenPlan, running: false)
         {
             Stage = Stage.Acting,
             Until = until,

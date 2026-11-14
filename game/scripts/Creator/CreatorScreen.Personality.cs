@@ -3,6 +3,12 @@ using Godot;
 public partial class CreatorScreen
 {
     private const int PreferenceColumns = 2;
+    private const int PreferenceHorizontalSeparation = 6;
+    private const int PreferenceVerticalSeparation = 8;
+    private const int PreferenceFontSize = 12;
+    private static readonly Vector2 PreferenceButtonMinimumSize = new(145, 34);
+    private static readonly Vector2 ItemEditMinimumSize = new(0, 34);
+    private static readonly Vector2 RandomItemMinimumSize = new(74, 34);
 
     private void BuildPreferences()
     {
@@ -11,8 +17,8 @@ public partial class CreatorScreen
         {
             Columns = PreferenceColumns,
         };
-        grid.AddThemeConstantOverride("h_separation", 6);
-        grid.AddThemeConstantOverride("v_separation", 8);
+        grid.AddThemeConstantOverride("h_separation", PreferenceHorizontalSeparation);
+        grid.AddThemeConstantOverride("v_separation", PreferenceVerticalSeparation);
         _properties.AddChild(grid);
         foreach (var preference in CreatorPersonality.Preferences)
         {
@@ -25,7 +31,7 @@ public partial class CreatorScreen
                 MouseDefaultCursorShape = CursorShape.PointingHand,
                 ButtonPressed = Document.Get(key) != 0,
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                CustomMinimumSize = new Vector2(145, 34),
+                CustomMinimumSize = PreferenceButtonMinimumSize,
             };
 
             void OnToggled(bool enabled)
@@ -35,7 +41,7 @@ public partial class CreatorScreen
                     document => document.Set(key, value));
             }
 
-            button.AddThemeFontSizeOverride("font_size", 12);
+            button.AddThemeFontSizeOverride("font_size", PreferenceFontSize);
             button.Toggled += OnToggled;
             grid.AddChild(button);
         }
@@ -58,7 +64,7 @@ public partial class CreatorScreen
             AccessibilityName = label,
             MaxLength = CreatorPersonality.MaximumItemCharacters,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            CustomMinimumSize = new Vector2(0, 34),
+            CustomMinimumSize = ItemEditMinimumSize,
         };
         var random = new Button
         {
@@ -66,7 +72,7 @@ public partial class CreatorScreen
             Text = "Random",
             AccessibilityName = $"Random {label}",
             MouseDefaultCursorShape = CursorShape.PointingHand,
-            CustomMinimumSize = new Vector2(74, 34),
+            CustomMinimumSize = RandomItemMinimumSize,
         };
 
         void OnTextChanged(string value)

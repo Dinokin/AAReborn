@@ -1,12 +1,23 @@
 using System.Globalization;
 using Godot;
 
+internal readonly record struct CampusRoomFrame(XxFrame Frame, Transform3D Pose);
+
 internal sealed class CampusRoomNavigation
 {
     private const float FloorProbeHeight = 35;
     private const float FloorSampleSpacing = 3;
     private const float DoorwayStep = 14;
     private const float FlatEdgeTolerance = 0.0001f;
+    private const int DoorwayNearSweep = 6;
+    private const int DoorwayFarStartOffset = 9;
+    private const int DoorwayFarScale = 6;
+    private const int DoorwayFarStep = 3;
+    private const float ForbiddenHeightTolerance = 0.005f;
+    private const float BarycentricMinimum = -1e-5f;
+    private const float BarycentricMaximumSum = 1.00001f;
+    private const int TriangleVertexCount = 3;
+    private const string RouteTerminator = "-9999";
 
     private readonly record struct Triangle(Vector3 A, Vector3 B, Vector3 C);
     private readonly record struct Edge(Vector2 A, Vector2 B);
@@ -39,20 +50,39 @@ internal sealed class CampusRoomNavigation
             pair => pair.Key,
             pair => pair.Value.Pose,
             StringComparer.OrdinalIgnoreCase);
-        _floor = Triangles(frames.GetValueOrDefault("jimen").Frame).ToArray();
-        _forbidden = Triangles(frames.GetValueOrDefault("NO_jimen").Frame).ToArray();
-        _walls = Triangles(frames.GetValueOrDefault("kabe").Frame).SelectMany(WallEdges).ToArray();
+        var floorFrame = frames.GetValueOrDefault("jimen").Frame;
+        _floor = Triangles(floorFrame).ToArray();
+        var forbiddenFrame = frames.GetValueOrDefault("NO_jimen").Frame;
+        _forbidden = Triangles(forbiddenFrame).ToArray();
+        var wallFrame = frames.GetValueOrDefault("kabe").Frame;
+        _walls = Triangles(wallFrame).SelectMany(
+            WallEdges).ToArray();
         _forbiddenEdges = _forbidden.SelectMany(
-            triangle => new Edge[]
-        {
-            new(Plane(triangle.A), Plane(triangle.B)), new(Plane(triangle.B), Plane(triangle.C)),
-            new(Plane(triangle.C), Plane(triangle.A)),
-        }).ToArray();
+            triangle =>
+            {
+                const int triangleEdgeCount = 3;
+                var edges = new Edge[triangleEdgeCount];
+                var firstStart = Plane(triangle.A);
+                var firstEnd = Plane(triangle.B);
+                edges[0] = new Edge(firstStart, firstEnd);
+                var secondStart = Plane(triangle.B);
+                var secondEnd = Plane(triangle.C);
+                edges[1] = new Edge(secondStart, secondEnd);
+                var thirdStart = Plane(triangle.C);
+                var thirdEnd = Plane(triangle.A);
+                edges[2] = new Edge(thirdStart, thirdEnd);
+
+                return edges;
+            }).ToArray();
 
         // The native LO indices enumerate URO children first, then END children.
-        var wander = ReadAnchors(frames.GetValueOrDefault(wanderGroup)).ToArray();
+        var wanderFrame = frames.GetValueOrDefault(wanderGroup);
+        var wander = ReadAnchors(wanderFrame).ToArray();
         _wanderCount = wander.Length;
-        _anchors = wander.Concat(ReadAnchors(frames.GetValueOrDefault(exitGroup))).ToArray();
+        var arrivalAnchors = wander;
+        var exitFrame = frames.GetValueOrDefault(exitGroup);
+        var exitAnchors = ReadAnchors(exitFrame);
+        _anchors = arrivalAnchors.Concat(exitAnchors).ToArray();
         _routes = ReadRoutes(routes, _anchors.Length);
     }
 
@@ -179,7 +209,8 @@ internal sealed class CampusRoomNavigation
                     continue;
                 }
 
-                var path = new List<Vector3>(route.Length + 1);
+                int computedCapacity = route.Length + 1;
+                var path = new List<Vector3>(computedCapacity);
                 var previous = start;
                 float length = 0;
                 foreach (int index in route)
@@ -234,9 +265,11 @@ internal sealed class CampusRoomNavigation
         var forward = door.Basis.Z;
         forward.Y = 0;
         forward = forward.Normalized();
-        for (int step = 0; step <= 6; step++)
+        for (int step = 0; step <= DoorwayNearSweep; step++)
         {
-            if (TryDoorLeg(door.Origin, door.Origin + forward * (DoorwayStep + step)) is { } point)
+            var doorwayOrigin = door.Origin;
+            var approach = door.Origin + forward * (DoorwayStep + step);
+            if (TryDoorLeg(doorwayOrigin, approach) is { } point)
             {
                 return point;
             }
@@ -261,15 +294,19 @@ internal sealed class CampusRoomNavigation
 
         for (float step = DoorwayStep - 1; step >= 1; step--)
         {
-            if (TryDoorLeg(door.Origin, door.Origin + forward * step) is { } closer)
+            var doorwayOrigin = door.Origin;
+            var approach = door.Origin + forward * step;
+            if (TryDoorLeg(doorwayOrigin, approach) is { } closer)
             {
                 return closer;
             }
         }
 
-        for (float step = DoorwayStep + 9; step <= DoorwayStep * 6; step += 3)
+        for (float step = DoorwayStep + DoorwayFarStartOffset; step <= DoorwayStep * DoorwayFarScale; step += DoorwayFarStep)
         {
-            if (TryDoorLeg(door.Origin, door.Origin + forward * step) is { } farther)
+            var doorwayOrigin = door.Origin;
+            var approach = door.Origin + forward * step;
+            if (TryDoorLeg(doorwayOrigin, approach) is { } farther)
             {
                 return farther;
             }
@@ -297,6 +334,25 @@ internal sealed class CampusRoomNavigation
         point.Y = height;
 
         return !IsForbidden(point) && SegmentIsWalkable(anchor, point, doorway: true) ? point : null;
+    }
+
+    internal bool CrossesWall(Vector3 start, Vector3 finish)
+    {
+        var origin = Plane(start);
+        var movement = Plane(finish) - origin;
+        foreach (var wall in _walls)
+        {
+            if (Crosses(
+                origin,
+                movement,
+                wall,
+                false))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private bool SegmentIsWalkable(Vector3 start, Vector3 finish, bool doorway = false)
@@ -330,10 +386,14 @@ internal sealed class CampusRoomNavigation
             }
         }
 
-        int samples = Math.Max(1, Mathf.CeilToInt(movement.Length() / FloorSampleSpacing));
+        float computedS3 = movement.Length() / FloorSampleSpacing;
+        int computedVal2 = Mathf.CeilToInt(computedS3);
+        int samples = Math.Max(1, computedVal2);
         for (int sample = 1; sample <= samples; sample++)
         {
-            var position = start.Lerp(finish, (float)sample / samples);
+            var sampleFinish = finish;
+            float fraction = (float)sample / samples;
+            var position = start.Lerp(sampleFinish, fraction);
             if (!TryFloorHeight(position, out float height))
             {
                 return false;
@@ -352,7 +412,7 @@ internal sealed class CampusRoomNavigation
     private bool IsForbidden(Vector3 position)
     {
         return _forbidden.Any(
-            triangle => TryHeight(triangle, position, out float height) && height <= position.Y + 0.005f);
+            triangle => TryHeight(triangle, position, out float height) && height <= position.Y + ForbiddenHeightTolerance);
     }
 
     private IEnumerable<int> NearestAnchors(Vector3 position)
@@ -376,7 +436,7 @@ internal sealed class CampusRoomNavigation
 
         float b = point.Cross(ac) / determinant;
         float c = ab.Cross(point) / determinant;
-        if (b < -1e-5f || c < -1e-5f || b + c > 1.00001f)
+        if (b < BarycentricMinimum || c < BarycentricMinimum || b + c > BarycentricMaximumSum)
         {
             return false;
         }
@@ -414,18 +474,31 @@ internal sealed class CampusRoomNavigation
     private static IEnumerable<Edge> WallEdges(Triangle triangle)
     {
         // Native 0x506940 picks the first horizontal edge in AB, AC, BC order.
-        if (Mathf.Abs(triangle.A.Y - triangle.B.Y) <= FlatEdgeTolerance)
+        if (HasFlatHeight(triangle.A, triangle.B))
         {
-            yield return new Edge(Plane(triangle.A), Plane(triangle.B));
+            var start = Plane(triangle.A);
+            var finish = Plane(triangle.B);
+            yield return new Edge(start, finish);
         }
-        else if (Mathf.Abs(triangle.A.Y - triangle.C.Y) <= FlatEdgeTolerance)
+        else if (HasFlatHeight(triangle.A, triangle.C))
         {
-            yield return new Edge(Plane(triangle.A), Plane(triangle.C));
+            var start = Plane(triangle.A);
+            var finish = Plane(triangle.C);
+            yield return new Edge(start, finish);
         }
-        else if (Mathf.Abs(triangle.B.Y - triangle.C.Y) <= FlatEdgeTolerance)
+        else if (HasFlatHeight(triangle.B, triangle.C))
         {
-            yield return new Edge(Plane(triangle.B), Plane(triangle.C));
+            var start = Plane(triangle.B);
+            var finish = Plane(triangle.C);
+            yield return new Edge(start, finish);
         }
+    }
+
+    private static bool HasFlatHeight(Vector3 first, Vector3 second)
+    {
+        float difference = first.Y - second.Y;
+
+        return Mathf.Abs(difference) <= FlatEdgeTolerance;
     }
 
     private static IEnumerable<Triangle> Triangles(XxFrame? frame)
@@ -436,23 +509,31 @@ internal sealed class CampusRoomNavigation
             yield break;
         }
 
-        for (int index = 0; index < surface.Indices.Length; index += 3)
+        for (int index = 0; index < surface.Indices.Length; index += TriangleVertexCount)
         {
-            yield return new Triangle(surface.Vertices[surface.Indices[index]].Position,
-                surface.Vertices[surface.Indices[index + 1]].Position, surface.Vertices[surface.Indices[index + 2]].Position);
+            var a = surface.Vertices[surface.Indices[index]].Position;
+            var b = surface.Vertices[surface.Indices[index + 1]].Position;
+            var c = surface.Vertices[surface.Indices[index + 2]].Position;
+            yield return new Triangle(a, b, c);
         }
     }
 
-    private static IEnumerable<Anchor> ReadAnchors((XxFrame Frame, Transform3D Pose) group)
+    private static IEnumerable<Anchor> ReadAnchors(CampusRoomFrame group)
     {
         return group.Frame is null ? [] : group.Frame.Children.Select(
-            frame => new Anchor(frame.Name, group.Pose * frame.Transform));
+            frame =>
+            {
+                string name = frame.Name;
+                var pose = group.Pose * frame.Transform;
+
+                return new Anchor(name, pose);
+            });
     }
 
-    private static IEnumerable<(XxFrame Frame, Transform3D Pose)> Frames(XxFrame frame, Transform3D parent)
+    private static IEnumerable<CampusRoomFrame> Frames(XxFrame frame, Transform3D parent)
     {
         var pose = parent * frame.Transform;
-        yield return (frame, pose);
+        yield return new(frame, pose);
         foreach (var child in frame.Children)
         {
             foreach (var entry in Frames(child, pose))
@@ -481,10 +562,11 @@ internal sealed class CampusRoomNavigation
                 continue;
             }
 
-            var path = new List<int>(row.Length - 1);
+            int computedCapacity2 = row.Length - 1;
+            var path = new List<int>(computedCapacity2);
             foreach (var cell in row.Skip(1))
             {
-                if (cell.Length == 0 || cell == "-9999")
+                if (cell.Length == 0 || cell == RouteTerminator)
                 {
                     break;
                 }

@@ -21,12 +21,22 @@ internal sealed record CampusGroupTask(
 
     internal bool IsComplete(double clock, Func<int, bool> arrived, double? travelDeadline = null)
     {
-        return clock >= (travelDeadline ?? Deadline) || arrived(Initiator) && Participants.All(arrived);
+        return clock >= (travelDeadline ?? Deadline) || arrived(Initiator) && Participants.All(
+            arrived);
     }
 }
 
 internal sealed class CampusGroupRules
 {
+    private const int FirstGroupAction = 53;
+    private const int GroupEncounterAction = 117;
+    private const int GroupIntroductionAction = 61;
+    private const int FirstGroupOutingAction = 58;
+    private const int LastGroupOutingAction = 60;
+    private const int PublicRoomCount = 40;
+    private const int IntroductionMinimumRoster = 3;
+    private const double GroupTravelTimeoutSeconds = 30;
+
     private static bool IsManualPlayer(int seat, ClassData details)
     {
         return seat == details.PlayerSeat &&
@@ -35,17 +45,17 @@ internal sealed class CampusGroupRules
 
     internal static bool Supports(int action)
     {
-        return action is >= 53 and <= 62;
+        return action is >= FirstGroupAction and <= (int)CampusAction.GatherAround or GroupEncounterAction;
     }
 
     internal static bool SupportsPlayer(int action)
     {
-        return Supports(action) || IsOuting(action) || action is 62 or 117;
+        return Supports(action);
     }
 
     internal static bool IsOuting(int action)
     {
-        return action is >= 58 and <= 60;
+        return action is >= FirstGroupOutingAction and <= LastGroupOutingAction;
     }
 
     internal static int Destination(
@@ -57,13 +67,13 @@ internal sealed class CampusGroupRules
         return action switch
         {
             // 59CCE0 requests one destination for the entire group. 4EC4C0 resolves the club room.
-            53 => 19,
-            54 => 32,
+            53 => (int)CampusRoom.Classroom,
+            54 => (int)CampusRoom.Gymnasium,
             55 => CampusSchedule.ClubRoom(initiatorSeat, details),
-            56 => 38,
-            57 => 25,
-            >= 58 and <= 60 => 39,
-            61 or 62 or 117 => initiatorRoom,
+            56 => (int)CampusRoom.Cafeteria,
+            57 => (int)CampusRoom.Courtyard,
+            >= FirstGroupOutingAction and <= LastGroupOutingAction => (int)CampusRoom.Station,
+            GroupIntroductionAction or (int)CampusAction.GatherAround or GroupEncounterAction => initiatorRoom,
             _ => -1,
         };
     }
@@ -80,10 +90,10 @@ internal sealed class CampusGroupRules
         return (Supports(action) || IsManualPlayer(initiatorSeat, details) && SupportsPlayer(action)) &&
         !(IsOuting(action) && !IsManualPlayer(initiatorSeat, details) && IsManualPlayer(candidate.Seat, details)) &&
         initiatorSeat != candidate.Seat && (!IsManualPlayer(candidate.Seat, details) || includeManualPlayer) &&
-        (action == 62 && !IsManualPlayer(initiatorSeat, details)
+        (action == (int)CampusAction.GatherAround && !IsManualPlayer(initiatorSeat, details)
             ? reachable?.Invoke(initiatorRoom, candidate.Room) == true
-            : candidate.Room == initiatorRoom || action == 62 && reachable?.Invoke(initiatorRoom, candidate.Room) == true) &&
-        candidate.Room is >= 0 and < 40 &&
+            : candidate.Room == initiatorRoom || action == (int)CampusAction.GatherAround && reachable?.Invoke(initiatorRoom, candidate.Room) == true) &&
+        candidate.Room is >= 0 and < PublicRoomCount &&
         details.Roster.TryGetValue(initiatorSeat, out var initiator) &&
         details.Roster.TryGetValue(candidate.Seat, out var participant) &&
         (action != 55 || initiator.Club == participant.Club);
@@ -164,9 +174,9 @@ internal sealed class CampusGroupRules
             initiatorSeat,
             details,
             initiatorRoom);
-        if (!CampusSchedule.IsFreeTime(period) || room is not (>= 0 and < 40) ||
+        if (!CampusSchedule.IsFreeTime(period) || room is not (>= 0 and < PublicRoomCount) ||
             action == 56 && period != CampusPeriod.Lunch || action == 57 && period != CampusPeriod.BeforeClubs ||
-            action == 61 && (details.Roster.Count < 3 || subjectSeat is not { } subject ||
+            action == GroupIntroductionAction && (details.Roster.Count < IntroductionMinimumRoster || subjectSeat is not { } subject ||
                 subject == initiatorSeat || !details.Roster.ContainsKey(subject)))
         {
             return null;
@@ -187,7 +197,8 @@ internal sealed class CampusGroupRules
                 candidate => candidate.Seat)
             .ToHashSet();
         // 55BA10 gives the task the roster vector, not the single seat selected by the planner.
-        var participants = details.Roster.Keys.Where(eligible.Contains)
+        var participants = details.Roster.Keys.Where(
+            eligible.Contains)
             .Where(
                 seat => IsManualPlayer(seat, details) || social.AcceptGroup(
                     action,
@@ -199,15 +210,20 @@ internal sealed class CampusGroupRules
             .ToArray();
 
         // EveryOnePcActor plays its invitation even if the final participant list is empty.
-        return participants.Length == 0 && !IsManualPlayer(initiatorSeat, details) && action is not (61 or 62 or 117) ? null :
-            new CampusGroupTask(
-                action,
-                initiatorSeat,
-                room,
-                participants,
-                clock + 30)
-            {
-                SubjectSeat = subjectSeat
-            };
+        if (participants.Length == 0 && !IsManualPlayer(initiatorSeat, details) && action is not (GroupIntroductionAction or (int)CampusAction.GatherAround or GroupEncounterAction))
+        {
+            return null;
+        }
+        double deadline = clock + GroupTravelTimeoutSeconds;
+
+        return new CampusGroupTask(
+            action,
+            initiatorSeat,
+            room,
+            participants,
+            deadline)
+        {
+            SubjectSeat = subjectSeat
+        };
     }
 }

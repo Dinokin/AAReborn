@@ -1,5 +1,8 @@
 internal sealed partial class CampusLowTalk
 {
+    private const int AnyReactionResponse = -1;
+    private const int FemaleSpeechGender = 1;
+
     //4419C0/441BB0 select each explicit role independently. Unlike Select,
     //these controllers have three participants and roles Re/Contest.
     internal CampusSpeechLine? ReactionPhase(
@@ -19,32 +22,50 @@ internal sealed partial class CampusLowTalk
 
         foreach (var row in _rows[action])
         {
-            if (row.Role != phase || row.Response != -1 && row.Response != response)
+            if (row.Role != phase || row.Response != AnyReactionResponse && row.Response != response)
             {
                 continue;
             }
 
             var conditions = row.Conditions.Select(
-                condition => Matches(
-                    condition,
-                    speaker,
-                    listener,
-                    about,
-                    details,
-                    social,
-                    action: action,
-                    answerPhase: phase == "Ans")).ToArray();
+                condition =>
+                {
+                    string computedToken = condition;
+                    int computedSpeaker3 = speaker;
+                    int computedListener3 = listener;
+                    int? computedAbout2 = about;
+                    global::ClassData computedDetails2 = details;
+                    global::CampusSocialState computedSocial = social;
+                    int? computedAction9 = action;
+                    bool computedAnswerPhase = phase == "Ans";
+
+                    return Matches(
+                        computedToken,
+                        computedSpeaker3,
+                        computedListener3,
+                        computedAbout2,
+                        computedDetails2,
+                        computedSocial,
+                        action: computedAction9,
+                        answerPhase: computedAnswerPhase);
+                }).ToArray();
             if (conditions.Contains(false))
             {
                 continue;
             }
 
-            string suffix = member.Gender == 1 ? row.Female : row.Male;
+            string suffix = member.Gender == FemaleSpeechGender ? row.Female : row.Male;
 
-            return !conditions.Contains(null) && suffix.EndsWith('_') &&
+            if (!conditions.Contains(null) && suffix.EndsWith('_') &&
                 suffix.All(
-                    character => char.IsAsciiLetterOrDigit(character) || character == '_')
-                ? new CampusSpeechLine(speaker, voice, suffix.ToLowerInvariant()) : null;
+                    character => char.IsAsciiLetterOrDigit(character) || character == '_'))
+            {
+                string normalizedSuffix = suffix.ToLowerInvariant();
+
+                return new CampusSpeechLine(speaker, voice, normalizedSuffix);
+            }
+
+            return null;
         }
 
         return null;

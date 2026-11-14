@@ -2,16 +2,19 @@
 // sentiment multipliers; rows126/127 describe the entire room, not perception.
 internal static class CampusFightReactionRules
 {
+    private const int TableRows = 136;
+    private const int TableColumns = 7;
+
     internal static int[] Evaluate(float[][] table, ReadOnlySpan<bool> rows)
     {
-        if (table.Length != 136 || rows.Length != 136 || table.Any(
-            row => row.Length != 7))
+        if (table.Length != TableRows || rows.Length != TableRows || table.Any(
+            row => row.Length != TableColumns))
         {
             throw new ArgumentException("Fight reactions require136 rows and seven native columns.");
         }
 
-        var result = new int[7];
-        for (int column = 0; column < 7; column++)
+        var result = new int[TableColumns];
+        for (int column = 0; column < TableColumns; column++)
         {
             float value = table[0][column];
             for (int row = 1; row <= 53; row++)
@@ -61,11 +64,11 @@ internal static class CampusFightReactionRules
     {
         return token switch
         {
-            16 => 17,
-            8 => 18,
-            10 => 19,
-            13 => 20,
-            18 => 21,
+            (int)NpcReactionToken.Fight => 17,
+            (int)NpcReactionToken.Observe => 18,
+            (int)NpcReactionToken.Gather => 19,
+            (int)NpcReactionToken.SummonTeacher => 20,
+            (int)NpcReactionToken.Remember => 21,
             _ => 22
         };
     }
@@ -74,11 +77,11 @@ internal static class CampusFightReactionRules
     {
         return token switch
         {
-            16 => 20,
-            8 => 21,
-            10 => 22,
-            13 => 23,
-            18 => 24,
+            (int)NpcReactionToken.Fight => 20,
+            (int)NpcReactionToken.Observe => 21,
+            (int)NpcReactionToken.Gather => 22,
+            (int)NpcReactionToken.SummonTeacher => 23,
+            (int)NpcReactionToken.Remember => 24,
             _ => 25
         };
     }

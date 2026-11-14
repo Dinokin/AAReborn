@@ -1,8 +1,12 @@
+internal enum CampusResponse
+{
+    Refused = 0,
+    Accepted = 1,
+    Pardon = 2,
+}
+
 internal sealed partial class CampusSocialState
 {
-    private const int ResponseRefused = 0;
-    private const int ResponseAccepted = 1;
-    private const int ResponsePardon = 2;
     private const int PardonRelationshipRow = 184;
     private const int RepeatedRelationshipRow = 185;
     private const int PardonMoodRow = 189;

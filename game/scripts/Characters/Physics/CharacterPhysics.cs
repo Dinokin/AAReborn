@@ -4,6 +4,17 @@ using Param = Godot.PhysicsServer3D.G6DofJointAxisParam;
 
 internal partial class CharacterPhysics : Node3D
 {
+    private const float MinimumBodySize = 0.01f;
+    private const float MaximumBodySize = 30;
+    private const float MinimumBodyMass = 0.01f;
+    private const float MaximumBodyMass = 1000;
+    private const float StandardGravity = 9.8f;
+    private const float MaximumDamping = 0.999999f;
+    private const int AxisCount = 3;
+    private const int SupportedJointType = 0;
+    private const float InertiaScale = 0.4f;
+    private const float MinimumInertia = 0.001f;
+
     // Firmer accessory motion; only hair/clothing carriers opt in.
     private const float MotionStiffnessScale = 1.10f;
     private const float MotionDampingScale = 1.15f;
@@ -38,7 +49,8 @@ internal partial class CharacterPhysics : Node3D
     {
         if (model is not null)
         {
-            _carriers.Add((rig, model, floorGravity, tuneMotion));
+            var carrier = (rig, model, floorGravity, tuneMotion);
+            _carriers.Add(carrier);
         }
     }
 
@@ -73,25 +85,30 @@ internal partial class CharacterPhysics : Node3D
                 if (index >= 0)
                 {
                     var data = model.Bodies[i];
+                    var bodyData = floorGravity ? data with
+                    {
+                        LocalGravity = false
+                    } : data;
+                    float dampingScale = tuneMotion ? MotionDampingScale : 1;
                     bodies[i] = CreateBody(
                         rig,
                         index,
-                        floorGravity ? data with
-                        {
-                            LocalGravity = false
-                        } : data,
-                        tuneMotion ? MotionDampingScale : 1);
+                        bodyData,
+                        dampingScale);
                 }
             }
             foreach (var joint in model.Joints)
             {
-                if (joint.Type == 0 && bodies[joint.A] is { } a && bodies[joint.B] is { } b && !(a.Node.Freeze && b.Node.Freeze))
+                if (joint.Type == SupportedJointType && bodies[joint.A] is { } a && bodies[joint.B] is { } b && !(a.Node.Freeze && b.Node.Freeze))
                 {
-                    CreateJoint(a, b, tuneMotion ? joint with
+                    global::CharacterPhysics.Body computedA = a;
+                    global::CharacterPhysics.Body computedB = b;
+                    global::BpsJoint computedData = tuneMotion ? joint with
                     {
                         LinearStiffness = joint.LinearStiffness * MotionStiffnessScale,
                         AngularStiffness = joint.AngularStiffness * MotionStiffnessScale,
-                    } : joint);
+                    } : joint;
+                    CreateJoint(computedA, computedB, computedData);
                 }
             }
         }
@@ -117,7 +134,8 @@ internal partial class CharacterPhysics : Node3D
             .ToArray();
         SetMeta("dynamic_bodies", _writeback.Length);
         SetMeta("constraints", _joints.Count);
-        SetPhysicsProcess(_writeback.Length != 0);
+        bool computedEnable = _writeback.Length != 0;
+        SetPhysicsProcess(computedEnable);
     }
 
     public override void _ExitTree()
@@ -151,12 +169,16 @@ internal partial class CharacterPhysics : Node3D
             else if (body.Data.LocalGravity && !body.Node.Sleeping)
             {
                 var bone = body.Rig.Skeleton.GetBoneGlobalPose(body.Bone);
-                body.Node.ApplyCentralForce((GlobalBasis * bone.Basis.Y).Normalized() * (body.Data.Gravity * body.Node.Mass));
+                global::Godot.RigidBody3D receiverNode = body.Node;
+                global::Godot.Vector3 computedForce = (GlobalBasis * bone.Basis.Y).Normalized() * (body.Data.Gravity * body.Node.Mass);
+                receiverNode.ApplyCentralForce(computedForce);
             }
         }
         foreach (var joint in _joints)
         {
-            ApplySpring(joint, (float)delta);
+            global::CharacterPhysics.Joint computedJoint = joint;
+            float computedDelta = (float)delta;
+            ApplySpring(computedJoint, computedDelta);
         }
 
         foreach (var body in _writeback)
@@ -178,26 +200,15 @@ internal partial class CharacterPhysics : Node3D
         }
 
         var scale = data.ScaleShape ? AxisLengths(pose.Basis) : Vector3.One;
-        float radiusScale = data.Shape == 0 ? Mathf.Max(scale.Y, Mathf.Max(scale.X, scale.Z)) : Mathf.Max(scale.X, scale.Z);
-        float radius = Mathf.Clamp(data.Radius * radiusScale, 0.01f, 30);
-        var size = (data.Size.Abs() * scale).Clamp(Vector3.One * 0.01f, Vector3.One * 30);
-        Shape3D? shape = data.Shape switch
-        {
-            0 => new SphereShape3D
-            {
-                Radius = radius
-            },
-            1 => new CapsuleShape3D
-            {
-                Radius = radius,
-                Height = size.Y + 2 * radius
-            },
-            2 => new BoxShape3D
-            {
-                Size = size * 2
-            },
-            _ => null,
-        };
+        float transverseScale = Mathf.Max(scale.X, scale.Z);
+        float radiusScale = data.Shape == BpsShape.Sphere ? Mathf.Max(scale.Y, transverseScale) : transverseScale;
+        float computedValue = data.Radius * radiusScale;
+        float radius = Mathf.Clamp(computedValue, MinimumBodySize, MaximumBodySize);
+        var scaledSize = data.Size.Abs() * scale;
+        var minimumSize = Vector3.One * MinimumBodySize;
+        var maximumSize = Vector3.One * MaximumBodySize;
+        var size = scaledSize.Clamp(minimumSize, maximumSize);
+        Shape3D? shape = CreateShape(data.Shape, radius, size);
         if (shape is null)
         {
             return null;
@@ -210,8 +221,8 @@ internal partial class CharacterPhysics : Node3D
             Transform = initial,
             Freeze = data.Mass <= 0,
             FreezeMode = RigidBody3D.FreezeModeEnum.Kinematic,
-            Mass = Mathf.Clamp(data.Mass, 0.01f, 1000),
-            GravityScale = data.LocalGravity ? 0 : -data.Gravity / 9.8f,
+            Mass = Mathf.Clamp(data.Mass, MinimumBodyMass, MaximumBodyMass),
+            GravityScale = data.LocalGravity ? 0 : -data.Gravity / StandardGravity,
             LinearDampMode = RigidBody3D.DampMode.Replace,
             AngularDampMode = RigidBody3D.DampMode.Replace,
             LinearDamp = DampingRate(data.LinearDamping) * dampingScale,
@@ -234,28 +245,73 @@ internal partial class CharacterPhysics : Node3D
                     ? 0 : Mathf.Clamp(data.Restitution, 0, 1),
             },
         };
-        node.AddChild(new CollisionShape3D
+        var collisionShape = new CollisionShape3D
         {
             Shape = shape
-        });
+        };
+        node.AddChild(collisionShape);
         AddChild(node);
-        float width = data.Shape == 2 ? size.Length() : Mathf.Max(radius, size.Y * 0.5f);
+        float width;
+        if (data.Shape == BpsShape.Box)
+        {
+            width = size.Length();
+        }
+        else
+        {
+            float halfHeight = size.Y * 0.5f;
+            width = Mathf.Max(radius, halfHeight);
+        }
         int parent = rig.Skeleton.GetBoneParent(bone);
         var parentOrigin = parent >= 0 && data.Revision && data.CopyTranslation
             ? rig.Skeleton.GetBoneGlobalPose(parent).AffineInverse() * initial.Origin : Vector3.Zero;
+        global::CharacterRig computedRig = rig;
+        int computedBone = bone;
+        global::BpsBody computedData2 = data;
+        global::Godot.RigidBody3D computedNode = node;
+        global::Godot.Transform3D computedBoneRest = pose;
+        global::Godot.Transform3D computedRigidRest = initial;
+        int computedParentBone = parent;
+        global::Godot.Vector3 computedParentRestOrigin = parentOrigin;
+        float computedB3 = node.Mass * width * width * InertiaScale;
+        float computedInertia = Mathf.Max(MinimumInertia, computedB3);
         var result = new Body(
-            rig,
-            bone,
-            data,
-            node,
-            pose,
-            initial,
-            parent,
-            parentOrigin,
-            Mathf.Max(0.001f, node.Mass * width * width * 0.4f));
+            computedRig,
+            computedBone,
+            computedData2,
+            computedNode,
+            computedBoneRest,
+            computedRigidRest,
+            computedParentBone,
+            computedParentRestOrigin,
+            computedInertia);
         _bodies.Add(result);
 
         return result;
+    }
+
+    private static Shape3D? CreateShape(BpsShape shape, float radius, Vector3 size)
+    {
+        switch (shape)
+        {
+            case BpsShape.Sphere:
+                return new SphereShape3D
+                {
+                    Radius = radius
+                };
+            case BpsShape.Capsule:
+                return new CapsuleShape3D
+                {
+                    Radius = radius,
+                    Height = size.Y + 2 * radius
+                };
+            case BpsShape.Box:
+                return new BoxShape3D
+                {
+                    Size = size * 2
+                };
+            default:
+                return null;
+        }
     }
 
     private void CreateJoint(Body a, Body b, BpsJoint data)
@@ -267,14 +323,18 @@ internal partial class CharacterPhysics : Node3D
         }
 
         var rid = PhysicsServer3D.JointCreate();
+        global::Godot.Rid computedJoint2 = rid;
+        global::Godot.Rid computedBodyA = a.Node.GetRid();
+        global::Godot.Transform3D computedLocalRefA = frameA;
+        global::Godot.Rid computedBodyB = b.Node.GetRid();
         PhysicsServer3D.JointMakeGeneric6Dof(
-            rid,
-            a.Node.GetRid(),
-            frameA,
-            b.Node.GetRid(),
+            computedJoint2,
+            computedBodyA,
+            computedLocalRefA,
+            computedBodyB,
             data.Local);
         PhysicsServer3D.JointDisableCollisionsBetweenBodies(rid, true);
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < AxisCount; i++)
         {
             var axis = (Vector3.Axis)i;
             PhysicsServer3D.Generic6DofJointSetParam(
@@ -287,11 +347,14 @@ internal partial class CharacterPhysics : Node3D
                 axis,
                 Param.LinearUpperLimit,
                 data.LinearUpper[i]);
+            global::Godot.Rid computedJoint3 = rid;
+            global::Godot.Vector3.Axis computedAxis = axis;
+            bool computedEnable2 = data.LinearLower[i] <= data.LinearUpper[i];
             PhysicsServer3D.Generic6DofJointSetFlag(
-                rid,
-                axis,
+                computedJoint3,
+                computedAxis,
                 Flag.EnableLinearLimit,
-                data.LinearLower[i] <= data.LinearUpper[i]);
+                computedEnable2);
             PhysicsServer3D.Generic6DofJointSetParam(
                 rid,
                 axis,
@@ -302,23 +365,27 @@ internal partial class CharacterPhysics : Node3D
                 axis,
                 Param.AngularUpperLimit,
                 data.AngularUpper[i]);
+            global::Godot.Rid computedJoint4 = rid;
+            global::Godot.Vector3.Axis computedAxis2 = axis;
+            bool computedEnable3 = data.AngularLower[i] <= data.AngularUpper[i];
             PhysicsServer3D.Generic6DofJointSetFlag(
-                rid,
-                axis,
+                computedJoint4,
+                computedAxis2,
                 Flag.EnableAngularLimit,
-                data.AngularLower[i] <= data.AngularUpper[i]);
+                computedEnable3);
         }
         var initialA = a.RigidRest * frameA;
         var initialB = b.RigidRest * data.Local;
         var rest = (initialA.Basis.Inverse() * initialB.Basis).GetEuler(EulerOrder.Zyx);
-        _joints.Add(new Joint(
+        var joint = new Joint(
             rid,
             a,
             b,
             data,
             frameA,
             data.Local,
-            rest));
+            rest);
+        _joints.Add(joint);
     }
 
     private static void ApplySpring(Joint joint, float delta)
@@ -376,12 +443,16 @@ internal partial class CharacterPhysics : Node3D
         {
             if (!force.IsZeroApprox())
             {
-                a.ApplyForce(-force, offsetA);
+                global::Godot.RigidBody3D receiverA = a;
+                global::Godot.Vector3 computedForce2 = -force;
+                receiverA.ApplyForce(computedForce2, offsetA);
             }
 
             if (!torque.IsZeroApprox())
             {
-                a.ApplyTorque(-torque);
+                global::Godot.RigidBody3D receiverA2 = a;
+                global::Godot.Vector3 computedTorque = -torque;
+                receiverA2.ApplyTorque(computedTorque);
             }
         }
         if (!b.Freeze)
@@ -410,7 +481,9 @@ internal partial class CharacterPhysics : Node3D
     // BPS damping stores the fraction of velocity lost over one second in Bullet.
     private static float DampingRate(float damping)
     {
-        return -Mathf.Log(1 - Mathf.Clamp(damping, 0, 0.999999f));
+        float retainedVelocity = 1 - Mathf.Clamp(damping, 0, MaximumDamping);
+
+        return -Mathf.Log(retainedVelocity);
     }
 
     private static Vector3 Response(
@@ -424,15 +497,23 @@ internal partial class CharacterPhysics : Node3D
         float step)
     {
         var response = Vector3.Zero;
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < AxisCount; i++)
         {
             if (lower[i] == upper[i] || stiffness[i] <= 0)
             {
                 continue;
             }
             // Apply the BPS spring separately from the engine's hard joint limits.
-            float rate = Mathf.Min(stiffness[i], mass * 0.20f / (step * step));
-            float drag = Mathf.Min(Mathf.Max(damping[i], 0), 1) * 2 * Mathf.Sqrt(rate * mass);
+            float computedA2 = stiffness[i];
+            const float springMassScale = 0.20f;
+            float computedB2 = mass * springMassScale / (step * step);
+            float rate = Mathf.Min(computedA2, computedB2);
+            float nonnegativeDamping = Mathf.Max(damping[i], 0);
+            float cappedDamping = Mathf.Min(nonnegativeDamping, 1);
+            float doubledDamping = cappedDamping * 2;
+            float rateMass = rate * mass;
+            float dampingFrequency = Mathf.Sqrt(rateMass);
+            float drag = doubledDamping * dampingFrequency;
             response[i] = -rate * displacement[i] - drag * speed[i];
         }
 
@@ -454,7 +535,8 @@ internal partial class CharacterPhysics : Node3D
         {
             var basis = body.RigidRest.Basis;
             var angles = (basis.Inverse() * rigid.Basis).GetEuler(EulerOrder.Zyx);
-            rigid.Basis = basis * Basis.FromEuler(Clamp(angles, body.Data.RevisionLower, body.Data.RevisionUpper), EulerOrder.Zyx);
+            var revisedAngles = Clamp(angles, body.Data.RevisionLower, body.Data.RevisionUpper);
+            rigid.Basis = basis * Basis.FromEuler(revisedAngles, EulerOrder.Zyx);
             if (body.Data.CopyTranslation && body.ParentBone >= 0)
             {
                 var parent = skeleton.GetBoneGlobalPose(body.ParentBone);
@@ -463,7 +545,8 @@ internal partial class CharacterPhysics : Node3D
             }
         }
         var pose = rigid * body.Data.Local.AffineInverse();
-        pose.Basis *= Basis.FromScale(AxisLengths(body.BoneRest.Basis));
+        var boneScale = AxisLengths(body.BoneRest.Basis);
+        pose.Basis *= Basis.FromScale(boneScale);
         if (!body.Data.CopyTranslation)
         {
             pose.Origin = current.Origin;
@@ -474,7 +557,7 @@ internal partial class CharacterPhysics : Node3D
 
     private static Vector3 Clamp(Vector3 value, Vector3 lower, Vector3 upper)
     {
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < AxisCount; i++)
         {
             if (lower[i] <= upper[i])
             {
@@ -487,6 +570,10 @@ internal partial class CharacterPhysics : Node3D
 
     private static Vector3 AxisLengths(Basis basis)
     {
-        return new(basis.X.Length(), basis.Y.Length(), basis.Z.Length());
+        float computedX = basis.X.Length();
+        float computedY = basis.Y.Length();
+        float computedZ = basis.Z.Length();
+
+        return new(computedX, computedY, computedZ);
     }
 }

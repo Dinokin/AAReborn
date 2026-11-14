@@ -7,6 +7,7 @@ internal readonly record struct CampusConversationLine(
     int Clip,
     CharacterFaceExpression? Face = null)
 {
+    private const int WaveExtensionLength = 4;
     internal int CameraMode
     {
         get; init;
@@ -16,9 +17,19 @@ internal readonly record struct CampusConversationLine(
     {
         var id = CampusLowTalk.VoiceCode(personality);
 
-        return id is not null && File is not null && File.StartsWith(id + "_", StringComparison.OrdinalIgnoreCase) &&
-            File.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)
-            ? Assets.Instance.Voice(id, File[id.Length..^4]) : null;
+        if (id is null || File is null)
+        {
+            return null;
+        }
+        string prefix = id + "_";
+        if (!File.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || !File.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+        var assets = Assets.Instance;
+        string suffix = File[id.Length..^WaveExtensionLength];
+
+        return assets.Voice(id, suffix);
     }
 }
 
@@ -26,7 +37,38 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
 {
     private const string Pack = "jg2p00_00_00";
     private const int LineColumns = 18;
-    private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(932)!;
+    private const int DialogueCodePage = 932;
+    private const int GrievanceGreetingRow = 0;
+    private const int ClothingGreetingRow = 2;
+    private const int NeutralGreetingRow = 33;
+    private const int MoodGreetingRowOffset = 26;
+    private const int LastGreetingMood = 6;
+    private const int GreetingNativeRelationshipAxis3 = 3;
+    private const int GreetingRelationshipLevel = 2;
+    private const int GrievanceOpinionFlag = 6;
+    private const int StudyIntentMaximumScore = 100;
+    private const int AlternateSaturdayCycleDays = 14;
+    private const int DialogueInitialLineCapacity = 3;
+    private const float FaceCoordinateMaximum = 9;
+    private const float MouthWidthMaximum = 1.2f;
+    private const float MouthWidthMinimum = 0.8f;
+    private const float DialogueBlushScale = 0.1f;
+    private const int FirstHeightVariantClip = 1;
+    private const int LastHeightVariantClip = 28;
+    private const int HeightVariantClipStride = 3;
+    private const int MaximumHeightVariant = 2;
+    private const int NativeHeightOffset = 0x42a;
+    private const int PrivateDoorRefusalRow = 0x1be;
+    private const int ConditionColumnCount = 4;
+
+    private enum ConditionColumn
+    {
+        Action = 0,
+        Role = 1,
+        Conditions = 2,
+        Row = 3,
+    }
+    private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(DialogueCodePage)!;
     private readonly string[][] _conditions = Rows("TalkCondition.lst");
     private readonly Dictionary<int, string[][]> _personalities = [];
 
@@ -34,12 +76,12 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
     internal CampusConversationLine[] Greeting(int seat)
     {
         int player = details.PlayerSeat;
-        int row = social.HasOpinionFlag(seat, player, 6) ? 0 : social.HadAcceptedAction(player, seat, 37) ? 2 : 33;
+        int row = social.HasOpinionFlag(seat, player, GrievanceOpinionFlag) ? GrievanceGreetingRow : social.HadAcceptedAction(player, seat, (int)CampusAction.AskToWear) ? ClothingGreetingRow : NeutralGreetingRow;
         // 461350 admits the seven mood greetings when the dislike level at relationship +40 is 2.
         int mood = social.Mood(seat);
-        if (row == 33 && mood is >= 0 and <= 6 && social.RelationshipLevel(seat, player, 3) == 2)
+        if (row == NeutralGreetingRow && mood is >= 0 and <= LastGreetingMood && social.RelationshipLevel(seat, player, GreetingNativeRelationshipAxis3) == GreetingRelationshipLevel)
         {
-            row = 26 + mood;
+            row = MoodGreetingRowOffset + mood;
         }
 
         return Read(seat, row, null);
@@ -61,9 +103,11 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
 
     internal CampusConversationLine[] FightResult(int seat, bool won)
     {
+        string computedRole = won ? "勝利" : "敗北";
+
         return Select(
-            34,
-            won ? "勝利" : "敗北",
+            (int)CampusAction.Fight,
+            computedRole,
             seat,
             details.PlayerSeat,
             null);
@@ -82,20 +126,27 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         int response,
         int score = 0)
     {
-        return response == 2 ? Read(partner, 0x1bb, subject) : Select(
+        if (response == (int)CampusResponse.Pardon)
+        {
+            return Read(partner, PardonReplyRow, subject);
+        }
+        string role = action == (int)CampusAction.NeverMind ? "受動" : response == (int)CampusResponse.Accepted ? "Ｙｅｓ" : "Ｎｏ";
+        bool studyIntent = action == (int)CampusAction.StudyAtHome && score < StudyIntentMaximumScore;
+
+        return Select(
             action,
-            action == 52 ? "受動" : response == 1 ? "Ｙｅｓ" : "Ｎｏ",
+            role,
             partner,
             player,
             subject,
-            studyIntent: action == 31 && score < 100);
+            studyIntent: studyIntent);
     }
 
     // 565750 -> 56FBB0/570DA0 -> 457610: action 102, initiator marker 1,
     // response 0 selects 460CF0's dedicated private-door refusal (not generic No).
     internal CampusConversationLine[] SpecialDoorRefusal(int partner)
     {
-        return Read(partner, 0x1be, null);
+        return Read(partner, PrivateDoorRefusalRow, null);
     }
 
     private CampusConversationLine[] Select(
@@ -108,16 +159,30 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
     {
         foreach (var row in _conditions)
         {
-            if (row.Length >= 4 && int.TryParse(row[0], out int id) && id == action && row[1] == role &&
-                int.TryParse(row[3], out int index) && row[2].Split(',').All(
-                    condition =>
-                    Matches(
-                        action,
-                        condition,
-                        speaker,
-                        listener,
-                        subject,
-                        studyIntent)))
+            if (row.Length < ConditionColumnCount)
+            {
+                continue;
+            }
+            string actionField = row[(int)ConditionColumn.Action];
+            if (!int.TryParse(actionField, out int id) || id != action || row[(int)ConditionColumn.Role] != role)
+            {
+                continue;
+            }
+            string rowField = row[(int)ConditionColumn.Row];
+            if (!int.TryParse(rowField, out int index))
+            {
+                continue;
+            }
+            var conditions = row[(int)ConditionColumn.Conditions].Split(',');
+            if (conditions.All(
+                condition =>
+                Matches(
+                    action,
+                    condition,
+                    speaker,
+                    listener,
+                    subject,
+                    studyIntent)))
             {
                 return Read(speaker, index, subject);
             }
@@ -141,11 +206,11 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
             "帰宅前" => period == CampusPeriod.Evening,
             "サボりになる" => period is CampusPeriod.BeforeClass or CampusPeriod.Lunch or CampusPeriod.BeforeClubs &&
                 details.Weekday != DayOfWeek.Sunday &&
-                !(period == CampusPeriod.BeforeClass && details.Weekday == DayOfWeek.Saturday && details.CycleDay % 14 == 0),
+                !(period == CampusPeriod.BeforeClass && details.Weekday == DayOfWeek.Saturday && details.CycleDay % AlternateSaturdayCycleDays == 0),
             "Y返答済み" => social.HadAcceptedAction(listener, speaker, action),
             // 45B360 records the listener's intent before the accepted Study at Home reply.
-            "勉強のつもり" when action == 31 => studyIntent,
-            "Hのつもり" when action == 31 => !studyIntent,
+            "勉強のつもり" when action == (int)CampusAction.StudyAtHome => studyIntent,
+            "Hのつもり" when action == (int)CampusAction.StudyAtHome => !studyIntent,
             _ => null,
         };
 
@@ -164,7 +229,13 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         int personality = details.Roster[seat].Personality;
         if (!_personalities.TryGetValue(personality, out var rows))
         {
-            _personalities.Add(personality, rows = Rows(FormattableString.Invariant($"jg2_02_00_{personality:D3}.lst"), "jg2p05_"));
+            global::System.Collections.Generic.Dictionary<int, string[][]> receiverPersonalities = _personalities;
+            int computedKey = personality;
+            global::System.FormattableString computedFormattable16 = $"jg2_02_00_{personality:D3}.lst";
+            string computedFile5 = FormattableString.Invariant(computedFormattable16);
+            rows = Rows(computedFile5, "jg2p05_");
+            string[][] computedValue = rows;
+            receiverPersonalities.Add(computedKey, computedValue);
         }
 
         if ((uint)index >= rows.Length)
@@ -173,8 +244,8 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         }
 
         var fields = rows[index];
-        var lines = new List<CampusConversationLine>(3);
-        for (int start = 0; start + 3 < fields.Length; start += LineColumns)
+        var lines = new List<CampusConversationLine>(DialogueInitialLineCapacity);
+        for (int start = 0; start + (int)CampusDialogueColumn.Clip < fields.Length; start += LineColumns)
         {
             string file = fields[start];
             if (file is "0" or "")
@@ -182,7 +253,7 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
                 break; // 452EC0: voice records end here, independently of captions.
             }
 
-            string caption = fields[start + 1];
+            string caption = fields[start + (int)CampusDialogueColumn.Caption];
             if (caption is "" or "-1" && (lines.Count == 0 || !file.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)))
             {
                 continue;
@@ -198,47 +269,81 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
             }
             // 453010 reads tokens using one-based counts; these are zero-based columns.
             // 472290 applies eye maximum7, mouth maximum10 and mouth minimum11.
-            CharacterFaceExpression? face = start + 17 < fields.Length
-                ? new(
-                    Number(6),
-                    Math.Clamp(Decimal(7, 9), 0, 9),
-                    Number(9),
-                    Math.Clamp(Decimal(10, 9), 0, 9),
-                    Number(16) is 1 or 3)
-                {
-                    Gaze = Number(4),
-                    Brow = Number(5),
-                    NarrowEyes = Number(8) != 0,
-                    MouthMinimum = Math.Clamp(Decimal(11), 0, 9),
-                    MouthWidthMaximum = Decimal(12, 1.2f),
-                    MouthWidthMinimum = Decimal(13, 0.8f),
-                    BlushLines = Number(14) * 0.1f,
-                    Blush = Number(15) * 0.1f,
-                    TearMode = Number(16),
-                    EyeHighlights = Number(17) != 0,
-                }
-                : null;
-            lines.Add(new(
-                caption,
-                file,
-                ResolveClip(Number(3, -1)),
+            CharacterFaceExpression? face = ReadFace();
+            global::System.Collections.Generic.List<global::CampusConversationLine> receiverLines = lines;
+            string computedCaption = caption;
+            string computedFile6 = file;
+            int computedClip3 = Number(CampusDialogueColumn.Clip, NoGroupLineClip);
+            int computedClip2 = ResolveClip(computedClip3);
+            global::CampusConversationLine computedItem = new(
+                computedCaption,
+                computedFile6,
+                computedClip2,
                 face)
             {
-                CameraMode = Number(2)
-            });
+                CameraMode = Number(CampusDialogueColumn.Camera)
+            };
+            receiverLines.Add(computedItem);
 
-            int Number(int column, int fallback = 0)
+            int Number(CampusDialogueColumn column, int fallback = 0)
             {
-                return int.TryParse(fields[start + column], out int value) ? value : fallback;
+                string field = fields[start + (int)column];
+
+                return int.TryParse(field, out int value) ? value : fallback;
             }
 
-            float Decimal(int column, float fallback = 0)
+            float Decimal(CampusDialogueColumn column, float fallback = 0)
             {
+                string field = fields[start + (int)column];
+
                 return float.TryParse(
-                    fields[start + column],
+                    field,
                     System.Globalization.NumberStyles.Float,
                     System.Globalization.CultureInfo.InvariantCulture,
                     out float value) && float.IsFinite(value) ? value : fallback;
+            }
+
+            CharacterFaceExpression? ReadFace()
+            {
+                if (start + (int)CampusDialogueColumn.EyeHighlights >= fields.Length)
+                {
+                    return null;
+                }
+
+                int eyes = Number(CampusDialogueColumn.Eyes);
+                float rawEyeMaximum = Decimal(CampusDialogueColumn.EyeMaximum, FaceCoordinateMaximum);
+                float eyeMaximum = Math.Clamp(rawEyeMaximum, 0, FaceCoordinateMaximum);
+                int mouth = Number(CampusDialogueColumn.Mouth);
+                float rawMouthMaximum = Decimal(CampusDialogueColumn.MouthMaximum, FaceCoordinateMaximum);
+                float mouthMaximum = Math.Clamp(rawMouthMaximum, 0, FaceCoordinateMaximum);
+                int tearMode = Number(CampusDialogueColumn.Tears);
+                bool tears = tearMode is (int)CharacterFaceEffects.TearMode.Tears or (int)CharacterFaceEffects.TearMode.TearsAndShimmer;
+
+                return new(
+                    eyes,
+                    eyeMaximum,
+                    mouth,
+                    mouthMaximum,
+                    tears)
+                {
+                    Gaze = Number(CampusDialogueColumn.Gaze),
+                    Brow = Number(CampusDialogueColumn.Brow),
+                    NarrowEyes = Number(CampusDialogueColumn.NarrowEyes) != 0,
+                    MouthMinimum = ReadMouthMinimum(),
+                    MouthWidthMaximum = Decimal(CampusDialogueColumn.MouthWidthMaximum, MouthWidthMaximum),
+                    MouthWidthMinimum = Decimal(CampusDialogueColumn.MouthWidthMinimum, MouthWidthMinimum),
+                    BlushLines = Number(CampusDialogueColumn.BlushLines) * DialogueBlushScale,
+                    Blush = Number(CampusDialogueColumn.Blush) * DialogueBlushScale,
+                    TearMode = Number(CampusDialogueColumn.Tears),
+                    EyeHighlights = Number(CampusDialogueColumn.EyeHighlights) != 0,
+                };
+            }
+
+            float ReadMouthMinimum()
+            {
+                float value = Decimal(CampusDialogueColumn.MouthMinimum);
+
+                return Math.Clamp(value, 0, FaceCoordinateMaximum);
             }
         }
 
@@ -248,10 +353,16 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
     private int ResolveClip(int clip)
     {
         // 455490 chooses height variants for the ten three-clip groups at the start of the list.
-        if (clip is >= 1 and <= 28 && (clip - 1) % 3 == 0 &&
+        if (clip is >= FirstHeightVariantClip and <= LastHeightVariantClip && (clip - FirstHeightVariantClip) % HeightVariantClipStride == 0 &&
             details.Roster[details.PlayerSeat].NativeCard is { } card)
         {
-            return clip + Math.Min(2, (int)card[RosterCard.PreviewLength(card) + 0x42a]);
+            int originalClip = clip;
+            int previewLength = RosterCard.PreviewLength(card);
+            int heightIndex = previewLength + NativeHeightOffset;
+            int nativeHeight = card[heightIndex];
+            int heightVariant = Math.Min(MaximumHeightVariant, nativeHeight);
+
+            return originalClip + heightVariant;
         }
 
         return clip;
@@ -266,11 +377,14 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
             return [];
         }
 
-        using var reader = new StringReader(ShiftJis.GetString(data));
+        string text = ShiftJis.GetString(data);
+        using var reader = new StringReader(text);
         var rows = new List<string[]>();
         while (reader.ReadLine() is { } row)
         {
-            rows.Add(row.TrimEnd('\0').Split('\t'));
+            global::System.Collections.Generic.List<string[]> receiverRows = rows;
+            string[] computedItem2 = row.TrimEnd('\0').Split('\t');
+            receiverRows.Add(computedItem2);
         }
 
         return rows.ToArray();

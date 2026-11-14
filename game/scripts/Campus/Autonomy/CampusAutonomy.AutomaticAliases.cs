@@ -2,14 +2,19 @@ using Godot;
 
 internal sealed partial class CampusAutonomy
 {
-    private const int AutomaticKissMotionAction = 46;
-    private const int AutomaticFirstHomeRoom = 43;
+    private const int AutomaticKissMotionAction = (int)CampusAction.Kiss;
+    private const int AutomaticFirstHomeRoom = (int)CampusRoom.MaleHome;
+    private const int AutomaticSecondHomeRoom = (int)CampusRoom.FemaleHome;
+    private const int NativeAutomaticAlias84 = 84;
+    private const int NativeAutomaticAlias85 = 85;
+    private const int NativeAutomaticAlias86 = 86;
+    private const int NativeAutomaticAlias91 = 91;
     private const float AutomaticContactTolerance = .01f;
     private const float AutomaticPoseMidpoint = .5f;
 
     private bool BeginPublicAutomaticAlias(Routine routine)
     {
-        if (routine.Plan.Action is not (84 or 85 or 86 or 91) || routine.Plan.TargetSeat is not { } target)
+        if (routine.Plan.Action is not (NativeAutomaticAlias84 or NativeAutomaticAlias85 or NativeAutomaticAlias86 or NativeAutomaticAlias91) || routine.Plan.TargetSeat is not { } target)
         {
             return false;
         }
@@ -79,18 +84,20 @@ internal sealed partial class CampusAutonomy
             };
             AdvancePublicAffectionVoice(routine);
 
-            (CampusGesture Initiator, CampusGesture Recipient) gestures;
+            CampusAffectionGestures gestures;
             Basis facing;
-            if (routine.Plan.Action == 91)
+            if (routine.Plan.Action == NativeAutomaticAlias91)
             {
                 //43E600 reverses selector12 only for91.
-                gestures = (CampusGesture.RefusalSecond, CampusGesture.RefusalFirst);
+                gestures = new(CampusGesture.RefusalSecond, CampusGesture.RefusalFirst);
                 facing = actor.Pose.Basis;
             }
             else
             {
-                int senderHeight = CampusMotion.HeightCategory(_class.Roster[routine.Seat]);
-                int recipientHeight = CampusMotion.HeightCategory(_class.Roster[target]);
+                var sender = _class.Roster[routine.Seat];
+                int senderHeight = CampusMotion.HeightCategory(sender);
+                var recipient = _class.Roster[target];
+                int recipientHeight = CampusMotion.HeightCategory(recipient);
                 int heightDifference = senderHeight - recipientHeight;
                 int recipientGender = _class.Roster[target].Gender;
                 gestures = CampusMotion.Affection(AutomaticKissMotionAction, heightDifference, recipientGender);
@@ -122,7 +129,7 @@ internal sealed partial class CampusAutonomy
     {
         ForgetPublicAffection(routine);
 
-        if (routine.Plan.Action != 85 || routine.Plan.TargetSeat is not { } recipient)
+        if (routine.Plan.Action != NativeAutomaticAlias85 || routine.Plan.TargetSeat is not { } recipient)
         {
             Finish(routine);
 
@@ -136,7 +143,7 @@ internal sealed partial class CampusAutonomy
         _social.RecordAutomaticParting(routine.Seat, recipient);
 
         int destination = AutomaticFirstHomeRoom + _class.Roster[routine.Seat].Gender;
-        var plan = new NpcPlan(-1, null, destination);
+        var plan = new NpcPlan((int)CampusAction.None, null, destination);
         var departure = new Routine(routine.Seat, plan, running: false)
         {
             AutomaticPartingDeparture = true,

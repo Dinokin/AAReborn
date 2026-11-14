@@ -3,6 +3,9 @@ using Godot;
 internal sealed partial class CampusAutonomy
 {
     private const double ReactionMillisecondsPerSecond = 1000;
+    private const float PublicReactionSpacingTolerance = .01f;
+    private const int UnknownPublicReactionRoom = -1;
+    private const int NativePublicContactMode = 0;
     private sealed record PublicReactionView(int Others, int[] Intruders, int[] Occupants);
     private readonly NpcReactionPlanner _publicReactions = new();
     private readonly Dictionary<int, PublicReactionView> _publicReactionViews = [];
@@ -67,12 +70,13 @@ internal sealed partial class CampusAutonomy
                 sameRoom.Add(target);
                 // Public-room near/view-cone evidence is shared with encounter
                 // observation. Private-room collector rules are outside this slice.
-                if (actor.Room is >= 0 and < 40 && CanObserveEncounter(actor.Pose, other.Pose))
+                if (actor.Room is >= 0 and < PublicActivityRoomLimit && CanObserveEncounter(actor.Pose, other.Pose))
                 {
                     perceived.Add(target);
                 }
             }
             _publicReactions.Observe(observer, perceived);
+            ObserveEncounterWitnesses(observer, perceived);
             ObserveConversationReactions(observer, perceived);
             ObserveFightReactions(observer, perceived);
             ObserveAffectionReactions(observer, perceived);
@@ -102,14 +106,14 @@ internal sealed partial class CampusAutonomy
         }
 
         if (!_publicReactionViews.TryGetValue(seat, out var view) ||
-            !_actors.TryGetLocation(seat, out var location) || location.Room is < 0 or >= 40 ||
+            !_actors.TryGetLocation(seat, out var location) || location.Room is < 0 or >= PublicActivityRoomLimit ||
             _encounterParticipants.Contains(seat) || IsPublicSlapRecovering(seat) || HasConversationPartner(seat))
         {
             return false;
         }
 
         if (_routines.TryGetValue(seat, out var previous) &&
-            !OrdinaryLinkCanReact(previous) && (previous.Plan.Action != -1 || previous.Plan.TargetSeat.HasValue ||
+            !OrdinaryLinkCanReact(previous) && (previous.Plan.Action != (int)CampusAction.None || previous.Plan.TargetSeat.HasValue ||
              previous.Stage is not (Stage.Door or Stage.Entry or Stage.Local or Stage.Acting)))
         {
             return false;
@@ -180,17 +184,17 @@ internal sealed partial class CampusAutonomy
             selected.Token,
             seat,
             selected.TargetSeat);
-        if (selected.Token is 0 or 18)
+        if (selected.Token is (int)NpcReactionToken.None or (int)NpcReactionToken.Remember)
         {
             return true;
         }
 
-        if (selected.Token == 17 && IsManualPlayer(selected.TargetSeat) && PublicSlapPrompt is null)
+        if (selected.Token == (int)NpcReactionToken.PublicSlap && IsManualPlayer(selected.TargetSeat) && PublicSlapPrompt is null)
         {
             return BlockPublicReaction(selected, "native PC action83 mode3 continuation");
         }
 
-        if (selected.Token == 10)
+        if (selected.Token == (int)NpcReactionToken.Gather)
         {
             return BeginPublicReactionGather(
                 seat,
@@ -201,7 +205,7 @@ internal sealed partial class CampusAutonomy
 
         bool pairedReaction = selected.Category == (int)NpcReactionCategory.Conversation ||
             selected.Category == (int)NpcReactionCategory.Affection;
-        if (pairedReaction && selected.Token is 6 or 7)
+        if (pairedReaction && selected.Token is (int)NpcReactionToken.Action63 or (int)NpcReactionToken.Action64)
         {
             return BeginPublicConversationReactionApproach(
                 seat,
@@ -212,7 +216,7 @@ internal sealed partial class CampusAutonomy
 
         if (selected.Action is { } action)
         {
-            if (!IsAvailableOrdinaryTarget(selected.TargetSeat, busy) || (action == 83
+            if (!IsAvailableOrdinaryTarget(selected.TargetSeat, busy) || (action == (int)CampusAction.PublicSlap
                 ? !(IsManualPlayer(selected.TargetSeat) && PublicSlapPrompt is not null
                     ? _social.CanBeginManualPublicSlap(seat, selected.TargetSeat)
                     : _social.CanResolvePublicSlap(seat, selected.TargetSeat))
@@ -221,7 +225,8 @@ internal sealed partial class CampusAutonomy
                 return BlockPublicReaction(selected, "recipient or original conflict coefficients unavailable");
             }
 
-            var routine = new Routine(seat, new NpcPlan(action, selected.TargetSeat, location.Room), running: true);
+            var plan = new NpcPlan(action, selected.TargetSeat, location.Room);
+            var routine = new Routine(seat, plan, running: true);
             if (!PrepareLeg(routine))
             {
                 return BlockPublicReaction(selected, "recipient approach route unavailable");
@@ -233,7 +238,7 @@ internal sealed partial class CampusAutonomy
 
             return true;
         }
-        if (selected.Token == 2)
+        if (selected.Token == (int)NpcReactionToken.Escape)
         {
             return BeginPublicReactionEscape(
                 seat,
@@ -253,13 +258,16 @@ internal sealed partial class CampusAutonomy
     {
         //4EAD00 loads MP_tousou;592D80 token2 indexes it by current room.
         int destination = _rooms.DismissalRoom(room);
-        if (destination is < 0 or >= 40)
+        if (destination is < 0 or >= PublicActivityRoomLimit)
         {
             return BlockPublicReaction(choice, "original escape destination unavailable");
         }
 
-        var plan = new NpcPlan(-1, null, destination);
-        var routine = new Routine(seat, plan, ShouldRun(seat, room, plan));
+        var plan = new NpcPlan((int)CampusAction.None, null, destination);
+        int computedSeat = seat;
+        global::NpcPlan computedPlan = plan;
+        bool computedRunning = ShouldRun(seat, room, plan);
+        var routine = new Routine(computedSeat, computedPlan, computedRunning);
         if (!PrepareLeg(routine))
         {
             //573E20 leaves the accepted escape pending when no route is ready.
@@ -294,7 +302,7 @@ internal sealed partial class CampusAutonomy
                 target => !IsManualPlayer(target) || PlayerPrompt is not null)
             .Select(
                 target => TryTargetLocation(target, out var location)
-                ? new NpcCandidate(target, location.Room) : new NpcCandidate(target, -1))
+                ? new NpcCandidate(target, location.Room) : new NpcCandidate(target, UnknownPublicReactionRoom))
             .ToArray();
         int player = _class.PlayerSeat;
         bool canAskPlayer = OpenIncomingGroup is not null && CanAskPlayerToJoinGroup?.Invoke(room) == true &&
@@ -308,7 +316,7 @@ internal sealed partial class CampusAutonomy
 
         var group = canAskPlayer
             ? _groupRules.BeginIncoming(
-                62,
+                (int)CampusAction.GatherAround,
                 seat,
                 room,
                 _class,
@@ -320,7 +328,7 @@ internal sealed partial class CampusAutonomy
                 null,
                 Adjacent)
             : _groupRules.Begin(
-                62,
+                (int)CampusAction.GatherAround,
                 seat,
                 room,
                 _class,
@@ -364,40 +372,72 @@ internal sealed partial class CampusAutonomy
             return CampusSocialRules.AdditionalFlag(key);
         }
 
-        if (token is 14 or 15 or 17)
+        if (token is (int)NpcReactionToken.GoAway or (int)NpcReactionToken.Insult or (int)NpcReactionToken.PublicSlap)
         {
             // 593CE0 calls595BC0 with CL=0: contact settings, not interruption settings.
+            bool playerTarget = target == _class.PlayerSeat;
+            bool automaticPlayer = actor == _class.PlayerSeat && Flag("pc_auto_mode");
             if (!CampusIntrusionReactionRules.InteractionEnabled(
-                0,
-                target == _class.PlayerSeat,
-                actor == _class.PlayerSeat && Flag("pc_auto_mode"),
+                NativePublicContactMode,
+                playerTarget,
+                automaticPlayer,
                 Flag))
             {
                 return false;
             }
         }
 
-        return !(token == 14 && Flag("disable_commands") ||
-            token == 15 && Flag("disable_insults_and_rumors") || token == 17 && Flag("disable_violence") ||
-            token == 10 && Flag("disable_everyone_actions") || token == 2 && Flag("prevent_npc_escape"));
+        switch ((NpcReactionToken)token)
+        {
+            case NpcReactionToken.GoAway:
+                return !Flag("disable_commands");
+            case NpcReactionToken.Insult:
+                return !Flag("disable_insults_and_rumors");
+            case NpcReactionToken.PublicSlap:
+                return !Flag("disable_violence");
+            case NpcReactionToken.Gather:
+                return !Flag("disable_everyone_actions");
+            case NpcReactionToken.Escape:
+                return !Flag("prevent_npc_escape");
+            case NpcReactionToken.None:
+            case NpcReactionToken.Action65:
+            case NpcReactionToken.Action63:
+            case NpcReactionToken.Action64:
+            case NpcReactionToken.Observe:
+            case NpcReactionToken.ObserveAlternate:
+            case NpcReactionToken.OutgoingSummons:
+            case NpcReactionToken.IncomingSummons:
+            case NpcReactionToken.SummonTeacher:
+            case NpcReactionToken.Fight:
+            case NpcReactionToken.Remember:
+            case NpcReactionToken.NoneAlternate:
+            case NpcReactionToken.Action66:
+            case NpcReactionToken.Action67:
+            case NpcReactionToken.JoinThreeCharacter:
+            case NpcReactionToken.AlternatePartner:
+            case NpcReactionToken.EncounterGroup:
+            default:
+
+                return true;
+        }
     }
 
     // Shared generic conflict controller for ordinary commands and public reactions.
     private bool BeginPublicReaction(Routine routine)
     {
-        if (routine.Plan.Action == 83)
+        if (routine.Plan.Action == (int)CampusAction.PublicSlap)
         {
             return BeginPublicSlap(routine);
         }
 
-        if (routine.Plan.Action is not (33 or 35 or 37 or 50) || routine.Plan.TargetSeat is not { } target ||
+        if (routine.Plan.Action is not ((int)CampusAction.Insult or (int)CampusAction.AskToIgnore or (int)CampusAction.AskToWear or (int)CampusAction.GoAway) || routine.Plan.TargetSeat is not { } target ||
             !_actors.TryGetLocation(routine.Seat, out var actor) || !TryTargetLocation(target, out var partner) ||
             HasConversationPartner(routine.Seat) || HasConversationPartner(target))
         {
             return false;
         }
 
-        if (actor.Room != partner.Room || FlatDistance(actor.Pose.Origin, partner.Pose.Origin) > ConversationSpacing + .01f)
+        if (actor.Room != partner.Room || FlatDistance(actor.Pose.Origin, partner.Pose.Origin) > ConversationSpacing + PublicReactionSpacingTolerance)
         {
             return PrepareLeg(routine);
         }
@@ -432,14 +472,22 @@ internal sealed partial class CampusAutonomy
             target,
             actor.Room,
             Draw);
-        var outcome = _social.ResolvePublicConflict(
-            routine.Plan.Action,
-            routine.Seat,
-            target,
-            Draw,
-            actor.Room,
-            _class.CycleDay,
-            RoomOccupants(actor.Room),
+        global::CampusSocialState receiverSocial = _social;
+        int computedAction = routine.Plan.Action;
+        int computedInitiator = routine.Seat;
+        int computedRecipient = target;
+        global::System.Func<int> computedDraw = Draw;
+        int computedRoom = actor.Room;
+        int computedCycleDay = _class.CycleDay;
+        int computedRoomOccupants = RoomOccupants(actor.Room);
+        var outcome = receiverSocial.ResolvePublicConflict(
+            computedAction,
+            computedInitiator,
+            computedRecipient,
+            computedDraw,
+            computedRoom,
+            computedCycleDay,
+            computedRoomOccupants,
             beforeEffects: result =>
             {
                 foreach (var line in _lowTalk.Select(result, _class, _social))
@@ -453,10 +501,18 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        routine.Accepted = outcome.Response == 1;
+        routine.Accepted = outcome.Response == (int)CampusResponse.Accepted;
         routine.Stage = Stage.Acting;
-        _actors.Move(routine.Seat, actor.Room, Face(actor.Pose, partner.Pose.Origin));
-        _actors.Move(target, partner.Room, Face(partner.Pose, actor.Pose.Origin));
+        global::CampusPopulation receiverActors = _actors;
+        int computedSeat2 = routine.Seat;
+        int computedRoom2 = actor.Room;
+        global::Godot.Transform3D computedPose = Face(actor.Pose, partner.Pose.Origin);
+        receiverActors.Move(computedSeat2, computedRoom2, computedPose);
+        global::CampusPopulation receiverActors2 = _actors;
+        int computedSeat3 = target;
+        int computedRoom3 = partner.Room;
+        global::Godot.Transform3D computedPose2 = Face(partner.Pose, actor.Pose.Origin);
+        receiverActors2.Move(computedSeat3, computedRoom3, computedPose2);
         _actors.SetMotion(
             routine.Seat,
             false,
@@ -474,7 +530,7 @@ internal sealed partial class CampusAutonomy
 
     private bool CompletePublicReaction(Routine routine)
     {
-        if (routine.Plan.Action != 50 || !routine.Accepted || routine.Plan.TargetSeat is not { } target ||
+        if (routine.Plan.Action != (int)CampusAction.GoAway || !routine.Accepted || routine.Plan.TargetSeat is not { } target ||
             !_actors.TryGetLocation(target, out var location))
         {
             return false;
@@ -485,7 +541,7 @@ internal sealed partial class CampusAutonomy
         // Existing 50/GetOut travel uses the same MP_tousou destination path.
         if (destination >= 0 && destination != location.Room)
         {
-            StartTravel(target, 50, destination);
+            StartTravel(target, (int)CampusAction.GoAway, destination);
         }
 
         return true;

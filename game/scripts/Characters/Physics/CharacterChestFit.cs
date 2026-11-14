@@ -2,6 +2,30 @@ using Godot;
 
 internal sealed class CharacterChestFit
 {
+    private enum Chain
+    {
+        Root = 0,
+        Middle = 1,
+        Tip = 2
+    }
+
+    private const int MaximumSize = 100;
+    private const int SizeMidpoint = 50;
+    private const float HalfSizeReciprocal = 0.02f;
+    private const float SizeReciprocal = 0.01f;
+    private const float DefaultTipDepthWeight = 0.3f;
+    private const float MaximumRoundnessScale = 1.3f;
+    private const int FigureCount = 3;
+    private const int ChainCount = 3;
+    private const int ShapeCount = 4;
+    private const int DefaultShape = 2;
+    private const int SizeHalfCount = 2;
+    private const int ClothedControlOffset = 6;
+    private const int BlendedHelperSlot = 16;
+    private const int AlternateBlendedHelperSlot = 1;
+    private const int HelperSlotsPerChain = 4;
+    private const int HelperEndpointCount = 2;
+    private const int HelperNamesOffset = 2;
     // Float endpoints from AA2Play's shape, pose and tip-depth routines (54E790, 54DC60, 54F830).
     // Adjacent values are the lower and upper endpoints within the selected size half.
     private static readonly float[][] ShapeCurves =
@@ -83,16 +107,17 @@ internal sealed class CharacterChestFit
     {
         _rest = rest;
         _fields = fields.ToArray();
-        int size = Math.Min((int)fields[0], 100);
-        int half = size > 50 ? 1 : 0;
-        _weight = (size - half * 50) * 0.02f;
-        int shape = fields[2] <= 3 ? fields[2] : 2;
-        _shapeRow = (figure + 3 * shape) * 2 + half;
-        _controlRow = figure * 2 + half;
-        _slots = HelperSlots[_controlRow + (clothed ? 6 : 0)];
+        int computedVal1 = (int)fields[0];
+        int size = Math.Min(computedVal1, MaximumSize);
+        int half = size > SizeMidpoint ? 1 : 0;
+        _weight = (size - half * SizeMidpoint) * HalfSizeReciprocal;
+        int shape = fields[2] < ShapeCount ? fields[2] : DefaultShape;
+        _shapeRow = (figure + FigureCount * shape) * SizeHalfCount + half;
+        _controlRow = figure * SizeHalfCount + half;
+        _slots = HelperSlots[_controlRow + (clothed ? ClothedControlOffset : 0)];
         // Female load and clothing reload set the assist depth weight to 0.3.
-        var depth = TipDepths[figure + 3 * (clothed ? 1 : shape)];
-        TipDepth = Mathf.Lerp(depth.Low, depth.High, 0.3f);
+        var depth = TipDepths[figure + FigureCount * (clothed ? 1 : shape)];
+        TipDepth = Mathf.Lerp(depth.Low, depth.High, DefaultTipDepthWeight);
     }
 
     internal float TipDepth
@@ -102,75 +127,107 @@ internal sealed class CharacterChestFit
 
     internal void Configure(Span<float> values, int chain)
     {
-        var shape = ShapeCurves[_shapeRow];
+        switch ((Chain)chain)
+        {
+            case Chain.Root:
+                ConfigureRoot(values);
+                break;
+            case Chain.Middle:
+                ConfigureMiddle(values);
+                break;
+            case Chain.Tip:
+                ConfigureTip(values);
+                break;
+            default:
+                return;
+        }
+    }
+
+    private void ConfigureRoot(Span<float> values)
+    {
         byte roundness = _fields[3];
         byte direction = _fields[4];
         byte height = _fields[5];
         byte spacing = _fields[6];
         byte depth = _fields[7];
-        switch (chain)
-        {
-            case 0:
-                values[12] = Control(direction, 0, 6);
-                values[13] = Control(spacing, 12, 16);
-                values[14] = 0;
-                values[15] = Control(spacing, 14, 18);
-                values[16] = Control(height, 20, 22);
-                values[17] = Control(depth, 24, 26);
-                values[18] = 1;
-                values[19] = 1 + (1.3f - 1) * roundness * 0.01f;
-                values[20] = 1;
-                break;
-            case 1:
-                values[12] = Control(direction, 2, 8);
-                values[13] = values[14] = 0;
-                values[18] = Interpolate(shape, 0);
-                values[19] = Interpolate(shape, 2);
-                values[20] = Interpolate(shape, 4);
-                break;
-            case 2:
-                bool directional = _fields[2] != 0;
-                values[12] = directional ? Control(direction, 4, 10) : 0;
-                values[13] = directional ? 0 : Interpolate(shape, 14);
-                values[14] = directional ? 0 : Interpolate(shape, 16);
-                values[15] = Interpolate(shape, 12);
-                values[16] = values[17] = 0;
-                values[18] = Interpolate(shape, 6);
-                values[19] = Interpolate(shape, 8);
-                values[20] = Interpolate(shape, 10);
-                break;
-        }
+        values[12] = Control(direction, 0, 6);
+        values[13] = Control(spacing, 12, 16);
+        values[14] = 0;
+        values[15] = Control(spacing, 14, 18);
+        values[16] = Control(height, 20, 22);
+        values[17] = Control(depth, 24, 26);
+        values[18] = 1;
+        values[19] = 1 + (MaximumRoundnessScale - 1) * roundness * SizeReciprocal;
+        values[20] = 1;
+    }
+
+    private void ConfigureMiddle(Span<float> values)
+    {
+        var shape = ShapeCurves[_shapeRow];
+        byte direction = _fields[4];
+        values[12] = Control(direction, 2, 8);
+        values[13] = values[14] = 0;
+        values[18] = Interpolate(shape, 0);
+        values[19] = Interpolate(shape, 2);
+        values[20] = Interpolate(shape, 4);
+    }
+
+    private void ConfigureTip(Span<float> values)
+    {
+        var shape = ShapeCurves[_shapeRow];
+        byte direction = _fields[4];
+        bool directional = _fields[2] != 0;
+        values[12] = directional ? Control(direction, 4, 10) : 0;
+        values[13] = directional ? 0 : Interpolate(shape, 14);
+        values[14] = directional ? 0 : Interpolate(shape, 16);
+        values[15] = Interpolate(shape, 12);
+        values[16] = values[17] = 0;
+        values[18] = Interpolate(shape, 6);
+        values[19] = Interpolate(shape, 8);
+        values[20] = Interpolate(shape, 10);
     }
 
     internal Transform3D? ResolveHelper(string[] names, int chain, int slot)
     {
-        var rest = _rest.TryGetValue(HelperName(names, slot), out var original) ? original : (Transform3D?)null;
-        if (chain >= 3 || slot is not (16 or 1))
+        string helperName = HelperName(names, slot);
+        var rest = _rest.TryGetValue(helperName, out var original) ? original : (Transform3D?)null;
+        if (chain >= ChainCount || slot is not (BlendedHelperSlot or AlternateBlendedHelperSlot))
         {
             return rest;
         }
 
-        int index = chain * 4 + (slot == 16 ? 0 : 2);
+        int index = chain * HelperSlotsPerChain + (slot == BlendedHelperSlot ? 0 : HelperEndpointCount);
+        string lowerName = HelperName(names, _slots[index]);
+        if (!_rest.TryGetValue(lowerName, out var lower))
+        {
+            return rest;
+        }
+        string upperName = HelperName(names, _slots[index + 1]);
 
-        return _rest.TryGetValue(HelperName(names, _slots[index]), out var lower) &&
-            _rest.TryGetValue(HelperName(names, _slots[index + 1]), out var upper)
+        return _rest.TryGetValue(upperName, out var upper)
             ? lower.InterpolateWith(upper, _weight) : rest;
     }
 
     internal static string HelperName(string[] names, int slot)
     {
-        return slot + 2 < names.Length ? names[slot + 2] : "";
+        return slot + HelperNamesOffset < names.Length ? names[slot + HelperNamesOffset] : "";
     }
 
     private float Control(byte input, int low, int high)
     {
-        float offset = Math.Min((int)input, 100) * 0.01f - 0.5f;
+        int inputValue = input;
+        float offset = Math.Min(inputValue, MaximumSize) * SizeReciprocal - 0.5f;
+        var curves = ControlCurves[_controlRow];
+        int index = offset < 0 ? low : high;
 
-        return Interpolate(ControlCurves[_controlRow], offset < 0 ? low : high) * (2 * Mathf.Abs(offset));
+        return Interpolate(curves, index) * (2 * Mathf.Abs(offset));
     }
 
     private float Interpolate(float[] values, int index)
     {
-        return Mathf.Lerp(values[index], values[index + 1], _weight);
+        float computedFrom = values[index];
+        float computedTo = values[index + 1];
+
+        return Mathf.Lerp(computedFrom, computedTo, _weight);
     }
 }

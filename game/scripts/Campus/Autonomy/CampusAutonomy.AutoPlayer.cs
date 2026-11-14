@@ -2,6 +2,8 @@ using Godot;
 
 internal sealed partial class CampusAutonomy
 {
+    private const int FirstNativeInterruptionAction = (int)CampusAction.ContestConversation;
+    private const int LastNativeInterruptionAction = (int)CampusAction.JoinThreeCharacterEncounter;
     internal bool AutoPlayerActive
     {
         get; private set;
@@ -19,7 +21,7 @@ internal sealed partial class CampusAutonomy
         get
         {
             if (!AutoPlayerActive || !_actors.TryGetLocation(_class.PlayerSeat, out var location) ||
-                location.Room is not (43 or 44))
+                location.Room is not (AutomaticFirstHomeRoom or AutomaticSecondHomeRoom))
             {
                 return false;
             }
@@ -27,11 +29,11 @@ internal sealed partial class CampusAutonomy
             // be home, with action -1 or27. Temporary home-study visits do not end school.
             if (_routines.TryGetValue(_class.PlayerSeat, out var routine))
             {
-                return routine.Plan.Room is 43 or 44 && routine.Plan.Action is -1 or 27;
+                return routine.Plan.Room is AutomaticFirstHomeRoom or AutomaticSecondHomeRoom && routine.Plan.Action is (int)CampusAction.None or (int)CampusAction.GoHome;
             }
 
             return !_gatherings.Any(
-                gathering => gathering.Includes(_class.PlayerSeat) && gathering.Action != 27);
+                gathering => gathering.Includes(_class.PlayerSeat) && gathering.Action != (int)CampusAction.GoHome);
         }
     }
 
@@ -54,7 +56,7 @@ internal sealed partial class CampusAutonomy
         bool inFlight = _routines.Values.Any(
             routine => routine.Seat == player ||
                 !routine.FollowingPlayer && !IsOrdinaryLink(routine) && (routine.Plan.TargetSeat == player ||
-                    routine.Plan.Action is 63 or 64 or 65 && routine.Plan.AboutSeat == player)) ||
+                    routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction && routine.Plan.AboutSeat == player)) ||
             _gatherings.Any(
                 gathering => gathering.Includes(player)) || _encounterParticipants.Contains(player);
         var location = _playerLocation();
@@ -99,7 +101,7 @@ internal sealed partial class CampusAutonomy
         foreach (var routine in _routines.Values.ToArray())
         {
             if (routine.Seat == player || !routine.FollowingPlayer && !IsOrdinaryLink(routine) && (routine.Plan.TargetSeat == player ||
-                routine.Plan.Action is 63 or 64 or 65 && routine.Plan.AboutSeat == player))
+                routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction && routine.Plan.AboutSeat == player))
             {
                 if (!TryCancelPublicConversationReaction(routine))
                 {

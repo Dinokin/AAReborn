@@ -2,15 +2,17 @@ using Godot;
 
 internal sealed partial class CampusAutonomy
 {
+    private const int LastPrivateFollowerRoom = 60;
+
     internal bool ExecutePlayerOrder(CampusSocialOutcome outcome)
     {
         int player = _class.PlayerSeat;
-        if (outcome.Action is not (49 or 50 or 51))
+        if (outcome.Action is not ((int)CampusAction.FollowMe or (int)CampusAction.GoAway or (int)CampusAction.MeetLater))
         {
             return false;
         }
 
-        if (outcome.InitiatorSeat != player || outcome.Action == 51)
+        if (outcome.InitiatorSeat != player || outcome.Action == (int)CampusAction.MeetLater)
         {
             return true;
         }
@@ -22,7 +24,7 @@ internal sealed partial class CampusAutonomy
         }
 
         InterruptForPlayer(seat);
-        if (outcome.Action == 49)
+        if (outcome.Action == (int)CampusAction.FollowMe)
         {
             // The original PC controller owns one follower pointer (+15C).
             foreach (var previous in _routines.Values.Where(
@@ -31,12 +33,13 @@ internal sealed partial class CampusAutonomy
                 Finish(previous);
             }
             // 56FF40 starts the two native chasing timers. Action 49 uses the first.
-            var follower = new Routine(seat, new NpcPlan(49, player, location.Room), running: false)
+            var plan = new NpcPlan((int)CampusAction.FollowMe, player, location.Room);
+            var follower = new Routine(seat, plan, running: false)
             {
                 FollowingPlayer = true,
                 Stage = Stage.Following,
                 LastFollowUpdate = _clock,
-                Until = (15000 + Draw() % 5001) / 1000.0,
+                Until = (ApproachFollowMinimumMilliseconds + Draw() % ApproachFollowDelayChoices) / CampusMillisecondsPerSecond,
             };
             _ = Draw();
             _routines[seat] = follower;
@@ -46,7 +49,7 @@ internal sealed partial class CampusAutonomy
         int destination = _rooms.DismissalRoom(location.Room);
         if (destination >= 0 && destination != location.Room)
         {
-            StartTravel(seat, 50, destination);
+            StartTravel(seat, (int)CampusAction.GoAway, destination);
         }
 
         return true;
@@ -54,13 +57,14 @@ internal sealed partial class CampusAutonomy
 
     internal void WalkCompanionToStationExit(int seat, int destination, int variant)
     {
-        if (!_actors.TryGetLocation(seat, out var location) || location.Room != 39)
+        if (!_actors.TryGetLocation(seat, out var location) || location.Room != (int)CampusRoom.Station)
         {
             return;
         }
 
         var path = _rooms.PathToStationExit(location.Pose.Origin, destination, variant);
-        var routine = new Routine(seat, new NpcPlan(27, null, 39), running: false)
+        var plan = new NpcPlan((int)CampusAction.GoHome, null, (int)CampusRoom.Station);
+        var routine = new Routine(seat, plan, running: false)
         {
             TravelOnly = true
         };
@@ -72,7 +76,8 @@ internal sealed partial class CampusAutonomy
 
     private bool StartTravel(int seat, int action, int destination)
     {
-        var routine = new Routine(seat, new NpcPlan(action, null, destination), running: false)
+        var plan = new NpcPlan(action, null, destination);
+        var routine = new Routine(seat, plan, running: false)
         {
             TravelOnly = true,
         };
@@ -90,7 +95,7 @@ internal sealed partial class CampusAutonomy
         foreach (var routine in _routines.Values.ToArray())
         {
             if (routine.Seat == seat || !IsOrdinaryLink(routine) && (routine.Plan.TargetSeat == seat ||
-                routine.Plan.Action is 63 or 64 or 65 && routine.Plan.AboutSeat == seat))
+                routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction && routine.Plan.AboutSeat == seat))
             {
                 Finish(routine);
             }
@@ -111,7 +116,7 @@ internal sealed partial class CampusAutonomy
             routine.FollowRoom = player.Room;
             routine.FollowElapsed = 0;
         }
-        else if (_doorFollower != routine.Seat && follower.Room == player.Room && player.Room is < 40 or > 60)
+        else if (_doorFollower != routine.Seat && follower.Room == player.Room && player.Room is < PublicActivityRoomLimit or > LastPrivateFollowerRoom)
         {
             routine.FollowElapsed += _clock - routine.LastFollowUpdate;
         }
@@ -126,7 +131,7 @@ internal sealed partial class CampusAutonomy
         }
         if (routine.Stage == Stage.Following)
         {
-            if (follower.Room != player.Room || FlatDistance(follower.Pose.Origin, player.Pose.Origin) > 13)
+            if (follower.Room != player.Room || FlatDistance(follower.Pose.Origin, player.Pose.Origin) > FollowMaximumMatchingDistance)
             {
                 PrepareLeg(routine);
             }

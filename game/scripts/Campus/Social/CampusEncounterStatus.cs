@@ -6,9 +6,15 @@ internal sealed partial class CampusSocialStatus
     private const int FixedStart = 0x1dc;
     private const int PartnerNameStart = 0x20c;
     private const int PartnerNameSize = 32;
-    private static readonly Encoding PartnerEncoding = CodePagesEncodingProvider.Instance.GetEncoding(932)!;
+    private const int PartnerCodePage = 932;
+    private const int EncounterActivityFlagsOffset = 0x26c;
+    private const int FirstAssessmentOffset = 0x1f0;
+    private const int LastAssessmentOffset = 0x200;
+    private const int MaximumEncounterCounter = 9999;
+    private const int PartnerCount = 3;
+    private static readonly Encoding PartnerEncoding = CodePagesEncodingProvider.Instance.GetEncoding(PartnerCodePage)!;
     private readonly Dictionary<int, int> _encounterWords = new();
-    private readonly string?[] _encounterPartners = new string?[3];
+    private readonly string?[] _encounterPartners = new string?[PartnerCount];
 
     internal int EncounterWord(int offset)
     {
@@ -19,9 +25,11 @@ internal sealed partial class CampusSocialStatus
             return _fixedCounters[(offset - FixedStart) / sizeof(int)];
         }
 
-        if (offset >= 0x26c && offset < 0x26c + _activityFlags.Length && offset % 4 == 0)
+        if (offset >= EncounterActivityFlagsOffset && offset < EncounterActivityFlagsOffset + _activityFlags.Length && offset % sizeof(int) == 0)
         {
-            return ReadFlag(offset - 0x26c);
+            int computedOffset = offset - EncounterActivityFlagsOffset;
+
+            return ReadFlag(computedOffset);
         }
 
         if (_encounterWords.TryGetValue(offset, out int changed))
@@ -31,13 +39,15 @@ internal sealed partial class CampusSocialStatus
 
         if (_original is not null)
         {
-            return BinaryPrimitives.ReadInt32LittleEndian(
-                _original.Status.AsSpan(_original.StatusLayout.FixedStart + offset - FixedStart));
+            int storedOffset = _original.StatusLayout.FixedStart + offset - FixedStart;
+            var field = _original.Status.AsSpan(storedOffset);
+
+            return BinaryPrimitives.ReadInt32LittleEndian(field);
         }
 
         // 518540 / InitialStatus: the three assessment grades and two ranks
         // start at -1. Treating them as zero loses the first lowest-grade result.
-        return offset is >= 0x1f0 and <= 0x200 && offset % 4 == 0 ? -1 : 0;
+        return offset is >= FirstAssessmentOffset and <= LastAssessmentOffset && offset % sizeof(int) == 0 ? -1 : 0;
     }
 
     internal void IncrementEncounterWord(int offset, int amount, bool capped = true)
@@ -48,7 +58,9 @@ internal sealed partial class CampusSocialStatus
         }
 
         int total = EncounterWord(offset) + amount;
-        SetEncounterWord(offset, capped ? Math.Clamp(total, 0, 9999) : total);
+        int computedOffset2 = offset;
+        int computedValue = capped ? Math.Clamp(total, 0, MaximumEncounterCounter) : total;
+        SetEncounterWord(computedOffset2, computedValue);
     }
 
     internal void SetEncounterWord(int offset, int value)
@@ -65,9 +77,11 @@ internal sealed partial class CampusSocialStatus
 
             return;
         }
-        if (offset >= 0x26c && offset < 0x26c + _activityFlags.Length && offset % 4 == 0)
+        if (offset >= EncounterActivityFlagsOffset && offset < EncounterActivityFlagsOffset + _activityFlags.Length && offset % sizeof(int) == 0)
         {
-            BinaryPrimitives.WriteInt32LittleEndian(_activityFlags.AsSpan(offset - 0x26c), value);
+            int flagOffset = offset - EncounterActivityFlagsOffset;
+            var flag = _activityFlags.AsSpan(flagOffset);
+            BinaryPrimitives.WriteInt32LittleEndian(flag, value);
             Changed = _flagsChanged = true;
 
             return;
@@ -92,7 +106,9 @@ internal sealed partial class CampusSocialStatus
         var bytes = _original.Status.AsSpan(offset, PartnerNameSize);
         int end = bytes.IndexOf((byte)0);
 
-        return PartnerEncoding.GetString(end < 0 ? bytes : bytes[..end]);
+        var nameField = end < 0 ? bytes : bytes[..end];
+
+        return PartnerEncoding.GetString(nameField);
     }
 
     internal void SetEncounterPartner(int index, string name)
@@ -112,7 +128,9 @@ internal sealed partial class CampusSocialStatus
         byte[] updated = (byte[])bytes.Clone();
         foreach (var (offset, value) in _encounterWords)
         {
-            BinaryPrimitives.WriteInt32LittleEndian(updated.AsSpan(layout.FixedStart + offset - FixedStart), value);
+            int storedOffset = layout.FixedStart + offset - FixedStart;
+            var field = updated.AsSpan(storedOffset);
+            BinaryPrimitives.WriteInt32LittleEndian(field, value);
         }
 
         for (int index = 0; index < _encounterPartners.Length; index++)
@@ -125,9 +143,10 @@ internal sealed partial class CampusSocialStatus
             int offset = layout.FixedStart + PartnerNameStart - FixedStart + index * PartnerNameSize;
             var field = updated.AsSpan(offset, PartnerNameSize);
             field.Clear();
+            var nameField = field[..^1];
             PartnerEncoding.GetEncoder().Convert(
                 name,
-                field[..^1],
+                nameField,
                 flush: true,
                 out _,
                 out _,

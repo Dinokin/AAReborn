@@ -166,13 +166,15 @@ public partial class ClassMenuScreen : Control
         string file,
         Material material)
     {
-        button.AddChild(new TextureRect
+        global::Godot.TextureButton receiverButton = button;
+        global::Godot.Node computedNode = new TextureRect
         {
             Name = name,
             Texture = Texture(file),
             Material = material,
             MouseFilter = MouseFilterEnum.Ignore,
-        });
+        };
+        receiverButton.AddChild(computedNode);
     }
 
     protected Texture2D? Texture(string file)

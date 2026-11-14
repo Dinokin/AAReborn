@@ -2,6 +2,20 @@ using Godot;
 
 public partial class CampusScreen
 {
+    private const int GroupSpeakerFontSize = 22;
+    private const int GroupCaptionFontSize = 23;
+    private const int GroupLabelOutlineSize = 3;
+    private const float GroupVoicePercentScale = 100;
+    private static readonly Rect2 GroupSpeakerLabelBounds = new(
+        8,
+        592,
+        304,
+        32);
+    private static readonly Rect2 GroupCaptionBounds = new(
+        280,
+        630,
+        984,
+        84);
     private Control? _groupDialogue;
 
     private double PlayPlayerGroupCall()
@@ -34,35 +48,20 @@ public partial class CampusScreen
         panel.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
         // 59C940 installs these two sprites at the same positions as the original conversation UI.
-        AddArt("CaptionBand", "sp_06_01_02.tga", new(
-            0,
-            624,
-            1280,
-            96));
-        AddArt("SpeakerPlate", "sp_06_01_01.tga", new(
-            0,
-            592,
-            320,
-            32));
+        AddArt("CaptionBand", "sp_06_01_02.tga", ActivityCaptionBounds);
+        AddArt("SpeakerPlate", "sp_06_01_01.tga", ActivitySpeakerBounds);
+        string speakerName = $"{member.Family} {member.Given}".Trim();
         AddLabel(
             "Speaker",
-            $"{member.Family} {member.Given}".Trim(),
-            new(
-                8,
-                592,
-                304,
-                32),
-            22)
+            speakerName,
+            GroupSpeakerLabelBounds,
+            GroupSpeakerFontSize)
             .TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         var text = AddLabel(
             "Caption",
             caption,
-            new(
-                280,
-                630,
-                984,
-                84),
-            23);
+            GroupCaptionBounds,
+            GroupCaptionFontSize);
         text.VerticalAlignment = VerticalAlignment.Top;
         text.AutowrapMode = TextServer.AutowrapMode.WordSmart;
 
@@ -70,9 +69,11 @@ public partial class CampusScreen
         {
             var settings = GameSettings.Instance;
             string key = GameSettings.Personalities[member.Personality].ToLowerInvariant();
-            if (settings.GetValue("sound", key + "_enabled").AsBool())
+            string enabledKey = key + "_enabled";
+            if (settings.GetValue("sound", enabledKey).AsBool())
             {
-                float gain = settings.GetValue("sound", key + "_volume").AsSingle() / 100;
+                string volumeKey = key + "_volume";
+                float gain = settings.GetValue("sound", volumeKey).AsSingle() / GroupVoicePercentScale;
                 var player = new AudioStreamPlayer
                 {
                     Name = "GroupVoice",
@@ -86,7 +87,8 @@ public partial class CampusScreen
 
         void AddArt(string name, string file, Rect2 bounds)
         {
-            panel.AddChild(new TextureRect
+            global::Godot.Control receiverPanel = panel;
+            global::Godot.Node computedNode = new TextureRect
             {
                 Name = name,
                 Position = bounds.Position,
@@ -94,7 +96,8 @@ public partial class CampusScreen
                 Texture = Assets.Instance.Texture(file),
                 MouseFilter = MouseFilterEnum.Ignore,
                 ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            });
+            };
+            receiverPanel.AddChild(computedNode);
         }
 
         Label AddLabel(
@@ -113,7 +116,7 @@ public partial class CampusScreen
                 VerticalAlignment = VerticalAlignment.Center,
             };
             label.AddThemeFontSizeOverride("font_size", fontSize);
-            label.AddThemeConstantOverride("outline_size", 3);
+            label.AddThemeConstantOverride("outline_size", GroupLabelOutlineSize);
             panel.AddChild(label);
 
             return label;

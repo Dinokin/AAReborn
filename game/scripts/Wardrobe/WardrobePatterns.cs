@@ -6,6 +6,13 @@ internal static class WardrobePatterns
     internal const int MaxHue = 359;
     internal const int MinLightness = -100;
     internal const int MaxLightness = 100;
+    private const int PatternOffset = 0x30;
+    private const int ShirtPatternOffset = 0x34;
+    private const int HueOffset = 0x38;
+    private const int LightnessOffset = 0x3c;
+    private const int ShadowHueOffset = 0x4b;
+    private const int ShadowLightnessOffset = 0x4f;
+    private const int ShirtAdjustmentOffset = 8;
 
     internal readonly record struct Choice(int Id, string Label);
     internal readonly record struct Settings(
@@ -23,7 +30,10 @@ internal static class WardrobePatterns
         };
         foreach (int id in Assets.Instance.ClothingPatternIds(style, skirt))
         {
-            result.Add(new Choice(id, FormattableString.Invariant($"{id:D3}")));
+            global::System.FormattableString computedFormattable = $"{id:D3}";
+            string label = FormattableString.Invariant(computedFormattable);
+            var choice = new Choice(id, label);
+            result.Add(choice);
         }
 
         return result;
@@ -31,24 +41,41 @@ internal static class WardrobePatterns
 
     internal static Settings Read(ReadOnlySpan<byte> record, bool skirt)
     {
-        int offset = skirt ? 0 : 8;
+        int offset = skirt ? 0 : ShirtAdjustmentOffset;
+        int patternOffset = skirt ? PatternOffset : ShirtPatternOffset;
+        var pattern = record[patternOffset..];
+        int id = BinaryPrimitives.ReadInt32LittleEndian(pattern);
+        var hueBytes = record[(HueOffset + offset)..];
+        int hue = BinaryPrimitives.ReadInt32LittleEndian(hueBytes);
+        var lightnessBytes = record[(LightnessOffset + offset)..];
+        int lightness = BinaryPrimitives.ReadInt32LittleEndian(lightnessBytes);
+        var shadowHueBytes = record[(ShadowHueOffset + offset)..];
+        int shadowHue = BinaryPrimitives.ReadInt32LittleEndian(shadowHueBytes);
+        var shadowLightnessBytes = record[(ShadowLightnessOffset + offset)..];
+        int shadowLightness = BinaryPrimitives.ReadInt32LittleEndian(shadowLightnessBytes);
 
         return new Settings(
-            BinaryPrimitives.ReadInt32LittleEndian(record[(skirt ? 0x30 : 0x34)..]),
-            BinaryPrimitives.ReadInt32LittleEndian(record[(0x38 + offset)..]),
-            BinaryPrimitives.ReadInt32LittleEndian(record[(0x3c + offset)..]),
-            BinaryPrimitives.ReadInt32LittleEndian(record[(0x4b + offset)..]),
-            BinaryPrimitives.ReadInt32LittleEndian(record[(0x4f + offset)..]));
+            id,
+            hue,
+            lightness,
+            shadowHue,
+            shadowLightness);
     }
 
     internal static void Write(Span<byte> record, bool skirt, Settings settings)
     {
         // The card stores both texture adjustments before the selection flags and both shadow adjustments after.
-        int offset = skirt ? 0 : 8;
-        BinaryPrimitives.WriteInt32LittleEndian(record[(skirt ? 0x30 : 0x34)..], settings.Id);
-        BinaryPrimitives.WriteInt32LittleEndian(record[(0x38 + offset)..], settings.Hue);
-        BinaryPrimitives.WriteInt32LittleEndian(record[(0x3c + offset)..], settings.Lightness);
-        BinaryPrimitives.WriteInt32LittleEndian(record[(0x4b + offset)..], settings.ShadowHue);
-        BinaryPrimitives.WriteInt32LittleEndian(record[(0x4f + offset)..], settings.ShadowLightness);
+        int offset = skirt ? 0 : ShirtAdjustmentOffset;
+        int patternOffset = skirt ? PatternOffset : ShirtPatternOffset;
+        var pattern = record[patternOffset..];
+        BinaryPrimitives.WriteInt32LittleEndian(pattern, settings.Id);
+        var hue = record[(HueOffset + offset)..];
+        BinaryPrimitives.WriteInt32LittleEndian(hue, settings.Hue);
+        var lightness = record[(LightnessOffset + offset)..];
+        BinaryPrimitives.WriteInt32LittleEndian(lightness, settings.Lightness);
+        var shadowHue = record[(ShadowHueOffset + offset)..];
+        BinaryPrimitives.WriteInt32LittleEndian(shadowHue, settings.ShadowHue);
+        var shadowLightness = record[(ShadowLightnessOffset + offset)..];
+        BinaryPrimitives.WriteInt32LittleEndian(shadowLightness, settings.ShadowLightness);
     }
 }

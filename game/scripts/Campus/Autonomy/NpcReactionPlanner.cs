@@ -8,16 +8,17 @@ internal readonly record struct NpcReactionChoice(
     {
         get
         {
-            return Token switch
+            return (NpcReactionToken)Token switch
             {
-                5 => 65,
-                6 => 63,
-                7 => 64,
-                14 => 50,
-                15 => 33,
-                16 => 34,
-                17 => 83,
-                10 => 62,
+                NpcReactionToken.Action65 => (int)CampusAction.FightIntervention,
+                NpcReactionToken.Action63 => (int)CampusAction.ContestConversation,
+                NpcReactionToken.Action64 => (int)CampusAction.ConversationIntervention,
+                NpcReactionToken.GoAway => (int)CampusAction.GoAway,
+                NpcReactionToken.Insult => (int)CampusAction.Insult,
+                NpcReactionToken.Fight => (int)CampusAction.Fight,
+                NpcReactionToken.PublicSlap => (int)CampusAction.PublicSlap,
+                NpcReactionToken.Gather => (int)CampusAction.GatherAround,
+                NpcReactionToken.None or NpcReactionToken.NoneAlternate or NpcReactionToken.Escape or NpcReactionToken.Action66 or NpcReactionToken.Action67 or NpcReactionToken.Observe or NpcReactionToken.ObserveAlternate or NpcReactionToken.OutgoingSummons or NpcReactionToken.IncomingSummons or NpcReactionToken.SummonTeacher or NpcReactionToken.Remember or NpcReactionToken.JoinThreeCharacter or NpcReactionToken.AlternatePartner or NpcReactionToken.EncounterGroup => null,
                 _ => null
             };
         }
@@ -31,6 +32,8 @@ internal sealed class NpcReactionPlanner
     private const double SingleReactionDelayMilliseconds = 10000;
     private const double FightReactionDelayMilliseconds = 60000;
     private const double PairReactionDelayMilliseconds = 30000;
+    private const int NoRememberedPartner = -1;
+    private const int FallbackReactionWeight = 1;
     private static readonly float NativeUnit = BitConverter.Int32BitsToSingle(0x38000100);
     private readonly Dictionary<(int Actor, int Category), double> _elapsed = [];
     private readonly Dictionary<(int Actor, int Target), int> _remembered = [];
@@ -62,7 +65,24 @@ internal sealed class NpcReactionPlanner
 
     internal int? RememberedCategory(int actor, int target)
     {
-        return _remembered.TryGetValue((actor, target), out int category) ? category : null;
+        var key = (actor, target);
+
+        return _remembered.TryGetValue(key, out int category) ? category : null;
+    }
+
+    internal bool RemembersPair(
+        int actor,
+        int target,
+        int partner,
+        NpcReactionCategory category)
+    {
+        if (RememberedCategory(actor, target) != (int)category)
+        {
+            return false;
+        }
+        var key = (actor, target);
+
+        return _rememberedPartners.GetValueOrDefault(key, NoRememberedPartner) == partner;
     }
 
     internal NpcReactionChoice? Plan(
@@ -74,13 +94,17 @@ internal sealed class NpcReactionPlanner
         Func<int, int, bool> enabled,
         Func<int> draw)
     {
-        if (category != (int)NpcReactionCategory.Intrusion && category != (int)NpcReactionCategory.WrongRoom)
+        if (category is not ((int)NpcReactionCategory.Intrusion or (int)NpcReactionCategory.WrongRoom))
         {
             throw new ArgumentOutOfRangeException(nameof(category));
         }
         // 593CE0/5948D0 accumulate only when their helper is reached in the priority chain.
         var key = (actor, category);
-        double elapsed = _elapsed[key] = Math.Min(SingleReactionDelayMilliseconds, _elapsed.GetValueOrDefault(key) + Math.Max(0, milliseconds));
+        double previousElapsed = _elapsed.GetValueOrDefault(key);
+        double frameMilliseconds = Math.Max(0, milliseconds);
+        double totalMilliseconds = previousElapsed + frameMilliseconds;
+        double elapsed = Math.Min(SingleReactionDelayMilliseconds, totalMilliseconds);
+        _elapsed[key] = elapsed;
         if (elapsed < SingleReactionDelayMilliseconds || candidates.Count == 0)
         {
             return null;
@@ -109,7 +133,7 @@ internal sealed class NpcReactionPlanner
             }
 
             int[] weights = evaluate(target);
-            int[] tokens = category == (int)NpcReactionCategory.Intrusion ? [14, 15, 17, 10, 18, 2] : [18, 2];
+            int[] tokens = category == (int)NpcReactionCategory.Intrusion ? [(int)NpcReactionToken.GoAway, (int)NpcReactionToken.Insult, (int)NpcReactionToken.PublicSlap, (int)NpcReactionToken.Gather, (int)NpcReactionToken.Remember, (int)NpcReactionToken.Escape] : [(int)NpcReactionToken.Remember, (int)NpcReactionToken.Escape];
             if (weights.Length != tokens.Length)
             {
                 throw new ArgumentException("Reaction weights do not match the native category columns.", nameof(evaluate));
@@ -135,7 +159,7 @@ internal sealed class NpcReactionPlanner
 
             float threshold = draw() * NativeUnit * total; // 6315D0 draws even for an empty filtered vector.
             float end = 0;
-            int operation = 0;
+            int operation = (int)NpcReactionToken.None;
             foreach (var choice in choices)
             {
                 float start = end;
@@ -149,10 +173,11 @@ internal sealed class NpcReactionPlanner
             // All category3/7 finalizers have a nonnull target here. Token0 is a
             // successful no-op, not the token18 fallback used by other categories.
             _elapsed[key] = 0;
-            if (operation == 18)
+            if (operation == (int)NpcReactionToken.Remember)
             {
-                _remembered[(actor, target)] = category;
-                _rememberedPartners.Remove((actor, target));
+                var targetKey = (actor, target);
+                _remembered[targetKey] = category;
+                _rememberedPartners.Remove(targetKey);
             }
 
             return new(category, operation, target);
@@ -173,15 +198,18 @@ internal sealed class NpcReactionPlanner
         Func<int, int, int> loveLevel,
         Func<int> draw)
     {
-        if (category != (int)NpcReactionCategory.Fight && category != (int)NpcReactionCategory.Conversation &&
-            category != (int)NpcReactionCategory.Affection)
+        if (category is not ((int)NpcReactionCategory.Fight or (int)NpcReactionCategory.Conversation or (int)NpcReactionCategory.Affection))
         {
             throw new ArgumentOutOfRangeException(nameof(category));
         }
         var key = (actor, category);
         double thresholdTime = category == (int)NpcReactionCategory.Fight
             ? FightReactionDelayMilliseconds : PairReactionDelayMilliseconds;
-        double elapsed = _elapsed[key] = Math.Min(thresholdTime, _elapsed.GetValueOrDefault(key) + Math.Max(0, milliseconds));
+        double previousElapsed = _elapsed.GetValueOrDefault(key);
+        double frameMilliseconds = Math.Max(0, milliseconds);
+        double totalMilliseconds = previousElapsed + frameMilliseconds;
+        double elapsed = Math.Min(thresholdTime, totalMilliseconds);
+        _elapsed[key] = elapsed;
         if (elapsed < thresholdTime || candidates.Count == 0)
         {
             return null;
@@ -205,8 +233,13 @@ internal sealed class NpcReactionPlanner
 
             bool Remembered(int target, int partner)
             {
-                return RememberedCategory(actor, target) == category &&
-                _rememberedPartners.GetValueOrDefault((actor, target), -1) == partner;
+                if (RememberedCategory(actor, target) != category)
+                {
+                    return false;
+                }
+                var targetKey = (actor, target);
+
+                return _rememberedPartners.GetValueOrDefault(targetKey, NoRememberedPartner) == partner;
             }
 
             if (Remembered(pair.First, pair.Second) && Remembered(pair.Second, pair.First))
@@ -215,7 +248,7 @@ internal sealed class NpcReactionPlanner
             }
 
             int[] weights = evaluate(pair);
-            int[] tokens = category == (int)NpcReactionCategory.Fight ? [16, 5, 8, 10, 13, 18, 2] : [6, 7, 18, 2];
+            int[] tokens = category == (int)NpcReactionCategory.Fight ? [(int)NpcReactionToken.Fight, (int)NpcReactionToken.Action65, (int)NpcReactionToken.Observe, (int)NpcReactionToken.Gather, (int)NpcReactionToken.SummonTeacher, (int)NpcReactionToken.Remember, (int)NpcReactionToken.Escape] : [(int)NpcReactionToken.Action63, (int)NpcReactionToken.Action64, (int)NpcReactionToken.Remember, (int)NpcReactionToken.Escape];
             if (weights.Length != tokens.Length)
             {
                 throw new ArgumentException("Pair reaction weights must match native category columns.", nameof(evaluate));
@@ -235,11 +268,13 @@ internal sealed class NpcReactionPlanner
                 .ToList();
             if (category == (int)NpcReactionCategory.Affection && choices.Count == 0)
             {
-                choices.Add((18, 1));
+                var fallback = (Token: (int)NpcReactionToken.Remember, Weight: FallbackReactionWeight);
+                choices.Add(fallback);
             }
             // 594D20 is before6315D0 and chooses the less-loved member:
             // first.level < second.level returns SECOND, not first.
-            int firstLove = loveLevel(actor, pair.First), secondLove = loveLevel(actor, pair.Second);
+            int firstLove = loveLevel(actor, pair.First);
+            int secondLove = loveLevel(actor, pair.Second);
             int target = firstLove < secondLove ? pair.Second : firstLove > secondLove ? pair.First :
                 draw() % 2 == 0 ? pair.Second : pair.First;
             int other = target == pair.First ? pair.Second : pair.First;
@@ -249,8 +284,9 @@ internal sealed class NpcReactionPlanner
                 total += choice.Weight;
             }
 
-            float threshold = draw() * NativeUnit * total, end = 0;
-            int operation = 0;
+            float threshold = draw() * NativeUnit * total;
+            float end = 0;
+            int operation = (int)NpcReactionToken.None;
             foreach (var choice in choices)
             {
                 float start = end;
@@ -282,7 +318,7 @@ internal sealed class NpcReactionPlanner
     internal void CompletePairChoice(int actor, NpcReactionChoice choice)
     {
         _elapsed[(actor, choice.Category)] = 0;
-        if (choice.Token != 18 || choice.OtherSeat is not { } other)
+        if (choice.Token != (int)NpcReactionToken.Remember || choice.OtherSeat is not { } other)
         {
             return;
         }

@@ -32,7 +32,8 @@ public partial class Startup : ColorRect
         var logo = assets.Texture(LogoName);
         if (logo is null)
         {
-            Callable.From(OpenTitle).CallDeferred();
+            Callable.From(
+                OpenTitle).CallDeferred();
 
             return;
         }
@@ -46,8 +47,14 @@ public partial class Startup : ColorRect
             "modulate:a",
             1.0,
             FadeSeconds);
-        _sequence.TweenInterval(DisplaySeconds - FadeSeconds);
-        _sequence.TweenCallback(Callable.From(Leave));
+        var sequence = _sequence;
+        double remainingDisplaySeconds = DisplaySeconds - FadeSeconds;
+        sequence.TweenInterval(remainingDisplaySeconds);
+        global::Godot.Tween receiverSequence = _sequence;
+        global::Godot.Callable computedCallback = Callable.From(
+            Leave);
+        receiverSequence.TweenCallback(
+            computedCallback);
     }
 
     public override void _Input(InputEvent input)
@@ -80,7 +87,11 @@ public partial class Startup : ColorRect
             "modulate:a",
             0.0,
             FadeSeconds);
-        fade.TweenCallback(Callable.From(OpenTitle));
+        global::Godot.Tween receiverFade = fade;
+        global::Godot.Callable computedCallback2 = Callable.From(
+            OpenTitle);
+        receiverFade.TweenCallback(
+            computedCallback2);
     }
 
     private void OpenTitle()

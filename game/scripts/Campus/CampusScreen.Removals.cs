@@ -11,7 +11,14 @@ public partial class CampusScreen
         {
             if (GodotObject.IsInstanceValid(this) && IsInsideTree())
             {
-                ApplySpecialRemoval(removal);
+                if (removal.Seat == ClassSaves.TeacherSeat && removal.Reason == TeacherDismissalReason)
+                {
+                    BeginEncounterTerminal(returnToTitle: false);
+                }
+                else
+                {
+                    ApplySpecialRemoval(removal);
+                }
             }
         }).CallDeferred();
     }
@@ -45,15 +52,30 @@ public partial class CampusScreen
         RefreshHud();
     }
 
-    internal void CompleteSpecialWitness(CampusEncounterInterruption interruption)
+    internal bool CompleteSpecialWitness(CampusEncounterInterruption interruption)
     {
-        if (ClassSaves.Instance.Social.CompleteTeacherDismissal(
+        var social = ClassSaves.Instance.Social;
+        if (!social.IsEncounterTeacherDismissal(
             interruption.Action,
             interruption.ObserverSeat,
             interruption.TargetSeat,
-            interruption.OtherSeat) is { } removal)
+            interruption.OtherSeat))
         {
-            ApplySpecialRemoval(removal);
+            return false;
         }
+
+        bool returnToTitle = _details.PlayerSeat == ClassSaves.TeacherSeat;
+        if (!returnToTitle)
+        {
+            social.CompleteTeacherDismissal(
+                interruption.Action,
+                interruption.ObserverSeat,
+                interruption.TargetSeat,
+                interruption.OtherSeat);
+        }
+
+        BeginEncounterTerminal(returnToTitle);
+
+        return true;
     }
 }

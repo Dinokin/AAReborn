@@ -3,15 +3,31 @@ using System.Buffers.Binary;
 
 internal static class CreatorCardFile
 {
+    internal readonly record struct CardRead(CreatorDocument Document, bool Original);
+
     internal const string Extension = ".png";
+    private const int CurrentVersion = 1;
     private const int MaximumBytes = 64 * 1024 * 1024;
+    private const int MaximumPreviewBytes = 16 * 1024 * 1024;
+    private const int MaximumPreviewDimension = 4096;
+    private const int MaximumNameCharacters = 64;
+    private const int MaximumDescriptionCharacters = 4096;
+    private const int PngSignatureBytes = 8;
+    private const int PngWordBytes = sizeof(uint);
+    private const int PngChunkHeaderBytes = PngWordBytes * 2;
+    private const int PngChunkOverheadBytes = PngWordBytes * 3;
+    private const int PngWidthOffset = 16;
+    private const int PngHeightOffset = 20;
+    private const int MinimumPngHeaderBytes = 24;
+    private const uint CrcPolynomial = 0xedb88320u;
+    private const int BitsPerByte = 8;
 
     internal static CreatorDocument Read(string path)
     {
-        return Read(path, out _);
+        return ReadCard(path).Document;
     }
 
-    internal static CreatorDocument Read(string path, out bool original)
+    internal static CardRead ReadCard(string path)
     {
         if (new FileInfo(path).Length > MaximumBytes)
         {
@@ -20,16 +36,18 @@ internal static class CreatorCardFile
 
         byte[] bytes = File.ReadAllBytes(path);
         byte[]? payload = ReadPayload(bytes);
-        original = payload is null;
-        if (original)
+        if (payload is null)
         {
-            return CreatorDocument.Import(bytes, Path.GetFileName(path));
+            string filename = Path.GetFileName(path);
+            var document = CreatorDocument.Import(bytes, filename);
+
+            return new(document, true);
         }
 
         try
         {
             var document = JsonSerializer.Deserialize<CreatorDocument>(payload!) ?? throw new InvalidDataException("Empty character card.");
-            if (document.Format != "AAReborn.Character" || document.Version != 1)
+            if (document.Format != "AAReborn.Character" || document.Version != CurrentVersion)
             {
                 throw new InvalidDataException("Unsupported character card version.");
             }
@@ -37,7 +55,7 @@ internal static class CreatorCardFile
             if (document.Values is null || document.ImportedCard is null || document.Cover is null ||
                 document.Portrait is null || document.Wardrobe is null || document.Family is null || document.Given is null ||
                 document.Description is null || !Guid.TryParseExact(document.Id, "N", out _) ||
-                document.Family.EnumerateRunes().Count() > 64 || document.Given.EnumerateRunes().Count() > 64 || document.Description.Length > 4096 ||
+                document.Family.EnumerateRunes().Count() > MaximumNameCharacters || document.Given.EnumerateRunes().Count() > MaximumNameCharacters || document.Description.Length > MaximumDescriptionCharacters ||
                 document.Family.Contains('\n') || document.Family.Contains('\r') || document.Given.Contains('\n') || document.Given.Contains('\r'))
             {
                 throw new InvalidDataException("Invalid character card fields.");
@@ -45,25 +63,47 @@ internal static class CreatorCardFile
 
             ValidatePreview(document.Cover);
             ValidatePreview(document.Portrait);
-            document.ToMember(Path.GetFileName(path));
+            global::CreatorDocument receiverDocument = document;
+            string computedFilename = Path.GetFileName(path);
+            receiverDocument.ToMember(computedFilename);
 
-            return document;
+            return new(document, false);
         }
-        catch (JsonException e) { throw new InvalidDataException("Invalid character card.", e); }
+        catch (JsonException e)
+        {
+            throw new InvalidDataException("Invalid character card.", e);
+        }
     }
 
     internal static string Save(CreatorDocument document, string directory, string? overwrite = null)
     {
-        if (document.Format != "AAReborn.Character" || document.Version != 1 || !Guid.TryParseExact(document.Id, "N", out _))
+        if (document.Format != "AAReborn.Character" || document.Version != CurrentVersion || !Guid.TryParseExact(document.Id, "N", out _))
         {
             throw new InvalidDataException("Invalid character document identity.");
         }
 
         document.ToMember();
         Directory.CreateDirectory(directory);
-        string path = overwrite ?? Path.Combine(directory, document.Id + Extension);
-        if (!Path.GetExtension(path).Equals(Extension, StringComparison.OrdinalIgnoreCase) ||
-            !Path.GetFullPath(Path.GetDirectoryName(path)!).Equals(Path.GetFullPath(directory), StringComparison.OrdinalIgnoreCase))
+        string path;
+        if (overwrite is null)
+        {
+            string filename = document.Id + Extension;
+            path = Path.Combine(directory, filename);
+        }
+        else
+        {
+            path = overwrite;
+        }
+
+        if (!Path.GetExtension(path).Equals(Extension, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException("Cards must be saved in the character directory.");
+        }
+
+        string parentDirectory = Path.GetDirectoryName(path)!;
+        string fullParentDirectory = Path.GetFullPath(parentDirectory);
+        string fullDirectory = Path.GetFullPath(directory);
+        if (!fullParentDirectory.Equals(fullDirectory, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidDataException("Cards must be saved in the character directory.");
         }
@@ -80,8 +120,8 @@ internal static class CreatorCardFile
 
         if (overwrite is not null && File.Exists(path))
         {
-            Read(path, out bool original);
-            if (original)
+            var card = ReadCard(path);
+            if (card.Original)
             {
                 throw new IOException("Original cards are import-only. Save this character as a new card.");
             }
@@ -122,26 +162,31 @@ internal static class CreatorCardFile
     {
         int end = RosterCard.PreviewLength(png);
         byte[]? result = null;
-        for (int offset = 8; offset < end;)
+        for (int offset = PngSignatureBytes; offset < end;)
         {
-            int length = checked((int)BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(offset)));
-            var chunk = png.AsSpan(offset + 4, length + 4);
-            if (chunk[..4].SequenceEqual("arCd"u8))
+            var header = png.AsSpan(offset);
+            int length = checked((int)BinaryPrimitives.ReadUInt32BigEndian(header));
+            int chunkOffset = offset + PngWordBytes;
+            int chunkLength = length + PngWordBytes;
+            var chunk = png.AsSpan(chunkOffset, chunkLength);
+            if (chunk[..PngWordBytes].SequenceEqual("arCd"u8))
             {
                 if (result is not null)
                 {
                     throw new InvalidDataException("Duplicate character data chunks.");
                 }
 
-                uint crc = BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(offset + 8 + length));
+                int crcOffset = offset + PngChunkHeaderBytes + length;
+                var crcBytes = png.AsSpan(crcOffset);
+                uint crc = BinaryPrimitives.ReadUInt32BigEndian(crcBytes);
                 if (Checksum(chunk) != crc)
                 {
                     throw new InvalidDataException("Character card data checksum failed.");
                 }
 
-                result = chunk[4..].ToArray();
+                result = chunk[PngWordBytes..].ToArray();
             }
-            offset += length + 12;
+            offset += length + PngChunkOverheadBytes;
         }
 
         return result;
@@ -150,34 +195,44 @@ internal static class CreatorCardFile
     internal static byte[] Embed(byte[] preview, byte[] payload)
     {
         ValidatePreview(preview);
-        if (preview.Length == 0 || preview.Length + (long)payload.Length + 12 > MaximumBytes)
+        if (preview.Length == 0 || preview.Length + (long)payload.Length + PngChunkOverheadBytes > MaximumBytes)
         {
             throw new InvalidDataException("Invalid card image or character data size.");
         }
 
         using var stream = new MemoryStream();
         // Copy the preview's chunks, dropping any prior AAReborn payload.
-        stream.Write(preview.AsSpan(0, 8));
-        for (int offset = 8; offset < preview.Length - 12;)
+        var signature = preview.AsSpan(0, PngSignatureBytes);
+        stream.Write(signature);
+        for (int offset = PngSignatureBytes; offset < preview.Length - PngChunkOverheadBytes;)
         {
-            int length = (int)BinaryPrimitives.ReadUInt32BigEndian(preview.AsSpan(offset));
-            if (!preview.AsSpan(offset + 4, 4).SequenceEqual("arCd"u8))
+            var header = preview.AsSpan(offset);
+            int length = (int)BinaryPrimitives.ReadUInt32BigEndian(header);
+            int typeOffset = offset + PngWordBytes;
+            var type = preview.AsSpan(typeOffset, PngWordBytes);
+            if (!type.SequenceEqual("arCd"u8))
             {
-                stream.Write(preview.AsSpan(offset, length + 12));
+                int chunkLength = length + PngChunkOverheadBytes;
+                var chunkBytes = preview.AsSpan(offset, chunkLength);
+                stream.Write(chunkBytes);
             }
 
-            offset += length + 12;
+            offset += length + PngChunkOverheadBytes;
         }
-        Span<byte> word = stackalloc byte[4];
-        BinaryPrimitives.WriteUInt32BigEndian(word, (uint)payload.Length);
+        Span<byte> word = stackalloc byte[PngWordBytes];
+        uint payloadLength = (uint)payload.Length;
+        BinaryPrimitives.WriteUInt32BigEndian(word, payloadLength);
         stream.Write(word);
-        byte[] chunk = new byte[payload.Length + 4];
+        byte[] chunk = new byte[payload.Length + PngWordBytes];
         "arCd"u8.CopyTo(chunk);
-        payload.CopyTo(chunk, 4);
+        payload.CopyTo(chunk, PngWordBytes);
         stream.Write(chunk);
-        BinaryPrimitives.WriteUInt32BigEndian(word, Checksum(chunk));
+        uint checksum = Checksum(chunk);
+        BinaryPrimitives.WriteUInt32BigEndian(word, checksum);
         stream.Write(word);
-        stream.Write(preview.AsSpan(preview.Length - 12));
+        int endOffset = preview.Length - PngChunkOverheadBytes;
+        var endChunk = preview.AsSpan(endOffset);
+        stream.Write(endChunk);
 
         return stream.ToArray();
     }
@@ -188,9 +243,9 @@ internal static class CreatorCardFile
         foreach (byte value in bytes)
         {
             crc ^= value;
-            for (int bit = 0; bit < 8; bit++)
+            for (int bit = 0; bit < BitsPerByte; bit++)
             {
-                crc = (crc >> 1) ^ ((crc & 1) == 0 ? 0 : 0xedb88320u);
+                crc = (crc >> 1) ^ ((crc & 1) == 0 ? 0 : CrcPolynomial);
             }
         }
 
@@ -204,14 +259,16 @@ internal static class CreatorCardFile
             return;
         }
 
-        if (bytes.Length > 16 * 1024 * 1024 || RosterCard.PreviewLength(bytes) != bytes.Length || bytes.Length < 24)
+        if (bytes.Length > MaximumPreviewBytes || RosterCard.PreviewLength(bytes) != bytes.Length || bytes.Length < MinimumPngHeaderBytes)
         {
             throw new InvalidDataException("Invalid character preview image.");
         }
 
-        int width = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(16));
-        int height = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(20));
-        if (width is < 1 or > 4096 || height is < 1 or > 4096)
+        var widthBytes = bytes.AsSpan(PngWidthOffset);
+        var heightBytes = bytes.AsSpan(PngHeightOffset);
+        int width = BinaryPrimitives.ReadInt32BigEndian(widthBytes);
+        int height = BinaryPrimitives.ReadInt32BigEndian(heightBytes);
+        if (width is < 1 or > MaximumPreviewDimension || height is < 1 or > MaximumPreviewDimension)
         {
             throw new InvalidDataException("Character preview is too large.");
         }

@@ -5,6 +5,13 @@ internal sealed partial class CampusAutonomy
         foreach (var gathering in _gatherings.Where(
             task => task.Includes(seat)).ToArray())
         {
+            if (gathering.Action == EncounterGroupAction && HasManualPlayer(gathering))
+            {
+                CancelPlayerActivity();
+
+                continue;
+            }
+
             foreach (var routine in _routines.Values.Where(
                 item => item.Gathering == gathering).ToArray())
             {
@@ -24,7 +31,18 @@ internal sealed partial class CampusAutonomy
         _publicContactIdle.Remove(seat);
         _visitedClassroom.Remove(seat);
         _encounterObservationTime.Remove(seat);
-        _encounterIgnoredBy.Remove(seat);
+        _encounterParticipantElapsed.Remove(seat);
+        _encounterRoleFlags.Remove(seat);
+        _encounterReactionActors.Remove(seat);
+        foreach (int owner in _encounterContinuations.Where(
+            entry => entry.Key == seat || entry.Value.WinnerSeat == seat || entry.Value.OtherSeat == seat)
+            .Select(
+                entry => entry.Key)
+            .ToArray())
+        {
+            _encounterContinuations.Remove(owner);
+        }
+
         _encounterParticipants.Remove(seat);
     }
 }

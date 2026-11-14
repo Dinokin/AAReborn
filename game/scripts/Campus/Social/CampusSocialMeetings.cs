@@ -68,7 +68,8 @@ internal sealed partial class CampusSocialState
                     return;
                 }
                 _meetingRelationshipPoints = table[MeetingFulfilledRelationshipRow]
-                    .Select(ConvertMeetingRelationshipPoint)
+                    .Select(
+                        ConvertMeetingRelationshipPoint)
                     .ToArray();
             }
             if (_meetingRelationshipPoints.Sum() == 0)

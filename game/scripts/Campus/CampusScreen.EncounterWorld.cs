@@ -3,7 +3,6 @@ using Godot;
 public partial class CampusScreen
 {
     private CampusEncounterRequest? _worldEncounter;
-    private int _encounterLowMotion = -1;
     private readonly List<(Node3D Actor, bool Visible)> _encounterBackgroundActors = [];
 
     internal bool HasActiveEncounter
@@ -24,9 +23,35 @@ public partial class CampusScreen
 
     internal event Action<CampusEncounterInterruption>? EncounterInterruptionRequested;
 
+    internal bool BeginNpcEncounter(CampusEncounterRequest request, IReadOnlyList<EncounterStyle> styles)
+    {
+        return _autonomy?.BeginNpcEncounter(request, styles) == true;
+    }
+
+    internal void BeginThreeCharacterEncounter(CampusThreeCharacterEncounter encounter)
+    {
+        _autonomy?.BeginThreeCharacterEncounter(encounter);
+    }
+
+    private bool CanCommitEncounterTerminal()
+    {
+        return !_encounterTerminalActive && RoomAvailable && !HasActiveEncounter && _conversation is null &&
+            _periodTransition is null && _fight is null && _incomingGroup is null && _groupSubject is null && !_goingHome;
+    }
+
     internal void CompleteEncounterInterruption()
     {
         _autonomy?.CompleteEncounterInterruption();
+    }
+
+    internal void CompleteEncounterInterruptionResult(CampusEncounterInterruptionResult result)
+    {
+        _autonomy?.CompletePlayerEncounterInterruption(result);
+    }
+
+    internal void FinalizePendingEncounters()
+    {
+        _autonomy?.FinalizePendingEncounters();
     }
 
     internal void EnableEncounterInterruptions(Func<bool>? ready = null)
@@ -42,11 +67,9 @@ public partial class CampusScreen
         }
     }
 
-    internal void UpdateEncounterStyle(EncounterStyle style)
+    internal void UpdateEncounterStyle(EncounterStyle style, bool initiatorIsPrimary)
     {
-        // H_Style column 34 is the low-detail motion ID watched by 5532F0,
-        // distinct from the high-detail XA motion slot in column 1.
-        _encounterLowMotion = int.TryParse(style.Fields[34], out int motion) ? motion : -1;
+        _autonomy?.UpdateEncounterStyle(style, initiatorIsPrimary);
     }
 
     internal bool BeginEncounterWorld(CampusEncounterRequest request)
@@ -113,7 +136,6 @@ public partial class CampusScreen
         }
 
         _worldEncounter = null;
-        _encounterLowMotion = -1;
         _autonomy?.ReleaseEncounter();
         if (_autonomy is not null)
         {
@@ -163,6 +185,7 @@ public partial class CampusScreen
         var settings = GameSettings.Instance;
         float npcSpeed = settings.GetValue("additional", "npc_speed_enabled").AsBool()
             ? settings.GetValue("additional", "npc_speed").AsSingle() : 1f;
+        UpdateCampusMusic(delta);
         _autonomy?.Update(
             delta,
             _period,

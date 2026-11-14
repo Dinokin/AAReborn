@@ -2,6 +2,16 @@ internal sealed record CampusSpecialRemoval(int Seat, int Reason);
 
 internal sealed partial class CampusSocialState
 {
+    private enum NoticeRemovalReason
+    {
+        Recipient = 0,
+        Initiator = 1,
+        TeacherDismissal = 2
+    }
+
+    private const int NoticeNoSeat = -1;
+    private const int SpecialAttackExemptionTrait = 37;
+    private const int SpecialAttackPlanningTrait = 33;
     // World+290/+294/+298 are runtime flags. 4F4400/4F44E0 serialize the
     // removed-member map and free seats, but never these pending notices.
     internal CampusHomeroomNotices PendingHomeroomNotices
@@ -19,19 +29,20 @@ internal sealed partial class CampusSocialState
         DayOfWeek weekday,
         int cycleDay,
         Func<int> draw,
-        int newcomerSeat = -1)
+        int newcomerSeat = NoticeNoSeat)
     {
+        var notices = PendingHomeroomNotices with
+        {
+            NewcomerSeat = newcomerSeat
+        };
         var selection = CampusScheduledMessages.SelectHomeroom(
             weekday,
             cycleDay,
             draw,
-            PendingHomeroomNotices with
-            {
-                NewcomerSeat = newcomerSeat
-            });
+            notices);
         PendingHomeroomNotices = selection.RemainingNotices with
         {
-            NewcomerSeat = -1
+            NewcomerSeat = NoticeNoSeat
         };
 
         return selection;
@@ -47,8 +58,8 @@ internal sealed partial class CampusSocialState
 
         // 43D650 checks literal runtime card+6F0 (trait37), not fighting stats.
         // When the bytes match the original removes both, even when both are set.
-        bool firstExempt = first.HasTrait(37) && !second.HasTrait(37);
-        bool secondExempt = second.HasTrait(37) && !first.HasTrait(37);
+        bool firstExempt = first.HasTrait(SpecialAttackExemptionTrait) && !second.HasTrait(SpecialAttackExemptionTrait);
+        bool secondExempt = second.HasTrait(SpecialAttackExemptionTrait) && !first.HasTrait(SpecialAttackExemptionTrait);
         PendingHomeroomNotices = PendingHomeroomNotices with
         {
             InjurySeatA = secondExempt ? PendingHomeroomNotices.InjurySeatA : recipient,
@@ -57,12 +68,14 @@ internal sealed partial class CampusSocialState
         var removals = new List<CampusSpecialRemoval>();
         if (!firstExempt)
         {
-            removals.Add(new(initiator, 1));
+            var removal = new CampusSpecialRemoval(initiator, (int)NoticeRemovalReason.Initiator);
+            removals.Add(removal);
         }
 
         if (!secondExempt)
         {
-            removals.Add(new(recipient, 0));
+            var removal = new CampusSpecialRemoval(recipient, (int)NoticeRemovalReason.Recipient);
+            removals.Add(removal);
         }
 
         return removals.ToArray();
@@ -82,7 +95,7 @@ internal sealed partial class CampusSocialState
             initiator == _playerSeat || recipient == _playerSeat ||
             period == CampusPeriod.BeforeClass || weekday is DayOfWeek.Friday or DayOfWeek.Saturday ||
             CampusSocialRules.AdditionalFlag("disable_violence") ||
-            !_actors.TryGetValue(initiator, out var actor) || !_actors.ContainsKey(recipient) || !actor.HasTrait(33))
+            !_actors.TryGetValue(initiator, out var actor) || !_actors.ContainsKey(recipient) || !actor.HasTrait(SpecialAttackPlanningTrait))
         {
             return false;
         }
@@ -106,25 +119,40 @@ internal sealed partial class CampusSocialState
         int first,
         int second)
     {
-        // 4E21B0 is shared by offscreen 43D7F0 and visible 43B7B0/415B50.
-        // Player-teacher dismissal takes its own ending branch; its actor must
-        // not be removed through the NPC roster path.
-        if (action is not (66 or 67) || first == second || observer == first || observer == second ||
-            first != 24 && second != 24 || _playerSeat == 24 ||
-            CampusSocialRules.AdditionalFlag("pc_auto_mode") ||
-            !_actors.TryGetValue(observer, out var witness) || witness.Virtue != 4 ||
-            !_actors.ContainsKey(first) || !_actors.ContainsKey(second) ||
-            !_actors.TryGetValue(24, out var teacher))
+        const int removedTeacherReason = (int)NoticeRemovalReason.TeacherDismissal;
+        const int personalityOffset = 0x41d;
+        if (_playerSeat == ClassSaves.TeacherSeat || !IsEncounterTeacherDismissal(
+            action,
+            observer,
+            first,
+            second))
         {
             return null;
         }
 
+        var teacher = _actors[ClassSaves.TeacherSeat];
+        int personalityIndex = RosterCard.PreviewLength(teacher.Card) + personalityOffset;
         PendingHomeroomNotices = PendingHomeroomNotices with
         {
-            DismissedTeacherPersonality = teacher.Card[RosterCard.PreviewLength(teacher.Card) + 0x41d],
+            DismissedTeacherPersonality = teacher.Card[personalityIndex],
             DismissedTeacherName = teacher.EncounterName,
         };
 
-        return new(24, 2);
+        return new(ClassSaves.TeacherSeat, removedTeacherReason);
+    }
+
+    internal bool IsEncounterTeacherDismissal(
+        int action,
+        int observer,
+        int first,
+        int second)
+    {
+        const int strictWitnessVirtue = 4;
+
+        return action is 66 or 67 && first != second && observer != first && observer != second &&
+            (first == ClassSaves.TeacherSeat || second == ClassSaves.TeacherSeat) &&
+            !CampusSocialRules.AdditionalFlag("pc_auto_mode") &&
+            _actors.TryGetValue(observer, out var witness) && witness.Virtue == strictWitnessVirtue &&
+            _actors.ContainsKey(first) && _actors.ContainsKey(second);
     }
 }

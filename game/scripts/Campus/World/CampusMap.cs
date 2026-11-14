@@ -4,7 +4,35 @@ using Godot;
 
 public partial class CampusMap : Control
 {
-    private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(932)!;
+    private const int ShiftJisCodePage = 932;
+    private const string RoomSpritePrefix = "MAP_";
+    private const int RoomSpriteKeyLength = 6;
+    private const int TextureDefinitionFieldCount = 3;
+    private const int SpriteFieldCount = 6;
+    private const int TextureLabelColumn = 0;
+    private const int TextureFileColumn = 2;
+    private const int SpriteNameColumn = 0;
+    private const int SpriteTextureColumn = 1;
+    private const int SpriteWidthColumn = 2;
+    private const int SpriteHeightColumn = 3;
+    private const int SpriteXColumn = 4;
+    private const int SpriteYColumn = 5;
+    private const int TextureLabelPartCount = 3;
+    private const int FallbackBackX = 1200;
+    private const int FallbackBackY = 664;
+    private const int FallbackBackWidth = 72;
+    private const int FallbackBackHeight = 48;
+    private const float MarkerInitialScale = 0.5f;
+    private const float MarkerPivotFraction = 0.5f;
+    private const float MarkerPulseAmplitude = 0.25f;
+    private const float MarkerPulseFrequency = 5.0f;
+    private static readonly Color UnavailableRoomShade = new(
+        0,
+        0,
+        0,
+        0.55f);
+    private static readonly Color UnavailableRoomName = new(0.5f, 0.5f, 0.5f);
+    private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
 
     private sealed record Sprite(string File, string Label, Rect2 Bounds);
     private sealed record RoomTile(TextureButton Button, ColorRect Shade, Sprite Sprite);
@@ -53,7 +81,7 @@ public partial class CampusMap : Control
                 _marker.Position = tile.Sprite.Bounds.GetCenter() - _marker.PivotOffset;
             }
 
-            _marker.Scale = Vector2.One * 0.5f;
+            _marker.Scale = Vector2.One * MarkerInitialScale;
         }
 
         Show();
@@ -82,7 +110,11 @@ public partial class CampusMap : Control
     {
         // The native map pulses its location star around the center of the room tile.
         _markerTime += (float)delta;
-        _marker!.Scale = Vector2.One * (1.0f + 0.25f * Mathf.Sin(_markerTime * 5.0f));
+        var marker = _marker!;
+        var scale = Vector2.One;
+        float phase = _markerTime * MarkerPulseFrequency;
+        float pulse = 1.0f + MarkerPulseAmplitude * Mathf.Sin(phase);
+        marker.Scale = scale * pulse;
     }
 
     private void Build()
@@ -104,8 +136,8 @@ public partial class CampusMap : Control
             var close = new Button
             {
                 Text = "Back",
-                Position = new Vector2(1200, 664),
-                Size = new Vector2(72, 48)
+                Position = new Vector2(FallbackBackX, FallbackBackY),
+                Size = new Vector2(FallbackBackWidth, FallbackBackHeight)
             };
             AddChild(close);
             close.Pressed += Cancel;
@@ -116,8 +148,13 @@ public partial class CampusMap : Control
         AddArt("Background", background.Bounds).Texture = backgroundTexture;
         foreach (var (name, sprite) in sprites)
         {
-            if (name.Length != 6 || !name.StartsWith("MAP_", StringComparison.Ordinal) ||
-                !int.TryParse(name.AsSpan(4), CultureInfo.InvariantCulture, out int room))
+            if (name.Length != RoomSpriteKeyLength || !name.StartsWith(RoomSpritePrefix, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var roomText = name.AsSpan(RoomSpritePrefix.Length);
+            if (!int.TryParse(roomText, CultureInfo.InvariantCulture, out int room))
             {
                 continue;
             }
@@ -125,17 +162,15 @@ public partial class CampusMap : Control
             var button = AddButton(name, sprite.Bounds);
             var shade = new ColorRect
             {
-                Color = new Color(
-                    0,
-                    0,
-                    0,
-                    0.55f),
+                Color = UnavailableRoomShade,
                 Size = sprite.Bounds.Size,
                 MouseFilter = MouseFilterEnum.Ignore,
                 Visible = false,
             };
             button.AddChild(shade);
-            _rooms.Add(room, new RoomTile(button, shade, sprite));
+            var rooms = _rooms;
+            var tile = new RoomTile(button, shade, sprite);
+            rooms.Add(room, tile);
             button.MouseEntered += RefreshRoomPreview;
             button.MouseExited += RefreshRoomPreview;
             button.FocusEntered += RefreshRoomPreview;
@@ -171,9 +206,10 @@ public partial class CampusMap : Control
         backButton.FocusEntered += RefreshBack;
         backButton.FocusExited += RefreshBack;
 
-        _focusBackground = AddArt("FocusBackground", new Rect2());
-        _roomName = AddArt("RoomName", new Rect2());
-        _focusGlow = AddArt("FocusGlow", new Rect2());
+        var emptyBounds = new Rect2();
+        _focusBackground = AddArt("FocusBackground", emptyBounds);
+        _roomName = AddArt("RoomName", emptyBounds);
+        _focusGlow = AddArt("FocusGlow", emptyBounds);
         _focusGlow.Material = glow;
         if (sprites.TryGetValue("FOCUSBG", out var focus))
         {
@@ -189,7 +225,7 @@ public partial class CampusMap : Control
         {
             _marker = AddArt("CurrentRoom", now.Bounds);
             _marker.Texture = Assets.Instance.Texture(now.File);
-            _marker.PivotOffset = now.Bounds.Size * 0.5f;
+            _marker.PivotOffset = now.Bounds.Size * MarkerPivotFraction;
         }
     }
 
@@ -227,7 +263,7 @@ public partial class CampusMap : Control
         _focusBackground.Position = _roomName.Position = _focusGlow.Position = bounds.Position;
         _focusBackground.Size = _roomName.Size = _focusGlow.Size = bounds.Size;
         _roomName.Texture = Assets.Instance.Texture(tile.Sprite.File);
-        _roomName.Modulate = tile.Shade.Visible ? new Color(0.5f, 0.5f, 0.5f) : Colors.White;
+        _roomName.Modulate = tile.Shade.Visible ? UnavailableRoomName : Colors.White;
     }
 
     private TextureRect AddArt(string name, Rect2 bounds)
@@ -271,7 +307,8 @@ public partial class CampusMap : Control
 
         var textures = new List<(string Label, string File)>();
         bool spriteRows = false;
-        using var reader = new StringReader(ShiftJis.GetString(data));
+        string layout = ShiftJis.GetString(data);
+        using var reader = new StringReader(layout);
         while (reader.ReadLine() is { } line)
         {
             if (line == "SP")
@@ -280,26 +317,27 @@ public partial class CampusMap : Control
             }
 
             var fields = line.Split('\t');
-            if (!spriteRows && fields.Length >= 3)
+            if (!spriteRows && fields.Length >= TextureDefinitionFieldCount)
             {
-                textures.Add((fields[0], fields[2]));
+                textures.Add((fields[TextureLabelColumn], fields[TextureFileColumn]));
             }
-            else if (spriteRows && fields.Length >= 6 &&
-                int.TryParse(fields[1], CultureInfo.InvariantCulture, out int texture) &&
+            else if (spriteRows && fields.Length >= SpriteFieldCount &&
+                int.TryParse(fields[SpriteTextureColumn], CultureInfo.InvariantCulture, out int texture) &&
                 texture >= 0 && texture < textures.Count &&
-                int.TryParse(fields[2], CultureInfo.InvariantCulture, out int width) &&
-                int.TryParse(fields[3], CultureInfo.InvariantCulture, out int height) &&
-                int.TryParse(fields[4], CultureInfo.InvariantCulture, out int x) &&
-                int.TryParse(fields[5], CultureInfo.InvariantCulture, out int y))
+                int.TryParse(fields[SpriteWidthColumn], CultureInfo.InvariantCulture, out int width) &&
+                int.TryParse(fields[SpriteHeightColumn], CultureInfo.InvariantCulture, out int height) &&
+                int.TryParse(fields[SpriteXColumn], CultureInfo.InvariantCulture, out int x) &&
+                int.TryParse(fields[SpriteYColumn], CultureInfo.InvariantCulture, out int y))
             {
                 var (label, file) = textures[texture];
-                var name = fields[0].StartsWith("BG_", StringComparison.Ordinal) ? "BG" : fields[0];
-                var roomLabel = label.Split('_', 3).Last();
-                sprites[name] = new Sprite(file, roomLabel, new Rect2(
+                var name = fields[SpriteNameColumn].StartsWith("BG_", StringComparison.Ordinal) ? "BG" : fields[SpriteNameColumn];
+                var roomLabel = label.Split('_', TextureLabelPartCount).Last();
+                var bounds = new Rect2(
                     x,
                     y,
                     width,
-                    height));
+                    height);
+                sprites[name] = new Sprite(file, roomLabel, bounds);
             }
         }
 

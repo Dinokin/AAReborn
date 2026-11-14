@@ -5,6 +5,10 @@ using Godot;
 internal sealed partial class CharacterLighting : Node
 {
     private const string ShaderPath = "res://game/shaders/character_toon.gdshader";
+    private const uint DirectionalD3DType = 3;
+    private const int FirstShaderFlagMask = 0x20;
+    private const int SecondShaderFlagMask = 0x40;
+    private const float MinimumShadowDirectionSquared = 0.5f;
     private CharacterLightingBinding _binding = null!;
     private readonly List<ShaderMaterial> _materials = [];
     internal Vector3 ShadowDirection
@@ -50,7 +54,8 @@ internal sealed partial class CharacterLighting : Node
         // Shadow receivers duplicate materials after this node becomes ready.
         // Resolve active materials again rather than updating a stale source.
         _materials.Clear();
-        foreach (var mesh in Meshes(GetParent()))
+        global::Godot.Node computedNode5 = GetParent();
+        foreach (var mesh in Meshes(computedNode5))
         {
             for (int i = 0; i < mesh.Mesh.GetSurfaceCount(); i++)
             {
@@ -85,16 +90,16 @@ internal sealed partial class CharacterLighting : Node
     internal static void ApplyTo(ShaderMaterial material, CharacterLightingBinding binding)
     {
         var actor = binding.Actor;
-        var directions = new Vector3[3];
-        var diffuse = new Vector3[3];
-        var specular = new Vector3[3];
-        var flags = new Vector3[3];
+        var directions = new Vector3[CharacterLightingState.MaximumOrdinaryLights];
+        var diffuse = new Vector3[CharacterLightingState.MaximumOrdinaryLights];
+        var specular = new Vector3[CharacterLightingState.MaximumOrdinaryLights];
+        var flags = new Vector3[CharacterLightingState.MaximumOrdinaryLights];
         var ambient = Vector3.Zero;
         int count = 0;
         foreach (int index in actor.OrdinaryLights)
         {
             var light = actor.Profile.Lights[index];
-            if (light.D3DType != 3 || light.Attachment.Length != 0)
+            if (light.D3DType != DirectionalD3DType || light.Attachment.Length != 0)
             {
                 throw new NotSupportedException("The native profile requires an unsupported attached or positional light.");
             }
@@ -104,8 +109,10 @@ internal sealed partial class CharacterLighting : Node
             specular[count] = Rgb(light.Specular);
             ambient += Rgb(light.Ambient);
             // 50AF70/50BAF0 identify camera lights by their three-byte prefix.
-            flags[count] = new((light.Flags & 0x20) != 0 ? 1 : 0,
-                (light.Flags & 0x40) != 0 ? 1 : 0, light.Name.StartsWith("cam", StringComparison.Ordinal) ? 1 : 0);
+            float firstFlag = (light.Flags & FirstShaderFlagMask) != 0 ? 1 : 0;
+            float secondFlag = (light.Flags & SecondShaderFlagMask) != 0 ? 1 : 0;
+            float cameraFlag = light.Name.StartsWith("cam", StringComparison.Ordinal) ? 1 : 0;
+            flags[count] = new(firstFlag, secondFlag, cameraFlag);
             count++;
         }
         material.SetShaderParameter("native_lighting", true);
@@ -117,8 +124,11 @@ internal sealed partial class CharacterLighting : Node
         material.SetShaderParameter("native_light_ambient", ambient);
         material.SetShaderParameter("native_global_ambient", actor.GlobalAmbient);
         material.SetShaderParameter("native_shadow_direction", binding.ShadowSource.ShadowDirection);
-        material.SetShaderParameter("native_shadow_enabled", binding.ShadowSource.ShadowDirection.LengthSquared() > 0.5f &&
-            (GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true));
+        global::Godot.ShaderMaterial receiverMaterial = material;
+        global::Godot.StringName computedParam = "native_shadow_enabled";
+        global::Godot.Variant computedNativeShadowEnabled = binding.ShadowSource.ShadowDirection.LengthSquared() > MinimumShadowDirectionSquared &&
+            (GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true);
+        receiverMaterial.SetShaderParameter(computedParam, computedNativeShadowEnabled);
     }
 
     private static Vector3 Rgb(System.Numerics.Vector4 value)

@@ -2,6 +2,7 @@ using Godot;
 
 internal sealed class CharacterRig(Node3D model, string name)
 {
+    private const int NoBone = -1;
     private readonly Dictionary<string, int> _indices = new(StringComparer.Ordinal);
 
     public Skeleton3D Skeleton
@@ -11,12 +12,12 @@ internal sealed class CharacterRig(Node3D model, string name)
 
     public int Find(string bone)
     {
-        return _indices.GetValueOrDefault(bone, -1);
+        return _indices.GetValueOrDefault(bone, NoBone);
     }
 
     public void AddFrames(XxFrame root, IReadOnlyDictionary<string, Transform3D> world)
     {
-        Register(root, -1);
+        Register(root, NoBone);
 
         void Register(XxFrame frame, int parent)
         {

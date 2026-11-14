@@ -2,8 +2,20 @@ using Godot;
 
 internal sealed partial class CampusConversation
 {
+    private const int ConversationInterventionOpeningRow = 350;
+    private const int ConversationInterventionResponseRow = 351;
+    private const int FightInterventionOpeningRow = 354;
+    private const int FightInterventionResponseRow = 355;
+
+    private enum ManualInterventionPhase
+    {
+        Observer = 0,
+        Selected = 1,
+        Other = 2,
+        Complete = 3,
+    }
     private CampusManualIntervention? _manualIntervention;
-    private int _manualInterventionPhase;
+    private ManualInterventionPhase _manualInterventionPhase;
     private int _manualInterventionSpeaker;
     internal CampusManualIntervention? ManualIntervention
     {
@@ -34,13 +46,18 @@ internal sealed partial class CampusConversation
         }
 
         int second = task.Selected == _details.PlayerSeat ? task.Other : task.Selected;
-        _preview.Display(RosterCard.PreviewMember(_details.Roster[task.Observer]), conversationClip: -1);
-        _interruptionPreview!.Display(RosterCard.PreviewMember(_details.Roster[second]), conversationClip: -1);
-        _preview.PlaceConversationModel(3.5f, 0);
-        _interruptionPreview.PlaceConversationModel(-3.5f, 0);
+        global::CharacterPreview receiverPreview = _preview;
+        var observerMember = _details.Roster[task.Observer];
+        global::CharacterCard computedSelected = RosterCard.PreviewMember(observerMember);
+        receiverPreview.Display(computedSelected, conversationClip: NoInterruptionClip);
+        var secondMember = _details.Roster[second];
+        var interruptionMember = RosterCard.PreviewMember(secondMember);
+        _interruptionPreview!.Display(interruptionMember, conversationClip: NoInterruptionClip);
+        _preview.PlaceConversationModel(InterruptionModelOffset, 0);
+        _interruptionPreview.PlaceConversationModel(-InterruptionModelOffset, 0);
         _preview.SetConversationPartner(_interruptionPreview);
         _interruptionPreview.SetConversationPartner(_preview);
-        _manualInterventionPhase = 0;
+        _manualInterventionPhase = ManualInterventionPhase.Observer;
         BeginManualInterventionPhase();
         //4571B0 computes588840 after the Act records initialize; it does not
         //roll an incoming Yes/No response or apply the final effects here.
@@ -57,14 +74,16 @@ internal sealed partial class CampusConversation
         var task = _manualIntervention!;
         _manualInterventionSpeaker = _manualInterventionPhase switch
         {
-            0 => task.Observer,
-            1 => task.Selected,
+            ManualInterventionPhase.Observer => task.Observer,
+            ManualInterventionPhase.Selected => task.Selected,
+            ManualInterventionPhase.Other or ManualInterventionPhase.Complete => task.Other,
             _ => task.Other
         };
-        int row = task.Action == 64 ? _manualInterventionPhase == 0 ? 350 :
-            351 + (_manualInterventionPhase == 1 ? task.SelectedResponse : task.OtherResponse) :
-            _manualInterventionPhase == 0 ? 354 : 355;
-        BeginLines(Phase.ManualInterventionReply, _dialogue.Interruption(_manualInterventionSpeaker, row));
+        int row = task.Action == (int)CampusAction.ConversationIntervention ? _manualInterventionPhase == ManualInterventionPhase.Observer ? ConversationInterventionOpeningRow :
+            ConversationInterventionResponseRow + (_manualInterventionPhase == ManualInterventionPhase.Selected ? task.SelectedResponse : task.OtherResponse) :
+            _manualInterventionPhase == ManualInterventionPhase.Observer ? FightInterventionOpeningRow : FightInterventionResponseRow;
+        global::CampusConversationLine[] computedLines = _dialogue.Interruption(_manualInterventionSpeaker, row);
+        BeginLines(Phase.ManualInterventionReply, computedLines);
     }
 
     private bool TickManualIntervention(double delta)
@@ -106,7 +125,8 @@ internal sealed partial class CampusConversation
 
         if (_lineIndex + 1 < _lines.Length)
         {
-            DisplayLine(++_lineIndex);
+            int computedIndex = ++_lineIndex;
+            DisplayLine(computedIndex);
 
             return;
         }
@@ -116,15 +136,17 @@ internal sealed partial class CampusConversation
         {
             _manualInterventionPhase++;
         }
-        while (_manualInterventionPhase < 3 &&
-            (_manualInterventionPhase == 1 ? task.Selected : task.Other) == _details.PlayerSeat);
-        if (_manualInterventionPhase < 3)
+        while (_manualInterventionPhase < ManualInterventionPhase.Complete &&
+            (_manualInterventionPhase == ManualInterventionPhase.Selected ? task.Selected : task.Other) == _details.PlayerSeat);
+        if (_manualInterventionPhase < ManualInterventionPhase.Complete)
         {
             BeginManualInterventionPhase();
 
             return;
         }
-        if (_social.CompleteManualIntervention(task, CampusSocialState.Draw))
+        if (_social.CompleteManualIntervention(
+            task,
+            CampusSocialState.Draw))
         {
             Closed?.Invoke();
         }

@@ -1,7 +1,26 @@
 using Actor = CampusSocialState.Actor;
 
+internal readonly record struct CampusConflictEffects(int Relationship, int Mood);
+
 internal sealed class CampusConflictRules
 {
+    private const int ConflictRows = 44;
+    private const int ConflictColumns = 6;
+    private const int AffectionRows = 70;
+    private const int AffectionColumns = 5;
+    private const int DirectionRows = 40;
+    private const int DirectionColumns = 2;
+    private const int FollowRows = 46;
+    private const int CommonAmbienceRow = 13;
+    private const float MinimumRoundedScore = 0.01f;
+    private const int MediumCompatibilityMinimum = 400;
+    private const int MediumCompatibilityMaximum = 699;
+    private const int HighCompatibilityMinimum = 700;
+    private const int HighCompatibilityMaximum = 999;
+    private const int FightStyleCount = 3;
+    private const int CounterStyleOffset = 2;
+    private const int FightStyleAdvantage = 3;
+    private const int FightStyleCardOffset = 0x69c;
     private static readonly int[] MoodRows = [14, 15, 16, 18, 17, 19, 20, 21, 22];
     private readonly float[][] _conflict;
     private readonly float[][] _affection;
@@ -13,25 +32,25 @@ internal sealed class CampusConflictRules
         _conflict = CampusSocialRules.ReadTable(
             read,
             "jg2_01_00_05.lst",
-            44,
-            6,
+            ConflictRows,
+            ConflictColumns,
             skipIndex: true);
         _affection = CampusSocialRules.ReadTable(
             read,
             "jg2_01_00_07.lst",
-            70,
-            5,
+            AffectionRows,
+            AffectionColumns,
             skipIndex: true);
         _directions = CampusSocialRules.ReadTable(
             read,
             "jg2_01_00_08.lst",
-            40,
-            2,
+            DirectionRows,
+            DirectionColumns,
             skipIndex: true);
         _follow = CampusSocialRules.ReadTable(
             read,
             "jg2_01_00_09.lst",
-            46,
+            FollowRows,
             1,
             skipIndex: true);
     }
@@ -40,11 +59,13 @@ internal sealed class CampusConflictRules
     {
         try
         {
-            return new(read);
+            return new(
+                read);
         }
         catch (Exception error) when (error is IOException or InvalidDataException)
         {
-            Godot.GD.PushWarning($"Could not load the original conflict and command tables. {error.Message}");
+            string computedMessage = $"Could not load the original conflict and command tables. {error.Message}";
+            Godot.GD.PushWarning(computedMessage);
 
             return null;
         }
@@ -69,24 +90,26 @@ internal sealed class CampusConflictRules
         int? conversationRoom,
         int cycleDay,
         int roomOccupants,
-        bool hasEncounterWitness)
+        bool hasEncounterWitness,
+        int ambienceRow = CommonAmbienceRow)
     {
         if (!recipient.HasOpinion(initiator.Seat))
         {
             return 0;
         }
 
-        var table = action < 44 ? _conflict : action < 49 ? _affection : action == 49 ? _follow : _directions;
-        int column = action < 44 ? action - 33 : action < 49 ? action - 44 : action == 49 ? 0 : action - 50;
+        var table = action < (int)CampusAction.Caress ? _conflict : action < (int)CampusAction.FollowMe ? _affection : action == (int)CampusAction.FollowMe ? _follow : _directions;
+        int column = action < (int)CampusAction.Caress ? action - (int)CampusAction.Insult : action < (int)CampusAction.FollowMe ? action - (int)CampusAction.Caress : action == (int)CampusAction.FollowMe ? 0 : action - (int)CampusAction.GoAway;
         int baseRow = relation.Levels[0] == 0 ? 0 : relation.Levels[1] == 0 ? 1 :
             relation.Levels[0] == 1 || relation.Levels[1] == 1 ? 2 : relation.Levels[2] != 2 ? 3 :
             relation.Levels[3] != 2 ? 4 : 5;
-        float score = (int)Factor(baseRow) * Factor(13);
+        float score = (int)Factor(baseRow) * Factor(ambienceRow);
         bool forceMood = CampusSocialRules.AdditionalFlag("everyone_in_mood");
         score *= Factor(MoodRows[forceMood ? 6 : recipient.Mood.Mode]);
         if (prior.Refusals > 0)
         {
-            score *= Factor(22 + (int)Math.Min(3, prior.Refusals));
+            int refusalRow = 22 + (int)Math.Min(3, prior.Refusals);
+            score *= Factor(refusalRow);
         }
 
         bool autonomous = !initiator.IsPlayer || CampusSocialRules.AdditionalFlag("pc_auto_mode");
@@ -97,27 +120,32 @@ internal sealed class CampusConflictRules
 
         bool grievance = recipient.Opinion(initiator.Seat, 6);
         bool lovesInitiator = relation.Levels[0] == 0;
-        if (action < 44)
+        if (action < (int)CampusAction.Caress)
         {
             // 0x58A910 uses the recipient's grievance, relationship and trait flags in this order.
             bool exploitable = recipient.HasTrait(35);
             if (grievance && !exploitable)
             {
-                score *= Factor(lovesInitiator ? 28 : 27);
+                int row = lovesInitiator ? 28 : 27;
+                score *= Factor(row);
             }
             else if (!grievance && exploitable)
             {
-                score *= Factor(lovesInitiator ? 32 : 31);
+                int row = lovesInitiator ? 32 : 31;
+                score *= Factor(row);
             }
             else if (!grievance && (!lovesInitiator || recipient.Status.PairEncounterCount(initiator.Seat) == 0))
             {
-                score *= Factor(lovesInitiator ? 30 : 29);
+                int row = lovesInitiator ? 30 : 29;
+                score *= Factor(row);
             }
 
-            score *= Factor(IsNeutral(relation) ? 33 : 34);
+            int neutralRow = IsNeutral(relation) ? 33 : 34;
+            score *= Factor(neutralRow);
             if (!recipient.HasTrait(31))
             {
-                score *= Factor(exploitable ? 36 : 35);
+                int row = exploitable ? 36 : 35;
+                score *= Factor(row);
             }
 
             if (!recipient.HasTrait(26))
@@ -130,7 +158,7 @@ internal sealed class CampusConflictRules
                 score *= Factor(38);
             }
 
-            if (recipient.Seat == ClassSaves.SeatCount - 1)
+            if (recipient.Seat == ClassSaves.TeacherSeat)
             {
                 score *= Factor(39);
             }
@@ -155,7 +183,7 @@ internal sealed class CampusConflictRules
                 score *= Factor(43);
             }
         }
-        else if (action < 49)
+        else if (action < (int)CampusAction.FollowMe)
         {
             // 0x58B860 reads the affection response family in the original table order.
             int virtue = recipient.Virtue;
@@ -185,10 +213,12 @@ internal sealed class CampusConflictRules
 
             if (virtue <= 1)
             {
-                score *= Factor(47 + virtue);
+                int row = 47 + virtue;
+                score *= Factor(row);
                 if (relation.Dominates(3) || virtue == 1 && relation.Dominates(2))
                 {
-                    score *= Factor(31 + virtue);
+                    int dominanceRow = 31 + virtue;
+                    score *= Factor(dominanceRow);
                 }
             }
             if (virtue == 2 && IsNeutral(relation))
@@ -226,7 +256,12 @@ internal sealed class CampusConflictRules
                 }
 
                 if (!recipient.Events(4).Any(
-                    entry => entry.Seats.Contains((byte)initiator.Seat)))
+                    entry =>
+                    {
+                        byte seat = (byte)initiator.Seat;
+
+                        return entry.Seats.Contains(seat);
+                    }))
                 {
                     score *= Factor(39);
                 }
@@ -242,7 +277,12 @@ internal sealed class CampusConflictRules
                 }
 
                 if (!initiator.Events(5).Any(
-                    entry => entry.Seats.Contains((byte)recipient.Seat)))
+                    entry =>
+                    {
+                        byte seat = (byte)recipient.Seat;
+
+                        return entry.Seats.Contains(seat);
+                    }))
                 {
                     score *= Factor(41);
                 }
@@ -255,21 +295,24 @@ internal sealed class CampusConflictRules
 
             if (recipient.Status.EncounterAgreement(1, initiator.Seat) is { } outgoing)
             {
-                score *= Factor(outgoing == 0 ? 43 : 44);
+                int row = outgoing == 0 ? 43 : 44;
+                score *= Factor(row);
             }
 
             if (recipient.Status.EncounterAgreement(0, initiator.Seat) is { } incoming)
             {
-                score *= Factor(incoming == 0 ? 45 : 46);
+                int row = incoming == 0 ? 45 : 46;
+                score *= Factor(row);
             }
 
             if (virtue is >= 2 and <= 4 && recipient.DaysLovers(initiator.Seat) < (virtue == 4 ? 5 : virtue - 1) &&
                 recipient.Status.PairEncounterCount(initiator.Seat) == 0)
             {
-                score *= Factor(47 + virtue);
+                int row = 47 + virtue;
+                score *= Factor(row);
             }
 
-            if (recipient.Seat == ClassSaves.SeatCount - 1 && virtue > 1)
+            if (recipient.Seat == ClassSaves.TeacherSeat && virtue > 1)
             {
                 score *= Factor(52);
             }
@@ -279,18 +322,18 @@ internal sealed class CampusConflictRules
                 score *= Factor(53);
             }
 
-            if (virtue == 4 && conversationRoom is 0 or 1 or 2 or 3 or 22 or 24 or 25 or 27 or 28 or 29 or 30 or 36 or 37 or 39)
+            if (virtue == 4 && conversationRoom is (int)CampusRoom.MainGate or (int)CampusRoom.BackStreet or (int)CampusRoom.GymnasiumFront or (int)CampusRoom.CampusRoute or (int)CampusRoom.Rooftop or (int)CampusRoom.CafeteriaFront or (int)CampusRoom.Courtyard or (int)CampusRoom.ThirdFloorWalkway or (int)CampusRoom.Pool or (int)CampusRoom.AthleticField or (int)CampusRoom.BallSportsFacility or (int)CampusRoom.MartialArtsHallBack or (int)CampusRoom.MartialArtsHallFront or (int)CampusRoom.Station)
             {
                 score *= Factor(54);
             }
 
             int compatibility = recipient.CompatibilityWith(initiator.Seat);
-            if (compatibility is >= 400 and <= 699)
+            if (compatibility is >= MediumCompatibilityMinimum and <= MediumCompatibilityMaximum)
             {
                 score *= Factor(55);
             }
 
-            if (compatibility is >= 700 and <= 999)
+            if (compatibility is >= HighCompatibilityMinimum and <= HighCompatibilityMaximum)
             {
                 score *= Factor(56);
             }
@@ -348,7 +391,8 @@ internal sealed class CampusConflictRules
 
             if (recipient.HasTrait(12) && prior.Refusals > 0)
             {
-                score *= Factor(66 + (int)Math.Min(3, prior.Refusals));
+                int row = 66 + (int)Math.Min(3, prior.Refusals);
+                score *= Factor(row);
             }
         }
         else
@@ -360,22 +404,27 @@ internal sealed class CampusConflictRules
 
             if ((uint)initiator.Sociability <= 4)
             {
-                score *= Factor(28 + initiator.Sociability);
+                int row = 28 + initiator.Sociability;
+                score *= Factor(row);
             }
 
             bool privateDestination = PrivateRoomFor(initiatorDestination, recipient.Gender);
             if (privateDestination && (uint)recipient.Virtue <= 4)
             {
-                score *= Factor(33 + recipient.Virtue);
+                int row = 33 + recipient.Virtue;
+                score *= Factor(row);
             }
 
-            if (action == 49)
+            if (action == (int)CampusAction.FollowMe)
             {
                 // 0x58C650 checks the opposite room restriction separately for mixed-gender pairs.
-                bool oppositePrivate = PrivateRoomFor(initiatorDestination, recipient.Gender ^ 1);
+                int? computedRoom = initiatorDestination;
+                int computedGender = recipient.Gender ^ 1;
+                bool oppositePrivate = PrivateRoomFor(computedRoom, computedGender);
                 if (oppositePrivate && recipient.Gender != initiator.Gender && (uint)recipient.Virtue <= 4)
                 {
-                    score *= Factor(38 + recipient.Virtue);
+                    int row = 38 + recipient.Virtue;
+                    score *= Factor(row);
                 }
 
                 if (oppositePrivate && recipient.HasLover(initiator.Seat) && destinationUnoccupied)
@@ -407,7 +456,7 @@ internal sealed class CampusConflictRules
             }
         }
 
-        return score is >= 0.01f and <= 1 ? 1 : (int)Math.Round(score, MidpointRounding.AwayFromZero);
+        return score is >= MinimumRoundedScore and <= 1 ? 1 : (int)Math.Round(score, MidpointRounding.AwayFromZero);
 
         float Factor(int row)
         {
@@ -416,7 +465,7 @@ internal sealed class CampusConflictRules
     }
 
     // 0x543A10 selects the directed relationship row. 0x53C7A0 selects mood independently.
-    internal static (int Relationship, int Mood) Effects(
+    internal static CampusConflictEffects Effects(
         int action,
         int response,
         bool repeatedRefusal,
@@ -429,62 +478,117 @@ internal sealed class CampusConflictRules
         bool initiatorHasAnyLover,
         bool refusedThisPeriod)
     {
-        if (response == 2)
+        if (response == (int)CampusResponse.Pardon)
         {
-            return (184, 189);
+            return new(184, 189);
         }
 
         if (repeatedRefusal)
         {
-            return (185, 190);
+            return new(185, 190);
         }
 
-        bool accepted = response == 1;
+        bool accepted = response == (int)CampusResponse.Accepted;
         bool neutral = IsNeutral(towardInitiator);
         bool loves = towardInitiator.Levels[0] == 0;
         bool masochist = recipient.HasTrait(31);
 
-        return action switch
+        switch (action)
         {
-            33 => accepted ? (28, 28) : (29, 29),
-            34 => accepted ? (-1, -1) : (30, 30),
-            35 when !accepted => (34, masochist ? 38 : 34),
-            35 when masochist => (acceptedPreviously ? loves ? 36 : 37 : loves ? 34 : 35,
-                acceptedPreviously ? 37 : loves ? 35 : 36),
-            35 => (acceptedPreviously ? 33 : loves ? 31 : 32, acceptedPreviously ? 33 : loves ? 31 : 32),
-            36 => (accepted ? (masochist ? 2 : 0) + (loves ? 39 : 40) : loves ? 44 : 43,
-                (masochist ? 4 : 0) + (accepted ? loves ? 39 : 40 : loves ? 42 : 41)),
-            37 when !accepted => (loves ? 53 : 52, (masochist ? 5 : 0) + (loves ? 51 : 50)),
-            37 when masochist => (acceptedPreviously ? loves ? 50 : 51 : loves ? 48 : 49,
-                5 + (acceptedPreviously ? 49 : loves ? 47 : 48)),
-            37 => (acceptedPreviously ? 47 : loves ? 45 : 46, acceptedPreviously ? 49 : loves ? 47 : 48),
-            38 => (accepted ? (masochist ? 2 : 0) + (loves ? 54 : 55) : loves ? 59 : 58,
-                (masochist ? 4 : 0) + (accepted ? loves ? 57 : 58 : loves ? 60 : 59)),
-            44 => accepted ? (88, 93) : neutral ? (86, 91) : (87, 92),
-            45 => accepted ? loves ? (92, 97) : (91, 96) : neutral ? (89, 94) : (90, 95),
-            46 when !accepted => neutral ? (93, 98) : (94, 99),
-            46 when towardInitiator.Counts[0] < towardInitiator.Counts[1] =>
-                recipient.Mood.Mode == 6 || CampusSocialRules.AdditionalFlag("everyone_in_mood") ? (97, 102) : (95, 100),
-            46 => recipient.Events(4).Any() ? (98, 103) : (96, 101),
-            47 => accepted ? (101, 106) : neutral ? (99, 104) : (100, 105),
-            48 => EncounterEffects(
-                accepted,
-                initiator,
-                recipient,
-                neutral,
-                cycleDay,
-                roomOccupants,
-                initiatorHasAnyLover,
-                refusedThisPeriod),
-            49 => accepted ? (128, 133) : neutral ? (129, 134) : (130, 135),
-            50 => accepted ? (132, 137) : (133, 138),
-            51 => accepted ? (134, 139) : neutral ? (135, 140) : (136, 141),
-            _ => (-1, -1),
-        };
+            case (int)CampusAction.Insult:
+                return accepted ? new(28, 28) : new(29, 29);
+            case (int)CampusAction.Fight:
+                return accepted ? new(-1, -1) : new(30, 30);
+            case (int)CampusAction.AskToIgnore when !accepted:
+                {
+                    int moodRow = masochist ? 38 : 34;
+
+                    return new(34, moodRow);
+                }
+            case (int)CampusAction.AskToIgnore when masochist:
+                {
+                    int relationshipRow = acceptedPreviously ? loves ? 36 : 37 : loves ? 34 : 35;
+                    int moodRow = acceptedPreviously ? 37 : loves ? 35 : 36;
+
+                    return new(relationshipRow, moodRow);
+                }
+            case (int)CampusAction.AskToIgnore:
+                {
+                    int relationshipRow = acceptedPreviously ? 33 : loves ? 31 : 32;
+                    int moodRow = acceptedPreviously ? 33 : loves ? 31 : 32;
+
+                    return new(relationshipRow, moodRow);
+                }
+            case (int)CampusAction.AskToShow:
+                {
+                    int relationshipRow = accepted ? (masochist ? 2 : 0) + (loves ? 39 : 40) : loves ? 44 : 43;
+                    int moodRow = (masochist ? 4 : 0) + (accepted ? loves ? 39 : 40 : loves ? 42 : 41);
+
+                    return new(relationshipRow, moodRow);
+                }
+            case (int)CampusAction.AskToWear when !accepted:
+                {
+                    int relationshipRow = loves ? 53 : 52;
+                    int moodRow = (masochist ? 5 : 0) + (loves ? 51 : 50);
+
+                    return new(relationshipRow, moodRow);
+                }
+            case (int)CampusAction.AskToWear when masochist:
+                {
+                    int relationshipRow = acceptedPreviously ? loves ? 50 : 51 : loves ? 48 : 49;
+                    int moodRow = 5 + (acceptedPreviously ? 49 : loves ? 47 : 48);
+
+                    return new(relationshipRow, moodRow);
+                }
+            case (int)CampusAction.AskToWear:
+                {
+                    int relationshipRow = acceptedPreviously ? 47 : loves ? 45 : 46;
+                    int moodRow = acceptedPreviously ? 49 : loves ? 47 : 48;
+
+                    return new(relationshipRow, moodRow);
+                }
+            case (int)CampusAction.ForceEncounter:
+                {
+                    int relationshipRow = accepted ? (masochist ? 2 : 0) + (loves ? 54 : 55) : loves ? 59 : 58;
+                    int moodRow = (masochist ? 4 : 0) + (accepted ? loves ? 57 : 58 : loves ? 60 : 59);
+
+                    return new(relationshipRow, moodRow);
+                }
+            case (int)CampusAction.Caress:
+                return accepted ? new(88, 93) : neutral ? new(86, 91) : new(87, 92);
+            case (int)CampusAction.Hug:
+                return accepted ? loves ? new(92, 97) : new(91, 96) : neutral ? new(89, 94) : new(90, 95);
+            case (int)CampusAction.Kiss when !accepted:
+                return neutral ? new(93, 98) : new(94, 99);
+            case (int)CampusAction.Kiss when towardInitiator.Counts[0] < towardInitiator.Counts[1]:
+                return recipient.Mood.Mode == 6 || CampusSocialRules.AdditionalFlag("everyone_in_mood") ? new(97, 102) : new(95, 100);
+            case (int)CampusAction.Kiss:
+                return recipient.Events(4).Any() ? new(98, 103) : new(96, 101);
+            case (int)CampusAction.Touch:
+                return accepted ? new(101, 106) : neutral ? new(99, 104) : new(100, 105);
+            case (int)CampusAction.InviteToEncounter:
+                return EncounterEffects(
+                    accepted,
+                    initiator,
+                    recipient,
+                    neutral,
+                    cycleDay,
+                    roomOccupants,
+                    initiatorHasAnyLover,
+                    refusedThisPeriod);
+            case (int)CampusAction.FollowMe:
+                return accepted ? new(128, 133) : neutral ? new(129, 134) : new(130, 135);
+            case (int)CampusAction.GoAway:
+                return accepted ? new(132, 137) : new(133, 138);
+            case (int)CampusAction.MeetLater:
+                return accepted ? new(134, 139) : neutral ? new(135, 140) : new(136, 141);
+            default:
+                return new(-1, -1);
+        }
     }
 
     // 0x543A10 and 0x53C7A0 select parallel rows for the invitation result.
-    private static (int Relationship, int Mood) EncounterEffects(
+    private static CampusConflictEffects EncounterEffects(
         bool accepted,
         Actor initiator,
         Actor recipient,
@@ -502,58 +606,65 @@ internal sealed class CampusConflictRules
         {
             int row = AcceptedRow();
 
-            return (initiator.Status.PairEncounterFlag(recipient.Seat) ? 102 : row,
-                recipient.Status.PairEncounterFlag(seat) ? 107 : row + 5);
+            int acceptedRelationshipRow = initiator.Status.PairEncounterFlag(recipient.Seat) ? 102 : row;
+            int acceptedMoodRow = recipient.Status.PairEncounterFlag(seat) ? 107 : row + 5;
+
+            return new(acceptedRelationshipRow, acceptedMoodRow);
         }
 
-        int specialSeat = ClassSaves.SeatCount - 1;
+        int specialSeat = ClassSaves.TeacherSeat;
         if (initiator.Seat == specialSeat)
         {
-            return (116, 121);
+            return new(116, 121);
         }
 
         if (recipient.Seat == specialSeat)
         {
-            return (115, 120);
+            return new(115, 120);
         }
 
         if (neutral)
         {
-            return (127, 132);
+            return new(127, 132);
         }
 
         if (inexperienced && recipient.Virtue > 2)
         {
-            return (117, 122);
+            return new(117, 122);
         }
 
         if (recipient.Status.PairEncounterCount(seat) == 0)
         {
             if (sameGender && recipient.Orientation < 2)
             {
-                return (118, 123);
+                return new(118, 123);
             }
 
             if (!sameGender && recipient.Orientation > 2)
             {
-                return (119, 124);
+                return new(119, 124);
             }
 
             int moodOffset = recipient.Mood.Mode == 1 ? 0 : 1;
 
-            return (120 + moodOffset, 125 + moodOffset);
+            int firstEncounterRelationshipRow = 120 + moodOffset;
+            int firstEncounterMoodRow = 125 + moodOffset;
+
+            return new(firstEncounterRelationshipRow, firstEncounterMoodRow);
         }
         if (risk == 2)
         {
-            return recipient.Virtue > 2 ? (122, 127) : (123, 128);
+            return recipient.Virtue > 2 ? new(122, 127) : new(123, 128);
         }
 
         if (recipient.Status.PairContactCount(seat) < 2)
         {
-            return (126, roomOccupants >= 3 ? 130 : 131);
+            int contactMoodRow = roomOccupants >= 3 ? 130 : 131;
+
+            return new(126, contactMoodRow);
         }
 
-        return (124, 129);
+        return new(124, 129);
 
         int AcceptedRow()
         {
@@ -613,14 +724,14 @@ internal sealed class CampusConflictRules
         int firstStyle = FightStyle(initiator);
         int secondStyle = FightStyle(recipient);
         int difference = initiator.Grades[1] - recipient.Grades[1];
-        if ((firstStyle + 2) % 3 == secondStyle)
+        if ((firstStyle + CounterStyleOffset) % FightStyleCount == secondStyle)
         {
-            difference += 3;
+            difference += FightStyleAdvantage;
         }
 
-        if ((secondStyle + 2) % 3 == firstStyle)
+        if ((secondStyle + CounterStyleOffset) % FightStyleCount == firstStyle)
         {
-            difference -= 3;
+            difference -= FightStyleAdvantage;
         }
 
         return difference == 0 ? draw() % 2 == 0 : difference > 0;
@@ -628,16 +739,16 @@ internal sealed class CampusConflictRules
 
     internal static int FightStyle(Actor actor)
     {
-        int field = RosterCard.PreviewLength(actor.Card) + 0x69c;
+        int field = RosterCard.PreviewLength(actor.Card) + FightStyleCardOffset;
 
-        return actor.Card[field] is <= 2 ? actor.Card[field] : 0;
+        return actor.Card[field] is < FightStyleCount ? actor.Card[field] : 0;
     }
 
     // The original applies different private-room modifiers by recipient gender (0x445220).
     private static bool PrivateRoomFor(int? room, int gender)
     {
         return gender == 1
-        ? room is 4 or 6 or 20 or 45 or 47
-        : room is 5 or 7 or 21 or 46 or 48;
+        ? room is (int)CampusRoom.MaleLockerRoom or (int)CampusRoom.MaleShower or (int)CampusRoom.MaleRestroom or 45 or 47
+        : room is (int)CampusRoom.FemaleLockerRoom or (int)CampusRoom.FemaleShower or (int)CampusRoom.FemaleRestroom or 46 or 48;
     }
 }

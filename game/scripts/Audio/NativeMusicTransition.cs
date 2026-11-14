@@ -2,10 +2,13 @@
 // The gain is the native slot multiplier; apply it through ChannelVolumeDb.
 internal sealed class NativeMusicTransition
 {
+    private const uint DefaultDurationMilliseconds = 300;
+    private const int NoTrack = -1;
+
     private uint _elapsedMs;
     private uint _durationMs;
 
-    internal NativeMusicTransition(int initialTrack = -1)
+    internal NativeMusicTransition(int initialTrack = NoTrack)
     {
         CurrentTrack = initialTrack;
     }
@@ -18,7 +21,7 @@ internal sealed class NativeMusicTransition
     {
         get;
         private set;
-    } = -1;
+    } = NoTrack;
     internal float Gain
     {
         get;
@@ -35,7 +38,7 @@ internal sealed class NativeMusicTransition
 
     // Resolve the asset before requesting it. Same-current/queued requests do not
     // interrupt an existing fade. A stopped track can restart only while idle.
-    internal bool Request(int track, uint durationMs = 300, bool isPlaying = true)
+    internal bool Request(int track, uint durationMs = DefaultDurationMilliseconds, bool isPlaying = true)
     {
         if ((track == CurrentTrack || track == QueuedTrack) && (isPlaying || IsActive))
         {
@@ -61,14 +64,19 @@ internal sealed class NativeMusicTransition
         }
 
         _elapsedMs = unchecked(_elapsedMs + deltaMs);
-        double progress = _durationMs == 0 ? 0 : Math.Clamp((double)_elapsedMs / _durationMs, 0, 1);
+        double progress = 0;
+        if (_durationMs != 0)
+        {
+            double fraction = (double)_elapsedMs / _durationMs;
+            progress = Math.Clamp(fraction, 0, 1);
+        }
         Gain = (float)(IsFadingIn ? progress : 1 - progress);
         if (!IsFadingIn && Gain == 0)
         {
             _elapsedMs = 0;
             IsFadingIn = true;
             CurrentTrack = QueuedTrack;
-            QueuedTrack = -1;
+            QueuedTrack = NoTrack;
 
             return CurrentTrack;
         }
@@ -82,7 +90,7 @@ internal sealed class NativeMusicTransition
 
     internal void Cancel()
     {
-        QueuedTrack = -1;
+        QueuedTrack = NoTrack;
         _durationMs = 0;
         _elapsedMs = 0;
         IsFadingIn = false;

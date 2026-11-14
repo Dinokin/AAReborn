@@ -7,8 +7,8 @@ public partial class CampusPopulation
         motion.Gesture is { } gesture ? (int)gesture : null;
     }
 
-    internal (bool Walking, bool Running, float Rate) ControllerMotion(int seat)
+    internal CampusControllerMotion ControllerMotion(int seat)
     {
-        return _motions.TryGetValue(seat, out var motion) ? (motion.Walking, motion.Running, motion.Rate) : (false, false, 1);
+        return _motions.TryGetValue(seat, out var motion) ? new(motion.Walking, motion.Running, motion.Rate) : new(false, false, 1);
     }
 }

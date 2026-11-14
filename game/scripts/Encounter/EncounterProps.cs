@@ -8,15 +8,20 @@ internal static class EncounterProps
     private const string Models = "jg2p01_00_00";
     private static readonly string[] Standard = ["11", "09", "14", "15", "10", "10"];
     private static readonly string[] RoomFallback = ["14", "15", "10", "10"];
-    private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(932)!;
+    private const int TableCodePage = 932;
+    private const int IntroStyleColumn = 1;
+    private const int MinimumRoomColumns = 5;
+    private const int PlacementColumnCount = 4;
+    private const int PlacementYawColumn = 3;
+    private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(TableCodePage)!;
 
     internal static string? ForIntro(int room, int slot)
     {
         var row = Rows("H_Intro.lst").FirstOrDefault(
             row =>
-            row.Length > 1 && int.TryParse(row[0], out int id) && id == slot);
+            row.Length > IntroStyleColumn && int.TryParse(row[0], out int id) && id == slot);
 
-        return row is null ? null : ForStyle(room, row[1]);
+        return row is null ? null : ForStyle(room, row[IntroStyleColumn]);
     }
 
     internal static string? ForStyle(int room, string flags)
@@ -33,9 +38,10 @@ internal static class EncounterProps
             return null;
         }
 
-        var key = FormattableString.Invariant($"MP{room:00}");
+        global::System.FormattableString computedFormattable = $"MP{room:00}";
+        var key = FormattableString.Invariant(computedFormattable);
         var roomRow = Rows("MP_ITEM.lst").FirstOrDefault(
-            row => row.Length >= 5 && row[0] == key);
+            row => row.Length >= MinimumRoomColumns && row[0] == key);
         // 0x493BB0 takes the first available set bit. An empty room slot has a prop fallback.
         foreach (int index in indices)
         {
@@ -62,10 +68,7 @@ internal static class EncounterProps
         }
 
         var model = XxModel.Read(data);
-        var root = new CampusRoomGeometry(
-            model,
-            null,
-            lighting is null ? null :
+        Func<XxFrame, XxSurface, XxMaterial, Texture2D?, Material>? materialFactory = lighting is null ? null :
             (
                 frame,
                 surface,
@@ -75,7 +78,11 @@ internal static class EncounterProps
                     surface,
                     native,
                     texture,
-                    lighting)).Build();
+                    lighting);
+        var root = new CampusRoomGeometry(
+            model,
+            null,
+            materialFactory).Build();
         if (lighting is not null)
         {
             var binding = new CharacterLighting
@@ -91,13 +98,19 @@ internal static class EncounterProps
 
     internal static Transform3D? FinishPlacement(int slot)
     {
-        var row = slot > 0 ? Rows("H_BkkWait.lst").ElementAtOrDefault(slot - 1) : null;
-        if (row is null || row.Length < 4)
+        string[]? row = null;
+        if (slot > 0)
+        {
+            var rows = Rows("H_BkkWait.lst");
+            int rowIndex = slot - 1;
+            row = rows.ElementAtOrDefault(rowIndex);
+        }
+        if (row is null || row.Length < PlacementColumnCount)
         {
             return null;
         }
 
-        Span<float> values = stackalloc float[4];
+        Span<float> values = stackalloc float[PlacementColumnCount];
         for (int i = 0; i < values.Length; i++)
         {
             if (!float.TryParse(
@@ -111,7 +124,11 @@ internal static class EncounterProps
             }
         }
 
-        return new(new Basis(Vector3.Up, Mathf.DegToRad(values[3])), new Vector3(values[0], values[1], values[2]));
+        float rotation = Mathf.DegToRad(values[PlacementYawColumn]);
+        var basis = new Basis(Vector3.Up, rotation);
+        var position = new Vector3(values[0], values[1], values[2]);
+
+        return new(basis, position);
     }
 
     private static IEnumerable<string[]> Rows(string file)
@@ -121,7 +138,8 @@ internal static class EncounterProps
             yield break;
         }
 
-        using var rows = new StringReader(ShiftJis.GetString(bytes));
+        string text = ShiftJis.GetString(bytes);
+        using var rows = new StringReader(text);
         while (rows.ReadLine() is { } line)
         {
             yield return line.Split('\t', StringSplitOptions.TrimEntries);

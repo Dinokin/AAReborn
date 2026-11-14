@@ -3,11 +3,147 @@ using Godot;
 
 public partial class SettingsScreen : Control
 {
-    public event Action<bool>? Closed;
-    public event Action<string, Control>? FooterActionRequested;
+    private enum SettingsPage
+    {
+        System = 0,
+        Sound = 1,
+        Shortcuts = 2,
+        AdditionalOne = 3,
+        AdditionalTwo = 4,
+        AdditionalThree = 5,
+        SoundExpansion = 6,
+    }
 
-    private const int SoundExpansionPage = 6;
+    public event Action<bool>? Closed;
+    public event Action<MenuAction, Control>? FooterActionRequested;
+
+    private enum SettingsGroup
+    {
+        None = 0,
+        System = 1,
+        Sound = 2,
+        Additional = 3,
+    }
+
+    private const int NumberStyleRightMargin = 6;
+    private const int NumberStyleBottomMargin = 8;
+    private const int BoyOpacitySliderLength = 176;
+    private const int BoyColorFirstX = 798;
+    private const int BoyColorColumnStep = 111;
+    private const int BoyColorSliderY = 484;
+    private const int BoyColorSliderLength = 88;
+    private const int FirstBoyColorSliderArt = 9;
+    private const int MainSoundRowY = 179;
+    private const int OriginalAVoiceCount = 21;
+    private const int PersonalitySoundTop = 307;
+    private const int SoundColumns = 4;
+    private const int SoundRowStep = 40;
+    private const int SoundColumnStep = 280;
+    private const int ExpansionSoundLeft = 96;
+    private const int ExpansionSoundTop = 288;
+    private const int SoundRowLeft = 148;
+    private const int SoundCheckboxTopOffset = 16;
+    private const int SoundSliderLeftOffset = 55;
+    private const int SoundSliderLength = 128;
+    private const int PregnancyChoiceLeft = 1005;
+    private const int PregnancyChoiceStep = 56;
+    private const int PregnancyChoiceTop = 320;
+    private const int FirstPregnancyChoiceArt = 12;
+    private const int AdditionalToggleTop = 191;
+    private const int AdditionalToggleRowStep = 64;
+    private const int RelationshipLeftCount = 4;
+    private const int RelationshipLeftTop = 319;
+    private const int RelationshipRightTop = 191;
+    private const int RelationshipLeftCheckX = 400;
+    private const int RelationshipRightCheckX = 964;
+    private const int RelationshipLeftNumberX = 526;
+    private const int RelationshipRightNumberX = 1090;
+    private const int SettingsTabLeft = 704;
+    private const int SettingsTabStep = 144;
+    private const int SettingsTabTop = 24;
+    private const int SettingsTabWidth = 136;
+    private const int SettingsTabHeight = 40;
+    private const int SettingsQuitX = 8;
+    private const int SettingsTitleX = 80;
+    private const int SettingsLoadX = 152;
+    private const int SettingsResetX = 1152;
+    private const int SettingsBackX = 1224;
+    private const int SettingsFooterY = 664;
+    private const int SettingsFooterSize = 48;
+    private const int NumberInputMaximumLength = 8;
+    private const int NumberInputCaretWidth = 3;
+    private const float NumberSelectionOpacity = .18f;
+    private static readonly Vector2 BoyOpacitySliderStart = new(896, 431);
+    private static readonly Vector2 ExpansionCheckboxOffset = new(56, 0);
+    private static readonly Vector2 ExpansionSliderOffset = new(107, 19);
+    private static readonly Vector2 BackgroundVoiceSliderStart = new(451, 210);
+    private static readonly Vector2 PcSpeedNumberPosition = new(526, 447);
+    private static readonly Vector2 NpcSpeedNumberPosition = new(526, 511);
+    private static readonly Vector2 GlobalSpeedNumberPosition = new(1090, 191);
+    private static readonly Vector2 PeriodNumberPosition = new(1090, 255);
+    private static readonly Vector2 ProtectionOnPosition = new(1005, 385);
+    private static readonly Vector2 ProtectionOffPosition = new(1061, 385);
+    private static readonly Vector2 SettingsCheckboxSize = new(32, 32);
+    private static readonly Vector2 SettingsNumberSize = new(75, 30);
+    private static readonly Vector2 SettingsChoiceSize = new(54, 32);
+    private static readonly Rect2 SettingsFrameBounds = new(
+        0,
+        0,
+        1280,
+        720);
+    private static readonly Rect2 BoyOpacityPreviewBounds = new(
+        1130,
+        398,
+        40,
+        40);
+    private static readonly Rect2 BoyColorPreviewBounds = new(
+        1130,
+        462,
+        40,
+        40);
+    private static readonly Rect2 BoyPreviewFrameBounds = new(
+        1128,
+        392,
+        48,
+        112);
+    private static readonly Rect2 SoundPageSwitchBounds = new(
+        1040,
+        560,
+        152,
+        40);
+    private static readonly Rect2 AdditionalPageSwitchBounds = new(
+        1048,
+        91,
+        136,
+        32);
+    private static readonly Rect2 SettingsFooterIconBounds = new(
+        0,
+        0,
+        48,
+        48);
+    private static readonly Rect2 SettingsCheckboxMarkBounds = new(
+        0,
+        0,
+        32,
+        32);
+    private static readonly Rect2 SettingsChoiceMarkBounds = new(
+        0,
+        0,
+        54,
+        32);
+    private static readonly Rect2 MissingSettingsMessageBounds = new(
+        0,
+        315,
+        1280,
+        40);
+    private static readonly Rect2 MissingSettingsBackBounds = new(
+        580,
+        365,
+        120,
+        40);
+    private const int AdditionalPageCount = 3;
     private const int NumberFontSize = 20;
+    private const float PercentageScale = 100f;
 
     private static readonly string[] PageArt =
     [
@@ -29,7 +165,17 @@ public partial class SettingsScreen : Control
 
     private static readonly string[] PageNames =
         ["System", "Sound", "Shortcuts", "AdditionalOne", "AdditionalTwo", "AdditionalThree", "SoundExpansion"];
-    private static readonly string[] PageGroups = ["system", "sound", "", "additional", "additional", "additional", "sound"];
+    private static readonly string[] GroupKeys = ["", "system", "sound", "additional"];
+    private static readonly SettingsGroup[] PageGroups =
+    [
+        SettingsGroup.System,
+        SettingsGroup.Sound,
+        SettingsGroup.None,
+        SettingsGroup.Additional,
+        SettingsGroup.Additional,
+        SettingsGroup.Additional,
+        SettingsGroup.Sound,
+    ];
 
     private static readonly (string Key, string Label, int X, int Y)[] SystemToggles =
     [
@@ -87,12 +233,12 @@ public partial class SettingsScreen : Control
     // Center the visible digits within the original inset.
     private readonly StyleBoxEmpty _numberStyle = new()
     {
-        ContentMarginRight = 6f,
-        ContentMarginBottom = 8f
+        ContentMarginRight = NumberStyleRightMargin,
+        ContentMarginBottom = NumberStyleBottomMargin
     };
-    private int _pageIndex;
-    private int _additionalPage = 3;
-    private int _soundPage = 1;
+    private SettingsPage _pageIndex;
+    private SettingsPage _additionalPage = SettingsPage.AdditionalOne;
+    private SettingsPage _soundPage = SettingsPage.Sound;
     private Button _reset = null!;
     private AudioStreamPlayer _cue = null!;
     private AudioStreamPlayer _preview = null!;
@@ -138,11 +284,7 @@ public partial class SettingsScreen : Control
             };
             page.Hide();
             AddChild(page);
-            AddSprite(page, new Rect2(
-                0,
-                0,
-                1280,
-                720), PageArt[index]);
+            AddSprite(page, SettingsFrameBounds, PageArt[index]);
             _pages.Add(page);
         }
 
@@ -151,7 +293,7 @@ public partial class SettingsScreen : Control
         BuildAdditional();
         BuildNavigation();
         _settings.ValueChanged += RefreshBinding;
-        ShowPage(0);
+        ShowPage(SettingsPage.System);
     }
 
     public override void _ExitTree()
@@ -204,56 +346,50 @@ public partial class SettingsScreen : Control
 
     private void BuildSystem()
     {
-        Control page = _pages[0];
+        Control page = _pages[(int)SettingsPage.System];
         AddCheckRows(page, "system", SystemToggles);
         AddSlider(
             page,
             "system",
             "boy_opacity",
             "Transparency when activated",
-            new Vector2(896, 431),
-            176,
+            BoyOpacitySliderStart,
+            BoyOpacitySliderLength,
             "sp_16_00_05.tga");
         string[] colorChannels = ["red", "green", "blue"];
         for (int index = 0; index < colorChannels.Length; index++)
         {
             string channel = colorChannels[index];
+            global::Godot.Control computedPage = page;
+            string computedKey = "boy_" + channel;
+            string computedLabel = "Set color " + channel;
+            float computedX4 = BoyColorFirstX + index * BoyColorColumnStep;
+            global::Godot.Vector2 computedStart = new Vector2(computedX4, BoyColorSliderY);
+            string computedArt = $"sp_16_00_{FirstBoyColorSliderArt + index:D2}.tga";
             AddSlider(
-                page,
+                computedPage,
                 "system",
-                "boy_" + channel,
-                "Set color " + channel,
-                new Vector2(798 + index * 111, 484),
-                88,
-                $"sp_16_00_{9 + index:D2}.tga");
+                computedKey,
+                computedLabel,
+                computedStart,
+                BoyColorSliderLength,
+                computedArt);
         }
 
-        var opacity = AddSprite(page, new Rect2(
-            1130,
-            398,
-            40,
-            40), "sp_16_00_07.bmp");
+        var opacity = AddSprite(page, BoyOpacityPreviewBounds, "sp_16_00_07.bmp");
         opacity.Name = "OpacityPreview";
-        var color = AddSprite(page, new Rect2(
-            1130,
-            462,
-            40,
-            40), "sp_16_00_08.bmp");
+        var color = AddSprite(page, BoyColorPreviewBounds, "sp_16_00_08.bmp");
         color.Name = "ColorPreview";
-        AddSprite(page, new Rect2(
-            1128,
-            392,
-            48,
-            112), "sp_16_00_06.tga");
+        AddSprite(page, BoyPreviewFrameBounds, "sp_16_00_06.tga");
 
         void UpdatePreview()
         {
-            color.Modulate = new Color(
-                _settings.GetValue("system", "boy_red").AsSingle() / 100f,
-                _settings.GetValue("system", "boy_green").AsSingle() / 100f,
-                _settings.GetValue("system", "boy_blue").AsSingle() / 100f);
+            float red = _settings.GetValue("system", "boy_red").AsSingle() / PercentageScale;
+            float green = _settings.GetValue("system", "boy_green").AsSingle() / PercentageScale;
+            float blue = _settings.GetValue("system", "boy_blue").AsSingle() / PercentageScale;
+            color.Modulate = new Color(red, green, blue);
             Color tint = opacity.Modulate;
-            tint.A = _settings.GetValue("system", "boy_opacity").AsSingle() / 100f;
+            tint.A = _settings.GetValue("system", "boy_opacity").AsSingle() / PercentageScale;
             opacity.Modulate = tint;
         }
 
@@ -265,14 +401,17 @@ public partial class SettingsScreen : Control
             "boy_blue"
         })
         {
-            Bind("system", key, UpdatePreview);
+            Bind(
+                "system",
+                key,
+                UpdatePreview);
         }
     }
 
     private void BuildSound()
     {
-        Control page = _pages[1];
-        Control expansion = _pages[SoundExpansionPage];
+        Control page = _pages[(int)SettingsPage.Sound];
+        Control expansion = _pages[(int)SettingsPage.SoundExpansion];
         string[] channelLabels = ["BGM", "Voice", "Sound", "H sound"];
         for (int index = 0; index < GameSettings.SoundChannels.Length; index++)
         {
@@ -282,25 +421,29 @@ public partial class SettingsScreen : Control
                 key,
                 channelLabels[index],
                 index,
-                179);
+                MainSoundRowY);
             AddSoundRow(
                 expansion,
                 key,
                 channelLabels[index],
                 index,
-                179);
+                MainSoundRowY);
         }
 
         for (int index = 0; index < GameSettings.BasePersonalityCount; index++)
         {
             string personality = GameSettings.Personalities[index];
-            string personalityId = index < 21 ? $"a{index:D2}" : $"s{index - 21:D2}";
-            int y = 307 + index / 4 * 40;
+            string personalityId = index < OriginalAVoiceCount ? $"a{index:D2}" : $"s{index - OriginalAVoiceCount:D2}";
+            int y = PersonalitySoundTop + index / SoundColumns * SoundRowStep;
+            global::Godot.Control computedPage2 = page;
+            string computedKey2 = personality.ToLowerInvariant();
+            string computedLabel2 = personality;
+            int computedColumn = index % SoundColumns;
             AddSoundRow(
-                page,
-                personality.ToLowerInvariant(),
-                personality,
-                index % 4,
+                computedPage2,
+                computedKey2,
+                computedLabel2,
+                computedColumn,
                 y,
                 personalityId);
         }
@@ -309,44 +452,50 @@ public partial class SettingsScreen : Control
         {
             string personality = GameSettings.Personalities[GameSettings.BasePersonalityCount + index];
             string id = GameSettings.ExpansionVoiceIds[index];
-            string fileName = FormattableString.Invariant($"sp_16_02_{index + 1:D2}.tga");
-            if (Assets.Instance.Texture($"jg2p05_{id}_01", fileName) is not { } art)
+            global::System.FormattableString computedFormattable = $"sp_16_02_{index + 1:D2}.tga";
+            string fileName = FormattableString.Invariant(computedFormattable);
+            var assets = Assets.Instance;
+            string voicePack = $"jg2p05_{id}_01";
+            if (assets.Texture(voicePack, fileName) is not { } art)
             {
                 continue;
             }
 
             // The native sprite includes the name, checkbox outline, and slider track.
-            var origin = new Vector2(96 + index % 4 * 280, 288 + index / 4 * 40);
-            AddSprite(expansion, new Rect2(origin, art.GetSize()), art);
+            float computedX = ExpansionSoundLeft + index % SoundColumns * SoundColumnStep;
+            float computedY = ExpansionSoundTop + index / SoundColumns * SoundRowStep;
+            var origin = new Vector2(computedX, computedY);
+            global::Godot.Control computedParent = expansion;
+            global::Godot.Vector2 computedPosition5 = origin;
+            global::Godot.Vector2 computedSize2 = art.GetSize();
+            global::Godot.Rect2 computedBounds = new Rect2(computedPosition5, computedSize2);
+            AddSprite(computedParent, computedBounds, art);
+            global::Godot.Control computedPage3 = expansion;
+            string computedKey3 = personality.ToLowerInvariant();
+            string computedLabel3 = personality;
+            global::Godot.Vector2 computedCheckboxPosition = origin + ExpansionCheckboxOffset;
+            global::Godot.Vector2 computedSliderStart = origin + ExpansionSliderOffset;
             AddSoundControls(
-                expansion,
-                personality.ToLowerInvariant(),
-                personality,
-                origin + new Vector2(56, 0),
-                origin + new Vector2(107, 19),
+                computedPage3,
+                computedKey3,
+                computedLabel3,
+                computedCheckboxPosition,
+                computedSliderStart,
                 id);
         }
 
         AddPageButton(
             page,
-            new Rect2(
-                1040,
-                560,
-                152,
-                40),
+            SoundPageSwitchBounds,
             "sp_16_01_01.bmp",
             "sp_16_01_02.bmp",
-            SoundExpansionPage);
+            SettingsPage.SoundExpansion);
         AddPageButton(
             expansion,
-            new Rect2(
-                1040,
-                560,
-                152,
-                40),
+            SoundPageSwitchBounds,
             "sp_16_01_01.bmp",
             "sp_16_01_02.bmp",
-            1);
+            SettingsPage.Sound);
     }
 
     private void AddSoundRow(
@@ -357,13 +506,21 @@ public partial class SettingsScreen : Control
         int y,
         string personalityId = "")
     {
-        int x = 148 + column * 280;
+        int x = SoundRowLeft + column * SoundColumnStep;
+        global::Godot.Control computedPage4 = page;
+        string computedKey4 = key;
+        string computedLabel4 = label;
+        float computedX5 = x;
+        float computedY4 = y - SoundCheckboxTopOffset;
+        global::Godot.Vector2 computedCheckboxPosition2 = new Vector2(computedX5, computedY4);
+        float computedX6 = x + SoundSliderLeftOffset;
+        global::Godot.Vector2 computedSliderStart2 = new Vector2(computedX6, y);
         AddSoundControls(
-            page,
-            key,
-            label,
-            new Vector2(x, y - 16),
-            new Vector2(x + 55, y),
+            computedPage4,
+            computedKey4,
+            computedLabel4,
+            computedCheckboxPosition2,
+            computedSliderStart2,
             personalityId);
     }
 
@@ -375,19 +532,25 @@ public partial class SettingsScreen : Control
         Vector2 sliderStart,
         string personalityId)
     {
+        global::Godot.Control computedPage5 = page;
+        string computedKey5 = key + "_enabled";
+        string computedLabel5 = label + " enabled";
         AddCheckbox(
-            page,
+            computedPage5,
             "sound",
-            key + "_enabled",
-            label + " enabled",
+            computedKey5,
+            computedLabel5,
             checkboxPosition);
+        global::Godot.Control computedPage6 = page;
+        string computedKey6 = key + "_volume";
+        string computedLabel6 = label + " volume";
         var slider = AddSlider(
-            page,
+            computedPage6,
             "sound",
-            key + "_volume",
-            label + " volume",
+            computedKey6,
+            computedLabel6,
             sliderStart,
-            128,
+            SoundSliderLength,
             "sp_16_00_05.tga");
         if (key is "effects" or "intimate_effects" || personalityId.Length > 0)
         {
@@ -409,49 +572,55 @@ public partial class SettingsScreen : Control
 
     private void BuildAdditional()
     {
-        Control first = _pages[3];
+        Control first = _pages[(int)SettingsPage.AdditionalOne];
         AddCheckRows(first, "additional", AdditionalOneToggles);
         AddSlider(
             first,
             "additional",
             "background_voice_volume",
             "NPC background voice volume",
-            new Vector2(451, 210),
-            128,
+            BackgroundVoiceSliderStart,
+            SoundSliderLength,
             "sp_16_00_05.tga");
         AddNumber(
             first,
             "pc_speed",
             "PC movement speed",
-            new Vector2(526, 447),
+            PcSpeedNumberPosition,
             decimalValue: true);
         AddNumber(
             first,
             "npc_speed",
             "NPC movement speed",
-            new Vector2(526, 511),
+            NpcSpeedNumberPosition,
             decimalValue: true);
         AddNumber(
             first,
             "global_speed",
             "Global speed",
-            new Vector2(1090, 191),
+            GlobalSpeedNumberPosition,
             decimalValue: true);
         AddNumber(
             first,
             "period_minutes",
             "Period length in minutes",
-            new Vector2(1090, 255));
+            PeriodNumberPosition);
         string[] pregnancyLabels = ["Normal", "Safe", "Risky"];
         for (int index = 0; index < pregnancyLabels.Length; index++)
         {
+            global::Godot.Control computedPage7 = first;
+            string computedLabel7 = pregnancyLabels[index];
+            global::Godot.Variant computedValue = index;
+            float computedX7 = PregnancyChoiceLeft + index * PregnancyChoiceStep;
+            global::Godot.Vector2 computedPosition = new Vector2(computedX7, PregnancyChoiceTop);
+            string computedArt2 = $"sp_16_00_{FirstPregnancyChoiceArt + index:D2}.bmp";
             AddChoice(
-                first,
+                computedPage7,
                 "pregnancy_chance",
-                pregnancyLabels[index],
-                index,
-                new Vector2(1005 + index * 56, 320),
-                $"sp_16_00_{12 + index:D2}.bmp");
+                computedLabel7,
+                computedValue,
+                computedPosition,
+                computedArt2);
         }
 
         AddChoice(
@@ -459,14 +628,14 @@ public partial class SettingsScreen : Control
             "force_condom",
             "On",
             true,
-            new Vector2(1005, 385),
+            ProtectionOnPosition,
             "sp_16_00_15.bmp");
         AddChoice(
             first,
             "force_condom",
             "Off",
             false,
-            new Vector2(1061, 385),
+            ProtectionOffPosition,
             "sp_16_00_16.bmp");
 
         int[] columnPositions = [400, 766, 1133];
@@ -475,17 +644,23 @@ public partial class SettingsScreen : Control
             for (int row = 0; row < AdditionalTwoColumns[column].Length; row++)
             {
                 string key = AdditionalTwoColumns[column][row];
+                global::Godot.Control computedPage8 = _pages[(int)SettingsPage.AdditionalTwo];
+                string computedKey7 = key;
+                string computedLabel8 = key.Capitalize();
+                float computedX8 = columnPositions[column];
+                float computedY5 = AdditionalToggleTop + row * AdditionalToggleRowStep;
+                global::Godot.Vector2 computedPosition2 = new Vector2(computedX8, computedY5);
                 AddCheckbox(
-                    _pages[4],
+                    computedPage8,
                     "additional",
-                    key,
-                    key.Capitalize(),
-                    new Vector2(columnPositions[column], 191 + row * 64));
+                    computedKey7,
+                    computedLabel8,
+                    computedPosition2);
             }
         }
 
-        Control third = _pages[5];
-        AddCheckRows(third, "additional",
+        Control third = _pages[(int)SettingsPage.AdditionalThree];
+        (string Key, string Label, int X, int Y)[] thirdToggles =
         [
             ("prevent_npc_going_home", "Prevent NPCs from going home", 400, 191),
             ("disable_training_study_and_clubs", "Disable training, studying and club actions", 400, 255),
@@ -493,38 +668,48 @@ public partial class SettingsScreen : Control
             ("max_training_bonus", "Maximum training bonus for PC", 964, 383),
             ("skip_intimate_scene", "Skip H scene", 964, 447),
             ("everyone_in_mood", "Everyone in H mood", 964, 511),
-        ]);
+        ];
+        AddCheckRows(third, "additional", thirdToggles);
         for (int index = 0; index < GameSettings.RelationshipRates.Length; index++)
         {
             string rate = GameSettings.RelationshipRates[index];
             string label = rate.Capitalize();
-            bool leftColumn = index < 4;
-            int rowY = leftColumn ? 319 + index * 64 : 191 + (index - 4) * 64;
+            bool leftColumn = index < RelationshipLeftCount;
+            int rowY = leftColumn ? RelationshipLeftTop + index * AdditionalToggleRowStep : RelationshipRightTop + (index - RelationshipLeftCount) * AdditionalToggleRowStep;
+            global::Godot.Control computedPage9 = third;
+            string computedKey8 = rate + "_enabled";
+            string computedLabel9 = "Override " + label;
+            float computedX9 = leftColumn ? RelationshipLeftCheckX : RelationshipRightCheckX;
+            global::Godot.Vector2 computedPosition3 = new Vector2(computedX9, rowY);
             AddCheckbox(
-                third,
+                computedPage9,
                 "additional",
-                rate + "_enabled",
-                "Override " + label,
-                new Vector2(leftColumn ? 400 : 964, rowY));
+                computedKey8,
+                computedLabel9,
+                computedPosition3);
+            global::Godot.Control computedPage10 = third;
+            string computedKey9 = rate;
+            string computedLabel10 = label + " point ratio";
+            float computedX10 = leftColumn ? RelationshipLeftNumberX : RelationshipRightNumberX;
+            global::Godot.Vector2 computedPosition4 = new Vector2(computedX10, rowY);
             AddNumber(
-                third,
-                rate,
-                label + " point ratio",
-                new Vector2(leftColumn ? 526 : 1090, rowY));
+                computedPage10,
+                computedKey9,
+                computedLabel10,
+                computedPosition4);
         }
 
-        for (int index = 3; index < 6; index++)
+        for (int index = (int)SettingsPage.AdditionalOne; index <= (int)SettingsPage.AdditionalThree; index++)
         {
+            global::Godot.Control computedPage11 = _pages[index];
+            global::Godot.Rect2 computedBounds2 = AdditionalPageSwitchBounds;
+            var computedDestination = (SettingsPage)((int)SettingsPage.AdditionalOne + (index - (int)SettingsPage.Shortcuts) % AdditionalPageCount);
             AddPageButton(
-                _pages[index],
-                new Rect2(
-                    1048,
-                    91,
-                    136,
-                    32),
+                computedPage11,
+                computedBounds2,
                 "sp_16_03_01.tga",
                 "sp_16_03_02.tga",
-                3 + (index - 2) % 3);
+                computedDestination);
         }
     }
 
@@ -533,7 +718,7 @@ public partial class SettingsScreen : Control
         Rect2 bounds,
         string normal,
         string hover,
-        int destination)
+        SettingsPage destination)
     {
         var button = new TextureButton
         {
@@ -555,49 +740,51 @@ public partial class SettingsScreen : Control
         string[] tabLabels = ["System", "Sound", "Shortcuts", "Additional"];
         for (int index = 0; index < tabLabels.Length; index++)
         {
-            int tabIndex = index;
+            var tabIndex = (SettingsPage)index;
             string label = tabLabels[index];
+            global::Godot.Control computedParent2 = this;
+            string computedId = "Tab" + label;
+            string computedLabel11 = label;
+            float computedX11 = SettingsTabLeft + index * SettingsTabStep;
+            global::Godot.Rect2 computedBounds3 = new Rect2(
+                computedX11,
+                SettingsTabTop,
+                SettingsTabWidth,
+                SettingsTabHeight);
             var tab = AddButton(
-                this,
-                "Tab" + label,
-                label,
-                new Rect2(
-                    704 + index * 144,
-                    24,
-                    136,
-                    40));
+                computedParent2,
+                computedId,
+                computedLabel11,
+                computedBounds3);
             AddHighlight(tab, "sp_16_00_03.bmp");
             tab.Pressed += () => SelectTab(tabIndex);
         }
 
-        var quit = AddFooterButton("Quit", 8, "sp_07_01_00.tga");
-        var title = AddFooterButton("Title", 80, "sp_07_01_01.tga");
-        var load = AddFooterButton("Load", 152, "sp_07_01_03.tga");
-        quit.Pressed += () => FooterActionRequested?.Invoke("quit", quit);
-        title.Pressed += () => FooterActionRequested?.Invoke("title", title);
-        load.Pressed += () => FooterActionRequested?.Invoke("load", load);
-        _reset = AddFooterButton("Reset", 1152, "sp_07_01_04.tga");
+        var quit = AddFooterButton("Quit", SettingsQuitX, "sp_07_01_00.tga");
+        var title = AddFooterButton("Title", SettingsTitleX, "sp_07_01_01.tga");
+        var load = AddFooterButton("Load", SettingsLoadX, "sp_07_01_03.tga");
+        quit.Pressed += () => FooterActionRequested?.Invoke(MenuAction.Quit, quit);
+        title.Pressed += () => FooterActionRequested?.Invoke(MenuAction.Title, title);
+        load.Pressed += () => FooterActionRequested?.Invoke(MenuAction.Load, load);
+        _reset = AddFooterButton("Reset", SettingsResetX, "sp_07_01_04.tga");
         _reset.Pressed += ResetTab;
-        var back = AddFooterButton("Back", 1224, "sp_07_01_08.tga");
+        var back = AddFooterButton("Back", SettingsBackX, "sp_07_01_08.tga");
         back.Pressed += () => CloseSettings();
     }
 
     private Button AddFooterButton(string label, int x, string art)
     {
+        var bounds = new Rect2(
+            x,
+            SettingsFooterY,
+            SettingsFooterSize,
+            SettingsFooterSize);
         var button = AddButton(
             this,
             label,
             label,
-            new Rect2(
-                x,
-                664,
-                48,
-                48));
-        AddSprite(button, new Rect2(
-            0,
-            0,
-            48,
-            48), art);
+            bounds);
+        AddSprite(button, SettingsFooterIconBounds, art);
         AddHighlight(button, "sp_07_02_00.bmp");
 
         return button;
@@ -605,7 +792,8 @@ public partial class SettingsScreen : Control
 
     private void AddHighlight(Button button, string art)
     {
-        var highlight = AddSprite(button, new Rect2(Vector2.Zero, button.Size), art);
+        var bounds = new Rect2(Vector2.Zero, button.Size);
+        var highlight = AddSprite(button, bounds, art);
         highlight.Material = _highlightMaterial;
         highlight.Hide();
         button.MouseEntered += highlight.Show;
@@ -618,12 +806,13 @@ public partial class SettingsScreen : Control
     {
         foreach (var (key, label, x, y) in rows)
         {
+            var position = new Vector2(x, y);
             AddCheckbox(
                 page,
                 group,
                 key,
                 label,
-                new Vector2(x, y));
+                position);
         }
     }
 
@@ -634,17 +823,14 @@ public partial class SettingsScreen : Control
         string label,
         Vector2 position)
     {
+        var bounds = new Rect2(position, SettingsCheckboxSize);
         var button = AddButton(
             page,
             key,
             label,
-            new Rect2(position, new Vector2(32, 32)));
+            bounds);
         button.ToggleMode = true;
-        var mark = AddSprite(button, new Rect2(
-            0,
-            0,
-            32,
-            32), "sp_16_00_04.tga");
+        var mark = AddSprite(button, SettingsCheckboxMarkBounds, "sp_16_00_04.tga");
         Bind(
             group,
             key,
@@ -657,7 +843,8 @@ public partial class SettingsScreen : Control
         button.Toggled += enabled =>
         {
             _settings.SetValue(group, key, enabled);
-            PlayCue(enabled ? "dse_00_00.wav" : "dse_00_12.wav");
+            string computedFileName = enabled ? "dse_00_00.wav" : "dse_00_12.wav";
+            PlayCue(computedFileName);
         };
     }
 
@@ -674,7 +861,7 @@ public partial class SettingsScreen : Control
         {
             Name = key,
             AccessibilityName = label,
-            MaxValue = 100,
+            MaxValue = PercentageScale,
             Step = 1,
             Scrollable = false,
         };
@@ -701,11 +888,21 @@ public partial class SettingsScreen : Control
         }
 
         Vector2 grabberSize = grabber.GetSize();
-        Place(page, slider, new Rect2(start - grabberSize / 2f, new Vector2(length, 0) + grabberSize));
+        global::Godot.Control computedParent3 = page;
+        global::Godot.Control computedControl = slider;
+        global::Godot.Vector2 computedPosition6 = start - grabberSize / 2f;
+        global::Godot.Vector2 computedSize3 = new Vector2(length, 0) + grabberSize;
+        global::Godot.Rect2 computedBounds4 = new Rect2(computedPosition6, computedSize3);
+        Place(computedParent3, computedControl, computedBounds4);
         Bind(
             group,
             key,
-            () => slider.SetValueNoSignal(_settings.GetValue(group, key).AsDouble()));
+            () =>
+            {
+                global::Godot.HSlider receiverSlider = slider;
+                double computedValue14 = _settings.GetValue(group, key).AsDouble();
+                receiverSlider.SetValueNoSignal(computedValue14);
+            });
         slider.ValueChanged += value => _settings.SetValue(group, key, value);
 
         return slider;
@@ -723,20 +920,22 @@ public partial class SettingsScreen : Control
             Name = key,
             AccessibilityName = label,
             Alignment = HorizontalAlignment.Center,
-            MaxLength = 8,
+            MaxLength = NumberInputMaximumLength,
         };
         field.AddThemeFontSizeOverride("font_size", NumberFontSize);
-        field.AddThemeConstantOverride("caret_width", 3);
+        field.AddThemeConstantOverride("caret_width", NumberInputCaretWidth);
         field.AddThemeColorOverride("font_color", Colors.White);
         field.AddThemeColorOverride("font_selected_color", Colors.White);
-        field.AddThemeColorOverride("selection_color", new Color(
+        var selectionColor = new Color(
             1,
             1,
             1,
-            0.18f));
+            NumberSelectionOpacity);
+        field.AddThemeColorOverride("selection_color", selectionColor);
         field.AddThemeStyleboxOverride("normal", _numberStyle);
         field.AddThemeStyleboxOverride("focus", _emptyStyle);
-        Place(page, field, new Rect2(position, new Vector2(75, 30)));
+        var bounds = new Rect2(position, SettingsNumberSize);
+        Place(page, field, bounds);
 
         void Refresh()
         {
@@ -746,7 +945,10 @@ public partial class SettingsScreen : Control
                 : value.AsInt32().ToString(CultureInfo.InvariantCulture);
         }
 
-        Bind("additional", key, Refresh);
+        Bind(
+            "additional",
+            key,
+            Refresh);
         field.FocusEntered += field.Clear;
         field.FocusExited += () =>
         {
@@ -781,16 +983,16 @@ public partial class SettingsScreen : Control
         Vector2 position,
         string art)
     {
+        global::Godot.Control computedParent4 = page;
+        string computedId2 = key + label;
+        string computedLabel12 = key.Capitalize() + " " + label;
+        var bounds = new Rect2(position, SettingsChoiceSize);
         var button = AddButton(
-            page,
-            key + label,
-            key.Capitalize() + " " + label,
-            new Rect2(position, new Vector2(54, 32)));
-        var selected = AddSprite(button, new Rect2(
-            0,
-            0,
-            54,
-            32), art);
+            computedParent4,
+            computedId2,
+            computedLabel12,
+            bounds);
+        var selected = AddSprite(button, SettingsChoiceMarkBounds, art);
         Bind(
             "additional",
             key,
@@ -802,17 +1004,23 @@ public partial class SettingsScreen : Control
         };
     }
 
-    private void SelectTab(int index)
+    private void SelectTab(SettingsPage index)
     {
-        Navigate(index switch
+        SettingsPage page = index switch
         {
-            3 => _additionalPage,
-            1 => _soundPage,
+            SettingsPage.AdditionalOne => _additionalPage,
+            SettingsPage.Sound => _soundPage,
+            SettingsPage.System => index,
+            SettingsPage.Shortcuts => index,
+            SettingsPage.AdditionalTwo => index,
+            SettingsPage.AdditionalThree => index,
+            SettingsPage.SoundExpansion => index,
             _ => index
-        });
+        };
+        Navigate(page);
     }
 
-    private void Navigate(int index)
+    private void Navigate(SettingsPage index)
     {
         if (index != _pageIndex)
         {
@@ -821,31 +1029,39 @@ public partial class SettingsScreen : Control
         }
     }
 
-    private void ShowPage(int index)
+    private void ShowPage(SettingsPage index)
     {
-        if (PageGroups[_pageIndex] == "sound" && index != _pageIndex)
+        if (PageGroups[(int)_pageIndex] == SettingsGroup.Sound && index != _pageIndex)
         {
             StopPreview();
         }
 
-        _pages[_pageIndex].Hide();
+        _pages[(int)_pageIndex].Hide();
         _pageIndex = index;
-        if (PageGroups[index] == "additional")
+        switch (PageGroups[(int)index])
         {
-            _additionalPage = index;
-        }
-        else if (PageGroups[index] == "sound")
-        {
-            _soundPage = index;
+            case SettingsGroup.Additional:
+                _additionalPage = index;
+                break;
+            case SettingsGroup.Sound:
+                _soundPage = index;
+                break;
+            case SettingsGroup.System:
+            case SettingsGroup.None:
+                break;
+            default:
+                throw new InvalidOperationException("Unknown settings page group.");
         }
 
-        _pages[index].Show();
-        _reset.Visible = index != 2;
+        _pages[(int)index].Show();
+        _reset.Visible = index != SettingsPage.Shortcuts;
     }
 
     private void ResetTab()
     {
-        _settings.ResetGroup(PageGroups[_pageIndex]);
+        global::GameSettings receiverSettings = _settings;
+        string computedGroup = GroupKeys[(int)PageGroups[(int)_pageIndex]];
+        receiverSettings.ResetGroup(computedGroup);
         PlayCue();
     }
 
@@ -871,7 +1087,7 @@ public partial class SettingsScreen : Control
     private void PlayVolumePreview(string key, string personalityId)
     {
         _previewPending = false;
-        if (PageGroups[_pageIndex] != "sound" || !IsVisibleInTree())
+        if (PageGroups[(int)_pageIndex] != SettingsGroup.Sound || !IsVisibleInTree())
         {
             return;
         }
@@ -903,11 +1119,14 @@ public partial class SettingsScreen : Control
                 candidates.Remove(stream);
             }
 
-            next = candidates[GD.RandRange(0, candidates.Count - 1)];
+            int maximumIndex = candidates.Count - 1;
+            int index = GD.RandRange(0, maximumIndex);
+            next = candidates[index];
         }
         else
         {
-            next = assets.Sound(key == "intimate_effects" ? "hse_01_00.wav" : "dse_00_01.wav");
+            string fileName = key == "intimate_effects" ? "hse_01_00.wav" : "dse_00_01.wav";
+            next = assets.Sound(fileName);
         }
 
         if (next is null)
@@ -930,8 +1149,10 @@ public partial class SettingsScreen : Control
         }
         else if (_previewKey.Length > 0)
         {
-            float gain = _settings.GetValue("sound", _previewKey + "_volume").AsSingle() / 100f;
-            if (!_settings.GetValue("sound", _previewKey + "_enabled").AsBool())
+            string volumeKey = _previewKey + "_volume";
+            float gain = _settings.GetValue("sound", volumeKey).AsSingle() / PercentageScale;
+            string enabledKey = _previewKey + "_enabled";
+            if (!_settings.GetValue("sound", enabledKey).AsBool())
             {
                 gain = 0f;
             }
@@ -955,13 +1176,16 @@ public partial class SettingsScreen : Control
             updates = new List<Action>();
             _bindings.Add(id, updates);
         }
-        updates.Add(update);
+        updates.Add(
+            update);
         update();
     }
 
     private void RefreshBinding(string group, string key)
     {
-        if (_bindings.TryGetValue((group, key), out var updates))
+        var bindings = _bindings;
+        var id = (group, key);
+        if (bindings.TryGetValue(id, out var updates))
         {
             foreach (Action update in updates)
             {
@@ -1033,30 +1257,18 @@ public partial class SettingsScreen : Control
         {
             Color = new Color(0.04f, 0.07f, 0.14f)
         };
-        Place(this, backdrop, new Rect2(
-            0,
-            0,
-            1280,
-            720));
+        Place(this, backdrop, SettingsFrameBounds);
         var message = new Label
         {
             Text = "Settings artwork is missing from the AA2 data folder beside the executable.",
             HorizontalAlignment = HorizontalAlignment.Center,
         };
-        Place(this, message, new Rect2(
-            0,
-            315,
-            1280,
-            40));
+        Place(this, message, MissingSettingsMessageBounds);
         var back = new Button
         {
             Text = "Back"
         };
-        Place(this, back, new Rect2(
-            580,
-            365,
-            120,
-            40));
+        Place(this, back, MissingSettingsBackBounds);
         back.Pressed += () => CloseSettings();
         back.GrabFocus();
     }

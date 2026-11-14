@@ -2,6 +2,24 @@ using Godot;
 
 public partial class CreatorScreen
 {
+    private const int CatalogNameSeparation = 8;
+    private const int CatalogMaximumNameCharacters = 64;
+    private const int CatalogInputHeight = 34;
+    private const int CatalogRandomButtonWidth = 68;
+    private const int FaceCatalogHeight = 240;
+    private const int OutfitCatalogHeight = 306;
+    private const int DefaultCatalogHeight = 204;
+    private const int CatalogGridColumns = 3;
+    private const int CatalogGridSeparation = 6;
+    private const int CatalogTileWidth = 90;
+    private const int CatalogTileHeight = 96;
+    private const int CatalogCaptionFontSize = 10;
+    private const int CatalogSelectionFontSize = 12;
+    private const int CatalogCaptionLeft = -28;
+    private const int CatalogCaptionTop = -18;
+    private const int CatalogCaptionRight = -4;
+    private const int CatalogCaptionBottom = -2;
+
     private void EditName(
         string label,
         string value,
@@ -10,13 +28,13 @@ public partial class CreatorScreen
     {
         Text(_properties, label);
         var row = new HBoxContainer();
-        row.AddThemeConstantOverride("separation", 8);
+        row.AddThemeConstantOverride("separation", CatalogNameSeparation);
         _properties.AddChild(row);
         var edit = new LineEdit
         {
             Text = value,
-            MaxLength = 64,
-            CustomMinimumSize = new(0, 34),
+            MaxLength = CatalogMaximumNameCharacters,
+            CustomMinimumSize = new(0, CatalogInputHeight),
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         row.AddChild(edit);
@@ -29,7 +47,7 @@ public partial class CreatorScreen
         var button = new Button
         {
             Text = "Random",
-            CustomMinimumSize = new(68, 34),
+            CustomMinimumSize = new(CatalogRandomButtonWidth, CatalogInputHeight),
             AccessibilityName = "Random " + label.ToLowerInvariant()
         };
         row.AddChild(button);
@@ -42,7 +60,10 @@ public partial class CreatorScreen
                     d => changed(d, name));
                 edit.Text = name;
             }
-            catch (Exception error) when (error is IOException or InvalidDataException) { ShowError(error.Message); }
+            catch (Exception error) when (error is IOException or InvalidDataException)
+            {
+                ShowError(error.Message);
+            }
         };
     }
 
@@ -50,41 +71,63 @@ public partial class CreatorScreen
     {
         var field = CreatorDocument.Fields.First(
             f => f.Key == key);
-        CatalogChoices(
-            field.Label,
-            key,
-            Enumerable.Range(0, count)
+        string computedLabel = field.Label;
+        string computedField = key;
+        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> computedOptions = Enumerable.Range(0, count)
                 .Select(
-                    id => (id, $"{field.Label} {id + 1}"))
-                .ToList(),
-            (int)Document.Get(key),
+                    id =>
+                    {
+                        int computedId5 = id;
+                        string computedName22 = $"{field.Label} {id + 1}";
+
+                        return new CreatorCatalog.Choice(computedId5, computedName22);
+                    })
+                .ToList();
+        int computedSelected = (int)Document.Get(key);
+        CatalogChoices(
+            computedLabel,
+            computedField,
+            computedOptions,
+            computedSelected,
             id => Change(
-                d => d.Set(key, (uint)id)));
+                d =>
+                {
+                    global::CreatorDocument receiverD2 = d;
+                    string computedKey10 = key;
+                    uint computedValue14 = (uint)id;
+                    receiverD2.Set(computedKey10, computedValue14);
+                }));
     }
 
     private void CatalogChoices(
         string label,
         string field,
-        List<(int Id, string Name)> options,
+        List<CreatorCatalog.Choice> options,
         int selected,
         Action<int> changed)
     {
         Text(_properties, label);
+        int catalogHeight = field switch
+        {
+            "face" => FaceCatalogHeight,
+            "outfit" => OutfitCatalogHeight,
+            _ => DefaultCatalogHeight,
+        };
         var scroll = new ScrollContainer
         {
             Name = field + "Catalog",
-            CustomMinimumSize = new(0, field == "face" ? 240 : field == "outfit" ? 306 : 204),
+            CustomMinimumSize = new(0, catalogHeight),
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
             VerticalScrollMode = ScrollContainer.ScrollMode.Auto
         };
         _properties.AddChild(scroll);
         var grid = new GridContainer
         {
-            Columns = 3,
+            Columns = CatalogGridColumns,
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
-        grid.AddThemeConstantOverride("h_separation", 6);
-        grid.AddThemeConstantOverride("v_separation", 6);
+        grid.AddThemeConstantOverride("h_separation", CatalogGridSeparation);
+        grid.AddThemeConstantOverride("v_separation", CatalogGridSeparation);
         scroll.AddChild(grid);
         var buttons = new List<(Button Button, int Id)>();
         foreach (var (id, name) in options)
@@ -94,19 +137,25 @@ public partial class CreatorScreen
                 Name = field + id,
                 Text = "…",
                 ExpandIcon = true,
-                CustomMinimumSize = new(90, 96),
+                CustomMinimumSize = new(CatalogTileWidth, CatalogTileHeight),
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 AccessibilityName = name
             };
-            button.AddThemeStyleboxOverride("normal", ThumbnailStyle(id == selected));
+            global::Godot.Button receiverButton = button;
+            global::Godot.StringName computedName = "normal";
+            bool computedSelected17 = id == selected;
+            global::Godot.StyleBox computedStylebox = ThumbnailStyle(computedSelected17);
+            receiverButton.AddThemeStyleboxOverride(computedName, computedStylebox);
             grid.AddChild(button);
-            var caption = Text(button, id.ToString("00"), 10);
+            global::Godot.Node computedParent = button;
+            string computedText = id.ToString("00");
+            var caption = Text(computedParent, computedText, CatalogCaptionFontSize);
             caption.MouseFilter = MouseFilterEnum.Ignore;
             caption.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomRight);
-            caption.OffsetLeft = -28;
-            caption.OffsetTop = -18;
-            caption.OffsetRight = -4;
-            caption.OffsetBottom = -2;
+            caption.OffsetLeft = CatalogCaptionLeft;
+            caption.OffsetTop = CatalogCaptionTop;
+            caption.OffsetRight = CatalogCaptionRight;
+            caption.OffsetBottom = CatalogCaptionBottom;
             caption.HorizontalAlignment = HorizontalAlignment.Right;
             buttons.Add((button, id));
             RegisterCatalogThumbnail(
@@ -124,16 +173,22 @@ public partial class CreatorScreen
                 {
                     if (IsInstanceValid(item.Button))
                     {
-                        item.Button.AddThemeStyleboxOverride("normal", ThumbnailStyle(item.Id == id));
+                        global::Godot.Button receiverButton2 = item.Button;
+                        global::Godot.StringName computedName2 = "normal";
+                        bool computedSelected18 = item.Id == id;
+                        global::Godot.StyleBox computedStylebox2 = ThumbnailStyle(computedSelected18);
+                        receiverButton2.AddThemeStyleboxOverride(computedName2, computedStylebox2);
                     }
                 }
             };
         }
+        global::Godot.Node computedParent2 = _properties;
+        string computedText2 = options.FirstOrDefault(
+            x => x.Id == selected).Name ?? $"Unavailable ({selected})";
         var current = Text(
-            _properties,
-            options.FirstOrDefault(
-                x => x.Id == selected).Name ?? $"Unavailable ({selected})",
-            12);
+            computedParent2,
+            computedText2,
+            CatalogSelectionFontSize);
         current.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         current.Modulate = Muted;
         foreach (var item in buttons)
@@ -149,6 +204,6 @@ public partial class CreatorScreen
         }
 
         scroll.GetVScrollBar().ValueChanged += _ => ScheduleCatalogThumbnails();
-        _thumbnailDelay = .15;
+        _thumbnailDelay = ThumbnailLoadDelaySeconds;
     }
 }

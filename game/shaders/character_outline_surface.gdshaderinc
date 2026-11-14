@@ -7,18 +7,28 @@ uniform float edge_rate;
 uniform float alpha_cutoff;
 
 const float OUTLINE_WIDTH_SCALE = 1.6;
+const float CHARACTER_OUTLINE_NATIVE_RATE_SCALE = 2.0;
 
 void vertex() {
 	vec4 p = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
 	vec4 n = MODELVIEW_MATRIX * vec4(NORMAL, 0.0);
+	float depth = abs(p.z);
 #ifdef CHARACTER_NATIVE_TORSO_OUTLINE
 	// Native VS3 EdgeZ_B applies both limits, even when the authored rate is zero.
 	// Undo the model reader's 0.5 rate multiplier for this pass.
-	float width = min(max(abs(p.z) * (edge_rate * 2.0), edge_limits.x), edge_limits.y);
+	float native_rate = edge_rate * CHARACTER_OUTLINE_NATIVE_RATE_SCALE;
+	float requested_width = depth * native_rate;
+	float limited_width = max(requested_width, edge_limits.x);
+	float width = min(limited_width, edge_limits.y);
 #else
-	float width = clamp(abs(p.z) * edge_rate, edge_limits.x, edge_limits.y);
+	float requested_width = depth * edge_rate;
+	float width = clamp(requested_width, edge_limits.x, edge_limits.y);
 #endif
-	POSITION = IN_SHADOW_PASS ? vec4(0.0, 0.0, 0.0, 1.0)
+	POSITION = IN_SHADOW_PASS ? vec4(
+		0.0,
+		0.0,
+		0.0,
+		1.0)
 		: PROJECTION_MATRIX * (p + width * OUTLINE_WIDTH_SCALE * n);
 }
 

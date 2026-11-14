@@ -3,6 +3,8 @@ using Godot;
 public partial class Title
 {
     private const string EncounterMusic = "Bgm09.ogg";
+    private const double EncounterRevealSeconds = 0.8;
+    private const double EncounterInterruptionFadeSeconds = 0.5;
 
     private void OpenEncounter(IReadOnlyList<CampusEncounterRequest> requests)
     {
@@ -20,7 +22,8 @@ public partial class Title
         }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
         {
-            GD.PushWarning($"Could not load the original encounter tables. {error.Message}");
+            string computedMessage = $"Could not load the original encounter tables. {error.Message}";
+            GD.PushWarning(computedMessage);
             campus.ShowEncounterNotice("This encounter scene is unavailable.");
             foreach (var request in requests)
             {
@@ -41,7 +44,12 @@ public partial class Title
             }
             bool playerPair = request.InitiatorSeat == details.PlayerSeat || request.RecipientSeat == details.PlayerSeat;
             // 0x47A170 runs the simulator when skipped or both cards use the male rig.
-            if (!playerPair || skip || (initiator.Gender == 0 && recipient.Gender == 0))
+            if (!playerPair || CampusSocialRules.AdditionalFlag("pc_auto_mode"))
+            {
+                campus.BeginNpcEncounter(request, styles);
+                campus.EncounterFinished(request);
+            }
+            else if (skip || (initiator.Gender == 0 && recipient.Gender == 0))
             {
                 saves.Social.SimulateEncounter(request, details.CycleDay, styles);
                 campus.EncounterFinished(request);
@@ -84,19 +92,25 @@ public partial class Title
             EncounterScreen screen;
             try
             {
+                global::CampusEncounterRequest computedRequest = request;
+                global::RosterMember computedInitiator2 = initiator;
+                global::RosterMember computedRecipient2 = recipient;
+                int computedPlayerSeat2 = playerSeat;
+                global::Godot.Control computedBackdrop2 = campus.EncounterBackdrop(request);
                 screen = EncounterScreen.Build(
-                    request,
-                    initiator,
-                    recipient,
-                    playerSeat,
-                    campus.EncounterBackdrop(request),
+                    computedRequest,
+                    computedInitiator2,
+                    computedRecipient2,
+                    computedPlayerSeat2,
+                    computedBackdrop2,
                     session,
                     styles,
                     campus.EncounterPeriod);
             }
             catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
             {
-                GD.PushWarning($"Could not load the original encounter data. {error.Message}");
+                string computedMessage2 = $"Could not load the original encounter data. {error.Message}";
+                GD.PushWarning(computedMessage2);
                 campus.EndEncounterWorld(request);
                 campus.ShowEncounterNotice("This encounter scene is unavailable.");
                 campus.EncounterFinished(request);
@@ -105,9 +119,11 @@ public partial class Title
             }
 
             campus.Hide();
-            FadeEncounterMusic(request.Action == 38 && request.InitiatorSeat == playerSeat ? "Bgm08.ogg" : EncounterMusic);
+            string encounterMusic = request.Action == (int)CampusAction.ForceEncounter ? "Bgm08.ogg" : EncounterMusic;
+            FadeEncounterMusic(encounterMusic);
             screen.SelectCueRequested += () => PlayClick(_listSound);
             screen.PositionChanged += campus.UpdateEncounterStyle;
+            screen.ThreeCharacterEncounterStarted += campus.BeginThreeCharacterEncounter;
             bool closing = false;
             campus.EncounterInterruptionRequested += PresentInterruption;
 
@@ -124,10 +140,12 @@ public partial class Title
                 FadeTo(
                     () =>
                 {
+                    var activeDetails = ClassSaves.Instance.ActiveDetails()!;
+                    var encounterPeriod = campus.EncounterPeriod;
                     if (!screen.PresentInterruption(
                         interruption,
-                        ClassSaves.Instance.ActiveDetails()!,
-                        campus.EncounterPeriod,
+                        activeDetails,
+                        encounterPeriod,
                         result =>
                         {
                             if (closing)
@@ -149,7 +167,7 @@ public partial class Title
                     }
                 },
                     null,
-                    duration: 0.5);
+                    duration: EncounterInterruptionFadeSeconds);
             }
             screen.EndRequested += () =>
             {
@@ -172,7 +190,7 @@ public partial class Title
                     campus.RefreshMusic();
                 },
                     _cancelSound,
-                    revealDuration: 0.8);
+                    revealDuration: EncounterRevealSeconds);
             };
             AddChild(screen);
             screen.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -185,7 +203,9 @@ public partial class Title
         }
         else
         {
-            FadeTo(LoadEncounter, null);
+            FadeTo(
+                LoadEncounter,
+                null);
         }
     }
 

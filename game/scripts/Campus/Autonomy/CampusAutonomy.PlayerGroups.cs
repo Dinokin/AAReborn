@@ -1,5 +1,7 @@
 internal sealed partial class CampusAutonomy
 {
+    private const int PlayerGroupProposalRowOffset = 14;
+    private const double PlayerGroupTravelDeadlineSeconds = 30;
     internal Func<double>? PlayerGroupCall
     {
         get; set;
@@ -15,10 +17,11 @@ internal sealed partial class CampusAutonomy
         var available = new List<NpcCandidate>();
         foreach (int seat in _actors.Seats)
         {
-            if (_actors.TryGetLocation(seat, out var location) && (location.Room == room || action == 62) &&
+            if (_actors.TryGetLocation(seat, out var location) && (location.Room == room || action == (int)CampusAction.GatherAround) &&
                 CanJoinPlayerGroup(seat))
             {
-                available.Add(new(seat, location.Room));
+                var candidate = new NpcCandidate(seat, location.Room);
+                available.Add(candidate);
             }
         }
 
@@ -34,26 +37,45 @@ internal sealed partial class CampusAutonomy
             _clock,
             subjectSeat,
             (from, to) => _rooms.GetRoute(from, to).Count > 0);
-        if (group is { Action: 117, Participants.Count: > 0 })
+        if (group is { Action: EncounterGroupAction, Participants.Count: > 0 })
         {
             group = group with
             {
-                Encounters = _social.SelectGroupEncounterPairs(
-                    group,
-                    _class,
-                    Draw,
-                    _planner,
-                    RoomOccupants(room))
+                Encounters = SelectPlayerGroupPairs(group, room)
             };
         }
 
         return group;
     }
 
+    private IReadOnlyList<CampusEncounterRequest> SelectPlayerGroupPairs(CampusGroupTask group, int room)
+    {
+        var social = _social;
+        var details = _class;
+        Func<int> draw = Draw;
+        var planner = _planner;
+        int occupants = RoomOccupants(room);
+
+        return social.SelectGroupEncounterPairs(
+            group,
+            details,
+            draw,
+            planner,
+            occupants,
+            CanSeeEncounterForGroup);
+    }
+
     private bool CanJoinPlayerGroup(int seat)
     {
+        var activity = ReadAiActivity(seat);
+        if (activity.CanBeContacted == false || activity.F79 || activity.Flag14 || activity.Flag16 || activity.Flag32 ||
+            activity.Action is NativeObserverAction102 or NativeObserverAction103 || _manualInteractionSeats.Contains(seat))
+        {
+            return false;
+        }
+
         // 5A8F50 permits normal room movement. A scheduled interaction still reserves both its actors.
-        if (_routines.TryGetValue(seat, out var routine) && routine.Plan.Action != -1)
+        if (_routines.TryGetValue(seat, out var routine) && routine.Plan.Action != (int)CampusAction.None)
         {
             return false;
         }
@@ -64,33 +86,43 @@ internal sealed partial class CampusAutonomy
 
     internal void StartPlayerGroup(CampusGroupTask group)
     {
-        foreach (int seat in group.Participants)
+        if (group.Action != EncounterGroupAction)
         {
-            InterruptForPlayer(seat);
+            foreach (int seat in group.Participants)
+            {
+                InterruptForPlayer(seat);
+            }
         }
 
-        StartGathering(new Gathering(
+        var gathering = new Gathering(
             group.Action,
             group.Initiator,
             group.Room,
             group.Participants,
-            group));
+            group);
+        StartGathering(gathering);
     }
 
     private void BeginPlayerGroupProposal(Gathering gathering, CampusGroupTask group)
     {
         // 59DEA0 maps actions 53–60 to the caller's lines 39–46.
         gathering.WaitingForPlayerGroupProposal = true;
+        global::CampusAutonomy.Gathering computedGathering = gathering;
+        int computedSeat = group.Initiator;
+        int computedRow = group.Action - PlayerGroupProposalRowOffset;
         PlayGroupSpeech(
-            gathering,
-            group.Initiator,
-            group.Action - 14,
+            computedGathering,
+            computedSeat,
+            computedRow,
             null);
         // The actor variants call 56CDD0 mode 3 (low animation 51) before routing.
         double motionDuration = PlayerGroupCall?.Invoke() ?? 0;
         if (group.Participants.Count > 0)
         {
-            gathering.GroupSpeechUntil = Math.Max(gathering.GroupSpeechUntil, _clock + motionDuration);
+            var currentGathering = gathering;
+            double previousUntil = gathering.GroupSpeechUntil;
+            double motionUntil = _clock + motionDuration;
+            currentGathering.GroupSpeechUntil = Math.Max(previousUntil, motionUntil);
         }
     }
 
@@ -108,10 +140,11 @@ internal sealed partial class CampusAutonomy
             return true;
         }
 
-        gathering.PlayerGroupTravelDeadline = _clock + 30;
+        gathering.PlayerGroupTravelDeadline = _clock + PlayerGroupTravelDeadlineSeconds;
         foreach (int participant in group.Participants)
         {
-            PrepareGatheringLeg(_routines[participant], gathering);
+            var routine = _routines[participant];
+            PrepareGatheringLeg(routine, gathering);
         }
 
         return true;

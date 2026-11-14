@@ -2,7 +2,30 @@ using Godot;
 
 public partial class EncounterScreen
 {
-    private float _speed = 1;
+    private enum EncounterEndingPhase
+    {
+        Initial = 0,
+        Climax = 1,
+        Completion = 2,
+        Recovery = 3,
+    }
+
+    private const int ClimaxSlotIndex = 1;
+    private const int CompletionSlotIndex = 2;
+    private const int RecoverySlotIndex = 5;
+    private const int EndingModeColumn = 22;
+    private const int OutsideFinishVariantColumn = 29;
+    private const int OutsideFinishHidePropColumn = 30;
+    private const int OutsideFinishSlotsPerVariant = 2;
+    private const float StandardPlaybackSpeed = 1;
+    private const float PlaybackSpeedStep = 0.24f;
+    private const float MinimumPlaybackSpeed = 0.5f;
+    private const float MaximumPlaybackSpeed = 3.5f;
+    private const float CameraRotationScale = 0.01f;
+    private const float CameraDragScale = 0.1f;
+    private const float MinimumCameraDolly = 1.5f;
+    private const float MaximumCameraDolly = 200f;
+    private float _speed = StandardPlaybackSpeed;
     private bool _paused;
     private bool _finishing;
     private int _endingPhase;
@@ -56,21 +79,22 @@ public partial class EncounterScreen
             return;
         }
 
-        if (key.PhysicalKeycode == Key.Space)
+        switch (key.PhysicalKeycode)
         {
-            RotateLighting();
-        }
-        else if (key.PhysicalKeycode == Key.R)
-        {
-            ApplyCamera(_resetCamera);
-        }
-        else if (CanAdjustPlayback && key.PhysicalKeycode is Key.A or Key.S)
-        {
-            ChangeSpeed(key.PhysicalKeycode == Key.S ? 0.24f : -0.24f);
-        }
-        else
-        {
-            return;
+            case Key.Space:
+                RotateLighting();
+                break;
+            case Key.R:
+                ApplyCamera(_resetCamera);
+                break;
+            case Key.A when CanAdjustPlayback:
+                ChangeSpeed(-PlaybackSpeedStep);
+                break;
+            case Key.S when CanAdjustPlayback:
+                ChangeSpeed(PlaybackSpeedStep);
+                break;
+            default:
+                return;
         }
 
         GetViewport().SetInputAsHandled();
@@ -114,10 +138,10 @@ public partial class EncounterScreen
                 _paused = !_paused;
                 break;
             case MouseButton.WheelUp:
-                ChangeSpeed(0.24f);
+                ChangeSpeed(PlaybackSpeedStep);
                 break;
             case MouseButton.WheelDown:
-                ChangeSpeed(-0.24f);
+                ChangeSpeed(-PlaybackSpeedStep);
                 break;
             default:
                 return false;
@@ -130,7 +154,7 @@ public partial class EncounterScreen
     {
         get
         {
-            return !_finishing && _style is { Category: < 5 };
+            return !_finishing && _style is { Category: < (int)EncounterStyleCategory.CaressClimax };
         }
     }
 
@@ -138,30 +162,19 @@ public partial class EncounterScreen
     {
         // The encounter's CCameraEditCard uses 0x5B3500 and 0x5B3A00 for the drag modes.
         var delta = motion.Relative;
-        switch (motion.ButtonMask & (MouseButtonMask.Left | MouseButtonMask.Right))
+        var buttons = motion.ButtonMask & (MouseButtonMask.Left | MouseButtonMask.Right);
+        switch (buttons)
         {
             case MouseButtonMask.Left:
-                var change = new Vector3(-delta.Y, -delta.X, 0) * 0.01f;
-                ApplyCamera(_cameraPose with
-                {
-                    Angles = _cameraPose.Angles + change
-                });
+                RotateCamera(delta);
 
                 return true;
             case MouseButtonMask.Right:
-                ApplyCamera(_cameraPose with
-                {
-                    Dolly = Mathf.Clamp(_cameraPose.Dolly + delta.X * 0.1f, 1.5f, 200f),
-                    Target = _cameraPose.Target + Vector3.Up * (-delta.Y * 0.1f),
-                });
+                MoveCameraTarget(delta);
 
                 return true;
             case MouseButtonMask.Left | MouseButtonMask.Right:
-                var pan = _camera.Transform.Basis * new Vector3(delta.X, 0, delta.Y) * 0.1f;
-                ApplyCamera(_cameraPose with
-                {
-                    Target = _cameraPose.Target + pan
-                });
+                PanCamera(delta);
 
                 return true;
             default:
@@ -169,10 +182,45 @@ public partial class EncounterScreen
         }
     }
 
+    private void RotateCamera(Vector2 delta)
+    {
+        float pitch = -delta.Y;
+        float yaw = -delta.X;
+        var change = new Vector3(pitch, yaw, 0) * CameraRotationScale;
+        var pose = _cameraPose with
+        {
+            Angles = _cameraPose.Angles + change
+        };
+        ApplyCamera(pose);
+    }
+
+    private void MoveCameraTarget(Vector2 delta)
+    {
+        float requestedDolly = _cameraPose.Dolly + delta.X * CameraDragScale;
+        var pose = _cameraPose with
+        {
+            Dolly = Mathf.Clamp(requestedDolly, MinimumCameraDolly, MaximumCameraDolly),
+            Target = _cameraPose.Target + Vector3.Up * (-delta.Y * CameraDragScale),
+        };
+        ApplyCamera(pose);
+    }
+
+    private void PanCamera(Vector2 delta)
+    {
+        var pan = _camera.Transform.Basis * new Vector3(delta.X, 0, delta.Y) * CameraDragScale;
+        var pose = _cameraPose with
+        {
+            Target = _cameraPose.Target + pan
+        };
+        ApplyCamera(pose);
+    }
+
     private void ChangeSpeed(float difference)
     {
-        float newSpeed = Mathf.Clamp(_speed + difference, 0.5f, 3.5f);
-        _speedImpulse += Math.Max(0, newSpeed - _speed);
+        float requestedSpeed = _speed + difference;
+        float newSpeed = Mathf.Clamp(requestedSpeed, MinimumPlaybackSpeed, MaximumPlaybackSpeed);
+        float increase = newSpeed - _speed;
+        _speedImpulse += Math.Max(0, increase);
         _wheelChanged = true;
         _speed = newSpeed;
         _paused = false;
@@ -194,53 +242,80 @@ public partial class EncounterScreen
 
     private void SampleLoop(double delta)
     {
+        const float impulseDecay = 10;
+        const float suddenImpulse = 0.75f;
+        const double cooldownSeconds = 3;
+        const int minimumDurationMs = 500;
+        const int minimumSpeedDurationMs = 1000;
+        const int maximumDurationMsExclusive = 3001;
+        const double millisecondsPerSecond = 1000.0;
+        const float regularTargetExponent = 4;
+        const float suddenVariationScale = 0.2f;
+        const float regularVariationScale = 0.5f;
+        const float suddenAxisScale = 0.3f;
+        const float suddenAxisOffset = 0.7f;
+        const float targetMidpoint = 0.5f;
+        const int binaryChoices = 2;
+        const int axisBiasChoices = 3;
+        const float minimumSuddenRate = 3;
+        const float maximumSuddenRate = 5;
+        const float minimumRegularRate = 0.5f;
+        const float regularBaseRate = 2;
+        const float regularSpeedRate = 3;
+
         // 0x4953E0 detects a quick speed increase, then 0x495AA0 resamples both variation axes.
         if (!_wheelChanged)
         {
-            _speedImpulse = Math.Max(0, _speedImpulse - (float)delta * 10);
+            float remainingImpulse = _speedImpulse - (float)delta * impulseDecay;
+            _speedImpulse = Math.Max(0, remainingImpulse);
         }
 
         _wheelChanged = false;
         _variationCooldown -= delta;
-        bool sudden = _variationCooldown <= 0 && _speedImpulse >= 0.75f;
+        bool sudden = _variationCooldown <= 0 && _speedImpulse >= suddenImpulse;
         if (sudden)
         {
             _speedImpulse = 0;
-            _variationCooldown = 3;
+            _variationCooldown = cooldownSeconds;
         }
-        float normalizedSpeed = (_speed - 0.5f) / 3;
+        float normalizedSpeed = (_speed - MinimumPlaybackSpeed) / (MaximumPlaybackSpeed - MinimumPlaybackSpeed);
         var random = Random.Shared;
         for (int index = 0; index < _variation.Length; index++)
         {
             var axis = _variation[index];
             if (sudden || axis.Remaining <= 0)
             {
-                axis.Remaining = (random.Next(500, 3001) + random.Next(1000, 3001) * (1 - normalizedSpeed)) / 1000.0;
+                int durationMs = random.Next(minimumDurationMs, maximumDurationMsExclusive);
+                int speedDurationMs = random.Next(minimumSpeedDurationMs, maximumDurationMsExclusive);
+                axis.Remaining = (durationMs + speedDurationMs * (1 - normalizedSpeed)) / millisecondsPerSecond;
                 float draw = random.NextSingle();
                 if (index == 0)
                 {
-                    float target = sudden ? draw * 0.2f : Mathf.Pow(draw, 4) * 0.5f;
-                    axis.Target = (sudden ? axis.Value <= 0.5f : random.Next(2) != 0) ? 1 - target : target;
+                    float target = sudden ? draw * suddenVariationScale : Mathf.Pow(draw, regularTargetExponent) * regularVariationScale;
+                    axis.Target = (sudden ? axis.Value <= targetMidpoint : random.Next(binaryChoices) != 0) ? 1 - target : target;
                 }
                 else
                 {
-                    axis.Target = sudden ? draw * 0.3f + 0.7f : 1 - Mathf.Pow(draw, 4);
-                    if (!sudden && axis.Target < 0.5f && random.Next(3) != 0)
+                    axis.Target = sudden ? draw * suddenAxisScale + suddenAxisOffset : 1 - Mathf.Pow(draw, regularTargetExponent);
+                    if (!sudden && axis.Target < targetMidpoint && random.Next(axisBiasChoices) != 0)
                     {
-                        axis.Target += 0.5f;
+                        axis.Target += targetMidpoint;
                     }
                 }
                 float difference = axis.Target - axis.Value;
-                float minimum = sudden ? 3 : 0.5f;
-                float maximum = sudden ? 5 : (2 + normalizedSpeed * 3) * (1 - difference * difference);
-                axis.Rate = Mathf.Lerp(minimum, maximum, random.NextSingle());
+                float minimum = sudden ? minimumSuddenRate : minimumRegularRate;
+                float maximum = sudden ? maximumSuddenRate : (regularBaseRate + normalizedSpeed * regularSpeedRate) * (1 - difference * difference);
+                float rateDraw = random.NextSingle();
+                axis.Rate = Mathf.Lerp(minimum, maximum, rateDraw);
             }
             else
             {
                 axis.Remaining -= delta;
             }
 
-            axis.Value = Mathf.Lerp(axis.Value, axis.Target, Math.Min(1, axis.Rate * (float)delta));
+            float change = axis.Rate * (float)delta;
+            float weight = Math.Min(1, change);
+            axis.Value = Mathf.Lerp(axis.Value, axis.Target, weight);
         }
         _motion.SampleLoop(_elapsed, _variation[1].Value, _variation[0].Value);
     }
@@ -248,12 +323,14 @@ public partial class EncounterScreen
     private void BeginEndingSequence(int[] slots)
     {
         _endingSlots = slots;
-        _endingPhase = 0;
+        _endingPhase = (int)EncounterEndingPhase.Initial;
         _finishing = true;
         _paused = false;
-        _speed = 1;
+        _speed = StandardPlaybackSpeed;
         _endButton.Disabled = true;
-        SetEncounterTerminalChoice(_style?.Fields[22] == "3" && Session.PairMode == 0 ? TryOutsideFinish : null);
+        Func<bool>? finish = _style?.Fields[EndingModeColumn] == "3" && Session.PairMode == (int)EncounterPairMode.Mixed ? TryOutsideFinish : null;
+        SetEncounterTerminalChoice(
+            finish);
     }
 
     private void UpdateEndingSequence()
@@ -266,24 +343,26 @@ public partial class EncounterScreen
         // 0x495D60, 0x496490, 0x4967D0 and 0x496CA0 advance the original phase clips.
         int phase = ++_endingPhase;
         EncounterAudioPhaseChanged(phase);
-        if (phase == 1)
+        if (phase == (int)EncounterEndingPhase.Climax)
         {
-            SetEncounterTerminalChoice(null);
-            if (style.Fields[22] == "2" && Session.PairMode == 0 && TryOutsideFinish())
+            SetEncounterTerminalChoice(
+                null);
+            if (style.Fields[EndingModeColumn] == "2" && Session.PairMode == (int)EncounterPairMode.Mixed && TryOutsideFinish())
             {
                 return;
             }
         }
-        if (phase == 2)
+        if (phase == (int)EncounterEndingPhase.Completion)
         {
             Session.CompleteClimax(style, _motion.InitiatorIsPrimary);
         }
 
-        int index = phase switch
+        int index = (EncounterEndingPhase)phase switch
         {
-            1 => 1,
-            2 => 2,
-            3 => 5,
+            EncounterEndingPhase.Initial => -1,
+            EncounterEndingPhase.Climax => ClimaxSlotIndex,
+            EncounterEndingPhase.Completion => CompletionSlotIndex,
+            EncounterEndingPhase.Recovery => RecoverySlotIndex,
             _ => -1
         };
         if (index >= 0 && index < _endingSlots.Length)
@@ -297,7 +376,8 @@ public partial class EncounterScreen
             }
             catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
             {
-                GD.PushWarning($"Could not load encounter phase {index + 1} for '{style.Stem}'. {error.Message}");
+                string message = $"Could not load encounter phase {index + 1} for '{style.Stem}'. {error.Message}";
+                GD.PushWarning(message);
             }
         }
 
@@ -306,7 +386,7 @@ public partial class EncounterScreen
 
     private bool TryOutsideFinish()
     {
-        if (_style is not { } style || !int.TryParse(style.Fields[29], out int variant) || variant < 1)
+        if (_style is not { } style || !int.TryParse(style.Fields[OutsideFinishVariantColumn], out int variant) || variant < 1)
         {
             return false;
         }
@@ -315,13 +395,15 @@ public partial class EncounterScreen
         try
         {
             int[] slots = EncounterStyle.LoadMotionSlots("【ブッカケ】");
-            if (variant > slots.Length / 2)
+            if (variant > slots.Length / OutsideFinishSlotsPerVariant)
             {
                 return false;
             }
             // 0x497130 and 0x497510 index the ordinary and alternate slots as pairs.
-            int slot = slots[(variant - 1) * 2];
-            var camera = LoadCamera(FormattableString.Invariant($"cam_bkk_{slot:00}.icf"));
+            int slot = slots[(variant - 1) * OutsideFinishSlotsPerVariant];
+            FormattableString cameraName = $"cam_bkk_{slot:00}.icf";
+            string cameraMember = FormattableString.Invariant(cameraName);
+            var camera = LoadCamera(cameraMember);
             var placement = EncounterProps.FinishPlacement(slot);
             _motion.StartOutsideFinish(slot);
             _male?.Hide();
@@ -338,18 +420,19 @@ public partial class EncounterScreen
                     ApplyCamera(pose);
                 }
             }
-            if (style.Fields[30] != "0")
+            if (style.Fields[OutsideFinishHidePropColumn] != "0")
             {
                 SetProp(null);
             }
         }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
         {
-            GD.PushWarning($"Could not load the original ending for '{style.Stem}'. {error.Message}");
+            string message = $"Could not load the original ending for '{style.Stem}'. {error.Message}";
+            GD.PushWarning(message);
 
             return false;
         }
-        Session.CompleteClimax(style, initiatorWasPrimary, climaxMode: 2);
+        Session.CompleteClimax(style, initiatorWasPrimary, climaxMode: (int)EncounterClimaxMode.Outside);
         _elapsed = 0;
         ReleaseEndingControls();
 
@@ -358,7 +441,8 @@ public partial class EncounterScreen
 
     private void ReleaseEndingControls()
     {
-        SetEncounterTerminalChoice(null);
+        SetEncounterTerminalChoice(
+            null);
         _finishing = false;
         _endButton.Disabled = false;
         SetEncounterControlPhase(looping: true);

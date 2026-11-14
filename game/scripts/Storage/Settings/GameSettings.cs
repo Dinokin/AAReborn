@@ -3,6 +3,17 @@ using GodotDictionary = Godot.Collections.Dictionary;
 
 public partial class GameSettings : Node
 {
+    private const double SettingPrecision = 0.1;
+    private const int MaximumVolumePercent = 100;
+    private const float MutedVolumeDb = -100f;
+    private const float MinimumChannelVolumeDb = -40f;
+    private const int DefaultChannelVolumePercent = 80;
+    private const int DefaultRedPercent = 50;
+    private const double MaximumSpeed = 5;
+    private const int DefaultPeriodMinutes = 20;
+    private const int MaximumPeriodMinutes = 60;
+    private const int MaximumPregnancyChance = 2;
+    private const int MaximumRelationshipRate = 10;
     public static readonly string[] Personalities =
     [
         "Lively", "Delicate", "Cheerful", "Quiet", "Playful", "Frisky", "Kind", "Joyful",
@@ -49,9 +60,16 @@ public partial class GameSettings : Node
 
             double bounded = Math.Clamp(number, Minimum, Maximum);
 
-            return Default.VariantType == Variant.Type.Int
-                ? Variant.From((int)Math.Round(bounded, MidpointRounding.AwayFromZero))
-                : Variant.From(Mathf.Snapped(bounded, 0.1));
+            if (Default.VariantType == Variant.Type.Int)
+            {
+                int rounded = (int)Math.Round(bounded, MidpointRounding.AwayFromZero);
+
+                return Variant.From(rounded);
+            }
+
+            double snapped = Mathf.Snapped(bounded, SettingPrecision);
+
+            return Variant.From(snapped);
         }
     }
 
@@ -70,29 +88,29 @@ public partial class GameSettings : Node
             ["click_to_move_focus"] = new(true),
             ["auto_reset_camera"] = new(true),
             ["boy_transparency_enabled"] = new(false),
-            ["boy_opacity"] = new(80, 0, 100),
-            ["boy_red"] = new(50, 0, 100),
-            ["boy_green"] = new(100, 0, 100),
-            ["boy_blue"] = new(100, 0, 100),
+            ["boy_opacity"] = new(DefaultChannelVolumePercent, 0, MaximumVolumePercent),
+            ["boy_red"] = new(DefaultRedPercent, 0, MaximumVolumePercent),
+            ["boy_green"] = new(MaximumVolumePercent, 0, MaximumVolumePercent),
+            ["boy_blue"] = new(MaximumVolumePercent, 0, MaximumVolumePercent),
         },
         ["sound"] = new(),
         ["additional"] = new()
         {
             ["background_voices_enabled"] = new(false),
-            ["background_voice_volume"] = new(80, 0, 100),
+            ["background_voice_volume"] = new(DefaultChannelVolumePercent, 0, MaximumVolumePercent),
             ["custom_bgm_enabled"] = new(false),
             ["cursor_unlocked"] = new(true),
             ["pc_auto_mode"] = new(false),
             ["pc_speed_enabled"] = new(false),
-            ["pc_speed"] = new(1.0, 0.1, 5.0),
+            ["pc_speed"] = new(1.0, SettingPrecision, MaximumSpeed),
             ["npc_speed_enabled"] = new(false),
-            ["npc_speed"] = new(1.0, 0.1, 5.0),
+            ["npc_speed"] = new(1.0, SettingPrecision, MaximumSpeed),
             ["global_speed_enabled"] = new(false),
-            ["global_speed"] = new(1.0, 1.0, 5.0),
+            ["global_speed"] = new(1.0, 1.0, MaximumSpeed),
             ["period_length_enabled"] = new(false),
-            ["period_minutes"] = new(20, 1, 60),
+            ["period_minutes"] = new(DefaultPeriodMinutes, 1, MaximumPeriodMinutes),
             ["pregnancy_chance_enabled"] = new(false),
-            ["pregnancy_chance"] = new(0, 0, 2),
+            ["pregnancy_chance"] = new(0, 0, MaximumPregnancyChance),
             ["force_condom_enabled"] = new(false),
             ["force_condom"] = new(true),
             ["disable_npc_to_pc_action"] = new(false),
@@ -134,18 +152,19 @@ public partial class GameSettings : Node
 
         foreach (string channel in SoundChannels)
         {
-            AddSoundPair(channel, 80);
+            AddSoundPair(channel, DefaultChannelVolumePercent);
         }
 
         foreach (string personality in Personalities)
         {
-            AddSoundPair(personality.ToLowerInvariant(), 100);
+            string computedKey = personality.ToLowerInvariant();
+            AddSoundPair(computedKey, MaximumVolumePercent);
         }
 
         foreach (string rate in RelationshipRates)
         {
             _schema["additional"][rate + "_enabled"] = new(false);
-            _schema["additional"][rate] = new(1, 0, 10);
+            _schema["additional"][rate] = new(1, 0, MaximumRelationshipRate);
         }
 
         LoadSettings();
@@ -162,7 +181,8 @@ public partial class GameSettings : Node
         Error result = Save();
         if (result != Error.Ok)
         {
-            GD.PushWarning($"Could not save game settings: {result}");
+            string computedMessage = $"Could not save game settings: {result}";
+            GD.PushWarning(computedMessage);
         }
 
         Instance = null!;
@@ -191,7 +211,8 @@ public partial class GameSettings : Node
         if (!_values[group][key].Equals(normalized))
         {
             _values[group][key] = normalized;
-            _dirty.Add((group, key));
+            var dirtyKey = (group, key);
+            _dirty.Add(dirtyKey);
             ValueChanged?.Invoke(group, key);
         }
 
@@ -209,7 +230,7 @@ public partial class GameSettings : Node
         {
             // Sound reset sets the sliders to maximum, including the main channels.
             Variant resetValue = group == "sound" && key.EndsWith("_volume", StringComparison.Ordinal)
-                ? Variant.From(100)
+                ? Variant.From(MaximumVolumePercent)
                 : setting.Default;
             SetValue(group, key, resetValue);
         }
@@ -217,13 +238,17 @@ public partial class GameSettings : Node
 
     public float ChannelVolumeDb(string channel, float gain = 1f)
     {
-        float volume = GetValue("sound", channel + "_volume").AsSingle() * gain;
-        if (!GetValue("sound", channel + "_enabled").AsBool() || volume <= 0f)
+        string volumeKey = channel + "_volume";
+        float volume = GetValue("sound", volumeKey).AsSingle() * gain;
+        string enabledKey = channel + "_enabled";
+        if (!GetValue("sound", enabledKey).AsBool() || volume <= 0f)
         {
-            return -100f;
+            return MutedVolumeDb;
         }
 
-        return Mathf.Lerp(-40f, 0f, volume / 100f);
+        float computedWeight = volume / MaximumVolumePercent;
+
+        return Mathf.Lerp(MinimumChannelVolumeDb, 0f, computedWeight);
     }
 
     public Error Save()
@@ -233,7 +258,9 @@ public partial class GameSettings : Node
             return Error.Ok;
         }
 
-        var result = SettingsFile.Write(_dirty, GetValue);
+        var result = SettingsFile.Write(
+            _dirty,
+            GetValue);
         if (result == Error.Ok)
         {
             _dirty.Clear();
@@ -245,7 +272,7 @@ public partial class GameSettings : Node
     private void AddSoundPair(string key, int defaultVolume)
     {
         _schema["sound"][key + "_enabled"] = new(true);
-        _schema["sound"][key + "_volume"] = new(defaultVolume, 0, 100);
+        _schema["sound"][key + "_volume"] = new(defaultVolume, 0, MaximumVolumePercent);
     }
 
     private void LoadSettings()
@@ -256,7 +283,8 @@ public partial class GameSettings : Node
             var values = new GodotDictionary();
             foreach (var (key, setting) in settings)
             {
-                Variant normalized = saved.TryGetValue((group, key), out Variant savedValue)
+                var savedKey = (group, key);
+                Variant normalized = saved.TryGetValue(savedKey, out Variant savedValue)
                     ? setting.Normalize(savedValue)
                     : default;
                 values[key] = normalized.VariantType == Variant.Type.Nil ? setting.Default : normalized;

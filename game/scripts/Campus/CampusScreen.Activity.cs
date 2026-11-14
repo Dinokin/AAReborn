@@ -1,7 +1,45 @@
 using Godot;
 
+internal enum CampusEffortChoice
+{
+    WorkHard = 0,
+    WorkQuick = 1,
+    WorkNormally = 2
+}
+
 public partial class CampusScreen
 {
+    private enum ManualFightPhase
+    {
+        FadeOut = 0,
+        Effect = 1,
+        FadeIn = 2,
+        Complete = 3
+    }
+
+    private enum ActivityResultRow
+    {
+        Chat = 118,
+        Study = 122,
+        MassageGiver = 134,
+        MassageReceiver = 138,
+        Lunch = 142,
+        Special = 162
+    }
+
+    private const double FightFadeDuration = 0.5;
+    private const double FightFadeRate = 2;
+    private const int FightEffectSlot = 6;
+    private const int FightGestureStyleStride = 2;
+    private const float PairedGestureMidpointWeight = 0.5f;
+    private const int FirstEffortArtIndex = 10;
+    private const double EffortChoiceTimeoutSeconds = 10;
+    private const double ActivityResultHoldSeconds = 2;
+    private const int ActivityResultRowsPerAction = 4;
+    private const int ActivityResultEffectBaseSlot = 8;
+    private const int FirstSpecialResultAction = (int)CampusAction.GroupStudyTogether;
+    private const int LastSpecialResultAction = (int)CampusAction.GroupTakeRest;
+
     private static readonly (string Label, Rect2 Bounds)[] EffortChoices =
     [
         ("Work hard", new(
@@ -38,10 +76,10 @@ public partial class CampusScreen
     private void StartFight(CampusSocialOutcome outcome)
     {
         _fight = outcome;
-        _fightStep = 0;
+        _fightStep = (int)ManualFightPhase.FadeOut;
         _playerActivity = true;
         PlayFightStance();
-        _fightRemaining = 0.5;
+        _fightRemaining = FightFadeDuration;
         _fightFade = new ColorRect
         {
             Name = "FightFade",
@@ -59,13 +97,16 @@ public partial class CampusScreen
         }
 
         _fightRemaining -= delta;
-        if (_fightStep is 0 or 2 && _fightFade is { } fade)
+        if (_fightStep is (int)ManualFightPhase.FadeOut or (int)ManualFightPhase.FadeIn && _fightFade is { } fade)
         {
-            fade.Color = new Color(
+            var fadeTarget = fade;
+            double fadeProgress = _fightStep == (int)ManualFightPhase.FadeOut ? 1 - FightFadeRate * _fightRemaining : FightFadeRate * _fightRemaining;
+            float alpha = (float)Math.Clamp(fadeProgress, 0, 1);
+            fadeTarget.Color = new Color(
                 0,
                 0,
                 0,
-                (float)Math.Clamp(_fightStep == 0 ? 1 - 2 * _fightRemaining : 2 * _fightRemaining, 0, 1));
+                alpha);
         }
 
         if (_fightRemaining > 0)
@@ -75,53 +116,65 @@ public partial class CampusScreen
 
         int player = _details.PlayerSeat;
         int partner = fight.InitiatorSeat == player ? fight.RecipientSeat : fight.InitiatorSeat;
-        switch (++_fightStep)
+        switch ((ManualFightPhase)(++_fightStep))
         {
-            case 1:
+            case ManualFightPhase.Effect:
                 // 45CAD0 and 45CB40 use 500 ms fades and wait for effect slot 6.
-                _fightRemaining = PlayActivitySound(6);
+                _fightRemaining = PlayActivitySound(FightEffectSlot);
                 break;
-            case 2:
-                if (ClassSaves.Instance.Social.CompleteFight(fight) is not { } winner)
-                {
-                    break;
-                }
-
-                _fightPartnerWon = winner == partner;
-                if (winner == player)
-                {
-                    _population.SetMotion(
-                        partner,
-                        false,
-                        action: 34,
-                        partner: player,
-                        gesture: CampusGesture.FightFall);
-                }
-                else
-                {
-                    _avatar?.PlayGesture(CampusGesture.FightFall);
-                }
-
-                _fightRemaining = 0.5;
+            case ManualFightPhase.FadeIn:
+                CompleteManualFightStep(fight, player, partner);
                 break;
+            case ManualFightPhase.FadeOut:
+            case ManualFightPhase.Complete:
             default:
-                _fight = null;
-                _fightFade?.QueueFree();
-                _fightFade = null;
-                _avatar?.ClearGesture();
-                _population.SetMotion(partner, false);
-                _playerActivity = false;
-                if (_fightPartnerWon is { } won)
-                {
-                    OpenConversation(partner, fightWon: won);
-                }
-
-                _fightPartnerWon = null;
-                RefreshHud();
+                FinishManualFight(partner);
                 break;
         }
 
         return true;
+    }
+
+    private void CompleteManualFightStep(CampusSocialOutcome fight, int player, int partner)
+    {
+        if (ClassSaves.Instance.Social.CompleteFight(fight) is not { } winner)
+        {
+            return;
+        }
+
+        _fightPartnerWon = winner == partner;
+        if (winner == player)
+        {
+            _population.SetMotion(
+                partner,
+                false,
+                action: (int)CampusAction.Fight,
+                partner: player,
+                gesture: CampusGesture.FightFall);
+        }
+        else
+        {
+            _avatar?.PlayGesture(CampusGesture.FightFall);
+        }
+
+        _fightRemaining = FightFadeDuration;
+    }
+
+    private void FinishManualFight(int partner)
+    {
+        _fight = null;
+        _fightFade?.QueueFree();
+        _fightFade = null;
+        _avatar?.ClearGesture();
+        _population.SetMotion(partner, false);
+        _playerActivity = false;
+        if (_fightPartnerWon is { } won)
+        {
+            OpenConversation(partner, fightWon: won);
+        }
+
+        _fightPartnerWon = null;
+        RefreshHud();
     }
 
     private void PlayFightStance()
@@ -130,20 +183,22 @@ public partial class CampusScreen
         var fight = _fight!;
         int partner = fight.InitiatorSeat == player ? fight.RecipientSeat : fight.InitiatorSeat;
         var social = ClassSaves.Instance.Social;
-        var playerGesture = (CampusGesture)(43 + 2 * social.FightStyle(player));
-        var partnerGesture = (CampusGesture)(43 + 2 * social.FightStyle(partner));
+        var playerGesture = (CampusGesture)((int)CampusGesture.FightStance0 + FightGestureStyleStride * social.FightStyle(player));
+        var partnerGesture = (CampusGesture)((int)CampusGesture.FightStance0 + FightGestureStyleStride * social.FightStyle(partner));
         _avatar?.PlayGesture(playerGesture);
         _population.SetMotion(
             partner,
             false,
-            action: 34,
+            action: (int)CampusAction.Fight,
             partner: player,
             gesture: partnerGesture);
     }
 
     private double PlayActivitySound(int slot)
     {
-        if (Assets.Instance.Sound($"dse_00_{slot:00}.wav") is not { } stream)
+        var assets = Assets.Instance;
+        string file = $"dse_00_{slot:00}.wav";
+        if (assets.Sound(file) is not { } stream)
         {
             return 0;
         }
@@ -155,7 +210,7 @@ public partial class CampusScreen
         };
         player.Finished += player.QueueFree;
         AddChild(player);
-        if (slot == 6 && _fight is not null)
+        if (slot == FightEffectSlot && _fight is not null)
         {
             _manualFightEffect = player;
         }
@@ -180,7 +235,9 @@ public partial class CampusScreen
         var (initiator, recipient) = CampusMotion.Affection(outcome.Action, difference, recipientMember.Gender);
         var playerGesture = playerInitiated ? initiator : recipient;
         var partnerGesture = playerInitiated ? recipient : initiator;
-        _gestureRemaining = Math.Max(_avatar.GestureDuration(playerGesture), _population.GestureDuration(partner, partnerGesture));
+        double playerDuration = _avatar.GestureDuration(playerGesture);
+        double partnerDuration = _population.GestureDuration(partner, partnerGesture);
+        _gestureRemaining = Math.Max(playerDuration, partnerDuration);
         if (_gestureRemaining <= 0)
         {
             return;
@@ -225,10 +282,13 @@ public partial class CampusScreen
         //56DAD0 uses one midpoint;44 takes the initiator's facing, the other
         //paired gestures take the recipient's facing.
         _gesturePose = (partner, _actor.Transform, partnerPose);
-        var origin = _actor.Position.Lerp(partnerPose.Origin, 0.5f);
-        _actor.Transform = new Transform3D(CampusMotion.AffectionFacing(action,
-            playerInitiated ? _actor.Basis : partnerPose.Basis,
-            playerInitiated ? partnerPose.Basis : _actor.Basis), origin);
+        var origin = _actor.Position.Lerp(partnerPose.Origin, PairedGestureMidpointWeight);
+        var actor = _actor;
+        int pairedAction = action;
+        var initiatorFacing = playerInitiated ? _actor.Basis : partnerPose.Basis;
+        var recipientFacing = playerInitiated ? partnerPose.Basis : _actor.Basis;
+        var facing = CampusMotion.AffectionFacing(pairedAction, initiatorFacing, recipientFacing);
+        actor.Transform = new Transform3D(facing, origin);
         _population.Move(partner, _currentRoom, _actor.Transform);
         _avatar?.PlayGesture(playerGesture);
         _population.SetMotion(
@@ -273,17 +333,21 @@ public partial class CampusScreen
         // Native AD0 is initialized to AD4: the readiness wait is already
         // satisfied here. The fade, not a second 2/4-second delay, gates UI.
         _effortElapsed = 0;
-        if (action == 23)
+        if (action == (int)CampusAction.Massage)
         {
             bool playerGives = initiator == _details.PlayerSeat;
             int partner = playerGives ? recipient : initiator;
             if (_population.TryGetLocation(partner, out var location) && location.Room == _currentRoom)
             {
+                int computedAction = action;
+                int computedPartner = partner;
+                global::CampusGesture computedPlayerGesture = playerGives ? CampusGesture.MassageGive : CampusGesture.MassageReceive;
+                global::CampusGesture computedPartnerGesture = playerGives ? CampusGesture.MassageReceive : CampusGesture.MassageGive;
                 AlignPairedGesture(
-                    action,
-                    partner,
-                    playerGives ? CampusGesture.MassageGive : CampusGesture.MassageReceive,
-                    playerGives ? CampusGesture.MassageReceive : CampusGesture.MassageGive,
+                    computedAction,
+                    computedPartner,
+                    computedPlayerGesture,
+                    computedPartnerGesture,
                     location.Pose,
                     playerGives);
             }
@@ -299,10 +363,14 @@ public partial class CampusScreen
         _effortPrompt.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         for (int index = 0; index < EffortChoices.Length; index++)
         {
-            int choice = index;
+            var choice = (CampusEffortChoice)index;
             var (label, bounds) = EffortChoices[index];
-            var normal = Assets.Instance.Texture($"sp_05_{10 + index:00}_04.tga");
-            var glow = Assets.Instance.Texture($"sp_05_{10 + index:00}_05.tga");
+            global::Assets receiverInstance = Assets.Instance;
+            string computedName = $"sp_05_{FirstEffortArtIndex + index:00}_04.tga";
+            var normal = receiverInstance.Texture(computedName);
+            global::Assets receiverInstance2 = Assets.Instance;
+            string computedName2 = $"sp_05_{FirstEffortArtIndex + index:00}_05.tga";
+            var glow = receiverInstance2.Texture(computedName2);
             var button = new TextureButton
             {
                 Name = $"Choice{index}",
@@ -316,7 +384,11 @@ public partial class CampusScreen
                 Size = bounds.Size,
             };
             _effortPrompt.AddChild(button);
-            button.Pressed += () => ChooseEffort(choice);
+            button.Pressed += () =>
+            {
+                int selectedChoice = (int)choice;
+                ChooseEffort(selectedChoice);
+            };
         }
     }
 
@@ -339,9 +411,9 @@ public partial class CampusScreen
         else
         {
             _effortElapsed += delta;
-            if (_effortElapsed >= 10)
+            if (_effortElapsed >= EffortChoiceTimeoutSeconds)
             {
-                ChooseEffort(2);
+                ChooseEffort((int)CampusEffortChoice.WorkNormally);
             }
         }
 
@@ -373,12 +445,12 @@ public partial class CampusScreen
         // Native result table starts at the per-action row in 59E550.
         int baseRow = action switch
         {
-            >= 15 and <= 19 => 118,
-            >= 20 and <= 22 => 122 + (action - 20) * 4,
-            31 => 122,
-            23 => initiator == _details.PlayerSeat ? 134 : 138,
-            25 or 26 => 142 + (action - 25) * 4,
-            >= 53 and <= 57 => 162 + (action - 53) * 4,
+            >= (int)CampusAction.ChatDailyLife and <= (int)CampusAction.ChatLewdTopics => (int)ActivityResultRow.Chat,
+            >= (int)CampusAction.StudyTogether and <= (int)CampusAction.DoClubActivity => (int)ActivityResultRow.Study + (action - (int)CampusAction.StudyTogether) * ActivityResultRowsPerAction,
+            (int)CampusAction.StudyAtHome => (int)ActivityResultRow.Study,
+            (int)CampusAction.Massage => initiator == _details.PlayerSeat ? (int)ActivityResultRow.MassageGiver : (int)ActivityResultRow.MassageReceiver,
+            (int)CampusAction.HaveLunch or (int)CampusAction.TakeRest => (int)ActivityResultRow.Lunch + (action - (int)CampusAction.HaveLunch) * ActivityResultRowsPerAction,
+            >= FirstSpecialResultAction and <= LastSpecialResultAction => (int)ActivityResultRow.Special + (action - FirstSpecialResultAction) * ActivityResultRowsPerAction,
             _ => -1,
         };
         if (baseRow < 0)
@@ -393,11 +465,13 @@ public partial class CampusScreen
             Visible = false
         };
         _activityResult = panel;
-        _activityResultRemaining = 2;
+        _activityResultRemaining = ActivityResultHoldSeconds;
         _activityPresentation!.AddChild(panel);
         panel.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        AddActivityResultText(panel, baseRow + outcome);
-        _activityResultCue = outcome + 8;
+        global::Godot.Control computedPanel = panel;
+        int computedRow = baseRow + outcome;
+        AddActivityResultText(computedPanel, computedRow);
+        _activityResultCue = outcome + ActivityResultEffectBaseSlot;
 
         return true;
     }

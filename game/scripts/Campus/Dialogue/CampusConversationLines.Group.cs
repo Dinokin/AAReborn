@@ -1,5 +1,8 @@
 internal sealed partial class CampusConversationLines
 {
+    private const int MinimumGroupLineFields = 2;
+    private const int NoGroupLineClip = -1;
+
     internal static CampusConversationLine? GroupLine(
         ClassData details,
         int personality,
@@ -11,9 +14,12 @@ internal sealed partial class CampusConversationLines
             return null;
         }
         // 59DEA0 selects the group speaker's one-line table. 59D960 substitutes the introduced classmate.
-        var rows = Rows(FormattableString.Invariant($"jg2_03_00_{personality:D3}.lst"),
-            personality >= GameSettings.BasePersonalityCount ? "jg2p00_00_" : null);
-        if ((uint)index >= rows.Length || rows[index].Length < 2 || rows[index][1] is "" or "-1")
+        global::System.FormattableString computedFormattable13 = $"jg2_03_00_{personality:D3}.lst";
+        string computedFile = FormattableString.Invariant(computedFormattable13);
+        string? computedExtraPacks = personality >= GameSettings.BasePersonalityCount ? "jg2p00_00_" : null;
+        var rows = Rows(computedFile,
+            computedExtraPacks);
+        if ((uint)index >= rows.Length || rows[index].Length < MinimumGroupLineFields || rows[index][1] is "" or "-1")
         {
             return null;
         }
@@ -25,6 +31,6 @@ internal sealed partial class CampusConversationLines
             caption = caption.Replace("@", member.Family, StringComparison.Ordinal);
         }
 
-        return new CampusConversationLine(caption, fields[0], -1);
+        return new CampusConversationLine(caption, fields[0], NoGroupLineClip);
     }
 }

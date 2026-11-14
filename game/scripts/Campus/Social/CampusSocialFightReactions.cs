@@ -1,42 +1,50 @@
 internal sealed partial class CampusSocialState
 {
+    private const int FightReactionRows = 136;
+    private const int FightReactionColumns = 7;
+    private const int FightReactionTraits = 39;
+    private const int FightReactionMoodModes = 9;
+    private const int FightReactionVirtueCount = 5;
+
     internal int[] FightReactionWeights(
         int observer,
         int first,
         int second,
         bool eligibleRoomTarget)
     {
-        if (!_intrusionReactionTables.TryGetValue(4, out var table))
+        var firstKey = (observer, first);
+        var secondKey = (observer, second);
+        if (!_intrusionReactionTables.TryGetValue((int)NpcReactionCategory.Fight, out var table))
         {
-            _intrusionReactionTables[4] = table = ReadActivityTable("jg2_01_06_04.lst", 136, 7);
+            _intrusionReactionTables[(int)NpcReactionCategory.Fight] = table = ReadActivityTable("jg2_01_06_04.lst", FightReactionRows, FightReactionColumns);
         }
 
         if (table is null || observer == first || observer == second || first == second ||
             !_actors.TryGetValue(observer, out var actor) || !_actors.ContainsKey(first) || !_actors.ContainsKey(second) ||
-            !_relationships.TryGetValue((observer, first), out var a) ||
-            !_relationships.TryGetValue((observer, second), out var b))
+            !_relationships.TryGetValue(firstKey, out var a) ||
+            !_relationships.TryGetValue(secondKey, out var b))
         {
-            return new int[7];
+            return new int[FightReactionColumns];
         }
 
-        var rows = new bool[136];
-        for (int trait = 0; trait < 39; trait++)
+        var rows = new bool[FightReactionRows];
+        for (int trait = 0; trait < FightReactionTraits; trait++)
         {
             rows[1 + trait] = actor.HasTrait(trait) && (trait != 18 || actor.Gender == 1);
         }
 
         int mood = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? 6 : actor.Mood.Mode;
-        if ((uint)mood < 9)
+        if ((uint)mood < FightReactionMoodModes)
         {
             rows[40 + mood] = true;
         }
 
-        if ((uint)actor.Virtue < 5)
+        if ((uint)actor.Virtue < FightReactionVirtueCount)
         {
             rows[49 + actor.Virtue] = true;
         }
 
-        rows[59] = observer == 24;
+        rows[59] = observer == ClassSaves.TeacherSeat;
         bool firstLover = actor.HasLover(first), secondLover = actor.HasLover(second);
         rows[firstLover && secondLover ? 63 : firstLover || secondLover ? 64 : 65] = true;
         rows[70] = a.Levels[0] == 0 && b.Levels[0] == 0;
@@ -69,7 +77,7 @@ internal sealed partial class CampusSocialState
 
     internal void RecordFightTeacherSummons()
     {
-        if (_actors.TryGetValue(24, out var teacher))
+        if (_actors.TryGetValue(ClassSaves.TeacherSeat, out var teacher))
         {
             teacher.RecordEvent(55, 0);
         }
@@ -124,14 +132,19 @@ internal sealed partial class CampusSocialState
             }
         }
 
+        float[] computedSource = _reactionMoods[CampusFightReactionRules.MoodRow(token)];
         int[] moods = CampusEncounterInterruptionEffects.MoodPoints(
-            _reactionMoods[CampusFightReactionRules.MoodRow(token)], _reactionMoodTraits, actor.HasTrait);
+            computedSource,
+            _reactionMoodTraits,
+            actor.HasTrait);
         if (moods.Sum() == 0)
         {
             return true;
         }
 
-        actor.Mood.Apply(moods, draw);
+        actor.Mood.Apply(
+            moods,
+            draw);
         foreach (int seat in new[]
         {
             target,

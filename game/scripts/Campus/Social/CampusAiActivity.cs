@@ -1,7 +1,21 @@
+internal enum CampusAiState
+{
+    Unknown = -1,
+    Idle = 0,
+    LocalRoute = 1,
+    RoomTravel = 2,
+    ContactPursuit = 3,
+    NativeTask4 = 4,
+    ContactRecipient = 5,
+    ContactInitiator = 6,
+    Executing = 7,
+    LookOnly = 8
+}
+
 // Transient native controller state. It is never part of a class save.
 internal readonly record struct CampusAiActivity(
-    int State = -1,
-    int Action = -1,
+    int State = (int)CampusAiState.Unknown,
+    int Action = (int)CampusAction.None,
     int? PartnerSeat = null,
     int? ControllerTargetSeat = null,
     int? Motion = null,
@@ -12,13 +26,18 @@ internal readonly record struct CampusAiActivity(
     int? Operation107TargetSeat = null,
     bool? CanBeContacted = null,
     bool Flag14 = false,
-    bool Flag16 = false)
+    bool Flag16 = false,
+    bool Flag32 = false,
+    int Activity64 = -1,
+    bool Flag33 = false,
+    int Activity34 = -1,
+    int Activity35 = -1)
 {
     internal static CampusAiActivity Initial
     {
         get
         {
-            return new(State: -1, Action: -1, Activity68: -1);
+            return new(State: (int)CampusAiState.Unknown, Action: (int)CampusAction.None, Activity68: -1);
         }
     }
 }

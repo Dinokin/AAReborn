@@ -1,5 +1,6 @@
 internal sealed class CreatorHistory
 {
+    private const int MaximumUndoEntries = 60;
     private readonly List<CreatorDocument> _undo = [];
     private readonly List<CreatorDocument> _redo = [];
     private CreatorDocument _saved = null!;
@@ -88,7 +89,7 @@ internal sealed class CreatorHistory
     private void Record(CreatorDocument before)
     {
         _undo.Add(before);
-        if (_undo.Count > 60)
+        if (_undo.Count > MaximumUndoEntries)
         {
             _undo.RemoveAt(0);
         }
@@ -104,9 +105,13 @@ internal sealed class CreatorHistory
             return;
         }
 
-        _redo.Add(Document.Clone());
+        global::System.Collections.Generic.List<global::CreatorDocument> receiverRedo = _redo;
+        global::CreatorDocument computedItem = Document.Clone();
+        receiverRedo.Add(computedItem);
         Document = _undo[^1];
-        _undo.RemoveAt(_undo.Count - 1);
+        global::System.Collections.Generic.List<global::CreatorDocument> receiverUndo = _undo;
+        int computedIndex = _undo.Count - 1;
+        receiverUndo.RemoveAt(computedIndex);
     }
 
     internal void Redo()
@@ -117,9 +122,13 @@ internal sealed class CreatorHistory
             return;
         }
 
-        _undo.Add(Document.Clone());
+        global::System.Collections.Generic.List<global::CreatorDocument> receiverUndo2 = _undo;
+        global::CreatorDocument computedItem2 = Document.Clone();
+        receiverUndo2.Add(computedItem2);
         Document = _redo[^1];
-        _redo.RemoveAt(_redo.Count - 1);
+        global::System.Collections.Generic.List<global::CreatorDocument> receiverRedo2 = _redo;
+        int computedIndex2 = _redo.Count - 1;
+        receiverRedo2.RemoveAt(computedIndex2);
     }
 
     private static bool Same(CreatorDocument a, CreatorDocument b)
@@ -132,7 +141,8 @@ internal sealed class CreatorHistory
         return a.Id == b.Id && a.Family == b.Family && a.Given == b.Given && a.Description == b.Description && a.Gender == b.Gender &&
         a.ImportedCard.AsSpan().SequenceEqual(b.ImportedCard) && a.Cover.AsSpan().SequenceEqual(b.Cover) &&
         a.Portrait.AsSpan().SequenceEqual(b.Portrait) && a.Wardrobe.AsSpan().SequenceEqual(b.Wardrobe) &&
-        CreatorPersonality.Items.All(SameItem) &&
+        CreatorPersonality.Items.All(
+            SameItem) &&
         a.Values.Count == b.Values.Count && a.Values.All(
             p => b.Values.TryGetValue(p.Key, out uint value) && value == p.Value);
     }

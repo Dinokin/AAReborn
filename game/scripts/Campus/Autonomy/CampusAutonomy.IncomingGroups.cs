@@ -1,5 +1,9 @@
 internal sealed partial class CampusAutonomy
 {
+    private const double IncomingGroupDeadlineSeconds = 30;
+    private const int FirstPassiveGatheringAction = 53;
+    private const int LastPassiveGatheringAction = 57;
+
     internal Func<int, bool>? CanAskPlayerToJoinGroup
     {
         get; set;
@@ -16,9 +20,14 @@ internal sealed partial class CampusAutonomy
 
     internal bool AnswerIncomingGroup(CampusGroupTask invitation, int response)
     {
+        if (invitation.Action == EncounterGroupAction)
+        {
+            return AnswerIncomingEncounterGroup(invitation, response);
+        }
+
         // 5A0840 removes a declining observer from the task but leaves the other participants.
         int player = _class.PlayerSeat;
-        bool joins = response == 1 && MovePlayerForGroup?.Invoke(invitation.Room) == true;
+        bool joins = response == (int)CampusResponse.Accepted && MovePlayerForGroup?.Invoke(invitation.Room) == true;
         var participants = joins ? invitation.Participants : invitation.Participants.Where(
             seat => seat != player).ToArray();
         if (participants.Count == 0)
@@ -32,20 +41,23 @@ internal sealed partial class CampusAutonomy
         {
             Participants = participants,
             PlayerResponded = true,
-            Deadline = _clock + 30
+            Deadline = _clock + IncomingGroupDeadlineSeconds
         };
         // The passive training and break handlers commit group contact before sending the actors to the room.
-        if (group.Action is >= 53 and <= 57)
+        if (group.Action is >= FirstPassiveGatheringAction and <= LastPassiveGatheringAction)
         {
-            _social.BeginSocialGathering(group, Draw);
+            _social.BeginSocialGathering(
+                group,
+                Draw);
         }
 
-        StartGathering(new Gathering(
+        var gathering = new Gathering(
             group.Action,
             group.Initiator,
             group.Room,
             group.Participants,
-            group));
+            group);
+        StartGathering(gathering);
 
         return joins;
     }

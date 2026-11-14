@@ -2,10 +2,17 @@ using System.Text;
 
 internal static class CreatorNames
 {
-    private static Assets? _owner;
-    private static readonly Dictionary<int, (string[] Family, string[] Given)> Cache = [];
+    private sealed record Names(string[] Family, string[] Given);
 
-    private static (string[] Family, string[] Given) Read(int gender)
+    private const int ShiftJisCodePage = 932;
+    private const int RequiredColumns = 3;
+    private const int FamilyColumn = 1;
+    private const int GivenColumn = 2;
+
+    private static Assets? _owner;
+    private static readonly Dictionary<int, Names> Cache = [];
+
+    private static Names Read(int gender)
     {
         if (gender is not (0 or 1))
         {
@@ -22,29 +29,32 @@ internal static class CreatorNames
             return names;
         }
         // Original maker tables: column 0 is the row ID, 1 surname, 2 given name.
-        var bytes = Assets.Instance.ReadMember("jg2e00_00_00", $"jg2e_00_00_{gender:00}_00.lst");
+        global::Assets receiverInstance = Assets.Instance;
+        string computedName = $"jg2e_00_00_{gender:00}_00.lst";
+        var bytes = receiverInstance.ReadMember("jg2e00_00_00", computedName);
         if (bytes is null)
         {
             throw new InvalidDataException("The original name database is missing.");
         }
 
-        var rows = CodePagesEncodingProvider.Instance.GetEncoding(932)!.GetString(bytes)
+        var rows = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!.GetString(bytes)
             .Split('\n')
             .Select(
                 line => line.TrimEnd('\r').Split('\t'))
             .Where(
-                c => c.Length >= 3 && int.TryParse(c[0], out _))
+                c => c.Length >= RequiredColumns && int.TryParse(c[0], out _))
             .ToArray();
-        names = (rows.Select(
-            c => c[1])
+        var family = rows.Select(
+            c => c[FamilyColumn])
             .Where(
                 s => s != "0" && !string.IsNullOrWhiteSpace(s))
-            .ToArray(),
-            rows.Select(
-                c => c[2])
+            .ToArray();
+        var given = rows.Select(
+            c => c[GivenColumn])
                 .Where(
                     s => s != "0" && !string.IsNullOrWhiteSpace(s))
-                .ToArray());
+                .ToArray();
+        names = new(family, given);
         if (names.Family.Length == 0 || names.Given.Length == 0)
         {
             throw new InvalidDataException("The original name database is empty.");

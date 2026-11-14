@@ -54,9 +54,9 @@ public partial class CampusScreen
 
         if (_fight is { } fight)
         {
-            int firstMotion = 43 + 2 * ClassSaves.Instance.Social.FightStyle(fight.InitiatorSeat);
-            int secondMotion = 43 + 2 * ClassSaves.Instance.Social.FightStyle(fight.RecipientSeat);
-            if (_fightStep >= 2 && _fightPartnerWon is { } partnerWon)
+            int firstMotion = (int)CampusGesture.FightStance0 + FightGestureStyleStride * ClassSaves.Instance.Social.FightStyle(fight.InitiatorSeat);
+            int secondMotion = (int)CampusGesture.FightStance0 + FightGestureStyleStride * ClassSaves.Instance.Social.FightStyle(fight.RecipientSeat);
+            if (_fightStep >= (int)ManualFightPhase.FadeIn && _fightPartnerWon is { } partnerWon)
             {
                 int partner = fight.InitiatorSeat == _details.PlayerSeat ? fight.RecipientSeat : fight.InitiatorSeat;
                 int loser = partnerWon ? _details.PlayerSeat : partner;
@@ -109,6 +109,12 @@ public partial class CampusScreen
     public override void _ExitTree()
     {
         _autonomy?.DetachAiActivitySource();
+        if (_ambienceSocial is { } social && ReferenceEquals(social.AmbienceCategorySource?.Target, this))
+        {
+            social.AmbienceCategorySource = null;
+        }
+
+        _ambienceSocial = null;
     }
 
     private void TickCampusSimulation(double delta)
@@ -144,7 +150,8 @@ internal sealed partial class CampusConversation
     {
         get
         {
-            return _manualIntervention?.Action ?? (_publicSlap || _incoming ? _action : _outcome?.Action ?? -1);
+            return _encounterInterruption is not null || _interruptedEncounter is not null ? _action :
+                _manualIntervention?.Action ?? (_publicSlap || _incoming ? _action : _outcome?.Action ?? (int)CampusAction.None);
         }
     }
 

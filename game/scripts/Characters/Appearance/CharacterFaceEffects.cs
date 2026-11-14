@@ -5,6 +5,17 @@ using Godot;
 // 0x472290 separately controls the tear mesh and eye-highlight movement.
 internal sealed class CharacterFaceEffects
 {
+    internal enum TearMode
+    {
+        None = 0,
+        Tears = 1,
+        Shimmer = 2,
+        TearsAndShimmer = 3
+    }
+
+    private const int TearRenderPriority = 2;
+    private const int CheekRenderPriority = 1;
+    private const float AlphaByteScale = byte.MaxValue;
     private readonly List<MeshInstance3D> _meshes = [];
     private float _blush;
     private float _blushLines;
@@ -31,35 +42,43 @@ internal sealed class CharacterFaceEffects
 
     internal static bool TearsVisible(int mode)
     {
-        return mode is 1 or 3;
+        return (TearMode)mode is TearMode.Tears or TearMode.TearsAndShimmer;
     }
 
     internal static bool HighlightShimmer(int mode)
     {
-        return mode is 2 or 3;
+        return (TearMode)mode is TearMode.Shimmer or TearMode.TearsAndShimmer;
     }
 
     internal static Material CreateMaterial(XxMaterial native, Texture2D? originalTexture, XxSurface surface)
     {
         bool tears = native.Name.EndsWith("_M_namida", StringComparison.Ordinal);
+        string shaderPath = tears ? "res://game/shaders/character_face_tears.gdshader"
+            : "res://game/shaders/character_face_overlay.gdshader";
         var material = new ShaderMaterial
         {
             ResourceName = native.Name,
-            Shader = GD.Load<Shader>(tears ? "res://game/shaders/character_face_tears.gdshader"
-                : "res://game/shaders/character_face_overlay.gdshader"),
+            Shader = GD.Load<Shader>(shaderPath),
             // Both cheeks have native submesh priority100. Keep them over opaque
             // skin, without writing depth or introducing new outline passes.
-            RenderPriority = tears ? 2 : 1,
+            RenderPriority = tears ? TearRenderPriority : CheekRenderPriority,
         };
         if (originalTexture is not null)
         {
             material.SetShaderParameter("decal", originalTexture);
         }
 
-        material.SetShaderParameter("diffuse", new Vector3(native.Color.R, native.Color.G, native.Color.B));
-        material.SetShaderParameter("opacity", tears ? native.Color.A : 0f);
+        var diffuse = new Vector3(native.Color.R, native.Color.G, native.Color.B);
+        material.SetShaderParameter("diffuse", diffuse);
+        global::Godot.ShaderMaterial receiverMaterial = material;
+        global::Godot.StringName computedParam = "opacity";
+        global::Godot.Variant computedOpacity = tears ? native.Color.A : 0f;
+        receiverMaterial.SetShaderParameter(computedParam, computedOpacity);
         material.SetShaderParameter("two_sided", surface.TwoSided);
-        material.SetShaderParameter("alpha_cutoff", surface.AlphaCutoff / 255f);
+        global::Godot.ShaderMaterial receiverMaterial2 = material;
+        global::Godot.StringName computedParam2 = "alpha_cutoff";
+        global::Godot.Variant computedAlphaCutoff = surface.AlphaCutoff / AlphaByteScale;
+        receiverMaterial2.SetShaderParameter(computedParam2, computedAlphaCutoff);
 
         return material;
     }
@@ -67,9 +86,11 @@ internal sealed class CharacterFaceEffects
     public void Retarget(IEnumerable<MeshInstance3D> meshes)
     {
         _meshes.Clear();
-        _meshes.AddRange(
-            meshes.Where(
-                mesh => IsEffectFrame(mesh.Name)));
+        global::System.Collections.Generic.List<global::Godot.MeshInstance3D> receiverMeshes = _meshes;
+        global::System.Collections.Generic.IEnumerable<global::Godot.MeshInstance3D> computedCollection = meshes.Where(
+            mesh => IsEffectFrame(mesh.Name));
+        receiverMeshes.AddRange(
+            computedCollection);
         foreach (var mesh in _meshes)
         {
             mesh.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;

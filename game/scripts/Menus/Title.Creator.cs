@@ -2,6 +2,8 @@ using Godot;
 
 public partial class Title
 {
+    private static readonly Vector2 CreatorLauncherPosition = new(1224, 8);
+    private static readonly Vector2 CreatorLauncherSize = new(48, 48);
     private CreatorScreen? _creator;
 
     private void AddCreatorLauncher()
@@ -11,8 +13,8 @@ public partial class Title
         {
             Name = "CharacterCreator",
             AccessibilityName = "Character Creator",
-            Position = new(1224, 8),
-            Size = new(48, 48),
+            Position = CreatorLauncherPosition,
+            Size = CreatorLauncherSize,
             IgnoreTextureSize = true,
             StretchMode = TextureButton.StretchModeEnum.Scale,
             TextureNormal = Texture("sp_07_01_19.tga")
@@ -54,7 +56,9 @@ public partial class Title
                 {
                     Name = "CharacterCreator"
                 };
-                _creator.Closed += () => FadeTo(CloseCreator, _cancelSound);
+                _creator.Closed += () => FadeTo(
+                    CloseCreator,
+                    _cancelSound);
                 AddChild(_creator);
             },
                 _confirmSound);

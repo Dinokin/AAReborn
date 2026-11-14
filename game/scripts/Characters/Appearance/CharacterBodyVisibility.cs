@@ -2,6 +2,18 @@ using System.Text;
 
 internal static class CharacterBodyVisibility
 {
+    private enum PreviewFrameRow
+    {
+        Accessory = 2,
+        FemaleOverlay = 4,
+        BodyEffects = 10
+    }
+
+    private const string OverlayMaterialRow = "2";
+    private const int OverlayMaterialCount = 2;
+    private const int FemaleOverlayCount = 5;
+    private const int BodyEffectCount = 6;
+
     internal static HashSet<string> TransparentPreviewMaterials(bool male)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
@@ -16,9 +28,9 @@ internal static class CharacterBodyVisibility
             foreach (string line in Encoding.ASCII.GetString(bytes).Split('\n'))
             {
                 var columns = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-                if (columns.Length > 2 && columns[0] == "2")
+                if (columns.Length > OverlayMaterialCount && columns[0] == OverlayMaterialRow)
                 {
-                    foreach (string name in columns.Skip(1).Take(2))
+                    foreach (string name in columns.Skip(1).Take(OverlayMaterialCount))
                     {
                         names.Add(name);
                     }
@@ -47,31 +59,40 @@ internal static class CharacterBodyVisibility
                 continue;
             }
 
-            if (row == 2 && hideAccessory)
-            {
-                Hide(columns[1]);
-            }
             // Female body initialization 511B70 disables cached frames12..16:
             // row4's overlay roots. Their uninitialized placeholder textures
             // otherwise cover skin with opaque patches in custom body banks.
-            if (!male && row == 4)
+            switch ((PreviewFrameRow)row)
             {
-                foreach (string name in columns.Skip(1).Take(5))
-                {
-                    Hide(name);
-                }
-            }
-
-            if (row == 10)
-            {
-                foreach (string name in columns.Skip(1).Take(6))
-                {
-                    Hide(name);
-                }
+                case PreviewFrameRow.Accessory:
+                    if (hideAccessory)
+                    {
+                        Hide(columns[1]);
+                    }
+                    break;
+                case PreviewFrameRow.FemaleOverlay:
+                    if (!male)
+                    {
+                        HideColumns(columns, FemaleOverlayCount);
+                    }
+                    break;
+                case PreviewFrameRow.BodyEffects:
+                    HideColumns(columns, BodyEffectCount);
+                    break;
+                default:
+                    continue;
             }
         }
 
         return hidden;
+
+        void HideColumns(string[] columns, int count)
+        {
+            foreach (string name in columns.Skip(1).Take(count))
+            {
+                Hide(name);
+            }
+        }
 
         void Hide(string name)
         {

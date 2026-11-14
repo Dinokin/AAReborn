@@ -4,21 +4,94 @@ internal sealed partial class CampusAutonomy
 {
     private const float ConversationSpacing = CampusMotion.ConversationDistance;
     private const double ConversationEndDelay = 1;
+    private const double CampusMillisecondsPerSecond = 1000.0;
+    private const int ApproachFollowMinimumMilliseconds = 15000;
+    private const int ApproachFollowDelayChoices = 5001;
+    private const int ApproachWaitMinimumMilliseconds = 20000;
+    private const int ApproachWaitDelayChoices = 10001;
+    private const int MovementMinimumLimitMilliseconds = 30000;
+    private const int MovementLimitChoices = 20001;
+    private const float FollowContactDistance = 5.51f;
+    private const float FollowPathClearance = 5.52f;
+    private const float FollowMaximumMatchingDistance = 13;
+    private const double LocalRouteMinimumSeconds = 25;
+    private const int LocalRouteDelayChoices = 5001;
+    private const int HomeStudyMinimumMilliseconds = 10000;
+    private const int HomeStudyDelayChoices = 50001;
+    private const int NoRoutineRoom = -1;
+    private const int NativeFirstGroupAction = 53;
+    private const int NativeLastGroupAction = 60;
+    private const int NativeLastGroupTrainingAction = 55;
+    private const int NativeGroupBreak56 = 56;
+    private const int NativeGroupBreak57 = 57;
+    private const int NativeFriendIntroductionAction = 61;
+    private const int FriendIntroductionAnnouncementRow = 47;
+    private const double GroupBreakResultDelaySeconds = 2;
+    private const int NativePreparePeriodAction105 = 105;
+    private const int NativeTrainingAction108 = 108;
+    private const int NativeTrainingAction109 = 109;
+    private const int NativeTrainingAction110 = 110;
+    private const int NativeSpecialAttackAction81 = 81;
+    private const int NativeSpecialAttackAction82 = 82;
+    private const float MinimumLocalRouteDistance = 25;
+    private const float FollowCatchupSpeedScale = 2;
+    private const float MovementFacingTolerance = .001f;
+    private const int NearbyInviteRouteRooms = 2;
+    private const int WanderRunRollChoices = 100;
+    private const int TeacherWanderRunPenalty = 30;
+    private const int NativeRunningMood0 = 0;
+    private const int NativeRunningMood1 = 1;
+    private const int NativeRunningMood2 = 2;
+    private const int NativeRunningMood3 = 3;
+    private const int NativeRunningMood4 = 4;
+    private const int NativeRunningMood5 = 5;
+    private const int NativeRunningMood6 = 6;
+    private const int NativeRunningMood7 = 7;
+    private const int NativeRunningMood8 = 8;
+    private const int NativeMood0And6RunThreshold = 60;
+    private const int NativeMood1RunThreshold = 20;
+    private const int NativeMood2RunThreshold = 40;
+    private const int NativeMood3RunThreshold = 80;
+    private const int NativeMood7And8RunThreshold = 40;
+    private const float TeacherAnimationScale = 1.5f;
+    private const int FastAnimationTrait38 = 38;
+    private const float Trait38AnimationScale = 3;
+    private const int LocomotionLoveAxis = 0;
+    private const int LocomotionLikeAxis = 1;
+    private const int LocomotionStrongRelationshipLevel = 0;
+    private const float RelationshipAnimationBonus = .2f;
+    private const float SpecialAttackAnimationRate = .7f;
+    private const float DistantInviteAnimationRate = 1.8f;
+    private const float NearbyInviteAnimationRate = 1.3f;
+    private const float SingleRoomInviteAnimationRate = 1.4f;
+    private const float ObservationAnimationRate = 1.5f;
+    private const float Mood0WanderAnimationRate = 1.3f;
+    private const float Mood1WanderAnimationRate = .7f;
+    private const float Mood2WanderAnimationRate = 1.2f;
+    private const float Mood3WanderAnimationRate = 1.5f;
+    private const float Mood4WanderAnimationRate = .6f;
+    private const float Mood5WanderAnimationRate = .8f;
+    private const float Mood7WanderAnimationRate = 1.1f;
+    private const float Mood8WanderAnimationRate = .9f;
+    private const uint NativeAutonomyRandomMultiplier = 0x343fdu;
+    private const uint NativeAutonomyRandomIncrement = 0x269ec3u;
+    private const int NativeAutonomyRandomOutputShift = 16;
+    private const uint NativeAutonomyRandomOutputMask = 0x7fff;
 
     private enum Stage
     {
-        Door,
-        Entry,
-        Approach,
-        Local,
-        Acting,
-        Gathering,
-        PlayerPrompt,
-        Following,
-        Departing,
-        PendingRoute,
-        ContactWaiting,
-        LinkedFacing,
+        Door = 0,
+        Entry = 1,
+        Approach = 2,
+        Local = 3,
+        Acting = 4,
+        Gathering = 5,
+        PlayerPrompt = 6,
+        Following = 7,
+        Departing = 8,
+        PendingRoute = 9,
+        ContactWaiting = 10,
+        LinkedFacing = 11,
     }
 
     private sealed record Gathering(
@@ -48,10 +121,11 @@ internal sealed partial class CampusAutonomy
         internal double? PlayerGroupTravelDeadline;
         internal double StudyUntil;
         internal (int Seat, Transform3D Pose)[]? StudyStationPoses;
+        internal EncounterGroupState? EncounterGroup;
 
         internal int Partner(int seat)
         {
-            return Group is not null ? -1 :
+            return Group is not null ? NoActivitySeat :
             seat == Initiator ? Invitees[0] : Initiator;
         }
 
@@ -93,7 +167,7 @@ internal sealed partial class CampusAutonomy
         internal bool TravelOnly;
         internal bool AutomaticPartingDeparture;
         internal bool FollowingPlayer;
-        internal int FollowRoom = -1;
+        internal int FollowRoom = NoRoutineRoom;
         internal double LastFollowUpdate;
         internal double FollowElapsed;
     }
@@ -103,7 +177,7 @@ internal sealed partial class CampusAutonomy
     private readonly CampusRoomView _rooms;
     private readonly CampusSocialState _social;
     private readonly NpcPlanner _planner;
-    private readonly Func<(int Room, Transform3D Pose)> _playerLocation;
+    private readonly Func<CampusActorLocation> _playerLocation;
     private readonly Func<int, bool> _playerArrived;
     private readonly CampusGroupRules _groupRules = new();
     private readonly CampusLowTalk _lowTalk = new();
@@ -123,7 +197,7 @@ internal sealed partial class CampusAutonomy
         CampusRoomView rooms,
         CampusSocialState social,
         uint seed,
-        Func<(int Room, Transform3D Pose)> playerLocation,
+        Func<CampusActorLocation> playerLocation,
         Func<int, bool> playerArrived,
         Func<int>? sharedDraw = null)
     {
@@ -146,6 +220,7 @@ internal sealed partial class CampusAutonomy
     }
 
     internal event Action<int, int, AudioStream>? SpeechStarted;
+    internal event Action<int>? SpeechStopped;
     internal event Action<int, int, IReadOnlyList<int>, bool, int?>? PlayerActivityFinished;
     internal event Action<int, int, int>? PlayerEffortRequested;
     internal event Action<int, string, AudioStream?>? PlayerGroupLineStarted;
@@ -157,7 +232,7 @@ internal sealed partial class CampusAutonomy
 
     internal bool CanStartPlayerActivity(int partner)
     {
-        return !IsPublicSlapRecovering(partner) && ContactForSeat(partner) is null && !IsPublicContactIdlePending(partner) &&
+        return !ReadAiActivity(partner).Flag32 && !IsPublicSlapRecovering(partner) && ContactForSeat(partner) is null && !IsPublicContactIdlePending(partner) &&
         !_gatherings.Any(
             gathering => gathering.Includes(partner) || gathering.Includes(_class.PlayerSeat));
     }
@@ -168,7 +243,7 @@ internal sealed partial class CampusAutonomy
             routine =>
         routine.Stage == Stage.Acting && routine.Plan.TargetSeat is { } partner &&
         (routine.Seat == seat || partner == seat ||
-            routine.Plan.Action is 63 or 64 or 65 && routine.Plan.AboutSeat == seat));
+            routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction && routine.Plan.AboutSeat == seat));
     }
 
     internal bool HasConversationPartner(int seat)
@@ -184,7 +259,7 @@ internal sealed partial class CampusAutonomy
     internal int? InterruptiblePartner(int seat, int room)
     {
         if (ActiveConversation(seat) is not { } routine || !CanStartPlayerActivity(seat) ||
-            CampusSocialState.IsEncounterConversation(routine.Plan.Action))
+            CampusSocialState.IsEncounterConversation(routine.Plan.Action) && !_npcEncounters.ContainsKey(routine))
         {
             return null;
         }
@@ -217,12 +292,14 @@ internal sealed partial class CampusAutonomy
         int player = _class.PlayerSeat;
         int partner = outcome.InitiatorSeat == player ? outcome.RecipientSeat : outcome.InitiatorSeat;
         InterruptForPlayer(partner);
-        StartGathering(new Gathering(
+        int[] invitees = [outcome.RecipientSeat];
+        var gathering = new Gathering(
             outcome.Action,
             outcome.InitiatorSeat,
             destination,
-            [outcome.RecipientSeat],
-            null));
+            invitees,
+            null);
+        StartGathering(gathering);
     }
 
     internal void ChooseEffort(int choice)
@@ -266,24 +343,28 @@ internal sealed partial class CampusAutonomy
     {
         return action switch
         {
-            >= 15 and <= 19 => room,
-            20 => 18,
-            21 => 29,
-            22 => CampusSchedule.ClubRoom(initiator, _class),
-            23 => room,
-            24 => 19,
-            25 => 22,
-            26 => 25,
-            27 => 39,
-            >= 28 and <= 31 => 39,
-            _ => -1,
+            >= (int)CampusAction.ChatDailyLife and <= (int)CampusAction.ChatLewdTopics => room,
+            (int)CampusAction.StudyTogether => (int)CampusRoom.Library,
+            (int)CampusAction.DoSports => (int)CampusRoom.AthleticField,
+            (int)CampusAction.DoClubActivity => CampusSchedule.ClubRoom(initiator, _class),
+            (int)CampusAction.Massage => room,
+            (int)CampusAction.GoToClass => (int)CampusRoom.Classroom,
+            (int)CampusAction.HaveLunch => (int)CampusRoom.Rooftop,
+            (int)CampusAction.TakeRest => (int)CampusRoom.Courtyard,
+            (int)CampusAction.GoHome => (int)CampusRoom.Station,
+            >= (int)CampusAction.HaveFun and <= (int)CampusAction.StudyAtHome => (int)CampusRoom.Station,
+            _ => NoRoutineRoom,
         };
     }
 
     internal void Reset()
     {
         _manualAiActivities.Clear();
-        ReleaseEncounter();
+        ReleaseEncounterState(assignIdle: false);
+        _encounterRoleFlags.Clear();
+        _encounterContinuations.Clear();
+        ResetEncounterGroupApproaches();
+        _encounterReactionActors.Clear();
         ReleaseDoorFollower();
         foreach (var gathering in _gatherings)
         {
@@ -292,6 +373,7 @@ internal sealed partial class CampusAutonomy
 
         foreach (var routine in _routines.Values)
         {
+            CancelNpcEncounter(routine);
             RestoreNpcTouch(routine);
         }
 
@@ -320,7 +402,8 @@ internal sealed partial class CampusAutonomy
         float movementScale,
         int playerRoom)
     {
-        SyncAutoPlayer(CampusSocialRules.AdditionalFlag("pc_auto_mode"));
+        bool computedEnabled = CampusSocialRules.AdditionalFlag("pc_auto_mode");
+        SyncAutoPlayer(computedEnabled);
         if (_actors.SchoolDay.Period != period)
         {
             _actors.SetPeriod(period);
@@ -328,7 +411,7 @@ internal sealed partial class CampusAutonomy
         // 55BA10 latches classroom entry until the daily reset in 519FD0.
         foreach (int seat in _actors.Seats)
         {
-            if (_actors.TryGetLocation(seat, out var location) && location.Room == 19)
+            if (_actors.TryGetLocation(seat, out var location) && location.Room == (int)CampusRoom.Classroom)
             {
                 _visitedClassroom.Add(seat);
             }
@@ -342,13 +425,10 @@ internal sealed partial class CampusAutonomy
         _period = period;
         _movementScale = movementScale;
         _clock += delta;
-        _publicContactFrameMilliseconds = delta * 1000;
+        _publicContactFrameMilliseconds = delta * CampusMillisecondsPerSecond;
         UpdatePairedRoutines();
-        foreach (int observer in _actors.Seats)
-        {
-            _encounterObservationTime[observer] = Math.Min(10, _encounterObservationTime.GetValueOrDefault(observer) + delta);
-        }
 
+        ContinueEncounterGroupApproaches();
         CompleteGatherings();
         // 55BA10 advances controller geometry in roster order before observation.
         // Paired controllers have already advanced; movement handlers run later
@@ -358,7 +438,9 @@ internal sealed partial class CampusAutonomy
             AdvancePublicContactMotion(seat);
             if (_routines.TryGetValue(seat, out var routine) && !IsManualRoutineHeld(routine))
             {
-                AdvanceMotion(routine, (float)delta * MovementScaleFor(seat));
+                global::CampusAutonomy.Routine computedRoutine = routine;
+                float computedDelta = (float)delta * MovementScaleFor(seat);
+                AdvanceMotion(computedRoutine, computedDelta);
             }
         }
         ObservePublicReactions();
@@ -396,22 +478,23 @@ internal sealed partial class CampusAutonomy
             // A preceding handler can end a pair or cross a doorway. Later
             // actors must see those new reservations and current room IDs.
             var busy = ReservedSeats();
-            if (!_actors.TryGetLocation(seat, out var location) || location.Room is >= 40 and <= 60)
+            if (!_actors.TryGetLocation(seat, out var location) || location.Room is >= PublicActivityRoomLimit and <= LastPrivateFollowerRoom)
             {
                 continue;
             }
             // An unoccupied wanderer can notice a pair without first finishing
             // its walk (553220 excludes paired state 7, not locomotion).
-            bool wandering = _routines.TryGetValue(seat, out var current) && !current.AutomaticPartingDeparture && current.Plan.Action == -1 &&
+            bool wandering = _routines.TryGetValue(seat, out var current) && !current.AutomaticPartingDeparture && current.Plan.Action == (int)CampusAction.None &&
                 !current.Plan.TargetSeat.HasValue &&
                 current.Stage is Stage.Door or Stage.Entry or Stage.Local or Stage.Acting;
             bool unpairedLink = _routines.TryGetValue(seat, out var observationLink) && OrdinaryLinkCanReact(observationLink);
-            if ((!busy.Contains(seat) || wandering || unpairedLink) && PlanEncounterObservation(seat, busy))
+            if ((!busy.Contains(seat) || wandering || unpairedLink) &&
+                (PlanEncounterContinuation(seat, busy) || PlanEncounterObservation(seat, busy)))
             {
                 continue;
             }
 
-            if (_routines.TryGetValue(seat, out var planningLink) && planningLink.Plan.Action == 107 &&
+            if (_routines.TryGetValue(seat, out var planningLink) && planningLink.Plan.Action == NativeOperation107 &&
                 planningLink.OrdinaryLink is { } planningState)
             {
                 planningState.ControllerTarget = null; //517C80 clears158 before priority/ordinary planning.
@@ -438,12 +521,14 @@ internal sealed partial class CampusAutonomy
             {
                 if (!IsManualPlayer(candidate) && _actors.TryGetLocation(candidate, out var other))
                 {
-                    subjects.Add(new(candidate, other.Room));
+                    var subject = new NpcCandidate(candidate, other.Room);
+                    subjects.Add(subject);
                 }
             }
-            if (IsManualPlayer(player) && playerRoom is >= 0 and < 40 && _class.Roster.ContainsKey(player))
+            if (IsManualPlayer(player) && playerRoom is >= 0 and < PublicActivityRoomLimit && _class.Roster.ContainsKey(player))
             {
-                subjects.Add(new(player, playerRoom));
+                var playerSubject = new NpcCandidate(player, playerRoom);
+                subjects.Add(playerSubject);
             }
             if (Plan(
                 seat,
@@ -470,7 +555,7 @@ internal sealed partial class CampusAutonomy
                 busy.Add(target);
             }
 
-            if (routine.Plan.Action is 63 or 64 or 65 && routine.Plan.AboutSeat is { } other)
+            if (routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction && routine.Plan.AboutSeat is { } other)
             {
                 busy.Add(other);
             }
@@ -506,6 +591,13 @@ internal sealed partial class CampusAutonomy
             subjects) is not { } plan)
         {
             // Degenerate coefficient tables resume selection next frame without forcing a different branch.
+            return false;
+        }
+
+        if (plan.Action == EncounterGroupAction)
+        {
+            BeginEncounterGroup(seat, room, busy);
+
             return false;
         }
 
@@ -565,7 +657,10 @@ internal sealed partial class CampusAutonomy
 
             return false;
         }
-        var routine = new Routine(seat, plan, ShouldRun(seat, room, plan));
+        int computedSeat = seat;
+        global::NpcPlan computedPlan = plan;
+        bool computedRunning = ShouldRun(seat, room, plan);
+        var routine = new Routine(computedSeat, computedPlan, computedRunning);
         if (!PrepareLeg(routine))
         {
             // 573E20 leaves the pending transition intact when its route is unavailable.
@@ -585,29 +680,41 @@ internal sealed partial class CampusAutonomy
 
     private void StartGathering(Gathering gathering)
     {
+        if (gathering.Action == EncounterGroupAction)
+        {
+            StartEncounterGathering(gathering);
+
+            return;
+        }
+
         _gatherings.Add(gathering);
-        if (gathering.Group is { Action: >= 53 and <= 60 } proposal && IsManualPlayer(proposal.Initiator))
+        if (gathering.Group is { Action: >= NativeFirstGroupAction and <= NativeLastGroupAction } proposal && IsManualPlayer(proposal.Initiator))
         {
             BeginPlayerGroupProposal(gathering, proposal);
         }
 
-        if (gathering.Group is { Action: 61 or 62 } group)
+        if (gathering.Group is { Action: NativeFriendIntroductionAction or (int)CampusAction.GatherAround } group)
         {
             if (HasManualPlayer(gathering) && !group.PlayerResponded)
             {
+                global::CampusAutonomy.Gathering computedGathering = gathering;
+                int computedSeat2 = group.Initiator;
+                int computedRow = group.Action == NativeFriendIntroductionAction ? FriendIntroductionAnnouncementRow : NpcGatherAnnouncementRow;
                 PlayGroupSpeech(
-                    gathering,
-                    group.Initiator,
-                    group.Action == 61 ? 47 : 48,
+                    computedGathering,
+                    computedSeat2,
+                    computedRow,
                     group.SubjectSeat);
             }
 
             if (!IsNpcGather(gathering))
             {
-                _social.BeginSocialGathering(group, Draw);
+                _social.BeginSocialGathering(
+                    group,
+                    Draw);
             }
 
-            gathering.WaitingToGather = group.Action == 62;
+            gathering.WaitingToGather = group.Action == (int)CampusAction.GatherAround;
         }
         var plan = new NpcPlan(gathering.Action, null, gathering.Room);
         foreach (int seat in gathering.Seats)
@@ -619,7 +726,10 @@ internal sealed partial class CampusAutonomy
             // 59CCE0 assigns the group's action and destination before 575E10
             // selects locomotion. Group travel must use that same gait rule.
             int room = _actors.TryGetLocation(seat, out var location) ? location.Room : gathering.Room;
-            var routine = new Routine(seat, plan, ShouldRun(seat, room, plan))
+            int computedSeat3 = seat;
+            global::NpcPlan computedPlan2 = plan;
+            bool computedRunning2 = ShouldRun(seat, room, plan);
+            var routine = new Routine(computedSeat3, computedPlan2, computedRunning2)
             {
                 Gathering = gathering
             };
@@ -657,6 +767,12 @@ internal sealed partial class CampusAutonomy
     {
         foreach (var gathering in _gatherings.ToArray())
         {
+            if (gathering.Action == EncounterGroupAction)
+            {
+                ContinueEncounterGathering(gathering);
+                continue;
+            }
+
             int? result = null;
             if (IsNpcOuting(gathering))
             {
@@ -685,12 +801,12 @@ internal sealed partial class CampusAutonomy
                 }
 
                 bool playerGroupEnded = IsManualPlayer(group.Initiator) &&
-                    group.Action is >= 53 and <= 60 && !gathering.PlayerGroupTravelDeadline.HasValue;
+                    group.Action is >= NativeFirstGroupAction and <= NativeLastGroupAction && !gathering.PlayerGroupTravelDeadline.HasValue;
                 if (!playerGroupEnded && HasManualPlayer(gathering) &&
                     !gathering.PlayerTravelExpired && !Arrived(_class.PlayerSeat))
                 {
                     double deadline = gathering.PlayerGroupTravelDeadline ?? group.Deadline;
-                    if (group.Action is not (>= 53 and <= 57) || _clock < deadline)
+                    if (group.Action is not (>= FirstPassiveGatheringAction and <= LastPassiveGatheringAction) || _clock < deadline)
                     {
                         continue;
                     }
@@ -717,7 +833,10 @@ internal sealed partial class CampusAutonomy
                 }
                 if (!playerGroupEnded)
                 {
-                    if (!group.IsComplete(_clock, Arrived, gathering.PlayerGroupTravelDeadline))
+                    if (!group.IsComplete(
+                        _clock,
+                        Arrived,
+                        gathering.PlayerGroupTravelDeadline))
                     {
                         continue;
                     }
@@ -727,25 +846,27 @@ internal sealed partial class CampusAutonomy
                         continue;
                     }
 
-                    if (group.Action is 56 or 57 && HasManualPlayer(gathering))
+                    if (group.Action is NativeGroupBreak56 or NativeGroupBreak57 && HasManualPlayer(gathering))
                     {
                         // 5A3D70 and 5A6350 wait two seconds before resolving the break.
-                        gathering.GroupResultAt ??= _clock + 2;
+                        gathering.GroupResultAt ??= _clock + GroupBreakResultDelaySeconds;
                         if (_clock < gathering.GroupResultAt)
                         {
                             continue;
                         }
                     }
-                    if (group.Action == 61 && BeginGroupReply(gathering, group))
+                    if (group.Action == NativeFriendIntroductionAction && BeginGroupReply(gathering, group))
                     {
                         continue;
                     }
 
-                    if (group.Action == 61)
+                    if (group.Action == NativeFriendIntroductionAction)
                     {
-                        _social.CompleteFriendIntroduction(group, Draw);
+                        _social.CompleteFriendIntroduction(
+                            group,
+                            Draw);
                     }
-                    else if (group.Action <= 57)
+                    else if (group.Action <= LastPassiveGatheringAction)
                     {
                         result = _social.ApplyGroup(
                             group.Action,
@@ -759,8 +880,9 @@ internal sealed partial class CampusAutonomy
             }
             else if (!gathering.Failed)
             {
-                bool npcHomeStudy = gathering.Action == 31 && !HasManualPlayer(gathering);
-                if (gathering.StudyStationPoses is null && !gathering.Seats.All(Arrived))
+                bool npcHomeStudy = gathering.Action == (int)CampusAction.StudyAtHome && !HasManualPlayer(gathering);
+                if (gathering.StudyStationPoses is null && !gathering.Seats.All(
+                    Arrived))
                 {
                     continue;
                 }
@@ -775,12 +897,16 @@ internal sealed partial class CampusAutonomy
                     continue;
                 }
 
-                if (npcHomeStudy || gathering.Action is not (>= 28 and <= 31))
+                if (npcHomeStudy || gathering.Action is not (>= (int)CampusAction.HaveFun and <= (int)CampusAction.StudyAtHome))
                 {
-                    result = _social.ApplyPairedActivity(
-                        gathering.Action,
-                        gathering.Initiator,
-                        gathering.Invitees[0],
+                    var social = _social;
+                    int action = gathering.Action;
+                    int initiator = gathering.Initiator;
+                    int invitee = gathering.Invitees[0];
+                    result = social.ApplyPairedActivity(
+                        action,
+                        initiator,
+                        invitee,
                         Draw,
                         gathering.PlayerChoice);
                 }
@@ -804,36 +930,48 @@ internal sealed partial class CampusAutonomy
                     // actor whose pending route continues after task release.
                     routine.Plan = routine.Plan with
                     {
-                        Action = -1,
+                        Action = (int)CampusAction.None,
                         TargetSeat = null,
                         AboutSeat = null
                     };
-                    routine.MotionAction = -1;
-                    _actors.SetMotion(
-                        seat,
-                        routine.Stage != Stage.PendingRoute,
-                        routine.Running,
-                        animationRate: routine.AnimationRate * MovementScaleFor(seat));
+                    routine.MotionAction = (int)CampusAction.None;
+                    global::CampusPopulation receiverActors = _actors;
+                    int computedSeat4 = seat;
+                    bool computedWalking = routine.Stage != Stage.PendingRoute;
+                    bool computedRunning3 = routine.Running;
+                    float computedAnimationRate = routine.AnimationRate * MovementScaleFor(seat);
+                    receiverActors.SetMotion(
+                        computedSeat4,
+                        computedWalking,
+                        computedRunning3,
+                        animationRate: computedAnimationRate);
                 }
             }
             _gatherings.Remove(gathering);
             if (HasManualPlayer(gathering))
             {
-                PlayerActivityFinished?.Invoke(
-                    gathering.Action,
-                    gathering.Initiator,
-                    gathering.Invitees,
-                    gathering.Group?.Action switch
+                if (PlayerActivityFinished is { } finished)
+                {
+                    int action = gathering.Action;
+                    int initiator = gathering.Initiator;
+                    var invitees = gathering.Invitees;
+                    bool accepted = gathering.Group?.Action switch
                     {
-                        61 or 62 => gathering.Invitees.Count > 0,
-                        117 => gathering.Group.Encounters.Count > 0,
-                        >= 53 and <= 60 when IsManualPlayer(gathering.Initiator) => gathering.PlayerGroupTravelDeadline.HasValue,
+                        NativeFriendIntroductionAction or (int)CampusAction.GatherAround => gathering.Invitees.Count > 0,
+                        EncounterGroupAction => gathering.Group.Encounters.Count > 0,
+                        >= NativeFirstGroupAction and <= NativeLastGroupAction when IsManualPlayer(gathering.Initiator) => gathering.PlayerGroupTravelDeadline.HasValue,
                         _ => gathering.Group is not null || !gathering.Failed,
-                    },
-                    result);
+                    };
+                    finished(
+                        action,
+                        initiator,
+                        invitees,
+                        accepted,
+                        result);
+                }
             }
 
-            if (gathering.Group is { Action: 117, Encounters.Count: > 0 } encounterGroup)
+            if (gathering.Group is { Action: EncounterGroupAction, Encounters.Count: > 0 } encounterGroup)
             {
                 EncountersReady?.Invoke(encounterGroup.Encounters);
             }
@@ -850,7 +988,7 @@ internal sealed partial class CampusAutonomy
             bool WaitForPlayerEffort()
             {
                 if (!HasManualPlayer(gathering) || gathering.PlayerChoice.HasValue ||
-                    gathering.Action is not (>= 20 and <= 23 or >= 53 and <= 55) || PlayerEffortRequested is null)
+                    gathering.Action is not (>= (int)CampusAction.StudyTogether and <= (int)CampusAction.Massage or >= NativeFirstGroupAction and <= NativeLastGroupTrainingAction) || PlayerEffortRequested is null)
                 {
                     return false;
                 }
@@ -858,7 +996,11 @@ internal sealed partial class CampusAutonomy
                 if (!gathering.WaitingForChoice)
                 {
                     gathering.WaitingForChoice = true;
-                    PlayerEffortRequested.Invoke(gathering.Action, gathering.Initiator, gathering.Invitees[0]);
+                    var requested = PlayerEffortRequested!;
+                    int action = gathering.Action;
+                    int initiator = gathering.Initiator;
+                    int invitee = gathering.Invitees[0];
+                    requested.Invoke(action, initiator, invitee);
                 }
 
                 return true;
@@ -868,7 +1010,7 @@ internal sealed partial class CampusAutonomy
 
     private bool CompleteNpcHomeStudy(Gathering gathering)
     {
-        int home = 43 + _class.Roster[gathering.Initiator].Gender;
+        int home = AutomaticFirstHomeRoom + _class.Roster[gathering.Initiator].Gender;
         if (gathering.StudyStationPoses is null)
         {
             // 5AD0F0 visits the initiator's home and waits before returning to MP39.
@@ -880,7 +1022,7 @@ internal sealed partial class CampusAutonomy
 
                 return (seat, location.Pose);
             }).ToArray();
-            gathering.StudyUntil = _clock + (10000 + Draw() % 50001) / 1000.0;
+            gathering.StudyUntil = _clock + (HomeStudyMinimumMilliseconds + Draw() % HomeStudyDelayChoices) / CampusMillisecondsPerSecond;
 
             return false;
         }
@@ -901,10 +1043,13 @@ internal sealed partial class CampusAutonomy
             return;
         }
 
-        Transform3D? anchor = returnFrom is { } room && _rooms.TryStationAnchor(room, 0, out var arrival) ? arrival : null;
+        Transform3D? anchor = returnFrom is { } room && _rooms.TryStationAnchor(room, NpcOutingDepartureVariant, out var arrival) ? arrival : null;
         foreach (var (seat, pose) in station)
         {
-            _actors.Move(seat, 39, anchor ?? pose);
+            global::CampusPopulation receiverActors2 = _actors;
+            int computedSeat5 = seat;
+            global::Godot.Transform3D computedPose = anchor ?? pose;
+            receiverActors2.Move(computedSeat5, (int)CampusRoom.Station, computedPose);
         }
 
         gathering.StudyStationPoses = null;
@@ -913,11 +1058,15 @@ internal sealed partial class CampusAutonomy
     private void WaitAtDestination(Routine routine)
     {
         routine.Stage = Stage.Gathering;
-        _actors.SetMotion(
-            routine.Seat,
+        global::CampusPopulation receiverActors3 = _actors;
+        int computedSeat6 = routine.Seat;
+        int computedAction = routine.Plan.Action;
+        int computedPartner = routine.Gathering?.Partner(routine.Seat) ?? NoActivitySeat;
+        receiverActors3.SetMotion(
+            computedSeat6,
             false,
-            action: routine.Plan.Action,
-            partner: routine.Gathering?.Partner(routine.Seat) ?? -1);
+            action: computedAction,
+            partner: computedPartner);
     }
 
     private bool PrepareLeg(Routine routine)
@@ -934,10 +1083,10 @@ internal sealed partial class CampusAutonomy
 
         var plan = routine.Plan;
         int destination = plan.Room;
-        bool leaving = !plan.TargetSeat.HasValue && plan.Room is 43 or 44;
+        bool leaving = !plan.TargetSeat.HasValue && plan.Room is AutomaticFirstHomeRoom or AutomaticSecondHomeRoom;
         if (leaving)
         {
-            destination = 39;
+            destination = (int)CampusRoom.Station;
         }
 
         Vector3 targetPoint = default;
@@ -965,10 +1114,10 @@ internal sealed partial class CampusAutonomy
             var path = _rooms.PathToDoor(
                 location.Room,
                 start,
-                routine.NextRoom,
-                out routine.ExitFrame);
+                routine.NextRoom);
+            routine.ExitFrame = path.ExitFrame;
 
-            return routine.ExitFrame is not null && QueueLeg(routine, Stage.Door, path);
+            return routine.ExitFrame is not null && QueueLeg(routine, Stage.Door, path.Points);
         }
 
         if (plan.TargetSeat.HasValue)
@@ -981,10 +1130,20 @@ internal sealed partial class CampusAutonomy
 
             var points = path.ToArray();
             var previous = points.Length > 1 ? points[^2] : start;
-            float length = FlatDistance(previous, points[^1]);
-            float clearance = routine.FollowingPlayer ? 5.52f : ConversationSpacing;
-            points[^1] = length > clearance
-                ? previous.Lerp(points[^1], 1 - clearance / length) : previous;
+            global::Godot.Vector3 computedFrom = previous;
+            global::Godot.Vector3 computedTo = points[^1];
+            float length = FlatDistance(computedFrom, computedTo);
+            float clearance = routine.FollowingPlayer ? FollowPathClearance : ConversationSpacing;
+            if (length > clearance)
+            {
+                var endpoint = points[^1];
+                float retainedFraction = 1 - clearance / length;
+                points[^1] = previous.Lerp(endpoint, retainedFraction);
+            }
+            else
+            {
+                points[^1] = previous;
+            }
 
             return QueueLeg(routine, Stage.Approach, points);
         }
@@ -998,7 +1157,10 @@ internal sealed partial class CampusAutonomy
 
         if (leaving)
         {
-            return QueueLeg(routine, Stage.Departing, _rooms.PathToStationExit(start, plan.Room, 0));
+            global::CampusAutonomy.Routine computedRoutine2 = routine;
+            global::System.Collections.Generic.IReadOnlyList<global::Godot.Vector3> computedPoints = _rooms.PathToStationExit(start, plan.Room, NpcOutingDepartureVariant);
+
+            return QueueLeg(computedRoutine2, Stage.Departing, computedPoints);
         }
 
         if (routine.Gathering is not null)
@@ -1031,12 +1193,15 @@ internal sealed partial class CampusAutonomy
         for (int index = 0; index < anchors.Count; index++)
         {
             var goal = anchors[(first + index) % anchors.Count].Origin;
-            if (FlatDistance(start, goal) < 25)
+            if (FlatDistance(start, goal) < MinimumLocalRouteDistance)
             {
                 continue;
             }
 
-            var path = _rooms.PathInRoom(room, inward ?? start, goal);
+            global::CampusRoomView receiverRooms = _rooms;
+            int computedRoom = room;
+            global::Godot.Vector3 computedStart = inward ?? start;
+            var path = receiverRooms.PathInRoom(computedRoom, computedStart, goal);
             if (inward is { } entry && path.Count > 0)
             {
                 path = new[]
@@ -1062,10 +1227,10 @@ internal sealed partial class CampusAutonomy
         }
         // 56E590/56F6C0 start the local movement deadline before 5754F0
         // selects locomotion. Arrival can finish this state before the timeout.
-        if (stage == Stage.Local || stage == Stage.Departing && routine.Plan.Room == 39 &&
-            routine.Gathering is { Action: >= 28 and <= 30 or >= 58 and <= 60 })
+        if (stage == Stage.Local || stage == Stage.Departing && routine.Plan.Room == (int)CampusRoom.Station &&
+            routine.Gathering is { Action: >= (int)CampusAction.HaveFun and <= (int)CampusAction.GoToKaraoke or >= FirstNativeGroupOutingAction and <= LastNativeGroupOutingAction })
         {
-            routine.LocalDeadline = _clock + 25 + Draw() % 5001 / 1000.0;
+            routine.LocalDeadline = _clock + LocalRouteMinimumSeconds + Draw() % LocalRouteDelayChoices / CampusMillisecondsPerSecond;
         }
         else
         {
@@ -1073,6 +1238,7 @@ internal sealed partial class CampusAutonomy
         }
 
         routine.AnimationRate = AnimationRate(routine);
+        bool groupApproach = InitializeEncounterGroupApproachMotion(routine);
         if (routine.ObservingFight)
         {
             InitializePublicFightObservationMotion(routine);
@@ -1081,12 +1247,12 @@ internal sealed partial class CampusAutonomy
         {
             InitializePublicContactPursuit(routine);
         }
-        else if (stage == Stage.Approach && routine.Stage != Stage.Approach && !routine.FollowingPlayer)
+        else if (!groupApproach && stage == Stage.Approach && routine.Stage != Stage.Approach && !routine.FollowingPlayer)
         {
             // 56FF40 initializes both state4 timers AFTER5754F0 locomotion setup.
             // A path refresh inside that state must retain the existing clocks.
-            routine.ApproachFollowMilliseconds = 15000 + Draw() % 5001;
-            routine.ApproachWaitMilliseconds = 20000 + Draw() % 10001;
+            routine.ApproachFollowMilliseconds = ApproachFollowMinimumMilliseconds + Draw() % ApproachFollowDelayChoices;
+            routine.ApproachWaitMilliseconds = ApproachWaitMinimumMilliseconds + Draw() % ApproachWaitDelayChoices;
         }
 
         return Queue(routine, stage, points);
@@ -1106,13 +1272,19 @@ internal sealed partial class CampusAutonomy
             routine.Points.Enqueue(point);
         }
 
-        _actors.SetMotion(
-            routine.Seat,
+        global::CampusPopulation receiverActors4 = _actors;
+        int computedSeat7 = routine.Seat;
+        bool computedRunning4 = routine.Running;
+        int computedAction2 = routine.MotionAction;
+        int computedPartner2 = routine.Gathering?.Partner(routine.Seat) ?? NoActivitySeat;
+        float computedAnimationRate2 = routine.AnimationRate * MovementScaleFor(routine.Seat);
+        receiverActors4.SetMotion(
+            computedSeat7,
             true,
-            routine.Running,
-            routine.MotionAction,
-            routine.Gathering?.Partner(routine.Seat) ?? -1,
-            animationRate: routine.AnimationRate * MovementScaleFor(routine.Seat));
+            computedRunning4,
+            computedAction2,
+            computedPartner2,
+            animationRate: computedAnimationRate2);
 
         return true;
     }
@@ -1147,6 +1319,11 @@ internal sealed partial class CampusAutonomy
         }
 
         if (UpdateOrdinaryLink(routine))
+        {
+            return;
+        }
+
+        if (UpdateNpcEncounter(routine))
         {
             return;
         }
@@ -1229,9 +1406,12 @@ internal sealed partial class CampusAutonomy
                     return;
                 }
 
-                if (routine.Plan.Action is >= 108 and <= 110)
+                if (routine.Plan.Action is >= NativeTrainingAction108 and <= NativeTrainingAction110)
                 {
-                    _social.CompleteTraining(routine.Seat, routine.Plan.Action, Draw);
+                    _social.CompleteTraining(
+                        routine.Seat,
+                        routine.Plan.Action,
+                        Draw);
                 }
 
                 Finish(routine);
@@ -1280,69 +1460,15 @@ internal sealed partial class CampusAutonomy
         switch (routine.Stage)
         {
             case Stage.Departing:
-                _actors.Move(routine.Seat, routine.Plan.Room, location.Pose);
-                if (routine.Gathering is not null)
-                {
-                    WaitAtDestination(routine);
-                }
-                else
-                {
-                    Finish(routine);
-                }
+                CompleteDeparture(routine, location.Pose);
 
                 return;
             case Stage.Door:
-                // 59D010 binds the invited NPC to the leader's movement controller.
-                if (routine.Gathering is { Group: null } pair && routine.Seat != pair.Initiator &&
-                    _actors.TryGetLocation(pair.Initiator, out var leader) && leader.Room == location.Room)
+                if (ContinueDoorMovement(routine, location))
                 {
-                    _actors.SetMotion(
-                        routine.Seat,
-                        false,
-                        action: routine.Plan.Action,
-                        partner: pair.Initiator);
-
                     return;
                 }
-                if (_rooms.TryCrossing(
-                    location.Room,
-                    routine.NextRoom,
-                    routine.ExitFrame!,
-                    out var spawn,
-                    out var inward))
-                {
-                    _actors.Move(routine.Seat, routine.NextRoom, spawn);
-                    // 574B80 requests local1 immediately at the final room.
-                    // Include the authored doorway entry in that same local
-                    // route rather than delaying its timer behind another state.
-                    if (routine.NextRoom == routine.Plan.Room && routine.Plan.TargetSeat is null &&
-                        !routine.TravelOnly && routine.Gathering is null &&
-                        routine.Plan.Action is -1 or 105 or >= 108 and <= 110)
-                    {
-                        if (PrepareLocalLeg(
-                            routine,
-                            routine.NextRoom,
-                            spawn.Origin,
-                            inward))
-                        {
-                            return;
-                        }
 
-                        routine.Stage = Stage.PendingRoute;
-                        _actors.SetMotion(routine.Seat, false, action: routine.Plan.Action);
-
-                        return;
-                    }
-                    if (inward is { } point && QueueLeg(routine, Stage.Entry, [point]))
-                    {
-                        return;
-                    }
-
-                    if (PrepareLeg(routine))
-                    {
-                        return;
-                    }
-                }
                 break;
             case Stage.Entry:
                 if (PrepareLeg(routine))
@@ -1352,33 +1478,11 @@ internal sealed partial class CampusAutonomy
 
                 break;
             case Stage.Approach:
-                if (routine.ObservingFight)
+                if (ContinueApproachMovement(routine))
                 {
-                    routine.Points.Clear();
-                    _actors.SetMotion(routine.Seat, false, partner: routine.Plan.TargetSeat ?? -1);
-
                     return;
                 }
-                if (routine.FollowingPlayer)
-                {
-                    routine.Stage = Stage.Following;
-                    _actors.SetMotion(
-                        routine.Seat,
-                        false,
-                        action: routine.Plan.Action,
-                        partner: _class.PlayerSeat);
 
-                    return;
-                }
-                if (UsesPublicContactPursuit(routine))
-                {
-                    if (!BeginContactOrActivity(routine))
-                    {
-                        EndMovement(routine);
-                    }
-
-                    return;
-                }
                 goto case Stage.Local;
             case Stage.Local:
                 if (!routine.TravelOnly && BeginActivity(routine))
@@ -1387,8 +1491,123 @@ internal sealed partial class CampusAutonomy
                 }
 
                 break;
+            case Stage.Acting:
+            case Stage.Gathering:
+            case Stage.PlayerPrompt:
+            case Stage.Following:
+            case Stage.PendingRoute:
+            case Stage.ContactWaiting:
+            case Stage.LinkedFacing:
+                break;
         }
         EndMovement(routine);
+    }
+
+    private void CompleteDeparture(Routine routine, Transform3D pose)
+    {
+        _actors.Move(routine.Seat, routine.Plan.Room, pose);
+        if (routine.Gathering is not null)
+        {
+            WaitAtDestination(routine);
+        }
+        else
+        {
+            Finish(routine);
+        }
+    }
+
+    private bool ContinueDoorMovement(Routine routine, CampusActorLocation location)
+    {
+        // 59D010 binds the invited NPC to the leader's movement controller.
+        if (routine.Gathering is { Group: null } pair && routine.Seat != pair.Initiator &&
+            _actors.TryGetLocation(pair.Initiator, out var leader) && leader.Room == location.Room)
+        {
+            _actors.SetMotion(
+                routine.Seat,
+                false,
+                action: routine.Plan.Action,
+                partner: pair.Initiator);
+
+            return true;
+        }
+        if (_rooms.Crossing(location.Room, routine.NextRoom, routine.ExitFrame!) is { } crossing)
+        {
+            var spawn = crossing.Spawn;
+            var inward = crossing.Inward;
+            _actors.Move(routine.Seat, routine.NextRoom, spawn);
+            // 574B80 requests local1 immediately at the final room.
+            // Include the authored doorway entry in that same local
+            // route rather than delaying its timer behind another state.
+            if (routine.NextRoom == routine.Plan.Room && routine.Plan.TargetSeat is null &&
+                !routine.TravelOnly && routine.Gathering is null &&
+                routine.Plan.Action is (int)CampusAction.None or NativePreparePeriodAction105 or >= NativeTrainingAction108 and <= NativeTrainingAction110)
+            {
+                if (PrepareLocalLeg(
+                    routine,
+                    routine.NextRoom,
+                    spawn.Origin,
+                    inward))
+                {
+                    return true;
+                }
+
+                routine.Stage = Stage.PendingRoute;
+                _actors.SetMotion(routine.Seat, false, action: routine.Plan.Action);
+
+                return true;
+            }
+            if (inward is { } point)
+            {
+                Vector3[] entryPath = [point];
+                if (QueueLeg(routine, Stage.Entry, entryPath))
+                {
+                    return true;
+                }
+            }
+
+            if (PrepareLeg(routine))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool ContinueApproachMovement(Routine routine)
+    {
+        if (routine.ObservingFight)
+        {
+            routine.Points.Clear();
+            global::CampusPopulation receiverActors5 = _actors;
+            int computedSeat8 = routine.Seat;
+            int computedPartner3 = routine.Plan.TargetSeat ?? NoActivitySeat;
+            receiverActors5.SetMotion(computedSeat8, false, partner: computedPartner3);
+
+            return true;
+        }
+        if (routine.FollowingPlayer)
+        {
+            routine.Stage = Stage.Following;
+            _actors.SetMotion(
+                routine.Seat,
+                false,
+                action: routine.Plan.Action,
+                partner: _class.PlayerSeat);
+
+            return true;
+        }
+        if (UsesPublicContactPursuit(routine))
+        {
+            if (!BeginContactOrActivity(routine))
+            {
+                EndMovement(routine);
+            }
+
+            return true;
+        }
+
+        return false;
     }
 
     private void AdvanceMotion(Routine routine, float delta)
@@ -1414,20 +1633,23 @@ internal sealed partial class CampusAutonomy
 
             return;
         }
-        float speed = CampusMotion.MovementSpeed(_class.Roster[routine.Seat], routine.Running, routine.AnimationRate);
+        var member = _class.Roster[routine.Seat];
+        float speed = CampusMotion.MovementSpeed(member, routine.Running, routine.AnimationRate);
         if (routine.FollowingPlayer)
         {
             var player = _playerLocation();
-            if (player.Room == location.Room && FlatDistance(location.Pose.Origin, player.Pose.Origin) > 13)
+            if (player.Room == location.Room && FlatDistance(location.Pose.Origin, player.Pose.Origin) > FollowMaximumMatchingDistance)
             {
-                speed = 2 * CampusMotion.MovementSpeed(_class.Roster[routine.Seat], false, routine.AnimationRate);
+                var catchupMember = _class.Roster[routine.Seat];
+                speed = FollowCatchupSpeedScale * CampusMotion.MovementSpeed(catchupMember, false, routine.AnimationRate);
             }
         }
+        float movementDistance = delta * speed;
         routine.MotionPending = Move(
             routine,
             location.Room,
             location.Pose,
-            delta * speed);
+            movementDistance);
         routine.MotionAdvanced = true;
     }
 
@@ -1453,20 +1675,23 @@ internal sealed partial class CampusAutonomy
         while (routine.Points.TryPeek(out var point))
         {
             float length = FlatDistance(pose.Origin, point);
-            if (length > 0.001f)
+            if (length > MovementFacingTolerance)
             {
                 pose = Face(pose, point);
             }
 
             if (budget < length)
             {
-                var position = pose.Origin.Lerp(point, budget / length);
+                float progress = budget / length;
+                var position = pose.Origin.Lerp(point, progress);
                 if (_rooms.TryFloorHeight(room, position, out float height))
                 {
                     position.Y = height;
                 }
 
-                _actors.Move(routine.Seat, room, new Transform3D(pose.Basis, position));
+                var actors = _actors;
+                var nextPose = new Transform3D(pose.Basis, position);
+                actors.Move(routine.Seat, room, nextPose);
 
                 return true;
             }
@@ -1481,44 +1706,45 @@ internal sealed partial class CampusAutonomy
 
     private bool BeginActivity(Routine routine)
     {
-        if (routine.Plan.Action == InternalConversation52Action)
+        if (IsEncounterGroupApproach(routine))
         {
-            return BeginNormalPublicConversation52(routine);
-        }
-        if (routine.Plan.Action == 34)
-        {
-            return BeginPublicFight(routine);
+            return BeginEncounterGroupPairContact(routine);
         }
 
-        if (routine.Plan.Action is >= 39 and <= 43)
+        switch (routine.Plan.Action)
         {
-            return BeginPublicRomance(routine);
+            case InternalConversation52Action:
+                return BeginNormalPublicConversation52(routine);
+            case (int)CampusAction.Fight:
+                return BeginPublicFight(routine);
+            case >= (int)CampusAction.RecruitToClub and <= (int)CampusAction.BreakUp:
+                return BeginPublicRomance(routine);
+            case >= (int)CampusAction.Caress and <= (int)CampusAction.Kiss:
+                return BeginPublicAffection(routine);
+            case NativeAutomaticAlias84:
+            case NativeAutomaticAlias85:
+            case NativeAutomaticAlias86:
+            case NativeAutomaticAlias91:
+                return BeginPublicAutomaticAlias(routine);
+            case >= (int)CampusAction.ContestConversation and <= (int)CampusAction.FightIntervention:
+                return BeginPublicConversationReaction(routine);
+            case (int)CampusAction.Insult:
+            case (int)CampusAction.AskToIgnore:
+            case (int)CampusAction.AskToWear:
+            case (int)CampusAction.GoAway:
+            case (int)CampusAction.PublicSlap:
+                return BeginPublicReaction(routine);
+            case (int)CampusAction.ContestEncounter:
+            case NativeEncounterInterruption67:
+            case (int)CampusAction.JoinThreeCharacterEncounter:
+                return BeginEncounterInterruption(routine);
+            default:
+                return BeginOrdinaryActivity(routine);
         }
+    }
 
-        if (routine.Plan.Action is >= 44 and <= 46)
-        {
-            return BeginPublicAffection(routine);
-        }
-
-        if (routine.Plan.Action is 84 or 85 or 86 or 91)
-        {
-            return BeginPublicAutomaticAlias(routine);
-        }
-        if (routine.Plan.Action is 63 or 64 or 65)
-        {
-            return BeginPublicConversationReaction(routine);
-        }
-
-        if (routine.Plan.Action is 33 or 35 or 37 or 50 or 83)
-        {
-            return BeginPublicReaction(routine);
-        }
-
-        if (routine.Plan.Action is 66 or 67)
-        {
-            return BeginEncounterInterruption(routine);
-        }
-
+    private bool BeginOrdinaryActivity(Routine routine)
+    {
         var plan = routine.Plan;
         if (!_actors.TryGetLocation(routine.Seat, out var actor))
         {
@@ -1527,16 +1753,25 @@ internal sealed partial class CampusAutonomy
 
         if (!plan.TargetSeat.HasValue && routine.Gathering is null)
         {
-            if (plan.Action == 105)
+            if (plan.Action == NativePreparePeriodAction105)
             {
                 _actors.PrepareForPeriod(routine.Seat, actor.Room);
             }
             // 56E980 resolves solo training when local movement completes (or
             // times out), then requests idle0. There is no extra room dwell.
-            if (plan.Action == 108 && actor.Room == 18 || plan.Action == 109 && actor.Room == 29 ||
-                plan.Action == 110 && actor.Room == CampusSchedule.ClubRoom(routine.Seat, _class))
+            bool trainingRoom = plan.Action switch
             {
-                _social.CompleteTraining(routine.Seat, plan.Action, Draw);
+                NativeTrainingAction108 => actor.Room == (int)CampusRoom.Library,
+                NativeTrainingAction109 => actor.Room == (int)CampusRoom.AthleticField,
+                NativeTrainingAction110 => actor.Room == CampusSchedule.ClubRoom(routine.Seat, _class),
+                _ => false,
+            };
+            if (trainingRoom)
+            {
+                _social.CompleteTraining(
+                    routine.Seat,
+                    plan.Action,
+                    Draw);
             }
 
             Finish(routine);
@@ -1555,12 +1790,12 @@ internal sealed partial class CampusAutonomy
                 return false;
             }
             // 559330 recomputes distance against the target's current pose before the transition.
-            if (actor.Room != partner.Room || actor.Pose.Origin.DistanceTo(partner.Pose.Origin) > ConversationSpacing + 0.01f)
+            if (actor.Room != partner.Room || actor.Pose.Origin.DistanceTo(partner.Pose.Origin) > ConversationSpacing + PublicReactionSpacingTolerance)
             {
                 return PrepareLeg(routine);
             }
 
-            if (plan.Action is 81 or 82)
+            if (plan.Action is NativeSpecialAttackAction81 or NativeSpecialAttackAction82)
             {
                 if (SpecialNoticeRemovalRequested is null ||
                     !_social.CanPlanSpecialAttack(
@@ -1602,7 +1837,7 @@ internal sealed partial class CampusAutonomy
             {
                 return false;
             }
-            if (plan.Action is >= 0 and <= 31 || CampusSocialState.IsEncounterConversation(plan.Action))
+            if (plan.Action is >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHome || CampusSocialState.IsEncounterConversation(plan.Action))
             {
                 _social.CompletePublicMeetingContact(
                     routine.Seat,
@@ -1613,21 +1848,30 @@ internal sealed partial class CampusAutonomy
             CampusSocialOutcome? outcome;
             if (CampusSocialState.IsEncounterConversation(plan.Action))
             {
-                outcome = _social.ResolveConflict(
-                    plan.Action,
-                    routine.Seat,
-                    target,
-                    draw: Draw,
-                    beforeEffects: QueueSpeech,
-                    conversationRoom: actor.Room,
-                    cycleDay: _class.CycleDay,
-                    roomOccupants: RoomOccupants(actor.Room));
+                global::CampusSocialState receiverSocial5 = _social;
+                int computedAction8 = plan.Action;
+                int computedInitiator2 = routine.Seat;
+                int computedRecipient2 = target;
+                global::System.Func<int> computedDraw2 = Draw;
+                global::System.Action<global::CampusSocialOutcome> computedBeforeEffects = QueueSpeech;
+                int? computedConversationRoom = actor.Room;
+                int computedCycleDay2 = _class.CycleDay;
+                int computedRoomOccupants2 = RoomOccupants(actor.Room);
+                outcome = receiverSocial5.ResolveConflict(
+                    computedAction8,
+                    computedInitiator2,
+                    computedRecipient2,
+                    draw: computedDraw2,
+                    beforeEffects: computedBeforeEffects,
+                    conversationRoom: computedConversationRoom,
+                    cycleDay: computedCycleDay2,
+                    roomOccupants: computedRoomOccupants2);
                 routine.EncounterOutcome = outcome;
             }
-            else if (plan.Action == 41)
+            else if (plan.Action == (int)CampusAction.Confess)
             {
                 outcome = _social.ResolveRomance(
-                    41,
+                    (int)CampusAction.Confess,
                     routine.Seat,
                     target,
                     _class,
@@ -1660,12 +1904,20 @@ internal sealed partial class CampusAutonomy
                 return false;
             }
 
-            routine.Accepted = outcome.Response == 1;
+            routine.Accepted = outcome.Response == (int)CampusResponse.Accepted;
             // The selector at 456A10 admits these ordinary actions to paired refusal clip group 12.
-            routine.RefusalGesture = outcome.Response == 0 &&
-                plan.Action is >= 4 and <= 9 or >= 11 and <= 13 or >= 15 and <= 22 or >= 24 and <= 26;
-            _actors.Move(routine.Seat, actor.Room, Face(actor.Pose, partner.Pose.Origin));
-            _actors.Move(target, partner.Room, Face(partner.Pose, actor.Pose.Origin));
+            routine.RefusalGesture = outcome.Response == (int)CampusResponse.Refused &&
+                plan.Action is >= (int)CampusAction.Apologize and <= (int)CampusAction.Reprimand or >= (int)CampusAction.GetAlongWithSomeone and <= (int)CampusAction.SpreadBadRumor or >= (int)CampusAction.ChatDailyLife and <= (int)CampusAction.DoClubActivity or >= (int)CampusAction.GoToClass and <= (int)CampusAction.TakeRest;
+            global::CampusPopulation receiverActors6 = _actors;
+            int computedSeat9 = routine.Seat;
+            int computedRoom2 = actor.Room;
+            global::Godot.Transform3D computedPose2 = Face(actor.Pose, partner.Pose.Origin);
+            receiverActors6.Move(computedSeat9, computedRoom2, computedPose2);
+            global::CampusPopulation receiverActors7 = _actors;
+            int computedSeat10 = target;
+            int computedRoom3 = partner.Room;
+            global::Godot.Transform3D computedPose3 = Face(partner.Pose, actor.Pose.Origin);
+            receiverActors7.Move(computedSeat10, computedRoom3, computedPose3);
             _actors.SetMotion(
                 target,
                 false,
@@ -1673,11 +1925,15 @@ internal sealed partial class CampusAutonomy
                 partner: routine.Seat);
         }
         routine.Stage = Stage.Acting;
-        _actors.SetMotion(
-            routine.Seat,
+        global::CampusPopulation receiverActors8 = _actors;
+        int computedSeat11 = routine.Seat;
+        int computedAction3 = plan.Action;
+        int computedPartner4 = plan.TargetSeat ?? NoActivitySeat;
+        receiverActors8.SetMotion(
+            computedSeat11,
             false,
-            action: plan.Action,
-            partner: plan.TargetSeat ?? -1);
+            action: computedAction3,
+            partner: computedPartner4);
         if (plan.TargetSeat.HasValue)
         {
             PlayNextLine(routine);
@@ -1705,22 +1961,24 @@ internal sealed partial class CampusAutonomy
 
         // NPC-only WithNonChat actions use 59CCE0 for the destination and 5ACF80 for arrival.
         int destination = PairDestination(plan.Action, routine.Seat, actor.Room);
-        StartGathering(new Gathering(
+        int[] invitees = [target];
+        var gathering = new Gathering(
             plan.Action,
             routine.Seat,
             destination,
-            [target],
-            null));
+            invitees,
+            null);
+        StartGathering(gathering);
 
         return true;
     }
 
     private static bool IsPairedActivity(int action)
     {
-        return action is >= 15 and <= 31;
+        return action is >= (int)CampusAction.ChatDailyLife and <= (int)CampusAction.StudyAtHome;
     }
 
-    private bool TryTargetLocation(int seat, out (int Room, Transform3D Pose) location)
+    private bool TryTargetLocation(int seat, out CampusActorLocation location)
     {
         if (!IsManualPlayer(seat))
         {
@@ -1737,7 +1995,9 @@ internal sealed partial class CampusAutonomy
         // 43E390 plays contiguous original variants from 00. 43EBE0 adds a second after the final line.
         while (routine.Speech.TryPeek(out var line))
         {
-            if (line.Load(routine.VoiceVariant++) is { } stream && stream.GetLength() > 0)
+            var voiceLine = line;
+            int variant = routine.VoiceVariant++;
+            if (voiceLine.Load(variant) is { } stream && stream.GetLength() > 0)
             {
                 routine.Until = _clock + stream.GetLength();
                 if (_actors.TryGetLocation(line.Seat, out var speaker))
@@ -1771,6 +2031,13 @@ internal sealed partial class CampusAutonomy
 
     private void Finish(Routine routine)
     {
+        if (_routines.GetValueOrDefault(routine.Seat) != routine)
+        {
+            return;
+        }
+
+        CancelEncounterGroupApproach(routine);
+        CancelNpcEncounter(routine);
         ForgetPublicAffection(routine);
         _publicFightObservations.Remove(routine);
         if (TryCancelManualIntervention(routine))
@@ -1793,6 +2060,17 @@ internal sealed partial class CampusAutonomy
             return;
         }
 
+        if (routine.Plan.Action != (int)CampusAction.ContestEncounter)
+        {
+            _encounterRoleFlags.Remove(routine.Seat);
+        }
+
+        _encounterReactionActors.Remove(routine.Seat);
+        if (routine.Plan.Action != (int)CampusAction.ContestEncounter && routine.Plan.TargetSeat is { } formerPartner && !routine.ObservingFight && !IsOrdinaryLink(routine))
+        {
+            _encounterRoleFlags.Remove(formerPartner);
+        }
+
         bool suppressIdleTurn = routine.FollowingPlayer || routine.Plan.TargetSeat.HasValue &&
             routine.Stage is Stage.Acting or Stage.PlayerPrompt;
         RestoreNpcTouch(routine);
@@ -1813,17 +2091,17 @@ internal sealed partial class CampusAutonomy
     private bool ShouldRun(int seat, int room, NpcPlan plan)
     {
         int action = plan.Action;
-        if (plan.Room is 43 or 44 && !plan.TargetSeat.HasValue)
+        if (plan.Room is AutomaticFirstHomeRoom or AutomaticSecondHomeRoom && !plan.TargetSeat.HasValue)
         {
-            return room != 39;
+            return room != (int)CampusRoom.Station;
         }
 
-        if (action == 48)
+        if (action == (int)CampusAction.InviteToEncounter)
         {
-            return _rooms.GetRoute(room, plan.Room).Count > 2;
+            return _rooms.GetRoute(room, plan.Room).Count > NearbyInviteRouteRooms;
         }
 
-        if (action is 81 or 82)
+        if (action is NativeSpecialAttackAction81 or NativeSpecialAttackAction82)
         {
             return false;
         }
@@ -1833,22 +2111,23 @@ internal sealed partial class CampusAutonomy
             return true;
         }
 
-        if (seat == ClassSaves.SeatCount - 1)
+        if (seat == ClassSaves.TeacherSeat)
         {
             return false;
         }
 
-        int offset = _actors.TryGetLocation(ClassSaves.SeatCount - 1, out var teacher) && teacher.Room == room ? 30 : 0;
-        int roll = Draw() % 100;
+        int offset = _actors.TryGetLocation(ClassSaves.TeacherSeat, out var teacher) && teacher.Room == room ? TeacherWanderRunPenalty : 0;
+        int roll = Draw() % WanderRunRollChoices;
 
         // AA2Play 0x575e10 mood and teacher adjustment for action -1.
         return _social.Mood(seat) switch
         {
-            0 or 6 => roll < 60 - offset,
-            1 => roll < 20 - offset,
-            2 => roll < 40 - offset,
-            3 => roll < 80 - offset,
-            7 or 8 => roll > 40 - offset,
+            NativeRunningMood0 or NativeRunningMood6 => roll < NativeMood0And6RunThreshold - offset,
+            NativeRunningMood1 => roll < NativeMood1RunThreshold - offset,
+            NativeRunningMood2 => roll < NativeMood2RunThreshold - offset,
+            NativeRunningMood3 => roll < NativeMood3RunThreshold - offset,
+            NativeRunningMood7 or NativeRunningMood8 => roll > NativeMood7And8RunThreshold - offset,
+            NativeRunningMood4 or NativeRunningMood5 => false,
             _ => false,
         };
     }
@@ -1859,34 +2138,49 @@ internal sealed partial class CampusAutonomy
         // logic, including while auto-PC uses the shared planner.
         if (routine.Seat == _class.PlayerSeat)
         {
-            return CampusMotion.PlayerAnimationRate(_class.Roster[routine.Seat]);
+            var member = _class.Roster[routine.Seat];
+
+            return CampusMotion.PlayerAnimationRate(member);
         }
         // 56C6A0 supplies the same scalar to locomotion and 5589D0 animation advancement.
-        float teacher = routine.Seat == ClassSaves.SeatCount - 1 ? 1.5f : 1;
-        float trait = _social.HasTrait(routine.Seat, 38) ? 3 : 1;
-        int? selectedPartner = routine.Plan.Action == 107 ? routine.OrdinaryLink?.ControllerTarget : routine.Plan.TargetSeat;
+        float teacher = routine.Seat == ClassSaves.TeacherSeat ? TeacherAnimationScale : 1;
+        float trait = _social.HasTrait(routine.Seat, FastAnimationTrait38) ? Trait38AnimationScale : 1;
+        int? selectedPartner = routine.Plan.Action == NativeOperation107 ? routine.OrdinaryLink?.ControllerTarget : routine.Plan.TargetSeat;
         float bonus = selectedPartner is { } partner &&
-            (_social.RelationshipLevel(routine.Seat, partner, 0) == 0 ||
-             _social.RelationshipLevel(routine.Seat, partner, 1) == 0) ? 0.2f : 0;
-        if (routine.Plan.Action is 81 or 82)
+            (_social.RelationshipLevel(routine.Seat, partner, LocomotionLoveAxis) == LocomotionStrongRelationshipLevel ||
+             _social.RelationshipLevel(routine.Seat, partner, LocomotionLikeAxis) == LocomotionStrongRelationshipLevel) ? RelationshipAnimationBonus : 0;
+        if (routine.Plan.Action is NativeSpecialAttackAction81 or NativeSpecialAttackAction82)
         {
-            return (bonus + 0.7f) * teacher;
+            return (bonus + SpecialAttackAnimationRate) * teacher;
         }
 
-        if (routine.Plan.Action == 48 && _actors.TryGetLocation(routine.Seat, out var location))
+        if (routine.Plan.Action == (int)CampusAction.InviteToEncounter && _actors.TryGetLocation(routine.Seat, out var location))
         {
             int count = _rooms.GetRoute(location.Room, routine.Plan.Room).Count;
 
-            return (bonus + (count > 2 ? 1.8f : count == 2 ? 1.3f : count == 1 ? 1.4f : 1)) * teacher * trait;
+            float rate = count switch
+            {
+                > NearbyInviteRouteRooms => DistantInviteAnimationRate,
+                NearbyInviteRouteRooms => NearbyInviteAnimationRate,
+                1 => SingleRoomInviteAnimationRate,
+                _ => 1,
+            };
+
+            return (bonus + rate) * teacher * trait;
         }
-        if (routine.Plan.Action != -1)
+        if (routine.Plan.Action != (int)CampusAction.None)
         {
             return (bonus + 1) * teacher * trait;
         }
 
+        if (routine.ObservingFight || _encounterReactionActors.Contains(routine.Seat))
+        {
+            return (bonus + ObservationAnimationRate) * teacher * trait;
+        }
+
         _ = Draw(); // 56C8CE consumes a draw even though its result is overwritten.
-        int mood = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? 6 : _social.Mood(routine.Seat);
-        float[] moodSpeed = [1.3f, 0.7f, 1.2f, 1.5f, 0.6f, 0.8f, 1, 1.1f, 0.9f];
+        int mood = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? NativeRunningMood6 : _social.Mood(routine.Seat);
+        float[] moodSpeed = [Mood0WanderAnimationRate, Mood1WanderAnimationRate, Mood2WanderAnimationRate, Mood3WanderAnimationRate, Mood4WanderAnimationRate, Mood5WanderAnimationRate, 1, Mood7WanderAnimationRate, Mood8WanderAnimationRate];
 
         return (bonus + ((uint)mood < moodSpeed.Length ? moodSpeed[mood] : 1)) * teacher * trait;
     }
@@ -1898,15 +2192,28 @@ internal sealed partial class CampusAutonomy
 
     private static float FlatDistance(Vector3 from, Vector3 to)
     {
-        return new Vector2(to.X - from.X, to.Z - from.Z).Length();
+        float x = to.X - from.X;
+        float z = to.Z - from.Z;
+        var offset = new Vector2(x, z);
+
+        return offset.Length();
     }
 
     private static Transform3D Face(Transform3D pose, Vector3 target)
     {
         var offset = target - pose.Origin;
 
-        return offset.X != 0 || offset.Z != 0
-            ? new Transform3D(new Basis(Vector3.Up, Mathf.Atan2(offset.X, offset.Z)), pose.Origin) : pose;
+        if (offset.X != 0 || offset.Z != 0)
+        {
+            var axis = Vector3.Up;
+            float angle = Mathf.Atan2(offset.X, offset.Z);
+            var facing = new Basis(axis, angle);
+            var origin = pose.Origin;
+
+            return new Transform3D(facing, origin);
+        }
+
+        return pose;
     }
 
     private int Draw()
@@ -1916,8 +2223,8 @@ internal sealed partial class CampusAutonomy
             return _sharedDraw();
         }
 
-        _random = unchecked(_random * 0x343fdu + 0x269ec3u);
+        _random = unchecked(_random * NativeAutonomyRandomMultiplier + NativeAutonomyRandomIncrement);
 
-        return (int)((_random >> 16) & 0x7fff);
+        return (int)((_random >> NativeAutonomyRandomOutputShift) & NativeAutonomyRandomOutputMask);
     }
 }

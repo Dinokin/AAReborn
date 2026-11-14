@@ -13,19 +13,25 @@ internal readonly record struct CharacterConversationCamera(
     float AnchorY,
     float AnchorZ)
 {
+    internal const int PresetCount = 15;
+    internal const int HeightCount = 3;
+    private const int CameraFloatCount = 8;
+    private const int CameraBytes = CameraFloatCount * sizeof(float);
+
     internal static string? Filename(
         ReadOnlySpan<byte> table,
         int preset,
         int speakerHeight,
         int listenerHeight)
     {
-        if ((uint)preset >= 15 || (uint)speakerHeight >= 3 || (uint)listenerHeight >= 3)
+        if ((uint)preset >= PresetCount || (uint)speakerHeight >= HeightCount || (uint)listenerHeight >= HeightCount)
         {
             return null;
         }
         // Original member names are ASCII even when the table itself uses CP932.
-        using var reader = new StringReader(Encoding.ASCII.GetString(table));
-        int target = preset * 3 + speakerHeight;
+        string tableText = Encoding.ASCII.GetString(table);
+        using var reader = new StringReader(tableText);
+        int target = preset * HeightCount + speakerHeight;
         for (int row = 0; reader.ReadLine() is { } line; row++)
         {
             if (row == target)
@@ -42,7 +48,7 @@ internal readonly record struct CharacterConversationCamera(
 
     internal static string? Filename(int preset, int speakerHeight, int listenerHeight)
     {
-        return (uint)preset < 15 && (uint)speakerHeight < 3 && (uint)listenerHeight < 3
+        return (uint)preset < PresetCount && (uint)speakerHeight < HeightCount && (uint)listenerHeight < HeightCount
             ? string.Create(CultureInfo.InvariantCulture,
                 $"js_{preset:D2}_{speakerHeight:D2}_{listenerHeight:D2}.icf") : null;
     }
@@ -50,15 +56,16 @@ internal readonly record struct CharacterConversationCamera(
     // 0x4F2100 reads eight floats; the optional sixteen-float tail is not consumed.
     internal static CharacterConversationCamera? Read(ReadOnlySpan<byte> bytes)
     {
-        if (bytes.Length < 32)
+        if (bytes.Length < CameraBytes)
         {
             return null;
         }
 
-        Span<float> values = stackalloc float[8];
-        for (int i = 0; i < 8; i++)
+        Span<float> values = stackalloc float[CameraFloatCount];
+        for (int i = 0; i < CameraFloatCount; i++)
         {
-            values[i] = BinaryPrimitives.ReadSingleLittleEndian(bytes[(i * 4)..]);
+            var field = bytes[(i * sizeof(float))..];
+            values[i] = BinaryPrimitives.ReadSingleLittleEndian(field);
             if (!float.IsFinite(values[i]))
             {
                 return null;

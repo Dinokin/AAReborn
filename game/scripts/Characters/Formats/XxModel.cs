@@ -26,7 +26,23 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
     {
         private const int MaximumFrameDepth = 128;
         private const int MaximumNameBytes = 4096;
-        private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(932)!;
+        private const int ShiftJisCodePage = 932;
+        private const int HeaderBytes = 26;
+        private const int MinimumMaterialBytes = 240;
+        private const int MinimumTextureBytes = 41;
+        private const int TextureMetadataBytes = 33;
+        private const int FooterBytes = 10;
+        private const int BoundsBytes = 24;
+        private const int MinimumBoneBytes = 72;
+        private const int TriangleIndices = 3;
+        private const int VertexExtraBytes = 20;
+        private const int SurfaceExtraBytes = 100;
+        private const int ShadowSurfaceBytes = 284;
+        private const int MaterialTextureCount = 4;
+        private const int MaterialSlotBytes = 88;
+        private const float OutlineRateScale = 0.5f;
+        private const int NoMaterial = -1;
+        private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
 
         private int _offset;
         private int _format;
@@ -40,7 +56,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
 
         public XxModel ReadModel()
         {
-            var header = Take(26);
+            var header = Take(HeaderBytes);
             _format = BinaryPrimitives.ReadInt32LittleEndian(header);
             if (_format is not (1 or >= 5 and <= 8) || header[4] != 0)
             {
@@ -48,30 +64,34 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
             }
 
             var root = ReadFrame(1);
-            Skip(4); // Material section metadata.
-            var materials = new XxMaterial[ReadCount("materials", 240)];
+            Skip(sizeof(uint)); // Material section metadata.
+            var materials = new XxMaterial[ReadCount("materials", MinimumMaterialBytes)];
             for (int i = 0; i < materials.Length; i++)
             {
                 materials[i] = ReadMaterial();
             }
 
             var textures = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-            int textureCount = ReadCount("textures", 41);
+            int textureCount = ReadCount("textures", MinimumTextureBytes);
             for (int i = 0; i < textureCount; i++)
             {
                 string name = ReadName();
-                Skip(33); // Texture metadata and checksum.
-                var image = Take(ReadCount("image bytes", 1));
+                Skip(TextureMetadataBytes); // Texture metadata and checksum.
+                int computedLength = ReadCount("image bytes", 1);
+                var image = Take(computedLength);
                 // Some modded models repeat a texture name. Keep the first embedded image.
                 if (!textures.ContainsKey(name))
                 {
-                    textures.Add(name, image.ToArray());
+                    global::System.Collections.Generic.Dictionary<string, byte[]> receiverTextures = textures;
+                    string computedKey = name;
+                    byte[] computedValue = image.ToArray();
+                    receiverTextures.Add(computedKey, computedValue);
                 }
             }
 
             if (_format != 1)
             {
-                Skip(10); // Footer.
+                Skip(FooterBytes); // Footer.
             }
 
             if (_offset != bytes.Length)
@@ -92,20 +112,24 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
             }
 
             string name = ReadName();
-            int childCount = ReadCount("child frames", _format >= 7 ? 200 : _format == 6 ? 136 : 132);
+            int computedRecordSize = _format >= 7 ? 200 : _format == 6 ? 136 : 132;
+            int childCount = ReadCount("child frames", computedRecordSize);
             var transform = ReadTransform();
-            Skip(_format >= 7 ? 32 : 16);
+            int computedLength2 = _format >= 7 ? 32 : 16;
+            Skip(computedLength2);
             int minimumSurfaceBytes = _format switch
             {
                 1 => 28,
                 5 => 212,
                 6 => 240,
                 7 => 480,
-                _ => 501
+                8 => 501,
+                _ => throw new InvalidDataException("Unsupported AA2 model format.")
             };
             int surfaceCount = ReadCount("surfaces", minimumSurfaceBytes);
-            Skip(24); // Bounds.
-            var meshFlags = Take(_format >= 7 ? 64 : 16);
+            Skip(BoundsBytes); // Bounds.
+            int computedLength3 = _format >= 7 ? 64 : 16;
+            var meshFlags = Take(computedLength3);
             bool toon = meshFlags[4] == 1;
             bool shadowReceiver = (meshFlags[9] & 4) != 0;
             if (_format >= 6)
@@ -126,13 +150,15 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
 
                 int duplicateVertexCount = ReadUInt16();
                 Skip(8);
-                Skip(duplicateVertexCount * VertexBytes);
-                bones = new XxBone[ReadCount("bones", 72)];
+                int computedLength4 = duplicateVertexCount * VertexBytes;
+                Skip(computedLength4);
+                bones = new XxBone[ReadCount("bones", MinimumBoneBytes)];
                 for (int i = 0; i < bones.Length; i++)
                 {
                     string boneName = ReadName();
                     int index = ReadInt32();
-                    bones[i] = new XxBone(boneName, ReadTransform())
+                    var bind = ReadTransform();
+                    bones[i] = new XxBone(boneName, bind)
                     {
                         Index = index
                     };
@@ -157,15 +183,24 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
             var children = new List<XxFrame>();
             for (int i = 0; i < childCount; i++)
             {
-                children.Add(ReadFrame(depth + 1));
+                global::System.Collections.Generic.List<global::XxFrame> receiverChildren = children;
+                int computedDepth = depth + 1;
+                global::XxFrame computedItem = ReadFrame(computedDepth);
+                receiverChildren.Add(computedItem);
             }
 
+            string computedName = name;
+            global::Godot.Transform3D computedTransform = transform;
+            global::XxSurface[] computedSurfaces = surfaces;
+            global::XxBone[] computedBones = bones;
+            global::XxFrame[] computedChildren = children.ToArray();
+
             return new XxFrame(
-                name,
-                transform,
-                surfaces,
-                bones,
-                children.ToArray())
+                computedName,
+                computedTransform,
+                computedSurfaces,
+                computedBones,
+                computedChildren)
             {
                 Toon = toon,
                 ShadowReceiver = shadowReceiver
@@ -174,27 +209,33 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
 
         private XxSurface ReadSurface(int extraUvCount)
         {
-            var flags = Take(_format >= 7 ? 64 : 16);
+            int computedLength5 = _format >= 7 ? 64 : 16;
+            var flags = Take(computedLength5);
             int materialIndex = ReadInt32();
             int indexCount = ReadCount("triangle indices", sizeof(ushort));
-            if (indexCount % 3 != 0)
+            if (indexCount % TriangleIndices != 0)
             {
                 throw new InvalidDataException("An AA2 model surface has an incomplete triangle.");
             }
 
-            var encodedIndices = Take(indexCount * sizeof(ushort));
+            int computedLength6 = indexCount * sizeof(ushort);
+            var encodedIndices = Take(computedLength6);
             var vertices = new XxVertex[ReadCount("vertices", VertexBytes)];
             for (int i = 0; i < vertices.Length; i++)
             {
-                Skip(_format == 1 ? 4 : 2); // Native vertex ID.
+                int computedLength7 = _format == 1 ? 4 : 2;
+                Skip(computedLength7); // Native vertex ID.
                 var position = ReadVector3();
                 var weights = ReadVector3();
-                uint boneIndices = BinaryPrimitives.ReadUInt32LittleEndian(Take(4));
+                var boneIndexField = Take(sizeof(uint));
+                uint boneIndices = BinaryPrimitives.ReadUInt32LittleEndian(boneIndexField);
                 var normal = ReadVector3();
-                var uv = new Vector2(ReadFloat(), ReadFloat());
+                float computedX = ReadFloat();
+                float computedY = ReadFloat();
+                var uv = new Vector2(computedX, computedY);
                 if (_format != 1)
                 {
-                    Skip(20);
+                    Skip(VertexExtraBytes);
                 }
 
                 vertices[i] = new XxVertex(
@@ -208,7 +249,8 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
             var indices = new int[indexCount];
             for (int i = 0; i < indices.Length; i++)
             {
-                int index = BinaryPrimitives.ReadUInt16LittleEndian(encodedIndices[(i * sizeof(ushort))..]);
+                var indexField = encodedIndices[(i * sizeof(ushort))..];
+                int index = BinaryPrimitives.ReadUInt16LittleEndian(indexField);
                 if (index >= vertices.Length)
                 {
                     throw new InvalidDataException("An AA2 model triangle references a missing vertex.");
@@ -217,27 +259,30 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                 indices[i] = index;
             }
 
-            var edge = _format >= 7 ? Take(20) : default;
+            var edge = _format >= 7 ? Take(VertexExtraBytes) : default;
             int uvBytesPerVertex = extraUvCount * 2 * sizeof(float);
             if ((long)vertices.Length * uvBytesPerVertex > bytes.Length - _offset)
             {
                 throw new InvalidDataException("The AA2 model's extra UV data is truncated.");
             }
 
-            Skip(vertices.Length * uvBytesPerVertex);
+            int computedLength8 = vertices.Length * uvBytesPerVertex;
+            Skip(computedLength8);
 
             if (_format != 1)
             {
-                Skip(100);
+                Skip(SurfaceExtraBytes);
             }
 
-            var surfaceData = Take(_format switch
+            int surfaceDataBytes = _format switch
             {
                 1 => 0,
+                5 => 84,
                 6 => 112,
-                >= 7 => 284,
-                _ => 84
-            });
+                7 or 8 => ShadowSurfaceBytes,
+                _ => throw new InvalidDataException("Unsupported AA2 model format.")
+            };
+            var surfaceData = Take(surfaceDataBytes);
             XxHairGloss? sphericalGloss = null;
             if (_format >= 8)
             {
@@ -246,18 +291,32 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                 var gloss = Take(16);
                 if (spherical)
                 {
-                    sphericalGloss = new XxHairGloss(reference, new Vector3(Scalar(gloss, 0), Scalar(gloss, 4),
-                        Scalar(gloss, 8)), Scalar(gloss, 12));
+                    string computedReferenceFrame = reference;
+                    float computedX13 = Scalar(gloss, 0);
+                    float computedY11 = Scalar(gloss, 4);
+                    float computedZ5 = Scalar(gloss, 8);
+                    global::Godot.Vector3 computedOffset15 = new Vector3(computedX13, computedY11,
+                        computedZ5);
+                    float computedDotLimit = Scalar(gloss, 12);
+                    sphericalGloss = new XxHairGloss(computedReferenceFrame, computedOffset15, computedDotLimit);
                 }
             }
 
             XxOutline? outline = null;
             if (_format >= 7 && (flags[3] & 1) != 0)
             {
-                var color = new Color(Scalar(edge, 0), Scalar(edge, 4), Scalar(edge, 8));
-                float max = Mathf.Clamp(Scalar(surfaceData, 28), 0, 1);
-                float min = Mathf.Clamp(Scalar(surfaceData, 52), 0, max);
-                outline = new XxOutline(color, Scalar(edge, 16) * 0.5f, new Vector2(min, max));
+                float computedR = Scalar(edge, 0);
+                float computedG = Scalar(edge, 4);
+                float computedB = Scalar(edge, 8);
+                var color = new Color(computedR, computedG, computedB);
+                float computedValue2 = Scalar(surfaceData, 28);
+                float max = Mathf.Clamp(computedValue2, 0, 1);
+                float computedValue3 = Scalar(surfaceData, 52);
+                float min = Mathf.Clamp(computedValue3, 0, max);
+                global::Godot.Color computedColor4 = color;
+                float computedRate = Scalar(edge, 16) * OutlineRateScale;
+                var limits = new Vector2(min, max);
+                outline = new XxOutline(computedColor4, computedRate, limits);
             }
 
             return new XxSurface(
@@ -272,21 +331,32 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                 Outline = outline,
                 Gloss = (flags[10] & 1) != 0,
                 SphericalGloss = sphericalGloss,
-                ShadowReceiver = surfaceData.Length >= 284 && surfaceData[280] != 0,
-                ShadowColor = surfaceData.Length >= 284 ? new Color(
-                    Scalar(surfaceData, 256),
-                    Scalar(surfaceData, 260),
-                    Scalar(surfaceData, 264),
-                    Scalar(surfaceData, 268)) : Colors.Transparent,
-                ShadowFacing = surfaceData.Length >= 284 ? Scalar(surfaceData, 272) : 0,
+                ShadowReceiver = surfaceData.Length >= ShadowSurfaceBytes && surfaceData[280] != 0,
+                ShadowColor = surfaceData.Length >= ShadowSurfaceBytes ? ReadShadowColor(surfaceData) : Colors.Transparent,
+                ShadowFacing = surfaceData.Length >= ShadowSurfaceBytes ? Scalar(surfaceData, 272) : 0,
             };
         }
 
         private static float Scalar(ReadOnlySpan<byte> data, int offset)
         {
-            float value = BinaryPrimitives.ReadSingleLittleEndian(data[offset..]);
+            var field = data[offset..];
+            float value = BinaryPrimitives.ReadSingleLittleEndian(field);
 
             return float.IsFinite(value) ? value : 0;
+        }
+
+        private static Color ReadShadowColor(ReadOnlySpan<byte> data)
+        {
+            float red = Scalar(data, 256);
+            float green = Scalar(data, 260);
+            float blue = Scalar(data, 264);
+            float alpha = Scalar(data, 268);
+
+            return new Color(
+                red,
+                green,
+                blue,
+                alpha);
         }
 
         private XxMaterial ReadMaterial()
@@ -298,23 +368,32 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
             var specular = ReadColor();
             var emissive = ReadColor();
             float power = ReadFloat();
-            var textures = new string[4];
+            var textures = new string[MaterialTextureCount];
             for (int i = 0; i < textures.Length; i++)
             {
                 textures[i] = ReadName();
                 Skip(16);
             }
-            var slots = Take(88);
+            var slots = Take(MaterialSlotBytes);
+
+            string computedName2 = name;
+            global::Godot.Color computedColor = color;
+            string computedTexture = Slot(slots[0]) ?? "";
+            global::Godot.Color computedAmbient = ambient;
+            global::Godot.Color computedEmissive = emissive;
+            global::Godot.Color computedSpecular = specular;
+            float computedPower = power;
+            string? computedGloss = Slot(slots[3]);
 
             return new XxMaterial(
-                name,
-                color,
-                Slot(slots[0]) ?? "",
-                ambient,
-                emissive,
-                specular,
-                power,
-                Slot(slots[3]));
+                computedName2,
+                computedColor,
+                computedTexture,
+                computedAmbient,
+                computedEmissive,
+                computedSpecular,
+                computedPower,
+                computedGloss);
 
             string? Slot(int index)
             {
@@ -324,18 +403,27 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
 
         private Color ReadColor()
         {
+            float computedX4 = ReadFloat();
+            float computedR2 = MathF.Abs(computedX4);
+            float computedX5 = ReadFloat();
+            float computedG2 = MathF.Abs(computedX5);
+            float computedX6 = ReadFloat();
+            float computedB2 = MathF.Abs(computedX6);
+            float computedX7 = ReadFloat();
+            float computedA = MathF.Abs(computedX7);
+
             return new(
-                MathF.Abs(ReadFloat()),
-                MathF.Abs(ReadFloat()),
-                MathF.Abs(ReadFloat()),
-                MathF.Abs(ReadFloat()));
+                computedR2,
+                computedG2,
+                computedB2,
+                computedA);
         }
 
         private static void ValidateMaterialIndices(XxFrame frame, int materialCount)
         {
             foreach (var surface in frame.Surfaces)
             {
-                if (surface.MaterialIndex < -1 || surface.MaterialIndex >= materialCount)
+                if (surface.MaterialIndex < NoMaterial || surface.MaterialIndex >= materialCount)
                 {
                     throw new InvalidDataException("An AA2 model surface references a missing material.");
                 }
@@ -351,13 +439,13 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
         {
             // Native matrices use row vectors. Godot takes the rows as basis columns and origin.
             var x = ReadVector3();
-            Skip(4);
+            Skip(sizeof(float));
             var y = ReadVector3();
-            Skip(4);
+            Skip(sizeof(float));
             var z = ReadVector3();
-            Skip(4);
+            Skip(sizeof(float));
             var origin = ReadVector3();
-            Skip(4);
+            Skip(sizeof(float));
 
             return new Transform3D(
                 x,
@@ -368,12 +456,17 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
 
         private Vector3 ReadVector3()
         {
-            return new(ReadFloat(), ReadFloat(), ReadFloat());
+            float computedX2 = ReadFloat();
+            float computedY2 = ReadFloat();
+            float computedZ = ReadFloat();
+
+            return new(computedX2, computedY2, computedZ);
         }
 
         private string ReadName()
         {
-            var decoded = Take(ReadNameLength()).ToArray();
+            int length = ReadNameLength();
+            var decoded = Take(length).ToArray();
             for (int i = 0; i < decoded.Length; i++)
             {
                 decoded[i] = (byte)~decoded[i];
@@ -384,7 +477,8 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
 
         private void SkipName()
         {
-            Skip(ReadNameLength());
+            int computedLength9 = ReadNameLength();
+            Skip(computedLength9);
         }
 
         private int ReadNameLength()
@@ -403,7 +497,8 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
             int count = ReadInt32();
             if (count < 0 || count > (bytes.Length - _offset) / recordSize)
             {
-                throw new InvalidDataException($"Invalid AA2 model count for {field}.");
+                string computedMessage4 = $"Invalid AA2 model count for {field}.";
+                throw new InvalidDataException(computedMessage4);
             }
 
             return count;
@@ -411,7 +506,8 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
 
         private float ReadFloat()
         {
-            float value = BinaryPrimitives.ReadSingleLittleEndian(Take(4));
+            var field = Take(sizeof(float));
+            float value = BinaryPrimitives.ReadSingleLittleEndian(field);
             if (!float.IsFinite(value))
             {
                 throw new InvalidDataException("The AA2 model contains a non-finite number.");
@@ -422,12 +518,16 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
 
         private ushort ReadUInt16()
         {
-            return BinaryPrimitives.ReadUInt16LittleEndian(Take(2));
+            var field = Take(sizeof(ushort));
+
+            return BinaryPrimitives.ReadUInt16LittleEndian(field);
         }
 
         private int ReadInt32()
         {
-            return BinaryPrimitives.ReadInt32LittleEndian(Take(4));
+            var field = Take(sizeof(int));
+
+            return BinaryPrimitives.ReadInt32LittleEndian(field);
         }
 
         private void Skip(int length)

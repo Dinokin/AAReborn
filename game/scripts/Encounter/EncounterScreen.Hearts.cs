@@ -2,6 +2,14 @@ using Godot;
 
 public partial class EncounterScreen
 {
+    private const float PreferenceHeartSpacing = 250f;
+    private const float PreferenceHeartAngleSpread = 45;
+    private const float MinimumPreferenceHeartSpeed = 30;
+    private const float MaximumPreferenceHeartSpeed = 45;
+    private const float PreferenceHeartSize = 10;
+    private const float PreferenceHeartScaleRate = 3.5f;
+    private const float PreferenceHeartDamping = 0.1f;
+    private const float PreferenceHeartLifetime = 1;
     private sealed class PreferenceHeart(TextureRect image, Vector2 velocity)
     {
         internal readonly TextureRect Image = image;
@@ -50,19 +58,25 @@ public partial class EncounterScreen
             return;
         }
         var matches = Session.CurrentPreferenceMatches(style);
-        var cycle = new List<bool>(matches.Initiator + matches.Recipient);
+        int matchCount = matches.Initiator + matches.Recipient;
+        var cycle = new List<bool>(matchCount);
         // Native 47FC70 starts with the second participant, then alternates
         // while each participant still has unmatched preference tickets.
-        for (int index = 0; index < Math.Max(matches.Initiator, matches.Recipient); index++)
+        int maximumMatches = Math.Max(matches.Initiator, matches.Recipient);
+        for (int index = 0; index < maximumMatches; index++)
         {
             if (index < matches.Recipient)
             {
-                cycle.Add(_request.RecipientSeat == _playerSeat);
+                global::System.Collections.Generic.List<bool> receiverCycle = cycle;
+                bool computedItem = _request.RecipientSeat == _playerSeat;
+                receiverCycle.Add(computedItem);
             }
 
             if (index < matches.Initiator)
             {
-                cycle.Add(_request.InitiatorSeat == _playerSeat);
+                global::System.Collections.Generic.List<bool> receiverCycle2 = cycle;
+                bool computedItem2 = _request.InitiatorSeat == _playerSeat;
+                receiverCycle2.Add(computedItem2);
             }
         }
         _preferenceHeartCycle = cycle.ToArray();
@@ -88,7 +102,7 @@ public partial class EncounterScreen
         }
 
         var direction = delta / length;
-        float spacing = 250f / _preferenceHeartCycle.Length;
+        float spacing = PreferenceHeartSpacing / _preferenceHeartCycle.Length;
         float distance = _preferenceHeartDistance;
         while (distance < length)
         {
@@ -97,22 +111,31 @@ public partial class EncounterScreen
             if (texture is not null)
             {
                 float factor = _preferenceHeartCycle.Length + 1;
-                float angle = direction.Angle() + Mathf.Pi + Mathf.DegToRad(
-                    Mathf.Lerp(-45 * factor, 45 * factor, Random.Shared.NextSingle()));
-                float speed = Mathf.Lerp(30 * factor, 45 * factor, Random.Shared.NextSingle());
+                float minimumAngle = -PreferenceHeartAngleSpread * factor;
+                float maximumAngle = PreferenceHeartAngleSpread * factor;
+                float angleDraw = Random.Shared.NextSingle();
+                float spread = Mathf.Lerp(minimumAngle, maximumAngle, angleDraw);
+                float angle = direction.Angle() + Mathf.Pi + Mathf.DegToRad(spread);
+                float minimumSpeed = MinimumPreferenceHeartSpeed * factor;
+                float maximumSpeed = MaximumPreferenceHeartSpeed * factor;
+                float speedDraw = Random.Shared.NextSingle();
+                float speed = Mathf.Lerp(minimumSpeed, maximumSpeed, speedDraw);
+                var center = Vector2.One * (PreferenceHeartSize / 2);
                 var image = new TextureRect
                 {
                     Name = player ? "PlayerHeart" : "PartnerHeart",
                     Texture = texture,
-                    Position = start + direction * distance - new Vector2(5, 5),
-                    Size = new(10, 10),
-                    PivotOffset = new(5, 5),
+                    Position = start + direction * distance - center,
+                    Size = new(PreferenceHeartSize, PreferenceHeartSize),
+                    PivotOffset = center,
                     ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
                     MouseFilter = MouseFilterEnum.Ignore,
                     UseParentMaterial = true,
                 };
                 _preferenceHeartLayer.AddChild(image);
-                _preferenceHearts.Add(new(image, Vector2.FromAngle(angle) * speed));
+                var velocity = Vector2.FromAngle(angle) * speed;
+                var heart = new PreferenceHeart(image, velocity);
+                _preferenceHearts.Add(heart);
             }
             _preferenceHeartIndex = (_preferenceHeartIndex + 1) % _preferenceHeartCycle.Length;
             distance += spacing;
@@ -129,15 +152,17 @@ public partial class EncounterScreen
             // 48B420 uses the prior age for movement/appearance, then advances
             // age and damps velocity. These UI effects continue while playback is paused.
             heart.Image.Position += heart.Velocity * seconds;
-            heart.Image.Scale = Vector2.One * (1 + 3.5f * heart.Age);
+            heart.Image.Scale = Vector2.One * (1 + PreferenceHeartScaleRate * heart.Age);
+            float alpha = 1 - heart.Age;
             heart.Image.Modulate = new Color(
                 1,
                 1,
                 1,
-                1 - heart.Age);
+                alpha);
             heart.Age += seconds;
-            heart.Velocity *= Math.Max(0, 1 - heart.Age * 0.1f);
-            if (heart.Age > 1)
+            float damping = 1 - heart.Age * PreferenceHeartDamping;
+            heart.Velocity *= Math.Max(0, damping);
+            if (heart.Age > PreferenceHeartLifetime)
             {
                 heart.Image.QueueFree();
                 _preferenceHearts.RemoveAt(index);

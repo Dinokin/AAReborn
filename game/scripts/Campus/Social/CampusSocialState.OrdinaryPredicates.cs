@@ -1,8 +1,18 @@
+internal readonly record struct CampusApologyPredicates(bool Row12, bool Row360);
+
+internal readonly record struct CampusSavedLoveRelationship(int Seat, int Level, int Count);
+
 internal sealed partial class CampusSocialState
 {
+    private const int OrdinaryAbilityCount = 3;
+    private const int OrdinaryRelationshipAxisCount = 4;
+    private const int OrdinaryNeutralLevel = 2;
+    private const int OrdinaryLoverThreshold = 2;
+    private const int OrdinaryLoverRecordBytes = 5;
+
     internal int OrdinaryAbilityValue(int seat, int kind)
     {
-        return _actors.TryGetValue(seat, out var actor) && (uint)kind < 3
+        return _actors.TryGetValue(seat, out var actor) && (uint)kind < OrdinaryAbilityCount
         ? actor.Values[kind] : 0;
     }
 
@@ -24,7 +34,10 @@ internal sealed partial class CampusSocialState
         int action,
         bool sent)
     {
-        return _daily.ContainsKey(sent ? (owner, other, action) : (other, owner, action));
+        global::System.Collections.Generic.Dictionary<(int Initiator, int Recipient, int Action), global::CampusActionRecord> receiverDaily = _daily;
+        (int, int, int action) computedKey = sent ? (owner, other, action) : (other, owner, action);
+
+        return receiverDaily.ContainsKey(computedKey);
     }
 
     internal bool HasOrdinaryStoredAction(
@@ -40,10 +53,12 @@ internal sealed partial class CampusSocialState
     // It copies existing relation levels and writes 2 only when that entry is absent.
     internal int OrdinaryMatrixLevel(int owner, int other, int axis)
     {
-        return (uint)other < 25 && (uint)axis < 4 && _actors.TryGetValue(owner, out var actor)
-            ? _relationships.TryGetValue((owner, other), out var relation)
+        var key = (owner, other);
+
+        return (uint)other < ClassSaves.SeatCount && (uint)axis < OrdinaryRelationshipAxisCount && _actors.TryGetValue(owner, out var actor)
+            ? _relationships.TryGetValue(key, out var relation)
                 ? relation.Levels[axis] : actor.OrdinarySavedRelationshipLevel(other, axis)
-            : 2;
+            : OrdinaryNeutralLevel;
     }
 
     internal bool OrdinaryRecipient63(int owner, int recipient)
@@ -53,12 +68,12 @@ internal sealed partial class CampusSocialState
             return false;
         }
 
-        var lovers = Enumerable.Range(0, 25)
+        var lovers = Enumerable.Range(0, ClassSaves.SeatCount)
             .Where(
                 seat => actor.OrdinaryLoverFlag(seat) != 0)
             .ToArray();
-        if (Enumerable.Range(0, 25).Count(
-            seat => actor.OrdinaryLoverFlag(seat) == 1) <= 2)
+        if (Enumerable.Range(0, ClassSaves.SeatCount).Count(
+            seat => actor.OrdinaryLoverFlag(seat) == 1) <= OrdinaryLoverThreshold)
         {
             return false;
         }
@@ -89,7 +104,7 @@ internal sealed partial class CampusSocialState
 
             foreach (var (target, bytes) in saved.Relationships)
             {
-                if ((uint)target < 25)
+                if ((uint)target < ClassSaves.SeatCount)
                 {
                     var relation = new CampusSocialRelation(bytes);
                     _ordinarySavedRelationshipSlots[target] = (relation.Levels, relation.Counts);
@@ -103,21 +118,21 @@ internal sealed partial class CampusSocialState
             _ordinarySavedRelationshipSlots.TryGetValue(other, out var relation) ? relation.Levels[axis] : 2;
         }
 
-        internal IEnumerable<(int Seat, int Level, int Count)> SavedLoveRelationships
+        internal IEnumerable<CampusSavedLoveRelationship> SavedLoveRelationships
         {
             get
             {
                 return _ordinarySavedRelationshipSlots.Where(
                     entry => !_clearedContacts.Contains(entry.Key))
                 .Select(
-                    entry => (entry.Key, entry.Value.Levels[0], entry.Value.Counts[0]));
+                    entry => new CampusSavedLoveRelationship(entry.Key, entry.Value.Levels[0], entry.Value.Counts[0]));
             }
         }
 
         internal byte OrdinaryLoverFlag(int other)
         {
             return _romanceLovers.TryGetValue(other, out var entry)
-            ? (byte)(entry.Lover ? 1 : 0) : _lovers is not null && !_clearedContacts.Contains(other) ? _lovers[other * 5] : (byte)0;
+            ? (byte)(entry.Lover ? 1 : 0) : _lovers is not null && !_clearedContacts.Contains(other) ? _lovers[other * OrdinaryLoverRecordBytes] : (byte)0;
         }
     }
 
@@ -136,7 +151,7 @@ internal sealed partial class CampusSocialState
 
     // Distinct negative predicates 12 and 360 in 57E960. Native PPX decides
     // which action columns exclude either condition; neither is an executor gate.
-    internal (bool Row12, bool Row360) OrdinaryApologyPredicates(int owner, int recipient)
+    internal CampusApologyPredicates OrdinaryApologyPredicates(int owner, int recipient)
     {
         bool shared = HasOpinionFlag(recipient, owner, 6) ||
             HasHistoryEvent(
@@ -158,7 +173,9 @@ internal sealed partial class CampusSocialState
                 7,
                 2,
                 owner);
-        var disagreements = History(owner, 24).Concat(History(owner, 26)).ToArray();
+        var firstDisagreements = History(owner, 24);
+        var secondDisagreements = History(owner, 26);
+        var disagreements = firstDisagreements.Concat(secondDisagreements).ToArray();
         bool early = disagreements.Any(
             entry => entry.Class < 2 &&
             (entry.Value == 0 && entry.Matches(-1, recipient) || entry.Value == 1 && entry.Matches(recipient)));
@@ -166,7 +183,10 @@ internal sealed partial class CampusSocialState
             entry => entry.Class < 3 && entry.Value != recipient && entry.Value != -1 &&
             (entry.Matches(recipient) || entry.Matches(-1, recipient)));
 
-        return (!(shared || early), !(shared || late));
+        bool row12 = !(shared || early);
+        bool row360 = !(shared || late);
+
+        return new(row12, row360);
     }
 }
 

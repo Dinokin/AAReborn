@@ -5,7 +5,7 @@ internal sealed partial class CampusAutonomy
     private void ObserveAffectionReactions(int observer, IReadOnlyCollection<int> perceived)
     {
         var actor = ReadAiActivity(observer);
-        if (actor.State == 7 || actor.F79)
+        if (actor.State == (int)CampusAiState.Executing || actor.F79)
         {
             return;
         }
@@ -14,19 +14,19 @@ internal sealed partial class CampusAutonomy
         foreach (int visible in perceived)
         {
             var first = ReadAiActivity(visible);
-            if (first.State != 7 || first.Action is not (45 or 46) || first.PartnerSeat is not { } partner ||
+            if (first.State != (int)CampusAiState.Executing || first.Action is not ((int)CampusAction.Hug or (int)CampusAction.Kiss) || first.PartnerSeat is not { } partner ||
                 partner == observer || partner == visible)
             {
                 continue;
             }
 
             var second = ReadAiActivity(partner);
-            if (second.State != 7 || second.Action is not (45 or 46) || second.PartnerSeat != visible)
+            if (second.State != (int)CampusAiState.Executing || second.Action is not ((int)CampusAction.Hug or (int)CampusAction.Kiss) || second.PartnerSeat != visible)
             {
                 continue;
             }
 
-            bool motionMatches = second.Action == 45 ? first.Motion is 21 or 22 : first.Motion is >= 11 and <= 20;
+            bool motionMatches = second.Action == (int)CampusAction.Hug ? first.Motion is (int)CampusGesture.HugReceive or (int)CampusGesture.HugGive : first.Motion is >= (int)CampusGesture.KissReceiveEqual and <= (int)CampusGesture.KissGiveShortest;
             if (!motionMatches)
             {
                 continue;
@@ -40,7 +40,8 @@ internal sealed partial class CampusAutonomy
             if (!pairs.Any(
                 pair => pair.First == visible && pair.Second == partner || pair.First == partner && pair.Second == visible))
             {
-                pairs.Add((visible, partner));
+                var observedPair = (First: visible, Second: partner);
+                pairs.Add(observedPair);
             }
         }
         if (pairs.Count != 0)
@@ -66,7 +67,7 @@ internal sealed partial class CampusAutonomy
                 pair.First,
                 pair.Second),
             (token, pair) => ConversationReactionOperationEnabled(seat, token, pair),
-            (owner, target) => _social.RelationshipLevel(owner, target, 0),
+            (owner, target) => _social.RelationshipLevel(owner, target, PublicReactionLoveAxis),
             Draw);
     }
 }

@@ -9,8 +9,11 @@ internal sealed class PpAssetIndex
     private const int RetailDirectoryOffset = 17;
     private const int RetailNameSize = 260;
     private const int RetailEntrySize = 288;
+    private const int ShiftJisCodePage = 932;
+    private const int HeaderCipherLaneMask = 7;
+    private const int HeaderCipherLaneShift = 3;
 
-    private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(932)!;
+    private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
 
     private readonly string dataDirectory;
     private readonly Dictionary<string, Archive> archives = new(StringComparer.OrdinalIgnoreCase);
@@ -40,8 +43,12 @@ internal sealed class PpAssetIndex
 
     public byte[]? Read(string pack, string member)
     {
-        if (string.IsNullOrWhiteSpace(pack) || pack.IndexOfAny(['/', '\\', ':']) >= 0 ||
-            pack.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        if (string.IsNullOrWhiteSpace(pack) || pack.IndexOfAny(['/', '\\', ':']) >= 0)
+        {
+            return null;
+        }
+        var invalidFileNameCharacters = Path.GetInvalidFileNameChars();
+        if (pack.IndexOfAny(invalidFileNameCharacters) >= 0)
         {
             return null;
         }
@@ -53,7 +60,8 @@ internal sealed class PpAssetIndex
 
         try
         {
-            using var stream = File.OpenRead(Path.Combine(dataDirectory, pack));
+            string archivePath = Path.Combine(dataDirectory, pack);
+            using var stream = File.OpenRead(archivePath);
             Archive? archive;
             lock (archives)
             {
@@ -123,7 +131,8 @@ internal sealed class PpAssetIndex
     private static Dictionary<string, Member>? ReadSb3Directory(FileStream stream, ReadOnlySpan<byte> prefix)
     {
         int count = BinaryPrimitives.ReadInt32LittleEndian(prefix);
-        uint declaredSize = BinaryPrimitives.ReadUInt32LittleEndian(prefix[sizeof(int)..]);
+        var declaredSizeField = prefix[sizeof(int)..];
+        uint declaredSize = BinaryPrimitives.ReadUInt32LittleEndian(declaredSizeField);
         long sizeTable = Sb3HeaderPrefixSize + (long)count * Sb3NameSize;
         long payloadOffset = sizeTable + (long)count * sizeof(uint);
         long length = stream.Length;
@@ -148,7 +157,10 @@ internal sealed class PpAssetIndex
             stream.Position = Sb3HeaderPrefixSize + (long)i * Sb3NameSize;
             stream.ReadExactly(name);
             DecodeSb3(name);
-            members.TryAdd(ReadName(name), new Member(payloadOffset, size));
+            global::System.Collections.Generic.Dictionary<string, global::PpAssetIndex.Member> receiverMembers = members;
+            string computedKey = ReadName(name);
+            var entry = new Member(payloadOffset, size);
+            receiverMembers.TryAdd(computedKey, entry);
             payloadOffset += size;
         }
 
@@ -192,15 +204,22 @@ internal sealed class PpAssetIndex
         for (int i = 0; i < count; i++)
         {
             stream.ReadExactly(record);
-            DecodeRetailHeader(record, (long)i * RetailEntrySize);
-            uint size = BinaryPrimitives.ReadUInt32LittleEndian(record[RetailNameSize..]);
-            uint offset = BinaryPrimitives.ReadUInt32LittleEndian(record[(RetailNameSize + sizeof(uint))..]);
+            long recordOffset = (long)i * RetailEntrySize;
+            DecodeRetailHeader(record, recordOffset);
+            var sizeField = record[RetailNameSize..];
+            uint size = BinaryPrimitives.ReadUInt32LittleEndian(sizeField);
+            var offsetField = record[(RetailNameSize + sizeof(uint))..];
+            uint offset = BinaryPrimitives.ReadUInt32LittleEndian(offsetField);
             if (offset < headerSize || offset > length || size > length - offset)
             {
                 return null;
             }
 
-            members.TryAdd(ReadName(record[..RetailNameSize]), new Member(offset, size));
+            global::System.Collections.Generic.Dictionary<string, global::PpAssetIndex.Member> receiverMembers2 = members;
+            var name = record[..RetailNameSize];
+            string computedKey2 = ReadName(name);
+            var entry = new Member(offset, size);
+            receiverMembers2.TryAdd(computedKey2, entry);
         }
 
         return members;
@@ -210,7 +229,9 @@ internal sealed class PpAssetIndex
     {
         int end = bytes.IndexOf((byte)0);
 
-        return ShiftJis.GetString(end < 0 ? bytes : bytes[..end]);
+        var name = end < 0 ? bytes : bytes[..end];
+
+        return ShiftJis.GetString(name);
     }
 
     private static void DecodeSb3(Span<byte> bytes)
@@ -228,8 +249,8 @@ internal sealed class PpAssetIndex
         ReadOnlySpan<byte> step = [0x3a, 0xe3, 0x87, 0xc2, 0xbd, 0x1e, 0xa6, 0xfe];
         for (int i = 0; i < bytes.Length; i++, position++)
         {
-            int lane = (int)(position & 7);
-            int round = (int)((position >> 3) & 255) + 1;
+            int lane = (int)(position & HeaderCipherLaneMask);
+            int round = (int)((position >> HeaderCipherLaneShift) & byte.MaxValue) + 1;
             bytes[i] ^= unchecked((byte)(start[lane] + round * step[lane]));
         }
     }

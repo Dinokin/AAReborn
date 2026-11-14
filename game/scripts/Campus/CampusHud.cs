@@ -2,6 +2,38 @@ using Godot;
 
 public partial class CampusHud : ClassMenuScreen
 {
+    private const int RegularCommandCount = 10;
+    private const int MinimumBefriendClassSize = 3;
+    private const int LunchCommandIndex = (int)CampusAction.GroupHaveLunch - (int)CampusAction.GroupStudyTogether;
+    private const int RestCommandIndex = (int)CampusAction.GroupTakeRest - (int)CampusAction.GroupStudyTogether;
+    private const int CommandsButtonY = 8;
+    private const int MapButtonY = 64;
+    private const int RosterButtonY = 120;
+    private const int AdvanceButtonY = 664;
+    private const int NoticeOutlineSize = 5;
+    private const int CommandListX = 1080;
+    private const int CommandListTop = 8;
+    private const int CommandRowHeight = 32;
+    private const int ToolbarX = 1224;
+    private static readonly Vector2 TargetBackgroundSize = new(320, 32);
+    private static readonly Vector2 TargetNamePosition = new(8, 0);
+    private static readonly Vector2 TargetNameSize = new(304, 32);
+    private static readonly Vector2 WeekdayPosition = new(320, 0);
+    private static readonly Vector2 WeekdaySize = new(32, 32);
+    private static readonly Vector2 CommandSize = new(136, 24);
+    private static readonly Vector2 NoticePosition = new(8, 40);
+    private static readonly Vector2 ToolbarButtonSize = new(48, 48);
+    private static readonly Color NoticeOutlineColor = new(0.06f, 0.10f, 0.22f);
+
+    private enum AdvanceButtonArt
+    {
+        Class = 3,
+        Lessons = 4,
+        Club = 5,
+        Home = 6,
+        Evening = 7,
+    }
+
     private static readonly string[] CommandLabels =
     [
         "Let's study", "Let's do sports", "Let's do club stuff", "Let's have lunch", "Let's rest",
@@ -38,18 +70,19 @@ public partial class CampusHud : ClassMenuScreen
         MouseFilter = MouseFilterEnum.Ignore;
         PrepareButtonArt();
 
-        AddChild(new TextureRect
+        global::Godot.Node computedNode = new TextureRect
         {
             Name = "TargetBackground",
             Texture = Texture("sp_06_01_01.tga"),
-            Size = new Vector2(320, 32),
+            Size = TargetBackgroundSize,
             MouseFilter = MouseFilterEnum.Ignore,
-        });
+        };
+        AddChild(computedNode);
         _targetName = new Label
         {
             Name = "TargetName",
-            Position = new Vector2(8, 0),
-            Size = new Vector2(304, 32),
+            Position = TargetNamePosition,
+            Size = TargetNameSize,
             VerticalAlignment = VerticalAlignment.Center,
             TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
             MouseFilter = MouseFilterEnum.Ignore,
@@ -57,40 +90,42 @@ public partial class CampusHud : ClassMenuScreen
         _targetName.AddThemeColorOverride("font_color", Colors.White);
         AddChild(_targetName);
 
-        AddChild(new TextureRect
+        string weekdayArt = $"sp_06_02_{(int)_day:00}.tga";
+        global::Godot.Node computedNode2 = new TextureRect
         {
             Name = "Weekday",
             AccessibilityName = _day.ToString(),
-            Texture = Texture($"sp_06_02_{(int)_day:00}.tga"),
-            Position = new Vector2(320, 0),
-            Size = new Vector2(32, 32),
+            Texture = Texture(weekdayArt),
+            Position = WeekdayPosition,
+            Size = WeekdaySize,
             MouseFilter = MouseFilterEnum.Ignore,
-        });
+        };
+        AddChild(computedNode2);
 
         // These slots and their original hit bounds are defined by AA2Play 0x561480.
         _commands = AddButton(
             "Commands",
             "Commands",
             "sp_03_00_00.tga",
-            8,
+            CommandsButtonY,
             ToggleCommands);
         _map = AddButton(
             "Map",
             "Map",
             "sp_03_00_01.tga",
-            64,
+            MapButtonY,
             () => MapRequested?.Invoke());
         _roster = AddButton(
             "Roster",
             "Roster",
             "sp_03_00_02.tga",
-            120,
+            RosterButtonY,
             () => RosterRequested?.Invoke());
         _advance = AddButton(
             "AdvancePeriod",
             "Go to class",
             "sp_03_00_03.tga",
-            664,
+            AdvanceButtonY,
             () => AdvanceRequested?.Invoke());
 
         _commandList = new Control
@@ -102,18 +137,19 @@ public partial class CampusHud : ClassMenuScreen
         AddChild(_commandList);
         for (int index = 0; index < CommandLabels.Length; index++)
         {
-            int command = index < 10 ? index + 53 : 117;
-            var art = Texture($"sp_03_01_{index:00}.tga");
+            int command = index < RegularCommandCount ? index + (int)CampusAction.GroupStudyTogether : (int)CampusAction.GroupEncounter;
+            string computedFile = $"sp_03_01_{index:00}.tga";
+            var art = Texture(computedFile);
             var choice = new TextureButton
             {
                 Name = $"Command{index:00}",
-                Size = new Vector2(136, 24),
+                Size = CommandSize,
                 TextureNormal = art,
                 TextureDisabled = art,
                 IgnoreTextureSize = true,
                 StretchMode = TextureButton.StretchModeEnum.Scale,
                 AccessibilityName = CommandLabels[index],
-                Disabled = !CampusGroupRules.SupportsPlayer(command) || command == 61 && _classSize < 3,
+                Disabled = !CampusGroupRules.SupportsPlayer(command) || command == (int)CampusAction.GroupBefriend && _classSize < MinimumBefriendClassSize,
             };
             _commandList.AddChild(choice);
             _commandChoices.Add(choice);
@@ -133,11 +169,11 @@ public partial class CampusHud : ClassMenuScreen
         _notice = new Label
         {
             Name = "Notice",
-            Position = new Vector2(8, 40),
+            Position = NoticePosition,
             MouseFilter = MouseFilterEnum.Ignore
         };
-        _notice.AddThemeColorOverride("font_outline_color", new Color(0.06f, 0.10f, 0.22f));
-        _notice.AddThemeConstantOverride("outline_size", 5);
+        _notice.AddThemeColorOverride("font_outline_color", NoticeOutlineColor);
+        _notice.AddThemeConstantOverride("outline_size", NoticeOutlineSize);
         AddChild(_notice);
     }
 
@@ -154,21 +190,28 @@ public partial class CampusHud : ClassMenuScreen
 
         var (asset, action) = (period, _day) switch
         {
-            (CampusPeriod.BeforeClass, DayOfWeek.Sunday) => (7, "Evening"),
-            (CampusPeriod.BeforeClass, _) => (3, "Go to class"),
-            (CampusPeriod.Lunch, DayOfWeek.Saturday) => (5, "Club time"),
-            (CampusPeriod.Lunch, _) => (4, "Lessons"),
-            (CampusPeriod.BeforeClubs, _) => (5, "Club time"),
-            _ => (6, "Go home"),
+            (CampusPeriod.BeforeClass, DayOfWeek.Sunday) => (AdvanceButtonArt.Evening, "Evening"),
+            (CampusPeriod.BeforeClass, _) => (AdvanceButtonArt.Class, "Go to class"),
+            (CampusPeriod.Lunch, DayOfWeek.Saturday) => (AdvanceButtonArt.Club, "Club time"),
+            (CampusPeriod.Lunch, _) => (AdvanceButtonArt.Lessons, "Lessons"),
+            (CampusPeriod.BeforeClubs, _) => (AdvanceButtonArt.Club, "Club time"),
+            (CampusPeriod.Homeroom or CampusPeriod.MorningLessons or CampusPeriod.AfternoonLessons or CampusPeriod.ClubActivity or
+                CampusPeriod.Evening or CampusPeriod.Home or CampusPeriod.Exam, _) => (AdvanceButtonArt.Home, "Go home"),
+            _ => (AdvanceButtonArt.Home, "Go home"),
         };
-        _advance.TextureNormal = Texture($"sp_03_00_{asset:00}.tga");
+        string advanceArt = $"sp_03_00_{(int)asset:00}.tga";
+        _advance.TextureNormal = Texture(advanceArt);
         _advance.AccessibilityName = action;
 
         // NoOrder filters NPC actions in 583EF0. The manual notebook's 565DD0 has its own period gate.
         SetEnabled(_commands, interactive);
         SetEnabled(_map, interactive);
-        SetEnabled(_roster, interactive && RosterRequested is not null);
-        SetEnabled(_advance, canAdvance ?? interactive);
+        global::Godot.TextureButton computedButton = _roster;
+        bool computedEnabled = interactive && RosterRequested is not null;
+        SetEnabled(computedButton, computedEnabled);
+        global::Godot.TextureButton computedButton2 = _advance;
+        bool computedEnabled2 = canAdvance ?? interactive;
+        SetEnabled(computedButton2, computedEnabled2);
     }
 
     internal void ShowNotice(string notice)
@@ -227,14 +270,14 @@ public partial class CampusHud : ClassMenuScreen
         if (_commandList.Visible)
         {
             // The native notebook adds lunch or rest to the regular command list in those periods.
-            int y = 8;
+            int y = CommandListTop;
             for (int index = 0; index < _commandChoices.Count; index++)
             {
                 var choice = _commandChoices[index];
                 choice.Visible = index switch
                 {
-                    3 => _period == CampusPeriod.Lunch,
-                    4 => _period == CampusPeriod.BeforeClubs,
+                    LunchCommandIndex => _period == CampusPeriod.Lunch,
+                    RestCommandIndex => _period == CampusPeriod.BeforeClubs,
                     _ => true,
                 };
                 if (!choice.Visible)
@@ -242,8 +285,8 @@ public partial class CampusHud : ClassMenuScreen
                     continue;
                 }
 
-                choice.Position = new Vector2(1080, y);
-                y += 32;
+                choice.Position = new Vector2(CommandListX, y);
+                y += CommandRowHeight;
             }
         }
         CommandsRequested?.Invoke();
@@ -260,8 +303,8 @@ public partial class CampusHud : ClassMenuScreen
         {
             Name = name,
             AccessibilityName = label,
-            Position = new Vector2(1224, y),
-            Size = new Vector2(48, 48),
+            Position = new Vector2(ToolbarX, y),
+            Size = ToolbarButtonSize,
             TextureNormal = Texture(file),
             IgnoreTextureSize = true,
             StretchMode = TextureButton.StretchModeEnum.Scale,

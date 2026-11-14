@@ -2,6 +2,7 @@ using Godot;
 
 public partial class Title
 {
+    private const float DegreesPerTurn = 360f;
     private readonly Dictionary<int, Texture2D> _periodCursors = [];
     private int? _cursorHue;
 
@@ -21,7 +22,8 @@ public partial class Title
         }
 
         _cursorHue = hue;
-        Input.SetCustomMouseCursor(hue is { } degrees ? PeriodCursor(degrees) : _cursor,
+        global::Godot.Resource computedImage = hue is { } degrees ? PeriodCursor(degrees) : _cursor;
+        Input.SetCustomMouseCursor(computedImage,
             Input.CursorShape.Arrow, Vector2.Zero);
     }
 
@@ -33,12 +35,17 @@ public partial class Title
         }
 
         using var image = _cursor!.GetImage();
-        var tint = Color.FromHsv(hue / 360f, 1, 1);
+        float computedHue = hue / DegreesPerTurn;
+        var tint = Color.FromHsv(computedHue, 1, 1);
         for (int y = 0; y < image.GetHeight(); y++)
         {
             for (int x = 0; x < image.GetWidth(); x++)
             {
-                image.SetPixel(x, y, image.GetPixel(x, y) * tint);
+                global::Godot.Image receiverImage = image;
+                int computedX = x;
+                int computedY = y;
+                global::Godot.Color computedColor = image.GetPixel(x, y) * tint;
+                receiverImage.SetPixel(computedX, computedY, computedColor);
             }
         }
 

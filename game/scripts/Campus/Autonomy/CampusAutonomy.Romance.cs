@@ -4,14 +4,14 @@ internal sealed partial class CampusAutonomy
 
     private bool BeginPublicRomance(Routine routine)
     {
-        if (routine.Plan.Action is not (>= 39 and <= 43) || routine.Plan.TargetSeat is not { } target ||
+        if (routine.Plan.Action is not (>= (int)CampusAction.RecruitToClub and <= (int)CampusAction.BreakUp) || routine.Plan.TargetSeat is not { } target ||
             !_actors.TryGetLocation(routine.Seat, out var actor) || !TryTargetLocation(target, out var partner) ||
             HasConversationPartner(routine.Seat) || HasConversationPartner(target))
         {
             return false;
         }
 
-        if (actor.Room != partner.Room || FlatDistance(actor.Pose.Origin, partner.Pose.Origin) > ConversationSpacing + .01f)
+        if (actor.Room != partner.Room || FlatDistance(actor.Pose.Origin, partner.Pose.Origin) > ConversationSpacing + PublicReactionSpacingTolerance)
         {
             return PrepareLeg(routine);
         }
@@ -20,7 +20,7 @@ internal sealed partial class CampusAutonomy
         {
             //The existing manual41 stream remains screen-owned. Other incoming
             //romance operations require their separate native continuation audit.
-            if (routine.Plan.Action != 41 || PlayerPrompt?.Invoke(routine.Seat, routine.Plan) != true)
+            if (routine.Plan.Action != (int)CampusAction.Confess || PlayerPrompt?.Invoke(routine.Seat, routine.Plan) != true)
             {
                 return false;
             }
@@ -69,7 +69,7 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        if (outcome is { Action: 39, Response: 1 })
+        if (outcome is { Action: (int)CampusAction.RecruitToClub, Response: (int)CampusResponse.Accepted })
         {
             //43CB4E copies the initiator's card club byte to the recipient.
             //World schedules and the planner share this authoritative roster.
@@ -80,10 +80,18 @@ internal sealed partial class CampusAutonomy
             };
             ClubMembershipChanged?.Invoke(target, club);
         }
-        routine.Accepted = outcome.Response == 1;
+        routine.Accepted = outcome.Response == (int)CampusResponse.Accepted;
         routine.Stage = Stage.Acting;
-        _actors.Move(routine.Seat, actor.Room, Face(actor.Pose, partner.Pose.Origin));
-        _actors.Move(target, partner.Room, Face(partner.Pose, actor.Pose.Origin));
+        global::CampusPopulation receiverActors = _actors;
+        int computedSeat = routine.Seat;
+        int computedRoom = actor.Room;
+        global::Godot.Transform3D computedPose = Face(actor.Pose, partner.Pose.Origin);
+        receiverActors.Move(computedSeat, computedRoom, computedPose);
+        global::CampusPopulation receiverActors2 = _actors;
+        int computedSeat2 = target;
+        int computedRoom2 = partner.Room;
+        global::Godot.Transform3D computedPose2 = Face(partner.Pose, actor.Pose.Origin);
+        receiverActors2.Move(computedSeat2, computedRoom2, computedPose2);
         _actors.SetMotion(
             routine.Seat,
             false,

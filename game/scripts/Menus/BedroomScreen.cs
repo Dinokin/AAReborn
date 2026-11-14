@@ -3,7 +3,14 @@ using Timer = Godot.Timer;
 
 public partial class BedroomScreen : ClassMenuScreen
 {
-    public event Action<string, Control>? ActionRequested;
+    private const int QuitButtonX = 8;
+    private const int TitleButtonX = 80;
+    private const int SaveButtonX = 152;
+    private const int LoadButtonX = 224;
+    private const int FooterButtonY = 664;
+    private const int FooterButtonSize = 48;
+
+    public event Action<MenuAction, Control>? ActionRequested;
 
     protected override Texture2D? LoadBackground()
     {
@@ -28,10 +35,10 @@ public partial class BedroomScreen : ClassMenuScreen
 
     public override void _Ready()
     {
-        AddFooterButton("Quit", "sp_07_01_00.tga", 8);
-        AddFooterButton("Title", "sp_07_01_01.tga", 80);
-        AddFooterButton("Save", "sp_07_01_02.tga", 152);
-        AddFooterButton("Load", "sp_07_01_03.tga", 224);
+        AddFooterButton(MenuAction.Quit, "sp_07_01_00.tga", QuitButtonX);
+        AddFooterButton(MenuAction.Title, "sp_07_01_01.tga", TitleButtonX);
+        AddFooterButton(MenuAction.Save, "sp_07_01_02.tga", SaveButtonX);
+        AddFooterButton(MenuAction.Load, "sp_07_01_03.tga", LoadButtonX);
         base._Ready();
         if (MissingAssets)
         {
@@ -40,13 +47,13 @@ public partial class BedroomScreen : ClassMenuScreen
 
         var roster = GetNode<TextureButton>("HUD/Roster");
         roster.TextureNormal = Texture("sp_07_00_00.tga");
-        roster.Pressed += () => ActionRequested?.Invoke("roster", roster);
+        roster.Pressed += () => ActionRequested?.Invoke(MenuAction.Roster, roster);
         var sleep = GetNode<TextureButton>("HUD/Sleep");
         sleep.TextureNormal = Texture("sp_07_00_02.tga");
-        sleep.Pressed += () => ActionRequested?.Invoke("sleep", sleep);
+        sleep.Pressed += () => ActionRequested?.Invoke(MenuAction.Sleep, sleep);
         StyleButton(sleep, "sp_03_00_10.bmp", "sp_03_00_09.bmp");
         var depart = GetNode<TextureButton>("HUD/Depart");
-        depart.Pressed += () => ActionRequested?.Invoke("depart", depart);
+        depart.Pressed += () => ActionRequested?.Invoke(MenuAction.Depart, depart);
         StyleButton(depart, "sp_03_00_10.bmp", "sp_03_00_09.bmp");
         RefreshHud();
         GetNode<Timer>("SavedTimer").Timeout += GetNode<TextureRect>("Saved").Hide;
@@ -58,7 +65,8 @@ public partial class BedroomScreen : ClassMenuScreen
         bool morning = saves.IsMorning;
         bool sunday = saves.Weekday == DayOfWeek.Sunday;
         var weekday = GetNode<TextureRect>("HUD/Weekday");
-        weekday.Texture = Texture($"sp_06_02_{(int)saves.Weekday:00}.tga");
+        string weekdayArt = $"sp_06_02_{(int)saves.Weekday:00}.tga";
+        weekday.Texture = Texture(weekdayArt);
         weekday.AccessibilityName = saves.Weekday.ToString();
 
         GetNode<TextureButton>("Save").Visible = !morning;
@@ -75,7 +83,8 @@ public partial class BedroomScreen : ClassMenuScreen
         RefreshButtonArt(depart);
         if (morning)
         {
-            depart.TextureNormal = Texture(sunday ? "sp_07_00_03.tga" : "sp_07_00_01.tga");
+            string departArt = sunday ? "sp_07_00_03.tga" : "sp_07_00_01.tga";
+            depart.TextureNormal = Texture(departArt);
             depart.AccessibilityName = sunday ? "Go out" : "Go to campus";
         }
     }
@@ -86,19 +95,20 @@ public partial class BedroomScreen : ClassMenuScreen
         GetNode<Timer>("SavedTimer").Start();
     }
 
-    private void AddFooterButton(string label, string asset, int x)
+    private void AddFooterButton(MenuAction action, string asset, int x)
     {
+        string label = action.ToString();
         var button = new TextureButton
         {
             Name = label,
             AccessibilityName = label,
-            Position = new Vector2(x, 664),
-            Size = new Vector2(48, 48),
+            Position = new Vector2(x, FooterButtonY),
+            Size = new Vector2(FooterButtonSize, FooterButtonSize),
             IgnoreTextureSize = true,
             StretchMode = TextureButton.StretchModeEnum.Scale,
             TextureNormal = Texture(asset),
         };
-        button.Pressed += () => ActionRequested?.Invoke(label.ToLowerInvariant(), button);
+        button.Pressed += () => ActionRequested?.Invoke(action, button);
         AddChild(button);
     }
 }

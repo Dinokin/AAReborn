@@ -2,92 +2,45 @@ using Godot;
 
 internal sealed partial class CampusAutonomy
 {
-    private readonly Dictionary<Gathering, int> _npcGathers = [];
+    private const int NpcGatherAnnouncementRow = 48;
+
+    private enum NpcGatherPhase
+    {
+        Announce = 0,
+        Hold = 1,
+        CheckInvitees = 2,
+        WaitForAnnouncement = 3,
+        RouteParticipants = 4,
+        Complete = 5,
+    }
+
+    private readonly Dictionary<Gathering, NpcGatherPhase> _npcGathers = [];
 
     private bool IsNpcGather(Gathering gathering)
     {
-        return gathering.Group is { Action: 62, PlayerResponded: false } &&
+        return gathering.Group is { Action: (int)CampusAction.GatherAround, PlayerResponded: false } &&
         !HasManualPlayer(gathering);
     }
 
     private bool ContinueNpcGather(Gathering gathering)
     {
-        int phase = _npcGathers.GetValueOrDefault(gathering);
+        var phase = _npcGathers.GetValueOrDefault(gathering);
         switch (phase)
         {
-            case 0:
-                // 5A9CB0 calls 59DCD0 only when 5603A0 finds the caller in the PC's room.
-                if (_actors.TryGetLocation(gathering.Initiator, out var caller) &&
-                    caller.Room == _playerLocation().Room &&
-                    _class.Roster.TryGetValue(gathering.Initiator, out var member) &&
-                    CampusConversationLines.GroupLine(
-                        _class,
-                        member.Personality,
-                        48,
-                        null) is { } line)
-                {
-                    var voice = line.LoadVoice(member.Personality);
-                    gathering.GroupSpeechUntil = _clock + Math.Max(Math.Clamp(line.Caption.Length * 0.045, 0.8, 4), voice?.GetLength() ?? 0);
-                    if (voice is not null)
-                    {
-                        SpeechStarted?.Invoke(gathering.Initiator, caller.Room, voice);
-                    }
-                }
-                _actors.SetMotion(
-                    gathering.Initiator,
-                    false,
-                    action: 62,
-                    gesture: CampusGesture.CallGroup);
+            case NpcGatherPhase.Announce:
+                AnnounceNpcGather(gathering);
                 break;
-            case 1:
-                // 59D080 and request(P,0,2) hold everyone while the announcement plays.
-                foreach (int seat in gathering.Seats)
-                {
-                    if (_routines.TryGetValue(seat, out var waiting))
-                    {
-                        WaitAtDestination(waiting);
-                    }
-                }
-                // 5775D0 preserves low animation51 when the caller enters idle.
-                _actors.SetMotion(
-                    gathering.Initiator,
-                    false,
-                    action: 62,
-                    gesture: CampusGesture.CallGroup);
+            case NpcGatherPhase.Hold:
+                HoldNpcGather(gathering);
                 break;
-            case 2:
-                if (gathering.Invitees.Count == 0)
-                {
-                    if (_clock < gathering.GroupSpeechUntil)
-                    {
-                        return false;
-                    }
-
-                    _npcGathers.Remove(gathering);
-
-                    return true;
-                }
+            case NpcGatherPhase.CheckInvitees:
+                return CheckNpcGatherInvitees(gathering);
+            case NpcGatherPhase.WaitForAnnouncement:
+                return WaitForNpcGatherAnnouncement(gathering);
+            case NpcGatherPhase.RouteParticipants:
+                RouteNpcGatherParticipants(gathering);
                 break;
-            case 3:
-                if (_clock < gathering.GroupSpeechUntil)
-                {
-                    return false;
-                }
-
-                break;
-            case 4:
-                // Native phase4 commits 5A0BC0/5A0C10 before assigning participant routes.
-                _social.BeginSocialGathering(gathering.Group!, Draw);
-                gathering.WaitingToGather = false;
-                foreach (int participant in gathering.Invitees)
-                {
-                    if (_routines.TryGetValue(participant, out var routine))
-                    {
-                        PrepareGatheringLeg(routine, gathering);
-                    }
-                }
-
-                break;
+            case NpcGatherPhase.Complete:
             default:
                 // 59EB90 releases the task on the following update, even during travel.
                 _npcGathers.Remove(gathering);
@@ -97,5 +50,100 @@ internal sealed partial class CampusAutonomy
         _npcGathers[gathering] = phase + 1;
 
         return false;
+    }
+
+    private void AnnounceNpcGather(Gathering gathering)
+    {
+        // 5A9CB0 calls 59DCD0 only when 5603A0 finds the caller in the PC's room.
+        if (_actors.TryGetLocation(gathering.Initiator, out var caller) &&
+            caller.Room == _playerLocation().Room &&
+            _class.Roster.TryGetValue(gathering.Initiator, out var member) &&
+            CampusConversationLines.GroupLine(
+                _class,
+                member.Personality,
+                NpcGatherAnnouncementRow,
+                null) is { } line)
+        {
+            var voice = line.LoadVoice(member.Personality);
+            double startedAt = _clock;
+            double captionDuration = line.Caption.Length * CaptionSecondsPerCharacter;
+            double readingDuration = Math.Clamp(captionDuration, MinimumCaptionDurationSeconds, MaximumCaptionDurationSeconds);
+            double voiceDuration = voice?.GetLength() ?? 0;
+            gathering.GroupSpeechUntil = startedAt + Math.Max(readingDuration, voiceDuration);
+            if (voice is not null)
+            {
+                SpeechStarted?.Invoke(gathering.Initiator, caller.Room, voice);
+            }
+        }
+        _actors.SetMotion(
+            gathering.Initiator,
+            false,
+            action: (int)CampusAction.GatherAround,
+            gesture: CampusGesture.CallGroup);
+    }
+
+    private void HoldNpcGather(Gathering gathering)
+    {
+        // 59D080 and request(P,0,2) hold everyone while the announcement plays.
+        foreach (int seat in gathering.Seats)
+        {
+            if (_routines.TryGetValue(seat, out var waiting))
+            {
+                WaitAtDestination(waiting);
+            }
+        }
+        // 5775D0 preserves low animation51 when the caller enters idle.
+        _actors.SetMotion(
+            gathering.Initiator,
+            false,
+            action: (int)CampusAction.GatherAround,
+            gesture: CampusGesture.CallGroup);
+    }
+
+    private bool CheckNpcGatherInvitees(Gathering gathering)
+    {
+        if (gathering.Invitees.Count == 0)
+        {
+            if (_clock < gathering.GroupSpeechUntil)
+            {
+                return false;
+            }
+
+            _npcGathers.Remove(gathering);
+
+            return true;
+        }
+        _npcGathers[gathering] = NpcGatherPhase.WaitForAnnouncement;
+
+        return false;
+    }
+
+    private bool WaitForNpcGatherAnnouncement(Gathering gathering)
+    {
+        if (_clock < gathering.GroupSpeechUntil)
+        {
+            return false;
+        }
+
+        _npcGathers[gathering] = NpcGatherPhase.RouteParticipants;
+
+        return false;
+    }
+
+    private void RouteNpcGatherParticipants(Gathering gathering)
+    {
+        // Native phase4 commits 5A0BC0/5A0C10 before assigning participant routes.
+        _social.BeginSocialGathering(
+            gathering.Group!,
+            Draw);
+        gathering.WaitingToGather = false;
+        foreach (int participant in gathering.Invitees)
+        {
+            if (_routines.TryGetValue(participant, out var routine))
+            {
+                PrepareGatheringLeg(routine, gathering);
+            }
+        }
+
     }
 }

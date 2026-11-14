@@ -1,5 +1,15 @@
 internal sealed partial class CampusConversationLines
 {
+    private const int PardonReplyRow = 0x1bb;
+    private const int RepeatedRefusalReplyRow = 0x1bd;
+    private const int RepeatedRefusalAttemptThreshold = 2;
+    private const int FirstNativeRefusalExclusion = 80;
+    private const int NativeRefusalExclusion86 = 86;
+    private const int FirstLateNativeRefusalExclusion = 89;
+    private const int LastLateNativeRefusalExclusion = 99;
+    private const int MinimumReactionFields = 4;
+    private const int FemaleDialogueGender = 1;
+    private const int MaleDialogueGender = 0;
     private string[][]? _reactions;
 
     internal CampusConversationLine[] IncomingReply(
@@ -8,25 +18,25 @@ internal sealed partial class CampusConversationLines
         int? subject,
         int response)
     {
-        if (response == 2)
+        if (response == (int)CampusResponse.Pardon)
         {
-            return Read(speaker, 0x1bb, subject);
+            return Read(speaker, PardonReplyRow, subject);
         }
 
         int listener = details.PlayerSeat;
         // 0x462d50 skips the normal rejection line after the third attempt, except for
         // the action IDs excluded by 0x4e0ee0.
-        if (response == 0 && action is not (3 or >= 33 and <= 38 or 49 or 52 or >= 80 and <= 83 or 86 or >= 89 and <= 99) &&
-            social.RecentAttempts(speaker, listener, action) > 2)
+        if (response == (int)CampusResponse.Refused && action is not ((int)CampusAction.Grumble or >= (int)CampusAction.Insult and <= (int)CampusAction.ForceEncounter or (int)CampusAction.FollowMe or (int)CampusAction.NeverMind or >= FirstNativeRefusalExclusion and <= (int)CampusAction.PublicSlap or NativeRefusalExclusion86 or >= FirstLateNativeRefusalExclusion and <= LastLateNativeRefusalExclusion) &&
+            social.RecentAttempts(speaker, listener, action) > RepeatedRefusalAttemptThreshold)
         {
-            return Read(speaker, 0x1bd, subject);
+            return Read(speaker, RepeatedRefusalReplyRow, subject);
         }
 
         _reactions ??= Rows("ReactReact.lst");
-        string role = response == 1 ? "Ｙｅｓ" : "Ｎｏ";
+        string role = response == (int)CampusResponse.Accepted ? "Ｙｅｓ" : "Ｎｏ";
         foreach (var row in _reactions)
         {
-            if (row.Length < 4 || !int.TryParse(row[0], out int id) || id != action || row[1] != role ||
+            if (row.Length < MinimumReactionFields || !int.TryParse(row[0], out int id) || id != action || row[1] != role ||
                 !int.TryParse(row[3], out int index))
             {
                 continue;
@@ -45,9 +55,9 @@ internal sealed partial class CampusConversationLines
         {
             return condition switch
             {
-                "女" => details.Roster[speaker].Gender == 1,
-                "相手女" => details.Roster[listener].Gender == 1,
-                "相手男" => details.Roster[listener].Gender == 0,
+                "女" => details.Roster[speaker].Gender == FemaleDialogueGender,
+                "相手女" => details.Roster[listener].Gender == FemaleDialogueGender,
+                "相手男" => details.Roster[listener].Gender == MaleDialogueGender,
                 _ => CampusLowTalk.Matches(
                     condition,
                     speaker,

@@ -2,16 +2,31 @@ using System.Text;
 
 internal static class CreatorCatalog
 {
+    internal readonly record struct Choice(int Id, string Name);
+
     internal sealed record Hair(
         int Id,
         string Name,
         string Archive,
         string Model);
-    private static readonly Encoding Text = CodePagesEncodingProvider.Instance.GetEncoding(932)!;
+    private const int ShiftJisCodePage = 932;
+    private const int PersonalityGenderColumn = 4;
+    private const int PersonalityNameColumn = 2;
+    private const int RegistryIdColumn = 1;
+    private const int RegistryGenderColumn = 5;
+    private const int RegistryModelColumn = 6;
+    private const int HairModelColumn = 2;
+    private const int HairArchiveColumn = 1;
+    private const int HairMinimumColumnCount = 4;
+    private const int HairRegistryMinimumColumnCount = 10;
+    private const int HairRegistryArchiveColumn = 5;
+    private const int MaximumHairId = 255;
+    private const int HairRowCount = 256;
+    private static readonly Encoding Text = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
     private static Assets? _owner;
     private static readonly Dictionary<int, List<Hair>> HairCache = [];
-    private static readonly Dictionary<int, List<(int Id, string Name)>> FaceCache = [];
-    private static readonly Dictionary<int, List<(int Id, string Name)>> PersonalityCache = [];
+    private static readonly Dictionary<int, List<Choice>> FaceCache = [];
+    private static readonly Dictionary<int, List<Choice>> PersonalityCache = [];
 
     private static void CheckOwner()
     {
@@ -26,7 +41,7 @@ internal static class CreatorCatalog
         FaceCache.Clear();
     }
 
-    internal static List<(int Id, string Name)> Faces(int gender)
+    internal static List<Choice> Faces(int gender)
     {
         CheckOwner();
         if (FaceCache.TryGetValue(gender, out var cached))
@@ -34,14 +49,21 @@ internal static class CreatorCatalog
             return cached;
         }
 
-        var faces = new List<(int Id, string Name)>();
+        const int faceCount = 256;
+        var faces = new List<Choice>();
         var labels = new Dictionary<int, string>();
         if (Assets.Instance.ReadFaceNames() is { } names)
         {
             foreach (string line in Text.GetString(names).Split('\n'))
             {
                 int colon = line.IndexOf(':');
-                if (colon < 0 || !int.TryParse(line[..colon].Trim(), out int id))
+                if (colon < 0)
+                {
+                    continue;
+                }
+
+                string idText = line[..colon].Trim();
+                if (!int.TryParse(idText, out int id))
                 {
                     continue;
                 }
@@ -55,19 +77,21 @@ internal static class CreatorCatalog
         }
 
         string prefix = gender == 0 ? "S" : "A";
-        for (int id = 0; id < 256; id++)
+        for (int id = 0; id < faceCount; id++)
         {
             string name = $"{prefix}00_10_{id:00}_00.xx";
             if (Assets.Instance.ReadMember("jg2e01_00_00", name) is not null || Assets.Instance.ReadRegisteredMember("jg2e01_", name) is not null)
             {
-                faces.Add((id, labels.TryGetValue(id, out string? label) ? $"{id}: {label}" : $"Face {id:00}"));
+                string label = labels.TryGetValue(id, out string? registeredLabel) ? $"{id}: {registeredLabel}" : $"Face {id:00}";
+                var face = new Choice(id, label);
+                faces.Add(face);
             }
         }
 
         return FaceCache[gender] = faces;
     }
 
-    internal static List<(int Id, string Name)> Personalities(int gender)
+    internal static List<Choice> Personalities(int gender)
     {
         CheckOwner();
         if (PersonalityCache.TryGetValue(gender, out var cached))
@@ -81,9 +105,9 @@ internal static class CreatorCatalog
             foreach (string line in Text.GetString(bytes).Split('\n'))
             {
                 var c = line.TrimEnd('\r').Split('\t');
-                if (c.Length > 4 && int.TryParse(c[0], out int id) && int.TryParse(c[4], out int sex) && sex == gender)
+                if (c.Length > PersonalityGenderColumn && int.TryParse(c[0], out int id) && int.TryParse(c[PersonalityGenderColumn], out int sex) && sex == gender)
                 {
-                    entries[id] = id < GameSettings.Personalities.Length ? GameSettings.Personalities[id] : c[2];
+                    entries[id] = id < GameSettings.Personalities.Length ? GameSettings.Personalities[id] : c[PersonalityNameColumn];
                 }
             }
         }
@@ -96,10 +120,13 @@ internal static class CreatorCatalog
                 foreach (string line in Text.GetString(list).Split('\n'))
                 {
                     var c = line.TrimEnd('\r').Split('\t');
-                    if (c.Length > 6 && int.TryParse(c[1], out int id) && int.TryParse(c[5], out int sex) && sex == gender &&
-                        (c[6].StartsWith("a", StringComparison.Ordinal) || c[6].StartsWith("s", StringComparison.Ordinal)))
+                    if (c.Length > RegistryModelColumn && int.TryParse(c[RegistryIdColumn], out int id) && int.TryParse(c[RegistryGenderColumn], out int sex) && sex == gender &&
+                        (c[RegistryModelColumn].StartsWith("a", StringComparison.Ordinal) || c[RegistryModelColumn].StartsWith("s", StringComparison.Ordinal)))
                     {
-                        entries.TryAdd(id, id < GameSettings.Personalities.Length ? GameSettings.Personalities[id] : $"Personality {id}");
+                        global::System.Collections.Generic.Dictionary<int, string> receiverEntries = entries;
+                        int computedKey = id;
+                        string computedValue = id < GameSettings.Personalities.Length ? GameSettings.Personalities[id] : $"Personality {id}";
+                        receiverEntries.TryAdd(computedKey, computedValue);
                     }
                 }
             }
@@ -108,7 +135,7 @@ internal static class CreatorCatalog
         return PersonalityCache[gender] = entries.OrderBy(
             e => e.Key)
             .Select(
-                e => (e.Key, e.Value))
+                e => new Choice(e.Key, e.Value))
             .ToList();
     }
 
@@ -125,21 +152,25 @@ internal static class CreatorCatalog
         if (Assets.Instance.ReadMember("jg2e00_00_00", table) is { } bytes)
         {
             var rows = Text.GetString(bytes).Split('\n');
-            for (int row = 1; row < rows.Length && row <= 256; row++)
+            for (int row = 1; row < rows.Length && row <= HairRowCount; row++)
             {
                 var columns = rows[row].TrimEnd('\r').Split('\t');
-                if (columns.Length > 3 && columns[2].EndsWith(".xx", StringComparison.OrdinalIgnoreCase))
+                if (columns.Length >= HairMinimumColumnCount && columns[HairModelColumn].EndsWith(".xx", StringComparison.OrdinalIgnoreCase))
                 {
-                    result[row - 1] = new(
-                        row - 1,
-                        $"Style {row - 1:00}",
-                        columns[1],
-                        columns[2]);
+                    int id = row - 1;
+                    string name = $"Style {id:00}";
+                    result[id] = new(
+                        id,
+                        name,
+                        columns[HairArchiveColumn],
+                        columns[HairModelColumn]);
                 }
             }
         }
         const string registry = "jg2p_00_00_00_00.lst";
-        foreach (string pack in Assets.Instance.MemberPacks($"jg2e02_{kind:00}_", registry))
+        global::Assets receiverInstance4 = Assets.Instance;
+        string computedPackPrefix = $"jg2e02_{kind:00}_";
+        foreach (string pack in receiverInstance4.MemberPacks(computedPackPrefix, registry))
         {
             if (Assets.Instance.ReadMember(pack, registry) is not { } list)
             {
@@ -149,22 +180,28 @@ internal static class CreatorCatalog
             foreach (string line in Text.GetString(list).Split('\n'))
             {
                 var c = line.TrimEnd('\r').Split('\t');
-                if (c.Length > 9 && int.TryParse(c[1], out int id) && id is > 0 and <= 255 && c[6].EndsWith(".xx", StringComparison.OrdinalIgnoreCase))
+                if (c.Length >= HairRegistryMinimumColumnCount && int.TryParse(c[RegistryIdColumn], out int id) && id is > 0 and <= MaximumHairId && c[RegistryModelColumn].EndsWith(".xx", StringComparison.OrdinalIgnoreCase))
                 {
-                    result.TryAdd(id, new(
-                        id,
-                        $"Style {id:00}",
-                        c[5],
-                        c[6]));
+                    global::System.Collections.Generic.Dictionary<int, global::CreatorCatalog.Hair> receiverResult = result;
+                    int computedKey2 = id;
+                    int computedId8 = id;
+                    string computedName25 = $"Style {id:00}";
+                    global::CreatorCatalog.Hair computedValue2 = new(
+                        computedId8,
+                        computedName25,
+                        c[HairRegistryArchiveColumn],
+                        c[RegistryModelColumn]);
+                    receiverResult.TryAdd(computedKey2, computedValue2);
                 }
             }
         }
         // Slot zero is the native 'none' fallback when it has no registered mesh.
-        result.TryAdd(0, new(
+        var none = new Hair(
             0,
             "None",
             "",
-            ""));
+            "");
+        result.TryAdd(0, none);
 
         return HairCache[kind] = result.Values.OrderBy(
             h => h.Id).ToList();

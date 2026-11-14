@@ -1,3 +1,5 @@
+internal readonly record struct CampusLoveRanks(bool Highest, bool Previous);
+
 internal sealed partial class NpcPlanner
 {
     private void EmitConfessionActionFlags(
@@ -7,26 +9,35 @@ internal sealed partial class NpcPlanner
         int[] roster,
         CampusSocialState social)
     {
+        const int confessionHistoryType = 23;
+        const int loverCountThreshold = 9;
         // 57B1E0 adds these active predicates in the native confession column.
-        Multiply(46, social.HasTrait(seat, 4));
-        Multiply(
-            164,
-            roster.Any(
-                other => social.RelationshipLevel(seat, other, 0) == 0 && !HasLover(other)));
-        Multiply(197, social.HasHistoryEvent(
+        bool row46Applies = social.HasTrait(seat, 4);
+
+        Multiply(46, row46Applies);
+        bool row164Applies = roster.Any(
+            other => social.RelationshipLevel(seat, other, 0) == 0 && !HasLover(other));
+
+        Multiply(164, row164Applies);
+        bool row197Applies = social.HasHistoryEvent(
             seat,
-            23,
+            confessionHistoryType,
             0,
-            0));
-        Multiply(
-            204,
-            roster.Any(
-                other => social.RelationshipLevel(seat, other, 0) == 0));
-        Multiply(
-            205,
-            roster.Any(
-                other => social.RelationshipLevel(seat, other, 0) == 1));
-        Multiply(222, !HasLover(seat) && roster.Count(HasLover) > 9);
+            0);
+
+        Multiply(197, row197Applies);
+        bool row204Applies = roster.Any(
+            other => social.RelationshipLevel(seat, other, 0) == 0);
+
+        Multiply(204, row204Applies);
+        bool row205Applies = roster.Any(
+            other => social.RelationshipLevel(seat, other, 0) == 1);
+
+        Multiply(205, row205Applies);
+        bool row222Applies = !HasLover(seat) && roster.Count(
+            HasLover) > loverCountThreshold;
+
+        Multiply(222, row222Applies);
 
         bool HasLover(int owner)
         {
@@ -62,14 +73,20 @@ internal sealed partial class NpcPlanner
             recipient);
         bool devoted = social.HasTrait(seat, 25);
         bool recipientHasOtherLover = social.HasOtherLover(recipient, seat);
-        Multiply(29, orientation < 0);
-        Multiply(34, orientation < 0 && OrientationPair(recipient, sameGender, social) < 0);
-        Multiply(39, virtue == 0 && HasPrimaryAxis(
+        bool row29Applies = orientation < 0;
+
+        Multiply(29, row29Applies);
+        bool row34Applies = orientation < 0 && OrientationPair(recipient, sameGender, social) < 0;
+
+        Multiply(34, row34Applies);
+        bool row39Applies = virtue == 0 && HasPrimaryAxis(
             social,
             seat,
             recipient,
-            3));
-        Multiply(40, virtue == 1 && (HasPrimaryAxis(
+            3);
+
+        Multiply(39, row39Applies);
+        bool row40Applies = virtue == 1 && (HasPrimaryAxis(
             social,
             seat,
             recipient,
@@ -77,28 +94,70 @@ internal sealed partial class NpcPlanner
                 social,
                 seat,
                 recipient,
-                3)));
-        Multiply(41, virtue == 2 && love == 2);
-        Multiply(42, virtue == 3 && love != 0);
-        Multiply(44, virtue == 4 && (love != 0 || !highest));
-        Multiply(92, social.HasTrait(seat, 26) && love < 2 && highest);
-        Multiply(93, social.HasTrait(seat, 26) && love < 2 && previous);
-        Multiply(216, love == 0 && highest);
-        Multiply(286, devoted && !lover && social.HasOtherLover(seat, recipient));
-        Multiply(287, devoted && (love == 2 || !highest));
-        Multiply(288, virtue == 2 && love == 2);
-        Multiply(289, virtue > 2 && love != 0);
-        Multiply(290, virtue == 2 && recipientHasOtherLover);
-        Multiply(291, virtue > 2 && recipientHasOtherLover);
+                3));
+
+        Multiply(40, row40Applies);
+        bool row41Applies = virtue == 2 && love == 2;
+
+        Multiply(41, row41Applies);
+        bool row42Applies = virtue == 3 && love != 0;
+
+        Multiply(42, row42Applies);
+        bool row44Applies = virtue == 4 && (love != 0 || !highest);
+
+        Multiply(44, row44Applies);
+        bool row92Applies = social.HasTrait(seat, 26) && love < 2 && highest;
+
+        Multiply(92, row92Applies);
+        bool row93Applies = social.HasTrait(seat, 26) && love < 2 && previous;
+
+        Multiply(93, row93Applies);
+        bool row216Applies = love == 0 && highest;
+
+        Multiply(216, row216Applies);
+        bool row286Applies = devoted && !lover && social.HasOtherLover(seat, recipient);
+
+        Multiply(286, row286Applies);
+        bool row287Applies = devoted && (love == 2 || !highest);
+
+        Multiply(287, row287Applies);
+        bool row288Applies = virtue == 2 && love == 2;
+
+        Multiply(288, row288Applies);
+        bool row289Applies = virtue > 2 && love != 0;
+
+        Multiply(289, row289Applies);
+        bool row290Applies = virtue == 2 && recipientHasOtherLover;
+
+        Multiply(290, row290Applies);
+        bool row291Applies = virtue > 2 && recipientHasOtherLover;
+
+        Multiply(291, row291Applies);
         // Candidates with an active or pending encounter are reserved by the scheduler.
-        Multiply(312, social.DailyConversation(seat, recipient, 41).Refusals != 0);
-        for (int row = 313; row <= 315; row++)
+        bool row312Applies = social.DailyConversation(seat, recipient, (int)CampusAction.Confess).Refusals != 0;
+
+        Multiply(312, row312Applies);
+        const int firstOpinionRow = 313;
+        const int lastOpinionRow = 315;
+        const int opinionOffset = 0x18;
+        const int extendedOpinionOffset = 0x23;
+        for (int row = firstOpinionRow; row <= lastOpinionRow; row++)
         {
-            Multiply(row, social.HasOpinionFlag(seat, recipient, 0x18 + row - 313));
+            global::CampusSocialState receiverSocial = social;
+            int computedOwnerSeat = seat;
+            int computedOtherSeat = recipient;
+            int computedNativeByteOffset = opinionOffset + row - firstOpinionRow;
+            bool coefficientApplies = receiverSocial.HasOpinionFlag(computedOwnerSeat, computedOtherSeat, computedNativeByteOffset);
+
+            Multiply(row, coefficientApplies);
         }
 
-        Multiply(316, social.HasOpinionFlag(seat, recipient, 0x23));
-        Multiply(319, orientation == 0);
+        bool row316Applies = social.HasOpinionFlag(seat, recipient, extendedOpinionOffset);
+
+        Multiply(316, row316Applies);
+        bool row319Applies = orientation == 0;
+
+        Multiply(319, row319Applies);
 
         return;
 
@@ -108,7 +167,7 @@ internal sealed partial class NpcPlanner
         }
     }
 
-    private static (bool Highest, bool Previous) LoveRankMembership(
+    private static CampusLoveRanks LoveRankMembership(
         ClassData details,
         CampusSocialState social,
         int seat,
@@ -135,6 +194,9 @@ internal sealed partial class NpcPlanner
         }
         int recipientCount = social.RelationshipCount(seat, recipient, 0);
 
-        return (recipientCount == maximum, recipientCount == previous);
+        bool computedHighest = recipientCount == maximum;
+        bool computedPrevious = recipientCount == previous;
+
+        return new(computedHighest, computedPrevious);
     }
 }

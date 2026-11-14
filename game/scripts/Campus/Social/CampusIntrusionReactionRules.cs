@@ -2,6 +2,16 @@
 // from wardrobe/outfit indices. 574B80 restores byte42=1 on ordinary room entry.
 internal static class CampusIntrusionReactionRules
 {
+    private enum InteractionMode
+    {
+        Contact = 0,
+        Interruption = 1,
+        Both = 2
+    }
+
+    private const int TableRows = 136;
+    private const int IntrusionColumns = 6;
+    private const int WrongRoomColumns = 2;
     private const int PrivateRoom45 = 45;
     private const int PrivateRoom46 = 46;
     private const int PrivateRoom47 = 47;
@@ -15,8 +25,9 @@ internal static class CampusIntrusionReactionRules
         bool actorIsAutoPlayer,
         Func<string, bool> flag)
     {
-        mode = Math.Clamp(mode, 0, 2);
-        bool contact = mode != 1, interruption = mode != 0;
+        mode = Math.Clamp(mode, (int)InteractionMode.Contact, (int)InteractionMode.Both);
+        bool contact = (InteractionMode)mode != InteractionMode.Interruption;
+        bool interruption = (InteractionMode)mode != InteractionMode.Contact;
         if (targetIsPlayer && (contact && flag("disable_npc_to_pc_action") ||
             interruption && flag("disable_npc_to_pc_interruption")))
         {
@@ -36,12 +47,12 @@ internal static class CampusIntrusionReactionRules
     {
         if (gender == 1)
         {
-            return room == (int)CampusRoom.MaleLockerRoom || room == (int)CampusRoom.MaleShower ||
-                room == (int)CampusRoom.MaleRestroom || room is PrivateRoom45 or PrivateRoom47;
+            return room is (int)CampusRoom.MaleLockerRoom or (int)CampusRoom.MaleShower or
+                (int)CampusRoom.MaleRestroom or PrivateRoom45 or PrivateRoom47;
         }
 
-        return room == (int)CampusRoom.FemaleLockerRoom || room == (int)CampusRoom.FemaleShower ||
-            room == (int)CampusRoom.FemaleRestroom || room is PrivateRoom46 or PrivateRoom48;
+        return room is (int)CampusRoom.FemaleLockerRoom or (int)CampusRoom.FemaleShower or
+            (int)CampusRoom.FemaleRestroom or PrivateRoom46 or PrivateRoom48;
     }
 
     // 545740 and53E6F0 receive operation token in ECX and category in EDX.
@@ -49,8 +60,8 @@ internal static class CampusIntrusionReactionRules
     {
         return category switch
         {
-            3 => token switch { 14 => 11, 15 => 12, 17 => 13, 10 => 14, 18 => 15, _ => 16 },
-            7 => token == 18 ? 23 : 24,
+            (int)NpcReactionCategory.Intrusion => token switch { (int)NpcReactionToken.GoAway => 11, (int)NpcReactionToken.Insult => 12, (int)NpcReactionToken.PublicSlap => 13, (int)NpcReactionToken.Gather => 14, (int)NpcReactionToken.Remember => 15, _ => 16 },
+            (int)NpcReactionCategory.WrongRoom => (NpcReactionToken)token == NpcReactionToken.Remember ? 23 : 24,
             _ => -1,
         };
     }
@@ -59,17 +70,21 @@ internal static class CampusIntrusionReactionRules
     {
         return category switch
         {
-            3 => token switch { 14 => 14, 15 => 15, 17 => 16, 10 => 17, 18 => 18, _ => 19 },
-            7 => token == 18 ? 26 : 27,
+            (int)NpcReactionCategory.Intrusion => token switch { (int)NpcReactionToken.GoAway => 14, (int)NpcReactionToken.Insult => 15, (int)NpcReactionToken.PublicSlap => 16, (int)NpcReactionToken.Gather => 17, (int)NpcReactionToken.Remember => 18, _ => 19 },
+            (int)NpcReactionCategory.WrongRoom => (NpcReactionToken)token == NpcReactionToken.Remember ? 26 : 27,
             _ => -1,
         };
     }
 
     internal static int[] Evaluate(int category, float[][] table, ReadOnlySpan<bool> rows)
     {
-        int columns = category == 3 ? 6 : category == 7 ? 2 :
-            throw new ArgumentOutOfRangeException(nameof(category));
-        if (table.Length != 136 || rows.Length != 136 || table.Any(
+        int columns = category switch
+        {
+            (int)NpcReactionCategory.Intrusion => IntrusionColumns,
+            (int)NpcReactionCategory.WrongRoom => WrongRoomColumns,
+            _ => throw new ArgumentOutOfRangeException(nameof(category))
+        };
+        if (table.Length != TableRows || rows.Length != TableRows || table.Any(
             row => row.Length != columns))
         {
             throw new ArgumentException("Intrusion reaction coefficients must contain 136 rows and the native column count.");
@@ -95,7 +110,7 @@ internal static class CampusIntrusionReactionRules
                 }
             }
 
-            if (category == 7)
+            if ((NpcReactionCategory)category == NpcReactionCategory.WrongRoom)
             {
                 for (int row = 120; row <= 121; row++)
                 {

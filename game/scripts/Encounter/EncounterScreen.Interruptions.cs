@@ -72,6 +72,7 @@ public partial class EncounterScreen
             finished(result);
         });
         conversation.CueRequested += _ => SelectCueRequested?.Invoke();
+        conversation.ThreeCharacterEncounterStarted += encounter => ThreeCharacterEncounterStarted?.Invoke(encounter);
         _encounterInterruptionOverlay = conversation;
         AddChild(conversation);
         conversation.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
