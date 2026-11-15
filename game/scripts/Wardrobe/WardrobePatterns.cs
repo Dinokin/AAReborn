@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Godot;
 
 internal static class WardrobePatterns
 {
@@ -13,6 +14,7 @@ internal static class WardrobePatterns
     private const int ShadowHueOffset = 0x4b;
     private const int ShadowLightnessOffset = 0x4f;
     private const int ShirtAdjustmentOffset = 8;
+    private const int MinimumThumbnailDimension = 1;
 
     internal readonly record struct Choice(int Id, string Label);
     internal readonly record struct Settings(
@@ -37,6 +39,45 @@ internal static class WardrobePatterns
         }
 
         return result;
+    }
+
+    internal static Image ReadThumbnail(
+        int slot,
+        int pattern,
+        bool skirt,
+        Vector2I size)
+    {
+        var bytes = Assets.Instance.ReadClothingPattern(slot, pattern, skirt)
+            ?? throw new FileNotFoundException($"Clothing texture {slot}/{pattern} is missing.");
+        using var source = new Image();
+        bool bitmap = bytes.AsSpan().StartsWith("BM"u8);
+        var status = bitmap ? CharacterBitmap.Load(source, bytes) : source.LoadPngFromBuffer(bytes);
+        if (status != Error.Ok || source.IsEmpty())
+        {
+            throw new InvalidDataException($"Could not decode clothing texture {slot}/{pattern} ({status}).");
+        }
+
+        source.Convert(Image.Format.Rgba8);
+        float widthScale = (float)size.X / source.GetWidth();
+        float heightScale = (float)size.Y / source.GetHeight();
+        float scale = Mathf.Min(widthScale, heightScale);
+        int scaledWidth = Mathf.RoundToInt(source.GetWidth() * scale);
+        int scaledHeight = Mathf.RoundToInt(source.GetHeight() * scale);
+        int width = Mathf.Max(MinimumThumbnailDimension, scaledWidth);
+        int height = Mathf.Max(MinimumThumbnailDimension, scaledHeight);
+        source.Resize(width, height, Image.Interpolation.Lanczos);
+        var image = Image.CreateEmpty(
+            size.X,
+            size.Y,
+            false,
+            Image.Format.Rgba8);
+        image.Fill(Colors.Transparent);
+        var scaledSize = new Vector2I(width, height);
+        var sourceRect = new Rect2I(Vector2I.Zero, scaledSize);
+        var destination = (size - scaledSize) / 2;
+        image.BlitRect(source, sourceRect, destination);
+
+        return image;
     }
 
     internal static Settings Read(ReadOnlySpan<byte> record, bool skirt)

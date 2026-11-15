@@ -35,7 +35,7 @@ public partial class CampusScreen
 
     private bool CanCommitEncounterTerminal()
     {
-        return !_encounterTerminalActive && RoomAvailable && !HasActiveEncounter && _conversation is null &&
+        return !_encounterTerminalActive && !_terminalRequestPending && RoomAvailable && !HasActiveEncounter && _conversation is null &&
             _periodTransition is null && _fight is null && _incomingGroup is null && _groupSubject is null && !_goingHome;
     }
 
@@ -70,6 +70,22 @@ public partial class CampusScreen
     internal void UpdateEncounterStyle(EncounterStyle style, bool initiatorIsPrimary)
     {
         _autonomy?.UpdateEncounterStyle(style, initiatorIsPrimary);
+    }
+
+    internal void ApplyEncounterStyleCost(EncounterStyle style, CampusEncounterSession session)
+    {
+        const float compatibilityCostReduction = 0.25f;
+        const int exemptRouteFlags = 0x6000;
+        const int paidRouteFlag = 0x8000;
+        if (TimedPeriod || _periodStamina <= 0 || (session.RouteFlags & exemptRouteFlags) != 0 && (session.RouteFlags & paidRouteFlag) == 0)
+        {
+            return;
+        }
+
+        // 478E00 charges each position entry; 511380 suppresses this in timed mode.
+        int cost = (int)(style.StaminaCost * (1 - session.CompatibilityBand * compatibilityCostReduction));
+        int remainingStamina = _periodStamina - cost;
+        _periodStamina = Math.Clamp(remainingStamina, -1, MaximumPeriodStamina);
     }
 
     internal void UpdateEncounterIntro(bool initiatorIsPrimary)

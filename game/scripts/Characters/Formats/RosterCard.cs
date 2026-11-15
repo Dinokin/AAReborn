@@ -5,7 +5,7 @@ using FileAccess = Godot.FileAccess;
 
 internal sealed record CharacterCard(RosterMember Member, string Path, ulong Modified);
 
-public static class RosterCard
+public static partial class RosterCard
 {
     internal readonly record struct NativeCardRead(RosterMember Member, int Size);
 
@@ -150,6 +150,7 @@ public static class RosterCard
     {
         bool eyeTextureEdited = selected.Member.EyeTextureEdited;
         bool eyeHighlightEdited = selected.Member.EyeHighlightEdited;
+        CharacterAppearanceSettings? appearance = selected.Member.Appearance;
         byte[]? bytes = selected.Member.ImportedCardData;
         if (bytes is null && selected.Path.Length > 0)
         {
@@ -161,6 +162,7 @@ public static class RosterCard
                     bytes = document.ImportedCard;
                     eyeTextureEdited |= document.EyeTextureFile is not null;
                     eyeHighlightEdited |= document.EyeHighlightFile is not null;
+                    appearance ??= document.Appearance;
                 }
                 else if (selected.Member.NativeCard is { } native)
                 {
@@ -178,13 +180,22 @@ public static class RosterCard
             }
         }
 
-        if (bytes is not { Length: > 0 })
+        bytes ??= selected.Member.NativeCard;
+        CardModelOverrides? overrides = null;
+        if (bytes is { Length: > 0 })
         {
-            return null;
+            bytes = AppearanceSource(bytes);
+            if (bytes.Length > 0)
+            {
+                int length = PreviewLength(bytes);
+                overrides = CardModelOverrides.Read(bytes, length);
+            }
         }
-        int length = PreviewLength(bytes);
-
-        var overrides = CardModelOverrides.Read(bytes, length);
+        if (appearance is not null)
+        {
+            overrides ??= new CardModelOverrides();
+            overrides.WithAppearance(appearance, selected.Member.Gender);
+        }
         overrides?.UseNativeEyeTextures(eyeTextureEdited, eyeHighlightEdited);
 
         return overrides;
@@ -292,6 +303,12 @@ public static class RosterCard
 
         int computedVal1 = (int)data[NativeClubOffset];
         int club = Math.Min(computedVal1, MaximumClub);
+        var savedAppearance = ReadAppearance(bytes[..header]);
+        byte[]? imported = savedAppearance?.ImportedCard;
+        if (bytes.Length >= size + CardFooterBytes && bytes.Slice(bytes.Length - CardFooterBytes, CardFooterMarkerBytes).SequenceEqual("MODCARD3"u8))
+        {
+            imported = bytes.ToArray();
+        }
         var member = new RosterMember(
             family,
             given,
@@ -301,6 +318,8 @@ public static class RosterCard
             filename)
         {
             NativeCard = bytes[..size].ToArray(),
+            ImportedCardData = imported,
+            Appearance = savedAppearance?.Settings,
             Personality = data[NativePersonalityOffset],
         };
 
@@ -344,27 +363,7 @@ public static class RosterCard
     {
         var bytes = member.NativeCard ?? throw new InvalidDataException("A roster member has no native card.");
         int header = PreviewLength(bytes);
-        bool needsFilename = false;
-        if (member.CardFilename.Length > 0)
-        {
-            var preview = bytes.AsSpan(0, header);
-            needsFilename = ReadFilename(preview) != member.CardFilename;
-        }
-        if (needsFilename)
-        {
-            // Original readers can ignore this optional PNG text chunk. AAReborn uses it for random roster deduplication.
-            int end = header - PngChunkOverheadBytes;
-            var beforeEnd = bytes.AsSpan(0, end);
-            writer.Write(beforeEnd);
-            WriteFilename(writer, member.CardFilename);
-            var endChunk = bytes.AsSpan(end, PngChunkOverheadBytes);
-            writer.Write(endChunk);
-        }
-        else
-        {
-            var preview = bytes.AsSpan(0, header);
-            writer.Write(preview);
-        }
+        WriteAppearancePreview(writer, member, bytes.AsSpan(0, header));
 
         int clubOffset = header + NativeClubOffset;
         int beforeClubBytes = clubOffset - header;

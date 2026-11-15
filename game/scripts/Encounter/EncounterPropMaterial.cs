@@ -15,7 +15,8 @@ internal static class EncounterPropMaterial
         XxSurface surface,
         XxMaterial native,
         Texture2D? texture,
-        CharacterLightingBinding lighting)
+        CharacterLightingBinding lighting,
+        Texture2D? secondary = null)
     {
         int blend = surface.Flags >> BlendShift & BlendMask;
         string suffix = blend switch
@@ -33,6 +34,12 @@ internal static class EncounterPropMaterial
         if (texture is not null)
         {
             material.SetShaderParameter("decal", texture);
+        }
+        if (secondary is not null && native.SecondaryLayer is { } layer)
+        {
+            material.SetShaderParameter("secondary_decal", secondary);
+            material.SetShaderParameter("secondary_blend", (int)layer.Blend);
+            material.SetShaderParameter("secondary_coordinates", (int)layer.Coordinates);
         }
 
         var diffuse = Rgb(native.Color);

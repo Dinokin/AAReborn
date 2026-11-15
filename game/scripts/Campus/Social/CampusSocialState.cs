@@ -852,13 +852,21 @@ internal sealed partial class CampusSocialState
         }
     }
 
-    internal void AdvanceDay()
+    internal void AdvanceDay(DayOfWeek weekday = DayOfWeek.Sunday, Func<int>? draw = null)
     {
         BeginPeriod();
         ClearPeriodMoodSourcesForDay();
         _daily.Clear();
         foreach (var actor in _actors.Values)
         {
+            if (weekday == DayOfWeek.Monday)
+            {
+                bool exempt = actor.HasTrait(PregnancyExemptTrait);
+                actor.Status.AdvancePregnancy(
+                    exempt,
+                    draw ?? Draw);
+            }
+
             actor.Status.Age(DayHistoryClass);
             actor.AdvanceLoverDays();
         }
@@ -1346,6 +1354,7 @@ internal sealed partial class CampusSocialState
             int computedTarget3 = target;
             bool computedValue4 = relation.Levels[3] == 0;
             SetOpinion(computedTarget3, 0x2e, computedValue4);
+            RefreshSpecialAttackOpinions(target);
         }
 
         internal void RefreshContactHistory(int target)

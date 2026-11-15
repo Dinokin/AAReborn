@@ -11,6 +11,7 @@ public partial class EncounterScreen : Control
     private const int BackgroundBarHeight = 96;
     private const float BackgroundBlueChannel = 25f / 255;
     private const float BackgroundDimOpacity = 0.6f;
+    private const int BackgroundCanvasLayer = -1;
     private EncounterMotion _motion = null!;
     private CampusEncounterRequest _request = null!;
     private int _playerSeat;
@@ -19,6 +20,7 @@ public partial class EncounterScreen : Control
     private GameCameraPose _resetCamera;
     private GameCameraPose _cameraPose;
     private Node3D _stage = null!;
+    private Control _background = null!;
     private TextureButton _endButton = null!;
     private Node3D? _prop;
     private string? _propMember;
@@ -91,10 +93,7 @@ public partial class EncounterScreen : Control
             _liquidMember = initiator.Gender == 1 ? initiator : recipient,
             _lighting = lightingState,
         };
-        screen.AddChild(backdrop);
-        backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        screen.AddBackgroundPresentation();
-        screen.AddModels(camera);
+        screen.AddModels(camera, backdrop);
         screen.ApplyBodyVisibility();
         var prop = EncounterProps.ForIntro(request.Room, motion.IntroCameraId);
         screen.SetProp(prop);
@@ -115,7 +114,7 @@ public partial class EncounterScreen : Control
         return screen;
     }
 
-    private void AddBackgroundPresentation()
+    private static void AddBackgroundPresentation(Control background)
     {
         // 43B5F0 enters view state3 through 4F16D0; 4F1850 draws these
         // background masks and tint before the detailed encounter actors.
@@ -145,9 +144,9 @@ public partial class EncounterScreen : Control
                 BackgroundDimOpacity),
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        AddChild(top);
-        AddChild(bottom);
-        AddChild(dim);
+        background.AddChild(top);
+        background.AddChild(bottom);
+        background.AddChild(dim);
         dim.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
     }
 
@@ -194,18 +193,47 @@ public partial class EncounterScreen : Control
             fov);
     }
 
-    private void AddModels(GameCameraPose camera)
+    private void AddModels(GameCameraPose camera, Control backdrop)
     {
         var viewport = new SubViewport
         {
             Name = "EncounterViewport",
             Size = FrameSize,
             OwnWorld3D = true,
-            TransparentBg = true,
             RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible,
         };
         AddChild(viewport);
         ViewportResolution.FitWindow(viewport, FrameSize);
+        // Native additive meshes blend against the room already in the frame.
+        // A transparent intermediate instead turns their alpha into an opaque gray overlay.
+        var backgroundLayer = new CanvasLayer
+        {
+            Name = "EncounterBackgroundLayer",
+            Layer = BackgroundCanvasLayer,
+        };
+        viewport.AddChild(backgroundLayer);
+        var background = new Control
+        {
+            Name = "EncounterBackground",
+            Size = FrameSize,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        _background = background;
+        backgroundLayer.AddChild(background);
+        background.AddChild(backdrop);
+        backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        AddBackgroundPresentation(background);
+        viewport.SizeChanged += ResizeBackground;
+        ResizeBackground();
+        var environment = new WorldEnvironment
+        {
+            Environment = new Godot.Environment
+            {
+                BackgroundMode = Godot.Environment.BGMode.Canvas,
+                BackgroundCanvasMaxLayer = BackgroundCanvasLayer,
+            },
+        };
+        viewport.AddChild(environment);
         _stage = new Node3D
         {
             Name = "Stage"
@@ -238,6 +266,13 @@ public partial class EncounterScreen : Control
         AddChild(output);
         output.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddCameraMarker();
+
+        void ResizeBackground()
+        {
+            float scaleX = viewport.Size.X / (float)FrameSize.X;
+            float scaleY = viewport.Size.Y / (float)FrameSize.Y;
+            backgroundLayer.Scale = new Vector2(scaleX, scaleY);
+        }
     }
 
     public override void _Ready()

@@ -40,6 +40,8 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
         private const int ShadowSurfaceBytes = 284;
         private const int MaterialTextureCount = 4;
         private const int MaterialSlotBytes = 88;
+        private const int SecondaryTextureSlot = 1;
+        private const int TextureCoordinateFlagOffset = 3;
         private const float OutlineRateScale = 0.5f;
         private const int NoMaterial = -1;
         private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
@@ -130,6 +132,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
             Skip(BoundsBytes); // Bounds.
             int computedLength3 = _format >= 7 ? 64 : 16;
             var meshFlags = Take(computedLength3);
+            bool hidden = meshFlags[0] != 0;
             bool toon = meshFlags[4] == 1;
             bool shadowReceiver = (meshFlags[9] & 4) != 0;
             if (_format >= 6)
@@ -174,6 +177,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                     bones,
                     [])
                 {
+                    Hidden = hidden,
                     Toon = toon,
                     ShadowReceiver = shadowReceiver
                 };
@@ -202,6 +206,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                 computedBones,
                 computedChildren)
             {
+                Hidden = hidden,
                 Toon = toon,
                 ShadowReceiver = shadowReceiver
             };
@@ -369,12 +374,17 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
             var emissive = ReadColor();
             float power = ReadFloat();
             var textures = new string[MaterialTextureCount];
+            var textureBlends = new byte[MaterialTextureCount];
+            var textureCoordinates = new XxTextureCoordinates[MaterialTextureCount];
             for (int i = 0; i < textures.Length; i++)
             {
                 textures[i] = ReadName();
-                Skip(16);
+                var flags = Take(16);
+                textureBlends[i] = flags[0];
+                textureCoordinates[i] = (XxTextureCoordinates)flags[TextureCoordinateFlagOffset];
             }
             var slots = Take(MaterialSlotBytes);
+            int secondaryTextureIndex = slots[SecondaryTextureSlot];
 
             string computedName2 = name;
             global::Godot.Color computedColor = color;
@@ -393,7 +403,35 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                 computedEmissive,
                 computedSpecular,
                 computedPower,
-                computedGloss);
+                computedGloss)
+            {
+                SecondaryLayer = ReadSecondaryLayer()
+            };
+
+            XxTextureLayer? ReadSecondaryLayer()
+            {
+                int index = secondaryTextureIndex;
+                string? texture = Slot(index);
+                if (string.IsNullOrEmpty(texture))
+                {
+                    return null;
+                }
+
+                var blend = textureBlends[index] switch
+                {
+                    0 or 1 or 6 or 8 or 9 => XxTextureBlend.Multiply,
+                    2 => XxTextureBlend.AddSigned,
+                    3 => XxTextureBlend.MultiplyTwice,
+                    4 => XxTextureBlend.LitMultiplyTwice,
+                    5 => XxTextureBlend.Screen,
+                    7 or 10 => XxTextureBlend.Add,
+                    11 => XxTextureBlend.Subtract,
+                    12 => XxTextureBlend.ReverseSubtract,
+                    _ => XxTextureBlend.Disabled,
+                };
+
+                return new XxTextureLayer(texture, blend, textureCoordinates[index]);
+            }
 
             string? Slot(int index)
             {
@@ -557,6 +595,10 @@ internal sealed record XxFrame(
     XxBone[] Bones,
     XxFrame[] Children)
 {
+    public bool Hidden
+    {
+        get; init;
+    }
     public bool Toon
     {
         get; init;
@@ -628,6 +670,28 @@ internal readonly record struct XxBone(string Name, Transform3D Bind)
 
 internal readonly record struct XxOutline(Color Color, float Rate, Vector2 Limits);
 internal readonly record struct XxHairGloss(string ReferenceFrame, Vector3 Offset, float DotLimit);
+internal enum XxTextureCoordinates
+{
+    Uv = 0,
+    CameraNormal = 1,
+    CameraPosition = 2,
+    CameraReflection = 3,
+}
+
+internal enum XxTextureBlend
+{
+    Multiply = 0,
+    AddSigned = 1,
+    MultiplyTwice = 2,
+    LitMultiplyTwice = 3,
+    Screen = 4,
+    Add = 5,
+    Subtract = 6,
+    ReverseSubtract = 7,
+    Disabled = 255,
+}
+
+internal sealed record XxTextureLayer(string Name, XxTextureBlend Blend, XxTextureCoordinates Coordinates);
 internal readonly record struct XxMaterial(
     string Name,
     Color Color,
@@ -636,4 +700,10 @@ internal readonly record struct XxMaterial(
     Color Emissive,
     Color Specular,
     float Power,
-    string? Gloss);
+    string? Gloss)
+{
+    internal XxTextureLayer? SecondaryLayer
+    {
+        get; init;
+    }
+}

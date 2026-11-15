@@ -291,6 +291,7 @@ public partial class CreatorScreen
             case CreatorSection.Voice:
             case CreatorSection.Traits:
             case CreatorSection.Preferences:
+            case CreatorSection.Meshes:
             default:
                 return;
         }
@@ -302,6 +303,7 @@ public partial class CreatorScreen
         {
             case CreatorSection.Skin:
                 ExpandedColor("skinColor");
+                BuildAppearance();
                 break;
             case CreatorSection.Details:
                 BuildBodyDetails();
@@ -323,6 +325,7 @@ public partial class CreatorScreen
             case CreatorSection.Voice:
             case CreatorSection.Traits:
             case CreatorSection.Preferences:
+            case CreatorSection.Meshes:
             default:
                 BuildBodyFigure();
                 break;
@@ -356,6 +359,7 @@ public partial class CreatorScreen
             case CreatorSection.Outfit:
             case CreatorSection.Colors:
             case CreatorSection.Traits:
+            case CreatorSection.Meshes:
             default:
                 BuildPersonalityTraits();
                 break;
@@ -676,6 +680,12 @@ public partial class CreatorScreen
 
     private void BuildClothingOptions()
     {
+        if (Section == CreatorSection.Meshes)
+        {
+            BuildClothingMeshes();
+
+            return;
+        }
         global::RosterMember computedMember = Document.ToMember();
         var styles = WardrobeFile.Styles(computedMember);
         int selected = WardrobeFile.StyleId(Document.Wardrobe, _useCase);
@@ -807,10 +817,12 @@ public partial class CreatorScreen
             var patternRecord = Document.Wardrobe.AsSpan(offset, WardrobeFile.RecordSize);
             int pattern = WardrobePatterns.Read(patternRecord, skirt).Id;
             string computedLabel2 = skirt ? "Skirt texture" : "Underwear texture";
+            string field = skirt ? "skirtPattern" : "underwearPattern";
             global::System.Collections.Generic.List<global::CreatorCatalog.Choice> computedOptions7 = patterns.Select(
                 p => new CreatorCatalog.Choice(p.Id, p.Label)).ToList();
-            Choice(
+            CatalogChoices(
                 computedLabel2,
+                field,
                 computedOptions7,
                 pattern,
                 id => Change(
@@ -822,7 +834,8 @@ public partial class CreatorScreen
                             Id = id
                         };
                         WardrobePatterns.Write(record, skirt, settings);
-                    }));
+                    }),
+                selected);
         }
     }
 
@@ -1072,6 +1085,7 @@ public partial class CreatorScreen
             int computedObj3 = receiverSelect2.GetItemId(computedIdx2);
             callbackChanged3(computedObj3);
         };
+
     }
 
     private void Hint(string message)

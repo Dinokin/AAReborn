@@ -31,6 +31,7 @@ internal sealed partial class CharacterShadows : Node
         Other = 0, Torso = 1, Head
 = 2
     }
+    [ThreadStatic]
     private static ImageTexture3D? _jitter;
     private readonly Dictionary<MeshInstance3D, MeshInstance3D> _casters = [];
     private Camera3D? _lightCamera;
@@ -74,6 +75,25 @@ internal sealed partial class CharacterShadows : Node
                 receiverReceiver.SetShaderParameter(computedParam, computedValue);
             }
         }
+    }
+
+    internal void PrepareThumbnail(
+        Node3D model,
+        Camera3D camera,
+        Vector3 direction,
+        bool shadowsEnabled)
+    {
+        Attach(
+            model,
+            camera,
+            direction,
+            shadowsEnabled);
+    }
+
+    internal static void ReleaseThumbnailResources()
+    {
+        _jitter?.Dispose();
+        _jitter = null;
     }
 
     internal static DirectionalLight3D CreateLight()
@@ -318,8 +338,9 @@ internal sealed partial class CharacterShadows : Node
             material.SetShaderParameter("character_shadow_jitter", _jitter);
             material.SetShaderParameter("character_shadow_joints", joints);
             material.SetShaderParameter("character_shadow_direction", lightDirection);
-            material.SetShaderParameter("character_shadow_up", lightCamera.GlobalBasis.Y);
-            material.SetShaderParameter("character_shadow_right", lightCamera.GlobalBasis.X);
+            var lightBasis = lightCamera.IsInsideTree() ? lightCamera.GlobalBasis : lightCamera.Basis;
+            material.SetShaderParameter("character_shadow_up", lightBasis.Y);
+            material.SetShaderParameter("character_shadow_right", lightBasis.X);
         }
     }
 
@@ -334,12 +355,22 @@ internal sealed partial class CharacterShadows : Node
         var target = new Vector3(0, ShadowTargetHeight, 0);
         global::Godot.Camera3D receiverLightCamera = _lightCamera;
         global::Godot.Vector3 computedPosition = target + direction * (ProjectionWidth / 2 + _lightCamera.Near);
-        receiverLightCamera.LookAtFromPosition(computedPosition, target, Vector3.Up);
+        if (_lightCamera.IsInsideTree())
+        {
+            receiverLightCamera.LookAtFromPosition(computedPosition, target, Vector3.Up);
+        }
+        else
+        {
+            var transform = new Transform3D(Basis.Identity, computedPosition);
+            _lightCamera.Transform = transform.LookingAt(target, Vector3.Up);
+        }
+
+        var lightBasis = _lightCamera.IsInsideTree() ? _lightCamera.GlobalBasis : _lightCamera.Basis;
         foreach (var material in _receivers)
         {
             material.SetShaderParameter("character_shadow_direction", direction);
-            material.SetShaderParameter("character_shadow_up", _lightCamera.GlobalBasis.Y);
-            material.SetShaderParameter("character_shadow_right", _lightCamera.GlobalBasis.X);
+            material.SetShaderParameter("character_shadow_up", lightBasis.Y);
+            material.SetShaderParameter("character_shadow_right", lightBasis.X);
         }
     }
 

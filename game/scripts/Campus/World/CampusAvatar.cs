@@ -84,6 +84,8 @@ public partial class CampusAvatar : Node3D
     private CampusGesture? _gesture;
     private BoneAttachment3D _head = null!;
 
+    internal IReadOnlyList<CharacterMeshPart> MeshParts { get; private set; } = [];
+
     internal static CampusAvatar Build(
         RosterMember member,
         bool outdoorShoes = false,
@@ -127,6 +129,7 @@ public partial class CampusAvatar : Node3D
                 overrides);
         }
         var body = CharacterModel.ParseModel(bodyName, bodyBytes);
+        var visibility = CharacterMeshVisibility.Resolve(body, overrides?.Appearance, (WardrobeSlot)outfitIndex);
         var palette = new CampusAvatarMaterials(
             appearance,
             outfit,
@@ -145,6 +148,7 @@ public partial class CampusAvatar : Node3D
             _footwear = outdoorShoes ? FootwearMode.Outdoor : FootwearMode.Indoor,
             _gender = member.Gender
         };
+        avatar.MeshParts = CharacterMeshVisibility.Describe(body);
         avatar.AddChild(avatar._motion);
         avatar.SetMeta("body_asset", bodyName);
         avatar.SetMeta("clothing_state", (int)clothingState);
@@ -158,7 +162,7 @@ public partial class CampusAvatar : Node3D
             int socksOnlyShoes = naked ? 0 : SocksOnlyShoeSelection;
             global::System.FormattableString computedFormattable2 = $"jg2pl_00_{member.Gender:D2}_00_03.lst";
             string table = FormattableString.Invariant(computedFormattable2);
-            var groups = ReadFrameGroups(table);
+            var groups = ReadFrameGroups(table, overrides);
             // Native 0x50ec80 selects the active outfit's two shoe types, socks only or bare feet.
             var hidden = new[]
             {
@@ -216,7 +220,8 @@ public partial class CampusAvatar : Node3D
                 outdoorPalette,
                 hidden,
                 rigPrefix,
-                scale);
+                scale,
+                visibility);
             global::CampusAvatar receiverAvatar = avatar;
             global::CampusRing computedRing = controlled ? CampusRing.Player : CampusRing.None;
             receiverAvatar.SetRing(computedRing);
@@ -241,6 +246,7 @@ public partial class CampusAvatar : Node3D
                     overrides);
             }
             var face = CharacterModel.ParseModel(faceName, faceBytes);
+            palette.SetFaceModel(faceName);
             if (rig.FindBone(headName) < 0)
             {
                 string computedMessage4 = $"Missing campus avatar attachment '{headName}'.";
@@ -343,6 +349,8 @@ public partial class CampusAvatar : Node3D
                 height);
             receiverMotion.AddAnimationLibrary(computedName2, computedLibrary);
 
+            avatar.MeshParts = CharacterMeshVisibility.Capture(avatar.MeshParts, avatar);
+
             return avatar;
         }
         catch
@@ -356,7 +364,8 @@ public partial class CampusAvatar : Node3D
     {
         foreach (var (type, mesh) in _rings)
         {
-            mesh.Visible = type == ring;
+            bool original = type == ring;
+            mesh.Visible = CharacterMeshVisibility.Visible(mesh, original);
         }
     }
 
@@ -543,7 +552,7 @@ public partial class CampusAvatar : Node3D
         bool visible = _carryingBag && _roomId != (int)CampusRoom.Karaoke && _roomId != (int)CampusRoom.MaleLockerRoom + _gender && _roomId != (int)CampusRoom.MaleShower + _gender;
         foreach (var mesh in _bagMeshes)
         {
-            mesh.Visible = visible;
+            mesh.Visible = CharacterMeshVisibility.Visible(mesh, visible);
         }
     }
 
@@ -581,7 +590,8 @@ public partial class CampusAvatar : Node3D
         CampusAvatarMaterials outdoorPalette,
         HashSet<string>[] hidden,
         string rigPrefix,
-        float heightScale)
+        float heightScale,
+        IReadOnlyDictionary<XxFrame, bool> visibility)
     {
         string heightRoot = rigPrefix + "_N_zentai";
         var frames = new List<XxFrame>();
@@ -601,6 +611,10 @@ public partial class CampusAvatar : Node3D
                 {
                     modes |= 1 << mode;
                 }
+            }
+            if (visibility.TryGetValue(frame, out bool editedVisibility))
+            {
+                modes = editedVisibility ? AllFootwearModesMask : 0;
             }
 
             // The same shoe geometry can have distinct indoor and outdoor card colors.
@@ -677,6 +691,9 @@ public partial class CampusAvatar : Node3D
                 rig.AddChild(mesh);
                 instance = mesh;
             }
+            var part = MeshParts.First(
+                part => ReferenceEquals(part.Frame, frame));
+            CharacterMeshVisibility.Tag(instance, part);
             var ring = frame.Name switch
             {
                 "LP_O_circle_ao" => CampusRing.Player,
@@ -685,10 +702,14 @@ public partial class CampusAvatar : Node3D
                 "LP_O_circle_aka" => CampusRing.Unavailable,
                 _ => CampusRing.None,
             };
+            if (visibility.TryGetValue(frame, out bool editedVisibility))
+            {
+                CharacterMeshVisibility.SetOverride(instance, editedVisibility);
+            }
             if (frame.Name == "LP_O_bag00")
             {
                 _bagMeshes.Add(instance);
-                instance.Visible = false;
+                instance.Visible = CharacterMeshVisibility.Visible(instance, false);
 
                 return;
             }
@@ -903,9 +924,9 @@ public partial class CampusAvatar : Node3D
         }
     }
 
-    private static Dictionary<int, string[]> ReadFrameGroups(string name)
+    private static Dictionary<int, string[]> ReadFrameGroups(string name, CardModelOverrides? overrides)
     {
-        var bytes = Assets.Instance.ReadMember("jg2p00_00_00", name);
+        var bytes = overrides is null ? Assets.Instance.ReadMember("jg2p00_00_00", name) : overrides.ReadArchive("jg2p00_00_00", name)?.Bytes;
         if (bytes is null)
         {
             string message = $"Missing campus avatar frame table '{name}'.";

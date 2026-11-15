@@ -1,4 +1,4 @@
-internal enum WardrobeSlot
+public enum WardrobeSlot
 {
     Uniform = 0,
     Sports = 1,

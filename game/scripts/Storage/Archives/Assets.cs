@@ -15,11 +15,18 @@ public partial class Assets : Node
     private const int MaximumPatternId = 999;
     private static string? _dataDirectory;
 
+    private static Assets _instance = null!;
+    [ThreadStatic]
+    private static Assets? _thumbnailAssets;
+
     public static Assets Instance
     {
-        get;
-        private set;
-    } = null!;
+        get => _thumbnailAssets ?? _instance;
+        private set
+        {
+            _instance = value;
+        }
+    }
     internal static string DataDirectory
     {
         get
@@ -87,6 +94,7 @@ public partial class Assets : Node
 
     public override void _ExitTree()
     {
+        _creatorThumbnails?.Shutdown();
         _installation?.Dispose();
         _installation = null;
         _dataDirectory = null;

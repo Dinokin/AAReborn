@@ -1,5 +1,8 @@
 #include "res://game/shaders/character_lighting.gdshaderinc"
 uniform sampler2D decal : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform sampler2D secondary_decal : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform int secondary_blend = 255;
+uniform int secondary_coordinates = 0;
 uniform vec3 diffuse;
 uniform float diffuse_alpha = 1.0;
 uniform vec3 ambient;
@@ -23,12 +26,28 @@ const float ENCOUNTER_PROP_SRGB_POWER_OFFSET = 0.055;
 const float ENCOUNTER_PROP_SRGB_POWER_SCALE = 1.055;
 const float ENCOUNTER_PROP_SRGB_GAMMA = 2.4;
 const float ENCOUNTER_PROP_SRGB_DISPLAY_BREAKPOINT = 0.04045;
+const int ENCOUNTER_PROP_CAMERA_NORMAL = 1;
+const int ENCOUNTER_PROP_CAMERA_POSITION = 2;
+const int ENCOUNTER_PROP_CAMERA_REFLECTION = 3;
+const int ENCOUNTER_PROP_MULTIPLY = 0;
+const int ENCOUNTER_PROP_ADD_SIGNED = 1;
+const int ENCOUNTER_PROP_MULTIPLY_TWICE = 2;
+const int ENCOUNTER_PROP_LIT_MULTIPLY_TWICE = 3;
+const int ENCOUNTER_PROP_SCREEN = 4;
+const int ENCOUNTER_PROP_ADD = 5;
+const int ENCOUNTER_PROP_SUBTRACT = 6;
+const int ENCOUNTER_PROP_REVERSE_SUBTRACT = 7;
+const int ENCOUNTER_PROP_TEXTURE_DISABLED = 255;
+const float ENCOUNTER_PROP_TEXTURE_MIDPOINT = 0.5;
+const float ENCOUNTER_PROP_TEXTURE_DOUBLE = 2.0;
 
 varying vec3 vertex_lighting;
 varying vec3 vertex_specular;
 varying float shadow_facing;
 varying float shadow_suppression;
 varying vec3 decal_rgb;
+varying vec2 secondary_uv;
+varying vec3 secondary_rgb;
 
 void vertex() {
 	vec3 model_normal = MODEL_NORMAL_MATRIX * NORMAL;
@@ -36,6 +55,19 @@ void vertex() {
 	vec3 position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	vec3 camera_direction = CAMERA_POSITION_WORLD - position;
 	vec3 eye = normalize(camera_direction);
+	vec4 view_position = VIEW_MATRIX * vec4(position, 1.0);
+	vec3 view_normal = mat3(VIEW_MATRIX) * n;
+	// The native normal VS has no secondary UV input; type 0 leaves it at zero.
+	secondary_uv = vec2(0.0);
+	if (secondary_coordinates == ENCOUNTER_PROP_CAMERA_NORMAL) {
+		secondary_uv = view_normal.xy;
+	} else if (secondary_coordinates == ENCOUNTER_PROP_CAMERA_POSITION) {
+		secondary_uv = view_position.xy;
+	} else if (secondary_coordinates == ENCOUNTER_PROP_CAMERA_REFLECTION) {
+		// Unified VS 0xd8cf48 normalizes the full view-position float4.
+		vec3 view_direction = view_position.xyz / length(view_position);
+		secondary_uv = reflect(view_direction, view_normal).xy;
+	}
 	vec3 contribution = vec3(0.0);
 	vertex_specular = vec3(0.0);
 	shadow_suppression = 0.0;
@@ -72,6 +104,7 @@ void fragment() {
 		discard;
 	}
 	decal_rgb = base.rgb;
+	secondary_rgb = texture(secondary_decal, secondary_uv).rgb;
 	ALBEDO = vec3(1.0);
 #ifdef PROP_ALPHA_BLEND
 	ALPHA = base.a * diffuse_alpha;
@@ -93,6 +126,23 @@ void light() {
 		vec3 maximum_rgb = vec3(1.0);
 		float shadow_amount = shadow * prop_shadow.a;
 		vec3 shaded = decal_rgb * mix(maximum_rgb, prop_shadow.rgb, shadow_amount);
+		if (secondary_blend == ENCOUNTER_PROP_MULTIPLY) {
+			shaded *= secondary_rgb;
+		} else if (secondary_blend == ENCOUNTER_PROP_ADD_SIGNED) {
+			shaded += secondary_rgb - ENCOUNTER_PROP_TEXTURE_MIDPOINT;
+		} else if (secondary_blend == ENCOUNTER_PROP_MULTIPLY_TWICE) {
+			shaded *= ENCOUNTER_PROP_TEXTURE_DOUBLE * secondary_rgb;
+		} else if (secondary_blend == ENCOUNTER_PROP_LIT_MULTIPLY_TWICE) {
+			shaded = ENCOUNTER_PROP_TEXTURE_DOUBLE * secondary_rgb * vertex_lighting;
+		} else if (secondary_blend == ENCOUNTER_PROP_SCREEN) {
+			shaded += (maximum_rgb - shaded) * secondary_rgb;
+		} else if (secondary_blend == ENCOUNTER_PROP_ADD) {
+			shaded += secondary_rgb;
+		} else if (secondary_blend == ENCOUNTER_PROP_SUBTRACT) {
+			shaded -= secondary_rgb;
+		} else if (secondary_blend == ENCOUNTER_PROP_REVERSE_SUBTRACT) {
+			shaded = secondary_rgb - shaded;
+		}
 		vec3 lighting_rgb = shaded * vertex_lighting + vertex_specular;
 		vec3 minimum_rgb = vec3(0.0);
 		vec3 rgb = clamp(lighting_rgb, minimum_rgb, maximum_rgb);

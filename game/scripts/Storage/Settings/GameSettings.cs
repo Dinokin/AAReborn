@@ -193,9 +193,12 @@ public partial class GameSettings : Node
 
     public Variant GetValue(string group, string key)
     {
-        return _values.TryGetValue(group, out var values) && values.TryGetValue(key, out Variant value)
-            ? value
-            : default;
+        lock (_values)
+        {
+            return _values.TryGetValue(group, out var values) && values.TryGetValue(key, out Variant value)
+                ? value
+                : default;
+        }
     }
 
     public bool SetValue(string group, string key, Variant value)
@@ -213,7 +216,10 @@ public partial class GameSettings : Node
 
         if (!_values[group][key].Equals(normalized))
         {
-            _values[group][key] = normalized;
+            lock (_values)
+            {
+                _values[group][key] = normalized;
+            }
             var dirtyKey = (group, key);
             _dirty.Add(dirtyKey);
             if (group == "additional" && key == "cursor_unlocked")

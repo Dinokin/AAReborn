@@ -11,6 +11,7 @@ public partial class CampusScreen : Control
 {
     private const int MinimumRoomRoutePoints = 2;
     private const int MinimumBefriendGroupSize = 3;
+    private const int LastPrivateRosterRoom = 60;
     private const int FunOutingExitRoom = 41;
     private const int MealOutingExitRoom = 42;
     private const double PursuitRefreshSeconds = 0.25;
@@ -62,10 +63,11 @@ public partial class CampusScreen : Control
         get; private set;
     }
 
-    internal void Configure(ClassData details, RosterMember player)
+    internal void Configure(ClassData details, RosterMember player, int? pregnancyExpulsion = null)
     {
         _details = details;
         _player = player;
+        _initialPregnancyExpulsion = pregnancyExpulsion;
         ResetPeriodClock();
     }
 
@@ -135,7 +137,7 @@ public partial class CampusScreen : Control
                 _room,
                 _currentRoom,
                 _actor.Position);
-            if (_details.Weekday != DayOfWeek.Sunday)
+            if (_initialPregnancyExpulsion is null && _details.Weekday != DayOfWeek.Sunday)
             {
                 _population.BeginMorning(
                     ClassSaves.Instance.Social,
@@ -143,7 +145,7 @@ public partial class CampusScreen : Control
                     _currentRoom,
                     _actor.Position);
             }
-            else
+            else if (_initialPregnancyExpulsion is null)
             {
                 _population.BeginSunday(
                     ClassSaves.Instance.Social,
@@ -183,6 +185,9 @@ public partial class CampusScreen : Control
             _ambienceSocial = ClassSaves.Instance.Social;
             _ambienceSocial.AmbienceCategorySource = ReadAmbienceCategory;
             _autonomy.SpecialNoticeRemovalRequested += QueueSpecialRemoval;
+            _autonomy.PlayerSpecialAttackRequested = OpenPlayerSpecialAttack;
+            _autonomy.NpcSpecialAttackCompleted += QueueNpcSpecialAttack;
+            _autonomy.PlayerPregnancyRevealRequested = OpenPlayerPregnancyReveal;
             _autonomy.EncounterTerminalAllowed = CanCommitEncounterTerminal;
             _autonomy.PlayerEffortRequested += StartEffortPrompt;
             _autonomy.PlayerActivityFinished += FinishPlayerActivity;
@@ -227,9 +232,21 @@ public partial class CampusScreen : Control
         RefreshHud();
     }
 
+    internal CampusRosterStatus ReadRosterStatus(int seat)
+    {
+        if (!_population.TryGetLocation(seat, out var location))
+            return new(false, false);
+
+        bool home = location.Room is (int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome;
+        bool privateRoom = location.Room is >= (int)CampusRoom.Karaoke and <= LastPrivateRosterRoom;
+        bool track = seat != _details.PlayerSeat && !privateRoom;
+
+        return new(home, track);
+    }
+
     internal void SelectRosterTarget(int seat)
     {
-        if (!CanNavigate || !_population.TryGetLocation(seat, out _))
+        if (!CanNavigate || !ReadRosterStatus(seat).CanTrack)
         {
             return;
         }
@@ -305,6 +322,11 @@ public partial class CampusScreen : Control
     public override void _Process(double delta)
     {
         if (ProcessEncounterTerminal(delta))
+        {
+            return;
+        }
+
+        if (TryBeginCalendarEnding())
         {
             return;
         }

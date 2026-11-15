@@ -3,6 +3,8 @@ using System.Text;
 using System.Text.Json;
 using Godot;
 
+internal sealed record CreatorThumbnailImage(Image Image, CreatorAssetDependency[] Dependencies);
+
 // A stable neutral recipe plus checksums of the actual effective assets used by its renderer.
 internal sealed class CreatorThumbnailCache
 {
@@ -41,12 +43,25 @@ internal sealed class CreatorThumbnailCache
         int id,
         int gender,
         int useCase = 0,
-        string? fileName = null)
+        string? fileName = null,
+        int patternSlot = 0)
     {
         string identity = fileName is null ? id.ToString(System.Globalization.CultureInfo.InvariantCulture) : $"file/{fileName}";
-        string computedValue = $"{Recipe}/{field}/{identity}/{gender}" + (field == "outfit" ? "/visibility-materials-v3" : "");
+        string variant = field switch
+        {
+            "outfit" => "/visibility-materials-v3",
+            "skirtPattern" or "underwearPattern" => $"/slot/{patternSlot}/swatch-v1",
+            "skinTable" or "bodyStyle" or "customTan" or "campusSkinTable" => "/swatch-v1",
+            _ => ""
+        };
+        string computedValue = $"{Recipe}/{field}/{identity}/{gender}" + variant;
 
         return Hash(computedValue);
+    }
+
+    internal static bool IsPattern(string field)
+    {
+        return field is "skirtPattern" or "underwearPattern";
     }
 
     internal static string Key(int kind, CreatorCatalog.Hair hair)
@@ -56,22 +71,10 @@ internal sealed class CreatorThumbnailCache
         return Key(computedField, hair.Id, 1);
     }
 
-    internal Texture2D? Read(string key, Dictionary<(string Kind, string Pack, string Member), string>? validated = null)
+    internal CreatorThumbnailImage? ReadImage(string key, Dictionary<(string Kind, string Pack, string Member), string> validated)
     {
         try
         {
-            if (_memory.TryGetValue(key, out var entry))
-            {
-                if (Valid(entry.Dependencies, validated))
-                {
-                    Touch(key);
-
-                    return entry.Texture;
-                }
-                _memory.Remove(key);
-
-                return null;
-            }
             string path = Path.Combine(DirectoryPath, key);
             string imagePath = path + ".png";
             if (!File.Exists(imagePath))
@@ -93,21 +96,20 @@ internal sealed class CreatorThumbnailCache
                 return null;
             }
 
-            using var image = new Image();
             // RenderSize is logical pixels; FitWindow scales captures with the window.
             // A valid preview from another resolution is reusable, including 240px at 1080p.
             string pngPath = path + ".png";
             byte[] pngBytes = File.ReadAllBytes(pngPath);
+            var image = new Image();
             if (image.LoadPngFromBuffer(pngBytes) != Error.Ok ||
                 image.IsEmpty() || image.GetWidth() != image.GetHeight())
             {
+                image.Dispose();
+
                 return null;
             }
 
-            string computedKey = key;
-            global::Godot.Texture2D computedTexture = ImageTexture.CreateFromImage(image);
-
-            return Remember(computedKey, computedTexture, dependencies);
+            return new CreatorThumbnailImage(image, dependencies);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
         {
@@ -117,9 +119,18 @@ internal sealed class CreatorThumbnailCache
 
     internal Texture2D? ReadMemory(string key, Dictionary<(string Kind, string Pack, string Member), string> validated)
     {
-        if (!_memory.TryGetValue(key, out var entry) || !Valid(entry.Dependencies, validated))
+        if (!_memory.TryGetValue(key, out var entry))
         {
             return null;
+        }
+
+        foreach (var dependency in entry.Dependencies)
+        {
+            var query = (dependency.Kind, dependency.Pack, dependency.Member);
+            if (!validated.TryGetValue(query, out string? checksum) || checksum != dependency.Checksum)
+            {
+                return null;
+            }
         }
 
         Touch(key);
@@ -155,11 +166,8 @@ internal sealed class CreatorThumbnailCache
         return true;
     }
 
-    internal Texture2D Store(string key, Image image, CreatorAssetDependency[] dependencies)
+    internal void StoreImage(string key, Image image, CreatorAssetDependency[] dependencies)
     {
-        string computedKey2 = key;
-        global::Godot.Texture2D computedTexture2 = ImageTexture.CreateFromImage(image);
-        var texture = Remember(computedKey2, computedTexture2, dependencies);
         try
         {
             Directory.CreateDirectory(DirectoryPath);
@@ -179,8 +187,6 @@ internal sealed class CreatorThumbnailCache
             string computedMessage = $"Could not save creator thumbnail cache: {error.Message}";
             GD.PushWarning(computedMessage);
         }
-
-        return texture;
     }
 
     private static void WriteAtomic(string path, byte[] bytes)
@@ -200,7 +206,7 @@ internal sealed class CreatorThumbnailCache
         }
     }
 
-    private Texture2D Remember(string key, Texture2D texture, CreatorAssetDependency[] dependencies)
+    internal Texture2D Remember(string key, Texture2D texture, CreatorAssetDependency[] dependencies)
     {
         Touch(key);
         _memory[key] = (texture, dependencies);

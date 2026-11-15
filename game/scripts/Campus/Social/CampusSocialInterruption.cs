@@ -30,6 +30,12 @@ internal sealed partial class CampusSocialState
     private const int ContestWinnerCount = 2;
     private const float MinimumContestScore = 1;
     private const float ContestScoreRoundingOffset = 0.5f;
+    private const int ContestJealousTrait = 11;
+    private const int ContestIndecisiveTrait = 26;
+    private const int ContestAbsentmindedTrait = 17;
+    private const int ContestCompetitiveTrait = 27;
+    private const int ContestChivalrousTrait = 6;
+    private const int ContestSinglemindedTrait = 25;
 
     private float[][]? _interruptionResponses;
     private float[][]? _contestWeights;
@@ -105,8 +111,8 @@ internal sealed partial class CampusSocialState
 
         int towardPartner = RelationshipLevel(selected, partner, 0);
         int towardPlayer = RelationshipLevel(selected, player, 0);
-        var card = _actors[selected].EncounterCardFields;
-        int computedVal2 = (int)card[0x6c4];
+        var actor = _actors[selected];
+        int computedVal2 = actor.Sociability;
         int disposition = Math.Min(ContestMaximumDisposition, computedVal2);
         int relationIndex = towardPartner * ContestResponseRelationStride + towardPlayer;
         int relationRow = Math.Clamp(relationIndex, 0, ContestResponseMaximumRelationRow);
@@ -119,10 +125,10 @@ internal sealed partial class CampusSocialState
         int partnerLoverRow = HasLover(partner, player) ? ContestPartnerPlayerLoverRow : ContestPartnerPlayerNonLoverRow;
         score *= Factor(partnerLoverRow);
         score *= selected == ClassSaves.TeacherSeat ? Factor(ContestTeacherRow) : 1;
-        score *= card[0x6d6] != 0 ? Factor(18) : 1;
-        score *= card[0x6e5] != 0 ? Factor(19) : 1;
-        score *= card[0x6dc] != 0 ? Factor(20) : 1;
-        score *= card[0x6e6] != 0 ? Factor(21) : 1;
+        score *= actor.HasTrait(ContestJealousTrait) ? Factor(18) : 1;
+        score *= actor.HasTrait(ContestIndecisiveTrait) ? Factor(19) : 1;
+        score *= actor.HasTrait(ContestAbsentmindedTrait) ? Factor(20) : 1;
+        score *= actor.HasTrait(ContestCompetitiveTrait) ? Factor(21) : 1;
         int roll = Draw() % ResponseLotterySize;
         if (score <= 0)
         {
@@ -137,7 +143,7 @@ internal sealed partial class CampusSocialState
             return (int)CampusResponse.Refused;
         }
 
-        if (score < GuaranteedResponseChance && card[0x6ed] != 0)
+        if (score < GuaranteedResponseChance && actor.HasTrait(PardonTraitIndex))
         {
             var rules = GetRules();
             if (rules is not null)
@@ -170,7 +176,7 @@ internal sealed partial class CampusSocialState
         bool playerLover = HasLover(partner, player);
         bool selectedLover = HasLover(partner, selected);
         int loveDifference = RelationshipCount(partner, player, 0) - RelationshipCount(partner, selected, 0);
-        var card = _actors[partner].EncounterCardFields;
+        var actor = _actors[partner];
         float[] scores = new float[ContestOutcomeCount];
         for (int index = 0; index < scores.Length; index++)
         {
@@ -186,10 +192,10 @@ internal sealed partial class CampusSocialState
                 _ => (playerLover ? loveDifference : -loveDifference) switch { >= ContestPreferredDifferenceMinimum => 9, < ContestOtherDifferenceMaximumExclusive => 10, _ => 11 },
             };
             scores[index] = weights[relation][index] +
-                (card[0x6e5] != 0 ? weights[1][index] : 0) +
-                (card[0x6d1] != 0 ? weights[2][index] : 0) +
-                (card[0x6ed] != 0 ? weights[IsNeutral(player, selected) || IsNeutral(selected, player) ? 4 : 3][index] : 0) +
-                (playerLover != selectedLover && card[0x6e4] != 0 ? weights[12][index] : 0);
+                (actor.HasTrait(ContestIndecisiveTrait) ? weights[1][index] : 0) +
+                (actor.HasTrait(ContestChivalrousTrait) ? weights[2][index] : 0) +
+                (actor.HasTrait(PardonTraitIndex) ? weights[IsNeutral(player, selected) || IsNeutral(selected, player) ? 4 : 3][index] : 0) +
+                (playerLover != selectedLover && actor.HasTrait(ContestSinglemindedTrait) ? weights[12][index] : 0);
         }
 
         float top = scores.Max();
@@ -217,7 +223,7 @@ internal sealed partial class CampusSocialState
             0 => loveDifference == 0 ? Draw() % ContestWinnerCount : loveDifference > 0 ? 0 : 1,
             1 => playerLover ? 0 : 1,
             2 => playerLover ? 1 : 0,
-            _ => card[0x6ed] != 0 ? 3 : 2,
+            _ => actor.HasTrait(PardonTraitIndex) ? 3 : 2,
         };
     }
 

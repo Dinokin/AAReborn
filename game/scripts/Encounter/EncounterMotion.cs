@@ -114,6 +114,13 @@ internal sealed class EncounterMotion
     {
         get
         {
+            if (_style is { Category: >= (int)EncounterStyleCategory.CaressClimax })
+            {
+                var secondary = _primary == _initiator ? _recipient : _initiator;
+
+                return _primary.EndFrame < secondary.EndFrame ? double.PositiveInfinity : _primary.Duration;
+            }
+
             return Math.Max(_initiator.Duration, _recipient.Duration);
         }
     }
@@ -246,7 +253,7 @@ internal sealed class EncounterMotion
         string computedMember5 = "S" + suffix;
         var primaryMotion = ReadPosition(computedMember5);
         string computedMember6 = "U" + suffix;
-        var secondaryMotion = ReadPosition(computedMember6);
+        var secondaryMotion = ReadPosition(computedMember6, primaryMotion);
         global::EncounterMotion.Role computedPrimary = primary;
         global::EncounterMotion.MotionSet computedPrimaryMotion = primaryMotion;
         global::CharacterModel.EncounterOutfit computedPrimaryOutfit = Outfit(primary, PrimaryRoleFlag, style);
@@ -279,14 +286,27 @@ internal sealed class EncounterMotion
         _rolesSwapped = swapRoles;
         _style = style;
 
-        MotionSet ReadPosition(string member)
+        MotionSet ReadPosition(string member, MotionSet? primaryTiming = null)
         {
             var bytes = Motion.ReadMember(archive, member);
-            var main = Motion.Read(bytes, member, motionSlot);
+            var sampleWindow = style.Category >= (int)EncounterStyleCategory.CaressClimax ? primaryTiming?.Main : null;
+            var main = Motion.Read(
+                bytes,
+                member,
+                motionSlot,
+                sampleWindow);
             if (style.Category >= (int)EncounterStyleCategory.CaressClimax)
             {
                 var endingSlots = EncounterStyle.LoadMotionSlots("【絶頂】");
                 int endingIndex = Array.IndexOf(endingSlots, motionSlot);
+                if (endingIndex == CompletionMotionIndex)
+                {
+                    // 4967D0 force-restarts this clip even when its XA loop flag is clear.
+                    main = main with
+                    {
+                        Cycles = 0
+                    };
+                }
                 if (endingIndex is not (CompletionMotionIndex or RecoveryMotionIndex))
                 {
                     return new(main);
@@ -294,8 +314,8 @@ internal sealed class EncounterMotion
 
                 int firstSlot = endingSlots[endingIndex + FirstEndingVariationOffset];
                 int secondSlot = endingSlots[endingIndex + SecondEndingVariationOffset];
-                var first = Motion.ReadVariation(bytes, member, firstSlot);
-                var second = Motion.ReadVariation(bytes, member, secondSlot);
+                var first = primaryTiming is not null && primaryTiming.First is null ? null : Motion.ReadVariation(bytes, member, firstSlot);
+                var second = primaryTiming is not null && primaryTiming.Second is null ? null : Motion.ReadVariation(bytes, member, secondSlot);
 
                 return new(main, first, second);
             }
@@ -611,6 +631,15 @@ internal sealed class EncounterMotion
 
     internal void Sample(double elapsed)
     {
+        if (_style is { Category: >= (int)EncounterStyleCategory.CaressClimax })
+        {
+            _primary.SampleCurrent(elapsed);
+            var secondary = _primary == _initiator ? _recipient : _initiator;
+            secondary.SampleMatching(_primary);
+
+            return;
+        }
+
         _initiator.SampleCurrent(elapsed);
         _recipient.SampleCurrent(elapsed);
     }
@@ -622,6 +651,15 @@ internal sealed class EncounterMotion
         // 0x495820 blends the two variation tracks in sequence using clip-relative frames.
         float firstWeight = variation * axis;
         float secondWeight = variation * (1 - axis);
+        if (_style is { Category: >= (int)EncounterStyleCategory.CaressClimax })
+        {
+            _primary.SampleLoop(elapsed, firstWeight, secondWeight);
+            var secondary = _primary == _initiator ? _recipient : _initiator;
+            secondary.SampleMatching(_primary);
+
+            return;
+        }
+
         _initiator.SampleLoop(elapsed, firstWeight, secondWeight);
         _recipient.SampleLoop(elapsed, firstWeight, secondWeight);
     }
@@ -648,16 +686,13 @@ internal sealed class EncounterMotion
         float frame = _primary.VariationFrame(variationElapsed, second);
         float firstWeight = second ? 0 : weight;
         float secondWeight = second ? weight : 0;
-        _initiator.Sample(
+        _primary.Sample(
             elapsed,
             firstWeight,
             secondWeight,
             frame);
-        _recipient.Sample(
-            elapsed,
-            firstWeight,
-            secondWeight,
-            frame);
+        var secondary = _primary == _initiator ? _recipient : _initiator;
+        secondary.SampleMatching(_primary);
     }
 
     private static int Height(RosterMember member)
@@ -858,6 +893,8 @@ internal sealed class EncounterMotion
                 return initial.Duration * Math.Max(1, initial.Cycles);
             }
         }
+
+        internal float EndFrame => _motions.Main.End;
 
         internal bool HasRecoveryVariations
         {
@@ -1135,17 +1172,29 @@ internal sealed class EncounterMotion
             }
         }
 
-        internal void Sample(double elapsed, float firstWeight = 0, float secondWeight = 0, float? variationFrame = null)
+        internal void SampleMatching(Role primary)
+        {
+            // 601C80 advances the S clip once and samples both rigs at its absolute frame.
+            Sample(
+                primary._elapsed,
+                primary._firstWeight,
+                primary._secondWeight,
+                primary._variationFrame,
+                primary);
+        }
+
+        internal void Sample(double elapsed, float firstWeight = 0, float secondWeight = 0, float? variationFrame = null, Role? primaryTiming = null)
         {
             _elapsed = elapsed;
             _firstWeight = firstWeight;
             _secondWeight = secondWeight;
             _variationFrame = variationFrame;
-            float frame = _motions.Main.Frame(elapsed);
+            var timing = primaryTiming?._motions ?? _motions;
+            float frame = timing.Main.Frame(elapsed);
             global::EncounterMotion.Visual receiverVisual = _visual;
             float computedFrame = frame;
-            float computedFirstFrame = variationFrame ?? Relative(_motions.First);
-            float computedSecondFrame = variationFrame ?? Relative(_motions.Second);
+            float computedFirstFrame = variationFrame ?? Relative(timing.First);
+            float computedSecondFrame = variationFrame ?? Relative(timing.Second);
             receiverVisual.Sample(
                 computedFrame,
                 computedFirstFrame,
@@ -1161,7 +1210,7 @@ internal sealed class EncounterMotion
                     return 0;
                 }
 
-                float relativeFrame = frame - _motions.Main.Start + variant.Start;
+                float relativeFrame = frame - timing.Main.Start + variant.Start;
 
                 return Mathf.Clamp(relativeFrame, variant.Start, variant.End);
             }
@@ -1481,7 +1530,7 @@ internal sealed class EncounterMotion
             return duration == 0 && start == 0 && end == 0 ? null : Read(bytes, member, slot);
         }
 
-        internal static Motion Read(byte[] bytes, string member, int slot)
+        internal static Motion Read(byte[] bytes, string member, int slot, Motion? sampleWindow = null)
         {
             if (!CharacterPose.IsAnimationOnly(bytes) || !CharacterPose.IsClipIndex(slot))
             {
@@ -1498,7 +1547,7 @@ internal sealed class EncounterMotion
             var endBytes = clip[EndFrameOffset..];
             float end = BinaryPrimitives.ReadSingleLittleEndian(endBytes);
             if (!float.IsFinite(duration) || !float.IsFinite(start) || !float.IsFinite(end) ||
-                duration < 0 || start < 0 || end < start || duration == 0 && start == 0 && end == 0)
+                duration < 0 || start < 0 || end < start)
             {
                 string computedMessage7 = $"Original encounter animation '{member}' has an invalid clip window.";
                 throw new InvalidDataException(computedMessage7);
@@ -1529,6 +1578,8 @@ internal sealed class EncounterMotion
             }
 
             var tracks = new List<Track>(count);
+            float sampleStart = sampleWindow?.Start ?? start;
+            float sampleEnd = sampleWindow?.End ?? end;
             for (int track = 0; track < count; track++)
             {
                 var (name, keys, _) = CharacterPose.ReadTrackHeader(reader);
@@ -1539,7 +1590,7 @@ internal sealed class EncounterMotion
                 {
                     int frame = reader.ReadInt32();
                     var key = ReadKey(reader, frame);
-                    if (frame < start)
+                    if (frame < sampleStart)
                     {
                         before = key;
                         continue;
@@ -1550,7 +1601,7 @@ internal sealed class EncounterMotion
                         before = null;
                     }
                     retained.Add(key);
-                    if (frame >= end)
+                    if (frame >= sampleEnd)
                     {
                         break;
                     }

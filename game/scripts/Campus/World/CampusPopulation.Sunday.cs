@@ -2,7 +2,6 @@ using Godot;
 
 public partial class CampusPopulation
 {
-    private const int SundaySociabilityOffset = 0x6c4;
     private const int SundayLoveAxis = 0;
     private const int SundayFriendshipAxis = 1;
     private const int SundayHighRelationshipLevel = 0;
@@ -108,15 +107,14 @@ public partial class CampusPopulation
         bool retry,
         CampusPeriod period)
     {
-        // 55DE30 reads native sociability at card+6C4, not personality.
+        // 55DE30 reads native 6C4; the social actor maps serialized sociability at 69B.
         var member = _details.Roster[seat];
-        if (member.NativeCard is not { } card)
+        if (member.NativeCard is null)
         {
             return false;
         }
 
-        int sociabilityOffset = RosterCard.PreviewLength(card) + SundaySociabilityOffset;
-        int sociability = card[sociabilityOffset];
+        int sociability = social.Sociability(seat);
         int[] rates = [10, 25, 40, 55, 70];
         if ((uint)sociability >= rates.Length)
         {

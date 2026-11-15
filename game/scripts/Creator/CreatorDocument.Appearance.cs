@@ -1,0 +1,108 @@
+internal sealed partial class CreatorDocument
+{
+    public CharacterAppearanceSettings? Appearance
+    {
+        get;
+        set;
+    }
+
+    internal CardModelOverrides GetAppearanceOverrides()
+    {
+        CardModelOverrides? overrides = null;
+        if (ImportedCard.Length > 0)
+        {
+            int preview = RosterCard.PreviewLength(ImportedCard);
+            if (ImportedCard[preview + NativeGenderOffset] == Gender)
+            {
+                byte[] source = RosterCard.AppearanceSource(ImportedCard);
+                if (source.Length > 0)
+                {
+                    int sourcePreview = RosterCard.PreviewLength(source);
+                    overrides = CardModelOverrides.Read(source, sourcePreview);
+                }
+            }
+        }
+
+        overrides ??= new CardModelOverrides();
+
+        return overrides.WithAppearance(Appearance, Gender);
+    }
+
+    internal string GetAppearanceChoice(CreatorAppearanceKind kind)
+    {
+        var overrides = GetAppearanceOverrides();
+
+        return kind switch
+        {
+            CreatorAppearanceKind.SkinTable => overrides.GetSkinTable(Gender),
+            CreatorAppearanceKind.BodyStyle => overrides.BodyStyle,
+            CreatorAppearanceKind.Tan => overrides.CustomTan,
+            CreatorAppearanceKind.CampusSkinTable => overrides.GetCampusSkinTable(Gender),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind))
+        };
+    }
+
+    internal void SetAppearanceChoice(CreatorAppearanceKind kind, string value)
+    {
+        var current = Appearance ?? new CharacterAppearanceSettings();
+        Appearance = kind switch
+        {
+            CreatorAppearanceKind.SkinTable => current with { SkinTable = value },
+            CreatorAppearanceKind.BodyStyle => current with { BodyStyle = value },
+            CreatorAppearanceKind.Tan => current with { Tan = value },
+            CreatorAppearanceKind.CampusSkinTable => current with { CampusSkinTable = value },
+            _ => throw new ArgumentOutOfRangeException(nameof(kind))
+        };
+    }
+
+    internal void SetTanColor(uint color)
+    {
+        var current = Appearance ?? new CharacterAppearanceSettings();
+        Appearance = current with
+        {
+            TanColor = color
+        };
+    }
+
+    internal bool? GetMeshVisibility(CharacterMeshPart part, WardrobeSlot useCase)
+    {
+        var rule = Appearance?.MeshVisibility?.LastOrDefault(
+            rule => rule.UseCase == useCase && rule.Model.Equals(part.Model, StringComparison.OrdinalIgnoreCase) && rule.Frame == part.Path);
+
+        return rule?.Visible;
+    }
+
+    internal void SetMeshVisibility(CharacterMeshPart part, WardrobeSlot useCase, bool visible)
+    {
+        if (GetMeshVisibility(part, useCase) == visible)
+        {
+            return;
+        }
+        var current = Appearance ?? new CharacterAppearanceSettings();
+        var rules = current.MeshVisibility?.Where(
+            rule => rule.UseCase != useCase || !rule.Model.Equals(part.Model, StringComparison.OrdinalIgnoreCase) || rule.Frame != part.Path).ToList() ?? [];
+        rules.Add(new CharacterMeshVisibilityOverride(part.Model, part.Path, visible) { UseCase = useCase });
+        Appearance = current with
+        {
+            MeshVisibility = rules.ToArray()
+        };
+    }
+
+    internal void ResetMeshVisibility(string model, WardrobeSlot useCase)
+    {
+        if (Appearance?.MeshVisibility is not { } current)
+        {
+            return;
+        }
+        var remaining = current.Where(
+            rule => rule.UseCase != useCase || !rule.Model.Equals(model, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (remaining.Length == current.Length)
+        {
+            return;
+        }
+        Appearance = Appearance with
+        {
+            MeshVisibility = remaining.Length == 0 ? null : remaining
+        };
+    }
+}

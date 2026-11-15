@@ -1,6 +1,6 @@
 using System.Text;
 
-internal static class CreatorCatalog
+internal static partial class CreatorCatalog
 {
     internal readonly record struct Choice(int Id, string Name)
     {

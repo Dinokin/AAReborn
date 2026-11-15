@@ -16,6 +16,7 @@ public partial class EncounterScreen
         StopEncounterAudio();
         _endButton.Disabled = true;
         ClassSaves.Instance.Social.RecordInterruptedEncounterExit(_request, Session);
+        ShowInterruptionBackdrop();
         GetNode<CanvasItem>("Models").Hide();
         _preferenceHeartLayer?.Hide();
         GetNode<SubViewport>("EncounterViewport").ProcessMode = ProcessModeEnum.Disabled;
@@ -41,10 +42,11 @@ public partial class EncounterScreen
         // 4806D0 -> 4839D0 saves both snapshots and compatibility before the
         // three-person dialogue; 43B7B0 skips ordinary two-person aftermath.
         ClassSaves.Instance.Social.RecordInterruptedEncounterExit(_request, Session);
+        ShowInterruptionBackdrop();
         GetNodeOrNull<CanvasItem>("Models")?.Hide();
-        GetNode<CanvasItem>("BackgroundTopBar").Hide();
-        GetNode<CanvasItem>("BackgroundBottomBar").Hide();
-        GetNode<CanvasItem>("BackgroundDim").Hide();
+        _background.GetNode<CanvasItem>("BackgroundTopBar").Hide();
+        _background.GetNode<CanvasItem>("BackgroundBottomBar").Hide();
+        _background.GetNode<CanvasItem>("BackgroundDim").Hide();
         _preferenceHeartLayer?.Hide();
         if (GetNodeOrNull<SubViewport>("EncounterViewport") is { } viewport)
         {
@@ -83,6 +85,24 @@ public partial class EncounterScreen
         conversation.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
         return true;
+    }
+
+    private void ShowInterruptionBackdrop()
+    {
+        if (_background.GetParent() != this)
+        {
+            _background.Reparent(this, keepGlobalTransform: false);
+            MoveChild(_background, 0);
+            Resized += ResizeInterruptionBackdrop;
+            ResizeInterruptionBackdrop();
+        }
+    }
+
+    private void ResizeInterruptionBackdrop()
+    {
+        float scaleX = Size.X / FrameSize.X;
+        float scaleY = Size.Y / FrameSize.Y;
+        _background.Scale = new Vector2(scaleX, scaleY);
     }
 
     // Leave GUI events available to the overlaid original conversation controls,

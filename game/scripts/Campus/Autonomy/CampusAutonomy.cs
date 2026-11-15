@@ -360,6 +360,7 @@ internal sealed partial class CampusAutonomy
 
     internal void Reset()
     {
+        _specialAttackPending = false;
         _manualAiActivities.Clear();
         ReleaseEncounterState(assignIdle: false);
         _encounterRoleFlags.Clear();
@@ -1794,26 +1795,13 @@ internal sealed partial class CampusAutonomy
 
             if (plan.Action is NativeSpecialAttackAction81 or NativeSpecialAttackAction82)
             {
-                if (SpecialNoticeRemovalRequested is null ||
-                    !_social.CanPlanSpecialAttack(
-                        plan.Action,
-                        routine.Seat,
-                        target,
-                        _class.Weekday,
-                        _period))
-                {
-                    return false;
-                }
-
-                var removals = _social.CompleteSpecialAttack(plan.Action, routine.Seat, target);
-                Finish(routine);
-                foreach (var removal in removals)
-                {
-                    SpecialNoticeRemovalRequested.Invoke(removal);
-                }
-
-                return true;
+                return BeginSpecialAttack(routine, target);
             }
+            if (plan.Action == NativePregnancyReveal88)
+            {
+                return BeginPregnancyReveal(routine, target);
+            }
+
             if (IsManualPlayer(target))
             {
                 if (PlayerPrompt?.Invoke(routine.Seat, plan) != true)

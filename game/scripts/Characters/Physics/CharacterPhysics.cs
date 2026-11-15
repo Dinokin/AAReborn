@@ -11,6 +11,7 @@ internal partial class CharacterPhysics : Node3D
     private const float StandardGravity = 9.8f;
     private const float MaximumDamping = 0.999999f;
     private const int AxisCount = 3;
+    private const int NoBone = -1;
     private const int SupportedJointType = 0;
     private const float InertiaScale = 0.4f;
     private const float MinimumInertia = 0.001f;
@@ -81,7 +82,7 @@ internal partial class CharacterPhysics : Node3D
             var bodies = new Body?[model.Bodies.Length];
             for (int i = 0; i < bodies.Length; i++)
             {
-                int index = rig.Find(model.Bodies[i].Name);
+                int index = FindBodyBone(rig, model, i);
                 if (index >= 0)
                 {
                     var data = model.Bodies[i];
@@ -136,6 +137,41 @@ internal partial class CharacterPhysics : Node3D
         SetMeta("constraints", _joints.Count);
         bool computedEnable = _bodies.Count != 0;
         SetPhysicsProcess(computedEnable);
+    }
+
+    private static int FindBodyBone(CharacterRig rig, BpsModel model, int body)
+    {
+        int bone = rig.Find(model.Bodies[body].Name);
+        if (bone >= 0 || model.Bodies[body].Mass > 0)
+        {
+            return bone;
+        }
+
+        // Modded BPS anchors can retain an old name after the model's parent bone is renamed.
+        int parent = NoBone;
+        foreach (var joint in model.Joints)
+        {
+            if (joint.Type != SupportedJointType || joint.A != body)
+            {
+                continue;
+            }
+
+            int child = rig.Find(model.Bodies[joint.B].Name);
+            if (child < 0)
+            {
+                continue;
+            }
+
+            int candidate = rig.Skeleton.GetBoneParent(child);
+            if (candidate < 0 || (parent >= 0 && parent != candidate))
+            {
+                return NoBone;
+            }
+
+            parent = candidate;
+        }
+
+        return parent;
     }
 
     public override void _ExitTree()

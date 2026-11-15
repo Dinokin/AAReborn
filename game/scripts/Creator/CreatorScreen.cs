@@ -28,7 +28,8 @@ internal enum CreatorSection
     Character = 13,
     Voice = 14,
     Traits = 15,
-    Preferences = 16
+    Preferences = 16,
+    Meshes = 17
 }
 
 public partial class CreatorScreen : Control
@@ -69,7 +70,6 @@ public partial class CreatorScreen : Control
     }
 
     private CharacterPreview _preview = null!;
-    private CharacterPreview _thumbnailPreview = null!;
     private Panel _top = null!, _nav = null!, _right = null!, _bottom = null!;
     private VBoxContainer _properties = null!;
     private TextureRect _stage = null!;
@@ -88,6 +88,8 @@ public partial class CreatorScreen : Control
     private OptionButton _clothingStatePicker = null!;
     private int _renderedUseCase;
     private bool _renderedOutdoorShoes;
+    private bool _campusPreview;
+    private bool _renderedCampusPreview;
     private CreatorDocument? _renderedDocument;
     private RosterMember? _previewMember;
     private int _hairKind;
@@ -97,7 +99,7 @@ public partial class CreatorScreen : Control
     private readonly List<(Button Button, CreatorCatalog.Hair Hair, int Kind)> _hairButtons = [];
     private readonly CreatorThumbnailCache _thumbnailCache = new();
     private double _thumbnailDelay = -1;
-    private bool _thumbnailBusy;
+    private CreatorThumbnailWorker? _thumbnailWorker;
     private readonly List<Control> _continuousControls = [];
 
     private static readonly Color Surface = new("24272e"), Ink = new("f1f2f5"), Muted = new("a9adb8"), Accent = new("318cf2");
@@ -110,6 +112,7 @@ public partial class CreatorScreen : Control
         var window = GetWindow();
         window.SizeChanged += Layout;
         TreeExiting += () => window.SizeChanged -= Layout;
+        TreeExiting += ClearCatalogThumbnails;
         Layout();
         try
         {
@@ -182,6 +185,14 @@ public partial class CreatorScreen : Control
 
     public override void _Process(double delta)
     {
+        for (int thumbnail = 0; thumbnail < MaximumThumbnailUploadsPerFrame; thumbnail++)
+        {
+            if (!ReadCatalogThumbnail())
+            {
+                break;
+            }
+        }
+
         if (_thumbnailDelay >= 0)
         {
             _thumbnailDelay -= delta;
@@ -225,17 +236,26 @@ public partial class CreatorScreen : Control
         bool computedResetCamera = reset;
         bool computedOutdoorShoes = _outdoorShoes;
         global::CharacterModel.EncounterOutfit? computedPreviewOutfit = PreviewOutfit();
+        ClothingPreviewState? campusState = _campusPreview ? (ClothingPreviewState)_clothingState : null;
         receiverPreview.Display(
             computedSelected,
             computedUseCase,
             computedResetCamera,
             outdoorShoes: computedOutdoorShoes,
-            previewOutfit: computedPreviewOutfit);
+            previewOutfit: computedPreviewOutfit,
+            campusState: campusState);
         _preview.SetEditorPhysics(_previewPhysics);
         _renderedDocument = Document.Clone();
         _renderedUseCase = _useCase;
         _renderedOutdoorShoes = _outdoorShoes;
         _renderedClothingState = _clothingState;
+        _renderedCampusPreview = _campusPreview;
+        if (_category == CreatorCategory.Clothing && Section == CreatorSection.Meshes)
+        {
+            int scroll = _propertyScroll.ScrollVertical;
+            RefreshClothingOptions();
+            _propertyScroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, scroll);
+        }
         if (_headView)
         {
             _preview.FrameHead();
@@ -251,6 +271,11 @@ public partial class CreatorScreen : Control
 
     private bool TryRefreshMaterials()
     {
+        if (_campusPreview || _renderedCampusPreview != _campusPreview)
+        {
+            return false;
+        }
+
         if (_renderedDocument is not { } previous || _previewMember is null || !_preview.PreviewAvailable ||
             previous.Gender != Document.Gender || _renderedUseCase != _useCase || _renderedClothingState != _clothingState ||
             !ReferenceEquals(previous.ImportedCard, Document.ImportedCard))
@@ -258,7 +283,8 @@ public partial class CreatorScreen : Control
             return false;
         }
 
-        if (previous.EyeTextureFile != Document.EyeTextureFile || previous.EyeHighlightFile != Document.EyeHighlightFile)
+        if (previous.EyeTextureFile != Document.EyeTextureFile || previous.EyeHighlightFile != Document.EyeHighlightFile ||
+            previous.Appearance != Document.Appearance)
         {
             return false;
         }

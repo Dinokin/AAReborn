@@ -2,10 +2,10 @@ using System.Buffers.Binary;
 using System.Text;
 using Godot;
 
-internal sealed class CardModelOverrides
+internal sealed partial class CardModelOverrides
 {
     private const int FooterBytes = 20;
-    private const int MaximumDecodedBytes = 64 * 1024 * 1024;
+    private const int MaximumDecodedBytes = 256 * 1024 * 1024;
     private const int MaximumTextCharacters = 8192;
     private const int TagBytes = sizeof(uint);
     private const int DefaultStyleBytes = 64;
@@ -19,7 +19,6 @@ internal sealed class CardModelOverrides
     private const int MinimumTagStart = 16;
     private const int TagPrefixBytes = 8;
     private const int SupportedVersion = 3;
-    private const int RedirectTextCount = 4;
     private const int OutlineWordCount = 4;
     private const int MaximumRows = 65536;
     private const float OutlineRateScale = 0.5f;
@@ -51,22 +50,19 @@ internal sealed class CardModelOverrides
     public static CardModelOverrides? Read(byte[] card, int previewLength)
     {
         int footer = card.Length - FooterBytes;
-        if (card.Length < FooterBytes || !card.AsSpan(footer, FooterMarkerBytes).SequenceEqual("MODCARD3"u8))
+        bool hasFooter = card.Length >= FooterBytes && card.AsSpan(footer, FooterMarkerBytes).SequenceEqual("MODCARD3"u8);
+        int tagStart = FindTags(card, previewLength);
+        if (tagStart < MinimumTagStart)
         {
             return null;
         }
 
-        int tagFieldOffset = footer + FooterTagOffset;
-        var tagField = card.AsSpan(tagFieldOffset);
-        long tagStart = card.Length - (long)BinaryPrimitives.ReadUInt32LittleEndian(tagField);
-        int blobFieldOffset = footer + FooterBlobOffset;
-        var blobField = card.AsSpan(blobFieldOffset);
-        long blobStart = card.Length - (long)BinaryPrimitives.ReadUInt32LittleEndian(blobField);
-        int tagMarkerOffset = (int)tagStart - TagBytes;
-        if (tagStart < MinimumTagStart || tagStart > previewLength - TagBytes ||
-            !card.AsSpan(tagMarkerOffset, TagBytes).SequenceEqual("aaUd"u8))
+        long blobStart = footer;
+        if (hasFooter)
         {
-            return null;
+            int blobFieldOffset = footer + FooterBlobOffset;
+            var blobField = card.AsSpan(blobFieldOffset);
+            blobStart = card.Length - (long)BinaryPrimitives.ReadUInt32LittleEndian(blobField);
         }
 
         int tagSizeOffset = (int)tagStart - TagPrefixBytes;
@@ -89,7 +85,7 @@ internal sealed class CardModelOverrides
                 writable: false);
             using var reader = new BinaryReader(stream);
             int decodedSize = result.ReadTags(reader);
-            if (blobStart >= previewLength && blobStart < footer && decodedSize > 0 &&
+            if (hasFooter && blobStart >= previewLength && blobStart < footer && decodedSize > 0 &&
                 result._blobs.Count != 0)
             {
                 int blobOffset = (int)blobStart;
@@ -114,33 +110,20 @@ internal sealed class CardModelOverrides
 
     internal AssetFile? FindFile(string archive, string member)
     {
-        foreach (var rule in _rules)
-        {
-            if (!rule.Member.Equals(member, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-            if (rule.Archive.Length != 0)
-            {
-                string ruleArchive = Path.GetFileNameWithoutExtension(rule.Archive);
-                string requestedArchive = Path.GetFileNameWithoutExtension(archive);
-                if (!ruleArchive.Equals(requestedArchive, StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-            }
-
-            if (ReadOverride(rule.Replacement) is { } replacement)
-            {
-                return new AssetFile(rule.Replacement, replacement);
-            }
-        }
-
-        return null;
+        return ReadArchiveRule(archive, member, true) ?? ReadArchiveRule(archive, member, false);
     }
 
     public AssetFile? FindTexture(string name)
     {
+        if (Appearance?.BodyStyle is { } style && IsBodyTexture(name))
+        {
+            if (style.Length == 0)
+            {
+                return null;
+            }
+            return ReadBodyStyle(style, name);
+        }
+
         if (!_textures.TryGetValue(name, out var target) || ReadOverride(target) is not { } bytes)
         {
             return null;
@@ -309,7 +292,11 @@ internal sealed class CardModelOverrides
                     }
                     break;
                 case "TnRd":
-                    ReadText(reader);
+                    string tan = ReadText(reader);
+                    if (defaultStyle)
+                    {
+                        _tan = tan;
+                    }
                     break;
                 case "TanS":
                     Skip(reader, 1);
@@ -318,6 +305,13 @@ internal sealed class CardModelOverrides
                     ReadOutlineColor(reader, defaultStyle);
                     break;
                 case "TnCl":
+                    uint tanColor = reader.ReadUInt32();
+                    if (defaultStyle)
+                    {
+                        _tanColor = tanColor;
+                        _hasTanColor = true;
+                    }
+                    break;
                 case "HrRd":
                     Skip(reader, sizeof(uint));
                     break;
@@ -337,7 +331,7 @@ internal sealed class CardModelOverrides
                     ReadTextureRules(reader, defaultStyle);
                     break;
                 case "ARdr":
-                    SkipRedirects(reader);
+                    ReadRedirects(reader, defaultStyle);
                     break;
                 case "BnTr":
                     SkipBoneTransforms(reader);
@@ -458,13 +452,22 @@ internal sealed class CardModelOverrides
         }
     }
 
-    private void SkipRedirects(BinaryReader reader)
+    private void ReadRedirects(BinaryReader reader, bool defaultStyle)
     {
         foreach (int _ in Rows(reader))
         {
-            for (int i = 0; i < RedirectTextCount; i++)
+            string sourceArchive = ReadText(reader);
+            string sourceMember = ReadText(reader);
+            string targetArchive = ReadText(reader);
+            string targetMember = ReadText(reader);
+            if (defaultStyle)
             {
-                ReadText(reader);
+                var redirect = new Redirect(
+                    sourceArchive,
+                    sourceMember,
+                    targetArchive,
+                    targetMember);
+                _redirects.Add(redirect);
             }
         }
     }

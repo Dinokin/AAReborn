@@ -19,6 +19,7 @@ public partial class CreatorScreen
     private const int CatalogCaptionTop = -18;
     private const int CatalogCaptionRight = -4;
     private const int CatalogCaptionBottom = -2;
+    private const int AppearanceCaptionLeft = -CatalogTileWidth + 4;
 
     private void EditName(
         string label,
@@ -141,9 +142,12 @@ public partial class CreatorScreen
         string field,
         List<CreatorCatalog.Choice> options,
         int selected,
-        Action<int> changed)
+        Action<int> changed,
+        int patternSlot = 0)
     {
         Text(_properties, label);
+        bool pattern = CreatorThumbnailCache.IsPattern(field);
+        bool appearance = CreatorCatalog.IsAppearanceField(field);
         int catalogHeight = field switch
         {
             "face" => FaceCatalogHeight,
@@ -174,7 +178,8 @@ public partial class CreatorScreen
             var button = new Button
             {
                 Name = field + id,
-                Text = "…",
+                Text = appearance || pattern && id == 0 ? name : "…",
+                ClipText = appearance,
                 ExpandIcon = true,
                 CustomMinimumSize = new(CatalogTileWidth, CatalogTileHeight),
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
@@ -188,24 +193,29 @@ public partial class CreatorScreen
             receiverButton.AddThemeStyleboxOverride(computedName, computedStylebox);
             grid.AddChild(button);
             global::Godot.Node computedParent = button;
-            string computedText = id.ToString("00");
+            string computedText = appearance ? id == 0 ? "" : name : id.ToString("00");
             var caption = Text(computedParent, computedText, CatalogCaptionFontSize);
             caption.MouseFilter = MouseFilterEnum.Ignore;
             caption.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomRight);
-            caption.OffsetLeft = CatalogCaptionLeft;
+            caption.OffsetLeft = appearance ? AppearanceCaptionLeft : CatalogCaptionLeft;
             caption.OffsetTop = CatalogCaptionTop;
             caption.OffsetRight = CatalogCaptionRight;
             caption.OffsetBottom = CatalogCaptionBottom;
-            caption.HorizontalAlignment = HorizontalAlignment.Right;
+            caption.HorizontalAlignment = appearance ? HorizontalAlignment.Center : HorizontalAlignment.Right;
+            caption.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
             buttons.Add((button, id));
-            RegisterCatalogThumbnail(
-                button,
-                field,
-                id,
-                Document.Gender,
-                scroll,
-                _useCase,
-                option.FileName);
+            if ((!pattern && !appearance) || id != 0)
+            {
+                RegisterCatalogThumbnail(
+                    button,
+                    field,
+                    id,
+                    Document.Gender,
+                    scroll,
+                    _useCase,
+                    option.FileName,
+                    patternSlot);
+            }
             button.Pressed += () =>
             {
                 PreserveCatalogSelection(

@@ -47,8 +47,6 @@ public partial class CreatorScreen
     private static readonly Vector2 StageGradientStart = new(.5f, .38f);
     private static readonly Vector2I CreatorRenderSize = new(880, 620);
     private static readonly Vector2I ThumbnailRenderSize = new(160, 160);
-    private static readonly Vector2 ThumbnailControlSize = new(160, 160);
-    private static readonly Vector2 ThumbnailOffscreenPosition = new(-2000, -2000);
     private static readonly Vector2 CreatorRolePosition = new(18, 19);
     private static readonly Vector2 CreatorNamePosition = new(190, 16);
     private static readonly Vector2 CreatorNameSize = new(400, 24);
@@ -145,16 +143,6 @@ public partial class CreatorScreen
             StretchMode = TextureRect.StretchModeEnum.Scale
         };
         AddChild(_preview);
-        _thumbnailPreview = new CharacterPreview
-        {
-            Name = "ThumbnailRenderer",
-            LightingProfile = 0,
-            EditorInput = true,
-            RenderSize = ThumbnailRenderSize,
-            Size = ThumbnailControlSize,
-            Position = ThumbnailOffscreenPosition
-        };
-        AddChild(_thumbnailPreview);
         _top = PanelAt();
         _nav = PanelAt();
         _right = PanelAt();
@@ -343,6 +331,10 @@ public partial class CreatorScreen
             int selectedIndex = (int)index;
             _clothingState = _clothingStatePicker.GetItemId(selectedIndex);
             QueuePreview();
+            if (_category == CreatorCategory.Clothing && Section == CreatorSection.Meshes)
+            {
+                RefreshClothingOptions();
+            }
         };
         var physics = new CheckButton
         {
@@ -477,7 +469,7 @@ public partial class CreatorScreen
             CreatorCategory.Face => [CreatorSection.Shape, CreatorSection.Eyes, CreatorSection.Brows, CreatorSection.Details],
             CreatorCategory.Hair => [CreatorSection.Style, CreatorSection.Color],
             CreatorCategory.Body => Document.Gender == 1 ? [CreatorSection.Figure, CreatorSection.Chest, CreatorSection.Skin, CreatorSection.Details] : [CreatorSection.Figure, CreatorSection.Skin, CreatorSection.Details],
-            CreatorCategory.Clothing => [CreatorSection.Outfit, CreatorSection.Colors],
+            CreatorCategory.Clothing => [CreatorSection.Outfit, CreatorSection.Colors, CreatorSection.Meshes],
             CreatorCategory.Personality => [CreatorSection.Character, CreatorSection.Voice, CreatorSection.Traits, CreatorSection.Preferences],
             CreatorCategory.Identity => [CreatorSection.Profile],
             _ => [CreatorSection.Profile]

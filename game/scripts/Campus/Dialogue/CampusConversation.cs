@@ -383,7 +383,7 @@ internal sealed partial class CampusConversation : Control
             selected.Hide();
             button.Pressed += () => ShowActions(category);
         }
-        if (StartTeacherDismissal() || StartManualIntervention() || StartPublicSlap() || StartEncounterInterruption() || StartInterruption() || StartIncoming())
+        if (StartGameEnding() || StartTeacherDismissal() || StartManualIntervention() || StartPublicSlap() || StartEncounterInterruption() || StartInterruption() || StartIncoming())
         {
             return;
         }
@@ -445,7 +445,7 @@ internal sealed partial class CampusConversation : Control
 
     public override void _Process(double delta)
     {
-        if (TickTeacherDismissal(delta) || TickManualIntervention(delta) || TickPublicSlap(delta) || TickEncounterInterruption(delta) || TickInterruption(delta) || TickIncoming(delta) || _phase == Phase.Choices || _remaining <= 0)
+        if (TickGameEnding(delta) || TickTeacherDismissal(delta) || TickManualIntervention(delta) || TickPublicSlap(delta) || TickEncounterInterruption(delta) || TickInterruption(delta) || TickIncoming(delta) || _phase == Phase.Choices || _remaining <= 0)
         {
             return;
         }
@@ -475,7 +475,7 @@ internal sealed partial class CampusConversation : Control
 
             return;
         }
-        if (_teacherDismissal)
+        if (_teacherDismissal || _gameEndingAction is not null)
         {
             return;
         }
@@ -787,6 +787,13 @@ internal sealed partial class CampusConversation : Control
 
     private void AdvanceLine()
     {
+        if (_gameEndingAction is not null)
+        {
+            AdvanceGameEnding();
+
+            return;
+        }
+
         if (_teacherDismissal)
         {
             AdvanceTeacherDismissal();

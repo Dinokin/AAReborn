@@ -124,7 +124,11 @@ public partial class Title
             string encounterMusic = request.Action == (int)CampusAction.ForceEncounter ? "Bgm08.ogg" : EncounterMusic;
             FadeEncounterMusic(encounterMusic);
             screen.SelectCueRequested += () => PlayClick(_listSound);
-            screen.PositionChanged += campus.UpdateEncounterStyle;
+            screen.PositionChanged += (style, initiatorIsPrimary) =>
+            {
+                campus.UpdateEncounterStyle(style, initiatorIsPrimary);
+                campus.ApplyEncounterStyleCost(style, session);
+            };
             screen.ThreeCharacterEncounterStarted += campus.BeginThreeCharacterEncounter;
             bool closing = false;
             campus.EncounterInterruptionRequested += PresentInterruption;

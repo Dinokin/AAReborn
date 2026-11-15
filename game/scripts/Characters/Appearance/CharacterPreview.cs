@@ -83,6 +83,20 @@ public partial class CharacterPreview : TextureRect
     private bool _conversation;
     private uint _dirtyOutfitParts;
 
+    private IReadOnlyList<CharacterMeshPart> _meshParts = [];
+
+    internal IReadOnlyList<CharacterMeshPart> MeshParts
+    {
+        get
+        {
+            return _model is null ? _meshParts : CharacterMeshVisibility.Capture(_meshParts, _model);
+        }
+        private set
+        {
+            _meshParts = value;
+        }
+    }
+
     internal Vector2I RenderSize
     {
         get;
@@ -238,7 +252,8 @@ public partial class CharacterPreview : TextureRect
         int? conversationClip = null,
         int? thumbnailKind = null,
         CharacterModel.EncounterOutfit? previewOutfit = null,
-        bool preserveSkinLiquid = false)
+        bool preserveSkinLiquid = false,
+        ClothingPreviewState? campusState = null)
     {
         if (resetCamera)
         {
@@ -251,6 +266,7 @@ public partial class CharacterPreview : TextureRect
             _model = null;
         }
         _blinkMeshes = [];
+        MeshParts = [];
         _wardrobeActions = null;
         _updatePalette = null;
         _updateShape = null;
@@ -267,7 +283,18 @@ public partial class CharacterPreview : TextureRect
         try
         {
             var lighting = PrepareLighting(resetCamera);
-            if (thumbnailKind is { } kind)
+            if (campusState is { } state)
+            {
+                var campus = CampusAvatar.Build(
+                    selected.Member,
+                    outdoorShoes,
+                    false,
+                    useCase,
+                    state);
+                _model = campus;
+                MeshParts = campus.MeshParts;
+            }
+            else if (thumbnailKind is { } kind)
             {
                 _model = CharacterModel.BuildThumbnail(selected, kind, lighting);
             }
@@ -298,6 +325,7 @@ public partial class CharacterPreview : TextureRect
                     bindShape: computedBindShape,
                     preserveSkinLiquid: preserveSkinLiquid);
                 _model = built.Model;
+                MeshParts = built.MeshParts;
                 _wardrobeActions = built.WardrobeActions;
                 _changeConversationPose = built.ChangeConversationPose;
             }
@@ -337,17 +365,44 @@ public partial class CharacterPreview : TextureRect
 
     internal void FrameCatalogThumbnail(int kind = (int)CatalogFrame.Bounds)
     {
+        if (_model is not null && CatalogFraming(_model, kind) is { } framing)
+        {
+            _focus = framing.Focus;
+            _distance = framing.Distance;
+            _yaw = _pitch = 0;
+            UpdateCamera();
+        }
+    }
+
+    internal readonly record struct CatalogCameraFrame(Vector3 Focus, float Distance);
+
+    internal static Camera3D CreateCatalogCamera(Node3D model, int kind)
+    {
+        var framing = CatalogFraming(model, kind)!.Value;
+        var position = framing.Focus + Vector3.Back * framing.Distance;
+
+        return new Camera3D
+        {
+            Fov = Mathf.RadToDeg(NativeVerticalFov),
+            Near = CameraNearPlane,
+            Far = CameraFarPlane,
+            Transform = new Transform3D(Basis.Identity, position)
+        };
+    }
+
+    private static CatalogCameraFrame? CatalogFraming(Node3D model, int kind)
+    {
         var frame = (CatalogFrame)kind;
         if (frame == CatalogFrame.Creator)
         {
-            FrameCreator();
+            var creatorFocus = new Vector3(0, CreatorFocusHeight, 0);
 
-            return;
+            return new CatalogCameraFrame(creatorFocus, CreatorCameraDistance);
         }
-        var meshes = _model?.GetChildren().OfType<MeshInstance3D>().ToArray();
-        if (meshes is null || meshes.Length == 0)
+        var meshes = model.GetChildren().OfType<MeshInstance3D>().ToArray();
+        if (meshes.Length == 0)
         {
-            return;
+            return null;
         }
 
         if (frame is CatalogFrame.Eyes or CatalogFrame.Brows)
@@ -368,10 +423,10 @@ public partial class CharacterPreview : TextureRect
             bounds = bounds.Merge(meshBounds);
         }
 
-        _focus = bounds.GetCenter();
-        _yaw = _pitch = 0;
-        _distance = Mathf.Max(bounds.Size.X, bounds.Size.Y) * ThumbnailFrameScale / Mathf.Tan(NativeVerticalFov * 0.5f) + bounds.Size.Z * 0.5f;
-        UpdateCamera();
+        var focus = bounds.GetCenter();
+        float distance = Mathf.Max(bounds.Size.X, bounds.Size.Y) * ThumbnailFrameScale / Mathf.Tan(NativeVerticalFov * 0.5f) + bounds.Size.Z * 0.5f;
+
+        return new CatalogCameraFrame(focus, distance);
     }
 
     internal void FreezeAnimation()

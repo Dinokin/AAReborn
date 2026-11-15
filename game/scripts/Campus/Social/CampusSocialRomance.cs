@@ -740,6 +740,7 @@ internal sealed partial class CampusSocialState
                 }
             }
             _romanceLovers[other] = (lover, secondary);
+            RefreshSpecialAttackOpinions(other);
         }
 
         internal bool WriteRomanceLover(BinaryWriter writer, int other)

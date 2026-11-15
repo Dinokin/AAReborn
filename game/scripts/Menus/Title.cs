@@ -281,6 +281,7 @@ public partial class Title : Control
             _roster.ConfigureCampus(statue);
             if (!statue)
             {
+                _roster.ReadCampusStatus = campus.ReadRosterStatus;
                 _roster.CampusTargetSelected += target =>
                 {
                     campus.SelectRosterTarget(target);
@@ -486,7 +487,8 @@ public partial class Title : Control
             }
 
             _campus = Instantiate<CampusScreen>(CampusScene);
-            _campus.Configure(details, player);
+            int? pregnancyExpulsion = saves.Social.PregnancyExpulsionSubject();
+            _campus.Configure(details, player, pregnancyExpulsion);
             _campus.HomeRequested += ReturnFromCampusTransition;
             _campus.CueRequested += cue =>
             {
@@ -515,7 +517,8 @@ public partial class Title : Control
             _campus.ReadMusicPlayback = MusicPlayback;
             _campus.MusicRequested += RequestCampusMusic;
             AddChild(_campus);
-            if (!_campus.RoomAvailable || !saves.TryLeaveBedroom())
+            bool terminal = pregnancyExpulsion is not null;
+            if (!_campus.RoomAvailable || !saves.TryLeaveBedroom(terminal))
             {
                 DiscardCampus();
                 ShowSaveError("The original campus data could not be loaded.");

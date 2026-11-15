@@ -38,6 +38,7 @@ internal sealed partial class CreatorDocument
     private const int ChestShapeOffset = 0x431;
     private const int ChestRoundnessOffset = 0x432;
     private const int ChestSoftnessOffset = 0x437;
+    private const int TanTypeOffset = 0x445;
     private const int TanOpacityOffset = 0x446;
     private const int ExternalEyePathsOffset = 0x456;
     private const int ExternalEyePathCount = 2;
@@ -47,6 +48,7 @@ internal sealed partial class CreatorDocument
     private const int SliderMaximum = 100;
     private const uint SliderDefault = 50;
     private const int ShiftJisCodePage = 932;
+    internal const int NativeTanChoiceCount = 6;
     public string Format
     {
         get;
@@ -184,7 +186,14 @@ internal sealed partial class CreatorDocument
                 "Nipple color",
                 0x443,
                 7),
-        new("nippleOpacity", "Nipple opacity", 0x444), new(
+        new("nippleOpacity", "Nipple opacity", 0x444),
+        new(
+            "tanType",
+            "Tan pattern",
+            TanTypeOffset,
+            byte.MaxValue),
+        new("tanOpacity", "Tan strength", TanOpacityOffset),
+        new(
             "mosaic",
             "Mosaic texture",
             0x447,
@@ -446,6 +455,7 @@ internal sealed partial class CreatorDocument
             "chestShape" or "chestSoftness" or "mosaic" => 1,
             "pubicColor" => 0xff704735,
             "chestRoundness" or "lipOpacity" => 0,
+            "tanOpacity" => DefaultTanOpacity,
             _ => field.Maximum == SliderMaximum ? SliderDefault : 0u
         };
     }
@@ -512,6 +522,20 @@ internal sealed partial class CreatorDocument
 
         var defaults = New(gender);
         Gender = gender;
+        if (Appearance is { } appearance && !string.IsNullOrEmpty(appearance.SkinTable))
+        {
+            Appearance = appearance with
+            {
+                SkinTable = ""
+            };
+        }
+        if (Appearance is { } campusAppearance && !string.IsNullOrEmpty(campusAppearance.CampusSkinTable))
+        {
+            Appearance = campusAppearance with
+            {
+                CampusSkinTable = ""
+            };
+        }
         Wardrobe = defaults.Wardrobe;
         if (gender == 0)
         {
@@ -563,6 +587,7 @@ internal sealed partial class CreatorDocument
             SexualItem = SexualItem,
             EyeTextureFile = EyeTextureFile,
             EyeHighlightFile = EyeHighlightFile,
+            Appearance = Appearance,
             Gender = Gender,
             ImportedCard = ImportedCard,
             Cover = Cover,
@@ -581,6 +606,7 @@ internal sealed partial class CreatorDocument
             Family = member.Family,
             Given = member.Given,
             Gender = member.Gender,
+            Appearance = member.Appearance,
             ImportedCard = bytes.ToArray(),
             Cover = bytes[..header],
             Portrait = member.Portrait.Length == 0 ? [] : Convert.FromBase64String(member.Portrait),
@@ -752,8 +778,9 @@ internal sealed partial class CreatorDocument
             Personality = (int)Get("personality"),
             EyeTextureEdited = EyeTextureFile is not null,
             EyeHighlightEdited = EyeHighlightFile is not null,
+            Appearance = Appearance,
             ImportedCardData = ImportedCard.Length > 0 &&
-                ImportedCard[RosterCard.PreviewLength(ImportedCard) + NativeGenderOffset] == Gender ? ImportedCard : []
+                ImportedCard[RosterCard.PreviewLength(ImportedCard) + NativeGenderOffset] == Gender ? RosterCard.AppearanceSource(ImportedCard) : []
         };
     }
 

@@ -64,6 +64,7 @@ internal static class CreatorCardFile
 
             ValidatePreview(document.Cover);
             ValidatePreview(document.Portrait);
+            CharacterMeshVisibility.Validate(document.Appearance);
             global::CreatorDocument receiverDocument = document;
             string computedFilename = Path.GetFileName(path);
             receiverDocument.ToMember(computedFilename);

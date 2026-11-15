@@ -18,6 +18,7 @@ public partial class EncounterScreen
     private const int OutsideFinishHidePropColumn = 30;
     private const int OutsideFinishSlotsPerVariant = 2;
     private const float StandardPlaybackSpeed = 1;
+    private const float InitialEndingPlaybackSpeed = 4;
     private const float ClimaxTransitionSeconds = 0.1f;
     private const float PlaybackSpeedStep = 0.24f;
     private const float MinimumPlaybackSpeed = 0.5f;
@@ -483,7 +484,8 @@ public partial class EncounterScreen
         _endingPhase = (int)EncounterEndingPhase.Initial;
         _finishing = true;
         _paused = false;
-        _speed = StandardPlaybackSpeed;
+        // 495D60 uses 4x for the pre-climax clip until its dialogue ends.
+        _speed = InitialEndingPlaybackSpeed;
         _endButton.Disabled = true;
         Func<bool>? finish = _style?.Fields[EndingModeColumn] == "3" && Session.PairMode == (int)EncounterPairMode.Mixed ? TryOutsideFinish : null;
         SetEncounterTerminalChoice(
@@ -545,6 +547,7 @@ public partial class EncounterScreen
         EncounterAudioPhaseChanged(phase);
         if (phase == (int)EncounterEndingPhase.Climax)
         {
+            _speed = StandardPlaybackSpeed;
             ResetLoopVariation();
             _endingSpeed.Remaining = 0;
             SetEncounterTerminalChoice(
@@ -646,6 +649,7 @@ public partial class EncounterScreen
                 SetProp(null);
             }
             BeginOutsideFinishEffect();
+            _speed = StandardPlaybackSpeed;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
         {

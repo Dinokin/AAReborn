@@ -72,4 +72,7 @@ internal enum CampusAction
     GroupGoToKaraoke = 60,
     GroupBefriend = 61,
     GroupEncounter = 117,
+    TogetherForever = 81,
+    Murder = 82,
+    RevealPregnancy = 88,
 }

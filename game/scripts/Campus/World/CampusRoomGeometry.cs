@@ -122,7 +122,7 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive,
         return material;
     }
 
-    private CampusRoomTexture ReadTexture(string name)
+    internal CampusRoomTexture ReadTexture(string name)
     {
         if (name.Length == 0 || !model.Textures.TryGetValue(name, out var bytes))
         {

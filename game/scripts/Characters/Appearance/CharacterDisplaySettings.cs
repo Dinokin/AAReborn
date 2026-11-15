@@ -35,7 +35,7 @@ internal sealed partial class CharacterDisplaySettings : Node
         {
             if (mesh.GetMeta(BodyDetailMetadata, false).AsBool())
             {
-                mesh.Visible = bodyDetail;
+                mesh.Visible = CharacterMeshVisibility.Visible(mesh, bodyDetail);
             }
 
             for (int surface = 0; surface < mesh.Mesh.GetSurfaceCount(); surface++)

@@ -20,8 +20,8 @@ public partial class CampusPopulation
     private const int ArrivalLotteryTickets = 100;
     private const int LastMorningPresentTicket = 48;
     private const int PhysicalClubCategoryCount = 5;
-    private const int MorningAbsenceTraitOffset = 0x6dc;
-    private const int MorningClassroomTraitOffset = 0x6d9;
+    private const int MorningAbsenceTrait = 17;
+    private const int MorningClassroomTrait = 14;
     private const int MorningLoveAxis = 0;
     private const int MorningStrongLoveLevel = 0;
     private const int PopulationPublicRoomCount = 40;
@@ -38,13 +38,11 @@ public partial class CampusPopulation
         var placements = new List<(int Seat, int Room)>();
         foreach (var (seat, member) in Classmates())
         {
-            if (member.NativeCard is not { } card)
+            if (member.NativeCard is null)
             {
                 continue;
             }
 
-            int previewLength = RosterCard.PreviewLength(card);
-            var fields = card.AsSpan(previewLength);
             // 55ECD0: preserve precedence, including the shuffled 49/51 lottery.
             var lottery = Enumerable.Range(0, ArrivalLotteryTickets)
                 .Select(
@@ -57,14 +55,14 @@ public partial class CampusPopulation
             }
             int club = (uint)member.Club < _details.Clubs.Count ? member.Club : 0;
             bool absent = false;
-            if (fields[MorningAbsenceTraitOffset] != 0)
+            if (social.HasTrait(seat, MorningAbsenceTrait))
             {
                 var tickets = lottery;
                 int ticket = draw() % ArrivalLotteryTickets;
                 absent = tickets[ticket];
             }
             var state = absent ? MorningArrivalKind.Absent : _details.Clubs[club].Category < PhysicalClubCategoryCount ? MorningArrivalKind.Club :
-                seat == ClassSaves.TeacherSeat ? MorningArrivalKind.Teacher : fields[MorningClassroomTraitOffset] != 0 ? MorningArrivalKind.Classroom :
+                seat == ClassSaves.TeacherSeat ? MorningArrivalKind.Teacher : social.HasTrait(seat, MorningClassroomTrait) ? MorningArrivalKind.Classroom :
                 social.RelationshipLevel(seat, _details.PlayerSeat, MorningLoveAxis) == MorningStrongLoveLevel ? MorningArrivalKind.Station : MorningArrivalKind.Late;
             int room = state switch
             {

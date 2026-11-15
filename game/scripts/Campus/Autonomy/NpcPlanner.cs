@@ -606,6 +606,7 @@ internal sealed partial class NpcPlanner(
                     target.Seat,
                     details.Weekday,
                     period),
+                PlannerPregnancyReveal88 => social.PregnancyReveal(seat, target.Seat) is not null,
                 (int)CampusAction.Confess => social.CanResolveRomance(
                     action,
                     seat,
@@ -670,6 +671,8 @@ internal sealed partial class NpcPlanner(
                     }
 
                     return false;
+                case PlannerPregnancyReveal88:
+                    return CanPlanPregnancyReveal(seat, targets, social);
                 case (int)CampusAction.InviteOnDate or (int)CampusAction.Confess or PlannerAutomaticAction91 or PlannerMovementAction106 or PlannerMovementAction107:
                     return true;
                 default:
@@ -1389,7 +1392,7 @@ internal sealed partial class NpcPlanner(
     private static bool IsOrdinary(int action)
     {
         return CampusSocialState.IsEncounterConversation(action) ||
-        action is >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHome or (int)CampusAction.Insult or (int)CampusAction.Fight or (int)CampusAction.AskToIgnore or (int)CampusAction.AskToWear or >= (int)CampusAction.RecruitToClub and <= (int)CampusAction.Kiss or >= PlannerFirstGroupAction53 and <= PlannerIntroductionAction61 or PlannerSpecialAttack81 or PlannerSpecialAttack82 or (int)CampusAction.PublicSlap or PlannerAutomaticAction84 or PlannerAutomaticAction85 or PlannerAutomaticAction86 or PlannerAutomaticAction91 or PlannerMovementAction106 or PlannerMovementAction107;
+        action is >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHome or (int)CampusAction.Insult or (int)CampusAction.Fight or (int)CampusAction.AskToIgnore or (int)CampusAction.AskToWear or >= (int)CampusAction.RecruitToClub and <= (int)CampusAction.Kiss or >= PlannerFirstGroupAction53 and <= PlannerIntroductionAction61 or PlannerSpecialAttack81 or PlannerSpecialAttack82 or PlannerPregnancyReveal88 or (int)CampusAction.PublicSlap or PlannerAutomaticAction84 or PlannerAutomaticAction85 or PlannerAutomaticAction86 or PlannerAutomaticAction91 or PlannerMovementAction106 or PlannerMovementAction107;
     }
 
     private static Dictionary<int, ActionColumns> ReadColumns()

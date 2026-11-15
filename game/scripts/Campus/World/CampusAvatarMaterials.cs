@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Text;
 using Godot;
 
 internal sealed class CampusAvatarMaterials
@@ -21,6 +22,9 @@ internal sealed class CampusAvatarMaterials
     private const int AlphaBlendMode = 3;
     private const int BitmapMinimumHeaderLength = 54;
     private const float DefaultAlphaCutoff = 0.5f;
+    private const int TanOpacityOffset = 0x446;
+    private const int LowSkinColumns = 3;
+    private const string LowTextureArchive = "jg2p03_00_00";
     private readonly record struct Palette(Color Tint, Vector3 Fill, bool Flat = false);
 
     private readonly Color _skin;
@@ -35,6 +39,10 @@ internal sealed class CampusAvatarMaterials
     private readonly int _shoeChannel;
     private readonly CardModelOverrides? _overrides;
     private readonly CharacterExternalTextures _externalTextures;
+    private readonly bool _male;
+    private readonly float _tanOpacity;
+    private string[][]? _skinTable;
+    private string _faceModel = "";
     private readonly Dictionary<(string Model, string Material, bool TwoSided, byte Flags, byte Cutoff), Material> _materials = [];
 
     internal CampusAvatarMaterials(
@@ -57,6 +65,8 @@ internal sealed class CampusAvatarMaterials
         _shoeChannel = outdoorShoes ? OutdoorShoeChannel : IndoorShoeChannel;
         _overrides = overrides;
         _externalTextures = CharacterExternalTextures.Read(card, overrides);
+        _male = male;
+        _tanOpacity = card[TanOpacityOffset] / 100f;
         for (int index = 0; index < _outfit.Length; index++)
         {
             int colorOffset = OutfitColorsOffset + sizeof(uint) * index;
@@ -75,12 +85,17 @@ internal sealed class CampusAvatarMaterials
         int separator = native.Name.IndexOf("_M_", StringComparison.Ordinal);
         string part = separator >= 0 ? native.Name[(separator + MaterialSeparatorLength)..] : native.Name;
         var palette = SelectPalette(part);
+        int skinColumn = SkinColumn(source.Name, native.Name);
+        if (skinColumn >= 0)
+            palette = null;
+
         string textureName = native.Texture;
         var meshOverride = _overrides?.FindTexture(textureName);
         byte[]? raw = meshOverride?.Bytes ?? source.Textures.GetValueOrDefault(textureName);
         textureName = meshOverride?.Name ?? textureName;
         string? selectedTexture = part switch
         {
+            _ when skinColumn >= 0 => _skinTable![1][skinColumn + 1],
             "meL" or "meR" => _irisTexture,
             "mehi" or "mehi_00" => _highlightTexture,
             _ => null,
@@ -99,9 +114,10 @@ internal sealed class CampusAvatarMaterials
         }
         else if (selectedTexture is not null && meshOverride is null)
         {
-            var replacement = _overrides?.FindTexture(selectedTexture) ?? _overrides?.FindFile("jg2e03_00_00", selectedTexture);
-            byte[]? selected = replacement?.Bytes ?? Assets.Instance.ReadGlobalTexture(selectedTexture) ?? Assets.Instance.ReadMember("jg2e03_00_00", selectedTexture);
-            if (selected is not null)
+            string archive = skinColumn >= 0 ? LowTextureArchive : "jg2e03_00_00";
+            var replacement = _overrides?.FindTexture(selectedTexture) ?? _overrides?.ReadArchive(archive, selectedTexture);
+            byte[]? selected = replacement?.Bytes ?? (_overrides is null ? Assets.Instance.ReadGlobalTexture(selectedTexture) ?? Assets.Instance.ReadMember(archive, selectedTexture) : null);
+            if (selected is not null || skinColumn >= 0)
             {
                 textureName = replacement?.Name ?? selectedTexture;
                 raw = selected;
@@ -109,7 +125,12 @@ internal sealed class CampusAvatarMaterials
         }
 
         using var image = raw is null || palette?.Flat == true ? null : Decode(textureName, raw);
-        if (image is not null && palette is { } colors)
+        if (image is not null && skinColumn >= 0)
+        {
+            float tanStrength = skinColumn == 1 ? 0 : _tanOpacity;
+            CharacterModel.ComposeLowSkin(image, _skin, tanStrength);
+        }
+        else if (image is not null && palette is { } colors)
         {
             Modulate(image, colors);
             if (part is "meL" or "meR")
@@ -147,6 +168,44 @@ internal sealed class CampusAvatarMaterials
         _materials.Add(key, material);
 
         return material;
+    }
+
+    private int SkinColumn(string model, string material)
+    {
+        if (_skinTable is null)
+        {
+            string name = _male ? "jg2pl_00_00_00_03.lst" : "jg2pl_00_01_00_03.lst";
+            byte[]? bytes = _overrides is null ? Assets.Instance.ReadMember("jg2p00_00_00", name) : _overrides.ReadArchive("jg2p00_00_00", name)?.Bytes;
+            if (bytes is null)
+                throw new FileNotFoundException("The campus skin table is missing.", name);
+
+            var lines = Encoding.ASCII.GetString(bytes).Split('\n');
+            if (lines.Length < 2)
+                throw new InvalidDataException("The campus skin table is incomplete.");
+
+            _skinTable = new string[2][];
+            for (int row = 0; row < _skinTable.Length; row++)
+            {
+                _skinTable[row] = lines[row].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                if (_skinTable[row].Length <= LowSkinColumns)
+                    throw new InvalidDataException("The campus skin table has an incomplete skin row.");
+            }
+        }
+        bool face = model == _faceModel;
+        int first = face ? LowSkinColumns - 1 : 0;
+        int end = face ? LowSkinColumns : LowSkinColumns - 1;
+        for (int column = first; column < end; column++)
+        {
+            if (_skinTable[0][column + 1].Equals(material, StringComparison.Ordinal))
+                return column;
+        }
+
+        return -1;
+    }
+
+    internal void SetFaceModel(string name)
+    {
+        _faceModel = name;
     }
 
     private Palette? SelectPalette(string part)

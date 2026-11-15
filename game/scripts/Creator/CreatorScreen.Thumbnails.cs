@@ -12,9 +12,10 @@ public partial class CreatorScreen
 
     private const int HairFieldPrefixLength = 4;
     private const int NearbyThumbnailScreens = 1;
-    private const int RetainedThumbnailScreens = 2;
+    private const int MaximumThumbnailUploadsPerFrame = 8;
     private const int MaximumPropertyScrollPages = 64;
     private const int PropertyScrollRestoreFrames = 2;
+    private const int MinimumThumbnailDimension = 2;
     private sealed record CatalogThumbnail(
         Button Button,
         string Field,
@@ -24,6 +25,11 @@ public partial class CreatorScreen
         int UseCase,
         string? FileName)
     {
+        internal int PatternSlot
+        {
+            get; init;
+        }
+
         internal int Kind
         {
             get
@@ -59,12 +65,12 @@ public partial class CreatorScreen
                     Id,
                     Gender,
                     UseCase,
-                    FileName);
+                    FileName,
+                    PatternSlot);
             }
         }
     }
     private readonly List<CatalogThumbnail> _catalogThumbnails = [];
-    private readonly Queue<(CatalogThumbnail Item, int Generation)> _catalogThumbnailQueue = [];
     private readonly HashSet<ScrollContainer> _catalogScrolls = [];
     private Dictionary<(string Kind, string Pack, string Member), string> _thumbnailChecksums = [];
     private sealed record PropertyScrollState(int Outer, Dictionary<string, int> Catalogs);
@@ -75,7 +81,7 @@ public partial class CreatorScreen
     private void ClearCatalogThumbnails()
     {
         _thumbnailGeneration++;
-        _catalogThumbnailQueue.Clear();
+        _thumbnailWorker?.ReplaceRequests([]);
         _catalogThumbnails.Clear();
         _catalogScrolls.Clear();
 
@@ -97,7 +103,8 @@ public partial class CreatorScreen
         int gender,
         ScrollContainer scroll,
         int useCase = 0,
-        string? fileName = null)
+        string? fileName = null,
+        int patternSlot = 0)
     {
         var item = new CatalogThumbnail(
             button,
@@ -106,8 +113,12 @@ public partial class CreatorScreen
             gender,
             scroll,
             useCase,
-            fileName);
+            fileName)
+        {
+            PatternSlot = patternSlot
+        };
         _catalogThumbnails.Add(item);
+        button.TreeExiting += () => _catalogThumbnails.Remove(item);
         if (_thumbnailCache.ReadMemory(item.Key, _thumbnailChecksums) is { } resident)
         {
             button.Icon = resident;
@@ -116,6 +127,12 @@ public partial class CreatorScreen
         if (_catalogScrolls.Add(scroll))
         {
             scroll.GetVScrollBar().ValueChanged += _ => ScheduleCatalogThumbnails();
+            scroll.TreeExiting += () =>
+            {
+                _catalogScrolls.Remove(scroll);
+                _catalogThumbnails.RemoveAll(
+                    thumbnail => ReferenceEquals(thumbnail.Scroll, scroll));
+            };
         }
 
         ScheduleCatalogThumbnails();
@@ -123,8 +140,7 @@ public partial class CreatorScreen
 
     private bool ThumbnailNear(CatalogThumbnail item, int screens)
     {
-        if (!IsInstanceValid(item.Button) || item.Button.IsQueuedForDeletion() ||
-            !IsInstanceValid(item.Scroll) || !item.Button.IsVisibleInTree())
+        if (!ThumbnailAlive(item) || !item.Button.IsVisibleInTree())
         {
             return false;
         }
@@ -156,23 +172,42 @@ public partial class CreatorScreen
         return nearbyPropertyBounds.Intersects(currentButtonBounds);
     }
 
+    private static bool ThumbnailAlive(CatalogThumbnail item)
+    {
+        return IsInstanceValid(item.Button) && !item.Button.IsQueuedForDeletion() &&
+            IsInstanceValid(item.Scroll) && !item.Scroll.IsQueuedForDeletion();
+    }
+
     private void QueueVisibleCatalogThumbnails()
     {
-        _catalogThumbnailQueue.Clear();
-        // Visible entries first, then one screen ahead and behind. Keep two screens
-        // resident on either side so reversing direction does not flicker or reread disk.
+        var requests = new List<CreatorThumbnailRequest>();
+        var scale = GetWindow().GetFinalTransform().Scale;
+        float pixelScale = Mathf.Min(scale.X, scale.Y);
+        float pixelDimension = ThumbnailRenderSize.X * pixelScale;
+        int roundedDimension = Mathf.RoundToInt(pixelDimension);
+        int dimension = Mathf.Max(MinimumThumbnailDimension, roundedDimension);
+        var size = new Vector2I(dimension, dimension);
+        // Cache reads cover the whole catalog; only missing previews need visibility checks.
         foreach (var item in _catalogThumbnails)
         {
-            if (!ThumbnailNear(item, RetainedThumbnailScreens) && IsInstanceValid(item.Button))
+            if (!ThumbnailAlive(item))
             {
-                item.Button.Icon = null;
+                continue;
+            }
+
+            if (item.Button.Icon is null && _thumbnailCache.ReadMemory(item.Key, _thumbnailChecksums) is { } resident)
+            {
+                item.Button.Icon = resident;
+                item.Button.Text = "";
             }
         }
 
         foreach (var item in _catalogThumbnails.Where(
-            item => item.Button.Icon is null && ThumbnailNear(item, NearbyThumbnailScreens))
-            .OrderBy(
-                item => ThumbnailNear(item, 0) ? 0 : 1)
+            item => ThumbnailAlive(item) && item.Button.Icon is null)
+            .OrderByDescending(
+                item => ThumbnailNear(item, 0))
+            .ThenByDescending(
+                item => ThumbnailNear(item, NearbyThumbnailScreens))
             .ThenBy(
                 item =>
                 {
@@ -181,116 +216,77 @@ public partial class CreatorScreen
                     return Math.Abs(computedValue14);
                 }))
         {
-            _catalogThumbnailQueue.Enqueue((item, _thumbnailGeneration));
+            bool generateIfMissing = ThumbnailNear(item, NearbyThumbnailScreens);
+            ulong targetId = item.Button.GetInstanceId();
+            var request = new CreatorThumbnailRequest(
+                item.Key,
+                item.Field,
+                item.Id,
+                item.Gender,
+                item.UseCase,
+                item.FileName,
+                item.Kind,
+                _thumbnailGeneration,
+                size)
+            {
+                PatternSlot = item.PatternSlot,
+                GenerateIfMissing = generateIfMissing,
+                TargetId = targetId
+            };
+            requests.Add(request);
         }
 
-        GenerateCatalogThumbnails();
+        if (requests.Count > 0)
+        {
+            _thumbnailWorker ??= Assets.Instance.CreatorThumbnails;
+        }
+
+        var distinctRequests = requests.DistinctBy(
+            request => request.Key);
+        _thumbnailWorker?.ReplaceRequests(distinctRequests);
     }
 
-    private async void GenerateCatalogThumbnails()
+    private bool ReadCatalogThumbnail()
     {
-        if (_thumbnailBusy)
+        if (_thumbnailWorker?.TakeResult() is not { } result)
         {
-            return;
+            return false;
         }
 
-        _thumbnailBusy = true;
-        try
+        using var image = result.Image;
+        var request = result.Request;
+        if (request.Generation != _thumbnailGeneration)
         {
-            while (IsInsideTree() && _catalogThumbnailQueue.TryDequeue(out var request))
+            return true;
+        }
+
+        if (result.Error is { } error)
+        {
+            string message = $"Could not generate creator thumbnail {request.Field}/{request.Id}: {error}";
+            GD.PushWarning(message);
+
+            return true;
+        }
+
+        foreach (var dependency in result.Dependencies)
+        {
+            _thumbnailChecksums[(dependency.Kind, dependency.Pack, dependency.Member)] = dependency.Checksum;
+        }
+
+        var texture = ImageTexture.CreateFromImage(image!);
+        _thumbnailCache.Remember(request.Key, texture, result.Dependencies);
+        foreach (var item in _catalogThumbnails)
+        {
+            if (item.Field == request.Field && item.Id == request.Id && item.Gender == request.Gender &&
+                item.FileName == request.FileName && item.PatternSlot == request.PatternSlot &&
+                ThumbnailAlive(item))
             {
-                var item = request.Item;
-                if (request.Generation != _thumbnailGeneration || !ThumbnailNear(item, NearbyThumbnailScreens) || item.Button.Icon is not null)
-                {
-                    continue;
-                }
-
-                try
-                {
-                    // Yield between entries, including disk hits: large catalogs never load in one UI callback.
-                    global::Godot.GodotObject computedSource4 = GetTree();
-                    await ToSignal(computedSource4, SceneTree.SignalName.ProcessFrame);
-                    if (!IsInstanceValid(this) || !IsInsideTree())
-                    {
-                        return;
-                    }
-
-                    if (request.Generation != _thumbnailGeneration || !ThumbnailNear(item, NearbyThumbnailScreens) || item.Button.Icon is not null)
-                    {
-                        continue;
-                    }
-
-                    if (_thumbnailCache.Read(item.Key, _thumbnailChecksums) is { } cached)
-                    {
-                        item.Button.Icon = cached;
-                        item.Button.Text = "";
-                        continue;
-                    }
-                    CreatorAssetDependency[] dependencies;
-                    using (var capture = Assets.Instance.CaptureCreatorDependencies())
-                    {
-                        var document = CreatorThumbnailCache.Neutral(
-                            item.Field,
-                            item.Id,
-                            item.Gender,
-                            item.UseCase,
-                            item.FileName);
-                        global::CharacterPreview receiverThumbnailPreview = _thumbnailPreview;
-                        global::RosterMember computedMember9 = document.ToMember();
-                        global::CharacterCard computedSelected = new(computedMember9, "", 0);
-                        receiverThumbnailPreview.Display(computedSelected, thumbnailKind: item.Kind);
-                        dependencies = capture.Dependencies;
-                    }
-                    _thumbnailPreview.FreezeAnimation();
-                    _thumbnailPreview.FrameCatalogThumbnail(item.Kind);
-                    _thumbnailPreview.RenderOnce();
-                    await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-                    if (!IsInstanceValid(this) || !IsInsideTree())
-                    {
-                        return;
-                    }
-
-                    _thumbnailPreview.RenderOnce();
-                    await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-                    if (!IsInstanceValid(this) || !IsInsideTree())
-                    {
-                        return;
-                    }
-
-                    if (!_thumbnailPreview.PreviewAvailable)
-                    {
-                        continue;
-                    }
-
-                    using var image = _thumbnailPreview.Capture();
-                    var texture = _thumbnailCache.Store(item.Key, image, dependencies);
-                    foreach (var dependency in dependencies)
-                    {
-                        _thumbnailChecksums[(dependency.Kind, dependency.Pack, dependency.Member)] = dependency.Checksum;
-                    }
-
-                    if (request.Generation == _thumbnailGeneration && ThumbnailNear(item, RetainedThumbnailScreens))
-                    {
-                        item.Button.Icon = texture;
-                        item.Button.Text = "";
-                    }
-                }
-                catch (Exception error) when (error is IOException or ArgumentException or InvalidOperationException)
-                {
-                    string computedMessage = $"Could not generate creator thumbnail {item.Field}/{item.Id}: {error.Message}";
-                    GD.PushWarning(computedMessage);
-                }
+                item.Button.Icon = texture;
+                item.Button.Text = "";
             }
         }
-        catch (Exception error) when (error is IOException or ArgumentException or InvalidOperationException)
-        {
-            string computedMessage2 = $"Could not generate creator catalog thumbnail: {error.Message}";
-            GD.PushWarning(computedMessage2);
-        }
-        finally
-        {
-            _thumbnailBusy = false;
-        }
+
+        return true;
     }
 
     private void ResetPropertyScroll()

@@ -1,15 +1,10 @@
 using System.Globalization;
-using System.Text;
 using Godot;
 
 internal sealed partial class CharacterSkinLiquidTextures : Node
 {
     private const string TextureArchive = "jg2e03_00_00";
-    private const int FamilyCount = 7;
     private const int RgbaBytes = 4;
-    private const int BodyAtlasSize = 1024;
-    private const int ArmAtlasSize = 512;
-    private const int DetailAtlasSize = 256;
     private enum TextureFamily
     {
         UpperFront = 0,
@@ -20,16 +15,18 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
         Arms = 5,
         Detail = 6,
     }
-    private sealed record Family(string Name, Vector2I Size, Vector2I Offset);
     private sealed record Binding(string Part, ImageTexture Source, Image Base, ImageTexture Target, Color Skin, Color Shadow, float Opacity);
     private readonly List<Binding> _bindings = [];
     private readonly Dictionary<string, Image> _layers = new(StringComparer.Ordinal);
-    private Family[]? _families;
+    private CharacterSkinTextures _table = null!;
+    private CardModelOverrides? _overrides;
     private CharacterSkinLiquidState _state = null!;
 
-    internal void Configure(CharacterSkinLiquidState state)
+    internal void Configure(CharacterSkinLiquidState state, CharacterSkinTextures table, CardModelOverrides? overrides)
     {
         _state = state;
+        _table = table;
+        _overrides = overrides;
     }
 
     public override void _EnterTree()
@@ -126,7 +123,7 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
                         height,
                         (TextureFamily)family,
                         _state[region],
-                        BodyAtlasSize,
+                        _table.AtlasSize("body_00"),
                         skin,
                         shadow,
                         false);
@@ -139,7 +136,7 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
                     height,
                     TextureFamily.Arms,
                     _state[CharacterLiquidRegion.UpperFront],
-                    ArmAtlasSize,
+                    _table.AtlasSize("ude_00"),
                     skin,
                     shadow,
                     false);
@@ -151,7 +148,7 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
                     height,
                     TextureFamily.Face,
                     _state[CharacterLiquidRegion.Head],
-                    DetailAtlasSize,
+                    _table.AtlasSize("kao"),
                     skin,
                     shadow,
                     false);
@@ -167,7 +164,7 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
                     height,
                     TextureFamily.Detail,
                     _state[CharacterLiquidRegion.UpperFront],
-                    DetailAtlasSize,
+                    _table.AtlasSize("tikubi_00"),
                     skin,
                     shadow,
                     true);
@@ -202,26 +199,34 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
             return;
         }
 
-        _families ??= ReadFamilies();
-        var family = _families[(int)familyIndex];
+        var family = _table.Liquid((int)familyIndex);
+        if (family.Name == "0" || atlasSize == 0)
+            return;
+
         string name = family.Name.Replace("%02d", tier.ToString("D2", CultureInfo.InvariantCulture), StringComparison.Ordinal);
         if (!_layers.TryGetValue(name, out var source))
         {
-            var bytes = Assets.Instance.ReadMember(TextureArchive, name) ??
-                throw new FileNotFoundException("An original skin liquid texture is missing.", name);
-            source = new Image();
-            if (source.LoadTgaFromBuffer(bytes) != Error.Ok)
+            AssetFile? file;
+            if (_overrides is null)
             {
-                throw new InvalidDataException("An original skin liquid texture could not be decoded.");
+                byte[]? bytes = Assets.Instance.ReadMember(TextureArchive, name);
+                file = bytes is null ? null : new AssetFile(name, bytes);
             }
+            else
+            {
+                file = _overrides.ReadArchive(TextureArchive, name);
+            }
+            source = file is null ? null : CharacterSkinTextures.DecodeImage(file);
+            if (source is null)
+                throw new InvalidDataException("An original skin liquid texture could not be decoded.");
             source.Convert(Image.Format.Rgba8);
             _layers.Add(name, source);
         }
 
-        int targetWidth = family.Size.X * width / atlasSize;
-        int targetHeight = family.Size.Y * height / atlasSize;
-        int offsetX = family.Offset.X * width / atlasSize;
-        int offsetY = family.Offset.Y * height / atlasSize;
+        int targetWidth = family.Width * width / atlasSize;
+        int targetHeight = family.Height * height / atlasSize;
+        int offsetX = family.X * width / atlasSize;
+        int offsetY = family.Y * height / atlasSize;
         using var layer = (Image)source.Duplicate();
         layer.Resize(targetWidth, targetHeight, Image.Interpolation.Bilinear);
         var overlay = layer.GetData();
@@ -254,26 +259,4 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
         return (byte)Mathf.RoundToInt(Mathf.Clamp(value, 0, 1) * byte.MaxValue);
     }
 
-    private static Family[] ReadFamilies()
-    {
-        var bytes = Assets.Instance.ReadMember("jg2e00_00_00", "jg2p_00_01_00_02.lst") ??
-            throw new FileNotFoundException("The original skin liquid table is missing.");
-        var rows = Encoding.ASCII.GetString(bytes).Split('\n');
-        var fields = rows.Select(
-            row => row.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToArray();
-        var families = new Family[FamilyCount];
-        for (int i = 0; i < FamilyCount; i++)
-        {
-            int row = i < 4 ? 6 : 7;
-            int offsetRow = row + 2;
-            int column = (i < 4 ? i : i - 4) * 2 + 1;
-            int width = int.Parse(fields[row][column], CultureInfo.InvariantCulture);
-            int height = int.Parse(fields[row][column + 1], CultureInfo.InvariantCulture);
-            int x = int.Parse(fields[offsetRow][column], CultureInfo.InvariantCulture);
-            int y = int.Parse(fields[offsetRow][column + 1], CultureInfo.InvariantCulture);
-            families[i] = new Family(fields[10][i + 1], new Vector2I(width, height), new Vector2I(x, y));
-        }
-
-        return families;
-    }
 }

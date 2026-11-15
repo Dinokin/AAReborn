@@ -68,21 +68,29 @@ internal static class EncounterProps
         }
 
         var model = Assets.Instance.ReadModel(data);
+        CampusRoomGeometry geometry = null!;
         Func<XxFrame, XxSurface, XxMaterial, Texture2D?, Material>? materialFactory = lighting is null ? null :
             (
                 frame,
                 surface,
                 native,
-                texture) => EncounterPropMaterial.Create(
+                texture) =>
+            {
+                Texture2D? secondary = native.SecondaryLayer is { } layer ? geometry.ReadTexture(layer.Name).Texture : null;
+
+                return EncounterPropMaterial.Create(
                     frame,
                     surface,
                     native,
                     texture,
-                    lighting);
-        var root = new CampusRoomGeometry(
+                    lighting,
+                    secondary);
+            };
+        geometry = new CampusRoomGeometry(
             model,
             null,
-            materialFactory).Build();
+            materialFactory);
+        var root = geometry.Build();
         if (lighting is not null)
         {
             var binding = new CharacterLighting

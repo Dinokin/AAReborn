@@ -80,6 +80,10 @@ public sealed record RosterMember(
     {
         get; init;
     }
+    internal CharacterAppearanceSettings? Appearance
+    {
+        get; init;
+    }
     internal bool EyeTextureEdited
     {
         get; init;
@@ -245,13 +249,13 @@ public partial class ClassSaves : Node
             CycleDay = active.CycleDay % CycleDays + 1,
             Weekday = (DayOfWeek)(((int)active.Weekday + 1) % DaysPerWeek),
         };
-        Social.AdvanceDay();
+        Social.AdvanceDay(_active.Weekday);
         _phase = ClassPhase.Morning;
 
         return true;
     }
 
-    internal bool TryLeaveBedroom()
+    internal bool TryLeaveBedroom(bool terminal = false)
     {
         if (!CanLeaveBedroom)
         {
@@ -259,6 +263,11 @@ public partial class ClassSaves : Node
         }
 
         _phase = ClassPhase.Campus;
+        if (terminal)
+        {
+            return true;
+        }
+
         int[] loadedSeats = _active!.Roster.Keys.ToArray();
         Social.SettlePeriod(CampusPeriod.BeforeClass, _active.Weekday, loadedSeats);
 
@@ -323,12 +332,14 @@ public partial class ClassSaves : Node
 
     internal bool CompleteSpecialRemoval(CampusSpecialRemoval removal)
     {
-        if (_active is null || removal.Reason is < 0 or > MaximumRemovalReason || removal.Seat == _active.PlayerSeat ||
+        if (_active is null || removal.Reason is < 0 or > MaximumRemovalReason ||
+            removal.Seat == _active.PlayerSeat && !CampusSocialRules.AdditionalFlag("pc_auto_mode") ||
             !_active.Roster.ContainsKey(removal.Seat))
         {
             return false;
         }
 
+        bool removedPlayer = removal.Seat == _active.PlayerSeat;
         var native = ClassSaveFile.RememberRemovedMember(
             _active,
             removal.Seat,
@@ -339,6 +350,19 @@ public partial class ClassSaves : Node
             NativeState = native
         };
         _active.Roster.Remove(removal.Seat);
+        if (removedPlayer)
+        {
+            SelectedPlayerIdentity? selected = null;
+            if (_active.Roster.Count > 0)
+            {
+                var next = _active.Roster.First();
+                selected = new(next.Key, next.Value.NativeCard!);
+            }
+            _active = _active with
+            {
+                SelectedPlayer = selected
+            };
+        }
         Social.SyncRoster(_active);
 
         return true;

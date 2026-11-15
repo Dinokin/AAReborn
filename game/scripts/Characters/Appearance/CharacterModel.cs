@@ -41,6 +41,8 @@ internal static partial class CharacterModel
     private const int CardFaceSlotOffset = 0x448;
     private const int ChestFieldBytes = 8;
     private const int MaximumSkirtLength = 2;
+    private const int LastMaleStockOutfit = 3;
+    private const int LastFemaleStockOutfit = 7;
     private const int WardrobeSocksOffset = 5;
     private const int WardrobeIndoorShoesOffset = 6;
     private const int WardrobeOutdoorShoesOffset = 7;
@@ -55,7 +57,15 @@ internal static partial class CharacterModel
     private const int EditingClipOffset = 4;
     private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
 
-    internal readonly record struct BuildResult(Node3D Model, WardrobeActions? WardrobeActions, Action<int, CharacterFaceExpression?>? ChangeConversationPose);
+    internal static void ComposeLowSkin(Image image, Color skin, float tanStrength)
+    {
+        Appearance.ComposeLowSkin(image, skin, tanStrength);
+    }
+
+    internal readonly record struct BuildResult(Node3D Model, WardrobeActions? WardrobeActions, Action<int, CharacterFaceExpression?>? ChangeConversationPose)
+    {
+        internal IReadOnlyList<CharacterMeshPart> MeshParts { get; init; } = [];
+    }
     internal readonly record struct HairPart(XxModel Model, byte[]? Motion, BpsModel? Physics);
     private sealed record FaceBuild(Dictionary<string, Transform3D> Rig, CharacterFaceAnimation? Animation);
 
@@ -431,6 +441,9 @@ internal static partial class CharacterModel
                 ApplyBodyDetailUv(bodyModel, appearance[CardBodyDetailSizeOffset]);
             }
 
+            var meshParts = CharacterMeshVisibility.Describe(bodyModel);
+            meshParts.AddRange(CharacterMeshVisibility.Describe(legs));
+
             var colors = new Appearance(
                 appearance,
                 outfit,
@@ -439,12 +452,15 @@ internal static partial class CharacterModel
                 slot,
                 overrides,
                 outdoorShoes,
-                member.Wardrobe is not null);
+                member.Wardrobe is not null)
+            {
+                UseCase = (WardrobeSlot)useCase
+            };
             colors.KeepLip = bindShape is not null || cardPose is not null;
             if (!male && (encounter is not null || preserveSkinLiquid))
             {
                 var skinLiquid = new CharacterSkinLiquidTextures();
-                skinLiquid.Configure(member.Liquid.Skin);
+                skinLiquid.Configure(member.Liquid.Skin, colors.SkinTextures, overrides);
                 model.AddChild(skinLiquid);
                 colors.SkinLiquid = skinLiquid;
             }
@@ -463,6 +479,17 @@ internal static partial class CharacterModel
             {
                 hiddenPreviewFrames = [];
             }
+            // Stock selections override authored visibility; custom body meshes retain it.
+            if (slot > (male ? LastMaleStockOutfit : LastFemaleStockOutfit))
+            {
+                foreach (var frame in Frames(bodyModel.Root))
+                {
+                    if (frame.Hidden)
+                    {
+                        hiddenPreviewFrames.Add(frame.Name);
+                    }
+                }
+            }
             HashSet<string> bloodFramesInBody = encounter is not null && !male ? CharacterBodyVisibility.BloodFrames(bodyModel.Root) : [];
             global::Godot.Node3D computedModel4 = model;
             global::XxModel computedSource = bodyModel;
@@ -474,7 +501,8 @@ internal static partial class CharacterModel
                 prefix,
                 male,
                 slot,
-                bodyVariant);
+                bodyVariant,
+                encounter is not null);
             global::System.Collections.Generic.IReadOnlyDictionary<string, global::Godot.Transform3D> computedShared = rig;
             global::CharacterRig computedSkinRig = bodyRig;
             global::System.Collections.Generic.IReadOnlySet<string>? computedHiddenMaterials = encounter is null ? CharacterBodyVisibility.TransparentPreviewMaterials(male) : null;
@@ -487,7 +515,8 @@ internal static partial class CharacterModel
                 computedVisible,
                 computedShared,
                 skinRig: computedSkinRig,
-                hiddenMaterials: computedHiddenMaterials);
+                hiddenMaterials: computedHiddenMaterials,
+                editableMeshes: meshParts);
 
             if (encounter is not null && !male)
             {
@@ -559,7 +588,8 @@ internal static partial class CharacterModel
                     names.Contains,
                     rig,
                     skinRig: bodyRig,
-                    created: meshes);
+                    created: meshes,
+                    editableMeshes: meshParts);
             }
 
             void SelectLegs(bool outdoor)
@@ -586,7 +616,10 @@ internal static partial class CharacterModel
                         slot,
                         overrides,
                         outdoor,
-                        editWardrobe: true), []);
+                        editWardrobe: true)
+                    {
+                        UseCase = colors.UseCase
+                    }, []);
                     choice.Colors.SkinLiquid = colors.SkinLiquid;
                     AddLegs(
                         key.Item1,
@@ -634,6 +667,7 @@ internal static partial class CharacterModel
                     if (displayOutfit?.HideSkirt != true)
                     {
                         var skirt = ParseModel(skirtName, skirtBytes);
+                        meshParts.AddRange(CharacterMeshVisibility.Describe(skirt));
                         var branches = SkirtBranches(skirt.Root);
                         int length = displayOutfit?.LiftSkirt == true ? MaximumSkirtLength : Math.Min(outfit[4], (byte)MaximumSkirtLength);
                         var meshes = new List<MeshInstance3D>();
@@ -647,7 +681,8 @@ internal static partial class CharacterModel
                                 branch => branch.Contains(name)),
                             rig,
                             skinRig: bodyRig,
-                            created: meshes);
+                            created: meshes,
+                            editableMeshes: meshParts);
                         if (meshes.Count > 0)
                         {
                             global::System.FormattableString computedFormattable6 = $"A02_{slot:D2}_00_01.bps";
@@ -673,7 +708,8 @@ internal static partial class CharacterModel
                                     foreach (var mesh in meshes)
                                     {
                                         string meshName = mesh.Name.ToString();
-                                        mesh.Visible = visible.Contains(meshName);
+                                        bool original = visible.Contains(meshName);
+                                        mesh.Visible = CharacterMeshVisibility.Visible(mesh, original);
                                     }
                                 };
                                 selectSkirt();
@@ -1309,7 +1345,10 @@ internal static partial class CharacterModel
             return new BuildResult(
                 model,
                 wardrobeActions,
-                changeConversationPose);
+                changeConversationPose)
+            {
+                MeshParts = CharacterMeshVisibility.Capture(meshParts, model)
+            };
 
             FaceBuild BuildFace(
                 Node3D target,
@@ -1746,15 +1785,21 @@ internal static partial class CharacterModel
         CardModelOverrides? overrides)
     {
         var assets = Assets.Instance;
-        var data = overrides?.Find(pack, name) ?? assets.ReadMember(pack, name);
+        var data = overrides is null ? assets.ReadMember(pack, name) : overrides.ReadArchive(pack, name)?.Bytes;
         if (data is not null || registry is null)
         {
             return data;
         }
+        if (overrides is not null)
+        {
+            var resolved = overrides.ResolveArchive(pack, name);
+            if (!resolved.Pack.Equals(pack, StringComparison.OrdinalIgnoreCase) || !resolved.Member.Equals(name, StringComparison.OrdinalIgnoreCase))
+                return null;
+        }
 
         foreach (string candidate in assets.MemberPacks(registry, name))
         {
-            if ((overrides?.Find(candidate, name) ?? assets.ReadMember(candidate, name)) is { } bytes)
+            if ((overrides is null ? assets.ReadMember(candidate, name) : overrides.ReadArchive(candidate, name)?.Bytes) is { } bytes)
             {
                 return bytes;
             }
@@ -1848,7 +1893,7 @@ internal static partial class CharacterModel
             string modelPrefix = lowDetail ? "L" : "AS";
             string name = template.Replace("%s", modelPrefix, StringComparison.Ordinal)
                 .Replace("%02d", flipSuffix, StringComparison.Ordinal);
-            byte[]? hair = overrides?.Find(pack, name) ?? Assets.Instance.ReadMember(pack, name);
+            byte[]? hair = overrides is null ? Assets.Instance.ReadMember(pack, name) : overrides.ReadArchive(pack, name)?.Bytes;
             if (hair is null)
             {
                 return null;
@@ -1863,7 +1908,7 @@ internal static partial class CharacterModel
 
             string motionName = motionTemplate.Replace("%s", "", StringComparison.Ordinal).Replace("%02d", flipSuffix, StringComparison.Ordinal);
             byte[]? motion = motionName.EndsWith(".xa", StringComparison.OrdinalIgnoreCase)
-                ? overrides?.Find(pack, motionName) ?? Assets.Instance.ReadMember(pack, motionName)
+                ? (overrides is null ? Assets.Instance.ReadMember(pack, motionName) : overrides.ReadArchive(pack, motionName)?.Bytes)
                 : null;
 
             global::XxModel computedModel11 = ParseModel(name, hair);
@@ -1968,7 +2013,8 @@ internal static partial class CharacterModel
         List<MeshInstance3D>? created = null,
         CharacterFaceAnimation? faceAnimation = null,
         IReadOnlyDictionary<string, MeshInstance3D>? materialSources = null,
-        IReadOnlySet<string>? hiddenMaterials = null)
+        IReadOnlySet<string>? hiddenMaterials = null,
+        IReadOnlyList<CharacterMeshPart>? editableMeshes = null)
     {
         var frames = FrameTransforms(
             start,
@@ -1982,9 +2028,12 @@ internal static partial class CharacterModel
             closedPose);
         skinRig?.AddFrames(start, frames);
         var materials = new Dictionary<(int, bool, bool, byte, XxOutline?, bool, XxHairGloss?, bool), Material>();
+        var visibility = editableMeshes is null ? new Dictionary<XxFrame, bool>() : CharacterMeshVisibility.Resolve(source, appearance.Settings, appearance.UseCase);
         foreach (var frame in Frames(start))
         {
-            if (frame.Surfaces.Length == 0 || !visible(frame.Name))
+            bool? editedVisibility = visibility.TryGetValue(frame, out bool requested) ? requested : null;
+            bool selected = editedVisibility ?? visible(frame.Name);
+            if (frame.Surfaces.Length == 0 || !selected)
             {
                 continue;
             }
@@ -2040,7 +2089,7 @@ internal static partial class CharacterModel
                 }
 
                 var native = source.Materials[surface.MaterialIndex];
-                if (hiddenMaterials?.Contains(native.Name) == true)
+                if (editedVisibility is not true && hiddenMaterials?.Contains(native.Name) == true)
                 {
                     continue;
                 }
@@ -2114,6 +2163,17 @@ internal static partial class CharacterModel
                     instance.Skin = skin;
                     string skeletonPath = $"../{skinRig!.Skeleton.Name}";
                     instance.Skeleton = new NodePath(skeletonPath);
+                }
+                if (editedVisibility is { } forced)
+                {
+                    CharacterMeshVisibility.SetOverride(instance, forced);
+                    instance.Visible = forced;
+                }
+                var part = editableMeshes?.FirstOrDefault(
+                    part => part.Model == source.Name && ReferenceEquals(part.Frame, frame));
+                if (part is not null)
+                {
+                    CharacterMeshVisibility.Tag(instance, part);
                 }
                 model.AddChild(instance);
                 created?.Add(instance);
@@ -2289,15 +2349,16 @@ internal static partial class CharacterModel
         string prefix,
         bool male,
         int slot,
-        int bodyVariant)
+        int bodyVariant,
+        bool encounter)
     {
-        if (slot <= (male ? 3 : 7))
+        if (slot <= (male ? LastMaleStockOutfit : LastFemaleStockOutfit))
         {
             return bodyVariant == 1 ? BodyFrame(
                 name,
                 prefix,
                 male,
-                slot) :
+                slot) || (encounter && male && name is "S00_O_dan0" or "S00_O_dan1" or "S00_O_dan01") :
                 EncounterBodyFrame(
                     name,
                     prefix,
@@ -2542,7 +2603,11 @@ internal static partial class CharacterModel
         private const int ByteValues = 256;
         private const int AlphaLookupStride = ByteValues * RgbChannels;
         private const int PaletteLookupLimit = 16;
-        private const int MinimumBitmapBytes = 54;
+        private const int TanSlotOffset = 0x445;
+        private const int TanOpacityOffset = 0x446;
+        private const uint DefaultTanColor = 0xff8c4b2a;
+        private const float TanShadowRed = 140 / 255f;
+        private const float TanShadowGreen = 47 / 255f;
         private static readonly byte[] PngSignature = Convert.FromHexString("89504E470D0A1A0A");
         private const int LipShadeFirstColumn = 108;
         private const int LipShadeLastColumn = 148;
@@ -2573,6 +2638,10 @@ internal static partial class CharacterModel
         private readonly byte _bodyTextureSlot;
         private readonly string _prefix;
         private readonly int _height;
+        private readonly int _faceSlot;
+        private readonly CharacterSkinTextures _skinTextures;
+        private readonly byte _tanSlot;
+        private readonly float _tanOpacity;
         private readonly int _iris;
         private readonly int _highlight;
         private readonly int _slot;
@@ -2593,6 +2662,12 @@ internal static partial class CharacterModel
         public bool KeepLip
         {
             get; set;
+        }
+        internal CharacterSkinTextures SkinTextures => _skinTextures;
+        internal CharacterAppearanceSettings? Settings => _overrides?.Appearance;
+        internal WardrobeSlot UseCase
+        {
+            get; init;
         }
         internal CharacterSkinLiquidTextures? SkinLiquid
         {
@@ -2621,6 +2696,10 @@ internal static partial class CharacterModel
             _outdoorShoes = outdoorShoes;
             _prefix = male ? "s00" : "a00";
             _height = male ? height : 0;
+            _faceSlot = card[CardFaceSlotOffset];
+            _skinTextures = CharacterSkinTextures.Read(male, overrides);
+            _tanSlot = card[TanSlotOffset];
+            _tanOpacity = card[TanOpacityOffset] * PercentReciprocal;
             _slot = slot;
             _sock = outfit[5];
             _shoe = outfit[outdoorShoes ? 7 : 6];
@@ -2635,8 +2714,11 @@ internal static partial class CharacterModel
             {
                 A = card[0x43d] * PercentReciprocal
             };
-            FormattableString bodyDetailName = $"{_prefix}_01_{(male ? 0 : card[0x442]):D2}_00_{card[0x443]:D2}.tga";
-            _bodyDetailTexture = FormattableString.Invariant(bodyDetailName);
+            _bodyDetailTexture = _skinTextures.Texture(
+                "tikubi_00",
+                _height,
+                male ? 0 : card[0x442],
+                card[0x443]) ?? "";
             float bodyDetailOpacity = card[0x444] * PercentReciprocal;
             _bodyDetailOpacity = Mathf.Min(1, bodyDetailOpacity);
             _bodyTextureSlot = card[0x447];
@@ -2685,7 +2767,11 @@ internal static partial class CharacterModel
             {
                 A = fields[0x43d] * PercentReciprocal
             };
-            string detailTexture = $"{_prefix}_01_{(_prefix == "s00" ? 0 : fields[0x442]):D2}_00_{fields[0x443]:D2}.tga";
+            string detailTexture = _skinTextures.Texture(
+                "tikubi_00",
+                _height,
+                _prefix == "s00" ? 0 : fields[0x442],
+                fields[0x443]) ?? "";
             float computedB = fields[0x444] * PercentReciprocal;
             float detailOpacity = Mathf.Min(1, computedB);
             bool detailChanged = hairTexture != _bodyHairTexture || hairTint != _bodyHairTint || detailTexture != _bodyDetailTexture || detailOpacity != _bodyDetailOpacity;
@@ -2868,15 +2954,14 @@ internal static partial class CharacterModel
 
                 return detail;
             }
+            string? skinTexture = _skinTextures.Texture(
+                part,
+                part == "kao" ? _faceSlot : _height,
+                0,
+                0);
             (string File, Color Tint, Palette Palette) layer = part switch
             {
-                "body_00" => ($"{_prefix}_00_00_{_height:D2}_00.tga", _skin, Palette.Skin),
-                "ude_00" => ($"{_prefix}_00_00_{_height:D2}_01.tga", _skin, Palette.Skin),
-                // Native female material table jg2p_00_01_00_02 rows0/1, column6.
-                // Mods also use this skin atlas for thigh/body companion surfaces.
-                "ana_00" when _prefix == "a00" => ("a00_00_00_00_02.tga", _skin, Palette.Skin),
-                "tume_00" => (_prefix == "s00" ? $"s00_00_00_{_height:D2}_02.tga" : "a00_00_00_00_03.tga", _skin, Palette.Skin),
-                "kao" => ($"{_prefix}_10_00_00_00.tga", _skin, Palette.Skin),
+                _ when skinTexture is not null => (skinTexture, _skin, Palette.Skin),
                 "kami" => ("a00_20_00_00_00.tga", _hair, Palette.Hair),
                 "kutibil" => ($"{_prefix}_14_00_00_{_lipColor:D2}.tga", Colors.White, Palette.None),
                 "megane_00" when native.Name.StartsWith("AS00_", StringComparison.Ordinal) => ("", _glasses, Palette.None),
@@ -2902,8 +2987,9 @@ internal static partial class CharacterModel
                     external.Bytes,
                     layer.Palette,
                     layer.Tint)
-                : layer.File.Length == 0 ? null :
-                ArchiveTexture(
+                : layer.File.Length == 0 ? null : layer.Palette == Palette.Skin
+                ? SkinTexture(layer.File, part)
+                : ArchiveTexture(
                     MakerTextures,
                     layer.File,
                     layer.Palette,
@@ -3205,6 +3291,16 @@ internal static partial class CharacterModel
                 material.SetShaderParameter("two_sided", surface.TwoSided);
 
                 return material;
+            }
+
+            int detailSize = _skinTextures.AtlasSize("tikubi_00");
+            if (!hair && texture is not null && detailSize > 0 && (texture.GetWidth() != detailSize || texture.GetHeight() != detailSize))
+            {
+                using var detailImage = texture.GetImage();
+                detailImage.ClearMipmaps();
+                detailImage.Resize(detailSize, detailSize, Image.Interpolation.Bilinear);
+                detailImage.GenerateMipmaps();
+                texture = ImageTexture.CreateFromImage(detailImage);
             }
 
             if (!hair && texture is not null && SkinLiquid is not null)
@@ -3714,15 +3810,189 @@ internal static partial class CharacterModel
 
         private AssetFile? ReadTextureFile(string pack, string name)
         {
-            if ((_overrides?.FindTexture(name) ?? _overrides?.FindFile(pack, name)) is { } replacement)
+            if (_overrides?.FindTexture(name) is { } replacement)
             {
                 return replacement;
             }
 
-            byte[]? bytes = Assets.Instance.ReadGlobalTexture(name) ?? Assets.Instance.ReadMember(pack, name) ??
-                (pack == "jg2p03_00_00" ? Assets.Instance.ReadRegisteredMember("jg2p03_", name) : null);
+            byte[]? bytes;
+            if (_overrides is not null)
+            {
+                var file = _overrides.ReadArchive(pack, name);
+                if (file is not null)
+                    return file;
+
+                var resolved = _overrides.ResolveArchive(pack, name);
+                if (!resolved.Pack.Equals(pack, StringComparison.OrdinalIgnoreCase) || !resolved.Member.Equals(name, StringComparison.OrdinalIgnoreCase))
+                    return null;
+
+                bytes = null;
+            }
+            else
+            {
+                bytes = Assets.Instance.ReadGlobalTexture(name) ?? Assets.Instance.ReadMember(pack, name);
+            }
+            bytes ??= pack == "jg2p03_00_00" ? Assets.Instance.ReadRegisteredMember("jg2p03_", name) : null;
 
             return bytes is null ? null : new AssetFile(name, bytes);
+        }
+
+        private ImageTexture? SkinTexture(string name, string part)
+        {
+            string key = $"skin/{part}/{name}/{_skin}";
+            if (_textures.TryGetValue(key, out var cached))
+                return cached;
+
+            var file = ReadTextureFile(MakerTextures, name);
+            using var image = file is null ? null : CharacterSkinTextures.DecodeImage(file);
+            if (image is null)
+                return null;
+
+            image.ClearMipmaps();
+            int size = _skinTextures.AtlasSize(part);
+            if (size > 0 && (image.GetWidth() != size || image.GetHeight() != size))
+                image.Resize(size, size, Image.Interpolation.Bilinear);
+
+            string? tanName = _skinTextures.Tan(part, _tanSlot);
+            var tanFile = tanName is null ? null : ReadTextureFile(MakerTextures, tanName);
+            using var mask = tanFile is null ? null : CharacterSkinTextures.DecodeImage(tanFile);
+            if (mask is null)
+            {
+                ComposeUnmaskedSkin(image, _skin);
+            }
+            else if (_tanOpacity == 0)
+            {
+                Compose(image, Palette.Skin, _skin);
+            }
+            else
+            {
+                uint tanColor = _overrides?.CustomTanColor ?? DefaultTanColor;
+                var tan = new Color(
+                    (byte)(tanColor >> 16) / (float)byte.MaxValue,
+                    (byte)(tanColor >> 8) / (float)byte.MaxValue,
+                    (byte)tanColor / (float)byte.MaxValue);
+                ComposeTan(image, mask, tan);
+            }
+            if (name.Equals("s00_10_00_00_00.tga", StringComparison.OrdinalIgnoreCase) && Convert.ToHexString(MD5.HashData(file!.Bytes)) == "35DFF3399BA3995947206931D1D76053")
+                SoftenLowerLipShade(image);
+
+            image.FixAlphaEdges();
+            image.GenerateMipmaps();
+            var texture = ImageTexture.CreateFromImage(image);
+            texture.ResourceName = name;
+            _textures.Add(key, texture);
+
+            return texture;
+        }
+
+        private static void ComposeUnmaskedSkin(Image image, Color skin)
+        {
+            image.Convert(Image.Format.Rgba8);
+            skin = SkinColor(skin);
+            var pixels = image.GetData();
+            for (int pixel = 0; pixel < pixels.Length; pixel += RgbaBytes)
+            {
+                for (int channel = 0; channel < RgbChannels; channel++)
+                {
+                    float value = 1 - (1 - pixels[pixel + channel] / (float)byte.MaxValue) * (1 - skin[channel]);
+                    pixels[pixel + channel] = (byte)Mathf.RoundToInt(value * byte.MaxValue);
+                }
+                pixels[pixel + 3] = byte.MaxValue;
+            }
+            int width = image.GetWidth();
+            int height = image.GetHeight();
+            image.SetData(
+                width,
+                height,
+                false,
+                Image.Format.Rgba8,
+                pixels);
+        }
+
+        private void ComposeTan(Image image, Image mask, Color tan)
+        {
+            var skin = SkinColor(_skin);
+            const float minimumShadow = MinimumShadowByte / byte.MaxValue;
+            var shadow = skin.S > ChromaticSaturationThreshold ? Color.FromHsv(skin.H, 1, skin.V) : new Color(minimumShadow, minimumShadow, minimumShadow);
+            ComposeSkin(
+                image,
+                mask,
+                skin,
+                shadow,
+                tan,
+                _tanOpacity);
+        }
+
+        internal static void ComposeLowSkin(Image image, Color skin, float tanStrength)
+        {
+            float value;
+            if (skin.S <= ChromaticSaturationThreshold)
+            {
+                value = NeutralGarmentShade;
+            }
+            else if (skin.S >= SaturatedGarmentThreshold)
+            {
+                value = SaturatedGarmentShade;
+            }
+            else
+            {
+                float shade = (skin.V * byte.MaxValue - GarmentShadowInputMinimum) / GarmentShadowInputRange * GarmentShadowRange;
+                value = Mathf.Clamp((int)shade, 0, GarmentShadowRange);
+            }
+            var shadow = Color.FromHsv(skin.H, skin.S, value / byte.MaxValue);
+            var tan = new Color(140 / 255f, 75 / 255f, 42 / 255f);
+            ComposeSkin(
+                image,
+                null,
+                skin,
+                shadow,
+                tan,
+                tanStrength);
+        }
+
+        private static void ComposeSkin(
+            Image image,
+            Image? mask,
+            Color skin,
+            Color shadow,
+            Color tan,
+            float opacity)
+        {
+            image.ClearMipmaps();
+            image.Convert(Image.Format.Rgba8);
+            int width = image.GetWidth();
+            int height = image.GetHeight();
+            if (mask is not null)
+            {
+                mask.ClearMipmaps();
+                mask.Convert(Image.Format.Rgba8);
+                if (mask.GetWidth() != width || mask.GetHeight() != height)
+                    mask.Resize(width, height, Image.Interpolation.Bilinear);
+            }
+
+            var tanShadow = new Color(TanShadowRed, TanShadowGreen, 0);
+            var skinLookup = PaletteLookup(Palette.Skin, skin, shadow);
+            var tanLookup = PaletteLookup(Palette.Skin, tan, tanShadow);
+            var pixels = image.GetData();
+            var masks = mask?.GetData();
+            for (int pixel = 0; pixel < pixels.Length; pixel += RgbaBytes)
+            {
+                int alpha = pixels[pixel + 3] * AlphaLookupStride;
+                float strength = (masks is null ? 1 : masks[pixel] / (float)byte.MaxValue) * opacity;
+                for (int channel = 0; channel < RgbChannels; channel++)
+                {
+                    int index = alpha + pixels[pixel + channel] * RgbChannels + channel;
+                    float value = Mathf.Lerp(skinLookup[index], tanLookup[index], strength);
+                    pixels[pixel + channel] = (byte)Mathf.RoundToInt(value);
+                }
+                pixels[pixel + 3] = byte.MaxValue;
+            }
+            image.SetData(
+                width,
+                height,
+                false,
+                Image.Format.Rgba8,
+                pixels);
         }
 
         private static ImageTexture? Decode(
@@ -3731,37 +4001,10 @@ internal static partial class CharacterModel
             Palette palette = Palette.None,
             Color tint = default)
         {
-            string extension = CharacterTextureFormat.Extension(name, bytes);
-            if (extension == ".bmp" && bytes.Length >= MinimumBitmapBytes && bytes[0] == 0 && bytes[1] == 0)
-            {
-                bytes = (byte[])bytes.Clone();
-                bytes[0] = (byte)'B';
-                bytes[1] = (byte)'M';
-            }
-            using var image = new Image();
-            Error result;
-            switch (extension)
-            {
-                case ".bmp":
-                    result = CharacterBitmap.Load(image, bytes);
-                    break;
-                case ".tga":
-                    result = image.LoadTgaFromBuffer(bytes);
-                    break;
-                case ".png":
-                    result = image.LoadPngFromBuffer(bytes);
-                    break;
-                case ".dds":
-                    result = CharacterDds.Load(image, bytes);
-                    break;
-                default:
-                    result = Error.FileUnrecognized;
-                    break;
-            }
-            if (result != Error.Ok)
-            {
+            var file = new AssetFile(name, bytes);
+            using var image = CharacterSkinTextures.DecodeImage(file);
+            if (image is null)
                 return null;
-            }
 
             if (palette != Palette.None)
             {
@@ -3896,12 +4139,17 @@ internal static partial class CharacterModel
                 pixels);
         }
 
-        private static readonly Dictionary<(Palette, Color), byte[]> PaletteLookups = [];
-        private static readonly Queue<(Palette, Color)> PaletteLookupOrder = [];
+        private readonly record struct PaletteKey(Palette Palette, Color Color, Color Shadow);
+        [ThreadStatic]
+        private static Dictionary<PaletteKey, byte[]>? _paletteLookups;
+        [ThreadStatic]
+        private static Queue<PaletteKey>? _paletteLookupOrder;
+        private static Dictionary<PaletteKey, byte[]> PaletteLookups => _paletteLookups ??= [];
+        private static Queue<PaletteKey> PaletteLookupOrder => _paletteLookupOrder ??= [];
 
         private static byte[] PaletteLookup(Palette palette, Color color, Color shadow)
         {
-            var key = (palette, color);
+            var key = new PaletteKey(palette, color, shadow);
             if (PaletteLookups.TryGetValue(key, out var cached))
             {
                 return cached;
@@ -3936,9 +4184,8 @@ internal static partial class CharacterModel
             PaletteLookupOrder.Enqueue(key);
             while (PaletteLookupOrder.Count > PaletteLookupLimit)
             {
-                global::System.Collections.Generic.Dictionary<(global::CharacterModel.Appearance.Palette, global::Godot.Color), byte[]> receiverPaletteLookups = PaletteLookups;
-                (global::CharacterModel.Appearance.Palette, global::Godot.Color) computedKey4 = PaletteLookupOrder.Dequeue();
-                receiverPaletteLookups.Remove(computedKey4);
+                var oldest = PaletteLookupOrder.Dequeue();
+                PaletteLookups.Remove(oldest);
             }
 
             return result;

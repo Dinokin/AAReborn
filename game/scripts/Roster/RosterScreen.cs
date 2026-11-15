@@ -1,5 +1,7 @@
 using Godot;
 
+internal readonly record struct CampusRosterStatus(bool AtHome, bool CanTrack);
+
 public partial class RosterScreen : ClassMenuScreen
 {
     private enum RosterSeatArt
@@ -29,6 +31,8 @@ public partial class RosterScreen : ClassMenuScreen
     private static readonly Vector2 RosterPortraitSize = new(70, 84);
     private static readonly Vector2 RosterBadgePosition = new(4, 4);
     private static readonly Vector2 RosterBadgeSize = new(28, 28);
+    private static readonly Vector2 RosterHomePosition = new(57, 70);
+    private static readonly Vector2 RosterHomeSize = new(22, 22);
     private static readonly Color RosterLabelColor = new("#17233b");
 
     private sealed record Seat(
@@ -36,6 +40,7 @@ public partial class RosterScreen : ClassMenuScreen
         TextureRect Selection,
         TextureRect Portrait,
         TextureRect Badge,
+        TextureRect HomeMarker,
         Label Family,
         Label Given,
         Label Club);
@@ -49,6 +54,10 @@ public partial class RosterScreen : ClassMenuScreen
     public event Action? CardSelected;
     public event Action? SeatClicked;
     internal event Action<int>? CampusTargetSelected;
+    internal Func<int, CampusRosterStatus>? ReadCampusStatus
+    {
+        get; set;
+    }
     internal event Action<Action, bool>? WardrobeClosing;
     internal event Action<MenuSound>? WardrobePresetCue;
 
@@ -234,6 +243,16 @@ public partial class RosterScreen : ClassMenuScreen
             MouseFilter = MouseFilterEnum.Ignore,
         };
         button.AddChild(badge);
+        var home = new TextureRect
+        {
+            Name = "HomeMarker",
+            Texture = Texture("sp_09_02_04.tga"),
+            Position = RosterHomePosition,
+            Size = RosterHomeSize,
+            Visible = false,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        button.AddChild(home);
         global::System.Collections.Generic.List<global::RosterScreen.Seat> receiverSeats = _seats;
         global::Godot.TextureButton computedButton3 = button;
         global::Godot.TextureRect computedSelection = selection;
@@ -247,6 +266,7 @@ public partial class RosterScreen : ClassMenuScreen
             computedSelection,
             computedPortrait2,
             computedBadge,
+            home,
             computedFamily2,
             computedGiven2,
             computedClub2);
@@ -297,9 +317,12 @@ public partial class RosterScreen : ClassMenuScreen
             seat.Given.Text = member.Given;
             seat.Club.Text = _draft.Clubs[member.Club].Name;
             seat.Button.AccessibilityName = $"{member.Given} {member.Family}".StripEdges();
+            CampusRosterStatus? status = _campusRoster && !_statueRoster && _conversationSubject is null
+                ? ReadCampusStatus?.Invoke(index) : null;
+            seat.HomeMarker.Visible = status?.AtHome == true;
             if (_campusRoster)
             {
-                seat.Button.Disabled = _conversationSubject is { } eligible ? !eligible(index) : player && !_statueRoster;
+                seat.Button.Disabled = _conversationSubject is { } eligible ? !eligible(index) : player && !_statueRoster || status is { CanTrack: false };
                 seat.Button.MouseFilter = MouseFilterEnum.Stop;
                 RefreshButtonArt(seat.Button);
             }
@@ -310,6 +333,7 @@ public partial class RosterScreen : ClassMenuScreen
         seat.Button.TextureNormal = teacher ? _emptyTeacher : _emptyStudent;
         seat.Portrait.Texture = null;
         seat.Badge.Texture = null;
+        seat.HomeMarker.Hide();
         seat.Family.Text = "";
         seat.Given.Text = "";
         seat.Club.Text = "";
@@ -334,7 +358,7 @@ public partial class RosterScreen : ClassMenuScreen
         if (_campusRoster)
         {
             if (_draft is not null && _draft.Roster.ContainsKey(index) &&
-                (_conversationSubject?.Invoke(index) ?? index != _draft.PlayerSeat))
+                (_conversationSubject?.Invoke(index) ?? ReadCampusStatus?.Invoke(index).CanTrack ?? index != _draft.PlayerSeat))
             {
                 CampusTargetSelected?.Invoke(index);
             }
