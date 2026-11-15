@@ -67,25 +67,14 @@ internal sealed partial class CardModelOverrides
 
     internal string GetSkinTable(int gender)
     {
-        return GetTable(gender, false);
-    }
-
-    internal string GetCampusSkinTable(int gender)
-    {
-        return GetTable(gender, true);
-    }
-
-    private string GetTable(int gender, bool campus)
-    {
-        string? edited = campus ? Appearance?.CampusSkinTable : Appearance?.SkinTable;
+        string? edited = Appearance?.SkinTable;
         if (edited is not null)
         {
             return edited;
         }
 
-        string name = campus ? $"jg2pl_00_0{gender}_00_03.lst" : $"jg2p_00_0{gender}_00_02.lst";
-        string pack = campus ? "jg2p00_00_00" : SkinTableArchive;
-        var resolved = ResolveArchive(pack, name);
+        string name = $"jg2p_00_0{gender}_00_02.lst";
+        var resolved = ResolveArchive(SkinTableArchive, name);
         var rule = SelectArchiveRule(resolved.Pack, resolved.Member);
         if (rule is { } selected)
         {
@@ -288,11 +277,6 @@ internal sealed partial class CardModelOverrides
             (member.Equals("jg2p_00_00_00_02.lst", StringComparison.OrdinalIgnoreCase) || member.Equals("jg2p_00_01_00_02.lst", StringComparison.OrdinalIgnoreCase)))
         {
             return Appearance?.SkinTable;
-        }
-        if (pack.Equals("jg2p00_00_00", StringComparison.OrdinalIgnoreCase) &&
-            (member.Equals("jg2pl_00_00_00_03.lst", StringComparison.OrdinalIgnoreCase) || member.Equals("jg2pl_00_01_00_03.lst", StringComparison.OrdinalIgnoreCase)))
-        {
-            return Appearance?.CampusSkinTable;
         }
 
         return null;

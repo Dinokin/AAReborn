@@ -3,7 +3,7 @@ using Godot;
 
 public partial class CreatorScreen
 {
-    private const int GroupTitleFontSize = 16;
+    private const int GroupTitleFontSize = 12;
     private const int IrisShapeChoiceCount = 4;
     private const int EyeTextureChoiceCount = 7;
     private const int EyeHighlightChoiceCount = 7;
@@ -20,16 +20,15 @@ public partial class CreatorScreen
     private const int ChestShapeChoiceCount = 4;
     private const int DescriptionEditHeight = 170;
     private const int CreatorDescriptionMaximumCharacters = 4096;
-    private const int CreatorControlHeight = 34;
-    private const int ColorPickerHeight = 300;
+    private const int CreatorControlHeight = 26;
+    private const int CompactColorWidth = 160;
+    private const int CompactColorHeight = 120;
+    private const int CompactHueWidth = 14;
+    private static readonly Vector2 ColorPopoverSize = new(230, 195);
     private const int HairPartCount = 4;
-    private const int HairPropertiesSeparation = 10;
     private const int HairPartSeparation = 6;
-    private const int HairPartButtonHeight = 30;
-    private const int HairSearchHeight = 28;
-    private const int HairTileSize = 96;
-    private const int HairCaptionLeft = -25;
-    private const int HairCaptionTop = -17;
+    private const int HairPartButtonHeight = 24;
+    private const int HairSearchHeight = 24;
     private const int CreatorSocksOffset = 5;
     private const int CreatorIndoorShoesOffset = 6;
     private const int CreatorOutdoorShoesOffset = 7;
@@ -39,20 +38,20 @@ public partial class CreatorScreen
     private const int MaleShoeChoiceCount = 4;
     private const int FemaleShoeChoiceCount = 5;
     private const int MinimumSelectablePatternCount = 2;
-    private const int SliderLabelWidth = 88;
-    private const int SliderWidth = 90;
-    private const int SliderNumberWidth = 54;
-    private const int CreatorRowHeight = 30;
-    private const int ChoiceRowSeparation = 8;
+    private const int SliderLabelWidth = 80;
+    private const int SliderWidth = 72;
+    private const int SliderNumberWidth = 48;
+    private const int CreatorRowHeight = 24;
+    private const int ChoiceRowSeparation = 6;
+    private const int InlineFieldLabelWidth = 70;
     private const int RgbHexInputLength = 7;
     private const int TraitGridColumns = 2;
     private const int TraitHorizontalSeparation = 6;
     private const int TraitVerticalSeparation = 8;
-    private static readonly Vector2 ColorControlInitialSize = new(82, 32);
-    private static readonly Vector2 ColorControlSize = new(46, 30);
-    private static readonly Vector2 ColorHexSize = new(78, 30);
-    private static readonly Vector2 VoiceReplaySize = new(34, 34);
-    private static readonly Vector2 TraitButtonSize = new(145, 34);
+    private static readonly Vector2 ColorControlSize = new(32, 24);
+    private static readonly Vector2 ColorHexSize = new(70, 24);
+    private static readonly Vector2 VoiceReplaySize = new(26, 26);
+    private static readonly Vector2 TraitButtonSize = new(124, 26);
 
     private void BuildFaceShape()
     {
@@ -70,7 +69,12 @@ public partial class CreatorScreen
                 uint computedFace2 = (uint)id;
                 receiverD2.Set("face", computedFace2);
             }));
-        GroupTitle("Eye proportions");
+        FieldSlider("headSize");
+        FieldSlider("headLength");
+    }
+
+    private void BuildFaceEyes()
+    {
         foreach (string key in new[]
         {
                     "eyeWidth",
@@ -82,14 +86,9 @@ public partial class CreatorScreen
         {
             FieldSlider(key);
         }
-    }
-
-    private void BuildFaceEyes()
-    {
         CatalogField("irisShape", IrisShapeChoiceCount);
         CatalogField("eyeTexture", EyeTextureChoiceCount);
         CatalogField("eyeHighlight", EyeHighlightChoiceCount);
-        GroupTitle("Eye color");
         ColorField("leftEyeColor");
         ColorField("rightEyeColor");
         ActionButton(
@@ -102,7 +101,6 @@ public partial class CreatorScreen
                     receiverD3.Set("rightEyeColor", computedRightEyeColor);
                 },
                 true));
-        GroupTitle("Iris proportions");
         foreach (string key in new[]
         {
                     "irisWidth",
@@ -136,11 +134,16 @@ public partial class CreatorScreen
         ColorField("glassesColor");
         if (Document.Gender == 1)
         {
-            GroupTitle("Eyelids and lashes");
             NumberedChoice("eyelid", EyelidChoiceCount);
             NumberedChoice("upperLash", LashChoiceCount);
             NumberedChoice("lowerLash", LashChoiceCount);
-            GroupTitle("Moles");
+            var moles = new GridContainer
+            {
+                Columns = TraitGridColumns,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill
+            };
+            moles.AddThemeConstantOverride("h_separation", TraitHorizontalSeparation);
+            _properties.AddChild(moles);
             for (int i = 0; i < MoleFieldCount; i++)
             {
                 string key = $"mole{i}";
@@ -149,9 +152,10 @@ public partial class CreatorScreen
                 var check = new CheckBox
                 {
                     Text = field.Label,
-                    ButtonPressed = Document.Get(key) != 0
+                    ButtonPressed = Document.Get(key) != 0,
+                    SizeFlagsHorizontal = SizeFlags.ExpandFill
                 };
-                _properties.AddChild(check);
+                moles.AddChild(check);
                 check.Toggled += enabled => Change(
                     d =>
                     {
@@ -161,7 +165,6 @@ public partial class CreatorScreen
                         receiverD5.Set(computedKey10, computedValue14);
                     });
             }
-            GroupTitle("Lips");
             NumberedChoice("lipColor", LipColorChoiceCount);
             FieldSlider("lipOpacity");
         }
@@ -170,12 +173,12 @@ public partial class CreatorScreen
 
     private void BuildProperties()
     {
+        CloseCreatorPopover(false);
         SavePropertyScroll();
         _history.EndGesture();
         _continuousControls.Clear();
+        _meshToggles.Clear();
         ClearCatalogThumbnails();
-        _hairButtons.Clear();
-        _hairScroll = null;
         foreach (Node child in _properties.GetChildren())
         {
             _properties.RemoveChild(child);
@@ -222,15 +225,15 @@ public partial class CreatorScreen
         string computedMessage = Document.Gender == 0 ? "Male" : "Female";
         Hint(computedMessage);
         EditName(
-            "Family name",
-            Document.Family,
-            (d, s) => d.Family = s,
-            () => CreatorNames.RandomFamily(Document.Gender));
-        EditName(
-            "Given name",
+            "Name",
             Document.Given,
             (d, s) => d.Given = s,
             () => CreatorNames.RandomGiven(Document.Gender));
+        EditName(
+            "Surname",
+            Document.Family,
+            (d, s) => d.Family = s,
+            () => CreatorNames.RandomFamily(Document.Gender));
         Text(_properties, "Description");
         var description = new TextEdit
         {
@@ -302,7 +305,7 @@ public partial class CreatorScreen
         switch (Section)
         {
             case CreatorSection.Skin:
-                ExpandedColor("skinColor");
+                ColorField("skinColor");
                 BuildAppearance();
                 break;
             case CreatorSection.Details:
@@ -384,54 +387,29 @@ public partial class CreatorScreen
         Text(_properties, title, GroupTitleFontSize);
     }
 
-    private void ExpandedColor(string key)
-    {
-        string computedTitle = CreatorDocument.Fields.First(
-            f => f.Key == key).Label;
-        GroupTitle(
-            computedTitle);
-        var picker = new ColorPicker();
-        byte red = (byte)(Document.Get(key) >> 16);
-        byte green = (byte)(Document.Get(key) >> 8);
-        byte blue = (byte)Document.Get(key);
-        picker.Color = Color.Color8(red, green, blue);
-        picker.EditAlpha = false;
-        picker.ColorModesVisible = false;
-        picker.PresetsVisible = true;
-        picker.CanAddSwatches = true;
-        picker.CustomMinimumSize = new(0, ColorPickerHeight);
-        picker.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _properties.AddChild(picker);
-        _continuousControls.Add(picker);
-        picker.ColorChanged += c => Change(
-            d =>
-            {
-                global::CreatorDocument receiverD6 = d;
-                string computedKey11 = key;
-                uint computedValue15 = 0xff000000 | (uint)c.R8 << 16 | (uint)c.G8 << 8 | (uint)c.B8;
-                receiverD6.Set(computedKey11, computedValue15);
-            });
-    }
-
     private void BuildHair()
     {
         if (Section == CreatorSection.Color)
         {
-            ExpandedColor("hairColor");
+            ColorField("hairColor");
             ActionButton(
                 "Copy hair color to eyebrows",
-                () => Change(
-                    d =>
-                    {
-                        global::CreatorDocument receiverD7 = d;
-                        uint computedEyebrowColor = d.Get("hairColor");
-                        receiverD7.Set("eyebrowColor", computedEyebrowColor);
-                    }));
+                () =>
+                {
+                    uint color = Document.Get("hairColor");
+                    Change(
+                        document => document.Set("eyebrowColor", color));
+                });
 
             return;
         }
-        _properties.AddThemeConstantOverride("separation", HairPropertiesSeparation);
+
         var parts = new HBoxContainer();
+        var hairOptions = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        hairOptions.AddThemeConstantOverride("separation", PropertiesSeparation);
         parts.AddThemeConstantOverride("separation", HairPartSeparation);
         _properties.AddChild(parts);
         string[] partNames = ["Front", "Sides", "Back", "Extra"];
@@ -442,147 +420,84 @@ public partial class CreatorScreen
             {
                 Text = partNames[part],
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                CustomMinimumSize = new(0, HairPartButtonHeight)
+                CustomMinimumSize = new(0, HairPartButtonHeight),
+                MouseDefaultCursorShape = CursorShape.PointingHand
             };
-            global::Godot.Button receiverButton2 = button;
-            global::Godot.StringName computedName2 = "normal";
-            global::Godot.Color computedColor4 = part == _hairKind ? new Color("3c414d") : new Color("292c34");
-            global::Godot.Color? computedBorder3 = part == _hairKind ? Accent : new Color("4c505a");
-            global::Godot.StyleBox computedStylebox2 = Box(computedColor4, computedBorder3);
-            receiverButton2.AddThemeStyleboxOverride(computedName2, computedStylebox2);
+            bool selected = part == _hairKind;
+            var style = NavigationStyle(selected);
+            button.AddThemeStyleboxOverride("normal", style);
             parts.AddChild(button);
             button.Pressed += () =>
             {
+                if (_hairKind == kind)
+                {
+                    return;
+                }
                 _hairKind = kind;
                 _hairSearch = "";
-                BuildProperties();
-            };
-        }
-        var search = new LineEdit
-        {
-            PlaceholderText = "Search hairstyles",
-            Text = _hairSearch,
-            ClearButtonEnabled = true,
-            CustomMinimumSize = new(0, HairSearchHeight)
-        };
-        _properties.AddChild(search);
-        search.TextSubmitted += value =>
-        {
-            _hairSearch = value.Trim();
-            BuildProperties();
-        };
-        var styles = CreatorCatalog.Hairs(_hairKind)
-            .Where(
-                h => _hairSearch.Length == 0 || h.Name.Contains(_hairSearch, StringComparison.OrdinalIgnoreCase))
-            .ToList();
-        var hairScroll = new ScrollContainer
-        {
-            Name = "HairStylesScroll"
-        };
-        float availableHairHeight = Size.Y - HairScrollReservedHeight;
-        float hairHeight = Mathf.Max(MinimumHairScrollHeight, availableHairHeight);
-        hairScroll.CustomMinimumSize = new(0, hairHeight);
-        hairScroll.HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled;
-        hairScroll.VerticalScrollMode = ScrollContainer.ScrollMode.Auto;
-        _hairScroll = hairScroll;
-        _properties.AddChild(_hairScroll);
-        var grid = new GridContainer
-        {
-            Columns = CatalogGridColumns
-        };
-        grid.AddThemeConstantOverride("h_separation", CatalogGridSeparation);
-        grid.AddThemeConstantOverride("v_separation", CatalogGridSeparation);
-        _hairScroll.AddChild(grid);
-        foreach (var hair in styles)
-        {
-            int id = hair.Id, kind = _hairKind;
-            var column = new VBoxContainer
-            {
-                CustomMinimumSize = new(HairTileSize, 0)
-            };
-            grid.AddChild(column);
-            var button = new Button
-            {
-                Name = $"Hair{kind}_{id}",
-                CustomMinimumSize = new(HairTileSize, HairTileSize),
-                ExpandIcon = true,
-                Text = hair.Model.Length == 0 ? "None" : "...",
-                AccessibilityName = hair.Name
-            };
-            column.AddChild(button);
-            _hairButtons.Add((button, hair, kind));
-            if (hair.Model.Length != 0)
-            {
-                global::Godot.Button computedButton = button;
-                string computedField = $"hair{kind}";
-                RegisterCatalogThumbnail(
-                    computedButton,
-                    computedField,
-                    id,
-                    1,
-                    _hairScroll);
-            }
-
-            global::Godot.Node computedParent = button;
-            string computedText = hair.Id.ToString("00");
-            var caption = Text(computedParent, computedText, CatalogCaptionFontSize);
-            caption.MouseFilter = MouseFilterEnum.Ignore;
-            caption.Modulate = new Color("e0e1e5");
-            caption.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomRight);
-            caption.OffsetLeft = HairCaptionLeft;
-            caption.OffsetTop = HairCaptionTop;
-            caption.OffsetRight = CatalogCaptionRight;
-            caption.OffsetBottom = CatalogCaptionBottom;
-            caption.HorizontalAlignment = HorizontalAlignment.Right;
-            button.Pressed += () => PreserveCatalogSelection(
-                () =>
+                CloseCreatorPopover(false);
+                foreach (var tab in parts.GetChildren().OfType<Button>())
                 {
-                    Change(
-                        d =>
-                        {
-                            global::CreatorDocument receiverD8 = d;
-                            string computedKey12 = $"hair{kind}";
-                            uint computedValue16 = (uint)id;
-                            receiverD8.Set(computedKey12, computedValue16);
-                        });
-                    RefreshHairSelection();
-                });
+                    var tabStyle = NavigationStyle(tab == button);
+                    tab.AddThemeStyleboxOverride("normal", tabStyle);
+                }
+                _continuousControls.RemoveAll(hairOptions.IsAncestorOf);
+                foreach (var child in hairOptions.GetChildren())
+                {
+                    hairOptions.RemoveChild(child);
+                    child.QueueFree();
+                }
+                var parent = _properties;
+                _properties = hairOptions;
+                BuildHairOptions();
+                _properties = parent;
+            };
         }
-        RefreshHairSelection();
-        _hairScroll.GetVScrollBar().ValueChanged += _ => ScheduleCatalogThumbnails();
-        string computedKey = $"hairAdjust{_hairKind}";
-        FieldSlider(computedKey);
+
+        _properties.AddChild(hairOptions);
+        var properties = _properties;
+        _properties = hairOptions;
+        BuildHairOptions();
+        _properties = properties;
+    }
+
+    private void BuildHairOptions()
+    {
+        var styles = CreatorCatalog.Hairs(_hairKind);
+        var choices = styles.Select(
+            hair => new CreatorCatalog.Choice(hair.Id, hair.Name)).ToList();
+        string hairKey = $"hair{_hairKind}";
+        int selectedHair = (int)Document.Get(hairKey);
+        CatalogChoices(
+            "Hairstyle",
+            hairKey,
+            choices,
+            selectedHair,
+            id =>
+            {
+                uint value = (uint)id;
+                Change(
+                    document => document.Set(hairKey, value));
+            });
+        string adjustKey = $"hairAdjust{_hairKind}";
+        FieldSlider(adjustKey);
+        string flipKey = $"hairFlip{_hairKind}";
         var flip = new CheckBox
         {
-            Text = "Flip"
+            Text = "Flip",
+            ButtonPressed = Document.Get(flipKey) != 0
         };
-        string flipKey = $"hairFlip{_hairKind}";
-        flip.ButtonPressed = Document.Get(flipKey) != 0;
         _properties.AddChild(flip);
-        flip.Toggled += enabled => Change(
-            d =>
-            {
-                global::CreatorDocument receiverD9 = d;
-                string computedKey13 = $"hairFlip{_hairKind}";
-                uint computedValue17 = enabled ? 1u : 0u;
-                receiverD9.Set(computedKey13, computedValue17);
-            });
-        _thumbnailDelay = ThumbnailLoadDelaySeconds;
+        flip.Toggled += enabled =>
+        {
+            uint value = enabled ? 1u : 0u;
+            Change(
+                document => document.Set(flipKey, value));
+        };
     }
 
-    private void RefreshHairSelection()
-    {
-        foreach (var item in _hairButtons)
-        {
-            global::Godot.Button receiverButton3 = item.Button;
-            global::Godot.StringName computedName3 = "normal";
-            string hairKey = $"hair{item.Kind}";
-            global::Godot.StyleBox computedStylebox3 = Document.Get(hairKey) == item.Hair.Id
-                ? ThumbnailStyle(true) : ThumbnailStyle(false);
-            receiverButton3.AddThemeStyleboxOverride(computedName3, computedStylebox3);
-        }
-    }
     private VBoxContainer? _clothingOptions;
+    private VBoxContainer? _clothingContent;
 
     private void BuildClothing()
     {
@@ -593,11 +508,41 @@ public partial class CreatorScreen
             new((int)WardrobeSlot.Swimsuit, "Swimsuit"),
             new((int)WardrobeSlot.Club, "Club"),
         ];
+        var destination = new OptionButton
+        {
+            AccessibilityName = "Copy outfit to use case",
+            FitToLongestItem = false,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            CustomMinimumSize = new(0, CreatorControlHeight)
+        };
+        foreach (var useCase in useCases)
+        {
+            destination.AddItem(useCase.Name, useCase.Id);
+        }
+
+        void RefreshDestination()
+        {
+            for (int index = 0; index < destination.ItemCount; index++)
+            {
+                destination.SetItemDisabled(index, destination.GetItemId(index) == _useCase);
+            }
+            if (destination.GetSelectedId() == _useCase)
+            {
+                int next = (_useCase + 1) % WardrobeFile.SlotCount;
+                destination.Select(destination.GetItemIndex(next));
+            }
+        }
 
         void SelectUseCase(int id)
         {
+            if (_useCase == id)
+            {
+                return;
+            }
             _useCase = id;
-            BuildProperties();
+            RefreshDestination();
+            RefreshClothingContent();
+            RefreshClothingStates();
             QueuePreview();
         }
 
@@ -607,6 +552,54 @@ public partial class CreatorScreen
             _useCase,
             SelectUseCase);
 
+        var copyRow = new HBoxContainer();
+        copyRow.AddThemeConstantOverride("separation", ChoiceRowSeparation);
+        _properties.AddChild(copyRow);
+        var caption = Text(copyRow, "Copy to", ChromeControlFontSize);
+        caption.CustomMinimumSize = new(InlineFieldLabelWidth, 0);
+        caption.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        copyRow.AddChild(destination);
+        RefreshDestination();
+        var copy = new Button
+        {
+            Text = "Copy",
+            TooltipText = "Copy this use case’s outfit, colors, patterns and mesh visibility",
+            CustomMinimumSize = new(0, CreatorControlHeight)
+        };
+        copyRow.AddChild(copy);
+        copy.Pressed += () =>
+        {
+            var source = (WardrobeSlot)_useCase;
+            var target = (WardrobeSlot)destination.GetSelectedId();
+            Change(
+                document => document.CopyOutfit(source, target));
+        };
+        _clothingContent = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _clothingContent.AddThemeConstantOverride("separation", PropertiesSeparation);
+        _properties.AddChild(_clothingContent);
+        RefreshClothingContent();
+    }
+
+    private void RefreshClothingContent()
+    {
+        CloseCreatorPopover(false);
+        _continuousControls.RemoveAll(_clothingContent!.IsAncestorOf);
+        foreach (var child in _clothingContent.GetChildren())
+        {
+            _clothingContent.RemoveChild(child);
+            child.QueueFree();
+        }
+        var parent = _properties;
+        _properties = _clothingContent;
+        BuildClothingContent();
+        _properties = parent;
+    }
+
+    private void BuildClothingContent()
+    {
         var member = Document.ToMember();
         var styles = WardrobeFile.Styles(member)
             .OrderBy(
@@ -660,6 +653,12 @@ public partial class CreatorScreen
         {
             return;
         }
+        if (_popoverTrigger is not null && _clothingOptions.IsAncestorOf(_popoverTrigger))
+        {
+            CloseCreatorPopover(false);
+        }
+
+        _continuousControls.RemoveAll(_clothingOptions.IsAncestorOf);
 
         foreach (Node child in _clothingOptions.GetChildren())
         {
@@ -904,7 +903,7 @@ public partial class CreatorScreen
         _continuousControls.Add(number);
         slider.DragStarted += _history.BeginGesture;
         slider.DragEnded += _ => EndContinuousEdit();
-        if (!PaletteFields.Contains(key))
+        if (!PaletteFields.Contains(key) && !ShapeFields.Contains(key))
         {
             slider.DragStarted += () => _geometrySliderDragging = true;
             slider.DragEnded += _ =>
@@ -955,78 +954,84 @@ public partial class CreatorScreen
     private void ColorControl(string label, uint value, Action<uint> changed)
     {
         var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", ChoiceRowSeparation);
         _properties.AddChild(row);
         var text = Text(row, label);
         text.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        var color = new ColorPickerButton();
-        byte red = (byte)(value >> 16);
-        byte green = (byte)(value >> 8);
-        byte blue = (byte)value;
-        color.Color = Color.Color8(red, green, blue);
-        color.EditAlpha = false;
-        color.CustomMinimumSize = ColorControlInitialSize;
-        color.CustomMinimumSize = ColorControlSize;
-        row.AddChild(color);
+        text.VerticalAlignment = VerticalAlignment.Center;
+        var swatch = new Button
+        {
+            CustomMinimumSize = ColorControlSize,
+            ToggleMode = true,
+            AccessibilityName = $"Edit {label}",
+            MouseDefaultCursorShape = CursorShape.PointingHand
+        };
+        row.AddChild(swatch);
         var hex = new LineEdit
         {
-            Text = $"#{value & 0xffffff:X6}",
             CustomMinimumSize = ColorHexSize,
-            MaxLength = RgbHexInputLength
+            MaxLength = RgbHexInputLength,
+            AccessibilityName = $"{label} hex value"
         };
         hex.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
         row.AddChild(hex);
-        global::System.Collections.Generic.List<global::Godot.Control> receiverContinuousControls = _continuousControls;
-        global::Godot.Control computedItem = color.GetPicker();
-        receiverContinuousControls.Add(computedItem);
-        // Popup controls receive input through their own Window/Viewport.
-        color.GetPopup().WindowInput += input =>
+        byte red = (byte)(value >> 16);
+        byte green = (byte)(value >> 8);
+        byte blue = (byte)value;
+        var color = Color.Color8(red, green, blue);
+
+        void DisplayColor(Color selected)
         {
-            if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left } pointer)
+            color = selected;
+            hex.Text = "#" + selected.ToHtml(false).ToUpperInvariant();
+            swatch.TooltipText = hex.Text;
+            var normal = Box(selected);
+            var pressed = Box(selected, Accent);
+            swatch.AddThemeStyleboxOverride("normal", normal);
+            swatch.AddThemeStyleboxOverride("hover", pressed);
+            swatch.AddThemeStyleboxOverride("pressed", pressed);
+        }
+
+        void SelectColor(Color selected)
+        {
+            DisplayColor(selected);
+            uint selectedValue = 0xff000000 | (uint)selected.R8 << 16 | (uint)selected.G8 << 8 | (uint)selected.B8;
+            changed(selectedValue);
+        }
+
+        DisplayColor(color);
+        swatch.Pressed += () =>
+        {
+            var content = OpenCreatorPopover(swatch, ColorPopoverSize);
+            content.AccessibilityName = label;
+            var picker = new ColorPicker
             {
-                if (pointer.Pressed)
-                {
-                    _history.BeginGesture();
-                }
-                else
-                {
-                    Callable.From(
-                        EndContinuousEdit).CallDeferred();
-                }
-            }
-            else if (input is InputEventKey { Keycode: Key.Left or Key.Right or Key.Up or Key.Down } key)
-            {
-                if (key.Pressed)
-                {
-                    _history.BeginGesture();
-                }
-                else
-                {
-                    Callable.From(
-                        EndContinuousEdit).CallDeferred();
-                }
-            }
+                Color = color,
+                EditAlpha = false,
+                ColorModesVisible = false,
+                SlidersVisible = false,
+                SamplerVisible = false,
+                PresetsVisible = false,
+                HexVisible = true
+            };
+            picker.AddThemeConstantOverride("sv_width", CompactColorWidth);
+            picker.AddThemeConstantOverride("sv_height", CompactColorHeight);
+            picker.AddThemeConstantOverride("h_width", CompactHueWidth);
+            content.AddChild(picker);
+            _continuousControls.Add(picker);
+            picker.ColorChanged += SelectColor;
+            picker.FindNextValidFocus()?.GrabFocus();
         };
-        color.PopupClosed += EndContinuousEdit;
-        color.ColorChanged += c =>
+        hex.TextSubmitted += input =>
         {
-            hex.Text = "#" + c.ToHtml(false).ToUpperInvariant();
-            global::System.Action<uint> callbackChanged = changed;
-            uint computedObj = 0xff000000 | (uint)c.R8 << 16 | (uint)c.G8 << 8 | (uint)c.B8;
-            callbackChanged(computedObj);
-        };
-        hex.TextSubmitted += text =>
-        {
-            if (Color.HtmlIsValid(text))
+            if (Color.HtmlIsValid(input))
             {
-                var c = Color.FromHtml(text);
-                color.Color = c;
-                global::System.Action<uint> callbackChanged2 = changed;
-                uint computedObj2 = 0xff000000 | (uint)c.R8 << 16 | (uint)c.G8 << 8 | (uint)c.B8;
-                callbackChanged2(computedObj2);
+                var selected = Color.FromHtml(input);
+                SelectColor(selected);
             }
             else
             {
-                hex.Text = "#" + color.Color.ToHtml(false).ToUpperInvariant();
+                DisplayColor(color);
             }
         };
     }
@@ -1038,16 +1043,21 @@ public partial class CreatorScreen
         Action<int> changed,
         Action? replay = null)
     {
-        Text(_properties, label);
         var select = new OptionButton
         {
             CustomMinimumSize = new(0, CreatorControlHeight),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            FitToLongestItem = false
+            FitToLongestItem = false,
+            AccessibilityName = label
         };
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", ChoiceRowSeparation);
         _properties.AddChild(row);
+        var caption = Text(row, label, ChromeControlFontSize);
+        caption.CustomMinimumSize = new(InlineFieldLabelWidth, 0);
+        caption.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        caption.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        caption.TooltipText = label;
         row.AddChild(select);
         if (replay is not null)
         {
@@ -1184,9 +1194,6 @@ public partial class CreatorScreen
             }));
         }
 
-        GroupTitle("Proportions");
-        FieldSlider("headSize");
-        FieldSlider("headLength");
         if (Document.Gender == 1)
         {
             FieldSlider("waist");

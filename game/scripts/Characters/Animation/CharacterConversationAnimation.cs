@@ -21,6 +21,10 @@ internal partial class CharacterConversationAnimation : Node
     private Skeleton3D _rig = null!;
     private Node3D[] _attachments = [];
     private Transform3D _initialNeckInverse;
+    private Transform3D _headAdjustment = Transform3D.Identity;
+    private bool _breathingEnabled = true;
+    private bool _paused;
+    private bool _editorAnimation;
     private Func<Dictionary<string, Transform3D>, Dictionary<string, Transform3D>> _mapFrames = null!;
     private Func<int, bool>? _isDynamicBone;
     private Func<Dictionary<string, Transform3D>, Dictionary<string, Transform3D>, double, bool>? _constraints;
@@ -42,7 +46,8 @@ internal partial class CharacterConversationAnimation : Node
         Func<Dictionary<string, Transform3D>, Dictionary<string, Transform3D>> mapFrames,
         Func<int, bool>? isDynamicBone = null,
         Func<Dictionary<string, Transform3D>, Dictionary<string, Transform3D>, double, bool>? constraints = null,
-        Action<Action>? rebuildPhysics = null)
+        Action<Action>? rebuildPhysics = null,
+        bool editorAnimation = false)
     {
         var animation = new CharacterConversationAnimation
         {
@@ -59,6 +64,7 @@ internal partial class CharacterConversationAnimation : Node
             _constraints = constraints,
             _rebuildPhysics = rebuildPhysics,
             _appliedClip = initialClip,
+            _editorAnimation = editorAnimation,
         };
         model.AddChild(animation);
 
@@ -67,14 +73,40 @@ internal partial class CharacterConversationAnimation : Node
 
     internal void SelectClip(int clip)
     {
-        if (_timeline.SelectClip(clip))
+        if (_timeline.SelectClip(clip, immediate: _editorAnimation))
         {
             _model.SetMeta("preview_clip", clip);
+            if (_editorAnimation)
+            {
+                _PhysicsProcess(0);
+            }
         }
+    }
+
+    internal void SetBreathing(bool enabled)
+    {
+        _breathingEnabled = enabled;
+        _PhysicsProcess(0);
+    }
+
+    internal void SetPaused(bool paused)
+    {
+        _paused = paused;
+    }
+
+    internal void RefreshAttachments(Node3D[] attachments, Transform3D headAdjustment)
+    {
+        _attachments = attachments;
+        _headAdjustment = headAdjustment;
+        _PhysicsProcess(0);
     }
 
     public override void _PhysicsProcess(double delta)
     {
+        if (_paused)
+        {
+            delta = 0;
+        }
         _timeline.Advance(delta);
         _timeline.Sample(_locals);
         // The owner applies figure fitting before composing the original XX frame tree.
@@ -139,7 +171,7 @@ internal partial class CharacterConversationAnimation : Node
         if (frames.TryGetValue("a01_J_Neck_03", out var neck))
         {
             global::Godot.Node3D[] computedAttachments = _attachments;
-            global::Godot.Transform3D computedHeadDelta = neck * _initialNeckInverse;
+            global::Godot.Transform3D computedHeadDelta = neck * _initialNeckInverse * _headAdjustment;
             CharacterModel.MoveHead(computedAttachments, computedHeadDelta, resetPoses);
         }
     }
@@ -148,7 +180,7 @@ internal partial class CharacterConversationAnimation : Node
     {
         // 0x44A710 disables its mode-2 extra matrix for these native body clips.
         int clip = _timeline.CurrentClip;
-        if (clip is >= FirstSuppressedBreathingClip and <= LastSuppressedBreathingClip or ExtraSuppressedBreathingClip || !frames.TryGetValue("Null_kao", out var reference))
+        if (!_breathingEnabled || (!_editorAnimation && SuppressesBreathing(clip)) || !frames.TryGetValue("Null_kao", out var reference))
         {
             return frames;
         }
@@ -170,7 +202,8 @@ internal partial class CharacterConversationAnimation : Node
             clip,
             _breathingClockMilliseconds,
             _breathingPeriodMilliseconds,
-            distance);
+            distance,
+            suppressForClip: !_editorAnimation);
         var rest = _rig.GetBoneRest(bone);
         var spine = _locals.GetValueOrDefault("a01_J_Spin_020", rest);
         // Native row-vector G=A*(L*P) becomes parent*local*extra in Godot.
@@ -185,9 +218,10 @@ internal partial class CharacterConversationAnimation : Node
         int clip,
         double clockMilliseconds,
         int periodMilliseconds,
-        float distance)
+        float distance,
+        bool suppressForClip = true)
     {
-        if (clip is >= FirstSuppressedBreathingClip and <= LastSuppressedBreathingClip or ExtraSuppressedBreathingClip || periodMilliseconds <= 0)
+        if (suppressForClip && SuppressesBreathing(clip) || periodMilliseconds <= 0)
         {
             return 0;
         }
@@ -197,6 +231,11 @@ internal partial class CharacterConversationAnimation : Node
         float phase = (float)(clockMilliseconds / periodMilliseconds) * DegreesPerRevolution * RadiansPerDegree;
 
         return amplitude * Mathf.Cos(phase);
+    }
+
+    private static bool SuppressesBreathing(int clip)
+    {
+        return clip is >= FirstSuppressedBreathingClip and <= LastSuppressedBreathingClip or ExtraSuppressedBreathingClip;
     }
 
     // XA uses a duration in seconds, not a fixed frames-per-second assumption.
@@ -370,7 +409,7 @@ internal partial class CharacterConversationAnimation : Node
             _current = new State(initialClip, _clips[initialClip].InitialFrame);
         }
 
-        internal bool SelectClip(int clip)
+        internal bool SelectClip(int clip, bool immediate = false)
         {
             if (!CharacterPose.IsClipIndex(clip) || _queued?.Clip == clip || _queued is null && _current.Clip == clip)
             {
@@ -378,7 +417,7 @@ internal partial class CharacterConversationAnimation : Node
             }
 
             var next = new State(clip, _clips[clip].InitialFrame);
-            if (_clips[_current.Clip].FadeMilliseconds == 0)
+            if (immediate || _clips[_current.Clip].FadeMilliseconds == 0)
             {
                 _current = next;
                 _queued = null;

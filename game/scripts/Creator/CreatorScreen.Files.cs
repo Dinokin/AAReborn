@@ -10,7 +10,7 @@ public partial class CreatorScreen
     private const int SaveContentSeparation = 12;
     private const int SaveTitleFontSize = 18;
     private const int SaveStageFontSize = 12;
-    private static readonly Vector2I NewCharacterDialogSize = new(360, 150);
+    private static readonly Vector2I NewCharacterDialogSize = new(200, 48);
     private static readonly Vector2I LoadCharacterMinimumSize = new(660, 450);
     private static readonly Vector2I LoadCharacterDialogSize = new(680, 470);
     private static readonly Vector2 LoadCharacterContentSize = new(620, 390);
@@ -20,22 +20,26 @@ public partial class CreatorScreen
 
     private void OpenNew()
     {
-        var dialog = new AcceptDialog
+        var dialog = new Window
         {
             Title = "New character",
-            DialogText = "Choose the character’s gender.",
-            Exclusive = true
+            Exclusive = true,
+            Theme = Theme
         };
         AddChild(dialog);
-        dialog.GetOkButton().Text = "Cancel";
-        var female = dialog.AddButton("Female", true, "female");
-        var male = dialog.AddButton("Male", true, "male");
-        dialog.CustomAction += action =>
+        var choices = new HBoxContainer();
+        dialog.AddChild(choices);
+        choices.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        choices.OffsetLeft = PanelHorizontalMargin;
+        choices.OffsetRight = -PanelHorizontalMargin;
+        choices.OffsetTop = PanelVerticalMargin;
+        choices.OffsetBottom = -PanelVerticalMargin;
+
+        void Create(int gender)
         {
             try
             {
-                int computedGender2 = action == "male" ? 0 : 1;
-                global::CreatorDocument computedDocument = CreatorDocument.New(computedGender2);
+                global::CreatorDocument computedDocument = CreatorDocument.New(gender);
                 LoadDocument(computedDocument, null);
                 dialog.QueueFree();
             }
@@ -43,7 +47,26 @@ public partial class CreatorScreen
             {
                 ShowError(e.Message);
             }
+        }
+
+        var male = new Button
+        {
+            Text = "Male",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            CustomMinimumSize = new(0, CreatorControlHeight)
         };
+        var female = new Button
+        {
+            Text = "Female",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            CustomMinimumSize = new(0, CreatorControlHeight)
+        };
+        choices.AddChild(male);
+        choices.AddChild(female);
+        male.Pressed += () => Create(0);
+        female.Pressed += () => Create(1);
 
         void Cancel()
         {
@@ -53,8 +76,7 @@ public partial class CreatorScreen
                 Closed?.Invoke();
             }
         }
-        dialog.Confirmed += Cancel;
-        dialog.Canceled += Cancel;
+        dialog.CloseRequested += Cancel;
         dialog.PopupCentered(NewCharacterDialogSize);
     }
 

@@ -80,6 +80,7 @@ internal sealed class CampusEncounterSession
         Condom = protection;
         CycleRisk = cycleRisk;
         RouteFlags = routeFlags;
+        Lovers = first.HasLover(second.Seat);
     }
 
     internal CampusEncounterRequest Request
@@ -91,6 +92,10 @@ internal sealed class CampusEncounterSession
         get;
     }
     internal Participant Recipient
+    {
+        get;
+    }
+    internal bool Lovers
     {
         get;
     }

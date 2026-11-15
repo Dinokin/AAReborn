@@ -21,6 +21,8 @@ internal sealed partial class CampusAutonomy
     private const int NativeEncounterVoiceSelector23 = 23;
     private const int NativeEncounterVoiceSelector24 = 24;
     private const int NativeEncounterVoiceSelector25 = 25;
+    private const int ArousedEncounterMood = 6;
+    private const int PrivateEncounterOccupants = 2;
     private static readonly string[][] NpcEncounterVoiceStems =
     [
         ["h0_000_04_00", "h0_000_05_00", "h0_000_06_00"],
@@ -119,6 +121,7 @@ internal sealed partial class CampusAutonomy
         _encounterContinuations.Remove(request.InitiatorSeat);
         _encounterContinuations.Remove(request.RecipientSeat);
         _npcEncounters.Add(routine, encounter);
+        PrepareNpcEncounterClothing(request, first.Room);
         var midpoint = first.Pose.Origin.Lerp(second.Pose.Origin, NpcEncounterAlignmentWeight);
         var aligned = new Transform3D(second.Pose.Basis, midpoint);
         _actors.Move(request.InitiatorSeat, first.Room, aligned);
@@ -290,6 +293,7 @@ internal sealed partial class CampusAutonomy
             request,
             encounter.Session,
             Draw);
+        RestoreNpcEncounterClothing(request);
         encounter.Ending = true;
         encounter.Style = null;
         SpeechStopped?.Invoke(request.InitiatorSeat);
@@ -389,7 +393,25 @@ internal sealed partial class CampusAutonomy
                 encounter.Session.Request,
                 encounter.Session,
                 Draw);
+            RestoreNpcEncounterClothing(encounter.Session.Request);
         }
+    }
+
+    private void PrepareNpcEncounterClothing(CampusEncounterRequest request, int room)
+    {
+        bool aroused = CampusSocialRules.AdditionalFlag("everyone_in_mood") ||
+            _social.Mood(request.InitiatorSeat) == ArousedEncounterMood && _social.Mood(request.RecipientSeat) == ArousedEncounterMood;
+        if (aroused && RoomOccupants(room) == PrivateEncounterOccupants)
+        {
+            _actors.SetClothingState(request.InitiatorSeat, ClothingPreviewState.Naked);
+            _actors.SetClothingState(request.RecipientSeat, ClothingPreviewState.Naked);
+        }
+    }
+
+    private void RestoreNpcEncounterClothing(CampusEncounterRequest request)
+    {
+        _actors.RestoreRoomClothing(request.InitiatorSeat);
+        _actors.RestoreRoomClothing(request.RecipientSeat);
     }
 
     internal void FinalizePendingEncounters()

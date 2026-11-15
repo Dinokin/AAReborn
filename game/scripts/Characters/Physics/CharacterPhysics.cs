@@ -55,6 +55,12 @@ internal partial class CharacterPhysics : Node3D
         }
     }
 
+    internal void RemoveCarrier(CharacterRig rig)
+    {
+        _carriers.RemoveAll(
+            carrier => ReferenceEquals(carrier.Rig, rig));
+    }
+
     internal void RebuildForPose(Action setPose)
     {
         // The old joints are anchored to the old pose. Recreate them with the new bodies

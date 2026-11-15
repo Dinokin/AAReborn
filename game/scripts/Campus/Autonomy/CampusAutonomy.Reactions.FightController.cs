@@ -98,6 +98,7 @@ internal sealed partial class CampusAutonomy
 
         routine.Stage = Stage.Acting;
         routine.Accepted = outcome.Conversation.Response == (int)CampusResponse.Accepted;
+        routine.RefusalGesture = outcome.Conversation.Response == (int)CampusResponse.Refused;
         global::CampusPopulation receiverActors = _actors;
         int computedSeat = routine.Seat;
         int computedRoom = actor.Room;

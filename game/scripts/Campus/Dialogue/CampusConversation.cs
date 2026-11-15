@@ -250,6 +250,10 @@ internal sealed partial class CampusConversation : Control
     {
         get; init;
     }
+    internal int? EncounterEndingResult
+    {
+        get; init;
+    }
     internal bool CompletedDate
     {
         get; private set;
@@ -409,6 +413,17 @@ internal sealed partial class CampusConversation : Control
 
             return;
         }
+        if (EncounterEndingResult is { } encounterResult)
+        {
+            var lines = _dialogue.EncounterEnding(_partner, encounterResult);
+            var partnerMember = _details.Roster[_partner];
+            var selected = RosterCard.PreviewMember(partnerMember);
+            int? clip = lines.FirstOrDefault().Clip;
+            _preview.Display(selected, conversationClip: clip);
+            BeginLines(Phase.Reply, lines);
+
+            return;
+        }
         if (FightWon is { } won)
         {
             var lines = _dialogue.FightResult(_partner, won);
@@ -433,6 +448,7 @@ internal sealed partial class CampusConversation : Control
 
             return;
         }
+        _social.RecordConversationContact(_details.PlayerSeat, _partner);
         var greeting = _dialogue.Greeting(_partner);
         global::CharacterPreview receiverPreview4 = _preview;
         var greetingMember = _details.Roster[_partner];

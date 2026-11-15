@@ -108,6 +108,7 @@ public partial class EncounterScreen : Control
             () => screen.SelectCueRequested?.Invoke(),
             screen._motion.WardrobeState);
         screen.InitializeEncounterAudio(initiator, recipient);
+        screen.InitializeEncounterFeedback(initiator, recipient);
         screen.InitializePreferenceHearts();
         screen.RotateLighting();
 
@@ -340,6 +341,8 @@ public partial class EncounterScreen : Control
         }
 
         TickEncounterAudio(delta);
+        TickEncounterEffects();
+        TickEncounterFaces(delta);
         TickPreferenceHearts(delta);
         if (_ending || _paused)
         {

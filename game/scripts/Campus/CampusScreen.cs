@@ -279,6 +279,13 @@ public partial class CampusScreen : Control
             return;
         }
 
+        if (HandleRoomSelectionInput(input))
+        {
+            GetViewport().SetInputAsHandled();
+
+            return;
+        }
+
         if (_groupSubject is null || !input.IsActionPressed("menu_back"))
         {
             return;
@@ -431,12 +438,7 @@ public partial class CampusScreen : Control
             return;
         }
 
-        int? selectedSeat = _pursuitSeat;
-        if (selectedSeat is null)
-        {
-            var position = _room.GetLocalMousePosition();
-            selectedSeat = ClassmateAt(position);
-        }
+        int? selectedSeat = SelectedRoomClassmate();
         if (selectedSeat is not { } seat ||
             !_population.TryGetLocation(seat, out var location) || location.Room != _currentRoom)
         {
@@ -538,6 +540,7 @@ public partial class CampusScreen : Control
         }
 
         _pursuitSeat = seat;
+        _selectedRoomSeat = seat;
         _pursuitRefresh = PursuitRefreshSeconds;
         ShowTarget(seat);
         if (target.Room == _currentRoom)
@@ -714,16 +717,17 @@ public partial class CampusScreen : Control
         NpcPlan? incoming = null,
         bool? fightWon = null,
         CampusSocialOutcome? initialReply = null,
-        bool publicSlap = false)
+        bool publicSlap = false,
+        int? encounterEndingResult = null)
     {
         if (!CanNavigate || !_population.TryGetLocation(seat, out var partner) ||
-            partner.Room != _currentRoom && initialReply is null)
+            partner.Room != _currentRoom && initialReply is null && encounterEndingResult is null)
         {
             return false;
         }
 
         int? interruptedPartner = null;
-        if (incoming is null && fightWon is null && initialReply is null && _autonomy?.CanStartPlayerConversation(seat) == false)
+        if (incoming is null && fightWon is null && initialReply is null && encounterEndingResult is null && _autonomy?.CanStartPlayerConversation(seat) == false)
         {
             interruptedPartner = _autonomy.InterruptiblePartner(seat, _currentRoom);
             if (interruptedPartner is null)
@@ -758,7 +762,7 @@ public partial class CampusScreen : Control
 
         GetViewport().GuiGetFocusOwner()?.ReleaseFocus();
         var social = ClassSaves.Instance.Social;
-        bool ordinaryGreeting = !publicSlap && interruptedPartner is null && incoming is null && fightWon is null;
+        bool ordinaryGreeting = !publicSlap && interruptedPartner is null && incoming is null && fightWon is null && encounterEndingResult is null;
         bool sundayMorningGreeting = ordinaryGreeting && _period == CampusPeriod.BeforeClass &&
             _details.Weekday == DayOfWeek.Sunday;
         bool promisedDate = sundayMorningGreeting && social.HasDatePromise(_details.PlayerSeat, seat);
@@ -790,6 +794,7 @@ public partial class CampusScreen : Control
             CanMeetInRoom = CanMeetInRoom,
             FightWon = fightWon,
             InitialReply = initialReply,
+            EncounterEndingResult = encounterEndingResult,
             IsPromisedDate = promisedDate,
         };
         _conversation.Configure(_details, social, seat);
@@ -902,6 +907,10 @@ public partial class CampusScreen : Control
                         break;
                 }
             }
+        }
+        else if (conversation.Outcome is { Response: (int)CampusResponse.Refused } refused && CampusMotion.HasRefusal(refused.Action))
+        {
+            StartPairedGesture(refused);
         }
 
         RefreshSimulationReservations();

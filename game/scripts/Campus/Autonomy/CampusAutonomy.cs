@@ -438,11 +438,18 @@ internal sealed partial class CampusAutonomy
         foreach (int seat in _class.Roster.Keys)
         {
             AdvancePublicContactMotion(seat);
-            if (_routines.TryGetValue(seat, out var routine) && !IsManualRoutineHeld(routine))
+            if (_routines.TryGetValue(seat, out var routine))
             {
-                global::CampusAutonomy.Routine computedRoutine = routine;
-                float computedDelta = (float)delta * MovementScaleFor(seat);
-                AdvanceMotion(computedRoutine, computedDelta);
+                if (!IsManualRoutineHeld(routine))
+                {
+                    global::CampusAutonomy.Routine computedRoutine = routine;
+                    float computedDelta = (float)delta * MovementScaleFor(seat);
+                    AdvanceMotion(computedRoutine, computedDelta);
+                }
+                else if (!_manualInteractionSeats.Contains(seat) && routine.Stage is Stage.Door or Stage.Entry or Stage.Approach or Stage.Local or Stage.Departing)
+                {
+                    SetMovementMotion(routine, false);
+                }
             }
         }
         ObservePublicReactions();
@@ -1274,21 +1281,28 @@ internal sealed partial class CampusAutonomy
             routine.Points.Enqueue(point);
         }
 
-        global::CampusPopulation receiverActors4 = _actors;
-        int computedSeat7 = routine.Seat;
-        bool computedRunning4 = routine.Running;
-        int computedAction2 = routine.MotionAction;
-        int computedPartner2 = routine.Gathering?.Partner(routine.Seat) ?? NoActivitySeat;
-        float computedAnimationRate2 = routine.AnimationRate * MovementScaleFor(routine.Seat);
-        receiverActors4.SetMotion(
-            computedSeat7,
-            true,
-            computedRunning4,
-            computedAction2,
-            computedPartner2,
-            animationRate: computedAnimationRate2);
+        SetMovementMotion(routine, true);
 
         return true;
+    }
+
+    private void SetMovementMotion(Routine routine, bool moving)
+    {
+        if (!moving && _actors.NativeGesture(routine.Seat) is not null)
+        {
+            return;
+        }
+
+        bool running = moving && routine.Running;
+        int partner = routine.Gathering?.Partner(routine.Seat) ?? NoActivitySeat;
+        float animationRate = routine.AnimationRate * MovementScaleFor(routine.Seat);
+        _actors.SetMotion(
+            routine.Seat,
+            moving,
+            running,
+            routine.MotionAction,
+            partner,
+            animationRate: animationRate);
     }
 
     private static bool IsPairedControllerRoutine(Routine routine)
@@ -1431,7 +1445,7 @@ internal sealed partial class CampusAutonomy
         // A queued approach endpoint can already be behind the other actor.
         if (routine.Stage == Stage.Approach && !routine.FollowingPlayer && !routine.ObservingFight && routine.Plan.TargetSeat is { } approached &&
             TryTargetLocation(approached, out var currentTarget) && currentTarget.Room == location.Room &&
-            location.Pose.Origin.DistanceTo(currentTarget.Pose.Origin) <= ConversationSpacing)
+            FlatDistance(location.Pose.Origin, currentTarget.Pose.Origin) <= ConversationSpacing)
         {
             routine.Points.Clear();
             if (!BeginContactOrActivity(routine))
@@ -1631,10 +1645,16 @@ internal sealed partial class CampusAutonomy
         }
         // 559330 tests live target contact inside controller advancement.
         // Stop geometry now; dialogue/effects still belong to the shuffled handler.
-        if (routine.Stage == Stage.Approach && !routine.FollowingPlayer && routine.Plan.TargetSeat is { } target &&
-            TryTargetLocation(target, out var partner) && partner.Room == location.Room &&
-            location.Pose.Origin.DistanceTo(partner.Pose.Origin) <= ConversationSpacing)
+        float contactBudget = float.PositiveInfinity;
+        if (routine.Stage == Stage.Approach && routine.Plan.TargetSeat is { } target &&
+            TryTargetLocation(target, out var partner) && partner.Room == location.Room)
         {
+            float distance = FlatDistance(location.Pose.Origin, partner.Pose.Origin);
+            contactBudget = Math.Max(0, distance - ConversationSpacing);
+        }
+        if (contactBudget <= 0)
+        {
+            SetMovementMotion(routine, false);
             routine.MotionPending = false;
             routine.MotionAdvanced = true;
 
@@ -1642,12 +1662,14 @@ internal sealed partial class CampusAutonomy
         }
         var member = _class.Roster[routine.Seat];
         float speed = CampusMotion.MovementSpeed(member, routine.Running, routine.AnimationRate);
-        float movementDistance = delta * speed;
+        float movementDistance = Math.Min(delta * speed, contactBudget);
         routine.MotionPending = Move(
             routine,
             location.Room,
             location.Pose,
             movementDistance);
+        bool moving = routine.MotionPending && movementDistance > 0;
+        SetMovementMotion(routine, moving);
         routine.MotionAdvanced = true;
     }
 
@@ -1788,7 +1810,7 @@ internal sealed partial class CampusAutonomy
                 return false;
             }
             // 559330 recomputes distance against the target's current pose before the transition.
-            if (actor.Room != partner.Room || actor.Pose.Origin.DistanceTo(partner.Pose.Origin) > ConversationSpacing + PublicReactionSpacingTolerance)
+            if (actor.Room != partner.Room || FlatDistance(actor.Pose.Origin, partner.Pose.Origin) > ConversationSpacing + PublicReactionSpacingTolerance)
             {
                 return PrepareLeg(routine);
             }
@@ -1890,9 +1912,7 @@ internal sealed partial class CampusAutonomy
             }
 
             routine.Accepted = outcome.Response == (int)CampusResponse.Accepted;
-            // The selector at 456A10 admits these ordinary actions to paired refusal clip group 12.
-            routine.RefusalGesture = outcome.Response == (int)CampusResponse.Refused &&
-                plan.Action is >= (int)CampusAction.Apologize and <= (int)CampusAction.Reprimand or >= (int)CampusAction.GetAlongWithSomeone and <= (int)CampusAction.SpreadBadRumor or >= (int)CampusAction.ChatDailyLife and <= (int)CampusAction.DoClubActivity or >= (int)CampusAction.GoToClass and <= (int)CampusAction.TakeRest;
+            routine.RefusalGesture = outcome.Response == (int)CampusResponse.Refused && CampusMotion.HasRefusal(plan.Action);
             global::CampusPopulation receiverActors6 = _actors;
             int computedSeat9 = routine.Seat;
             int computedRoom2 = actor.Room;
@@ -1977,7 +1997,8 @@ internal sealed partial class CampusAutonomy
 
     private void PlayNextLine(Routine routine)
     {
-        // 43E390 plays contiguous original variants from 00. 43EBE0 adds a second after the final line.
+        bool phaseCompleted = routine.Speech.Count == 0;
+        bool playing = false;
         while (routine.Speech.TryPeek(out var line))
         {
             var voiceLine = line;
@@ -1990,28 +2011,23 @@ internal sealed partial class CampusAutonomy
                     SpeechStarted?.Invoke(line.Seat, speaker.Room, stream);
                 }
 
-                return;
+                playing = true;
+                break;
             }
             routine.Speech.Dequeue();
             routine.VoiceVariant = 0;
+            phaseCompleted = true;
         }
-        if (routine.RefusalGesture && routine.Plan.TargetSeat is { } target)
+        if (phaseCompleted && routine.RefusalGesture)
         {
-            // 43EC40 starts the original two refusal clips after the last voice variant.
-            _actors.SetMotion(
-                routine.Seat,
-                false,
-                action: routine.Plan.Action,
-                partner: target,
-                gesture: CampusGesture.RefusalFirst);
-            _actors.SetMotion(
-                target,
-                false,
-                action: routine.Plan.Action,
-                partner: routine.Seat,
-                gesture: CampusGesture.RefusalSecond);
+            //43EBE0 advances the next voice phase before43EC40 consumes the selector.
+            routine.RefusalGesture = false;
+            BeginPublicAffectionGesture(routine, (int)CampusResponse.Refused);
         }
-        routine.Until = _clock + ConversationEndDelay;
+        if (!playing)
+        {
+            routine.Until = _clock + ConversationEndDelay;
+        }
     }
 
     private void Finish(Routine routine)

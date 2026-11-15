@@ -125,6 +125,13 @@ internal sealed partial class CampusSocialState
             period: period);
     }
 
+    internal void RecordConversationContact(int initiator, int recipient)
+    {
+        RecordPublicPairContact(initiator, recipient);
+        _actors[initiator].RefreshContactHistory(recipient);
+        _actors[recipient].RefreshContactHistory(initiator);
+    }
+
     private static bool CanApproachPlayer(int action)
     {
         return !CampusSocialRules.AdditionalFlag("disable_npc_to_pc_action") &&
@@ -239,6 +246,10 @@ internal sealed partial class CampusSocialState
         draw ??= Draw;
         var initiator = _actors[initiatorSeat];
         var recipient = _actors[recipientSeat];
+        if (!initiator.IsPlayer && !recipient.IsPlayer)
+        {
+            RecordPublicPairContact(initiatorSeat, recipientSeat);
+        }
         var towardInitiator = _relationships[(recipientSeat, initiatorSeat)];
         var towardRecipient = _relationships[(initiatorSeat, recipientSeat)];
         var subject = aboutSeat is { } subjectSeat ? _actors[subjectSeat] : null;
@@ -502,6 +513,7 @@ internal sealed partial class CampusSocialState
 
         void RecordOutcome()
         {
+            RecordPublicPairContact(initiatorSeat, recipientSeat);
             // 455760 records ordinary outcomes before 5193F0/519390 advance the action tallies.
             if (action == (int)CampusAction.Apologize)
             {
@@ -1153,6 +1165,17 @@ internal sealed partial class CampusSocialState
         private const int ActorConcernFlagCount = 6;
         private const int ActorConcernCounterOffset = 0x55;
         private const int ActorConcernInitialCounter = 2;
+        private const int ActorFamiliarTokenMinimum = 16;
+        private const int ActorUnfamiliarOpinionOffset = 0x0d;
+        private const int ActorStrongDislikeOpinionOffset = 0x0e;
+        private const int ActorModerateDislikeOpinionOffset = 0x0f;
+        private const int ActorNoNegativeFeelingsOpinionOffset = 0x10;
+        private const int ActorLoverLoveOpinionOffset = 0x14;
+        private const int ActorLoverNeutralOpinionOffset = 0x15;
+        private const int ActorLoverNegativeOpinionOffset = 0x16;
+        private const int ActorModerateLoveOpinionOffset = 0x1c;
+        private const int ActorModerateLikeOpinionOffset = 0x22;
+        private const int ActorModerateHateOpinionOffset = 0x2f;
         private readonly Dictionary<int, byte[]>? _opinions;
         private readonly byte[]? _lovers;
         private readonly Dictionary<int, byte[]> _changedOpinions = new();
@@ -1341,6 +1364,27 @@ internal sealed partial class CampusSocialState
 
         internal void RefreshRelationOpinion(int target, CampusSocialRelation relation)
         {
+            bool unfamiliar = relation.TokenCount < ActorFamiliarTokenMinimum;
+            SetOpinion(target, ActorUnfamiliarOpinionOffset, unfamiliar);
+            bool lover = HasLover(target);
+            bool strongDislike = relation.Levels[2] == 0;
+            bool moderateDislike = relation.Levels[2] == 1 && relation.Dominates(2);
+            bool noNegativeFeelings = !lover && relation.Counts[2] == 0 && relation.Counts[3] == 0;
+            bool loverLove = lover && relation.Levels[0] != 2 && relation.Dominates(0);
+            bool loverNeutral = lover && relation.Levels[0] == 2 && relation.Levels[2] == 2 && relation.Levels[3] == 2;
+            bool loverNegative = lover && (relation.Levels[2] != 2 || relation.Levels[3] != 2) && (relation.Dominates(2) || relation.Dominates(3));
+            bool moderateLove = !lover && relation.Levels[0] == 1 && relation.Dominates(0);
+            bool moderateLike = !lover && relation.Levels[1] == 1 && relation.Dominates(1);
+            bool moderateHate = relation.Levels[3] == 1 && relation.Dominates(3);
+            SetOpinion(target, ActorStrongDislikeOpinionOffset, strongDislike);
+            SetOpinion(target, ActorModerateDislikeOpinionOffset, moderateDislike);
+            SetOpinion(target, ActorNoNegativeFeelingsOpinionOffset, noNegativeFeelings);
+            SetOpinion(target, ActorLoverLoveOpinionOffset, loverLove);
+            SetOpinion(target, ActorLoverNeutralOpinionOffset, loverNeutral);
+            SetOpinion(target, ActorLoverNegativeOpinionOffset, loverNegative);
+            SetOpinion(target, ActorModerateLoveOpinionOffset, moderateLove);
+            SetOpinion(target, ActorModerateLikeOpinionOffset, moderateLike);
+            SetOpinion(target, ActorModerateHateOpinionOffset, moderateHate);
             int computedTarget = target;
             bool computedValue2 = relation.Levels[0] != 0;
             SetOpinion(computedTarget, 0x42, computedValue2);

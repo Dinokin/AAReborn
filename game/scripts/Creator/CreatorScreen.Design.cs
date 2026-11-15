@@ -4,38 +4,32 @@ public partial class CreatorScreen
 {
     private const int StageGradientDimension = 512;
     private const int ChromeLabelFontSize = 11;
-    private const int ChromeHeadingFontSize = 24;
-    private const int ChromeControlFontSize = 12;
-    private const int NavigationFontSize = 17;
-    private const int NavigationIconSeparation = 14;
-    private const int NavigationStartY = 8;
-    private const int NavigationStep = 48;
+    private const int ChromeControlFontSize = 11;
+    private const int NavigationFontSize = 12;
+    private const int NavigationStartY = 6;
+    private const int NavigationStep = 40;
     private const int NavigationButtonX = 6;
-    private const int NavigationButtonWidth = 44;
-    private const int NavigationButtonHeight = 40;
+    private const int NavigationButtonWidth = 32;
+    private const int NavigationButtonHeight = 32;
     private const int SectionTabSeparation = 6;
-    private const int SectionTabHeight = 30;
-    private const int PropertiesSeparation = 14;
-    private const int PropertiesRightMargin = 12;
+    private const int SectionTabHeight = 24;
+    private const int PropertiesSeparation = 6;
+    private const int PropertiesRightMargin = 8;
     private const int MinimumCreatorWidth = 1280;
     private const int MinimumCreatorHeight = 720;
     private const int CameraToolsInset = 14;
     private const int CameraToolsWidth = 320;
     private const int CameraToolsHeight = 30;
-    private const int IdentityPropertyTop = 58;
-    private const int OtherPropertyTop = 99;
+    private const int IdentityPropertyTop = 12;
+    private const int OtherPropertyTop = 48;
     private const int PropertyBottomMargin = 16;
-    private const int PropertyLeftMargin = 18;
-    private const int PropertyHorizontalMargins = 36;
+    private const int PropertyLeftMargin = 12;
+    private const int PropertyHorizontalMargins = 24;
     private const int HistoryButtonX = 9;
-    private const int UndoBottomOffset = 86;
-    private const int RedoBottomOffset = 44;
-    private const int HeaderToolsRightInset = 244;
+    private const int HeaderToolsRightInset = 190;
     private const int HeaderToolsTop = 9;
     private const int HeaderToolsGap = 8;
-    private const int MinimumHairScrollHeight = 214;
-    private const int HairScrollReservedHeight = 385;
-    private const int ToolbarIconSize = 18;
+    private const int ToolbarIconSize = 14;
     private const int ToolbarSeparation = 7;
     private const int NavigationHorizontalPadding = 8;
     private const int ThumbnailSelectedBorderWidth = 3;
@@ -44,50 +38,43 @@ public partial class CreatorScreen
     private const int ThemeFontWeight = 400;
     private const int SliderThemeMargin = 2;
     private const int ScrollbarThemeMargin = 3;
+    private const int FooterHorizontalPadding = 12;
+    private const int FooterControlSeparation = 8;
     private static readonly Vector2 StageGradientStart = new(.5f, .38f);
     private static readonly Vector2I CreatorRenderSize = new(880, 620);
     private static readonly Vector2I ThumbnailRenderSize = new(160, 160);
     private static readonly Vector2 CreatorRolePosition = new(18, 19);
     private static readonly Vector2 CreatorNamePosition = new(190, 16);
     private static readonly Vector2 CreatorNameSize = new(400, 24);
-    private static readonly Vector2 CreatorHeadingPosition = new(18, 12);
-    private static readonly Vector2 SectionTabsPosition = new(18, 55);
-    private static readonly Vector2 SectionTabsSize = new(308, 30);
-    private static readonly Vector2 ClothingLabelPosition = new(14, 19);
-    private static readonly Vector2 ClothingPickerPosition = new(70, 10);
-    private static readonly Vector2 ClothingPickerSize = new(180, 30);
-    private static readonly Vector2 PhysicsTogglePosition = new(266, 10);
-    private static readonly Vector2 PhysicsToggleSize = new(106, 30);
-    private static readonly Vector2 CreatorHelpPosition = new(392, 19);
-    private static readonly Vector2 CreatorStatusPosition = new(625, 19);
-    private static readonly Vector2 CreatorStatusSize = new(235, 20);
+    private static readonly Vector2 SectionTabsPosition = new(12, 12);
+    private static readonly Vector2 SectionTabsSize = new(280, 24);
+    private static readonly Vector2 ClothingPickerSize = new(130, 26);
     private static readonly Rect2 HeaderToolBounds = new(
         0,
         HeaderToolsTop,
-        34,
-        32);
+        28,
+        26);
     private static readonly Rect2 HistoryToolBounds = new(
         HistoryButtonX,
         0,
-        38,
-        32);
+        28,
+        26);
     private static readonly Rect2 BodyCameraBounds = new(
         0,
         0,
-        102,
-        28);
+        90,
+        24);
     private static readonly Rect2 FaceCameraBounds = new(
-        110,
+        98,
         0,
-        72,
-        28);
+        60,
+        24);
     private static readonly Rect2 ResetCameraBounds = new(
-        190,
+        166,
         0,
-        122,
-        28);
+        104,
+        24);
 
-    private Label _heading = null!;
     private HBoxContainer _sectionTabs = null!;
     private ScrollContainer _propertyScroll = null!;
     private MarginContainer _propertyMargin = null!;
@@ -102,7 +89,12 @@ public partial class CreatorScreen
     }
 
     private bool _previewPhysics = true;
-    private const float NavigationWidth = 56, InspectorWidth = 344, HeaderHeight = 50, FooterHeight = 50;
+    private const float InspectorWidth = 304;
+    private const float HeaderHeight = 42;
+    private const float NavigationWidth = 44;
+    private const float FooterHeight = 42;
+    private const int HistoryToolInset = 76;
+    private const int HistoryToolStep = 34;
 
     private void BuildChrome()
     {
@@ -142,6 +134,7 @@ public partial class CreatorScreen
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.Scale
         };
+        _preview.TooltipText = "Drag to rotate / Scroll to zoom";
         AddChild(_preview);
         _top = PanelAt();
         _nav = PanelAt();
@@ -215,45 +208,39 @@ public partial class CreatorScreen
             string name = category.ToString();
             global::Godot.Node computedParent = _nav;
             string computedLabel = name;
-            string computedIcon = name;
-            float computedY4 = NavigationStartY + NavigationStep * row++;
+            float computedY = NavigationStartY + NavigationStep * row++;
             global::Godot.Rect2 computedBounds = new(
                 NavigationButtonX,
-                computedY4,
+                computedY,
                 NavigationButtonWidth,
                 NavigationButtonHeight);
             var button = IconButton(
                 computedParent,
                 computedLabel,
-                computedIcon,
+                computedLabel,
                 computedBounds,
                 () => SelectCategory(category));
             button.Alignment = HorizontalAlignment.Center;
             button.AddThemeFontSizeOverride("font_size", NavigationFontSize);
-            button.AddThemeConstantOverride("h_separation", NavigationIconSeparation);
             _categories[category] = button;
         }
-        _undo = ToolbarButton(
-            _nav,
-            "",
+        _undo = IconButton(
+            _top,
+            "Undo",
             "undo",
             HistoryToolBounds,
             Undo);
-        _redo = ToolbarButton(
-            _nav,
-            "",
+        _redo = IconButton(
+            _top,
+            "Redo",
             "redo",
             HistoryToolBounds,
             Redo);
-        _undo.AccessibilityName = "Undo";
-        _redo.AccessibilityName = "Redo";
         _voicePreview = new AudioStreamPlayer
         {
             Name = "CreatorVoicePreview"
         };
         AddChild(_voicePreview);
-        _heading = Text(_right, "Identity", ChromeHeadingFontSize);
-        _heading.Position = CreatorHeadingPosition;
         _sectionTabs = new HBoxContainer
         {
             Position = SectionTabsPosition,
@@ -315,17 +302,27 @@ public partial class CreatorScreen
                 _headView = false;
                 _preview.FrameCreator();
             });
-        var previewLabel = Text(_bottom, "Clothing", ChromeLabelFontSize);
-        previewLabel.Position = ClothingLabelPosition;
+        var footer = new HBoxContainer
+        {
+            Name = "CreatorPreviewToolbar"
+        };
+        _bottom.AddChild(footer);
+        footer.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        footer.OffsetLeft = FooterHorizontalPadding;
+        footer.OffsetRight = -FooterHorizontalPadding;
+        footer.AddThemeConstantOverride("separation", FooterControlSeparation);
+        var previewLabel = Text(footer, "Clothing", ChromeLabelFontSize);
+        previewLabel.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         previewLabel.Modulate = Muted;
         _clothingStatePicker = new OptionButton
         {
-            Position = ClothingPickerPosition,
-            Size = ClothingPickerSize,
+            CustomMinimumSize = ClothingPickerSize,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
             FitToLongestItem = false,
             AccessibilityName = "Preview clothing state"
         };
-        _bottom.AddChild(_clothingStatePicker);
+        _clothingStatePicker.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
+        footer.AddChild(_clothingStatePicker);
         _clothingStatePicker.ItemSelected += index =>
         {
             int selectedIndex = (int)index;
@@ -336,129 +333,116 @@ public partial class CreatorScreen
                 RefreshClothingOptions();
             }
         };
-        var physics = new CheckButton
+        var physics = new CheckBox
         {
             Text = "Physics",
             ButtonPressed = true,
-            Position = PhysicsTogglePosition,
-            Size = PhysicsToggleSize
+            CustomMinimumSize = new(0, CreatorControlHeight),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter
         };
-        _bottom.AddChild(physics);
+        physics.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
+        footer.AddChild(physics);
         physics.Toggled += enabled =>
         {
             _previewPhysics = enabled;
             _preview.SetEditorPhysics(enabled);
         };
-        var help = Text(_bottom, "Drag to rotate   /   Scroll to zoom", ChromeLabelFontSize);
-        help.Position = CreatorHelpPosition;
-        help.Modulate = Muted;
-        _status = Text(_bottom, "", ChromeLabelFontSize);
-        _status.Position = CreatorStatusPosition;
-        _status.Size = CreatorStatusSize;
+        BuildPreviewMotionControls(footer);
+        _status = Text(footer, "", ChromeLabelFontSize);
+        _status.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _status.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        _status.HorizontalAlignment = HorizontalAlignment.Right;
         _status.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         _status.Modulate = Muted;
     }
 
     private void Layout()
     {
-        if (_top is null)
+        if (_right is null)
         {
             return;
         }
 
-        float w = Mathf.Max(MinimumCreatorWidth, Size.X);
-        float h = Mathf.Max(MinimumCreatorHeight, Size.Y);
-        float viewWidth = w - NavigationWidth - InspectorWidth;
-        var top = _top;
+        CloseCreatorPopover(false);
+        float width = Mathf.Max(MinimumCreatorWidth, Size.X);
+        float height = Mathf.Max(MinimumCreatorHeight, Size.Y);
+        float contentTop = HeaderHeight;
+        float viewWidth = width - NavigationWidth - InspectorWidth;
+        float inspectorX = width - InspectorWidth;
+        float viewHeight = height - contentTop - FooterHeight;
+        float inspectorHeight = height - contentTop;
+        float bottomY = height - FooterHeight;
         var topBounds = new Rect2(
             0,
             0,
-            w,
+            width,
             HeaderHeight);
-        Bounds(top, topBounds);
-        global::Godot.Control computedNode = _nav;
-        float computedHeight4 = h - HeaderHeight;
-        global::Godot.Rect2 computedR = new(
+        var navigationBounds = new Rect2(
             0,
             HeaderHeight,
             NavigationWidth,
-            computedHeight4);
-        Bounds(computedNode, computedR);
-        global::Godot.Control computedNode2 = _right;
-        float computedX4 = w - InspectorWidth;
-        float computedHeight5 = h - HeaderHeight;
-        global::Godot.Rect2 computedR2 = new(
-            computedX4,
-            HeaderHeight,
+            inspectorHeight);
+        var inspectorBounds = new Rect2(
+            inspectorX,
+            contentTop,
             InspectorWidth,
-            computedHeight5);
-        Bounds(computedNode2, computedR2);
-        float computedWidth = viewWidth;
-        float computedHeight = h - HeaderHeight - FooterHeight;
-        var view = new Rect2(
+            inspectorHeight);
+        var viewBounds = new Rect2(
             NavigationWidth,
-            HeaderHeight,
-            computedWidth,
-            computedHeight);
-        Bounds(_stage, view);
-        Bounds(_preview, view);
-        global::Godot.Control computedNode3 = _bottom;
-        float computedY5 = h - FooterHeight;
-        global::Godot.Rect2 computedR3 = new(
+            contentTop,
+            viewWidth,
+            viewHeight);
+        var bottomBounds = new Rect2(
             NavigationWidth,
-            computedY5,
+            bottomY,
             viewWidth,
             FooterHeight);
-        Bounds(computedNode3, computedR3);
-        var cameraTools = _cameraTools;
-        float cameraToolsX = NavigationWidth + CameraToolsInset;
-        float cameraToolsY = HeaderHeight + CameraToolsInset;
-        var cameraToolsBounds = new Rect2(
-            cameraToolsX,
-            cameraToolsY,
+        Bounds(_top, topBounds);
+        Bounds(_nav, navigationBounds);
+        Bounds(_right, inspectorBounds);
+        Bounds(_stage, viewBounds);
+        Bounds(_preview, viewBounds);
+        Bounds(_bottom, bottomBounds);
+        float cameraY = contentTop + CameraToolsInset;
+        float cameraX = NavigationWidth + CameraToolsInset;
+        var cameraBounds = new Rect2(
+            cameraX,
+            cameraY,
             CameraToolsWidth,
             CameraToolsHeight);
-        Bounds(cameraTools, cameraToolsBounds);
+        Bounds(_cameraTools, cameraBounds);
+
         float propertyTop = _category == CreatorCategory.Identity ? IdentityPropertyTop : OtherPropertyTop;
-        global::Godot.Control computedNode4 = _propertyScroll;
-        float computedY6 = propertyTop;
-        float computedHeight6 = h - HeaderHeight - propertyTop - PropertyBottomMargin;
         float propertyWidth = InspectorWidth - PropertyHorizontalMargins;
-        global::Godot.Rect2 computedR4 = new(
+        float propertyHeight = height - contentTop - propertyTop - PropertyBottomMargin;
+        var propertyBounds = new Rect2(
             PropertyLeftMargin,
-            computedY6,
+            propertyTop,
             propertyWidth,
-            computedHeight6);
-        Bounds(computedNode4, computedR4);
-        var undo = _undo;
-        float undoY = h - HeaderHeight - UndoBottomOffset;
-        undo.Position = new(HistoryButtonX, undoY);
-        var redo = _redo;
-        float redoY = h - HeaderHeight - RedoBottomOffset;
-        redo.Position = new(HistoryButtonX, redoY);
-        float x = w - HeaderToolsRightInset;
+            propertyHeight);
+        Bounds(_propertyScroll, propertyBounds);
+        float historyX = width - HeaderToolsRightInset - HistoryToolInset;
+        _undo.Position = new(historyX, HeaderToolsTop);
+        _redo.Position = new(historyX + HistoryToolStep, HeaderToolsTop);
+        float toolX = width - HeaderToolsRightInset;
         foreach (var button in _top.GetChildren().OfType<Button>())
         {
-            button.Position = new(x, HeaderToolsTop);
-            x += button.Size.X + HeaderToolsGap;
+            if (button == _undo || button == _redo)
+            {
+                continue;
+            }
+
+            button.Position = new(toolX, HeaderToolsTop);
+            toolX += button.Size.X + HeaderToolsGap;
         }
-        global::CharacterPreview receiverPreview = _preview;
-        int computedX5 = (int)view.Size.X;
-        int computedY7 = (int)view.Size.Y;
-        global::Godot.Vector2I computedLogicalSize = new(computedX5, computedY7);
-        receiverPreview.ResizeEditorViewport(computedLogicalSize);
-        if (_hairScroll is not null && IsInstanceValid(_hairScroll))
-        {
-            var hairScroll = _hairScroll;
-            float availableHeight = h - HairScrollReservedHeight;
-            float hairHeight = Mathf.Max(MinimumHairScrollHeight, availableHeight);
-            hairScroll.CustomMinimumSize = new(0, hairHeight);
-        }
+        int logicalWidth = (int)viewWidth;
+        int logicalHeight = (int)viewHeight;
+        var logicalSize = new Vector2I(logicalWidth, logicalHeight);
+        _preview.ResizeEditorViewport(logicalSize);
     }
 
     private void BuildSections()
     {
-        _heading.Text = _category.ToString();
         foreach (var child in _sectionTabs.GetChildren())
         {
             _sectionTabs.RemoveChild(child);
@@ -503,13 +487,9 @@ public partial class CreatorScreen
                 BuildProperties();
             };
         }
-        global::Godot.MarginContainer receiverPropertyMargin = _propertyMargin;
-        global::Godot.StringName computedName3 = "margin_right";
-        int computedConstant = _category == CreatorCategory.Hair && Section == CreatorSection.Style ? 0 : PropertiesRightMargin;
-        receiverPropertyMargin.AddThemeConstantOverride(computedName3, computedConstant);
+        _propertyMargin.AddThemeConstantOverride("margin_right", PropertiesRightMargin);
+        _propertyScroll.VerticalScrollMode = ScrollContainer.ScrollMode.Auto;
         Layout();
-
-        _propertyScroll.VerticalScrollMode = _category == CreatorCategory.Hair && Section == CreatorSection.Style ? ScrollContainer.ScrollMode.Disabled : ScrollContainer.ScrollMode.Auto;
     }
 
     private static Button IconButton(
@@ -526,6 +506,7 @@ public partial class CreatorScreen
             bounds,
             action);
         button.AccessibilityName = label;
+        button.TooltipText = label;
         button.IconAlignment = HorizontalAlignment.Center;
 
         return button;
@@ -651,6 +632,24 @@ public partial class CreatorScreen
             theme.SetColor("font_color", type, Ink);
             var disabledFontColor = new Color("858a96");
             theme.SetColor("font_disabled_color", type, disabledFontColor);
+        }
+        foreach (string type in new[] { "CheckBox", "CheckButton" })
+        {
+            var checkboxStyle = new StyleBoxEmpty();
+            foreach (string state in new[] { "normal", "hover", "pressed", "hover_pressed", "disabled" })
+            {
+                theme.SetStylebox(state, type, checkboxStyle);
+            }
+            var focus = Box(Colors.Transparent, Accent);
+            focus.ContentMarginLeft = 0;
+            focus.ContentMarginRight = 0;
+            focus.ContentMarginTop = 0;
+            focus.ContentMarginBottom = 0;
+            theme.SetStylebox("focus", type, focus);
+            theme.SetColor("font_color", type, Ink);
+            theme.SetColor("font_pressed_color", type, Ink);
+            theme.SetColor("font_hover_color", type, Ink);
+            theme.SetColor("font_hover_pressed_color", type, Ink);
         }
         theme.SetColor("font_color", "Label", Ink);
         foreach (string type in new[]

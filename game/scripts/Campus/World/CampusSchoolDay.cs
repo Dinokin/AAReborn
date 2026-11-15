@@ -40,6 +40,17 @@ internal sealed class CampusSchoolDay(ClassData details)
         return _students[seat].Clothing;
     }
 
+    internal void SetClothingState(int seat, ClothingPreviewState clothing)
+    {
+        _students[seat].Clothing = clothing;
+    }
+
+    internal void RestoreRoomClothing(int seat)
+    {
+        var student = _students[seat];
+        student.Clothing = RoomClothing(seat, student.Room);
+    }
+
     internal bool CarryingBag(int seat)
     {
         return _students.GetValueOrDefault(seat)?.Bag == true;

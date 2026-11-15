@@ -37,7 +37,6 @@ internal sealed partial class CreatorDocument
             CreatorAppearanceKind.SkinTable => overrides.GetSkinTable(Gender),
             CreatorAppearanceKind.BodyStyle => overrides.BodyStyle,
             CreatorAppearanceKind.Tan => overrides.CustomTan,
-            CreatorAppearanceKind.CampusSkinTable => overrides.GetCampusSkinTable(Gender),
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
     }
@@ -50,7 +49,6 @@ internal sealed partial class CreatorDocument
             CreatorAppearanceKind.SkinTable => current with { SkinTable = value },
             CreatorAppearanceKind.BodyStyle => current with { BodyStyle = value },
             CreatorAppearanceKind.Tan => current with { Tan = value },
-            CreatorAppearanceKind.CampusSkinTable => current with { CampusSkinTable = value },
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
     }
@@ -61,6 +59,30 @@ internal sealed partial class CreatorDocument
         Appearance = current with
         {
             TanColor = color
+        };
+    }
+
+    internal void CopyOutfit(WardrobeSlot source, WardrobeSlot destination)
+    {
+        int sourceOffset = (int)source * WardrobeFile.RecordSize;
+        int destinationOffset = (int)destination * WardrobeFile.RecordSize;
+        var sourceRecord = Wardrobe.AsSpan(sourceOffset, WardrobeFile.RecordSize);
+        var destinationRecord = Wardrobe.AsSpan(destinationOffset, WardrobeFile.RecordSize);
+        sourceRecord.CopyTo(destinationRecord);
+        if (Appearance?.MeshVisibility is not { } rules)
+        {
+            return;
+        }
+
+        var remaining = rules.Where(
+            rule => rule.UseCase != destination);
+        var copied = rules.Where(
+            rule => rule.UseCase == source).Select(
+            rule => rule with { UseCase = destination });
+        var visibility = remaining.Concat(copied).ToArray();
+        Appearance = Appearance with
+        {
+            MeshVisibility = visibility.Length == 0 ? null : visibility
         };
     }
 

@@ -8,10 +8,6 @@ public sealed record CharacterAppearanceSettings
     {
         get; init;
     }
-    public string? CampusSkinTable
-    {
-        get; init;
-    }
     public string? Tan
     {
         get; init;

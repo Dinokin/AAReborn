@@ -67,6 +67,8 @@ public partial class CharacterPreview : TextureRect
     };
     private Node3D? _model;
     private Action<byte[]>? _updatePalette;
+    private Action<CharacterAppearanceSettings?>? _updateAppearance;
+    private Func<int, bool>? _changeUseCase;
     private Vector3 _focus;
     private float _yaw;
     private float _pitch;
@@ -81,7 +83,24 @@ public partial class CharacterPreview : TextureRect
     private AudioStreamPlayer? _voice;
     private VoiceMouth? _voiceMouth;
     private bool _conversation;
+    private CharacterConversationAnimation? _editorAnimation;
+    private Action<bool>? _setEditorLookAtCamera;
+    private int _initialEditorClip;
+    private int? _editorPoseClip;
+    private bool _editorBreathing = true;
+    private bool _editorLookAtCamera;
+    private bool _editorAnimationPaused;
+    private bool _editorPhysics = true;
+    private Action<CharacterEditorFace>? _setEditorFace;
+    private CharacterEditorFace _editorFace = new();
+    private double _editorFaceClock;
+    private float _editorEyeOpenness = CharacterFaceAnimation.OpennessCap;
     private uint _dirtyOutfitParts;
+
+    internal IReadOnlyList<CharacterEditorPose> EditorPoses { get; private set; } = [];
+    internal int? EditorPoseClip => _editorPoseClip;
+    internal CharacterEditorFace EditorFace => _editorFace;
+    internal CharacterEditorFaceOptions EditorFaceOptions { get; private set; } = new([], [], []);
 
     private IReadOnlyList<CharacterMeshPart> _meshParts = [];
 
@@ -154,6 +173,7 @@ public partial class CharacterPreview : TextureRect
 
     internal void SetEditorPhysics(bool enabled)
     {
+        _editorPhysics = enabled;
         if (_model is null)
         {
             return;
@@ -166,6 +186,52 @@ public partial class CharacterPreview : TextureRect
                 node.ProcessMode = enabled ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
             }
         }
+    }
+
+    internal void SetEditorPose(int? clip)
+    {
+        _editorPoseClip = clip is { } selected && EditorPoses.Any(
+            pose => pose.Clip == selected) ? selected : null;
+        int target = _editorPoseClip ?? _initialEditorClip;
+        _editorAnimation?.SelectClip(target);
+        float mouth = _editorFace.MouthOpenness(_editorFaceClock);
+        _animateFace?.Invoke(_editorEyeOpenness, mouth, 0);
+    }
+
+    internal void SetEditorBreathing(bool enabled)
+    {
+        _editorBreathing = enabled;
+        _editorAnimation?.SetBreathing(enabled);
+    }
+
+    internal void SetEditorLookAtCamera(bool enabled)
+    {
+        _editorLookAtCamera = enabled;
+        _setEditorLookAtCamera?.Invoke(enabled);
+    }
+
+    internal void SetEditorAnimationPaused(bool paused)
+    {
+        _editorAnimationPaused = paused;
+        _editorAnimation?.SetPaused(paused);
+    }
+
+    internal void SetEditorFace(CharacterEditorFace selection)
+    {
+        int eyes = EditorFaceOptions.Eyes.Contains(selection.Eyes) ? selection.Eyes : 0;
+        int mouth = EditorFaceOptions.Mouth.Contains(selection.Mouth) ? selection.Mouth : 0;
+        int brow = EditorFaceOptions.Brows.Contains(selection.Brow) ? selection.Brow : 0;
+        _editorFace = new(
+            eyes,
+            mouth,
+            brow,
+            selection.Animated);
+        _editorFaceClock = 0;
+        _editorEyeOpenness = CharacterFaceAnimation.OpennessCap;
+        _setEditorFace?.Invoke(_editorFace);
+        _editorAnimation?._PhysicsProcess(0);
+        float mouthOpenness = _editorFace.MouthOpenness(_editorFaceClock);
+        _animateFace?.Invoke(_editorEyeOpenness, mouthOpenness, 0);
     }
 
     internal void FrameHead()
@@ -252,12 +318,18 @@ public partial class CharacterPreview : TextureRect
         int? conversationClip = null,
         int? thumbnailKind = null,
         CharacterModel.EncounterOutfit? previewOutfit = null,
-        bool preserveSkinLiquid = false,
-        ClothingPreviewState? campusState = null)
+        bool preserveSkinLiquid = false)
     {
         if (resetCamera)
         {
             _conversationResetCamera = null;
+            if (EditorInput)
+            {
+                _editorPoseClip = null;
+                _editorFace = new();
+                _editorFaceClock = 0;
+                _editorEyeOpenness = CharacterFaceAnimation.OpennessCap;
+            }
         }
         if (_model is not null)
         {
@@ -269,10 +341,17 @@ public partial class CharacterPreview : TextureRect
         MeshParts = [];
         _wardrobeActions = null;
         _updatePalette = null;
+        _updateAppearance = null;
+        _changeUseCase = null;
         _updateShape = null;
         _changeConversationPose = null;
         _animateFace = null;
         _setGazeTarget = null;
+        _editorAnimation = null;
+        _setEditorLookAtCamera = null;
+        _setEditorFace = null;
+        EditorPoses = [];
+        EditorFaceOptions = new([], [], []);
         _nativeBlink = new();
         SetConversationVoice(null);
         _conversation = conversationClip.HasValue;
@@ -283,18 +362,7 @@ public partial class CharacterPreview : TextureRect
         try
         {
             var lighting = PrepareLighting(resetCamera);
-            if (campusState is { } state)
-            {
-                var campus = CampusAvatar.Build(
-                    selected.Member,
-                    outdoorShoes,
-                    false,
-                    useCase,
-                    state);
-                _model = campus;
-                MeshParts = campus.MeshParts;
-            }
-            else if (thumbnailKind is { } kind)
+            if (thumbnailKind is { } kind)
             {
                 _model = CharacterModel.BuildThumbnail(selected, kind, lighting);
             }
@@ -323,13 +391,32 @@ public partial class CharacterPreview : TextureRect
                     bindPalette: computedBindPalette,
                     previewOutfit: computedPreviewOutfit,
                     bindShape: computedBindShape,
+                    bindAppearance: EditorInput ? update => _updateAppearance = update : null,
                     preserveSkinLiquid: preserveSkinLiquid);
                 _model = built.Model;
                 MeshParts = built.MeshParts;
                 _wardrobeActions = built.WardrobeActions;
                 _changeConversationPose = built.ChangeConversationPose;
+                _changeUseCase = built.ChangeUseCase;
+                _editorAnimation = built.EditorAnimation;
+                _setEditorLookAtCamera = built.SetEditorLookAtCamera;
+                _initialEditorClip = built.InitialEditorClip;
+                EditorPoses = built.EditorPoses;
+                _setEditorFace = built.SetEditorFace;
+                EditorFaceOptions = built.EditorFaceOptions;
             }
             _viewport.AddChild(_model);
+            if (EditorInput)
+            {
+                SetEditorPose(_editorPoseClip);
+                SetEditorBreathing(_editorBreathing);
+                SetEditorLookAtCamera(_editorLookAtCamera);
+                SetEditorAnimationPaused(_editorAnimationPaused);
+                SetEditorPhysics(_editorPhysics);
+                _setEditorFace?.Invoke(_editorFace);
+                float mouth = _editorFace.MouthOpenness(_editorFaceClock);
+                _animateFace?.Invoke(_editorEyeOpenness, mouth, 0);
+            }
             _blinkMeshes = _model.GetChildren()
                 .OfType<MeshInstance3D>()
                 .Where(
@@ -340,7 +427,7 @@ public partial class CharacterPreview : TextureRect
                 _blinkClock = -InitialBlinkDelay;
             }
 
-            bool computedEnable = _conversation || _blinkMeshes.Length > 0 || _wardrobeActions is not null;
+            bool computedEnable = EditorInput || _conversation || _blinkMeshes.Length > 0 || _wardrobeActions is not null;
             SetProcess(computedEnable);
             if (resetCamera)
             {
@@ -442,6 +529,46 @@ public partial class CharacterPreview : TextureRect
     internal void UpdateShape(byte[] fields)
     {
         _updateShape?.Invoke(fields);
+        RefreshEditorMeshes();
+    }
+
+    internal void UpdateAppearance(CharacterAppearanceSettings? appearance)
+    {
+        _updateAppearance?.Invoke(appearance);
+    }
+
+    internal bool TryChangeUseCase(int useCase)
+    {
+        if (_changeUseCase?.Invoke(useCase) != true)
+        {
+            return false;
+        }
+        RefreshEditorMeshes();
+
+        return true;
+    }
+
+    private void RefreshEditorMeshes()
+    {
+        if (_model is null)
+        {
+            return;
+        }
+
+        _blinkMeshes = _model.GetChildren()
+            .OfType<MeshInstance3D>()
+            .Where(
+                mesh => mesh.GetBlendShapeCount() > 0)
+            .ToArray();
+        CharacterLighting.ForModel(_model)?.Refresh();
+        foreach (var shadows in _model.GetChildren().OfType<CharacterShadows>())
+        {
+            shadows.RefreshMeshes();
+        }
+        if (EditorInput)
+        {
+            SetEditorPhysics(_editorPhysics);
+        }
     }
 
     internal void UpdatePalette(byte[] fields)
@@ -457,10 +584,7 @@ public partial class CharacterPreview : TextureRect
     internal void ChangeLegwear(bool outdoorShoes)
     {
         _wardrobeActions?.UpdateLegs(outdoorShoes);
-        if (_model is not null)
-        {
-            CharacterLighting.ForModel(_model)?.Refresh();
-        }
+        RefreshEditorMeshes();
     }
 
     internal void ChangeSkirtLength()
@@ -608,6 +732,20 @@ public partial class CharacterPreview : TextureRect
                 float eyes = _nativeBlink.Update(delta);
                 animateFace.Invoke(eyes, mouth, delta);
             }
+
+            return;
+        }
+        if (EditorInput)
+        {
+            if (_editorAnimationPaused)
+            {
+                return;
+            }
+            bool nativeBlink = _editorFace.Animated || _editorFace is { Eyes: 0, Mouth: 0, Brow: 0 };
+            _editorEyeOpenness = nativeBlink ? _nativeBlink.Update(delta) : CharacterFaceAnimation.OpennessCap;
+            _editorFaceClock += Math.Max(0, delta);
+            float mouth = _editorFace.MouthOpenness(_editorFaceClock);
+            _animateFace?.Invoke(_editorEyeOpenness, mouth, delta);
 
             return;
         }

@@ -195,6 +195,7 @@ public partial class Title
                     campus.Show();
                     campus.EncounterFinished(request);
                     campus.RefreshMusic();
+                    campus.ShowEncounterEnding(screen.Session);
                 },
                     _cancelSound,
                     revealDuration: EncounterRevealSeconds);

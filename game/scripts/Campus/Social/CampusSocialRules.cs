@@ -16,10 +16,12 @@ internal sealed partial class CampusSocialRules
     private const int DeafResponseRows = 66;
     private const int RelationshipRows = 186;
     private const int AboutRelationshipRows = 139;
+    private const int ManualPlayerAboutRelationshipOffset = 7;
     private const int RelationshipColumns = 8;
     private const int OrdinaryMoodRows = 191;
     private const int OrdinaryMoodColumns = 18;
     private const int AboutMoodRows = 134;
+    private const int ManualPlayerAboutMoodOffset = 8;
     private const int SpecialMoodRows = 27;
     private const int TrainingMoodRows = 62;
     private const int TraitRows = 40;
@@ -796,6 +798,13 @@ internal sealed partial class CampusSocialRules
             row = relation.Levels[0] == 0 ? RelationshipAboutBand(toSubject) : 76;
         }
 
+        bool manualPlayerSelfQuestion = action == (int)CampusAction.AskAboutLove && aboutIsInitiator &&
+            (initiatorOwns ? other.IsPlayer : owner.IsPlayer) && !AdditionalFlag("pc_auto_mode");
+        if (manualPlayerSelfQuestion)
+        {
+            row += ManualPlayerAboutRelationshipOffset;
+        }
+
         // 544A40 switches both the table and its directed owner by activity byte 19.
         var source = (initiatorOwns ? _aboutInitiatorRelationship : _aboutRecipientRelationship)[row];
         ApplyBlock(
@@ -853,7 +862,7 @@ internal sealed partial class CampusSocialRules
         int row;
         if (action != (int)CampusAction.AskAboutLove)
         {
-            row = (action - (int)CampusAction.SpreadGoodRumor) * 18 + (response == (int)CampusResponse.Refused ? 0 : 9) + 3 * RelationCategory(relation) + RelationCategory(toSubject);
+            row = (action - (int)CampusAction.SpreadGoodRumor) * 18 + (response == (int)CampusResponse.Refused ? 9 : 0) + 3 * RelationCategory(relation) + RelationCategory(toSubject);
         }
         else if (response == (int)CampusResponse.Refused)
         {
@@ -870,6 +879,13 @@ internal sealed partial class CampusSocialRules
         else
         {
             row = toSubject?.Levels[0] == 0 ? 73 : !IsNeutral(toSubject) ? 74 : toSubject?.Levels[3] == 2 ? 76 : 75;
+        }
+
+        bool manualPlayerSelfQuestion = action == (int)CampusAction.AskAboutLove && aboutIsInitiator &&
+            (initiatorOwns ? other.IsPlayer : owner.IsPlayer) && !AdditionalFlag("pc_auto_mode");
+        if (manualPlayerSelfQuestion)
+        {
+            row += ManualPlayerAboutMoodOffset;
         }
 
         float[][] table = _aboutRecipientMood;

@@ -72,6 +72,8 @@ public partial class CreatorScreen
     }
     private readonly List<CatalogThumbnail> _catalogThumbnails = [];
     private readonly HashSet<ScrollContainer> _catalogScrolls = [];
+    private readonly HashSet<Button> _thumbnailButtons = [];
+    private readonly HashSet<ScrollContainer> _thumbnailScrolls = [];
     private Dictionary<(string Kind, string Pack, string Member), string> _thumbnailChecksums = [];
     private sealed record PropertyScrollState(int Outer, Dictionary<string, int> Catalogs);
     private readonly Dictionary<string, PropertyScrollState> _propertyScrollStates = [];
@@ -118,17 +120,27 @@ public partial class CreatorScreen
             PatternSlot = patternSlot
         };
         _catalogThumbnails.Add(item);
-        button.TreeExiting += () => _catalogThumbnails.Remove(item);
+        if (_thumbnailButtons.Add(button))
+        {
+            button.TreeExiting += () =>
+            {
+                _thumbnailButtons.Remove(button);
+                _catalogThumbnails.RemoveAll(
+                    thumbnail => thumbnail.Button == button);
+            };
+        }
         if (_thumbnailCache.ReadMemory(item.Key, _thumbnailChecksums) is { } resident)
         {
             button.Icon = resident;
             button.Text = "";
         }
-        if (_catalogScrolls.Add(scroll))
+        _catalogScrolls.Add(scroll);
+        if (_thumbnailScrolls.Add(scroll))
         {
             scroll.GetVScrollBar().ValueChanged += _ => ScheduleCatalogThumbnails();
             scroll.TreeExiting += () =>
             {
+                _thumbnailScrolls.Remove(scroll);
                 _catalogScrolls.Remove(scroll);
                 _catalogThumbnails.RemoveAll(
                     thumbnail => ReferenceEquals(thumbnail.Scroll, scroll));
@@ -157,6 +169,10 @@ public partial class CreatorScreen
         if (!nearbyScrollBounds.Intersects(buttonBounds))
         {
             return false;
+        }
+        if (_creatorPopover is not null && _creatorPopover.IsAncestorOf(item.Button))
+        {
+            return true;
         }
 
         var propertyBounds = _propertyScroll.GetGlobalRect();
@@ -350,10 +366,4 @@ public partial class CreatorScreen
         ScheduleCatalogThumbnails();
     }
 
-    private void PreserveCatalogSelection(Action change)
-    {
-        // Selecting an item updates the existing grid. Dependent outfit controls
-        // are refreshed separately, leaving its textures, queue and scroll intact.
-        change();
-    }
 }

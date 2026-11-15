@@ -3,22 +3,15 @@ using Godot;
 public partial class CreatorScreen
 {
     private const uint DefaultCustomTanColor = 0xff8c4b2a;
-    private CheckBox _campusPreviewToggle = null!;
 
     private void BuildAppearance()
     {
-        AddCampusPreviewToggle();
         var overrides = Document.GetAppearanceOverrides();
         string skinTable = overrides.GetSkinTable(Document.Gender);
         AppearanceCatalog(
             "Skin resolution",
             CreatorAppearanceKind.SkinTable,
             skinTable);
-        string campusSkinTable = overrides.GetCampusSkinTable(Document.Gender);
-        AppearanceCatalog(
-            "Campus skin",
-            CreatorAppearanceKind.CampusSkinTable,
-            campusSkinTable);
         AppearanceCatalog(
             "Body textures",
             CreatorAppearanceKind.BodyStyle,
@@ -37,25 +30,6 @@ public partial class CreatorScreen
                 document => document.SetTanColor(value)));
     }
 
-    private void AddCampusPreviewToggle()
-    {
-        _campusPreviewToggle = new CheckBox
-        {
-            Text = "Campus preview",
-            ButtonPressed = _campusPreview
-        };
-        _properties.AddChild(_campusPreviewToggle);
-        _campusPreviewToggle.Toggled += enabled =>
-        {
-            _campusPreview = enabled;
-            QueuePreview();
-            if (_category == CreatorCategory.Clothing && Section == CreatorSection.Meshes)
-            {
-                RefreshClothingOptions();
-            }
-        };
-    }
-
     private void AppearanceCatalog(string label, CreatorAppearanceKind kind, string current)
     {
         string field = CreatorCatalog.AppearanceField(kind);
@@ -69,8 +43,6 @@ public partial class CreatorScreen
             selected,
             id =>
             {
-                _campusPreview = kind == CreatorAppearanceKind.CampusSkinTable;
-                _campusPreviewToggle.SetPressedNoSignal(_campusPreview);
                 Change(
                     document =>
                     {

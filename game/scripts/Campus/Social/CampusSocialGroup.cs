@@ -494,15 +494,21 @@ internal sealed partial class CampusSocialState
         CampusSocialRules rules,
         Func<int> draw)
     {
+        const int introductionSubjectToInitiatorRow = 3;
+        const int introductionSubjectToObserverRow = 4;
+        const int unscaledGroupRelationshipRow = 6;
         var relationshipKey = (owner.Seat, other.Seat);
         if (_relationships.TryGetValue(relationshipKey, out var relation))
         {
+            // 543880 bypasses 5465C0 for these table rows.
+            bool backlog = row is not (introductionSubjectToInitiatorRow or introductionSubjectToObserverRow or unscaledGroupRelationshipRow);
             rules.ApplyRelationshipValues(
                 _groupRelationships![row],
                 owner,
                 other,
                 relation,
                 draw,
+                backlog: backlog,
                 requireTransformedSum: false);
         }
     }

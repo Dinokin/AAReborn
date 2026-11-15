@@ -60,6 +60,8 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
     private const int NativeHeightOffset = 0x42a;
     private const int PrivateDoorRefusalRow = 0x1be;
     private const int ConditionColumnCount = 4;
+    private const int FemaleEncounterEndingRow = 449;
+    private const int MaleEncounterEndingRow = 499;
 
     private enum ConditionColumn
     {
@@ -115,6 +117,15 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
 
     internal CampusConversationLine[] Interruption(int seat, int row)
     {
+        return Read(seat, row, null);
+    }
+
+    internal CampusConversationLine[] EncounterEnding(int seat, int result)
+    {
+        // 462210 selects the partner's authored ending row from the saved encounter result.
+        int firstRow = details.Roster[seat].Gender == FemaleDialogueGender ? FemaleEncounterEndingRow : MaleEncounterEndingRow;
+        int row = firstRow + result;
+
         return Read(seat, row, null);
     }
 

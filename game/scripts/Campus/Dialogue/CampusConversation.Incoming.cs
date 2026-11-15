@@ -26,6 +26,7 @@ internal sealed partial class CampusConversation
             return false;
         }
 
+        _social.RecordConversationContact(_partner, _details.PlayerSeat);
         var question = _dialogue.Opening(
             _action,
             _partner,

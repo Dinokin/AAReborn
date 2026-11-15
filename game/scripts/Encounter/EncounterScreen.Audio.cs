@@ -35,6 +35,7 @@ public partial class EncounterScreen
         internal bool Expression;
         internal bool ExpressionReady;
         internal bool UnfinishedPreferredClimax;
+        internal VoiceMouth? Mouth;
     }
 
     private readonly List<EncounterSpeaker> _encounterSpeakers = [];
@@ -146,6 +147,7 @@ public partial class EncounterScreen
 
     private void EncounterAudioPositionChanged(EncounterStyle? previous, EncounterStyle current)
     {
+        StopEncounterLoopEffects();
         int oldContact = previous?.Category switch
         {
             (int)EncounterStyleCategory.Vaginal or (int)EncounterStyleCategory.VaginalClimax => (int)EncounterContact.Vaginal,
@@ -187,6 +189,9 @@ public partial class EncounterScreen
             return;
         }
 
+        var faceState = newContact != (int)EncounterContact.None && oldContact != newContact ? EncounterExpressionState.Insertion : EncounterExpressionState.Action;
+        RefreshEncounterFaces(faceState);
+
         if (newContact != (int)EncounterContact.None && oldContact != newContact)
         {
             foreach (var speaker in _encounterSpeakers)
@@ -198,6 +203,7 @@ public partial class EncounterScreen
 
     private void EncounterAudioMotionBoundary()
     {
+        EncounterEffectsMotionBoundary();
         if (!_motion.PrimaryActionBoundary)
         {
             return;
@@ -216,6 +222,8 @@ public partial class EncounterScreen
 
     private void EncounterAudioOutsideFinish()
     {
+        StopEncounterLoopEffects();
+        RefreshEncounterFaces(EncounterExpressionState.OutsideWait);
         foreach (var speaker in _encounterSpeakers)
         {
             speaker.UnfinishedPreferredClimax = false;
@@ -228,6 +236,15 @@ public partial class EncounterScreen
         if (_style is not { } style)
         {
             return;
+        }
+
+        if (phase == VoicePreClimaxPhase)
+        {
+            EncounterEffectsPreClimaxStarted();
+        }
+        else
+        {
+            StopEncounterLoopEffects();
         }
 
         string roles = style.Fields[VoiceRoleColumn];
@@ -267,6 +284,8 @@ public partial class EncounterScreen
                 PlayEncounterVoice(speaker, kind, force: true);
             }
         }
+        var faceState = phase >= VoiceRecoveryStartPhase ? EncounterExpressionState.Recovery : EncounterExpressionState.Action;
+        RefreshEncounterFaces(faceState, clearVoice: false);
     }
 
     private bool EncounterVoicesFinished()
@@ -282,6 +301,8 @@ public partial class EncounterScreen
             speaker.Queued.Clear();
             speaker.Player.Stop();
         }
+        foreach (var effect in _encounterEffects.Values)
+            effect.Stop();
     }
 
     private bool PlayEncounterVoice(EncounterSpeaker speaker, int kind, bool force = false)
@@ -340,6 +361,8 @@ public partial class EncounterScreen
         }
 
         speaker.Current = entry;
+        speaker.Mouth = new VoiceMouth(stream);
+        SelectEncounterVoiceFace(speaker, entry);
         speaker.Played.Add(entry.Stem);
         speaker.Player.Stream = stream;
         var player = speaker.Player;

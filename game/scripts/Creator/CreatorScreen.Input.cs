@@ -28,6 +28,13 @@ public partial class CreatorScreen
 
             return;
         }
+        if (_creatorPopover is not null && input is InputEventKey { Keycode: Key.Escape, Pressed: true })
+        {
+            CloseCreatorPopover();
+            GetViewport().SetInputAsHandled();
+
+            return;
+        }
         if (_history.Document is null || GetChildren().OfType<Window>().Any(
             w => w.Visible))
         {

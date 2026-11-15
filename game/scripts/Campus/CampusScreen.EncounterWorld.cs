@@ -2,7 +2,10 @@ using Godot;
 
 public partial class CampusScreen
 {
+    private sealed record EncounterWorldPose(Transform3D Player, int Partner, CampusActorLocation Location);
+
     private CampusEncounterRequest? _worldEncounter;
+    private EncounterWorldPose? _encounterWorldPose;
     private readonly List<(Node3D Actor, bool Visible)> _encounterBackgroundActors = [];
 
     internal bool HasActiveEncounter
@@ -69,7 +72,10 @@ public partial class CampusScreen
 
     internal void UpdateEncounterStyle(EncounterStyle style, bool initiatorIsPrimary)
     {
-        _autonomy?.UpdateEncounterStyle(style, initiatorIsPrimary);
+        if (_worldEncounter is { } request)
+        {
+            _autonomy?.UpdateEncounterStyle(request, style, initiatorIsPrimary);
+        }
     }
 
     internal void ApplyEncounterStyleCost(EncounterStyle style, CampusEncounterSession session)
@@ -116,6 +122,18 @@ public partial class CampusScreen
         _hud.SetTarget("");
         _avatar?.SetWalking(false);
         _autonomy.ReserveEncounter(request.InitiatorSeat, request.RecipientSeat);
+        int partner = request.InitiatorSeat == _details.PlayerSeat ? request.RecipientSeat : request.InitiatorSeat;
+        if (_population.TryGetLocation(partner, out var location) && location.Room == _currentRoom)
+        {
+            const float pairMidpointWeight = 0.5f;
+            _encounterWorldPose = new(_actor.Transform, partner, location);
+            var facing = request.RecipientSeat == _details.PlayerSeat ? _actor.Basis : location.Pose.Basis;
+            var midpoint = _actor.Position.Lerp(location.Pose.Origin, pairMidpointWeight);
+            var pose = new Transform3D(facing, midpoint);
+            _actor.Transform = pose;
+            _population.Move(partner, _currentRoom, pose);
+        }
+
         _autonomy.EncounterInterruptionRequested += ForwardEncounterInterruption;
         _playerActivity = true;
         StopNpcVoice();
@@ -144,7 +162,7 @@ public partial class CampusScreen
 
     private void RefreshEncounterBackground()
     {
-        if (_worldEncounter is not { } request)
+        if (_worldEncounter is null)
         {
             return;
         }
@@ -155,7 +173,7 @@ public partial class CampusScreen
             foreach (var actor in root.GetChildren().OfType<Node3D>())
             {
                 int seat = actor == _actor ? _details.PlayerSeat : actor.GetMeta("seat", -1).AsInt32();
-                if (seat == request.InitiatorSeat || seat == request.RecipientSeat || !showOthers && seat >= 0)
+                if (!showOthers && seat >= 0)
                 {
                     if (!_encounterBackgroundActors.Any(
                         entry => entry.Actor == actor))
@@ -192,6 +210,13 @@ public partial class CampusScreen
         }
 
         _encounterBackgroundActors.Clear();
+        if (_encounterWorldPose is { } original)
+        {
+            _actor.Transform = original.Player;
+            _population.Move(original.Partner, original.Location.Room, original.Location.Pose);
+            _encounterWorldPose = null;
+        }
+
         // Movement may have reparented these actors while the overlay was open.
         // Room membership, rather than their old visibility, owns the final state.
         if (_room.ActorRoot is { } actorRoot)
@@ -201,6 +226,17 @@ public partial class CampusScreen
 
         _playerActivity = false;
         RefreshHud();
+    }
+
+    internal void ShowEncounterEnding(CampusEncounterSession session)
+    {
+        var request = session.Request;
+        int partner = request.InitiatorSeat == _details.PlayerSeat ? request.RecipientSeat : request.InitiatorSeat;
+        var participant = partner == request.InitiatorSeat ? session.Initiator : session.Recipient;
+        if (participant.Result is { } result)
+        {
+            OpenConversation(partner, encounterEndingResult: result);
+        }
     }
 
     private void ForwardEncounterInterruption(CampusEncounterInterruption interruption)

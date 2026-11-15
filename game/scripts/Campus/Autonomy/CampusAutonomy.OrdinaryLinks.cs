@@ -503,6 +503,15 @@ internal sealed partial class CampusAutonomy
             actor.Room,
             actor.Pose,
             movementDistance);
+        if (!routine.MotionPending)
+        {
+            float animationRate = _actors.ControllerMotion(routine.Seat).Rate;
+            _actors.SetMotion(
+                routine.Seat,
+                false,
+                partner: target,
+                animationRate: animationRate);
+        }
         routine.MotionAdvanced = true;
 
         return true;

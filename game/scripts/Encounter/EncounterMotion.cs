@@ -65,6 +65,7 @@ internal sealed class EncounterMotion
     private const int UnderwearRecordOffset = 0x49;
     private const float DefaultMaleOpacityPercentage = 80f;
     private const float OpacityPercentageScale = 100f;
+    private const int FaceOnlyClip = -1;
 
     private const string Archive = "jg2p09_02_00";
     private const string Tables = "jg2p09_00_00";
@@ -139,6 +140,24 @@ internal sealed class EncounterMotion
         {
             return _primary.ActionBoundary;
         }
+    }
+
+    internal bool PrimarySoundBoundary => _primary.SoundBoundary;
+    internal bool PrimarySlapBoundary => _primary.SlapBoundary;
+
+    internal void AnimateFace(
+        bool initiator,
+        CharacterFaceExpression expression,
+        float eyes,
+        float mouth,
+        double delta)
+    {
+        var role = initiator ? _initiator : _recipient;
+        role.AnimateFace(
+            expression,
+            eyes,
+            mouth,
+            delta);
     }
 
     internal static EncounterMotion Build(
@@ -814,6 +833,31 @@ internal sealed class EncounterMotion
             private set;
         }
 
+        internal bool SoundBoundary
+        {
+            get;
+            private set;
+        }
+
+        internal bool SlapBoundary
+        {
+            get;
+            private set;
+        }
+
+        internal void AnimateFace(
+            CharacterFaceExpression expression,
+            float eyes,
+            float mouth,
+            double delta)
+        {
+            _visual.AnimateFace(
+                expression,
+                eyes,
+                mouth,
+                delta);
+        }
+
         internal Role(
             RosterMember member,
             int useCase,
@@ -924,6 +968,8 @@ internal sealed class EncounterMotion
             _loopAbsolute = 0;
             _loopElapsed = 0;
             ActionBoundary = false;
+            SoundBoundary = false;
+            SlapBoundary = false;
             _firstWeight = 0;
             _secondWeight = 0;
             _variationFrame = null;
@@ -955,6 +1001,8 @@ internal sealed class EncounterMotion
         private void AdvanceSequence(double elapsed)
         {
             ActionBoundary = false;
+            SoundBoundary = false;
+            SlapBoundary = false;
             if (_loopSequence is null)
             {
                 return;
@@ -971,11 +1019,21 @@ internal sealed class EncounterMotion
                 double previousCycle = Math.Ceiling(loopElapsed / main.Duration);
                 double currentCycle = Math.Ceiling(_loopElapsed / main.Duration);
                 ActionBoundary = currentCycle > previousCycle;
+                SlapBoundary = ActionBoundary;
+            }
+            if (main.Slot == _loopSequence.Initial.Slot && main.Duration > 0 && loopElapsed > 0 &&
+                (main.Cycles == 0 || loopElapsed <= main.Duration * main.Cycles))
+            {
+                double previousCycle = Math.Ceiling(loopElapsed / main.Duration);
+                double currentCycle = Math.Ceiling(_loopElapsed / main.Duration);
+                SoundBoundary = currentCycle > previousCycle;
             }
             if (main.Duration > 0 && main.Cycles > 0 && _loopElapsed > main.Duration * main.Cycles &&
                 main.NextSlot is { } next && _loopSequence.Clips.TryGetValue(next, out var following))
             {
                 ActionBoundary = main.Slot == _loopSequence.VoiceSlot || following.Main.Slot == _loopSequence.VoiceSlot;
+                SoundBoundary = following.Main.Slot == _loopSequence.Initial.Slot;
+                SlapBoundary = following.Main.Slot == _loopSequence.VoiceSlot;
                 // 6010F0 -> 600FF0 starts the configured successor at its own
                 // boundary and resets the repeat counter; elapsed overshoot is discarded.
                 global::EncounterMotion.Prepared computedPrepared2 = Prepare(following, Outfit);
@@ -1249,6 +1307,9 @@ internal sealed class EncounterMotion
 
     private sealed class Visual
     {
+        private Action<float, float, double>? _animateFace;
+        private readonly Action<int, CharacterFaceExpression?>? _changeFace;
+        private CharacterFaceExpression? _faceExpression;
         private Skeleton3D _rig = null!;
         private Node3D[] _attachments = [];
         private Transform3D[] _baseline = [];
@@ -1288,8 +1349,15 @@ internal sealed class EncounterMotion
                 editingPose: false,
                 conversationClip: null,
                 encounter,
-                lighting: lighting);
+                lighting: lighting,
+                bindFaceAnimation: BindFace);
             Model = built.Model;
+            _changeFace = built.ChangeConversationPose;
+
+            void BindFace(Action<float, float, double> animate)
+            {
+                _animateFace = animate;
+            }
 
             void BindRig(Skeleton3D rig, Node3D[] attachments, Transform3D initialNeck)
             {
@@ -1327,6 +1395,20 @@ internal sealed class EncounterMotion
         internal Node3D Model
         {
             get;
+        }
+
+        internal void AnimateFace(
+            CharacterFaceExpression expression,
+            float eyes,
+            float mouth,
+            double delta)
+        {
+            if (_faceExpression != expression)
+            {
+                _changeFace?.Invoke(FaceOnlyClip, expression);
+                _faceExpression = expression;
+            }
+            _animateFace?.Invoke(eyes, mouth, delta);
         }
         internal CharacterModel.EncounterOutfit Outfit
         {

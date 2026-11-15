@@ -51,7 +51,7 @@ internal sealed class CreatorThumbnailCache
         {
             "outfit" => "/visibility-materials-v3",
             "skirtPattern" or "underwearPattern" => $"/slot/{patternSlot}/swatch-v1",
-            "skinTable" or "bodyStyle" or "customTan" or "campusSkinTable" => "/swatch-v1",
+            "skinTable" or "bodyStyle" or "customTan" => "/swatch-v1",
             _ => ""
         };
         string computedValue = $"{Recipe}/{field}/{identity}/{gender}" + variant;

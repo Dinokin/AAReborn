@@ -560,6 +560,7 @@ public partial class EncounterScreen
         if (previousPhase == (int)EncounterEndingPhase.Climax && _elapsed >= _motion.Duration)
         {
             Session.CompleteClimax(style, _motion.InitiatorIsPrimary);
+            EncounterEffectsClimaxCompleted();
         }
 
         int index = (EncounterEndingPhase)phase switch

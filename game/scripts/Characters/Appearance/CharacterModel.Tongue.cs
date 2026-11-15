@@ -1,0 +1,136 @@
+using Godot;
+
+internal static partial class CharacterModel
+{
+    private static CharacterTongue? BuildTongue(
+        Node3D model,
+        string prefix,
+        int faceSlot,
+        Transform3D head,
+        Appearance colors,
+        CardModelOverrides? overrides,
+        CharacterFaceExpression state)
+    {
+        int variant = prefix == "S00" ? faceSlot : 0;
+        FormattableString member = $"{prefix}_11_{variant:D2}_00.xx";
+        string name = FormattableString.Invariant(member);
+        var bytes = ReadModelBytes(
+            Maker,
+            name,
+            "jg2e01_",
+            overrides);
+        if (bytes is null)
+        {
+            return null;
+        }
+
+        var source = ParseModel(name, bytes);
+        string rootName = prefix + "_N_sita";
+        var root = Attachment(source, rootName);
+        string motionName = Path.ChangeExtension(name, ".xa");
+        var motion = ReadModelBytes(
+            Maker,
+            motionName,
+            "jg2e01_",
+            overrides);
+        var animationFrames = Frames(root);
+        var animation = CharacterAppearanceMotion.ReadBoneAnimation(animationFrames, motion);
+        var tongue = new CharacterTongue
+        {
+            Name = "TongueAttachment"
+        };
+        model.AddChild(tongue);
+        var rig = new CharacterRig(tongue, "TongueRig");
+        string meshName = prefix + "_O_sita";
+        AddMeshes(
+            tongue,
+            source,
+            root,
+            head,
+            colors,
+            frame => frame == meshName,
+            skinRig: rig);
+        var locals = Frames(root).ToDictionary(
+            frame => frame.Name,
+            frame => frame.Transform,
+            StringComparer.Ordinal);
+        tongue.Configure(
+            rig.Skeleton,
+            animation,
+            locals,
+            head);
+        tongue.Select(state);
+
+        return tongue;
+    }
+}
+
+internal sealed partial class CharacterTongue : Node3D
+{
+    private const int ChannelSampleCount = 10;
+    private const int NoBone = -1;
+    private Skeleton3D _rig = null!;
+    private CharacterAppearanceMotion.BoneAnimation _animation = null!;
+    private Dictionary<string, Transform3D> _locals = null!;
+    private Transform3D _head;
+    private CharacterFaceExpression _state;
+    private float _mouth;
+    private float _width = 1;
+    private int _widthBone;
+
+    internal void Configure(
+        Skeleton3D rig,
+        CharacterAppearanceMotion.BoneAnimation animation,
+        Dictionary<string, Transform3D> locals,
+        Transform3D head)
+    {
+        _rig = rig;
+        _animation = animation;
+        _locals = locals;
+        _head = head;
+        int count = rig.GetBoneCount();
+        _widthBone = Enumerable.Range(0, count).FirstOrDefault(
+            bone => rig.GetBoneName(bone).ToString().EndsWith("_J_sita00", StringComparison.Ordinal),
+            NoBone);
+    }
+
+    internal void Select(CharacterFaceExpression state)
+    {
+        _state = state;
+        Apply(_mouth);
+    }
+
+    internal void Apply(float mouth)
+    {
+        _mouth = mouth;
+        float openness = CharacterFaceAnimation.Coordinate(mouth, _state.MouthOpenness, _state.MouthMinimum);
+        float coordinate = _state.Mouth * ChannelSampleCount + openness;
+        _animation.Sample(coordinate, _locals);
+        for (int bone = 0; bone < _rig.GetBoneCount(); bone++)
+        {
+            string name = _rig.GetBoneName(bone);
+            var local = _locals[name];
+            if (_rig.GetBoneParent(bone) < 0)
+            {
+                local = _head * local;
+            }
+            _rig.SetBonePose(bone, local);
+        }
+        SetWidth(_width);
+    }
+
+    internal void SetWidth(float width)
+    {
+        _width = width;
+        if (_widthBone < 0)
+        {
+            return;
+        }
+
+        string name = _rig.GetBoneName(_widthBone);
+        var pose = _locals[name];
+        var scale = new Vector3(width, 1, 1);
+        pose.Basis *= Basis.FromScale(scale);
+        _rig.SetBonePose(_widthBone, pose);
+    }
+}

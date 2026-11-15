@@ -31,7 +31,7 @@ internal sealed partial class CharacterDisplaySettings : Node
         var settings = GameSettings.Instance;
         bool outlines = settings.GetValue("system", "show_outlines").AsBool();
         bool bodyDetail = settings.GetValue("system", "show_body_detail").AsBool();
-        foreach (var mesh in GetParent().GetChildren().OfType<MeshInstance3D>())
+        foreach (var mesh in CharacterModel.Meshes(GetParent()))
         {
             if (mesh.GetMeta(BodyDetailMetadata, false).AsBool())
             {

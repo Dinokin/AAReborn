@@ -25,9 +25,11 @@ internal sealed partial class CampusAutonomy
 
     private bool IsManualRoutineHeld(Routine routine)
     {
+        bool doorFollower = routine.FollowingPlayer && _doorFollower == routine.Seat;
+
         return _manualInteractionSeats.Contains(routine.Seat) ||
         !IsApproachingManualIntervention(routine) && !IsOrdinaryLink(routine) &&
-        (!routine.ObservingFight && routine.Plan.TargetSeat is { } target && _manualInteractionSeats.Contains(target) ||
+        (!routine.ObservingFight && !doorFollower && routine.Plan.TargetSeat is { } target && _manualInteractionSeats.Contains(target) ||
          routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction && routine.Plan.AboutSeat is { } other && _manualInteractionSeats.Contains(other));
     }
 }

@@ -1,0 +1,85 @@
+using Godot;
+
+public partial class CampusScreen
+{
+    private int? _selectedRoomSeat;
+    private int _roomSelectionIndex = -1;
+
+    private bool HandleRoomSelectionInput(InputEvent input)
+    {
+        if (!CanNavigate || _map.Visible || InDoorway || input is not InputEventMouseButton { Pressed: true } mouse)
+        {
+            return false;
+        }
+
+        switch (mouse.ButtonIndex)
+        {
+            case MouseButton.Middle:
+                if (SelectedRoomClassmate() is { } seat)
+                {
+                    StartPursuit(seat);
+                }
+
+                return true;
+            case MouseButton.WheelUp:
+                CycleRoomClassmate(1);
+
+                return true;
+            case MouseButton.WheelDown:
+                CycleRoomClassmate(-1);
+
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private int[] RoomClassmates()
+    {
+        if (_currentRoom is >= (int)CampusRoom.Karaoke and <= LastPrivateRosterRoom)
+        {
+            return [];
+        }
+
+        // 4EB0C0 retains the saved roster vector order, including busy NPCs.
+        return _details.Roster.Keys.Where(
+            seat => seat != _details.PlayerSeat && _population.TryGetLocation(seat, out var location) && location.Room == _currentRoom && _population.IsVisibleClassmate(seat)).ToArray();
+    }
+
+    private int? SelectedRoomClassmate()
+    {
+        if (_selectedRoomSeat is { } seat && _population.TryGetLocation(seat, out var location) &&
+            location.Room is not (>= (int)CampusRoom.Karaoke and <= LastPrivateRosterRoom))
+        {
+            return seat;
+        }
+
+        int[] candidates = RoomClassmates();
+        _selectedRoomSeat = candidates.Length == 0 ? null : candidates[0];
+
+        return _selectedRoomSeat;
+    }
+
+    private void CycleRoomClassmate(int direction)
+    {
+        int[] candidates = RoomClassmates();
+        if (candidates.Length == 0)
+        {
+            return;
+        }
+
+        // 4EB220 advances its independent index from -1 and wraps either way.
+        _roomSelectionIndex += direction;
+        if (_roomSelectionIndex < 0)
+        {
+            _roomSelectionIndex = candidates.Length - 1;
+        }
+        else if (_roomSelectionIndex >= candidates.Length)
+        {
+            _roomSelectionIndex = 0;
+        }
+
+        _selectedRoomSeat = candidates[_roomSelectionIndex];
+        UpdateClassmateRing();
+    }
+}

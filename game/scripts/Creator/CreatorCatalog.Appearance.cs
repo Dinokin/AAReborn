@@ -6,15 +6,12 @@ internal enum CreatorAppearanceKind
     SkinTable = 0,
     BodyStyle = 1,
     Tan = 2,
-    CampusSkinTable = 3
 }
 
 internal static partial class CreatorCatalog
 {
     private const string SkinTableArchive = "jg2e00_00_00";
     private const string SkinTextureArchive = "jg2e03_00_00";
-    private const string CampusSkinTableArchive = "jg2p00_00_00";
-    private const string CampusSkinTextureArchive = "jg2p03_00_00";
     private const int SkinFilenameRow = 1;
     private const int SkinDimensionRow = 3;
     private const int BodyTextureColumn = 1;
@@ -28,14 +25,13 @@ internal static partial class CreatorCatalog
             CreatorAppearanceKind.SkinTable => "skinTable",
             CreatorAppearanceKind.BodyStyle => "bodyStyle",
             CreatorAppearanceKind.Tan => "customTan",
-            CreatorAppearanceKind.CampusSkinTable => "campusSkinTable",
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
     }
 
     internal static bool IsAppearanceField(string field)
     {
-        return field is "skinTable" or "bodyStyle" or "customTan" or "campusSkinTable";
+        return field is "skinTable" or "bodyStyle" or "customTan";
     }
 
     internal static List<Choice> AppearanceChoices(CreatorAppearanceKind kind, int gender, string selected)
@@ -47,10 +43,8 @@ internal static partial class CreatorCatalog
         switch (kind)
         {
             case CreatorAppearanceKind.SkinTable:
-            case CreatorAppearanceKind.CampusSkinTable:
                 AddSkinTables(
                     choices,
-                    kind,
                     gender,
                     selected);
                 break;
@@ -89,19 +83,16 @@ internal static partial class CreatorCatalog
 
     private static void AddSkinTables(
         List<Choice> choices,
-        CreatorAppearanceKind kind,
         int gender,
         string selected)
     {
-        bool campus = kind == CreatorAppearanceKind.CampusSkinTable;
-        string prefix = campus ? $"jg2pl_00_{gender:00}_00_03" : $"jg2p_00_{gender:00}_00_02";
-        string archive = campus ? CampusSkinTableArchive : SkinTableArchive;
-        string[] suffixes = campus ? ["-tan", "-untan"] : ["-1k", "-2k", "-vanilla"];
+        string prefix = $"jg2p_00_{gender:00}_00_02";
+        string[] suffixes = ["-1k", "-2k", "-vanilla"];
         var sources = new List<AssetFile>();
         foreach (string suffix in suffixes)
         {
             string member = prefix + suffix + ".lst";
-            if (Assets.Instance.ReadMember(archive, member) is { } packed)
+            if (Assets.Instance.ReadMember(SkinTableArchive, member) is { } packed)
             {
                 var source = new AssetFile(member, packed);
                 sources.Add(source);
@@ -118,7 +109,7 @@ internal static partial class CreatorCatalog
             }
 
             string relative = "list/" + file;
-            if (ReadSkinTable(relative, kind) is { } bytes)
+            if (ReadSkinTable(relative) is { } bytes)
             {
                 var source = new AssetFile(relative, bytes);
                 sources.Add(source);
@@ -146,14 +137,10 @@ internal static partial class CreatorCatalog
                 continue;
             }
 
-            int pixels = 0;
-            if (!campus)
+            string dimension = TableCell(source.Bytes, SkinDimensionRow, BodyTextureColumn);
+            if (!int.TryParse(dimension, CultureInfo.InvariantCulture, out int pixels) || pixels <= 0)
             {
-                string dimension = TableCell(source.Bytes, SkinDimensionRow, BodyTextureColumn);
-                if (!int.TryParse(dimension, CultureInfo.InvariantCulture, out pixels) || pixels <= 0)
-                {
-                    continue;
-                }
+                continue;
             }
 
             const string listPrefix = "list/";
@@ -163,11 +150,11 @@ internal static partial class CreatorCatalog
             string label = directory.Replace('_', ' ');
             if (variant.Length > 0)
             {
-                string resolution = campus ? variant : variant.ToUpperInvariant();
+                string resolution = variant.ToUpperInvariant();
                 label = label.Length == 0 ? resolution : resolution + " · " + label;
             }
 
-            string title = campus ? label : $"{label} ({pixels} px)";
+            string title = $"{label} ({pixels} px)";
             int id = choices.Count;
             var choice = new Choice(id, title)
             {
@@ -254,13 +241,11 @@ internal static partial class CreatorCatalog
         return Path.GetExtension(name).ToLowerInvariant() is ".bmp" or ".png" or ".tga" or ".dds";
     }
 
-    private static byte[]? ReadSkinTable(string name, CreatorAppearanceKind kind)
+    private static byte[]? ReadSkinTable(string name)
     {
-        string archive = kind == CreatorAppearanceKind.CampusSkinTable ? CampusSkinTableArchive : SkinTableArchive;
-
         return name.Contains('/') || name.Contains('\\')
             ? Assets.Instance.ReadDataFile("override/" + name)
-            : Assets.Instance.ReadMember(archive, name);
+            : Assets.Instance.ReadMember(SkinTableArchive, name);
     }
 
     private static string TableCell(byte[] bytes, int row, int column)
@@ -281,9 +266,7 @@ internal static partial class CreatorCatalog
         switch (field)
         {
             case "skinTable":
-                return ReadSkinSwatch(selection, CreatorAppearanceKind.SkinTable);
-            case "campusSkinTable":
-                return ReadSkinSwatch(selection, CreatorAppearanceKind.CampusSkinTable);
+                return ReadSkinSwatch(selection);
             case "bodyStyle":
                 string directory = "override/meshes/body/" + selection;
                 string? body = BodySwatchName(directory, gender);
@@ -299,17 +282,16 @@ internal static partial class CreatorCatalog
         }
     }
 
-    private static AssetFile? ReadSkinSwatch(string selection, CreatorAppearanceKind kind)
+    private static AssetFile? ReadSkinSwatch(string selection)
     {
-        if (ReadSkinTable(selection, kind) is not { } table)
+        if (ReadSkinTable(selection) is not { } table)
         {
             return null;
         }
 
         string template = TableCell(table, SkinFilenameRow, BodyTextureColumn);
         string name = template.Replace("%02d", "00", StringComparison.Ordinal);
-        string archive = kind == CreatorAppearanceKind.CampusSkinTable ? CampusSkinTextureArchive : SkinTextureArchive;
-        byte[]? bytes = Assets.Instance.ReadMember(archive, name);
+        byte[]? bytes = Assets.Instance.ReadMember(SkinTextureArchive, name);
 
         return bytes is null ? null : new AssetFile(name, bytes);
     }

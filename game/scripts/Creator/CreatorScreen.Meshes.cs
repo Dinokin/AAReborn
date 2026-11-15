@@ -3,13 +3,14 @@ using Godot;
 public partial class CreatorScreen
 {
     private string _meshModel = "";
+    private readonly Dictionary<CheckBox, CharacterMeshPart> _meshToggles = [];
 
     private void BuildClothingMeshes()
     {
-        AddCampusPreviewToggle();
-        Hint("Detailed and campus models have separate meshes. Visibility choices are saved for this use case and used in game.");
+        _meshToggles.Clear();
+        Hint("Visibility choices are saved for this use case and used in game.");
         if (!_preview.PreviewAvailable || _renderedDocument is null || _renderedUseCase != _useCase ||
-            _renderedClothingState != _clothingState || _renderedCampusPreview != _campusPreview)
+            _renderedClothingState != _clothingState)
         {
             Hint("The mesh list will appear when the preview is available.");
 
@@ -60,8 +61,26 @@ public partial class CreatorScreen
                 TooltipText = part.Path
             };
             _properties.AddChild(toggle);
+            _meshToggles.Add(toggle, part);
             toggle.Toggled += visible => Change(
                 document => document.SetMeshVisibility(part, useCase, visible));
+        }
+    }
+
+    private void RefreshMeshToggles()
+    {
+        if (_category != CreatorCategory.Clothing || Section != CreatorSection.Meshes)
+        {
+            return;
+        }
+
+        var parts = _preview.MeshParts;
+        foreach (var entry in _meshToggles)
+        {
+            var part = parts.First(
+                part => part.Model == entry.Value.Model && part.Path == entry.Value.Path);
+            bool visible = Document.GetMeshVisibility(part, (WardrobeSlot)_useCase) ?? part.Visible;
+            entry.Key.SetPressedNoSignal(visible);
         }
     }
 }

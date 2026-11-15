@@ -262,9 +262,11 @@ public partial class CampusScreen
         var initiatorMember = _details.Roster[outcome.InitiatorSeat];
         var recipientMember = _details.Roster[outcome.RecipientSeat];
         int difference = HeightCategory(initiatorMember) - HeightCategory(recipientMember);
-        var (initiator, recipient) = CampusMotion.Affection(outcome.Action, difference, recipientMember.Gender);
-        var playerGesture = playerInitiated ? initiator : recipient;
-        var partnerGesture = playerInitiated ? recipient : initiator;
+        var gestures = outcome.Response == (int)CampusResponse.Refused
+            ? new CampusAffectionGestures(CampusGesture.RefusalFirst, CampusGesture.RefusalSecond)
+            : CampusMotion.Affection(outcome.Action, difference, recipientMember.Gender);
+        var playerGesture = playerInitiated ? gestures.Initiator : gestures.Recipient;
+        var partnerGesture = playerInitiated ? gestures.Recipient : gestures.Initiator;
         double playerDuration = _avatar.GestureDuration(playerGesture);
         double partnerDuration = _population.GestureDuration(partner, partnerGesture);
         _gestureRemaining = Math.Max(playerDuration, partnerDuration);
@@ -317,7 +319,8 @@ public partial class CampusScreen
         int pairedAction = action;
         var initiatorFacing = playerInitiated ? _actor.Basis : partnerPose.Basis;
         var recipientFacing = playerInitiated ? partnerPose.Basis : _actor.Basis;
-        var facing = CampusMotion.AffectionFacing(pairedAction, initiatorFacing, recipientFacing);
+        bool refused = playerGesture is CampusGesture.RefusalFirst or CampusGesture.RefusalSecond;
+        var facing = refused ? recipientFacing : CampusMotion.AffectionFacing(pairedAction, initiatorFacing, recipientFacing);
         actor.Transform = new Transform3D(facing, origin);
         _population.Move(partner, _currentRoom, _actor.Transform);
         _avatar?.PlayGesture(playerGesture);

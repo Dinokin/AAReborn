@@ -41,6 +41,9 @@ internal sealed partial class CampusLowTalk
     private const int SameSexOrientationSecond = 4;
     private const int NormalSpeechVirtue = 2;
     private const int MaleSpeechGender = 0;
+    private const int ChestSizeCardOffset = 0x42f;
+    private const int LargeChestMinimumExclusive = 66;
+    private const int SmallChestMaximum = 33;
     private const int RepeatedSpeechRefusalThreshold = 2;
     private const int AlternateSpeechSaturdayCycleDays = 14;
     private const int FirstInterruptionRefusalAction = (int)CampusAction.ContestConversation;
@@ -237,6 +240,10 @@ internal sealed partial class CampusLowTalk
             "男" => details.Roster[speaker].Gender == MaleSpeechGender,
             "相手女" => details.Roster[listener].Gender == FemaleSpeechGender,
             "相手男" => details.Roster[listener].Gender == MaleSpeechGender,
+            // Native medium also admits large sizes; the ordered rows give the large reply priority.
+            "胸大" => ChestSize() > LargeChestMinimumExclusive,
+            "胸中" => ChestSize() > SmallChestMaximum,
+            "胸小" => ChestSize() <= SmallChestMaximum,
             "貞操高め以上" => social.Virtue(speaker) > NormalSpeechVirtue,
             "貞操低め以下" => social.Virtue(speaker) < NormalSpeechVirtue,
             "貞操普通以上" => social.Virtue(speaker) >= NormalSpeechVirtue,
@@ -254,6 +261,14 @@ internal sealed partial class CampusLowTalk
         bool SameGender()
         {
             return details.Roster[speaker].Gender == details.Roster[listener].Gender;
+        }
+
+        int ChestSize()
+        {
+            var card = details.Roster[speaker].NativeCard!;
+            int start = RosterCard.PreviewLength(card);
+
+            return card[start + ChestSizeCardOffset];
         }
 
         bool CampusTime(CampusPeriod period)

@@ -41,13 +41,8 @@ internal sealed partial class CampusAutonomy
         _observedEncounter = request;
     }
 
-    internal void UpdateEncounterStyle(EncounterStyle style, bool initiatorIsPrimary)
+    internal void UpdateEncounterStyle(CampusEncounterRequest request, EncounterStyle style, bool initiatorIsPrimary)
     {
-        if (_observedEncounter is not { } request)
-        {
-            return;
-        }
-
         string selectorField = style.Fields[EncounterStyleSelectorColumn];
         int selector = int.Parse(selectorField, System.Globalization.CultureInfo.InvariantCulture);
         SetEncounterPairMotion(request, selector, initiatorIsPrimary);

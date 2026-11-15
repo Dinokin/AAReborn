@@ -99,6 +99,13 @@ public partial class CampusPopulation : Node3D
         return picked;
     }
 
+    internal bool IsVisibleClassmate(int seat)
+    {
+        var avatar = _avatars.GetValueOrDefault(seat);
+
+        return avatar is not null && avatar.GetParent() == _visibleActors && avatar.IsVisibleInTree();
+    }
+
     internal void MarkClassmate(int? seat, CampusRing ring = CampusRing.None)
     {
         if (_markedSeat is { } previous && previous != seat)
@@ -147,6 +154,18 @@ public partial class CampusPopulation : Node3D
         RefreshAppearance(seat);
 
         return true;
+    }
+
+    internal void SetClothingState(int seat, ClothingPreviewState clothing)
+    {
+        SchoolDay.SetClothingState(seat, clothing);
+        RefreshAppearance(seat);
+    }
+
+    internal void RestoreRoomClothing(int seat)
+    {
+        SchoolDay.RestoreRoomClothing(seat);
+        RefreshAppearance(seat);
     }
 
     private void RefreshAppearance(int seat)

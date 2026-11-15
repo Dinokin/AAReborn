@@ -100,6 +100,45 @@ internal static class CharacterAppearanceMotion
     private readonly record struct MorphKey(long Offset, int Count);
     private readonly record struct BoneKey(Quaternion Rotation, Vector3 Position, Vector3 Scale);
 
+    internal sealed class BoneAnimation
+    {
+        private sealed record Track(string Name, KeyValuePair<int, BoneKey>[] Keys);
+        private readonly Track[] _tracks;
+
+        internal BoneAnimation(IEnumerable<XxFrame> frames, byte[]? motion)
+        {
+            var names = frames.Select(
+                frame => frame.Name).ToHashSet(StringComparer.Ordinal);
+            Dictionary<string, Dictionary<int, BoneKey>> tracks = motion is null ? [] : ReadKeys(motion, names);
+            _tracks = tracks.Select(
+                pair =>
+                {
+                    var keys = pair.Value.OrderBy(
+                        key => key.Key).ToArray();
+
+                    return new Track(pair.Key, keys);
+                }).ToArray();
+        }
+
+        internal void Sample(float coordinate, Dictionary<string, Transform3D> target)
+        {
+            foreach (var track in _tracks)
+            {
+                if (SampleTrack(track.Keys, coordinate) is not { } key)
+                {
+                    continue;
+                }
+                var basis = new Basis(key.Rotation) * Basis.FromScale(key.Scale);
+                target[track.Name] = new Transform3D(basis, key.Position);
+            }
+        }
+    }
+
+    internal static BoneAnimation ReadBoneAnimation(IEnumerable<XxFrame> frames, byte[]? motion)
+    {
+        return new BoneAnimation(frames, motion);
+    }
+
     private static readonly (int First, int Last, int Offset, bool Move, bool Rotate, bool Scale)[] Adjustments =
     [
         (12, 10, 0x44b, true, true, false),
@@ -643,17 +682,22 @@ internal static class CharacterAppearanceMotion
     {
         var keys = track.OrderBy(
             pair => pair.Key).ToArray();
-        result = default;
+        var sample = SampleTrack(keys, time);
+        result = sample.GetValueOrDefault();
+
+        return sample.HasValue;
+    }
+
+    private static BoneKey? SampleTrack(KeyValuePair<int, BoneKey>[] keys, float time)
+    {
         if (keys.Length == 0)
         {
-            return false;
+            return null;
         }
 
         if (time <= keys[0].Key)
         {
-            result = keys[0].Value;
-
-            return true;
+            return keys[0].Value;
         }
         for (int i = 0; i < keys.Length - 1; i++)
         {
@@ -666,13 +710,10 @@ internal static class CharacterAppearanceMotion
             var rotation = keys[i].Value.Rotation.Slerp(keys[i + 1].Value.Rotation, blend);
             var position = keys[i].Value.Position.Lerp(keys[i + 1].Value.Position, blend);
             var scale = keys[i].Value.Scale.Lerp(keys[i + 1].Value.Scale, blend);
-            result = new(rotation, position, scale);
-
-            return true;
+            return new BoneKey(rotation, position, scale);
         }
-        result = keys[^1].Value;
 
-        return true;
+        return keys[^1].Value;
     }
 
     private static Dictionary<string, Dictionary<int, BoneKey>> ReadTracks(BinaryReader reader, HashSet<string> names)

@@ -529,13 +529,6 @@ internal sealed partial class CreatorDocument
                 SkinTable = ""
             };
         }
-        if (Appearance is { } campusAppearance && !string.IsNullOrEmpty(campusAppearance.CampusSkinTable))
-        {
-            Appearance = campusAppearance with
-            {
-                CampusSkinTable = ""
-            };
-        }
         Wardrobe = defaults.Wardrobe;
         if (gender == 0)
         {

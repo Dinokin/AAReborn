@@ -7,8 +7,11 @@ internal sealed class CharacterConversationFace
 {
     private const int TearModeCount = 4;
     private const int MaximumInitialEyeOpenness = 9;
+    private const float MinimumMouthWidthOpenness = 2;
     private const int NoBone = -1;
     private const char MaximumNumberedFrame = '3';
+    private const int CameraTrackingSlot = 2;
+    private bool _gazeEnabled = true;
     private readonly Node3D _model;
     private readonly Skeleton3D _rig;
     private readonly Skeleton3D _body;
@@ -29,6 +32,10 @@ internal sealed class CharacterConversationFace
         0,
         false);
     internal Func<int, Vector3?>? OtherCharacterFrame
+    {
+        get; set;
+    }
+    internal Action<float>? ApplyTongueWidth
     {
         get; set;
     }
@@ -96,10 +103,68 @@ internal sealed class CharacterConversationFace
         }
     }
 
+    internal void SetEditorCameraTracking(bool enabled)
+    {
+        _gazeEnabled = enabled;
+        _route = default;
+        if (enabled)
+        {
+            _gaze?.SelectSlot(CameraTrackingSlot);
+        }
+        else
+        {
+            if (_gaze is not null)
+            {
+                ResetEye(_gaze.RightEyeName);
+                ResetEye(_gaze.LeftEyeName);
+            }
+        }
+
+        void ResetEye(string name)
+        {
+            int bone = _rig.FindBone(name);
+            if (bone >= 0)
+            {
+                var rest = _rig.GetBoneRest(bone);
+                _rig.SetBonePose(bone, rest);
+                CopyEyeOrientation(name, rest.Basis);
+            }
+        }
+    }
+
+    internal void ApplyEditorFace(float closure, Transform3D? closedBrow, double delta)
+    {
+        int brow = _rig.FindBone(CharacterAppearanceMotion.BrowBone);
+        if (brow >= 0 && closedBrow is { } closed)
+        {
+            var rest = _rig.GetBoneRest(brow);
+            var pose = rest.InterpolateWith(closed, closure);
+            _rig.SetBonePose(brow, pose);
+        }
+        ApplyEditorGaze(delta);
+    }
+
+    internal void ApplyEditorExpression(
+        float eyes,
+        float mouth,
+        CharacterFaceAnimation? animation,
+        double delta)
+    {
+        animation?.Apply(eyes, mouth);
+        int brow = _rig.FindBone(CharacterAppearanceMotion.BrowBone);
+        if (brow >= 0 && animation is not null)
+        {
+            var rest = _rig.GetBoneRest(brow);
+            var pose = animation.GetBrowPose(eyes, rest);
+            _rig.SetBonePose(brow, pose);
+        }
+        ApplyEditorGaze(delta);
+    }
+
     internal bool ConstrainNeck(Dictionary<string, Transform3D> locals,
         Dictionary<string, Transform3D> frames, double delta)
     {
-        if (_gaze is null || !TryTarget(out var target))
+        if (!_gazeEnabled || _gaze is null || !TryTarget(out var target))
         {
             return false;
         }
@@ -162,7 +227,52 @@ internal sealed class CharacterConversationFace
             receiverRig.SetBonePose(computedBoneIdx, computedPose);
         }
 
-        if (_gaze is not null && TryTarget(out var target))
+        ApplyEditorGaze(delta);
+
+        global::CharacterMouthVariation receiverMouth = _mouth;
+        uint mouthMilliseconds = _mouthMilliseconds.Advance(delta);
+        int computedDeltaMilliseconds = (int)Math.Min(mouthMilliseconds, int.MaxValue);
+        float sampledWidth = receiverMouth.Sample(computedDeltaMilliseconds,
+            _state.MouthWidthMaximum, _state.MouthWidthMinimum);
+        float width = mouth >= MinimumMouthWidthOpenness ? sampledWidth : 1;
+        ApplyTongueWidth?.Invoke(width);
+        float shimmer = CharacterFaceEffects.HighlightShimmer(_state.TearMode) ? _highlight.Update(delta) : 0;
+        for (int bone = 0; bone < _rig.GetBoneCount(); bone++)
+        {
+            string name = _rig.GetBoneName(bone);
+            if (name.EndsWith("_J_sita00", StringComparison.Ordinal) || name.EndsWith("_J_kuti", StringComparison.Ordinal))
+            {
+                var pose = _rig.GetBoneRest(bone);
+                var scale = new Vector3(width, 1, 1);
+                pose.Basis *= Basis.FromScale(scale);
+                _rig.SetBonePose(bone, pose);
+            }
+            else if (IsNumbered(name, "_O_meL") || IsNumbered(name, "_O_meR"))
+            {
+                var pose = _rig.GetBoneRest(bone);
+                global::Godot.Skeleton3D receiverRig2 = _rig;
+                int computedBoneIdx2 = bone;
+                global::Godot.Transform3D computedRest = pose;
+                int computedSelector = _state.NarrowEyes ? 1 : 0;
+                global::Godot.Transform3D computedPose2 = CharacterConversationGaze.EyeExpressionScale(computedRest, computedSelector);
+                receiverRig2.SetBonePose(computedBoneIdx2, computedPose2);
+            }
+            else if (IsNumbered(name, "_O_mehiL") || IsNumbered(name, "_O_mehiR"))
+            {
+                var pose = _rig.GetBoneRest(bone);
+                if (CharacterFaceEffects.HighlightShimmer(_state.TearMode))
+                {
+                    pose.Origin.X += shimmer;
+                }
+
+                _rig.SetBonePose(bone, pose);
+            }
+        }
+    }
+
+    internal void ApplyEditorGaze(double delta)
+    {
+        if (_gazeEnabled && _gaze is not null && TryTarget(out var target))
         {
             int right = _rig.FindBone(_gaze.RightEyeName), left = _rig.FindBone(_gaze.LeftEyeName);
             if (right >= 0 && left >= 0)
@@ -206,43 +316,6 @@ internal sealed class CharacterConversationFace
             }
         }
 
-        global::CharacterMouthVariation receiverMouth = _mouth;
-        uint mouthMilliseconds = _mouthMilliseconds.Advance(delta);
-        int computedDeltaMilliseconds = (int)Math.Min(mouthMilliseconds, int.MaxValue);
-        float width = receiverMouth.Sample(computedDeltaMilliseconds,
-            _state.MouthWidthMaximum, _state.MouthWidthMinimum);
-        float shimmer = CharacterFaceEffects.HighlightShimmer(_state.TearMode) ? _highlight.Update(delta) : 0;
-        for (int bone = 0; bone < _rig.GetBoneCount(); bone++)
-        {
-            string name = _rig.GetBoneName(bone);
-            if (name.EndsWith("_J_sita00", StringComparison.Ordinal) || name.EndsWith("_J_kuti", StringComparison.Ordinal))
-            {
-                var pose = _rig.GetBoneRest(bone);
-                var scale = new Vector3(width, 1, 1);
-                pose.Basis *= Basis.FromScale(scale);
-                _rig.SetBonePose(bone, pose);
-            }
-            else if (IsNumbered(name, "_O_meL") || IsNumbered(name, "_O_meR"))
-            {
-                var pose = _rig.GetBoneRest(bone);
-                global::Godot.Skeleton3D receiverRig2 = _rig;
-                int computedBoneIdx2 = bone;
-                global::Godot.Transform3D computedRest = pose;
-                int computedSelector = _state.NarrowEyes ? 1 : 0;
-                global::Godot.Transform3D computedPose2 = CharacterConversationGaze.EyeExpressionScale(computedRest, computedSelector);
-                receiverRig2.SetBonePose(computedBoneIdx2, computedPose2);
-            }
-            else if (IsNumbered(name, "_O_mehiL") || IsNumbered(name, "_O_mehiR"))
-            {
-                var pose = _rig.GetBoneRest(bone);
-                if (CharacterFaceEffects.HighlightShimmer(_state.TearMode))
-                {
-                    pose.Origin.X += shimmer;
-                }
-
-                _rig.SetBonePose(bone, pose);
-            }
-        }
     }
 
     private Transform3D Parent(int bone)

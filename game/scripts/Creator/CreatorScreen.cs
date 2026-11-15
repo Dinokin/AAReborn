@@ -46,12 +46,12 @@ public partial class CreatorScreen : Control
     private const int PreviewOutfitPartCount = 10;
     private const int PreviewSkirtPart = 4;
     private const int PreviewShirtPart = 6;
-    private const int DefaultTextFontSize = 14;
+    private const int DefaultTextFontSize = 12;
     private const int PanelCornerRadius = 3;
-    private const int PanelHorizontalMargin = 10;
-    private const int PanelVerticalMargin = 6;
+    private const int PanelHorizontalMargin = 8;
+    private const int PanelVerticalMargin = 4;
     private const int PanelBorderWidth = 1;
-    private static readonly Vector2I UnsavedDialogSize = new(400, 140);
+    private static readonly Vector2I UnsavedDialogSize = new(300, 90);
     private static readonly Vector2I CreatorErrorDialogSize = new(460, 160);
     private const double PreviewRefreshDelaySeconds = 0.08;
     private const double ThumbnailLoadDelaySeconds = 0.15;
@@ -88,15 +88,11 @@ public partial class CreatorScreen : Control
     private OptionButton _clothingStatePicker = null!;
     private int _renderedUseCase;
     private bool _renderedOutdoorShoes;
-    private bool _campusPreview;
-    private bool _renderedCampusPreview;
     private CreatorDocument? _renderedDocument;
     private RosterMember? _previewMember;
     private int _hairKind;
     private string _hairSearch = "";
     private int _thumbnailGeneration;
-    private ScrollContainer? _hairScroll;
-    private readonly List<(Button Button, CreatorCatalog.Hair Hair, int Kind)> _hairButtons = [];
     private readonly CreatorThumbnailCache _thumbnailCache = new();
     private double _thumbnailDelay = -1;
     private CreatorThumbnailWorker? _thumbnailWorker;
@@ -113,6 +109,7 @@ public partial class CreatorScreen : Control
         window.SizeChanged += Layout;
         TreeExiting += () => window.SizeChanged -= Layout;
         TreeExiting += ClearCatalogThumbnails;
+        TreeExiting += () => CloseCreatorPopover(false);
         Layout();
         try
         {
@@ -236,27 +233,25 @@ public partial class CreatorScreen : Control
         bool computedResetCamera = reset;
         bool computedOutdoorShoes = _outdoorShoes;
         global::CharacterModel.EncounterOutfit? computedPreviewOutfit = PreviewOutfit();
-        ClothingPreviewState? campusState = _campusPreview ? (ClothingPreviewState)_clothingState : null;
         receiverPreview.Display(
             computedSelected,
             computedUseCase,
             computedResetCamera,
             outdoorShoes: computedOutdoorShoes,
-            previewOutfit: computedPreviewOutfit,
-            campusState: campusState);
+            previewOutfit: computedPreviewOutfit);
         _preview.SetEditorPhysics(_previewPhysics);
+        RefreshEditorPoses();
         _renderedDocument = Document.Clone();
         _renderedUseCase = _useCase;
         _renderedOutdoorShoes = _outdoorShoes;
         _renderedClothingState = _clothingState;
-        _renderedCampusPreview = _campusPreview;
         if (_category == CreatorCategory.Clothing && Section == CreatorSection.Meshes)
         {
             int scroll = _propertyScroll.ScrollVertical;
             RefreshClothingOptions();
             _propertyScroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, scroll);
         }
-        if (_headView)
+        if (reset && _headView)
         {
             _preview.FrameHead();
         }
@@ -265,26 +260,22 @@ public partial class CreatorScreen : Control
             _preview.FrameCreator();
         }
     }
-    private static readonly string[] PaletteFields = ["skinColor", "hairColor", "glassesColor", "eyebrowColor", "leftEyeColor", "rightEyeColor", "lipColor", "lipOpacity", "pubicShape", "pubicOpacity", "pubicColor", "nippleType", "nippleColor", "nippleOpacity"];
-    private static readonly HashSet<string> ShapeFields = ["headSize", "headLength", "waist", "chestSize", "areolaSize", "chestShape", "chestRoundness", "chestDirection", "chestHeight", "chestSpacing", "chestDepth", "chestSoftness", "eyeWidth", "eyeHeight", "eyePosition", "eyeSpacing", "eyeAngle", "irisWidth", "irisHeight", "irisPosition", "eyebrowAngle", "hairAdjust0", "hairAdjust1", "hairAdjust2", "hairAdjust3"];
+    private static readonly string[] PaletteFields = ["skinColor", "hairColor", "glassesColor", "eyebrowColor", "leftEyeColor", "rightEyeColor", "lipColor", "lipOpacity", "pubicShape", "pubicOpacity", "pubicColor", "nippleType", "nippleColor", "nippleOpacity", "tanType", "tanOpacity", "mosaic"];
+    private static readonly HashSet<string> ShapeFields = ["headSize", "headLength", "waist", "chestSize", "areolaSize", "chestShape", "chestRoundness", "chestDirection", "chestHeight", "chestSpacing", "chestDepth", "chestSoftness", "eyeWidth", "eyeHeight", "eyePosition", "eyeSpacing", "eyeAngle", "irisWidth", "irisHeight", "irisPosition", "irisShape", "eyebrowAngle", "glasses", "eyelid", "upperLash", "lowerLash", "mole0", "mole1", "mole2", "mole3", "hair0", "hair1", "hair2", "hair3", "hairFlip0", "hairFlip1", "hairFlip2", "hairFlip3", "hairAdjust0", "hairAdjust1", "hairAdjust2", "hairAdjust3"];
     private static readonly HashSet<string> NonVisualFields = ["personality", "sociability", "voicePitch", "fightingStyle", "rainbowCard"];
 
     private bool TryRefreshMaterials()
     {
-        if (_campusPreview || _renderedCampusPreview != _campusPreview)
-        {
-            return false;
-        }
 
         if (_renderedDocument is not { } previous || _previewMember is null || !_preview.PreviewAvailable ||
-            previous.Gender != Document.Gender || _renderedUseCase != _useCase || _renderedClothingState != _clothingState ||
+            previous.Gender != Document.Gender || _renderedClothingState != _clothingState ||
             !ReferenceEquals(previous.ImportedCard, Document.ImportedCard))
         {
             return false;
         }
 
         if (previous.EyeTextureFile != Document.EyeTextureFile || previous.EyeHighlightFile != Document.EyeHighlightFile ||
-            previous.Appearance != Document.Appearance)
+            previous.Appearance?.SkinTable != Document.Appearance?.SkinTable || previous.Appearance?.BodyStyle != Document.Appearance?.BodyStyle)
         {
             return false;
         }
@@ -298,53 +289,66 @@ public partial class CreatorScreen : Control
             }
         }
 
-        for (int i = 0; i < Document.Wardrobe.Length; i++)
+        int offset = _useCase * WardrobeFile.RecordSize;
+        int previousOffset = _renderedUseCase * WardrobeFile.RecordSize;
+        for (int within = 0; within < WardrobeFile.RecordSize; within++)
         {
-            int within = i % WardrobeFile.RecordSize;
             if (within is >= PreviewPaletteOffset and < PreviewGarmentFlagsOffset || within is >= PreviewShadowOffset or PreviewSkirtLengthOffset or PreviewLegwearOffset or PreviewIndoorShoesOffset or PreviewOutdoorShoesOffset)
             {
                 continue;
             }
 
-            if (Document.Wardrobe[i] != previous.Wardrobe[i])
+            if (Document.Wardrobe[offset + within] != previous.Wardrobe[previousOffset + within])
             {
                 return false;
             }
         }
-        var palette = new byte[PreviewPaletteLength];
-        foreach (string key in PaletteFields)
+        bool useCaseChanged = _renderedUseCase != _useCase;
+        Document.Wardrobe.CopyTo(_previewMember.Wardrobe!, 0);
+        if (useCaseChanged && !_preview.TryChangeUseCase(_useCase))
         {
-            var field = CreatorDocument.Fields.First(
-                f => f.Key == key);
-            if (field.Width == sizeof(uint))
-            {
-                var target = palette.AsSpan(field.Offset);
-                uint value = Document.Get(key);
-                System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(target, value);
-            }
-            else
-            {
-                palette[field.Offset] = (byte)Document.Get(key);
-            }
+            return false;
         }
-        if (PaletteFields.Any(
-            key => previous.Get(key) != Document.Get(key)))
+        if (previous.Appearance != Document.Appearance)
         {
-            _preview.UpdatePalette(palette);
+            _preview.UpdateAppearance(Document.Appearance);
+            RefreshMeshToggles();
         }
-
-        if (ShapeFields.Any(
-            key => previous.Get(key) != Document.Get(key)))
+        bool paletteChanged = PaletteFields.Any(
+            key => previous.Get(key) != Document.Get(key));
+        bool shapeChanged = ShapeFields.Any(
+            key => previous.Get(key) != Document.Get(key));
+        if (paletteChanged || shapeChanged)
         {
             var native = Document.ToMember().NativeCard!;
-            global::CharacterPreview receiverPreview2 = _preview;
             int headerLength = RosterCard.PreviewLength(native);
-            byte[] computedFields = native.AsSpan(headerLength).ToArray();
-            receiverPreview2.UpdateShape(computedFields);
-            _preview.SetEditorPhysics(_previewPhysics);
+            byte[] fields = native.AsSpan(headerLength).ToArray();
+            if (paletteChanged)
+            {
+                _preview.UpdatePalette(fields);
+            }
+            if (shapeChanged)
+            {
+                _preview.UpdateShape(fields);
+                _preview.SetEditorPhysics(_previewPhysics);
+            }
         }
-        Document.Wardrobe.CopyTo(_previewMember.Wardrobe!, 0);
-        int offset = _useCase * WardrobeFile.RecordSize;
+        if (useCaseChanged)
+        {
+            if (_renderedOutdoorShoes != _outdoorShoes)
+            {
+                _preview.ChangeLegwear(_outdoorShoes);
+            }
+            _renderedUseCase = _useCase;
+            _renderedOutdoorShoes = _outdoorShoes;
+            _renderedDocument = Document.Clone();
+            if (_category == CreatorCategory.Clothing && Section == CreatorSection.Meshes)
+            {
+                RefreshClothingOptions();
+            }
+
+            return true;
+        }
         for (int part = 0; part < PreviewOutfitPartCount; part++)
         {
             byte[] previousWardrobe = previous.Wardrobe;
@@ -416,6 +420,7 @@ public partial class CreatorScreen : Control
         var dialog = new ConfirmationDialog
         {
             Title = "Unsaved character",
+            Theme = Theme,
             DialogText = "Discard your unsaved changes?",
             OkButtonText = "Discard changes",
             CancelButtonText = "Keep editing"

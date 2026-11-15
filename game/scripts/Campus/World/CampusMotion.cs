@@ -86,6 +86,12 @@ internal static class CampusMotion
     private const float BreathingSampleIntervals = 72f;
     private const float BreathingAmplitude = 0.05f;
     private const int FirstPairedEncounterSelector = 16;
+    private const int FirstNativeRefusalAction = 69;
+    private const int LastNativeRefusalAction = 74;
+    private const int NativeRefusalAction76 = 76;
+    private const int FirstLateNativeRefusalAction = 78;
+    private const int LastLateNativeRefusalAction = 80;
+    private const int NativeRefusalAction102 = 102;
     private static readonly CampusGesture[,] EncounterGestures =
     {
 
@@ -210,6 +216,15 @@ internal static class CampusMotion
     internal static string GestureName(CampusGesture gesture)
     {
         return gesture.ToString();
+    }
+
+    internal static bool HasRefusal(int action)
+    {
+        return action is >= (int)CampusAction.Apologize and <= (int)CampusAction.Reprimand or
+            >= (int)CampusAction.GetAlongWithSomeone and <= (int)CampusAction.SpreadBadRumor or
+            >= (int)CampusAction.ChatDailyLife and <= (int)CampusAction.MeetLater or
+            >= FirstNativeRefusalAction and <= LastNativeRefusalAction or NativeRefusalAction76 or
+            >= FirstLateNativeRefusalAction and <= LastLateNativeRefusalAction or NativeRefusalAction102;
     }
 
     internal static CampusAffectionGestures Affection(int action, int heightDifference,
