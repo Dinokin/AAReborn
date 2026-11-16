@@ -131,7 +131,7 @@ public partial class CampusRoomView : Control
             return new([], pose);
         }
 
-        var points = navigation.PathTo(start, pose.Origin);
+        var points = navigation.PathTo(start, pose.Origin, StatueFrame);
 
         return new(points, pose);
     }
@@ -145,7 +145,7 @@ public partial class CampusRoomView : Control
             return new([], pose);
         }
 
-        var points = navigation.PathTo(start, pose.Origin);
+        var points = navigation.PathTo(start, pose.Origin, clothes.Anchor);
 
         return new(points, pose);
     }
@@ -385,13 +385,9 @@ public partial class CampusRoomView : Control
             return [];
         }
 
-        var interior = navigation.DoorInterior(anchor);
-        global::CampusRoomNavigation receiverNavigation = navigation;
-        global::Godot.Vector3 computedStart = start;
-        global::Godot.Vector3 computedGoal = interior ?? anchor.Origin;
-        var path = receiverNavigation.PathTo(computedStart, computedGoal);
+        string anchorName = $"MP39_TO_MP{destination:00}_{variant:00}";
 
-        return path.Count > 0 && interior.HasValue ? [.. path, anchor.Origin] : path;
+        return navigation.PathTo(start, anchor.Origin, anchorName);
     }
 
     internal bool TryStationAnchor(int destination, int variant, out Transform3D anchor)
@@ -436,45 +432,28 @@ public partial class CampusRoomView : Control
         IEnumerable<Door> doors = selected is { } clicked && clicked.Destination == destination && clicked.RequiresFollower == special
             ? [clicked] : room.Doors.Where(
                 door => door.Destination == destination && door.RequiresFollower == special);
-        float distance = float.PositiveInfinity;
-        IReadOnlyList<Vector3> shortest = [];
-        foreach (string name in doors.SelectMany(
-            door => door.Anchors).Distinct(StringComparer.OrdinalIgnoreCase))
+        var names = doors.SelectMany(
+            door => door.Anchors).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        CampusSocialState.Shuffle(
+            names,
+            CampusRandom.Shared.Draw);
+        foreach (string name in names)
         {
             if (!navigation.TryAnchor(name, out var anchor) || !special && Reciprocal(origin, destination, name) is null)
             {
                 continue;
             }
 
-            var inside = navigation.DoorInterior(anchor);
-            global::CampusRoomNavigation receiverNavigation2 = navigation;
-            global::Godot.Vector3 computedStart2 = start;
-            global::Godot.Vector3 computedGoal2 = inside ?? anchor.Origin;
-            var path = receiverNavigation2.PathTo(computedStart2, computedGoal2);
+            var path = navigation.PathTo(start, anchor.Origin, name);
             if (path.Count == 0)
             {
                 continue;
             }
 
-            var previous = start;
-            float length = 0;
-            foreach (var point in path)
-            {
-                length += previous.DistanceTo(point);
-                previous = point;
-            }
-            length += previous.DistanceTo(anchor.Origin);
-            if (length >= distance)
-            {
-                continue;
-            }
-
-            distance = length;
-            exitFrame = name;
-            shortest = inside.HasValue ? [.. path, anchor.Origin] : path;
+            return new(path, name);
         }
 
-        return new(shortest, exitFrame);
+        return new([], exitFrame);
     }
 
     internal CampusDoorCrossing? Crossing(int origin, int destination, string exitFrame)
@@ -485,9 +464,8 @@ public partial class CampusRoomView : Control
         }
 
         var spawn = Upright(arrival);
-        var inward = Navigation(destination)?.DoorInterior(arrival);
 
-        return new(spawn, inward);
+        return new(spawn, null);
     }
 
     internal bool ShowRoom(int id, bool evening = false, string? crossing = null)
@@ -611,7 +589,7 @@ public partial class CampusRoomView : Control
             _room = id;
             ActorRoot = actorRoot;
             SpawnTransform = spawn;
-            ArrivalPath = arrival is { } entry && navigation?.DoorInterior(entry) is { } inward ? [inward] : [];
+            ArrivalPath = [];
 
             return true;
         }
@@ -1145,10 +1123,7 @@ public partial class CampusRoomView : Control
                 return pose;
             }
 
-            if (fallback is null && navigation.DoorInterior(pose).HasValue)
-            {
-                fallback = pose;
-            }
+            fallback ??= pose;
         }
 
         return fallback;

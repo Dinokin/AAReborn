@@ -80,6 +80,10 @@ public sealed record RosterMember(
     {
         get; init;
     }
+    internal CharacterEmbeddedAsset[] EmbeddedAssets
+    {
+        get; init;
+    } = [];
     internal CharacterAppearanceSettings? Appearance
     {
         get; init;
@@ -221,7 +225,7 @@ public partial class ClassSaves : Node
 
     public void ResumeClass(ClassSave record)
     {
-        _active = CopyClass(record.Data);
+        _active = CharacterCardAssets.InstallClass(record.Data, Assets.DataDirectory);
         Social.Load(_active);
         _phase = ClassPhase.Night;
         _savedId = record.Id;
@@ -316,7 +320,7 @@ public partial class ClassSaves : Node
             return false;
         }
 
-        _active.Roster[seat] = normalized;
+        _active.Roster[seat] = CharacterCardAssets.Install(normalized, Assets.DataDirectory);
         bool newcomers = _phase == ClassPhase.Night;
         Social.SyncRoster(_active, newcomers);
 
@@ -419,11 +423,28 @@ public partial class ClassSaves : Node
             return false;
         }
 
-        _active = normalized;
+        _active = CharacterCardAssets.InstallClass(normalized, Assets.DataDirectory);
         bool newcomers = _phase == ClassPhase.Night;
         Social.SyncRoster(_active, newcomers);
 
         return true;
+    }
+
+    public bool HasSaves()
+    {
+        if (!DirAccess.DirExistsAbsolute(Directory))
+        {
+            return GodotFile.FileExists(Directory);
+        }
+
+        using var folder = DirAccess.Open(Directory);
+        if (folder is null)
+        {
+            return true;
+        }
+
+        return folder.GetFiles().Any(
+            file => file.EndsWith(".sav", StringComparison.OrdinalIgnoreCase) && !folder.IsLink(file));
     }
 
     public ClassCatalog Catalog()
@@ -538,6 +559,7 @@ public partial class ClassSaves : Node
         ClassSave saved;
         try
         {
+            data = CharacterCardAssets.InstallClass(data, Assets.DataDirectory);
             snapshot = ClassSaveFile.Write(data, elapsed, Social);
             if (snapshot.Length > MaxSaveBytes)
             {
@@ -546,7 +568,7 @@ public partial class ClassSaves : Node
 
             saved = ClassSaveFile.Read(snapshot, id, 0);
         }
-        catch (Exception error) when (error is InvalidDataException or EncoderFallbackException)
+        catch (Exception error) when (error is InvalidDataException or EncoderFallbackException or IOException or UnauthorizedAccessException)
         {
             string computedMessage = $"Could not encode class save. {error.Message}";
             GD.PushWarning(computedMessage);

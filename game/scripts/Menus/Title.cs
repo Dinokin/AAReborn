@@ -436,6 +436,16 @@ public partial class Title : Control
 
     private void LoadBedroom(ClassSave record)
     {
+        try
+        {
+            ClassSaves.Instance.ResumeClass(record);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            ShowSaveError(error.Message);
+
+            return;
+        }
         _classScreen?.Hide();
         _classScreen?.QueueFree();
         _classScreen = null;
@@ -448,7 +458,6 @@ public partial class Title : Control
         _bedroom?.Hide();
         _bedroom?.QueueFree();
         _submenuButton = null;
-        ClassSaves.Instance.ResumeClass(record);
         OpenBedroom();
     }
 
@@ -1059,8 +1068,7 @@ public partial class Title : Control
 
     private void RefreshTitleLoad()
     {
-        var catalog = ClassSaves.Instance.Catalog();
-        GetNode<TextureButton>("Menu/LoadGame").Disabled = catalog.Records.Count == 0 && catalog.Unreadable == 0;
+        GetNode<TextureButton>("Menu/LoadGame").Disabled = !ClassSaves.Instance.HasSaves();
     }
 
     public override void _Notification(int what)

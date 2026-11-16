@@ -116,6 +116,11 @@ internal sealed partial class CardModelOverrides
 
     internal AssetFile? ReadArchive(string pack, string member)
     {
+        var edited = ReadEditedOverride(pack, member);
+        if (edited is not null)
+        {
+            return edited;
+        }
         var resolved = ResolveArchive(pack, member);
         if (SelectedTable(ArchiveName(pack), member) is { } table)
         {
@@ -231,7 +236,13 @@ internal sealed partial class CardModelOverrides
 
         string relative = "override/" + directory;
         string key = BodyTextureKey(name);
-        foreach (string candidate in Assets.Instance.DataFileNames(relative).OrderByDescending(
+        string prefix = relative + "/";
+        var embedded = _attachedAssets.Keys.Concat(_blobs.Values.Select(
+            blob => blob.Path)).Where(
+            path => path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).Select(
+            path => Path.GetFileName(path));
+        var names = Assets.Instance.DataFileNames(relative).Concat(embedded).Distinct(StringComparer.OrdinalIgnoreCase);
+        foreach (string candidate in names.OrderByDescending(
             candidate => candidate.Contains("-2K", StringComparison.OrdinalIgnoreCase)))
         {
             if (!BodyTextureKey(candidate).Equals(key, StringComparison.OrdinalIgnoreCase))

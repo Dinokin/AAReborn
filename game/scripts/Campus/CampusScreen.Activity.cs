@@ -63,7 +63,6 @@ public partial class CampusScreen
     private double _effortElapsed;
     private Action<int>? _applyEffort;
     private (int Partner, Transform3D PlayerPose, Transform3D PartnerPose)? _gesturePose;
-    private double _gestureRemaining;
     private CampusSocialOutcome? _fight;
     private CampusSocialOutcome? _fightResult;
     private ColorRect? _fightFade;
@@ -252,6 +251,14 @@ public partial class CampusScreen
 
     private void StartPairedGesture(CampusSocialOutcome outcome)
     {
+        bool affection = outcome.Response == (int)CampusResponse.Accepted &&
+            outcome.Action is >= (int)CampusAction.Caress and <= (int)CampusAction.Touch or (int)CampusAction.RequestKiss or (int)CampusAction.RequestHug;
+        bool refusal = outcome.Response == (int)CampusResponse.Refused && CampusMotion.HasRefusal(outcome.Action);
+        if (!affection && !refusal)
+        {
+            return;
+        }
+
         bool playerInitiated = outcome.InitiatorSeat == _details.PlayerSeat;
         int partner = playerInitiated ? outcome.RecipientSeat : outcome.InitiatorSeat;
         if (_avatar is null || !_population.TryGetLocation(partner, out var location) || location.Room != _currentRoom)
@@ -267,14 +274,6 @@ public partial class CampusScreen
             : CampusMotion.Affection(outcome.Action, difference, recipientMember.Gender);
         var playerGesture = playerInitiated ? gestures.Initiator : gestures.Recipient;
         var partnerGesture = playerInitiated ? gestures.Recipient : gestures.Initiator;
-        double playerDuration = _avatar.GestureDuration(playerGesture);
-        double partnerDuration = _population.GestureDuration(partner, partnerGesture);
-        _gestureRemaining = Math.Max(playerDuration, partnerDuration);
-        if (_gestureRemaining <= 0)
-        {
-            return;
-        }
-
         AlignPairedGesture(
             outcome.Action,
             partner,
@@ -282,25 +281,15 @@ public partial class CampusScreen
             partnerGesture,
             location.Pose,
             playerInitiated);
-        _playerActivity = true;
     }
 
-    private bool ProcessPairedGesture(double delta)
+    private void StopPairedGesture()
     {
-        if (_gesturePose is not { } pose)
-        {
-            return false;
-        }
-
-        _gestureRemaining -= delta;
-        if (_gestureRemaining <= 0)
+        // The high quality conversation owns ordinary reply motion, including skipped replies.
+        if (_gesturePose is { } pose)
         {
             RestorePairedGesture(pose);
-            _playerActivity = false;
-            RefreshHud();
         }
-
-        return true;
     }
 
     private void AlignPairedGesture(

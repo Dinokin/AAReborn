@@ -239,7 +239,6 @@ public partial class CreatorScreen : Control
             computedResetCamera,
             outdoorShoes: computedOutdoorShoes,
             previewOutfit: computedPreviewOutfit);
-        _preview.SetEditorPhysics(_previewPhysics);
         RefreshEditorPoses();
         _renderedDocument = Document.Clone();
         _renderedUseCase = _useCase;
@@ -275,7 +274,8 @@ public partial class CreatorScreen : Control
         }
 
         if (previous.EyeTextureFile != Document.EyeTextureFile || previous.EyeHighlightFile != Document.EyeHighlightFile ||
-            previous.Appearance?.SkinTable != Document.Appearance?.SkinTable || previous.Appearance?.BodyStyle != Document.Appearance?.BodyStyle)
+            previous.Appearance?.SkinTable != Document.Appearance?.SkinTable || previous.Appearance?.BodyStyle != Document.Appearance?.BodyStyle ||
+            !ReferenceEquals(previous.Appearance?.FileOverrides, Document.Appearance?.FileOverrides))
         {
             return false;
         }
@@ -330,7 +330,6 @@ public partial class CreatorScreen : Control
             if (shapeChanged)
             {
                 _preview.UpdateShape(fields);
-                _preview.SetEditorPhysics(_previewPhysics);
             }
         }
         if (useCaseChanged)

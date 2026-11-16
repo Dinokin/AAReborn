@@ -80,6 +80,7 @@ public partial class CampusScreen
         }
 
         _selectedRoomSeat = candidates[_roomSelectionIndex];
+        ShowTarget(_selectedRoomSeat.Value);
         UpdateClassmateRing();
     }
 }

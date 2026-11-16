@@ -244,7 +244,7 @@ public partial class CreatorScreen
         _properties.AddChild(description);
         description.TextChanged += () => Change(
             d => d.Description = description.Text.Length <= CreatorDescriptionMaximumCharacters ? description.Text : description.Text[..CreatorDescriptionMaximumCharacters]);
-        Hint("Save writes an AAReborn card. Imported original cards are kept unchanged.");
+        BuildAssetOverrides();
     }
 
     private void EditText(string label, string value, Action<CreatorDocument, string> changed)

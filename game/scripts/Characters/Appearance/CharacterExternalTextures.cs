@@ -23,12 +23,14 @@ internal sealed record CharacterExternalTextures(AssetFile? LeftEye, AssetFile? 
             card,
             EyeEnabledOffset,
             EyeNameOffset,
-            "eye");
+            "eye",
+            overrides);
         var highlight = ReadNative(
             card,
             HighlightEnabledOffset,
             HighlightNameOffset,
-            "hilight");
+            "hilight",
+            overrides);
         var left = overrides?.FindEyeTexture(ExternalTextureKind.LeftEye) ?? eye;
         var right = overrides?.FindEyeTexture(ExternalTextureKind.RightEye) ?? eye;
         highlight = overrides?.FindEyeTexture(ExternalTextureKind.Highlight) ?? highlight;
@@ -37,6 +39,58 @@ internal sealed record CharacterExternalTextures(AssetFile? LeftEye, AssetFile? 
     }
 
     private static AssetFile? ReadNative(
+        ReadOnlySpan<byte> card,
+        int enabledOffset,
+        int nameOffset,
+        string folder,
+        CardModelOverrides? overrides)
+    {
+        string? path = NativePath(
+            card,
+            enabledOffset,
+            nameOffset,
+            folder);
+        if (path is null)
+        {
+            return null;
+        }
+        string name = Path.GetFileName(path);
+        var edited = overrides?.FindTexture(name);
+        if (edited is not null)
+        {
+            return edited;
+        }
+        byte[]? bytes = overrides?.ReadLooseAsset(path) ?? Assets.Instance.ReadDataFile(path);
+
+        return bytes is null ? null : new AssetFile(name, bytes);
+    }
+
+    internal static IReadOnlyList<string> ReferencedPaths(ReadOnlySpan<byte> card)
+    {
+        var paths = new List<string>();
+        string? eye = NativePath(
+            card,
+            EyeEnabledOffset,
+            EyeNameOffset,
+            "eye");
+        string? highlight = NativePath(
+            card,
+            HighlightEnabledOffset,
+            HighlightNameOffset,
+            "hilight");
+        if (eye is not null)
+        {
+            paths.Add(eye);
+        }
+        if (highlight is not null)
+        {
+            paths.Add(highlight);
+        }
+
+        return paths;
+    }
+
+    private static string? NativePath(
         ReadOnlySpan<byte> card,
         int enabledOffset,
         int nameOffset,
@@ -55,8 +109,6 @@ internal sealed record CharacterExternalTextures(AssetFile? LeftEye, AssetFile? 
         int terminator = field.AsSpan().IndexOf((byte)0);
         string name = ShiftJis.GetString(terminator < 0 ? field : field.AsSpan(0, terminator));
         string relative = $"texture/{folder}/{name}";
-        byte[]? bytes = Assets.Instance.ReadDataFile(relative);
-
-        return bytes is null ? null : new AssetFile(name, bytes);
+        return relative;
     }
 }

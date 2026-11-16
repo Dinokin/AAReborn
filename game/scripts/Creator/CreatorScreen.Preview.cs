@@ -6,8 +6,6 @@ public partial class CreatorScreen
     private const int DefaultEditorPoseId = CharacterPose.ClipCount;
     private const int PosePickerWidth = 150;
     private OptionButton _posePicker = null!;
-    private Button _facePreviewButton = null!;
-    private static readonly Vector2 FacePreviewPopoverSize = new(260, 180);
 
     private void BuildPreviewMotionControls(HBoxContainer footer)
     {
@@ -40,92 +38,7 @@ public partial class CreatorScreen
             "Look at camera",
             false,
             _preview.SetEditorLookAtCamera);
-        AddPreviewToggle(
-            footer,
-            "Pause",
-            false,
-            _preview.SetEditorAnimationPaused);
-        _facePreviewButton = new Button
-        {
-            Text = "Face",
-            ToggleMode = true,
-            CustomMinimumSize = new(0, CreatorControlHeight),
-            SizeFlagsVertical = SizeFlags.ShrinkCenter,
-            AccessibilityName = "Test facial animations"
-        };
-        _facePreviewButton.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
-        footer.AddChild(_facePreviewButton);
-        _facePreviewButton.Pressed += OpenFacePreview;
         RefreshEditorPoses();
-    }
-
-    private void OpenFacePreview()
-    {
-        var content = OpenCreatorPopover(_facePreviewButton, FacePreviewPopoverSize);
-        var options = _preview.EditorFaceOptions;
-        var state = _preview.EditorFace;
-        var parent = _properties;
-        try
-        {
-            _properties = content;
-            var eyes = options.Eyes.Select(
-                id => new CreatorCatalog.Choice(id, id.ToString())).ToList();
-            Choice(
-                "Eyes",
-                eyes,
-                state.Eyes,
-                id => _preview.SetEditorFace(_preview.EditorFace with { Eyes = id }));
-            var mouths = options.Mouth.Select(
-                id => new CreatorCatalog.Choice(id, id.ToString())).ToList();
-            Choice(
-                "Mouth",
-                mouths,
-                state.Mouth,
-                id => _preview.SetEditorFace(_preview.EditorFace with { Mouth = id }));
-            var brows = options.Brows.Select(
-                id => new CreatorCatalog.Choice(id, id.ToString())).ToList();
-            Choice(
-                "Brows",
-                brows,
-                state.Brow,
-                id => _preview.SetEditorFace(_preview.EditorFace with { Brow = id }));
-        }
-        finally
-        {
-            _properties = parent;
-        }
-        var play = new CheckBox
-        {
-            Text = "Play",
-            ButtonPressed = state.Animated,
-            AccessibilityName = "Play facial animation",
-            CustomMinimumSize = new(0, CreatorControlHeight)
-        };
-        content.AddChild(play);
-        play.Toggled += enabled => _preview.SetEditorFace(_preview.EditorFace with { Animated = enabled });
-        var selectors = content.GetChildren().OfType<HBoxContainer>().SelectMany(
-            row => row.GetChildren().OfType<OptionButton>()).ToArray();
-        var eyePicker = selectors.Single(
-            picker => picker.AccessibilityName == "Eyes");
-        var mouthPicker = selectors.Single(
-            picker => picker.AccessibilityName == "Mouth");
-        var browPicker = selectors.Single(
-            picker => picker.AccessibilityName == "Brows");
-        var reset = new Button
-        {
-            Text = "Reset",
-            CustomMinimumSize = new(0, CreatorControlHeight)
-        };
-        content.AddChild(reset);
-        reset.Pressed += () =>
-        {
-            var defaults = new CharacterEditorFace();
-            _preview.SetEditorFace(defaults);
-            eyePicker.Select(eyePicker.GetItemIndex(defaults.Eyes));
-            mouthPicker.Select(mouthPicker.GetItemIndex(defaults.Mouth));
-            browPicker.Select(browPicker.GetItemIndex(defaults.Brow));
-            play.SetPressedNoSignal(defaults.Animated);
-        };
     }
 
     private static void AddPreviewToggle(
@@ -140,7 +53,7 @@ public partial class CreatorScreen
             ButtonPressed = enabled,
             CustomMinimumSize = new(0, CreatorControlHeight),
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
-            AccessibilityName = label == "Pause" ? "Pause animation" : label
+            AccessibilityName = label
         };
         toggle.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
         footer.AddChild(toggle);
@@ -168,9 +81,7 @@ public partial class CreatorScreen
         int selectedId = _preview.EditorPoseClip ?? DefaultEditorPoseId;
         int selected = _posePicker.GetItemIndex(selectedId);
         _posePicker.Select(Math.Max(0, selected));
-        var faceOptions = _preview.EditorFaceOptions;
-        _facePreviewButton.Disabled = faceOptions.Eyes.Count == 0 && faceOptions.Mouth.Count == 0 && faceOptions.Brows.Count == 0;
-        _facePreviewButton.TooltipText = _facePreviewButton.Disabled ? "Facial animations unavailable for this preview" : "Test facial expressions and animations";
+
     }
 
     // Preview state is deliberately separate from the saved outfit choice.

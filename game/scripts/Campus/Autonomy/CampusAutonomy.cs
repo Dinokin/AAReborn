@@ -1484,7 +1484,7 @@ internal sealed partial class CampusAutonomy
         // A queued approach endpoint can already be behind the other actor.
         if (routine.Stage == Stage.Approach && !routine.FollowingPlayer && !routine.ObservingFight && routine.Plan.TargetSeat is { } approached &&
             TryTargetLocation(approached, out var currentTarget) && currentTarget.Room == location.Room &&
-            FlatDistance(location.Pose.Origin, currentTarget.Pose.Origin) <= ConversationSpacing)
+            FlatDistance(location.Pose.Origin, currentTarget.Pose.Origin) <= ConversationSpacing + PublicReactionSpacingTolerance)
         {
             routine.Points.Clear();
             if (!BeginContactOrActivity(routine))
@@ -1689,7 +1689,7 @@ internal sealed partial class CampusAutonomy
             TryTargetLocation(target, out var partner) && partner.Room == location.Room)
         {
             float distance = FlatDistance(location.Pose.Origin, partner.Pose.Origin);
-            contactBudget = Math.Max(0, distance - ConversationSpacing);
+            contactBudget = distance <= ConversationSpacing + PublicReactionSpacingTolerance ? 0 : distance - ConversationSpacing;
         }
         if (contactBudget <= 0)
         {

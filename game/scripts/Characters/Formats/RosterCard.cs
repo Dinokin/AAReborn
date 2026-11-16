@@ -152,6 +152,10 @@ public static partial class RosterCard
         bool eyeHighlightEdited = selected.Member.EyeHighlightEdited;
         CharacterAppearanceSettings? appearance = selected.Member.Appearance;
         byte[]? bytes = selected.Member.ImportedCardData;
+        if (appearance?.SourceCardPath is { } sourcePath)
+        {
+            bytes = CharacterCardAssets.ReadAsset(Assets.DataDirectory, sourcePath) ?? [];
+        }
         if (bytes is null && selected.Path.Length > 0)
         {
             try
@@ -197,6 +201,11 @@ public static partial class RosterCard
             overrides.WithAppearance(appearance, selected.Member.Gender);
         }
         overrides?.UseNativeEyeTextures(eyeTextureEdited, eyeHighlightEdited);
+        if (selected.Member.EmbeddedAssets.Length > 0)
+        {
+            overrides ??= new CardModelOverrides();
+            overrides.WithEmbeddedAssets(selected.Member.EmbeddedAssets);
+        }
 
         return overrides;
     }

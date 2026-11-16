@@ -203,6 +203,7 @@ internal sealed partial class CampusConversation : Control
 
     internal event Action? Closed;
     internal event Action<CampusSocialOutcome>? ActionResolved;
+    internal event Action<CampusSocialOutcome>? ReplyStarted;
     internal event Action<CampusCue>? CueRequested;
     internal event Action? DateReturned;
     internal CampusSocialOutcome? Outcome
@@ -1012,6 +1013,11 @@ internal sealed partial class CampusConversation : Control
         _lines = lines;
         _categories.Hide();
         _actions.Hide();
+        if (phase is Phase.Reply or Phase.IncomingReply && _outcome is { } outcome)
+        {
+            ReplyStarted?.Invoke(outcome);
+        }
+
         DisplayLine(0);
     }
 

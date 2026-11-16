@@ -3,7 +3,6 @@ using Godot;
 internal static partial class CharacterModel
 {
     private sealed record CreatorHairPart(List<MeshInstance3D> Meshes, CharacterRig? Rig, BpsModel? Physics, Action<byte, Transform3D> Update);
-    private sealed record CreatorFaceVariant(Dictionary<StringName, Mesh> Meshes, FaceBuild Face);
 
     private static void ReplaceCreatorMeshes(Node3D source, IReadOnlyDictionary<string, MeshInstance3D> targets)
     {

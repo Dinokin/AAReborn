@@ -16,7 +16,6 @@ public partial class CreatorScreen
     private const int CatalogCaptionTop = -18;
     private const int CatalogCaptionRight = -4;
     private const int CatalogCaptionBottom = -2;
-    private const int AppearanceCaptionLeft = -CatalogTileWidth + 4;
     private const int CatalogSelectionHeight = 36;
     private const int CatalogSelectionPadding = 4;
     private const int CatalogMiniatureWidth = 36;
@@ -262,7 +261,7 @@ public partial class CreatorScreen
 
     private static bool CatalogHasThumbnail(string field, CreatorCatalog.Choice choice)
     {
-        if (CreatorThumbnailCache.IsPattern(field) || CreatorCatalog.IsAppearanceField(field))
+        if (CreatorThumbnailCache.IsPattern(field))
         {
             return choice.Id != 0;
         }
@@ -449,19 +448,18 @@ public partial class CreatorScreen
         bool active = choice.Id == selected;
         var style = ThumbnailStyle(active);
         button.AddThemeStyleboxOverride("normal", style);
-        bool appearance = CreatorCatalog.IsAppearanceField(field);
-        string caption = appearance ? choice.Name : choice.Id.ToString("00");
+        string caption = choice.Id.ToString("00");
         if (!CatalogHasThumbnail(field, choice))
         {
             caption = "";
         }
         var text = Text(button, caption, CatalogCaptionFontSize);
         text.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomRight);
-        text.OffsetLeft = appearance ? AppearanceCaptionLeft : CatalogCaptionLeft;
+        text.OffsetLeft = CatalogCaptionLeft;
         text.OffsetTop = CatalogCaptionTop;
         text.OffsetRight = CatalogCaptionRight;
         text.OffsetBottom = CatalogCaptionBottom;
-        text.HorizontalAlignment = appearance ? HorizontalAlignment.Center : HorizontalAlignment.Right;
+        text.HorizontalAlignment = HorizontalAlignment.Right;
         text.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
 
         return button;

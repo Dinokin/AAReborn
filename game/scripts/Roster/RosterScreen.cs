@@ -499,7 +499,16 @@ public partial class RosterScreen : ClassMenuScreen
             {
                 Club = club
             };
-            invalid = !saves.SetMember(seat, selectedMember);
+            try
+            {
+                invalid = !saves.SetMember(seat, selectedMember);
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                OperationFailed?.Invoke(error.Message);
+
+                return;
+            }
         }
 
         if (invalid)
@@ -578,9 +587,18 @@ public partial class RosterScreen : ClassMenuScreen
 
             return;
         }
-        if (!ClassSaves.Instance.ReplaceRoster(roster))
+        try
         {
-            OperationFailed?.Invoke("The class roster could not be randomized.");
+            if (!ClassSaves.Instance.ReplaceRoster(roster))
+            {
+                OperationFailed?.Invoke("The class roster could not be randomized.");
+
+                return;
+            }
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            OperationFailed?.Invoke(error.Message);
 
             return;
         }

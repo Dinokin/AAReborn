@@ -125,42 +125,6 @@ internal sealed class CharacterFaceAnimation
         return result.ToArray();
     }
 
-    internal CharacterEditorFaceOptions EditorOptions()
-    {
-        var eyes = new SortedSet<int>();
-        var mouth = new SortedSet<int>();
-        var brows = new SortedSet<int>();
-        foreach (var track in _tracks)
-        {
-            foreach (int key in track.Keys.Keys)
-            {
-                int expression = key / ChannelSampleCount;
-                switch (track.Mode)
-                {
-                    case CharacterMorphMode.Eyes:
-                    case CharacterMorphMode.AlternateEyes:
-                        eyes.Add(expression);
-                        break;
-                    case CharacterMorphMode.Mouth:
-                        mouth.Add(expression);
-                        break;
-                    case CharacterMorphMode.Brows:
-                        int style = expression / BrowExpressionsPerStyle;
-                        if (style == _browStyle)
-                        {
-                            int brow = expression % BrowExpressionsPerStyle;
-                            brows.Add(brow);
-                        }
-                        break;
-                    default:
-                        throw new InvalidDataException("Unknown native facial morph channel.");
-                }
-            }
-        }
-
-        return new(eyes.ToArray(), mouth.ToArray(), brows.ToArray());
-    }
-
     internal static float Coordinate(float openness, float maximum = MaximumOpenness, float minimum = 0)
     {
         float range = Math.Min(maximum, OpennessCap) - minimum;

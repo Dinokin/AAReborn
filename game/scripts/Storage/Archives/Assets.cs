@@ -551,9 +551,8 @@ installation.ReadRegisteredMember("jg2p05_", name);
                 throw new ArgumentException("Invalid AA2 archive or member name.");
             }
 
-            string overridePath = $"override/{pack}/{member}";
             string unpackedPath = $"{pack}/{member}";
-            var bytes = ReadDataFile(overridePath) ?? ReadDataFile(unpackedPath);
+            var bytes = ReadDataFile(unpackedPath);
             if (bytes is not null)
             {
                 return bytes;

@@ -1,5 +1,15 @@
 internal sealed partial class CreatorDocument
 {
+    public bool EmbedCharacterAssets
+    {
+        get; set;
+    }
+
+    public CharacterEmbeddedAsset[] EmbeddedAssets
+    {
+        get; set;
+    } = [];
+
     public CharacterAppearanceSettings? Appearance
     {
         get;
@@ -9,12 +19,13 @@ internal sealed partial class CreatorDocument
     internal CardModelOverrides GetAppearanceOverrides()
     {
         CardModelOverrides? overrides = null;
-        if (ImportedCard.Length > 0)
+        byte[] imported = CharacterCardAssets.ReadSourceCard(Appearance, ImportedCard, Assets.DataDirectory);
+        if (imported.Length > 0)
         {
-            int preview = RosterCard.PreviewLength(ImportedCard);
-            if (ImportedCard[preview + NativeGenderOffset] == Gender)
+            int preview = RosterCard.PreviewLength(imported);
+            if (imported[preview + NativeGenderOffset] == Gender)
             {
-                byte[] source = RosterCard.AppearanceSource(ImportedCard);
+                byte[] source = RosterCard.AppearanceSource(imported);
                 if (source.Length > 0)
                 {
                     int sourcePreview = RosterCard.PreviewLength(source);
@@ -25,7 +36,7 @@ internal sealed partial class CreatorDocument
 
         overrides ??= new CardModelOverrides();
 
-        return overrides.WithAppearance(Appearance, Gender);
+        return overrides.WithAppearance(Appearance, Gender).WithEmbeddedAssets(EmbeddedAssets);
     }
 
     internal string GetAppearanceChoice(CreatorAppearanceKind kind)

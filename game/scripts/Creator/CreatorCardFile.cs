@@ -55,7 +55,7 @@ internal static class CreatorCardFile
 
             if (document.Values is null || document.ImportedCard is null || document.Cover is null ||
                 document.Portrait is null || document.Wardrobe is null || document.Family is null || document.Given is null ||
-                document.Description is null || !Guid.TryParseExact(document.Id, "N", out _) ||
+                document.Description is null || document.EmbeddedAssets is null || !Guid.TryParseExact(document.Id, "N", out _) ||
                 document.Family.EnumerateRunes().Count() > MaximumNameCharacters || document.Given.EnumerateRunes().Count() > MaximumNameCharacters || document.Description.Length > MaximumDescriptionCharacters ||
                 document.Family.Contains('\n') || document.Family.Contains('\r') || document.Given.Contains('\n') || document.Given.Contains('\r'))
             {
@@ -65,6 +65,8 @@ internal static class CreatorCardFile
             ValidatePreview(document.Cover);
             ValidatePreview(document.Portrait);
             CharacterMeshVisibility.Validate(document.Appearance);
+            CharacterCardAssets.Validate(document.Appearance, document.EmbeddedAssets);
+            document.EmbedCharacterAssets |= document.EmbeddedAssets.Length > 0 || CharacterCardAssets.HasEmbeddedAssets(document.ImportedCard);
             global::CreatorDocument receiverDocument = document;
             string computedFilename = Path.GetFileName(path);
             receiverDocument.ToMember(computedFilename);
@@ -127,14 +129,15 @@ internal static class CreatorCardFile
                 throw new IOException("Original cards are import-only. Save this character as a new card.");
             }
         }
-        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(document);
+        var storedDocument = CharacterCardAssets.PrepareCard(document, Assets.DataDirectory);
+        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(storedDocument);
         ValidatePreview(document.Cover);
         if (document.Cover.Length == 0)
         {
             throw new InvalidDataException("A card preview image is required before saving.");
         }
 
-        byte[] bytes = Embed(document.Cover, payload);
+        byte[] bytes = Embed(storedDocument.Cover, payload);
         if (bytes.Length > MaximumBytes)
         {
             throw new InvalidDataException("Character card is too large.");
@@ -229,7 +232,7 @@ internal static class CreatorCardFile
             int length = (int)BinaryPrimitives.ReadUInt32BigEndian(header);
             int typeOffset = offset + PngWordBytes;
             var type = preview.AsSpan(typeOffset, PngWordBytes);
-            if (!type.SequenceEqual("arCd"u8))
+            if (!type.SequenceEqual("arCd"u8) && !type.SequenceEqual("arAp"u8))
             {
                 int chunkLength = length + PngChunkOverheadBytes;
                 var chunkBytes = preview.AsSpan(offset, chunkLength);
@@ -252,6 +255,34 @@ internal static class CreatorCardFile
         int endOffset = preview.Length - PngChunkOverheadBytes;
         var endChunk = preview.AsSpan(endOffset);
         stream.Write(endChunk);
+
+        return stream.ToArray();
+    }
+
+    internal static byte[] CleanPreview(byte[] preview)
+    {
+        ValidatePreview(preview);
+        if (preview.Length == 0)
+        {
+            return preview;
+        }
+        using var stream = new MemoryStream();
+        var signature = preview.AsSpan(0, PngSignatureBytes);
+        stream.Write(signature);
+        for (int offset = PngSignatureBytes; offset < preview.Length;)
+        {
+            var header = preview.AsSpan(offset);
+            int length = (int)BinaryPrimitives.ReadUInt32BigEndian(header);
+            int typeOffset = offset + PngWordBytes;
+            var type = preview.AsSpan(typeOffset, PngWordBytes);
+            int chunkLength = length + PngChunkOverheadBytes;
+            if (!type.SequenceEqual("arCd"u8) && !type.SequenceEqual("arAp"u8))
+            {
+                var chunk = preview.AsSpan(offset, chunkLength);
+                stream.Write(chunk);
+            }
+            offset += chunkLength;
+        }
 
         return stream.ToArray();
     }

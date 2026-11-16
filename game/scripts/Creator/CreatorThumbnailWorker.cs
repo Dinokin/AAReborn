@@ -277,25 +277,6 @@ internal sealed class CreatorThumbnailWorker
 
                             cache.StoreImage(request.Item.Key, image, dependencies);
                         }
-                        else if (CreatorCatalog.IsAppearanceField(request.Item.Field))
-                        {
-                            using (var capture = Assets.Instance.CaptureCreatorDependencies())
-                            {
-                                image = CreatorCatalog.ReadAppearanceThumbnail(
-                                    request.Item.Field,
-                                    request.Item.FileName!,
-                                    request.Item.Gender,
-                                    request.Item.Size);
-                                dependencies = capture.Dependencies;
-                            }
-
-                            if (!Current(request))
-                            {
-                                continue;
-                            }
-
-                            cache.StoreImage(request.Item.Key, image, dependencies);
-                        }
                         else
                         {
                             misses.Add(request);

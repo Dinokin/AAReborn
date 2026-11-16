@@ -37,6 +37,7 @@ public partial class CampusScreen
         //4EB830 starts stream6. Do not run its normal completion callback.
         if (_conversation is { } previous)
         {
+            StopPairedGesture();
             previous.Closed -= CloseConversation;
             previous.ActionResolved -= ApplyConversationCost;
             previous.StopForManualIntervention();

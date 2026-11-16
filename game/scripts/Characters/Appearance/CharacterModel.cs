@@ -98,11 +98,7 @@ internal static partial class CharacterModel
         {
             get; init;
         }
-        internal Action<CharacterEditorFace>? SetEditorFace
-        {
-            get; init;
-        }
-        internal CharacterEditorFaceOptions EditorFaceOptions { get; init; } = new([], [], []);
+
     }
     internal readonly record struct HairPart(XxModel Model, byte[]? Motion, BpsModel? Physics);
     private sealed record FaceBuild(Dictionary<string, Transform3D> Rig, CharacterFaceAnimation? Animation, Transform3D? ClosedBrow);
@@ -885,8 +881,6 @@ internal static partial class CharacterModel
                 generatedFaceMeshes);
             var faceRig = builtFace.Rig;
             var activeFaceAnimation = builtFace.Animation;
-            var editorFaceOptions = bindShape is null || activeFaceAnimation is null ? new CharacterEditorFaceOptions([], [], []) : activeFaceAnimation.EditorOptions();
-            Action<CharacterEditorFace>? setEditorFace = null;
             float editorEyes = MaximumOpenness;
             float editorMouth = 0;
             var initialTongueState = cardPose?.Face ?? new CharacterFaceExpression(
@@ -1384,30 +1378,8 @@ internal static partial class CharacterModel
             if (bindShape is not null && physics is not null)
             {
                 byte[] currentShape = appearance.ToArray();
-                byte[] editorFaceCard = currentShape;
-                var currentEditorFace = new CharacterEditorFace();
                 var faceTargets = creatorFaceMeshes!.ToDictionary(
                     m => m.Name.ToString());
-                var editorFaceVariants = new Dictionary<CharacterEditorFace, CreatorFaceVariant>();
-                var editorFaceVariantOrder = new Queue<CharacterEditorFace>();
-                var initialFaceMeshes = creatorFaceMeshes!.ToDictionary(
-                    mesh => mesh.Name,
-                    mesh => mesh.Mesh);
-                editorFaceVariants.Add(currentEditorFace, new(initialFaceMeshes, builtFace));
-                editorFaceVariantOrder.Enqueue(currentEditorFace);
-                setEditorFace = selection =>
-                {
-                    var shape = selection with
-                    {
-                        Animated = false
-                    };
-                    if (shape == currentEditorFace)
-                    {
-                        return;
-                    }
-                    currentEditorFace = shape;
-                    RebuildEditorFace();
-                };
                 var bodyTargets = model.GetChildren()
                     .OfType<MeshInstance3D>()
                     .Where(
@@ -1450,10 +1422,7 @@ internal static partial class CharacterModel
                     }
                     if (faceChanged)
                     {
-                        editorFaceCard = fields.ToArray();
-                        editorFaceVariants.Clear();
-                        editorFaceVariantOrder.Clear();
-                        RebuildEditorFace();
+                        RebuildEditorFace(fields);
                     }
                     if (!male && (Changed(CardChestOffset) || Changed(CardBodyDetailSizeOffset)))
                     {
@@ -1596,68 +1565,41 @@ internal static partial class CharacterModel
                     currentShape = fields.ToArray();
                 });
 
-                void RebuildEditorFace()
+                void RebuildEditorFace(byte[] fields)
                 {
-                    var tongueState = new CharacterFaceExpression(
-                        currentEditorFace.Eyes,
-                        MaximumOpenness,
-                        currentEditorFace.Mouth,
-                        MaximumOpenness,
-                        false);
-                    tongue?.Select(tongueState);
-                    if (!editorFaceVariants.TryGetValue(currentEditorFace, out var variant))
-                    {
-                        using var temporary = new Node3D();
-                        var temporaryRig = new CharacterRig(temporary, "FaceRig");
-                        var source = ParseModel(faceName, faceBytes);
-                        var expression = new CharacterFaceExpression(
-                            currentEditorFace.Eyes,
-                            MaximumOpenness,
-                            currentEditorFace.Mouth,
-                            MaximumOpenness,
-                            false)
-                        {
-                            Brow = currentEditorFace.Brow
-                        };
-                        var updatedFace = BuildFace(
-                            temporary,
-                            source,
-                            editorFaceCard,
-                            expression,
-                            null,
-                            temporaryRig,
-                            materialSources: faceTargets);
-                        var meshes = temporary.GetChildren().OfType<MeshInstance3D>().ToDictionary(
-                            mesh => mesh.Name,
-                            mesh => mesh.Mesh);
-                        variant = new(meshes, updatedFace);
-                        editorFaceVariants.Add(currentEditorFace, variant);
-                        editorFaceVariantOrder.Enqueue(currentEditorFace);
-                        if (editorFaceVariantOrder.Count > FaceVariantCacheLimit)
-                        {
-                            var oldest = editorFaceVariantOrder.Dequeue();
-                            editorFaceVariants.Remove(oldest);
-                        }
-                        temporary.Free();
-                    }
+                    using var temporary = new Node3D();
+                    var temporaryRig = new CharacterRig(temporary, "FaceRig");
+                    var source = ParseModel(faceName, faceBytes);
+                    var updatedFace = BuildFace(
+                        temporary,
+                        source,
+                        fields,
+                        null,
+                        null,
+                        temporaryRig,
+                        materialSources: faceTargets);
+                    var meshes = temporary.GetChildren().OfType<MeshInstance3D>().ToDictionary(
+                        mesh => mesh.Name,
+                        mesh => mesh.Mesh);
                     foreach (var mesh in creatorFaceMeshes!)
                     {
-                        if (variant.Meshes.TryGetValue(mesh.Name, out var replacement))
+                        if (meshes.TryGetValue(mesh.Name, out var replacement))
                         {
                             mesh.Mesh = replacement;
                         }
                     }
                     if (faceRenderRig is not null)
                     {
-                        UpdateCreatorRest(faceRenderRig.Skeleton, variant.Face.Rig);
+                        UpdateCreatorRest(faceRenderRig.Skeleton, updatedFace.Rig);
                     }
-                    activeFaceAnimation = variant.Face.Animation;
+                    activeFaceAnimation = updatedFace.Animation;
                     activeFaceAnimation?.Retarget(creatorFaceMeshes);
                     faceController?.ApplyEditorExpression(
                         editorEyes,
                         editorMouth,
                         activeFaceAnimation,
                         0);
+                    temporary.Free();
                 }
 
                 void RefreshEditorAttachments()
@@ -1699,9 +1641,7 @@ internal static partial class CharacterModel
                 EditorPoses = editorAnimation is null ? [] : CharacterEditorPose.Read(poseBytes!),
                 EditorAnimation = editorAnimation,
                 SetEditorLookAtCamera = editorAnimation is null || faceController is null ? null : faceController.SetEditorCameraTracking,
-                InitialEditorClip = initialClip,
-                SetEditorFace = setEditorFace,
-                EditorFaceOptions = editorFaceOptions
+                InitialEditorClip = initialClip
             };
 
             bool ChangeUseCase(int requestedUseCase)

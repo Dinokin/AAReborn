@@ -368,7 +368,7 @@ public partial class CampusScreen : Control
             return;
         }
 
-        if (ProcessActivityPresentation(delta) || ProcessSkipClassActivity(delta) || ProcessIncomingGroup(delta) || ProcessEffortPrompt(delta) || ProcessPairedGesture(delta) || ProcessFight(delta) || ProcessOuting(delta) ||
+        if (ProcessActivityPresentation(delta) || ProcessSkipClassActivity(delta) || ProcessIncomingGroup(delta) || ProcessEffortPrompt(delta) || ProcessFight(delta) || ProcessOuting(delta) ||
             ProcessActivityResult(delta))
         {
             return;
@@ -605,7 +605,7 @@ public partial class CampusScreen : Control
     private void RefreshPursuit(double delta)
     {
         // Finish the selected doorway leg before routing toward a moving classmate again.
-        if (_pursuitSeat is not { } seat || _arriving || _crossing is not null ||
+        if (_pursuitSeat is not { } seat || InDoorway ||
             !_population.TryGetLocation(seat, out var target))
         {
             return;
@@ -817,6 +817,7 @@ public partial class CampusScreen : Control
         _conversation.ThreeCharacterEncounterStarted += BeginThreeCharacterEncounter;
         _conversation.Closed += CloseConversation;
         _conversation.ActionResolved += ApplyConversationCost;
+        _conversation.ReplyStarted += StartPairedGesture;
         _conversation.DateReturned += DateReturned;
         _conversation.CueRequested += RequestCue;
         _conversation.GustReactionRequested += BeginGustReaction;
@@ -836,6 +837,7 @@ public partial class CampusScreen : Control
             return;
         }
 
+        StopPairedGesture();
         _conversation = null;
         if (conversation.InterruptedEncounter is { } cancelledEncounter && conversation.EncounterResult is null)
         {
@@ -913,7 +915,6 @@ public partial class CampusScreen : Control
                     case >= (int)CampusAction.Caress and <= (int)CampusAction.Touch:
                     case (int)CampusAction.RequestKiss:
                     case (int)CampusAction.RequestHug:
-                        StartPairedGesture(result);
                         break;
                     default:
                         if (!HandleIncomingReaction(result) && _autonomy?.ExecutePlayerOrder(result) != true)
@@ -924,11 +925,6 @@ public partial class CampusScreen : Control
                 }
             }
         }
-        else if (conversation.Outcome is { Response: (int)CampusResponse.Refused } refused && CampusMotion.HasRefusal(refused.Action))
-        {
-            StartPairedGesture(refused);
-        }
-
         RefreshSimulationReservations();
         RefreshHud();
     }
@@ -1322,6 +1318,7 @@ public partial class CampusScreen : Control
                 return;
             }
             ShowClassmates();
+            arrived = true;
             SetWaypoints(_room.ArrivalPath);
             if (_waypoints.Count > 0)
             {

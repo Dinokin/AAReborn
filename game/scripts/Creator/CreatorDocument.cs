@@ -522,11 +522,12 @@ internal sealed partial class CreatorDocument
 
         var defaults = New(gender);
         Gender = gender;
-        if (Appearance is { } appearance && !string.IsNullOrEmpty(appearance.SkinTable))
+        if (Appearance is { } appearance)
         {
             Appearance = appearance with
             {
-                SkinTable = ""
+                SkinTable = string.IsNullOrEmpty(appearance.SkinTable) ? appearance.SkinTable : "",
+                SourceCardPath = null
             };
         }
         Wardrobe = defaults.Wardrobe;
@@ -581,6 +582,8 @@ internal sealed partial class CreatorDocument
             EyeTextureFile = EyeTextureFile,
             EyeHighlightFile = EyeHighlightFile,
             Appearance = Appearance,
+            EmbedCharacterAssets = EmbedCharacterAssets,
+            EmbeddedAssets = EmbeddedAssets,
             Gender = Gender,
             ImportedCard = ImportedCard,
             Cover = Cover,
@@ -601,6 +604,7 @@ internal sealed partial class CreatorDocument
             Gender = member.Gender,
             Appearance = member.Appearance,
             ImportedCard = bytes.ToArray(),
+            EmbedCharacterAssets = member.ImportedCardData is { Length: > 0 },
             Cover = bytes[..header],
             Portrait = member.Portrait.Length == 0 ? [] : Convert.FromBase64String(member.Portrait),
             Wardrobe = WardrobeFile.Read(member).ToArray()
@@ -772,6 +776,7 @@ internal sealed partial class CreatorDocument
             EyeTextureEdited = EyeTextureFile is not null,
             EyeHighlightEdited = EyeHighlightFile is not null,
             Appearance = Appearance,
+            EmbeddedAssets = EmbeddedAssets,
             ImportedCardData = ImportedCard.Length > 0 &&
                 ImportedCard[RosterCard.PreviewLength(ImportedCard) + NativeGenderOffset] == Gender ? RosterCard.AppearanceSource(ImportedCard) : []
         };

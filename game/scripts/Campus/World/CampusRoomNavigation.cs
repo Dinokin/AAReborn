@@ -6,13 +6,8 @@ internal readonly record struct CampusRoomFrame(XxFrame Frame, Transform3D Pose)
 internal sealed class CampusRoomNavigation
 {
     private const float FloorProbeHeight = 35;
-    private const float FloorSampleSpacing = 3;
-    private const float DoorwayStep = 14;
     private const float FlatEdgeTolerance = 0.0001f;
-    private const int DoorwayNearSweep = 6;
-    private const int DoorwayFarStartOffset = 9;
-    private const int DoorwayFarScale = 6;
-    private const int DoorwayFarStep = 3;
+    private const int MinimumSkippableRouteNodes = 3;
     private const float ForbiddenHeightTolerance = 0.005f;
     private const float BarycentricMinimum = -1e-5f;
     private const float BarycentricMaximumSum = 1.00001f;
@@ -26,7 +21,6 @@ internal sealed class CampusRoomNavigation
     private readonly Triangle[] _floor;
     private readonly Triangle[] _forbidden;
     private readonly Edge[] _walls;
-    private readonly Edge[] _forbiddenEdges;
     private readonly Anchor[] _anchors;
     private readonly Dictionary<string, Transform3D> _framePoses;
     private readonly int[][] _routes;
@@ -57,23 +51,6 @@ internal sealed class CampusRoomNavigation
         var wallFrame = frames.GetValueOrDefault("kabe").Frame;
         _walls = Triangles(wallFrame).SelectMany(
             WallEdges).ToArray();
-        _forbiddenEdges = _forbidden.SelectMany(
-            triangle =>
-            {
-                const int triangleEdgeCount = 3;
-                var edges = new Edge[triangleEdgeCount];
-                var firstStart = Plane(triangle.A);
-                var firstEnd = Plane(triangle.B);
-                edges[0] = new Edge(firstStart, firstEnd);
-                var secondStart = Plane(triangle.B);
-                var secondEnd = Plane(triangle.C);
-                edges[1] = new Edge(secondStart, secondEnd);
-                var thirdStart = Plane(triangle.C);
-                var thirdEnd = Plane(triangle.A);
-                edges[2] = new Edge(thirdStart, thirdEnd);
-
-                return edges;
-            }).ToArray();
 
         // The native LO indices enumerate URO children first, then END children.
         var wanderFrame = frames.GetValueOrDefault(wanderGroup);
@@ -167,20 +144,26 @@ internal sealed class CampusRoomNavigation
         return false;
     }
 
-    internal IReadOnlyList<Vector3> PathTo(Vector3 start, Vector3 goal)
+    internal IReadOnlyList<Vector3> PathTo(Vector3 start, Vector3 goal, string? anchorName = null)
     {
-        if (!TryFloorHeight(goal, out float height))
+        int destination = Array.FindIndex(
+            _anchors,
+            anchor => anchorName is null ? anchor.Pose.Origin.IsEqualApprox(goal) : string.Equals(anchor.Name, anchorName, StringComparison.OrdinalIgnoreCase));
+        if (destination < 0 && anchorName is null)
         {
-            return [];
+            if (!TryFloorHeight(goal, out float height))
+            {
+                return [];
+            }
+
+            goal.Y = height;
+            if (IsForbidden(goal))
+            {
+                return [];
+            }
         }
 
-        goal.Y = height;
-        if (IsForbidden(goal))
-        {
-            return [];
-        }
-
-        if (SegmentIsWalkable(start, goal))
+        if (!CrossesWall(start, goal))
         {
             return [goal];
         }
@@ -190,150 +173,54 @@ internal sealed class CampusRoomNavigation
             return [];
         }
 
-        var sources = NearestAnchors(start).Where(
-            index => SegmentIsWalkable(start, _anchors[index].Pose.Origin)).ToArray();
-        IReadOnlyList<Vector3> shortest = [];
-        float shortestLength = float.PositiveInfinity;
-        foreach (int destination in NearestAnchors(goal))
+        if (destination < 0)
         {
-            if (!SegmentIsWalkable(_anchors[destination].Pose.Origin, goal))
+            var nearest = NearestAnchors(goal).Where(
+                index => index < _wanderCount).ToArray();
+            destination = Array.FindIndex(
+                nearest,
+                index => !CrossesWall(_anchors[index].Pose.Origin, goal));
+            destination = destination >= 0 ? nearest[destination] : nearest.FirstOrDefault(-1);
+            if (destination < 0)
             {
-                continue;
-            }
-
-            foreach (int source in sources)
-            {
-                int[] route = source == destination ? [source] : _routes[source * _anchors.Length + destination];
-                if (route.Length == 0)
-                {
-                    continue;
-                }
-
-                int computedCapacity = route.Length + 1;
-                var path = new List<Vector3>(computedCapacity);
-                var previous = start;
-                float length = 0;
-                foreach (int index in route)
-                {
-                    var next = _anchors[index].Pose.Origin;
-                    if (!TryFloorHeight(next, out height))
-                    {
-                        break;
-                    }
-
-                    next.Y = height;
-                    if (!SegmentIsWalkable(previous, next))
-                    {
-                        break;
-                    }
-
-                    length += previous.DistanceTo(next);
-                    if (length >= shortestLength)
-                    {
-                        break;
-                    }
-
-                    path.Add(next);
-                    previous = next;
-                }
-                if (path.Count != route.Length)
-                {
-                    continue;
-                }
-
-                length += previous.DistanceTo(goal);
-                if (length >= shortestLength)
-                {
-                    continue;
-                }
-
-                if (!previous.IsEqualApprox(goal))
-                {
-                    path.Add(goal);
-                }
-
-                shortestLength = length;
-                shortest = path;
+                return [];
             }
         }
 
-        return shortest;
-    }
-
-    internal Vector3? DoorInterior(Transform3D door)
-    {
-        var forward = door.Basis.Z;
-        forward.Y = 0;
-        forward = forward.Normalized();
-        for (int step = 0; step <= DoorwayNearSweep; step++)
+        var alternatives = new List<int[]>();
+        for (int source = 0; source < _anchors.Length; source++)
         {
-            var doorwayOrigin = door.Origin;
-            var approach = door.Origin + forward * (DoorwayStep + step);
-            if (TryDoorLeg(doorwayOrigin, approach) is { } point)
+            int[] route = _routes[source * _anchors.Length + destination];
+            if (route.Length > 0)
             {
-                return point;
+                alternatives.Add(route);
             }
         }
 
-        // Larger rooms can place the reciprocal doorway farther from the first walkable area.
-        // Try the connected authored waypoints before using a shorter or longer straight approach.
-        int source = Array.FindIndex(
-            _anchors,
-            anchor => anchor.Pose == door);
-        if (source >= 0 && _routes.Length > 0)
+        var visible = alternatives.Where(
+            route => !CrossesWall(start, _anchors[route[0]].Pose.Origin)).ToList();
+        if (visible.Count > 0)
         {
-            foreach (int destination in NearestAnchors(door.Origin))
-            {
-                if (_routes[source * _anchors.Length + destination].Length == 2 &&
-                    TryDoorLeg(door.Origin, _anchors[destination].Pose.Origin) is { } connected)
-                {
-                    return connected;
-                }
-            }
+            alternatives = visible;
+        }
+        if (alternatives.Count == 0)
+        {
+            return [];
         }
 
-        for (float step = DoorwayStep - 1; step >= 1; step--)
+        CampusSocialState.Shuffle(
+            alternatives,
+            CampusRandom.Shared.Draw);
+        int[] selected = alternatives[0];
+        int first = selected.Length >= MinimumSkippableRouteNodes && !CrossesWall(start, _anchors[selected[1]].Pose.Origin) ? 1 : 0;
+        var points = selected.Skip(first).Select(
+            index => _anchors[index].Pose.Origin).ToList();
+        if (!points[^1].IsEqualApprox(goal))
         {
-            var doorwayOrigin = door.Origin;
-            var approach = door.Origin + forward * step;
-            if (TryDoorLeg(doorwayOrigin, approach) is { } closer)
-            {
-                return closer;
-            }
+            points.Add(goal);
         }
 
-        for (float step = DoorwayStep + DoorwayFarStartOffset; step <= DoorwayStep * DoorwayFarScale; step += DoorwayFarStep)
-        {
-            var doorwayOrigin = door.Origin;
-            var approach = door.Origin + forward * step;
-            if (TryDoorLeg(doorwayOrigin, approach) is { } farther)
-            {
-                return farther;
-            }
-        }
-
-        foreach (int destination in NearestAnchors(door.Origin).Where(
-            index => index < _wanderCount))
-        {
-            if (TryDoorLeg(door.Origin, _anchors[destination].Pose.Origin) is { } nearby)
-            {
-                return nearby;
-            }
-        }
-
-        return null;
-    }
-
-    private Vector3? TryDoorLeg(Vector3 anchor, Vector3 point)
-    {
-        if (!TryFloorHeight(point, out float height))
-        {
-            return null;
-        }
-
-        point.Y = height;
-
-        return !IsForbidden(point) && SegmentIsWalkable(anchor, point, doorway: true) ? point : null;
+        return points;
     }
 
     internal bool CrossesWall(Vector3 start, Vector3 finish)
@@ -353,60 +240,6 @@ internal sealed class CampusRoomNavigation
         }
 
         return false;
-    }
-
-    private bool SegmentIsWalkable(Vector3 start, Vector3 finish, bool doorway = false)
-    {
-        var origin = Plane(start);
-        var movement = Plane(finish) - origin;
-        foreach (var wall in _walls)
-        {
-            if (Crosses(
-                origin,
-                movement,
-                wall,
-                false))
-            {
-                return false;
-            }
-        }
-
-        if (!doorway)
-        {
-            foreach (var edge in _forbiddenEdges)
-            {
-                if (Crosses(
-                    origin,
-                    movement,
-                    edge,
-                    true))
-                {
-                    return false;
-                }
-            }
-        }
-
-        float computedS3 = movement.Length() / FloorSampleSpacing;
-        int computedVal2 = Mathf.CeilToInt(computedS3);
-        int samples = Math.Max(1, computedVal2);
-        for (int sample = 1; sample <= samples; sample++)
-        {
-            var sampleFinish = finish;
-            float fraction = (float)sample / samples;
-            var position = start.Lerp(sampleFinish, fraction);
-            if (!TryFloorHeight(position, out float height))
-            {
-                return false;
-            }
-
-            position.Y = height;
-            if (!doorway && IsForbidden(position))
-            {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     private bool IsForbidden(Vector3 position)

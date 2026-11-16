@@ -6,6 +6,9 @@ public static partial class RosterCard
     private const int CardFooterBytes = 20;
     private const int CardFooterMarkerBytes = 8;
     private const int MaximumAppearanceBytes = 64 * 1024 * 1024;
+    private const int ChecksumTableEntries = 256;
+    private const int ChecksumByteMask = ChecksumTableEntries - 1;
+    private static readonly uint[] AppearanceChecksumTable = BuildAppearanceChecksumTable();
     private sealed record SavedAppearance(CharacterAppearanceSettings? Settings, byte[]? ImportedCard);
 
     internal static byte[] AppearanceSource(byte[] card)
@@ -39,6 +42,7 @@ public static partial class RosterCard
                 {
                     var state = JsonSerializer.Deserialize<SavedAppearance>(preview.Slice(payloadOffset, length)) ?? throw new InvalidDataException("Character appearance data is empty.");
                     CharacterMeshVisibility.Validate(state.Settings);
+                    CharacterCardAssets.Validate(state.Settings, []);
                     if (state.ImportedCard is { Length: > 0 } imported)
                     {
                         PreviewLength(imported);
@@ -120,13 +124,26 @@ public static partial class RosterCard
         uint crc = uint.MaxValue;
         foreach (byte value in bytes)
         {
-            crc ^= value;
+            uint index = (crc ^ value) & ChecksumByteMask;
+            crc = (crc >> BitsPerByte) ^ AppearanceChecksumTable[index];
+        }
+
+        return ~crc;
+    }
+
+    private static uint[] BuildAppearanceChecksumTable()
+    {
+        var table = new uint[ChecksumTableEntries];
+        for (uint index = 0; index < table.Length; index++)
+        {
+            uint crc = index;
             for (int bit = 0; bit < BitsPerByte; bit++)
             {
                 crc = (crc >> 1) ^ ((crc & 1) == 0 ? 0 : CrcPolynomial);
             }
+            table[index] = crc;
         }
 
-        return ~crc;
+        return table;
     }
 }

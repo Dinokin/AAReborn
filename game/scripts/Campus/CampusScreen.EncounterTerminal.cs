@@ -64,6 +64,7 @@ public partial class CampusScreen
         _scheduledPresentation?.Hide();
         if (_conversation is { } previous)
         {
+            StopPairedGesture();
             previous.StopForManualIntervention();
             previous.Hide();
             previous.QueueFree();

@@ -88,7 +88,6 @@ public partial class CreatorScreen
         }
     }
 
-    private bool _previewPhysics = true;
     private const float InspectorWidth = 304;
     private const float HeaderHeight = 42;
     private const float NavigationWidth = 44;
@@ -332,20 +331,6 @@ public partial class CreatorScreen
             {
                 RefreshClothingOptions();
             }
-        };
-        var physics = new CheckBox
-        {
-            Text = "Physics",
-            ButtonPressed = true,
-            CustomMinimumSize = new(0, CreatorControlHeight),
-            SizeFlagsVertical = SizeFlags.ShrinkCenter
-        };
-        physics.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
-        footer.AddChild(physics);
-        physics.Toggled += enabled =>
-        {
-            _previewPhysics = enabled;
-            _preview.SetEditorPhysics(enabled);
         };
         BuildPreviewMotionControls(footer);
         _status = Text(footer, "", ChromeLabelFontSize);

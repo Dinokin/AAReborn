@@ -126,9 +126,8 @@ public partial class Assets
 
         private IEnumerable<string> LooseMemberPacks(string prefix, string name)
         {
-            string? overrides = ResolveLoosePath(_data, "override");
-            IEnumerable<string> roots = overrides is null ? [_data] : [overrides, _data];
-            foreach (string root in roots.Concat(EnabledSets()))
+            IEnumerable<string> roots = [_data, .. EnabledSets()];
+            foreach (string root in roots)
             {
                 foreach (string directory in Directory.EnumerateDirectories(root).Order(StringComparer.OrdinalIgnoreCase))
                 {
