@@ -27,6 +27,14 @@ internal sealed partial class CampusConversation
         }
 
         _social.RecordConversationContact(_partner, _details.PlayerSeat);
+        if (CampusSocialState.IsForcedConversation(_action))
+        {
+            _social.BeginManualForcedConversation(_action, _partner, _details.PlayerSeat);
+        }
+        else if (_action != (int)CampusAction.NeverMind)
+        {
+            TryArmGust(CampusSocialState.Draw);
+        }
         var question = _dialogue.Opening(
             _action,
             _partner,
@@ -54,8 +62,23 @@ internal sealed partial class CampusConversation
 
     private void AdvanceIncoming()
     {
+        if (_phase == Phase.IncomingQuestion && TryStartGust())
+        {
+            return;
+        }
+
+        _gustDelay = null;
         if (_phase == Phase.IncomingReply)
         {
+            CompleteManualTerminal();
+            Closed?.Invoke();
+
+            return;
+        }
+
+        if (_action == (int)CampusAction.NeverMind || CampusSocialState.IsForcedConversation(_action))
+        {
+            CompleteManualTerminal();
             Closed?.Invoke();
 
             return;
@@ -237,7 +260,8 @@ internal sealed partial class CampusConversation
             _action,
             _partner,
             _subject,
-            response);
+            response,
+            outcome: _outcome);
         BeginLines(Phase.IncomingReply, computedLines);
     }
 
@@ -257,7 +281,8 @@ internal sealed partial class CampusConversation
             // use the same original response/effect family as the player menu.
             case (int)CampusAction.Insult:
             case (int)CampusAction.GoAway:
-            case var action when CampusSocialState.IsEncounterConversation(action):
+            case >= (int)CampusAction.Caress and <= (int)CampusAction.Kiss:
+            case var action when CampusSocialState.IsEncounterConversation(action) || CampusSocialState.IsRequestConversation(action):
                 return _social.ResolveConflict(
                     _action,
                     _partner,
@@ -265,7 +290,9 @@ internal sealed partial class CampusConversation
                     playerResponse: response,
                     conversationRoom: Room,
                     cycleDay: _details.CycleDay,
-                    roomOccupants: RoomOccupants);
+                    roomOccupants: RoomOccupants,
+                    details: _details,
+                    period: Period);
             default:
                 return _social.ResolveIncomingConversation(
                     _action,

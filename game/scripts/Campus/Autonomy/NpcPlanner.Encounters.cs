@@ -66,8 +66,8 @@ internal sealed partial class NpcPlanner
 
         var lovers = roster.Where(
             other => social.HasLover(seat, other)).ToArray();
-        bool strongLove = roster.Any(
-            other => social.RelationshipLevel(seat, other, 0) == 0);
+        bool strongLove = Enumerable.Range(0, ClassSaves.SeatCount).Any(
+            other => social.OrdinaryMatrixLevel(seat, other, 0) == 0);
         bool row168Applies = roster.Any(
             other => AcceptedRecently(other, (int)CampusAction.Touch));
 
@@ -77,8 +77,8 @@ internal sealed partial class NpcPlanner
 
         Multiply(170, row170Applies);
         Multiply(204, strongLove);
-        bool row205Applies = roster.Any(
-            other => social.RelationshipLevel(seat, other, 0) == 1);
+        bool row205Applies = Enumerable.Range(0, ClassSaves.SeatCount).Any(
+            other => social.OrdinaryMatrixLevel(seat, other, 0) == 1);
 
         Multiply(205, row205Applies);
         if (action == (int)CampusAction.Touch)
@@ -408,7 +408,7 @@ internal sealed partial class NpcPlanner
                 recipient);
 
             Multiply(256, row256Applies);
-            bool row257Applies = (virtue < 3 || love < 2) && social.Virtue(recipient) == 0 && details.Roster.Keys.Count(
+            bool row257Applies = love < 2 && social.Virtue(recipient) == 0 && Enumerable.Range(0, ClassSaves.SeatCount).Count(
                 other =>
                 social.EncounterTargetState(recipient, other).ContactCount != 0) > contactPartnerThreshold;
 

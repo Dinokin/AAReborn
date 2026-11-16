@@ -28,11 +28,50 @@ public partial class CampusRoomView
         }
     }
 
-    // MP45..52 contain only their backdrop rows; unlike public room tables they
+    private bool ShowHomeBackdrop(int destination, bool evening)
+    {
+        var layers = new Control
+        {
+            Name = "HomeBackdrop",
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        AddPrivateBackdrop(layers, destination, evening);
+        if (layers.GetChildCount() == 0)
+        {
+            layers.Free();
+
+            return false;
+        }
+
+        var actorRoot = new Node3D
+        {
+            Name = "Actors",
+            Visible = false,
+        };
+        layers.AddChild(actorRoot);
+        _layers?.Hide();
+        _layers?.QueueFree();
+        AddChild(layers);
+        layers.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _layers = layers;
+        _camera = null;
+        _geometry = null;
+        _clothesButton = null;
+        _clickedDoor = null;
+        _specialDoorButtons.Clear();
+        _room = destination;
+        ActorRoot = actorRoot;
+        ArrivalPath = [];
+
+        return true;
+    }
+
+    // MP43..52 contain only their backdrop rows; unlike public room tables they
     // do not have navigation carriers between END_2D and END_3D.
     private static void AddPrivateBackdrop(Control parent, int destination, bool evening)
     {
-        if (destination is < FirstPrivateBackdropRoom or > LastPrivateBackdropRoom)
+        bool home = destination is (int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome;
+        if (!home && destination is < FirstPrivateBackdropRoom or > LastPrivateBackdropRoom)
         {
             return;
         }

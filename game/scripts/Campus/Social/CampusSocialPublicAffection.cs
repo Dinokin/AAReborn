@@ -2,10 +2,17 @@ internal sealed partial class CampusSocialState
 {
     private const int PublicHugWitnessHistory = 10;
     private const int PublicKissWitnessHistory = 9;
+    private const int KissHistory = 4;
+
+    internal void RecordManualKiss(int initiator, int recipient)
+    {
+        _actors[initiator].RecordEvent(KissHistory, 0, recipient);
+        _actors[recipient].RecordEvent(KissHistory, 0, initiator);
+    }
 
     internal bool CanResolvePublicAffection(int action, int initiator, int recipient)
     {
-        return action is >= (int)CampusAction.Caress and <= (int)CampusAction.Kiss && !CampusSocialRules.AdditionalFlag("disable_close_contact") &&
+        return action is >= (int)CampusAction.Caress and <= (int)CampusAction.Kiss or (int)CampusAction.RequestKiss or (int)CampusAction.RequestHug && !CampusSocialRules.AdditionalFlag("disable_close_contact") &&
         CanResolveConflict(action, initiator, recipient) && !HasFightIgnoreHistory(recipient, initiator);
     }
 
@@ -17,7 +24,9 @@ internal sealed partial class CampusSocialState
         int room,
         int cycleDay,
         int roomOccupants,
-        Action<CampusSocialOutcome> beforeOutcomeHistory)
+        Action<CampusSocialOutcome> beforeOutcomeHistory,
+        ClassData? details = null,
+        CampusPeriod period = CampusPeriod.Home)
     {
         if (!CanResolvePublicAffection(action, initiator, recipient))
         {
@@ -38,7 +47,9 @@ internal sealed partial class CampusSocialState
             },
             conversationRoom: room,
             cycleDay: cycleDay,
-            roomOccupants: roomOccupants);
+            roomOccupants: roomOccupants,
+            details: details,
+            period: period);
     }
 
     internal void RecordPublicAffectionWitness(
@@ -47,9 +58,9 @@ internal sealed partial class CampusSocialState
         int visible,
         int partner)
     {
-        if (action is (int)CampusAction.Hug or (int)CampusAction.Kiss && observer != visible && observer != partner && _actors.TryGetValue(observer, out var actor))
+        if (action is (int)CampusAction.Hug or (int)CampusAction.Kiss or (int)CampusAction.RequestHug or (int)CampusAction.RequestKiss && observer != visible && observer != partner && _actors.TryGetValue(observer, out var actor))
         {
-            int history = action == (int)CampusAction.Hug ? PublicHugWitnessHistory : PublicKissWitnessHistory;
+            int history = action is (int)CampusAction.Hug or (int)CampusAction.RequestHug ? PublicHugWitnessHistory : PublicKissWitnessHistory;
             actor.RecordEvent(
                 history,
                 0,

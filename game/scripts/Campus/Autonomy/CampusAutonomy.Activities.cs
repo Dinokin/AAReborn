@@ -13,6 +13,7 @@ internal sealed partial class CampusAutonomy
         var continuation = _encounterContinuations.GetValueOrDefault(seat);
         bool gatheringHeld = _gatherings.Any(
             gathering => gathering.EncounterGroup is null && gathering.Includes(seat));
+        int? room = seat == _class.PlayerSeat ? _playerLocation().Room : _actors.TryGetLocation(seat, out var location) ? location.Room : null;
 
         return activity with
         {
@@ -23,6 +24,8 @@ internal sealed partial class CampusAutonomy
             Flag33 = continuation is not null,
             Activity34 = continuation?.WinnerSeat ?? NoActivitySeat,
             Activity35 = continuation?.OtherSeat ?? NoActivitySeat,
+            Room = room,
+            Flag31 = _lunchWithdrawn.Contains(seat),
         };
     }
 

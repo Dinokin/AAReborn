@@ -497,13 +497,19 @@ internal sealed partial class CampusSocialState
         const int introductionSubjectToInitiatorRow = 3;
         const int introductionSubjectToObserverRow = 4;
         const int unscaledGroupRelationshipRow = 6;
+        var points = _groupRelationships![row];
+        if (points[0] + points[1] + points[2] + points[3] == 0)
+        {
+            return;
+        }
+
         var relationshipKey = (owner.Seat, other.Seat);
         if (_relationships.TryGetValue(relationshipKey, out var relation))
         {
             // 543880 bypasses 5465C0 for these table rows.
             bool backlog = row is not (introductionSubjectToInitiatorRow or introductionSubjectToObserverRow or unscaledGroupRelationshipRow);
             rules.ApplyRelationshipValues(
-                _groupRelationships![row],
+                points,
                 owner,
                 other,
                 relation,
@@ -586,7 +592,7 @@ internal sealed partial class CampusSocialState
         Func<int> draw,
         int? playerChoice = null)
     {
-        if (action is not (>= (int)CampusAction.ChatDailyLife and <= (int)CampusAction.GoHome or (int)CampusAction.StudyAtHome) || initiatorSeat == partnerSeat ||
+        if (action is not (>= (int)CampusAction.ChatDailyLife and <= (int)CampusAction.GoHome or (int)CampusAction.StudyAtHome or (int)CampusAction.RequestMassage or >= (int)CampusAction.SkipClass and <= (int)CampusAction.SkipClassSurpriseEncounter) || initiatorSeat == partnerSeat ||
             !_actors.TryGetValue(initiatorSeat, out var initiator) || !_actors.TryGetValue(partnerSeat, out var partner))
         {
             return null;
@@ -595,8 +601,8 @@ internal sealed partial class CampusSocialState
         int mode = action switch
         {
             >= (int)CampusAction.StudyTogether and <= (int)CampusAction.DoClubActivity => action - (int)CampusAction.StudyTogether,
-            (int)CampusAction.Massage => 4,
-            (int)CampusAction.GoToClass or (int)CampusAction.StudyAtHome => 0,
+            (int)CampusAction.Massage or (int)CampusAction.RequestMassage => 4,
+            (int)CampusAction.GoToClass or (int)CampusAction.StudyAtHome or >= (int)CampusAction.SkipClass and <= (int)CampusAction.SkipClassSurpriseEncounter => 0,
             _ => 3,
         };
         bool manualPlayerPair = !CampusSocialRules.AdditionalFlag("pc_auto_mode") &&
@@ -795,7 +801,7 @@ internal sealed partial class CampusSocialState
             (int)CampusAction.StudyTogether or (int)CampusAction.GroupStudyTogether => 34,
             (int)CampusAction.DoSports or (int)CampusAction.GroupDoSports => 35,
             (int)CampusAction.DoClubActivity or (int)CampusAction.GroupDoClubActivity => 36,
-            (int)CampusAction.Massage => 57,
+            (int)CampusAction.Massage or (int)CampusAction.RequestMassage => 57,
             (int)CampusAction.HaveLunch or (int)CampusAction.GroupHaveLunch => 37,
             (int)CampusAction.TakeRest or (int)CampusAction.GroupTakeRest => 38,
             (int)CampusAction.HaveFun or (int)CampusAction.GroupHaveFun => 40,
@@ -874,7 +880,7 @@ internal sealed partial class CampusSocialState
             (int)CampusAction.ChatLove => 4,
             (int)CampusAction.ChatLewdTopics => 8,
             >= (int)CampusAction.StudyTogether and <= (int)CampusAction.DoClubActivity => 12,
-            (int)CampusAction.Massage => 16,
+            (int)CampusAction.Massage or (int)CampusAction.RequestMassage => 16,
             (int)CampusAction.HaveLunch or (int)CampusAction.TakeRest => 20,
             >= (int)CampusAction.HaveFun and <= (int)CampusAction.GoToKaraoke => 24,
             (int)CampusAction.StudyAtHome => 28,
@@ -910,7 +916,7 @@ internal sealed partial class CampusSocialState
             }
         }
 
-        int moodRow = row + outcome + (action >= (int)CampusAction.GroupStudyTogether ? 1 : 0);
+        int moodRow = row + outcome + (action is >= (int)CampusAction.GroupStudyTogether and <= (int)CampusAction.GroupGoToKaraoke ? 1 : 0);
         foreach (var actor in contacts)
         {
             rules.ApplyTrainingMood(

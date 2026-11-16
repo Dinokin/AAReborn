@@ -592,10 +592,11 @@ internal sealed partial class NpcPlanner(
                         target.Seat,
                         details,
                         target.Room),
-                >= (int)CampusAction.Caress and <= (int)CampusAction.Kiss => (target.Seat != details.PlayerSeat || Setting("pc_auto_mode")) &&
+                >= (int)CampusAction.Caress and <= (int)CampusAction.Kiss =>
                     social.CanResolvePublicAffection(action, seat, target.Seat),
-                PlannerAutomaticAction84 or PlannerAutomaticAction85 or PlannerAutomaticAction86 or PlannerAutomaticAction91 => (target.Seat != details.PlayerSeat || Setting("pc_auto_mode")) &&
-                    social.CanResolveAutomaticAlias(action, seat, target.Seat),
+                PlannerAutomaticAction84 or PlannerAutomaticAction85 or PlannerAutomaticAction86 or PlannerAutomaticAction91 => social.CanResolveAutomaticAlias(action, seat, target.Seat),
+                _ when CampusSocialState.IsForcedConversation(action) => social.CanResolveAutomaticAlias(action, seat, target.Seat),
+                _ when CampusSocialState.IsRequestConversation(action) => social.CanResolveConflict(action, seat, target.Seat),
                 (int)CampusAction.PublicSlap => target.Seat == details.PlayerSeat && !Setting("pc_auto_mode")
                     ? canPromptPublicSlap?.Invoke() == true && social.CanBeginManualPublicSlap(seat, target.Seat)
                     : social.CanResolvePublicSlap(seat, target.Seat),
@@ -674,6 +675,9 @@ internal sealed partial class NpcPlanner(
                 case PlannerPregnancyReveal88:
                     return CanPlanPregnancyReveal(seat, targets, social);
                 case (int)CampusAction.InviteOnDate or (int)CampusAction.Confess or PlannerAutomaticAction91 or PlannerMovementAction106 or PlannerMovementAction107:
+                    return true;
+                case var forced when CampusSocialState.IsForcedConversation(forced):
+                case var requested when CampusSocialState.IsRequestConversation(requested):
                     return true;
                 default:
                     bool supported = social.SupportsAction(id);
@@ -1392,7 +1396,7 @@ internal sealed partial class NpcPlanner(
     private static bool IsOrdinary(int action)
     {
         return CampusSocialState.IsEncounterConversation(action) ||
-        action is >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHome or (int)CampusAction.Insult or (int)CampusAction.Fight or (int)CampusAction.AskToIgnore or (int)CampusAction.AskToWear or >= (int)CampusAction.RecruitToClub and <= (int)CampusAction.Kiss or >= PlannerFirstGroupAction53 and <= PlannerIntroductionAction61 or PlannerSpecialAttack81 or PlannerSpecialAttack82 or PlannerPregnancyReveal88 or (int)CampusAction.PublicSlap or PlannerAutomaticAction84 or PlannerAutomaticAction85 or PlannerAutomaticAction86 or PlannerAutomaticAction91 or PlannerMovementAction106 or PlannerMovementAction107;
+        action is >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.Insult or (int)CampusAction.Fight or (int)CampusAction.AskToIgnore or (int)CampusAction.AskToWear or >= (int)CampusAction.RecruitToClub and <= (int)CampusAction.Kiss or >= PlannerFirstGroupAction53 and <= PlannerIntroductionAction61 or PlannerSpecialAttack81 or PlannerSpecialAttack82 or PlannerPregnancyReveal88 or (int)CampusAction.PublicSlap or PlannerAutomaticAction84 or PlannerAutomaticAction85 or PlannerAutomaticAction86 or PlannerAutomaticAction91 or PlannerMovementAction106 or PlannerMovementAction107 || CampusSocialState.IsRequestConversation(action) || CampusSocialState.IsForcedConversation(action);
     }
 
     private static Dictionary<int, ActionColumns> ReadColumns()

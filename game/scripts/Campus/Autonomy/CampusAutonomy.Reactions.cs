@@ -77,6 +77,7 @@ internal sealed partial class CampusAutonomy
             }
             _publicReactions.Observe(observer, perceived);
             ObserveEncounterWitnesses(observer, perceived);
+            _social.ObserveSoloEncounterWitnesses(observer, perceived);
             ObserveConversationReactions(observer, perceived);
             ObserveFightReactions(observer, perceived);
             ObserveAffectionReactions(observer, perceived);

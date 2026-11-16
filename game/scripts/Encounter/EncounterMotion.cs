@@ -81,6 +81,8 @@ internal sealed class EncounterMotion
     private bool _rolesSwapped;
     private int _maleDisplay = (int)MaleDisplayMode.Dressed;
     private EncounterStyle? _style;
+    private bool _protection;
+    private bool _outsideFinish;
 
     private EncounterMotion(Role primary, Role secondary, bool initiatorPrimary)
     {
@@ -238,6 +240,26 @@ internal sealed class EncounterMotion
         }
     }
 
+    internal bool PreviewInitiatorIsPrimary(EncounterStyle style, bool swapRoles)
+    {
+        var primary = _primary;
+        var feminine = _feminineRole;
+        if (swapRoles != _rolesSwapped)
+        {
+            primary = primary == _initiator ? _recipient : _initiator;
+            if (_initiator.Member.Gender == _recipient.Member.Gender)
+            {
+                feminine = feminine == _initiator ? _recipient : _initiator;
+            }
+        }
+        if (style.ForcedPrimaryGender is { } gender && (primary == feminine) != (gender == 1))
+        {
+            primary = primary == _initiator ? _recipient : _initiator;
+        }
+
+        return primary == _initiator;
+    }
+
     internal void StartPosition(
         EncounterStyle style,
         int? slot = null,
@@ -304,6 +326,8 @@ internal sealed class EncounterMotion
         _feminineRole = feminine;
         _rolesSwapped = swapRoles;
         _style = style;
+        _outsideFinish = false;
+        ApplyProtection();
 
         MotionSet ReadPosition(string member, MotionSet? primaryTiming = null)
         {
@@ -398,6 +422,8 @@ internal sealed class EncounterMotion
 
     internal void StartOutsideFinish(int slot)
     {
+        _outsideFinish = true;
+        ApplyProtection();
         var primary = _primary;
         var secondary = primary == _initiator ? _recipient : _initiator;
         if (primary == _feminineRole)
@@ -648,6 +674,27 @@ internal sealed class EncounterMotion
         }
     }
 
+    internal void SetProtection(bool enabled)
+    {
+        _protection = enabled;
+        ApplyProtection();
+    }
+
+    private void ApplyProtection()
+    {
+        bool worn = _protection && !_outsideFinish && _style?.Category is (int)EncounterStyleCategory.Vaginal or (int)EncounterStyleCategory.VaginalClimax;
+        int accessoryRoles = _style?.AccessoryRoles ?? 0;
+        SetRole(_initiator);
+        SetRole(_recipient);
+
+        void SetRole(Role role)
+        {
+            int roleBit = role == _primary ? PrimaryRoleFlag : SecondaryRoleFlag;
+            bool enabled = worn && role.Member.Gender == 0 && (accessoryRoles & roleBit) != 0;
+            role.SetWornCondom(enabled);
+        }
+    }
+
     internal void Sample(double elapsed)
     {
         if (_style is { Category: >= (int)EncounterStyleCategory.CaressClimax })
@@ -821,6 +868,7 @@ internal sealed class EncounterMotion
         private float _secondWeight;
         private float? _variationFrame;
         private bool _bloodVisible;
+        private bool _wornCondom;
         private int _footwear = (int)FootwearMode.Default;
         private int _outerwear = (int)OuterwearMode.Dressed;
         private LoopSequence? _loopSequence;
@@ -1108,6 +1156,7 @@ internal sealed class EncounterMotion
                 Model.AddChild(_visual.Model);
             }
             CharacterBodyVisibility.SetBloodVisible(_visual.Model, _bloodVisible);
+            CharacterModel.SetWornCondom(_visual.Model, _wornCondom);
             var outgoing = _motions?.Main;
             _motions = prepared.Motions;
             _visual.SetTracks(
@@ -1126,6 +1175,12 @@ internal sealed class EncounterMotion
         {
             _bloodVisible = true;
             CharacterBodyVisibility.SetBloodVisible(_visual.Model, true);
+        }
+
+        internal void SetWornCondom(bool enabled)
+        {
+            _wornCondom = enabled;
+            CharacterModel.SetWornCondom(_visual.Model, enabled);
         }
 
         internal void ChangeOutfit(CharacterModel.EncounterOutfit outfit)

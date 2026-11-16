@@ -564,6 +564,11 @@ internal static partial class CharacterModel
                 hiddenMaterials: computedHiddenMaterials,
                 editableMeshes: meshParts);
 
+            if (encounter is not null && male)
+            {
+                SetWornCondom(model, false);
+            }
+
             if (encounter is not null && !male)
             {
                 FormattableString bloodModelName = $"A00_00_{height:D2}_00.xx";
@@ -2788,6 +2793,11 @@ internal static partial class CharacterModel
         int bodyVariant,
         bool encounter)
     {
+        if (encounter && male && name == "S00_O_gomu00")
+        {
+            return true;
+        }
+
         if (slot <= (male ? LastMaleStockOutfit : LastFemaleStockOutfit))
         {
             return bodyVariant == 1 ? BodyFrame(
@@ -2813,6 +2823,17 @@ internal static partial class CharacterModel
         // draws their visible surfaces without the stock-bank name whitelist.
         // The table-driven accessory and inactive effect rules still apply.
         return true;
+    }
+
+    internal static void SetWornCondom(Node3D model, bool enabled)
+    {
+        foreach (var mesh in model.GetChildren().OfType<MeshInstance3D>())
+        {
+            if (mesh.Name == "S00_O_gomu00")
+            {
+                mesh.Visible = enabled && CharacterMeshVisibility.Visible(mesh, true);
+            }
+        }
     }
 
     private static bool BodyFrame(

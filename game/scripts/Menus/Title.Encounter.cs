@@ -52,8 +52,12 @@ public partial class Title
             }
             else if (skip || (initiator.Gender == 0 && recipient.Gender == 0))
             {
-                saves.Social.SimulateEncounter(request, details.CycleDay, styles);
+                var session = saves.Social.SimulateEncounterSession(request, details.CycleDay, styles);
                 campus.EncounterFinished(request);
+                if (session is not null)
+                {
+                    campus.ShowEncounterEnding(session);
+                }
             }
             else if (!campus.HasActiveEncounter && !_fade.Visible && saves.Social.BeginEncounter(request, details.CycleDay) is { } session)
             {

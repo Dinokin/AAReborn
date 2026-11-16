@@ -6,12 +6,45 @@ internal sealed partial class CampusSocialState
     private const int EncounterForcedByLovedOneFlag = 2;
     private const int EncounterForcedFlag = 4;
     private const int EncounterSavedAgreementFlag = 0x800;
+    private const int EncounterHomeStudyFlag = 0x2000;
+    private const int EncounterPlayerInvitedHomeFlag = 0x20000;
+    private const int EncounterPartnerInvitedHomeFlag = 0x10000;
+    private const int EncounterSkipClassFlag = 0x4000;
+    private const int EncounterSkipClassSurpriseFlag = 0x8000;
     private const int EncounterGroupAction117 = (int)CampusAction.GroupEncounter;
     private const int EncounterMaximumCompatibility = 999;
     private const int EncounterOutsideCompatibilityDivisor = 2;
     private const int EncounterFirstExperienceFlag = 1;
     private const int EncounterFirstAnalExperienceFlag = 2;
     private static readonly int[] EncounterCompatibilityThresholds = [99, 199, 399, 699, 999];
+
+    internal bool IsEncounterInexperienced(int owner)
+    {
+        var actor = _actors[owner];
+
+        return !actor.HasEncounterExperience && !actor.HasAnalExperience;
+    }
+
+    internal bool HasPriorReceivingRoute(int owner, int other)
+    {
+        return _actors[owner].Status.PairEncounterFlag(other);
+    }
+
+    internal bool HasEncounterPreference(int owner, CreatorPreference preference)
+    {
+        int mask = 1 << (int)preference;
+
+        return (_actors[owner].EncounterPreferences & mask) != 0;
+    }
+
+    internal bool HasOtherCheater(int owner, int listener)
+    {
+        const int cheaterOpinion = 7;
+        var actor = _actors[owner];
+
+        return actor.HasOpinion(listener) && !actor.Opinion(listener, cheaterOpinion) && Enumerable.Range(0, ClassSaves.SeatCount).Any(
+            seat => seat != owner && actor.Opinion(seat, cheaterOpinion));
+    }
 
     internal CampusEncounterSession? BeginEncounter(CampusEncounterRequest request, int cycleDay)
     {
@@ -41,8 +74,16 @@ internal sealed partial class CampusSocialState
             CampusEncounterRoute.Forced => EncounterForcedFlag,
             CampusEncounterRoute.SavedAgreement => EncounterSavedAgreementFlag,
             CampusEncounterRoute.Invitation => 0,
-            _ => 0,
+            CampusEncounterRoute.HomeStudy => EncounterHomeStudyFlag | (initiator.IsPlayer ? EncounterPlayerInvitedHomeFlag : EncounterPartnerInvitedHomeFlag),
+            CampusEncounterRoute.SkipClass => EncounterSkipClassFlag,
+            CampusEncounterRoute.SkipClassSurprise => EncounterSkipClassSurpriseFlag,
+            _ => throw new ArgumentOutOfRangeException(nameof(request.Route)),
         });
+        if (nativeFlags is null)
+        {
+            flags |= (int)request.ReplyFlags;
+        }
+
         if (nativeFlags is null && request.GroupAction == EncounterGroupAction117 && (initiator.IsPlayer || recipient.IsPlayer) &&
             !CampusSocialRules.AdditionalFlag("pc_auto_mode"))
         {
@@ -133,12 +174,26 @@ internal sealed partial class CampusSocialState
         IReadOnlyList<EncounterStyle> styles,
         Func<int>? draw = null)
     {
-        global::CampusEncounterSession? computedSession = BeginEncounter(request, cycleDay);
+        return SimulateEncounterSession(
+            request,
+            cycleDay,
+            styles,
+            draw) is not null;
+    }
 
-        return SimulatePreparedEncounter(
-            computedSession,
+    internal CampusEncounterSession? SimulateEncounterSession(
+        CampusEncounterRequest request,
+        int cycleDay,
+        IReadOnlyList<EncounterStyle> styles,
+        Func<int>? draw = null)
+    {
+        var session = BeginEncounter(request, cycleDay);
+        bool completed = SimulatePreparedEncounter(
+            session,
             styles,
             draw);
+
+        return completed ? session : null;
     }
 
     internal bool SimulateRestartedEncounter(
@@ -490,7 +545,7 @@ internal sealed partial class CampusSocialState
         {
             get
             {
-                return _encounterExperience != 0 || _encounterCompatibility.Count > 0;
+                return _itemsChanged || _encounterExperience != 0 || _encounterCompatibility.Count > 0;
             }
         }
 

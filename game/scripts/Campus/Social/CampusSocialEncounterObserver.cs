@@ -172,7 +172,6 @@ internal sealed partial class CampusSocialState
     // manual male player/two female relationship configuration. No generic proximity shortcut.
     internal bool CanJoinEncounterGroup(int observer, int first, int second)
     {
-        const int rainbowCardOffset = 0x6c8;
         const int requiredMen = 1;
         const int requiredWomen = 2;
         const int grievanceOpinionOffset = 6;
@@ -190,7 +189,7 @@ internal sealed partial class CampusSocialState
             member => member.Gender != 0).ToArray();
         if (men.Length != requiredMen || women.Length != requiredWomen || !men[0].IsPlayer ||
             women.Any(
-                woman => woman.EncounterCardFields[rainbowCardOffset] == 0) || women.Any(
+                woman => !woman.HasEncounterExperience) || women.Any(
                     woman => !men[0].HasLover(woman.Seat)))
         {
             return false;

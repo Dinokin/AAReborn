@@ -492,6 +492,11 @@ public partial class CampusRoomView : Control
 
     internal bool ShowRoom(int id, bool evening = false, string? crossing = null)
     {
+        if (id is (int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome)
+        {
+            return ShowHomeBackdrop(id, evening);
+        }
+
         if (!Rooms.TryGetValue(id, out var room))
         {
             return false;

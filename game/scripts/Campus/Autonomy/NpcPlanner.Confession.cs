@@ -26,12 +26,12 @@ internal sealed partial class NpcPlanner
             0);
 
         Multiply(197, row197Applies);
-        bool row204Applies = roster.Any(
-            other => social.RelationshipLevel(seat, other, 0) == 0);
+        bool row204Applies = Enumerable.Range(0, ClassSaves.SeatCount).Any(
+            other => social.OrdinaryMatrixLevel(seat, other, 0) == 0);
 
         Multiply(204, row204Applies);
-        bool row205Applies = roster.Any(
-            other => social.RelationshipLevel(seat, other, 0) == 1);
+        bool row205Applies = Enumerable.Range(0, ClassSaves.SeatCount).Any(
+            other => social.OrdinaryMatrixLevel(seat, other, 0) == 1);
 
         Multiply(205, row205Applies);
         bool row222Applies = !HasLover(seat) && roster.Count(
@@ -176,15 +176,15 @@ internal sealed partial class NpcPlanner
         // The previous rank is the previous record high in seat order.
         int maximum = -1;
         int previous = -1;
-        foreach (int other in details.Roster.Keys.Order())
+        for (int other = 0; other < ClassSaves.SeatCount; other++)
         {
             if (other == seat)
             {
                 continue;
             }
 
-            int count = social.RelationshipCount(seat, other, 0);
-            if (count <= maximum)
+            int? savedCount = social.OrdinaryLoveCount(seat, other);
+            if (other == seat || savedCount is not { } count || count <= maximum)
             {
                 continue;
             }

@@ -47,6 +47,7 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
     private const int GreetingRelationshipLevel = 2;
     private const int GrievanceOpinionFlag = 6;
     private const int StudyIntentMaximumScore = 100;
+    private const int ForcedOpeningRowOffset = 0x153;
     private const int AlternateSaturdayCycleDays = 14;
     private const int DialogueInitialLineCapacity = 3;
     private const float FaceCoordinateMaximum = 9;
@@ -70,9 +71,35 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         Conditions = 2,
         Row = 3,
     }
+
+    private enum EncounterReplyRow
+    {
+        ProtectionRequired = 286,
+        ProtectionRejected = 292,
+        SavedAgreement = 295,
+        ProtectionRequested = 296,
+        UnprotectedRequested = 297,
+        InternalAllowed = 298,
+        WithdrawRequested = 299,
+        Lover = 302,
+        RepeatedRefusal = 303,
+    }
     private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(DialogueCodePage)!;
     private readonly string[][] _conditions = Rows("TalkCondition.lst");
     private readonly Dictionary<int, string[][]> _personalities = [];
+    private CampusEncounterReplyFlags _openingEncounterFlags;
+
+    internal CampusConversationLine[] HomeContinuation(CampusSocialOutcome outcome)
+    {
+        const int playerInvitedRow = 187;
+        const int partnerInvitedRow = 188;
+        const int rewardRow = 419;
+        int speaker = outcome.InitiatorSeat == details.PlayerSeat ? outcome.RecipientSeat : outcome.InitiatorSeat;
+        int row = outcome.Action == (int)CampusAction.LewdReward
+            ? rewardRow : outcome.InitiatorSeat == details.PlayerSeat ? playerInvitedRow : partnerInvitedRow;
+
+        return Read(speaker, row, null);
+    }
 
     // 0x461350 gives an unresolved grievance priority over the neutral greeting captured in CAP-10.
     internal CampusConversationLine[] Greeting(int seat)
@@ -95,12 +122,21 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         int partner,
         int? subject)
     {
+        _openingEncounterFlags = CampusEncounterReplyFlags.None;
+        if (CampusSocialState.IsForcedConversation(action))
+        {
+            int row = action + ForcedOpeningRowOffset;
+
+            return Read(player, row, subject);
+        }
+
         return Select(
             action,
             "能動",
             player,
             partner,
-            subject);
+            subject,
+            opening: true);
     }
 
     internal CampusConversationLine[] FightResult(int seat, bool won)
@@ -135,7 +171,8 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         int player,
         int? subject,
         int response,
-        int score = 0)
+        int score = 0,
+        CampusSocialOutcome? outcome = null)
     {
         if (response == (int)CampusResponse.Pardon)
         {
@@ -143,6 +180,7 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         }
         string role = action == (int)CampusAction.NeverMind ? "受動" : response == (int)CampusResponse.Accepted ? "Ｙｅｓ" : "Ｎｏ";
         bool studyIntent = action == (int)CampusAction.StudyAtHome && score < StudyIntentMaximumScore;
+        var encounterOutcome = action == (int)CampusAction.InviteToEncounter && response == (int)CampusResponse.Accepted ? outcome : null;
 
         return Select(
             action,
@@ -150,7 +188,8 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
             partner,
             player,
             subject,
-            studyIntent: studyIntent);
+            studyIntent: studyIntent,
+            outcome: encounterOutcome);
     }
 
     // 565750 -> 56FBB0/570DA0 -> 457610: action 102, initiator marker 1,
@@ -166,7 +205,9 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         int speaker,
         int listener,
         int? subject,
-        bool studyIntent = false)
+        bool studyIntent = false,
+        CampusSocialOutcome? outcome = null,
+        bool opening = false)
     {
         foreach (var row in _conditions)
         {
@@ -195,11 +236,39 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
                     subject,
                     studyIntent)))
             {
+                if (opening)
+                {
+                    _openingEncounterFlags = EncounterFlags(index);
+                }
+
+                if (outcome is not null)
+                {
+                    outcome.ReplyFlags = EncounterFlags(index);
+                }
+
                 return Read(speaker, index, subject);
             }
         }
 
         return [];
+    }
+
+    private static CampusEncounterReplyFlags EncounterFlags(int row)
+    {
+        // 460CF0 replaces global+9C with the exact selected TalkCondition row's flag.
+        return (EncounterReplyRow)row switch
+        {
+            EncounterReplyRow.ProtectionRequired => CampusEncounterReplyFlags.ProtectionRequired,
+            EncounterReplyRow.ProtectionRejected => CampusEncounterReplyFlags.ProtectionRejected,
+            EncounterReplyRow.SavedAgreement => CampusEncounterReplyFlags.SavedAgreement,
+            EncounterReplyRow.ProtectionRequested => CampusEncounterReplyFlags.ProtectionRequested,
+            EncounterReplyRow.UnprotectedRequested => CampusEncounterReplyFlags.UnprotectedRequested,
+            EncounterReplyRow.InternalAllowed => CampusEncounterReplyFlags.InternalAllowed,
+            EncounterReplyRow.WithdrawRequested => CampusEncounterReplyFlags.WithdrawRequested,
+            EncounterReplyRow.Lover => CampusEncounterReplyFlags.Lover,
+            EncounterReplyRow.RepeatedRefusal => CampusEncounterReplyFlags.RepeatedRefusal,
+            _ => CampusEncounterReplyFlags.None,
+        };
     }
 
     private bool Matches(
@@ -232,7 +301,8 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
                 listener,
                 subject,
                 details,
-                social) == true;
+                social,
+                action: action) == true;
     }
 
     private CampusConversationLine[] Read(int seat, int index, int? subject)

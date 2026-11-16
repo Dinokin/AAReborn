@@ -14,6 +14,24 @@ internal enum CampusEncounterRoute
     Forced = 1,
     ForcedByLovedOne = 2,
     SavedAgreement = 3,
+    HomeStudy = 4,
+    SkipClass = 5,
+    SkipClassSurprise = 6,
+}
+
+[Flags]
+internal enum CampusEncounterReplyFlags
+{
+    None = 0,
+    ProtectionRequired = 0x20,
+    ProtectionRejected = 0x40,
+    InternalAllowed = 0x80,
+    WithdrawRequested = 0x100,
+    ProtectionRequested = 0x200,
+    UnprotectedRequested = 0x400,
+    SavedAgreement = 0x800,
+    RepeatedRefusal = 0x1000,
+    Lover = 0x40000,
 }
 
 internal sealed record CampusEncounterRequest(
@@ -22,7 +40,8 @@ internal sealed record CampusEncounterRequest(
     int RecipientSeat,
     int Room,
     CampusEncounterRoute Route,
-    int? GroupAction = null);
+    int? GroupAction = null,
+    CampusEncounterReplyFlags ReplyFlags = CampusEncounterReplyFlags.None);
 
 internal sealed partial class CampusSocialState
 {
@@ -47,7 +66,7 @@ internal sealed partial class CampusSocialState
         int recipient,
         int? subject = null)
     {
-        if (action is not (>= (int)CampusAction.Insult and <= (int)CampusAction.ForceEncounter or >= (int)CampusAction.Caress and <= (int)CampusAction.MeetLater) || initiator == recipient ||
+        if (action is not (>= (int)CampusAction.Insult and <= (int)CampusAction.ForceEncounter or >= (int)CampusAction.Caress and <= (int)CampusAction.MeetLater or >= (int)CampusAction.RequestMassage and <= (int)CampusAction.SkipClassSurpriseEncounter or >= (int)CampusAction.ShowUnderwear and <= (int)CampusAction.LewdReward or (int)CampusAction.GustOfWind) || initiator == recipient ||
             !_actors.ContainsKey(initiator) || !_actors.ContainsKey(recipient))
         {
             return false;
@@ -113,7 +132,9 @@ internal sealed partial class CampusSocialState
         int roomOccupants = 2,
         int? playerResponse = null,
         bool hasEncounterWitness = false,
-        Action<CampusSocialOutcome>? beforeOutcomeHistory = null)
+        Action<CampusSocialOutcome>? beforeOutcomeHistory = null,
+        ClassData? details = null,
+        CampusPeriod period = CampusPeriod.Home)
     {
         if (!CanResolveConflict(
             action,
@@ -132,7 +153,8 @@ internal sealed partial class CampusSocialState
         var key = (initiator, recipient, action);
         var prior = _recent.GetValueOrDefault(key);
         bool forcedBefore = responder.Status.Action(initiator, (int)CampusAction.ForceEncounter, sent: false).Acceptances > 0;
-        bool affection = action is >= (int)CampusAction.Caress and <= (int)CampusAction.InviteToEncounter;
+        bool request = action is >= (int)CampusAction.RequestMassage and <= (int)CampusAction.LewdReward;
+        bool affection = request || action is >= (int)CampusAction.Caress and <= (int)CampusAction.InviteToEncounter;
         bool highestLove = affection && IsHighestLove(recipient, initiator);
         bool initiatorHasLover = asker.HasLover(recipient) || HasOtherLover(initiator, recipient);
         bool pendingMeeting = recipientHasPendingMeeting || responder.Status.HasMeetings;
@@ -140,7 +162,7 @@ internal sealed partial class CampusSocialState
         bool receivedReprimand = HasDailyAcceptedReceived(recipient, (int)CampusAction.Reprimand);
         bool receivedHarmonyAdvice = HasDailyAcceptedReceived(recipient, (int)CampusAction.EncourageFriendliness);
         int ambienceRow = ResponseAmbienceFactorRow();
-        int score = _conflictRules!.Score(
+        int score = action == (int)CampusAction.GustOfWind ? 0 : _conflictRules!.Score(
             action,
             asker,
             responder,
@@ -160,7 +182,10 @@ internal sealed partial class CampusSocialState
             cycleDay,
             roomOccupants,
             hasEncounterWitness,
-            ambienceRow);
+            ambienceRow,
+            period,
+            details?.Weekday ?? DayOfWeek.Monday,
+            AiActivity(initiator).PartnerSeat);
         if (score != 0 && asker.IsPlayer && CampusSocialRules.AdditionalFlag("always_accept_pc_action"))
         {
             score = ForcedPlayerResponseChance;
@@ -222,8 +247,6 @@ internal sealed partial class CampusSocialState
         }
         else
         {
-            //587C00→588A80: NPC and player-sender requests update the initiator
-            //first.542FD0/53C5F0 each select their row from the current state.
             Relationship(
                 asker,
                 responder,
@@ -280,6 +303,28 @@ internal sealed partial class CampusSocialState
 
         void RecordOutcome()
         {
+            if (response == (int)CampusResponse.Accepted && action == (int)CampusAction.ExchangeItems)
+            {
+                int kind = CampusConflictRules.ExchangeCategory(asker, responder, towardResponder);
+                asker.ExchangeItem(responder, kind);
+            }
+            if (response == (int)CampusResponse.Accepted && action == (int)CampusAction.LewdPromise)
+            {
+                asker.Status.RecordEncounterAgreement(
+                    recipient,
+                    outgoing: true,
+                    cycleDay,
+                    period);
+                responder.Status.RecordEncounterAgreement(
+                    initiator,
+                    outgoing: false,
+                    cycleDay,
+                    period);
+            }
+            if (response == (int)CampusResponse.Accepted && action == (int)CampusAction.LewdReward && !playerResponse.HasValue)
+            {
+                asker.Status.RemoveOutgoingEncounterAgreement(recipient);
+            }
             // 0x455760 stores the Ignore request and the common conflict result before advancing action tallies.
             if (action == (int)CampusAction.AskToIgnore && subject is { } ignoredSeat)
             {
@@ -329,7 +374,7 @@ internal sealed partial class CampusSocialState
                 responder.Status.RecordMeeting(initiator, room, sent: false);
             }
 
-            if (response == (int)CampusResponse.Accepted && action == (int)CampusAction.Kiss && !playerResponse.HasValue)
+            if (response == (int)CampusResponse.Accepted && action is (int)CampusAction.Kiss or (int)CampusAction.RequestKiss && !playerResponse.HasValue)
             {
                 asker.RecordEvent(4, 0, recipient);
                 responder.RecordEvent(4, 0, initiator);
@@ -377,7 +422,7 @@ internal sealed partial class CampusSocialState
         {
             uint attempts = _recent.GetValueOrDefault(key).Total;
 
-            return response == (int)CampusResponse.Refused && (affection || action is (int)CampusAction.GoAway or (int)CampusAction.MeetLater) && unchecked(attempts + 1) >= RepeatedAttemptBoundary;
+            return response == (int)CampusResponse.Refused && action != (int)CampusAction.LewdReward && (affection || action is (int)CampusAction.GoAway or (int)CampusAction.MeetLater or (int)CampusAction.GustOfWind) && unchecked(attempts + 1) >= RepeatedAttemptBoundary;
         }
 
         CampusConflictEffects CurrentEffects()
@@ -457,17 +502,26 @@ internal sealed partial class CampusSocialState
 
         // 0x45BC80 finalizes the accepted conversation and consumes a matching prior agreement.
         var route = CampusEncounterRoute.Invitation;
+        bool manualPair = (initiator.IsPlayer || recipient.IsPlayer) && !CampusSocialRules.AdditionalFlag("pc_auto_mode");
+        var agreementOwner = manualPair ? _actors[_playerSeat] : initiator;
+        int agreementPartner = agreementOwner == initiator ? recipient.Seat : initiator.Seat;
         if (outcome.Action == (int)CampusAction.ForceEncounter)
         {
             route = RelationshipLevel(recipient.Seat, initiator.Seat, 0) == 0
                 ? CampusEncounterRoute.ForcedByLovedOne : CampusEncounterRoute.Forced;
         }
-        else if (initiator.Status.EncounterAgreement(0, recipient.Seat) is > 0)
+        else if (agreementOwner.Status.EncounterAgreement(0, agreementPartner) is > 0)
         {
-            initiator.Status.ConsumeEncounterAgreements(recipient.Seat);
-            recipient.Status.ConsumeEncounterAgreements(initiator.Seat);
-            RefreshAgreementOpinion(initiator, recipient.Seat);
-            RefreshAgreementOpinion(recipient, initiator.Seat);
+            ConsumeEncounterAgreements(initiator.Seat, recipient.Seat);
+            route = CampusEncounterRoute.SavedAgreement;
+        }
+
+        if (outcome.Action == (int)CampusAction.StudyAtHomeWithEncounter)
+        {
+            route = CampusEncounterRoute.HomeStudy;
+        }
+        else if (outcome.Action == (int)CampusAction.LewdReward)
+        {
             route = CampusEncounterRoute.SavedAgreement;
         }
 
@@ -476,16 +530,25 @@ internal sealed partial class CampusSocialState
             initiator.Seat,
             recipient.Seat,
             room,
-            route);
+            route,
+            ReplyFlags: outcome.ReplyFlags);
 
-        // 521200 refreshes both directions after 519560 and 519700 remove the records.
-        static void RefreshAgreementOpinion(Actor actor, int other)
-        {
-            global::CampusSocialState.Actor receiverActor = actor;
-            int computedTarget = other;
-            bool computedValue = actor.Status.EncounterAgreement(0, other) is not null || actor.Status.EncounterAgreement(1, other) is not null;
-            receiverActor.SetOpinion(computedTarget, 0x3f, computedValue);
-        }
+    }
+
+    internal void ConsumeEncounterAgreements(int initiator, int recipient)
+    {
+        var asker = _actors[initiator];
+        var responder = _actors[recipient];
+        asker.Status.ConsumeEncounterAgreements(recipient);
+        responder.Status.ConsumeEncounterAgreements(initiator);
+        RefreshAgreementOpinion(asker, recipient);
+        RefreshAgreementOpinion(responder, initiator);
+    }
+
+    private static void RefreshAgreementOpinion(Actor actor, int other)
+    {
+        bool hasAgreement = actor.Status.EncounterAgreement(0, other) is not null || actor.Status.EncounterAgreement(1, other) is not null;
+        actor.SetOpinion(other, 0x3f, hasAgreement);
     }
 
     internal bool IsHighestLove(int owner, int other)

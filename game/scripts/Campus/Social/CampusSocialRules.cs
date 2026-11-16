@@ -165,7 +165,7 @@ internal sealed partial class CampusSocialRules
 
     internal static bool Supports(int action)
     {
-        return action is >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHome;
+        return action is >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHomeWithEncounter;
     }
 
     internal static CampusSocialRules? Load(Func<string, string, byte[]?> read)
@@ -521,7 +521,7 @@ internal sealed partial class CampusSocialRules
                 score *= Factor(51);
             }
 
-            score = action == (int)CampusAction.StudyAtHome ? HomeStudyScore(
+            score = action is (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter ? HomeStudyScore(
                 score,
                 initiator,
                 recipient,
@@ -533,7 +533,7 @@ internal sealed partial class CampusSocialRules
                 score *= Factor(70);
             }
 
-            if (action == (int)CampusAction.StudyAtHome)
+            if (action is (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter)
             {
                 int compatibility = recipient.CompatibilityWith(initiator.Seat);
                 if (compatibility is >= MediumCompatibilityMinimum and < HighCompatibilityMinimum)
@@ -566,7 +566,7 @@ internal sealed partial class CampusSocialRules
                 score *= Factor(76);
             }
 
-            if (action == (int)CampusAction.StudyAtHome && !recipient.HasLover(initiator.Seat))
+            if (action is (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter && !recipient.HasLover(initiator.Seat))
             {
                 if (recipient.Virtue > 2 && Enumerable.Range(0, ClassSaves.SeatCount).Any(
                     recipient.HasLover))
@@ -595,7 +595,7 @@ internal sealed partial class CampusSocialRules
                 score *= Factor(81);
             }
 
-            if (action == (int)CampusAction.StudyAtHome)
+            if (action is (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter)
             {
                 bool sameGender = initiator.Gender == recipient.Gender;
                 if (recipient.Orientation == (sameGender ? 0 : 4))
@@ -714,7 +714,7 @@ internal sealed partial class CampusSocialRules
         Enumerable.Range(27, 60).All(
             row =>
             row is >= 27 and <= 51 or 70 or >= 74 and <= 76 or >= 79 and <= 81 or 83 or 86 ||
-            action == (int)CampusAction.StudyAtHome && row is >= 53 and <= 65 or >= 67 and <= 69 or >= 71 and <= 73 or 77 or 78 or 82 or 84 or 85 ||
+            action is (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter && row is >= 53 and <= 65 or >= 67 and <= 69 or >= 71 and <= 73 or 77 or 78 or 82 or 84 or 85 ||
             _invitations[row][action - (int)CampusAction.StudyTogether] == 1);
     }
 
@@ -758,7 +758,7 @@ internal sealed partial class CampusSocialRules
             (int)CampusAction.GoToClass or (int)CampusAction.GoHome => response == (int)CampusResponse.Accepted ? relation.Levels[0] == 0 ? 19 : 18 : neutral ? 20 : 21,
             (int)CampusAction.HaveLunch => response == (int)CampusResponse.Accepted ? -1 : neutral ? 15 : hadLunch ? 17 : 16,
             >= (int)CampusAction.HaveFun and <= (int)CampusAction.GoToKaraoke => response == (int)CampusResponse.Accepted ? -1 : neutral ? 22 : campusTime ? 24 : 23,
-            (int)CampusAction.StudyAtHome => response == (int)CampusResponse.Accepted ? -1 : neutral ? 25 : relation.Levels[0] == 0 ? 26 : 27,
+            (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter => response == (int)CampusResponse.Accepted ? -1 : neutral ? 25 : relation.Levels[0] == 0 ? 26 : 27,
             _ => -1,
         };
     }

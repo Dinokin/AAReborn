@@ -5,21 +5,26 @@ internal sealed partial class CampusAutonomy
     private const int AutomaticKissMotionAction = (int)CampusAction.Kiss;
     private const int AutomaticFirstHomeRoom = (int)CampusRoom.MaleHome;
     private const int AutomaticSecondHomeRoom = (int)CampusRoom.FemaleHome;
-    private const int NativeAutomaticAlias84 = 84;
-    private const int NativeAutomaticAlias85 = 85;
-    private const int NativeAutomaticAlias86 = 86;
-    private const int NativeAutomaticAlias91 = 91;
+    private const int NativeAutomaticAlias84 = (int)CampusAction.Internal84;
+    private const int NativeAutomaticAlias85 = (int)CampusAction.Internal85;
+    private const int NativeAutomaticAlias86 = (int)CampusAction.Internal86;
+    private const int NativeAutomaticAlias91 = (int)CampusAction.Internal91;
     private const float AutomaticContactTolerance = .01f;
     private const float AutomaticPoseMidpoint = .5f;
 
     private bool BeginPublicAutomaticAlias(Routine routine)
     {
-        if (routine.Plan.Action is not (NativeAutomaticAlias84 or NativeAutomaticAlias85 or NativeAutomaticAlias86 or NativeAutomaticAlias91) || routine.Plan.TargetSeat is not { } target)
+        if (!(routine.Plan.Action is NativeAutomaticAlias84 or NativeAutomaticAlias85 or NativeAutomaticAlias86 or NativeAutomaticAlias91 || CampusSocialState.IsForcedConversation(routine.Plan.Action)) || routine.Plan.TargetSeat is not { } target)
         {
             return false;
         }
 
-        if (IsManualPlayer(target) || !_actors.TryGetLocation(routine.Seat, out var actor) ||
+        if (IsManualPlayer(target))
+        {
+            return CampusSocialState.IsForcedConversation(routine.Plan.Action) && BeginOrdinaryActivity(routine);
+        }
+
+        if (!_actors.TryGetLocation(routine.Seat, out var actor) ||
             !TryTargetLocation(target, out var partner))
         {
             return false;
@@ -83,6 +88,11 @@ internal sealed partial class CampusAutonomy
                 GestureProcessed = true,
             };
             AdvancePublicAffectionVoice(routine);
+
+            if (CampusSocialState.IsForcedConversation(routine.Plan.Action) && routine.Plan.Action is not (NativeAutomaticAlias84 or NativeAutomaticAlias85 or NativeAutomaticAlias86 or NativeAutomaticAlias91))
+            {
+                return;
+            }
 
             CampusAffectionGestures gestures;
             Basis facing;
@@ -150,8 +160,11 @@ internal sealed partial class CampusAutonomy
         };
         _routines[routine.Seat] = departure;
 
-        _actors.SetMotion(recipient, false);
-        _ready[recipient] = _clock + IdleDelay(recipient, suppressTurn: true);
+        if (!IsManualPlayer(recipient))
+        {
+            _actors.SetMotion(recipient, false);
+            _ready[recipient] = _clock + IdleDelay(recipient, suppressTurn: true);
+        }
 
         if (!PrepareLeg(departure))
         {

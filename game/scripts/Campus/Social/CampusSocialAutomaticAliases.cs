@@ -1,9 +1,9 @@
 internal sealed partial class CampusSocialState
 {
-    private const int AutomaticAction84 = 84;
-    private const int AutomaticAction85 = 85;
-    private const int AutomaticAction86 = 86;
-    private const int AutomaticAction91 = 91;
+    private const int AutomaticAction84 = (int)CampusAction.Internal84;
+    private const int AutomaticAction85 = (int)CampusAction.Internal85;
+    private const int AutomaticAction86 = (int)CampusAction.Internal86;
+    private const int AutomaticAction91 = (int)CampusAction.Internal91;
     private const int AutomaticContactHistoryType = 4;
     private const int AutomaticRepeatedHistoryType = 69;
     private const int AutomaticPartingHistoryType = 3;
@@ -25,9 +25,62 @@ internal sealed partial class CampusSocialState
     private const int Automatic86MoodRow = 180;
     private const int Automatic91MoodRow = 185;
 
+    internal void BeginManualForcedConversation(int action, int initiator, int recipient)
+    {
+        if (action is AutomaticAction84 or AutomaticAction85 or AutomaticAction86)
+        {
+            RecordManualKiss(initiator, recipient);
+        }
+        RecordForcedConversationOutcome(action, _actors[initiator], _actors[recipient]);
+    }
+
+    internal CampusSocialOutcome? ResolveManualForcedConversation(int action, int initiator, int recipient, Func<int> draw)
+    {
+        if (!CanResolveAutomaticAlias(action, initiator, recipient))
+        {
+            return null;
+        }
+
+        uint previousAttempts = _actors[recipient].Status.Action(initiator, action, sent: false).Total;
+        bool repeated = action is AutomaticAction84 or AutomaticAction85 or (int)CampusAction.ForcedBreakUp or (int)CampusAction.RevealPregnancy && previousAttempts >= AutomaticRepeatThreshold;
+        int relationshipRow = AutomaticAliasRelationshipRow(action, repeated);
+        int moodRow = AutomaticAliasMoodRow(action, repeated);
+        var outcome = new CampusSocialOutcome(
+            action,
+            initiator,
+            recipient,
+            AutomaticAcceptedResponse,
+            AutomaticAcceptedScore,
+            relationshipRow);
+        ApplyManualTerminalEffects(
+            outcome,
+            moodRow,
+            draw,
+            repeated);
+        if (action == (int)CampusAction.UnpromptedEncounter)
+        {
+            _pendingEncounters.Add(outcome);
+        }
+
+        return outcome;
+    }
+
+    private static void RecordForcedConversationOutcome(int action, Actor sender, Actor receiver)
+    {
+        if (action == (int)CampusAction.ForcedBreakUp)
+        {
+            ApplyRomanceOutcome((int)CampusAction.BreakUp, AutomaticAcceptedResponse, sender, receiver);
+        }
+        if (action == (int)CampusAction.MurderNotice)
+        {
+            sender.RecordEvent(19, 0, sender.Seat, receiver.Seat);
+            receiver.RecordEvent(19, 0, sender.Seat, receiver.Seat);
+        }
+    }
+
     internal bool CanResolveAutomaticAlias(int action, int initiator, int recipient)
     {
-        if (action is not (AutomaticAction84 or AutomaticAction85 or AutomaticAction86 or AutomaticAction91) || initiator == recipient)
+        if (action is not (AutomaticAction84 or AutomaticAction85 or AutomaticAction86 or AutomaticAction91 or (int)CampusAction.ForcedBreakUp or (int)CampusAction.RevealPregnancy or (int)CampusAction.AnnounceCheating or (int)CampusAction.Internal90 or (int)CampusAction.MurderNotice or (int)CampusAction.Internal98 or (int)CampusAction.UnpromptedEncounter) || initiator == recipient)
         {
             return false;
         }
@@ -37,7 +90,7 @@ internal sealed partial class CampusSocialState
             return false;
         }
 
-        if (action != AutomaticAction91 && CampusSocialRules.AdditionalFlag("disable_close_contact"))
+        if (action is AutomaticAction84 or AutomaticAction85 or AutomaticAction86 && CampusSocialRules.AdditionalFlag("disable_close_contact"))
         {
             return false;
         }
@@ -71,7 +124,7 @@ internal sealed partial class CampusSocialState
 
         //43C610 forces accepted metadata, but passes response0 to the effects.
         uint previousAttempts = receiver.Status.Action(initiator, action, sent: false).Total;
-        bool repeated = action is AutomaticAction84 or AutomaticAction85 && previousAttempts >= AutomaticRepeatThreshold;
+        bool repeated = action is AutomaticAction84 or AutomaticAction85 or (int)CampusAction.ForcedBreakUp or (int)CampusAction.RevealPregnancy && previousAttempts >= AutomaticRepeatThreshold;
         int relationshipRow = AutomaticAliasRelationshipRow(action, repeated);
         int moodRow = AutomaticAliasMoodRow(action, repeated);
         var outcome = new CampusSocialOutcome(
@@ -82,8 +135,8 @@ internal sealed partial class CampusSocialState
             AutomaticAcceptedScore,
             relationshipRow);
 
-        //43C827..43C872 updates initiator, recipient, then both moods.
         var senderRelation = _relationships[(initiator, recipient)];
+        var recipientRelation = _relationships[(recipient, initiator)];
         rules.ApplyRelationship(
             relationshipRow,
             AutomaticSenderRelationshipColumn,
@@ -91,7 +144,6 @@ internal sealed partial class CampusSocialState
             receiver,
             senderRelation,
             draw);
-        var recipientRelation = _relationships[(recipient, initiator)];
         rules.ApplyRelationship(
             relationshipRow,
             AutomaticRecipientRelationshipColumn,
@@ -111,6 +163,8 @@ internal sealed partial class CampusSocialState
             sender.RecordEvent(AutomaticContactHistoryType, 0, recipient);
             receiver.RecordEvent(AutomaticContactHistoryType, 0, initiator);
         }
+
+        RecordForcedConversationOutcome(action, sender, receiver);
 
         sender.Status.RecordAction(
             recipient,
@@ -168,7 +222,14 @@ internal sealed partial class CampusSocialState
             AutomaticAction85 => Automatic85RelationshipRow,
             AutomaticAction86 => Automatic86RelationshipRow,
             AutomaticAction91 => Automatic91RelationshipRow,
-            _ => Automatic91RelationshipRow,
+            (int)CampusAction.ForcedBreakUp => 176,
+            (int)CampusAction.RevealPregnancy => 177,
+            (int)CampusAction.AnnounceCheating => 178,
+            (int)CampusAction.Internal90 => 179,
+            (int)CampusAction.MurderNotice => 181,
+            (int)CampusAction.Internal98 => 182,
+            (int)CampusAction.UnpromptedEncounter => 183,
+            _ => throw new ArgumentOutOfRangeException(nameof(action)),
         };
     }
 
@@ -185,7 +246,14 @@ internal sealed partial class CampusSocialState
             AutomaticAction85 => Automatic85MoodRow,
             AutomaticAction86 => Automatic86MoodRow,
             AutomaticAction91 => Automatic91MoodRow,
-            _ => Automatic91MoodRow,
+            (int)CampusAction.ForcedBreakUp => 181,
+            (int)CampusAction.RevealPregnancy => 182,
+            (int)CampusAction.AnnounceCheating => 183,
+            (int)CampusAction.Internal90 => 184,
+            (int)CampusAction.MurderNotice => 186,
+            (int)CampusAction.Internal98 => 187,
+            (int)CampusAction.UnpromptedEncounter => 188,
+            _ => throw new ArgumentOutOfRangeException(nameof(action)),
         };
     }
 

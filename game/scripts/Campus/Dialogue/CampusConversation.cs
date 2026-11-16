@@ -111,6 +111,10 @@ internal sealed partial class CampusConversation : Control
         EncounterInterruptionChoice = 11,
         EncounterInterruptionReply = 12,
         PublicReactionReply = 13,
+        GustOpening = 14,
+        GustQuestion = 15,
+        GustChoice = 16,
+        GustReply = 17,
     }
     private static readonly string[] Categories =
         ["Reassurance", "Suggestions", "Talk about someone", "Chat", "Invitations", "Conflict", "Romance", "Affection", "Commands"];
@@ -247,6 +251,10 @@ internal sealed partial class CampusConversation : Control
         get; init;
     }
     internal CampusSocialOutcome? InitialReply
+    {
+        get; init;
+    }
+    internal CampusSocialOutcome? HomeContinuation
     {
         get; init;
     }
@@ -392,6 +400,21 @@ internal sealed partial class CampusConversation : Control
             return;
         }
 
+        if (HomeContinuation is { } home)
+        {
+            _outcome = home;
+            _action = home.Action;
+            _incoming = home.InitiatorSeat != _details.PlayerSeat;
+            _social.RecordConversationContact(home.InitiatorSeat, home.RecipientSeat);
+            var lines = _dialogue.HomeContinuation(home);
+            var selected = RosterCard.PreviewMember(_details.Roster[_partner]);
+            int? clip = lines.FirstOrDefault().Clip;
+            _preview.Display(selected, conversationClip: clip);
+            BeginLines(Phase.Reply, lines);
+
+            return;
+        }
+
         if (InitialReply is { } resolved)
         {
             _outcome = resolved;
@@ -403,7 +426,8 @@ internal sealed partial class CampusConversation : Control
                     _details.PlayerSeat,
                     null,
                     resolved.Response,
-                    score: resolved.Score);
+                    score: resolved.Score,
+                    outcome: resolved);
             global::CharacterPreview receiverPreview = _preview;
             var resolvedMember = _details.Roster[_partner];
             global::CharacterCard computedSelected = RosterCard.PreviewMember(resolvedMember);
@@ -461,7 +485,7 @@ internal sealed partial class CampusConversation : Control
 
     public override void _Process(double delta)
     {
-        if (TickGameEnding(delta) || TickTeacherDismissal(delta) || TickManualIntervention(delta) || TickPublicSlap(delta) || TickEncounterInterruption(delta) || TickInterruption(delta) || TickIncoming(delta) || _phase == Phase.Choices || _remaining <= 0)
+        if (TickGameEnding(delta) || TickTeacherDismissal(delta) || TickManualIntervention(delta) || TickPublicSlap(delta) || TickEncounterInterruption(delta) || TickInterruption(delta) || AdvanceGust(delta) || TickIncoming(delta) || _phase == Phase.Choices || _remaining <= 0)
         {
             return;
         }
@@ -548,7 +572,7 @@ internal sealed partial class CampusConversation : Control
 
         if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
         {
-            if (_phase is not (Phase.Choices or Phase.IncomingChoice or Phase.DateResult or Phase.InterruptionChoice or Phase.EncounterInterruptionChoice))
+            if (_phase is not (Phase.Choices or Phase.IncomingChoice or Phase.DateResult or Phase.InterruptionChoice or Phase.EncounterInterruptionChoice or Phase.GustChoice))
             {
                 AdvanceLine();
             }
@@ -774,7 +798,8 @@ internal sealed partial class CampusConversation : Control
                 _details.PlayerSeat,
                 subject,
                 resolved.Response,
-                score: resolved.Score));
+                score: resolved.Score,
+                outcome: resolved));
         if (_outcome is { } result)
         {
             ActionResolved?.Invoke(result);
@@ -796,7 +821,8 @@ internal sealed partial class CampusConversation : Control
                 player,
                 replySubject,
                 response,
-                score: score);
+                score: score,
+                outcome: _outcome);
         }
         BeginLines(Phase.Reply, computedLines);
     }
@@ -865,7 +891,13 @@ internal sealed partial class CampusConversation : Control
                 ShowDateResultReply();
                 break;
             case Phase.Reply:
+                CompleteManualTerminal();
                 Closed?.Invoke();
+                break;
+            case Phase.GustOpening:
+            case Phase.GustQuestion:
+            case Phase.GustReply:
+                AdvanceGustLine();
                 break;
             case Phase.Choices:
             case Phase.IncomingChoice:
@@ -873,6 +905,7 @@ internal sealed partial class CampusConversation : Control
             case Phase.ManualInterventionReply:
             case Phase.EncounterInterruptionChoice:
             case Phase.PublicReactionReply:
+            case Phase.GustChoice:
                 break;
         }
     }

@@ -16,8 +16,15 @@ internal sealed partial class CampusConversationLines
         int action,
         int speaker,
         int? subject,
-        int response)
+        int response,
+        CampusSocialOutcome? outcome = null)
     {
+        // 458910 uses 460C90's ReactReact path, which preserves 460CF0's opening flags.
+        if (action == (int)CampusAction.InviteToEncounter && response == (int)CampusResponse.Accepted && outcome is not null)
+        {
+            outcome.ReplyFlags = _openingEncounterFlags;
+        }
+
         if (response == (int)CampusResponse.Pardon)
         {
             return Read(speaker, PardonReplyRow, subject);
@@ -32,6 +39,22 @@ internal sealed partial class CampusConversationLines
             return Read(speaker, RepeatedRefusalReplyRow, subject);
         }
 
+        return SelectIncomingReaction(action, speaker, subject, response);
+    }
+
+    internal CampusConversationLine[] GustReply(int speaker, int response)
+    {
+        if (response == (int)CampusResponse.Pardon)
+        {
+            return Read(speaker, 529, null);
+        }
+
+        return SelectIncomingReaction((int)CampusAction.GustOfWind, speaker, null, response);
+    }
+
+    private CampusConversationLine[] SelectIncomingReaction(int action, int speaker, int? subject, int response)
+    {
+        int listener = details.PlayerSeat;
         _reactions ??= Rows("ReactReact.lst");
         string role = response == (int)CampusResponse.Accepted ? "Ｙｅｓ" : "Ｎｏ";
         foreach (var row in _reactions)

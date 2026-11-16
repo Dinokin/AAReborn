@@ -32,6 +32,7 @@ internal sealed partial class NpcPlanner
         int like = social.RelationshipLevel(seat, recipient, 1);
         bool lover = social.HasLover(seat, recipient);
         var roster = details.Roster.Keys;
+        var matrixSeats = Enumerable.Range(0, ClassSaves.SeatCount);
         var (highest, previous) = LoveRanks(
             seat,
             recipient,
@@ -171,7 +172,7 @@ internal sealed partial class NpcPlanner
             entry => entry.Class == OrdinaryHistoryDayClass && entry.Value > 1 && entry.Matches(seat));
 
         Multiply(182, row182Applies);
-        bool row186Applies = IsOwnChangingRoom(target.Room, details.Roster[recipient].Gender) || target.Room == CampusSchedule.ClubRoom(recipient, details);
+        bool row186Applies = IsOwnChangingRoom(target.Room, details.Roster[recipient].Gender) || target.Room == CampusSchedule.ClubRoom(seat, details);
 
         Multiply(186, row186Applies);
         bool row184Applies = social.History(seat, 57).Any(
@@ -253,13 +254,14 @@ internal sealed partial class NpcPlanner
             Multiply(203, row203Applies);
         }
 
-        bool row213Applies = !roster.Any(
-            other => Affinity(recipient, other, social) < 2 && Affinity(other, recipient, social) < 2);
+        bool row213Applies = !Enumerable.Range(0, ClassSaves.SeatCount).Any(
+            other => (social.OrdinaryMatrixLevel(recipient, other, 0) < 2 || social.OrdinaryMatrixLevel(recipient, other, 1) < 2) &&
+                (social.OrdinaryMatrixLevel(other, recipient, 0) < 2 || social.OrdinaryMatrixLevel(other, recipient, 1) < 2));
 
         Multiply(213, row213Applies);
-        bool row214Applies = roster.Any(
-            other => (social.RelationshipLevel(recipient, other, 2) == 0 || social.RelationshipLevel(recipient, other, 3) == 0) &&
-            (social.RelationshipLevel(other, recipient, 2) == 0 || social.RelationshipLevel(other, recipient, 3) == 0));
+        bool row214Applies = Enumerable.Range(0, ClassSaves.SeatCount).Any(
+            other => (social.OrdinaryMatrixLevel(recipient, other, 2) == 0 || social.OrdinaryMatrixLevel(recipient, other, 3) == 0) &&
+            (social.OrdinaryMatrixLevel(other, recipient, 2) == 0 || social.OrdinaryMatrixLevel(other, recipient, 3) == 0));
 
         Multiply(214, row214Applies);
         // 581DB5/581EFE load EAX15/2D immediately before the51C8C0 calls.
@@ -285,7 +287,7 @@ internal sealed partial class NpcPlanner
             int coefficientRow2 = rule.Item1;
             bool coefficientApplies2 = social.History(seat, rule.Item2).Any(
                 entry => entry.Class < OrdinaryHistoryDayClass && entry.Seats.Length >= 2 &&
-                (entry.Seats[0] == recipient && social.RelationshipLevel(seat, entry.Seats[1], 0) == 0 || entry.Seats[1] == recipient && social.RelationshipLevel(seat, entry.Seats[0], 0) == 0));
+                (entry.Seats[0] == recipient && social.OrdinaryMatrixLevel(seat, entry.Seats[1], 0) == 0 || entry.Seats[1] == recipient && social.OrdinaryMatrixLevel(seat, entry.Seats[0], 0) == 0));
 
             Multiply(coefficientRow2, coefficientApplies2);
         }
@@ -365,8 +367,8 @@ internal sealed partial class NpcPlanner
             seat);
 
         Multiply(235, row235Applies);
-        bool row237Applies = roster.Any(
-            other => other != seat && social.RelationshipLevel(seat, other, 0) == 0 && social.HasHistoryEvent(
+        bool row237Applies = matrixSeats.Any(
+            other => other != seat && social.OrdinaryMatrixLevel(seat, other, 0) == 0 && social.HasHistoryEvent(
                 recipient,
                 73,
                 null,
@@ -397,13 +399,13 @@ internal sealed partial class NpcPlanner
             seat);
 
         Multiply(240, row240Applies);
-        bool row241Applies = roster.Any(
-            other => other != seat && social.RelationshipLevel(seat, other, 0) == 0 &&
-            roster.Any(
+        bool row241Applies = matrixSeats.Any(
+            other => other != seat && social.OrdinaryMatrixLevel(seat, other, 0) == 0 &&
+            matrixSeats.Any(
                 third => third != seat && third != recipient && Contact(other, third)));
 
         Multiply(241, row241Applies);
-        bool row242Applies = !roster.Any(
+        bool row242Applies = !matrixSeats.Any(
             other => other != seat && Contact(recipient, other));
 
         Multiply(242, row242Applies);
@@ -447,7 +449,7 @@ internal sealed partial class NpcPlanner
         bool row248Applies = virtue >= 3 && !lover && (social.HasOtherLover(seat, recipient) || social.HasOtherLover(recipient, seat) || social.HasLover(recipient, seat));
 
         Multiply(248, row248Applies);
-        bool row249Applies = lover && roster.Any(
+        bool row249Applies = lover && matrixSeats.Any(
             other => other != seat && Contact(recipient, other));
 
         Multiply(249, row249Applies);
@@ -456,7 +458,71 @@ internal sealed partial class NpcPlanner
             (entry.Seats[1] == recipient && social.HasLover(seat, entry.Seats[0]) || entry.Seats[0] == recipient && social.HasLover(seat, entry.Seats[1])));
 
         Multiply(250, row250Applies);
-        bool row258Applies = tier >= OrdinaryHistoryHighPopularityTier && tier == highestTier && !roster.Any(
+        bool row233Applies2 = pairState.PairCount == 0 && love < 2 && highest &&
+            social.DailyConversation(seat, recipient, 89).Total == 0 &&
+            details.Roster.Keys.Any(
+                other => social.DailyConversation(seat, other, 89).Total != 0);
+
+        Multiply(233, row233Applies2);
+        bool row251Applies = love == 0 && social.HasHistorySeat(
+            recipient,
+            53,
+            2,
+            seat);
+
+        Multiply(251, row251Applies);
+        bool row252Applies = love == 0 && social.HasHistorySeat(
+            seat,
+            53,
+            2,
+            recipient);
+
+        Multiply(252, row252Applies);
+        bool row253Applies = love == 0 && social.HasHistoryEvent(
+            recipient,
+            53,
+            1,
+            null,
+            seat);
+
+        Multiply(253, row253Applies);
+        bool row254Applies = love == 0 && social.HasHistoryEvent(
+            recipient,
+            27,
+            null,
+            null,
+            seat);
+
+        Multiply(254, row254Applies);
+        bool row255Applies2 = love == 0 && social.HasHistoryEvent(
+            recipient,
+            8,
+            null,
+            2,
+            seat);
+
+        Multiply(255, row255Applies2);
+        bool row256Applies = love == 0 && social.HasHistoryEvent(
+            seat,
+            8,
+            null,
+            2,
+            recipient);
+
+        Multiply(256, row256Applies);
+        bool row257Applies = love < 2 && social.Virtue(recipient) == 0 && matrixSeats.Count(
+            other =>
+            social.EncounterTargetState(recipient, other).ContactCount != 0) > 2;
+
+        Multiply(257, row257Applies);
+        bool row269Applies = social.HasHistorySeat(
+            seat,
+            48,
+            1,
+            recipient);
+
+        Multiply(269, row269Applies);
+        bool row258Applies = tier >= OrdinaryHistoryHighPopularityTier && tier == highestTier && !matrixSeats.Any(
             other => social.HasLover(recipient, other));
 
         Multiply(258, row258Applies);
@@ -473,16 +539,16 @@ internal sealed partial class NpcPlanner
                 type => social.History(recipient, type).Any(
                     entry => entry.Class < OrdinaryHistoryDayClass && entry.Seats.Take(2).Any(
                         other =>
-            other != seat && other != recipient && social.RelationshipLevel(seat, other, 1) == 0)));
+            other != seat && other != recipient && social.OrdinaryMatrixLevel(seat, other, 1) == 0)));
 
         Multiply(260, row260Applies);
-        bool row262Applies = love > 1 && like == 0 && roster.Any(
+        bool row262Applies = love > 1 && like == 0 && matrixSeats.Any(
             other => social.HasLover(seat, other) && Contact(recipient, other));
 
         Multiply(262, row262Applies);
-        bool row263Applies = lover && roster.Any(
+        bool row263Applies = lover && matrixSeats.Any(
             other => other != seat && Contact(recipient, other) &&
-            (social.RelationshipLevel(seat, other, 0) > 1 || social.RelationshipLevel(seat, other, 1) > 1));
+            (social.OrdinaryMatrixLevel(seat, other, 0) > 1 || social.OrdinaryMatrixLevel(seat, other, 1) > 1));
 
         Multiply(263, row263Applies);
         bool row264Applies = lover && love == 0 && social.HasHistorySeat(
@@ -492,10 +558,10 @@ internal sealed partial class NpcPlanner
             seat);
 
         Multiply(264, row264Applies);
-        bool row265Applies = roster.Any(
-            other => other != seat && Contact(recipient, other) && roster.Any(
+        bool row265Applies = (love > 1 || like > 1) && matrixSeats.Any(
+            other => other != seat && Contact(recipient, other) && matrixSeats.Any(
                 third => third != seat && third != recipient &&
-            social.HasLover(other, third) && social.RelationshipLevel(seat, third, 1) == 0));
+            social.HasLover(other, third) && social.OrdinaryMatrixLevel(seat, third, 1) == 0));
 
         Multiply(265, row265Applies);
         bool row266Applies = new[]
@@ -541,13 +607,13 @@ internal sealed partial class NpcPlanner
 
             Multiply(271, row271Applies);
         }
-        bool row273Applies = recipient == details.PlayerSeat && social.HasHistoryEvent(
+        bool row273Applies = !(recipient == details.PlayerSeat && social.HasHistoryEvent(
             seat,
             72,
             null,
             2,
             seat,
-            recipient);
+            recipient));
 
         Multiply(273, row273Applies);
         bool row274Applies = recipient != details.PlayerSeat || Setting("pc_auto_mode");
@@ -635,6 +701,8 @@ internal sealed partial class NpcPlanner
         bool row309Applies = !social.HasDatePromise(seat, recipient);
 
         Multiply(309, row309Applies);
+        Multiply(338, social.Virtue(recipient) > 2);
+        Multiply(346, social.HasTrait(seat, 13) && pairState.PairCount == 0);
         bool row325Applies = social.Virtue(seat) == 0 && !lover && pair.PairCount != 0;
 
         Multiply(325, row325Applies);
@@ -655,12 +723,12 @@ internal sealed partial class NpcPlanner
             recipient);
 
         Multiply(328, row328Applies);
-        bool row335Applies = social.HasTrait(seat, 7) && roster.Any(
-            other => social.HasLover(seat, other));
+        bool row335Applies = social.HasTrait(seat, 7) && Enumerable.Range(0, ClassSaves.SeatCount).Any(
+            other => social.HasLover(recipient, other));
 
         Multiply(335, row335Applies);
-        bool row336Applies = social.HasTrait(seat, 24) && !roster.Any(
-            other => social.HasLover(seat, other));
+        bool row336Applies = social.HasTrait(seat, 24) && !Enumerable.Range(0, ClassSaves.SeatCount).Any(
+            other => social.HasLover(recipient, other));
 
         Multiply(336, row336Applies);
         bool row356Applies = roster.Any(

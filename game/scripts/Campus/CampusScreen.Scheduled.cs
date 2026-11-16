@@ -32,6 +32,7 @@ public partial class CampusScreen
     private double _scheduledElapsed;
     private int? _scheduledChoice;
     private bool _scheduledManualAdvance;
+    private int _periodNewcomerSeat = -1;
     private AudioStreamPlayer? _periodBell;
     private double _periodBellRemaining;
     private double _periodBellDuration;
@@ -55,6 +56,11 @@ public partial class CampusScreen
 
     private void BeginPeriodTransition(bool manual)
     {
+        if (_periodTransition is not null && _scheduledPhase == ScheduledPhase.Result)
+        {
+            ClassSaves.Instance.Social.CompleteScheduledPresentation();
+        }
+
         StopWalking();
         StopNpcVoice();
         ClearPlayerGroupLine();
@@ -145,7 +151,7 @@ public partial class CampusScreen
         // rather than adding their load time to its final800ms reveal.
         if (_transitionElapsed >= PeriodPreparationSeconds && !_periodAssetsPrepared)
         {
-            var next = CampusSchedule.Next(_period, _details.Weekday, _details.CycleDay);
+            var next = NextRequestedPeriod();
             if (next != CampusPeriod.Home)
             {
                 PreparePeriodState(next);
@@ -316,7 +322,8 @@ public partial class CampusScreen
             var selection = ClassSaves.Instance.Social.SelectHomeroomAnnouncement(
                 _details.Weekday,
                 _details.CycleDay,
-                CampusSocialState.Draw);
+                CampusSocialState.Draw,
+                _periodNewcomerSeat);
             if ((selection.Row == TeacherRemovedAnnouncementRow || selection.AdditionalRows.Contains(TeacherRemovedAnnouncementRow)) &&
                 ClassSaves.Instance.RemovedMemberName(ClassSaves.TeacherSeat) is { } removedTeacher)
             {
@@ -493,5 +500,15 @@ public partial class CampusScreen
         _periodTransition?.QueueFree();
         _periodTransition = null;
         RefreshHud();
+        if (_skipClassEncounter is { } encounter)
+        {
+            _skipClassEncounter = null;
+            var request = encounter with
+            {
+                Room = _currentRoom
+            };
+            CampusEncounterRequest[] requests = [request];
+            RequestEncounters(requests);
+        }
     }
 }

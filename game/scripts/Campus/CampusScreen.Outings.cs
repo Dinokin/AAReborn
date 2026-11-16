@@ -29,6 +29,8 @@ public partial class CampusScreen
     private Control? _outingResult;
     private Transform3D _stationPlayerPose;
     private readonly Dictionary<int, Transform3D> _stationCompanionPoses = [];
+    private CampusSocialOutcome? _homeActivityOutcome;
+    private CampusEncounterRequest? _homeEncounterReturn;
 
     private void ShowDateReturn(int companion)
     {
@@ -74,6 +76,21 @@ public partial class CampusScreen
         _outingRemaining -= delta;
         if (_outingRemaining > 0)
         {
+            return true;
+        }
+
+        if (_outingPhase == OutingPhase.Returning && _currentRoom is (int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome)
+        {
+            ReturnFromHomeEncounter(outing);
+
+            return true;
+        }
+
+        if (outing.Action is (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.LewdReward)
+        {
+            _outing = null;
+            BeginHomeConversation(outing);
+
             return true;
         }
 
@@ -136,6 +153,75 @@ public partial class CampusScreen
             CompleteOutingReturn);
 
         return true;
+    }
+
+    private void BeginHomeConversation(StationDeparture outing)
+    {
+        int partner = outing.Initiator == _details.PlayerSeat ? outing.Participants[0] : outing.Initiator;
+        int home = (int)CampusRoom.MaleHome + _details.Roster[outing.Initiator].Gender;
+        var outcome = _homeActivityOutcome!;
+        _homeActivityOutcome = null;
+        if (!ShowRoom(home))
+        {
+            RevealActivity();
+
+            return;
+        }
+
+        var partnerPose = _actor.Transform;
+        _population.Move(partner, home, partnerPose);
+        ShowClassmates();
+        RevealActivity(
+            () =>
+            {
+                _playerActivity = false;
+                OpenConversation(
+                    partner,
+                    null,
+                    null,
+                    null,
+                    false,
+                    null,
+                    outcome);
+            });
+    }
+
+    private bool BeginHomeEncounterReturn()
+    {
+        if (_homeEncounterReturn is not { } request)
+        {
+            return false;
+        }
+
+        _homeEncounterReturn = null;
+        int[] participants = [request.RecipientSeat];
+        var departure = new StationDeparture(request.Action, request.InitiatorSeat, participants);
+        BeginOuting(departure);
+        _outingPhase = OutingPhase.Returning;
+
+        return true;
+    }
+
+    private void ReturnFromHomeEncounter(StationDeparture outing)
+    {
+        const int returnAnchorVariant = 0;
+        int home = _currentRoom;
+        int partner = outing.Initiator == _details.PlayerSeat ? outing.Participants[0] : outing.Initiator;
+        _outing = null;
+        if (!ShowRoom((int)CampusRoom.Station))
+        {
+            RevealActivity();
+
+            return;
+        }
+
+        if (_room.TryStationAnchor(home, returnAnchorVariant, out var anchor))
+        {
+            _actor.Transform = anchor;
+            _population.Move(partner, (int)CampusRoom.Station, anchor);
+        }
+        ShowClassmates();
+        RevealActivity();
     }
 
     private void CompleteOutingReturn()

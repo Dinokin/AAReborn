@@ -27,10 +27,40 @@ internal enum EncounterVoiceSpeed
     Fast = 2
 }
 
+[Flags]
+internal enum EncounterVoiceCondition
+{
+    None = 0,
+    FirstInsertionDestination = 0x1,
+    ExpressionEvent = 0x2,
+    OutsideFinish = 0x4,
+    HighLove = 0x8,
+    HighCompatibility = 0x10,
+    SimultaneousClimax = 0x20,
+    SelfRepeatedClimax = 0x40,
+    PartnerRepeatedClimax = 0x80,
+    UnprotectedInsertion = 0x100,
+    LikesInternalFinish = 0x200,
+    FemaleLeading = 0x400,
+    MaleLeading = 0x800,
+    RiskyDay = 0x1000,
+    BeingForced = 0x2000,
+    AcceptingForced = 0x4000,
+    ForcingPartner = 0x8000,
+    InternalAllowed = 0x10000,
+    WithdrawalRequested = 0x20000,
+    BeingWatched = 0x40000,
+    VirtueAtMostTwo = 0x80000,
+    VirtueAtLeastThree = 0x100000,
+    OutsideSexualOrientation = 0x200000,
+    FemalePair = 0x400000,
+}
+
 internal sealed class EncounterVoiceTable
 {
-    private enum SelectionTier
+    internal enum SelectionTier
     {
+        Ineligible = 0,
         Ordinary = 1,
         Conditional = 2,
         Once = 3,
@@ -48,8 +78,35 @@ internal sealed class EncounterVoiceTable
     private const int TableCodePage = 932;
     private const int MinimumColumnCount = 15;
     private const int MaximumVariants = 1000;
+    private const int AccumulatedConditionBits = 0xFFDF;
     // UTF-16 native type array 7274B0; parsed by 499110, selected by 49AE40.
     private static readonly string[] Kinds = ["呼吸", "自後", "相後", "挿入", "行為", "相前", "自前", "両前", "相絶", "自絶", "両絶", "精浴", "嗜好", "好間"];
+    private static readonly Dictionary<EncounterVoiceCondition, string> ConditionNames = new()
+    {
+        [EncounterVoiceCondition.FirstInsertionDestination] = "初挿入先",
+        [EncounterVoiceCondition.ExpressionEvent] = "アヘる時",
+        [EncounterVoiceCondition.OutsideFinish] = "外出しSTG中",
+        [EncounterVoiceCondition.HighLove] = "愛高",
+        [EncounterVoiceCondition.HighCompatibility] = "H相性高",
+        [EncounterVoiceCondition.SimultaneousClimax] = "同時絶頂",
+        [EncounterVoiceCondition.SelfRepeatedClimax] = "自分連続絶頂",
+        [EncounterVoiceCondition.PartnerRepeatedClimax] = "相手連続絶頂",
+        [EncounterVoiceCondition.UnprotectedInsertion] = "生挿入",
+        [EncounterVoiceCondition.LikesInternalFinish] = "中出し好き",
+        [EncounterVoiceCondition.FemaleLeading] = "女主導",
+        [EncounterVoiceCondition.MaleLeading] = "男主導",
+        [EncounterVoiceCondition.RiskyDay] = "危険日",
+        [EncounterVoiceCondition.BeingForced] = "やられる",
+        [EncounterVoiceCondition.AcceptingForced] = "やられ許容",
+        [EncounterVoiceCondition.ForcingPartner] = "やってる",
+        [EncounterVoiceCondition.InternalAllowed] = "中出しOK",
+        [EncounterVoiceCondition.WithdrawalRequested] = "外出しお願い",
+        [EncounterVoiceCondition.BeingWatched] = "見られてる",
+        [EncounterVoiceCondition.VirtueAtMostTwo] = "貞操Lv2以下",
+        [EncounterVoiceCondition.VirtueAtLeastThree] = "貞操Lv3以上",
+        [EncounterVoiceCondition.OutsideSexualOrientation] = "非性愛対象",
+        [EncounterVoiceCondition.FemalePair] = "女同士",
+    };
     internal sealed record Entry(
         int Id,
         string Stem,
@@ -67,12 +124,11 @@ internal sealed class EncounterVoiceTable
         bool Once,
         string[] Conditions)
     {
-        internal int Tier
+        internal int SourceRecord { get; init; } = -1;
+
+        internal EncounterVoiceCondition? NativeConditions
         {
-            get
-            {
-                return Conditions.Length != 0 ? (int)SelectionTier.Conditional : Once ? (int)SelectionTier.Once : (int)SelectionTier.Ordinary;
-            }
+            get; init;
         }
     }
 
@@ -84,7 +140,8 @@ internal sealed class EncounterVoiceTable
         bool? Preference,
         bool Expression,
         bool? Unwilling,
-        IReadOnlyDictionary<string, bool> Conditions);
+        IReadOnlyDictionary<string, bool> Conditions,
+        EncounterVoiceCondition EventFlags = EncounterVoiceCondition.None);
 
     internal IReadOnlyList<Entry> Entries
     {
@@ -98,6 +155,7 @@ internal sealed class EncounterVoiceTable
         string text = encoding.GetString(bytes);
         using var reader = new StringReader(text);
         _ = reader.ReadLine();
+        int sourceRecord = 0;
         while (reader.ReadLine() is { } line)
         {
             var row = line.Split('\t', StringSplitOptions.TrimEntries);
@@ -123,6 +181,19 @@ internal sealed class EncounterVoiceTable
             if (variants is < 0 or > MaximumVariants)
             {
                 throw new InvalidDataException("Original voice variant count is invalid.");
+            }
+
+            EncounterVoiceCondition? nativeConditions = null;
+            if (row[14] != "-")
+            {
+                nativeConditions = EncounterVoiceCondition.None;
+                foreach (var condition in ConditionNames)
+                {
+                    if (row[14].Contains(condition.Value, StringComparison.Ordinal))
+                    {
+                        nativeConditions |= condition.Key;
+                    }
+                }
             }
 
             foreach (int kind in kinds)
@@ -180,10 +251,15 @@ internal sealed class EncounterVoiceTable
                         computedUnwilling,
                         computedSpeed2,
                         computedOnce,
-                        computedConditions);
+                        computedConditions)
+                    {
+                        SourceRecord = sourceRecord + index,
+                        NativeConditions = nativeConditions,
+                    };
                     receiverEntries.Add(computedItem);
                 }
             }
+            sourceRecord += Math.Max(1, variants);
         }
         Entries = entries;
     }
@@ -191,40 +267,73 @@ internal sealed class EncounterVoiceTable
     internal Entry? Select(
         int kind,
         Context context,
-        ISet<string> played,
-        string? previous,
+        ISet<int> played,
+        Entry? previous,
         Func<int> draw)
     {
         var matches = Entries.Where(
-            entry => entry.Kind == kind && Matches(entry, context, played)).ToArray();
+            entry => entry.Kind == kind && GetTier(entry, context, played) != SelectionTier.Ineligible).ToArray();
         if (matches.Length == 0)
         {
             return null;
         }
 
-        int tier = matches.Max(
-            entry => entry.Tier);
+        var tier = matches.Max(
+            entry => GetTier(entry, context, played));
         matches = matches.Where(
-            entry => entry.Tier == tier).ToArray();
+            entry => GetTier(entry, context, played) == tier).ToArray();
         // 49AE40 avoids the current expanded record if another candidate is available.
-        if (matches.Length > 1)
+        if (matches.Length > 1 && previous is { SourceRecord: >= 0 })
         {
             matches = matches.Where(
-                entry => !entry.Stem.Equals(previous, StringComparison.OrdinalIgnoreCase)).ToArray();
+                entry => entry.SourceRecord != previous.SourceRecord).ToArray();
         }
 
         return matches[(int)((uint)draw() % (uint)matches.Length)];
     }
 
-    private static bool Matches(Entry entry, Context state, ISet<string> played)
+    internal static SelectionTier GetTier(Entry entry, Context state, ISet<int> played)
     {
-        return (entry.PartMask == -1 || (entry.PartMask & state.PartMask) != 0) &&
+        bool ordinary = (entry.PartMask == -1 || (entry.PartMask & state.PartMask) != 0) &&
         Match(entry.Kiss, state.Kiss) && Match(entry.PublicSpace, state.PublicSpace) &&
         Match(entry.Preference, state.Preference) && Match(entry.Expression, state.Expression) &&
         Match(entry.Unwilling, state.Unwilling) && (entry.Speed == (int)EncounterVoiceSpeed.Any || entry.Speed == state.Speed) &&
-        (!entry.Once || !played.Contains(entry.Stem)) &&
-        entry.Conditions.All(
-            condition => state.Conditions.TryGetValue(condition, out bool value) && value);
+        (!entry.Once || !played.Contains(entry.SourceRecord));
+        if (!ordinary)
+        {
+            return SelectionTier.Ineligible;
+        }
+
+        var baseTier = entry.Once ? SelectionTier.Once : SelectionTier.Ordinary;
+        if (entry.NativeConditions is not { } required)
+        {
+            return baseTier;
+        }
+
+        // Native event flags are sign-extended from a word before mask overlap.
+        int eventFlags = unchecked((short)state.EventFlags);
+        if (((int)required & eventFlags) != 0)
+        {
+            return SelectionTier.Once;
+        }
+
+        foreach (var condition in ConditionNames)
+        {
+            if ((required & condition.Key) == EncounterVoiceCondition.None || condition.Key == EncounterVoiceCondition.SimultaneousClimax)
+            {
+                continue;
+            }
+
+            if (condition.Key == EncounterVoiceCondition.ExpressionEvent || !state.Conditions.TryGetValue(condition.Value, out bool value) || !value)
+            {
+                return SelectionTier.Ineligible;
+            }
+        }
+
+        // 49BA94 compares signed SI; bit 0x20 and high flags never accumulate.
+        int accumulated = unchecked((short)((int)required & AccumulatedConditionBits));
+
+        return accumulated == (int)required ? SelectionTier.Conditional : baseTier;
     }
 
     internal static int Parts(string text)

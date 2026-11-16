@@ -35,6 +35,7 @@ internal sealed record EncounterStyle(int Index, int Category, string[] Fields)
     private const int SkirtLiftColumn = 24;
     private const int HalfDressColumn = 25;
     private const int ExposeMaleColumn = 26;
+    private const int AccessoryRolesColumn = 10;
     private const int FemalePairColumn = 27;
     private const int MalePairColumn = 28;
     private const int StaminaCostColumn = 32;
@@ -120,6 +121,14 @@ internal sealed record EncounterStyle(int Index, int Category, string[] Fields)
         get
         {
             return ReadInt(Fields[ExposeMaleColumn]) != 0;
+        }
+    }
+
+    internal int AccessoryRoles
+    {
+        get
+        {
+            return RoleMask(Fields[AccessoryRolesColumn]);
         }
     }
 

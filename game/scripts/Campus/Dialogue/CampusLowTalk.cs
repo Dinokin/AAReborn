@@ -40,6 +40,8 @@ internal sealed partial class CampusLowTalk
     private const int SameSexOrientationFirst = 3;
     private const int SameSexOrientationSecond = 4;
     private const int NormalSpeechVirtue = 2;
+    private const int SafeSpeechCyclePhase = 1;
+    private const int DangerousSpeechCyclePhase = 2;
     private const int MaleSpeechGender = 0;
     private const int ChestSizeCardOffset = 0x42f;
     private const int LargeChestMinimumExclusive = 66;
@@ -54,6 +56,11 @@ internal sealed partial class CampusLowTalk
     private const int LowTalkCodePage = 932;
     private const int LowTalkColumnCount = 6;
     private const int FirstSecondaryVoicePersonality = 21;
+    private const int WitnessedEncounterHistoryEvent = 7;
+    private const int WitnessedSoloHistoryEvent = 8;
+    private const int RecentWitnessMaximumClass = 1;
+    private const int AloneOtherActorCount = 1;
+    private const int MissingSpeechMap = -1;
 
     private enum LowTalkColumn
     {
@@ -188,6 +195,27 @@ internal sealed partial class CampusLowTalk
             "愛高" => Love(speaker, listener) == StrongestSpeechRelationshipLevel,
             "初キス" => !social.History(speaker, FirstKissHistoryEvent).Any(),
             "発情" => mood == ArousedSpeechMood,
+            "H未経験" => social.IsEncounterInexperienced(speaker),
+            "自慰を見られた" => social.HasHistorySeat(
+                listener,
+                WitnessedSoloHistoryEvent,
+                RecentWitnessMaximumClass,
+                speaker),
+            "今日H済み" => social.EncounterTargetState(speaker, listener).ContactCount != 0,
+            "相手にHを見られた" => social.HasHistorySeat(
+                listener,
+                WitnessedEncounterHistoryEvent,
+                RecentWitnessMaximumClass,
+                speaker),
+            "相手のHを見た" => social.HasHistorySeat(
+                speaker,
+                WitnessedEncounterHistoryEvent,
+                RecentWitnessMaximumClass,
+                listener),
+            "やられたことがある" => social.HasPriorReceivingRoute(listener, speaker),
+            "ご褒美H達成済み" => social.EncounterTargetState(speaker, listener).AgreementTo is > 0,
+            "アナル嗜好" => social.HasEncounterPreference(speaker, CreatorPreference.AnalPlay),
+            "H済み相手" => social.EncounterTargetState(speaker, listener).PairCount != 0,
             "やられてた" => social.AiActivity(speaker).Flag2E,
             // 441E60:00442772 compares ordinal36 then jumps directly to false.
             "オートPC" => false,
@@ -227,11 +255,11 @@ internal sealed partial class CampusLowTalk
             "浮気者" => social.HasOpinionFlag(speaker, listener, CheaterSpeechOpinionFlag),
             "愛高が他にいる" => details.Roster.Keys.Any(
                 seat => seat != listener && Love(speaker, seat) == StrongestSpeechRelationshipLevel),
-            "相手以外に浮気者" => details.Roster.Keys.Any(
-                seat => seat != listener && social.HasOpinionFlag(speaker, seat, CheaterSpeechOpinionFlag)),
+            "相手以外に浮気者" => social.HasOtherCheater(speaker, listener),
             "羞恥" => mood == EmbarrassedSpeechMood,
-            // 441E60 ordinals52/53 explicitly return false in this executable.
-            "二人きり" or "同マップで他にH中" => false,
+            "二人きり" => SameMapOthers().Count() == AloneOtherActorCount,
+            "同マップで他にH中" => SameMapOthers().Any(
+                seat => seat != listener && social.AiActivity(seat).F79),
             "嫌か無中以上" => social.RelationshipLevel(speaker, listener, NativeSpeechRelationshipAxis2) < ModerateSpeechRelationshipBoundary ||
                 social.RelationshipLevel(speaker, listener, NativeSpeechRelationshipAxis3) < ModerateSpeechRelationshipBoundary,
             "あの人自分" => about == speaker,
@@ -247,6 +275,10 @@ internal sealed partial class CampusLowTalk
             "貞操高め以上" => social.Virtue(speaker) > NormalSpeechVirtue,
             "貞操低め以下" => social.Virtue(speaker) < NormalSpeechVirtue,
             "貞操普通以上" => social.Virtue(speaker) >= NormalSpeechVirtue,
+            "安全日" => social.CycleRisk(speaker, details.CycleDay) == SafeSpeechCyclePhase,
+            "危険日" => social.CycleRisk(speaker, details.CycleDay) == DangerousSpeechCyclePhase,
+            "強制生" => CampusSocialRules.AdditionalFlag("force_condom_enabled") && !CampusSocialRules.AdditionalFlag("force_condom"),
+            "強制ゴム" => CampusSocialRules.AdditionalFlag("force_condom_enabled") && CampusSocialRules.AdditionalFlag("force_condom"),
             "帰宅前" => social.SchoolDay is { } day ? day.Period == CampusPeriod.Evening : null,
             _ => null,
         };
@@ -256,6 +288,14 @@ internal sealed partial class CampusLowTalk
         bool BothStudents()
         {
             return speaker != ClassSaves.TeacherSeat && listener != ClassSaves.TeacherSeat;
+        }
+
+        IEnumerable<int> SameMapOthers()
+        {
+            int room = social.AiActivity(speaker).Room ?? MissingSpeechMap;
+
+            return details.Roster.Keys.Where(
+                seat => seat != speaker && (social.AiActivity(seat).Room ?? MissingSpeechMap) == room);
         }
 
         bool SameGender()

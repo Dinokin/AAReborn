@@ -357,13 +357,11 @@ internal sealed partial class NpcPlanner
         bool row133Applies = AcceptedDailyEither((int)CampusAction.GoToKaraoke) || AcceptedDailyEither((int)CampusAction.GroupGoToKaraoke);
 
         Multiply(133, row133Applies);
-        if (action != (int)CampusAction.StudyAtHome)
-        {
-            bool row134Applies = social.HasDailyAcceptedSent(seat, (int)CampusAction.StudyAtHome) || social.HasDailyAcceptedReceived(seat, receivedAction32);
+        bool row134Applies = Enumerable.Range(0, ClassSaves.SeatCount).Any(
+            other => social.DailyConversation(seat, other, (int)CampusAction.StudyAtHome).Acceptances != 0 ||
+                social.DailyConversation(other, seat, receivedAction32).Acceptances != 0);
 
-            Multiply(134, row134Applies);
-        }
-
+        Multiply(134, row134Applies);
         bool row142Applies = period == CampusPeriod.Evening && social.HasHistoryEvent(
             seat,
             ordinaryHistory32,
@@ -524,12 +522,12 @@ internal sealed partial class NpcPlanner
         Multiply(203, row203Applies);
         if (action is not ((int)CampusAction.StudyAtHome or (int)CampusAction.Confess or (int)CampusAction.Touch or (int)CampusAction.InviteToEncounter))
         {
-            bool row204Applies = details.Roster.Keys.Any(
-                other => other != seat && social.RelationshipLevel(seat, other, 0) == 0);
+            bool row204Applies = Enumerable.Range(0, ClassSaves.SeatCount).Any(
+                other => social.OrdinaryMatrixLevel(seat, other, 0) == 0);
 
             Multiply(204, row204Applies);
-            bool row205Applies = details.Roster.Keys.Any(
-                other => other != seat && social.RelationshipLevel(seat, other, 0) == 1);
+            bool row205Applies = Enumerable.Range(0, ClassSaves.SeatCount).Any(
+                other => social.OrdinaryMatrixLevel(seat, other, 0) == 1);
 
             Multiply(205, row205Applies);
         }
@@ -649,7 +647,7 @@ internal sealed partial class NpcPlanner
         bool row258Applies = seat == details.PlayerSeat && Setting("pc_auto_mode") && OrdinaryCampusTime(period, details);
 
         Multiply(258, row258Applies);
-        bool row259Applies = details.Roster.Keys.Count(
+        bool row259Applies = Enumerable.Range(0, ClassSaves.SeatCount).Count(
             other => social.EncounterTargetState(seat, other).PairCount != 0) > pairCountThreshold;
 
         Multiply(259, row259Applies);

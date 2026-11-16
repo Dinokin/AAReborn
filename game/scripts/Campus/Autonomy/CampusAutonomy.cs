@@ -217,6 +217,7 @@ internal sealed partial class CampusAutonomy
             actors.SchoolDay,
             () => PublicSlapPrompt is not null);
         Reset();
+        InitializeLunchWithdrawal(actors.SchoolDay.Period);
     }
 
     internal event Action<int, int, AudioStream>? SpeechStarted;
@@ -284,7 +285,14 @@ internal sealed partial class CampusAutonomy
     {
         if (_routines.TryGetValue(seat, out var routine) && routine.Stage == Stage.PlayerPrompt)
         {
-            Finish(routine);
+            if (routine.Plan.Action == (int)CampusAction.Internal85)
+            {
+                CompletePublicAffection(routine);
+            }
+            else
+            {
+                Finish(routine);
+            }
         }
     }
 
@@ -348,12 +356,13 @@ internal sealed partial class CampusAutonomy
             (int)CampusAction.StudyTogether => (int)CampusRoom.Library,
             (int)CampusAction.DoSports => (int)CampusRoom.AthleticField,
             (int)CampusAction.DoClubActivity => CampusSchedule.ClubRoom(initiator, _class),
-            (int)CampusAction.Massage => room,
+            (int)CampusAction.Massage or (int)CampusAction.RequestMassage => room,
             (int)CampusAction.GoToClass => (int)CampusRoom.Classroom,
             (int)CampusAction.HaveLunch => (int)CampusRoom.Rooftop,
             (int)CampusAction.TakeRest => (int)CampusRoom.Courtyard,
             (int)CampusAction.GoHome => (int)CampusRoom.Station,
-            >= (int)CampusAction.HaveFun and <= (int)CampusAction.StudyAtHome => (int)CampusRoom.Station,
+            >= (int)CampusAction.HaveFun and <= (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.LewdReward => (int)CampusRoom.Station,
+            >= (int)CampusAction.SkipClass and <= (int)CampusAction.SkipClassSurpriseEncounter => NoRoutineRoom,
             _ => NoRoutineRoom,
         };
     }
@@ -410,6 +419,7 @@ internal sealed partial class CampusAutonomy
         {
             _actors.SetPeriod(period);
         }
+        InitializeLunchWithdrawal(period);
         // 55BA10 latches classroom entry until the daily reset in 519FD0.
         foreach (int seat in _actors.Seats)
         {
@@ -465,6 +475,11 @@ internal sealed partial class CampusAutonomy
         }
         foreach (int seat in order)
         {
+            if (_lunchWithdrawn.Contains(seat))
+            {
+                continue;
+            }
+
             if (UpdatePublicContactSeat(seat))
             {
                 continue;
@@ -889,7 +904,7 @@ internal sealed partial class CampusAutonomy
             }
             else if (!gathering.Failed)
             {
-                bool npcHomeStudy = gathering.Action == (int)CampusAction.StudyAtHome && !HasManualPlayer(gathering);
+                bool npcHomeStudy = gathering.Action is (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.LewdReward && !HasManualPlayer(gathering);
                 if (gathering.StudyStationPoses is null && !gathering.Seats.All(
                     Arrived))
                 {
@@ -906,7 +921,24 @@ internal sealed partial class CampusAutonomy
                     continue;
                 }
 
-                if (npcHomeStudy || gathering.Action is not (>= (int)CampusAction.HaveFun and <= (int)CampusAction.StudyAtHome))
+                if (npcHomeStudy && gathering.Action is (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.LewdReward)
+                {
+                    int partner = gathering.Invitees[0];
+                    var request = new CampusEncounterRequest(
+                        gathering.Action,
+                        gathering.Initiator,
+                        partner,
+                        (int)CampusRoom.Station,
+                        CampusEncounterRoute.Invitation);
+                    var styles = EncounterStyle.Load();
+                    _social.SimulateEncounter(
+                        request,
+                        _class.CycleDay,
+                        styles,
+                        Draw);
+                }
+                else if ((npcHomeStudy || gathering.Action is not (>= (int)CampusAction.HaveFun and <= (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.LewdReward)) &&
+                    !(HasManualPlayer(gathering) && gathering.Action is >= (int)CampusAction.SkipClass and <= (int)CampusAction.SkipClassSurpriseEncounter))
                 {
                     var social = _social;
                     int action = gathering.Action;
@@ -997,7 +1029,7 @@ internal sealed partial class CampusAutonomy
             bool WaitForPlayerEffort()
             {
                 if (!HasManualPlayer(gathering) || gathering.PlayerChoice.HasValue ||
-                    gathering.Action is not (>= (int)CampusAction.StudyTogether and <= (int)CampusAction.Massage or >= NativeFirstGroupAction and <= NativeLastGroupTrainingAction) || PlayerEffortRequested is null)
+                    gathering.Action is not (>= (int)CampusAction.StudyTogether and <= (int)CampusAction.Massage or (int)CampusAction.RequestMassage or >= NativeFirstGroupAction and <= NativeLastGroupTrainingAction) || PlayerEffortRequested is null)
                 {
                     return false;
                 }
@@ -1071,11 +1103,18 @@ internal sealed partial class CampusAutonomy
         int computedSeat6 = routine.Seat;
         int computedAction = routine.Plan.Action;
         int computedPartner = routine.Gathering?.Partner(routine.Seat) ?? NoActivitySeat;
+        CampusGesture? gesture = null;
+        if (routine.Gathering is { Action: (int)CampusAction.Massage or (int)CampusAction.RequestMassage } massage)
+        {
+            bool gives = (routine.Seat == massage.Initiator) != (massage.Action == (int)CampusAction.RequestMassage);
+            gesture = gives ? CampusGesture.MassageGive : CampusGesture.MassageReceive;
+        }
         receiverActors3.SetMotion(
             computedSeat6,
             false,
             action: computedAction,
-            partner: computedPartner);
+            partner: computedPartner,
+            gesture: gesture);
     }
 
     private bool PrepareLeg(Routine routine)
@@ -1740,11 +1779,14 @@ internal sealed partial class CampusAutonomy
             case >= (int)CampusAction.RecruitToClub and <= (int)CampusAction.BreakUp:
                 return BeginPublicRomance(routine);
             case >= (int)CampusAction.Caress and <= (int)CampusAction.Kiss:
+            case (int)CampusAction.RequestKiss:
+            case (int)CampusAction.RequestHug:
                 return BeginPublicAffection(routine);
             case NativeAutomaticAlias84:
             case NativeAutomaticAlias85:
             case NativeAutomaticAlias86:
             case NativeAutomaticAlias91:
+            case var forced when CampusSocialState.IsForcedConversation(forced):
                 return BeginPublicAutomaticAlias(routine);
             case >= (int)CampusAction.ContestConversation and <= (int)CampusAction.FightIntervention:
                 return BeginPublicConversationReaction(routine);
@@ -1853,7 +1895,7 @@ internal sealed partial class CampusAutonomy
                     Draw);
             }
             CampusSocialOutcome? outcome;
-            if (CampusSocialState.IsEncounterConversation(plan.Action))
+            if (CampusSocialState.IsEncounterConversation(plan.Action) || CampusSocialState.IsRequestConversation(plan.Action))
             {
                 global::CampusSocialState receiverSocial5 = _social;
                 int computedAction8 = plan.Action;
@@ -1872,8 +1914,13 @@ internal sealed partial class CampusAutonomy
                     beforeEffects: computedBeforeEffects,
                     conversationRoom: computedConversationRoom,
                     cycleDay: computedCycleDay2,
-                    roomOccupants: computedRoomOccupants2);
-                routine.EncounterOutcome = outcome;
+                    roomOccupants: computedRoomOccupants2,
+                    details: _class,
+                    period: _period);
+                if (CampusSocialState.IsEncounterConversation(plan.Action))
+                {
+                    routine.EncounterOutcome = outcome;
+                }
             }
             else if (plan.Action == (int)CampusAction.Confess)
             {
@@ -1980,7 +2027,7 @@ internal sealed partial class CampusAutonomy
 
     private static bool IsPairedActivity(int action)
     {
-        return action is >= (int)CampusAction.ChatDailyLife and <= (int)CampusAction.StudyAtHome;
+        return action is >= (int)CampusAction.ChatDailyLife and <= (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.RequestMassage or >= (int)CampusAction.SkipClass and <= (int)CampusAction.SkipClassSurpriseEncounter or (int)CampusAction.LewdReward;
     }
 
     private bool TryTargetLocation(int seat, out CampusActorLocation location)

@@ -251,7 +251,7 @@ installation.ReadRegisteredMember("jg2p05_", name);
             installation =>
             {
                 global::Assets.Installation receiverInstallation3 = installation;
-                byte[]? computedBytes9 = installation.Read(AudioPack, name);
+                byte[]? computedBytes9 = installation.Read(AudioPack, name) ?? installation.ReadRegisteredMember("jg2p07_", name);
 
                 return receiverInstallation3.Decode(computedBytes9, name);
             });

@@ -70,6 +70,7 @@ public partial class EncounterScreen : Control
                 request.Route,
                 initiatorLighting: lightingState.InitiatorBinding,
                 recipientLighting: lightingState.RecipientBinding);
+            motion.SetProtection(session.Condom);
             FormattableString cameraName = $"cam_intro_{motion.IntroCameraId:00}.icf";
             string member = FormattableString.Invariant(cameraName);
             camera = LoadCamera(member) ?? throw new FileNotFoundException($"The original encounter camera '{member}' is missing.", member);
@@ -401,6 +402,20 @@ public partial class EncounterScreen : Control
             return false;
         }
 
+        bool initiatorPrimary = _motion.PreviewInitiatorIsPrimary(style, swapped);
+        if (record && Session.TryRefuseStyle(style, initiatorPrimary))
+        {
+            _ending = true;
+            StopEncounterAudio();
+            _endButton.Disabled = true;
+            EndRequested?.Invoke();
+
+            return false;
+        }
+
+        var previousStyle = _style;
+        bool previousPrimary = _motion.InitiatorIsPrimary;
+        int previousRoleMask = previousStyle is null ? 0 : CurrentClimaxRoleMask(previousStyle);
         GameCameraPose? camera;
         int[] sequence;
         try
@@ -425,7 +440,18 @@ public partial class EncounterScreen : Control
         }
 
         CancelOutsideFinishEffect();
-        var previousStyle = _style;
+        if (previousStyle is { Category: >= (int)EncounterStyleCategory.CaressClimax } && _endingPhase == (int)EncounterEndingPhase.Completion)
+        {
+            Session.LeaveCompletion(
+                previousStyle,
+                previousPrimary,
+                previousRoleMask,
+                completed: false);
+        }
+        if (style.Category < (int)EncounterStyleCategory.CaressClimax)
+        {
+            Session.EnterOrdinaryPosition();
+        }
         _style = style;
         _elapsed = 0;
         ResetLoopVariation();

@@ -34,8 +34,8 @@ internal sealed partial class NpcPlanner
         const int recentAction67 = 67;
         const int concernOpinionOffset = 7;
         var roster = details.Roster.Keys;
-        var lovers = roster.Where(
-            other => social.HasLover(seat, other)).ToArray();
+        var lovers = Enumerable.Range(0, ClassSaves.SeatCount).Where(
+            other => social.OrdinaryLoverFlag(seat, other) != 0).ToArray();
         int virtue = social.Virtue(seat);
         bool row16Applies = details.Roster[seat].Gender != 0 && virtue > 2 && social.CycleRisk(seat, details.CycleDay) == cyclePhase;
 
@@ -56,7 +56,7 @@ internal sealed partial class NpcPlanner
 
         Multiply(18, row18Applies);
         bool row72Applies = social.HasTrait(seat, 25) && lovers.Any(
-            other => social.RelationshipLevel(seat, other, 2) > 1 && social.RelationshipLevel(seat, other, 3) > 1);
+            other => social.OrdinaryMatrixLevel(seat, other, 2) > 1 && social.OrdinaryMatrixLevel(seat, other, 3) > 1);
 
         Multiply(72, row72Applies);
         bool row87Applies = !social.HasTrait(seat, 31) && social.HasDailyReceived(seat, (int)CampusAction.Insult);
@@ -97,7 +97,7 @@ internal sealed partial class NpcPlanner
 
         Multiply(161, row161Applies);
         bool row163Applies = lovers.Any(
-            other => social.RelationshipLevel(seat, other, 0) == 2 && social.RelationshipLevel(seat, other, 1) == 2);
+            other => social.OrdinaryMatrixLevel(seat, other, 0) == 2 && social.OrdinaryMatrixLevel(seat, other, 1) == 2);
 
         Multiply(163, row163Applies);
         bool row164Applies = roster.Any(
@@ -256,8 +256,8 @@ internal sealed partial class NpcPlanner
             other => social.HasRecentAction(seat, other, recentAction67) || social.HasRecentAction(other, seat, recentAction67));
 
         Multiply(232, row232Applies);
-        bool row237Applies = social.HasTrait(seat, 5) && !roster.Any(
-            other => social.RelationshipLevel(seat, other, 0) == 0);
+        bool row237Applies = social.HasTrait(seat, 5) && !Enumerable.Range(0, ClassSaves.SeatCount).Any(
+            other => social.OrdinaryMatrixLevel(seat, other, 0) == 0);
 
         Multiply(237, row237Applies);
         bool row250Applies = social.History(seat, compatibilityHistoryType).Any(

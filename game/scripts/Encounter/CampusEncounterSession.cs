@@ -33,6 +33,9 @@ internal sealed class CampusEncounterSession
     private const int SecondaryPartsColumn = 4;
     private const int ClimaxRoleColumn = 2;
     private const int ClimaxModeColumn = 22;
+    private const int RefusalExcludedRouteFlags = 0x1e;
+    private const int VaginalRefusalCounterOffset = 0x848;
+    private const int AnalRefusalCounterOffset = 0x8ac;
     private const int KissingPreferenceMask = 1 << (int)CreatorPreference.Kissing;
     private const int SwallowingPreferenceMask = 1 << (int)CreatorPreference.Swallowing;
     private const int CreampiesPreferenceMask = 1 << (int)CreatorPreference.Creampies;
@@ -237,6 +240,108 @@ internal sealed class CampusEncounterSession
         participant.ContinuedInPublic = !stopped;
     }
 
+    internal bool TryRefuseStyle(EncounterStyle style, bool initiatorIsPrimary)
+    {
+        if (Simulated || _finalized || (RouteFlags & RefusalExcludedRouteFlags) != 0)
+        {
+            return false;
+        }
+
+        var self = Initiator.Actor.IsPlayer ? Recipient : Initiator;
+        var partner = self == Initiator ? Recipient : Initiator;
+        if (self.Gender == 0)
+        {
+            return false;
+        }
+
+        bool primary = (self == Initiator) == initiatorIsPrimary;
+        int part = PartFlags(style.Fields[primary ? PrimaryPartsColumn : SecondaryPartsColumn]);
+        if ((part & (int)EncounterPart.Vaginal) == 0)
+        {
+            return false;
+        }
+
+        int counterOffset;
+        switch ((EncounterStyleCategory)style.Category)
+        {
+            case EncounterStyleCategory.Vaginal:
+            case EncounterStyleCategory.VaginalClimax:
+                if (self.Actor.Virtue < 3 || self.Experienced)
+                {
+                    return false;
+                }
+                counterOffset = VaginalRefusalCounterOffset;
+                break;
+            case EncounterStyleCategory.Anal:
+            case EncounterStyleCategory.AnalClimax:
+                if (self.Actor.Virtue < 2 || self.AnalExperience)
+                {
+                    return false;
+                }
+                counterOffset = AnalRefusalCounterOffset;
+                break;
+            case EncounterStyleCategory.Caress:
+            case EncounterStyleCategory.Oral:
+            case EncounterStyleCategory.Mutual:
+            case EncounterStyleCategory.CaressClimax:
+            case EncounterStyleCategory.OralClimax:
+                return false;
+            default:
+                throw new InvalidOperationException();
+        }
+
+        int offset = counterOffset + partner.Actor.Seat * sizeof(int);
+        if (self.Actor.Status.EncounterWord(offset) != 0)
+        {
+            return false;
+        }
+
+        self.Actor.Status.IncrementEncounterWord(offset, 1);
+        self.FirstContactRefused = true;
+
+        return true;
+    }
+
+    internal void EnterOrdinaryPosition()
+    {
+        Initiator.ClimaxCarry = Recipient.ClimaxCarry = false;
+    }
+
+    internal void EnterPreClimax(EncounterStyle style, bool initiatorIsPrimary, int roleMask)
+    {
+        var primary = initiatorIsPrimary ? Initiator : Recipient;
+        var secondary = primary == Initiator ? Recipient : Initiator;
+        Enter(primary, 1, '責');
+        Enter(secondary, 2, '受');
+
+        void Enter(Participant participant, int role, char marker)
+        {
+            participant.CompletionMarked = (roleMask & role) != 0 && (style.Fields[ClimaxRoleColumn].Contains(marker) || style.Fields[ClimaxRoleColumn].Contains('両')) && participant.ClimaxCarry;
+            participant.UsedClimaxCarry |= participant.CompletionMarked;
+        }
+    }
+
+    internal void LeaveCompletion(EncounterStyle style, bool initiatorIsPrimary, int roleMask, bool completed)
+    {
+        if (completed || Simulated)
+        {
+            return;
+        }
+
+        var primary = initiatorIsPrimary ? Initiator : Recipient;
+        var secondary = primary == Initiator ? Recipient : Initiator;
+        Leave(primary, 1, '責');
+        Leave(secondary, 2, '受');
+
+        void Leave(Participant participant, int role, char marker)
+        {
+            if ((roleMask & role) != 0 && (style.Fields[ClimaxRoleColumn].Contains(marker) || style.Fields[ClimaxRoleColumn].Contains('両')) && !participant.CompletionMarked)
+            {
+                participant.ClimaxCarry = true;
+            }
+        }
+    }
+
     internal void RecordStyle(
         EncounterStyle style,
         bool initiatorIsPrimary,
@@ -293,6 +398,10 @@ internal sealed class CampusEncounterSession
         _styleCount++;
         int firstPart = PartFlags(style.Fields[PrimaryPartsColumn]);
         int secondPart = PartFlags(style.Fields[SecondaryPartsColumn]);
+        if ((firstPart & (int)EncounterPart.Oral) != 0)
+        {
+            first.PrimaryOralStyles++;
+        }
         first.FirstExperience |= !first.Experienced && (first.Gender == 0 ? contact != 0 : (firstPart & contact & (int)EncounterPart.Vaginal) != 0);
         second.FirstExperience |= !second.Experienced && (second.Gender == 0 ? contact != 0 : (secondPart & contact & (int)EncounterPart.Vaginal) != 0);
         first.FirstAnalExperience |= !first.AnalExperience && (firstPart & contact & (int)EncounterPart.Anal) != 0;
@@ -621,6 +730,32 @@ internal sealed class CampusEncounterSession
 
     internal sealed class Participant(CampusSocialState.Actor actor)
     {
+        internal CampusSocialState.Actor Actor { get; } = actor;
+        internal bool FirstContactRefused
+        {
+            get; set;
+        }
+        internal int PrimaryOralStyles
+        {
+            get; set;
+        }
+        internal bool UsedClimaxCarry
+        {
+            get; set;
+        }
+        internal bool LiquidCovered
+        {
+            get; set;
+        }
+        internal bool ClimaxCarry
+        {
+            get; set;
+        }
+        internal bool CompletionMarked
+        {
+            get; set;
+        }
+
         internal int? Result
         {
             get; set;

@@ -21,8 +21,17 @@ internal sealed partial class CampusAutonomy
 
     private bool BeginPublicAffection(Routine routine)
     {
-        if (routine.Plan.Action is not (>= (int)CampusAction.Caress and <= (int)CampusAction.Kiss) || routine.Plan.TargetSeat is not { } target ||
-            IsManualPlayer(target) || !_actors.TryGetLocation(routine.Seat, out var actor) ||
+        if (routine.Plan.Action is not (>= (int)CampusAction.Caress and <= (int)CampusAction.Kiss or (int)CampusAction.RequestKiss or (int)CampusAction.RequestHug) || routine.Plan.TargetSeat is not { } target)
+        {
+            return false;
+        }
+
+        if (IsManualPlayer(target))
+        {
+            return BeginOrdinaryActivity(routine);
+        }
+
+        if (!_actors.TryGetLocation(routine.Seat, out var actor) ||
             !TryTargetLocation(target, out var partner) || HasConversationPartner(routine.Seat) || HasConversationPartner(target))
         {
             return false;
@@ -66,7 +75,9 @@ internal sealed partial class CampusAutonomy
                 {
                     routine.Speech.Enqueue(line);
                 }
-            });
+            },
+            _class,
+            _period);
         if (outcome is null)
         {
             return false;
