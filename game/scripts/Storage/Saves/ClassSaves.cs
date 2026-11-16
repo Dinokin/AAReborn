@@ -145,11 +145,11 @@ public partial class ClassSaves : Node
     private const int MaximumClubCategory = ClubCount - 1;
     private const int MaximumMemberNameCharacters = 64;
     private const int MaximumCardFilenameCharacters = 255;
+    private const int PlaytimeMillisecondsPerSecond = 1000;
 
     private ClassData? _active;
     private string _savedId = "";
-    private long _elapsedMs;
-    private ulong _startedAt;
+    private double _elapsedMs;
     private ClassPhase _phase;
 
     public static ClassSaves Instance
@@ -220,7 +220,6 @@ public partial class ClassSaves : Node
         _phase = ClassPhase.Night;
         _savedId = "";
         _elapsedMs = 0;
-        _startedAt = Time.GetTicksMsec();
     }
 
     public void ResumeClass(ClassSave record)
@@ -230,7 +229,11 @@ public partial class ClassSaves : Node
         _phase = ClassPhase.Night;
         _savedId = record.Id;
         _elapsedMs = record.PlaytimeMs;
-        _startedAt = Time.GetTicksMsec();
+    }
+
+    internal void RecordPlaytime(double delta)
+    {
+        _elapsedMs += delta * PlaytimeMillisecondsPerSecond;
     }
 
     public void EndClass()
@@ -554,7 +557,7 @@ public partial class ClassSaves : Node
             return result;
         }
 
-        long elapsed = _elapsedMs + (long)(Time.GetTicksMsec() - _startedAt);
+        long elapsed = (long)_elapsedMs;
         byte[] snapshot;
         ClassSave saved;
         try

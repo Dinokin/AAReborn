@@ -118,7 +118,12 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        if (first.Room != second.Room || FlatDistance(first.Pose.Origin, second.Pose.Origin) > ConversationSpacing)
+        bool reached = HasReachedContactTarget(
+            routine,
+            first,
+            second,
+            0);
+        if (!reached)
         {
             return PrepareLeg(routine);
         }

@@ -1152,7 +1152,7 @@ internal sealed partial class CampusSocialState
 
     internal static int Draw()
     {
-        return CampusRandom.Shared.Draw();
+        return CampusRandom.Draw();
     }
 
     internal static void Shuffle<T>(IList<T> items, Func<int> draw)

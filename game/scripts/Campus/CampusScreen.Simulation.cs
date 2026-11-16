@@ -125,7 +125,8 @@ public partial class CampusScreen
     private void TickCampusSimulation(double delta)
     {
         if (!RoomAvailable || _map.Visible || _goingHome || _groupSubject is not null ||
-            _periodTransition is not null || HasActiveEncounter || !CampusSchedule.IsFreeTime(_period))
+            _periodTransition is not null && (_scheduledPhase != ScheduledPhase.FadingOut || _periodAssetsPrepared) ||
+            HasActiveEncounter || !CampusSchedule.IsFreeTime(_period))
         {
             return;
         }

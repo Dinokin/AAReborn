@@ -72,10 +72,6 @@ internal sealed partial class CampusAutonomy
     private const float Mood5WanderAnimationRate = .8f;
     private const float Mood7WanderAnimationRate = 1.1f;
     private const float Mood8WanderAnimationRate = .9f;
-    private const uint NativeAutonomyRandomMultiplier = 0x343fdu;
-    private const uint NativeAutonomyRandomIncrement = 0x269ec3u;
-    private const int NativeAutonomyRandomOutputShift = 16;
-    private const uint NativeAutonomyRandomOutputMask = 0x7fff;
 
     private enum Stage
     {
@@ -143,6 +139,7 @@ internal sealed partial class CampusAutonomy
         internal float AnimationRate = 1;
         internal bool MotionAdvanced;
         internal bool MotionPending;
+        internal int? ContactTarget;
         internal readonly Queue<Vector3> Points = [];
         internal int MotionAction = plan.Action;
         internal Stage Stage;
@@ -157,6 +154,7 @@ internal sealed partial class CampusAutonomy
         internal double PublicPursuitElapsedMilliseconds;
         internal bool ObservingFight;
         internal bool PublicReactionEscape;
+        internal bool RoomReaction;
         internal Gathering? Gathering;
         internal readonly Queue<CampusSpeechLine> Speech = [];
         internal int VoiceVariant;
@@ -185,7 +183,6 @@ internal sealed partial class CampusAutonomy
     private readonly List<Gathering> _gatherings = [];
     private readonly Dictionary<int, double> _ready = [];
     private readonly HashSet<int> _visitedClassroom = [];
-    private uint _random;
     private readonly Func<int>? _sharedDraw;
     private double _clock;
     private CampusPeriod _period;
@@ -196,7 +193,6 @@ internal sealed partial class CampusAutonomy
         CampusPopulation actors,
         CampusRoomView rooms,
         CampusSocialState social,
-        uint seed,
         Func<CampusActorLocation> playerLocation,
         Func<int, bool> playerArrived,
         Func<int>? sharedDraw = null)
@@ -207,7 +203,6 @@ internal sealed partial class CampusAutonomy
         _social = social;
         _playerLocation = playerLocation;
         _playerArrived = playerArrived;
-        _random = seed;
         _sharedDraw = sharedDraw;
         _social.SchoolDay = actors.SchoolDay;
         _social.AiActivitySource = ReadAiActivity;
@@ -256,6 +251,12 @@ internal sealed partial class CampusAutonomy
     internal bool CanStartPlayerConversation(int seat)
     {
         return CanStartPlayerActivity(seat) && !HasConversationPartner(seat);
+    }
+
+    internal bool IsChangingRooms(int seat)
+    {
+        return _routines.TryGetValue(seat, out var routine) &&
+            routine.Stage is Stage.Door or Stage.Entry;
     }
 
     internal int? InterruptiblePartner(int seat, int room)
@@ -1170,28 +1171,12 @@ internal sealed partial class CampusAutonomy
 
         if (plan.TargetSeat.HasValue)
         {
-            var path = _rooms.PathInRoom(location.Room, start, targetPoint);
-            if (path.Count == 0)
-            {
-                return false;
-            }
-
-            var points = path.ToArray();
-            var previous = points.Length > 1 ? points[^2] : start;
-            global::Godot.Vector3 computedFrom = previous;
-            global::Godot.Vector3 computedTo = points[^1];
-            float length = FlatDistance(computedFrom, computedTo);
             float clearance = routine.FollowingPlayer ? FollowPathClearance : ConversationSpacing;
-            if (length > clearance)
-            {
-                var endpoint = points[^1];
-                float retainedFraction = 1 - clearance / length;
-                points[^1] = previous.Lerp(endpoint, retainedFraction);
-            }
-            else
-            {
-                points[^1] = previous;
-            }
+            var points = ApproachPath(
+                location.Room,
+                start,
+                targetPoint,
+                clearance);
 
             return QueueLeg(routine, Stage.Approach, points);
         }
@@ -1223,6 +1208,34 @@ internal sealed partial class CampusAutonomy
         }
 
         return PrepareLocalLeg(routine, location.Room, start);
+    }
+
+    private Vector3[] ApproachPath(
+        int room,
+        Vector3 start,
+        Vector3 target,
+        float clearance)
+    {
+        var points = _rooms.PathInRoom(room, start, target).ToArray();
+        if (points.Length == 0)
+        {
+            return points;
+        }
+
+        var previous = points.Length > 1 ? points[^2] : start;
+        var endpoint = points[^1];
+        float length = FlatDistance(previous, endpoint);
+        if (length > clearance)
+        {
+            float retainedFraction = 1 - clearance / length;
+            points[^1] = previous.Lerp(endpoint, retainedFraction);
+        }
+        else
+        {
+            points[^1] = previous;
+        }
+
+        return points;
     }
 
     private bool PrepareLocalLeg(
@@ -1320,7 +1333,10 @@ internal sealed partial class CampusAutonomy
             routine.Points.Enqueue(point);
         }
 
-        SetMovementMotion(routine, true);
+        _actors.TryGetLocation(routine.Seat, out var location);
+        bool moving = points.Any(
+            point => FlatDistance(location.Pose.Origin, point) > MovementFacingTolerance);
+        SetMovementMotion(routine, moving);
 
         return true;
     }
@@ -1370,6 +1386,13 @@ internal sealed partial class CampusAutonomy
         // An earlier shuffled handler can replace a conversation in this frame's snapshot.
         if (_routines.GetValueOrDefault(routine.Seat) != routine)
         {
+            return;
+        }
+
+        if (!IsRoomReactionCurrent(routine))
+        {
+            Finish(routine);
+
             return;
         }
 
@@ -1483,8 +1506,7 @@ internal sealed partial class CampusAutonomy
         // 559330 checks contact with the moving target on every update.
         // A queued approach endpoint can already be behind the other actor.
         if (routine.Stage == Stage.Approach && !routine.FollowingPlayer && !routine.ObservingFight && routine.Plan.TargetSeat is { } approached &&
-            TryTargetLocation(approached, out var currentTarget) && currentTarget.Room == location.Room &&
-            FlatDistance(location.Pose.Origin, currentTarget.Pose.Origin) <= ConversationSpacing + PublicReactionSpacingTolerance)
+            TryTargetLocation(approached, out var currentTarget) && HasReachedContactTarget(routine, location, currentTarget))
         {
             routine.Points.Clear();
             if (!BeginContactOrActivity(routine))
@@ -1684,16 +1706,33 @@ internal sealed partial class CampusAutonomy
         }
         // 559330 tests live target contact inside controller advancement.
         // Stop geometry now; dialogue/effects still belong to the shuffled handler.
+        routine.ContactTarget = null;
         float contactBudget = float.PositiveInfinity;
         if (routine.Stage == Stage.Approach && routine.Plan.TargetSeat is { } target &&
             TryTargetLocation(target, out var partner) && partner.Room == location.Room)
         {
             float distance = FlatDistance(location.Pose.Origin, partner.Pose.Origin);
             contactBudget = distance <= ConversationSpacing + PublicReactionSpacingTolerance ? 0 : distance - ConversationSpacing;
+            if (contactBudget <= 0)
+            {
+                routine.ContactTarget = target;
+            }
+            else if (UsesPublicContactPursuit(routine))
+            {
+                var points = ApproachPath(
+                    location.Room,
+                    location.Pose.Origin,
+                    partner.Pose.Origin,
+                    ConversationSpacing);
+                routine.Points.Clear();
+                foreach (var point in points)
+                {
+                    routine.Points.Enqueue(point);
+                }
+            }
         }
         if (contactBudget <= 0)
         {
-            SetMovementMotion(routine, false);
             routine.MotionPending = false;
             routine.MotionAdvanced = true;
 
@@ -1707,8 +1746,18 @@ internal sealed partial class CampusAutonomy
             location.Room,
             location.Pose,
             movementDistance);
-        bool moving = routine.MotionPending && movementDistance > 0;
-        SetMovementMotion(routine, moving);
+        _actors.TryGetLocation(routine.Seat, out var moved);
+        if (routine.Stage == Stage.Approach && routine.Plan.TargetSeat is { } reached &&
+            TryTargetLocation(reached, out var recipient) && HasReachedContactTarget(routine, moved, recipient))
+        {
+            routine.ContactTarget = reached;
+            routine.MotionPending = false;
+        }
+        if (routine.MotionPending)
+        {
+            bool moving = movementDistance > 0;
+            SetMovementMotion(routine, moving);
+        }
         routine.MotionAdvanced = true;
     }
 
@@ -1731,6 +1780,7 @@ internal sealed partial class CampusAutonomy
         Transform3D pose,
         float budget)
     {
+        _rooms.UpdatePath(room, pose.Origin, routine.Points);
         while (routine.Points.TryPeek(out var point))
         {
             float length = FlatDistance(pose.Origin, point);
@@ -1765,6 +1815,11 @@ internal sealed partial class CampusAutonomy
 
     private bool BeginActivity(Routine routine)
     {
+        if (!IsRoomReactionCurrent(routine))
+        {
+            return false;
+        }
+
         if (IsEncounterGroupApproach(routine))
         {
             return BeginEncounterGroupPairContact(routine);
@@ -1852,7 +1907,7 @@ internal sealed partial class CampusAutonomy
                 return false;
             }
             // 559330 recomputes distance against the target's current pose before the transition.
-            if (actor.Room != partner.Room || FlatDistance(actor.Pose.Origin, partner.Pose.Origin) > ConversationSpacing + PublicReactionSpacingTolerance)
+            if (!HasReachedContactTarget(routine, actor, partner))
             {
                 return PrepareLeg(routine);
             }
@@ -2271,8 +2326,6 @@ internal sealed partial class CampusAutonomy
             return _sharedDraw();
         }
 
-        _random = unchecked(_random * NativeAutonomyRandomMultiplier + NativeAutonomyRandomIncrement);
-
-        return (int)((_random >> NativeAutonomyRandomOutputShift) & NativeAutonomyRandomOutputMask);
+        return CampusRandom.Draw();
     }
 }

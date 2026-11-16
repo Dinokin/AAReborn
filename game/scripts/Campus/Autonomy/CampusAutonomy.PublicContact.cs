@@ -93,7 +93,7 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        if (actor.Room != recipient.Room || FlatDistance(actor.Pose.Origin, recipient.Pose.Origin) > ConversationSpacing + PublicReactionSpacingTolerance)
+        if (!HasReachedContactTarget(routine, actor, recipient))
         {
             return PrepareLeg(routine);
         }
@@ -104,6 +104,12 @@ internal sealed partial class CampusAutonomy
             _encounterParticipants.Contains(target) || !TryDetachContactTarget(target))
         {
             //5745E0 can reject a reached target without ending task3.
+            _actors.SetMotion(
+                routine.Seat,
+                false,
+                action: routine.Plan.Action,
+                partner: target);
+
             return true;
         }
 
@@ -222,7 +228,7 @@ internal sealed partial class CampusAutonomy
             contact.RecipientInitialized = true;
             _actors.SetMotion(
                 seat,
-                true,
+                false,
                 action: contact.PreviousAction,
                 partner: contact.Initiator.Seat,
                 animationRate: rate);

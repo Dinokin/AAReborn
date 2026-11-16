@@ -19,8 +19,8 @@ internal sealed class CharacterMouthVariation
 
     internal CharacterMouthVariation(Func<int>? random = null)
     {
-        // Explicit samples allow isolated tests; runtime shares the native CRT stream.
-        _random = random ?? CampusRandom.Shared.Draw;
+        // Explicit samples allow isolated tests.
+        _random = random ?? CampusRandom.Draw;
         _interval = Next() % IntervalRange + MinimumIntervalMilliseconds;
     }
 

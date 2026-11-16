@@ -68,15 +68,7 @@ public partial class CreatorScreen
         male.Pressed += () => Create(0);
         female.Pressed += () => Create(1);
 
-        void Cancel()
-        {
-            dialog.QueueFree();
-            if (_history.Document is null)
-            {
-                Closed?.Invoke();
-            }
-        }
-        dialog.CloseRequested += Cancel;
+        dialog.CloseRequested += dialog.QueueFree;
         dialog.PopupCentered(NewCharacterDialogSize);
     }
 

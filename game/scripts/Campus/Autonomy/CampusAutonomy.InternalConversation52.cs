@@ -1,7 +1,6 @@
 internal sealed partial class CampusAutonomy
 {
     private const int InternalConversation52Action = (int)CampusAction.NeverMind;
-    private const float InternalConversation52ContactTolerance = .01f;
 
     private bool BeginNormalPublicConversation52(Routine routine)
     {
@@ -39,9 +38,7 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        float distance = FlatDistance(actor.Pose.Origin, partner.Pose.Origin);
-        float maximumDistance = ConversationSpacing + InternalConversation52ContactTolerance;
-        if (actor.Room != partner.Room || distance > maximumDistance)
+        if (!HasReachedContactTarget(routine, actor, partner))
         {
             return PrepareLeg(routine);
         }

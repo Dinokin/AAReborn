@@ -192,6 +192,11 @@ internal sealed partial class CampusSocialState
             return !_clearedContacts.Contains(other) && _ordinarySavedRelationshipSlots.TryGetValue(other, out var relation) ? relation.Counts[0] : null;
         }
 
+        internal int OrdinarySavedLikeCount(int other)
+        {
+            return !_clearedContacts.Contains(other) && _ordinarySavedRelationshipSlots.TryGetValue(other, out var relation) ? relation.Counts[1] : 0;
+        }
+
         internal int OrdinarySavedRelationshipLevel(int other, int axis)
         {
             return !_clearedContacts.Contains(other) &&

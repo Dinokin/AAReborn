@@ -18,6 +18,14 @@ public partial class CampusScreen
     private int _periodStamina;
     private double _periodIdleElapsed;
 
+    internal bool CountsPlaytime
+    {
+        get
+        {
+            return RoomAvailable && (Visible || HasActiveEncounter) && CanProcess() && !_map.Visible && _groupSubject is null;
+        }
+    }
+
     private int PeriodCapacity
     {
         get

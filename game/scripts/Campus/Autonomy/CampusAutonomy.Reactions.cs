@@ -246,7 +246,10 @@ internal sealed partial class CampusAutonomy
             }
 
             var plan = new NpcPlan(action, selected.TargetSeat, location.Room);
-            var routine = new Routine(seat, plan, running: true);
+            var routine = new Routine(seat, plan, running: true)
+            {
+                RoomReaction = roomReaction
+            };
             if (!PrepareLeg(routine))
             {
                 return BlockPublicReaction(selected, "recipient approach route unavailable");
@@ -456,6 +459,17 @@ internal sealed partial class CampusAutonomy
         }
     }
 
+    private bool IsRoomReactionCurrent(Routine routine)
+    {
+        if (!routine.RoomReaction || routine.Stage is Stage.Acting or Stage.PlayerPrompt)
+        {
+            return true;
+        }
+
+        return _actors.TryGetLocation(routine.Seat, out var actor) && actor.Room == routine.Plan.Room &&
+            routine.Plan.TargetSeat is { } target && TryTargetLocation(target, out var partner) && partner.Room == routine.Plan.Room;
+    }
+
     // Shared generic conflict controller for ordinary commands and public reactions.
     private bool BeginPublicReaction(Routine routine)
     {
@@ -471,7 +485,7 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        if (actor.Room != partner.Room || FlatDistance(actor.Pose.Origin, partner.Pose.Origin) > ConversationSpacing + PublicReactionSpacingTolerance)
+        if (!HasReachedContactTarget(routine, actor, partner))
         {
             return PrepareLeg(routine);
         }

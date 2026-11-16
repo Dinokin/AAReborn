@@ -8,6 +8,11 @@ public partial class Title
 
     public override void _Process(double delta)
     {
+        if (_settings is null && _roster is null && !_exitPrompt.Visible && !_fade.Visible && _campus?.CountsPlaytime == true)
+        {
+            ClassSaves.Instance.RecordPlaytime(delta);
+        }
+
         TickMusic(delta);
         if (_cursor is null)
         {

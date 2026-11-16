@@ -160,7 +160,6 @@ public partial class CampusScreen : Control
                 _population,
                 _room,
                 ClassSaves.Instance.Social,
-                0,
                 () => new CampusActorLocation(_currentRoom, _actor.Transform),
                 room => _currentRoom == room && _route.Count == 0 && _waypoints.Count == 0,
                 CampusSocialState.Draw);
@@ -562,6 +561,17 @@ public partial class CampusScreen : Control
         var path = _room.PathToClassmate(_actor.Position, target);
         if (path.Count == 0)
         {
+            if (_pursuitSeat is { } seat && _autonomy?.IsChangingRooms(seat) == true)
+            {
+                _hud.ShowNotice("");
+                _waypoints.Clear();
+                _approachingClassmate = true;
+                _approachGoal = target;
+                _avatar?.SetWalking(false);
+
+                return;
+            }
+
             StopWalking();
             _hud.ShowNotice("There is no walkable route to that classmate.");
 
@@ -1233,6 +1243,7 @@ public partial class CampusScreen : Control
 
     private void FollowRoute(float distance)
     {
+        _room.UpdatePath(_currentRoom, _actor.Position, _waypoints);
         while (_waypoints.TryPeek(out var target))
         {
             var offset = target - _actor.Position;

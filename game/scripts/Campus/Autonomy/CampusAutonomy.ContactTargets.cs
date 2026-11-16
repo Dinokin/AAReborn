@@ -1,5 +1,21 @@
 internal sealed partial class CampusAutonomy
 {
+    private bool HasReachedContactTarget(
+        Routine routine,
+        CampusActorLocation actor,
+        CampusActorLocation target,
+        float tolerance = PublicReactionSpacingTolerance)
+    {
+        if (actor.Room != target.Room)
+        {
+            return false;
+        }
+
+        bool reached = routine.ContactTarget is { } seat && routine.Plan.TargetSeat == seat;
+
+        return reached || FlatDistance(actor.Pose.Origin, target.Pose.Origin) <= ConversationSpacing + tolerance;
+    }
+
     private bool IsAvailableOrdinaryTarget(int seat, HashSet<int> busy)
     {
         if (!busy.Contains(seat))

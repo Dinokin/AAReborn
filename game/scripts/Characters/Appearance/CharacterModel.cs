@@ -3552,7 +3552,7 @@ internal static partial class CharacterModel
                         Colors.White);
                 }
             }
-            Color tint = texture is null ? layer.Tint : Colors.White;
+            Color tint = texture is null || part == "mayu" ? layer.Tint : Colors.White;
             int garment = OutfitColor(part);
             if ((GarmentPart)garment == GarmentPart.IndoorShoes && _outdoorShoes)
             {

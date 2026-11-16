@@ -9,7 +9,6 @@ internal sealed partial class CampusAutonomy
     private const int NativeAutomaticAlias85 = (int)CampusAction.Internal85;
     private const int NativeAutomaticAlias86 = (int)CampusAction.Internal86;
     private const int NativeAutomaticAlias91 = (int)CampusAction.Internal91;
-    private const float AutomaticContactTolerance = .01f;
     private const float AutomaticPoseMidpoint = .5f;
 
     private bool BeginPublicAutomaticAlias(Routine routine)
@@ -35,9 +34,7 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        float distance = FlatDistance(actor.Pose.Origin, partner.Pose.Origin);
-        float maximumDistance = ConversationSpacing + AutomaticContactTolerance;
-        if (actor.Room != partner.Room || distance > maximumDistance)
+        if (!HasReachedContactTarget(routine, actor, partner))
         {
             return PrepareLeg(routine);
         }

@@ -33,8 +33,8 @@ internal partial class CharacterConversationAnimation : Node
     private readonly Dictionary<string, Transform3D> _locals = new(StringComparer.Ordinal);
     // Conversation setup 0x4498D4..0x44992E draws period and initial clock
     // independently as rand()%2001+3000; the native CRT rand returns 15 bits.
-    private readonly int _breathingPeriodMilliseconds = MinimumBreathingPeriodMilliseconds + CampusRandom.Shared.Draw() % BreathingPeriodRange;
-    private double _breathingClockMilliseconds = MinimumBreathingPeriodMilliseconds + CampusRandom.Shared.Draw() % BreathingPeriodRange;
+    private readonly int _breathingPeriodMilliseconds = MinimumBreathingPeriodMilliseconds + CampusRandom.Draw() % BreathingPeriodRange;
+    private double _breathingClockMilliseconds = MinimumBreathingPeriodMilliseconds + CampusRandom.Draw() % BreathingPeriodRange;
 
     internal static CharacterConversationAnimation Create(
         Node3D model,

@@ -208,11 +208,27 @@ internal sealed class CampusRoomNavigation
             return [];
         }
 
-        CampusSocialState.Shuffle(
-            alternatives,
-            CampusRandom.Shared.Draw);
         int[] selected = alternatives[0];
-        int first = selected.Length >= MinimumSkippableRouteNodes && !CrossesWall(start, _anchors[selected[1]].Pose.Origin) ? 1 : 0;
+        int first = 0;
+        float shortestLength = float.PositiveInfinity;
+        foreach (int[] route in alternatives)
+        {
+            int initial = route.Length >= MinimumSkippableRouteNodes && !CrossesWall(start, _anchors[route[1]].Pose.Origin) ? 1 : 0;
+            float length = 0;
+            var previous = start;
+            for (int index = initial; index < route.Length; index++)
+            {
+                var next = _anchors[route[index]].Pose.Origin;
+                length += previous.DistanceTo(next);
+                previous = next;
+            }
+            if (length < shortestLength)
+            {
+                shortestLength = length;
+                selected = route;
+                first = initial;
+            }
+        }
         var points = selected.Skip(first).Select(
             index => _anchors[index].Pose.Origin).ToList();
         if (!points[^1].IsEqualApprox(goal))

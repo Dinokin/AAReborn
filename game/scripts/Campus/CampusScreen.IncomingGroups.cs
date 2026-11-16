@@ -64,6 +64,11 @@ public partial class CampusScreen
         }
 
         int seat = group.Initiator;
+        _population.SetMotion(
+            seat,
+            false,
+            action: group.Action,
+            gesture: CampusGesture.CallGroup);
         var member = _details.Roster[seat];
         int row = group.Action == (int)CampusAction.GroupBefriend ? GroupBefriendLineRow : group.Action - (int)CampusAction.GroupStudyTogether + FirstGroupInvitationRow;
         if (CampusConversationLines.GroupLine(
@@ -137,6 +142,10 @@ public partial class CampusScreen
             CueRequested?.Invoke(CampusCue.Confirm);
         }
 
+        if (group.Action != (int)CampusAction.GroupEncounter)
+        {
+            _population.SetMotion(group.Initiator, false);
+        }
         _playerActivity = _autonomy?.AnswerIncomingGroup(group, response.Value) == true;
         _hud.Show();
         RefreshHud();

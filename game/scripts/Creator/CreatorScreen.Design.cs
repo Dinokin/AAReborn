@@ -129,6 +129,7 @@ public partial class CreatorScreen
             Name = "CreatorPreview",
             LightingProfile = 0,
             EditorInput = true,
+            MouseFilter = MouseFilterEnum.Ignore,
             RenderSize = CreatorRenderSize,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.Scale
@@ -156,18 +157,18 @@ public partial class CreatorScreen
         var role = Text(_top, "CHARACTER CREATOR", ChromeLabelFontSize);
         role.Position = CreatorRolePosition;
         role.Modulate = Muted;
-        _name = Text(_top, "New character", DefaultTextFontSize);
+        _name = Text(_top, "No character loaded", DefaultTextFontSize);
         _name.Position = CreatorNamePosition;
         _name.Size = CreatorNameSize;
         _name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-        IconButton(
+        var newButton = IconButton(
             _top,
             "New",
             "new",
             HeaderToolBounds,
             () => Guard(
                 OpenNew));
-        IconButton(
+        var loadButton = IconButton(
             _top,
             "Load Card",
             "load",
@@ -186,7 +187,7 @@ public partial class CreatorScreen
             "copy",
             HeaderToolBounds,
             () => Save(true));
-        IconButton(
+        var backButton = IconButton(
             _top,
             "Back to Title",
             "back",
@@ -339,6 +340,20 @@ public partial class CreatorScreen
         _status.HorizontalAlignment = HorizontalAlignment.Right;
         _status.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         _status.Modulate = Muted;
+        foreach (var button in FindChildren(
+            "*",
+            "BaseButton",
+            true,
+            false).OfType<BaseButton>())
+        {
+            if (button == newButton || button == loadButton || button == backButton)
+            {
+                continue;
+            }
+
+            _documentButtons.Add(button);
+            button.Disabled = true;
+        }
     }
 
     private void Layout()

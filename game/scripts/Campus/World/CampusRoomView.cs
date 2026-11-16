@@ -15,6 +15,7 @@ public partial class CampusRoomView : Control
     private const string Tables = "jg2p00_00_00";
     private const string Artwork = "jg2p08_00_00";
     private const int PublicRoomCount = 40;
+    private const int MinimumDetourPoints = 2;
     private const int FirstPrivateBackdropRoom = 45;
     private const int LastPrivateBackdropRoom = 52;
     private const int ShiftJisCodePage = 932;
@@ -316,6 +317,23 @@ public partial class CampusRoomView : Control
         return Navigation(room)?.CrossesWall(start, finish) ?? false;
     }
 
+    internal void UpdatePath(int room, Vector3 start, Queue<Vector3> points)
+    {
+        if (points.Count < MinimumDetourPoints)
+        {
+            return;
+        }
+
+        var goal = points.Last();
+        if (CrossesWall(room, start, goal))
+        {
+            return;
+        }
+
+        points.Clear();
+        points.Enqueue(goal);
+    }
+
     internal IReadOnlyList<Vector3> PathIntoView(Vector3 start)
     {
         if (_camera is not { } camera || IsInView(start) || Navigation(_room) is not { } navigation)
@@ -434,9 +452,8 @@ public partial class CampusRoomView : Control
                 door => door.Destination == destination && door.RequiresFollower == special);
         var names = doors.SelectMany(
             door => door.Anchors).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        CampusSocialState.Shuffle(
-            names,
-            CampusRandom.Shared.Draw);
+        IReadOnlyList<Vector3> shortest = [];
+        float shortestLength = float.PositiveInfinity;
         foreach (string name in names)
         {
             if (!navigation.TryAnchor(name, out var anchor) || !special && Reciprocal(origin, destination, name) is null)
@@ -450,10 +467,22 @@ public partial class CampusRoomView : Control
                 continue;
             }
 
-            return new(path, name);
+            float length = 0;
+            var previous = start;
+            foreach (var point in path)
+            {
+                length += previous.DistanceTo(point);
+                previous = point;
+            }
+            if (length < shortestLength)
+            {
+                shortestLength = length;
+                shortest = path;
+                exitFrame = name;
+            }
         }
 
-        return new([], exitFrame);
+        return new(shortest, exitFrame);
     }
 
     internal CampusDoorCrossing? Crossing(int origin, int destination, string exitFrame)

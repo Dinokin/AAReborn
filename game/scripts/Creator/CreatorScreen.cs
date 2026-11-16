@@ -75,6 +75,7 @@ public partial class CreatorScreen : Control
     private TextureRect _stage = null!;
     private Label _name = null!, _status = null!;
     private Button _undo = null!, _redo = null!;
+    private readonly List<BaseButton> _documentButtons = [];
     private readonly Dictionary<CreatorCategory, Button> _categories = [];
     private CreatorCategory _category = CreatorCategory.Identity;
     private string? _savePath;
@@ -118,10 +119,6 @@ public partial class CreatorScreen : Control
                 global::CreatorDocument computedDocument = CreatorDocument.New(gender);
                 LoadDocument(computedDocument, null);
             }
-            else
-            {
-                OpenNew();
-            }
         }
         catch (Exception error) when (error is IOException or InvalidDataException)
         {
@@ -134,6 +131,12 @@ public partial class CreatorScreen : Control
         ResetPropertyScroll();
         _history.Load(document);
         _savePath = path;
+        foreach (var button in _documentButtons)
+        {
+            button.Disabled = false;
+        }
+
+        _preview.MouseFilter = MouseFilterEnum.Stop;
         BuildProperties();
         RefreshHistory();
         RefreshPreview(true);
@@ -410,7 +413,7 @@ public partial class CreatorScreen : Control
 
     private void Guard(Action action)
     {
-        if (!_history.Dirty)
+        if (_history.Document is null || !_history.Dirty)
         {
             action();
 
@@ -460,7 +463,7 @@ public partial class CreatorScreen : Control
             return;
         }
 
-        if (!GetChildren().OfType<Window>().Any(
+        if (_history.Document is not null && !GetChildren().OfType<Window>().Any(
             window => window.Visible) && _preview.HandleViewShortcut(key))
         {
             AcceptEvent();
@@ -478,7 +481,7 @@ public partial class CreatorScreen : Control
                 () => Closed?.Invoke());
             AcceptEvent();
         }
-        else if (key.CtrlPressed && key.Keycode == Key.S)
+        else if (_history.Document is not null && key.CtrlPressed && key.Keycode == Key.S)
         {
             Save(false);
             AcceptEvent();

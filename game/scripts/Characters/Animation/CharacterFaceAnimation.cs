@@ -756,7 +756,7 @@ internal sealed class NativeBlink
 
     public NativeBlink(Func<int>? random = null)
     {
-        _random = random ?? CampusRandom.Shared.Draw;
+        _random = random ?? CampusRandom.Draw;
         _duration = NextDuration();
         _due = _duration;
         _repeat = _random() / RepeatDivisor + 1;

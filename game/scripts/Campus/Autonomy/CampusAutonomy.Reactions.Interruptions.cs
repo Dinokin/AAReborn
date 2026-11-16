@@ -99,7 +99,7 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        if (actor.Room != partner.Room || FlatDistance(actor.Pose.Origin, partner.Pose.Origin) > ConversationSpacing + PublicReactionSpacingTolerance)
+        if (!HasReachedContactTarget(routine, actor, partner))
         {
             return PrepareLeg(routine);
         }

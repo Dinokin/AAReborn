@@ -4,7 +4,6 @@ internal sealed partial class CampusAutonomy
 {
     private const double AffectionPostVoiceSeconds = 1;
     private const double AffectionFinalWaitMilliseconds = 1000;
-    private const float AffectionSpacingTolerance = .01f;
     private const float AffectionAlignmentWeight = .5f;
 
     private sealed class PublicAffection(CampusSocialOutcome outcome, double clock)
@@ -37,7 +36,7 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        if (actor.Room != partner.Room || FlatDistance(actor.Pose.Origin, partner.Pose.Origin) > ConversationSpacing + AffectionSpacingTolerance)
+        if (!HasReachedContactTarget(routine, actor, partner))
         {
             return PrepareLeg(routine);
         }
