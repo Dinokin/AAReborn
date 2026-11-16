@@ -1,0 +1,47 @@
+internal sealed partial class CampusConversation
+{
+    private bool _manualTerminalCompleted;
+
+    private void CompleteManualTerminal()
+    {
+        if (_manualTerminalCompleted)
+        {
+            return;
+        }
+
+        _manualTerminalCompleted = true;
+        if (HomeContinuation is { } home)
+        {
+            _social.RegisterManualHomeEncounter(home);
+        }
+        else if (_action == (int)CampusAction.NeverMind)
+        {
+            int initiator = _incoming ? _partner : _details.PlayerSeat;
+            int recipient = _incoming ? _details.PlayerSeat : _partner;
+            _outcome = _social.ResolveManualConversation52(
+                initiator,
+                recipient,
+                CampusSocialState.Draw,
+                Room);
+        }
+        else if (CampusSocialState.IsForcedConversation(_action))
+        {
+            _outcome = _social.ResolveManualForcedConversation(
+                _action,
+                _partner,
+                _details.PlayerSeat,
+                CampusSocialState.Draw);
+        }
+        else if (_incoming && _outcome is { Response: (int)CampusResponse.Accepted } outcome)
+        {
+            if (outcome.Action == (int)CampusAction.RequestKiss)
+            {
+                _social.RecordManualKiss(outcome.InitiatorSeat, outcome.RecipientSeat);
+            }
+            else if (outcome.Action == (int)CampusAction.LewdReward)
+            {
+                _social.ConsumeEncounterAgreements(outcome.InitiatorSeat, outcome.RecipientSeat);
+            }
+        }
+    }
+}

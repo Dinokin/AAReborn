@@ -366,10 +366,11 @@ public partial class CampusScreen
         // Native AD0 is initialized to AD4: the readiness wait is already
         // satisfied here. The fade, not a second 2/4-second delay, gates UI.
         _effortElapsed = 0;
-        if (action == (int)CampusAction.Massage)
+        if (action is (int)CampusAction.Massage or (int)CampusAction.RequestMassage)
         {
-            bool playerGives = initiator == _details.PlayerSeat;
-            int partner = playerGives ? recipient : initiator;
+            bool playerInitiates = initiator == _details.PlayerSeat;
+            bool playerGives = playerInitiates != (action == (int)CampusAction.RequestMassage);
+            int partner = playerInitiates ? recipient : initiator;
             if (_population.TryGetLocation(partner, out var location) && location.Room == _currentRoom)
             {
                 int computedAction = action;
@@ -482,6 +483,7 @@ public partial class CampusScreen
             >= (int)CampusAction.StudyTogether and <= (int)CampusAction.DoClubActivity => (int)ActivityResultRow.Study + (action - (int)CampusAction.StudyTogether) * ActivityResultRowsPerAction,
             (int)CampusAction.StudyAtHome => (int)ActivityResultRow.Study,
             (int)CampusAction.Massage => initiator == _details.PlayerSeat ? (int)ActivityResultRow.MassageGiver : (int)ActivityResultRow.MassageReceiver,
+            (int)CampusAction.RequestMassage => initiator == _details.PlayerSeat ? (int)ActivityResultRow.MassageReceiver : (int)ActivityResultRow.MassageGiver,
             (int)CampusAction.HaveLunch or (int)CampusAction.TakeRest => (int)ActivityResultRow.Lunch + (action - (int)CampusAction.HaveLunch) * ActivityResultRowsPerAction,
             >= FirstSpecialResultAction and <= LastSpecialResultAction => (int)ActivityResultRow.Special + (action - FirstSpecialResultAction) * ActivityResultRowsPerAction,
             _ => -1,

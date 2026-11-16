@@ -13,6 +13,7 @@ internal readonly record struct CampusControllerMotion(bool Walking, bool Runnin
 
 internal enum CampusGesture
 {
+    LunchWithdrawal = 4,
     EncounterObservation = 8,
     KissReceiveEqual = 11,
     KissGiveEqual = 12,
@@ -39,6 +40,7 @@ internal enum CampusGesture
     FightStance2 = 47,
     FightReceive2 = 48,
     FightFall = 49,
+    SoloEncounter = 50,
     CallGroup = 51,
     MassageReceive = 52,
     MassageGive = 53,
@@ -237,6 +239,12 @@ internal static class CampusMotion
                 return new(CampusGesture.HeadPatReceive, CampusGesture.HeadPatGive);
             case (int)CampusAction.Hug:
                 return new(CampusGesture.HugGive, CampusGesture.HugReceive);
+            case (int)CampusAction.RequestHug:
+                return new(CampusGesture.HugReceive, CampusGesture.HugGive);
+            case (int)CampusAction.RequestKiss:
+                var kiss = KissGestures(heightDifference);
+
+                return new(kiss.Recipient, kiss.Initiator);
             case (int)CampusAction.Touch:
                 // 56D010 mode 15 selects both Touch slots using the recipient's gender.
                 return recipientGender == 0

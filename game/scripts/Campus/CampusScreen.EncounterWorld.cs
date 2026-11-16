@@ -231,6 +231,7 @@ public partial class CampusScreen
     internal void ShowEncounterEnding(CampusEncounterSession session)
     {
         var request = session.Request;
+        _homeEncounterReturn = request.Room is (int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome ? request : null;
         int partner = request.InitiatorSeat == _details.PlayerSeat ? request.RecipientSeat : request.InitiatorSeat;
         var participant = partner == request.InitiatorSeat ? session.Initiator : session.Recipient;
         if (participant.Result is { } result)

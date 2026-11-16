@@ -340,6 +340,11 @@ internal static partial class ClassSaveFile
         var native = data.NativeState;
         byte[] header = native is null ? CreateHeader(data) : (byte[])native.Header.Clone();
         int version = BinaryPrimitives.ReadInt32LittleEndian(header);
+        if (version == CurrentVersion && social is not null)
+        {
+            header[HeaderInitialFlagOffset] = social.InitialDay ? (byte)1 : (byte)0;
+        }
+
         int boys = data.Roster.Values.Count(
             member => member.Gender == 0);
         var boyCountBytes = header.AsSpan(BoyCountOffset);
@@ -453,8 +458,8 @@ internal static partial class ClassSaveFile
             writer.Write(native.Removed);
         }
 
-        var freeSeats = native?.FreeSeats ?? [];
-        if (native is not null && rosterChanged)
+        var freeSeats = social?.NewcomerSeats.ToArray() ?? native?.FreeSeats ?? [];
+        if (native is not null && rosterChanged && social is null)
         {
             var removedSeats = native.Members.Keys.Except(data.Roster.Keys).ToHashSet();
             freeSeats = freeSeats
@@ -472,6 +477,18 @@ internal static partial class ClassSaveFile
         writer.Write(data.PlayerSeat);
 
         return output.ToArray();
+    }
+
+    internal static bool HasInitialDay(NativeClassState? native)
+    {
+        if (native is null)
+        {
+            return true;
+        }
+
+        int version = BinaryPrimitives.ReadInt32LittleEndian(native.Header);
+
+        return version == CurrentVersion && native.Header[HeaderInitialFlagOffset] != 0;
     }
 
     private static byte[] CreateHeader(ClassData data)

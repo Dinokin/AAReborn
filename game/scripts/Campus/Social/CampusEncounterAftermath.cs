@@ -14,6 +14,7 @@ internal sealed partial class CampusSocialState
     private float[][]? _encounterMoods;
     private float[][]? _encounterRelationships;
     private bool _encounterAftermathLoaded;
+    private sealed record EncounterResultTicket(int Result, int Count);
 
     private void ApplyEncounterAftermath(
         Actor initiator,
@@ -148,7 +149,7 @@ internal sealed partial class CampusSocialState
         CampusEncounterSession session,
         Func<int> draw)
     {
-        var tickets = new List<int>();
+        var tickets = new List<EncounterResultTicket>();
         int priority = NoEncounterTicketPriority;
         int flags = session.RouteFlags;
         int selfClimaxes = self.Climaxes + self.SharedClimaxes;
@@ -244,7 +245,7 @@ internal sealed partial class CampusSocialState
                 2,
                 true);
 
-            return tickets[draw() % tickets.Count];
+            return DrawResult();
         }
 
         // 0x484CD0 draws names from prior partners before scoring. Those payloads do not affect the table row.
@@ -254,6 +255,11 @@ internal sealed partial class CampusSocialState
         bool evil = owner.HasTrait(33);
         bool malePartner = other.Gender == 0;
         bool internalContact = (session.ContactFlags & 1) != 0;
+        Offer(
+            3,
+            8,
+            6,
+            self.FirstContactRefused);
         bool computedMatches8 = (flags & 4) != 0;
         Offer(
             0,
@@ -355,7 +361,7 @@ internal sealed partial class CampusSocialState
             3,
             4,
             computedMatches21);
-        bool computedMatches22 = !session.HasStyle && owner.EncounterCardFields.Slice(EncounterStyleSlotsOffset, EncounterStyleSlots).Contains((byte)8);
+        bool computedMatches22 = !self.Kissed && owner.EncounterCardFields.Slice(EncounterStyleSlotsOffset, EncounterStyleSlots).Contains((byte)8);
         Offer(
             28,
             4,
@@ -395,7 +401,7 @@ internal sealed partial class CampusSocialState
         Offer(
             14,
             3,
-            6,
+            2,
             computedMatches28);
         bool computedMatches29 = selfClimaxes == 0;
         Offer(
@@ -403,6 +409,17 @@ internal sealed partial class CampusSocialState
             2,
             2,
             computedMatches29);
+        bool repeatedPrimaryOral = self.PrimaryOralStyles >= 3;
+        Offer(
+            39,
+            4,
+            4,
+            repeatedPrimaryOral);
+        Offer(
+            40,
+            4,
+            4,
+            self.LiquidCovered);
         bool computedMatches30 = self.Oral > 2;
         Offer(
             41,
@@ -415,6 +432,17 @@ internal sealed partial class CampusSocialState
             2,
             2,
             computedMatches31);
+        bool kissedFirstAnalPartner = self.Kissed && other.EncounterName == owner.Status.EncounterPartner(1) && !owner.HasEncounterExperience && !experiencedFirst;
+        Offer(
+            26,
+            4,
+            6,
+            kissedFirstAnalPartner);
+        Offer(
+            38,
+            4,
+            6,
+            self.UsedClimaxCarry);
         bool computedMatches32 = (flags & 0x10000) != 0;
         Offer(
             17,
@@ -521,7 +549,23 @@ internal sealed partial class CampusSocialState
             2,
             computedMatches42);
 
-        return tickets[draw() % tickets.Count];
+        return DrawResult();
+
+        int DrawResult()
+        {
+            int ticket = draw() % tickets.Sum(entry => entry.Count);
+            foreach (var entry in tickets.OrderBy(entry => entry.Count))
+            {
+                if (ticket < entry.Count)
+                {
+                    return entry.Result;
+                }
+
+                ticket -= entry.Count;
+            }
+
+            throw new InvalidOperationException();
+        }
 
         void Offer(
             int id,
@@ -539,9 +583,7 @@ internal sealed partial class CampusSocialState
                 priority = rank;
                 tickets.Clear();
             }
-            global::System.Collections.Generic.List<int> receiverTickets = tickets;
-            global::System.Collections.Generic.IEnumerable<int> computedCollection = Enumerable.Repeat(id, count);
-            receiverTickets.AddRange(computedCollection);
+            tickets.Add(new(id, count));
         }
 
         bool PriorPartners(Actor actor, Actor exclude)

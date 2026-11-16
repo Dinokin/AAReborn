@@ -49,6 +49,19 @@ internal static class WardrobeFile
         return BinaryPrimitives.ReadInt32LittleEndian(record);
     }
 
+    internal static bool HasSkirt(RosterMember member, int useCase)
+    {
+        int slot = (uint)useCase < SlotCount ? useCase : SlotCount - 1;
+        var wardrobe = Read(member);
+        int style = StyleId(wardrobe, slot);
+        if (member.Gender == 1 && (uint)style < 4)
+        {
+            return style == 0;
+        }
+
+        return wardrobe[slot * RecordSize + SkirtOffset] != 0;
+    }
+
     internal static void SetStyle(Span<byte> record, Style style)
     {
         // The native style picker keeps the color palette and resets garment-specific selections.

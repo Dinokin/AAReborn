@@ -10,6 +10,11 @@ internal sealed partial class CampusSocialState
     private const int OrdinaryLoverThreshold = 2;
     private const int OrdinaryLoverRecordBytes = 5;
 
+    internal byte OrdinaryLoverFlag(int owner, int other)
+    {
+        return _actors[owner].OrdinaryLoverFlag(other);
+    }
+
     internal int OrdinaryAbilityValue(int seat, int kind)
     {
         return _actors.TryGetValue(seat, out var actor) && (uint)kind < OrdinaryAbilityCount
@@ -61,6 +66,76 @@ internal sealed partial class CampusSocialState
             : OrdinaryNeutralLevel;
     }
 
+    internal int? OrdinaryLoveCount(int owner, int other)
+    {
+        var key = (owner, other);
+
+        return _relationships.TryGetValue(key, out var relation)
+            ? relation.Counts[0] : _actors[owner].OrdinarySavedLoveCount(other);
+    }
+
+    internal bool OrdinaryRecipient52(int owner, int recipient, int cycleDay)
+    {
+        var candidate = AiActivity(recipient);
+        if (!candidate.F79 || candidate.PartnerSeat is not { } partner || owner == recipient || owner == partner || recipient == partner || !_actors.ContainsKey(partner))
+        {
+            return false;
+        }
+
+        return OrdinaryTriadEligible(owner, recipient, partner, cycleDay);
+    }
+
+    internal bool OrdinaryHasEligibleTriad(int owner, int cycleDay)
+    {
+        int[] others = _actors.Keys.Where(seat => seat != owner).ToArray();
+        for (int first = 0; first < others.Length; first++)
+        {
+            for (int second = first + 1; second < others.Length; second++)
+            {
+                if (OrdinaryTriadEligible(owner, others[first], others[second], cycleDay))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private bool OrdinaryTriadEligible(int owner, int recipient, int partner, int cycleDay)
+    {
+        Actor[] members = [_actors[owner], _actors[recipient], _actors[partner]];
+        if (members.Count(member => member.Gender == 0) != 1 || members.Count(member => member.Gender == 1) != 2)
+        {
+            return false;
+        }
+
+        int? room = AiActivity(owner).Room;
+        foreach (var member in members)
+        {
+            if (AiActivity(member.Seat).Room != room || member.Gender == 1 && (!member.HasEncounterExperience || member.CycleRisk(cycleDay) == 2))
+            {
+                return false;
+            }
+
+            foreach (var other in members)
+            {
+                if (member == other)
+                {
+                    continue;
+                }
+
+                int? count = OrdinaryLoveCount(member.Seat, other.Seat);
+                if (count is not null && OrdinaryMatrixLevel(member.Seat, other.Seat, 0) != 0 || member.OrdinaryLoverFlag(other.Seat) == 0 || member.Opinion(other.Seat, 6) || member.Status.EncounterAgreement(1, other.Seat) is not null)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
     internal bool OrdinaryRecipient63(int owner, int recipient)
     {
         if (!_actors.TryGetValue(recipient, out var actor) || actor.Gender != 0 || !HasTrait(owner, 6))
@@ -110,6 +185,11 @@ internal sealed partial class CampusSocialState
                     _ordinarySavedRelationshipSlots[target] = (relation.Levels, relation.Counts);
                 }
             }
+        }
+
+        internal int? OrdinarySavedLoveCount(int other)
+        {
+            return !_clearedContacts.Contains(other) && _ordinarySavedRelationshipSlots.TryGetValue(other, out var relation) ? relation.Counts[0] : null;
         }
 
         internal int OrdinarySavedRelationshipLevel(int other, int axis)

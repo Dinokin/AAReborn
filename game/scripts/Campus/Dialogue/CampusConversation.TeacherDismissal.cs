@@ -94,17 +94,7 @@ internal sealed partial class CampusConversation
 
     internal static int SelectTeacherDismissalTableSeat(ClassData details)
     {
-        // Native class+278 is the saved newcomer-notice vector, despite its codec name.
-        var newcomers = ClassSaves.Instance.ActiveDetails()!.NativeState?.FreeSeats;
-        if (newcomers is null || newcomers.Length == 0)
-        {
-            return ClassSaves.TeacherSeat;
-        }
-
-        CampusSocialState.Shuffle(
-            newcomers,
-            CampusSocialState.Draw);
-        int selected = newcomers[0];
+        int selected = ClassSaves.Instance.Social.SelectNewcomer(CampusSocialState.Draw);
 
         return details.Roster.ContainsKey(selected) ? selected : ClassSaves.TeacherSeat;
     }

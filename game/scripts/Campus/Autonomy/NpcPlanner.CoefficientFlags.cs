@@ -38,7 +38,7 @@ internal sealed partial class NpcPlanner
         ClassData details,
         CampusSocialState social)
     {
-        if (!MaySelectOrdinaryCandidate(seat, target.Seat, details))
+        if (!MaySelectOrdinaryCandidate(seat, target.Seat, details) || social.AiActivity(target.Seat).Flag31)
         {
             return 0;
         }
@@ -76,7 +76,7 @@ internal sealed partial class NpcPlanner
         int actorRoom,
         IReadOnlyList<NpcCandidate> population)
     {
-        if (!MaySelectOrdinaryCandidate(seat, target.Seat, details))
+        if (!MaySelectOrdinaryCandidate(seat, target.Seat, details) || social.AiActivity(target.Seat).Flag31)
         {
             return 0;
         }
@@ -134,15 +134,22 @@ internal sealed partial class NpcPlanner
         bool stopAtZero = false)
     {
         float weight = 1;
+        bool applied = false;
         foreach (int row in flags)
         {
+            if (stopAtZero && ((uint)row >= table.Length || (uint)column >= table[row].Length))
+            {
+                continue;
+            }
+
             weight *= Factor(table, row, column);
+            applied = true;
             if (stopAtZero && weight == 0)
             {
                 break; // 57AA17..57AA34.
             }
         }
 
-        return weight;
+        return stopAtZero && !applied ? 0 : weight;
     }
 }

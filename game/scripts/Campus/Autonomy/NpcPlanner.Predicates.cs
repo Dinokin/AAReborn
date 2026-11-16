@@ -113,6 +113,12 @@ internal sealed partial class NpcPlanner
         IReadOnlyList<NpcCandidate> subjects,
         CampusSocialState social)
     {
+        int currentOutfit = schoolDay?.Outfit(seat) ?? (int)WardrobeSlot.Uniform;
+        var clothing = schoolDay?.ClothingState(seat) ?? ClothingPreviewState.Dressed;
+        bool row24Applies = !(WardrobeFile.HasSkirt(details.Roster[seat], currentOutfit) && clothing == ClothingPreviewState.Dressed);
+        Flag(flags, 24, row24Applies);
+        bool row39Applies = !social.OrdinaryHasEligibleTriad(seat, details.CycleDay);
+        Flag(flags, 39, row39Applies);
         int column = _columns[action].Action;
         flags.Add(0);
         var member = details.Roster[seat];
@@ -456,12 +462,12 @@ internal sealed partial class NpcPlanner
             1);
 
         Flag(flags, 193, row193Applies);
-        bool row206Applies = roster.Any(
-            other => social.RelationshipLevel(seat, other, 3) < 2);
+        bool row206Applies = Enumerable.Range(0, ClassSaves.SeatCount).Any(
+            other => social.OrdinaryMatrixLevel(seat, other, 3) is not -1 and < 2);
 
         Flag(flags, 206, row206Applies);
-        bool row207Applies = roster.All(
-            other => Affinity(seat, other, social) >= 2);
+        bool row207Applies = Enumerable.Range(0, ClassSaves.SeatCount).All(
+            other => social.OrdinaryMatrixLevel(seat, other, 0) is -1 or >= 2 && social.OrdinaryMatrixLevel(seat, other, 1) is -1 or >= 2);
 
         Flag(flags, 207, row207Applies);
         bool row234Applies = period == CampusPeriod.BeforeClass && visited;
@@ -563,20 +569,6 @@ internal sealed partial class NpcPlanner
 
         void EmitHomeStudyActionPredicates()
         {
-            bool row134Applies = roster.Any(
-                other =>
-                social.StoredConversation(
-                    seat,
-                    other,
-                    (int)CampusAction.StudyAtHome,
-                    sent: true).Acceptances > 0 ||
-                social.StoredConversation(
-                    seat,
-                    other,
-                    PlannerPredicateHomeStudyReceivedAction,
-                    sent: false).Acceptances > 0);
-
-            Flag(flags, 134, row134Applies);
             int virtue = social.Virtue(seat);
             if (virtue is >= 2 and <= 4)
             {
@@ -585,11 +577,11 @@ internal sealed partial class NpcPlanner
                 Flag(flags, coefficientRow15, true);
             }
 
-            bool lovesAnyone = roster.Any(
-                other => social.RelationshipLevel(seat, other, 0) == 0);
+            bool lovesAnyone = Enumerable.Range(0, ClassSaves.SeatCount).Any(
+                other => social.OrdinaryMatrixLevel(seat, other, 0) == 0);
             Flag(flags, 204, lovesAnyone);
-            bool row205Applies = roster.Any(
-                other => social.RelationshipLevel(seat, other, 0) == 1);
+            bool row205Applies = Enumerable.Range(0, ClassSaves.SeatCount).Any(
+                other => social.OrdinaryMatrixLevel(seat, other, 0) == 1);
 
             Flag(flags, 205, row205Applies);
             bool row237Applies = social.HasTrait(seat, 5) && !lovesAnyone;
@@ -613,6 +605,11 @@ internal sealed partial class NpcPlanner
         ClassData details,
         CampusSocialState social)
     {
+        if (social.AiActivity(target.Seat).Flag31)
+        {
+            return;
+        }
+
         int recipient = target.Seat;
         var actor = details.Roster[seat];
         var member = details.Roster[recipient];
@@ -771,7 +768,7 @@ internal sealed partial class NpcPlanner
         {
             bool row81Applies2 = others.Any(
                 other =>
-                social.RelationshipLevel(seat, other, 1) < 2 && social.RelationshipLevel(recipient, other, 1) > 1);
+                social.RelationshipLevel(seat, other, 1) < 2 && social.RelationshipLevel(other, recipient, 1) > 1);
 
             Flag(flags, 81, row81Applies2);
             bool row82Applies2 = others.Any(
@@ -872,12 +869,12 @@ internal sealed partial class NpcPlanner
 
             Flag(flags, 116, row116Applies2);
         }
-        bool row121Applies2 = action == (int)CampusAction.Reprimand && seat == ClassSaves.TeacherSeat &&
+        bool row121Applies2 = seat == ClassSaves.TeacherSeat &&
             Enumerable.Range(0, ClassSaves.SeatCount).Any(
                 other => other != seat && social.HasStatusSeatFlag(recipient, other));
 
         Flag(flags, 121, row121Applies2);
-        bool row122Applies2 = action == (int)CampusAction.EncourageFriendliness && seat == ClassSaves.TeacherSeat &&
+        bool row122Applies2 = seat == ClassSaves.TeacherSeat &&
             (social.HasDailyAcceptedSent(recipient, (int)CampusAction.Fight) || social.HasDailyAcceptedReceived(recipient, (int)CampusAction.Fight));
 
         Flag(flags, 122, row122Applies2);
@@ -898,13 +895,13 @@ internal sealed partial class NpcPlanner
                     25,
                     null,
                     2);
-        bool row148Applies = details.Roster.Keys.Any(
-            other => social.RelationshipLevel(recipient, other, 3) < 2);
+        bool row148Applies = Enumerable.Range(0, ClassSaves.SeatCount).Any(
+            other => social.OrdinaryMatrixLevel(recipient, other, 3) < 2);
 
         Flag(flags, 148, row148Applies);
         bool row149Applies = !new[]
             {
-                29,
+                30,
                 23,
                 25
             }.Any(
@@ -982,7 +979,7 @@ internal sealed partial class NpcPlanner
         bool row197Applies = recipientOutfit == 1;
 
         Flag(flags, 197, row197Applies);
-        bool row198Applies = schoolDay is not null && actor.Gender == member.Gender &&
+        bool row198Applies = schoolDay is not null && actor.Club == member.Club &&
             schoolDay.Outfit(seat) == recipientOutfit;
 
         Flag(flags, 198, row198Applies);
@@ -1224,7 +1221,7 @@ internal sealed partial class NpcPlanner
 
         Flag(flags, 182, row182Applies);
         bool row186Applies = IsOwnChangingRoom(target.Room, details.Roster[recipient].Gender) ||
-            target.Room == CampusSchedule.ClubRoom(recipient, details);
+            target.Room == CampusSchedule.ClubRoom(seat, details);
 
         Flag(flags, 186, row186Applies);
         bool row218Applies = social.History(seat, 12).Any(
@@ -1251,11 +1248,10 @@ internal sealed partial class NpcPlanner
     {
         int maximum = -1;
         int previous = -1;
-        foreach (int other in details.Roster.Keys.Where(
-            other => other != seat).Order())
+        for (int other = 0; other < ClassSaves.SeatCount; other++)
         {
-            int count = social.RelationshipCount(seat, other, 0);
-            if (count <= maximum)
+            int? savedCount = social.OrdinaryLoveCount(seat, other);
+            if (other == seat || savedCount is not { } count || count <= maximum)
             {
                 continue;
             }
@@ -1393,13 +1389,6 @@ internal sealed partial class NpcPlanner
         bool row290Applies = virtue == 2 && rivalLover;
 
         Flag(flags, 290, row290Applies);
-        bool row312Applies = social.StoredConversation(
-            seat,
-            recipient,
-            (int)CampusAction.StudyAtHome,
-            sent: true).Refusals > 0;
-
-        Flag(flags, 312, row312Applies);
         bool row319Applies = orientation == 0;
 
         Flag(flags, 319, row319Applies);

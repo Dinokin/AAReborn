@@ -317,7 +317,8 @@ public partial class ClassSaves : Node
         }
 
         _active.Roster[seat] = normalized;
-        Social.SyncRoster(_active);
+        bool newcomers = _phase == ClassPhase.Night;
+        Social.SyncRoster(_active, newcomers);
 
         return true;
     }
@@ -419,7 +420,8 @@ public partial class ClassSaves : Node
         }
 
         _active = normalized;
-        Social.SyncRoster(_active);
+        bool newcomers = _phase == ClassPhase.Night;
+        Social.SyncRoster(_active, newcomers);
 
         return true;
     }

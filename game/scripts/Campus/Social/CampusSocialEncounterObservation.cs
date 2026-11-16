@@ -1,6 +1,7 @@
 internal sealed partial class CampusSocialState
 {
     private const int EncounterWitnessEvent = 7;
+    private const int SoloEncounterWitnessEvent = 8;
     private const int EncounterIgnoreToken = (int)NpcReactionToken.Remember;
     private const int EncounterIgnoredRelationshipRow = 6;
     private const int EncounterOtherRelationshipRow = 7;
@@ -100,6 +101,37 @@ internal sealed partial class CampusSocialState
             0,
             visible,
             partner);
+    }
+
+    internal void ObserveSoloEncounterWitnesses(int observer, IReadOnlyList<int> perceived)
+    {
+        var activity = AiActivity(observer);
+        if (activity.State == (int)CampusAiState.Executing || activity.F79)
+        {
+            return;
+        }
+
+        foreach (int visible in perceived)
+        {
+            var target = AiActivity(visible);
+            if (target.Motion != (int)CampusGesture.SoloEncounter)
+            {
+                continue;
+            }
+
+            if (target.PartnerSeat is { } partner && partner != visible)
+            {
+                _actors[observer].RecordEvent(
+                    SoloEncounterWitnessEvent,
+                    0,
+                    visible,
+                    partner);
+            }
+            else
+            {
+                _actors[observer].RecordEvent(SoloEncounterWitnessEvent, 0, visible);
+            }
+        }
     }
 
     internal void RecordEncounterObserverSummons(int seat)

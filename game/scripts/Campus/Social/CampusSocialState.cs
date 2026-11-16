@@ -13,7 +13,13 @@ internal sealed record CampusSocialOutcome(
     int Response,
     int Score,
     int EffectRow,
-    int? AboutSeat = null);
+    int? AboutSeat = null)
+{
+    internal CampusEncounterReplyFlags ReplyFlags
+    {
+        get; set;
+    }
+}
 
 internal sealed partial class CampusSocialState
 {
@@ -135,7 +141,7 @@ internal sealed partial class CampusSocialState
     private static bool CanApproachPlayer(int action)
     {
         return !CampusSocialRules.AdditionalFlag("disable_npc_to_pc_action") &&
-        action is >= (int)CampusAction.Encourage and <= (int)CampusAction.GoHome or (int)CampusAction.StudyAtHome;
+        action is >= (int)CampusAction.Encourage and <= (int)CampusAction.GoHome or (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter;
     }
 
     internal CampusSocialOutcome? ResolveIncomingConversation(
@@ -289,7 +295,7 @@ internal sealed partial class CampusSocialState
         int priorAttemptCount = (int)Math.Min(int.MaxValue, prior.Total);
         int recipientOutfit = SchoolDay?.Outfit(recipientSeat) ?? 0;
         bool recipientOutfitReady = SchoolDay?.Ready(recipientSeat) ?? true;
-        bool highestLove = action == (int)CampusAction.StudyAtHome && recipient.Virtue == 4 && IsHighestLove(recipientSeat, initiatorSeat);
+        bool highestLove = action is (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter && recipient.Virtue == 4 && IsHighestLove(recipientSeat, initiatorSeat);
         int score = rules.Score(
             action,
             initiator,
@@ -334,6 +340,24 @@ internal sealed partial class CampusSocialState
             _ = draw();
         }
 
+        int completedAction = action;
+        bool manualPlayerPair = !CampusSocialRules.AdditionalFlag("pc_auto_mode") && (initiator.IsPlayer || recipient.IsPlayer);
+        if (manualPlayerPair && action is (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter)
+        {
+            var homeStudy = new CampusSocialOutcome(
+                action,
+                initiatorSeat,
+                recipientSeat,
+                response,
+                score,
+                NoHomeStudyEffectRow);
+            completedAction = NormalizeManualHomeStudy(homeStudy, playerResponse.HasValue).Action;
+            if (playerResponse.HasValue)
+            {
+                action = completedAction;
+            }
+        }
+
         bool campusTime = details is not null && IsCampusTime(details, period);
         //458D70 commits the manual answer before542FD0/53C5F0 read the
         //transient action counters.587C00/588A80 reads them before the tally.
@@ -359,7 +383,7 @@ internal sealed partial class CampusSocialState
         }
 
         var outcome = new CampusSocialOutcome(
-            action,
+            completedAction,
             initiatorSeat,
             recipientSeat,
             response,
@@ -575,16 +599,17 @@ internal sealed partial class CampusSocialState
 
             initiator.Status.RecordAction(
                 recipientSeat,
-                action,
+                completedAction,
                 response,
                 sent: true);
             recipient.Status.RecordAction(
                 initiatorSeat,
-                action,
+                completedAction,
                 response,
                 sent: false);
-            _recent[key] = _recent.GetValueOrDefault(key).Add(response);
-            _daily[key] = _daily.GetValueOrDefault(key).Add(response);
+            var completedKey = (initiatorSeat, recipientSeat, completedAction);
+            _recent[completedKey] = _recent.GetValueOrDefault(completedKey).Add(response);
+            _daily[completedKey] = _daily.GetValueOrDefault(completedKey).Add(response);
         }
     }
 
@@ -749,7 +774,7 @@ internal sealed partial class CampusSocialState
 
     internal bool HasOtherLover(int owner, int other)
     {
-        return _actors.TryGetValue(owner, out var actor) && _actors.Keys.Any(
+        return _actors.TryGetValue(owner, out var actor) && Enumerable.Range(0, ClassSaves.SeatCount).Any(
             seat => seat != other && actor.HasLover(seat));
     }
 
@@ -866,22 +891,27 @@ internal sealed partial class CampusSocialState
 
     internal void AdvanceDay(DayOfWeek weekday = DayOfWeek.Sunday, Func<int>? draw = null)
     {
+        draw ??= Draw;
         BeginPeriod();
         ClearPeriodMoodSourcesForDay();
         _daily.Clear();
         foreach (var actor in _actors.Values)
         {
+            ApplyDayEffects(actor, weekday, draw);
             if (weekday == DayOfWeek.Monday)
             {
                 bool exempt = actor.HasTrait(PregnancyExemptTrait);
                 actor.Status.AdvancePregnancy(
                     exempt,
-                    draw ?? Draw);
+                    draw);
             }
 
             actor.Status.Age(DayHistoryClass);
             actor.AdvanceLoverDays();
+            actor.GustOccurred = false;
         }
+
+        _initialDay = false;
     }
 
     internal void AgeSelectionHistory(int seat)
@@ -922,10 +952,11 @@ internal sealed partial class CampusSocialState
         _relationships.Clear();
         _daily.Clear();
         BeginPeriod();
+        LoadDayState(data);
         SyncRoster(data);
     }
 
-    internal void SyncRoster(ClassData? data)
+    internal void SyncRoster(ClassData? data, bool newcomers = false)
     {
         _playerSeat = data?.PlayerSeat ?? -1;
         _clubs = data?.Clubs ?? [];
@@ -939,6 +970,7 @@ internal sealed partial class CampusSocialState
                      !ReferenceEquals(_actors[seat].Card, member.NativeCard)).ToArray())
         {
             _actors.Remove(seat);
+            _newcomerSeats.Remove(seat);
             foreach (var actor in _actors.Values)
             {
                 actor.ClearContact(seat);
@@ -979,6 +1011,10 @@ internal sealed partial class CampusSocialState
                 IsPlayer = seat == _playerSeat
             };
             receiverActors.Add(computedKey, computedValue);
+            if (newcomers && !_initialDay && !_newcomerSeats.Contains(seat))
+            {
+                _newcomerSeats.Add(seat);
+            }
         }
 
         foreach (int owner in _actors.Keys)

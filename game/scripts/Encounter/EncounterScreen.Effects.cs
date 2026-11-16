@@ -279,6 +279,8 @@ public partial class EncounterScreen
 
     private void OnLiquidHit()
     {
+        var participant = Session.Initiator.Gender == 1 ? Session.Initiator : Session.Recipient;
+        participant.LiquidCovered |= _liquidMember.Liquid.Covered;
         if (_liquidSpeaker is { } speaker)
         {
             PlayEncounterVoice(speaker, (int)EncounterVoiceKind.Splash);

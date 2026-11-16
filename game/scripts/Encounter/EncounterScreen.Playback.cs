@@ -480,6 +480,8 @@ public partial class EncounterScreen
 
     private void BeginEndingSequence(int[] slots)
     {
+        int roleMask = CurrentClimaxRoleMask(_style!);
+        Session.EnterPreClimax(_style!, _motion.InitiatorIsPrimary, roleMask);
         _endingSlots = slots;
         _endingPhase = (int)EncounterEndingPhase.Initial;
         _finishing = true;
@@ -490,6 +492,15 @@ public partial class EncounterScreen
         Func<bool>? finish = _style?.Fields[EndingModeColumn] == "3" && Session.PairMode == (int)EncounterPairMode.Mixed ? TryOutsideFinish : null;
         SetEncounterTerminalChoice(
             finish);
+    }
+
+    private int CurrentClimaxRoleMask(EncounterStyle style)
+    {
+        var matches = Session.CurrentPreferenceMatches(style);
+        int primary = _motion.InitiatorIsPrimary ? matches.Initiator : matches.Recipient;
+        int secondary = _motion.InitiatorIsPrimary ? matches.Recipient : matches.Initiator;
+
+        return (primary > 0 ? 1 : 0) | (secondary > 0 ? 2 : 0);
     }
 
     private void UpdateEndingSequence()
@@ -543,6 +554,15 @@ public partial class EncounterScreen
         // 496190 waits for voices; 4967D0 starts the completion clip at the
         // animation endpoint and enters recovery when the climax voices end.
         int previousPhase = _endingPhase;
+        if (previousPhase == (int)EncounterEndingPhase.Completion)
+        {
+            int roleMask = CurrentClimaxRoleMask(style);
+            Session.LeaveCompletion(
+                style,
+                _motion.InitiatorIsPrimary,
+                roleMask,
+                completed: true);
+        }
         _endingPhase = phase;
         EncounterAudioPhaseChanged(phase);
         if (phase == (int)EncounterEndingPhase.Climax)

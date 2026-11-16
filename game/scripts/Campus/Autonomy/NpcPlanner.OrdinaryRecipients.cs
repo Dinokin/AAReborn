@@ -20,6 +20,9 @@ internal sealed partial class NpcPlanner
         CampusSocialState social)
     {
         int recipient = target.Seat;
+        bool row52Applies = social.OrdinaryRecipient52(seat, recipient, details.CycleDay);
+
+        Flag(flags, 52, row52Applies);
         int zeroBasedDay = details.CycleDay - 1;
         int week = Math.Max(zeroBasedDay, 0) / OrdinaryRecipientWeekLength;
         bool encounter = CampusSocialState.IsEncounterConversation(action);
@@ -80,21 +83,21 @@ internal sealed partial class NpcPlanner
             Multiply(28, row28Applies);
         }
 
-        if (action is not ((int)CampusAction.StudyAtHome or (int)CampusAction.Confess) && !encounter)
+
         {
             bool row29Applies = orientation < 0;
 
             Multiply(29, row29Applies);
         }
 
-        if (action is not ((int)CampusAction.StudyAtHome or (int)CampusAction.Confess or (int)CampusAction.Touch or (int)CampusAction.InviteToEncounter))
+
         {
             bool row34Applies = orientation < 0 && OrientationPair(recipient, sameGender, social) < 0;
 
             Multiply(34, row34Applies);
         }
 
-        if (action is not ((int)CampusAction.StudyAtHome or (int)CampusAction.InviteToEncounter))
+
         {
             bool row35Applies = history.AgreementTo == 0;
 
@@ -106,7 +109,7 @@ internal sealed partial class NpcPlanner
 
             Multiply(37, row37Applies);
         }
-        if (action is not ((int)CampusAction.StudyAtHome or (int)CampusAction.Touch or (int)CampusAction.InviteToEncounter))
+
         {
             bool row38Applies = social.HasHistorySeat(
                 seat,
@@ -123,7 +126,7 @@ internal sealed partial class NpcPlanner
             recipient,
             details,
             social);
-        if (action is not ((int)CampusAction.StudyAtHome or (int)CampusAction.Confess or (int)CampusAction.Touch or (int)CampusAction.InviteToEncounter))
+
         {
             bool row39Applies = virtue == 0 && HasPrimaryAxis(
                 social,
@@ -153,7 +156,7 @@ internal sealed partial class NpcPlanner
 
             Multiply(44, row44Applies);
         }
-        if (action is not ((int)CampusAction.StudyAtHome or (int)CampusAction.Touch or (int)CampusAction.InviteToEncounter))
+
         {
             bool row43Applies = virtue == 3 && !lover && love != 0;
 
@@ -205,7 +208,7 @@ internal sealed partial class NpcPlanner
         bool row80Applies = social.HasTrait(seat, 20) && social.RelationshipLevel(seat, recipient, 1) < 2 && social.IntroductionPopularityTier(recipient) < 2;
 
         Multiply(80, row80Applies);
-        if (action is not ((int)CampusAction.Massage or (int)CampusAction.StudyAtHome or (int)CampusAction.Confess or (int)CampusAction.Touch or (int)CampusAction.InviteToEncounter) && social.HasTrait(seat, 26) && love < 2)
+        if (social.HasTrait(seat, 26) && love < 2)
         {
             Multiply(92, highest);
             Multiply(93, previous);
@@ -339,8 +342,8 @@ internal sealed partial class NpcPlanner
             recipient);
 
         Multiply(156, row156Applies);
-        bool row157Applies = roster.Any(
-            other => social.RelationshipLevel(seat, other, 0) == 0 && social.RelationshipLevel(other, recipient, 1) == 0);
+        bool row157Applies = Enumerable.Range(0, ClassSaves.SeatCount).Any(
+            other => social.OrdinaryMatrixLevel(seat, other, 0) == 0 && social.OrdinaryMatrixLevel(other, recipient, 1) == 0);
 
         Multiply(157, row157Applies);
         bool row158Applies = love == 0;
@@ -411,8 +414,8 @@ internal sealed partial class NpcPlanner
         bool row169Applies = love == 0 && social.HasDailyReceived(recipient, (int)CampusAction.Confess);
 
         Multiply(169, row169Applies);
-        bool row170Applies = roster.Any(
-            other => social.RelationshipLevel(seat, other, 0) == 0 && social.DailyConversation(recipient, other, (int)CampusAction.Confess).Total != 0);
+        bool row170Applies = Enumerable.Range(0, ClassSaves.SeatCount).Any(
+            other => social.OrdinaryMatrixLevel(seat, other, 0) == 0 && social.DailyConversation(recipient, other, (int)CampusAction.Confess).Total != 0);
 
         Multiply(170, row170Applies);
         bool row171Applies = social.HasHistoryEvent(
@@ -425,7 +428,7 @@ internal sealed partial class NpcPlanner
             seat);
 
         Multiply(171, row171Applies);
-        if (action is not ((int)CampusAction.StudyAtHome or (int)CampusAction.Confess or (int)CampusAction.ForceEncounter or (int)CampusAction.Touch or (int)CampusAction.InviteToEncounter))
+
         {
             bool row286Applies = social.HasTrait(seat, 25) && social.HasOtherLover(seat, recipient) && !lover;
 
@@ -446,7 +449,7 @@ internal sealed partial class NpcPlanner
 
             Multiply(291, row291Applies);
         }
-        if (action is not ((int)CampusAction.StudyAtHome or (int)CampusAction.Touch or (int)CampusAction.InviteToEncounter))
+
         {
             bool row299Applies = social.HasTrait(seat, 5) && love != 0;
 
@@ -462,14 +465,14 @@ internal sealed partial class NpcPlanner
         bool row310Applies = recipientActivity.Flag2D || recipientActivity.Flag2E;
 
         Multiply(310, row310Applies);
-        if (action is not ((int)CampusAction.StudyAtHome or (int)CampusAction.Confess or (int)CampusAction.Touch or (int)CampusAction.InviteToEncounter))
+
         {
             bool row312Applies = social.DailyConversation(seat, recipient, action).Refusals != 0;
 
             Multiply(312, row312Applies);
         }
 
-        if (action is not ((int)CampusAction.Confess or (int)CampusAction.Touch or (int)CampusAction.InviteToEncounter))
+
         {
             for (int row = 313; row <= 315; row++)
             {
@@ -486,7 +489,7 @@ internal sealed partial class NpcPlanner
 
             Multiply(316, row316Applies);
         }
-        if (action is not ((int)CampusAction.Touch or (int)CampusAction.InviteToEncounter))
+
         {
             bool row317Applies = social.HasOpinionFlag(seat, recipient, 0x3e) && virtue < 2;
 
@@ -496,7 +499,7 @@ internal sealed partial class NpcPlanner
         bool row318Applies = social.HasOpinionFlag(seat, recipient, 0x26);
 
         Multiply(318, row318Applies);
-        if (action is not ((int)CampusAction.StudyAtHome or (int)CampusAction.Confess or (int)CampusAction.ForceEncounter or (int)CampusAction.Touch or (int)CampusAction.InviteToEncounter))
+
         {
             bool row319Applies = orientation == 0;
 
