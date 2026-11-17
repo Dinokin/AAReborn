@@ -57,7 +57,7 @@ internal sealed partial class CampusAutonomy
             }
 
             _lunchWithdrawn.Add(seat);
-            _actors.SetMotion(seat, false, gesture: CampusGesture.LunchWithdrawal, animationRate: 0);
+            _actors.SetMotion(seat, false, gesture: CampusGesture.DeskSleep);
         }
     }
 }
