@@ -9,6 +9,46 @@ internal sealed partial class CampusAutonomy
     private sealed record PublicReactionView(int Others, int[] Intruders, int[] Occupants);
     private readonly NpcReactionPlanner _publicReactions = new();
     private readonly Dictionary<int, PublicReactionView> _publicReactionViews = [];
+    private sealed record PublicPerception(int[] OtherRoomSeats, int[] PerceivedSeats);
+    private readonly Dictionary<int, int[]> _aggregatePerceivedSeats = [];
+
+    private PublicPerception ReadPublicPerception(int observer)
+    {
+        if (!TryTargetLocation(observer, out var actor))
+        {
+            return new([], []);
+        }
+
+        var sameRoom = new List<int>();
+        var near = new List<int>();
+        var seen = new List<int>();
+        foreach (int target in _class.Roster.Keys)
+        {
+            if (target == observer || !TryTargetLocation(target, out var other) || other.Room != actor.Room)
+            {
+                continue;
+            }
+
+            sameRoom.Add(target);
+            if (actor.Room is < 0 or >= PublicActivityRoomLimit)
+            {
+                continue;
+            }
+
+            float distance = actor.Pose.Origin.DistanceTo(other.Pose.Origin);
+            if (distance <= PublicEncounterNearDistance)
+            {
+                near.Add(target);
+            }
+            else if (CanObserveEncounter(actor.Pose, other.Pose))
+            {
+                seen.Add(target);
+            }
+        }
+        near.AddRange(seen);
+
+        return new(sameRoom.ToArray(), near.ToArray());
+    }
     private readonly Dictionary<(int Category, int Token, string Reason), int> _blockedPublicReactions = [];
     private bool _publicReactionPromptOpened;
     internal IReadOnlyDictionary<(int Category, int Token, string Reason), int> BlockedPublicReactions
@@ -25,6 +65,7 @@ internal sealed partial class CampusAutonomy
         // 519D30/519FD0 do not clear the status+50 reaction-memory vector.
         // A period/UI reset must retain it and the existing planner's timers.
         _publicReactionViews.Clear();
+        _aggregatePerceivedSeats.Clear();
         _conversationReactionViews.Clear();
         _affectionReactionViews.Clear();
         _publicAffections.Clear();
@@ -43,8 +84,8 @@ internal sealed partial class CampusAutonomy
         _publicFightObservations.Clear();
     }
 
-    // Call after every actor's movement update and before the shuffled planner
-    // pass (55BA10 -> 552FF0). Perception/memory is independent of idle deadlines.
+    //55BA10 refreshes physical near/seen and reaction views before the shuffled
+    //56E430 task pass, whose task3 handler dispatches572A40 contact.
     private void ObservePublicReactions()
     {
         _publicReactionViews.Clear();
@@ -59,21 +100,13 @@ internal sealed partial class CampusAutonomy
                 continue;
             }
 
-            var sameRoom = new List<int>();
-            var perceived = new List<int>();
-            foreach (int target in _class.Roster.Keys)
+            var view = ReadPublicPerception(observer);
+            var sameRoom = view.OtherRoomSeats;
+            var perceived = view.PerceivedSeats;
+            _aggregatePerceivedSeats[observer] = perceived;
+            foreach (int target in perceived)
             {
-                if (target == observer || !TryTargetLocation(target, out var other) || other.Room != actor.Room)
-                {
-                    continue;
-                }
-
-                sameRoom.Add(target);
-                if (actor.Room is >= 0 and < PublicActivityRoomLimit && CanObserveEncounter(actor.Pose, other.Pose))
-                {
-                    perceived.Add(target);
-                    _social.ObservePrivateRoomIntrusion(observer, target, actor.Room);
-                }
+                _social.ObservePrivateRoomIntrusion(observer, target, actor.Room);
             }
             _publicReactions.Observe(observer, perceived);
             _social.RefreshActivityOpinions(observer);
@@ -92,7 +125,7 @@ internal sealed partial class CampusAutonomy
             // 590F75 collects55CC60's whole-room list separately from511240.
             // 5925DA..592601 uses that list minus self for rows105/106, so an
             // unseen classmate elsewhere in the same room still counts.
-            _publicReactionViews[observer] = new(sameRoom.Count, intruders, occupants);
+            _publicReactionViews[observer] = new(sameRoom.Length, intruders, occupants);
         }
     }
 

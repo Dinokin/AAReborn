@@ -28,6 +28,19 @@ internal sealed partial class CampusAutonomy
         }
 
         _ready.Remove(seat);
+        _greetingStartled.Remove(seat);
+        if (_promisedDateActivity?.Companion == seat || _class.PlayerSeat == seat)
+        {
+            _promisedDateActivity = null;
+        }
+        _manualGreetingRoutines.Remove(seat);
+        _idleGreetingPoses.Remove(seat);
+        _aggregatePerceivedSeats.Remove(seat);
+        foreach (int observer in _aggregatePerceivedSeats.Keys.ToArray())
+        {
+            _aggregatePerceivedSeats[observer] = _aggregatePerceivedSeats[observer].Where(
+                target => target != seat).ToArray();
+        }
         _publicContactIdle.Remove(seat);
         _visitedClassroom.Remove(seat);
         _encounterObservationTime.Remove(seat);

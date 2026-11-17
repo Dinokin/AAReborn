@@ -5,6 +5,115 @@ internal sealed partial class CampusAutonomy
     private const float IdleTurnStepDegrees = 45f;
     private const float IdleRadiansPerDegree = 0.017453292f;
     private readonly Dictionary<int, int> _idleSecondaryMilliseconds = [];
+    private const int IdlePoseMood = 6;
+    private const int IdlePoseMinimumMilliseconds = 30000;
+    private const int IdlePoseDelayChoices = 30001;
+    private const int IdlePoseVirtueRollChoices = 100;
+    private const int IdlePoseCurrentMoodAxis = 3;
+    private const int IdlePoseCurrentMoodCount = 9;
+    private const int IdlePoseAlternativeRollChoices = 10;
+    private const int IdlePoseAlternativeThreshold = 3;
+    private enum IdleGreetingPhase
+    {
+        None = -1,
+        Alternative = 0,
+        Observation = 1,
+    }
+    private sealed class IdleGreetingPose
+    {
+        internal int Room = NoRoutineRoom;
+        internal IdleGreetingPhase Phase = IdleGreetingPhase.None;
+        internal double Until;
+    }
+    private readonly Dictionary<int, IdleGreetingPose> _idleGreetingPoses = [];
+
+    private void ClearIdleGreetingPose(int seat)
+    {
+        if (_idleGreetingPoses.TryGetValue(seat, out var pose))
+        {
+            pose.Phase = IdleGreetingPhase.None;
+        }
+    }
+
+    private bool UpdateIdleGreetingPose(int seat)
+    {
+        if (_routines.ContainsKey(seat) || IsEncounterParticipant(seat))
+        {
+            ClearIdleGreetingPose(seat);
+
+            return false;
+        }
+
+        if (!_idleGreetingPoses.TryGetValue(seat, out var pose))
+        {
+            return false;
+        }
+
+        if (pose.Phase != IdleGreetingPhase.None && _clock >= pose.Until)
+        {
+            pose.Phase = IdleGreetingPhase.None;
+            _actors.SetMotion(seat, false);
+        }
+
+        return pose.Phase != IdleGreetingPhase.None;
+    }
+
+    private int InitializeIdleGreetingPose(int seat, int duration)
+    {
+        if (!TryTargetLocation(seat, out var location))
+        {
+            return duration;
+        }
+
+        if (!_idleGreetingPoses.TryGetValue(seat, out var pose))
+        {
+            pose = new();
+            _idleGreetingPoses.Add(seat, pose);
+        }
+        pose.Phase = IdleGreetingPhase.None;
+        if (pose.Room == location.Room || IsManualPlayer(seat))
+        {
+            return duration;
+        }
+
+        var view = ReadPublicPerception(seat);
+        bool effectiveMood = CampusSocialRules.AdditionalFlag("everyone_in_mood") || _social.Mood(seat) == IdlePoseMood;
+        if (effectiveMood && view.OtherRoomSeats.Length == 0)
+        {
+            int virtue = _social.Virtue(seat);
+            int roll = Draw() % IdlePoseVirtueRollChoices;
+            int threshold = virtue switch
+            {
+                0 => 99,
+                1 => 79,
+                2 => 49,
+                3 => 19,
+                _ => -1,
+            };
+            if (roll <= threshold)
+            {
+                duration = IdlePoseMinimumMilliseconds + Draw() % IdlePoseDelayChoices;
+                pose.Phase = IdleGreetingPhase.Observation;
+                _actors.SetMotion(seat, false, gesture: CampusGesture.EncounterObservation);
+            }
+        }
+
+        if (pose.Phase == IdleGreetingPhase.None &&
+            _social.CurrentMoodTokenCount(seat, IdlePoseCurrentMoodAxis) == IdlePoseCurrentMoodCount &&
+            location.Room != _playerLocation().Room && Draw() % IdlePoseAlternativeRollChoices < IdlePoseAlternativeThreshold)
+        {
+            pose.Phase = IdleGreetingPhase.Alternative;
+            _actors.SetMotion(seat, false, gesture: CampusGesture.FightReceive0);
+        }
+
+        if (pose.Phase != IdleGreetingPhase.None)
+        {
+            pose.Room = location.Room;
+            pose.Until = _clock + duration / CampusMillisecondsPerSecond;
+        }
+
+        return duration;
+    }
 
     private double IdleDelay(int seat, bool fallen = false, bool suppressTurn = false)
     {
@@ -26,6 +135,8 @@ internal sealed partial class CampusAutonomy
             actors.Move(seat, location.Room, pose);
         }
 
-        return choice.DurationMs / CampusMillisecondsPerSecond;
+        int duration = InitializeIdleGreetingPose(seat, choice.DurationMs);
+
+        return duration / CampusMillisecondsPerSecond;
     }
 }

@@ -16,6 +16,7 @@ internal sealed partial class CampusAutonomy
         internal bool Initialized;
         internal bool MovementExpired;
         internal bool ReactInitially;
+        internal bool PoseActive;
     }
     private readonly Dictionary<Routine, PublicFightObservation> _publicFightObservations = [];
 
@@ -48,6 +49,7 @@ internal sealed partial class CampusAutonomy
 
         if (_publicFightObservations[routine].ReactInitially)
         {
+            _publicFightObservations[routine].PoseActive = true;
             _actors.SetMotion(
                 observer,
                 false,
@@ -146,6 +148,10 @@ internal sealed partial class CampusAutonomy
         }
 
         var activity = ReadAiActivity(target);
+        if (!activity.F79)
+        {
+            state.PoseActive = false;
+        }
         bool moving = !state.MovementExpired && (actor.Room != partner.Room ||
             FlatDistance(actor.Pose.Origin, partner.Pose.Origin) > ConversationSpacing + PublicReactionSpacingTolerance);
         if (!moving)
@@ -192,6 +198,7 @@ internal sealed partial class CampusAutonomy
         bool watch = (activity.Action == (int)CampusAction.Fight || activity.F79) && !state.ReactsToEncounter;
         if (react)
         {
+            state.PoseActive = true;
             const float minimumRate = .7f;
             const int rateRangeBits = 0x3f000001;
             const int randomUnitBits = 0x38000100;

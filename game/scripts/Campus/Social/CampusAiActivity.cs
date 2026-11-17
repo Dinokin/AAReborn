@@ -33,7 +33,12 @@ internal readonly record struct CampusAiActivity(
     int Activity34 = -1,
     int Activity35 = -1,
     int? Room = null,
-    bool Flag31 = false)
+    bool Flag31 = false,
+    bool Flag20 = false,
+    int Activity6C = -1,
+    bool Startled = false,
+    bool Flag28 = false,
+    int Activity50 = -1)
 {
     internal static CampusAiActivity Initial
     {

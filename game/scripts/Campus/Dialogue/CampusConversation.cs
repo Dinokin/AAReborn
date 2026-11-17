@@ -24,7 +24,6 @@ internal sealed partial class CampusConversation : Control
     private const int ActionButtonHeight = 24;
     private const int NativePrivateDoorAction102 = 102;
     private const int DefaultConversationOccupants = 2;
-    private const double DateResultDelaySeconds = 2;
     private const int MaximumChanceScore = 999;
     private const int ChanceFrameBaseWidth = 56;
     private const int ChanceDigitWidth = 32;
@@ -200,12 +199,22 @@ internal sealed partial class CampusConversation : Control
     private int? _meetingRoom;
     private int _dateResult;
     private CampusSocialOutcome? _outcome;
+    private bool _greetingFinished;
 
     internal event Action? Closed;
     internal event Action<CampusSocialOutcome>? ActionResolved;
     internal event Action<CampusSocialOutcome>? ReplyStarted;
     internal event Action<CampusCue>? CueRequested;
     internal event Action? DateReturned;
+    internal event Action? GreetingStartledConsumed;
+    internal CampusGreetingSelection? GreetingSelection
+    {
+        get; private set;
+    }
+    internal CampusGreetingContext? GreetingContext
+    {
+        get; init;
+    }
     internal CampusSocialOutcome? Outcome
     {
         get
@@ -246,6 +255,18 @@ internal sealed partial class CampusConversation : Control
     internal bool IsPromisedDate
     {
         get; init;
+    }
+    internal int? DateInitiatorSeat
+    {
+        get; init;
+    }
+    internal int? DateReturnOutcome
+    {
+        get; init;
+    }
+    internal bool DepartingDate
+    {
+        get; private set;
     }
     internal bool? FightWon
     {
@@ -463,7 +484,25 @@ internal sealed partial class CampusConversation : Control
         }
         if (IsPromisedDate)
         {
-            var lines = _dialogue.DateGreeting(_partner, initiatedGreeting: false);
+            _action = (int)CampusAction.PromisedDate;
+            if (DateReturnOutcome is { } result)
+            {
+                CompletedDate = true;
+                _dateResult = result;
+                var returnedMember = RosterCard.PreviewMember(_details.Roster[_partner]);
+                var returnedLines = _dialogue.DateResult(_partner, result);
+                int? returnedClip = returnedLines.FirstOrDefault().Clip;
+                _preview.Display(returnedMember, conversationClip: returnedClip);
+                ShowDateResultReply();
+
+                return;
+            }
+
+            int initiator = DateInitiatorSeat!.Value;
+            int recipient = initiator == _partner ? _details.PlayerSeat : _partner;
+            InitializeConversationContact(initiator, recipient);
+            bool initiatedGreeting = DateInitiatorSeat == _partner;
+            var lines = _dialogue.DateGreeting(_partner, initiatedGreeting);
             global::CharacterPreview receiverPreview3 = _preview;
             var dateMember = _details.Roster[_partner];
             global::CharacterCard computedSelected3 = RosterCard.PreviewMember(dateMember);
@@ -473,8 +512,7 @@ internal sealed partial class CampusConversation : Control
 
             return;
         }
-        _social.RecordConversationContact(_details.PlayerSeat, _partner);
-        var greeting = _dialogue.Greeting(_partner);
+        var greeting = BeginOrdinaryGreeting();
         global::CharacterPreview receiverPreview4 = _preview;
         var greetingMember = _details.Roster[_partner];
         global::CharacterCard computedSelected4 = RosterCard.PreviewMember(greetingMember);
@@ -482,6 +520,35 @@ internal sealed partial class CampusConversation : Control
         receiverPreview4.Display(computedSelected4,
             conversationClip: computedConversationClip4);
         BeginLines(Phase.Greeting, greeting);
+    }
+
+    private CampusConversationLine[] BeginOrdinaryGreeting()
+    {
+        InitializeConversationContact(_details.PlayerSeat, _partner);
+        var context = GreetingContext ?? new CampusGreetingContext(Room, [], []);
+        var selection = _social.SelectGreeting(
+            _partner,
+            _details.PlayerSeat,
+            _details,
+            Period,
+            context);
+        GreetingSelection = selection;
+        if (selection.ConsumeStartled)
+        {
+            GreetingStartledConsumed?.Invoke();
+        }
+
+        return _dialogue.ReadGreeting(_partner, selection);
+    }
+
+    private void InitializeConversationContact(int initiator, int recipient)
+    {
+        _social.CompletePublicMeetingContact(
+            initiator,
+            recipient,
+            Room,
+            CampusSocialState.Draw);
+        _social.RecordConversationContact(initiator, recipient);
     }
 
     public override void _Process(double delta)
@@ -560,7 +627,14 @@ internal sealed partial class CampusConversation : Control
         }
         else
         {
-            Closed?.Invoke();
+            if (IsPromisedDate && DateReturnOutcome is null)
+            {
+                CompleteDateGreeting();
+            }
+            else
+            {
+                Closed?.Invoke();
+            }
         }
     }
 
@@ -873,7 +947,21 @@ internal sealed partial class CampusConversation : Control
         switch (_phase)
         {
             case Phase.Greeting:
-                ShowConversationChoices();
+                if (_greetingFinished)
+                {
+                    break;
+                }
+
+                _greetingFinished = true;
+                if (GreetingSelection is { EndsConversation: true })
+                {
+                    _remaining = 0;
+                    Closed?.Invoke();
+                }
+                else
+                {
+                    ShowConversationChoices();
+                }
                 break;
             case Phase.IncomingQuestion:
             case Phase.IncomingReply:
@@ -924,28 +1012,19 @@ internal sealed partial class CampusConversation : Control
         DateReturned?.Invoke();
         var lines = _dialogue.DateResult(_partner, _dateResult);
         BeginLines(Phase.Reply, lines);
-        PlayDateResultCue(_dateResult);
     }
 
     private void CompleteDateGreeting()
     {
-        int player = _details.PlayerSeat;
-        bool playerInvited = _social.HasOutgoingDatePromise(player, _partner);
-        int inviter = playerInvited ? player : _partner;
-        int recipient = playerInvited ? _partner : player;
-        if (_social.CompletePromisedDate(inviter, recipient, null) is not { } outcome)
+        if (DepartingDate)
         {
-            Closed?.Invoke();
-
             return;
         }
-        CompletedDate = true;
+
+        DepartingDate = true;
         _voice.Stop();
-        _caption.Text = "";
-        _phase = Phase.DateResult;
-        _remaining = DateResultDelaySeconds;
-        _lines = [];
-        _dateResult = outcome;
+        _remaining = 0;
+        Closed?.Invoke();
     }
 
     private CampusSocialOutcome? ResolvePlayerAction(Action<CampusSocialOutcome> beforeEffects)
@@ -1016,6 +1095,13 @@ internal sealed partial class CampusConversation : Control
         if (phase is Phase.Reply or Phase.IncomingReply && _outcome is { } outcome)
         {
             ReplyStarted?.Invoke(outcome);
+        }
+
+        if (phase == Phase.Greeting && lines.Length == 0)
+        {
+            AdvanceLine();
+
+            return;
         }
 
         DisplayLine(0);
