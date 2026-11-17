@@ -35,7 +35,7 @@ internal sealed partial class CampusAutonomy
     {
         int action = routine.Plan.Action;
         bool publicOperation = action is >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHome or (int)CampusAction.Insult or (int)CampusAction.Fight or (int)CampusAction.AskToIgnore or >= (int)CampusAction.AskToWear and <= (int)CampusAction.InviteToEncounter or (int)CampusAction.GoAway or
-            InternalConversation52Action or >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction or (int)CampusAction.PublicSlap or GoodMorningKissAction or GoodbyeKissAction or UnpromptedKissAction or StopFollowingAction;
+            InternalConversation52Action or PromisedDateAction103 or >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction or (int)CampusAction.PublicSlap or GoodMorningKissAction or GoodbyeKissAction or UnpromptedKissAction or StopFollowingAction;
 
         return publicOperation && routine.Plan.TargetSeat.HasValue && !routine.FollowingPlayer &&
             !routine.ObservingFight && routine.Gathering is null;
@@ -75,6 +75,7 @@ internal sealed partial class CampusAutonomy
 
     private bool BeginContactOrActivity(Routine routine)
     {
+        ConvertPromisedDateContact(routine);
         if (IsEncounterGroupApproach(routine))
         {
             return BeginEncounterGroupPairContact(routine);
@@ -118,6 +119,9 @@ internal sealed partial class CampusAutonomy
             PendingMover = previousMover
         };
         _publicContacts[routine] = contact;
+        ProduceGreetingStartled(target);
+        ClearIdleGreetingPose(target);
+        ClearIdleGreetingPose(routine.Seat);
         routine.Points.Clear();
         routine.MotionPending = false;
         routine.Stage = Stage.ContactWaiting;

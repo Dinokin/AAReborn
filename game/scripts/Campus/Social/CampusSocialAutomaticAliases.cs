@@ -24,6 +24,7 @@ internal sealed partial class CampusSocialState
     private const int GoodbyeKissMoodRow = 179;
     private const int UnpromptedKissMoodRow = 180;
     private const int StopFollowingMoodRow = 185;
+    private const int AutomaticNoEffectsRow = -1;
 
     internal void BeginManualForcedConversation(int action, int initiator, int recipient)
     {
@@ -51,7 +52,7 @@ internal sealed partial class CampusSocialState
         }
 
         uint previousAttempts = _actors[recipient].Status.Action(initiator, action, sent: false).Total;
-        bool repeated = action is GoodMorningKissAction or GoodbyeKissAction or (int)CampusAction.ForcedBreakUp or (int)CampusAction.RevealPregnancy && previousAttempts >= AutomaticRepeatThreshold;
+        bool repeated = action is GoodMorningKissAction or GoodbyeKissAction or (int)CampusAction.ForcedBreakUp or (int)CampusAction.RevealPregnancy or (int)CampusAction.PromisedDate && previousAttempts >= AutomaticRepeatThreshold;
         int relationshipRow = AutomaticAliasRelationshipRow(action, repeated);
         int moodRow = AutomaticAliasMoodRow(action, repeated);
         var outcome = new CampusSocialOutcome(
@@ -91,7 +92,7 @@ internal sealed partial class CampusSocialState
 
     internal bool CanResolveAutomaticAlias(int action, int initiator, int recipient)
     {
-        if (action is not (GoodMorningKissAction or GoodbyeKissAction or UnpromptedKissAction or StopFollowingAction or (int)CampusAction.ForcedBreakUp or (int)CampusAction.RevealPregnancy or (int)CampusAction.AnnounceCheating or (int)CampusAction.AskToKeepSecret or (int)CampusAction.MurderNotice or (int)CampusAction.ReactToLoversQuarrel or (int)CampusAction.UnpromptedEncounter) || initiator == recipient)
+        if (action is not (GoodMorningKissAction or GoodbyeKissAction or UnpromptedKissAction or StopFollowingAction or (int)CampusAction.ForcedBreakUp or (int)CampusAction.RevealPregnancy or (int)CampusAction.AnnounceCheating or (int)CampusAction.AskToKeepSecret or (int)CampusAction.MurderNotice or (int)CampusAction.ReactToLoversQuarrel or (int)CampusAction.UnpromptedEncounter or (int)CampusAction.PromisedDate) || initiator == recipient)
         {
             return false;
         }
@@ -135,7 +136,7 @@ internal sealed partial class CampusSocialState
 
         //43C610 forces accepted metadata, but passes response0 to the effects.
         uint previousAttempts = receiver.Status.Action(initiator, action, sent: false).Total;
-        bool repeated = action is GoodMorningKissAction or GoodbyeKissAction or (int)CampusAction.ForcedBreakUp or (int)CampusAction.RevealPregnancy && previousAttempts >= AutomaticRepeatThreshold;
+        bool repeated = action is GoodMorningKissAction or GoodbyeKissAction or (int)CampusAction.ForcedBreakUp or (int)CampusAction.RevealPregnancy or (int)CampusAction.PromisedDate && previousAttempts >= AutomaticRepeatThreshold;
         int relationshipRow = AutomaticAliasRelationshipRow(action, repeated);
         int moodRow = AutomaticAliasMoodRow(action, repeated);
         var outcome = new CampusSocialOutcome(
@@ -148,20 +149,23 @@ internal sealed partial class CampusSocialState
 
         var senderRelation = _relationships[(initiator, recipient)];
         var recipientRelation = _relationships[(recipient, initiator)];
-        rules.ApplyRelationship(
-            relationshipRow,
-            AutomaticSenderRelationshipColumn,
-            sender,
-            receiver,
-            senderRelation,
-            draw);
-        rules.ApplyRelationship(
-            relationshipRow,
-            AutomaticRecipientRelationshipColumn,
-            receiver,
-            sender,
-            recipientRelation,
-            draw);
+        if (relationshipRow != AutomaticNoEffectsRow)
+        {
+            rules.ApplyRelationship(
+                relationshipRow,
+                AutomaticSenderRelationshipColumn,
+                sender,
+                receiver,
+                senderRelation,
+                draw);
+            rules.ApplyRelationship(
+                relationshipRow,
+                AutomaticRecipientRelationshipColumn,
+                receiver,
+                sender,
+                recipientRelation,
+                draw);
+        }
         ApplyAliasMood(sender, AutomaticSenderMoodColumn);
         ApplyAliasMood(receiver, AutomaticRecipientMoodColumn);
 
@@ -203,6 +207,11 @@ internal sealed partial class CampusSocialState
 
         void ApplyAliasMood(Actor owner, int column)
         {
+            if (moodRow == AutomaticNoEffectsRow)
+            {
+                return;
+            }
+
             //Both53C7A0 calls write69 to the normalized recipient. Its native
             //history merge policy determines the resulting single entry.
             if (repeated)
@@ -245,6 +254,7 @@ internal sealed partial class CampusSocialState
             (int)CampusAction.MurderNotice => 181,
             (int)CampusAction.ReactToLoversQuarrel => 182,
             (int)CampusAction.UnpromptedEncounter => 183,
+            (int)CampusAction.PromisedDate => AutomaticNoEffectsRow,
             _ => throw new ArgumentOutOfRangeException(nameof(action)),
         };
     }
@@ -269,6 +279,7 @@ internal sealed partial class CampusSocialState
             (int)CampusAction.MurderNotice => 186,
             (int)CampusAction.ReactToLoversQuarrel => 187,
             (int)CampusAction.UnpromptedEncounter => 188,
+            (int)CampusAction.PromisedDate => AutomaticNoEffectsRow,
             _ => throw new ArgumentOutOfRangeException(nameof(action)),
         };
     }

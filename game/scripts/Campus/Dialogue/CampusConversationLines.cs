@@ -38,15 +38,6 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
     private const string Pack = "jg2p00_00_00";
     private const int LineColumns = 18;
     private const int DialogueCodePage = 932;
-    private const int GrievanceGreetingRow = 0;
-    private const int ClothingGreetingRow = 2;
-    private const int ClassTogetherGreetingRow = 10;
-    private const int NeutralGreetingRow = 33;
-    private const int MoodGreetingRowOffset = 26;
-    private const int LastGreetingMood = 6;
-    private const int GreetingNativeRelationshipAxis3 = 3;
-    private const int GreetingRelationshipLevel = 2;
-    private const int GrievanceOpinionFlag = 6;
     private const int StudyIntentMaximumScore = 100;
     private const int ForcedOpeningRowOffset = 0x153;
     private const int AlternateSaturdayCycleDays = 14;
@@ -102,22 +93,22 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         return Read(speaker, row, null);
     }
 
-    // 0x461350 gives an unresolved grievance priority over the neutral greeting captured in CAP-10.
     internal CampusConversationLine[] Greeting(int seat)
     {
-        int player = details.PlayerSeat;
-        int row = social.HasOpinionFlag(seat, player, GrievanceOpinionFlag) ? GrievanceGreetingRow : social.HadAcceptedAction(player, seat, (int)CampusAction.AskToWear) ? ClothingGreetingRow : NeutralGreetingRow;
-        if (row == NeutralGreetingRow && social.BeginClassTogetherGreeting(seat, player))
-        {
-            row = ClassTogetherGreetingRow;
-        }
+        var context = new CampusGreetingContext(0, [], []);
+        var selection = social.SelectGreeting(
+            seat,
+            details.PlayerSeat,
+            details,
+            period,
+            context);
 
-        // 461350 admits the seven mood greetings when the dislike level at relationship +40 is 2.
-        int mood = social.Mood(seat);
-        if (row == NeutralGreetingRow && mood is >= 0 and <= LastGreetingMood && social.RelationshipLevel(seat, player, GreetingNativeRelationshipAxis3) == GreetingRelationshipLevel)
-        {
-            row = MoodGreetingRowOffset + mood;
-        }
+        return ReadGreeting(seat, selection);
+    }
+
+    internal CampusConversationLine[] ReadGreeting(int seat, CampusGreetingSelection selection)
+    {
+        int row = (int)selection.Row;
 
         return Read(seat, row, null);
     }

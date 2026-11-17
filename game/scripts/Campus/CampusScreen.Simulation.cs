@@ -157,7 +157,7 @@ internal sealed partial class CampusConversation
         get
         {
             return _encounterInterruption is not null || _interruptedEncounter is not null ? _action :
-                _manualIntervention?.Action ?? (_publicSlap || _incoming ? _action : _outcome?.Action ?? (int)CampusAction.None);
+                _manualIntervention?.Action ?? (_publicSlap || _incoming || IsPromisedDate ? _action : _outcome?.Action ?? (int)CampusAction.None);
         }
     }
 

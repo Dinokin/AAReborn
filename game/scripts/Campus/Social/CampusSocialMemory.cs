@@ -244,6 +244,12 @@ internal sealed class CampusSocialMood
         get; private set;
     }
 
+    internal int CurrentCount(int axis)
+    {
+        return _current.Count(
+            token => token == axis);
+    }
+
     internal float CurrentAverage(IReadOnlyList<int> weights)
     {
         return _current.Count == 0 ? 0 :
@@ -649,6 +655,18 @@ internal sealed partial class CampusSocialStatus
             .FirstOrDefault();
     }
 
+    internal bool HasUnprocessedOutgoingEncounterAgreement(int seat)
+    {
+        const int outgoingVector = 1;
+        var entries = _agreements[outgoingVector];
+        bool exists = entries.Any(
+            entry => entry.Seat == seat);
+        bool processed = entries.Any(
+            entry => entry.Seat == seat && unchecked((byte)entry.Flag) != 0);
+
+        return exists && !processed;
+    }
+
     internal void ConsumeEncounterAgreements(int seat)
     {
         foreach (var entries in _agreements)
@@ -894,6 +912,27 @@ internal sealed partial class CampusSocialStatus
         return true;
     }
 
+    internal int? CompletedIncomingMeetingRoom(int seat)
+    {
+        var requests = _roomRequests[(int)RoomRequestVector.ActiveReceived];
+        int index = requests.FindIndex(
+            request => request.Seat == seat && request.State != 0);
+
+        return index < 0 ? null : requests[index].Room;
+    }
+
+    internal void ConsumeReceivedMeetings(int seat)
+    {
+        int removed = _roomRequests[(int)RoomRequestVector.FutureReceived].RemoveAll(
+            request => request.Seat == seat);
+        removed += _roomRequests[(int)RoomRequestVector.ActiveReceived].RemoveAll(
+            request => request.Seat == seat);
+        if (removed != 0)
+        {
+            Changed = _meetingsChanged = true;
+        }
+    }
+
     internal void ClearMeetings(int? seat = null)
     {
         int removed = _roomRequests[(int)RoomRequestVector.FutureSent].RemoveAll(
@@ -1092,6 +1131,19 @@ internal sealed partial class CampusSocialStatus
             }
         }
         Changed = true;
+    }
+
+    internal void ConsumeMissedDateGreeting(CampusSocialEvent entry)
+    {
+        const int missedDateHistory = 22;
+        const int consumedRuntimeValue = 1;
+        var entries = _events[missedDateHistory];
+        int index = entries.FindIndex(
+            candidate => ReferenceEquals(candidate, entry));
+        entries[index] = entry with
+        {
+            RuntimeValue = consumedRuntimeValue
+        };
     }
 
     internal void ResolveApology(int initiator, int recipient)
