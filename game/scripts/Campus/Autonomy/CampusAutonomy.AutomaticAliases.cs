@@ -13,14 +13,16 @@ internal sealed partial class CampusAutonomy
 
     private bool BeginPublicAutomaticAlias(Routine routine)
     {
-        if (!(routine.Plan.Action is GoodMorningKissAction or GoodbyeKissAction or UnpromptedKissAction or StopFollowingAction || CampusSocialState.IsForcedConversation(routine.Plan.Action)) || routine.Plan.TargetSeat is not { } target)
+        if (!(routine.Plan.Action is GoodMorningKissAction or GoodbyeKissAction or UnpromptedKissAction or StopFollowingAction or (int)CampusAction.PromisedDate || CampusSocialState.IsForcedConversation(routine.Plan.Action)) || routine.Plan.TargetSeat is not { } target)
         {
             return false;
         }
 
         if (IsManualPlayer(target))
         {
-            return CampusSocialState.IsForcedConversation(routine.Plan.Action) && BeginOrdinaryActivity(routine);
+            bool manualConversation = routine.Plan.Action == (int)CampusAction.PromisedDate || CampusSocialState.IsForcedConversation(routine.Plan.Action);
+
+            return manualConversation && BeginOrdinaryActivity(routine);
         }
 
         if (!_actors.TryGetLocation(routine.Seat, out var actor) ||
@@ -100,7 +102,7 @@ internal sealed partial class CampusAutonomy
             };
             AdvancePublicAffectionVoice(routine);
 
-            if (CampusSocialState.IsForcedConversation(routine.Plan.Action) && routine.Plan.Action is not (GoodMorningKissAction or GoodbyeKissAction or UnpromptedKissAction or StopFollowingAction))
+            if (routine.Plan.Action == (int)CampusAction.PromisedDate || CampusSocialState.IsForcedConversation(routine.Plan.Action) && routine.Plan.Action is not (GoodMorningKissAction or GoodbyeKissAction or UnpromptedKissAction or StopFollowingAction))
             {
                 return;
             }

@@ -729,7 +729,9 @@ public partial class CampusScreen : Control
         CampusSocialOutcome? initialReply = null,
         bool publicSlap = false,
         int? encounterEndingResult = null,
-        CampusSocialOutcome? homeContinuation = null)
+        CampusSocialOutcome? homeContinuation = null,
+        int? dateReturnOutcome = null,
+        int? dateInitiatorSeat = null)
     {
         if (!CanNavigate || !_population.TryGetLocation(seat, out var partner) ||
             partner.Room != _currentRoom && initialReply is null && encounterEndingResult is null)
@@ -747,6 +749,15 @@ public partial class CampusScreen : Control
 
                 return false;
             }
+        }
+
+        bool ordinaryGreeting = !publicSlap && interruptedPartner is null && incoming is null && fightWon is null && initialReply is null && encounterEndingResult is null && homeContinuation is null;
+        bool manualPromisedDate = ordinaryGreeting && _autonomy!.IsPromisedDateContact(_details.PlayerSeat, seat);
+        bool promisedDate = manualPromisedDate || incoming is { Action: (int)CampusAction.PromisedDate };
+        var greetingContext = ordinaryGreeting && !manualPromisedDate ? _autonomy!.BeginManualGreetingContact(seat) : null;
+        if (manualPromisedDate)
+        {
+            _autonomy!.BeginManualPromisedDateContact(seat);
         }
 
         _population.MarkClassmate(null);
@@ -773,10 +784,6 @@ public partial class CampusScreen : Control
 
         GetViewport().GuiGetFocusOwner()?.ReleaseFocus();
         var social = ClassSaves.Instance.Social;
-        bool ordinaryGreeting = !publicSlap && interruptedPartner is null && incoming is null && fightWon is null && encounterEndingResult is null && homeContinuation is null;
-        bool sundayMorningGreeting = ordinaryGreeting && _period == CampusPeriod.BeforeClass &&
-            _details.Weekday == DayOfWeek.Sunday;
-        bool promisedDate = sundayMorningGreeting && social.HasDatePromise(_details.PlayerSeat, seat);
         int roomOccupants = _autonomy!.RoomOccupants(_currentRoom);
 
         bool CanMeetInRoom(int room)
@@ -784,11 +791,6 @@ public partial class CampusScreen : Control
             var route = _room.GetRoute(_currentRoom, room);
 
             return route.Count > 0;
-        }
-
-        void DateReturned()
-        {
-            ShowDateReturn(seat);
         }
 
         void RequestCue(CampusCue cue)
@@ -808,13 +810,16 @@ public partial class CampusScreen : Control
             HomeContinuation = homeContinuation,
             EncounterEndingResult = encounterEndingResult,
             IsPromisedDate = promisedDate,
+            DateInitiatorSeat = promisedDate ? dateInitiatorSeat ?? (manualPromisedDate ? _details.PlayerSeat : seat) : null,
+            DateReturnOutcome = dateReturnOutcome,
+            GreetingContext = greetingContext,
         };
         _conversation.Configure(_details, social, seat);
         if (publicSlap)
         {
             _conversation.ConfigurePublicSlap();
         }
-        else if (incoming is { } proposal)
+        else if (!promisedDate && incoming is { } proposal)
         {
             _conversation.ConfigureIncoming(proposal.Action, seat, proposal.AboutSeat);
         }
@@ -828,13 +833,13 @@ public partial class CampusScreen : Control
         _conversation.Closed += CloseConversation;
         _conversation.ActionResolved += ApplyConversationCost;
         _conversation.ReplyStarted += StartPairedGesture;
-        _conversation.DateReturned += DateReturned;
         _conversation.CueRequested += RequestCue;
+        _conversation.GreetingStartledConsumed += () => _autonomy!.ConsumeGreetingStartled(seat);
         _conversation.GustReactionRequested += BeginGustReaction;
         _hud.Hide();
         PauseRoomActors(true);
-        AddChild(_conversation);
         _conversation.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        AddChild(_conversation);
         RefreshSimulationReservations();
 
         return true;
@@ -859,9 +864,18 @@ public partial class CampusScreen : Control
             _autonomy?.CompleteInterruption(conversation.PartnerSeat, other);
         }
 
-        if (!CloseManualIntervention(conversation) && !ClosePublicSlap(conversation) && !CloseManualFight(conversation))
+        if (conversation.CompletedDate)
+        {
+            _autonomy?.CompletePromisedDateReturn(conversation.PartnerSeat);
+        }
+        else if (!conversation.DepartingDate && !CloseManualIntervention(conversation) && !ClosePublicSlap(conversation) && !CloseManualFight(conversation))
         {
             _autonomy?.ReleasePlayerPrompt(conversation.PartnerSeat);
+        }
+
+        if (conversation.GreetingContext is not null)
+        {
+            _autonomy?.CompleteManualGreeting(conversation.PartnerSeat);
         }
 
         RemoveChild(conversation);
@@ -885,14 +899,18 @@ public partial class CampusScreen : Control
             return;
         }
 
+        if (conversation.DepartingDate)
+        {
+            BeginPromisedDateDeparture(conversation.PartnerSeat, conversation.DateInitiatorSeat!.Value);
+            RefreshSimulationReservations();
+
+            return;
+        }
+
         if (conversation.CompletedDate)
         {
-            if (_currentRoom != (int)CampusRoom.Station)
-            {
-                ShowDateReturn(conversation.PartnerSeat);
-            }
-
-            Advance(false);
+            RefreshSimulationReservations();
+            RefreshHud();
 
             return;
         }

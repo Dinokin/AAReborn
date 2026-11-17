@@ -5,6 +5,77 @@ internal sealed partial class CampusAutonomy
     private const int ThreeCharacterEncounterAction = (int)CampusAction.ThreeCharacterEncounter;
     private const int PublicActivityRoomLimit = 40;
     private readonly Dictionary<int, CampusAiActivity> _manualAiActivities = [];
+    private readonly HashSet<int> _greetingStartled = [];
+    private sealed record ManualGreetingContact(Routine? Routine, bool RetainDeparture);
+    private readonly Dictionary<int, ManualGreetingContact> _manualGreetingRoutines = [];
+
+    internal CampusGreetingContext CaptureGreetingContext(int speaker, int listener)
+    {
+        var view = ReadPublicPerception(speaker);
+        var activity = ReadAiActivity(speaker);
+        bool following = activity.Action == (int)CampusAction.FollowMe;
+        var perceived = _aggregatePerceivedSeats.GetValueOrDefault(speaker, []);
+
+        return new(
+            activity.Room ?? NoRoutineRoom,
+            view.OtherRoomSeats,
+            perceived,
+            following,
+            activity.Startled,
+            activity.Flag20,
+            activity.Activity6C);
+    }
+
+    internal CampusGreetingContext BeginManualGreetingContact(int partner)
+    {
+        ProduceGreetingStartled(partner);
+        var context = CaptureGreetingContext(partner, _class.PlayerSeat);
+        var routine = _routines.GetValueOrDefault(partner);
+        bool retainDeparture = ReadAiActivity(partner).Flag14 || routine is { FollowingPlayer: true } && _doorFollower == partner;
+        _manualGreetingRoutines[partner] = new(routine, retainDeparture);
+        ClearIdleGreetingPose(partner);
+
+        return context;
+    }
+
+    private void ProduceGreetingStartled(int seat)
+    {
+        var perceived = _aggregatePerceivedSeats.GetValueOrDefault(seat, []);
+        if (perceived.Length == 0)
+        {
+            _greetingStartled.Add(seat);
+        }
+    }
+
+    internal void ConsumeGreetingStartled(int seat)
+    {
+        _greetingStartled.Remove(seat);
+    }
+
+    internal void CompleteManualGreeting(int seat)
+    {
+        if (!_manualGreetingRoutines.Remove(seat, out var contact))
+        {
+            return;
+        }
+
+        var current = _routines.GetValueOrDefault(seat);
+        if (current != contact.Routine || contact.RetainDeparture || IsEncounterParticipant(seat))
+        {
+            return;
+        }
+
+        ClearIdleGreetingPose(seat);
+        if (current is not null)
+        {
+            FinishRoutine(current, ordinaryManualClose: true);
+        }
+        else
+        {
+            _actors.SetMotion(seat, false);
+            _ready[seat] = _clock + IdleDelay(seat, suppressTurn: true);
+        }
+    }
 
     internal CampusAiActivity ReadAiActivity(int seat)
     {
@@ -14,18 +85,33 @@ internal sealed partial class CampusAutonomy
         bool gatheringHeld = _gatherings.Any(
             gathering => gathering.EncounterGroup is null && gathering.Includes(seat));
         int? room = seat == _class.PlayerSeat ? _playerLocation().Room : _actors.TryGetLocation(seat, out var location) ? location.Room : null;
+        var date = _promisedDateActivity;
+        bool dateParticipant = date is not null && (seat == _class.PlayerSeat || seat == date.Companion);
+        bool dateDeparture = dateParticipant && !date!.Returning;
+        int? datePartner = dateParticipant ? seat == _class.PlayerSeat ? date!.Companion : _class.PlayerSeat : activity.PartnerSeat;
 
         return activity with
         {
+            State = dateDeparture ? (int)CampusAiState.Idle : activity.State,
+            Action = dateParticipant ? PromisedDateAction103 : activity.Action,
+            PartnerSeat = datePartner,
+            ControllerTargetSeat = dateParticipant ? datePartner : activity.ControllerTargetSeat,
+            CanBeContacted = dateParticipant ? false : activity.CanBeContacted,
             Flag2D = activity.Flag2D || roles.Aggressor,
             Flag2E = activity.Flag2E || roles.Reluctant,
-            Flag14 = activity.Flag14 || gatheringHeld,
+            Flag14 = activity.Flag14 || gatheringHeld || dateDeparture,
             Flag16 = activity.Flag16 || _encounterReactionActors.Contains(seat),
             Flag33 = continuation is not null,
             Activity34 = continuation?.WinnerSeat ?? NoActivitySeat,
             Activity35 = continuation?.OtherSeat ?? NoActivitySeat,
             Room = room,
             Flag31 = _lunchWithdrawn.Contains(seat),
+            Flag20 = _routines.TryGetValue(seat, out var observationRoutine) &&
+                _publicFightObservations.TryGetValue(observationRoutine, out var observation) && observation.PoseActive,
+            Activity6C = _idleGreetingPoses.TryGetValue(seat, out var idlePose) ? (int)idlePose.Phase : NoActivitySeat,
+            Startled = _greetingStartled.Contains(seat),
+            Flag28 = dateParticipant && date!.Returning,
+            Activity50 = dateParticipant ? date!.Outcome : NoActivitySeat,
         };
     }
 
@@ -110,6 +196,7 @@ internal sealed partial class CampusAutonomy
             bool computedFlag2D2 = request.Action == (int)CampusAction.ForceEncounter && seat == request.InitiatorSeat;
             bool computedFlag2E2 = request.Action == (int)CampusAction.ForceEncounter && seat == request.RecipientSeat;
             bool computedFlag322 = request.GroupAction == EncounterGroupAction;
+            bool activeEncounter = !state.Ending;
 
             return new(
                 State: (int)CampusAiState.Executing,
@@ -119,7 +206,7 @@ internal sealed partial class CampusAutonomy
                 Motion: computedMotion4,
                 Flag2D: computedFlag2D2,
                 Flag2E: computedFlag2E2,
-                F79: true,
+                F79: activeEncounter,
                 CanBeContacted: false,
                 Flag32: computedFlag322);
         }

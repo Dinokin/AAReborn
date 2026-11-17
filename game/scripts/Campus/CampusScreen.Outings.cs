@@ -11,6 +11,7 @@ public partial class CampusScreen
     private const int OutingTextCodePage = 932;
     private const int OutingResultFontSize = 23;
     private const int OutingResultOutlineSize = 3;
+    private const int PromisedDateResultSoundOffset = 8;
     private static readonly Vector2 OutingResultPosition = new(280, 630);
     private static readonly Vector2 OutingResultSize = new(984, 72);
 
@@ -31,15 +32,11 @@ public partial class CampusScreen
     private readonly Dictionary<int, Transform3D> _stationCompanionPoses = [];
     private CampusSocialOutcome? _homeActivityOutcome;
     private CampusEncounterRequest? _homeEncounterReturn;
+    private int? _promisedDateOutcome;
 
     private void ShowDateReturn(int companion)
     {
-        if (_details.Weekday == DayOfWeek.Sunday)
-        {
-            _population.MarkSundayDateReturn(companion);
-        }
-
-        if (!ShowRoom((int)CampusRoom.Station, evening: true))
+        if (_currentRoom != (int)CampusRoom.Station && !ShowRoom((int)CampusRoom.Station, evening: true))
         {
             return;
         }
@@ -66,6 +63,63 @@ public partial class CampusScreen
         BeginActivityPresentation();
     }
 
+    private void BeginPromisedDateDeparture(int companion, int initiator)
+    {
+        int recipient = initiator == _details.PlayerSeat ? companion : _details.PlayerSeat;
+        int[] participants = [recipient];
+        var departure = new StationDeparture((int)CampusAction.PromisedDate, initiator, participants);
+        _promisedDateOutcome = null;
+        _autonomy!.BeginPromisedDateDeparture(companion);
+        BeginOuting(departure);
+    }
+
+    private void ProcessPromisedDate(StationDeparture outing)
+    {
+        if (_outingPhase == OutingPhase.Departing)
+        {
+            int recipient = outing.Participants[0];
+            if (ClassSaves.Instance.Social.CompletePromisedDate(outing.Initiator, recipient, null) is not { } result)
+            {
+                _outing = null;
+                RevealActivity();
+
+                return;
+            }
+
+            _promisedDateOutcome = result;
+            _autonomy!.SetPromisedDateOutcome(result);
+            _outingPhase = OutingPhase.Result;
+            _outingRemaining = OutingResultHoldSeconds;
+
+            return;
+        }
+
+        int outcome = _promisedDateOutcome!.Value;
+        int companion = outing.Initiator == _details.PlayerSeat ? outing.Participants[0] : outing.Initiator;
+        int sound = outcome + PromisedDateResultSoundOffset;
+        PlayActivitySound(sound);
+        _population.MarkSundayDateReturn(companion);
+        PreparePeriodState(CampusPeriod.Evening);
+        ApplyPeriodRoom(CampusPeriod.Evening);
+        _period = CampusPeriod.Evening;
+        ResetPeriodClock();
+        ShowDateReturn(companion);
+        _autonomy!.ResumePromisedDateReturn(companion, outcome);
+        _outing = null;
+        _promisedDateOutcome = null;
+        RevealActivity(
+            () =>
+            {
+                _playerActivity = false;
+                var incoming = new NpcPlan((int)CampusAction.PromisedDate, _details.PlayerSeat, (int)CampusRoom.Station);
+                OpenConversation(
+                    companion,
+                    incoming,
+                    dateReturnOutcome: outcome,
+                    dateInitiatorSeat: outing.Initiator);
+            });
+    }
+
     private bool ProcessOuting(double delta)
     {
         if (_outing is not { } outing)
@@ -76,6 +130,13 @@ public partial class CampusScreen
         _outingRemaining -= delta;
         if (_outingRemaining > 0)
         {
+            return true;
+        }
+
+        if (outing.Action == (int)CampusAction.PromisedDate)
+        {
+            ProcessPromisedDate(outing);
+
             return true;
         }
 
