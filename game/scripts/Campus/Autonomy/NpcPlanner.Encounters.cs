@@ -95,7 +95,7 @@ internal sealed partial class NpcPlanner
             bool row229Applies = lovers.Any(
                 other => !AcceptedRecently(other, (int)CampusAction.Hug) && !AcceptedRecently(other, (int)CampusAction.Kiss) &&
                 !AcceptedRecently(other, (int)CampusAction.Touch) && !AcceptedRecently(other, recentEncounterAction70) &&
-                !Enumerable.Range(PlannerAutomaticAction84, recentAliasCount).Any(
+                !Enumerable.Range(PlannerGoodMorningKissAction, recentAliasCount).Any(
                     id => social.HasRecentAction(seat, other, id) ||
                     social.HasRecentAction(other, seat, id)));
 

@@ -339,7 +339,7 @@ internal sealed partial class CampusConversation
                     EncounterPartnerSelection.Unmade or EncounterPartnerSelection.Pardon => EncounterContestPardonRow,
                     _ => EncounterContestPardonRow,
                 };
-                Say(task.OtherSeat, replyRow);
+                SayEncounterInterruptionPhase(task.OtherSeat, replyRow, _encounterInterruptionWinner);
             }
         }
 

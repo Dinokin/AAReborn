@@ -380,10 +380,17 @@ installation.ReadRegisteredMember("jg2p05_", name);
         }
         catch (FileNotFoundException)
         {
-            dataDirectory = "";
-            error = $"Create {configPath} and set dataPath to the original AA2 data folder.";
+            dataDirectory = Path.Combine(executableDirectory, "data");
+            if (!Directory.Exists(dataDirectory))
+            {
+                error = $"Neither {ConfigFileName} nor the AA2 data folder was found beside the executable.\nPlace the original game's data folder at {dataDirectory}, or create {configPath} with a dataPath string pointing to it.";
 
-            return false;
+                return false;
+            }
+
+            error = "";
+
+            return true;
         }
         catch (JsonException)
         {

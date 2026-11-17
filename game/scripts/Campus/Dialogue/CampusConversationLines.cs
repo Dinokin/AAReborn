@@ -40,6 +40,7 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
     private const int DialogueCodePage = 932;
     private const int GrievanceGreetingRow = 0;
     private const int ClothingGreetingRow = 2;
+    private const int ClassTogetherGreetingRow = 10;
     private const int NeutralGreetingRow = 33;
     private const int MoodGreetingRowOffset = 26;
     private const int LastGreetingMood = 6;
@@ -106,6 +107,11 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
     {
         int player = details.PlayerSeat;
         int row = social.HasOpinionFlag(seat, player, GrievanceOpinionFlag) ? GrievanceGreetingRow : social.HadAcceptedAction(player, seat, (int)CampusAction.AskToWear) ? ClothingGreetingRow : NeutralGreetingRow;
+        if (row == NeutralGreetingRow && social.BeginClassTogetherGreeting(seat, player))
+        {
+            row = ClassTogetherGreetingRow;
+        }
+
         // 461350 admits the seven mood greetings when the dislike level at relationship +40 is 2.
         int mood = social.Mood(seat);
         if (row == NeutralGreetingRow && mood is >= 0 and <= LastGreetingMood && social.RelationshipLevel(seat, player, GreetingNativeRelationshipAxis3) == GreetingRelationshipLevel)

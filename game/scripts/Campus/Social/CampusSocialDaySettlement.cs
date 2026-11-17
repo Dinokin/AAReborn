@@ -31,8 +31,13 @@ internal sealed partial class CampusSocialState
         LoadGroupTables();
         for (int seat = 0; seat < ClassSaves.SeatCount; seat++)
         {
-            if (seat == owner.Seat || !_actors.TryGetValue(seat, out var other))
+            if (seat == owner.Seat)
             {
+                continue;
+            }
+            if (!_actors.TryGetValue(seat, out var other))
+            {
+                owner.AgeRomanticConcern(seat);
                 continue;
             }
 
@@ -49,6 +54,7 @@ internal sealed partial class CampusSocialState
 
             if (_groupRelationships is null)
             {
+                owner.AgeRomanticConcern(seat);
                 continue;
             }
 
@@ -74,6 +80,8 @@ internal sealed partial class CampusSocialState
                     rules,
                     draw);
             }
+
+            owner.AgeRomanticConcern(seat);
         }
     }
 

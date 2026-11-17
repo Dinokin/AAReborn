@@ -144,6 +144,7 @@ internal sealed partial class CampusSocialState
         if (playerResponse.HasValue)
         {
             beforeEffects?.Invoke(outcome);
+            RefreshRomanceOpinionOutcome(outcome);
         }
 
         if (playerResponse.HasValue)
@@ -185,11 +186,13 @@ internal sealed partial class CampusSocialState
         if (!playerResponse.HasValue)
         {
             RecordOutcome();
+            RefreshRomanceOpinionOutcome(outcome);
         }
 
         asker.RefreshContactHistory(recipient);
         responder.RefreshContactHistory(initiator);
         responder.RefreshGrievance(initiator);
+        RefreshAcceptedAgreementOpinions(asker, responder, response);
 
         return outcome;
 
@@ -706,14 +709,13 @@ internal sealed partial class CampusSocialState
         {
             get
             {
-                return Status.DatePartners.Where(
-                    seat => !_clearedContacts.Contains(seat));
+                return Status.DatePartners;
             }
         }
 
         internal bool HasRecruitmentRecord(int asker)
         {
-            return !_clearedContacts.Contains(asker) && Status.HasRecruitmentRecord(asker);
+            return Status.HasRecruitmentRecord(asker);
         }
 
         internal void RecordMissedDateOpinion(int other)
@@ -740,7 +742,6 @@ internal sealed partial class CampusSocialState
                 }
             }
             _romanceLovers[other] = (lover, secondary);
-            RefreshSpecialAttackOpinions(other);
         }
 
         internal bool WriteRomanceLover(BinaryWriter writer, int other)

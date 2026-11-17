@@ -1,9 +1,9 @@
 internal sealed partial class CampusSocialState
 {
-    private const int AutomaticAction84 = (int)CampusAction.Internal84;
-    private const int AutomaticAction85 = (int)CampusAction.Internal85;
-    private const int AutomaticAction86 = (int)CampusAction.Internal86;
-    private const int AutomaticAction91 = (int)CampusAction.Internal91;
+    private const int GoodMorningKissAction = (int)CampusAction.GoodMorningKiss;
+    private const int GoodbyeKissAction = (int)CampusAction.GoodbyeKiss;
+    private const int UnpromptedKissAction = (int)CampusAction.UnpromptedKiss;
+    private const int StopFollowingAction = (int)CampusAction.StopFollowing;
     private const int AutomaticContactHistoryType = 4;
     private const int AutomaticRepeatedHistoryType = 69;
     private const int AutomaticPartingHistoryType = 3;
@@ -16,33 +16,42 @@ internal sealed partial class CampusSocialState
     private const int AutomaticRecipientMoodColumn = 9;
     private const int AutomaticRepeatRelationshipRow = 185;
     private const int AutomaticRepeatMoodRow = 190;
-    private const int Automatic84RelationshipRow = 173;
-    private const int Automatic85RelationshipRow = 174;
-    private const int Automatic86RelationshipRow = 175;
-    private const int Automatic91RelationshipRow = 180;
-    private const int Automatic84MoodRow = 178;
-    private const int Automatic85MoodRow = 179;
-    private const int Automatic86MoodRow = 180;
-    private const int Automatic91MoodRow = 185;
+    private const int GoodMorningKissRelationshipRow = 173;
+    private const int GoodbyeKissRelationshipRow = 174;
+    private const int UnpromptedKissRelationshipRow = 175;
+    private const int StopFollowingRelationshipRow = 180;
+    private const int GoodMorningKissMoodRow = 178;
+    private const int GoodbyeKissMoodRow = 179;
+    private const int UnpromptedKissMoodRow = 180;
+    private const int StopFollowingMoodRow = 185;
 
     internal void BeginManualForcedConversation(int action, int initiator, int recipient)
     {
-        if (action is AutomaticAction84 or AutomaticAction85 or AutomaticAction86)
+        if (action is GoodMorningKissAction or GoodbyeKissAction or UnpromptedKissAction)
         {
             RecordManualKiss(initiator, recipient);
         }
         RecordForcedConversationOutcome(action, _actors[initiator], _actors[recipient]);
     }
 
-    internal CampusSocialOutcome? ResolveManualForcedConversation(int action, int initiator, int recipient, Func<int> draw)
+    internal CampusSocialOutcome? ResolveManualForcedConversation(int action, int initiator, int recipient, Func<int> draw, int? subject = null)
     {
+        if (action is (int)CampusAction.ReportSeeingDate or (int)CampusAction.ReportSeeingSex)
+        {
+            return ResolveManualConcernReport(
+                action,
+                initiator,
+                recipient,
+                subject);
+        }
+
         if (!CanResolveAutomaticAlias(action, initiator, recipient))
         {
             return null;
         }
 
         uint previousAttempts = _actors[recipient].Status.Action(initiator, action, sent: false).Total;
-        bool repeated = action is AutomaticAction84 or AutomaticAction85 or (int)CampusAction.ForcedBreakUp or (int)CampusAction.RevealPregnancy && previousAttempts >= AutomaticRepeatThreshold;
+        bool repeated = action is GoodMorningKissAction or GoodbyeKissAction or (int)CampusAction.ForcedBreakUp or (int)CampusAction.RevealPregnancy && previousAttempts >= AutomaticRepeatThreshold;
         int relationshipRow = AutomaticAliasRelationshipRow(action, repeated);
         int moodRow = AutomaticAliasMoodRow(action, repeated);
         var outcome = new CampusSocialOutcome(
@@ -59,6 +68,8 @@ internal sealed partial class CampusSocialState
             repeated);
         if (action == (int)CampusAction.UnpromptedEncounter)
         {
+            int partner = initiator == _playerSeat ? recipient : initiator;
+            ConsumeEarnedManualEncounterAgreements(partner);
             _pendingEncounters.Add(outcome);
         }
 
@@ -80,7 +91,7 @@ internal sealed partial class CampusSocialState
 
     internal bool CanResolveAutomaticAlias(int action, int initiator, int recipient)
     {
-        if (action is not (AutomaticAction84 or AutomaticAction85 or AutomaticAction86 or AutomaticAction91 or (int)CampusAction.ForcedBreakUp or (int)CampusAction.RevealPregnancy or (int)CampusAction.AnnounceCheating or (int)CampusAction.Internal90 or (int)CampusAction.MurderNotice or (int)CampusAction.Internal98 or (int)CampusAction.UnpromptedEncounter) || initiator == recipient)
+        if (action is not (GoodMorningKissAction or GoodbyeKissAction or UnpromptedKissAction or StopFollowingAction or (int)CampusAction.ForcedBreakUp or (int)CampusAction.RevealPregnancy or (int)CampusAction.AnnounceCheating or (int)CampusAction.AskToKeepSecret or (int)CampusAction.MurderNotice or (int)CampusAction.ReactToLoversQuarrel or (int)CampusAction.UnpromptedEncounter) || initiator == recipient)
         {
             return false;
         }
@@ -90,12 +101,12 @@ internal sealed partial class CampusSocialState
             return false;
         }
 
-        if (action is AutomaticAction84 or AutomaticAction85 or AutomaticAction86 && CampusSocialRules.AdditionalFlag("disable_close_contact"))
+        if (action is GoodMorningKissAction or GoodbyeKissAction or UnpromptedKissAction && CampusSocialRules.AdditionalFlag("disable_close_contact"))
         {
             return false;
         }
 
-        if (action == AutomaticAction85 && CampusSocialRules.AdditionalFlag("prevent_npc_going_home"))
+        if (action == GoodbyeKissAction && CampusSocialRules.AdditionalFlag("prevent_npc_going_home"))
         {
             return false;
         }
@@ -124,7 +135,7 @@ internal sealed partial class CampusSocialState
 
         //43C610 forces accepted metadata, but passes response0 to the effects.
         uint previousAttempts = receiver.Status.Action(initiator, action, sent: false).Total;
-        bool repeated = action is AutomaticAction84 or AutomaticAction85 or (int)CampusAction.ForcedBreakUp or (int)CampusAction.RevealPregnancy && previousAttempts >= AutomaticRepeatThreshold;
+        bool repeated = action is GoodMorningKissAction or GoodbyeKissAction or (int)CampusAction.ForcedBreakUp or (int)CampusAction.RevealPregnancy && previousAttempts >= AutomaticRepeatThreshold;
         int relationshipRow = AutomaticAliasRelationshipRow(action, repeated);
         int moodRow = AutomaticAliasMoodRow(action, repeated);
         var outcome = new CampusSocialOutcome(
@@ -158,7 +169,7 @@ internal sealed partial class CampusSocialState
         startController(outcome);
         RecordPublicPairContact(initiator, recipient);
 
-        if (action is AutomaticAction84 or AutomaticAction85 or AutomaticAction86)
+        if (action is GoodMorningKissAction or GoodbyeKissAction or UnpromptedKissAction)
         {
             sender.RecordEvent(AutomaticContactHistoryType, 0, recipient);
             receiver.RecordEvent(AutomaticContactHistoryType, 0, initiator);
@@ -179,9 +190,14 @@ internal sealed partial class CampusSocialState
         var key = (initiator, recipient, action);
         _recent[key] = _recent.GetValueOrDefault(key).Add(AutomaticAcceptedResponse);
         _daily[key] = _daily.GetValueOrDefault(key).Add(AutomaticAcceptedResponse);
+        if (action == (int)CampusAction.ForcedBreakUp)
+        {
+            RefreshRomanceOpinionOutcome(outcome);
+        }
         sender.RefreshContactHistory(recipient);
         receiver.RefreshContactHistory(initiator);
         receiver.RefreshGrievance(initiator);
+        RefreshAcceptedAgreementOpinions(sender, receiver, outcome.Response);
 
         return outcome;
 
@@ -218,16 +234,16 @@ internal sealed partial class CampusSocialState
 
         return action switch
         {
-            AutomaticAction84 => Automatic84RelationshipRow,
-            AutomaticAction85 => Automatic85RelationshipRow,
-            AutomaticAction86 => Automatic86RelationshipRow,
-            AutomaticAction91 => Automatic91RelationshipRow,
+            GoodMorningKissAction => GoodMorningKissRelationshipRow,
+            GoodbyeKissAction => GoodbyeKissRelationshipRow,
+            UnpromptedKissAction => UnpromptedKissRelationshipRow,
+            StopFollowingAction => StopFollowingRelationshipRow,
             (int)CampusAction.ForcedBreakUp => 176,
             (int)CampusAction.RevealPregnancy => 177,
             (int)CampusAction.AnnounceCheating => 178,
-            (int)CampusAction.Internal90 => 179,
+            (int)CampusAction.AskToKeepSecret => 179,
             (int)CampusAction.MurderNotice => 181,
-            (int)CampusAction.Internal98 => 182,
+            (int)CampusAction.ReactToLoversQuarrel => 182,
             (int)CampusAction.UnpromptedEncounter => 183,
             _ => throw new ArgumentOutOfRangeException(nameof(action)),
         };
@@ -242,16 +258,16 @@ internal sealed partial class CampusSocialState
 
         return action switch
         {
-            AutomaticAction84 => Automatic84MoodRow,
-            AutomaticAction85 => Automatic85MoodRow,
-            AutomaticAction86 => Automatic86MoodRow,
-            AutomaticAction91 => Automatic91MoodRow,
+            GoodMorningKissAction => GoodMorningKissMoodRow,
+            GoodbyeKissAction => GoodbyeKissMoodRow,
+            UnpromptedKissAction => UnpromptedKissMoodRow,
+            StopFollowingAction => StopFollowingMoodRow,
             (int)CampusAction.ForcedBreakUp => 181,
             (int)CampusAction.RevealPregnancy => 182,
             (int)CampusAction.AnnounceCheating => 183,
-            (int)CampusAction.Internal90 => 184,
+            (int)CampusAction.AskToKeepSecret => 184,
             (int)CampusAction.MurderNotice => 186,
-            (int)CampusAction.Internal98 => 187,
+            (int)CampusAction.ReactToLoversQuarrel => 187,
             (int)CampusAction.UnpromptedEncounter => 188,
             _ => throw new ArgumentOutOfRangeException(nameof(action)),
         };

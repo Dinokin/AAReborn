@@ -399,6 +399,7 @@ internal sealed partial class CampusSocialState
         initiator.RefreshContactHistory(recipientSeat);
         recipient.RefreshContactHistory(initiatorSeat);
         recipient.RefreshGrievance(initiatorSeat);
+        RefreshAcceptedAgreementOpinions(initiator, recipient, response);
 
         return outcome;
 
@@ -576,7 +577,8 @@ internal sealed partial class CampusSocialState
                     initiatorSeat,
                     recipientSeat,
                     subject.Seat);
-                if (action == (int)CampusAction.AskAboutLove && response == (int)CampusResponse.Accepted && !aboutIsInitiator && initiator.HasLover(recipientSeat) && recipientTowardSubject?.Levels[0] == 0)
+                bool manualPlayerAnswer = recipient.IsPlayer && !CampusSocialRules.AdditionalFlag("pc_auto_mode");
+                if (action == (int)CampusAction.AskAboutLove && response == (int)CampusResponse.Accepted && !aboutIsInitiator && initiator.HasLover(recipientSeat) && (manualPlayerAnswer || recipientTowardSubject?.Levels[0] == 0))
                 {
                     initiator.RecordRomanticConcern(recipientSeat);
                 }
@@ -893,7 +895,6 @@ internal sealed partial class CampusSocialState
     {
         draw ??= Draw;
         BeginPeriod();
-        ClearPeriodMoodSourcesForDay();
         _daily.Clear();
         foreach (var actor in _actors.Values)
         {
@@ -907,6 +908,7 @@ internal sealed partial class CampusSocialState
             }
 
             actor.Status.Age(DayHistoryClass);
+            ClearPeriodMoodSourcesForDay(actor);
             actor.AdvanceLoverDays();
             actor.GustOccurred = false;
         }
@@ -945,6 +947,8 @@ internal sealed partial class CampusSocialState
 
     internal void Load(ClassData? data)
     {
+        _highestPopularityTier = UnknownPopularityTier;
+        _mostPopularSeats.Clear();
         AiActivitySource = null;
         SchoolDay = null;
         ClearSpecialNotices();
@@ -970,6 +974,7 @@ internal sealed partial class CampusSocialState
                      !ReferenceEquals(_actors[seat].Card, member.NativeCard)).ToArray())
         {
             _actors.Remove(seat);
+            _mostPopularSeats.Remove(seat);
             _newcomerSeats.Remove(seat);
             foreach (var actor in _actors.Values)
             {
@@ -1144,7 +1149,8 @@ internal sealed partial class CampusSocialState
         {
             _loadedRules = true;
             _rules = CampusSocialRules.Load(
-                _read);
+                _read,
+                RefreshRelationshipOpinions);
         }
 
         return _rules;
@@ -1201,7 +1207,6 @@ internal sealed partial class CampusSocialState
         private const int ActorConcernFlagCount = 6;
         private const int ActorConcernCounterOffset = 0x55;
         private const int ActorConcernInitialCounter = 2;
-        private const int ActorFamiliarTokenMinimum = 16;
         private const int ActorUnfamiliarOpinionOffset = 0x0d;
         private const int ActorStrongDislikeOpinionOffset = 0x0e;
         private const int ActorModerateDislikeOpinionOffset = 0x0f;
@@ -1217,6 +1222,7 @@ internal sealed partial class CampusSocialState
         private readonly Dictionary<int, byte[]> _changedOpinions = new();
         private readonly byte[] _traits;
         private readonly HashSet<int> _clearedContacts = new();
+        internal bool HasSavedSocialState => _opinions is not null;
 
         internal Actor(int seat, RosterMember member, NativeMemberState? saved)
         {
@@ -1370,14 +1376,24 @@ internal sealed partial class CampusSocialState
         {
             return (uint)target < ClassSaves.SeatCount &&
             (_romanceLovers.TryGetValue(target, out var entry) ? entry.Lover :
-                _lovers is not null && !_clearedContacts.Contains(target) && _lovers[target * ConflictLoverRecordSize] == 1);
+                _lovers is not null && !_clearedContacts.Contains(target) && _lovers[target * ConflictLoverRecordSize] != 0);
         }
 
         internal bool Opinion(int target, int field)
         {
-            return OpinionEntry(target) is { } entry &&
-            field is >= ActorOpinionFirstOffset and <= ActorOpinionLastOffset && field != ActorOpinionOmittedOffset &&
-            entry[field < ActorOpinionOmittedOffset ? field : field - 1] != 0;
+            if (field is < ActorOpinionFirstOffset or > ActorOpinionLastOffset or ActorOpinionOmittedOffset)
+            {
+                return false;
+            }
+
+            if (OpinionEntry(target) is { } entry)
+            {
+                int index = field < ActorOpinionOmittedOffset ? field : field - 1;
+
+                return entry[index] != 0;
+            }
+
+            return HasOpinion(target) && field is 0x0c or 0x0d;
         }
 
         private byte[]? OpinionEntry(int target)
@@ -1393,6 +1409,11 @@ internal sealed partial class CampusSocialState
 
         internal void ClearApologyFlags(int target)
         {
+            if (!HasOpinion(target))
+            {
+                return;
+            }
+
             var changed = EditOpinion(target);
             changed.AsSpan(ActorApologyFlagsOffset, ActorApologyFlagCount).Clear();
             changed[6] = 0;
@@ -1400,7 +1421,7 @@ internal sealed partial class CampusSocialState
 
         internal void RefreshRelationOpinion(int target, CampusSocialRelation relation)
         {
-            bool unfamiliar = relation.TokenCount < ActorFamiliarTokenMinimum;
+            bool unfamiliar = relation.TokenCount < FamiliarOpinionTokenMinimum;
             SetOpinion(target, ActorUnfamiliarOpinionOffset, unfamiliar);
             bool lover = HasLover(target);
             bool strongDislike = relation.Levels[2] == 0;
@@ -1439,6 +1460,11 @@ internal sealed partial class CampusSocialState
 
         internal void RefreshContactHistory(int target)
         {
+            if (!HasOpinion(target))
+            {
+                return;
+            }
+
             int computedTarget4 = target;
             bool computedValue5 = !Events(0).Any(
                 entry =>
@@ -1455,6 +1481,11 @@ internal sealed partial class CampusSocialState
 
         internal void RefreshGrievance(int target)
         {
+            if (!HasOpinion(target))
+            {
+                return;
+            }
+
             int computedTarget5 = target;
             bool computedValue6 = !HasTrait(35) && Enumerable.Range(ActorApologyFlagsOffset, ActorApologyFlagCount).Count(
                 field => Opinion(target, field)) >= ActorGrievanceFlagThreshold;
@@ -1466,6 +1497,11 @@ internal sealed partial class CampusSocialState
 
         internal void RecordRomanticConcern(int target)
         {
+            if (!HasOpinion(target))
+            {
+                return;
+            }
+
             if (!Opinion(target, 0x51))
             {
                 SetOpinion(target, 0x51, true);
@@ -1473,21 +1509,18 @@ internal sealed partial class CampusSocialState
                 var counterField = opinion.AsSpan(ActorConcernCounterOffset);
                 BinaryPrimitives.WriteInt32LittleEndian(counterField, ActorConcernInitialCounter);
             }
-            bool concern = HasLover(target) && Enumerable.Range(ActorConcernFlagsOffset, ActorConcernFlagCount).Any(
-                field => Opinion(target, field));
-            SetOpinion(target, 7, concern);
-            SetOpinion(target, 0x49, concern);
-            RefreshGrievance(target);
+            RefreshRomanticConcern(target);
         }
 
         internal void SetOpinion(int target, int field, bool value)
         {
             var existing = OpinionEntry(target);
             int index = field < ActorOpinionOmittedOffset ? field : field - 1;
-            bool previous = existing is null ? field is 0x0c or 0x0d : existing[index] != 0;
-            if (previous != value)
+            byte previous = existing is null ? field is 0x0c or 0x0d ? (byte)1 : (byte)0 : existing[index];
+            byte next = value ? (byte)1 : (byte)0;
+            if (previous != next)
             {
-                EditOpinion(target)[index] = value ? (byte)1 : (byte)0;
+                EditOpinion(target)[index] = next;
             }
         }
 
@@ -1510,18 +1543,18 @@ internal sealed partial class CampusSocialState
         internal void ClearContact(int target)
         {
             _clearedContacts.Add(target);
-            _changedOpinions.Remove(target);
-            _romanceLovers.Remove(target);
-            Status.RemoveDate(target);
-            Status.ClearMeetings(target);
+            _changedOpinions[target] = ClassSaveFile.InitialOpinion(target);
+            _ordinarySavedRelationshipSlots.Remove(target);
+            SetRomanceLover(target, false);
+            SetCompatibility(target, 0);
+            _moodSources.RemoveWhere(
+                source => source.OtherSeat == target);
+            Status.ClearContact(target);
         }
 
         internal IEnumerable<CampusSocialEvent> Events(int type)
         {
-            return Status.Events(type)
-            .Where(
-                entry => !entry.Seats.Any(
-                    seat => _clearedContacts.Contains(seat)));
+            return Status.Events(type);
         }
 
         internal bool HasEvent(

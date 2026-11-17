@@ -27,7 +27,7 @@ internal sealed partial class CampusAutonomy
             _actors.SetMotion(
                 seat,
                 false,
-                action: NativeThreeCharacterAction115,
+                action: ThreeCharacterEncounterAction,
                 partner: partner);
         }
 

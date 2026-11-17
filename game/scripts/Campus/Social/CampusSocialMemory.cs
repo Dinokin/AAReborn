@@ -430,6 +430,7 @@ internal sealed partial class CampusSocialStatus
         UnionSeats = 8,
         Accumulate = 16,
         Replace = 32,
+        RetainSeatsOnRemoval = 64,
     }
 
     private enum RoomRequestVector
@@ -453,6 +454,8 @@ internal sealed partial class CampusSocialStatus
     private const int MemoryFixedWordsBeforeFlags = 12;
     private const int MemoryFixedBlocksBeforeFlags = 3;
     private const int MemoryFixedBlockSize = 32;
+    private const int RemovalFirstSeatRow = 0x26c;
+    private const int RemovalSeatRowCount = 17;
     // AA2Play history policy records at 0x720DE0, ordered by event type.
     private static readonly int[] MaxClass =
     [5, 2, 2, 2, 5, 5, 5, 4, 2, 2, 2, 2, 2, 2, 2, 2, 2, 5, 2, 5, 4, 5, 3, 5, 5, 5, 5, 2, 2, 0, 5, 1, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 5, 5, 2, 2, 2, 1, 1, 2, 2, 1, 0, 1, 3, 1, 4, 4, 4, 4, 4, 4, 2, 5, 1, 1, 1, 2, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1];
@@ -901,6 +904,61 @@ internal sealed partial class CampusSocialStatus
         {
             Changed = _meetingsChanged = true;
         }
+    }
+
+    internal void ClearContact(int seat)
+    {
+        RemoveDate(seat);
+        _outstandingInvitations.RemoveAll(
+            entry => entry == seat);
+        foreach (var entries in _actions)
+        {
+            entries.RemoveAll(
+                entry => entry.Seat == seat);
+        }
+        foreach (var entries in _agreements)
+        {
+            if (entries.RemoveAll(
+                entry => entry.Seat == seat) != 0)
+            {
+                _agreementsChanged = true;
+            }
+        }
+        foreach (var requests in _roomRequests)
+        {
+            if (requests.RemoveAll(
+                entry => entry.Seat == seat || entry.Field08 == seat) != 0)
+            {
+                _meetingsChanged = true;
+            }
+        }
+        for (int row = 0; row < RemovalSeatRowCount; row++)
+        {
+            int offset = RemovalFirstSeatRow + (row * ClassSaves.SeatCount + seat) * sizeof(int);
+            SetEncounterWord(offset, 0);
+        }
+        foreach (var entries in _events.Values)
+        {
+            for (int index = entries.Count - 1; index >= 0; index--)
+            {
+                var entry = entries[index];
+                byte[] remaining = entry.Seats.Where(
+                    target => target != seat).ToArray();
+                var policy = (HistoryPolicy)Flags[entry.Kind];
+                if (!policy.HasFlag(HistoryPolicy.RetainSeatsOnRemoval) || remaining.Length == 0)
+                {
+                    entries.RemoveAt(index);
+                }
+                else if (remaining.Length != entry.Seats.Length)
+                {
+                    entries[index] = entry with
+                    {
+                        Seats = remaining
+                    };
+                }
+            }
+        }
+        Changed = true;
     }
 
     internal void RecordAction(

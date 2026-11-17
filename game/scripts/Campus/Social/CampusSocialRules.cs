@@ -22,6 +22,12 @@ internal sealed partial class CampusSocialRules
     private const int OrdinaryMoodColumns = 18;
     private const int AboutMoodRows = 134;
     private const int ManualPlayerAboutMoodOffset = 8;
+    private const int SexPartnerQuestionRelationshipAcceptedRow = 93;
+    private const int SexPartnerQuestionRelationshipRefusedRow = 102;
+    private const int SexPartnerQuestionMoodAcceptedRow = 88;
+    private const int SexPartnerQuestionMoodRefusedRow = 97;
+    private const int SexPartnerQuestionNonloverGroup = 3;
+    private const int SexPartnerQuestionNeutralGroup = 6;
     private const int SpecialMoodRows = 27;
     private const int TrainingMoodRows = 62;
     private const int TraitRows = 40;
@@ -77,9 +83,11 @@ internal sealed partial class CampusSocialRules
     private readonly float[][] _specialMood;
     private readonly float[][] _trainingMood;
     private readonly float[][] _traits;
+    private readonly Action<Actor, Actor> _refreshRelationshipOpinions;
 
-    private CampusSocialRules(Func<string, string, byte[]?> read)
+    private CampusSocialRules(Func<string, string, byte[]?> read, Action<Actor, Actor> refreshRelationshipOpinions)
     {
+        _refreshRelationshipOpinions = refreshRelationshipOpinions;
         _reassurance = ReadTable(
             read,
             "jg2_01_00_00.lst",
@@ -168,12 +176,13 @@ internal sealed partial class CampusSocialRules
         return action is >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHomeWithEncounter;
     }
 
-    internal static CampusSocialRules? Load(Func<string, string, byte[]?> read)
+    internal static CampusSocialRules? Load(Func<string, string, byte[]?> read, Action<Actor, Actor> refreshRelationshipOpinions)
     {
         try
         {
             return new(
-                read);
+                read,
+                refreshRelationshipOpinions);
         }
         catch (Exception error) when (error is IOException or InvalidDataException)
         {
@@ -781,7 +790,21 @@ internal sealed partial class CampusSocialRules
         }
 
         int row;
-        if (action != (int)CampusAction.AskAboutLove)
+        if (action == (int)CampusAction.AskAboutSexWithSomeone)
+        {
+            if (toSubject is null)
+            {
+                return;
+            }
+            int offset = SexPartnerQuestionAboutOffset(
+                initiatorOwns,
+                owner,
+                other,
+                relation,
+                toSubject);
+            row = (response == (int)CampusResponse.Refused ? SexPartnerQuestionRelationshipRefusedRow : SexPartnerQuestionRelationshipAcceptedRow) + offset;
+        }
+        else if (action != (int)CampusAction.AskAboutLove)
         {
             row = (action - (int)CampusAction.SpreadGoodRumor) * 18 + (response == (int)CampusResponse.Refused ? 9 : 0) + 3 * RelationCategory(relation) + RelationCategory(toSubject);
         }
@@ -860,7 +883,21 @@ internal sealed partial class CampusSocialRules
         }
 
         int row;
-        if (action != (int)CampusAction.AskAboutLove)
+        if (action == (int)CampusAction.AskAboutSexWithSomeone)
+        {
+            if (toSubject is null)
+            {
+                return;
+            }
+            int offset = SexPartnerQuestionAboutOffset(
+                initiatorOwns,
+                owner,
+                other,
+                relation,
+                toSubject);
+            row = (response == (int)CampusResponse.Refused ? SexPartnerQuestionMoodRefusedRow : SexPartnerQuestionMoodAcceptedRow) + offset;
+        }
+        else if (action != (int)CampusAction.AskAboutLove)
         {
             row = (action - (int)CampusAction.SpreadGoodRumor) * 18 + (response == (int)CampusResponse.Refused ? 9 : 0) + 3 * RelationCategory(relation) + RelationCategory(toSubject);
         }
@@ -900,6 +937,19 @@ internal sealed partial class CampusSocialRules
             owner,
             draw,
             other);
+    }
+
+    private static int SexPartnerQuestionAboutOffset(
+        bool initiatorOwns,
+        Actor owner,
+        Actor other,
+        CampusSocialRelation relation,
+        CampusSocialRelation toSubject)
+    {
+        bool recipientLover = initiatorOwns ? other.HasLover(owner.Seat) : owner.HasLover(other.Seat);
+        int group = recipientLover ? 0 : relation.Levels[0] == 2 ? SexPartnerQuestionNeutralGroup : SexPartnerQuestionNonloverGroup;
+
+        return group + toSubject.Levels[0];
     }
 
     private static int RelationCategory(CampusSocialRelation? relation)
@@ -1102,7 +1152,7 @@ internal sealed partial class CampusSocialRules
             transformedPoints,
             draw,
             () => owner.RecordEvent(70, 0, other.Seat));
-        owner.RefreshRelationOpinion(other.Seat, relation);
+        _refreshRelationshipOpinions(owner, other);
 
         return true;
     }
