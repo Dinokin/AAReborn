@@ -7,13 +7,6 @@ internal sealed partial class CampusSocialState
     private const int OpinionFlagCount = 61;
     private const int OpinionFlagOffset = 4;
     private const int DefaultRosterOpinion = 9;
-    private const int RosterHighestLoveLoverOpinionOffset = 0x13;
-    private const int RosterHighestLoveNonLoverOpinionOffset = 0x17;
-    private const int RosterOtherStrongLoveOpinionOffset = 0x1b;
-    private const int RosterHighestLikeOpinionOffset = 0x1f;
-    private const int RosterOtherStrongLikeOpinionOffset = 0x20;
-    private const int RosterLikeAxis = 1;
-    private const int RosterStrongRelationshipLevel = 0;
     private const int PopularityRankingCategory = 2;
     private const float MaximumPopularityScore = 1440f;
     private const int RankingValueMinimum = 100;
@@ -45,32 +38,6 @@ internal sealed partial class CampusSocialState
         {
             return null;
         }
-
-        var relation = _relationships[(ownerSeat, subjectSeat)];
-        owner.RefreshRelationOpinion(subjectSeat, relation);
-        bool lover = owner.HasLover(subjectSeat);
-        bool strongLove = relation.Levels[0] == 0;
-        bool highestLove = IsHighestLove(ownerSeat, subjectSeat);
-        bool highestLoveLover = lover && strongLove && highestLove;
-        bool highestLoveNonLover = !lover && strongLove && highestLove;
-        bool otherStrongLove = !lover && strongLove && !highestLove;
-        owner.SetOpinion(subjectSeat, RosterHighestLoveLoverOpinionOffset, highestLoveLover);
-        owner.SetOpinion(subjectSeat, RosterHighestLoveNonLoverOpinionOffset, highestLoveNonLover);
-        owner.SetOpinion(subjectSeat, RosterOtherStrongLoveOpinionOffset, otherStrongLove);
-        bool strongLike = relation.Levels[RosterLikeAxis] == RosterStrongRelationshipLevel;
-        bool highestLike = strongLike && !Enumerable.Range(0, ClassSaves.SeatCount).Any(
-            other =>
-            {
-                var key = (ownerSeat, other);
-                int count = _relationships.TryGetValue(key, out var towardOther)
-                    ? towardOther.Counts[RosterLikeAxis] : owner.OrdinarySavedLikeCount(other);
-
-                return OrdinaryMatrixLevel(ownerSeat, other, RosterLikeAxis) == RosterStrongRelationshipLevel && count > relation.Counts[RosterLikeAxis];
-            });
-        bool highestLikeNonLover = !lover && highestLike;
-        bool otherStrongLike = !lover && strongLike && !highestLike;
-        owner.SetOpinion(subjectSeat, RosterHighestLikeOpinionOffset, highestLikeNonLover);
-        owner.SetOpinion(subjectSeat, RosterOtherStrongLikeOpinionOffset, otherStrongLike);
 
         bool HasFlag(int index)
         {

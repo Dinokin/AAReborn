@@ -611,6 +611,18 @@ public partial class CharacterPreview : TextureRect
             });
     }
 
+    internal void TurnConversationModel(float yawDegrees)
+    {
+        if (_model is not { } model)
+        {
+            return;
+        }
+
+        float x = model.Position.X;
+        float yaw = model.RotationDegrees.Y + yawDegrees;
+        PlaceConversationModel(x, yaw);
+    }
+
     internal void SetConversationPartner(CharacterPreview? other)
     {
         var setter = _setGazeTarget;

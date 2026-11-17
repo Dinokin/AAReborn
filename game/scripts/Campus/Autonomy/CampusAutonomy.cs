@@ -286,7 +286,7 @@ internal sealed partial class CampusAutonomy
     {
         if (_routines.TryGetValue(seat, out var routine) && routine.Stage == Stage.PlayerPrompt)
         {
-            if (routine.Plan.Action == (int)CampusAction.Internal85)
+            if (routine.Plan.Action == (int)CampusAction.GoodbyeKiss)
             {
                 CompletePublicAffection(routine);
             }
@@ -566,6 +566,7 @@ internal sealed partial class CampusAutonomy
             }
             InitializePendingOrdinaryLink(seat);
         }
+        _social.UpdatePopularityCache();
     }
 
     private HashSet<int> ReservedSeats()
@@ -1469,7 +1470,17 @@ internal sealed partial class CampusAutonomy
 
                     return;
                 }
-                if (routine.Accepted && StartPairedActivity(routine))
+                bool continuing = routine.Accepted && StartPairedActivity(routine);
+                if (routine.Accepted && routine.Plan.Action is (int)CampusAction.LewdPromise or (int)CampusAction.LewdReward && routine.Plan.TargetSeat is { } promisePartner)
+                {
+                    _social.CompleteNpcPromiseConversation(
+                        routine.Plan.Action,
+                        routine.Seat,
+                        promisePartner,
+                        _class.CycleDay,
+                        _period);
+                }
+                if (continuing)
                 {
                     return;
                 }
@@ -1837,10 +1848,10 @@ internal sealed partial class CampusAutonomy
             case (int)CampusAction.RequestKiss:
             case (int)CampusAction.RequestHug:
                 return BeginPublicAffection(routine);
-            case NativeAutomaticAlias84:
-            case NativeAutomaticAlias85:
-            case NativeAutomaticAlias86:
-            case NativeAutomaticAlias91:
+            case GoodMorningKissAction:
+            case GoodbyeKissAction:
+            case UnpromptedKissAction:
+            case StopFollowingAction:
             case var forced when CampusSocialState.IsForcedConversation(forced):
                 return BeginPublicAutomaticAlias(routine);
             case >= (int)CampusAction.ContestConversation and <= (int)CampusAction.FightIntervention:
@@ -1965,6 +1976,7 @@ internal sealed partial class CampusAutonomy
                     computedAction8,
                     computedInitiator2,
                     computedRecipient2,
+                    subject: plan.AboutSeat,
                     draw: computedDraw2,
                     beforeEffects: computedBeforeEffects,
                     conversationRoom: computedConversationRoom,

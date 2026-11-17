@@ -218,9 +218,9 @@ internal sealed partial class NpcPlanner
         bool row226Applies = lovers.Any(
             other => !DailyAccepted(other, (int)CampusAction.Kiss) && !DailyAccepted(other, acceptedAction70) && !new[]
                 {
-                    PlannerAutomaticAction84,
-                    PlannerAutomaticAction85,
-                    PlannerAutomaticAction86
+                    PlannerGoodMorningKissAction,
+                    PlannerGoodbyeKissAction,
+                    PlannerUnpromptedKissAction
                 }.Any(
                     id => DailyPresent(other, id)));
 
@@ -237,9 +237,9 @@ internal sealed partial class NpcPlanner
             other => !PeriodAccepted(other, (int)CampusAction.Hug) && !PeriodAccepted(other, (int)CampusAction.Kiss) && !PeriodAccepted(other, (int)CampusAction.Touch) && !PeriodAccepted(other, acceptedAction70) &&
             !new[]
             {
-                PlannerAutomaticAction84,
-                PlannerAutomaticAction85,
-                PlannerAutomaticAction86
+                PlannerGoodMorningKissAction,
+                PlannerGoodbyeKissAction,
+                PlannerUnpromptedKissAction
             }.Any(
                 id => social.HasRecentAction(seat, other, id) || social.HasRecentAction(other, seat, id)));
 

@@ -8,7 +8,7 @@ AAReborn is in an early stage. It has a **working skeleton**, but it is not yet 
 
 ## Running the project
 
-AAReborn requires the original game's `data` folder. Create a `config.json` beside the AAReborn executable and set `dataPath` to the full path of that folder. Relative paths are resolved from the folder containing `config.json`. For example:
+AAReborn requires the original game's `data` folder. Place it beside the AAReborn executable, or create a `config.json` beside the executable and set `dataPath` to that folder. When `config.json` is absent, AAReborn uses the `data` folder beside the executable. Relative paths in `config.json` are resolved from the folder containing it. For example:
 
 ```json
 {

@@ -1,6 +1,6 @@
 internal readonly record struct CampusInterruptionResponses(int Selected, int Partner);
 
-internal readonly record struct CampusInterruptionReply(int Seat, int Row);
+internal readonly record struct CampusInterruptionReply(int Seat, int Row, int? WinnerSeat = null);
 
 internal sealed partial class CampusSocialState
 {
@@ -84,7 +84,13 @@ internal sealed partial class CampusSocialState
             3 => 443,
             _ => 345
         };
-        yield return new(partner, resultRow);
+        int? winner = result switch
+        {
+            0 => player,
+            1 => selected,
+            _ => null
+        };
+        yield return new(partner, resultRow, winner);
         int reaction = result switch
         {
             0 => 347,

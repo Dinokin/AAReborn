@@ -1,5 +1,5 @@
 // Original conversation IDs are also keys in dialogue, coefficient and history tables.
-// Keep their stored values explicit; unimplemented IDs remain integers at those boundaries.
+// Preserve numeric values when renaming actions so those lookups remain compatible.
 internal enum CampusAction
 {
     None = -1,
@@ -78,23 +78,28 @@ internal enum CampusAction
     SkipClass = 72,
     SkipClassWithEncounter = 73,
     SkipClassSurpriseEncounter = 74,
+    AskAboutSexWithSomeone = 75,
     ShowUnderwear = 76,
     AskAboutExperience = 77,
     ExchangeItems = 78,
     LewdPromise = 79,
     LewdReward = 80,
-    Internal84 = 84,
-    Internal85 = 85,
-    Internal86 = 86,
+    GoodMorningKiss = 84,
+    GoodbyeKiss = 85,
+    UnpromptedKiss = 86,
     ForcedBreakUp = 87,
     AnnounceCheating = 89,
-    Internal90 = 90,
-    Internal91 = 91,
+    AskToKeepSecret = 90,
+    StopFollowing = 91,
     MurderNotice = 92,
-    Internal98 = 98,
+    ReportSeeingDate = 95,
+    ReportSeeingSex = 96,
+    ReactToLoversQuarrel = 98,
     UnpromptedEncounter = 99,
-    AlternateThreeCharacterEncounter = 100,
+    // Native DebugRoom request; normal play joins through JoinThreeCharacterEncounter.
+    DebugThreeCharacterEncounter = 100,
     GustOfWind = 114,
+    ThreeCharacterEncounter = 115,
     GroupEncounter = 117,
     TogetherForever = 81,
     Murder = 82,

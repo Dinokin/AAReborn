@@ -286,6 +286,7 @@ internal sealed partial class CampusSocialState
         actor.RefreshContactHistory(recipient);
         other.RefreshContactHistory(initiator);
         other.RefreshGrievance(initiator);
+        RefreshAcceptedAgreementOpinions(actor, other, (int)CampusResponse.Accepted);
 
         // 43C610 bypasses587C00 for83: no response or ignore lottery.
         return new(
