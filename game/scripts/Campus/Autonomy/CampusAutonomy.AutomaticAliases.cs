@@ -5,15 +5,15 @@ internal sealed partial class CampusAutonomy
     private const int AutomaticKissMotionAction = (int)CampusAction.Kiss;
     private const int AutomaticFirstHomeRoom = (int)CampusRoom.MaleHome;
     private const int AutomaticSecondHomeRoom = (int)CampusRoom.FemaleHome;
-    private const int NativeAutomaticAlias84 = (int)CampusAction.Internal84;
-    private const int NativeAutomaticAlias85 = (int)CampusAction.Internal85;
-    private const int NativeAutomaticAlias86 = (int)CampusAction.Internal86;
-    private const int NativeAutomaticAlias91 = (int)CampusAction.Internal91;
+    private const int GoodMorningKissAction = (int)CampusAction.GoodMorningKiss;
+    private const int GoodbyeKissAction = (int)CampusAction.GoodbyeKiss;
+    private const int UnpromptedKissAction = (int)CampusAction.UnpromptedKiss;
+    private const int StopFollowingAction = (int)CampusAction.StopFollowing;
     private const float AutomaticPoseMidpoint = .5f;
 
     private bool BeginPublicAutomaticAlias(Routine routine)
     {
-        if (!(routine.Plan.Action is NativeAutomaticAlias84 or NativeAutomaticAlias85 or NativeAutomaticAlias86 or NativeAutomaticAlias91 || CampusSocialState.IsForcedConversation(routine.Plan.Action)) || routine.Plan.TargetSeat is not { } target)
+        if (!(routine.Plan.Action is GoodMorningKissAction or GoodbyeKissAction or UnpromptedKissAction or StopFollowingAction || CampusSocialState.IsForcedConversation(routine.Plan.Action)) || routine.Plan.TargetSeat is not { } target)
         {
             return false;
         }
@@ -39,8 +39,15 @@ internal sealed partial class CampusAutonomy
             return PrepareLeg(routine);
         }
 
-        if (!_social.CanResolveAutomaticAlias(routine.Plan.Action, routine.Seat, target) ||
-            !TryDetachContactTarget(target))
+        bool concernReport = routine.Plan.Action is (int)CampusAction.ReportSeeingDate or (int)CampusAction.ReportSeeingSex;
+        bool canResolve = concernReport
+            ? routine.Plan.AboutSeat is { } subject && _social.CanResolveConcernReport(
+            routine.Plan.Action,
+            routine.Seat,
+            target,
+            subject)
+            : _social.CanResolveAutomaticAlias(routine.Plan.Action, routine.Seat, target);
+        if (!canResolve || !TryDetachContactTarget(target))
         {
             return false;
         }
@@ -64,7 +71,14 @@ internal sealed partial class CampusAutonomy
             action: routine.Plan.Action,
             partner: routine.Seat);
 
-        var result = _social.ResolveAutomaticAlias(
+        var result = concernReport
+            ? _social.ResolveConcernReport(
+            routine.Plan.Action,
+            routine.Seat,
+            target,
+            routine.Plan.AboutSeat!.Value,
+            StartController)
+            : _social.ResolveAutomaticAlias(
             routine.Plan.Action,
             routine.Seat,
             target,
@@ -86,14 +100,14 @@ internal sealed partial class CampusAutonomy
             };
             AdvancePublicAffectionVoice(routine);
 
-            if (CampusSocialState.IsForcedConversation(routine.Plan.Action) && routine.Plan.Action is not (NativeAutomaticAlias84 or NativeAutomaticAlias85 or NativeAutomaticAlias86 or NativeAutomaticAlias91))
+            if (CampusSocialState.IsForcedConversation(routine.Plan.Action) && routine.Plan.Action is not (GoodMorningKissAction or GoodbyeKissAction or UnpromptedKissAction or StopFollowingAction))
             {
                 return;
             }
 
             CampusAffectionGestures gestures;
             Basis facing;
-            if (routine.Plan.Action == NativeAutomaticAlias91)
+            if (routine.Plan.Action == StopFollowingAction)
             {
                 //43E600 reverses selector12 only for91.
                 gestures = new(CampusGesture.RefusalSecond, CampusGesture.RefusalFirst);
@@ -136,7 +150,7 @@ internal sealed partial class CampusAutonomy
     {
         ForgetPublicAffection(routine);
 
-        if (routine.Plan.Action != NativeAutomaticAlias85 || routine.Plan.TargetSeat is not { } recipient)
+        if (routine.Plan.Action != GoodbyeKissAction || routine.Plan.TargetSeat is not { } recipient)
         {
             Finish(routine);
 

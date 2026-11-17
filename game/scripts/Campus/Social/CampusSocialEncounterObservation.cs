@@ -75,10 +75,6 @@ internal sealed partial class CampusSocialState
         {
             const int concernTimerOffset = 0x55;
             const int concernDays = 2;
-            const int concernFirstOpinion = 0x50;
-            const int concernOpinionCount = 6;
-            const int concernOpinion = 7;
-            const int concernMirrorOpinion = 0x49;
             if (!Opinion(target, ObservedLoverConcernOpinion))
             {
                 SetOpinion(target, ObservedLoverConcernOpinion, true);
@@ -86,11 +82,7 @@ internal sealed partial class CampusSocialState
                 System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(timer, concernDays);
             }
 
-            bool concerned = HasLover(target) && Enumerable.Range(concernFirstOpinion, concernOpinionCount).Any(
-                field => Opinion(target, field));
-            SetOpinion(target, concernOpinion, concerned);
-            SetOpinion(target, concernMirrorOpinion, concerned);
-            RefreshGrievance(target);
+            RefreshRomanticConcern(target);
         }
     }
 

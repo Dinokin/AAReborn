@@ -3,7 +3,7 @@ using Godot;
 internal sealed partial class CampusConversation
 {
     private const int ThreeCharacterJoinAction = (int)CampusAction.JoinThreeCharacterEncounter;
-    private const int NativeThreeCharacterControllerAction = 115;
+    private const int NativeThreeCharacterControllerAction = (int)CampusAction.ThreeCharacterEncounter;
     private const int ThreeCharacterBackdropLayer = 1;
     private const float EncounterVoiceVolumePercent = 100;
 
@@ -83,7 +83,7 @@ internal sealed partial class CampusConversation
         say(additional, additionalOutroRow);
     }
 
-    private void SayEncounterInterruptionPhase(int seat, int row)
+    private void SayEncounterInterruptionPhase(int seat, int row, int? contestWinner = null)
     {
         if (seat == _details.PlayerSeat)
         {
@@ -101,6 +101,14 @@ internal sealed partial class CampusConversation
             return;
         }
 
+        if (contestWinner is { } winner)
+        {
+            ApplyContestDecisionPresentation(
+                seat,
+                winner,
+                _encounterInterruption!.TargetSeat,
+                script.Lines);
+        }
         var captions = script.Captions.TakeWhile(
             caption => caption is not ("" or "-1"));
         _encounterPhaseCaption = string.Join('\n', captions);

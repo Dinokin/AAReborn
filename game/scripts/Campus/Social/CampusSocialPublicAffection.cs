@@ -2,6 +2,7 @@ internal sealed partial class CampusSocialState
 {
     private const int PublicHugWitnessHistory = 10;
     private const int PublicKissWitnessHistory = 9;
+    private const int PublicTouchWitnessHistory = 11;
     private const int KissHistory = 4;
 
     internal void RecordManualKiss(int initiator, int recipient)
@@ -58,9 +59,15 @@ internal sealed partial class CampusSocialState
         int visible,
         int partner)
     {
-        if (action is (int)CampusAction.Hug or (int)CampusAction.Kiss or (int)CampusAction.RequestHug or (int)CampusAction.RequestKiss && observer != visible && observer != partner && _actors.TryGetValue(observer, out var actor))
+        if (action is (int)CampusAction.Hug or (int)CampusAction.Kiss or (int)CampusAction.Touch or (int)CampusAction.RequestHug or (int)CampusAction.RequestKiss && observer != visible && observer != partner && _actors.TryGetValue(observer, out var actor))
         {
-            int history = action is (int)CampusAction.Hug or (int)CampusAction.RequestHug ? PublicHugWitnessHistory : PublicKissWitnessHistory;
+            int history = action switch
+            {
+                (int)CampusAction.Hug or (int)CampusAction.RequestHug => PublicHugWitnessHistory,
+                (int)CampusAction.Kiss or (int)CampusAction.RequestKiss => PublicKissWitnessHistory,
+                (int)CampusAction.Touch => PublicTouchWitnessHistory,
+                _ => throw new InvalidOperationException()
+            };
             actor.RecordEvent(
                 history,
                 0,

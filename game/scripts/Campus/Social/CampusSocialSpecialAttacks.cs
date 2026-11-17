@@ -122,6 +122,11 @@ internal sealed partial class CampusSocialState
     {
         internal void RefreshSpecialAttackOpinions(int target)
         {
+            if (!HasOpinion(target))
+            {
+                return;
+            }
+
             bool loverIntent = HasTrait(SpecialAttackEvilTrait) && HasLover(target) &&
                 Opinion(target, ObservedLoverOpinion) && Opinion(target, ObservedLoverLoveOpinion);
             bool otherIntent = HasTrait(SpecialAttackEvilTrait) && Opinion(target, ObservedOtherOpinion) &&

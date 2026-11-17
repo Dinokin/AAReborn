@@ -35,7 +35,7 @@ internal sealed partial class CampusAutonomy
     {
         int action = routine.Plan.Action;
         bool publicOperation = action is >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHome or (int)CampusAction.Insult or (int)CampusAction.Fight or (int)CampusAction.AskToIgnore or >= (int)CampusAction.AskToWear and <= (int)CampusAction.InviteToEncounter or (int)CampusAction.GoAway or
-            InternalConversation52Action or >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction or (int)CampusAction.PublicSlap or NativeAutomaticAlias84 or NativeAutomaticAlias85 or NativeAutomaticAlias86 or NativeAutomaticAlias91;
+            InternalConversation52Action or >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction or (int)CampusAction.PublicSlap or GoodMorningKissAction or GoodbyeKissAction or UnpromptedKissAction or StopFollowingAction;
 
         return publicOperation && routine.Plan.TargetSeat.HasValue && !routine.FollowingPlayer &&
             !routine.ObservingFight && routine.Gathering is null;

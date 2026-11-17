@@ -12,12 +12,48 @@ internal sealed partial class CampusSocialState
 
     internal static bool IsRequestConversation(int action)
     {
-        return action is >= (int)CampusAction.RequestMassage and <= (int)CampusAction.SkipClassSurpriseEncounter or >= (int)CampusAction.ShowUnderwear and <= (int)CampusAction.LewdReward;
+        return action is >= (int)CampusAction.RequestMassage and <= (int)CampusAction.LewdReward;
     }
 
     internal static bool IsForcedConversation(int action)
     {
-        return action is (int)CampusAction.Internal84 or (int)CampusAction.Internal85 or (int)CampusAction.Internal86 or (int)CampusAction.ForcedBreakUp or (int)CampusAction.RevealPregnancy or (int)CampusAction.AnnounceCheating or (int)CampusAction.Internal90 or (int)CampusAction.Internal91 or (int)CampusAction.MurderNotice or (int)CampusAction.Internal98 or (int)CampusAction.UnpromptedEncounter;
+        return action is (int)CampusAction.GoodMorningKiss or (int)CampusAction.GoodbyeKiss or (int)CampusAction.UnpromptedKiss or (int)CampusAction.ForcedBreakUp or (int)CampusAction.RevealPregnancy or (int)CampusAction.AnnounceCheating or (int)CampusAction.AskToKeepSecret or (int)CampusAction.StopFollowing or (int)CampusAction.MurderNotice or (int)CampusAction.ReportSeeingDate or (int)CampusAction.ReportSeeingSex or (int)CampusAction.ReactToLoversQuarrel or (int)CampusAction.UnpromptedEncounter;
+    }
+
+    internal void CompleteNpcPromiseConversation(int action, int initiator, int recipient, int cycleDay, CampusPeriod period)
+    {
+        var first = _actors[initiator];
+        var second = _actors[recipient];
+        switch (action)
+        {
+            case (int)CampusAction.LewdPromise:
+                first.Status.RecordEncounterAgreement(
+                    recipient,
+                    outgoing: true,
+                    cycleDay,
+                    period);
+                second.Status.RecordEncounterAgreement(
+                    initiator,
+                    outgoing: false,
+                    cycleDay,
+                    period);
+                break;
+            case (int)CampusAction.LewdReward:
+                first.Status.RemoveOutgoingEncounterAgreement(recipient);
+                second.Status.RemoveOutgoingEncounterAgreement(initiator);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(action));
+        }
+    }
+
+    private static void RefreshAcceptedAgreementOpinions(Actor first, Actor second, int response)
+    {
+        if (response == (int)CampusResponse.Accepted)
+        {
+            RefreshAgreementOpinion(first, second.Seat);
+            RefreshAgreementOpinion(second, first.Seat);
+        }
     }
 
     internal sealed partial class Actor

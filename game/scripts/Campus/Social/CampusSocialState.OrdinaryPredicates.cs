@@ -168,7 +168,7 @@ internal sealed partial class CampusSocialState
 
     internal sealed partial class Actor
     {
-        private readonly Dictionary<int, (int[] Levels, int[] Counts)> _ordinarySavedRelationshipSlots = new();
+        private readonly Dictionary<int, CampusSocialRelation> _ordinarySavedRelationshipSlots = new();
 
         private void InitializeOrdinaryRelationshipSlots(NativeMemberState? saved)
         {
@@ -182,7 +182,7 @@ internal sealed partial class CampusSocialState
                 if ((uint)target < ClassSaves.SeatCount)
                 {
                     var relation = new CampusSocialRelation(bytes);
-                    _ordinarySavedRelationshipSlots[target] = (relation.Levels, relation.Counts);
+                    _ordinarySavedRelationshipSlots[target] = relation;
                 }
             }
         }
@@ -195,6 +195,16 @@ internal sealed partial class CampusSocialState
         internal int OrdinarySavedLikeCount(int other)
         {
             return !_clearedContacts.Contains(other) && _ordinarySavedRelationshipSlots.TryGetValue(other, out var relation) ? relation.Counts[1] : 0;
+        }
+
+        internal int OrdinarySavedRelationshipCount(int other, int axis)
+        {
+            return !_clearedContacts.Contains(other) && _ordinarySavedRelationshipSlots.TryGetValue(other, out var relation) ? relation.Counts[axis] : 0;
+        }
+
+        internal CampusSocialRelation? OrdinarySavedRelationship(int other)
+        {
+            return _clearedContacts.Contains(other) ? null : _ordinarySavedRelationshipSlots.GetValueOrDefault(other);
         }
 
         internal int OrdinarySavedRelationshipLevel(int other, int axis)
