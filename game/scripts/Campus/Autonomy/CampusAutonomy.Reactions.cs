@@ -51,10 +51,11 @@ internal sealed partial class CampusAutonomy
         _conversationReactionViews.Clear();
         _affectionReactionViews.Clear();
         _fightReactionViews.Clear();
-        foreach (int observer in _actors.Seats)
+        foreach (int observer in _class.Roster.Keys)
         {
-            if (!_actors.TryGetLocation(observer, out var actor) || !_class.Roster.TryGetValue(observer, out var member))
+            if (!TryTargetLocation(observer, out var actor) || !_class.Roster.TryGetValue(observer, out var member))
             {
+                _social.RefreshActivityOpinions(observer);
                 continue;
             }
 
@@ -68,14 +69,14 @@ internal sealed partial class CampusAutonomy
                 }
 
                 sameRoom.Add(target);
-                // Public-room near/view-cone evidence is shared with encounter
-                // observation. Private-room collector rules are outside this slice.
                 if (actor.Room is >= 0 and < PublicActivityRoomLimit && CanObserveEncounter(actor.Pose, other.Pose))
                 {
                     perceived.Add(target);
+                    _social.ObservePrivateRoomIntrusion(observer, target, actor.Room);
                 }
             }
             _publicReactions.Observe(observer, perceived);
+            _social.RefreshActivityOpinions(observer);
             ObserveEncounterWitnesses(observer, perceived);
             _social.ObserveSoloEncounterWitnesses(observer, perceived);
             ObserveConversationReactions(observer, perceived);

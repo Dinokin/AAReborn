@@ -8,6 +8,7 @@ internal sealed partial class CampusConversation
     private const int NoInterruptionClip = -1;
     private const float InterruptionModelOffset = 3.5f;
     private const float InterruptionModelYawDegrees = 30;
+    private const int ContestDecisionGaze = 17;
     private const int InterruptionFirstChoiceGroup = 10;
     private const int InterruptionSecondChoiceGroup = 11;
     private const int InterruptionThirdChoiceGroup = 12;
@@ -218,6 +219,14 @@ internal sealed partial class CampusConversation
                 continue;
             }
 
+            if (reply.WinnerSeat is { } winner)
+            {
+                ApplyContestDecisionPresentation(
+                    reply.Seat,
+                    winner,
+                    _partner,
+                    lines);
+            }
             _interruptionSpeaker = reply.Seat;
             BeginLines(Phase.InterruptionReply, lines);
 
@@ -225,5 +234,36 @@ internal sealed partial class CampusConversation
         }
 
         Closed?.Invoke();
+    }
+
+    private void ApplyContestDecisionPresentation(
+        int decider,
+        int winner,
+        int approached,
+        CampusConversationLine[] lines)
+    {
+        // 44D210 changes only the first decision record. Its approached-winner
+        // branch applies the turn; the intervenor-winner branch never multiplies its matrix.
+        if (winner == _partner)
+        {
+            if (winner == approached)
+            {
+                var preview = decider == _partner ? _preview : _interruptionPreview!;
+                float turn = -InterruptionModelYawDegrees;
+                preview.TurnConversationModel(turn);
+            }
+
+            return;
+        }
+        if (lines[0].Face is { } face)
+        {
+            lines[0] = lines[0] with
+            {
+                Face = face with
+                {
+                    Gaze = ContestDecisionGaze
+                }
+            };
+        }
     }
 }

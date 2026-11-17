@@ -32,6 +32,8 @@ internal sealed partial class CampusSocialState
         ApplyManualTerminalEffects(outcome, InternalConversation52MoodRow, draw);
         if (room is >= (int)CampusRoom.MaleHome and <= LastManualEncounterRoom)
         {
+            int partner = initiator == _playerSeat ? recipient : initiator;
+            ConsumeEarnedManualEncounterAgreements(partner);
             _pendingEncounters.Add(outcome);
         }
 

@@ -25,7 +25,7 @@ internal sealed partial class CampusConversation : Control
     private const int NativePrivateDoorAction102 = 102;
     private const int DefaultConversationOccupants = 2;
     private const double DateResultDelaySeconds = 2;
-    private const int MaximumChanceScore = 100;
+    private const int MaximumChanceScore = 999;
     private const int ChanceFrameBaseWidth = 56;
     private const int ChanceDigitWidth = 32;
     private const int ChanceDigitHeight = 48;

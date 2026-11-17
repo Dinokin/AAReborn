@@ -2,7 +2,7 @@ internal sealed partial class CampusAutonomy
 {
     private const int NoActivitySeat = -1;
     private const int NativeOperation107 = 107;
-    private const int NativeThreeCharacterAction115 = 115;
+    private const int ThreeCharacterEncounterAction = (int)CampusAction.ThreeCharacterEncounter;
     private const int PublicActivityRoomLimit = 40;
     private readonly Dictionary<int, CampusAiActivity> _manualAiActivities = [];
 
@@ -41,7 +41,7 @@ internal sealed partial class CampusAutonomy
 
             return new(
                 State: (int)CampusAiState.Executing,
-                Action: NativeThreeCharacterAction115,
+                Action: ThreeCharacterEncounterAction,
                 PartnerSeat: computedPartnerSeat,
                 ControllerTargetSeat: computedControllerTargetSeat,
                 Motion: computedMotion,

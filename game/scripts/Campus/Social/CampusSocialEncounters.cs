@@ -489,32 +489,8 @@ internal sealed partial class CampusSocialState
     // 521660 refreshes these two encounter predicates after visible exit effects.
     private void RefreshEncounterOpinions(Actor first, Actor second)
     {
-        RefreshOwner(first, second);
-        RefreshOwner(second, first);
-
-        void RefreshOwner(Actor owner, Actor other)
-        {
-            if (!owner.HasOpinion(other.Seat))
-            {
-                return;
-            }
-
-            var relationships = _relationships;
-            var key = (owner.Seat, other.Seat);
-            if (!relationships.TryGetValue(key, out var relation))
-            {
-                return;
-            }
-
-            const int experiencedInterestOpinion = 0x23;
-            const int inexperiencedInterestOpinion = 0x24;
-            bool lover = owner.HasLover(other.Seat);
-            bool hasEncounters = owner.Status.PairEncounterCount(other.Seat) != 0;
-            bool experiencedInterest = !lover && hasEncounters && (relation.Levels[0] != 2 || relation.Levels[1] != 2);
-            bool inexperiencedInterest = !lover && !hasEncounters && relation.Levels[0] != 2 && relation.Levels[1] != 2 && relation.Counts[0] <= relation.Counts[1];
-            owner.SetOpinion(other.Seat, experiencedInterestOpinion, experiencedInterest);
-            owner.SetOpinion(other.Seat, inexperiencedInterestOpinion, inexperiencedInterest);
-        }
+        RefreshEncounterInterestOpinion(first, second);
+        RefreshEncounterInterestOpinion(second, first);
     }
 
     internal sealed partial class Actor

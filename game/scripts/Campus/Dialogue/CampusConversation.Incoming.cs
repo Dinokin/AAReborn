@@ -287,6 +287,7 @@ internal sealed partial class CampusConversation
                     _action,
                     _partner,
                     _details.PlayerSeat,
+                    subject: _subject,
                     playerResponse: response,
                     conversationRoom: Room,
                     cycleDay: _details.CycleDay,

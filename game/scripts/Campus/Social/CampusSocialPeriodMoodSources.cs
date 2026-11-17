@@ -29,26 +29,20 @@ internal sealed partial class CampusSocialState
             other);
     }
 
-    private void ClearPeriodMoodSourcesForDay()
+    private void ClearPeriodMoodSourcesForDay(Actor owner)
     {
-        foreach (var owner in _actors.Values)
-        {
-            owner.ClearMoodSources();
-        }
+        owner.ClearMoodSources();
 
         //449420 calls519FD0, then5240A0/5241D0/524270/524310 for every
         //other loaded activity. This also clears cached flags loaded from save.
-        foreach (var owner in _actors.Values)
+        foreach (int other in _actors.Keys)
         {
-            foreach (int other in _actors.Keys)
+            if (owner.Seat == other)
             {
-                if (owner.Seat == other)
-                {
-                    continue;
-                }
-
-                owner.RefreshMoodSourceOpinions(other);
+                continue;
             }
+
+            owner.RefreshMoodSourceOpinions(other);
         }
     }
 

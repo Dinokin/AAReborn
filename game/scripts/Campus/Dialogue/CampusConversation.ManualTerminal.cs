@@ -30,7 +30,8 @@ internal sealed partial class CampusConversation
                 _action,
                 _partner,
                 _details.PlayerSeat,
-                CampusSocialState.Draw);
+                CampusSocialState.Draw,
+                subject: _subject);
         }
         else if (_incoming && _outcome is { Response: (int)CampusResponse.Accepted } outcome)
         {
