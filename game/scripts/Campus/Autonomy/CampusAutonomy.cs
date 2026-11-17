@@ -372,6 +372,9 @@ internal sealed partial class CampusAutonomy
     {
         _specialAttackPending = false;
         _manualAiActivities.Clear();
+        _manualGreetingRoutines.Clear();
+        _promisedDateActivity = null;
+        _idleGreetingPoses.Clear();
         ReleaseEncounterState(assignIdle: false);
         _encounterRoleFlags.Clear();
         _encounterContinuations.Clear();
@@ -402,8 +405,8 @@ internal sealed partial class CampusAutonomy
         _idleSecondaryMilliseconds.Clear();
         foreach (int seat in _actors.Seats)
         {
-            _ready[seat] = _clock + IdleDelay(seat);
             _actors.SetMotion(seat, false);
+            _ready[seat] = _clock + IdleDelay(seat);
         }
         _social.BeginPeriod();
     }
@@ -536,6 +539,12 @@ internal sealed partial class CampusAutonomy
                 continue;
             }
             bool linkedOrdinary = _routines.TryGetValue(seat, out var linked) && OrdinaryLinkCanPlan(linked);
+            if (UpdateIdleGreetingPose(seat))
+            {
+                InitializePendingOrdinaryLink(seat);
+
+                continue;
+            }
             if (busy.Contains(seat) && !linkedOrdinary || _clock < _ready.GetValueOrDefault(seat))
             {
                 InitializePendingOrdinaryLink(seat);
@@ -1659,6 +1668,15 @@ internal sealed partial class CampusAutonomy
 
             if (PrepareLeg(routine))
             {
+                //574B80 returns to572A40 in the same task pass, after perception
+                //was sampled without the arriving actor in the destination room.
+                if (routine.Stage == Stage.Approach && UsesPublicContactPursuit(routine) &&
+                    routine.Plan.TargetSeat is { } target && _actors.TryGetLocation(routine.Seat, out var entered) &&
+                    TryTargetLocation(target, out var recipient) && HasReachedContactTarget(routine, entered, recipient))
+                {
+                    return BeginContactOrActivity(routine);
+                }
+
                 return true;
             }
         }
@@ -1852,6 +1870,7 @@ internal sealed partial class CampusAutonomy
             case GoodbyeKissAction:
             case UnpromptedKissAction:
             case StopFollowingAction:
+            case (int)CampusAction.PromisedDate:
             case var forced when CampusSocialState.IsForcedConversation(forced):
                 return BeginPublicAutomaticAlias(routine);
             case >= (int)CampusAction.ContestConversation and <= (int)CampusAction.FightIntervention:
@@ -2146,12 +2165,18 @@ internal sealed partial class CampusAutonomy
 
     private void Finish(Routine routine)
     {
+        FinishRoutine(routine, ordinaryManualClose: false);
+    }
+
+    private void FinishRoutine(Routine routine, bool ordinaryManualClose)
+    {
         if (_routines.GetValueOrDefault(routine.Seat) != routine)
         {
             return;
         }
 
         CancelEncounterGroupApproach(routine);
+        ClearIdleGreetingPose(routine.Seat);
         CancelNpcEncounter(routine);
         ForgetPublicAffection(routine);
         _publicFightObservations.Remove(routine);
@@ -2186,7 +2211,7 @@ internal sealed partial class CampusAutonomy
             _encounterRoleFlags.Remove(formerPartner);
         }
 
-        bool suppressIdleTurn = routine.FollowingPlayer || routine.Plan.TargetSeat.HasValue &&
+        bool suppressIdleTurn = ordinaryManualClose || routine.FollowingPlayer || routine.Plan.TargetSeat.HasValue &&
             routine.Stage is Stage.Acting or Stage.PlayerPrompt;
         RestoreNpcTouch(routine);
         _routines.Remove(routine.Seat);
