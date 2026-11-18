@@ -1,22 +1,22 @@
 internal sealed partial class CampusAutonomy
 {
-    private const int PromisedDateAction103 = (int)CampusAction.PromisedDate;
+    private const int PromisedDateAction = (int)CampusAction.PromisedDate;
     private sealed class PromisedDateActivity(int companion)
     {
         internal readonly int Companion = companion;
-        internal int Outcome = NoActivitySeat;
+        internal int ActivityOutcomeTier = NoActivitySeat;
         internal bool Returning;
     }
     private PromisedDateActivity? _promisedDateActivity;
 
-    internal bool IsPromisedDateContact(int initiator, int target)
+    internal bool IsPromisedDateContact(int initiator, int targetSeat)
     {
         return _class.Weekday == DayOfWeek.Sunday && _period == CampusPeriod.BeforeClass &&
-            _social.HasDatePromise(initiator, target) &&
-            TryTargetLocation(initiator, out var actor) && TryTargetLocation(target, out var recipient) &&
+            _social.HasDatePromise(initiator, targetSeat) &&
+            TryTargetLocation(initiator, out var actor) && TryTargetLocation(targetSeat, out var recipient) &&
             actor.Room == recipient.Room && actor.Room is >= 0 and < PublicActivityRoomLimit &&
-            ReadAiActivity(target).CanBeContacted == true && !_manualInteractionSeats.Contains(target) &&
-            !_encounterParticipants.Contains(target);
+            ReadAiActivity(targetSeat).CanBeContacted == true && !_manualInteractionSeats.Contains(targetSeat) &&
+            !_encounterParticipants.Contains(targetSeat);
     }
 
     internal void BeginManualPromisedDateContact(int companion)
@@ -31,34 +31,34 @@ internal sealed partial class CampusAutonomy
         _promisedDateActivity = new(companion);
     }
 
-    internal void SetPromisedDateOutcome(int outcome)
+    internal void SetPromisedDateOutcome(int activityOutcomeTier)
     {
-        _promisedDateActivity!.Outcome = outcome;
+        _promisedDateActivity!.ActivityOutcomeTier = activityOutcomeTier;
     }
 
-    internal void ResumePromisedDateReturn(int companion, int outcome)
+    internal void ResumePromisedDateReturn(int companion, int activityOutcomeTier)
     {
         int player = _class.PlayerSeat;
         _promisedDateActivity = new(companion)
         {
-            Outcome = outcome,
+            ActivityOutcomeTier = activityOutcomeTier,
             Returning = true
         };
-        var plan = new NpcPlan(PromisedDateAction103, player, (int)CampusRoom.Station);
-        var routine = new Routine(companion, plan, false)
+        var returnConversationPlan = new NpcPlan(PromisedDateAction, player, (int)CampusRoom.Station);
+        var routine = new Routine(companion, returnConversationPlan, false)
         {
-            Stage = Stage.PlayerPrompt
+            Stage = RoutineStage.PlayerPrompt
         };
         _routines[companion] = routine;
         _actors.SetMotion(
             companion,
             false,
-            action: PromisedDateAction103,
+            actionId: PromisedDateAction,
             partner: player);
         SetManualConversationContext(
             player,
             companion,
-            PromisedDateAction103,
+            PromisedDateAction,
             null);
     }
 
@@ -72,8 +72,8 @@ internal sealed partial class CampusAutonomy
 
     private void ConvertPromisedDateContact(Routine routine)
     {
-        if (!UsesPublicContactPursuit(routine) || routine.Plan.TargetSeat is not { } target || !IsPromisedDateContact(routine.Seat, target) ||
-            !_actors.TryGetLocation(routine.Seat, out var actor) || !TryTargetLocation(target, out var recipient) ||
+        if (!UsesPublicContactPursuit(routine) || routine.Plan.TargetSeat is not { } targetSeat || !IsPromisedDateContact(routine.Seat, targetSeat) ||
+            !_actors.TryGetLocation(routine.Seat, out var actor) || !TryTargetLocation(targetSeat, out var recipient) ||
             !HasReachedContactTarget(routine, actor, recipient))
         {
             return;
@@ -81,7 +81,7 @@ internal sealed partial class CampusAutonomy
 
         routine.Plan = routine.Plan with
         {
-            Action = PromisedDateAction103,
+            Action = PromisedDateAction,
             AboutSeat = null
         };
     }

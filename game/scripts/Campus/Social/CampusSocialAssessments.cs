@@ -8,7 +8,7 @@ internal sealed partial class CampusSocialState
     private const int AssessmentLargeGroup = 10;
     private const int AssessmentRandomMask = 0x7fff;
     internal sealed record AssessmentResult(
-        int Kind,
+        int AssessmentKind,
         int PlayerOutcome,
         bool PlayerIsTeacher,
         int ResultRow,
@@ -20,14 +20,14 @@ internal sealed partial class CampusSocialState
     // status records, distinct from the skill grades stored on the character card.
     internal AssessmentResult? ApplyAssessment(int cycleDay, Func<int>? draw = null)
     {
-        int kind = cycleDay switch
+        int assessmentKind = cycleDay switch
         {
             AssessmentFirstDay => 0,
             AssessmentSecondDay => 1,
             AssessmentThirdDay => 2,
             _ => -1
         };
-        if (kind < 0 || !_actors.TryGetValue(_playerSeat, out var player) || GetRules() is not { } rules)
+        if (assessmentKind < 0 || !_actors.TryGetValue(_playerSeat, out var player) || GetRules() is not { } rules)
         {
             return null;
         }
@@ -39,12 +39,12 @@ internal sealed partial class CampusSocialState
             actor => actor.Seat != ClassSaves.TeacherSeat).ToArray();
         Actor? teacher = _actors.GetValueOrDefault(ClassSaves.TeacherSeat);
         int teacherOutcome = -2;
-        if (kind < 2)
+        if (assessmentKind < 2)
         {
             // 56A470 builds and shuffles a weighted ticket vector before drawing.
             foreach (var actor in pupils)
             {
-                var tickets = ExamTickets(actor.Grades[kind]);
+                var tickets = ExamTickets(actor.Grades[assessmentKind]);
                 outcomes[actor.Seat] = PickAssessmentTickets(
                     tickets,
                     draw);
@@ -55,22 +55,22 @@ internal sealed partial class CampusSocialState
                 actor => outcomes[actor.Seat]).OrderByDescending(
                     group => group.Key))
             {
-                var entries = bucket.ToList();
+                var sameOutcomePupils = bucket.ToList();
                 AssessmentShuffle(
-                    entries,
+                    sameOutcomePupils,
                     draw);
-                foreach (var actor in entries.OrderByDescending(
-                    actor => actor.Values[kind]).ThenByDescending(
+                foreach (var actor in sameOutcomePupils.OrderByDescending(
+                    actor => actor.AbilityValues[assessmentKind]).ThenByDescending(
                         actor => actor.Seat))
                 {
                     rankings[actor.Seat] = rankings.Count;
-                    global::CampusSocialStatus receiverStatus = actor.Status;
-                    int computedOffset = 0x1fc + kind * 4;
-                    receiverStatus.SetEncounterWord(computedOffset, rankings[actor.Seat]);
-                    global::CampusSocialRules receiverRules = rules;
-                    int computedRow = bucket.Key < 2 ? 7 : bucket.Key < 4 ? 6 : 5;
-                    receiverRules.ApplySpecialMood(
-                        computedRow,
+                    global::CampusSocialStatus pupilStatus = actor.Status;
+                    int rankingOffset = 0x1fc + assessmentKind * 4;
+                    pupilStatus.SetEncounterWord(rankingOffset, rankings[actor.Seat]);
+                    global::CampusSocialRules assessmentRules = rules;
+                    int moodRow = bucket.Key < 2 ? 7 : bucket.Key < 4 ? 6 : 5;
+                    assessmentRules.ApplySpecialMood(
+                        moodRow,
                         actor,
                         draw);
                 }
@@ -78,23 +78,23 @@ internal sealed partial class CampusSocialState
             if (teacher is not null && pupils.Length != 0)
             {
                 // The divisor includes the teacher (569DC3), unlike ordinary teaching.
-                int summedOutcomes = outcomes.Values.Sum(
-                    value => value + 1);
-                double average = summedOutcomes / (double)_actors.Count;
-                int computedValue10 = (int)Math.Round(
+                int summedOneBasedOutcomes = outcomes.Values.Sum(
+                    pupilOutcome => pupilOutcome + 1);
+                double average = summedOneBasedOutcomes / (double)_actors.Count;
+                int unclampedTeacherOutcome = (int)Math.Round(
                     average,
                     MidpointRounding.AwayFromZero) - 1;
                 teacherOutcome = Math.Clamp(
-                    computedValue10,
+                    unclampedTeacherOutcome,
                     0,
                     3);
                 int gain = outcomes.Values.Sum(
-                    value => value switch { 0 => -3, 1 => -1, 4 => 2, 5 => 4, _ => 0 });
-                global::CampusSocialState.Actor receiverTeacher = teacher;
-                int computedIntelligence = kind == 0 ? gain : 0;
-                int computedStrength = kind == 1 ? gain : 0;
-                int computedCategory = AssessmentClubCategory(teacher);
-                receiverTeacher.Train(computedIntelligence, computedStrength, computedCategory);
+                    pupilOutcome => pupilOutcome switch { 0 => -3, 1 => -1, 4 => 2, 5 => 4, _ => 0 });
+                global::CampusSocialState.Actor examTeacher = teacher;
+                int intelligenceGain = assessmentKind == 0 ? gain : 0;
+                int strengthGain = assessmentKind == 1 ? gain : 0;
+                int teacherClubCategory = AssessmentClubCategory(teacher);
+                examTeacher.Train(intelligenceGain, strengthGain, teacherClubCategory);
             }
             if (teacher is not null)
             {
@@ -111,19 +111,19 @@ internal sealed partial class CampusSocialState
             {
                 double average = club.Average(
                     actor => actor.Grades[2]);
-                int grade = (int)Math.Round(
+                int clubGrade = (int)Math.Round(
                     average,
                     MidpointRounding.AwayFromZero);
-                int computedGrade = grade;
-                int computedCount6 = club.Count();
-                global::System.Collections.Generic.List<int> computedTickets = ClubAssessmentTickets(computedGrade, computedCount6);
-                int result = PickAssessmentTickets(
-                    computedTickets,
+                int ticketGrade = clubGrade;
+                int clubPupilCount = club.Count();
+                global::System.Collections.Generic.List<int> clubOutcomeTickets = ClubAssessmentTickets(ticketGrade, clubPupilCount);
+                int clubOutcome = PickAssessmentTickets(
+                    clubOutcomeTickets,
                     draw);
-                clubResults[club.Key] = result;
+                clubResults[club.Key] = clubOutcome;
                 foreach (var actor in club)
                 {
-                    outcomes[actor.Seat] = result;
+                    outcomes[actor.Seat] = clubOutcome;
                 }
             }
             if (teacher is not null)
@@ -141,53 +141,53 @@ internal sealed partial class CampusSocialState
                         6 => 40,
                         _ => 0
                     };
-                    global::CampusSocialState.Actor receiverTeacher2 = teacher;
-                    int computedIntelligence2 = gain;
-                    int computedStrength2 = gain;
-                    int computedCategory2 = AssessmentClubCategory(teacher);
-                    receiverTeacher2.Train(computedIntelligence2, computedStrength2, computedCategory2);
+                    global::CampusSocialState.Actor clubTeacher = teacher;
+                    int clubIntelligenceGain = gain;
+                    int clubStrengthGain = gain;
+                    int clubTrainingCategory = AssessmentClubCategory(teacher);
+                    clubTeacher.Train(clubIntelligenceGain, clubStrengthGain, clubTrainingCategory);
                 }
             }
         }
 
         foreach (var actor in _actors.Values)
         {
-            if (actor.Seat != ClassSaves.TeacherSeat || kind == 2)
+            if (actor.Seat != ClassSaves.TeacherSeat || assessmentKind == 2)
             {
-                global::CampusSocialStatus receiverStatus2 = actor.Status;
-                int computedOffset2 = 0x1f0 + kind * 4;
-                receiverStatus2.SetEncounterWord(computedOffset2, outcomes[actor.Seat]);
+                global::CampusSocialStatus assessedStatus = actor.Status;
+                int outcomeOffset = 0x1f0 + assessmentKind * 4;
+                assessedStatus.SetEncounterWord(outcomeOffset, outcomes[actor.Seat]);
             }
 
             actor.Status.ResolveAssessmentAgreements(
-                kind,
+                assessmentKind,
                 outcomes[actor.Seat],
                 seat => _actors.GetValueOrDefault(seat)?.Status,
                 actor.Seat);
         }
         foreach (var actor in _actors.Values)
         {
-            actor.Status.PruneAssessmentAgreements(kind);
-            foreach (var other in _actors.Values)
+            actor.Status.PruneAssessmentAgreements(assessmentKind);
+            foreach (var otherActor in _actors.Values)
             {
-                if (actor != other)
+                if (actor != otherActor)
                 {
-                    global::CampusSocialState.Actor receiverActor = actor;
-                    int computedTarget = other.Seat;
-                    bool computedValue = actor.Status.EncounterAgreement(0, other.Seat) is not null ||
-                        actor.Status.EncounterAgreement(1, other.Seat) is not null;
-                    receiverActor.SetOpinion(computedTarget, 0x3f, computedValue);
+                    global::CampusSocialState.Actor opinionOwner = actor;
+                    int counterpartSeat = otherActor.Seat;
+                    bool hasAgreement = actor.Status.EncounterAgreement(0, otherActor.Seat) is not null ||
+                        actor.Status.EncounterAgreement(1, otherActor.Seat) is not null;
+                    opinionOwner.SetOpinion(counterpartSeat, 0x3f, hasAgreement);
                 }
             }
         }
 
         bool playerTeacher = player.Seat == ClassSaves.TeacherSeat;
-        int outcome = outcomes[player.Seat];
-        int row, sound;
-        if (kind == 2)
+        int playerOutcome = outcomes[player.Seat];
+        int resultRow, sound;
+        if (assessmentKind == 2)
         {
-            row = playerTeacher && outcome < 0 ? 212 : 206 + outcome;
-            sound = outcome switch
+            resultRow = playerTeacher && playerOutcome < 0 ? 212 : 206 + playerOutcome;
+            sound = playerOutcome switch
             {
                 5 => 11,
                 4 => 10,
@@ -197,21 +197,21 @@ internal sealed partial class CampusSocialState
         }
         else if (playerTeacher)
         {
-            row = pupils.Length == 0 ? 217 : 202 + outcome;
-            sound = pupils.Length == 0 ? 8 : outcome + 8;
+            resultRow = pupils.Length == 0 ? 217 : 202 + playerOutcome;
+            sound = pupils.Length == 0 ? 8 : playerOutcome + 8;
         }
         else
         {
-            int result = rankings[player.Seat] == 0 ? 3 : outcome == 5 ? 2 : outcome is >= 2 and <= 4 ? 1 : 0;
-            row = (kind == 0 ? 194 : 198) + result;
-            sound = 8 + result;
+            int presentationTier = rankings[player.Seat] == 0 ? 3 : playerOutcome == 5 ? 2 : playerOutcome is >= 2 and <= 4 ? 1 : 0;
+            resultRow = (assessmentKind == 0 ? 194 : 198) + presentationTier;
+            sound = 8 + presentationTier;
         }
 
         return new(
-            kind,
-            outcome,
+            assessmentKind,
+            playerOutcome,
             playerTeacher,
-            row,
+            resultRow,
             sound,
             outcomes,
             rankings);
@@ -265,18 +265,18 @@ internal sealed partial class CampusSocialState
 
         return tickets;
 
-        void Add(int result, int count)
+        void Add(int outcome, int ticketCount)
         {
-            global::System.Collections.Generic.List<int> receiverTickets = tickets;
-            global::System.Collections.Generic.IEnumerable<int> computedCollection = Enumerable.Repeat(result, count);
-            receiverTickets.AddRange(computedCollection);
+            global::System.Collections.Generic.List<int> weightedTickets = tickets;
+            global::System.Collections.Generic.IEnumerable<int> outcomeTickets = Enumerable.Repeat(outcome, ticketCount);
+            weightedTickets.AddRange(outcomeTickets);
         }
     }
 
     // Instruction-derived weights: 56A99E selects pupil-count bands <=3,4..9,>=10.
-    private static List<int> ClubAssessmentTickets(int grade, int count)
+    private static List<int> ClubAssessmentTickets(int grade, int pupilCount)
     {
-        int band = count >= AssessmentLargeGroup ? 2 : count >= AssessmentMediumGroup ? 1 : 0;
+        int band = pupilCount >= AssessmentLargeGroup ? 2 : pupilCount >= AssessmentMediumGroup ? 1 : 0;
         var tickets = new List<int>(AssessmentTicketCount);
         switch (grade)
         {
@@ -324,11 +324,11 @@ internal sealed partial class CampusSocialState
 
         return tickets;
 
-        void Add(int result, int[] weights)
+        void Add(int outcome, int[] weights)
         {
-            global::System.Collections.Generic.List<int> receiverTickets2 = tickets;
-            global::System.Collections.Generic.IEnumerable<int> computedCollection2 = Enumerable.Repeat(result, weights[band]);
-            receiverTickets2.AddRange(computedCollection2);
+            global::System.Collections.Generic.List<int> weightedTickets = tickets;
+            global::System.Collections.Generic.IEnumerable<int> outcomeTickets = Enumerable.Repeat(outcome, weights[band]);
+            weightedTickets.AddRange(outcomeTickets);
         }
     }
 
@@ -346,8 +346,8 @@ internal sealed partial class CampusSocialState
     {
         for (int index = 1; index < entries.Count; index++)
         {
-            int other = (draw() & AssessmentRandomMask) % (index + 1);
-            (entries[index], entries[other]) = (entries[other], entries[index]);
+            int swapIndex = (draw() & AssessmentRandomMask) % (index + 1);
+            (entries[index], entries[swapIndex]) = (entries[swapIndex], entries[index]);
         }
     }
 }
@@ -356,49 +356,49 @@ internal sealed partial class CampusSocialStatus
 {
     // 56ACD0 marks reciprocal assessment promises only for a top-grade result.
     internal void ResolveAssessmentAgreements(
-        int kind,
-        int result,
+        int assessmentKind,
+        int assessmentOutcome,
         Func<int, CampusSocialStatus?> find,
-        int owner)
+        int ownerSeat)
     {
         for (int index = 0; index < _agreements[0].Count; index++)
         {
             var agreement = _agreements[0][index];
-            if (agreement.State != kind || (byte)agreement.Flag != 0)
+            if (agreement.AssessmentKind != assessmentKind || (byte)agreement.EarnedFlag != 0)
             {
                 continue;
             }
 
-            var other = find(agreement.Seat);
-            int reciprocal = other?._agreements[1].FindIndex(
-                entry => entry.Seat == owner) ?? -1;
+            var counterpartStatus = find(agreement.CounterpartSeat);
+            int reciprocal = counterpartStatus?._agreements[1].FindIndex(
+                entry => entry.CounterpartSeat == ownerSeat) ?? -1;
             if (reciprocal < 0)
             {
                 _agreements[0][index] = new(-1, 0, 0);
                 Changed = _agreementsChanged = true;
             }
-            else if (result == 5)
+            else if (assessmentOutcome == 5)
             {
                 _agreements[0][index] = agreement with
                 {
-                    Flag = (agreement.Flag & ~255) | 1
+                    EarnedFlag = (agreement.EarnedFlag & ~255) | 1
                 };
-                other!._agreements[1][reciprocal] = other._agreements[1][reciprocal] with
+                counterpartStatus!._agreements[1][reciprocal] = counterpartStatus._agreements[1][reciprocal] with
                 {
-                    Flag = (other._agreements[1][reciprocal].Flag & ~255) | 1
+                    EarnedFlag = (counterpartStatus._agreements[1][reciprocal].EarnedFlag & ~255) | 1
                 };
-                Changed = _agreementsChanged = other.Changed = other._agreementsChanged = true;
+                Changed = _agreementsChanged = counterpartStatus.Changed = counterpartStatus._agreementsChanged = true;
             }
         }
     }
 
     // 519840 keeps only completed promises for this assessment kind.
-    internal void PruneAssessmentAgreements(int kind)
+    internal void PruneAssessmentAgreements(int assessmentKind)
     {
         foreach (var entries in _agreements)
         {
             if (entries.RemoveAll(
-                entry => (byte)entry.Flag == 0 || entry.State != kind) != 0)
+                entry => (byte)entry.EarnedFlag == 0 || entry.AssessmentKind != assessmentKind) != 0)
             {
                 Changed = _agreementsChanged = true;
             }

@@ -2,15 +2,15 @@ using Godot;
 using Thread = System.Threading.Thread;
 
 internal sealed record CreatorThumbnailRequest(
-    string Key,
-    string Field,
-    int Id,
+    string CacheKey,
+    string CatalogField,
+    int ChoiceId,
     int Gender,
     int UseCase,
     string? FileName,
-    int Kind,
+    int RenderKind,
     int Generation,
-    Vector2I Size)
+    Vector2I RenderSize)
 {
     internal int PatternSlot
     {
@@ -18,7 +18,7 @@ internal sealed record CreatorThumbnailRequest(
     }
 
     internal bool GenerateIfMissing { get; init; } = true;
-    internal ulong TargetId
+    internal ulong ButtonInstanceId
     {
         get; init;
     }
@@ -34,8 +34,8 @@ internal sealed class CreatorThumbnailWorker
 {
     private const int ShutdownJoinMilliseconds = 1;
     private const int NoCatalogGeneration = -1;
-    private const ulong UnboundTargetId = 0;
-    private sealed record QueuedRequest(CreatorThumbnailRequest Item, int Revision);
+    private const ulong UnboundButtonInstanceId = 0;
+    private sealed record QueuedRequest(CreatorThumbnailRequest Request, int Revision);
     private readonly object _sync = new();
     private readonly Queue<QueuedRequest> _requests = [];
     private readonly Queue<QueuedRequest> _renderRequests = [];
@@ -98,22 +98,22 @@ internal sealed class CreatorThumbnailWorker
             foreach (var request in snapshot)
             {
                 var queuedRequest = new QueuedRequest(request, _revision);
-                _requestedTargets[request.Key] = request.TargetId;
+                _requestedTargets[request.CacheKey] = request.ButtonInstanceId;
                 if (!Fulfilled(queuedRequest))
                 {
                     _requests.Enqueue(queuedRequest);
                 }
                 if (request.GenerateIfMissing)
                 {
-                    _generationKeys.Add(request.Key);
+                    _generationKeys.Add(request.CacheKey);
                 }
             }
 
             var retiredKeys = _fulfilledTargets.Keys.Where(
-                key => !_requestedTargets.ContainsKey(key)).ToArray();
-            foreach (string key in retiredKeys)
+                cacheKey => !_requestedTargets.ContainsKey(cacheKey)).ToArray();
+            foreach (string cacheKey in retiredKeys)
             {
-                _fulfilledTargets.Remove(key);
+                _fulfilledTargets.Remove(cacheKey);
             }
 
             Monitor.PulseAll(_sync);
@@ -124,7 +124,7 @@ internal sealed class CreatorThumbnailWorker
     {
         lock (_sync)
         {
-            return _results.TryDequeue(out var result) ? result : null;
+            return _results.TryDequeue(out var thumbnailResult) ? thumbnailResult : null;
         }
     }
 
@@ -143,24 +143,24 @@ internal sealed class CreatorThumbnailWorker
         lock (_sync)
         {
             long frame = _drawnFrames;
-            while (_drawnFrames == frame && Current(request))
+            while (_drawnFrames == frame && IsCurrentRequest(request))
             {
                 Monitor.Wait(_sync);
             }
 
-            if (!Current(request))
+            if (!IsCurrentRequest(request))
             {
                 throw new OperationCanceledException();
             }
         }
     }
 
-    private bool Current(QueuedRequest request)
+    private bool IsCurrentRequest(QueuedRequest request)
     {
         lock (_sync)
         {
             return !_stopping && request.Revision == _revision &&
-                _requestedTargets.TryGetValue(request.Item.Key, out ulong target) && target == request.Item.TargetId;
+                _requestedTargets.TryGetValue(request.Request.CacheKey, out ulong requestedButtonId) && requestedButtonId == request.Request.ButtonInstanceId;
         }
     }
 
@@ -168,48 +168,48 @@ internal sealed class CreatorThumbnailWorker
     {
         lock (_sync)
         {
-            return _fulfilledTargets.TryGetValue(request.Item.Key, out ulong target) && target == request.Item.TargetId;
+            return _fulfilledTargets.TryGetValue(request.Request.CacheKey, out ulong fulfilledButtonId) && fulfilledButtonId == request.Request.ButtonInstanceId;
         }
     }
 
-    private void Publish(QueuedRequest request, CreatorThumbnailResult result)
+    private void Publish(QueuedRequest request, CreatorThumbnailResult thumbnailResult)
     {
         lock (_sync)
         {
-            if (Current(request) && !Fulfilled(request))
+            if (IsCurrentRequest(request) && !Fulfilled(request))
             {
-                if (result.Image is not null && request.Item.TargetId != UnboundTargetId)
+                if (thumbnailResult.Image is not null && request.Request.ButtonInstanceId != UnboundButtonInstanceId)
                 {
-                    _fulfilledTargets[request.Item.Key] = request.Item.TargetId;
+                    _fulfilledTargets[request.Request.CacheKey] = request.Request.ButtonInstanceId;
                 }
 
-                _results.Enqueue(result);
+                _results.Enqueue(thumbnailResult);
             }
             else
             {
-                result.Image?.Dispose();
+                thumbnailResult.Image?.Dispose();
             }
         }
     }
 
     private void PublishImage(QueuedRequest request, Image image, CreatorAssetDependency[] dependencies)
     {
-        var result = new CreatorThumbnailResult(
-            request.Item,
+        var thumbnailResult = new CreatorThumbnailResult(
+            request.Request,
             image,
             dependencies,
             null);
-        Publish(request, result);
+        Publish(request, thumbnailResult);
     }
 
     private void PublishError(QueuedRequest request, Exception error)
     {
-        var result = new CreatorThumbnailResult(
-            request.Item,
+        var thumbnailResult = new CreatorThumbnailResult(
+            request.Request,
             null,
             [],
             error.Message);
-        Publish(request, result);
+        Publish(request, thumbnailResult);
     }
 
     private void ReadCache()
@@ -245,37 +245,37 @@ internal sealed class CreatorThumbnailWorker
                     Image? image = null;
                     try
                     {
-                        if (!Current(request) || Fulfilled(request))
+                        if (!IsCurrentRequest(request) || Fulfilled(request))
                         {
                             continue;
                         }
 
                         assets ??= new Assets.ThumbnailAssetScope(_installationPath);
                         CreatorAssetDependency[] dependencies;
-                        if (cache.ReadImage(request.Item.Key, checksums) is { } cached)
+                        if (cache.ReadImage(request.Request.CacheKey, checksums) is { } cached)
                         {
                             image = cached.Image;
                             dependencies = cached.Dependencies;
                         }
-                        else if (CreatorThumbnailCache.IsPattern(request.Item.Field))
+                        else if (CreatorThumbnailCache.IsPattern(request.Request.CatalogField))
                         {
-                            bool skirt = request.Item.Field == "skirtPattern";
+                            bool skirt = request.Request.CatalogField == "skirtPattern";
                             using (var capture = Assets.Instance.CaptureCreatorDependencies())
                             {
                                 image = WardrobePatterns.ReadThumbnail(
-                                    request.Item.PatternSlot,
-                                    request.Item.Id,
+                                    request.Request.PatternSlot,
+                                    request.Request.ChoiceId,
                                     skirt,
-                                    request.Item.Size);
+                                    request.Request.RenderSize);
                                 dependencies = capture.Dependencies;
                             }
 
-                            if (!Current(request))
+                            if (!IsCurrentRequest(request))
                             {
                                 continue;
                             }
 
-                            cache.StoreImage(request.Item.Key, image, dependencies);
+                            cache.StoreImage(request.Request.CacheKey, image, dependencies);
                         }
                         else
                         {
@@ -301,15 +301,15 @@ internal sealed class CreatorThumbnailWorker
                 {
                     foreach (var request in misses)
                     {
-                        if (!Current(request) || Fulfilled(request) || !_generationKeys.Contains(request.Item.Key))
+                        if (!IsCurrentRequest(request) || Fulfilled(request) || !_generationKeys.Contains(request.Request.CacheKey))
                         {
                             continue;
                         }
 
                         bool rendering = _activeRenderRequest is { } active && active.Revision == _revision &&
-                            active.Item.Key == request.Item.Key && active.Item.TargetId == request.Item.TargetId;
+                            active.Request.CacheKey == request.Request.CacheKey && active.Request.ButtonInstanceId == request.Request.ButtonInstanceId;
                         bool queued = _renderRequests.Any(
-                            pending => pending.Item.Key == request.Item.Key);
+                            pending => pending.Request.CacheKey == request.Request.CacheKey);
                         if (!rendering && !queued)
                         {
                             _renderRequests.Enqueue(request);
@@ -356,7 +356,7 @@ internal sealed class CreatorThumbnailWorker
                 try
                 {
                     assets ??= new Assets.ThumbnailAssetScope(_installationPath);
-                    if (!Current(request) || Fulfilled(request))
+                    if (!IsCurrentRequest(request) || Fulfilled(request))
                     {
                         continue;
                     }
@@ -367,16 +367,16 @@ internal sealed class CreatorThumbnailWorker
                     CreatorAssetDependency[] dependencies;
                     using (var capture = Assets.Instance.CaptureCreatorDependencies())
                     {
-                        image = renderer.Render(request.Item);
+                        image = renderer.Render(request.Request);
                         dependencies = capture.Dependencies;
                     }
 
-                    if (!Current(request) || Fulfilled(request))
+                    if (!IsCurrentRequest(request) || Fulfilled(request))
                     {
                         continue;
                     }
 
-                    cache.StoreImage(request.Item.Key, image, dependencies);
+                    cache.StoreImage(request.Request.CacheKey, image, dependencies);
                     PublishImage(request, image, dependencies);
                     image = null;
                 }
@@ -407,9 +407,9 @@ internal sealed class CreatorThumbnailWorker
 
     private void ClearResults()
     {
-        while (_results.TryDequeue(out var result))
+        while (_results.TryDequeue(out var thumbnailResult))
         {
-            result.Image?.Dispose();
+            thumbnailResult.Image?.Dispose();
         }
     }
 

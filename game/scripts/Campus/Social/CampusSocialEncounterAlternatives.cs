@@ -2,25 +2,25 @@ internal sealed partial class CampusSocialState
 {
     internal IReadOnlyList<int> EncounterAlternativePartners(int observer, IReadOnlyList<int> candidates)
     {
-        const int agreementHistoryType = 65;
+        const int ignoreRequestHistoryType = 65;
         const int maximumHistoryClassExclusive = 3;
         var actor = _actors[observer];
         var eligible = new List<int>();
-        foreach (int seat in candidates)
+        foreach (int candidateSeat in candidates)
         {
-            var activity = AiActivity(seat);
+            var activity = AiActivity(candidateSeat);
             if (!CanSelectEncounterAlternative(activity))
             {
                 continue;
             }
 
-            if (actor.HasLover(seat) && RelationshipLevel(observer, seat, 0) == 0 &&
-                actor.Status.PairEncounterCount(seat) != 0 &&
-                actor.Status.EncounterAgreement(1, seat) is not 0 &&
-                actor.Status.EncounterAgreement(0, seat) is null && !actor.Events(agreementHistoryType).Any(
-                    entry => entry.Class < maximumHistoryClassExclusive && entry.Value == 1 && entry.Matches(-1, observer, seat)))
+            if (actor.HasLover(candidateSeat) && RelationshipLevel(observer, candidateSeat, 0) == 0 &&
+                actor.Status.PairEncounterCount(candidateSeat) != 0 &&
+                actor.Status.EncounterAgreement(1, candidateSeat) is not 0 &&
+                actor.Status.EncounterAgreement(0, candidateSeat) is null && !actor.Events(ignoreRequestHistoryType).Any(
+                    ignoreRequestEvent => ignoreRequestEvent.Class < maximumHistoryClassExclusive && ignoreRequestEvent.Payload == 1 && ignoreRequestEvent.Matches(-1, observer, candidateSeat)))
             {
-                eligible.Add(seat);
+                eligible.Add(candidateSeat);
             }
         }
 
@@ -29,19 +29,19 @@ internal sealed partial class CampusSocialState
 
     private static bool CanSelectEncounterAlternative(CampusAiActivity activity)
     {
-        const int firstInterruptionAction = 63;
-        const int lastEncounterInterruptionAction = 67;
-        const int firstSpecialIntentAction = 102;
-        const int lastSpecialIntentAction = 103;
-        if (activity.CanBeContacted == false || activity.F79 || activity.Flag14 || activity.Flag16 || activity.Flag32 ||
-            activity.State is (int)CampusAiState.ContactRecipient or (int)CampusAiState.ContactInitiator ||
-            activity.State == (int)CampusAiState.Executing && activity.PartnerSeat.HasValue)
+        const int firstInterruptionActionId = 63;
+        const int lastEncounterInterruptionActionId = 67;
+        const int firstSpecialIntentActionId = 102;
+        const int lastSpecialIntentActionId = 103;
+        if (activity.CanBeContacted == false || activity.IsEncounterActive || activity.PreserveActivity || activity.InteractionLocked || activity.HasGroupEncounterPairContext ||
+            activity.AiState is (int)CampusAiState.ContactRecipient or (int)CampusAiState.ContactInitiator ||
+            activity.AiState == (int)CampusAiState.Executing && activity.PartnerSeat.HasValue)
         {
             return false;
         }
 
-        return activity.Action != (int)CampusAction.Fight &&
-            activity.Action is not (>= firstInterruptionAction and <= lastEncounterInterruptionAction) and
-                not (>= firstSpecialIntentAction and <= lastSpecialIntentAction);
+        return activity.ActionId != (int)CampusAction.Fight &&
+            activity.ActionId is not (>= firstInterruptionActionId and <= lastEncounterInterruptionActionId) and
+                not (>= firstSpecialIntentActionId and <= lastSpecialIntentActionId);
     }
 }

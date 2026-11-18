@@ -67,10 +67,10 @@ public partial class CreatorScreen
         };
         _posePicker.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
         footer.AddChild(_posePicker);
-        _posePicker.ItemSelected += index =>
+        _posePicker.ItemSelected += itemIndex =>
         {
-            int id = _posePicker.GetItemId((int)index);
-            int? clip = id == DefaultEditorPoseId ? null : id;
+            int poseId = _posePicker.GetItemId((int)itemIndex);
+            int? clip = poseId == DefaultEditorPoseId ? null : poseId;
             _preview.SetEditorPose(clip);
         };
         AddPreviewToggle(
@@ -109,9 +109,9 @@ public partial class CreatorScreen
     {
         var poses = _preview.EditorPoses;
         bool changed = _posePicker.ItemCount != poses.Count + 1;
-        for (int index = 0; !changed && index < poses.Count; index++)
+        for (int poseIndex = 0; !changed && poseIndex < poses.Count; poseIndex++)
         {
-            changed = _posePicker.GetItemId(index + 1) != poses[index].Clip || _posePicker.GetItemText(index + 1) != poses[index].Name;
+            changed = _posePicker.GetItemId(poseIndex + 1) != poses[poseIndex].Clip || _posePicker.GetItemText(poseIndex + 1) != poses[poseIndex].Name;
         }
         if (changed)
         {
@@ -123,8 +123,8 @@ public partial class CreatorScreen
             }
         }
         _posePicker.Disabled = poses.Count == 0;
-        int selectedId = _preview.EditorPoseClip ?? DefaultEditorPoseId;
-        int selected = _posePicker.GetItemIndex(selectedId);
+        int selectedPoseId = _preview.EditorPoseClip ?? DefaultEditorPoseId;
+        int selected = _posePicker.GetItemIndex(selectedPoseId);
         _posePicker.Select(Math.Max(0, selected));
 
     }
@@ -153,15 +153,15 @@ public partial class CreatorScreen
     {
         var states = ClothingStates();
         if (!states.Any(
-            s => s.Id == _clothingState))
+            clothingState => clothingState.Id == _clothingState))
         {
             _clothingState = (int)ClothingPreviewState.Dressed;
             QueuePreview();
         }
         bool changed = _clothingStatePicker.ItemCount != states.Count;
-        for (int index = 0; !changed && index < states.Count; index++)
+        for (int itemIndex = 0; !changed && itemIndex < states.Count; itemIndex++)
         {
-            changed = _clothingStatePicker.GetItemId(index) != states[index].Id || _clothingStatePicker.GetItemText(index) != states[index].Name;
+            changed = _clothingStatePicker.GetItemId(itemIndex) != states[itemIndex].Id || _clothingStatePicker.GetItemText(itemIndex) != states[itemIndex].Name;
         }
         if (changed)
         {
@@ -172,12 +172,12 @@ public partial class CreatorScreen
             }
         }
 
-        global::Godot.OptionButton receiverClothingStatePicker = _clothingStatePicker;
-        int computedIdx = states.FindIndex(
-            s => s.Id == _clothingState);
-        if (_clothingStatePicker.Selected != computedIdx)
+        global::Godot.OptionButton clothingStatePicker = _clothingStatePicker;
+        int selectedItemIndex = states.FindIndex(
+            clothingState => clothingState.Id == _clothingState);
+        if (_clothingStatePicker.Selected != selectedItemIndex)
         {
-            receiverClothingStatePicker.Select(computedIdx);
+            clothingStatePicker.Select(selectedItemIndex);
         }
     }
 
@@ -185,16 +185,16 @@ public partial class CreatorScreen
 
     private List<CreatorCatalog.Choice> ClothingStates()
     {
-        var result = new List<CreatorCatalog.Choice>
+        var clothingStates = new List<CreatorCatalog.Choice>
         {
             new((int)ClothingPreviewState.Dressed, "Dressed")
         };
         string prefix = Document.Gender == 0 ? "S00" : "A00";
         string heightKey = Document.Gender == 0 ? "maleHeight" : "height";
-        int height = (int)Document.Get(heightKey);
+        int bodyType = (int)Document.Get(heightKey);
         int slot = WardrobeFile.StyleId(Document.Wardrobe, _useCase);
-        var key = (Document.Gender, height, slot);
-        if (_clothingStatesCache.TryGetValue(key, out var cached))
+        var outfitKey = (Document.Gender, bodyType, slot);
+        if (_clothingStatesCache.TryGetValue(outfitKey, out var cached))
         {
             return cached;
         }
@@ -205,39 +205,39 @@ public partial class CreatorScreen
             new((int)ClothingPreviewState.Underwear, "Underwear")
         })
         {
-            string file = $"{prefix}_{slot:00}_{height:00}_{state.Id:00}.xx";
+            string file = $"{prefix}_{slot:00}_{bodyType:00}_{state.Id:00}.xx";
             if (Assets.Instance.ReadMember("jg2p01_00_00", file) is not null || Assets.Instance.ReadRegisteredMember("jg2p01_", file) is not null)
             {
-                result.Add(state);
+                clothingStates.Add(state);
             }
         }
-        var naked = new CreatorCatalog.Choice((int)ClothingPreviewState.Naked, "Naked");
-        result.Add(naked);
+        var nakedState = new CreatorCatalog.Choice((int)ClothingPreviewState.Naked, "Naked");
+        clothingStates.Add(nakedState);
 
-        return _clothingStatesCache[key] = result;
+        return _clothingStatesCache[outfitKey] = clothingStates;
     }
 
     private void PlayVoicePreview()
     {
         _voicePreview.Stop();
-        int personality = (int)Document.Get("personality");
-        if (CampusLowTalk.VoiceCode(personality) is not { } code || Assets.Instance.Voice(code, "") is not { } voice)
+        int personalityId = (int)Document.Get("personality");
+        if (CampusLowTalk.VoiceCode(personalityId) is not { } code || Assets.Instance.Voice(code, "") is not { } voice)
         {
             return;
         }
 
         var settings = GameSettings.Instance;
         float volume = 1;
-        if (settings is not null && (uint)personality < GameSettings.Personalities.Length)
+        if (settings is not null && (uint)personalityId < GameSettings.Personalities.Length)
         {
-            string key = GameSettings.Personalities[personality].ToLowerInvariant();
-            string enabledKey = key + "_enabled";
+            string personalityKey = GameSettings.Personalities[personalityId].ToLowerInvariant();
+            string enabledKey = personalityKey + "_enabled";
             if (!settings.GetValue("sound", enabledKey).AsBool())
             {
                 return;
             }
 
-            string volumeKey = key + "_volume";
+            string volumeKey = personalityKey + "_volume";
             volume = settings.GetValue("sound", volumeKey).AsSingle() / VoiceVolumePercentageScale;
         }
         _voicePreview.Stream = voice;

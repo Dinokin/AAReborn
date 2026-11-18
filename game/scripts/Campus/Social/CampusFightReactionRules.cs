@@ -8,24 +8,24 @@ internal static class CampusFightReactionRules
     internal static int[] Evaluate(float[][] table, ReadOnlySpan<bool> rows)
     {
         if (table.Length != TableRows || rows.Length != TableRows || table.Any(
-            row => row.Length != TableColumns))
+            coefficientRow => coefficientRow.Length != TableColumns))
         {
             throw new ArgumentException("Fight reactions require136 rows and seven native columns.");
         }
 
-        var result = new int[TableColumns];
-        for (int column = 0; column < TableColumns; column++)
+        var reactionWeights = new int[TableColumns];
+        for (int reactionColumn = 0; reactionColumn < TableColumns; reactionColumn++)
         {
-            float value = table[0][column];
-            for (int row = 1; row <= 53; row++)
+            float reactionWeight = table[0][reactionColumn];
+            for (int ordinaryFactorRow = 1; ordinaryFactorRow <= 53; ordinaryFactorRow++)
             {
-                if (rows[row])
+                if (rows[ordinaryFactorRow])
                 {
-                    value *= table[row][column];
+                    reactionWeight *= table[ordinaryFactorRow][reactionColumn];
                 }
             }
 
-            foreach (int row in new[]
+            foreach (int relationshipFactorRow in new[]
             {
                 59,
                 63,
@@ -34,35 +34,35 @@ internal static class CampusFightReactionRules
                 70
             })
             {
-                if (rows[row])
+                if (rows[relationshipFactorRow])
                 {
-                    value *= table[row][column];
+                    reactionWeight *= table[relationshipFactorRow][reactionColumn];
                 }
             }
 
-            value *= table[rows[126] ? 126 : 127][column];
-            foreach (int row in new[]
+            reactionWeight *= table[rows[126] ? 126 : 127][reactionColumn];
+            foreach (int lateFactorRow in new[]
             {
                 129,
                 130,
                 131
             })
             {
-                if (rows[row])
+                if (rows[lateFactorRow])
                 {
-                    value *= table[row][column];
+                    reactionWeight *= table[lateFactorRow][reactionColumn];
                 }
             }
 
-            result[column] = CampusAiMath.RoundWeight(value);
+            reactionWeights[reactionColumn] = CampusAiMath.RoundWeight(reactionWeight);
         }
 
-        return result;
+        return reactionWeights;
     }
 
-    internal static int RelationshipRow(int token)
+    internal static int RelationshipRow(int reactionToken)
     {
-        return token switch
+        return reactionToken switch
         {
             (int)NpcReactionToken.Fight => 17,
             (int)NpcReactionToken.Observe => 18,
@@ -73,9 +73,9 @@ internal static class CampusFightReactionRules
         };
     }
 
-    internal static int MoodRow(int token)
+    internal static int MoodRow(int reactionToken)
     {
-        return token switch
+        return reactionToken switch
         {
             (int)NpcReactionToken.Fight => 20,
             (int)NpcReactionToken.Observe => 21,

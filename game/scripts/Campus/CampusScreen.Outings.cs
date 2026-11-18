@@ -15,7 +15,7 @@ public partial class CampusScreen
     private static readonly Vector2 OutingResultPosition = new(280, 630);
     private static readonly Vector2 OutingResultSize = new(984, 72);
 
-    private sealed record StationDeparture(int Action, int Initiator, IReadOnlyList<int> Participants);
+    private sealed record StationDeparture(int ActionId, int Initiator, IReadOnlyList<int> Participants);
     private enum OutingPhase
     {
         Departing = 0,
@@ -32,7 +32,7 @@ public partial class CampusScreen
     private readonly Dictionary<int, Transform3D> _stationCompanionPoses = [];
     private CampusSocialOutcome? _homeActivityOutcome;
     private CampusEncounterRequest? _homeEncounterReturn;
-    private int? _promisedDateOutcome;
+    private int? _promisedDateOutcomeTier;
 
     private void ShowDateReturn(int companion)
     {
@@ -67,10 +67,10 @@ public partial class CampusScreen
     {
         int recipient = initiator == _details.PlayerSeat ? companion : _details.PlayerSeat;
         int[] participants = [recipient];
-        var departure = new StationDeparture((int)CampusAction.PromisedDate, initiator, participants);
-        _promisedDateOutcome = null;
+        var dateDeparture = new StationDeparture((int)CampusAction.PromisedDate, initiator, participants);
+        _promisedDateOutcomeTier = null;
         _autonomy!.BeginPromisedDateDeparture(companion);
-        BeginOuting(departure);
+        BeginOuting(dateDeparture);
     }
 
     private void ProcessPromisedDate(StationDeparture outing)
@@ -78,7 +78,7 @@ public partial class CampusScreen
         if (_outingPhase == OutingPhase.Departing)
         {
             int recipient = outing.Participants[0];
-            if (ClassSaves.Instance.Social.CompletePromisedDate(outing.Initiator, recipient, null) is not { } result)
+            if (ClassSaves.Instance.Social.CompletePromisedDate(outing.Initiator, recipient, null) is not { } completedDateOutcomeTier)
             {
                 _outing = null;
                 RevealActivity();
@@ -86,17 +86,17 @@ public partial class CampusScreen
                 return;
             }
 
-            _promisedDateOutcome = result;
-            _autonomy!.SetPromisedDateOutcome(result);
+            _promisedDateOutcomeTier = completedDateOutcomeTier;
+            _autonomy!.SetPromisedDateOutcome(completedDateOutcomeTier);
             _outingPhase = OutingPhase.Result;
             _outingRemaining = OutingResultHoldSeconds;
 
             return;
         }
 
-        int outcome = _promisedDateOutcome!.Value;
+        int storedDateOutcomeTier = _promisedDateOutcomeTier!.Value;
         int companion = outing.Initiator == _details.PlayerSeat ? outing.Participants[0] : outing.Initiator;
-        int sound = outcome + PromisedDateResultSoundOffset;
+        int sound = storedDateOutcomeTier + PromisedDateResultSoundOffset;
         PlayActivitySound(sound);
         _population.MarkSundayDateReturn(companion);
         PreparePeriodState(CampusPeriod.Evening);
@@ -104,18 +104,18 @@ public partial class CampusScreen
         _period = CampusPeriod.Evening;
         ResetPeriodClock();
         ShowDateReturn(companion);
-        _autonomy!.ResumePromisedDateReturn(companion, outcome);
+        _autonomy!.ResumePromisedDateReturn(companion, storedDateOutcomeTier);
         _outing = null;
-        _promisedDateOutcome = null;
+        _promisedDateOutcomeTier = null;
         RevealActivity(
             () =>
             {
                 _playerActivity = false;
-                var incoming = new NpcPlan((int)CampusAction.PromisedDate, _details.PlayerSeat, (int)CampusRoom.Station);
+                var dateReturnPlan = new NpcPlan((int)CampusAction.PromisedDate, _details.PlayerSeat, (int)CampusRoom.Station);
                 OpenConversation(
                     companion,
-                    incoming,
-                    dateReturnOutcome: outcome,
+                    dateReturnPlan,
+                    dateReturnOutcome: storedDateOutcomeTier,
                     dateInitiatorSeat: outing.Initiator);
             });
     }
@@ -133,7 +133,7 @@ public partial class CampusScreen
             return true;
         }
 
-        if (outing.Action == (int)CampusAction.PromisedDate)
+        if (outing.ActionId == (int)CampusAction.PromisedDate)
         {
             ProcessPromisedDate(outing);
 
@@ -147,7 +147,7 @@ public partial class CampusScreen
             return true;
         }
 
-        if (outing.Action is (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.LewdReward)
+        if (outing.ActionId is (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.LewdReward)
         {
             _outing = null;
             BeginHomeConversation(outing);
@@ -155,7 +155,7 @@ public partial class CampusScreen
             return true;
         }
 
-        if (outing.Action == (int)CampusAction.StudyAtHome)
+        if (outing.ActionId == (int)CampusAction.StudyAtHome)
         {
             _outing = null;
             int partner = outing.Participants[0];
@@ -165,13 +165,13 @@ public partial class CampusScreen
                 partner,
                 choice =>
             {
-                int? result = ClassSaves.Instance.Social.ApplyPairedActivity(
+                int? activityOutcomeTier = ClassSaves.Instance.Social.ApplyPairedActivity(
                     (int)CampusAction.StudyAtHome,
                     outing.Initiator,
                     partner,
                     CampusSocialState.Draw,
                     choice);
-                if (result is not { } score || !ShowActivityResult((int)CampusAction.StudyAtHome, outing.Initiator, score))
+                if (activityOutcomeTier is not { } score || !ShowActivityResult((int)CampusAction.StudyAtHome, outing.Initiator, score))
                 {
                     RevealActivity();
                 }
@@ -180,7 +180,7 @@ public partial class CampusScreen
             return true;
         }
 
-        if (_outingPhase == OutingPhase.Departing && outing.Action is (int)CampusAction.GoToKaraoke or (int)CampusAction.GroupGoToKaraoke && ShowKaraoke(outing))
+        if (_outingPhase == OutingPhase.Departing && outing.ActionId is (int)CampusAction.GoToKaraoke or (int)CampusAction.GroupGoToKaraoke && ShowKaraoke(outing))
         {
             _outingPhase = OutingPhase.Karaoke;
             RevealActivity(
@@ -219,10 +219,10 @@ public partial class CampusScreen
     private void BeginHomeConversation(StationDeparture outing)
     {
         int partner = outing.Initiator == _details.PlayerSeat ? outing.Participants[0] : outing.Initiator;
-        int home = (int)CampusRoom.MaleHome + _details.Roster[outing.Initiator].Gender;
+        int homeRoomId = (int)CampusRoom.MaleHome + _details.Roster[outing.Initiator].Gender;
         var outcome = _homeActivityOutcome!;
         _homeActivityOutcome = null;
-        if (!ShowRoom(home))
+        if (!ShowRoom(homeRoomId))
         {
             RevealActivity();
 
@@ -230,7 +230,7 @@ public partial class CampusScreen
         }
 
         var partnerPose = _actor.Transform;
-        _population.Move(partner, home, partnerPose);
+        _population.Move(partner, homeRoomId, partnerPose);
         ShowClassmates();
         RevealActivity(
             () =>
@@ -256,7 +256,7 @@ public partial class CampusScreen
 
         _homeEncounterReturn = null;
         int[] participants = [request.RecipientSeat];
-        var departure = new StationDeparture(request.Action, request.InitiatorSeat, participants);
+        var departure = new StationDeparture(request.ActionId, request.InitiatorSeat, participants);
         BeginOuting(departure);
         _outingPhase = OutingPhase.Returning;
 
@@ -324,11 +324,11 @@ public partial class CampusScreen
         }
 
         _actor.Transform = playerSeat;
-        int index = 1;
+        int nextKaraokeSeatIndex = 1;
         foreach (int companion in _stationCompanionPoses.Keys)
         {
             var layout = _room;
-            int seatIndex = index++;
+            int seatIndex = nextKaraokeSeatIndex++;
             if (layout.TryKaraokeSeat(seatIndex, out var seat))
             {
                 _population.Move(companion, (int)CampusRoom.Karaoke, seat);
@@ -346,7 +346,7 @@ public partial class CampusScreen
             _population.SetMotion(
                 companion,
                 false,
-                action: outing.Action,
+                actionId: outing.ActionId,
                 partner: _details.PlayerSeat,
                 gesture: gesture);
             song ??= candidate;
@@ -391,40 +391,40 @@ public partial class CampusScreen
         _outingPhase = OutingPhase.Result;
         _outingRemaining = OutingResultHoldSeconds;
         var social = ClassSaves.Instance.Social;
-        bool group = outing.Action >= (int)CampusAction.GroupHaveFun;
-        int? result = group
+        bool isGroupOuting = outing.ActionId >= (int)CampusAction.GroupHaveFun;
+        int? outingOutcomeTier = isGroupOuting
             ? social.CompletePlayerGroupOuting(
-                outing.Action,
+                outing.ActionId,
                 outing.Initiator,
                 outing.Participants,
                 _details,
                 _period)
             : social.CompletePlayerOuting(
-                outing.Action,
+                outing.ActionId,
                 outing.Initiator,
                 outing.Participants[0],
                 _details,
                 _period);
-        if (result is not { } outcome)
+        if (outingOutcomeTier is not { } outcome)
         {
             return;
         }
 
-        int baseRow = group ? GroupOutingResultBaseRow + (outing.Action - (int)CampusAction.GroupHaveFun) * ActivityResultRowsPerAction : PairOutingResultBaseRow + (outing.Action - (int)CampusAction.HaveFun) * ActivityResultRowsPerAction;
+        int resultBaseRow = isGroupOuting ? GroupOutingResultBaseRow + (outing.ActionId - (int)CampusAction.GroupHaveFun) * ActivityResultRowsPerAction : PairOutingResultBaseRow + (outing.ActionId - (int)CampusAction.HaveFun) * ActivityResultRowsPerAction;
         _outingResult = new Control
         {
             Name = "OutingResult",
             MouseFilter = MouseFilterEnum.Ignore
         };
         _activityPresentation!.AddChild(_outingResult);
-        global::Godot.Control computedPanel = _outingResult;
-        int computedRow = baseRow + outcome;
-        AddActivityResultText(computedPanel, computedRow);
-        int computedSlot = outcome + ActivityResultEffectBaseSlot;
-        PlayActivitySound(computedSlot);
+        global::Godot.Control resultPanel = _outingResult;
+        int resultTextRow = resultBaseRow + outcome;
+        AddActivityResultText(resultPanel, resultTextRow);
+        int resultSoundSlot = outcome + ActivityResultEffectBaseSlot;
+        PlayActivitySound(resultSoundSlot);
     }
 
-    private static void AddActivityResultText(Control panel, int row)
+    private static void AddActivityResultText(Control panel, int resultTextRow)
     {
         if (Assets.Instance.ReadMember("jg2p00_00_00", "jg2_00_00_03.lst") is not { } table)
         {
@@ -433,7 +433,7 @@ public partial class CampusScreen
 
         string decodedTable = CodePagesEncodingProvider.Instance.GetEncoding(OutingTextCodePage)!.GetString(table);
         using var reader = new StringReader(decodedTable);
-        for (int index = 0; index < row; index++)
+        for (int skippedRowCount = 0; skippedRowCount < resultTextRow; skippedRowCount++)
         {
             reader.ReadLine();
         }

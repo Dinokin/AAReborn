@@ -9,7 +9,7 @@ internal sealed class CharacterSkinTextures
     private const int BodyFamilies = 4;
     private const int LiquidNameRow = 10;
     private const int BitmapHeaderBytes = 54;
-    internal sealed record LiquidFamily(string Name, int Width, int Height, int X, int Y);
+    internal sealed record LiquidFamily(string Name, int Width, int Height, int AtlasOffsetX, int AtlasOffsetY);
     private readonly string[][] _rows;
 
     private CharacterSkinTextures(string[][] rows)
@@ -20,21 +20,21 @@ internal sealed class CharacterSkinTextures
     internal static CharacterSkinTextures Read(bool male, CardModelOverrides? overrides)
     {
         string member = male ? "jg2p_00_00_00_02.lst" : "jg2p_00_01_00_02.lst";
-        byte[]? bytes = overrides is null ? Assets.Instance.ReadMember(TableArchive, member) : overrides.ReadArchive(TableArchive, member)?.Bytes;
-        if (bytes is null)
+        byte[]? tableBytes = overrides is null ? Assets.Instance.ReadMember(TableArchive, member) : overrides.ReadArchive(TableArchive, member)?.Bytes;
+        if (tableBytes is null)
             throw new FileNotFoundException("The character skin table is missing.", member);
 
-        return Parse(bytes);
+        return Parse(tableBytes);
     }
 
-    internal static CharacterSkinTextures Parse(byte[] bytes)
+    internal static CharacterSkinTextures Parse(byte[] tableBytes)
     {
-        var lines = Encoding.ASCII.GetString(bytes).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        var lines = Encoding.ASCII.GetString(tableBytes).Split('\n', StringSplitOptions.RemoveEmptyEntries);
         var rows = new string[lines.Length][];
-        for (int index = 0; index < lines.Length; index++)
+        for (int rowIndex = 0; rowIndex < lines.Length; rowIndex++)
         {
-            rows[index] = lines[index].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            if (rows[index].Length < MaterialColumns + 1)
+            rows[rowIndex] = lines[rowIndex].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (rows[rowIndex].Length < MaterialColumns + 1)
                 throw new InvalidDataException("The character skin table has an incomplete row.");
         }
         if (rows.Length <= LiquidNameRow)
@@ -45,24 +45,24 @@ internal sealed class CharacterSkinTextures
 
     internal static Image? DecodeImage(AssetFile file)
     {
-        byte[] bytes = file.Bytes;
-        string extension = CharacterTextureFormat.Extension(file.Name, bytes);
-        if (extension == ".bmp" && bytes.Length >= BitmapHeaderBytes && bytes[0] == 0 && bytes[1] == 0)
+        byte[] textureBytes = file.Bytes;
+        string extension = CharacterTextureFormat.Extension(file.Name, textureBytes);
+        if (extension == ".bmp" && textureBytes.Length >= BitmapHeaderBytes && textureBytes[0] == 0 && textureBytes[1] == 0)
         {
-            bytes = (byte[])bytes.Clone();
-            bytes[0] = (byte)'B';
-            bytes[1] = (byte)'M';
+            textureBytes = (byte[])textureBytes.Clone();
+            textureBytes[0] = (byte)'B';
+            textureBytes[1] = (byte)'M';
         }
         var image = new Image();
-        Error result = extension switch
+        Error decodeResult = extension switch
         {
-            ".bmp" => CharacterBitmap.Load(image, bytes),
-            ".tga" => image.LoadTgaFromBuffer(bytes),
-            ".png" => image.LoadPngFromBuffer(bytes),
-            ".dds" => CharacterDds.Load(image, bytes),
+            ".bmp" => CharacterBitmap.Load(image, textureBytes),
+            ".tga" => image.LoadTgaFromBuffer(textureBytes),
+            ".png" => image.LoadPngFromBuffer(textureBytes),
+            ".dds" => CharacterDds.Load(image, textureBytes),
             _ => Error.FileUnrecognized,
         };
-        if (result == Error.Ok)
+        if (decodeResult == Error.Ok)
             return image;
 
         image.Dispose();
@@ -76,11 +76,11 @@ internal sealed class CharacterSkinTextures
         int areolaType,
         int areolaColor)
     {
-        int column = Column(part);
-        if (column < 0 || _rows[1][column] == "0")
+        int materialColumn = FindMaterialColumn(part);
+        if (materialColumn < 0 || _rows[1][materialColumn] == "0")
             return null;
 
-        string name = _rows[1][column];
+        string name = _rows[1][materialColumn];
         if (part == "tikubi_00")
         {
             name = Substitute(name, areolaType);
@@ -93,67 +93,67 @@ internal sealed class CharacterSkinTextures
 
     internal int AtlasSize(string part)
     {
-        int column = Column(part);
+        int materialColumn = FindMaterialColumn(part);
 
-        return column < 0 ? 0 : Number(3, column);
+        return materialColumn < 0 ? 0 : ReadIntegerCell(3, materialColumn);
     }
 
     internal string? Tan(string part, int slot)
     {
-        int column = Column(part);
-        int row = slot < 2 ? slot + 4 : slot + 9;
-        if (column < 0 || row >= _rows.Length || _rows[row][column] == "0")
+        int materialColumn = FindMaterialColumn(part);
+        int tanRow = slot < 2 ? slot + 4 : slot + 9;
+        if (materialColumn < 0 || tanRow >= _rows.Length || _rows[tanRow][materialColumn] == "0")
             return null;
 
-        return _rows[row][column];
+        return _rows[tanRow][materialColumn];
     }
 
     internal LiquidFamily Liquid(int family)
     {
-        int row = family < BodyFamilies ? 6 : 7;
-        int column = (family < BodyFamilies ? family : family - BodyFamilies) * 2 + 1;
+        int familyDimensionsRow = family < BodyFamilies ? 6 : 7;
+        int familyDimensionsColumn = (family < BodyFamilies ? family : family - BodyFamilies) * 2 + 1;
         string name = _rows[LiquidNameRow][family + 1];
-        int width = Number(row, column);
-        int height = Number(row, column + 1);
-        int x = Number(row + 2, column);
-        int y = Number(row + 2, column + 1);
+        int width = ReadIntegerCell(familyDimensionsRow, familyDimensionsColumn);
+        int height = ReadIntegerCell(familyDimensionsRow, familyDimensionsColumn + 1);
+        int atlasOffsetX = ReadIntegerCell(familyDimensionsRow + 2, familyDimensionsColumn);
+        int atlasOffsetY = ReadIntegerCell(familyDimensionsRow + 2, familyDimensionsColumn + 1);
 
         return new LiquidFamily(
             name,
             width,
             height,
-            x,
-            y);
+            atlasOffsetX,
+            atlasOffsetY);
     }
 
-    private int Column(string part)
+    private int FindMaterialColumn(string part)
     {
-        for (int column = 1; column <= MaterialColumns; column++)
+        for (int candidateColumn = 1; candidateColumn <= MaterialColumns; candidateColumn++)
         {
-            string material = _rows[0][column];
+            string material = _rows[0][candidateColumn];
             int separator = material.IndexOf("_M_", StringComparison.Ordinal);
             string name = separator >= 0 ? material[(separator + 3)..] : material;
             if (name == part)
-                return column;
+                return candidateColumn;
         }
 
         return -1;
     }
 
-    private int Number(int row, int column)
+    private int ReadIntegerCell(int tableRow, int tableColumn)
     {
-        return int.Parse(_rows[row][column], CultureInfo.InvariantCulture);
+        return int.Parse(_rows[tableRow][tableColumn], CultureInfo.InvariantCulture);
     }
 
-    private static string Substitute(string name, int value)
+    private static string Substitute(string name, int selectionIndex)
     {
         const string placeholder = "%02d";
-        int index = name.IndexOf(placeholder, StringComparison.Ordinal);
-        if (index < 0)
+        int placeholderOffset = name.IndexOf(placeholder, StringComparison.Ordinal);
+        if (placeholderOffset < 0)
             return name;
 
-        string formatted = value.ToString("D2", CultureInfo.InvariantCulture);
+        string formatted = selectionIndex.ToString("D2", CultureInfo.InvariantCulture);
 
-        return string.Concat(name.AsSpan(0, index), formatted, name.AsSpan(index + placeholder.Length));
+        return string.Concat(name.AsSpan(0, placeholderOffset), formatted, name.AsSpan(placeholderOffset + placeholder.Length));
     }
 }

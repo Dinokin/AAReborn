@@ -116,7 +116,7 @@ public sealed record ClassSave(
     string Id,
     long SavedAt,
     long PlaytimeMs,
-    ClassData Data);
+    ClassData SavedClass);
 public sealed record ClassCatalog(IReadOnlyList<ClassSave> Records, int Unreadable);
 
 public partial class ClassSaves : Node
@@ -229,7 +229,7 @@ public partial class ClassSaves : Node
 
     public void ResumeClass(ClassSave record)
     {
-        _active = CharacterCardAssets.InstallClass(record.Data, Assets.DataDirectory);
+        _active = CharacterCardAssets.InstallClass(record.SavedClass, Assets.DataDirectory);
         Social.Load(_active);
         _phase = ClassPhase.Night;
         _savedId = record.Id;
@@ -368,8 +368,8 @@ public partial class ClassSaves : Node
             SelectedPlayerIdentity? selected = null;
             if (_active.Roster.Count > 0)
             {
-                var next = _active.Roster.First();
-                selected = new(next.Key, next.Value.NativeCard!);
+                var replacementPlayerEntry = _active.Roster.First();
+                selected = new(replacementPlayerEntry.Key, replacementPlayerEntry.Value.NativeCard!);
             }
             _active = _active with
             {
@@ -404,11 +404,11 @@ public partial class ClassSaves : Node
             return;
         }
 
-        foreach (var (index, member) in _active.Roster.ToArray())
+        foreach (var (memberSeat, member) in _active.Roster.ToArray())
         {
             if (member.Gender == source.Gender)
             {
-                _active.Roster[index] = member with
+                _active.Roster[memberSeat] = member with
                 {
                     Wardrobe = saved
                 };
@@ -459,10 +459,10 @@ public partial class ClassSaves : Node
     {
         if (!DirAccess.DirExistsAbsolute(Directory))
         {
-            global::System.Collections.Generic.IReadOnlyList<global::ClassSave> computedRecords = [];
-            int computedUnreadable = GodotFile.FileExists(Directory) ? 1 : 0;
+            global::System.Collections.Generic.IReadOnlyList<global::ClassSave> emptySaveRecords = [];
+            int saveDirectoryErrorCount = GodotFile.FileExists(Directory) ? 1 : 0;
 
-            return new(computedRecords, computedUnreadable);
+            return new(emptySaveRecords, saveDirectoryErrorCount);
         }
 
         using var folder = DirAccess.Open(Directory);
@@ -547,8 +547,8 @@ public partial class ClassSaves : Node
             if (root.ValueKind != JsonValueKind.Object)
                 return save;
 
-            var roster = new Dictionary<int, RosterMember>(save.Data.Roster);
-            foreach (var entry in save.Data.Roster)
+            var roster = new Dictionary<int, RosterMember>(save.SavedClass.Roster);
+            foreach (var entry in save.SavedClass.Roster)
             {
                 string key = RosterCard.AauStorageKey(entry.Value, entry.Key);
                 if (root.TryGetProperty(key, out var stored) && stored.ValueKind == JsonValueKind.Object &&
@@ -564,7 +564,7 @@ public partial class ClassSaves : Node
 
             return save with
             {
-                Data = save.Data with
+                SavedClass = save.SavedClass with
                 {
                     Roster = roster
                 }
@@ -578,7 +578,7 @@ public partial class ClassSaves : Node
 
     public Error SaveActive(bool replace = false)
     {
-        if (_active is null || NormalizeClass(_active) is not { } data)
+        if (_active is null || NormalizeClass(_active) is not { } classToSave)
         {
             return Error.InvalidData;
         }
@@ -603,10 +603,10 @@ public partial class ClassSaves : Node
             }
         }
 
-        var result = DirAccess.MakeDirRecursiveAbsolute(Directory);
-        if (result != Error.Ok)
+        var saveResult = DirAccess.MakeDirRecursiveAbsolute(Directory);
+        if (saveResult != Error.Ok)
         {
-            return result;
+            return saveResult;
         }
 
         long elapsed = (long)_elapsedMs;
@@ -614,8 +614,8 @@ public partial class ClassSaves : Node
         ClassSave saved;
         try
         {
-            data = CharacterCardAssets.InstallClass(data, Assets.DataDirectory);
-            snapshot = ClassSaveFile.Write(data, elapsed, Social);
+            classToSave = CharacterCardAssets.InstallClass(classToSave, Assets.DataDirectory);
+            snapshot = ClassSaveFile.Write(classToSave, elapsed, Social);
             if (snapshot.Length > MaxSaveBytes)
             {
                 return Error.InvalidData;
@@ -625,8 +625,8 @@ public partial class ClassSaves : Node
         }
         catch (Exception error) when (error is InvalidDataException or EncoderFallbackException or IOException or UnauthorizedAccessException)
         {
-            string computedMessage = $"Could not encode class save. {error.Message}";
-            GD.PushWarning(computedMessage);
+            string encodeFailureMessage = $"Could not encode class save. {error.Message}";
+            GD.PushWarning(encodeFailureMessage);
 
             return Error.InvalidData;
         }
@@ -641,21 +641,21 @@ public partial class ClassSaves : Node
 
             var written = file.StoreBuffer(snapshot);
             file.Flush();
-            result = file.GetError();
-            if (!written && result == Error.Ok)
+            saveResult = file.GetError();
+            if (!written && saveResult == Error.Ok)
             {
-                result = Error.FileCantWrite;
+                saveResult = Error.FileCantWrite;
             }
         }
 
-        if (result == Error.Ok)
+        if (saveResult == Error.Ok)
         {
-            result = DirAccess.RenameAbsolute(pending, path);
+            saveResult = DirAccess.RenameAbsolute(pending, path);
         }
 
-        if (result == Error.Ok)
+        if (saveResult == Error.Ok)
         {
-            _active = ReadAauStyles(saved, path).Data;
+            _active = ReadAauStyles(saved, path).SavedClass;
             Social.RebindSavedCards(_active);
             _savedId = id;
             CatalogChanged?.Invoke();
@@ -665,7 +665,7 @@ public partial class ClassSaves : Node
             DirAccess.RemoveAbsolute(pending);
         }
 
-        return result;
+        return saveResult;
     }
 
     public Error EraseSave(string id)
@@ -675,8 +675,8 @@ public partial class ClassSaves : Node
             return Error.FileNotFound;
         }
 
-        string computedPath = SavePath(id);
-        var result = DirAccess.RemoveAbsolute(computedPath);
+        string savePath = SavePath(id);
+        var result = DirAccess.RemoveAbsolute(savePath);
         if (result == Error.Ok)
         {
             CatalogChanged?.Invoke();
@@ -685,11 +685,11 @@ public partial class ClassSaves : Node
         return result;
     }
 
-    public static string ClassNameText(ClassData data)
+    public static string ClassNameText(ClassData classDetails)
     {
-        global::System.FormattableString computedFormattable = $"{data.University}  {data.Year}-{data.ClassNumber}";
+        global::System.FormattableString classNameFormat = $"{classDetails.University}  {classDetails.Year}-{classDetails.ClassNumber}";
 
-        return FormattableString.Invariant(computedFormattable);
+        return FormattableString.Invariant(classNameFormat);
     }
 
     private static string SavePath(string id)
@@ -702,10 +702,10 @@ public partial class ClassSaves : Node
             ?? files?.FirstOrDefault(
                 file => file.Equals(name, StringComparison.OrdinalIgnoreCase));
 
-        string computedPath1 = Directory;
-        string computedPath2 = existing ?? name;
+        string saveDirectory = Directory;
+        string saveFilename = existing ?? name;
 
-        return Path.Combine(computedPath1, computedPath2);
+        return Path.Combine(saveDirectory, saveFilename);
     }
 
     private static bool IsSaveName(string id)
@@ -715,26 +715,26 @@ public partial class ClassSaves : Node
             character => !char.IsControl(character));
     }
 
-    private static ClassData CopyClass(ClassData data)
+    private static ClassData CopyClass(ClassData classToCopy)
     {
-        return data with
+        return classToCopy with
         {
-            Clubs = data.Clubs.ToArray(),
-            Roster = new(data.Roster)
+            Clubs = classToCopy.Clubs.ToArray(),
+            Roster = new(classToCopy.Roster)
         };
     }
 
-    private static ClassData? NormalizeClass(ClassData data)
+    private static ClassData? NormalizeClass(ClassData classToNormalize)
     {
-        if (!IsText(data.University, MaximumUniversityCharacters) || !data.University.Any(
+        if (!IsText(classToNormalize.University, MaximumUniversityCharacters) || !classToNormalize.University.Any(
             character => character > ' ') ||
-            data.Year is < 1 or > MaximumClassNumber || data.ClassNumber is < 1 or > MaximumClassNumber ||
-            data.Clubs.Count != ClubCount || data.Roster.Count > SeatCount)
+            classToNormalize.Year is < 1 or > MaximumClassNumber || classToNormalize.ClassNumber is < 1 or > MaximumClassNumber ||
+            classToNormalize.Clubs.Count != ClubCount || classToNormalize.Roster.Count > SeatCount)
         {
             return null;
         }
 
-        foreach (var club in data.Clubs)
+        foreach (var club in classToNormalize.Clubs)
         {
             if (!IsText(club.Name, MaximumClubCharacters) || club.Category is < 0 or > MaximumClubCategory)
             {
@@ -743,7 +743,7 @@ public partial class ClassSaves : Node
         }
 
         var roster = new Dictionary<int, RosterMember>();
-        foreach (var (seat, member) in data.Roster)
+        foreach (var (seat, member) in classToNormalize.Roster)
         {
             if (seat is < 0 or >= SeatCount || NormalizeMember(member) is not { } normalized)
             {
@@ -753,7 +753,7 @@ public partial class ClassSaves : Node
             roster.Add(seat, normalized);
         }
 
-        return data with
+        return classToNormalize with
         {
             Roster = roster
         };
@@ -780,8 +780,8 @@ public partial class ClassSaves : Node
             };
     }
 
-    private static bool IsText(string? value, int limit)
+    private static bool IsText(string? candidateText, int limit)
     {
-        return value is not null && !value.Contains('\n') && !value.Contains('\r') && value.EnumerateRunes().Count() <= limit;
+        return candidateText is not null && !candidateText.Contains('\n') && !candidateText.Contains('\r') && candidateText.EnumerateRunes().Count() <= limit;
     }
 }

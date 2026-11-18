@@ -19,27 +19,27 @@ internal sealed class CharacterRig(Node3D model, string name)
     {
         Register(root, NoBone);
 
-        void Register(XxFrame frame, int parent)
+        void Register(XxFrame frame, int parentBoneIndex)
         {
             if (!world.TryGetValue(frame.Name, out var global))
             {
                 return;
             }
 
-            int index = Find(frame.Name);
-            if (index < 0)
+            int boneIndex = Find(frame.Name);
+            if (boneIndex < 0)
             {
-                index = Skeleton.GetBoneCount();
+                boneIndex = Skeleton.GetBoneCount();
                 Skeleton.AddBone(frame.Name);
-                _indices.Add(frame.Name, index);
-                var local = parent >= 0 ? Skeleton.GetBoneGlobalRest(parent).AffineInverse() * global : global;
-                Skeleton.SetBoneParent(index, parent);
-                Skeleton.SetBoneRest(index, local);
-                Skeleton.SetBonePose(index, local);
+                _indices.Add(frame.Name, boneIndex);
+                var local = parentBoneIndex >= 0 ? Skeleton.GetBoneGlobalRest(parentBoneIndex).AffineInverse() * global : global;
+                Skeleton.SetBoneParent(boneIndex, parentBoneIndex);
+                Skeleton.SetBoneRest(boneIndex, local);
+                Skeleton.SetBonePose(boneIndex, local);
             }
-            foreach (var child in frame.Children)
+            foreach (var childFrame in frame.Children)
             {
-                Register(child, index);
+                Register(childFrame, boneIndex);
             }
         }
     }

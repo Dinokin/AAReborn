@@ -8,53 +8,53 @@ internal sealed partial class CampusAutonomy
     }
 
     internal CampusGroupTask? PreparePlayerGroup(
-        int action,
-        int room,
+        int groupActionId,
+        int proposalRoom,
         CampusPeriod period,
-        int? subjectSeat = null)
+        int? aboutSeat = null)
     {
         int player = _class.PlayerSeat;
         var available = new List<NpcCandidate>();
-        foreach (int seat in _actors.Seats)
+        foreach (int candidateSeat in _actors.Seats)
         {
-            if (_actors.TryGetLocation(seat, out var location) && (location.Room == room || action == (int)CampusAction.GatherAround) &&
-                CanJoinPlayerGroup(seat))
+            if (_actors.TryGetLocation(candidateSeat, out var location) && (location.Room == proposalRoom || groupActionId == (int)CampusAction.GatherAround) &&
+                CanJoinPlayerGroup(candidateSeat))
             {
-                var candidate = new NpcCandidate(seat, location.Room);
+                var candidate = new NpcCandidate(candidateSeat, location.Room);
                 available.Add(candidate);
             }
         }
 
         var group = _groupRules.Begin(
-            action,
+            groupActionId,
             player,
-            room,
+            proposalRoom,
             _class,
             period,
             available,
             _social,
             Draw,
             _clock,
-            subjectSeat,
+            aboutSeat,
             (from, to) => _rooms.GetRoute(from, to).Count > 0);
-        if (group is { Action: EncounterGroupAction, Participants.Count: > 0 })
+        if (group is { ActionId: EncounterGroupAction, Participants.Count: > 0 })
         {
             group = group with
             {
-                Encounters = SelectPlayerGroupPairs(group, room)
+                Encounters = SelectPlayerGroupPairs(group, proposalRoom)
             };
         }
 
         return group;
     }
 
-    private IReadOnlyList<CampusEncounterRequest> SelectPlayerGroupPairs(CampusGroupTask group, int room)
+    private IReadOnlyList<CampusEncounterRequest> SelectPlayerGroupPairs(CampusGroupTask group, int proposalRoom)
     {
         var social = _social;
         var details = _class;
         Func<int> draw = Draw;
         var planner = _planner;
-        int occupants = RoomOccupants(room);
+        int occupants = RoomOccupants(proposalRoom);
 
         return social.SelectGroupEncounterPairs(
             group,
@@ -65,39 +65,39 @@ internal sealed partial class CampusAutonomy
             CanSeeEncounterForGroup);
     }
 
-    private bool CanJoinPlayerGroup(int seat)
+    private bool CanJoinPlayerGroup(int candidateSeat)
     {
-        var activity = ReadAiActivity(seat);
-        if (activity.CanBeContacted == false || activity.F79 || activity.Flag14 || activity.Flag16 || activity.Flag32 ||
-            activity.Action is NativeObserverAction102 or NativeObserverAction103 || _manualInteractionSeats.Contains(seat))
+        var activity = ReadAiActivity(candidateSeat);
+        if (activity.CanBeContacted == false || activity.IsEncounterActive || activity.PreserveActivity || activity.InteractionLocked || activity.HasGroupEncounterPairContext ||
+            activity.ActionId is GroupExcludedSpecialDoorEncounterAction or GroupExcludedPromisedDateAction || _manualInteractionSeats.Contains(candidateSeat))
         {
             return false;
         }
 
         // 5A8F50 permits normal room movement. A scheduled interaction still reserves both its actors.
-        if (_routines.TryGetValue(seat, out var routine) && routine.Plan.Action != (int)CampusAction.None)
+        if (_routines.TryGetValue(candidateSeat, out var routine) && routine.Plan.Action != (int)CampusAction.None)
         {
             return false;
         }
 
         return !_routines.Values.Any(
-            other => other.Plan.TargetSeat == seat);
+            otherRoutine => otherRoutine.Plan.TargetSeat == candidateSeat);
     }
 
     internal void StartPlayerGroup(CampusGroupTask group)
     {
-        if (group.Action != EncounterGroupAction)
+        if (group.ActionId != EncounterGroupAction)
         {
-            foreach (int seat in group.Participants)
+            foreach (int participantSeat in group.Participants)
             {
-                InterruptForPlayer(seat);
+                InterruptForPlayer(participantSeat);
             }
         }
 
         var gathering = new Gathering(
-            group.Action,
+            group.ActionId,
             group.Initiator,
-            group.Room,
+            group.DestinationRoom,
             group.Participants,
             group);
         StartGathering(gathering);
@@ -107,13 +107,13 @@ internal sealed partial class CampusAutonomy
     {
         // 59DEA0 maps actions 53–60 to the caller's lines 39–46.
         gathering.WaitingForPlayerGroupProposal = true;
-        global::CampusAutonomy.Gathering computedGathering = gathering;
-        int computedSeat = group.Initiator;
-        int computedRow = group.Action - PlayerGroupProposalRowOffset;
+        global::CampusAutonomy.Gathering proposalGathering = gathering;
+        int proposalSpeakerSeat = group.Initiator;
+        int proposalDialogueRow = group.ActionId - PlayerGroupProposalRowOffset;
         PlayGroupSpeech(
-            computedGathering,
-            computedSeat,
-            computedRow,
+            proposalGathering,
+            proposalSpeakerSeat,
+            proposalDialogueRow,
             null);
         // The actor variants call 56CDD0 mode 3 (low animation 51) before routing.
         double motionDuration = PlayerGroupCall?.Invoke() ?? 0;
@@ -135,7 +135,7 @@ internal sealed partial class CampusAutonomy
         }
 
         gathering.WaitingForPlayerGroupProposal = false;
-        if (group.Participants.Count == 0 || MovePlayerForGroup?.Invoke(group.Room) != true)
+        if (group.Participants.Count == 0 || MovePlayerForGroup?.Invoke(group.DestinationRoom) != true)
         {
             return true;
         }

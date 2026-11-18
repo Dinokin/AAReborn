@@ -59,16 +59,16 @@ internal sealed partial class CampusConversation
         Action<int, int> say,
         int additionalOutroRow)
     {
-        int computedInitiatorSeat = _details.PlayerSeat;
-        int computedRecipientSeat = _encounterInterruption!.TargetSeat;
+        int initiatorSeat = _details.PlayerSeat;
+        int recipientSeat = _encounterInterruption!.TargetSeat;
         var encounter = new CampusThreeCharacterEncounter(
-            computedInitiatorSeat,
-            computedRecipientSeat,
+            initiatorSeat,
+            recipientSeat,
             additional,
-            Room);
+            RoomId);
         ThreeCharacterEncounterStarted?.Invoke(encounter);
         _social.CompleteThreeCharacterEncounter(encounter);
-        _action = NativeThreeCharacterControllerAction;
+        _actionId = NativeThreeCharacterControllerAction;
         var backdrop = new ColorRect
         {
             Name = "ThreeCharacterBackdrop",
@@ -83,17 +83,17 @@ internal sealed partial class CampusConversation
         say(additional, additionalOutroRow);
     }
 
-    private void SayEncounterInterruptionPhase(int seat, int row, int? contestWinner = null)
+    private void SayEncounterInterruptionPhase(int speakerSeat, int scriptRow, int? contestWinner = null)
     {
-        if (seat == _details.PlayerSeat)
+        if (speakerSeat == _details.PlayerSeat)
         {
             AdvanceEncounterInterruption();
 
             return;
         }
 
-        int personality = EncounterDialoguePersonality(seat);
-        var script = ReadEncounterPhaseScript(personality, row);
+        int personality = EncounterDialoguePersonality(speakerSeat);
+        var script = ReadEncounterPhaseScript(personality, scriptRow);
         if (script.Lines.Length == 0)
         {
             AdvanceEncounterInterruption();
@@ -104,7 +104,7 @@ internal sealed partial class CampusConversation
         if (contestWinner is { } winner)
         {
             ApplyContestDecisionPresentation(
-                seat,
+                speakerSeat,
                 winner,
                 _encounterInterruption!.TargetSeat,
                 script.Lines);
@@ -112,7 +112,7 @@ internal sealed partial class CampusConversation
         var captions = script.Captions.TakeWhile(
             caption => caption is not ("" or "-1"));
         _encounterPhaseCaption = string.Join('\n', captions);
-        _encounterInterruptionSpeaker = seat;
+        _encounterInterruptionSpeaker = speakerSeat;
         _phase = Phase.EncounterInterruptionReply;
         _lineIndex = 0;
         _lines = script.Lines;
@@ -125,8 +125,8 @@ internal sealed partial class CampusConversation
     {
         DisplayLine(_lineIndex);
         _caption.Text = _encounterPhaseCaption;
-        int seat = _encounterInterruptionSpeaker;
-        int personality = EncounterDialoguePersonality(seat);
+        int speakerSeat = _encounterInterruptionSpeaker;
+        int personality = EncounterDialoguePersonality(speakerSeat);
         string file = _lines[_lineIndex].File;
         string? code = CampusLowTalk.VoiceCode(personality);
         if (code is null || Assets.Instance.VoiceMember(code, personality, file) is not { } voice)
@@ -134,7 +134,7 @@ internal sealed partial class CampusConversation
             return;
         }
 
-        var member = _details.Roster[seat];
+        var member = _details.Roster[speakerSeat];
         var card = member.NativeCard!;
         int previewLength = RosterCard.PreviewLength(card);
         var voiceData = card.AsSpan(previewLength);
@@ -145,17 +145,17 @@ internal sealed partial class CampusConversation
             return;
         }
 
-        string key = GameSettings.Personalities[personality].ToLowerInvariant();
-        string volumeKey = key + "_volume";
+        string personalityKey = GameSettings.Personalities[personality].ToLowerInvariant();
+        string volumeKey = personalityKey + "_volume";
         float gain = settings.GetValue("sound", volumeKey).AsSingle() / EncounterVoiceVolumePercent;
         float volume = settings.ChannelVolumeDb("voice", gain);
         var voiceOwner = _voice;
-        string enabledKey = key + "_enabled";
+        string enabledKey = personalityKey + "_enabled";
         voiceOwner.VolumeDb = settings.GetValue("sound", enabledKey).AsBool() ? volume : EncounterPhaseMutedVolumeDb;
         _voice.Stream = voice;
         _voice.PitchScale = pitch;
         _voice.Play();
-        var preview = seat == _interruptedPartner ? _interruptionPreview! : _preview;
+        var preview = speakerSeat == _interruptedPartner ? _interruptionPreview! : _preview;
         preview.SetConversationVoice(_voice);
     }
 

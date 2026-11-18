@@ -22,7 +22,7 @@ public partial class EncounterScreen
         internal float Gravity;
         internal float RollRandom;
         internal CharacterLiquidEffect.LaunchParameters Parameters;
-        internal int Count;
+        internal int LaunchesPerShot;
         internal bool Condom;
     }
     private LiquidEmitter _liquidEmitter = null!;
@@ -60,72 +60,72 @@ public partial class EncounterScreen
 
     private static LiquidEmitter ReadLiquidEmitter(string member)
     {
-        var bytes = Assets.Instance.ReadMember("jg2p09_00_00", member) ??
+        var parameterBytes = Assets.Instance.ReadMember("jg2p09_00_00", member) ??
             throw new FileNotFoundException("The original outside-finish parameters are missing.");
         var emitter = new LiquidEmitter();
         string[] names = [];
-        foreach (string line in Encoding.ASCII.GetString(bytes).Split('\n'))
+        foreach (string line in Encoding.ASCII.GetString(parameterBytes).Split('\n'))
         {
-            var fields = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            if (fields.Length < 2)
+            var parameterFields = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (parameterFields.Length < 2)
             {
                 continue;
             }
 
-            switch (fields[0])
+            switch (parameterFields[0])
             {
                 case "Name":
-                    names = fields[1].Split(',');
+                    names = parameterFields[1].Split(',');
                     break;
                 case "Pos":
-                    float x = Number(1);
-                    float y = Number(2);
-                    float z = Number(3);
-                    emitter.Origin = new Vector3(x, y, z);
+                    float originX = ReadParameterFloat(1);
+                    float originY = ReadParameterFloat(2);
+                    float originZ = ReadParameterFloat(3);
+                    emitter.Origin = new Vector3(originX, originY, originZ);
                     break;
                 case "DefDir":
-                    emitter.Yaw = Number(1);
+                    emitter.Yaw = ReadParameterFloat(1);
                     break;
                 case "DefEle":
-                    emitter.Elevation = Number(1);
+                    emitter.Elevation = ReadParameterFloat(1);
                     break;
                 case "YawRand":
-                    emitter.YawRandom = Number(1);
+                    emitter.YawRandom = ReadParameterFloat(1);
                     break;
                 case "PitchRand":
-                    emitter.ElevationRandom = Number(1);
+                    emitter.ElevationRandom = ReadParameterFloat(1);
                     break;
                 case "SpeedMin":
-                    emitter.MinimumSpeed = Number(1);
+                    emitter.MinimumSpeed = ReadParameterFloat(1);
                     break;
                 case "SpeedMax":
-                    emitter.MaximumSpeed = Number(1);
+                    emitter.MaximumSpeed = ReadParameterFloat(1);
                     break;
                 case "Gravity":
-                    emitter.Gravity = Number(1);
+                    emitter.Gravity = ReadParameterFloat(1);
                     break;
                 case "Type":
-                    if (fields[1] != "Cam")
+                    if (parameterFields[1] != "Cam")
                     {
                         throw new NotSupportedException("The outside-finish effect requires the original camera emitter.");
                     }
                     break;
                 case "Num":
-                    emitter.Count = int.Parse(fields[1], CultureInfo.InvariantCulture);
+                    emitter.LaunchesPerShot = int.Parse(parameterFields[1], CultureInfo.InvariantCulture);
                     break;
                 case "RollRand":
-                    emitter.RollRandom = Number(1);
+                    emitter.RollRandom = ReadParameterFloat(1);
                     break;
                 case "DirRand":
                     emitter.Parameters = emitter.Parameters with
                     {
-                        YawSpread = Number(1)
+                        YawSpread = ReadParameterFloat(1)
                     };
                     break;
                 case "EleRand":
                     emitter.Parameters = emitter.Parameters with
                     {
-                        PitchSpread = Number(1)
+                        PitchSpread = ReadParameterFloat(1)
                     };
                     break;
                 case "Spread":
@@ -135,35 +135,35 @@ public partial class EncounterScreen
                 case "AttractStart":
                     emitter.Parameters = emitter.Parameters with
                     {
-                        AttractStart = Number(1) != 0
+                        AttractStart = ReadParameterFloat(1) != 0
                     };
                     break;
                 case "SlowTail":
-                    var tail = (CharacterLiquidEffect.TailMode)int.Parse(fields[1], CultureInfo.InvariantCulture);
+                    var tail = (CharacterLiquidEffect.TailMode)int.Parse(parameterFields[1], CultureInfo.InvariantCulture);
                     emitter.Parameters = emitter.Parameters with
                     {
                         Tail = tail
                     };
                     break;
                 case "TEP":
-                    int start = int.Parse(fields[1], CultureInfo.InvariantCulture);
-                    int count = int.Parse(fields[2], CultureInfo.InvariantCulture);
-                    int interval = int.Parse(fields[3], CultureInfo.InvariantCulture);
-                    float elevation = -Number(4);
-                    float speed = Number(5);
-                    for (int index = 0; index < count; index++)
+                    int startMilliseconds = int.Parse(parameterFields[1], CultureInfo.InvariantCulture);
+                    int shotCount = int.Parse(parameterFields[2], CultureInfo.InvariantCulture);
+                    int interval = int.Parse(parameterFields[3], CultureInfo.InvariantCulture);
+                    float elevation = -ReadParameterFloat(4);
+                    float speed = ReadParameterFloat(5);
+                    for (int shotIndex = 0; shotIndex < shotCount; shotIndex++)
                     {
-                        double time = (start + index * interval) / MillisecondsPerSecond;
+                        double time = (startMilliseconds + shotIndex * interval) / MillisecondsPerSecond;
                         emitter.Shots.Add(new LiquidShot(time, elevation, speed));
                     }
                     break;
                 default:
-                    throw new NotSupportedException($"Unknown original liquid parameter '{fields[0]}'.");
+                    throw new NotSupportedException($"Unknown original liquid parameter '{parameterFields[0]}'.");
             }
 
-            float Number(int index)
+            float ReadParameterFloat(int fieldIndex)
             {
-                return float.Parse(fields[index], CultureInfo.InvariantCulture);
+                return float.Parse(parameterFields[fieldIndex], CultureInfo.InvariantCulture);
             }
         }
         emitter.Assets = names.Select(
@@ -182,12 +182,12 @@ public partial class EncounterScreen
                         LocalGravity = false,
                     }).ToArray();
 
-                var data = physics with
+                var physicsWithGravity = physics with
                 {
                     Bodies = bodies
                 };
 
-                return new LiquidAsset(mesh, data);
+                return new LiquidAsset(mesh, physicsWithGravity);
             }).ToArray();
         emitter.Parameters = emitter.Parameters with
         {
@@ -231,7 +231,7 @@ public partial class EncounterScreen
         while (_liquidShotIndex < _liquidEmitter.Shots.Count && _liquidEmitter.Shots[_liquidShotIndex].Time <= _liquidTime)
         {
             var shot = _liquidEmitter.Shots[_liquidShotIndex++];
-            for (int index = 0; index < _liquidEmitter.Count; index++)
+            for (int launchIndex = 0; launchIndex < _liquidEmitter.LaunchesPerShot; launchIndex++)
             {
                 LaunchLiquidShot(_liquidEmitter, shot);
             }

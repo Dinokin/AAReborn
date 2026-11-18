@@ -2,7 +2,7 @@ internal static class CampusSpecialDoorRules
 {
     private const int ResponseTableRows = 76;
     private const int DefaultNeutralLevel = 2;
-    private const int DefaultWorldMode = 6;
+    private const int DefaultAmbienceCategory = 6;
     private const int DefaultOccupants = 2;
     private const int DefaultOrientation = 2;
     private const float MinimumRoundedScore = 0.01f;
@@ -13,9 +13,9 @@ internal static class CampusSpecialDoorRules
     private const int HighCompatibilityMinimum = 700;
     private const int HighCompatibilityMaximum = 999;
     private static readonly int[] MoodRows = [14, 15, 16, 18, 17, 19, 20, 21, 22];
-    private static readonly int[] WorldRows = [6, 7, 8, 9, 12, 11, 13, 10];
+    private static readonly int[] AmbienceCategoryRows = [6, 7, 8, 9, 12, 11, 13, 10];
 
-    internal sealed record State
+    internal sealed record DoorResponseContext
     {
         internal int Love
         {
@@ -27,7 +27,7 @@ internal static class CampusSpecialDoorRules
             get;
             init;
         } = DefaultNeutralLevel;
-        internal int Desire
+        internal int DislikeLevel
         {
             get;
             init;
@@ -41,15 +41,15 @@ internal static class CampusSpecialDoorRules
         {
             get; init;
         }
-        internal int Mood
+        internal int RecipientMoodAxis
         {
             get; init;
         }
-        internal int WorldMode
+        internal int AmbienceCategory
         {
             get;
             init;
-        } = DefaultWorldMode;
+        } = DefaultAmbienceCategory;
         internal int Refusals
         {
             get; init;
@@ -74,11 +74,11 @@ internal static class CampusSpecialDoorRules
         {
             get; init;
         }
-        internal bool WasForcedByInitiator
+        internal bool AcceptedConflictFromInitiator
         {
             get; init;
         }
-        internal bool DominantDesire
+        internal bool DominantDislike
         {
             get; init;
         }
@@ -110,15 +110,15 @@ internal static class CampusSpecialDoorRules
         {
             get; init;
         }
-        internal bool InitiatorHasRecentRejection
+        internal bool InitiatorHasRecentFirstContactRefusalForRecipient
         {
             get; init;
         }
-        internal byte? ReceivedAgreement
+        internal byte? OutgoingAgreementEarnedFlag
         {
             get; init;
         }
-        internal byte? SentAgreement
+        internal byte? IncomingAgreementEarnedFlag
         {
             get; init;
         }
@@ -139,7 +139,7 @@ internal static class CampusSpecialDoorRules
             get;
             init;
         } = DefaultOccupants;
-        internal int Room
+        internal int CurrentRoomId
         {
             get; init;
         }
@@ -147,7 +147,7 @@ internal static class CampusSpecialDoorRules
         {
             get; init;
         }
-        internal bool Fertile
+        internal bool FemaleWithCycleRiskCodeTwo
         {
             get; init;
         }
@@ -159,11 +159,11 @@ internal static class CampusSpecialDoorRules
         {
             get; init;
         }
-        internal bool Serious
+        internal bool RecipientJealousTrait
         {
             get; init;
         }
-        internal bool ScheduleTrait18
+        internal bool RecipientViolentTrait
         {
             get; init;
         }
@@ -192,125 +192,125 @@ internal static class CampusSpecialDoorRules
 
     // 587680 loads 00_10 at +CC. 58CA60 uses its single column for action 102,
     // independently of the ordinary affection (00_07) response table.
-    internal static int Score(IReadOnlyList<float> factors, State state)
+    internal static int Score(IReadOnlyList<float> factors, DoorResponseContext context)
     {
         if (factors.Count != ResponseTableRows)
         {
             throw new ArgumentException("Special-door response table must have 76 rows.", nameof(factors));
         }
 
-        int baseRow = state.Love == 0 ? 0 : state.Like == 0 ? 1 : state.Love == 1 || state.Like == 1 ? 2 :
-            state.Desire != 2 ? 3 : state.Hate != 2 ? 4 : 5;
-        float score = (int)factors[baseRow] * factors[WorldRows[Math.Clamp(state.WorldMode, 0, 7)]];
-        score *= factors[MoodRows[Math.Clamp(state.Mood, 0, 8)]];
-        int coefficientRow = 22 + Math.Min(3, state.Refusals);
-        bool coefficientApplies = state.Refusals > 0;
+        int baseRow = context.Love == 0 ? 0 : context.Like == 0 ? 1 : context.Love == 1 || context.Like == 1 ? 2 :
+            context.DislikeLevel != 2 ? 3 : context.Hate != 2 ? 4 : 5;
+        float score = (int)factors[baseRow] * factors[AmbienceCategoryRows[Math.Clamp(context.AmbienceCategory, 0, 7)]];
+        score *= factors[MoodRows[Math.Clamp(context.RecipientMoodAxis, 0, 8)]];
+        int coefficientRow = 22 + Math.Min(3, context.Refusals);
+        bool coefficientApplies = context.Refusals > 0;
 
         Apply(coefficientRow, coefficientApplies);
-        bool row26Applies = state.ManualPlayer && state.Attempts >= 3;
+        bool repeatedManualPlayerAttempt = context.ManualPlayer && context.Attempts >= 3;
 
-        Apply(26, row26Applies);
-        Apply(27, state.Grievance);
-        if ((uint)state.InitiatorSociability <= 4)
+        Apply(26, repeatedManualPlayerAttempt);
+        Apply(27, context.Grievance);
+        if ((uint)context.InitiatorSociability <= 4)
         {
-            score *= factors[28 + state.InitiatorSociability];
+            score *= factors[28 + context.InitiatorSociability];
         }
 
-        bool row33Applies = state.LoveCount == 0;
+        bool recipientHasNoLoveTokens = context.LoveCount == 0;
 
-        Apply(33, row33Applies);
-        bool row34Applies = state.Love == 2;
+        Apply(33, recipientHasNoLoveTokens);
+        bool recipientIsLoveNeutral = context.Love == 2;
 
-        Apply(34, row34Applies);
-        bool row35Applies = state.Love != 0 && state.WasForcedByInitiator;
+        Apply(34, recipientIsLoveNeutral);
+        bool acceptedConflictWithoutStrongLove = context.Love != 0 && context.AcceptedConflictFromInitiator;
 
-        Apply(35, row35Applies);
+        Apply(35, acceptedConflictWithoutStrongLove);
 
-        int virtue = state.Virtue;
+        int virtue = context.Virtue;
         ApplyVirtue(virtue);
 
-        Apply(47, state.InitiatorHasRecentRejection);
-        if (state.ReceivedAgreement is { } received)
+        Apply(47, context.InitiatorHasRecentFirstContactRefusalForRecipient);
+        if (context.OutgoingAgreementEarnedFlag is { } received)
         {
             score *= factors[received == 0 ? 48 : 49];
         }
 
-        if (state.SentAgreement is { } sent)
+        if (context.IncomingAgreementEarnedFlag is { } sent)
         {
             score *= factors[sent == 0 ? 50 : 51];
         }
 
-        bool row57Applies = state.RecipientTeacher && virtue > 1;
+        bool teacherWithVirtueAboveLow = context.RecipientTeacher && virtue > 1;
 
-        Apply(57, row57Applies);
-        bool row58Applies = state.Occupants >= 3 && virtue > 2;
+        Apply(57, teacherWithVirtueAboveLow);
+        bool crowdedRoomWithVirtueAboveNormal = context.Occupants >= 3 && virtue > 2;
 
-        Apply(58, row58Applies);
-        bool row59Applies = virtue == 4 && state.Room is (int)CampusRoom.MainGate or (int)CampusRoom.BackStreet or (int)CampusRoom.GymnasiumFront or (int)CampusRoom.CampusRoute or (int)CampusRoom.Rooftop or (int)CampusRoom.CafeteriaFront or (int)CampusRoom.Courtyard or (int)CampusRoom.ThirdFloorWalkway or (int)CampusRoom.Pool or (int)CampusRoom.AthleticField or (int)CampusRoom.BallSportsFacility or (int)CampusRoom.MartialArtsHallBack or (int)CampusRoom.MartialArtsHallFront or (int)CampusRoom.Station;
+        Apply(58, crowdedRoomWithVirtueAboveNormal);
+        bool highestVirtueInListedRooms = virtue == 4 && context.CurrentRoomId is (int)CampusRoom.MainGate or (int)CampusRoom.BackStreet or (int)CampusRoom.GymnasiumFront or (int)CampusRoom.CampusRoute or (int)CampusRoom.Rooftop or (int)CampusRoom.CafeteriaFront or (int)CampusRoom.Courtyard or (int)CampusRoom.ThirdFloorWalkway or (int)CampusRoom.Pool or (int)CampusRoom.AthleticField or (int)CampusRoom.BallSportsFacility or (int)CampusRoom.MartialArtsHallBack or (int)CampusRoom.MartialArtsHallFront or (int)CampusRoom.Station;
 
-        Apply(59, row59Applies);
-        bool row60Applies = state.Compatibility is >= MediumCompatibilityMinimum and <= MediumCompatibilityMaximum;
+        Apply(59, highestVirtueInListedRooms);
+        bool middleCompatibility = context.Compatibility is >= MediumCompatibilityMinimum and <= MediumCompatibilityMaximum;
 
-        Apply(60, row60Applies);
-        bool row61Applies = state.Compatibility is >= HighCompatibilityMinimum and <= HighCompatibilityMaximum;
+        Apply(60, middleCompatibility);
+        bool highCompatibility = context.Compatibility is >= HighCompatibilityMinimum and <= HighCompatibilityMaximum;
 
-        Apply(61, row61Applies);
-        bool row62Applies = virtue > 2 && state.Fertile;
+        Apply(61, highCompatibility);
+        bool highVirtueFemaleWithCycleRiskCodeTwo = virtue > 2 && context.FemaleWithCycleRiskCodeTwo;
 
-        Apply(62, row62Applies);
-        if (state.BusyPeriod)
+        Apply(62, highVirtueFemaleWithCycleRiskCodeTwo);
+        if (context.BusyPeriod)
         {
             score *= factors[63];
-            Apply(64, state.Serious);
-            Apply(65, state.ScheduleTrait18);
-            Apply(66, state.RecipientTeacher);
-            bool row67Applies = state.InitiatorTeacher && !state.InitiatorManualPlayer;
+            Apply(64, context.RecipientJealousTrait);
+            Apply(65, context.RecipientViolentTrait);
+            Apply(66, context.RecipientTeacher);
+            bool teacherInitiatorNotManualPlayer = context.InitiatorTeacher && !context.InitiatorManualPlayer;
 
-            Apply(67, row67Applies);
+            Apply(67, teacherInitiatorNotManualPlayer);
         }
-        Apply(68, state.Morning);
-        bool row69Applies = virtue > 2 && !state.Lover && state.RecipientHasOtherLover;
+        Apply(68, context.Morning);
+        bool highVirtueWithOtherLover = virtue > 2 && !context.Lover && context.RecipientHasOtherLover;
 
-        Apply(69, row69Applies);
-        bool row70Applies = virtue == 4 && !state.Lover && state.InitiatorHasOtherLover;
+        Apply(69, highVirtueWithOtherLover);
+        bool highestVirtueWithOtherInitiatorLover = virtue == 4 && !context.Lover && context.InitiatorHasOtherLover;
 
-        Apply(70, row70Applies);
-        bool row71Applies = state.SingleMinded && !state.Lover;
+        Apply(70, highestVirtueWithOtherInitiatorLover);
+        bool singlemindedWithoutFormalLover = context.SingleMinded && !context.Lover;
 
-        Apply(71, row71Applies);
-        Apply(72, state.Lover);
-        bool row73Applies = state.Orientation != 2 && (state.Orientation == 0 || !state.SameGender) &&
-            (state.Orientation == 4 || state.SameGender);
+        Apply(71, singlemindedWithoutFormalLover);
+        Apply(72, context.Lover);
+        bool orientationExcludesPairGender = context.Orientation != 2 && (context.Orientation == 0 || !context.SameGender) &&
+            (context.Orientation == 4 || context.SameGender);
 
-        Apply(73, row73Applies);
-        bool row74Applies = state.Orientation == 1 && state.SameGender;
+        Apply(73, orientationExcludesPairGender);
+        bool leansStraightWithSameGender = context.Orientation == 1 && context.SameGender;
 
-        Apply(74, row74Applies);
-        bool row75Applies = state.Orientation == 3 && !state.SameGender;
+        Apply(74, leansStraightWithSameGender);
+        bool leansGayWithDifferentGender = context.Orientation == 3 && !context.SameGender;
 
-        Apply(75, row75Applies);
+        Apply(75, leansGayWithDifferentGender);
 
         return score is >= MinimumRoundedScore and <= 1 ? 1 : (int)MathF.Round(score, MidpointRounding.AwayFromZero);
 
-        void ApplyVirtue(int value)
+        void ApplyVirtue(int virtueLevel)
         {
-            switch (value)
+            switch (virtueLevel)
             {
                 case 0:
                     score *= factors[52];
-                    Apply(36, state.DominantHate);
+                    Apply(36, context.DominantHate);
 
                     return;
                 case 1:
                     score *= factors[53];
-                    bool row37Applies = state.DominantDesire || state.DominantHate;
-                    Apply(37, row37Applies);
+                    bool dominantDislikeOrHate = context.DominantDislike || context.DominantHate;
+                    Apply(37, dominantDislikeOrHate);
 
                     return;
                 case 2:
                 case 3:
                 case 4:
-                    ApplyOrdinaryVirtue(value);
+                    ApplyOrdinaryVirtue(virtueLevel);
 
                     return;
                 default:
@@ -321,53 +321,51 @@ internal static class CampusSpecialDoorRules
         void ApplyOrdinaryVirtue(int virtue)
         {
             int days = virtue == 4 ? 5 : virtue - 1;
-            int coefficientRow2 = 52 + virtue;
-            bool coefficientApplies2 = state.DaysLovers < days && !state.ExperiencedPair;
+            int virtueResponseRow = 52 + virtue;
+            bool shortLoverDurationWithoutPairEncounter = context.DaysLovers < days && !context.ExperiencedPair;
 
-            Apply(coefficientRow2, coefficientApplies2);
-            bool row38Applies = virtue == 2 && state.Love == 2 && state.Like == 2;
+            Apply(virtueResponseRow, shortLoverDurationWithoutPairEncounter);
+            bool normalVirtueWithNeutralLoveAndLike = virtue == 2 && context.Love == 2 && context.Like == 2;
 
-            Apply(38, row38Applies);
+            Apply(38, normalVirtueWithNeutralLoveAndLike);
             if (virtue == 3)
             {
-                bool row39Applies = state.Love == 2;
+                bool highVirtueWithNeutralLove = context.Love == 2;
 
-                Apply(39, row39Applies);
-                bool row40Applies = state.Love != 0;
+                Apply(39, highVirtueWithNeutralLove);
+                bool highVirtueWithoutStrongLove = context.Love != 0;
 
-                Apply(40, row40Applies);
-                bool row41Applies = state.Love != 0 || !state.Lover;
+                Apply(40, highVirtueWithoutStrongLove);
+                bool highVirtueWithoutStrongLoveOrLover = context.Love != 0 || !context.Lover;
 
-                Apply(41, row41Applies);
+                Apply(41, highVirtueWithoutStrongLoveOrLover);
             }
             if (virtue == 4)
             {
-                bool row42Applies = state.Love != 0;
+                bool highestVirtueWithoutStrongLove = context.Love != 0;
 
-                Apply(42, row42Applies);
-                bool row44Applies = !state.KissedInitiator;
+                Apply(42, highestVirtueWithoutStrongLove);
+                bool highestVirtueWithoutKissHistory = !context.KissedInitiator;
 
-                Apply(44, row44Applies);
-                bool row43Applies = !state.HighestLove;
+                Apply(44, highestVirtueWithoutKissHistory);
+                bool highestVirtueWithoutHighestLove = !context.HighestLove;
 
-                Apply(43, row43Applies);
-                bool row45Applies = !state.HighestLove;
+                Apply(43, highestVirtueWithoutHighestLove);
+                Apply(45, highestVirtueWithoutHighestLove);
+                bool highestVirtueWithoutFormalLover = !context.Lover;
 
-                Apply(45, row45Applies);
-                bool row45Applies2 = !state.Lover;
+                Apply(45, highestVirtueWithoutFormalLover);
+                bool highestVirtueWithoutInitiatorTouchHistory = !context.InitiatorTouchedRecipient;
 
-                Apply(45, row45Applies2);
-                bool row46Applies = !state.InitiatorTouchedRecipient;
-
-                Apply(46, row46Applies);
+                Apply(46, highestVirtueWithoutInitiatorTouchHistory);
             }
         }
 
-        void Apply(int row, bool condition)
+        void Apply(int responseRow, bool condition)
         {
             if (condition)
             {
-                score *= factors[row];
+                score *= factors[responseRow];
             }
         }
     }

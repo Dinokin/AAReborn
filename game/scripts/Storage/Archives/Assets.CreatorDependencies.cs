@@ -75,20 +75,20 @@ public partial class Assets
             return packs;
         }
 
-        var result = packs.ToArray();
-        global::Assets.CreatorDependencyCapture receiverCreatorCapture = _creatorCapture;
-        string computedPack = prefix;
-        string computedMember = member;
-        global::System.Text.Encoding receiverUTF8 = Encoding.UTF8;
-        string computedS3 = string.Join("\n", result);
-        byte[] computedBytes = receiverUTF8.GetBytes(computedS3);
-        receiverCreatorCapture.Record(
+        var matchedPacks = packs.ToArray();
+        global::Assets.CreatorDependencyCapture dependencyCapture = _creatorCapture;
+        string packPrefix = prefix;
+        string memberName = member;
+        global::System.Text.Encoding utf8Encoding = Encoding.UTF8;
+        string packListing = string.Join("\n", matchedPacks);
+        byte[] packListingBytes = utf8Encoding.GetBytes(packListing);
+        dependencyCapture.Record(
             "packs",
-            computedPack,
-            computedMember,
-            computedBytes);
+            packPrefix,
+            memberName,
+            packListingBytes);
 
-        return result;
+        return matchedPacks;
     }
 
     internal byte[]? ReadCreatorDependency(CreatorAssetDependency dependency)

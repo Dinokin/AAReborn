@@ -25,11 +25,11 @@ internal static partial class ClassSaveFile
     private const int RemovedCardPortraitOffset = 0xbc7;
 
     internal static NativeRemovedMemberIdentity RemovalIdentity(
-        ClassData data,
+        ClassData classDetails,
         int seat,
         Func<string, string, byte[]?> read)
     {
-        if (data.NativeState is { } native && ReadRemovedRecords(native.Removed).TryGetValue(seat, out var record))
+        if (classDetails.NativeState is { } native && ReadRemovedRecords(native.Removed).TryGetValue(seat, out var record))
         {
             var familyBytes = record.AsSpan(RemovedFamilyOffset, RemovedNameBytes);
             string family = ReadText(familyBytes);
@@ -48,7 +48,7 @@ internal static partial class ClassSaveFile
                 voiceCode);
         }
 
-        var member = data.Roster[seat];
+        var member = classDetails.Roster[seat];
         int currentPersonality = member.Personality;
         if (member.NativeCard is { } card)
         {
@@ -68,39 +68,39 @@ internal static partial class ClassSaveFile
     }
 
     internal static NativeClassState RememberRemovedMember(
-        ClassData data,
+        ClassData classDetails,
         int seat,
         int reason,
         Func<string, string, byte[]?> read)
     {
-        var native = data.NativeState;
+        var native = classDetails.NativeState;
         if (native is null)
         {
-            byte[] header = CreateHeader(data);
+            byte[] header = CreateHeader(classDetails);
             var emptyRemoved = new byte[sizeof(int)];
             native = new NativeClassState(
                 header,
                 [],
                 emptyRemoved,
                 [],
-                data.PlayerSeat);
+                classDetails.PlayerSeat);
         }
         var records = ReadRemovedRecords(native.Removed);
         // Native 494950 uses unique insertion: reusing a seat does not replace
         // its earlier removed record. Preserve those original bytes unchanged.
         if (!records.ContainsKey(seat))
         {
-            var member = data.Roster[seat];
+            var member = classDetails.Roster[seat];
             using var stream = new MemoryStream();
             using var writer = new BinaryWriter(stream);
             writer.Write(reason);
-            global::System.IO.BinaryWriter receiverWriter = writer;
-            byte computedValue = (byte)seat;
-            receiverWriter.Write(computedValue);
+            global::System.IO.BinaryWriter seatWriter = writer;
+            byte seatByte = (byte)seat;
+            seatWriter.Write(seatByte);
             writer.Write(member.Club);
-            global::System.IO.BinaryWriter computedWriter = writer;
-            string computedValue2 = (uint)member.Club < data.Clubs.Count ? data.Clubs[member.Club].Name : data.Clubs[0].Name;
-            WriteFixed(computedWriter, RemovedClubNameBytes, computedValue2);
+            global::System.IO.BinaryWriter clubNameWriter = writer;
+            string clubName = (uint)member.Club < classDetails.Clubs.Count ? classDetails.Clubs[member.Club].Name : classDetails.Clubs[0].Name;
+            WriteFixed(clubNameWriter, RemovedClubNameBytes, clubName);
             WriteFixed(writer, RemovedNameBytes, member.Family);
             WriteFixed(writer, RemovedNameBytes, member.Given);
             int personality = member.Personality;
@@ -108,11 +108,11 @@ internal static partial class ClassSaveFile
             if (member.NativeCard is { } card)
             {
                 int previewLength = RosterCard.PreviewLength(card);
-                var fields = card.AsSpan(previewLength);
-                personality = fields[RemovedCardPersonalityOffset];
-                var portraitLengthField = fields[RemovedCardPortraitLengthOffset..];
-                int length = BinaryPrimitives.ReadInt32LittleEndian(portraitLengthField);
-                portrait = fields.Slice(RemovedCardPortraitOffset, length).ToArray();
+                var nativeCardFields = card.AsSpan(previewLength);
+                personality = nativeCardFields[RemovedCardPersonalityOffset];
+                var portraitLengthField = nativeCardFields[RemovedCardPortraitLengthOffset..];
+                int portraitByteCount = BinaryPrimitives.ReadInt32LittleEndian(portraitLengthField);
+                portrait = nativeCardFields.Slice(RemovedCardPortraitOffset, portraitByteCount).ToArray();
             }
             writer.Write(personality);
             // 535310(type0) returns resource identifier column1 (e.g. a00),
@@ -128,13 +128,13 @@ internal static partial class ClassSaveFile
             writer.Write(label);
             writer.Write(portrait.Length);
             writer.Write(portrait);
-            global::System.Collections.Generic.Dictionary<int, byte[]> receiverRecords = records;
-            int computedKey = seat;
-            byte[] computedValue3 = stream.ToArray();
-            receiverRecords.Add(computedKey, computedValue3);
+            global::System.Collections.Generic.Dictionary<int, byte[]> removedRecordDestination = records;
+            int removedSeat = seat;
+            byte[] removedRecordBytes = stream.ToArray();
+            removedRecordDestination.Add(removedSeat, removedRecordBytes);
         }
-        using var output = new MemoryStream();
-        using var removedWriter = new BinaryWriter(output);
+        using var removedTableStream = new MemoryStream();
+        using var removedWriter = new BinaryWriter(removedTableStream);
         removedWriter.Write(records.Count);
         foreach (var record in records.OrderBy(
             entry => entry.Key))
@@ -144,7 +144,7 @@ internal static partial class ClassSaveFile
 
         return native with
         {
-            Removed = output.ToArray(),
+            Removed = removedTableStream.ToArray(),
             FreeSeats = native.FreeSeats.Where(
                 newcomer => newcomer != seat)
                 .ToArray(),
@@ -171,10 +171,10 @@ internal static partial class ClassSaveFile
     {
         var reader = new SaveReader(bytes);
         int count = reader.Count(Seats);
-        var result = new Dictionary<int, byte[]>();
+        var removedRecords = new Dictionary<int, byte[]>();
         for (int index = 0; index < count; index++)
         {
-            int start = reader.Position;
+            int recordStartOffset = reader.Position;
             var fixedFields = reader.Take(RemovedFixedBytes);
             int seat = fixedFields[RemovedSeatOffset];
             if (seat >= Seats)
@@ -184,8 +184,8 @@ internal static partial class ClassSaveFile
 
             int portraitBytes = reader.Count(bytes.Length);
             reader.Take(portraitBytes);
-            byte[] removedRecord = reader.Slice(start);
-            if (!result.TryAdd(seat, removedRecord))
+            byte[] removedRecord = reader.Slice(recordStartOffset);
+            if (!removedRecords.TryAdd(seat, removedRecord))
             {
                 throw new InvalidDataException("Duplicate removed character seat.");
             }
@@ -195,7 +195,7 @@ internal static partial class ClassSaveFile
             throw new InvalidDataException("Unexpected removed character data.");
         }
 
-        return result;
+        return removedRecords;
     }
 
     private static string PersonalityResource(int personality, Func<string, string, byte[]?> read)
@@ -223,10 +223,10 @@ internal static partial class ClassSaveFile
         return "";
     }
 
-    private static void WriteFixed(BinaryWriter writer, int length, string value)
+    private static void WriteFixed(BinaryWriter writer, int fieldByteCount, string fieldText)
     {
-        var bytes = new byte[length];
-        WriteText(bytes, value);
+        var bytes = new byte[fieldByteCount];
+        WriteText(bytes, fieldText);
         writer.Write(bytes);
     }
 }

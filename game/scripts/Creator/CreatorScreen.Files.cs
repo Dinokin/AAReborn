@@ -39,8 +39,8 @@ public partial class CreatorScreen
         {
             try
             {
-                global::CreatorDocument computedDocument = CreatorDocument.New(gender);
-                LoadDocument(computedDocument, null);
+                global::CreatorDocument newDocument = CreatorDocument.New(gender);
+                LoadDocument(newDocument, null);
                 dialog.QueueFree();
             }
             catch (Exception e) when (e is IOException or InvalidDataException)
@@ -93,19 +93,19 @@ public partial class CreatorScreen
             CustomMinimumSize = LoadCharacterSearchSize
         };
         box.AddChild(search);
-        var list = new ItemList
+        var cardList = new ItemList
         {
             SizeFlagsVertical = SizeFlags.ExpandFill,
             FixedIconSize = LoadCharacterIconSize,
             SameColumnWidth = true
         };
-        box.AddChild(list);
+        box.AddChild(cardList);
         var cards = RosterCard.Catalog();
         var visible = new List<CharacterCard>();
 
         void Populate(string query)
         {
-            list.Clear();
+            cardList.Clear();
             visible.Clear();
             dialog.GetOkButton().Disabled = true;
             foreach (var card in cards)
@@ -117,19 +117,19 @@ public partial class CreatorScreen
                 }
 
                 visible.Add(card);
-                global::Godot.ItemList receiverList = list;
-                string computedText = label;
-                global::Godot.Texture2D? computedIcon = RosterCard.PortraitTexture(card.Member.Portrait);
-                receiverList.AddItem(computedText, computedIcon);
+                global::Godot.ItemList visibleCardList = cardList;
+                string cardLabel = label;
+                global::Godot.Texture2D? portraitIcon = RosterCard.PortraitTexture(card.Member.Portrait);
+                visibleCardList.AddItem(cardLabel, portraitIcon);
             }
         }
         Populate("");
         search.TextChanged += Populate;
-        list.ItemSelected += _ => dialog.GetOkButton().Disabled = false;
+        cardList.ItemSelected += _ => dialog.GetOkButton().Disabled = false;
 
         void Load()
         {
-            var selection = list.GetSelectedItems();
+            var selection = cardList.GetSelectedItems();
             if (selection.Length != 1)
             {
                 return;
@@ -148,7 +148,7 @@ public partial class CreatorScreen
             }
         }
         dialog.Confirmed += Load;
-        list.ItemActivated += _ => Load();
+        cardList.ItemActivated += _ => Load();
         dialog.Canceled += dialog.QueueFree;
         dialog.PopupCentered(LoadCharacterDialogSize);
     }
@@ -190,9 +190,9 @@ public partial class CreatorScreen
                 document.Id = Guid.NewGuid().ToString("N");
             }
 
-            string computedPath1 = Assets.DataDirectory;
-            string computedPath3 = document.Gender == 0 ? "Male" : "Female";
-            string directory = Path.Combine(computedPath1, "save", computedPath3);
+            string dataDirectory = Assets.DataDirectory;
+            string genderFolder = document.Gender == 0 ? "Male" : "Female";
+            string directory = Path.Combine(dataDirectory, "save", genderFolder);
             bool changedGenderFolder = false;
             if (_savePath is not null)
             {
@@ -206,10 +206,10 @@ public partial class CreatorScreen
                 document.Id = Guid.NewGuid().ToString("N");
             }
 
-            global::CreatorDocument computedDocument2 = document;
-            string computedDirectory = directory;
-            string? computedOverwrite = asNew || changedGenderFolder ? null : _savePath;
-            string path = CreatorCardFile.Save(computedDocument2, computedDirectory, computedOverwrite);
+            global::CreatorDocument storedDocument = document;
+            string cardDirectory = directory;
+            string? overwritePath = asNew || changedGenderFolder ? null : _savePath;
+            string path = CreatorCardFile.Save(storedDocument, cardDirectory, overwritePath);
             UpdateSaveProgress(SaveProgressMaximum, "Card saved");
             // Change the document only after a successful atomic write.
             _history.Change(
@@ -218,9 +218,9 @@ public partial class CreatorScreen
                     d.Id = document.Id;
                     d.Cover = document.Cover;
                     d.Portrait = document.Portrait;
-                    global::CreatorDocument receiverD = d;
-                    uint computedRainbowCard = document.Get("rainbowCard");
-                    receiverD.Set("rainbowCard", computedRainbowCard);
+                    global::CreatorDocument savedDocument = d;
+                    uint rainbowFlag = document.Get("rainbowCard");
+                    savedDocument.Set("rainbowCard", rainbowFlag);
                 });
             _savePath = path;
             _history.MarkSaved();
@@ -272,10 +272,10 @@ public partial class CreatorScreen
         AddChild(_saveOverlay);
         _saveOverlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var panel = new PanelContainer();
-        global::Godot.PanelContainer receiverPanel = panel;
-        global::Godot.StringName computedName = "panel";
-        global::Godot.StyleBox computedStylebox = Box(Surface);
-        receiverPanel.AddThemeStyleboxOverride(computedName, computedStylebox);
+        global::Godot.PanelContainer savePanel = panel;
+        global::Godot.StringName panelStyleName = "panel";
+        global::Godot.StyleBox panelStyle = Box(Surface);
+        savePanel.AddThemeStyleboxOverride(panelStyleName, panelStyle);
         _saveOverlay.AddChild(panel);
         panel.SetAnchorsAndOffsetsPreset(LayoutPreset.Center);
         panel.OffsetLeft = -SavePanelHalfWidth;
@@ -296,19 +296,19 @@ public partial class CreatorScreen
             ShowPercentage = true,
             AccessibilityName = "Character save progress"
         };
-        global::Godot.ProgressBar receiverSaveProgress = _saveProgress;
-        global::Godot.StringName computedName2 = "background";
+        global::Godot.ProgressBar backgroundProgress = _saveProgress;
+        global::Godot.StringName backgroundStyleName = "background";
         var progressBackground = new Color("1e2128");
-        global::Godot.StyleBox computedStylebox2 = Box(progressBackground);
-        receiverSaveProgress.AddThemeStyleboxOverride(computedName2, computedStylebox2);
-        global::Godot.ProgressBar receiverSaveProgress2 = _saveProgress;
-        global::Godot.StringName computedName3 = "fill";
-        global::Godot.StyleBox computedStylebox3 = Box(Accent, Accent);
-        receiverSaveProgress2.AddThemeStyleboxOverride(computedName3, computedStylebox3);
+        global::Godot.StyleBox backgroundStyle = Box(progressBackground);
+        backgroundProgress.AddThemeStyleboxOverride(backgroundStyleName, backgroundStyle);
+        global::Godot.ProgressBar fillProgress = _saveProgress;
+        global::Godot.StringName fillStyleName = "fill";
+        global::Godot.StyleBox fillStyle = Box(Accent, Accent);
+        fillProgress.AddThemeStyleboxOverride(fillStyleName, fillStyle);
         content.AddChild(_saveProgress);
     }
 
-    private void UpdateSaveProgress(float percent, string stage)
+    private void UpdateSaveProgress(float percent, string stageText)
     {
         if (_saveProgress is null || !IsInstanceValid(_saveProgress))
         {
@@ -316,7 +316,7 @@ public partial class CreatorScreen
         }
 
         _saveProgress.Value = percent;
-        _saveStage!.Text = stage;
+        _saveStage!.Text = stageText;
     }
 
     private void EndSaveProgress()

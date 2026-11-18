@@ -10,7 +10,7 @@ internal static class SettingsFile
     private const int ShiftJisCodePage = 932;
     private sealed record SettingsText(List<string> Lines, Encoding Encoding);
 
-    private readonly record struct FieldLocation(int Index, int SectionEnd);
+    private readonly record struct FieldLocation(int LineIndex, int SectionEnd);
 
     private enum Scale
     {
@@ -31,8 +31,8 @@ internal static class SettingsFile
                 text,
                 NumberStyles.Float,
                 CultureInfo.InvariantCulture,
-                out double value) ||
-                !double.IsFinite(value))
+                out double storedValue) ||
+                !double.IsFinite(storedValue))
             {
                 return default;
             }
@@ -40,45 +40,45 @@ internal static class SettingsFile
             switch (Scale)
             {
                 case Scale.Boolean:
-                    bool enabled = value != 0;
+                    bool enabled = storedValue != 0;
 
                     return Variant.From(enabled);
                 case Scale.Muted:
-                    bool muted = value == 0;
+                    bool muted = storedValue == 0;
 
                     return Variant.From(muted);
                 case Scale.Fraction:
-                    double percent = value * PercentScale;
+                    double percent = storedValue * PercentScale;
 
                     return Variant.From(percent);
                 case Scale.HundredthsOfDb:
-                    double volume = PercentScale + value / HundredthsOfDbPerPercent;
+                    double volume = PercentScale + storedValue / HundredthsOfDbPerPercent;
 
                     return Variant.From(volume);
                 case Scale.Integer:
                 case Scale.Decimal:
                 default:
-                    return Variant.From(value);
+                    return Variant.From(storedValue);
             }
         }
 
-        public string Encode(Variant value)
+        public string Encode(Variant settingValue)
         {
             return Scale switch
             {
-                Scale.Boolean => value.AsBool() ? "1" : "0",
-                Scale.Muted => value.AsBool() ? "0" : "1",
-                Scale.Fraction => (value.AsDouble() / PercentScale).ToString("F2", CultureInfo.InvariantCulture),
-                Scale.HundredthsOfDb => EncodeHundredthsOfDb(value),
-                Scale.Decimal => value.AsDouble().ToString("F2", CultureInfo.InvariantCulture),
-                Scale.Integer => value.AsInt32().ToString(CultureInfo.InvariantCulture),
-                _ => value.AsInt32().ToString(CultureInfo.InvariantCulture),
+                Scale.Boolean => settingValue.AsBool() ? "1" : "0",
+                Scale.Muted => settingValue.AsBool() ? "0" : "1",
+                Scale.Fraction => (settingValue.AsDouble() / PercentScale).ToString("F2", CultureInfo.InvariantCulture),
+                Scale.HundredthsOfDb => EncodeHundredthsOfDb(settingValue),
+                Scale.Decimal => settingValue.AsDouble().ToString("F2", CultureInfo.InvariantCulture),
+                Scale.Integer => settingValue.AsInt32().ToString(CultureInfo.InvariantCulture),
+                _ => settingValue.AsInt32().ToString(CultureInfo.InvariantCulture),
             };
         }
 
-        private static string EncodeHundredthsOfDb(Variant value)
+        private static string EncodeHundredthsOfDb(Variant volumePercent)
         {
-            FormattableString text = $"{(value.AsInt32() - PercentScale) * HundredthsOfDbPerPercent}";
+            FormattableString text = $"{(volumePercent.AsInt32() - PercentScale) * HundredthsOfDbPerPercent}";
 
             return FormattableString.Invariant(text);
         }
@@ -102,25 +102,25 @@ internal static class SettingsFile
             var lines = ReadLines(FilePath).Lines;
             foreach (var field in Fields)
             {
-                var (index, _) = Find(lines, field);
-                if (index >= 0)
+                var (lineIndex, _) = Find(lines, field);
+                if (lineIndex >= 0)
                 {
                     var key = (field.Group, field.Key);
-                    string text = lines[index][(lines[index].IndexOf('=') + 1)..].Trim();
+                    string text = lines[lineIndex][(lines[lineIndex].IndexOf('=') + 1)..].Trim();
                     settings[key] = field.Decode(text);
                 }
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            string computedMessage = $"Could not read setting.ini. {error.Message}";
-            GD.PushWarning(computedMessage);
+            string readFailureMessage = $"Could not read setting.ini. {error.Message}";
+            GD.PushWarning(readFailureMessage);
         }
 
         return settings;
     }
 
-    public static Error Write(HashSet<(string, string)> dirty, Func<string, string, Variant> value)
+    public static Error Write(HashSet<(string, string)> dirty, Func<string, string, Variant> getValue)
     {
         string path = FilePath;
         string pending = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -142,24 +142,24 @@ internal static class SettingsFile
                     continue;
                 }
 
-                var (index, end) = Find(lines, field);
+                var (lineIndex, sectionEndIndex) = Find(lines, field);
                 string name = field.Name;
-                Variant settingValue = value(field.Group, field.Key);
+                Variant settingValue = getValue(field.Group, field.Key);
                 string encodedValue = field.Encode(settingValue);
                 string line = $"{name}={encodedValue}";
-                if (index >= 0)
+                if (lineIndex >= 0)
                 {
-                    lines[index] = line;
+                    lines[lineIndex] = line;
                 }
-                else if (end >= 0)
+                else if (sectionEndIndex >= 0)
                 {
-                    lines.Insert(end, line);
+                    lines.Insert(sectionEndIndex, line);
                 }
                 else
                 {
-                    global::System.Collections.Generic.List<string> receiverLines = lines;
-                    string computedItem = $"[{field.Section}]";
-                    receiverLines.Add(computedItem);
+                    global::System.Collections.Generic.List<string> settingsLines = lines;
+                    string sectionHeader = $"[{field.Section}]";
+                    settingsLines.Add(sectionHeader);
                     lines.Add(line);
                 }
             }
@@ -206,11 +206,11 @@ internal static class SettingsFile
     private static FieldLocation Find(List<string> lines, Field field)
     {
         bool inSection = false;
-        int index = -1;
-        int end = -1;
-        for (int i = 0; i < lines.Count; i++)
+        int fieldLineIndex = -1;
+        int sectionEndIndex = -1;
+        for (int lineIndex = 0; lineIndex < lines.Count; lineIndex++)
         {
-            var line = lines[i].AsSpan().Trim();
+            var line = lines[lineIndex].AsSpan().Trim();
             if (line.StartsWith("[", StringComparison.Ordinal) && line.EndsWith("]", StringComparison.Ordinal))
             {
                 inSection = line[1..^1].Equals(field.Section, StringComparison.OrdinalIgnoreCase);
@@ -218,19 +218,19 @@ internal static class SettingsFile
             else if (inSection)
             {
                 int separator = line.IndexOf('=');
-                if (index < 0 && separator > 0 &&
+                if (fieldLineIndex < 0 && separator > 0 &&
                     line[..separator].TrimEnd().Equals(field.Name, StringComparison.OrdinalIgnoreCase))
                 {
-                    index = i;
+                    fieldLineIndex = lineIndex;
                 }
             }
             if (inSection)
             {
-                end = i + 1;
+                sectionEndIndex = lineIndex + 1;
             }
         }
 
-        return new(index, end);
+        return new(fieldLineIndex, sectionEndIndex);
     }
 
     private static Field[] BuildFields()
@@ -302,10 +302,10 @@ internal static class SettingsFile
         AddSound("intimate_effects", "HSe", Scale.HundredthsOfDb);
         for (int i = 0; i < GameSettings.Personalities.Length; i++)
         {
-            string computedChannel = GameSettings.Personalities[i].ToLowerInvariant();
-            global::System.FormattableString computedFormattable13 = $"Pcm{i:D2}";
-            string computedName = FormattableString.Invariant(computedFormattable13);
-            AddSound(computedChannel, computedName, Scale.Fraction);
+            string personalityChannel = GameSettings.Personalities[i].ToLowerInvariant();
+            global::System.FormattableString personalityFieldNameFormat = $"Pcm{i:D2}";
+            string personalityFieldName = FormattableString.Invariant(personalityFieldNameFormat);
+            AddSound(personalityChannel, personalityFieldName, Scale.Fraction);
         }
 
         Add(

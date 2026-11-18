@@ -11,13 +11,13 @@ internal sealed class CharacterSkinLiquidState
     internal void SetHitCount(CharacterLiquidRegion region, int hits)
     {
         byte tier = (byte)(hits / HitsPerTier);
-        int index = (int)region;
-        if (_tiers[index] == tier)
+        int regionIndex = (int)region;
+        if (_tiers[regionIndex] == tier)
         {
             return;
         }
 
-        _tiers[index] = tier;
+        _tiers[regionIndex] = tier;
         Changed?.Invoke();
     }
 

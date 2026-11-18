@@ -38,14 +38,14 @@ internal sealed class NativeMusicTransition
 
     // Resolve the asset before requesting it. Same-current/queued requests do not
     // interrupt an existing fade. A stopped track can restart only while idle.
-    internal bool Request(int track, uint durationMs = DefaultDurationMilliseconds, bool isPlaying = true)
+    internal bool Request(int trackId, uint durationMs = DefaultDurationMilliseconds, bool isPlaying = true)
     {
-        if ((track == CurrentTrack || track == QueuedTrack) && (isPlaying || IsActive))
+        if ((trackId == CurrentTrack || trackId == QueuedTrack) && (isPlaying || IsActive))
         {
             return false;
         }
 
-        QueuedTrack = track;
+        QueuedTrack = trackId;
         _durationMs = durationMs;
         _elapsedMs = 0;
         IsFadingIn = false;
@@ -99,9 +99,9 @@ internal sealed class NativeMusicTransition
     }
 
     // Immediate music changes (menus or another owner) abandon the campus fade.
-    internal void Adopt(int track)
+    internal void Adopt(int trackId)
     {
         Cancel();
-        CurrentTrack = track;
+        CurrentTrack = trackId;
     }
 }

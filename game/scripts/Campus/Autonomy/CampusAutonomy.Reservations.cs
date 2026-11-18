@@ -5,10 +5,10 @@ internal sealed partial class CampusAutonomy
     internal void SetManualInteractionSeats(IEnumerable<int> seats)
     {
         _manualInteractionSeats.Clear();
-        global::System.Collections.Generic.HashSet<int> receiverManualInteractionSeats = _manualInteractionSeats;
-        global::System.Collections.Generic.IEnumerable<int> computedOther = seats.Where(
+        global::System.Collections.Generic.HashSet<int> reservedSeats = _manualInteractionSeats;
+        global::System.Collections.Generic.IEnumerable<int> presentRosterSeats = seats.Where(
             _class.Roster.ContainsKey);
-        receiverManualInteractionSeats.UnionWith(computedOther);
+        reservedSeats.UnionWith(presentRosterSeats);
     }
 
     private bool IsManualInteractionReserved(int seat)
@@ -19,8 +19,8 @@ internal sealed partial class CampusAutonomy
     private bool IsApproachingManualIntervention(Routine routine)
     {
         return routine.Plan.Action is >= (int)CampusAction.ConversationIntervention and <= LastNativeInterruptionAction &&
-            routine.Stage != Stage.PlayerPrompt && routine.Plan.TargetSeat is { } selected && routine.Plan.AboutSeat is { } other &&
-            (IsManualPlayer(selected) || IsManualPlayer(other));
+            routine.Stage != RoutineStage.PlayerPrompt && routine.Plan.TargetSeat is { } selected && routine.Plan.AboutSeat is { } aboutSeat &&
+            (IsManualPlayer(selected) || IsManualPlayer(aboutSeat));
     }
 
     private bool IsManualRoutineHeld(Routine routine)
@@ -29,7 +29,7 @@ internal sealed partial class CampusAutonomy
 
         return _manualInteractionSeats.Contains(routine.Seat) ||
         !IsApproachingManualIntervention(routine) && !IsOrdinaryLink(routine) &&
-        (!routine.ObservingFight && !doorFollower && routine.Plan.TargetSeat is { } target && _manualInteractionSeats.Contains(target) ||
-         routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction && routine.Plan.AboutSeat is { } other && _manualInteractionSeats.Contains(other));
+        (!routine.ObservingFight && !doorFollower && routine.Plan.TargetSeat is { } targetSeat && _manualInteractionSeats.Contains(targetSeat) ||
+         routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction && routine.Plan.AboutSeat is { } aboutSeat && _manualInteractionSeats.Contains(aboutSeat));
     }
 }

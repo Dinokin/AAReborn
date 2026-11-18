@@ -12,15 +12,15 @@ internal sealed partial class CampusSocialState
             return outcome;
         }
 
-        bool encounter = incoming
+        bool useHomeEncounterVariant = incoming
             ? outcome.Action == (int)CampusAction.StudyAtHomeWithEncounter
             : outcome.Score >= HomeEncounterGuaranteedScore;
-        encounter &= AmbienceCategorySource?.Invoke() == HomeEncounterAmbienceCategory;
-        int action = encounter ? (int)CampusAction.StudyAtHomeWithEncounter : (int)CampusAction.StudyAtHome;
+        useHomeEncounterVariant &= AmbienceCategorySource?.Invoke() == HomeEncounterAmbienceCategory;
+        int homeStudyActionId = useHomeEncounterVariant ? (int)CampusAction.StudyAtHomeWithEncounter : (int)CampusAction.StudyAtHome;
 
         return outcome with
         {
-            Action = action
+            Action = homeStudyActionId
         };
     }
 

@@ -14,13 +14,13 @@ public partial class Title
 
     private void PlayMusic(string name)
     {
-        global::NativeMusicTransition receiverMusicTransition = _musicTransition;
-        int computedTrack = MusicId(name);
-        receiverMusicTransition.Adopt(computedTrack);
+        global::NativeMusicTransition musicTransition = _musicTransition;
+        int trackId = MusicId(name);
+        musicTransition.Adopt(trackId);
         _queuedMusic = null;
         ApplyMusicGain(1);
-        global::Godot.AudioStream? computedTrack2 = Assets.Instance.Music(name);
-        PlayMusicTrack(computedTrack2);
+        global::Godot.AudioStream? trackStream = Assets.Instance.Music(name);
+        PlayMusicTrack(trackStream);
     }
 
     private void PlayMusicTrack(AudioStream? track)
@@ -80,8 +80,8 @@ public partial class Title
 
     private void FadeEncounterMusic(string name)
     {
-        int computedTrackId = MusicId(name);
-        RequestMusic(computedTrackId, EncounterMusicFadeMilliseconds);
+        int trackId = MusicId(name);
+        RequestMusic(trackId, EncounterMusicFadeMilliseconds);
     }
 
     private void RequestMusic(int trackId, uint fadeMilliseconds)
@@ -120,14 +120,14 @@ public partial class Title
         }
 
         double milliseconds = delta * MillisecondsPerSecond + _musicMillisecondFraction;
-        uint elapsed = (uint)Math.Min(milliseconds, uint.MaxValue);
-        _musicMillisecondFraction = milliseconds - elapsed;
+        uint elapsedMilliseconds = (uint)Math.Min(milliseconds, uint.MaxValue);
+        _musicMillisecondFraction = milliseconds - elapsedMilliseconds;
         if (!_musicTransition.IsActive)
         {
             return;
         }
 
-        int? switched = _musicTransition.Update(elapsed);
+        int? switched = _musicTransition.Update(elapsedMilliseconds);
         ApplyMusicGain(_musicTransition.Gain);
         if (switched is not null)
         {
@@ -151,6 +151,6 @@ public partial class Title
 
         var digits = name.AsSpan(MusicIdOffset, MusicIdWidth);
 
-        return int.TryParse(digits, out int id) ? id : -1;
+        return int.TryParse(digits, out int trackId) ? trackId : -1;
     }
 }

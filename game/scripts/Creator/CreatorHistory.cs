@@ -64,29 +64,29 @@ internal sealed class CreatorHistory
         _gesture = null;
         if (!Same(before, Document))
         {
-            Record(before);
+            RecordUndoSnapshot(before);
         }
     }
 
-    internal void Change(Action<CreatorDocument> action)
+    internal void Change(Action<CreatorDocument> change)
     {
         if (_gesture is not null)
         {
-            action(Document);
+            change(Document);
 
             return;
         }
         var before = Document.Clone();
-        action(Document);
+        change(Document);
         if (Same(before, Document))
         {
             return;
         }
 
-        Record(before);
+        RecordUndoSnapshot(before);
     }
 
-    private void Record(CreatorDocument before)
+    private void RecordUndoSnapshot(CreatorDocument before)
     {
         _undo.Add(before);
         if (_undo.Count > MaximumUndoEntries)
@@ -105,13 +105,13 @@ internal sealed class CreatorHistory
             return;
         }
 
-        global::System.Collections.Generic.List<global::CreatorDocument> receiverRedo = _redo;
-        global::CreatorDocument computedItem = Document.Clone();
-        receiverRedo.Add(computedItem);
+        global::System.Collections.Generic.List<global::CreatorDocument> redoSnapshots = _redo;
+        global::CreatorDocument redoSnapshot = Document.Clone();
+        redoSnapshots.Add(redoSnapshot);
         Document = _undo[^1];
-        global::System.Collections.Generic.List<global::CreatorDocument> receiverUndo = _undo;
-        int computedIndex = _undo.Count - 1;
-        receiverUndo.RemoveAt(computedIndex);
+        global::System.Collections.Generic.List<global::CreatorDocument> undoSnapshots = _undo;
+        int lastUndoIndex = _undo.Count - 1;
+        undoSnapshots.RemoveAt(lastUndoIndex);
     }
 
     internal void Redo()
@@ -122,20 +122,20 @@ internal sealed class CreatorHistory
             return;
         }
 
-        global::System.Collections.Generic.List<global::CreatorDocument> receiverUndo2 = _undo;
-        global::CreatorDocument computedItem2 = Document.Clone();
-        receiverUndo2.Add(computedItem2);
+        global::System.Collections.Generic.List<global::CreatorDocument> undoSnapshots = _undo;
+        global::CreatorDocument undoSnapshot = Document.Clone();
+        undoSnapshots.Add(undoSnapshot);
         Document = _redo[^1];
-        global::System.Collections.Generic.List<global::CreatorDocument> receiverRedo2 = _redo;
-        int computedIndex2 = _redo.Count - 1;
-        receiverRedo2.RemoveAt(computedIndex2);
+        global::System.Collections.Generic.List<global::CreatorDocument> redoSnapshots = _redo;
+        int lastRedoIndex = _redo.Count - 1;
+        redoSnapshots.RemoveAt(lastRedoIndex);
     }
 
     private static bool Same(CreatorDocument a, CreatorDocument b)
     {
-        bool SameItem((CreatorItem Value, string Label) item)
+        bool SameItem((CreatorItem Item, string Label) item)
         {
-            return a.GetItem(item.Value) == b.GetItem(item.Value);
+            return a.GetItem(item.Item) == b.GetItem(item.Item);
         }
 
         return a.Id == b.Id && a.Family == b.Family && a.Given == b.Given && a.Description == b.Description && a.Gender == b.Gender &&
@@ -148,6 +148,6 @@ internal sealed class CreatorHistory
         CreatorPersonality.Items.All(
             SameItem) &&
         a.Values.Count == b.Values.Count && a.Values.All(
-            p => b.Values.TryGetValue(p.Key, out uint value) && value == p.Value);
+            editedValue => b.Values.TryGetValue(editedValue.Key, out uint otherValue) && otherValue == editedValue.Value);
     }
 }

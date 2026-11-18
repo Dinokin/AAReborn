@@ -1,21 +1,21 @@
 internal sealed partial class NpcPlanner
 {
     private void EmitOrdinaryActionHistoryFlags(
-        SortedSet<int> flags,
-        int seat,
-        int room,
+        SortedSet<int> coefficientRows,
+        int actorSeat,
+        int actorRoom,
         CampusPeriod period,
         ClassData details,
         CampusSocialState social)
     {
-        const int cyclePhase = 2;
-        const int scheduleHistoryType = 44;
-        const int conversationHistoryType = 30;
-        const int witnessHistoryType = 7;
-        const int otherWitnessHistoryType = 8;
-        const int compatibilityHistoryType = 47;
-        const int reactionHistoryType = 53;
-        const int specialHistoryType = 72;
+        const int dangerousCycleRisk = 2;
+        const int outingAbsenceHistoryType = 44;
+        const int fightResultHistoryType = 30;
+        const int encounterWitnessHistoryType = 7;
+        const int soloEncounterWitnessHistoryType = 8;
+        const int compatibilityDeltaHistoryType = 47;
+        const int encounterReactionHistoryType = 53;
+        const int refusedEncounterInvitationHistoryType = 72;
         const int kissHistoryType = 4;
         const int scheduleHistoryClass = 3;
         const int beforeClassHistoryValue = 3;
@@ -30,263 +30,263 @@ internal sealed partial class NpcPlanner
         const int compatibilitySumThreshold = 299;
         const int firstLoverCountThreshold = 3;
         const int noLoverRosterCountThreshold = 9;
-        const int acceptedAction70 = 70;
-        const int recentAction67 = 67;
+        const int requestKissAction = 70;
+        const int encounterInterruptionAction = 67;
         const int concernOpinionOffset = 7;
         var roster = details.Roster.Keys;
         var lovers = Enumerable.Range(0, ClassSaves.SeatCount).Where(
-            other => social.OrdinaryLoverFlag(seat, other) != 0).ToArray();
-        int virtue = social.Virtue(seat);
-        bool row16Applies = details.Roster[seat].Gender != 0 && virtue > 2 && social.CycleRisk(seat, details.CycleDay) == cyclePhase;
+            other => social.OrdinaryLoverFlag(actorSeat, other) != 0).ToArray();
+        int virtue = social.Virtue(actorSeat);
+        bool femaleActorHasHighVirtueAndDangerousCycleRisk = details.Roster[actorSeat].Gender != 0 && virtue > 2 && social.CycleRisk(actorSeat, details.CycleDay) == dangerousCycleRisk;
 
-        Multiply(16, row16Applies);
-        bool closeReserved = social.OrdinaryReservedSeats(seat).Any(
-            other => Affinity(seat, other, social) < 2);
-        bool row14Applies = social.HasOutgoingRoomReservation(seat) && closeReserved;
+        Multiply(16, femaleActorHasHighVirtueAndDangerousCycleRisk);
+        bool closeReserved = social.OrdinaryReservedSeats(actorSeat).Any(
+            other => Affinity(actorSeat, other, social) < 2);
+        bool hasOutgoingReservationWithNonneutralAffection = social.HasOutgoingRoomReservation(actorSeat) && closeReserved;
 
-        Multiply(14, row14Applies);
-        bool row15Applies = social.HasOutgoingRoomReservation(seat) && !closeReserved;
+        Multiply(14, hasOutgoingReservationWithNonneutralAffection);
+        bool hasOutgoingReservationWithoutNonneutralAffection = social.HasOutgoingRoomReservation(actorSeat) && !closeReserved;
 
-        Multiply(15, row15Applies);
+        Multiply(15, hasOutgoingReservationWithoutNonneutralAffection);
         bool strongDate = roster.Any(
-            other => social.HasDatePromise(seat, other) && Affinity(seat, other, social) == 0);
+            other => social.HasDatePromise(actorSeat, other) && Affinity(actorSeat, other, social) == 0);
         Multiply(17, strongDate);
-        bool row18Applies = roster.Any(
-            other => social.HasDatePromise(seat, other)) && !strongDate;
+        bool hasDatePromiseWithoutStrongAffection = roster.Any(
+            other => social.HasDatePromise(actorSeat, other)) && !strongDate;
 
-        Multiply(18, row18Applies);
-        bool row72Applies = social.HasTrait(seat, 25) && lovers.Any(
-            other => social.OrdinaryMatrixLevel(seat, other, 2) > 1 && social.OrdinaryMatrixLevel(seat, other, 3) > 1);
+        Multiply(18, hasDatePromiseWithoutStrongAffection);
+        bool singlemindedActorHasLoverWithoutNegativeAffection = social.HasTrait(actorSeat, 25) && lovers.Any(
+            other => social.OrdinaryMatrixLevel(actorSeat, other, 2) > 1 && social.OrdinaryMatrixLevel(actorSeat, other, 3) > 1);
 
-        Multiply(72, row72Applies);
-        bool row87Applies = !social.HasTrait(seat, 31) && social.HasDailyReceived(seat, (int)CampusAction.Insult);
+        Multiply(72, singlemindedActorHasLoverWithoutNegativeAffection);
+        bool nonmasochistActorReceivedInsultToday = !social.HasTrait(actorSeat, 31) && social.HasDailyReceived(actorSeat, (int)CampusAction.Insult);
 
-        Multiply(87, row87Applies);
-        bool row89Applies = social.HasTrait(seat, 33);
+        Multiply(87, nonmasochistActorReceivedInsultToday);
+        bool actorIsEvil = social.HasTrait(actorSeat, 33);
 
-        Multiply(89, row89Applies);
-        bool row90Applies = social.HasTrait(seat, 33) && lovers.Any(
-            other => social.EncounterTargetState(seat, other) is var pair && pair.PairCount != 0 && pair.ContactCount != 0);
+        Multiply(89, actorIsEvil);
+        bool evilActorHasLoverWithPairAndContactCounts = social.HasTrait(actorSeat, 33) && lovers.Any(
+            other => social.EncounterTargetState(actorSeat, other) is var pair && pair.PairCount != 0 && pair.ContactCount != 0);
 
-        Multiply(90, row90Applies);
-        bool row146Applies = period == CampusPeriod.BeforeClass && social.History(seat, scheduleHistoryType).Any(
-            entry => entry.Class == scheduleHistoryClass && entry.Value == beforeClassHistoryValue);
+        Multiply(90, evilActorHasLoverWithPairAndContactCounts);
+        bool beforeClassHasPriorDayClassOutingAbsence = period == CampusPeriod.BeforeClass && social.History(actorSeat, outingAbsenceHistoryType).Any(
+            entry => entry.Class == scheduleHistoryClass && entry.Payload == beforeClassHistoryValue);
 
-        Multiply(146, row146Applies);
-        bool row147Applies = period == CampusPeriod.Lunch && social.History(seat, scheduleHistoryType).Any(
-            entry => entry.Class == scheduleHistoryClass && entry.Value == lunchHistoryValue);
+        Multiply(146, beforeClassHasPriorDayClassOutingAbsence);
+        bool lunchHasPriorDayClassOutingAbsence = period == CampusPeriod.Lunch && social.History(actorSeat, outingAbsenceHistoryType).Any(
+            entry => entry.Class == scheduleHistoryClass && entry.Payload == lunchHistoryValue);
 
-        Multiply(147, row147Applies);
+        Multiply(147, lunchHasPriorDayClassOutingAbsence);
         // 57D163 pushes literal tuple seat7 to51C970.
-        bool row148Applies = period == CampusPeriod.BeforeClubs && social.History(seat, scheduleHistoryType).Any(
+        bool beforeClubsHasPriorDayClassAbsenceWithSeatSevenFirst = period == CampusPeriod.BeforeClubs && social.History(actorSeat, outingAbsenceHistoryType).Any(
             entry => entry.Class == scheduleHistoryClass && entry.Matches(beforeClubsTupleSeat));
 
-        Multiply(148, row148Applies);
-        bool row155Applies = roster.Any(
+        Multiply(148, beforeClubsHasPriorDayClassAbsenceWithSeatSevenFirst);
+        bool rosterHasActorWithMultipleLovers = roster.Any(
             other => roster.Count(
-                third => social.HasLover(other, third)) > 1);
+                loverSeat => social.HasLover(other, loverSeat)) > 1);
 
-        Multiply(155, row155Applies);
-        bool row158Applies = roster.Any(
-            other => other != seat && social.RelationshipLevel(seat, other, 1) == 0 && social.History(other, conversationHistoryType).Any(
+        Multiply(155, rosterHasActorWithMultipleLovers);
+        bool stronglyLikedPeerLostFightWithoutActor = roster.Any(
+            other => other != actorSeat && social.RelationshipLevel(actorSeat, other, 1) == 0 && social.History(other, fightResultHistoryType).Any(
                 entry =>
-            entry.Value == 1 && entry.Seats.Length >= pairSeatCount && entry.Seats[0] != seat && entry.Seats[1] != seat));
+            entry.Payload == 1 && entry.Seats.Length >= pairSeatCount && entry.Seats[0] != actorSeat && entry.Seats[1] != actorSeat));
 
-        Multiply(158, row158Applies);
-        bool row161Applies = social.OrdinaryAssessmentGrade(seat, 0) is >= 0 and < assessmentGradeMaximumExclusive;
+        Multiply(158, stronglyLikedPeerLostFightWithoutActor);
+        bool hasValidWeekZeroAssessmentGrade = social.OrdinaryAssessmentGrade(actorSeat, 0) is >= 0 and < assessmentGradeMaximumExclusive;
 
-        Multiply(161, row161Applies);
-        bool row163Applies = lovers.Any(
-            other => social.OrdinaryMatrixLevel(seat, other, 0) == 2 && social.OrdinaryMatrixLevel(seat, other, 1) == 2);
+        Multiply(161, hasValidWeekZeroAssessmentGrade);
+        bool loverHasNeutralLoveAndLike = lovers.Any(
+            other => social.OrdinaryMatrixLevel(actorSeat, other, 0) == 2 && social.OrdinaryMatrixLevel(actorSeat, other, 1) == 2);
 
-        Multiply(163, row163Applies);
-        bool row164Applies = roster.Any(
-            other => social.RelationshipLevel(seat, other, 0) == 0 && !roster.Any(
-                third => social.HasLover(other, third)));
+        Multiply(163, loverHasNeutralLoveAndLike);
+        bool stronglyLovedRosterMemberHasNoRosterLover = roster.Any(
+            other => social.RelationshipLevel(actorSeat, other, 0) == 0 && !roster.Any(
+                loverSeat => social.HasLover(other, loverSeat)));
 
-        Multiply(164, row164Applies);
+        Multiply(164, stronglyLovedRosterMemberHasNoRosterLover);
         // 577DA0: EAX is current room, ECX is seat, stack argument is gender.
-        int gender = details.Roster[seat].Gender;
-        bool row169Applies = room == (int)CampusRoom.Station || seat < ClassSaves.TeacherSeat && (room is (int)CampusRoom.GymnasiumFront or (int)CampusRoom.AthleticField || room == (int)CampusRoom.MaleRestroom + gender || room == (int)CampusRoom.MaleShower + gender) || seat == ClassSaves.TeacherSeat && room == (int)CampusRoom.JapaneseStyleRoom;
+        int gender = details.Roster[actorSeat].Gender;
+        bool isInNativePublicActionRoomSet = actorRoom == (int)CampusRoom.Station || actorSeat < ClassSaves.TeacherSeat && (actorRoom is (int)CampusRoom.GymnasiumFront or (int)CampusRoom.AthleticField || actorRoom == (int)CampusRoom.MaleRestroom + gender || actorRoom == (int)CampusRoom.MaleShower + gender) || actorSeat == ClassSaves.TeacherSeat && actorRoom == (int)CampusRoom.JapaneseStyleRoom;
 
-        Multiply(169, row169Applies);
-        bool row174Applies = social.History(seat, witnessHistoryType).Any(
+        Multiply(169, isInNativePublicActionRoomSet);
+        bool dayClassEncounterWitnessIncludesLover = social.History(actorSeat, encounterWitnessHistoryType).Any(
             entry => entry.Class < historyMaximumClassExclusive && entry.Seats.Take(pairSeatCount).Any(
-                other => social.HasLover(seat, other)));
+                other => social.HasLover(actorSeat, other)));
 
-        Multiply(174, row174Applies);
-        bool row176Applies = social.IntroductionPopularityTier(seat) < lowPopularityMaximumExclusive;
+        Multiply(174, dayClassEncounterWitnessIncludesLover);
+        bool introductionPopularityTierIsBelowTwo = social.IntroductionPopularityTier(actorSeat) < lowPopularityMaximumExclusive;
 
-        Multiply(176, row176Applies);
-        bool row177Applies = roster.Any(
-            other => social.RelationshipLevel(seat, other, 0) == 0 && social.HasHistoryEvent(
+        Multiply(176, introductionPopularityTierIsBelowTwo);
+        bool stronglyLovedPeerRecentlyWitnessedActorSoloEncounter = roster.Any(
+            other => social.RelationshipLevel(actorSeat, other, 0) == 0 && social.HasHistoryEvent(
                 other,
-                otherWitnessHistoryType,
+                soloEncounterWitnessHistoryType,
                 null,
                 1,
-                seat));
+                actorSeat));
 
-        Multiply(177, row177Applies);
-        bool row178Applies = social.History(seat, otherWitnessHistoryType).Any(
-            entry => entry.Kind == otherWitnessHistoryType && entry.Class < shortHistoryMaximumClassExclusive && entry.Seats.Length > 0 && social.RelationshipLevel(seat, entry.Seats[0], 0) == 0);
+        Multiply(177, stronglyLovedPeerRecentlyWitnessedActorSoloEncounter);
+        bool recentSoloWitnessFirstParticipantIsStronglyLoved = social.History(actorSeat, soloEncounterWitnessHistoryType).Any(
+            entry => entry.HistoryType == soloEncounterWitnessHistoryType && entry.Class < shortHistoryMaximumClassExclusive && entry.Seats.Length > 0 && social.RelationshipLevel(actorSeat, entry.Seats[0], 0) == 0);
 
-        Multiply(178, row178Applies);
-        bool row179Applies = social.History(seat, witnessHistoryType).Any(
-            entry => entry.Kind == witnessHistoryType && entry.Class < historyMaximumClassExclusive && entry.Seats.Length >= pairSeatCount && entry.Seats[1] != seat &&
+        Multiply(178, recentSoloWitnessFirstParticipantIsStronglyLoved);
+        bool dayClassEncounterWitnessHasOtherSecondParticipantAndLover = social.History(actorSeat, encounterWitnessHistoryType).Any(
+            entry => entry.HistoryType == encounterWitnessHistoryType && entry.Class < historyMaximumClassExclusive && entry.Seats.Length >= pairSeatCount && entry.Seats[1] != actorSeat &&
             entry.Seats.Take(pairSeatCount).Any(
-                other => social.HasLover(seat, other)));
+                other => social.HasLover(actorSeat, other)));
 
-        Multiply(179, row179Applies);
-        bool row181Applies = !social.HasOutgoingRoomReservation(seat);
+        Multiply(179, dayClassEncounterWitnessHasOtherSecondParticipantAndLover);
+        bool hasNoOutgoingRoomReservation = !social.HasOutgoingRoomReservation(actorSeat);
 
-        Multiply(181, row181Applies);
-        bool row182Applies = social.HasNpcRoomReservation(seat, room);
+        Multiply(181, hasNoOutgoingRoomReservation);
+        bool hasNpcReservationInCurrentRoom = social.HasNpcRoomReservation(actorSeat, actorRoom);
 
-        Multiply(182, row182Applies);
-        bool row200Applies = social.History(seat, compatibilityHistoryType).Any(
-            entry => entry.Class == 0 && entry.Value > compatibilityValueThreshold);
+        Multiply(182, hasNpcReservationInCurrentRoom);
+        bool newCompatibilityDeltaExceedsThreshold = social.History(actorSeat, compatibilityDeltaHistoryType).Any(
+            entry => entry.Class == 0 && entry.Payload > compatibilityValueThreshold);
 
-        Multiply(200, row200Applies);
-        bool row192Applies = social.HasHistoryEvent(
-            seat,
-            reactionHistoryType,
+        Multiply(200, newCompatibilityDeltaExceedsThreshold);
+        bool actorRecentlyReactedToEncounter = social.HasHistoryEvent(
+            actorSeat,
+            encounterReactionHistoryType,
             null,
             1);
 
-        Multiply(192, row192Applies);
-        bool row199Applies = social.History(seat, compatibilityHistoryType)
+        Multiply(192, actorRecentlyReactedToEncounter);
+        bool dayClassCompatibilityDeltaSumExceedsThreshold = social.History(actorSeat, compatibilityDeltaHistoryType)
                 .Where(
                     entry => entry.Class < historyMaximumClassExclusive)
                 .Sum(
-                    entry => entry.Value) > compatibilitySumThreshold;
+                    entry => entry.Payload) > compatibilitySumThreshold;
 
-        Multiply(199, row199Applies);
-        bool row202Applies = !OrdinaryCampusTime(period, details);
+        Multiply(199, dayClassCompatibilityDeltaSumExceedsThreshold);
+        bool isOutsideOrdinaryCampusTime = !OrdinaryCampusTime(period, details);
 
-        Multiply(202, row202Applies);
-        bool row209Applies = social.HasTrait(seat, 25) && lovers.Length != 0;
+        Multiply(202, isOutsideOrdinaryCampusTime);
+        bool singlemindedActorHasLover = social.HasTrait(actorSeat, 25) && lovers.Length != 0;
 
-        Multiply(209, row209Applies);
-        bool row215Applies = social.HasHistoryEvent(
-            seat,
-            specialHistoryType,
+        Multiply(209, singlemindedActorHasLover);
+        bool actorRefusedPlayerEncounterInvitationByDayClass = social.HasHistoryEvent(
+            actorSeat,
+            refusedEncounterInvitationHistoryType,
             null,
             2,
-            seat,
+            actorSeat,
             details.PlayerSeat);
 
-        Multiply(215, row215Applies);
-        bool row216Applies = virtue == 1 && lovers.Length > firstLoverCountThreshold;
+        Multiply(215, actorRefusedPlayerEncounterInvitationByDayClass);
+        bool lowVirtueActorHasOverThreeLovers = virtue == 1 && lovers.Length > firstLoverCountThreshold;
 
-        Multiply(216, row216Applies);
-        bool row217Applies = virtue == 2 && lovers.Length > 1;
+        Multiply(216, lowVirtueActorHasOverThreeLovers);
+        bool normalVirtueActorHasMultipleLovers = virtue == 2 && lovers.Length > 1;
 
-        Multiply(217, row217Applies);
-        bool row218Applies = virtue == 3 && lovers.Length > 1;
+        Multiply(217, normalVirtueActorHasMultipleLovers);
+        bool highVirtueActorHasMultipleLovers = virtue == 3 && lovers.Length > 1;
 
-        Multiply(218, row218Applies);
-        bool row219Applies = virtue == 4 && lovers.Length != 0;
+        Multiply(218, highVirtueActorHasMultipleLovers);
+        bool highestVirtueActorHasLover = virtue == 4 && lovers.Length != 0;
 
-        Multiply(219, row219Applies);
-        bool row220Applies = social.HasTrait(seat, 25) && lovers.Length >= 2;
+        Multiply(219, highestVirtueActorHasLover);
+        bool singlemindedActorHasMultipleLovers = social.HasTrait(actorSeat, 25) && lovers.Length >= 2;
 
-        Multiply(220, row220Applies);
-        bool row221Applies = virtue >= 3 && lovers.Length >= 2;
+        Multiply(220, singlemindedActorHasMultipleLovers);
+        bool aboveNormalVirtueActorHasMultipleLovers = virtue >= 3 && lovers.Length >= 2;
 
-        Multiply(221, row221Applies);
-        bool row222Applies = lovers.Length == 0 && roster.Count(
+        Multiply(221, aboveNormalVirtueActorHasMultipleLovers);
+        bool actorHasNoLoverAmongManyPartneredRosterMembers = lovers.Length == 0 && roster.Count(
             other => roster.Any(
-                third => social.HasLover(other, third))) > noLoverRosterCountThreshold;
+                loverSeat => social.HasLover(other, loverSeat))) > noLoverRosterCountThreshold;
 
-        Multiply(222, row222Applies);
-        bool row223Applies = lovers.Any(
+        Multiply(222, actorHasNoLoverAmongManyPartneredRosterMembers);
+        bool loverHasNoKissHistory = lovers.Any(
             other => !social.HasHistorySeat(
-                seat,
+                actorSeat,
                 kissHistoryType,
                 int.MaxValue,
                 other));
 
-        Multiply(223, row223Applies);
-        bool row224Applies = lovers.Any(
-            other => social.EncounterTargetState(seat, other).PairCount == 0);
+        Multiply(223, loverHasNoKissHistory);
+        bool loverHasNoPairEncounterCount = lovers.Any(
+            other => social.EncounterTargetState(actorSeat, other).PairCount == 0);
 
-        Multiply(224, row224Applies);
-        bool row225Applies = lovers.Any(
+        Multiply(224, loverHasNoPairEncounterCount);
+        bool loverHasNoAcceptedHugToday = lovers.Any(
             other => !DailyAccepted(other, (int)CampusAction.Hug));
 
-        Multiply(225, row225Applies);
-        bool row226Applies = lovers.Any(
-            other => !DailyAccepted(other, (int)CampusAction.Kiss) && !DailyAccepted(other, acceptedAction70) && !new[]
+        Multiply(225, loverHasNoAcceptedHugToday);
+        bool loverHasNoAcceptedKissOrKissAliasToday = lovers.Any(
+            other => !DailyAccepted(other, (int)CampusAction.Kiss) && !DailyAccepted(other, requestKissAction) && !new[]
                 {
                     PlannerGoodMorningKissAction,
                     PlannerGoodbyeKissAction,
                     PlannerUnpromptedKissAction
                 }.Any(
-                    id => DailyPresent(other, id)));
+                    kissAliasActionId => DailyPresent(other, kissAliasActionId)));
 
-        Multiply(226, row226Applies);
-        bool row227Applies = lovers.Any(
+        Multiply(226, loverHasNoAcceptedKissOrKissAliasToday);
+        bool loverHasNoAcceptedTouchToday = lovers.Any(
             other => !DailyAccepted(other, (int)CampusAction.Touch));
 
-        Multiply(227, row227Applies);
-        bool row228Applies = lovers.Any(
-            other => social.EncounterTargetState(seat, other).ContactCount == 0);
+        Multiply(227, loverHasNoAcceptedTouchToday);
+        bool loverHasNoContactCount = lovers.Any(
+            other => social.EncounterTargetState(actorSeat, other).ContactCount == 0);
 
-        Multiply(228, row228Applies);
-        bool row229Applies = lovers.Any(
-            other => !PeriodAccepted(other, (int)CampusAction.Hug) && !PeriodAccepted(other, (int)CampusAction.Kiss) && !PeriodAccepted(other, (int)CampusAction.Touch) && !PeriodAccepted(other, acceptedAction70) &&
+        Multiply(228, loverHasNoContactCount);
+        bool loverHasNoAcceptedPeriodAffectionOrKissAlias = lovers.Any(
+            other => !PeriodAccepted(other, (int)CampusAction.Hug) && !PeriodAccepted(other, (int)CampusAction.Kiss) && !PeriodAccepted(other, (int)CampusAction.Touch) && !PeriodAccepted(other, requestKissAction) &&
             !new[]
             {
                 PlannerGoodMorningKissAction,
                 PlannerGoodbyeKissAction,
                 PlannerUnpromptedKissAction
             }.Any(
-                id => social.HasRecentAction(seat, other, id) || social.HasRecentAction(other, seat, id)));
+                kissAliasActionId => social.HasRecentAction(actorSeat, other, kissAliasActionId) || social.HasRecentAction(other, actorSeat, kissAliasActionId)));
 
-        Multiply(229, row229Applies);
-        bool row230Applies = period == CampusPeriod.Evening && roster.Any(
-            other => social.EncounterTargetState(seat, other) is var pair && pair.PairCount != 0 && pair.ContactCount == 0);
+        Multiply(229, loverHasNoAcceptedPeriodAffectionOrKissAlias);
+        bool eveningHasPairEncounterWithoutContactCount = period == CampusPeriod.Evening && roster.Any(
+            other => social.EncounterTargetState(actorSeat, other) is var pair && pair.PairCount != 0 && pair.ContactCount == 0);
 
-        Multiply(230, row230Applies);
-        bool row231Applies = period == CampusPeriod.Evening && social.HasTrait(seat, 13) && !roster.Any(
-            other => social.EncounterTargetState(seat, other).ContactCount != 0);
+        Multiply(230, eveningHasPairEncounterWithoutContactCount);
+        bool pervertedActorHasNoRosterContactCountInEvening = period == CampusPeriod.Evening && social.HasTrait(actorSeat, 13) && !roster.Any(
+            other => social.EncounterTargetState(actorSeat, other).ContactCount != 0);
 
-        Multiply(231, row231Applies);
-        bool row232Applies = roster.Any(
-            other => social.HasRecentAction(seat, other, recentAction67) || social.HasRecentAction(other, seat, recentAction67));
+        Multiply(231, pervertedActorHasNoRosterContactCountInEvening);
+        bool hasPeriodEncounterInterruptionWithRosterMember = roster.Any(
+            other => social.HasRecentAction(actorSeat, other, encounterInterruptionAction) || social.HasRecentAction(other, actorSeat, encounterInterruptionAction));
 
-        Multiply(232, row232Applies);
-        bool row237Applies = social.HasTrait(seat, 5) && !Enumerable.Range(0, ClassSaves.SeatCount).Any(
-            other => social.OrdinaryMatrixLevel(seat, other, 0) == 0);
+        Multiply(232, hasPeriodEncounterInterruptionWithRosterMember);
+        bool tsundereActorHasNoStrongMatrixLove = social.HasTrait(actorSeat, 5) && !Enumerable.Range(0, ClassSaves.SeatCount).Any(
+            other => social.OrdinaryMatrixLevel(actorSeat, other, 0) == 0);
 
-        Multiply(237, row237Applies);
-        bool row250Applies = social.History(seat, compatibilityHistoryType).Any(
+        Multiply(237, tsundereActorHasNoStrongMatrixLove);
+        bool hasPeriodClassCompatibilityThresholdCrossing = social.History(actorSeat, compatibilityDeltaHistoryType).Any(
             entry => entry.Class < shortHistoryMaximumClassExclusive && entry.RuntimeValue == 1);
 
-        Multiply(250, row250Applies);
-        bool row251Applies = !roster.Any(
-            other => social.HasOpinionFlag(seat, other, concernOpinionOffset));
+        Multiply(250, hasPeriodClassCompatibilityThresholdCrossing);
+        bool actorHasNoConcernOpinionOfRosterMember = !roster.Any(
+            other => social.HasOpinionFlag(actorSeat, other, concernOpinionOffset));
 
-        Multiply(251, row251Applies);
+        Multiply(251, actorHasNoConcernOpinionOfRosterMember);
 
-        bool DailyAccepted(int other, int action)
+        bool DailyAccepted(int counterpartSeat, int action)
         {
-            return social.DailyConversation(seat, other, action).Acceptances != 0 || social.DailyConversation(other, seat, action).Acceptances != 0;
+            return social.DailyConversation(actorSeat, counterpartSeat, action).Acceptances != 0 || social.DailyConversation(counterpartSeat, actorSeat, action).Acceptances != 0;
         }
 
-        bool DailyPresent(int other, int action)
+        bool DailyPresent(int counterpartSeat, int action)
         {
-            return social.DailyConversation(seat, other, action).Total != 0 || social.DailyConversation(other, seat, action).Total != 0;
+            return social.DailyConversation(actorSeat, counterpartSeat, action).Total != 0 || social.DailyConversation(counterpartSeat, actorSeat, action).Total != 0;
         }
 
-        bool PeriodAccepted(int other, int action)
+        bool PeriodAccepted(int counterpartSeat, int action)
         {
-            return social.RecentAcceptances(seat, other, action) != 0 || social.RecentAcceptances(other, seat, action) != 0;
+            return social.RecentAcceptances(actorSeat, counterpartSeat, action) != 0 || social.RecentAcceptances(counterpartSeat, actorSeat, action) != 0;
         }
 
-        void Multiply(int row, bool enabled)
+        void Multiply(int coefficientRow, bool enabled)
         {
-            Flag(flags, row, enabled);
+            AddCoefficientRowIf(coefficientRows, coefficientRow, enabled);
         }
     }
 }

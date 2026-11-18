@@ -11,9 +11,9 @@ public partial class CampusScreen
 
     private bool CanChangeClothes()
     {
-        int lockerRoom = (int)CampusRoom.MaleLockerRoom + _player.Gender;
+        int lockerRoomId = (int)CampusRoom.MaleLockerRoom + _player.Gender;
 
-        return CanNavigate && !_map.Visible && !InDoorway && _currentRoom == lockerRoom &&
+        return CanNavigate && !_map.Visible && !InDoorway && _currentRoom == lockerRoomId &&
             _autonomy?.IsPlayerSlapRecovering != true;
     }
 

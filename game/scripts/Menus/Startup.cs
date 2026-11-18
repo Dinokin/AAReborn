@@ -50,11 +50,11 @@ public partial class Startup : ColorRect
         var sequence = _sequence;
         double remainingDisplaySeconds = DisplaySeconds - FadeSeconds;
         sequence.TweenInterval(remainingDisplaySeconds);
-        global::Godot.Tween receiverSequence = _sequence;
-        global::Godot.Callable computedCallback = Callable.From(
+        global::Godot.Tween introSequence = _sequence;
+        global::Godot.Callable leaveCallback = Callable.From(
             Leave);
-        receiverSequence.TweenCallback(
-            computedCallback);
+        introSequence.TweenCallback(
+            leaveCallback);
     }
 
     public override void _Input(InputEvent input)
@@ -87,11 +87,11 @@ public partial class Startup : ColorRect
             "modulate:a",
             0.0,
             FadeSeconds);
-        global::Godot.Tween receiverFade = fade;
-        global::Godot.Callable computedCallback2 = Callable.From(
+        global::Godot.Tween outroTween = fade;
+        global::Godot.Callable openTitleCallback = Callable.From(
             OpenTitle);
-        receiverFade.TweenCallback(
-            computedCallback2);
+        outroTween.TweenCallback(
+            openTitleCallback);
     }
 
     private void OpenTitle()

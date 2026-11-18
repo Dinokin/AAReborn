@@ -34,9 +34,9 @@ internal static class CampusScheduledMessages
         NewTeacher = 219
     }
 
-    internal static string[] Read(byte[] table, int row)
+    internal static string[] Read(byte[] table, int messageRow)
     {
-        if (row < 0)
+        if (messageRow < 0)
         {
             return [];
         }
@@ -44,7 +44,7 @@ internal static class CampusScheduledMessages
         var encoding = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
         string text = encoding.GetString(table);
         using var reader = new StringReader(text);
-        for (int index = 0; index < row; index++)
+        for (int skippedRowIndex = 0; skippedRowIndex < messageRow; skippedRowIndex++)
         {
             if (reader.ReadLine() is null)
             {
@@ -60,29 +60,29 @@ internal static class CampusScheduledMessages
         return line.Split('\t')
             .Take(MaximumMessageLines)
             .TakeWhile(
-                column => column is not ("-1" or "" or "0"))
+                messageCell => messageCell is not ("-1" or "" or "0"))
             .ToArray();
     }
 
     internal static string[] Read(byte[] table, CampusHomeroomSelection selection)
     {
         var lines = Read(table, selection.Row).ToList();
-        foreach (int row in selection.AdditionalRows)
+        foreach (int additionalMessageRow in selection.AdditionalRows)
         {
-            global::System.Collections.Generic.List<string> receiverLines = lines;
-            global::System.Collections.Generic.IEnumerable<string> computedCollection = Read(table, row).Take(1);
-            receiverLines.AddRange(computedCollection);
+            global::System.Collections.Generic.List<string> messageLines = lines;
+            global::System.Collections.Generic.IEnumerable<string> appendixLine = Read(table, additionalMessageRow).Take(1);
+            messageLines.AddRange(appendixLine);
         }
         // Native 454650 substitutes only the first @ found across the message lines.
-        for (int index = 0; index < lines.Count; index++)
+        for (int messageLineIndex = 0; messageLineIndex < lines.Count; messageLineIndex++)
         {
-            int marker = lines[index].IndexOf('@');
+            int marker = lines[messageLineIndex].IndexOf('@');
             if (marker < 0)
             {
                 continue;
             }
 
-            lines[index] = lines[index][..marker] + selection.ReplacementName + lines[index][(marker + 1)..];
+            lines[messageLineIndex] = lines[messageLineIndex][..marker] + selection.ReplacementName + lines[messageLineIndex][(marker + 1)..];
             break;
         }
 
@@ -98,10 +98,10 @@ internal static class CampusScheduledMessages
         // 45D750 case 2 consumes higher-priority flags before 45DDD0 assembles any appendix.
         var remaining = notices ?? new();
         bool assessment = weekday == DayOfWeek.Saturday && cycleDay % AssessmentIntervalDays == 0;
-        int row;
+        int selectedMessageRow;
         if (HasInjury(remaining))
         {
-            row = InjuryRow(remaining);
+            selectedMessageRow = InjuryRow(remaining);
             remaining = remaining with
             {
                 InjurySeatA = -1,
@@ -110,7 +110,7 @@ internal static class CampusScheduledMessages
         }
         else if (remaining.DismissedTeacherPersonality != -1)
         {
-            row = (int)HomeroomMessageRow.DismissedTeacher;
+            selectedMessageRow = (int)HomeroomMessageRow.DismissedTeacher;
             remaining = remaining with
             {
                 DismissedTeacherPersonality = -1
@@ -118,15 +118,15 @@ internal static class CampusScheduledMessages
         }
         else if (assessment)
         {
-            row = cycleDay / AssessmentIntervalDays + (int)HomeroomMessageRow.Newcomer;
+            selectedMessageRow = cycleDay / AssessmentIntervalDays + (int)HomeroomMessageRow.Newcomer;
         }
         else if (remaining.NewcomerSeat != -1)
         {
-            row = NewcomerRow(remaining.NewcomerSeat);
+            selectedMessageRow = NewcomerRow(remaining.NewcomerSeat);
         }
         else
         {
-            row = draw() % OrdinaryMessageRows;
+            selectedMessageRow = draw() % OrdinaryMessageRows;
         }
 
         var additionalRows = new List<int>();
@@ -134,15 +134,15 @@ internal static class CampusScheduledMessages
         {
             if (remaining.NewcomerSeat != -1)
             {
-                global::System.Collections.Generic.List<int> receiverAdditionalRows = additionalRows;
-                int computedItem = NewcomerRow(remaining.NewcomerSeat);
-                receiverAdditionalRows.Add(computedItem);
+                global::System.Collections.Generic.List<int> newcomerAppendixRows = additionalRows;
+                int newcomerMessageRow = NewcomerRow(remaining.NewcomerSeat);
+                newcomerAppendixRows.Add(newcomerMessageRow);
             }
             else if (HasInjury(remaining))
             {
-                global::System.Collections.Generic.List<int> receiverAdditionalRows2 = additionalRows;
-                int computedItem2 = InjuryRow(remaining);
-                receiverAdditionalRows2.Add(computedItem2);
+                global::System.Collections.Generic.List<int> injuryAppendixRows = additionalRows;
+                int injuryMessageRow = InjuryRow(remaining);
+                injuryAppendixRows.Add(injuryMessageRow);
                 remaining = remaining with
                 {
                     InjurySeatA = -1,
@@ -159,16 +159,16 @@ internal static class CampusScheduledMessages
             }
         }
 
-        int computedRow = row;
-        int[] computedAdditionalRows = additionalRows.ToArray();
-        global::CampusHomeroomNotices computedRemainingNotices = remaining;
-        string computedReplacementName = notices?.DismissedTeacherName ?? "";
+        int primaryMessageRow = selectedMessageRow;
+        int[] appendixMessageRows = additionalRows.ToArray();
+        global::CampusHomeroomNotices remainingNotices = remaining;
+        string replacementName = notices?.DismissedTeacherName ?? "";
 
         return new(
-            computedRow,
-            computedAdditionalRows,
-            computedRemainingNotices,
-            computedReplacementName);
+            primaryMessageRow,
+            appendixMessageRows,
+            remainingNotices,
+            replacementName);
     }
 
     private static bool HasInjury(CampusHomeroomNotices notices)
@@ -182,8 +182,8 @@ internal static class CampusScheduledMessages
             : notices.InjurySeatB == -1 ? (int)HomeroomMessageRow.OnlyFirstInjured : (int)HomeroomMessageRow.BothInjured;
     }
 
-    private static int NewcomerRow(int seat)
+    private static int NewcomerRow(int newcomerSeat)
     {
-        return seat == HomeroomTeacherSeat ? (int)HomeroomMessageRow.NewTeacher : (int)HomeroomMessageRow.Newcomer;
+        return newcomerSeat == HomeroomTeacherSeat ? (int)HomeroomMessageRow.NewTeacher : (int)HomeroomMessageRow.Newcomer;
     }
 }

@@ -59,11 +59,11 @@ public partial class CampusScreen
             case SkipClassPhase.Opening:
                 int speaker = outcome.InitiatorSeat == _details.PlayerSeat ? outcome.RecipientSeat : outcome.InitiatorSeat;
                 int personality = _details.Roster[speaker].Personality;
-                int row = outcome.Action == (int)CampusAction.SkipClassWithEncounter ? SkipClassEncounterLineRow : SkipClassLineRow;
+                int speechRow = outcome.Action == (int)CampusAction.SkipClassWithEncounter ? SkipClassEncounterLineRow : SkipClassLineRow;
                 var line = CampusConversationLines.GroupLine(
                     _details,
                     personality,
-                    row,
+                    speechRow,
                     null);
                 if (line is { } authored)
                 {
@@ -143,6 +143,6 @@ public partial class CampusScreen
 
     private CampusPeriod NextRequestedPeriod()
     {
-        return _skipClassNextPeriod ?? CampusSchedule.Next(_period, _details.Weekday, _details.CycleDay);
+        return _skipClassNextPeriod ?? CampusSchedule.NextPeriod(_period, _details.Weekday, _details.CycleDay);
     }
 }

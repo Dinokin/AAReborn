@@ -1,12 +1,12 @@
 internal sealed partial class CampusAutonomy
 {
-    private const int NativeObserverAction102 = 102;
-    private const int NativeObserverAction103 = 103;
-    private const int NativeObserverAction106 = 106;
+    private const int GroupExcludedSpecialDoorEncounterAction = 102;
+    private const int GroupExcludedPromisedDateAction = 103;
+    private const int StalkAction = 106;
 
     private bool DispatchEncounterObserverTask(
         int observer,
-        int room,
+        int observerRoom,
         NpcReactionChoice choice,
         HashSet<int> busy)
     {
@@ -16,27 +16,27 @@ internal sealed partial class CampusAutonomy
             case NpcReactionToken.ObserveAlternate:
                 return BeginPublicFightObservation(
                     observer,
-                    room,
+                    observerRoom,
                     choice,
                     busy);
             case NpcReactionToken.Gather:
                 return BeginPublicReactionGather(
                     observer,
-                    room,
+                    observerRoom,
                     choice,
                     busy);
             case NpcReactionToken.OutgoingSummons:
             case NpcReactionToken.IncomingSummons:
                 return BeginPublicReactionEscape(
                     observer,
-                    room,
+                    observerRoom,
                     choice,
                     busy);
             case NpcReactionToken.None:
             case NpcReactionToken.Escape:
-            case NpcReactionToken.Action65:
-            case NpcReactionToken.Action63:
-            case NpcReactionToken.Action64:
+            case NpcReactionToken.FightIntervention:
+            case NpcReactionToken.ContestConversation:
+            case NpcReactionToken.ConversationIntervention:
             case NpcReactionToken.SummonTeacher:
             case NpcReactionToken.GoAway:
             case NpcReactionToken.Insult:
@@ -44,8 +44,8 @@ internal sealed partial class CampusAutonomy
             case NpcReactionToken.PublicSlap:
             case NpcReactionToken.Remember:
             case NpcReactionToken.NoneAlternate:
-            case NpcReactionToken.Action66:
-            case NpcReactionToken.Action67:
+            case NpcReactionToken.ContestEncounter:
+            case NpcReactionToken.StopEncounter:
             case NpcReactionToken.JoinThreeCharacter:
             case NpcReactionToken.AlternatePartner:
             case NpcReactionToken.EncounterGroup:
@@ -55,49 +55,49 @@ internal sealed partial class CampusAutonomy
         }
     }
 
-    private void SummonEncounterObservers(int room, NpcReactionChoice choice, HashSet<int> busy)
+    private void SummonEncounterObservers(int destinationRoom, NpcReactionChoice choice, HashSet<int> busy)
     {
         const int strongestLoveLevel = 0;
-        bool outgoing = choice.Token == (int)NpcReactionToken.OutgoingSummons;
+        bool useParticipantsOutgoingLove = choice.Token == (int)NpcReactionToken.OutgoingSummons;
         bool autoPlayer = CampusSocialRules.AdditionalFlag("pc_auto_mode");
         var candidates = new List<int>();
-        if (outgoing)
+        if (useParticipantsOutgoingLove)
         {
-            foreach (int owner in new[]
+            foreach (int observedParticipantSeat in new[]
             {
                 choice.TargetSeat,
                 choice.OtherSeat ?? NoActivitySeat
             })
             {
-                if (owner < 0)
+                if (observedParticipantSeat < 0)
                 {
                     continue;
                 }
 
-                for (int seat = 0; seat < ClassSaves.SeatCount; seat++)
+                for (int candidateSeat = 0; candidateSeat < ClassSaves.SeatCount; candidateSeat++)
                 {
-                    if (seat != _class.PlayerSeat && !candidates.Contains(seat) &&
-                        _class.Roster.ContainsKey(seat) && _social.RelationshipLevel(owner, seat, 0) == strongestLoveLevel)
+                    if (candidateSeat != _class.PlayerSeat && !candidates.Contains(candidateSeat) &&
+                        _class.Roster.ContainsKey(candidateSeat) && _social.RelationshipLevel(observedParticipantSeat, candidateSeat, 0) == strongestLoveLevel)
                     {
-                        candidates.Add(seat);
+                        candidates.Add(candidateSeat);
                     }
                 }
             }
         }
         else
         {
-            for (int seat = 0; seat < ClassSaves.SeatCount; seat++)
+            for (int candidateSeat = 0; candidateSeat < ClassSaves.SeatCount; candidateSeat++)
             {
-                if (seat == choice.TargetSeat || seat == choice.OtherSeat || seat == _class.PlayerSeat && !autoPlayer ||
-                    !_class.Roster.ContainsKey(seat))
+                if (candidateSeat == choice.TargetSeat || candidateSeat == choice.OtherSeat || candidateSeat == _class.PlayerSeat && !autoPlayer ||
+                    !_class.Roster.ContainsKey(candidateSeat))
                 {
                     continue;
                 }
 
-                if (_social.RelationshipLevel(seat, choice.TargetSeat, 0) == strongestLoveLevel ||
-                    choice.OtherSeat is { } other && _social.RelationshipLevel(seat, other, 0) == strongestLoveLevel)
+                if (_social.RelationshipLevel(candidateSeat, choice.TargetSeat, 0) == strongestLoveLevel ||
+                    choice.OtherSeat is { } otherObservedSeat && _social.RelationshipLevel(candidateSeat, otherObservedSeat, 0) == strongestLoveLevel)
                 {
-                    candidates.Add(seat);
+                    candidates.Add(candidateSeat);
                 }
             }
         }
@@ -110,10 +110,10 @@ internal sealed partial class CampusAutonomy
             }
 
             _routines.Remove(candidate);
-            var plan = new NpcPlan((int)CampusAction.None, null, room);
-            var routine = new Routine(candidate, plan, running: true)
+            var summonedTravelPlan = new NpcPlan((int)CampusAction.None, null, destinationRoom);
+            var routine = new Routine(candidate, summonedTravelPlan, running: true)
             {
-                Stage = Stage.PendingRoute,
+                Stage = RoutineStage.PendingRoute,
             };
             _social.RecordEncounterObserverSummons(candidate);
 
@@ -122,24 +122,24 @@ internal sealed partial class CampusAutonomy
         }
     }
 
-    private bool CanSummonEncounterObserver(int seat)
+    private bool CanSummonEncounterObserver(int candidateSeat)
     {
-        const int firstPrivateRoom = 40;
-        const int lastPrivateRoom = 60;
-        if (IsManualPlayer(seat) || !_actors.TryGetLocation(seat, out var location) ||
-            location.Room is >= firstPrivateRoom and <= lastPrivateRoom || _manualInteractionSeats.Contains(seat))
+        const int firstSummonExcludedRoom = 40;
+        const int lastSummonExcludedRoom = 60;
+        if (IsManualPlayer(candidateSeat) || !_actors.TryGetLocation(candidateSeat, out var location) ||
+            location.Room is >= firstSummonExcludedRoom and <= lastSummonExcludedRoom || _manualInteractionSeats.Contains(candidateSeat))
         {
             return false;
         }
 
-        var activity = ReadAiActivity(seat);
-        if (activity.F79 || activity.Flag16 || activity.Flag14 || activity.Flag32 || activity.CanBeContacted == false ||
-            activity.Action is NativeObserverAction102 or NativeObserverAction103)
+        var activity = ReadAiActivity(candidateSeat);
+        if (activity.IsEncounterActive || activity.InteractionLocked || activity.PreserveActivity || activity.HasGroupEncounterPairContext || activity.CanBeContacted == false ||
+            activity.ActionId is GroupExcludedSpecialDoorEncounterAction or GroupExcludedPromisedDateAction)
         {
             return false;
         }
 
-        return activity.State is (int)CampusAiState.Idle or (int)CampusAiState.LocalRoute or (int)CampusAiState.RoomTravel or (int)CampusAiState.ContactPursuit ||
-            activity is { State: (int)CampusAiState.NativeTask4, Action: NativeObserverAction106 } or { State: (int)CampusAiState.LookOnly, Action: NativeOperation107 };
+        return activity.AiState is (int)CampusAiState.Idle or (int)CampusAiState.LocalRoute or (int)CampusAiState.RoomTravel or (int)CampusAiState.ContactPursuit ||
+            activity is { AiState: (int)CampusAiState.TargetTracking, ActionId: StalkAction } or { AiState: (int)CampusAiState.LookOnly, ActionId: StalkFromAfarAction };
     }
 }

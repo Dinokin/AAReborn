@@ -24,7 +24,7 @@ public partial class CampusScreen
 
     internal event Action<bool>? EncounterTerminalFinished;
 
-    private void BeginEncounterTerminal(bool returnToTitle, CampusEndingKind kind = CampusEndingKind.TeacherWitness, int? subject = null)
+    private void BeginEncounterTerminal(bool returnToTitle, CampusEndingKind endingKind = CampusEndingKind.TeacherWitness, int? subject = null)
     {
         if (!LockEncounterTerminal(returnToTitle))
         {
@@ -34,7 +34,7 @@ public partial class CampusScreen
         _encounterTerminalText = returnToTitle;
         if (returnToTitle)
         {
-            BeginPlayerEnding(kind, subject);
+            BeginPlayerEnding(endingKind, subject);
         }
         else
         {
@@ -62,12 +62,12 @@ public partial class CampusScreen
         _periodTransition?.QueueFree();
         _periodTransition = null;
         _scheduledPresentation?.Hide();
-        if (_conversation is { } previous)
+        if (_conversation is { } previousConversation)
         {
             StopPairedGesture();
-            previous.StopForManualIntervention();
-            previous.Hide();
-            previous.QueueFree();
+            previousConversation.StopForManualIntervention();
+            previousConversation.Hide();
+            previousConversation.QueueFree();
             _conversation = null;
         }
 
@@ -80,7 +80,7 @@ public partial class CampusScreen
         return true;
     }
 
-    private void BeginPlayerEnding(CampusEndingKind kind, int? subject)
+    private void BeginPlayerEnding(CampusEndingKind endingKind, int? subject)
     {
         // 448930 also shuffles the newcomer vector before the plain player-ending message.
         CampusConversation.SelectTeacherDismissalTableSeat(_details);
@@ -97,15 +97,15 @@ public partial class CampusScreen
         AddChild(_periodTransition);
         _periodTransition.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var table = Assets.Instance.ReadMember("jg2p00_00_00", "jg2_00_00_03.lst");
-        int row = kind switch
+        int endingTextRow = endingKind switch
         {
             CampusEndingKind.TeacherWitness => PlayerTeacherDismissalRow,
             CampusEndingKind.TeacherAbsence => PlayerTeacherAbsenceRow,
             CampusEndingKind.PregnancyExpulsion => PregnancyExpulsionRow,
-            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+            _ => throw new ArgumentOutOfRangeException(nameof(endingKind)),
         };
         string name = subject is { } seat ? $"{_details.Roster[seat].Family} {_details.Roster[seat].Given}".Trim() : "";
-        var selection = new CampusHomeroomSelection(row, [], new(), name);
+        var selection = new CampusHomeroomSelection(endingTextRow, [], new(), name);
         string[] lines = table is null ? [] : CampusScheduledMessages.Read(table, selection);
         ShowScheduledMessage(lines);
     }
@@ -144,7 +144,7 @@ public partial class CampusScreen
         var conversation = new CampusConversation
         {
             Name = "TeacherDismissal",
-            Room = _currentRoom,
+            RoomId = _currentRoom,
             Period = _period,
         };
         var social = ClassSaves.Instance.Social;

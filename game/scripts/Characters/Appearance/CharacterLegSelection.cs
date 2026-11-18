@@ -14,24 +14,24 @@ internal sealed class CharacterLegSelection
         // AA2Play 52FFD0 reads rows 12..16 into a five-by-six frame table.
         // 5415C0 selects a whole branch, including pantyhose skin companions.
         string file = $"jg2p_00_{(male ? 0 : 1):00}_00_03.lst";
-        var bytes = Assets.Instance.ReadMember("jg2e00_00_00", file);
-        if (bytes is null)
+        var legTableBytes = Assets.Instance.ReadMember("jg2e00_00_00", file);
+        if (legTableBytes is null)
         {
             return;
         }
 
-        foreach (string line in Encoding.ASCII.GetString(bytes).Split('\n'))
+        foreach (string line in Encoding.ASCII.GetString(legTableBytes).Split('\n'))
         {
-            var fields = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            if (fields.Length == 0 || !int.TryParse(fields[0], out int row) || row is < FirstShoeRow or >= FirstShoeRow + ShoeCount)
+            var tableColumns = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (tableColumns.Length == 0 || !int.TryParse(tableColumns[0], out int shoeRowId) || shoeRowId is < FirstShoeRow or >= FirstShoeRow + ShoeCount)
             {
                 continue;
             }
 
-            int shoes = row - FirstShoeRow;
-            for (int socks = 0; socks < SockCount && socks + 1 < fields.Length; socks++)
+            int shoes = shoeRowId - FirstShoeRow;
+            for (int socks = 0; socks < SockCount && socks + 1 < tableColumns.Length; socks++)
             {
-                string name = fields[socks + 1];
+                string name = tableColumns[socks + 1];
                 if (name == "0" || Find(root, name) is not { } branch)
                 {
                     continue;
@@ -67,9 +67,9 @@ internal sealed class CharacterLegSelection
             return frame;
         }
 
-        foreach (var child in frame.Children)
+        foreach (var childFrame in frame.Children)
         {
-            if (Find(child, name) is { } found)
+            if (Find(childFrame, name) is { } found)
             {
                 return found;
             }
@@ -85,9 +85,9 @@ internal sealed class CharacterLegSelection
             names.Add(frame.Name);
         }
 
-        foreach (var child in frame.Children)
+        foreach (var childFrame in frame.Children)
         {
-            Collect(child, names);
+            Collect(childFrame, names);
         }
     }
 }

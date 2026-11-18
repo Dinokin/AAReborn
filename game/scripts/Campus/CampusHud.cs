@@ -43,7 +43,7 @@ public partial class CampusHud : ClassMenuScreen
     private DayOfWeek _day;
     private int _classSize;
     private CampusPeriod _period;
-    private TextureButton _map = null!;
+    private TextureButton _mapButton = null!;
     private TextureButton _advance = null!;
     private TextureButton _roster = null!;
     private TextureButton _commands = null!;
@@ -70,14 +70,14 @@ public partial class CampusHud : ClassMenuScreen
         MouseFilter = MouseFilterEnum.Ignore;
         PrepareButtonArt();
 
-        global::Godot.Node computedNode = new TextureRect
+        global::Godot.Node targetBackground = new TextureRect
         {
             Name = "TargetBackground",
             Texture = Texture("sp_06_01_01.tga"),
             Size = TargetBackgroundSize,
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        AddChild(computedNode);
+        AddChild(targetBackground);
         _targetName = new Label
         {
             Name = "TargetName",
@@ -91,7 +91,7 @@ public partial class CampusHud : ClassMenuScreen
         AddChild(_targetName);
 
         string weekdayArt = $"sp_06_02_{(int)_day:00}.tga";
-        global::Godot.Node computedNode2 = new TextureRect
+        global::Godot.Node weekdayImage = new TextureRect
         {
             Name = "Weekday",
             AccessibilityName = _day.ToString(),
@@ -100,7 +100,7 @@ public partial class CampusHud : ClassMenuScreen
             Size = WeekdaySize,
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        AddChild(computedNode2);
+        AddChild(weekdayImage);
 
         // These slots and their original hit bounds are defined by AA2Play 0x561480.
         _commands = AddButton(
@@ -109,7 +109,7 @@ public partial class CampusHud : ClassMenuScreen
             "sp_03_00_00.tga",
             CommandsButtonY,
             ToggleCommands);
-        _map = AddButton(
+        _mapButton = AddButton(
             "Map",
             "Map",
             "sp_03_00_01.tga",
@@ -135,34 +135,34 @@ public partial class CampusHud : ClassMenuScreen
             Visible = false
         };
         AddChild(_commandList);
-        for (int index = 0; index < CommandLabels.Length; index++)
+        for (int commandIndex = 0; commandIndex < CommandLabels.Length; commandIndex++)
         {
-            int command = index < RegularCommandCount ? index + (int)CampusAction.GroupStudyTogether : (int)CampusAction.GroupEncounter;
-            string computedFile = $"sp_03_01_{index:00}.tga";
-            var art = Texture(computedFile);
-            var choice = new TextureButton
+            int actionId = commandIndex < RegularCommandCount ? commandIndex + (int)CampusAction.GroupStudyTogether : (int)CampusAction.GroupEncounter;
+            string commandArt = $"sp_03_01_{commandIndex:00}.tga";
+            var art = Texture(commandArt);
+            var commandButton = new TextureButton
             {
-                Name = $"Command{index:00}",
+                Name = $"Command{commandIndex:00}",
                 Size = CommandSize,
                 TextureNormal = art,
                 TextureDisabled = art,
                 IgnoreTextureSize = true,
                 StretchMode = TextureButton.StretchModeEnum.Scale,
-                AccessibilityName = CommandLabels[index],
-                Disabled = !CampusGroupRules.SupportsPlayer(command) || command == (int)CampusAction.GroupBefriend && _classSize < MinimumBefriendClassSize,
+                AccessibilityName = CommandLabels[commandIndex],
+                Disabled = !CampusGroupRules.SupportsPlayer(actionId) || actionId == (int)CampusAction.GroupBefriend && _classSize < MinimumBefriendClassSize,
             };
-            _commandList.AddChild(choice);
-            _commandChoices.Add(choice);
-            StyleButton(choice, "sp_03_02_00.bmp", "sp_03_02_01.bmp");
-            choice.Pressed += () =>
+            _commandList.AddChild(commandButton);
+            _commandChoices.Add(commandButton);
+            StyleButton(commandButton, "sp_03_02_00.bmp", "sp_03_02_01.bmp");
+            commandButton.Pressed += () =>
             {
-                if (!choice.IsVisibleInTree() || choice.Disabled)
+                if (!commandButton.IsVisibleInTree() || commandButton.Disabled)
                 {
                     return;
                 }
 
                 _commandList.Hide();
-                CommandSelected?.Invoke(command);
+                CommandSelected?.Invoke(actionId);
             };
         }
 
@@ -191,11 +191,11 @@ public partial class CampusHud : ClassMenuScreen
 
         _period = period;
         _commands.Visible = freeTime && !dismissed;
-        _map.Visible = freeTime && !dismissed;
+        _mapButton.Visible = freeTime && !dismissed;
         _roster.Visible = freeTime && !dismissed;
         _advance.Visible = freeTime;
 
-        var (asset, action) = (period, _day) switch
+        var (asset, advanceLabel) = (period, _day) switch
         {
             (CampusPeriod.BeforeClass, DayOfWeek.Sunday) => (AdvanceButtonArt.Evening, "Evening"),
             (CampusPeriod.BeforeClass, _) => (AdvanceButtonArt.Class, "Go to class"),
@@ -208,17 +208,17 @@ public partial class CampusHud : ClassMenuScreen
         };
         string advanceArt = $"sp_03_00_{(int)asset:00}.tga";
         _advance.TextureNormal = Texture(advanceArt);
-        _advance.AccessibilityName = action;
+        _advance.AccessibilityName = advanceLabel;
 
         // NoOrder filters NPC actions in 583EF0. The manual notebook's 565DD0 has its own period gate.
         SetEnabled(_commands, interactive);
-        SetEnabled(_map, interactive);
-        global::Godot.TextureButton computedButton = _roster;
-        bool computedEnabled = interactive && RosterRequested is not null;
-        SetEnabled(computedButton, computedEnabled);
-        global::Godot.TextureButton computedButton2 = _advance;
-        bool computedEnabled2 = canAdvance ?? interactive;
-        SetEnabled(computedButton2, computedEnabled2);
+        SetEnabled(_mapButton, interactive);
+        global::Godot.TextureButton rosterButton = _roster;
+        bool rosterEnabled = interactive && RosterRequested is not null;
+        SetEnabled(rosterButton, rosterEnabled);
+        global::Godot.TextureButton advanceButton = _advance;
+        bool advanceEnabled = canAdvance ?? interactive;
+        SetEnabled(advanceButton, advanceEnabled);
     }
 
     internal void ShowNotice(string notice)
@@ -233,9 +233,9 @@ public partial class CampusHud : ClassMenuScreen
 
     internal void RestoreMapFocus()
     {
-        if (_map.Visible && !_map.Disabled)
+        if (_mapButton.Visible && !_mapButton.Disabled)
         {
-            _map.GrabFocus();
+            _mapButton.GrabFocus();
         }
     }
 
@@ -282,11 +282,11 @@ public partial class CampusHud : ClassMenuScreen
         if (_commandList.Visible)
         {
             // The native notebook adds lunch or rest to the regular command list in those periods.
-            int y = CommandListTop;
-            for (int index = 0; index < _commandChoices.Count; index++)
+            int rowY = CommandListTop;
+            for (int commandIndex = 0; commandIndex < _commandChoices.Count; commandIndex++)
             {
-                var choice = _commandChoices[index];
-                choice.Visible = index switch
+                var choice = _commandChoices[commandIndex];
+                choice.Visible = commandIndex switch
                 {
                     LunchCommandIndex => _period == CampusPeriod.Lunch,
                     RestCommandIndex => _period == CampusPeriod.BeforeClubs,
@@ -297,8 +297,8 @@ public partial class CampusHud : ClassMenuScreen
                     continue;
                 }
 
-                choice.Position = new Vector2(CommandListX, y);
-                y += CommandRowHeight;
+                choice.Position = new Vector2(CommandListX, rowY);
+                rowY += CommandRowHeight;
             }
         }
         CommandsRequested?.Invoke();

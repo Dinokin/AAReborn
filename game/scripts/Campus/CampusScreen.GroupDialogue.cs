@@ -30,10 +30,10 @@ public partial class CampusScreen
         _avatar?.ClearGesture();
     }
 
-    private void ShowPlayerGroupLine(int seat, string caption, AudioStream? voice)
+    private void ShowPlayerGroupLine(int speakerSeat, string caption, AudioStream? voice)
     {
         ClearPlayerGroupLine();
-        if (!_details.Roster.TryGetValue(seat, out var member))
+        if (!_details.Roster.TryGetValue(speakerSeat, out var member))
         {
             return;
         }
@@ -68,11 +68,11 @@ public partial class CampusScreen
         if (voice is not null && (uint)member.Personality < GameSettings.Personalities.Length)
         {
             var settings = GameSettings.Instance;
-            string key = GameSettings.Personalities[member.Personality].ToLowerInvariant();
-            string enabledKey = key + "_enabled";
+            string personalityKey = GameSettings.Personalities[member.Personality].ToLowerInvariant();
+            string enabledKey = personalityKey + "_enabled";
             if (settings.GetValue("sound", enabledKey).AsBool())
             {
-                string volumeKey = key + "_volume";
+                string volumeKey = personalityKey + "_volume";
                 float gain = settings.GetValue("sound", volumeKey).AsSingle() / GroupVoicePercentScale;
                 var player = new AudioStreamPlayer
                 {
@@ -87,8 +87,8 @@ public partial class CampusScreen
 
         void AddArt(string name, string file, Rect2 bounds)
         {
-            global::Godot.Control receiverPanel = panel;
-            global::Godot.Node computedNode = new TextureRect
+            global::Godot.Control dialoguePanel = panel;
+            global::Godot.Node artNode = new TextureRect
             {
                 Name = name,
                 Position = bounds.Position,
@@ -97,19 +97,19 @@ public partial class CampusScreen
                 MouseFilter = MouseFilterEnum.Ignore,
                 ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             };
-            receiverPanel.AddChild(computedNode);
+            dialoguePanel.AddChild(artNode);
         }
 
         Label AddLabel(
             string name,
-            string value,
+            string labelText,
             Rect2 bounds,
             int fontSize)
         {
             var label = new Label
             {
                 Name = name,
-                Text = value,
+                Text = labelText,
                 Position = bounds.Position,
                 Size = bounds.Size,
                 MouseFilter = MouseFilterEnum.Ignore,

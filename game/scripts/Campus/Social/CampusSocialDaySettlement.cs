@@ -11,11 +11,11 @@ internal sealed partial class CampusSocialState
     internal bool InitialDay => _initialDay;
     internal IReadOnlyList<int> NewcomerSeats => _newcomerSeats;
 
-    private void LoadDayState(ClassData? data)
+    private void LoadDayState(ClassData? classData)
     {
-        _initialDay = ClassSaveFile.HasInitialDay(data?.NativeState);
+        _initialDay = ClassSaveFile.HasInitialDay(classData?.NativeState);
         _newcomerSeats.Clear();
-        if (data?.NativeState is { } native)
+        if (classData?.NativeState is { } native)
         {
             _newcomerSeats.AddRange(native.FreeSeats);
         }
@@ -70,7 +70,7 @@ internal sealed partial class CampusSocialState
 
             // 519D30's ordinary tuple starts with owner; imported tuples retain their saved order.
             bool missedDate = weekday == DayOfWeek.Tuesday && owner.Events(DailyMissedDateHistory).Any(
-                entry => entry.Value == 0 && entry.Seats.Length != 0 && entry.Seats[0] == seat);
+                entry => entry.Payload == 0 && entry.Seats.Length != 0 && entry.Seats[0] == seat);
             if (missedDate)
             {
                 ApplyGroupRelationship(

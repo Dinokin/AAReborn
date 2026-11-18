@@ -207,21 +207,21 @@ public partial class RosterTransfer : ClassMenuScreen
         _tabArt = AddArt(_picker, TransferTabsBounds);
         AddButton(_picker, "Girl", TransferGirlTabBounds).Pressed += () => SwitchGender(1);
         AddButton(_picker, "Boy", TransferBoyTabBounds).Pressed += () => SwitchGender(0);
-        for (var index = 0; index < SortX.Length; index++)
+        for (var sortHeaderIndex = 0; sortHeaderIndex < SortX.Length; sortHeaderIndex++)
         {
-            var column = (SortColumn)index;
-            float computedX = SortX[index];
-            float computedWidth = index == (int)SortColumn.Date ? DateSortColumnWidth : OtherSortColumnWidth;
+            var column = (SortColumn)sortHeaderIndex;
+            float sortHeaderX = SortX[sortHeaderIndex];
+            float sortHeaderWidth = sortHeaderIndex == (int)SortColumn.Date ? DateSortColumnWidth : OtherSortColumnWidth;
             var bounds = new Rect2(
-                computedX,
+                sortHeaderX,
                 SortHeaderTop,
-                computedWidth,
+                sortHeaderWidth,
                 SortHeaderHeight);
-            global::Godot.Control computedParent = _picker;
-            global::Godot.Rect2 computedBounds = bounds;
-            string computedAsset = $"sp_10_00_{index + FirstSortHeaderArt:00}.bmp";
-            AddArt(computedParent, computedBounds, computedAsset);
-            string sortName = $"Sort{SortNames[index]}";
+            global::Godot.Control headerParent = _picker;
+            global::Godot.Rect2 headerBounds = bounds;
+            string sortHeaderArt = $"sp_10_00_{sortHeaderIndex + FirstSortHeaderArt:00}.bmp";
+            AddArt(headerParent, headerBounds, sortHeaderArt);
+            string sortName = $"Sort{SortNames[sortHeaderIndex]}";
             AddButton(_picker, sortName, bounds).Pressed += () => SortCards(column);
         }
         _sortIcon = AddArt(_picker, TransferSortIconBounds);
@@ -263,23 +263,23 @@ public partial class RosterTransfer : ClassMenuScreen
         scrollDown.TextureHover = Texture("sp_01_02_05.bmp");
         scrollDown.Pressed += () => _scroll.Value++;
 
-        for (var index = 0; index < RowCount; index++)
+        for (var rowPosition = 0; rowPosition < RowCount; rowPosition++)
         {
-            var rowIndex = index;
-            global::Godot.Control computedParent2 = _picker;
-            string computedName = $"CardRow{index}";
-            float computedY4 = TransferListTop + TransferRowHeight * index;
-            global::Godot.Rect2 computedBounds2 = new Rect2(
+            var rowIndex = rowPosition;
+            global::Godot.Control rowParent = _picker;
+            string rowNodeName = $"CardRow{rowPosition}";
+            float rowY = TransferListTop + TransferRowHeight * rowPosition;
+            global::Godot.Rect2 rowBounds = new Rect2(
                 TransferListLeft,
-                computedY4,
+                rowY,
                 TransferListWidth,
                 TransferRowHeight);
-            var row = AddButton(computedParent2, computedName, computedBounds2);
-            row.TextureNormal = Texture("sp_10_00_08.bmp");
-            AddArt(row, TransferRowSelectionBounds, "sp_10_00_09.tga").Name = "Selection";
-            AddLabel(row, TransferRowTextBounds).Name = "Text";
-            row.Pressed += () => SelectCard(rowIndex);
-            _rows.Add(row);
+            var rowButton = AddButton(rowParent, rowNodeName, rowBounds);
+            rowButton.TextureNormal = Texture("sp_10_00_08.bmp");
+            AddArt(rowButton, TransferRowSelectionBounds, "sp_10_00_09.tga").Name = "Selection";
+            AddLabel(rowButton, TransferRowTextBounds).Name = "Text";
+            rowButton.Pressed += () => SelectCard(rowIndex);
+            _rows.Add(rowButton);
         }
 
         _empty = AddLabel(_picker, TransferEmptyBounds);
@@ -302,28 +302,28 @@ public partial class RosterTransfer : ClassMenuScreen
     private void BuildClubPicker()
     {
         AddArt(_clubPicker, TransferClubPanelBounds, "sp_11_02_00.tga");
-        for (var index = 0; index < Clubs.Count; index++)
+        for (var clubArrayIndex = 0; clubArrayIndex < Clubs.Count; clubArrayIndex++)
         {
-            var clubIndex = index;
-            var club = Clubs[index];
-            global::Godot.Control computedParent3 = _clubPicker;
-            string computedName2 = $"ClubRow{index}";
-            float computedY5 = TransferClubTop + TransferRowHeight * index;
-            global::Godot.Rect2 computedBounds3 = new Rect2(
+            var clubIndex = clubArrayIndex;
+            var club = Clubs[clubArrayIndex];
+            global::Godot.Control clubRowsParent = _clubPicker;
+            string clubRowName = $"ClubRow{clubArrayIndex}";
+            float clubRowY = TransferClubTop + TransferRowHeight * clubArrayIndex;
+            global::Godot.Rect2 clubRowBounds = new Rect2(
                 TransferClubLeft,
-                computedY5,
+                clubRowY,
                 TransferClubWidth,
                 TransferRowHeight);
-            var row = AddButton(computedParent3, computedName2, computedBounds3);
-            row.AccessibilityName = club.Name;
-            global::Godot.Control computedParent4 = row;
-            global::Godot.Rect2 computedBounds4 = TransferClubIconBounds;
-            string computedAsset2 = $"sp_11_01_{club.Category:00}.tga";
-            AddArt(computedParent4, computedBounds4, computedAsset2);
-            var selection = AddArt(row, TransferClubSelectionBounds, "sp_11_00_01.tga");
+            var clubRow = AddButton(clubRowsParent, clubRowName, clubRowBounds);
+            clubRow.AccessibilityName = club.Name;
+            global::Godot.Control clubIconParent = clubRow;
+            global::Godot.Rect2 clubIconBounds = TransferClubIconBounds;
+            string clubCategoryArt = $"sp_11_01_{club.Category:00}.tga";
+            AddArt(clubIconParent, clubIconBounds, clubCategoryArt);
+            var selection = AddArt(clubRow, TransferClubSelectionBounds, "sp_11_00_01.tga");
             selection.Name = "Selection";
-            AddLabel(row, TransferClubTextBounds).Text = club.Name;
-            row.Pressed += () => SelectClub(clubIndex);
+            AddLabel(clubRow, TransferClubTextBounds).Text = club.Name;
+            clubRow.Pressed += () => SelectClub(clubIndex);
             _clubSelections.Add(selection);
         }
         AddRoundButton(_clubPicker, "ClubDone", TransferClubDonePosition).Pressed += Finish;
@@ -417,9 +417,9 @@ public partial class RosterTransfer : ClassMenuScreen
         _sortColumn = column;
         OrderCards();
         var selectedIndex = _selected is null ? -1 : _visibleCards.IndexOf(_selected);
-        global::Godot.VScrollBar receiverScroll = _scroll;
-        double computedValue = Math.Max(0, selectedIndex);
-        receiverScroll.SetValueNoSignal(computedValue);
+        global::Godot.VScrollBar cardScroll = _scroll;
+        double selectedCardOffset = Math.Max(0, selectedIndex);
+        cardScroll.SetValueNoSignal(selectedCardOffset);
         RefreshRows();
         SelectionChanged?.Invoke();
     }
@@ -490,12 +490,12 @@ public partial class RosterTransfer : ClassMenuScreen
 
     private void RefreshRows()
     {
-        for (var index = 0; index < RowCount; index++)
+        for (var rowIndex = 0; rowIndex < RowCount; rowIndex++)
         {
-            var row = _rows[index];
-            var cardIndex = (int)_scroll.Value + index;
-            row.Visible = cardIndex < _visibleCards.Count;
-            if (!row.Visible)
+            var rowButton = _rows[rowIndex];
+            var cardIndex = (int)_scroll.Value + rowIndex;
+            rowButton.Visible = cardIndex < _visibleCards.Count;
+            if (!rowButton.Visible)
             {
                 continue;
             }
@@ -504,9 +504,9 @@ public partial class RosterTransfer : ClassMenuScreen
             var personality = Personality(card);
             var name = CardName(card);
             var text = personality.Length == 0 ? name : $"[{personality}] {name}";
-            row.GetNode<Label>("Text").Text = text;
-            row.GetNode<TextureRect>("Selection").Visible = card == _selected;
-            row.AccessibilityName = text;
+            rowButton.GetNode<Label>("Text").Text = text;
+            rowButton.GetNode<TextureRect>("Selection").Visible = card == _selected;
+            rowButton.AccessibilityName = text;
         }
 
         _empty.Visible = _visibleCards.Count == 0;
@@ -526,15 +526,15 @@ public partial class RosterTransfer : ClassMenuScreen
             ? GameSettings.Personalities[card.Member.Personality] : "";
     }
 
-    private void SelectCard(int row)
+    private void SelectCard(int rowIndex)
     {
-        var index = (int)_scroll.Value + row;
-        if (index >= _visibleCards.Count)
+        var cardIndex = (int)_scroll.Value + rowIndex;
+        if (cardIndex >= _visibleCards.Count)
         {
             return;
         }
 
-        _selected = _visibleCards[index];
+        _selected = _visibleCards[cardIndex];
         _cover.Texture = RosterCard.CoverTexture(_selected.Member) ?? RosterCard.PortraitTexture(_selected.Member.Portrait);
         RefreshRows();
         ListAction?.Invoke();
@@ -569,18 +569,18 @@ public partial class RosterTransfer : ClassMenuScreen
         Confirmed?.Invoke();
     }
 
-    private void SelectClub(int index)
+    private void SelectClub(int clubIndex)
     {
-        UpdateClubSelection(index);
+        UpdateClubSelection(clubIndex);
         SelectionChanged?.Invoke();
     }
 
-    private void UpdateClubSelection(int index)
+    private void UpdateClubSelection(int clubIndex)
     {
-        _club = index;
-        for (var row = 0; row < _clubSelections.Count; row++)
+        _club = clubIndex;
+        for (var clubRowIndex = 0; clubRowIndex < _clubSelections.Count; clubRowIndex++)
         {
-            _clubSelections[row].Visible = row == _club;
+            _clubSelections[clubRowIndex].Visible = clubRowIndex == _club;
         }
     }
 

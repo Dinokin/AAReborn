@@ -49,20 +49,20 @@ internal enum CampusGesture
     KaraokeSeated = 56,
     KaraokeSinging = 57,
     DeskSleep = 58,
-    EncounterSecondary19 = 27,
-    EncounterPrimary19 = 28,
-    EncounterSecondary20 = 31,
-    EncounterPrimary20 = 32,
-    EncounterSecondary21 = 33,
-    EncounterPrimary21 = 34,
-    EncounterPrimary22 = 35,
-    EncounterSecondary22 = 36,
-    EncounterPrimary23 = 37,
-    EncounterSecondary23 = 38,
-    EncounterSecondary24 = 39,
-    EncounterPrimary24 = 40,
-    EncounterSecondary25 = 41,
-    EncounterPrimary25 = 42,
+    EncounterSecondarySelector19 = 27,
+    EncounterPrimarySelector19 = 28,
+    EncounterSecondarySelector20 = 31,
+    EncounterPrimarySelector20 = 32,
+    EncounterSecondarySelector21 = 33,
+    EncounterPrimarySelector21 = 34,
+    EncounterPrimarySelector22 = 35,
+    EncounterSecondarySelector22 = 36,
+    EncounterPrimarySelector23 = 37,
+    EncounterSecondarySelector23 = 38,
+    EncounterSecondarySelector24 = 39,
+    EncounterPrimarySelector24 = 40,
+    EncounterSecondarySelector25 = 41,
+    EncounterPrimarySelector25 = 42,
 }
 
 internal static class CampusMotion
@@ -88,12 +88,12 @@ internal static class CampusMotion
     private const float BreathingSampleIntervals = 72f;
     private const float BreathingAmplitude = 0.05f;
     private const int FirstPairedEncounterSelector = 16;
-    private const int FirstNativeRefusalAction = 69;
-    private const int LastNativeRefusalAction = 74;
-    private const int NativeRefusalAction76 = 76;
-    private const int FirstLateNativeRefusalAction = 78;
-    private const int LastLateNativeRefusalAction = 80;
-    private const int NativeRefusalAction102 = 102;
+    private const int RequestMassageAction = 69;
+    private const int SkipClassSurpriseEncounterAction = 74;
+    private const int ShowUnderwearAction = 76;
+    private const int ExchangeItemsAction = 78;
+    private const int LewdRewardAction = 80;
+    private const int FollowForEncounterAction = 102;
     private static readonly CampusGesture[,] EncounterGestures =
     {
 
@@ -113,54 +113,54 @@ internal static class CampusMotion
         },
 
         {
-            CampusGesture.EncounterPrimary19,
-            CampusGesture.EncounterSecondary19
+            CampusGesture.EncounterPrimarySelector19,
+            CampusGesture.EncounterSecondarySelector19
         },
 
         {
-            CampusGesture.EncounterPrimary20,
-            CampusGesture.EncounterSecondary20
+            CampusGesture.EncounterPrimarySelector20,
+            CampusGesture.EncounterSecondarySelector20
         },
 
         {
-            CampusGesture.EncounterPrimary21,
-            CampusGesture.EncounterSecondary21
+            CampusGesture.EncounterPrimarySelector21,
+            CampusGesture.EncounterSecondarySelector21
         },
 
         {
-            CampusGesture.EncounterPrimary22,
-            CampusGesture.EncounterSecondary22
+            CampusGesture.EncounterPrimarySelector22,
+            CampusGesture.EncounterSecondarySelector22
         },
 
         {
-            CampusGesture.EncounterPrimary23,
-            CampusGesture.EncounterSecondary23
+            CampusGesture.EncounterPrimarySelector23,
+            CampusGesture.EncounterSecondarySelector23
         },
 
         {
-            CampusGesture.EncounterPrimary24,
-            CampusGesture.EncounterSecondary24
+            CampusGesture.EncounterPrimarySelector24,
+            CampusGesture.EncounterSecondarySelector24
         },
 
         {
-            CampusGesture.EncounterPrimary25,
-            CampusGesture.EncounterSecondary25
+            CampusGesture.EncounterPrimarySelector25,
+            CampusGesture.EncounterSecondarySelector25
         },
     };
 
     // 56D5E0 maps H_Style's selector to two distinct native gesture IDs.
-    internal static CampusGesture? EncounterGesture(int selector, bool first, int secondGender)
+    internal static CampusGesture? EncounterGesture(int selector, bool isPrimary, int secondGender)
     {
         if (selector == TouchEncounterSelector)
         {
             return secondGender == 0
-                ? first ? CampusGesture.TouchMaleGive : CampusGesture.TouchMaleReceive
-                : first ? CampusGesture.TouchFemaleGive : CampusGesture.TouchFemaleReceive;
+                ? isPrimary ? CampusGesture.TouchMaleGive : CampusGesture.TouchMaleReceive
+                : isPrimary ? CampusGesture.TouchFemaleGive : CampusGesture.TouchFemaleReceive;
         }
 
-        int row = selector - FirstPairedEncounterSelector;
+        int gesturePairIndex = selector - FirstPairedEncounterSelector;
 
-        return (uint)row < EncounterGestures.GetLength(0) ? EncounterGestures[row, first ? 0 : 1] : null;
+        return (uint)gesturePairIndex < EncounterGestures.GetLength(0) ? EncounterGestures[gesturePairIndex, isPrimary ? 0 : 1] : null;
     }
 
     // 558C80 initializes the dynamic approach mover to ten model units.
@@ -181,15 +181,15 @@ internal static class CampusMotion
     private readonly record struct Clip(
         int Slot,
         float Duration,
-        float Start,
-        float End,
+        float StartFrame,
+        float EndFrame,
         bool Loop)
     {
         internal bool IsStanding
         {
             get
             {
-                return Start > 0 && Start == End;
+                return StartFrame > 0 && StartFrame == EndFrame;
             }
         }
 
@@ -197,7 +197,7 @@ internal static class CampusMotion
         {
             get
             {
-                return Duration > 0 && End > Start;
+                return Duration > 0 && EndFrame > StartFrame;
             }
         }
 
@@ -205,12 +205,12 @@ internal static class CampusMotion
         {
             get
             {
-                return Duration == 0 && Start > 0;
+                return Duration == 0 && StartFrame > 0;
             }
         }
     }
-    private readonly record struct Key(
-        int Index,
+    private readonly record struct AnimationKeyframe(
+        int FrameIndex,
         Quaternion Rotation,
         Vector3 Position,
         Vector3 Scale);
@@ -225,8 +225,8 @@ internal static class CampusMotion
         return action is >= (int)CampusAction.Apologize and <= (int)CampusAction.Reprimand or
             >= (int)CampusAction.GetAlongWithSomeone and <= (int)CampusAction.SpreadBadRumor or
             >= (int)CampusAction.ChatDailyLife and <= (int)CampusAction.MeetLater or
-            >= FirstNativeRefusalAction and <= LastNativeRefusalAction or NativeRefusalAction76 or
-            >= FirstLateNativeRefusalAction and <= LastLateNativeRefusalAction or NativeRefusalAction102;
+            >= RequestMassageAction and <= SkipClassSurpriseEncounterAction or ShowUnderwearAction or
+            >= ExchangeItemsAction and <= LewdRewardAction or FollowForEncounterAction;
     }
 
     internal static CampusAffectionGestures Affection(int action, int heightDifference,
@@ -259,10 +259,10 @@ internal static class CampusMotion
     private static CampusAffectionGestures KissGestures(int heightDifference)
     {
         int difference = Math.Clamp(heightDifference, -MaximumHeightDifference, MaximumHeightDifference);
-        int index = difference < 0 ? MaximumHeightDifference - difference : difference;
+        int heightPairIndex = difference < 0 ? MaximumHeightDifference - difference : difference;
 
-        var initiator = (CampusGesture)((int)CampusGesture.KissGiveEqual + PairedGestureStride * index);
-        var recipient = (CampusGesture)((int)CampusGesture.KissReceiveEqual + PairedGestureStride * index);
+        var initiator = (CampusGesture)((int)CampusGesture.KissGiveEqual + PairedGestureStride * heightPairIndex);
+        var recipient = (CampusGesture)((int)CampusGesture.KissReceiveEqual + PairedGestureStride * heightPairIndex);
 
         return new(initiator, recipient);
     }
@@ -279,36 +279,36 @@ internal static class CampusMotion
             return DefaultHeightCategory;
         }
 
-        int field = RosterCard.PreviewLength(card) + FemaleHeightOffset;
+        int heightFieldOffset = RosterCard.PreviewLength(card) + FemaleHeightOffset;
 
-        return (uint)field < card.Length ? card[field] : DefaultHeightCategory;
+        return (uint)heightFieldOffset < card.Length ? card[heightFieldOffset] : DefaultHeightCategory;
     }
 
     internal static AnimationLibrary Read(
-        byte[] bytes,
+        byte[] animationBytes,
         Skeleton3D rig,
         bool female,
         int personality,
         int height)
     {
-        if (!CharacterPose.IsAnimationOnly(bytes))
+        if (!CharacterPose.IsAnimationOnly(animationBytes))
         {
             throw new InvalidDataException("Unsupported campus avatar animation format.");
         }
 
         var (standingSlot, gaitOffset) = ReadPersonalityMotion(personality, female, height);
-        var standing = ReadClip(bytes, standingSlot);
+        var standing = ReadClip(animationBytes, standingSlot);
         if (!standing.IsStanding)
         {
-            standing = ReadClip(bytes, DefaultStanding);
+            standing = ReadClip(animationBytes, DefaultStanding);
         }
 
-        byte[] computedBytes = bytes;
-        int computedIndex = WalkBase + gaitOffset;
-        var walking = ReadClip(computedBytes, computedIndex);
+        byte[] walkingAnimationBytes = animationBytes;
+        int walkingClipSlot = WalkBase + gaitOffset;
+        var walking = ReadClip(walkingAnimationBytes, walkingClipSlot);
         if (!walking.HasMotion)
         {
-            walking = ReadClip(bytes, WalkBase);
+            walking = ReadClip(animationBytes, WalkBase);
         }
 
         if (!standing.IsStanding || !walking.HasMotion)
@@ -321,36 +321,36 @@ internal static class CampusMotion
             ("idle", standing, MakeAnimation(standing, standing: true)),
             ("walk", walking, MakeAnimation(walking)),
         };
-        byte[] computedBytes2 = bytes;
-        int computedIndex2 = RunBase + gaitOffset;
-        var running = ReadClip(computedBytes2, computedIndex2);
+        byte[] runningAnimationBytes = animationBytes;
+        int runningClipSlot = RunBase + gaitOffset;
+        var running = ReadClip(runningAnimationBytes, runningClipSlot);
         if (!running.HasMotion)
         {
-            running = ReadClip(bytes, RunBase);
+            running = ReadClip(animationBytes, RunBase);
         }
 
         if (running.HasMotion)
         {
             var animation = MakeAnimation(running);
-            var entry = (Name: "run", Clip: running, Animation: animation);
-            clips.Add(entry);
+            var runningClipEntry = (Name: "run", Clip: running, Animation: animation);
+            clips.Add(runningClipEntry);
         }
 
         foreach (var gesture in Enum.GetValues<CampusGesture>())
         {
-            byte[] computedBytes3 = bytes;
-            int computedIndex3 = (int)gesture;
-            var clip = ReadClip(computedBytes3, computedIndex3);
+            byte[] gestureAnimationBytes = animationBytes;
+            int gestureClipSlot = (int)gesture;
+            var clip = ReadClip(gestureAnimationBytes, gestureClipSlot);
             if (clip.HasMotion || clip.IsStatic)
             {
                 string name = GestureName(gesture);
                 var animation = MakeAnimation(clip);
-                var entry = (Name: name, Clip: clip, Animation: animation);
-                clips.Add(entry);
+                var gestureClipEntry = (Name: name, Clip: clip, Animation: animation);
+                clips.Add(gestureClipEntry);
             }
         }
 
-        using var stream = new MemoryStream(bytes, writable: false);
+        using var stream = new MemoryStream(animationBytes, writable: false);
         using var reader = new BinaryReader(stream);
         stream.Position = AnimationHeaderLength + CharacterPose.ClipCount * CharacterPose.ClipSize;
         int trackCount = reader.ReadInt32();
@@ -359,41 +359,41 @@ internal static class CampusMotion
             throw new InvalidDataException("Invalid campus animation track count.");
         }
 
-        for (int track = 0; track < trackCount; track++)
+        for (int trackIndex = 0; trackIndex < trackCount; trackIndex++)
         {
-            var (bone, count, mode) = CharacterPose.ReadTrackHeader(reader);
-            if (count == 0 || rig.FindBone(bone) < 0)
+            var (bone, keyCount, trackMode) = CharacterPose.ReadTrackHeader(reader);
+            if (keyCount == 0 || rig.FindBone(bone) < 0)
             {
-                stream.Position += (long)count * CharacterPose.KeySize;
+                stream.Position += (long)keyCount * CharacterPose.KeySize;
                 continue;
             }
-            if (mode != 0)
+            if (trackMode != 0)
             {
-                string computedMessage4 = $"Unsupported campus animation track mode for '{bone}'.";
-                throw new InvalidDataException(computedMessage4);
+                string unsupportedTrackModeMessage = $"Unsupported campus animation track mode for '{bone}'.";
+                throw new InvalidDataException(unsupportedTrackModeMessage);
             }
 
-            var keys = new Key[count];
-            for (int index = 0; index < count; index++)
+            var keys = new AnimationKeyframe[keyCount];
+            for (int sourceKeyIndex = 0; sourceKeyIndex < keyCount; sourceKeyIndex++)
             {
                 int frame = reader.ReadInt32();
-                float computedX = reader.ReadSingle();
-                float computedY = reader.ReadSingle();
-                float computedZ = reader.ReadSingle();
-                float computedW = reader.ReadSingle();
+                float rotationX = reader.ReadSingle();
+                float rotationY = reader.ReadSingle();
+                float rotationZ = reader.ReadSingle();
+                float rotationW = reader.ReadSingle();
                 var rotation = new Quaternion(
-                    computedX,
-                    computedY,
-                    computedZ,
-                    computedW);
+                    rotationX,
+                    rotationY,
+                    rotationZ,
+                    rotationW);
                 stream.Position += KeyPaddingLength;
                 var targetKeys = keys;
-                int keyIndex = index;
+                int keyIndex = sourceKeyIndex;
                 int keyFrame = frame;
                 var normalizedRotation = rotation.Normalized();
                 var position = CharacterPose.ReadVector(reader);
                 var scale = CharacterPose.ReadVector(reader);
-                targetKeys[keyIndex] = new Key(
+                targetKeys[keyIndex] = new AnimationKeyframe(
                     keyFrame,
                     normalizedRotation,
                     position,
@@ -401,17 +401,17 @@ internal static class CampusMotion
             }
             foreach (var (_, clip, animation) in clips)
             {
-                global::Godot.Animation computedAnimation = animation;
-                string computedBone = bone;
-                global::CampusMotion.Key[] computedKeys = keys;
-                global::CampusMotion.Clip computedClip = clip;
-                bool computedBreathing = clip.Slot == standing.Slot && clip.IsStanding && (bone is "LPA_N_spin" or "LPS_N_spin");
+                global::Godot.Animation targetAnimation = animation;
+                string boneName = bone;
+                global::CampusMotion.AnimationKeyframe[] boneKeys = keys;
+                global::CampusMotion.Clip animationClip = clip;
+                bool addBreathingMotion = clip.Slot == standing.Slot && clip.IsStanding && (bone is "LPA_N_spin" or "LPS_N_spin");
                 AddTrack(
-                    computedAnimation,
-                    computedBone,
-                    computedKeys,
-                    computedClip,
-                    breathing: computedBreathing);
+                    targetAnimation,
+                    boneName,
+                    boneKeys,
+                    animationClip,
+                    breathing: addBreathingMotion);
             }
         }
         if (clips[0].Animation.GetTrackCount() == 0)
@@ -464,41 +464,41 @@ internal static class CampusMotion
     {
         var card = member.NativeCard!;
         int previewLength = RosterCard.PreviewLength(card);
-        var fields = card.AsSpan(previewLength);
-        int height = fields[member.Gender == 0 ? MaleHeightOffset : FemaleHeightOffset];
-        var key = (member.Gender, member.Personality, height, running);
-        if (!MovementCoefficients.TryGetValue(key, out float speed))
+        var cardFields = card.AsSpan(previewLength);
+        int height = cardFields[member.Gender == 0 ? MaleHeightOffset : FemaleHeightOffset];
+        var gaitCacheKey = (member.Gender, member.Personality, height, running);
+        if (!MovementCoefficients.TryGetValue(gaitCacheKey, out float speed))
         {
             bool female = member.Gender != 0;
             var (_, gait) = ReadPersonalityMotion(member.Personality, female, height);
-            int row = (running ? RunBase : WalkBase) + gait - 1;
-            if (member.Gender == 0 && row is >= 5 and <= 7)
+            int movementRowIndex = (running ? RunBase : WalkBase) + gait - 1;
+            if (member.Gender == 0 && movementRowIndex is >= 5 and <= 7)
             {
-                row -= 2;
+                movementRowIndex -= 2;
             }
             // 56C460 loads female then male tables; 56CAA0 selects the height column after the ID.
             string name = member.Gender == 0 ? "jg2_00_00_01.lst" : "jg2_00_00_00.lst";
-            var data = Assets.Instance.ReadMember("jg2p00_00_00", name);
-            if (data is null)
+            var movementTableBytes = Assets.Instance.ReadMember("jg2p00_00_00", name);
+            if (movementTableBytes is null)
             {
                 string message = $"Missing campus movement table '{name}'.";
                 throw new InvalidDataException(message);
             }
-            var rows = Encoding.ASCII.GetString(data).Split('\n');
+            var rows = Encoding.ASCII.GetString(movementTableBytes).Split('\n');
             float coefficient = 1;
-            if ((uint)row < rows.Length)
+            if ((uint)movementRowIndex < rows.Length)
             {
-                var columns = rows[row].TrimEnd('\r', '\0').Split('\t');
+                var columns = rows[movementRowIndex].TrimEnd('\r', '\0').Split('\t');
                 if (height + 1 < columns.Length && float.TryParse(
                     columns[height + 1],
                     NumberStyles.Float,
                     CultureInfo.InvariantCulture,
-                    out float value))
+                    out float parsedCoefficient))
                 {
-                    coefficient = value;
+                    coefficient = parsedCoefficient;
                 }
             }
-            MovementCoefficients[key] = speed = coefficient;
+            MovementCoefficients[gaitCacheKey] = speed = coefficient;
         }
 
         return speed;
@@ -508,9 +508,9 @@ internal static class CampusMotion
     {
         var card = member.NativeCard!;
         int previewLength = RosterCard.PreviewLength(card);
-        var fields = card.AsSpan(previewLength);
+        var cardFields = card.AsSpan(previewLength);
         // 56C6A0: strength rank and Rainbow; the PC bypasses teacher/mood scaling.
-        float rate = (1 + fields[StrengthGradeOffset] * StrengthRatePerGrade) * (fields[RainbowTraitOffset] != 0 ? RainbowRate : 1);
+        float rate = (1 + cardFields[StrengthGradeOffset] * StrengthRatePerGrade) * (cardFields[RainbowTraitOffset] != 0 ? RainbowRate : 1);
         if (CampusSocialRules.AdditionalFlag("pc_speed_enabled"))
         {
             rate *= GameSettings.Instance.GetValue("additional", "pc_speed").AsSingle();
@@ -561,74 +561,74 @@ internal static class CampusMotion
             3);
 
         CampusPersonalityMotion? FindMotion(
-            byte[]? data,
+            byte[]? personalityTableBytes,
             int idColumn,
             int standColumn,
             int gaitColumn)
         {
-            if (data is null)
+            if (personalityTableBytes is null)
             {
                 return null;
             }
 
-            string text = ShiftJis.GetString(data);
+            string text = ShiftJis.GetString(personalityTableBytes);
             using var rows = new StringReader(text);
-            while (rows.ReadLine() is { } row)
+            while (rows.ReadLine() is { } tableRow)
             {
-                var columns = row.Split('\t');
-                if (columns.Length <= standColumn || !int.TryParse(columns[idColumn], out int id) || id != personality)
+                var columns = tableRow.Split('\t');
+                if (columns.Length <= standColumn || !int.TryParse(columns[idColumn], out int personalityId) || personalityId != personality)
                 {
                     continue;
                 }
 
                 int pose = int.TryParse(columns[standColumn], out int poseId) && poseId >= DefaultStanding ? poseId : DefaultStanding;
-                int offset = int.TryParse(columns[gaitColumn], out int gaitId) && gaitId is >= 0 and <= 4 ? gaitId : 0;
+                int gaitOffset = int.TryParse(columns[gaitColumn], out int gaitId) && gaitId is >= 0 and <= 4 ? gaitId : 0;
 
-                return new(pose, offset);
+                return new(pose, gaitOffset);
             }
 
             return null;
         }
     }
 
-    private static Clip ReadClip(byte[] bytes, int index)
+    private static Clip ReadClip(byte[] animationBytes, int clipSlot)
     {
-        int offset = AnimationHeaderLength + index * CharacterPose.ClipSize;
-        var data = bytes.AsSpan(offset);
-        var durationField = data[ClipDurationOffset..];
+        int clipByteOffset = AnimationHeaderLength + clipSlot * CharacterPose.ClipSize;
+        var clipBytes = animationBytes.AsSpan(clipByteOffset);
+        var durationField = clipBytes[ClipDurationOffset..];
         float duration = BinaryPrimitives.ReadSingleLittleEndian(durationField);
-        var startField = data[ClipStartOffset..];
-        float start = BinaryPrimitives.ReadSingleLittleEndian(startField);
-        var endField = data[ClipEndOffset..];
-        float end = BinaryPrimitives.ReadSingleLittleEndian(endField);
-        if (!float.IsFinite(duration) || !float.IsFinite(start) || !float.IsFinite(end))
+        var startField = clipBytes[ClipStartOffset..];
+        float startFrame = BinaryPrimitives.ReadSingleLittleEndian(startField);
+        var endField = clipBytes[ClipEndOffset..];
+        float endFrame = BinaryPrimitives.ReadSingleLittleEndian(endField);
+        if (!float.IsFinite(duration) || !float.IsFinite(startFrame) || !float.IsFinite(endFrame))
         {
             throw new InvalidDataException("The campus animation has a non-finite clip boundary.");
         }
 
-        int computedSlot = index;
-        float computedDuration = duration;
-        float computedStart4 = start;
-        float computedEnd = end;
-        bool computedLoop = data[ClipLoopOffset] != 0;
+        int nativeClipSlot = clipSlot;
+        float durationSeconds = duration;
+        float clipStartFrame = startFrame;
+        float clipEndFrame = endFrame;
+        bool loop = clipBytes[ClipLoopOffset] != 0;
 
         return new Clip(
-            computedSlot,
-            computedDuration,
-            computedStart4,
-            computedEnd,
-            computedLoop);
+            nativeClipSlot,
+            durationSeconds,
+            clipStartFrame,
+            clipEndFrame,
+            loop);
     }
 
     private static void AddTrack(
         Animation animation,
         string bone,
-        Key[] keys,
+        AnimationKeyframe[] keys,
         Clip clip,
         bool breathing)
     {
-        string computedPath = $"Rig:{bone}";
-        var path = new NodePath(computedPath);
+        string boneTrackPath = $"Rig:{bone}";
+        var path = new NodePath(boneTrackPath);
         int position = animation.AddTrack(Animation.TrackType.Position3D);
         int rotation = animation.AddTrack(Animation.TrackType.Rotation3D);
         int scale = animation.AddTrack(Animation.TrackType.Scale3D);
@@ -636,38 +636,38 @@ internal static class CampusMotion
         animation.TrackSetPath(rotation, path);
         animation.TrackSetPath(scale, path);
         IEnumerable<float> fractions = breathing ? Enumerable.Range(0, BreathingSampleCount).Select(
-            index => index / BreathingSampleIntervals)
+            sampleIndex => sampleIndex / BreathingSampleIntervals)
             : clip.IsStatic || clip.IsStanding ? [0f]
             : keys.Where(
-                key => key.Index > clip.Start && key.Index < clip.End)
+                key => key.FrameIndex > clip.StartFrame && key.FrameIndex < clip.EndFrame)
                 .Select(
-                    key => (key.Index - clip.Start) / (clip.End - clip.Start))
+                    key => (key.FrameIndex - clip.StartFrame) / (clip.EndFrame - clip.StartFrame))
                 .Prepend(0)
                 .Append(1);
         foreach (float fraction in fractions)
         {
-            global::CampusMotion.Key[] computedKeys2 = keys;
-            float computedFrame = Mathf.Lerp(clip.Start, clip.End, fraction);
-            var key = Sample(computedKeys2, computedFrame);
-            var offset = key.Position;
+            global::CampusMotion.AnimationKeyframe[] sourceKeys = keys;
+            float sampleFrame = Mathf.Lerp(clip.StartFrame, clip.EndFrame, fraction);
+            var sampledKeyframe = Sample(sourceKeys, sampleFrame);
+            var localPosition = sampledKeyframe.Position;
             if (breathing)
             {
                 // Native activity 0x55d6e0 adds a 0.05-unit local Y cosine while standing.
                 float angle = Mathf.Tau * fraction;
-                offset += key.Rotation * (Vector3.Up * (key.Scale.Y * BreathingAmplitude * Mathf.Cos(angle)));
+                localPosition += sampledKeyframe.Rotation * (Vector3.Up * (sampledKeyframe.Scale.Y * BreathingAmplitude * Mathf.Cos(angle)));
             }
             double time = fraction * animation.Length;
-            animation.PositionTrackInsertKey(position, time, offset);
-            animation.RotationTrackInsertKey(rotation, time, key.Rotation);
-            animation.ScaleTrackInsertKey(scale, time, key.Scale);
+            animation.PositionTrackInsertKey(position, time, localPosition);
+            animation.RotationTrackInsertKey(rotation, time, sampledKeyframe.Rotation);
+            animation.ScaleTrackInsertKey(scale, time, sampledKeyframe.Scale);
         }
     }
 
-    private static Key Sample(Key[] keys, float frame)
+    private static AnimationKeyframe Sample(AnimationKeyframe[] keys, float frame)
     {
         int upper = Array.FindIndex(
             keys,
-            key => key.Index >= frame);
+            key => key.FrameIndex >= frame);
         if (upper < 0)
         {
             return keys[^1];
@@ -676,23 +676,23 @@ internal static class CampusMotion
         var after = keys[upper];
         int previousIndex = upper - 1;
         var before = keys[Math.Max(0, previousIndex)];
-        if (before.Index == after.Index)
+        if (before.FrameIndex == after.FrameIndex)
         {
             return after;
         }
 
-        float computedValue = (frame - before.Index) / (after.Index - before.Index);
-        float blend = Mathf.Clamp(computedValue, 0, 1);
+        float frameFraction = (frame - before.FrameIndex) / (after.FrameIndex - before.FrameIndex);
+        float blend = Mathf.Clamp(frameFraction, 0, 1);
 
-        int computedIndex4 = after.Index;
-        global::Godot.Quaternion computedRotation = before.Rotation.Slerp(after.Rotation, blend).Normalized();
-        global::Godot.Vector3 computedPosition = before.Position.Lerp(after.Position, blend);
-        global::Godot.Vector3 computedScale = before.Scale.Lerp(after.Scale, blend);
+        int upperFrameIndex = after.FrameIndex;
+        global::Godot.Quaternion interpolatedRotation = before.Rotation.Slerp(after.Rotation, blend).Normalized();
+        global::Godot.Vector3 interpolatedPosition = before.Position.Lerp(after.Position, blend);
+        global::Godot.Vector3 interpolatedScale = before.Scale.Lerp(after.Scale, blend);
 
-        return new Key(
-            computedIndex4,
-            computedRotation,
-            computedPosition,
-            computedScale);
+        return new AnimationKeyframe(
+            upperFrameIndex,
+            interpolatedRotation,
+            interpolatedPosition,
+            interpolatedScale);
     }
 }

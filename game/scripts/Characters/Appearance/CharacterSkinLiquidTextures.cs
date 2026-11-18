@@ -15,16 +15,16 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
         Arms = 5,
         Detail = 6,
     }
-    private sealed record Binding(string Part, ImageTexture Source, Image Base, ImageTexture Target, Color Skin, Color Shadow, float Opacity);
+    private sealed record Binding(string Part, ImageTexture SourceTexture, Image Base, ImageTexture Target, Color Skin, Color Shadow, float Opacity);
     private readonly List<Binding> _bindings = [];
     private readonly Dictionary<string, Image> _layers = new(StringComparer.Ordinal);
     private CharacterSkinTextures _table = null!;
     private CardModelOverrides? _overrides;
     private CharacterSkinLiquidState _state = null!;
 
-    internal void Configure(CharacterSkinLiquidState state, CharacterSkinTextures table, CardModelOverrides? overrides)
+    internal void Configure(CharacterSkinLiquidState skinLiquidState, CharacterSkinTextures table, CardModelOverrides? overrides)
     {
-        _state = state;
+        _state = skinLiquidState;
         _table = table;
         _overrides = overrides;
     }
@@ -41,7 +41,7 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
 
     internal ImageTexture Texture(
         string part,
-        ImageTexture source,
+        ImageTexture sourceTexture,
         Color skin,
         Color shadow,
         float opacity = 1)
@@ -54,16 +54,16 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
             case "tikubi_00":
                 break;
             default:
-                return source;
+                return sourceTexture;
         }
         var existing = _bindings.Find(
-            binding => binding.Part == part && binding.Source == source && binding.Skin == skin && binding.Shadow == shadow && binding.Opacity == opacity);
+            binding => binding.Part == part && binding.SourceTexture == sourceTexture && binding.Skin == skin && binding.Shadow == shadow && binding.Opacity == opacity);
         if (existing is not null)
         {
             return existing.Target;
         }
 
-        var image = source.GetImage();
+        var image = sourceTexture.GetImage();
         image.ClearMipmaps();
         image.Convert(Image.Format.Rgba8);
         using var composed = Compose(
@@ -72,19 +72,19 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
             skin,
             shadow,
             opacity);
-        var target = ImageTexture.CreateFromImage(composed);
-        target.ResourceName = source.ResourceName;
+        var composedTexture = ImageTexture.CreateFromImage(composed);
+        composedTexture.ResourceName = sourceTexture.ResourceName;
         var binding = new Binding(
             part,
-            source,
+            sourceTexture,
             image,
-            target,
+            composedTexture,
             skin,
             shadow,
             opacity);
         _bindings.Add(binding);
 
-        return target;
+        return composedTexture;
     }
 
     private void Refresh()
@@ -154,9 +154,9 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
                     false);
                 break;
             case "tikubi_00":
-                for (int i = 3; i < pixels.Length; i += RgbaBytes)
+                for (int alphaByteOffset = 3; alphaByteOffset < pixels.Length; alphaByteOffset += RgbaBytes)
                 {
-                    pixels[i] = Byte(pixels[i] / (float)byte.MaxValue * opacity);
+                    pixels[alphaByteOffset] = Byte(pixels[alphaByteOffset] / (float)byte.MaxValue * opacity);
                 }
                 Blend(
                     pixels,
@@ -172,15 +172,15 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
             default:
                 throw new InvalidOperationException("Unknown original skin liquid material.");
         }
-        var result = Image.CreateFromData(
+        var composedImage = Image.CreateFromData(
             width,
             height,
             false,
             Image.Format.Rgba8,
             pixels);
-        result.GenerateMipmaps();
+        composedImage.GenerateMipmaps();
 
-        return result;
+        return composedImage;
     }
 
     private void Blend(
@@ -204,38 +204,38 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
             return;
 
         string name = family.Name.Replace("%02d", tier.ToString("D2", CultureInfo.InvariantCulture), StringComparison.Ordinal);
-        if (!_layers.TryGetValue(name, out var source))
+        if (!_layers.TryGetValue(name, out var overlayImage))
         {
             AssetFile? file;
             if (_overrides is null)
             {
-                byte[]? bytes = Assets.Instance.ReadMember(TextureArchive, name);
-                file = bytes is null ? null : new AssetFile(name, bytes);
+                byte[]? overlayBytes = Assets.Instance.ReadMember(TextureArchive, name);
+                file = overlayBytes is null ? null : new AssetFile(name, overlayBytes);
             }
             else
             {
                 file = _overrides.ReadArchive(TextureArchive, name);
             }
-            source = file is null ? null : CharacterSkinTextures.DecodeImage(file);
-            if (source is null)
+            overlayImage = file is null ? null : CharacterSkinTextures.DecodeImage(file);
+            if (overlayImage is null)
                 throw new InvalidDataException("An original skin liquid texture could not be decoded.");
-            source.Convert(Image.Format.Rgba8);
-            _layers.Add(name, source);
+            overlayImage.Convert(Image.Format.Rgba8);
+            _layers.Add(name, overlayImage);
         }
 
         int targetWidth = family.Width * width / atlasSize;
         int targetHeight = family.Height * height / atlasSize;
-        int offsetX = family.X * width / atlasSize;
-        int offsetY = family.Y * height / atlasSize;
-        using var layer = (Image)source.Duplicate();
+        int offsetX = family.AtlasOffsetX * width / atlasSize;
+        int offsetY = family.AtlasOffsetY * height / atlasSize;
+        using var layer = (Image)overlayImage.Duplicate();
         layer.Resize(targetWidth, targetHeight, Image.Interpolation.Bilinear);
         var overlay = layer.GetData();
-        for (int y = 0; y < targetHeight; y++)
+        for (int overlayY = 0; overlayY < targetHeight; overlayY++)
         {
-            for (int x = 0; x < targetWidth; x++)
+            for (int overlayX = 0; overlayX < targetWidth; overlayX++)
             {
-                int from = (y * targetWidth + x) * RgbaBytes;
-                int to = ((y + offsetY) * width + x + offsetX) * RgbaBytes;
+                int from = (overlayY * targetWidth + overlayX) * RgbaBytes;
+                int to = ((overlayY + offsetY) * width + overlayX + offsetX) * RgbaBytes;
                 float alpha = overlay[from + 3] / (float)byte.MaxValue;
                 float red = overlay[from] / (float)byte.MaxValue;
                 for (int channel = 0; channel < 3; channel++)
@@ -254,9 +254,9 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
         }
     }
 
-    private static byte Byte(float value)
+    private static byte Byte(float normalizedChannel)
     {
-        return (byte)Mathf.RoundToInt(Mathf.Clamp(value, 0, 1) * byte.MaxValue);
+        return (byte)Mathf.RoundToInt(Mathf.Clamp(normalizedChannel, 0, 1) * byte.MaxValue);
     }
 
 }

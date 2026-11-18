@@ -4,17 +4,17 @@ internal static partial class CharacterModel
 {
     private sealed record CreatorHairPart(List<MeshInstance3D> Meshes, CharacterRig? Rig, BpsModel? Physics, Action<byte, Transform3D> Update);
 
-    private static void ReplaceCreatorMeshes(Node3D source, IReadOnlyDictionary<string, MeshInstance3D> targets)
+    private static void ReplaceCreatorMeshes(Node3D generatedModel, IReadOnlyDictionary<string, MeshInstance3D> targets)
     {
-        foreach (var generated in source.GetChildren().OfType<MeshInstance3D>())
+        foreach (var generated in generatedModel.GetChildren().OfType<MeshInstance3D>())
         {
             string generatedName = generated.Name.ToString();
-            if (targets.TryGetValue(generatedName, out var target))
+            if (targets.TryGetValue(generatedName, out var destinationMesh))
             {
-                target.Mesh = generated.Mesh;
+                destinationMesh.Mesh = generated.Mesh;
                 if (generated.Skin is not null)
                 {
-                    target.Skin = generated.Skin;
+                    destinationMesh.Skin = generated.Skin;
                 }
             }
         }
@@ -26,20 +26,20 @@ internal static partial class CharacterModel
         for (int bone = 0; bone < rig.GetBoneCount(); bone++)
         {
             string boneName = rig.GetBoneName(bone);
-            if (!frames.TryGetValue(boneName, out var target))
+            if (!frames.TryGetValue(boneName, out var targetModelPose))
             {
                 continue;
             }
 
-            int parent = rig.GetBoneParent(bone);
-            if (parent >= 0)
+            int parentBoneIndex = rig.GetBoneParent(bone);
+            if (parentBoneIndex >= 0)
             {
-                string parentName = rig.GetBoneName(parent);
-                var parentPose = rig.GetBoneGlobalPose(parent);
-                target = frames.GetValueOrDefault(parentName, parentPose).AffineInverse() * target;
+                string parentName = rig.GetBoneName(parentBoneIndex);
+                var parentPose = rig.GetBoneGlobalPose(parentBoneIndex);
+                targetModelPose = frames.GetValueOrDefault(parentName, parentPose).AffineInverse() * targetModelPose;
             }
 
-            rig.SetBonePose(bone, target);
+            rig.SetBonePose(bone, targetModelPose);
         }
     }
 
@@ -52,10 +52,10 @@ internal static partial class CharacterModel
             {
                 continue;
             }
-            int parent = rig.GetBoneParent(bone);
-            if (parent >= 0)
+            int parentBoneIndex = rig.GetBoneParent(bone);
+            if (parentBoneIndex >= 0)
             {
-                string parentName = rig.GetBoneName(parent);
+                string parentName = rig.GetBoneName(parentBoneIndex);
                 rest = frames[parentName].AffineInverse() * rest;
             }
             rig.SetBoneRest(bone, rest);

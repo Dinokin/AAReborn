@@ -93,25 +93,25 @@ internal sealed class CharacterChestFit
     ];
 
     private readonly Dictionary<string, Transform3D> _rest;
-    private readonly byte[] _fields;
+    private readonly byte[] _chestFields;
     private readonly int _shapeRow;
     private readonly int _controlRow;
     private readonly byte[] _slots;
-    private readonly float _weight;
+    private readonly float _sizeHalfBlend;
 
     internal CharacterChestFit(
         Dictionary<string, Transform3D> rest,
         int figure,
         bool clothed,
-        ReadOnlySpan<byte> fields)
+        ReadOnlySpan<byte> chestFields)
     {
         _rest = rest;
-        _fields = fields.ToArray();
-        int computedVal1 = (int)fields[0];
-        int size = Math.Min(computedVal1, MaximumSize);
-        int half = size > SizeMidpoint ? 1 : 0;
-        _weight = (size - half * SizeMidpoint) * HalfSizeReciprocal;
-        int shape = fields[2] < ShapeCount ? fields[2] : DefaultShape;
+        _chestFields = chestFields.ToArray();
+        int rawChestSize = (int)chestFields[0];
+        int clampedChestSize = Math.Min(rawChestSize, MaximumSize);
+        int half = clampedChestSize > SizeMidpoint ? 1 : 0;
+        _sizeHalfBlend = (clampedChestSize - half * SizeMidpoint) * HalfSizeReciprocal;
+        int shape = chestFields[2] < ShapeCount ? chestFields[2] : DefaultShape;
         _shapeRow = (figure + FigureCount * shape) * SizeHalfCount + half;
         _controlRow = figure * SizeHalfCount + half;
         _slots = HelperSlots[_controlRow + (clothed ? ClothedControlOffset : 0)];
@@ -125,66 +125,66 @@ internal sealed class CharacterChestFit
         get;
     }
 
-    internal void Configure(Span<float> values, int chain)
+    internal void Configure(Span<float> groupParameters, int chain)
     {
         switch ((Chain)chain)
         {
             case Chain.Root:
-                ConfigureRoot(values);
+                ConfigureRoot(groupParameters);
                 break;
             case Chain.Middle:
-                ConfigureMiddle(values);
+                ConfigureMiddle(groupParameters);
                 break;
             case Chain.Tip:
-                ConfigureTip(values);
+                ConfigureTip(groupParameters);
                 break;
             default:
                 return;
         }
     }
 
-    private void ConfigureRoot(Span<float> values)
+    private void ConfigureRoot(Span<float> groupParameters)
     {
-        byte roundness = _fields[3];
-        byte direction = _fields[4];
-        byte height = _fields[5];
-        byte spacing = _fields[6];
-        byte depth = _fields[7];
-        values[12] = Control(direction, 0, 6);
-        values[13] = Control(spacing, 12, 16);
-        values[14] = 0;
-        values[15] = Control(spacing, 14, 18);
-        values[16] = Control(height, 20, 22);
-        values[17] = Control(depth, 24, 26);
-        values[18] = 1;
-        values[19] = 1 + (MaximumRoundnessScale - 1) * roundness * SizeReciprocal;
-        values[20] = 1;
+        byte roundness = _chestFields[3];
+        byte direction = _chestFields[4];
+        byte height = _chestFields[5];
+        byte spacing = _chestFields[6];
+        byte depth = _chestFields[7];
+        groupParameters[12] = EvaluateControl(direction, 0, 6);
+        groupParameters[13] = EvaluateControl(spacing, 12, 16);
+        groupParameters[14] = 0;
+        groupParameters[15] = EvaluateControl(spacing, 14, 18);
+        groupParameters[16] = EvaluateControl(height, 20, 22);
+        groupParameters[17] = EvaluateControl(depth, 24, 26);
+        groupParameters[18] = 1;
+        groupParameters[19] = 1 + (MaximumRoundnessScale - 1) * roundness * SizeReciprocal;
+        groupParameters[20] = 1;
     }
 
-    private void ConfigureMiddle(Span<float> values)
+    private void ConfigureMiddle(Span<float> groupParameters)
     {
         var shape = ShapeCurves[_shapeRow];
-        byte direction = _fields[4];
-        values[12] = Control(direction, 2, 8);
-        values[13] = values[14] = 0;
-        values[18] = Interpolate(shape, 0);
-        values[19] = Interpolate(shape, 2);
-        values[20] = Interpolate(shape, 4);
+        byte direction = _chestFields[4];
+        groupParameters[12] = EvaluateControl(direction, 2, 8);
+        groupParameters[13] = groupParameters[14] = 0;
+        groupParameters[18] = Interpolate(shape, 0);
+        groupParameters[19] = Interpolate(shape, 2);
+        groupParameters[20] = Interpolate(shape, 4);
     }
 
-    private void ConfigureTip(Span<float> values)
+    private void ConfigureTip(Span<float> groupParameters)
     {
         var shape = ShapeCurves[_shapeRow];
-        byte direction = _fields[4];
-        bool directional = _fields[2] != 0;
-        values[12] = directional ? Control(direction, 4, 10) : 0;
-        values[13] = directional ? 0 : Interpolate(shape, 14);
-        values[14] = directional ? 0 : Interpolate(shape, 16);
-        values[15] = Interpolate(shape, 12);
-        values[16] = values[17] = 0;
-        values[18] = Interpolate(shape, 6);
-        values[19] = Interpolate(shape, 8);
-        values[20] = Interpolate(shape, 10);
+        byte direction = _chestFields[4];
+        bool directional = _chestFields[2] != 0;
+        groupParameters[12] = directional ? EvaluateControl(direction, 4, 10) : 0;
+        groupParameters[13] = directional ? 0 : Interpolate(shape, 14);
+        groupParameters[14] = directional ? 0 : Interpolate(shape, 16);
+        groupParameters[15] = Interpolate(shape, 12);
+        groupParameters[16] = groupParameters[17] = 0;
+        groupParameters[18] = Interpolate(shape, 6);
+        groupParameters[19] = Interpolate(shape, 8);
+        groupParameters[20] = Interpolate(shape, 10);
     }
 
     internal Transform3D? ResolveHelper(string[] names, int chain, int slot)
@@ -196,16 +196,16 @@ internal sealed class CharacterChestFit
             return rest;
         }
 
-        int index = chain * HelperSlotsPerChain + (slot == BlendedHelperSlot ? 0 : HelperEndpointCount);
-        string lowerName = HelperName(names, _slots[index]);
+        int helperEndpointOffset = chain * HelperSlotsPerChain + (slot == BlendedHelperSlot ? 0 : HelperEndpointCount);
+        string lowerName = HelperName(names, _slots[helperEndpointOffset]);
         if (!_rest.TryGetValue(lowerName, out var lower))
         {
             return rest;
         }
-        string upperName = HelperName(names, _slots[index + 1]);
+        string upperName = HelperName(names, _slots[helperEndpointOffset + 1]);
 
         return _rest.TryGetValue(upperName, out var upper)
-            ? lower.InterpolateWith(upper, _weight) : rest;
+            ? lower.InterpolateWith(upper, _sizeHalfBlend) : rest;
     }
 
     internal static string HelperName(string[] names, int slot)
@@ -213,21 +213,21 @@ internal sealed class CharacterChestFit
         return slot + HelperNamesOffset < names.Length ? names[slot + HelperNamesOffset] : "";
     }
 
-    private float Control(byte input, int low, int high)
+    private float EvaluateControl(byte controlValue, int low, int high)
     {
-        int inputValue = input;
-        float offset = Math.Min(inputValue, MaximumSize) * SizeReciprocal - 0.5f;
+        int inputValue = controlValue;
+        float centeredControlValue = Math.Min(inputValue, MaximumSize) * SizeReciprocal - 0.5f;
         var curves = ControlCurves[_controlRow];
-        int index = offset < 0 ? low : high;
+        int endpointColumn = centeredControlValue < 0 ? low : high;
 
-        return Interpolate(curves, index) * (2 * Mathf.Abs(offset));
+        return Interpolate(curves, endpointColumn) * (2 * Mathf.Abs(centeredControlValue));
     }
 
-    private float Interpolate(float[] values, int index)
+    private float Interpolate(float[] curveEndpoints, int firstEndpointIndex)
     {
-        float computedFrom = values[index];
-        float computedTo = values[index + 1];
+        float lowerEndpoint = curveEndpoints[firstEndpointIndex];
+        float upperEndpoint = curveEndpoints[firstEndpointIndex + 1];
 
-        return Mathf.Lerp(computedFrom, computedTo, _weight);
+        return Mathf.Lerp(lowerEndpoint, upperEndpoint, _sizeHalfBlend);
     }
 }

@@ -181,8 +181,8 @@ public partial class WardrobeScreen
 
     private void BuildEditingPanels()
     {
-        int offset = _expandedClothes ? ExpandedEditingPanelOffset : 0;
-        int socksY = SocksPanelTop + offset;
+        int panelOffsetY = _expandedClothes ? ExpandedEditingPanelOffset : 0;
+        int socksY = SocksPanelTop + panelOffsetY;
         var socksBounds = new Rect2(
             ClothesPanelX,
             socksY,
@@ -190,48 +190,48 @@ public partial class WardrobeScreen
             SocksPanelHeight);
         _socksPanel = AddPanel("SocksPanel", socksBounds, "sp_00_01_00_00.tga");
         int sockOptions = Member.Gender == 0 ? MaleSockChoiceCount : FemaleSockChoiceCount;
-        for (int index = 0; index < sockOptions; index++)
+        for (int socksIndex = 0; socksIndex < sockOptions; socksIndex++)
         {
-            int choice = index;
-            string computedName = $"Socks{index}";
-            float computedX4 = SocksGridLeft + index * SocksGridStep;
-            global::Godot.Rect2 computedBounds = new Rect2(
-                computedX4,
+            int choice = socksIndex;
+            string socksNodeName = $"Socks{socksIndex}";
+            float socksX = SocksGridLeft + socksIndex * SocksGridStep;
+            global::Godot.Rect2 socksButtonBounds = new Rect2(
+                socksX,
                 EditingButtonTop,
                 EditingIconSize,
                 EditingIconSize);
             var button = AddButton(
-                computedName,
-                computedBounds,
+                socksNodeName,
+                socksButtonBounds,
                 () => SetSelection(WardrobeSocksOffset, choice),
                 _socksPanel);
-            string socksArt = $"sp_00_01_{(Member.Gender == 0 ? MaleStyleIconGroup : FemaleStyleIconGroup):D2}_{index:D2}.tga";
+            string socksArt = $"sp_00_01_{(Member.Gender == 0 ? MaleStyleIconGroup : FemaleStyleIconGroup):D2}_{socksIndex:D2}.tga";
             button.TextureNormal = Texture(socksArt);
-            button.AccessibilityName = Member.Gender == 0 ? (index == 0 ? "No socks" : "Socks") : FemaleSocks[index];
+            button.AccessibilityName = Member.Gender == 0 ? (socksIndex == 0 ? "No socks" : "Socks") : FemaleSocks[socksIndex];
             AddSelection(button);
             _socksButtons.Add(button);
         }
 
-        int lengthY = SkirtLengthPanelTop + offset;
+        int lengthY = SkirtLengthPanelTop + panelOffsetY;
         var lengthBounds = new Rect2(
             ClothesPanelX,
             lengthY,
             ClothesPanelWidth,
             SkirtLengthPanelHeight);
         _lengthPanel = AddPanel("SkirtLength", lengthBounds, "sp_00_02_00_00.tga");
-        for (int index = 0; index < LengthChoiceCount; index++)
+        for (int lengthIndex = 0; lengthIndex < LengthChoiceCount; lengthIndex++)
         {
-            int choice = index;
-            string computedName2 = index == 0 ? "Long" : "Short";
-            float computedX5 = LengthChoiceLeft + index * LengthChoiceStep;
-            global::Godot.Rect2 computedBounds2 = new Rect2(
-                computedX5,
+            int choice = lengthIndex;
+            string lengthLabel = lengthIndex == 0 ? "Long" : "Short";
+            float lengthX = LengthChoiceLeft + lengthIndex * LengthChoiceStep;
+            global::Godot.Rect2 lengthButtonBounds = new Rect2(
+                lengthX,
                 EditingButtonTop,
                 LengthChoiceWidth,
                 LengthChoiceHeight);
             var button = AddButton(
-                computedName2,
-                computedBounds2,
+                lengthLabel,
+                lengthButtonBounds,
                 () => SetSelection(WardrobeSkirtLengthOffset, choice),
                 _lengthPanel);
             AddSelection(button);
@@ -239,25 +239,25 @@ public partial class WardrobeScreen
         }
 
         _partsPanel = AddPanel("Parts", WardrobePartsPanelBounds, "sp_00_04_00_00.tga");
-        for (int index = 0; index < PartNames.Length; index++)
+        for (int partIndex = 0; partIndex < PartNames.Length; partIndex++)
         {
-            var part = (WardrobePart)index;
-            string computedName3 = $"Part{(int)part}";
-            float computedX6 = PartGridLeft + index % PartGridColumns * PartGridStep;
-            float computedY4 = PartGridTop + index / PartGridColumns * PartGridStep;
-            global::Godot.Rect2 computedBounds3 = new Rect2(
-                computedX6,
-                computedY4,
+            var part = (WardrobePart)partIndex;
+            string partNodeName = $"Part{(int)part}";
+            float partX = PartGridLeft + partIndex % PartGridColumns * PartGridStep;
+            float partY = PartGridTop + partIndex / PartGridColumns * PartGridStep;
+            global::Godot.Rect2 partBounds = new Rect2(
+                partX,
+                partY,
                 EditingIconSize,
                 EditingIconSize);
             var button = AddButton(
-                computedName3,
-                computedBounds3,
+                partNodeName,
+                partBounds,
                 () => SelectPart(part),
                 _partsPanel);
-            string partArt = $"sp_00_04_01_{index:D2}.tga";
+            string partArt = $"sp_00_04_01_{partIndex:D2}.tga";
             button.TextureNormal = Texture(partArt);
-            button.AccessibilityName = PartNames[index];
+            button.AccessibilityName = PartNames[partIndex];
             AddSelection(button);
             _partButtons.Add(button);
         }
@@ -337,20 +337,20 @@ public partial class WardrobeScreen
             _adjustPanel);
 
         _patternPanel = AddPanel("Texture", WardrobePatternPanelBounds, "sp_00_07_00_00.tga");
-        for (int index = 0; index < PatternRows; index++)
+        for (int rowIndex = 0; rowIndex < PatternRows; rowIndex++)
         {
-            int row = index;
-            string computedName4 = $"Pattern{index}";
-            float computedY5 = PatternListTop + index * PatternListStep;
-            global::Godot.Rect2 computedBounds4 = new Rect2(
+            int visiblePatternRow = rowIndex;
+            string patternNodeName = $"Pattern{rowIndex}";
+            float patternRowY = PatternListTop + rowIndex * PatternListStep;
+            global::Godot.Rect2 patternRowBounds = new Rect2(
                 PatternListLeft,
-                computedY5,
+                patternRowY,
                 PatternButtonWidth,
                 PatternButtonHeight);
             var button = AddButton(
-                computedName4,
-                computedBounds4,
-                () => SelectPattern(row),
+                patternNodeName,
+                patternRowBounds,
+                () => SelectPattern(visiblePatternRow),
                 _patternPanel);
             var label = new Label
             {
@@ -378,7 +378,7 @@ public partial class WardrobeScreen
 
     private void RefreshEditingPanels()
     {
-        var record = CurrentRecord();
+        var wardrobeRecord = CurrentRecord();
         int useCase = (int)_useCase;
         int styleId = WardrobeFile.StyleId(_wardrobe, useCase);
         var style = _styles.Find(
@@ -386,8 +386,8 @@ public partial class WardrobeScreen
         int parts = style?.EditableParts ?? 0;
         _socksPanel.Visible = style?.SelectableSocks == true;
         _lengthPanel.Visible = Member.Gender == 1 && style?.Skirt == true;
-        UpdateChoice(_socksButtons, record[WardrobeSocksOffset]);
-        UpdateChoice(_lengthButtons, record[WardrobeSkirtLengthOffset]);
+        UpdateChoice(_socksButtons, wardrobeRecord[WardrobeSocksOffset]);
+        UpdateChoice(_lengthButtons, wardrobeRecord[WardrobeSkirtLengthOffset]);
 
         _partsPanel.Visible = parts != 0;
         if ((int)_part < 0 || (parts & (1 << (int)_part)) == 0)
@@ -400,16 +400,16 @@ public partial class WardrobeScreen
             _partButtons[part].Visible = (parts & (1 << part)) != 0;
         }
 
-        global::System.Collections.Generic.List<global::Godot.TextureButton> computedButtons = _partButtons;
-        int computedIndex5 = (int)_part;
-        UpdateChoice(computedButtons, computedIndex5);
+        global::System.Collections.Generic.List<global::Godot.TextureButton> partButtons = _partButtons;
+        int selectedPartIndex = (int)_part;
+        UpdateChoice(partButtons, selectedPartIndex);
 
         _patternPanel.Visible = Member.Gender == 1 && (_part == WardrobePart.Underwear || _part == WardrobePart.BottomOne && style?.Skirt == true);
         int selected = 0;
         if (_patternPanel.Visible)
         {
             bool skirt = _part == WardrobePart.BottomOne;
-            selected = WardrobePatterns.Read(record, skirt).Id;
+            selected = WardrobePatterns.Read(wardrobeRecord, skirt).Id;
         }
         if (_patternPanel.Visible && (_patternStyle != styleId || _patternPart != _part))
         {
@@ -419,11 +419,11 @@ public partial class WardrobeScreen
             bool skirt = _part == WardrobePart.BottomOne;
             _patterns = WardrobePatterns.List(styleId, skirt);
             _patternOffset = 0;
-            for (int index = 0; index < _patterns.Count; index++)
+            for (int patternIndex = 0; patternIndex < _patterns.Count; patternIndex++)
             {
-                if (_patterns[index].Id == selected)
+                if (_patterns[patternIndex].Id == selected)
                 {
-                    _patternOffset = Math.Max(0, index - PatternRows + 1);
+                    _patternOffset = Math.Max(0, patternIndex - PatternRows + 1);
                 }
             }
         }
@@ -447,25 +447,25 @@ public partial class WardrobeScreen
         }
     }
 
-    private void SetSelection(int offset, int choice)
+    private void SetSelection(int selectionOffset, int choice)
     {
-        var record = CurrentRecord();
-        if (record[offset] == choice)
+        var wardrobeRecord = CurrentRecord();
+        if (wardrobeRecord[selectionOffset] == choice)
         {
             return;
         }
 
-        record[offset] = (byte)choice;
+        wardrobeRecord[selectionOffset] = (byte)choice;
         RefreshEditingPanels();
-        if (offset == WardrobeSkirtLengthOffset)
+        if (selectionOffset == WardrobeSkirtLengthOffset)
         {
             _preview.ChangeSkirtLength();
         }
         else
         {
-            global::CharacterPreview receiverPreview = _preview;
-            bool computedOutdoorShoes = _part == WardrobePart.OutdoorShoes;
-            receiverPreview.ChangeLegwear(computedOutdoorShoes);
+            global::CharacterPreview characterPreview = _preview;
+            bool showOutdoorShoes = _part == WardrobePart.OutdoorShoes;
+            characterPreview.ChangeLegwear(showOutdoorShoes);
         }
 
         _preview.ChangeWardrobePose();
@@ -485,30 +485,30 @@ public partial class WardrobeScreen
         RefreshEditingPanels();
         if (shoeChanged)
         {
-            global::CharacterPreview receiverPreview2 = _preview;
-            bool computedOutdoorShoes2 = _part == WardrobePart.OutdoorShoes;
-            receiverPreview2.ChangeLegwear(computedOutdoorShoes2);
+            global::CharacterPreview legwearPreview = _preview;
+            bool showOutdoorShoes = _part == WardrobePart.OutdoorShoes;
+            legwearPreview.ChangeLegwear(showOutdoorShoes);
         }
 
-        global::CharacterPreview receiverPreview3 = _preview;
-        bool computedUnderwear = part == WardrobePart.Underwear;
-        receiverPreview3.ChangeWardrobePose(underwear: computedUnderwear);
+        global::CharacterPreview posePreview = _preview;
+        bool isUnderwearPart = part == WardrobePart.Underwear;
+        posePreview.ChangeWardrobePose(underwear: isUnderwearPart);
         SelectionChanged?.Invoke();
     }
 
     private uint ReadPartColor()
     {
-        var record = CurrentRecord();
-        var color = record[(WardrobePaletteOffset + (int)_part * sizeof(uint))..];
+        var wardrobeRecord = CurrentRecord();
+        var color = wardrobeRecord[(WardrobePaletteOffset + (int)_part * sizeof(uint))..];
 
         return BinaryPrimitives.ReadUInt32LittleEndian(color);
     }
 
     private void WritePartColor(uint color)
     {
-        var record = CurrentRecord();
-        var target = record[(WardrobePaletteOffset + (int)_part * sizeof(uint))..];
-        BinaryPrimitives.WriteUInt32LittleEndian(target, color);
+        var wardrobeRecord = CurrentRecord();
+        var colorBytes = wardrobeRecord[(WardrobePaletteOffset + (int)_part * sizeof(uint))..];
+        BinaryPrimitives.WriteUInt32LittleEndian(colorBytes, color);
     }
 
     private void SetColor(Vector3 hsv)
@@ -516,56 +516,56 @@ public partial class WardrobeScreen
         _paletteHsv = hsv;
         var color = Color.FromHsv(hsv.X, hsv.Y, hsv.Z);
         uint rgb = ((uint)color.R8 << 16) | ((uint)color.G8 << 8) | (uint)color.B8;
-        uint current = ReadPartColor();
-        if ((current & 0xffffff) != rgb)
+        uint currentColor = ReadPartColor();
+        if ((currentColor & 0xffffff) != rgb)
         {
-            uint computedColor = (current & 0xff000000) | rgb;
-            WritePartColor(computedColor);
-            global::CharacterPreview receiverPreview7 = _preview;
-            int computedPart2 = (int)_part;
-            receiverPreview7.OutfitPartChanged(computedPart2);
+            uint updatedColor = (currentColor & 0xff000000) | rgb;
+            WritePartColor(updatedColor);
+            global::CharacterPreview characterPreview = _preview;
+            int partIndex = (int)_part;
+            characterPreview.OutfitPartChanged(partIndex);
         }
         RefreshColor();
     }
 
     private static Color RgbColor(uint color)
     {
-        byte computedR8 = (byte)(color >> 16);
-        byte computedG8 = (byte)(color >> 8);
-        byte computedB8 = (byte)color;
+        byte red = (byte)(color >> 16);
+        byte green = (byte)(color >> 8);
+        byte blue = (byte)color;
 
-        return Color.Color8(computedR8, computedG8, computedB8);
+        return Color.Color8(red, green, blue);
     }
 
     private void PickPaletteColor(Vector2 point)
     {
-        float computedX7 = point.X;
-        float computedY6 = 1 - point.Y;
-        global::Godot.Vector3 computedHsv = new Vector3(computedX7, computedY6, _paletteHsv.Z);
-        SetColor(computedHsv);
+        float hue = point.X;
+        float saturation = 1 - point.Y;
+        global::Godot.Vector3 selectedHsv = new Vector3(hue, saturation, _paletteHsv.Z);
+        SetColor(selectedHsv);
     }
 
     private void PickBrightness(Vector2 point)
     {
-        float computedX8 = _paletteHsv.X;
-        float computedY7 = _paletteHsv.Y;
-        float computedZ4 = 1 - point.Y;
-        global::Godot.Vector3 computedHsv2 = new Vector3(computedX8, computedY7, computedZ4);
-        SetColor(computedHsv2);
+        float hue = _paletteHsv.X;
+        float saturation = _paletteHsv.Y;
+        float brightness = 1 - point.Y;
+        global::Godot.Vector3 selectedHsv = new Vector3(hue, saturation, brightness);
+        SetColor(selectedHsv);
     }
 
     private void LoadColor()
     {
-        uint computedColor2 = ReadPartColor();
-        var current = RgbColor(computedColor2);
-        _paletteHsv = new Vector3(current.H, current.S, current.V);
+        uint packedColor = ReadPartColor();
+        var partColor = RgbColor(packedColor);
+        _paletteHsv = new Vector3(partColor.H, partColor.S, partColor.V);
         RefreshColor();
     }
 
     private void RefreshColor()
     {
-        uint computedColor3 = ReadPartColor();
-        var color = RgbColor(computedColor3);
+        uint packedColor = ReadPartColor();
+        var color = RgbColor(packedColor);
         _currentColor.Color = color;
         var paletteCursor = _paletteCursor;
         var palettePosition = PaletteBounds.Position;
@@ -598,28 +598,28 @@ public partial class WardrobeScreen
 
         WritePartColor(color);
         LoadColor();
-        global::CharacterPreview receiverPreview8 = _preview;
-        int computedPart3 = (int)_part;
-        receiverPreview8.OutfitPartChanged(computedPart3);
+        global::CharacterPreview characterPreview = _preview;
+        int partIndex = (int)_part;
+        characterPreview.OutfitPartChanged(partIndex);
         SelectionChanged?.Invoke();
     }
 
     private void RefreshPatterns()
     {
-        var record = CurrentRecord();
+        var wardrobeRecord = CurrentRecord();
         bool skirt = _part == WardrobePart.BottomOne;
-        int selected = WardrobePatterns.Read(record, skirt).Id;
-        for (int row = 0; row < _patternButtons.Count; row++)
+        int selected = WardrobePatterns.Read(wardrobeRecord, skirt).Id;
+        for (int rowIndex = 0; rowIndex < _patternButtons.Count; rowIndex++)
         {
-            var button = _patternButtons[row];
-            int index = _patternOffset + row;
-            button.Visible = index < _patterns.Count;
+            var button = _patternButtons[rowIndex];
+            int patternIndex = _patternOffset + rowIndex;
+            button.Visible = patternIndex < _patterns.Count;
             if (!button.Visible)
             {
                 continue;
             }
 
-            var choice = _patterns[index];
+            var choice = _patterns[patternIndex];
             button.AccessibilityName = choice.Label;
             button.GetNode<Label>("Text").Text = choice.Label;
             button.GetNode<Panel>("Selection").Visible = choice.Id == selected;
@@ -632,38 +632,38 @@ public partial class WardrobeScreen
     {
         int requestedOffset = _patternOffset + step;
         int maximumOffset = _patterns.Count - PatternRows;
-        int maximum = Math.Max(0, maximumOffset);
-        _patternOffset = Math.Clamp(requestedOffset, 0, maximum);
+        int maximumScrollOffset = Math.Max(0, maximumOffset);
+        _patternOffset = Math.Clamp(requestedOffset, 0, maximumScrollOffset);
         RefreshPatterns();
     }
 
-    private void SelectPattern(int row)
+    private void SelectPattern(int rowIndex)
     {
-        int index = _patternOffset + row;
-        if (index >= _patterns.Count)
+        int patternIndex = _patternOffset + rowIndex;
+        if (patternIndex >= _patterns.Count)
         {
             return;
         }
 
         bool skirt = _part == WardrobePart.BottomOne;
-        var record = CurrentRecord();
-        var settings = WardrobePatterns.Read(record, skirt);
-        int id = _patterns[index].Id;
-        if (settings.Id == id)
+        var wardrobeRecord = CurrentRecord();
+        var patternSettings = WardrobePatterns.Read(wardrobeRecord, skirt);
+        int patternId = _patterns[patternIndex].Id;
+        if (patternSettings.Id == patternId)
         {
             return;
         }
 
-        var target = CurrentRecord();
-        var edited = settings with
+        var targetRecord = CurrentRecord();
+        var edited = patternSettings with
         {
-            Id = id
+            Id = patternId
         };
-        WardrobePatterns.Write(target, skirt, edited);
+        WardrobePatterns.Write(targetRecord, skirt, edited);
         RefreshEditingPanels();
-        global::CharacterPreview receiverPreview9 = _preview;
-        int computedPart4 = (int)_part;
-        receiverPreview9.OutfitPartChanged(computedPart4);
+        global::CharacterPreview characterPreview = _preview;
+        int partIndex = (int)_part;
+        characterPreview.OutfitPartChanged(partIndex);
         _preview.ChangeWardrobePose();
         SelectionChanged?.Invoke();
     }
@@ -677,11 +677,11 @@ public partial class WardrobeScreen
 
     private void RefreshAdjustment()
     {
-        var record = CurrentRecord();
+        var wardrobeRecord = CurrentRecord();
         bool skirt = _part == WardrobePart.BottomOne;
-        var settings = WardrobePatterns.Read(record, skirt);
-        int hue = _adjustShadow ? settings.ShadowHue : settings.Hue;
-        int lightness = _adjustShadow ? settings.ShadowLightness : settings.Lightness;
+        var patternSettings = WardrobePatterns.Read(wardrobeRecord, skirt);
+        int hue = _adjustShadow ? patternSettings.ShadowHue : patternSettings.Hue;
+        int lightness = _adjustShadow ? patternSettings.ShadowLightness : patternSettings.Lightness;
         float normalizedHue = (hue + WardrobePatterns.MaxHue) / HueAdjustmentRange;
         float huePosition = Mathf.Clamp(normalizedHue, 0, 1);
         float hueX = AdjustmentCursorLeft + AdjustmentCursorTravel * huePosition;
@@ -697,70 +697,70 @@ public partial class WardrobeScreen
     private void SetAdjustment(float position, bool hue)
     {
         bool skirt = _part == WardrobePart.BottomOne;
-        var record = CurrentRecord();
-        var settings = WardrobePatterns.Read(record, skirt);
+        var wardrobeRecord = CurrentRecord();
+        var patternSettings = WardrobePatterns.Read(wardrobeRecord, skirt);
         float interpolated = hue
             ? Mathf.Lerp(WardrobePatterns.MinHue, WardrobePatterns.MaxHue, position)
             : Mathf.Lerp(WardrobePatterns.MinLightness, WardrobePatterns.MaxLightness, position);
-        int value = Mathf.RoundToInt(interpolated);
+        int adjustmentValue = Mathf.RoundToInt(interpolated);
         var edited = (hue, _adjustShadow) switch
         {
-            (true, true) => settings with
+            (true, true) => patternSettings with
             {
-                ShadowHue = value
+                ShadowHue = adjustmentValue
             },
-            (true, false) => settings with
+            (true, false) => patternSettings with
             {
-                Hue = value
+                Hue = adjustmentValue
             },
-            (false, true) => settings with
+            (false, true) => patternSettings with
             {
-                ShadowLightness = value
+                ShadowLightness = adjustmentValue
             },
-            (false, false) => settings with
+            (false, false) => patternSettings with
             {
-                Lightness = value
+                Lightness = adjustmentValue
             },
         };
-        if (edited != settings)
+        if (edited != patternSettings)
         {
-            var target = CurrentRecord();
-            WardrobePatterns.Write(target, skirt, edited);
+            var targetRecord = CurrentRecord();
+            WardrobePatterns.Write(targetRecord, skirt, edited);
             RefreshAdjustment();
-            global::CharacterPreview receiverPreview10 = _preview;
-            int computedPart5 = (int)_part;
-            receiverPreview10.OutfitPartChanged(computedPart5);
+            global::CharacterPreview characterPreview = _preview;
+            int partIndex = (int)_part;
+            characterPreview.OutfitPartChanged(partIndex);
         }
     }
 
     private void ResetAdjustment()
     {
         bool skirt = _part == WardrobePart.BottomOne;
-        var record = CurrentRecord();
-        var settings = WardrobePatterns.Read(record, skirt);
-        settings = _adjustShadow ? settings with
+        var wardrobeRecord = CurrentRecord();
+        var patternSettings = WardrobePatterns.Read(wardrobeRecord, skirt);
+        patternSettings = _adjustShadow ? patternSettings with
         {
             ShadowHue = 0,
             ShadowLightness = 0
-        } : settings with
+        } : patternSettings with
         {
             Hue = 0,
             Lightness = 0
         };
-        var target = CurrentRecord();
-        WardrobePatterns.Write(target, skirt, settings);
+        var targetRecord = CurrentRecord();
+        WardrobePatterns.Write(targetRecord, skirt, patternSettings);
         RefreshAdjustment();
-        global::CharacterPreview receiverPreview11 = _preview;
-        int computedPart6 = (int)_part;
-        receiverPreview11.OutfitPartChanged(computedPart6);
+        global::CharacterPreview characterPreview = _preview;
+        int partIndex = (int)_part;
+        characterPreview.OutfitPartChanged(partIndex);
         SelectionChanged?.Invoke();
     }
 
-    private static void UpdateChoice(List<TextureButton> buttons, int index)
+    private static void UpdateChoice(List<TextureButton> buttons, int selectedIndex)
     {
         for (int i = 0; i < buttons.Count; i++)
         {
-            buttons[i].GetNode<Panel>("Selection").Visible = i == index;
+            buttons[i].GetNode<Panel>("Selection").Visible = i == selectedIndex;
         }
     }
 
@@ -774,9 +774,9 @@ public partial class WardrobeScreen
             MouseFilter = MouseFilterEnum.Ignore
         };
         AddChild(panel);
-        global::Godot.Rect2 computedBounds5 = new Rect2(Vector2.Zero, bounds.Size);
-        global::Godot.Texture2D? computedTexture = Texture(art);
-        AddArt(computedBounds5, computedTexture, panel);
+        global::Godot.Rect2 artBounds = new Rect2(Vector2.Zero, bounds.Size);
+        global::Godot.Texture2D? panelTexture = Texture(art);
+        AddArt(artBounds, panelTexture, panel);
 
         return panel;
     }
@@ -801,14 +801,14 @@ public partial class WardrobeScreen
         Action<Vector2> change,
         bool editPose = false)
     {
-        var target = new Control
+        var dragControl = new Control
         {
             Name = name,
             Position = bounds.Position,
             Size = bounds.Size
         };
         bool dragging = false;
-        target.GuiInput += input =>
+        dragControl.GuiInput += input =>
         {
             if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left } button)
             {
@@ -823,19 +823,19 @@ public partial class WardrobeScreen
                     _preview.ChangeWardrobePose();
                 }
 
-                global::System.Action<global::Godot.Vector2> callbackChange = change;
-                global::Godot.Vector2 computedObj = (button.Position / bounds.Size).Clamp(Vector2.Zero, Vector2.One);
-                callbackChange(computedObj);
-                target.AcceptEvent();
+                global::System.Action<global::Godot.Vector2> positionChanged = change;
+                global::Godot.Vector2 normalizedPoint = (button.Position / bounds.Size).Clamp(Vector2.Zero, Vector2.One);
+                positionChanged(normalizedPoint);
+                dragControl.AcceptEvent();
             }
             else if (dragging && input is InputEventMouseMotion motion)
             {
-                global::System.Action<global::Godot.Vector2> callbackChange2 = change;
-                global::Godot.Vector2 computedObj2 = (motion.Position / bounds.Size).Clamp(Vector2.Zero, Vector2.One);
-                callbackChange2(computedObj2);
-                target.AcceptEvent();
+                global::System.Action<global::Godot.Vector2> positionChanged = change;
+                global::Godot.Vector2 normalizedPoint = (motion.Position / bounds.Size).Clamp(Vector2.Zero, Vector2.One);
+                positionChanged(normalizedPoint);
+                dragControl.AcceptEvent();
             }
         };
-        panel.AddChild(target);
+        panel.AddChild(dragControl);
     }
 }

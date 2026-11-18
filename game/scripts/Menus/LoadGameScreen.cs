@@ -67,7 +67,7 @@ public partial class LoadGameScreen : ClassMenuScreen
     private readonly List<(TextureButton Button, TextureRect Selection, Label Name, Label Date)> _rows = [];
     private readonly List<Label> _details = [];
     private readonly Expression _compareNames = new();
-    private List<ClassSave> _records = [];
+    private List<ClassSave> _saveRecords = [];
     private string _selected = "";
     private int _firstRow;
     private bool _sortByDate = true;
@@ -113,19 +113,19 @@ public partial class LoadGameScreen : ClassMenuScreen
 
         var rowArt = Texture("sp_01_02_06.bmp");
         var selectionArt = Texture("sp_01_02_07.tga");
-        for (var index = 0; index < RowCount; index++)
+        for (var rowPosition = 0; rowPosition < RowCount; rowPosition++)
         {
-            var rowIndex = index;
-            string computedName = $"SaveRow{index}";
-            float computedY4 = TrackTop + index * SaveRowHeight;
-            global::Godot.Rect2 computedBounds = new(
+            var rowIndex = rowPosition;
+            string rowNodeName = $"SaveRow{rowPosition}";
+            float rowY = TrackTop + rowPosition * SaveRowHeight;
+            global::Godot.Rect2 rowBounds = new(
                 SaveListLeft,
-                computedY4,
+                rowY,
                 SaveListWidth,
                 SaveRowHeight);
-            var row = Hotspot(computedName, "", computedBounds);
-            row.TextureNormal = rowArt;
-            row.Pressed += () => ActivateRow(rowIndex);
+            var rowButton = Hotspot(rowNodeName, "", rowBounds);
+            rowButton.TextureNormal = rowArt;
+            rowButton.Pressed += () => ActivateRow(rowIndex);
             var selection = new TextureRect
             {
                 Name = "Selection",
@@ -134,17 +134,17 @@ public partial class LoadGameScreen : ClassMenuScreen
             };
             var name = MakeLabel("Name", SaveRowNameBounds, SaveNameFontSize);
             var date = MakeLabel("Date", SaveRowDateBounds, SaveDateFontSize);
-            row.AddChild(selection);
-            row.AddChild(name);
-            row.AddChild(date);
-            _rows.Add((row, selection, name, date));
+            rowButton.AddChild(selection);
+            rowButton.AddChild(name);
+            rowButton.AddChild(date);
+            _rows.Add((rowButton, selection, name, date));
         }
 
-        foreach (var y in SaveDetailRows)
+        foreach (var detailY in SaveDetailRows)
         {
             var bounds = new Rect2(
                 SaveDetailX,
-                y,
+                detailY,
                 SaveDetailWidth,
                 SaveDetailHeight);
             var detail = MakeLabel("Detail", bounds, SaveDetailFontSize);
@@ -192,7 +192,7 @@ public partial class LoadGameScreen : ClassMenuScreen
     private void ReloadCatalog()
     {
         var catalog = ClassSaves.Instance.Catalog();
-        _records = catalog.Records.ToList();
+        _saveRecords = catalog.Records.ToList();
         OrderRecords();
         if (SelectedIndex() < 0)
         {
@@ -207,7 +207,7 @@ public partial class LoadGameScreen : ClassMenuScreen
 
     private void OrderRecords()
     {
-        _records.Sort(
+        _saveRecords.Sort(
             (a, b) =>
         {
             int order;
@@ -219,9 +219,9 @@ public partial class LoadGameScreen : ClassMenuScreen
             {
                 var compareNames = _compareNames;
                 var names = new GodotArray();
-                string leftName = ClassSaves.ClassNameText(a.Data);
+                string leftName = ClassSaves.ClassNameText(a.SavedClass);
                 names.Add(leftName);
-                string rightName = ClassSaves.ClassNameText(b.Data);
+                string rightName = ClassSaves.ClassNameText(b.SavedClass);
                 names.Add(rightName);
                 order = compareNames.Execute(names).AsInt32();
             }
@@ -246,26 +246,26 @@ public partial class LoadGameScreen : ClassMenuScreen
 
     private int SelectedIndex()
     {
-        return _records.FindIndex(
-            record => record.Id == _selected);
+        return _saveRecords.FindIndex(
+            saveRecord => saveRecord.Id == _selected);
     }
 
     private void KeepSelectionVisible()
     {
-        var index = SelectedIndex();
-        if (index >= 0)
+        var selectedRecordIndex = SelectedIndex();
+        if (selectedRecordIndex >= 0)
         {
-            int earliestRow = index - RowCount + 1;
+            int earliestRow = selectedRecordIndex - RowCount + 1;
             int minimumRow = Math.Max(earliestRow, 0);
-            _firstRow = Math.Clamp(_firstRow, minimumRow, index);
+            _firstRow = Math.Clamp(_firstRow, minimumRow, selectedRecordIndex);
         }
     }
 
-    private void ActivateRow(int row)
+    private void ActivateRow(int rowIndex)
     {
-        if (_firstRow + row < _records.Count)
+        if (_firstRow + rowIndex < _saveRecords.Count)
         {
-            _selected = _records[_firstRow + row].Id;
+            _selected = _saveRecords[_firstRow + rowIndex].Id;
             Refresh();
         }
         ListAction?.Invoke();
@@ -274,23 +274,23 @@ public partial class LoadGameScreen : ClassMenuScreen
     private void Refresh()
     {
         var timeZoneOffset = Time.GetTimeZoneFromSystem()["bias"].AsInt64() * SecondsPerMinute;
-        for (var index = 0; index < RowCount; index++)
+        for (var rowIndex = 0; rowIndex < RowCount; rowIndex++)
         {
-            var row = _rows[index];
-            var recordIndex = _firstRow + index;
-            row.Button.Visible = recordIndex < _records.Count;
-            if (!row.Button.Visible)
+            var rowControls = _rows[rowIndex];
+            var recordIndex = _firstRow + rowIndex;
+            rowControls.Button.Visible = recordIndex < _saveRecords.Count;
+            if (!rowControls.Button.Visible)
             {
                 continue;
             }
 
-            var record = _records[recordIndex];
-            row.Name.Text = ClassSaves.ClassNameText(record.Data);
-            var date = row.Date;
-            long savedAt = record.SavedAt + timeZoneOffset;
+            var saveRecord = _saveRecords[recordIndex];
+            rowControls.Name.Text = ClassSaves.ClassNameText(saveRecord.SavedClass);
+            var date = rowControls.Date;
+            long savedAt = saveRecord.SavedAt + timeZoneOffset;
             date.Text = Time.GetDatetimeStringFromUnixTime(savedAt, true).Left(SaveDateLabelLength);
-            row.Button.AccessibilityName = row.Name.Text;
-            row.Selection.Visible = record.Id == _selected;
+            rowControls.Button.AccessibilityName = rowControls.Name.Text;
+            rowControls.Selection.Visible = saveRecord.Id == _selected;
         }
 
         var selectedIndex = SelectedIndex();
@@ -305,7 +305,7 @@ public partial class LoadGameScreen : ClassMenuScreen
         _dateSort.Texture = _ascending ? _sortUp : _sortDown;
         RefreshDetails(selectedIndex);
 
-        float rowFraction = (float)RowCount / Math.Max(1, _records.Count);
+        float rowFraction = (float)RowCount / Math.Max(1, _saveRecords.Count);
         var height = TrackHeight * Math.Min(1f, rowFraction);
         _scrollThumb.ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize;
         _scrollThumb.Size = _scrollThumb.Size with
@@ -321,29 +321,29 @@ public partial class LoadGameScreen : ClassMenuScreen
     protected override void RefreshButtonArt(TextureButton button)
     {
         base.RefreshButtonArt(button);
-        if (_records.Count == 0 && (button.Name == "Done" || button.Name == "Delete"))
+        if (_saveRecords.Count == 0 && (button.Name == "Done" || button.Name == "Delete"))
         {
             button.GetNode<CanvasItem>("DisabledShade").Hide();
         }
     }
 
-    private void RefreshDetails(int index)
+    private void RefreshDetails(int recordIndex)
     {
         foreach (var detail in _details)
         {
             detail.Text = "";
         }
 
-        if (index < 0)
+        if (recordIndex < 0)
         {
             return;
         }
 
-        var record = _records[index];
-        var girls = record.Data.Roster.Values.Count(
+        var saveRecord = _saveRecords[recordIndex];
+        var girls = saveRecord.SavedClass.Roster.Values.Count(
             member => member.Gender == 1);
-        var boys = record.Data.Roster.Count - girls;
-        var seconds = record.PlaytimeMs / PlaytimeMillisecondsPerSecond;
+        var boys = saveRecord.SavedClass.Roster.Count - girls;
+        var seconds = saveRecord.PlaytimeMs / PlaytimeMillisecondsPerSecond;
         var girlDetail = _details[0];
         FormattableString girlText = $"{girls:00}";
         girlDetail.Text = FormattableString.Invariant(girlText);
@@ -359,9 +359,9 @@ public partial class LoadGameScreen : ClassMenuScreen
     {
         get
         {
-            int computedVal2 = _records.Count - RowCount;
+            int remainingRows = _saveRecords.Count - RowCount;
 
-            return Math.Max(0, computedVal2);
+            return Math.Max(0, remainingRows);
         }
     }
 
@@ -389,8 +389,8 @@ public partial class LoadGameScreen : ClassMenuScreen
         if (travel > 0)
         {
             double normalizedOffset = (mouse.Position.Y - _scrollGrab) / travel;
-            var offset = Math.Clamp(normalizedOffset, 0, 1) * MaxOffset;
-            _firstRow = (int)Math.Round(offset, MidpointRounding.AwayFromZero);
+            var rowOffset = Math.Clamp(normalizedOffset, 0, 1) * MaxOffset;
+            _firstRow = (int)Math.Round(rowOffset, MidpointRounding.AwayFromZero);
             Refresh();
         }
     }
@@ -401,8 +401,8 @@ public partial class LoadGameScreen : ClassMenuScreen
             mouse.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown &&
             SaveListWheelBounds.HasPoint(mouse.Position))
         {
-            int computedChange = mouse.ButtonIndex == MouseButton.WheelUp ? -1 : 1;
-            Scroll(computedChange);
+            int scrollDelta = mouse.ButtonIndex == MouseButton.WheelUp ? -1 : 1;
+            Scroll(scrollDelta);
             GetViewport().SetInputAsHandled();
 
             return;
@@ -417,9 +417,9 @@ public partial class LoadGameScreen : ClassMenuScreen
             return;
         }
 
-        if (ClassSaves.Instance.ReadSave(_selected) is { } record)
+        if (ClassSaves.Instance.ReadSave(_selected) is { } saveRecord)
         {
-            LoadRequested?.Invoke(record);
+            LoadRequested?.Invoke(saveRecord);
         }
         else
         {
@@ -438,19 +438,19 @@ public partial class LoadGameScreen : ClassMenuScreen
 
     public void EraseSelected()
     {
-        var result = ClassSaves.Instance.EraseSave(_selected);
+        var deleteError = ClassSaves.Instance.EraseSave(_selected);
         ReloadCatalog();
-        var index = SelectedIndex();
-        if (index < 0)
+        var selectedRecordIndex = SelectedIndex();
+        if (selectedRecordIndex < 0)
         {
             GetNode<TextureButton>("Cancel").GrabFocus();
         }
         else
         {
-            _rows[index - _firstRow].Button.GrabFocus();
+            _rows[selectedRecordIndex - _firstRow].Button.GrabFocus();
         }
 
-        if (result != Error.Ok)
+        if (deleteError != Error.Ok)
         {
             OperationFailed?.Invoke("This class save could not be deleted.");
         }

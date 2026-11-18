@@ -152,11 +152,11 @@ public partial class CampusScreen
         // rather than adding their load time to its final800ms reveal.
         if (_transitionElapsed >= PeriodPreparationSeconds && !_periodAssetsPrepared)
         {
-            var next = NextRequestedPeriod();
-            if (next != CampusPeriod.Home)
+            var nextPeriod = NextRequestedPeriod();
+            if (nextPeriod != CampusPeriod.Home)
             {
-                PreparePeriodState(next);
-                ApplyPeriodRoom(next);
+                PreparePeriodState(nextPeriod);
+                ApplyPeriodRoom(nextPeriod);
                 _periodAssetsPrepared = true;
                 UpdatePeriodBell(0);
             }
@@ -171,8 +171,8 @@ public partial class CampusScreen
                 return true;
             }
 
-            bool computedActive = !CampusSchedule.IsFreeTime(_period);
-            SetScheduledPresentation(computedActive);
+            bool hasScheduledPresentation = !CampusSchedule.IsFreeTime(_period);
+            SetScheduledPresentation(hasScheduledPresentation);
             _scheduledChoice = null;
             _scheduledElapsed = 0;
             _transitionElapsed = 0;
@@ -184,9 +184,9 @@ public partial class CampusScreen
                 // 45FCC0). Navigation and the campus HUD remain separately gated.
                 fade.MouseFilter = MouseFilterEnum.Ignore;
             }
-            global::Godot.Node computedChildNode = fade;
-            int computedToIndex = GetChildCount() - 1;
-            MoveChild(computedChildNode, computedToIndex);
+            global::Godot.Node transitionNode = fade;
+            int lastChildIndex = GetChildCount() - 1;
+            MoveChild(transitionNode, lastChildIndex);
         }
 
         return true;
@@ -253,19 +253,19 @@ public partial class CampusScreen
         AddChild(_scheduledEffort);
         _scheduledEffort.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         // 46E470 mode 1 / TriSelect.lst; shared with voluntary effort.
-        for (int index = 0; index < EffortChoices.Length; index++)
+        for (int choiceIndex = 0; choiceIndex < EffortChoices.Length; choiceIndex++)
         {
-            int choice = index;
-            var (label, bounds) = EffortChoices[index];
-            global::Assets receiverInstance = Assets.Instance;
-            string computedName = $"sp_05_{FirstEffortArtIndex + index:00}_04.tga";
-            var normal = receiverInstance.Texture(computedName);
-            global::Assets receiverInstance2 = Assets.Instance;
-            string computedName2 = $"sp_05_{FirstEffortArtIndex + index:00}_05.tga";
-            var glow = receiverInstance2.Texture(computedName2);
+            int choice = choiceIndex;
+            var (label, bounds) = EffortChoices[choiceIndex];
+            global::Assets normalTextureAssets = Assets.Instance;
+            string normalTextureFile = $"sp_05_{FirstEffortArtIndex + choiceIndex:00}_04.tga";
+            var normal = normalTextureAssets.Texture(normalTextureFile);
+            global::Assets highlightTextureAssets = Assets.Instance;
+            string highlightTextureFile = $"sp_05_{FirstEffortArtIndex + choiceIndex:00}_05.tga";
+            var glow = highlightTextureAssets.Texture(highlightTextureFile);
             var button = new TextureButton
             {
-                Name = $"Choice{index}",
+                Name = $"Choice{choiceIndex}",
                 AccessibilityName = label,
                 TextureNormal = normal,
                 TextureHover = glow,
@@ -355,8 +355,8 @@ public partial class CampusScreen
         {
             var social = ClassSaves.Instance.Social;
             var period = _period;
-            int effort = _scheduledChoice ?? (int)CampusEffortChoice.WorkNormally;
-            if (social.ApplyScheduledActivity(period, effort) is { } outcome)
+            int effortChoice = _scheduledChoice ?? (int)CampusEffortChoice.WorkNormally;
+            if (social.ApplyScheduledActivity(period, effortChoice) is { } outcome)
             {
                 if (table is not null)
                 {
@@ -365,8 +365,8 @@ public partial class CampusScreen
 
                 if (outcome.PlayerOutcome >= 0)
                 {
-                    int computedSlot = outcome.PlayerOutcome + ActivityResultEffectBaseSlot;
-                    PlayActivitySound(computedSlot);
+                    int resultSoundSlot = outcome.PlayerOutcome + ActivityResultEffectBaseSlot;
+                    PlayActivitySound(resultSoundSlot);
                 }
             }
         }
@@ -385,13 +385,13 @@ public partial class CampusScreen
         _scheduledMessage.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         // 471700 / 471E00: up to three simultaneous lines, including the actual desk-note advice.
         var font = GD.Load<Font>("res://game/themes/ui_font.tres");
-        for (int index = 0; index < Math.Min(lines.Length, MaximumScheduledLines); index++)
+        for (int lineIndex = 0; lineIndex < Math.Min(lines.Length, MaximumScheduledLines); lineIndex++)
         {
-            float lineTop = ScheduledTextTop + ScheduledTextPitch * index;
+            float lineTop = ScheduledTextTop + ScheduledTextPitch * lineIndex;
             var caption = new Label
             {
-                Name = $"Line{index}",
-                Text = lines[index],
+                Name = $"Line{lineIndex}",
+                Text = lines[lineIndex],
                 Position = new(ScheduledTextLeft, lineTop),
                 Size = new(ScheduledTextWidth, ScheduledTextPitch),
                 MouseFilter = MouseFilterEnum.Ignore,
@@ -401,7 +401,7 @@ public partial class CampusScreen
             int fontSize = ScheduledTextFontSize;
             while (fontSize > 1 && (font.GetHeight(fontSize) > ScheduledTextPitch ||
                 font.GetStringSize(
-                    lines[index],
+                    lines[lineIndex],
                     HorizontalAlignment.Left,
                     -1,
                     fontSize).X > ScheduledTextWidth))
@@ -482,7 +482,7 @@ public partial class CampusScreen
         _periodBellRemaining = Math.Max(0, remaining);
     }
 
-    internal void ContinuePeriodBell(Node owner)
+    internal void ContinuePeriodBell(Node continuationOwner)
     {
         if (_periodBell is not { } bell)
         {
@@ -491,7 +491,7 @@ public partial class CampusScreen
 
         _periodBell = null;
         _periodBellRemaining = 0;
-        bell.Reparent(owner);
+        bell.Reparent(continuationOwner);
         bell.Finished += bell.QueueFree;
     }
 
@@ -506,7 +506,7 @@ public partial class CampusScreen
             _skipClassEncounter = null;
             var request = encounter with
             {
-                Room = _currentRoom
+                EncounterRoom = _currentRoom
             };
             CampusEncounterRequest[] requests = [request];
             RequestEncounters(requests);

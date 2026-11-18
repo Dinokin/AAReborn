@@ -5,19 +5,19 @@ public partial class CharacterPreview
     private float _roll;
     private GameCameraPose? _conversationResetCamera;
 
-    internal bool HandleViewShortcut(InputEventKey key)
+    internal bool HandleViewShortcut(InputEventKey keyEvent)
     {
-        return HandleRenderingShortcut(key) || HandleCameraShortcut(key);
+        return HandleRenderingShortcut(keyEvent) || HandleCameraShortcut(keyEvent);
     }
 
-    internal bool HandleRenderingShortcut(InputEventKey key)
+    internal bool HandleRenderingShortcut(InputEventKey keyEvent)
     {
-        if (!CameraShortcutsAvailable(key) || key.Echo)
+        if (!CameraShortcutsAvailable(keyEvent) || keyEvent.Echo)
         {
             return false;
         }
 
-        Key code = GameCameraShortcuts.Code(key);
+        Key code = GameCameraShortcuts.Code(keyEvent);
         switch (code)
         {
             case Key.Key1:
@@ -29,22 +29,22 @@ public partial class CharacterPreview
         }
     }
 
-    private bool CameraShortcutsAvailable(InputEventKey key)
+    private bool CameraShortcutsAvailable(InputEventKey keyEvent)
     {
-        return key.Pressed && !key.CtrlPressed && !key.AltPressed && !key.MetaPressed &&
+        return keyEvent.Pressed && !keyEvent.CtrlPressed && !keyEvent.AltPressed && !keyEvent.MetaPressed &&
             PreviewAvailable && !_cardRender && IsVisibleInTree() && CanProcess() &&
             GetGlobalRect().Intersects(GetViewport().GetVisibleRect()) &&
             GetViewport().GuiGetFocusOwner() is not (LineEdit or TextEdit);
     }
 
-    internal bool HandleCameraShortcut(InputEventKey key)
+    internal bool HandleCameraShortcut(InputEventKey keyEvent)
     {
-        if (!CameraShortcutsAvailable(key))
+        if (!CameraShortcutsAvailable(keyEvent))
         {
             return false;
         }
 
-        Key code = GameCameraShortcuts.Code(key);
+        Key code = GameCameraShortcuts.Code(keyEvent);
         CameraShortcut command = GameCameraShortcuts.Command(code);
         if (command == CameraShortcut.None)
         {
@@ -52,22 +52,22 @@ public partial class CharacterPreview
         }
 
         var angles = new Vector3(_pitch, _yaw, _roll);
-        var current = new GameCameraPose(
+        var currentCameraPose = new GameCameraPose(
             angles,
             _focus,
             _distance,
             _camera.Fov);
         float focusHeight = _conversation ? ConversationFocusHeight : DefaultFocusHeight;
-        var target = new Vector3(0, focusHeight, 0);
+        var defaultFocus = new Vector3(0, focusHeight, 0);
         float distance = _conversation ? ConversationCameraDistance : DefaultCameraDistance;
-        float fov = Mathf.RadToDeg(NativeVerticalFov);
+        float fov = Mathf.RadToDeg(NativeVerticalFovRadians);
         var defaultPose = new GameCameraPose(
             Vector3.Zero,
-            target,
+            defaultFocus,
             distance,
             fov);
         var reset = _conversationResetCamera ?? defaultPose;
-        var pose = GameCameraShortcuts.Apply(current, reset, command);
+        var pose = GameCameraShortcuts.Apply(currentCameraPose, reset, command);
         ApplyShortcutCamera(pose);
 
         return true;

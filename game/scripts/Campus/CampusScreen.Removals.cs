@@ -38,14 +38,14 @@ public partial class CampusScreen
             voice.Stop();
             voice.QueueFree();
         }
-        if (_pursuitSeat == removal.Seat)
+        if (_pursuitTargetSeat == removal.Seat)
         {
             StopWalking();
         }
 
-        if (_queuedSeat == removal.Seat)
+        if (_queuedPursuitSeat == removal.Seat)
         {
-            _queuedSeat = null;
+            _queuedPursuitSeat = null;
         }
 
         _hud.Configure(_details.Weekday, _details.Roster.Count);
@@ -56,7 +56,7 @@ public partial class CampusScreen
     {
         var social = ClassSaves.Instance.Social;
         if (!social.IsEncounterTeacherDismissal(
-            interruption.Action,
+            interruption.ActionId,
             interruption.ObserverSeat,
             interruption.TargetSeat,
             interruption.OtherSeat))
@@ -68,7 +68,7 @@ public partial class CampusScreen
         if (!returnToTitle)
         {
             social.CompleteTeacherDismissal(
-                interruption.Action,
+                interruption.ActionId,
                 interruption.ObserverSeat,
                 interruption.TargetSeat,
                 interruption.OtherSeat);

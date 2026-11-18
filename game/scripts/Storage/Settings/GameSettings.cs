@@ -42,19 +42,19 @@ public partial class GameSettings : Node
 
     private readonly record struct Setting(Variant Default, double Minimum = 0, double Maximum = 0)
     {
-        public Variant Normalize(Variant value)
+        public Variant Normalize(Variant settingInput)
         {
             if (Default.VariantType == Variant.Type.Bool)
             {
-                return value.VariantType == Variant.Type.Bool ? value : default;
+                return settingInput.VariantType == Variant.Type.Bool ? settingInput : default;
             }
 
-            if (value.VariantType is not (Variant.Type.Int or Variant.Type.Float))
+            if (settingInput.VariantType is not (Variant.Type.Int or Variant.Type.Float))
             {
                 return default;
             }
 
-            double number = value.AsDouble();
+            double number = settingInput.AsDouble();
             if (!double.IsFinite(number))
             {
                 return default;
@@ -159,8 +159,8 @@ public partial class GameSettings : Node
 
         foreach (string personality in Personalities)
         {
-            string computedKey = personality.ToLowerInvariant();
-            AddSoundPair(computedKey, MaximumVolumePercent);
+            string personalityChannel = personality.ToLowerInvariant();
+            AddSoundPair(personalityChannel, MaximumVolumePercent);
         }
 
         foreach (string rate in RelationshipRates)
@@ -184,8 +184,8 @@ public partial class GameSettings : Node
         Error result = Save();
         if (result != Error.Ok)
         {
-            string computedMessage = $"Could not save game settings: {result}";
-            GD.PushWarning(computedMessage);
+            string settingsSaveFailureMessage = $"Could not save game settings: {result}";
+            GD.PushWarning(settingsSaveFailureMessage);
         }
 
         Instance = null!;
@@ -195,20 +195,20 @@ public partial class GameSettings : Node
     {
         lock (_values)
         {
-            return _values.TryGetValue(group, out var values) && values.TryGetValue(key, out Variant value)
-                ? value
+            return _values.TryGetValue(group, out var values) && values.TryGetValue(key, out Variant storedSetting)
+                ? storedSetting
                 : default;
         }
     }
 
-    public bool SetValue(string group, string key, Variant value)
+    public bool SetValue(string group, string key, Variant requestedSetting)
     {
-        if (!_schema.TryGetValue(group, out var settings) || !settings.TryGetValue(key, out Setting setting))
+        if (!_schema.TryGetValue(group, out var groupSchema) || !groupSchema.TryGetValue(key, out Setting setting))
         {
             return false;
         }
 
-        Variant normalized = setting.Normalize(value);
+        Variant normalized = setting.Normalize(requestedSetting);
         if (normalized.VariantType == Variant.Type.Nil)
         {
             return false;
@@ -234,9 +234,9 @@ public partial class GameSettings : Node
 
     public void ResetAll()
     {
-        foreach (var (group, settings) in _schema)
+        foreach (var (group, groupSchema) in _schema)
         {
-            foreach (var (key, setting) in settings)
+            foreach (var (key, setting) in groupSchema)
             {
                 SetValue(group, key, setting.Default);
             }
@@ -286,9 +286,9 @@ public partial class GameSettings : Node
             return MutedVolumeDb;
         }
 
-        float computedWeight = volume / MaximumVolumePercent;
+        float volumeRatio = volume / MaximumVolumePercent;
 
-        return Mathf.Lerp(MinimumChannelVolumeDb, 0f, computedWeight);
+        return Mathf.Lerp(MinimumChannelVolumeDb, 0f, volumeRatio);
     }
 
     public Error Save()
@@ -309,27 +309,27 @@ public partial class GameSettings : Node
         return result;
     }
 
-    private void AddSoundPair(string key, int defaultVolume)
+    private void AddSoundPair(string channel, int defaultVolume)
     {
-        _schema["sound"][key + "_enabled"] = new(true);
-        _schema["sound"][key + "_volume"] = new(defaultVolume, 0, MaximumVolumePercent);
+        _schema["sound"][channel + "_enabled"] = new(true);
+        _schema["sound"][channel + "_volume"] = new(defaultVolume, 0, MaximumVolumePercent);
     }
 
     private void LoadSettings()
     {
         var saved = SettingsFile.Read();
-        foreach (var (group, settings) in _schema)
+        foreach (var (group, groupSchema) in _schema)
         {
-            var values = new GodotDictionary();
-            foreach (var (key, setting) in settings)
+            var groupValues = new GodotDictionary();
+            foreach (var (key, setting) in groupSchema)
             {
                 var savedKey = (group, key);
                 Variant normalized = saved.TryGetValue(savedKey, out Variant savedValue)
                     ? setting.Normalize(savedValue)
                     : default;
-                values[key] = normalized.VariantType == Variant.Type.Nil ? setting.Default : normalized;
+                groupValues[key] = normalized.VariantType == Variant.Type.Nil ? setting.Default : normalized;
             }
-            _values[group] = values;
+            _values[group] = groupValues;
         }
     }
 }

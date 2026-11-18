@@ -9,7 +9,7 @@ public partial class Title
         CampusScreen campus,
         EncounterScreen oldScreen,
         CampusEncounterRequest oldRequest,
-        CampusEncounterInterruptionResult result,
+        CampusEncounterInterruptionResult interruptionResult,
         IReadOnlyList<EncounterStyle> styles)
     {
         // 44DC90/44E7B0 may construct a new scene for winner + the original
@@ -19,16 +19,16 @@ public partial class Title
         {
             var saves = ClassSaves.Instance;
             saves.Social.RecordInterruptedEncounterExit(oldRequest, oldScreen.Session);
-            saves.Social.ApplyEncounterInterruption(result, oldRequest);
+            saves.Social.ApplyEncounterInterruption(interruptionResult, oldRequest);
             oldScreen.Hide();
             oldScreen.QueueFree();
             campus.EndEncounterWorld(oldRequest);
             campus.EncounterFinished(oldRequest);
-            campus.CompleteEncounterInterruptionResult(result);
+            campus.CompleteEncounterInterruptionResult(interruptionResult);
             ContinueEncounterInterruption(
                 campus,
                 oldRequest,
-                result,
+                interruptionResult,
                 styles);
         }
         TransitionEncounterInterruption(
@@ -69,7 +69,7 @@ public partial class Title
         }
     }
 
-    private void ContinueCampusEncounterInterruption(CampusEncounterRequest oldRequest, CampusEncounterInterruptionResult result)
+    private void ContinueCampusEncounterInterruption(CampusEncounterRequest oldRequest, CampusEncounterInterruptionResult interruptionResult)
     {
         if (_campus is not { } campus)
         {
@@ -80,26 +80,26 @@ public partial class Title
             () => ContinueEncounterInterruption(
                 campus,
                 oldRequest,
-                result,
+                interruptionResult,
                 null));
     }
 
     private void ContinueEncounterInterruption(
         CampusScreen campus,
         CampusEncounterRequest oldRequest,
-        CampusEncounterInterruptionResult result,
+        CampusEncounterInterruptionResult interruptionResult,
         IReadOnlyList<EncounterStyle>? styles)
     {
-        if (result.Interruption.Action != (int)CampusAction.JoinThreeCharacterEncounter && campus.CompleteSpecialWitness(result.Interruption))
+        if (interruptionResult.Interruption.ActionId != (int)CampusAction.JoinThreeCharacterEncounter && campus.CompleteSpecialWitness(interruptionResult.Interruption))
         {
             return;
         }
 
         var saves = ClassSaves.Instance;
         var details = saves.ActiveDetails();
-        if (details is not null && result.Interruption.Action == (int)CampusAction.ContestEncounter && result.WinnerSeat is { } winner &&
-            winner != result.Interruption.OtherSeat && details.Roster.TryGetValue(winner, out var first) &&
-            details.Roster.TryGetValue(result.Interruption.OtherSeat, out var second))
+        if (details is not null && interruptionResult.Interruption.ActionId == (int)CampusAction.ContestEncounter && interruptionResult.WinnerSeat is { } winner &&
+            winner != interruptionResult.Interruption.OtherSeat && details.Roster.TryGetValue(winner, out var winnerMember) &&
+            details.Roster.TryGetValue(interruptionResult.Interruption.OtherSeat, out var partnerMember))
         {
             if (styles is null)
             {
@@ -109,8 +109,8 @@ public partial class Title
                 }
                 catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
                 {
-                    string computedMessage = $"Could not load the original encounter tables. {error.Message}";
-                    GD.PushWarning(computedMessage);
+                    string tableLoadWarning = $"Could not load the original encounter tables. {error.Message}";
+                    GD.PushWarning(tableLoadWarning);
                     campus.Show();
                     campus.ShowEncounterNotice("This encounter scene is unavailable.");
                     campus.RefreshMusic();
@@ -119,44 +119,44 @@ public partial class Title
                 }
             }
 
-            bool originalPair = (winner == oldRequest.InitiatorSeat && result.Interruption.OtherSeat == oldRequest.RecipientSeat) ||
-                (winner == oldRequest.RecipientSeat && result.Interruption.OtherSeat == oldRequest.InitiatorSeat);
-            bool forced = originalPair && oldRequest.Action == (int)CampusAction.ForceEncounter;
-            int computedAction = forced ? (int)CampusAction.ForceEncounter : (int)CampusAction.InviteToEncounter;
-            int computedInitiatorSeat = winner;
-            int computedRecipientSeat = result.Interruption.OtherSeat;
-            int computedRoom = oldRequest.Room;
-            global::CampusEncounterRoute computedRoute = forced ? oldRequest.Route : CampusEncounterRoute.Invitation;
-            var next = new CampusEncounterRequest(
-                computedAction,
-                computedInitiatorSeat,
-                computedRecipientSeat,
-                computedRoom,
-                computedRoute);
-            bool playerPair = winner == details.PlayerSeat || result.Interruption.OtherSeat == details.PlayerSeat;
+            bool originalPair = (winner == oldRequest.InitiatorSeat && interruptionResult.Interruption.OtherSeat == oldRequest.RecipientSeat) ||
+                (winner == oldRequest.RecipientSeat && interruptionResult.Interruption.OtherSeat == oldRequest.InitiatorSeat);
+            bool preserveForcedRoute = originalPair && oldRequest.ActionId == (int)CampusAction.ForceEncounter;
+            int continuationActionId = preserveForcedRoute ? (int)CampusAction.ForceEncounter : (int)CampusAction.InviteToEncounter;
+            int winnerSeat = winner;
+            int partnerSeat = interruptionResult.Interruption.OtherSeat;
+            int encounterRoom = oldRequest.EncounterRoom;
+            global::CampusEncounterRoute continuationRoute = preserveForcedRoute ? oldRequest.Route : CampusEncounterRoute.Invitation;
+            var continuationRequest = new CampusEncounterRequest(
+                continuationActionId,
+                winnerSeat,
+                partnerSeat,
+                encounterRoom,
+                continuationRoute);
+            bool playerPair = winner == details.PlayerSeat || interruptionResult.Interruption.OtherSeat == details.PlayerSeat;
             if (!playerPair || CampusSocialRules.AdditionalFlag("pc_auto_mode"))
             {
-                campus.BeginNpcEncounter(next, styles);
+                campus.BeginNpcEncounter(continuationRequest, styles);
             }
-            else if (first.Gender == 0 && second.Gender == 0 ||
+            else if (winnerMember.Gender == 0 && partnerMember.Gender == 0 ||
                 CampusSocialRules.AdditionalFlag("skip_intimate_scene"))
             {
-                if (result.Restart)
+                if (interruptionResult.Restart)
                 {
-                    saves.Social.SimulateRestartedEncounter(next, details.CycleDay, styles);
+                    saves.Social.SimulateRestartedEncounter(continuationRequest, details.CycleDay, styles);
                 }
                 else
                 {
-                    saves.Social.SimulateEncounter(next, details.CycleDay, styles);
+                    saves.Social.SimulateEncounter(continuationRequest, details.CycleDay, styles);
                 }
             }
-            else if (result.Restart && saves.Social.BeginRestartedEncounter(next, details.CycleDay) is { } session)
+            else if (interruptionResult.Restart && saves.Social.BeginRestartedEncounter(continuationRequest, details.CycleDay) is { } session)
             {
                 ShowEncounter(
                     campus,
-                    next,
-                    first,
-                    second,
+                    continuationRequest,
+                    winnerMember,
+                    partnerMember,
                     details.PlayerSeat,
                     session,
                     styles,

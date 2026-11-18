@@ -8,7 +8,7 @@ internal sealed partial class CampusSocialState
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<CampusEncounterInterruptionResult, object>
         _appliedEncounterInterruptions = new();
 
-    internal void ApplyEncounterInterruption(CampusEncounterInterruptionResult result,
+    internal void ApplyEncounterInterruption(CampusEncounterInterruptionResult interruptionResult,
         CampusEncounterRequest? original = null, Func<int>? draw = null)
     {
         const int effectMoodRows = 34;
@@ -21,12 +21,12 @@ internal sealed partial class CampusSocialState
         const int effectTraitColumns = 2;
         const int relationshipWidth = 4;
         const int noticeObserverRelationshipRow = 9;
-        if (_appliedEncounterInterruptions.TryGetValue(result, out _) ||
-            result.Interruption is not { Action: (int)CampusAction.ContestEncounter or EncounterInterruptionAction67 } interruption ||
+        if (_appliedEncounterInterruptions.TryGetValue(interruptionResult, out _) ||
+            interruptionResult.Interruption is not { ActionId: (int)CampusAction.ContestEncounter or StopEncounterAction } interruption ||
             !_actors.TryGetValue(interruption.ObserverSeat, out var observer) ||
-            !_actors.TryGetValue(interruption.TargetSeat, out var target) ||
-            !_actors.TryGetValue(interruption.OtherSeat, out var other) ||
-            observer == target || observer == other || target == other)
+            !_actors.TryGetValue(interruption.TargetSeat, out var targetActor) ||
+            !_actors.TryGetValue(interruption.OtherSeat, out var otherActor) ||
+            observer == targetActor || observer == otherActor || targetActor == otherActor)
         {
             return;
         }
@@ -47,106 +47,106 @@ internal sealed partial class CampusSocialState
 
         var applied = _appliedEncounterInterruptions;
         var marker = new object();
-        applied.Add(result, marker);
+        applied.Add(interruptionResult, marker);
         draw ??= Draw;
-        Actor[] roles = [observer, target, other];
+        Actor[] roles = [observer, targetActor, otherActor];
 
-        if (interruption.Action == (int)CampusAction.ContestEncounter)
+        if (interruption.ActionId == (int)CampusAction.ContestEncounter)
         {
             // 44DC90 swaps the two winners into 0=intervenor,1=approached. The
             // early refusal path in44DAB0 uses -1 for Avoid and2 for Pardon.
-            int outcome = result.Choice < 0 ? result.Response == (int)CampusResponse.Refused ? -1 : 2 :
-                result.Choice switch
+            int contestEffectOutcome = interruptionResult.Choice < 0 ? interruptionResult.Response == (int)CampusResponse.Refused ? -1 : 2 :
+                interruptionResult.Choice switch
                 {
                     0 => 1,
                     1 => 0,
-                    var value => value
+                    var unchangedChoice => unchangedChoice
                 };
-            bool forced = original?.Action == (int)CampusAction.ForceEncounter;
+            bool originalEncounterForced = original?.ActionId == (int)CampusAction.ForceEncounter;
 
             bool OtherAggressor()
             {
-                return forced && original!.InitiatorSeat == other.Seat;
+                return originalEncounterForced && original!.InitiatorSeat == otherActor.Seat;
             }
 
             bool Reluctant(Actor actor)
             {
-                return forced && original!.RecipientSeat == actor.Seat;
+                return originalEncounterForced && original!.RecipientSeat == actor.Seat;
             }
             // Native order is three moods first, then six directed relationships.
-            for (int role = 0; role < roles.Length; role++)
+            for (int moodOwnerRole = 0; moodOwnerRole < roles.Length; moodOwnerRole++)
             {
-                global::CampusSocialState.Actor computedOwner = roles[role];
-                int computedOwnerRole = role;
-                int computedOutcome2 = outcome;
-                bool computedForced2 = forced;
-                bool computedReluctant = Reluctant(roles[role]);
-                int computedRow = CampusEncounterInterruptionEffects.EndMoodRow(
-                    computedOwnerRole,
-                    computedOutcome2,
-                    computedForced2,
-                    computedReluctant);
-                ApplyMood(computedOwner, computedRow);
+                global::CampusSocialState.Actor moodOwnerActor = roles[moodOwnerRole];
+                int effectOwnerRole = moodOwnerRole;
+                int moodEffectOutcome = contestEffectOutcome;
+                bool forcedMoodContext = originalEncounterForced;
+                bool ownerWasForcedRecipient = Reluctant(roles[moodOwnerRole]);
+                int contestMoodRow = CampusEncounterInterruptionEffects.EndMoodRow(
+                    effectOwnerRole,
+                    moodEffectOutcome,
+                    forcedMoodContext,
+                    ownerWasForcedRecipient);
+                ApplyMood(moodOwnerActor, contestMoodRow);
             }
 
-            for (int role = 0; role < roles.Length; role++)
+            for (int relationshipOwnerRole = 0; relationshipOwnerRole < roles.Length; relationshipOwnerRole++)
             {
                 //5452D0 is called once per owner; earlier directed updates can
                 // change the pair's levels before the next owner's row is chosen.
-                int computedOutcome = outcome;
-                bool computedForced = forced;
-                bool computedTargetLovesOther = RelationshipLevel(target.Seat, other.Seat, 0) == 0;
-                bool computedOtherLovesTarget = RelationshipLevel(other.Seat, target.Seat, 0) == 0;
-                bool computedOtherIsAggressor = OtherAggressor();
-                int row = CampusEncounterInterruptionEffects.EndRelationshipRow(
-                    computedOutcome,
-                    computedForced,
-                    computedTargetLovesOther,
-                    computedOtherLovesTarget,
-                    computedOtherIsAggressor);
-                switch ((EncounterInterruptionRole)role)
+                int relationshipEffectOutcome = contestEffectOutcome;
+                bool forcedRelationshipContext = originalEncounterForced;
+                bool targetStronglyLovesOther = RelationshipLevel(targetActor.Seat, otherActor.Seat, 0) == 0;
+                bool otherStronglyLovesTarget = RelationshipLevel(otherActor.Seat, targetActor.Seat, 0) == 0;
+                bool otherWasForcedInitiator = OtherAggressor();
+                int contestRelationshipRow = CampusEncounterInterruptionEffects.EndRelationshipRow(
+                    relationshipEffectOutcome,
+                    forcedRelationshipContext,
+                    targetStronglyLovesOther,
+                    otherStronglyLovesTarget,
+                    otherWasForcedInitiator);
+                switch ((EncounterInterruptionRole)relationshipOwnerRole)
                 {
                     case EncounterInterruptionRole.Observer:
                         ApplyRelationship(
                             _encounterEndRelationships,
-                            row,
+                            contestRelationshipRow,
                             0,
                             observer,
-                            other);
+                            otherActor);
                         ApplyRelationship(
                             _encounterEndRelationships,
-                            row,
+                            contestRelationshipRow,
                             1,
                             observer,
-                            target);
+                            targetActor);
                         break;
                     case EncounterInterruptionRole.Target:
                         ApplyRelationship(
                             _encounterEndRelationships,
-                            row,
+                            contestRelationshipRow,
                             4,
-                            target,
-                            other);
+                            targetActor,
+                            otherActor);
                         ApplyRelationship(
                             _encounterEndRelationships,
-                            row,
+                            contestRelationshipRow,
                             5,
-                            target,
+                            targetActor,
                             observer);
                         break;
                     case EncounterInterruptionRole.Other:
                         ApplyRelationship(
                             _encounterEndRelationships,
-                            row,
+                            contestRelationshipRow,
                             2,
-                            other,
+                            otherActor,
                             observer);
                         ApplyRelationship(
                             _encounterEndRelationships,
-                            row,
+                            contestRelationshipRow,
                             3,
-                            other,
-                            target);
+                            otherActor,
+                            targetActor);
                         break;
                 }
             }
@@ -160,82 +160,82 @@ internal sealed partial class CampusSocialState
                 noticeObserverRelationshipRow,
                 0,
                 observer,
-                target);
+                targetActor);
             ApplyRelationship(
                 _encounterNoticeRelationships,
                 noticeObserverRelationshipRow,
                 1,
                 observer,
-                other);
-            float[][] computedTable = _encounterNoticeRelationships;
-            bool computedNeutralTowardObserver = IsNeutral(target.Seat, observer.Seat);
-            bool computedNeutralTowardPartner = IsNeutral(target.Seat, other.Seat);
-            int computedRow2 = CampusEncounterInterruptionEffects.NoticeRelationshipRow(computedNeutralTowardObserver,
-                    computedNeutralTowardPartner);
+                otherActor);
+            float[][] targetNoticeTable = _encounterNoticeRelationships;
+            bool targetNeutralTowardObserver = IsNeutral(targetActor.Seat, observer.Seat);
+            bool targetNeutralTowardOther = IsNeutral(targetActor.Seat, otherActor.Seat);
+            int targetNoticeRelationshipRow = CampusEncounterInterruptionEffects.NoticeRelationshipRow(targetNeutralTowardObserver,
+                    targetNeutralTowardOther);
             ApplyRelationship(
-                computedTable,
-                computedRow2,
+                targetNoticeTable,
+                targetNoticeRelationshipRow,
                 2,
-                target,
+                targetActor,
                 observer);
-            float[][] computedTable2 = _encounterNoticeRelationships;
-            bool computedNeutralTowardObserver2 = IsNeutral(other.Seat, observer.Seat);
-            bool computedNeutralTowardPartner2 = IsNeutral(other.Seat, target.Seat);
-            int computedRow3 = CampusEncounterInterruptionEffects.NoticeRelationshipRow(computedNeutralTowardObserver2,
-                    computedNeutralTowardPartner2);
+            float[][] otherNoticeTable = _encounterNoticeRelationships;
+            bool otherNeutralTowardObserver = IsNeutral(otherActor.Seat, observer.Seat);
+            bool otherNeutralTowardTarget = IsNeutral(otherActor.Seat, targetActor.Seat);
+            int otherNoticeRelationshipRow = CampusEncounterInterruptionEffects.NoticeRelationshipRow(otherNeutralTowardObserver,
+                    otherNeutralTowardTarget);
             ApplyRelationship(
-                computedTable2,
-                computedRow3,
+                otherNoticeTable,
+                otherNoticeRelationshipRow,
                 3,
-                other,
+                otherActor,
                 observer);
             //53E2D0 reads the resulting current relationships after those updates.
-            global::CampusSocialState.Actor computedOwner2 = observer;
-            int computedRow4 = IsNeutral(observer.Seat, target.Seat) && IsNeutral(observer.Seat, other.Seat) ? 6 : 5;
-            ApplyMood(computedOwner2, computedRow4);
-            global::CampusSocialState.Actor computedOwner3 = target;
-            int computedRow5 = IsNeutral(target.Seat, observer.Seat) ? 7 : 8;
-            ApplyMood(computedOwner3, computedRow5);
-            global::CampusSocialState.Actor computedOwner4 = other;
-            int computedRow6 = IsNeutral(other.Seat, observer.Seat) ? 7 : 8;
-            ApplyMood(computedOwner4, computedRow6);
+            global::CampusSocialState.Actor noticeObserverActor = observer;
+            int observerNoticeMoodRow = IsNeutral(observer.Seat, targetActor.Seat) && IsNeutral(observer.Seat, otherActor.Seat) ? 6 : 5;
+            ApplyMood(noticeObserverActor, observerNoticeMoodRow);
+            global::CampusSocialState.Actor noticeTargetActor = targetActor;
+            int targetNoticeMoodRow = IsNeutral(targetActor.Seat, observer.Seat) ? 7 : 8;
+            ApplyMood(noticeTargetActor, targetNoticeMoodRow);
+            global::CampusSocialState.Actor noticeOtherActor = otherActor;
+            int otherNoticeMoodRow = IsNeutral(otherActor.Seat, observer.Seat) ? 7 : 8;
+            ApplyMood(noticeOtherActor, otherNoticeMoodRow);
         }
 
-        if (original is not null && (target.IsPlayer || other.IsPlayer))
+        if (original is not null && (targetActor.IsPlayer || otherActor.IsPlayer))
         {
-            RefreshEncounterOpinions(target, other);
+            RefreshEncounterOpinions(targetActor, otherActor);
         }
 
         void ApplyRelationship(
             float[][] table,
-            int row,
+            int relationshipRow,
             int block,
-            Actor owner,
+            Actor relationshipOwner,
             Actor recipient)
         {
-            if ((uint)row >= table.Length)
+            if ((uint)relationshipRow >= table.Length)
             {
                 return;
             }
 
             var relationships = _relationships;
-            var key = (owner.Seat, recipient.Seat);
-            if (!relationships.TryGetValue(key, out var relation))
+            var relationshipKey = (relationshipOwner.Seat, recipient.Seat);
+            if (!relationships.TryGetValue(relationshipKey, out var relation))
             {
                 return;
             }
 
-            var values = table[row];
-            int offset = block * relationshipWidth;
-            var source = values.AsSpan(offset, relationshipWidth);
-            int[] points = [(int)source[0], (int)source[1], (int)source[2], (int)source[3]];
+            var relationshipValues = table[relationshipRow];
+            int relationshipBlockOffset = block * relationshipWidth;
+            var relationshipBlockValues = relationshipValues.AsSpan(relationshipBlockOffset, relationshipWidth);
+            int[] points = [(int)relationshipBlockValues[0], (int)relationshipBlockValues[1], (int)relationshipBlockValues[2], (int)relationshipBlockValues[3]];
             //545440/543240 skip a zero BASE sum, but do not gate again after
             // trait/orientation/backlog scaling. Preserve that distinction.
             if (points.Sum() != 0)
             {
                 rules.ApplyRelationshipValues(
                     points,
-                    owner,
+                    relationshipOwner,
                     recipient,
                     relation,
                     draw,
@@ -243,32 +243,32 @@ internal sealed partial class CampusSocialState
             }
         }
 
-        void ApplyMood(Actor owner, int row)
+        void ApplyMood(Actor moodOwner, int moodRow)
         {
-            if ((uint)row >= _encounterInterruptionMoods.Length)
+            if ((uint)moodRow >= _encounterInterruptionMoods.Length)
             {
                 return;
             }
 
             var points = CampusEncounterInterruptionEffects.MoodPoints(
-                _encounterInterruptionMoods[row],
+                _encounterInterruptionMoods[moodRow],
                 _encounterInterruptionTraits,
-                owner.HasTrait);
+                moodOwner.HasTrait);
             if (points.Sum() == 0)
             {
                 return;
             }
 
-            owner.Mood.Apply(
+            moodOwner.Mood.Apply(
                 points,
                 draw);
             //53E100→53F480 attributes a >=30 transformed mood axis to both
             //other participants, before520F50 refreshes the mood-source opinions.
             foreach (var recipient in roles)
             {
-                if (recipient != owner)
+                if (recipient != moodOwner)
                 {
-                    owner.RecordMoodSources(recipient, points);
+                    moodOwner.RecordMoodSources(recipient, points);
                 }
             }
         }
@@ -279,28 +279,28 @@ internal sealed partial class CampusSocialState
 internal static class CampusEncounterInterruptionEffects
 {
     internal static int EndMoodRow(
-        int ownerRole,
-        int outcome,
+        int moodOwnerRole,
+        int contestEffectOutcome,
         bool forced,
         bool reluctant)
     {
         const int ordinaryBaseRow = 19;
         const int reluctantBaseRow = 24;
         const int forcedBaseRow = 29;
-        int start = ownerRole == (int)CampusSocialState.EncounterInterruptionRole.Observer || !forced ? ordinaryBaseRow : reluctant ? reluctantBaseRow : forcedBaseRow;
+        int moodBaseRow = moodOwnerRole == (int)CampusSocialState.EncounterInterruptionRole.Observer || !forced ? ordinaryBaseRow : reluctant ? reluctantBaseRow : forcedBaseRow;
 
-        return start + (ownerRole == (int)CampusSocialState.EncounterInterruptionRole.Other ? outcome == 2 ? 4 : 2 : outcome == 2 ? 3 :
-            outcome == ownerRole ? 0 : 1);
+        return moodBaseRow + (moodOwnerRole == (int)CampusSocialState.EncounterInterruptionRole.Other ? contestEffectOutcome == 2 ? 4 : 2 : contestEffectOutcome == 2 ? 3 :
+            contestEffectOutcome == moodOwnerRole ? 0 : 1);
     }
 
     internal static int EndRelationshipRow(
-        int outcome,
+        int contestEffectOutcome,
         bool forced,
         bool targetLovesOther,
         bool otherLovesTarget,
         bool otherIsAggressor)
     {
-        const int maximumOutcome = 3;
+        const int maximumContestEffectOutcome = 3;
         const int ordinaryBaseRow = 6;
         const int otherLoverAggressorBaseRow = 18;
         const int otherLoverBaseRow = 26;
@@ -308,17 +308,17 @@ internal static class CampusEncounterInterruptionEffects
         const int targetLoverBaseRow = 30;
         const int neitherLoverAggressorBaseRow = 10;
         const int neitherLoverBaseRow = 14;
-        if ((uint)outcome > maximumOutcome)
+        if ((uint)contestEffectOutcome > maximumContestEffectOutcome)
         {
             return -1;
         }
 
-        int start = !forced || targetLovesOther && otherLovesTarget ? ordinaryBaseRow :
+        int relationshipBaseRow = !forced || targetLovesOther && otherLovesTarget ? ordinaryBaseRow :
             !targetLovesOther && otherLovesTarget ? otherIsAggressor ? otherLoverAggressorBaseRow : otherLoverBaseRow :
             targetLovesOther && !otherLovesTarget ? otherIsAggressor ? targetLoverAggressorBaseRow : targetLoverBaseRow :
             otherIsAggressor ? neitherLoverAggressorBaseRow : neitherLoverBaseRow;
 
-        return start + outcome;
+        return relationshipBaseRow + contestEffectOutcome;
     }
 
     internal static int NoticeRelationshipRow(bool neutralTowardObserver, bool neutralTowardPartner)
@@ -328,46 +328,46 @@ internal static class CampusEncounterInterruptionEffects
         return noticeBaseRow + (neutralTowardObserver ? 2 : 0) + (neutralTowardPartner ? 1 : 0);
     }
 
-    internal static int[] MoodPoints(float[] source, float[][] traits, Func<int, bool> hasTrait)
+    internal static int[] MoodPoints(float[] moodRowValues, float[][] traits, Func<int, bool> hasTrait)
     {
-        const int unstableTrait = 16;
-        const int unstableTraitRow = 17;
-        const int secondAxisTrait = 19;
-        const int secondAxisTraitRow = 20;
-        const int secondTraitAxis = 6;
+        const int impulsiveTrait = 16;
+        const int impulsiveTraitRow = 17;
+        const int passiveTrait = 19;
+        const int passiveTraitRow = 20;
+        const int arousedAxis = 6;
         int[] moodTraits = [9, 10, 11, 18, 12, 17, 13, 14, 15];
         int[] traitRows = [10, 11, 12, 19, 13, 18, 14, 15, 16];
         var points = new int[moodTraits.Length];
 
-        for (int axis = 0; axis < points.Length; axis++)
+        for (int moodAxis = 0; moodAxis < points.Length; moodAxis++)
         {
-            int value = (int)source[axis];
+            int moodPoint = (int)moodRowValues[moodAxis];
 
             // Each trait step uses C# float arithmetic before truncating to an integer.
-            if (hasTrait(unstableTrait))
+            if (hasTrait(impulsiveTrait))
             {
-                float scaledValue = value * traits[unstableTraitRow][0];
-                value = (int)scaledValue;
+                float scaledValue = moodPoint * traits[impulsiveTraitRow][0];
+                moodPoint = (int)scaledValue;
             }
             else
             {
-                int axisTrait = moodTraits[axis];
+                int moodAxisTrait = moodTraits[moodAxis];
 
-                if (hasTrait(axisTrait))
+                if (hasTrait(moodAxisTrait))
                 {
-                    int traitRow = traitRows[axis];
-                    float scaledValue = value * traits[traitRow][0];
-                    value = (int)scaledValue;
+                    int traitRow = traitRows[moodAxis];
+                    float scaledValue = moodPoint * traits[traitRow][0];
+                    moodPoint = (int)scaledValue;
                 }
 
-                if (axis == secondTraitAxis && hasTrait(secondAxisTrait))
+                if (moodAxis == arousedAxis && hasTrait(passiveTrait))
                 {
-                    float scaledValue = value * traits[secondAxisTraitRow][0];
-                    value = (int)scaledValue;
+                    float scaledValue = moodPoint * traits[passiveTraitRow][0];
+                    moodPoint = (int)scaledValue;
                 }
             }
 
-            points[axis] = value;
+            points[moodAxis] = moodPoint;
         }
 
         return points;

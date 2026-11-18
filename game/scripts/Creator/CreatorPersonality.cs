@@ -36,7 +36,7 @@ internal static class CreatorPersonality
     private const string ItemPack = "jg2e00_00_00";
     private const string ItemTable = "jg2e_00_03_00_00.lst";
 
-    internal static readonly (CreatorPreference Value, string Label)[] Preferences =
+    internal static readonly (CreatorPreference Preference, string Label)[] Preferences =
     [
         (CreatorPreference.Kissing, "Kissing"),
         (CreatorPreference.BreastGroping, "Breast Groping"),
@@ -53,7 +53,7 @@ internal static class CreatorPersonality
         (CreatorPreference.Bukkake, "Bukkake"),
     ];
 
-    internal static readonly (CreatorItem Value, string Label)[] Items =
+    internal static readonly (CreatorItem Item, string Label)[] Items =
     [
         (CreatorItem.Lover, "Lover's Item"),
         (CreatorItem.Friend, "Friend's Item"),
@@ -82,21 +82,21 @@ internal static class CreatorPersonality
             throw new ArgumentOutOfRangeException(nameof(item));
         }
 
-        byte[] data = Assets.Instance.ReadMember(ItemPack, ItemTable)
+        byte[] itemTableBytes = Assets.Instance.ReadMember(ItemPack, ItemTable)
             ?? throw new InvalidDataException("The original creator item database is missing.");
-        string table = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!.GetString(data);
-        int column = FirstItemColumn + (int)item;
+        string table = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!.GetString(itemTableBytes);
+        int itemColumn = FirstItemColumn + (int)item;
         var choices = new List<string>();
         using var reader = new StringReader(table);
         while (reader.ReadLine() is { } line)
         {
-            string[] fields = line.Split('\t');
-            if (fields.Length > column && int.TryParse(fields[0], CultureInfo.InvariantCulture, out _))
+            string[] columns = line.Split('\t');
+            if (columns.Length > itemColumn && int.TryParse(columns[0], CultureInfo.InvariantCulture, out _))
             {
-                string value = fields[column];
-                if (value.Length > 0)
+                string itemName = columns[itemColumn];
+                if (itemName.Length > 0)
                 {
-                    choices.Add(value);
+                    choices.Add(itemName);
                 }
             }
         }

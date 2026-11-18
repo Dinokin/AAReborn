@@ -28,16 +28,16 @@ internal static class CampusSchedule
         (int)CampusRoom.MultipurposeRoom
     ];
 
-    internal static int ClubRoom(int seat, ClassData details)
+    internal static int ClubRoomId(int actorSeat, ClassData details)
     {
-        if (!details.Roster.TryGetValue(seat, out var member) || (uint)member.Club >= details.Clubs.Count)
+        if (!details.Roster.TryGetValue(actorSeat, out var member) || (uint)member.Club >= details.Clubs.Count)
         {
             return ClubRooms[0];
         }
 
-        int category = details.Clubs[member.Club].Category;
+        int clubCategory = details.Clubs[member.Club].Category;
 
-        return (uint)category < ClubRooms.Length ? ClubRooms[category] : ClubRooms[0];
+        return (uint)clubCategory < ClubRooms.Length ? ClubRooms[clubCategory] : ClubRooms[0];
     }
 
     internal static bool IsFreeTime(CampusPeriod period)
@@ -46,7 +46,7 @@ internal static class CampusSchedule
     }
 
     // The original day counter rolls over every 42 days. Every second Saturday has an exam.
-    internal static CampusPeriod Next(CampusPeriod period, DayOfWeek weekday, int day)
+    internal static CampusPeriod NextPeriod(CampusPeriod period, DayOfWeek weekday, int day)
     {
         return (period, weekday) switch
         {
@@ -61,7 +61,7 @@ internal static class CampusSchedule
         };
     }
 
-    internal static int? ActivityRoom(CampusPeriod period, ClassData details, RosterMember player)
+    internal static int? ActivityRoomId(CampusPeriod period, ClassData details, RosterMember player)
     {
         return period switch
         {

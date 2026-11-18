@@ -142,23 +142,23 @@ internal sealed partial class CardModelOverrides
         {
             throw new InvalidDataException("Legacy inline character assets are not supported for extraction.");
         }
-        var result = new List<CharacterEmbeddedAsset>();
+        var embeddedAssets = new List<CharacterEmbeddedAsset>();
         if (_decoded.Length > 0)
         {
             foreach (var blob in _blobs.Values)
             {
-                byte[] bytes = _decoded.AsSpan(blob.Offset, blob.Length).ToArray();
-                result.Add(new(blob.Path, bytes));
+                byte[] bytes = _decoded.AsSpan(blob.DecodedOffset, blob.Length).ToArray();
+                embeddedAssets.Add(new(blob.Path, bytes));
             }
         }
         foreach (var asset in _attachedAssets)
         {
-            result.RemoveAll(
+            embeddedAssets.RemoveAll(
                 current => current.Path.Equals(asset.Key, StringComparison.OrdinalIgnoreCase));
-            result.Add(new(asset.Key, asset.Value));
+            embeddedAssets.Add(new(asset.Key, asset.Value));
         }
 
-        return result;
+        return embeddedAssets;
     }
 
     internal IReadOnlyList<string> ReferencedAssetPaths()
@@ -191,9 +191,9 @@ internal sealed partial class CardModelOverrides
         }
         foreach (var blob in _blobs.Values)
         {
-            if (blob.Path.Equals(path, StringComparison.OrdinalIgnoreCase) && blob.Offset + blob.Length <= _decoded.Length)
+            if (blob.Path.Equals(path, StringComparison.OrdinalIgnoreCase) && blob.DecodedOffset + blob.Length <= _decoded.Length)
             {
-                return _decoded.AsSpan(blob.Offset, blob.Length).ToArray();
+                return _decoded.AsSpan(blob.DecodedOffset, blob.Length).ToArray();
             }
         }
 

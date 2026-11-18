@@ -3,7 +3,7 @@ internal sealed partial class CampusSocialState
     private const int GroupPairResponseRows = 70;
     private const int GroupPairResponseColumns = 1;
     private const int GroupPairLoveRankMultiplier = 2;
-    private const int GroupPairEveryoneMood = 6;
+    private const int GroupPairArousedMood = 6;
     private const int GroupPairFirstRefusalRow = 22;
     private const int GroupPairOtherRefusalRow = 66;
     private const int GroupPairRefusalLimit = 3;
@@ -12,20 +12,20 @@ internal sealed partial class CampusSocialState
     private const int GroupPairMaximumVirtue = 4;
     private const int GroupPairLongestLoverDayThreshold = 5;
     private const int GroupPairGrievanceOpinion = 6;
-    private const int GroupPairHistory66 = 66;
+    private const int GroupPairConflictResponseHistoryType = 66;
     private const int GroupPairKissHistoryType = 4;
-    private const int GroupPairHistory5 = 5;
-    private const int GroupPairHistory49 = 49;
+    private const int GroupPairTouchHistoryType = 5;
+    private const int GroupPairFirstContactRefusalHistoryType = 49;
     private const int GroupPairMaximumHistoryClass = 3;
     private const int GroupPairCrowdThreshold = 3;
-    private const int GroupPairCyclePhase = 2;
-    private const int GroupPairOrientationRow62First = 0;
-    private const int GroupPairOrientationRow62Second = 4;
-    private const int GroupPairOrientationRow65 = 1;
-    private const int GroupPairOrientationRow66 = 3;
-    private const int GroupPairCompatibilityRow55Minimum = 400;
-    private const int GroupPairCompatibilityRow55Maximum = 699;
-    private const int GroupPairCompatibilityRow56Minimum = 700;
+    private const int GroupPairRequiredCycleRiskCode = 2;
+    private const int GroupPairStraightOrientation = 0;
+    private const int GroupPairGayOrientation = 4;
+    private const int GroupPairLeansStraightOrientation = 1;
+    private const int GroupPairLeansGayOrientation = 3;
+    private const int GroupPairMiddleCompatibilityMinimum = 400;
+    private const int GroupPairMiddleCompatibilityMaximum = 699;
+    private const int GroupPairHighCompatibilityMinimum = 700;
     private const float GroupPairMinimumPositiveScore = .01f;
     private const float GroupPairMaximumUnitScore = 1;
     private float[][]? _pairResponses;
@@ -39,9 +39,9 @@ internal sealed partial class CampusSocialState
     internal int ResponseAmbienceFactorRow()
     {
         const int neutralAmbience = 6;
-        int category = AmbienceCategorySource?.Invoke() ?? neutralAmbience;
+        int ambienceCategory = AmbienceCategorySource?.Invoke() ?? neutralAmbience;
 
-        return category switch
+        return ambienceCategory switch
         {
             0 => 6,
             1 => 7,
@@ -51,16 +51,16 @@ internal sealed partial class CampusSocialState
             5 => 11,
             6 => 13,
             7 => 10,
-            _ => throw new ArgumentOutOfRangeException(nameof(category)),
+            _ => throw new ArgumentOutOfRangeException(nameof(ambienceCategory)),
         };
     }
 
-    internal CampusActionRecord GroupEncounterTargetHistory(int seat, int recipient)
+    internal CampusActionRecord GroupEncounterTargetHistory(int initiatorSeat, int recipient)
     {
         var recent = _recent;
-        var key = (seat, recipient, EncounterGroupAction117);
+        var groupEncounterHistoryKey = (initiatorSeat, recipient, GroupEncounterAction);
 
-        return recent.GetValueOrDefault(key);
+        return recent.GetValueOrDefault(groupEncounterHistoryKey);
     }
 
     internal void BeginNpcGroupEncounterEntry(CampusEncounterRequest request)
@@ -91,23 +91,23 @@ internal sealed partial class CampusSocialState
             encounterInvitationAction,
             acceptedResponse,
             sent: false);
-        var key = (initiator, recipient, encounterInvitationAction);
-        _recent[key] = _recent.GetValueOrDefault(key).Add(acceptedResponse);
-        _daily[key] = _daily.GetValueOrDefault(key).Add(acceptedResponse);
-        global::CampusSocialState.Actor receiverSender = sender;
-        int computedTarget = recipient;
-        bool computedValue = sender.Status.EncounterAgreement(0, recipient) is not null || sender.Status.EncounterAgreement(1, recipient) is not null;
-        receiverSender.SetOpinion(
-            computedTarget,
+        var invitationHistoryKey = (initiator, recipient, encounterInvitationAction);
+        _recent[invitationHistoryKey] = _recent.GetValueOrDefault(invitationHistoryKey).Add(acceptedResponse);
+        _daily[invitationHistoryKey] = _daily.GetValueOrDefault(invitationHistoryKey).Add(acceptedResponse);
+        global::CampusSocialState.Actor initiatorActor = sender;
+        int recipientSeat = recipient;
+        bool initiatorHasAgreement = sender.Status.EncounterAgreement(0, recipient) is not null || sender.Status.EncounterAgreement(1, recipient) is not null;
+        initiatorActor.SetOpinion(
+            recipientSeat,
             agreementOpinion,
-            computedValue);
-        global::CampusSocialState.Actor receiverReceiver = receiver;
-        int computedTarget2 = initiator;
-        bool computedValue2 = receiver.Status.EncounterAgreement(0, initiator) is not null || receiver.Status.EncounterAgreement(1, initiator) is not null;
-        receiverReceiver.SetOpinion(
-            computedTarget2,
+            initiatorHasAgreement);
+        global::CampusSocialState.Actor recipientActor = receiver;
+        int initiatorSeat = initiator;
+        bool recipientHasAgreement = receiver.Status.EncounterAgreement(0, initiator) is not null || receiver.Status.EncounterAgreement(1, initiator) is not null;
+        recipientActor.SetOpinion(
+            initiatorSeat,
             agreementOpinion,
-            computedValue2);
+            recipientHasAgreement);
         RefreshEncounterOpinions(sender, receiver);
     }
 
@@ -128,7 +128,7 @@ internal sealed partial class CampusSocialState
                 GroupPairResponseColumns,
                 skipIndex: true);
         }
-        if (task.Action != EncounterGroupAction117 || _pairResponses is null)
+        if (task.ActionId != GroupEncounterAction || _pairResponses is null)
         {
             return [];
         }
@@ -144,14 +144,14 @@ internal sealed partial class CampusSocialState
             draw);
         bool manualPlayer = !CampusSocialRules.AdditionalFlag("pc_auto_mode");
         var candidates = new List<GroupEncounterCandidate>();
-        foreach (int first in members)
+        foreach (int candidateInitiatorSeat in members)
         {
-            foreach (int second in members)
+            foreach (int candidateRecipientSeat in members)
             {
-                if (first == task.Initiator || first == second ||
-                    !(manualPlayer && _actors[first].IsPlayer || planner.AllowsGroupEncounterTarget(
-                        first,
-                        second,
+                if (candidateInitiatorSeat == task.Initiator || candidateInitiatorSeat == candidateRecipientSeat ||
+                    !(manualPlayer && _actors[candidateInitiatorSeat].IsPlayer || planner.AllowsGroupEncounterTarget(
+                        candidateInitiatorSeat,
+                        candidateRecipientSeat,
                         details,
                         this)))
                 {
@@ -159,33 +159,33 @@ internal sealed partial class CampusSocialState
                 }
 
                 var relationships = _relationships;
-                var outgoingKey = (first, second);
+                var outgoingKey = (candidateInitiatorSeat, candidateRecipientSeat);
                 if (!relationships.TryGetValue(outgoingKey, out var outgoing))
                 {
                     continue;
                 }
 
                 relationships = _relationships;
-                var incomingKey = (second, first);
+                var incomingKey = (candidateRecipientSeat, candidateInitiatorSeat);
                 if (!relationships.TryGetValue(incomingKey, out var incoming))
                 {
                     continue;
                 }
 
-                var initiator = _actors[first];
-                var recipient = _actors[second];
+                var initiator = _actors[candidateInitiatorSeat];
+                var recipient = _actors[candidateRecipientSeat];
                 if (!AcceptPair(initiator, recipient, incoming) &&
                     (!manualPlayer || !recipient.IsPlayer))
                 {
                     continue;
                 }
 
-                int rank = outgoing.Counts[1] + incoming.Counts[1] + GroupPairLoveRankMultiplier * (outgoing.Counts[0] + incoming.Counts[0]);
-                bool lover = _actors[first].HasLover(second);
+                int pairRelationshipWeight = outgoing.Counts[1] + incoming.Counts[1] + GroupPairLoveRankMultiplier * (outgoing.Counts[0] + incoming.Counts[0]);
+                bool lover = _actors[candidateInitiatorSeat].HasLover(candidateRecipientSeat);
                 var candidate = new GroupEncounterCandidate(
-                    first,
-                    second,
-                    rank,
+                    candidateInitiatorSeat,
+                    candidateRecipientSeat,
+                    pairRelationshipWeight,
                     lover);
                 candidates.Add(candidate);
             }
@@ -194,7 +194,7 @@ internal sealed partial class CampusSocialState
         var pairs = new List<CampusEncounterRequest>();
         var assigned = new HashSet<int>();
         foreach (var ranking in candidates.GroupBy(
-            pair => pair.Rank).OrderByDescending(
+            pair => pair.RelationshipWeight).OrderByDescending(
                 group => group.Key))
         {
             var tied = ranking.ToArray();
@@ -204,21 +204,21 @@ internal sealed partial class CampusSocialState
             SortGroupEncounterTies(tied);
             foreach (var pair in tied)
             {
-                if (assigned.Contains(pair.First) || assigned.Contains(pair.Second))
+                if (assigned.Contains(pair.InitiatorSeat) || assigned.Contains(pair.RecipientSeat))
                 {
                     continue;
                 }
 
-                assigned.Add(pair.First);
-                assigned.Add(pair.Second);
-                var request = new CampusEncounterRequest(
+                assigned.Add(pair.InitiatorSeat);
+                assigned.Add(pair.RecipientSeat);
+                var encounterRequest = new CampusEncounterRequest(
                     (int)CampusAction.InviteToEncounter,
-                    pair.First,
-                    pair.Second,
-                    task.Room,
+                    pair.InitiatorSeat,
+                    pair.RecipientSeat,
+                    task.DestinationRoom,
                     CampusEncounterRoute.Invitation,
-                    GroupAction: EncounterGroupAction117);
-                pairs.Add(request);
+                    GroupActionId: GroupEncounterAction);
+                pairs.Add(encounterRequest);
             }
         }
 
@@ -231,21 +231,21 @@ internal sealed partial class CampusSocialState
                 return false;
             }
 
-            global::CampusSocialState.Actor computedInitiator = initiator;
-            global::CampusSocialState.Actor computedRecipient = recipient;
-            global::CampusSocialRelation computedRelation = relation;
-            int computedCycleDay = details.CycleDay;
-            int computedRoom = task.Room;
-            int computedRoomOccupants = roomOccupants;
-            bool computedSeesEncounter = seesEncounter?.Invoke(recipient.Seat) == true;
+            global::CampusSocialState.Actor initiatorActor = initiator;
+            global::CampusSocialState.Actor recipientActor = recipient;
+            global::CampusSocialRelation recipientTowardInitiator = relation;
+            int cycleDay = details.CycleDay;
+            int destinationRoom = task.DestinationRoom;
+            int roomOccupantCount = roomOccupants;
+            bool recipientSeesEncounter = seesEncounter?.Invoke(recipient.Seat) == true;
             int score = GroupEncounterScore(
-                computedInitiator,
-                computedRecipient,
-                computedRelation,
-                computedCycleDay,
-                computedRoom,
-                computedRoomOccupants,
-                computedSeesEncounter);
+                initiatorActor,
+                recipientActor,
+                recipientTowardInitiator,
+                cycleDay,
+                destinationRoom,
+                roomOccupantCount,
+                recipientSeesEncounter);
             if (score != 0 && initiator.IsPlayer && CampusSocialRules.AdditionalFlag("always_accept_pc_action"))
             {
                 score = ForcedPlayerResponseChance;
@@ -262,193 +262,191 @@ internal sealed partial class CampusSocialState
         Actor recipient,
         CampusSocialRelation relation,
         int cycleDay,
-        int room,
+        int destinationRoom,
         int roomOccupants,
         bool seesEncounter)
     {
         // 58E5A0 reads a separate response table after the initial group invitation.
-        int seat = initiator.Seat;
+        int initiatorSeat = initiator.Seat;
         int love = relation.Levels[0], like = relation.Levels[1];
         int baseRow = love == 0 ? 0 : like == 0 ? 1 : love == 1 || like == 1 ? 2 :
             relation.Levels[2] != 2 ? 3 : relation.Levels[3] != 2 ? 4 : 5;
         int ambienceRow = ResponseAmbienceFactorRow();
-        float score = (int)Factor(baseRow) * Factor(ambienceRow);
-        int mood = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? GroupPairEveryoneMood : recipient.Mood.Mode;
-        score *= Factor(GroupMoodRows[mood]);
+        float score = (int)ResponseFactor(baseRow) * ResponseFactor(ambienceRow);
+        int recipientMood = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? GroupPairArousedMood : recipient.Mood.Mode;
+        score *= ResponseFactor(GroupMoodRows[recipientMood]);
         var recent = _recent;
-        var historyKey = (seat, recipient.Seat, EncounterGroupAction117);
+        var historyKey = (initiatorSeat, recipient.Seat, GroupEncounterAction);
         var history = recent.GetValueOrDefault(historyKey);
         if (history.Refusals > 0)
         {
-            int refusalCount = (int)Math.Min(GroupPairRefusalLimit, history.Refusals);
-            int refusalRow = GroupPairFirstRefusalRow + refusalCount;
-            score *= Factor(refusalRow);
+            int groupRefusalCount = (int)Math.Min(GroupPairRefusalLimit, history.Refusals);
+            int refusalRow = GroupPairFirstRefusalRow + groupRefusalCount;
+            score *= ResponseFactor(refusalRow);
         }
 
-        bool row26Applies = history.Total >= GroupPairRepeatThreshold && initiator.IsPlayer && !CampusSocialRules.AdditionalFlag("pc_auto_mode");
+        bool repeatedManualPlayerAttempt = history.Total >= GroupPairRepeatThreshold && initiator.IsPlayer && !CampusSocialRules.AdditionalFlag("pc_auto_mode");
 
-        Apply(26, row26Applies);
+        Apply(26, repeatedManualPlayerAttempt);
 
-        bool lover = recipient.HasLover(seat);
+        bool lover = recipient.HasLover(initiatorSeat);
         int virtue = recipient.Virtue;
-        bool row27Applies = recipient.Opinion(seat, GroupPairGrievanceOpinion);
+        bool recipientHasGrievance = recipient.Opinion(initiatorSeat, GroupPairGrievanceOpinion);
 
-        Apply(27, row27Applies);
-        bool row28Applies = relation.Counts[0] == 0;
+        Apply(27, recipientHasGrievance);
+        bool recipientHasNoLoveTokens = relation.Counts[0] == 0;
 
-        Apply(28, row28Applies);
-        bool row29Applies = love == 2;
+        Apply(28, recipientHasNoLoveTokens);
+        bool recipientIsLoveNeutral = love == 2;
 
-        Apply(29, row29Applies);
-        bool row30Applies = love != 0 && recipient.Status.Events(GroupPairHistory66).Any(
-            entry => entry.Value > 0 && entry.Matches(seat, recipient.Seat));
+        Apply(29, recipientIsLoveNeutral);
+        bool acceptedConflictWithoutStrongLove = love != 0 && recipient.Status.Events(GroupPairConflictResponseHistoryType).Any(
+            conflictResponseEvent => conflictResponseEvent.Payload > 0 && conflictResponseEvent.Matches(initiatorSeat, recipient.Seat));
 
-        Apply(30, row30Applies);
+        Apply(30, acceptedConflictWithoutStrongLove);
         int coefficientRow = GroupPairVirtueFirstRow + virtue;
         bool coefficientApplies = virtue is >= 0 and <= 1;
 
         Apply(coefficientRow, coefficientApplies);
-        bool row31Applies = virtue == 0 && relation.Dominates(3);
+        bool lowestVirtueWithDominantHate = virtue == 0 && relation.Dominates(3);
 
-        Apply(31, row31Applies);
-        bool row32Applies = virtue == 1 && (relation.Dominates(2) || relation.Dominates(3));
+        Apply(31, lowestVirtueWithDominantHate);
+        bool lowVirtueWithDominantDislikeOrHate = virtue == 1 && (relation.Dominates(2) || relation.Dominates(3));
 
-        Apply(32, row32Applies);
+        Apply(32, lowVirtueWithDominantDislikeOrHate);
         if (virtue is >= 2 and <= GroupPairMaximumVirtue)
         {
             int days = virtue == GroupPairMaximumVirtue ? GroupPairLongestLoverDayThreshold : virtue - 1;
-            int coefficientRow2 = GroupPairVirtueFirstRow + virtue;
-            bool coefficientApplies2 = recipient.DaysLovers(seat) < days && recipient.Status.PairEncounterCount(seat) == 0;
+            int virtueResponseRow = GroupPairVirtueFirstRow + virtue;
+            bool shortLoverDurationWithoutPairEncounter = recipient.DaysLovers(initiatorSeat) < days && recipient.Status.PairEncounterCount(initiatorSeat) == 0;
 
-            Apply(coefficientRow2, coefficientApplies2);
+            Apply(virtueResponseRow, shortLoverDurationWithoutPairEncounter);
         }
-        bool row33Applies = virtue == 2 && love == 2 && like == 2;
+        bool normalVirtueWithNeutralLoveAndLike = virtue == 2 && love == 2 && like == 2;
 
-        Apply(33, row33Applies);
-        bool row34Applies = virtue == 3 && love == 2;
+        Apply(33, normalVirtueWithNeutralLoveAndLike);
+        bool highVirtueWithNeutralLove = virtue == 3 && love == 2;
 
-        Apply(34, row34Applies);
-        bool row35Applies = virtue == 3 && love != 0;
+        Apply(34, highVirtueWithNeutralLove);
+        bool highVirtueWithoutStrongLove = virtue == 3 && love != 0;
 
-        Apply(35, row35Applies);
-        bool row36Applies = virtue == 3 && (love != 0 || !lover);
+        Apply(35, highVirtueWithoutStrongLove);
+        bool highVirtueWithoutStrongLoveOrLover = virtue == 3 && (love != 0 || !lover);
 
-        Apply(36, row36Applies);
+        Apply(36, highVirtueWithoutStrongLoveOrLover);
         if (virtue == GroupPairMaximumVirtue)
         {
-            bool highestLove = IsHighestLove(recipient.Seat, seat);
-            bool row37Applies = love != 0;
+            bool highestLove = IsHighestLove(recipient.Seat, initiatorSeat);
+            bool highestVirtueWithoutStrongLove = love != 0;
 
-            Apply(37, row37Applies);
-            bool row39Applies = !recipient.Status.Events(GroupPairKissHistoryType).Any(
-                entry =>
+            Apply(37, highestVirtueWithoutStrongLove);
+            bool highestVirtueWithoutKissHistory = !recipient.Status.Events(GroupPairKissHistoryType).Any(
+                kissEvent =>
                 {
-                    var seats = entry.Seats;
-                    byte value = (byte)seat;
+                    var seats = kissEvent.Seats;
+                    byte initiatorSeatByte = (byte)initiatorSeat;
 
-                    return seats.Contains(value);
+                    return seats.Contains(initiatorSeatByte);
                 });
 
-            Apply(39, row39Applies);
-            bool row38Applies = !highestLove;
+            Apply(39, highestVirtueWithoutKissHistory);
+            bool highestVirtueWithoutHighestLove = !highestLove;
 
-            Apply(38, row38Applies);
-            bool row40Applies = !highestLove;
+            Apply(38, highestVirtueWithoutHighestLove);
+            Apply(40, highestVirtueWithoutHighestLove);
+            bool highestVirtueWithoutFormalLover = !lover;
 
-            Apply(40, row40Applies);
-            bool row40Applies2 = !lover;
-
-            Apply(40, row40Applies2);
-            bool row41Applies = !initiator.Status.Events(GroupPairHistory5).Any(
-                entry =>
+            Apply(40, highestVirtueWithoutFormalLover);
+            bool highestVirtueWithoutInitiatorTouchHistory = !initiator.Status.Events(GroupPairTouchHistoryType).Any(
+                touchEvent =>
                 {
-                    var seats = entry.Seats;
-                    byte value = (byte)recipient.Seat;
+                    var seats = touchEvent.Seats;
+                    byte recipientSeatByte = (byte)recipient.Seat;
 
-                    return seats.Contains(value);
+                    return seats.Contains(recipientSeatByte);
                 });
 
-            Apply(41, row41Applies);
+            Apply(41, highestVirtueWithoutInitiatorTouchHistory);
         }
 
-        bool row42Applies = initiator.Status.Events(GroupPairHistory49).Any(
-            entry => entry.Class < GroupPairMaximumHistoryClass && entry.Matches(-1, recipient.Seat));
+        bool initiatorHasRecentFirstContactRefusalForRecipient = initiator.Status.Events(GroupPairFirstContactRefusalHistoryType).Any(
+            firstContactRefusal => firstContactRefusal.Class < GroupPairMaximumHistoryClass && firstContactRefusal.Matches(-1, recipient.Seat));
 
-        Apply(42, row42Applies);
-        if (recipient.Status.EncounterAgreement(1, seat) is { } received)
+        Apply(42, initiatorHasRecentFirstContactRefusalForRecipient);
+        if (recipient.Status.EncounterAgreement(1, initiatorSeat) is { } outgoingAgreementEarnedFlag)
         {
-            int receivedRow = received == 0 ? 43 : 44;
-            score *= Factor(receivedRow);
+            int outgoingAgreementRow = outgoingAgreementEarnedFlag == 0 ? 43 : 44;
+            score *= ResponseFactor(outgoingAgreementRow);
         }
 
-        if (recipient.Status.EncounterAgreement(0, seat) is { } sent)
+        if (recipient.Status.EncounterAgreement(0, initiatorSeat) is { } incomingAgreementEarnedFlag)
         {
-            int sentRow = sent == 0 ? 45 : 46;
-            score *= Factor(sentRow);
+            int incomingAgreementRow = incomingAgreementEarnedFlag == 0 ? 45 : 46;
+            score *= ResponseFactor(incomingAgreementRow);
         }
 
-        bool row52Applies = recipient.Seat == ClassSaves.TeacherSeat && virtue > 1;
+        bool teacherWithVirtueAboveLow = recipient.Seat == ClassSaves.TeacherSeat && virtue > 1;
 
-        Apply(52, row52Applies);
-        bool row53Applies = roomOccupants >= GroupPairCrowdThreshold && virtue > 2;
+        Apply(52, teacherWithVirtueAboveLow);
+        bool crowdedRoomWithVirtueAboveNormal = roomOccupants >= GroupPairCrowdThreshold && virtue > 2;
 
-        Apply(53, row53Applies);
-        bool row54Applies = virtue == GroupPairMaximumVirtue && room is (int)CampusRoom.MainGate or (int)CampusRoom.BackStreet or (int)CampusRoom.GymnasiumFront or (int)CampusRoom.CampusRoute or (int)CampusRoom.Rooftop or (int)CampusRoom.CafeteriaFront or (int)CampusRoom.Courtyard or (int)CampusRoom.ThirdFloorWalkway or (int)CampusRoom.Pool or (int)CampusRoom.AthleticField or (int)CampusRoom.BallSportsFacility or (int)CampusRoom.MartialArtsHallBack or (int)CampusRoom.MartialArtsHallFront or (int)CampusRoom.Station;
+        Apply(53, crowdedRoomWithVirtueAboveNormal);
+        bool highestVirtueInListedRooms = virtue == GroupPairMaximumVirtue && destinationRoom is (int)CampusRoom.MainGate or (int)CampusRoom.BackStreet or (int)CampusRoom.GymnasiumFront or (int)CampusRoom.CampusRoute or (int)CampusRoom.Rooftop or (int)CampusRoom.CafeteriaFront or (int)CampusRoom.Courtyard or (int)CampusRoom.ThirdFloorWalkway or (int)CampusRoom.Pool or (int)CampusRoom.AthleticField or (int)CampusRoom.BallSportsFacility or (int)CampusRoom.MartialArtsHallBack or (int)CampusRoom.MartialArtsHallFront or (int)CampusRoom.Station;
 
-        Apply(54, row54Applies);
-        int compatibility = recipient.CompatibilityWith(seat);
-        bool row55Applies = compatibility is >= GroupPairCompatibilityRow55Minimum and <= GroupPairCompatibilityRow55Maximum;
+        Apply(54, highestVirtueInListedRooms);
+        int compatibility = recipient.CompatibilityWith(initiatorSeat);
+        bool middleCompatibility = compatibility is >= GroupPairMiddleCompatibilityMinimum and <= GroupPairMiddleCompatibilityMaximum;
 
-        Apply(55, row55Applies);
-        bool row56Applies = compatibility is >= GroupPairCompatibilityRow56Minimum and <= EncounterMaximumCompatibility;
+        Apply(55, middleCompatibility);
+        bool highCompatibility = compatibility is >= GroupPairHighCompatibilityMinimum and <= EncounterMaximumCompatibility;
 
-        Apply(56, row56Applies);
-        bool row57Applies = virtue > 2 && recipient.Gender != 0 && recipient.CycleRisk(cycleDay) == GroupPairCyclePhase;
+        Apply(56, highCompatibility);
+        bool highVirtueFemaleWithCycleRiskCodeTwo = virtue > 2 && recipient.Gender != 0 && recipient.CycleRisk(cycleDay) == GroupPairRequiredCycleRiskCode;
 
-        Apply(57, row57Applies);
-        bool row58Applies = virtue > 2 && !lover && HasOtherLover(recipient.Seat, seat);
+        Apply(57, highVirtueFemaleWithCycleRiskCodeTwo);
+        bool highVirtueWithOtherLover = virtue > 2 && !lover && HasOtherLover(recipient.Seat, initiatorSeat);
 
-        Apply(58, row58Applies);
-        bool row59Applies = virtue == GroupPairMaximumVirtue && !lover && (initiator.HasLover(recipient.Seat) || HasOtherLover(seat, recipient.Seat));
+        Apply(58, highVirtueWithOtherLover);
+        bool highestVirtueWithUnreciprocatedOrOtherInitiatorLover = virtue == GroupPairMaximumVirtue && !lover && (initiator.HasLover(recipient.Seat) || HasOtherLover(initiatorSeat, recipient.Seat));
 
-        Apply(59, row59Applies);
-        bool row60Applies = recipient.HasTrait(25) && !lover;
+        Apply(59, highestVirtueWithUnreciprocatedOrOtherInitiatorLover);
+        bool singlemindedWithoutFormalLover = recipient.HasTrait(25) && !lover;
 
-        Apply(60, row60Applies);
+        Apply(60, singlemindedWithoutFormalLover);
         Apply(61, lover);
         bool sameGender = initiator.Gender == recipient.Gender;
-        bool row62Applies = recipient.Orientation == GroupPairOrientationRow62First && sameGender || recipient.Orientation == GroupPairOrientationRow62Second && !sameGender;
+        bool orientationExcludesPairGender = recipient.Orientation == GroupPairStraightOrientation && sameGender || recipient.Orientation == GroupPairGayOrientation && !sameGender;
 
-        Apply(62, row62Applies);
-        bool row63Applies = HasDailyAcceptedReceived(recipient.Seat, (int)CampusAction.Reprimand);
+        Apply(62, orientationExcludesPairGender);
+        bool recipientAcceptedReprimandToday = HasDailyAcceptedReceived(recipient.Seat, (int)CampusAction.Reprimand);
 
-        Apply(63, row63Applies);
+        Apply(63, recipientAcceptedReprimandToday);
         Apply(64, seesEncounter);
-        bool row65Applies = recipient.Orientation == GroupPairOrientationRow65 && sameGender;
+        bool leansStraightWithSameGender = recipient.Orientation == GroupPairLeansStraightOrientation && sameGender;
 
-        Apply(65, row65Applies);
-        bool row66Applies = recipient.Orientation == GroupPairOrientationRow66 && !sameGender;
+        Apply(65, leansStraightWithSameGender);
+        bool leansGayWithDifferentGender = recipient.Orientation == GroupPairLeansGayOrientation && !sameGender;
 
-        Apply(66, row66Applies);
-        if (recipient.HasTrait(12) && recipient.Status.Action(seat, (int)CampusAction.GoToClass, sent: false).Refusals is > 0 and var refusals)
+        Apply(66, leansGayWithDifferentGender);
+        if (recipient.HasTrait(12) && recipient.Status.ActionHistory(initiatorSeat, (int)CampusAction.GoToClass, sent: false).Refusals is > 0 and var refusals)
         {
-            int refusalCount = (int)Math.Min(GroupPairRefusalLimit, refusals);
-            int refusalRow = GroupPairOtherRefusalRow + refusalCount;
-            score *= Factor(refusalRow);
+            int classRequestRefusalCount = (int)Math.Min(GroupPairRefusalLimit, refusals);
+            int refusalRow = GroupPairOtherRefusalRow + classRequestRefusalCount;
+            score *= ResponseFactor(refusalRow);
         }
 
         return score is >= GroupPairMinimumPositiveScore and <= GroupPairMaximumUnitScore ? 1 : (int)MathF.Round(score, MidpointRounding.AwayFromZero);
 
-        float Factor(int row)
+        float ResponseFactor(int responseRow)
         {
-            return _pairResponses![row][0];
+            return _pairResponses![responseRow][0];
         }
 
-        void Apply(int row, bool enabled)
+        void Apply(int responseRow, bool enabled)
         {
             if (enabled)
             {
-                score *= Factor(row);
+                score *= ResponseFactor(responseRow);
             }
         }
     }

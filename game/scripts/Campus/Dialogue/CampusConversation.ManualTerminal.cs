@@ -14,20 +14,20 @@ internal sealed partial class CampusConversation
         {
             _social.RegisterManualHomeEncounter(home);
         }
-        else if (_action == (int)CampusAction.NeverMind)
+        else if (_actionId == (int)CampusAction.NeverMind)
         {
             int initiator = _incoming ? _partner : _details.PlayerSeat;
             int recipient = _incoming ? _details.PlayerSeat : _partner;
-            _outcome = _social.ResolveManualConversation52(
+            _outcome = _social.ResolveManualNeverMindConversation(
                 initiator,
                 recipient,
                 CampusSocialState.Draw,
-                Room);
+                RoomId);
         }
-        else if (CampusSocialState.IsForcedConversation(_action))
+        else if (CampusSocialState.IsForcedConversation(_actionId))
         {
             _outcome = _social.ResolveManualForcedConversation(
-                _action,
+                _actionId,
                 _partner,
                 _details.PlayerSeat,
                 CampusSocialState.Draw,

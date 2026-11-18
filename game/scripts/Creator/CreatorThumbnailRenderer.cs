@@ -24,8 +24,8 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
     internal Image Render(CreatorThumbnailRequest request)
     {
         var document = CreatorThumbnailCache.Neutral(
-            request.Field,
-            request.Id,
+            request.CatalogField,
+            request.ChoiceId,
             request.Gender,
             request.UseCase,
             request.FileName);
@@ -33,13 +33,13 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         var card = new CharacterCard(member, "", 0);
         var lighting = CharacterLightingState.Load(0);
         var binding = new CharacterLightingBinding(lighting, lighting);
-        var model = CharacterModel.BuildThumbnail(card, request.Kind, binding);
+        var model = CharacterModel.BuildThumbnail(card, request.RenderKind, binding);
         Camera3D? camera = null;
         DirectionalLight3D? light = null;
         try
         {
             CharacterLighting.ForModel(model)?.Refresh();
-            camera = CharacterPreview.CreateCatalogCamera(model, request.Kind);
+            camera = CharacterPreview.CreateCatalogCamera(model, request.RenderKind);
             bool shadowsEnabled = GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true;
             var shadows = model.GetNodeOrNull<CharacterShadows>("CharacterShadows");
             var direction = lighting.ShadowDirection;
@@ -49,7 +49,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
                 direction,
                 shadowsEnabled);
 
-            RenderingServer.ViewportSetSize(_viewport, request.Size.X, request.Size.Y);
+            RenderingServer.ViewportSetSize(_viewport, request.RenderSize.X, request.RenderSize.Y);
             AttachCamera(_viewport, camera);
             AttachModel(model, Transform3D.Identity);
             light = CharacterShadows.CreateLight();

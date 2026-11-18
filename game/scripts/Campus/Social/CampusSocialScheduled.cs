@@ -34,7 +34,7 @@ internal sealed partial class CampusSocialState
         IReadOnlySet<int>? absentSeats = null,
         Func<int>? draw = null)
     {
-        int kind = period switch
+        int scheduledKind = period switch
         {
             CampusPeriod.MorningLessons => (int)ScheduledKind.MorningLesson,
             CampusPeriod.AfternoonLessons => (int)ScheduledKind.AfternoonLesson,
@@ -43,7 +43,7 @@ internal sealed partial class CampusSocialState
                 CampusPeriod.Evening or CampusPeriod.Home or CampusPeriod.Exam => -1,
             _ => -1,
         };
-        if (kind < 0 || effort is < -1 or > 2 || !_actors.TryGetValue(_playerSeat, out var player) ||
+        if (scheduledKind < 0 || effort is < -1 or > 2 || !_actors.TryGetValue(_playerSeat, out var player) ||
             GetRules() is not { } rules)
         {
             return null;
@@ -77,18 +77,18 @@ internal sealed partial class CampusSocialState
             }
             else
             {
-                float factor = 1;
-                if (teacher is not null && ((ScheduledKind)kind != ScheduledKind.Club || actor.Club == teacher.Club))
+                float teacherMultiplier = 1;
+                if (teacher is not null && ((ScheduledKind)scheduledKind != ScheduledKind.Club || actor.Club == teacher.Club))
                 {
                     // 56AE20 consumes both opening rolls even for an NPC teacher.
                     int hardShift = draw() % 2 == 0 ? 254 : 2;
                     int quickShift = draw() % 2 == 0 ? 255 : 1;
-                    int grade = teacher.Grades[kind];
+                    int adjustedTeacherGrade = teacher.Grades[scheduledKind];
                     if (teacher.IsPlayer)
                     {
                         // MOVZX at 56AEF3/56AF0C/56AF29 preserves the unsigned byte:
                         // the nominal -2/-1 branches are 254/255 before clamping.
-                        grade += effort switch
+                        adjustedTeacherGrade += effort switch
                         {
                             (int)CampusEffortChoice.WorkHard => hardShift,
                             (int)CampusEffortChoice.WorkQuick => quickShift,
@@ -96,14 +96,14 @@ internal sealed partial class CampusSocialState
                             _ => 0
                         };
                     }
-                    factor = GroupTeacherFactors[Math.Clamp(grade, 0, ScheduledMaximumGrade)];
+                    teacherMultiplier = GroupTeacherFactors[Math.Clamp(adjustedTeacherGrade, 0, ScheduledMaximumGrade)];
                 }
-                global::CampusSocialState.Actor computedActor = actor;
-                float computedAverage = actor.Mood.CurrentAverage(GroupTrainingWeights) * factor;
-                int computedOutcome = CampusSocialRules.PickTrainingOutcome(
-                    computedAverage,
+                global::CampusSocialState.Actor pupilActor = actor;
+                float weightedMoodAverage = actor.Mood.CurrentAverage(GroupTrainingWeights) * teacherMultiplier;
+                int pupilOutcomeTier = CampusSocialRules.PickActivityOutcomeTier(
+                    weightedMoodAverage,
                     draw);
-                Complete(computedActor, computedOutcome);
+                Complete(pupilActor, pupilOutcomeTier);
             }
         }
 
@@ -124,7 +124,7 @@ internal sealed partial class CampusSocialState
         }
         else
         {
-            float score = effort switch
+            float playerEffortScore = effort switch
             {
                 (int)CampusEffortChoice.WorkHard => hard,
                 (int)CampusEffortChoice.WorkQuick => quick,
@@ -133,8 +133,8 @@ internal sealed partial class CampusSocialState
             };
             playerOutcome = Absent(player.Seat) ? -1
                 : CampusSocialRules.AdditionalFlag("max_training_bonus") ? 3
-                : CampusSocialRules.PickTrainingOutcome(
-                    score,
+                : CampusSocialRules.PickActivityOutcomeTier(
+                    playerEffortScore,
                     draw);
             Complete(player, playerOutcome);
         }
@@ -164,7 +164,7 @@ internal sealed partial class CampusSocialState
             }
         }
 
-        int baseRow = kind switch
+        int resultBaseRow = scheduledKind switch
         {
             (int)ScheduledKind.MorningLesson => 82,
             (int)ScheduledKind.AfternoonLesson => 90,
@@ -173,43 +173,43 @@ internal sealed partial class CampusSocialState
         };
         // Native absence rows213/214 depend on a separate runtime mode at actor+54.
         // Return no presentation row until the caller supplies that provenance.
-        int row = playerOutcome == ScheduledAbsent ? ScheduledAbsent : playerTeacher && _actors.Count == 1 ? ScheduledTeacherAloneRow
-            : baseRow + (playerTeacher ? 4 : 0) + playerOutcome;
+        int resultRow = playerOutcome == ScheduledAbsent ? ScheduledAbsent : playerTeacher && _actors.Count == 1 ? ScheduledTeacherAloneRow
+            : resultBaseRow + (playerTeacher ? 4 : 0) + playerOutcome;
 
         return new(
             playerOutcome,
             playerTeacher,
-            row,
+            resultRow,
             outcomes);
 
-        void Complete(Actor actor, int outcome)
+        void Complete(Actor actor, int participantOutcome)
         {
-            int category = (uint)actor.Club < _clubs.Count ? _clubs[actor.Club].Category : 0;
-            if (outcome == -1)
+            int clubCategory = (uint)actor.Club < _clubs.Count ? _clubs[actor.Club].Category : 0;
+            if (participantOutcome == -1)
             {
-                var (intelligence, strength) = (kind, category) switch
+                var (intelligence, strength) = (scheduledKind, clubCategory) switch
                 {
                     ((int)ScheduledKind.MorningLesson, _) or ((int)ScheduledKind.Club, 5 or 6) => (ScheduledPrimaryAbsencePenalty, ScheduledSecondaryAbsencePenalty),
                     ((int)ScheduledKind.AfternoonLesson, _) or ((int)ScheduledKind.Club, < 5) => (ScheduledSecondaryAbsencePenalty, ScheduledPrimaryAbsencePenalty),
                     _ => (ScheduledFallbackAbsencePenalty, ScheduledFallbackAbsencePenalty),
                 };
-                actor.Train(intelligence, strength, category);
+                actor.Train(intelligence, strength, clubCategory);
             }
             else
             {
                 CampusSocialRules.ApplyTrainingGains(
-                    kind,
-                    category,
-                    outcome,
+                    scheduledKind,
+                    clubCategory,
+                    participantOutcome,
                     actor);
             }
 
-            outcomes[actor.Seat] = outcome;
+            outcomes[actor.Seat] = participantOutcome;
             // 53DF80 uses the scheduled flag and selects54+result, including absence53.
-            global::CampusSocialRules receiverRules = rules;
-            int computedRow = 54 + outcome;
-            receiverRules.ApplyTrainingMood(
-                computedRow,
+            global::CampusSocialRules moodRules = rules;
+            int moodRow = 54 + participantOutcome;
+            moodRules.ApplyTrainingMood(
+                moodRow,
                 actor,
                 draw);
         }

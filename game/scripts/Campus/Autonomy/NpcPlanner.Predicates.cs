@@ -5,8 +5,8 @@ internal sealed partial class NpcPlanner
     private const int PlannerPredicateAbilityCount = 3;
     private const int PlannerPredicateAdviceCount = 5;
     private const int PlannerPredicateMinimumGroupPeers = 3;
-    private const int PlannerPredicateHighGrade = 6;
-    private const int PlannerPredicateLowGrade = 3;
+    private const int PlannerPredicateHighAbilityGrade = 6;
+    private const int PlannerPredicateLowAbilityGrade = 3;
     private const int PlannerPredicateWeekLength = 7;
     private const int PlannerPredicateMaximumOutfit = 3;
     private const int PlannerPredicateRepeatCount = 2;
@@ -16,512 +16,512 @@ internal sealed partial class NpcPlanner
 
     private float GroupWeight(
         int group,
-        int seat,
-        int room,
+        int actorSeat,
+        int actorRoom,
         CampusPeriod period,
-        int mood,
+        int actorMoodAxis,
         int sociability,
         ClassData details,
         NpcCandidate[] targets,
         CampusSocialState social)
     {
         // 57AF40 emits the shared sociability, mood, virtue, and trait flags in consecutive rows.
-        int computedValue = social.Virtue(seat);
-        int virtue = Math.Clamp(computedValue, 0, PlannerPredicateMaximumOrdinal);
-        var flags = new SortedSet<int>
+        int actorVirtue = social.Virtue(actorSeat);
+        int virtue = Math.Clamp(actorVirtue, 0, PlannerPredicateMaximumOrdinal);
+        var coefficientRows = new SortedSet<int>
         {
             0,
             1 + sociability,
-            6 + mood,
+            6 + actorMoodAxis,
             15 + virtue
         };
-        for (int trait = 0; trait < PlannerPredicateTraitCount; trait++)
+        for (int traitIndex = 0; traitIndex < PlannerPredicateTraitCount; traitIndex++)
         {
-            if (social.HasTrait(seat, trait))
+            if (social.HasTrait(actorSeat, traitIndex))
             {
-                global::System.Collections.Generic.SortedSet<int> receiverFlags = flags;
-                int computedItem = 21 + trait;
-                receiverFlags.Add(computedItem);
+                global::System.Collections.Generic.SortedSet<int> groupCoefficientRows = coefficientRows;
+                int traitFactorRow = 21 + traitIndex;
+                groupCoefficientRows.Add(traitFactorRow);
             }
         }
 
         var related = details.Roster.Keys.Where(
-            other => other != seat);
+            otherSeat => otherSeat != actorSeat);
         if (related.Any(
-            other => social.HasLover(seat, other)))
+            otherSeat => social.HasLover(actorSeat, otherSeat)))
         {
-            flags.Add(62);
+            coefficientRows.Add(62);
         }
 
         if (related.Any(
-            other => social.RelationshipLevel(seat, other, 0) == 0))
+            otherSeat => social.RelationshipLevel(actorSeat, otherSeat, 0) == 0))
         {
-            flags.Add(63);
+            coefficientRows.Add(63);
         }
 
         if (related.Any(
-            other => social.RelationshipLevel(seat, other, 0) == 1))
+            otherSeat => social.RelationshipLevel(actorSeat, otherSeat, 0) == 1))
         {
-            flags.Add(64);
+            coefficientRows.Add(64);
         }
 
         if (related.Any(
-            other => social.RelationshipLevel(seat, other, 3) != 2))
+            otherSeat => social.RelationshipLevel(actorSeat, otherSeat, 3) != 2))
         {
-            flags.Add(65);
+            coefficientRows.Add(65);
         }
 
-        bool row60Applies = social.HasNpcRoomReservation(seat, room);
+        bool hasReservationInCurrentRoom = social.HasNpcRoomReservation(actorSeat, actorRoom);
 
-        Flag(flags, 60, row60Applies);
-        if (room == (int)CampusRoom.Station && details.Weekday == DayOfWeek.Sunday &&
+        AddCoefficientRowIf(coefficientRows, 60, hasReservationInCurrentRoom);
+        if (actorRoom == (int)CampusRoom.Station && details.Weekday == DayOfWeek.Sunday &&
             period is >= CampusPeriod.BeforeClass and <= CampusPeriod.BeforeClubs &&
             related.Any(
-                other => social.HasDatePromise(seat, other)))
+                otherSeat => social.HasDatePromise(actorSeat, otherSeat)))
         {
-            flags.Add(61);
+            coefficientRows.Add(61);
         }
 
-        for (int kind = 0; kind < PlannerPredicateAdviceCount; kind++)
+        for (int adviceIndex = 0; adviceIndex < PlannerPredicateAdviceCount; adviceIndex++)
         {
-            int coefficientRow = 66 + kind;
-            global::CampusSocialState receiverSocial = social;
-            int computedOwner = seat;
-            int computedAction = (int)CampusAction.EncourageStudy + kind;
-            bool coefficientApplies = receiverSocial.HasDailyAcceptedReceived(computedOwner, computedAction);
+            int coefficientRow = 66 + adviceIndex;
+            global::CampusSocialState socialState = social;
+            int adviceRecipientSeat = actorSeat;
+            int adviceAction = (int)CampusAction.EncourageStudy + adviceIndex;
+            bool coefficientApplies = socialState.HasDailyAcceptedReceived(adviceRecipientSeat, adviceAction);
 
-            Flag(flags, coefficientRow, coefficientApplies);
+            AddCoefficientRowIf(coefficientRows, coefficientRow, coefficientApplies);
         }
 
-        if (seat == ClassSaves.TeacherSeat)
+        if (actorSeat == ClassSaves.TeacherSeat)
         {
-            flags.Add(71);
+            coefficientRows.Add(71);
         }
 
-        return CoefficientProduct(_groupFactors, group, flags);
+        return CoefficientProduct(_groupFactors, group, coefficientRows);
     }
 
     private void EmitActionFlags(
-        SortedSet<int> flags,
+        SortedSet<int> coefficientRows,
         int action,
-        int seat,
-        int room,
+        int actorSeat,
+        int actorRoom,
         CampusPeriod period,
-        int mood,
+        int actorMoodAxis,
         ClassData details,
         NpcCandidate[] targets,
         IReadOnlyList<NpcCandidate> subjects,
         CampusSocialState social)
     {
-        int currentOutfit = schoolDay?.Outfit(seat) ?? (int)WardrobeSlot.Uniform;
-        var clothing = schoolDay?.ClothingState(seat) ?? ClothingPreviewState.Dressed;
-        bool row24Applies = !(WardrobeFile.HasSkirt(details.Roster[seat], currentOutfit) && clothing == ClothingPreviewState.Dressed);
-        Flag(flags, 24, row24Applies);
-        bool row39Applies = !social.OrdinaryHasEligibleTriad(seat, details.CycleDay);
-        Flag(flags, 39, row39Applies);
-        int column = _columns[action].Action;
-        flags.Add(0);
-        var member = details.Roster[seat];
+        int currentOutfit = schoolDay?.Outfit(actorSeat) ?? (int)WardrobeSlot.Uniform;
+        var clothing = schoolDay?.ClothingState(actorSeat) ?? ClothingPreviewState.Dressed;
+        bool notWearingDressedSkirt = !(WardrobeFile.HasSkirt(details.Roster[actorSeat], currentOutfit) && clothing == ClothingPreviewState.Dressed);
+        AddCoefficientRowIf(coefficientRows, 24, notWearingDressedSkirt);
+        bool noEligibleTriad = !social.OrdinaryHasEligibleTriad(actorSeat, details.CycleDay);
+        AddCoefficientRowIf(coefficientRows, 39, noEligibleTriad);
+        int coefficientColumn = _columns[action].ActionFactorColumn;
+        coefficientRows.Add(0);
+        var member = details.Roster[actorSeat];
         var roster = details.Roster.Keys.Where(
-            other => other != seat).ToArray();
+            otherSeat => otherSeat != actorSeat).ToArray();
         bool groupAction = CampusGroupRules.Supports(action);
-        bool ready = UniformReady(seat, period, details);
-        bool visited = HasVisitedClassroom(seat, room);
-        bool ate = social.HasGroupCompletion(seat, (int)CampusAction.GroupHaveLunch);
-        bool rested = social.HasGroupCompletion(seat, (int)CampusAction.GroupTakeRest);
-        bool row5Applies = period != CampusPeriod.BeforeClass;
+        bool ready = UniformReady(actorSeat, period, details);
+        bool visited = HasVisitedClassroom(actorSeat, actorRoom);
+        bool completedGroupLunch = social.HasGroupCompletion(actorSeat, (int)CampusAction.GroupHaveLunch);
+        bool completedGroupRest = social.HasGroupCompletion(actorSeat, (int)CampusAction.GroupTakeRest);
+        bool notBeforeClass = period != CampusPeriod.BeforeClass;
 
-        Flag(flags, 5, row5Applies);
-        bool row6Applies = subjects.Count(
-            target => target.Seat != seat && target.Room == room) < PlannerPredicateMinimumGroupPeers;
+        AddCoefficientRowIf(coefficientRows, 5, notBeforeClass);
+        bool tooFewRoomPeers = subjects.Count(
+            candidate => candidate.Seat != actorSeat && candidate.Room == actorRoom) < PlannerPredicateMinimumGroupPeers;
 
-        Flag(flags, 6, row6Applies);
-        bool row8Applies = seat == ClassSaves.TeacherSeat;
+        AddCoefficientRowIf(coefficientRows, 6, tooFewRoomPeers);
+        bool actorIsTeacher = actorSeat == ClassSaves.TeacherSeat;
 
-        Flag(flags, 8, row8Applies);
-        bool row9Applies = roster.All(
-            other => details.Roster[other].Club != member.Club);
+        AddCoefficientRowIf(coefficientRows, 8, actorIsTeacher);
+        bool noClubPeers = roster.All(
+            otherSeat => details.Roster[otherSeat].Club != member.Club);
 
-        Flag(flags, 9, row9Applies);
-        bool row10Applies = period != CampusPeriod.Lunch;
+        AddCoefficientRowIf(coefficientRows, 9, noClubPeers);
+        bool notLunchPeriod = period != CampusPeriod.Lunch;
 
-        Flag(flags, 10, row10Applies);
-        bool row11Applies = period != CampusPeriod.BeforeClubs;
+        AddCoefficientRowIf(coefficientRows, 10, notLunchPeriod);
+        bool notBeforeClubs = period != CampusPeriod.BeforeClubs;
 
-        Flag(flags, 11, row11Applies);
-        bool row13Applies = !ready;
+        AddCoefficientRowIf(coefficientRows, 11, notBeforeClubs);
+        bool actorNotReady = !ready;
 
-        Flag(flags, 13, row13Applies);
-        bool row19Applies = details.Weekday == DayOfWeek.Sunday;
+        AddCoefficientRowIf(coefficientRows, 13, actorNotReady);
+        bool isSunday = details.Weekday == DayOfWeek.Sunday;
 
-        Flag(flags, 19, row19Applies);
-        bool row47Applies = social.HasTrait(seat, 5);
+        AddCoefficientRowIf(coefficientRows, 19, isSunday);
+        bool actorTsundere = social.HasTrait(actorSeat, 5);
 
-        Flag(flags, 47, row47Applies);
-        bool row49Applies = social.HasTrait(seat, 7);
+        AddCoefficientRowIf(coefficientRows, 47, actorTsundere);
+        bool actorTrendy = social.HasTrait(actorSeat, 7);
 
-        Flag(flags, 49, row49Applies);
-        bool row50Applies = social.HasTrait(seat, 8);
+        AddCoefficientRowIf(coefficientRows, 49, actorTrendy);
+        bool actorObedient = social.HasTrait(actorSeat, 8);
 
-        Flag(flags, 50, row50Applies);
-        bool row51Applies = social.HasTrait(seat, 9);
+        AddCoefficientRowIf(coefficientRows, 50, actorObedient);
+        bool actorPositive = social.HasTrait(actorSeat, 9);
 
-        Flag(flags, 51, row51Applies);
-        bool row52Applies = social.HasTrait(seat, 10);
+        AddCoefficientRowIf(coefficientRows, 51, actorPositive);
+        bool actorShy = social.HasTrait(actorSeat, 10);
 
-        Flag(flags, 52, row52Applies);
-        bool row54Applies = social.HasTrait(seat, 12);
+        AddCoefficientRowIf(coefficientRows, 52, actorShy);
+        bool actorMelancholy = social.HasTrait(actorSeat, 12);
 
-        Flag(flags, 54, row54Applies);
-        bool row55Applies = social.HasTrait(seat, 13);
+        AddCoefficientRowIf(coefficientRows, 54, actorMelancholy);
+        bool actorPerverted = social.HasTrait(actorSeat, 13);
 
-        Flag(flags, 55, row55Applies);
-        bool row57Applies = social.HasTrait(seat, 14);
+        AddCoefficientRowIf(coefficientRows, 55, actorPerverted);
+        bool actorSerious = social.HasTrait(actorSeat, 14);
 
-        Flag(flags, 57, row57Applies);
-        bool row58Applies = social.HasTrait(seat, 15);
+        AddCoefficientRowIf(coefficientRows, 57, actorSerious);
+        bool actorCalm = social.HasTrait(actorSeat, 15);
 
-        Flag(flags, 58, row58Applies);
-        bool row62Applies = social.HasTrait(seat, 19);
+        AddCoefficientRowIf(coefficientRows, 58, actorCalm);
+        bool actorPassive = social.HasTrait(actorSeat, 19);
 
-        Flag(flags, 62, row62Applies);
-        bool row63Applies = social.HasTrait(seat, 20);
+        AddCoefficientRowIf(coefficientRows, 62, actorPassive);
+        bool actorMeddlesome = social.HasTrait(actorSeat, 20);
 
-        Flag(flags, 63, row63Applies);
-        bool row65Applies = social.HasTrait(seat, 21);
+        AddCoefficientRowIf(coefficientRows, 63, actorMeddlesome);
+        bool actorClassPresident = social.HasTrait(actorSeat, 21);
 
-        Flag(flags, 65, row65Applies);
-        bool row66Applies = social.HasTrait(seat, 22);
+        AddCoefficientRowIf(coefficientRows, 65, actorClassPresident);
+        bool actorChatty = social.HasTrait(actorSeat, 22);
 
-        Flag(flags, 66, row66Applies);
-        bool row67Applies = social.HasTrait(seat, 23);
+        AddCoefficientRowIf(coefficientRows, 66, actorChatty);
+        bool actorAlwaysHungry = social.HasTrait(actorSeat, 23);
 
-        Flag(flags, 67, row67Applies);
-        bool row68Applies = !social.HasTrait(seat, 23) && ate;
+        AddCoefficientRowIf(coefficientRows, 67, actorAlwaysHungry);
+        bool completedLunchWithoutAlwaysHungry = !social.HasTrait(actorSeat, 23) && completedGroupLunch;
 
-        Flag(flags, 68, row68Applies);
-        bool row69Applies = !social.HasTrait(seat, 23) && rested;
+        AddCoefficientRowIf(coefficientRows, 68, completedLunchWithoutAlwaysHungry);
+        bool completedRestWithoutAlwaysHungry = !social.HasTrait(actorSeat, 23) && completedGroupRest;
 
-        Flag(flags, 69, row69Applies);
-        bool row71Applies = social.HasTrait(seat, 24);
+        AddCoefficientRowIf(coefficientRows, 69, completedRestWithoutAlwaysHungry);
+        bool actorRomantic = social.HasTrait(actorSeat, 24);
 
-        Flag(flags, 71, row71Applies);
-        bool row76Applies = social.HasTrait(seat, 27) && roster.Any(
-            other =>
-            social.Grade(other, 0) > social.Grade(seat, 0) && social.Grade(other, 1) > social.Grade(seat, 1));
+        AddCoefficientRowIf(coefficientRows, 71, actorRomantic);
+        bool competitiveWithSuperiorPeer = social.HasTrait(actorSeat, 27) && roster.Any(
+            otherSeat =>
+            social.AbilityGrade(otherSeat, 0) > social.AbilityGrade(actorSeat, 0) && social.AbilityGrade(otherSeat, 1) > social.AbilityGrade(actorSeat, 1));
 
-        Flag(flags, 76, row76Applies);
-        if (social.HasTrait(seat, 28))
+        AddCoefficientRowIf(coefficientRows, 76, competitiveWithSuperiorPeer);
+        if (social.HasTrait(actorSeat, 28))
         {
             var loves = roster.Where(
-                other => social.RelationshipLevel(seat, other, 0) == 0).ToArray();
+                otherSeat => social.RelationshipLevel(actorSeat, otherSeat, 0) == 0).ToArray();
             var hates = roster.Where(
-                other => social.RelationshipLevel(seat, other, 3) < 2).ToArray();
-            bool row78Applies = loves.Length > 0;
+                otherSeat => social.RelationshipLevel(actorSeat, otherSeat, 3) < 2).ToArray();
+            bool schemingHasStrongLove = loves.Length > 0;
 
-            Flag(flags, 78, row78Applies);
-            bool row79Applies = loves.Any(
-                other => roster.Any(
-                    third =>
-                third != other && social.RelationshipLevel(other, third, 0) < 2));
+            AddCoefficientRowIf(coefficientRows, 78, schemingHasStrongLove);
+            bool schemingLovedPeerLovesThird = loves.Any(
+                lovedSeat => roster.Any(
+                    thirdSeat =>
+                thirdSeat != lovedSeat && social.RelationshipLevel(lovedSeat, thirdSeat, 0) < 2));
 
-            Flag(flags, 79, row79Applies);
-            bool row80Applies = loves.Any(
-                other => roster.Any(
-                    third =>
-                third != other && social.RelationshipLevel(third, other, 0) < 2));
+            AddCoefficientRowIf(coefficientRows, 79, schemingLovedPeerLovesThird);
+            bool schemingLovedPeerIsLoved = loves.Any(
+                lovedSeat => roster.Any(
+                    thirdSeat =>
+                thirdSeat != lovedSeat && social.RelationshipLevel(thirdSeat, lovedSeat, 0) < 2));
 
-            Flag(flags, 80, row80Applies);
-            bool row81Applies = hates.Length > 0;
+            AddCoefficientRowIf(coefficientRows, 80, schemingLovedPeerIsLoved);
+            bool schemingHasHate = hates.Length > 0;
 
-            Flag(flags, 81, row81Applies);
-            bool row82Applies = hates.Any(
-                other => roster.Any(
-                    third =>
-                third != other && social.RelationshipLevel(other, third, 0) == 0));
+            AddCoefficientRowIf(coefficientRows, 81, schemingHasHate);
+            bool schemingHatedPeerLovesThird = hates.Any(
+                hatedSeat => roster.Any(
+                    thirdSeat =>
+                thirdSeat != hatedSeat && social.RelationshipLevel(hatedSeat, thirdSeat, 0) == 0));
 
-            Flag(flags, 82, row82Applies);
+            AddCoefficientRowIf(coefficientRows, 82, schemingHatedPeerLovesThird);
         }
-        bool row83Applies = social.HasTrait(seat, 29);
+        bool actorDiligent = social.HasTrait(actorSeat, 29);
 
-        Flag(flags, 83, row83Applies);
-        bool row88Applies = social.HasTrait(seat, 32);
+        AddCoefficientRowIf(coefficientRows, 83, actorDiligent);
+        bool actorSweaty = social.HasTrait(actorSeat, 32);
 
-        Flag(flags, 88, row88Applies);
+        AddCoefficientRowIf(coefficientRows, 88, actorSweaty);
         // 57B1E0 emits the actor's Rainbow flag at row96, independently of recipient row115.
-        bool row96Applies = social.HasTrait(seat, 38);
+        bool actorRainbow = social.HasTrait(actorSeat, 38);
 
-        Flag(flags, 96, row96Applies);
+        AddCoefficientRowIf(coefficientRows, 96, actorRainbow);
         for (int positive = 0; positive < 2; positive++)
         {
-            int favoredMood = positive == 0 ? 4 : 3;
+            int subjectMoodAxis = positive == 0 ? 4 : 3;
             int firstRow = positive == 0 ? 97 : 99;
-            bool coefficientApplies2 = subjects.Any(
-                target => target.Seat != seat && Mood(target.Seat, social) == favoredMood && Affinity(seat, target.Seat, social) == 0);
+            bool strongAffectionSubjectHasMood = subjects.Any(
+                subjectCandidate => subjectCandidate.Seat != actorSeat && EffectiveMoodAxis(subjectCandidate.Seat, social) == subjectMoodAxis && Affinity(actorSeat, subjectCandidate.Seat, social) == 0);
 
-            Flag(flags, firstRow, coefficientApplies2);
-            int coefficientRow2 = firstRow + 1;
-            bool coefficientApplies3 = subjects.Any(
-                target => target.Seat != seat && Mood(target.Seat, social) == favoredMood && Affinity(seat, target.Seat, social) < 2);
+            AddCoefficientRowIf(coefficientRows, firstRow, strongAffectionSubjectHasMood);
+            int positiveAffectionMoodRow = firstRow + 1;
+            bool positiveAffectionSubjectHasMood = subjects.Any(
+                subjectCandidate => subjectCandidate.Seat != actorSeat && EffectiveMoodAxis(subjectCandidate.Seat, social) == subjectMoodAxis && Affinity(actorSeat, subjectCandidate.Seat, social) < 2);
 
-            Flag(flags, coefficientRow2, coefficientApplies3);
+            AddCoefficientRowIf(coefficientRows, positiveAffectionMoodRow, positiveAffectionSubjectHasMood);
         }
-        for (int kind = 0; kind < PlannerPredicateAbilityCount; kind++)
+        for (int abilityKind = 0; abilityKind < PlannerPredicateAbilityCount; abilityKind++)
         {
-            int grade = social.Grade(seat, kind);
-            int coefficientRow3 = 106 + kind * 2;
-            bool coefficientApplies4 = grade >= PlannerPredicateHighGrade;
+            int abilityGrade = social.AbilityGrade(actorSeat, abilityKind);
+            int highAbilityGradeRow = 106 + abilityKind * 2;
+            bool hasHighAbilityGrade = abilityGrade >= PlannerPredicateHighAbilityGrade;
 
-            Flag(flags, coefficientRow3, coefficientApplies4);
-            int coefficientRow4 = 107 + kind * 2;
-            bool coefficientApplies5 = grade < PlannerPredicateLowGrade;
+            AddCoefficientRowIf(coefficientRows, highAbilityGradeRow, hasHighAbilityGrade);
+            int lowAbilityGradeRow = 107 + abilityKind * 2;
+            bool hasLowAbilityGrade = abilityGrade < PlannerPredicateLowAbilityGrade;
 
-            Flag(flags, coefficientRow4, coefficientApplies5);
+            AddCoefficientRowIf(coefficientRows, lowAbilityGradeRow, hasLowAbilityGrade);
         }
-        bool row112Applies = social.HasHistoryEvent(
-            seat,
+        bool recentConversationContestWitness = social.HasHistoryEvent(
+            actorSeat,
             13,
             null,
             2);
 
-        Flag(flags, 112, row112Applies);
-        bool row113Applies = social.HasHistoryEvent(
-            seat,
+        AddCoefficientRowIf(coefficientRows, 112, recentConversationContestWitness);
+        bool recentFightWitness = social.HasHistoryEvent(
+            actorSeat,
             15,
             null,
             2);
 
-        Flag(flags, 113, row113Applies);
-        bool row114Applies = social.HasHistoryEvent(
-            seat,
+        AddCoefficientRowIf(coefficientRows, 113, recentFightWitness);
+        bool recentSlapWitness = social.HasHistoryEvent(
+            actorSeat,
             16,
             null,
             2);
 
-        Flag(flags, 114, row114Applies);
-        bool row115Applies = social.HasHistoryEvent(
-            seat,
+        AddCoefficientRowIf(coefficientRows, 114, recentSlapWitness);
+        bool recentAffectionWitness = social.HasHistoryEvent(
+            actorSeat,
             10,
             null,
             2) ||
             social.HasHistoryEvent(
-                seat,
+                actorSeat,
                 9,
                 null,
                 2) || social.HasHistoryEvent(
-                    seat,
+                    actorSeat,
                     11,
                     null,
                     2);
 
-        Flag(flags, 115, row115Applies);
-        bool row116Applies = social.HasHistoryEvent(
-            seat,
+        AddCoefficientRowIf(coefficientRows, 115, recentAffectionWitness);
+        bool recentEncounterWitness = social.HasHistoryEvent(
+            actorSeat,
             7,
             null,
             2);
 
-        Flag(flags, 116, row116Applies);
-        bool row118Applies = social.HasHistoryEvent(
-            seat,
+        AddCoefficientRowIf(coefficientRows, 116, recentEncounterWitness);
+        bool acceptedGoodRumorReceived = social.HasHistoryEvent(
+            actorSeat,
             59,
             1,
             null,
             -1,
-            seat);
+            actorSeat);
 
-        Flag(flags, 118, row118Applies);
-        bool row119Applies = social.HasHistoryEvent(
-            seat,
+        AddCoefficientRowIf(coefficientRows, 118, acceptedGoodRumorReceived);
+        bool acceptedGoodRumorSent = social.HasHistoryEvent(
+            actorSeat,
             59,
             1,
             null,
-            seat);
+            actorSeat);
 
-        Flag(flags, 119, row119Applies);
-        bool row120Applies = social.HasHistoryEvent(
-            seat,
+        AddCoefficientRowIf(coefficientRows, 119, acceptedGoodRumorSent);
+        bool acceptedBadRumorReceived = social.HasHistoryEvent(
+            actorSeat,
             60,
             1,
             null,
             -1,
-            seat);
+            actorSeat);
 
-        Flag(flags, 120, row120Applies);
-        bool row121Applies = social.HasHistoryEvent(
-            seat,
+        AddCoefficientRowIf(coefficientRows, 120, acceptedBadRumorReceived);
+        bool acceptedBadRumorSent = social.HasHistoryEvent(
+            actorSeat,
             60,
             1,
             null,
-            seat);
+            actorSeat);
 
-        Flag(flags, 121, row121Applies);
-        bool row122Applies = social.HasHistoryEvent(
-            seat,
+        AddCoefficientRowIf(coefficientRows, 121, acceptedBadRumorSent);
+        bool acceptedGetAlongReceived = social.HasHistoryEvent(
+            actorSeat,
             62,
             1,
             null,
             -1,
-            seat);
+            actorSeat);
 
-        Flag(flags, 122, row122Applies);
-        bool row123Applies = social.HasHistoryEvent(
-            seat,
+        AddCoefficientRowIf(coefficientRows, 122, acceptedGetAlongReceived);
+        bool acceptedWantToGetAlongSent = social.HasHistoryEvent(
+            actorSeat,
             61,
             1,
             null,
-            seat);
+            actorSeat);
 
-        Flag(flags, 123, row123Applies);
-        bool row124Applies = social.HasHistoryEvent(
-            seat,
+        AddCoefficientRowIf(coefficientRows, 123, acceptedWantToGetAlongSent);
+        bool acceptedLoveQuestionReceived = social.HasHistoryEvent(
+            actorSeat,
             63,
             1,
             null,
             -1,
-            seat);
+            actorSeat);
 
-        Flag(flags, 124, row124Applies);
-        bool row125Applies = social.HasHistoryEvent(
-            seat,
+        AddCoefficientRowIf(coefficientRows, 124, acceptedLoveQuestionReceived);
+        bool acceptedLoveQuestionSent = social.HasHistoryEvent(
+            actorSeat,
             63,
             1,
             null,
-            seat);
+            actorSeat);
 
-        Flag(flags, 125, row125Applies);
+        AddCoefficientRowIf(coefficientRows, 125, acceptedLoveQuestionSent);
         int zeroBasedDay = details.CycleDay - 1;
         int week = Math.Max(zeroBasedDay, 0) / PlannerPredicateWeekLength;
         if (week is 1 or 3 or 5)
         {
-            int coefficientRow13 = 126 + (week - 1) / 2;
+            int preAssessmentWeekRow = 126 + (week - 1) / 2;
 
-            Flag(flags, coefficientRow13, true);
+            AddCoefficientRowIf(coefficientRows, preAssessmentWeekRow, true);
         }
 
-        for (int kind = 0; kind < PlannerPredicateAbilityCount; kind++)
+        for (int abilityAdviceIndex = 0; abilityAdviceIndex < PlannerPredicateAbilityCount; abilityAdviceIndex++)
         {
-            int coefficientRow5 = 135 + kind;
-            global::CampusSocialState receiverSocial2 = social;
-            int computedOwner2 = seat;
-            int computedAction2 = (int)CampusAction.EncourageStudy + kind;
-            bool coefficientApplies6 = receiverSocial2.HasDailyReceived(computedOwner2, computedAction2, acceptedOnly: true);
+            int receivedAbilityAdviceRow = 135 + abilityAdviceIndex;
+            global::CampusSocialState socialState = social;
+            int adviceRecipientSeat = actorSeat;
+            int adviceAction = (int)CampusAction.EncourageStudy + abilityAdviceIndex;
+            bool receivedAcceptedAbilityAdvice = socialState.HasDailyReceived(adviceRecipientSeat, adviceAction, acceptedOnly: true);
 
-            Flag(flags, coefficientRow5, coefficientApplies6);
+            AddCoefficientRowIf(coefficientRows, receivedAbilityAdviceRow, receivedAcceptedAbilityAdvice);
         }
         // 57B1E0 emits four distinct outfit flags (modes 0..3).
-        int outfit = schoolDay?.Outfit(seat) ?? 0;
-        int coefficientRow14 = 138 + Math.Clamp(outfit, 0, PlannerPredicateMaximumOutfit);
+        int outfit = schoolDay?.Outfit(actorSeat) ?? 0;
+        int outfitFactorRow = 138 + Math.Clamp(outfit, 0, PlannerPredicateMaximumOutfit);
 
-        Flag(flags, coefficientRow14, true);
-        bool row143Applies = period == CampusPeriod.Evening &&
-            social.History(seat, 33).Any(
-                entry => entry.Class == OrdinaryHistoryDayClass);
+        AddCoefficientRowIf(coefficientRows, outfitFactorRow, true);
+        bool eveningAfterDayGoHome = period == CampusPeriod.Evening &&
+            social.History(actorSeat, 33).Any(
+                goHomeEvent => goHomeEvent.Class == OrdinaryHistoryDayClass);
 
-        Flag(flags, 143, row143Applies);
-        bool row144Applies = details.Weekday != DayOfWeek.Sunday &&
+        AddCoefficientRowIf(coefficientRows, 143, eveningAfterDayGoHome);
+        bool weekdayMorningRecentGoToClass = details.Weekday != DayOfWeek.Sunday &&
             period == CampusPeriod.BeforeClass && social.HasHistoryEvent(
-                seat,
+                actorSeat,
                 32,
                 null,
                 2);
 
-        Flag(flags, 144, row144Applies);
-        bool row145Applies = details.Weekday != DayOfWeek.Sunday &&
-            period == CampusPeriod.BeforeClass && social.History(seat, 33).Any(
-                entry => entry.Class == OrdinaryHistoryDayClass);
+        AddCoefficientRowIf(coefficientRows, 144, weekdayMorningRecentGoToClass);
+        bool weekdayMorningAfterDayGoHome = details.Weekday != DayOfWeek.Sunday &&
+            period == CampusPeriod.BeforeClass && social.History(actorSeat, 33).Any(
+                goHomeEvent => goHomeEvent.Class == OrdinaryHistoryDayClass);
 
-        Flag(flags, 145, row145Applies);
-        bool row150Applies = social.Virtue(seat) == 0;
+        AddCoefficientRowIf(coefficientRows, 145, weekdayMorningAfterDayGoHome);
+        bool actorLowestVirtue = social.Virtue(actorSeat) == 0;
 
-        Flag(flags, 150, row150Applies);
-        bool row151Applies = social.Virtue(seat) == 1;
+        AddCoefficientRowIf(coefficientRows, 150, actorLowestVirtue);
+        bool actorLowVirtue = social.Virtue(actorSeat) == 1;
 
-        Flag(flags, 151, row151Applies);
-        bool row157Applies = social.History(seat, 30).Any(
-            entry =>
-            entry.Value == 1 && entry.Seats.Length > 0 && (social.RelationshipLevel(seat, entry.Seats[0], 0) == 2 ||
-                social.RelationshipLevel(seat, entry.Seats[0], 1) == 2));
+        AddCoefficientRowIf(coefficientRows, 151, actorLowVirtue);
+        bool lostFightToNeutralLoveOrLikeOpponent = social.History(actorSeat, 30).Any(
+            fightEvent =>
+            fightEvent.Payload == 1 && fightEvent.Seats.Length > 0 && (social.RelationshipLevel(actorSeat, fightEvent.Seats[0], 0) == 2 ||
+                social.RelationshipLevel(actorSeat, fightEvent.Seats[0], 1) == 2));
 
-        Flag(flags, 157, row157Applies);
-        int? clubRoom = CampusSchedule.ActivityRoom(CampusPeriod.ClubActivity, details, member);
-        bool row172Applies = room == (int)CampusRoom.MaleLockerRoom + member.Gender || room == clubRoom;
+        AddCoefficientRowIf(coefficientRows, 157, lostFightToNeutralLoveOrLikeOpponent);
+        int? clubActivityRoom = CampusSchedule.ActivityRoomId(CampusPeriod.ClubActivity, details, member);
+        bool inOwnLockerOrClubRoom = actorRoom == (int)CampusRoom.MaleLockerRoom + member.Gender || actorRoom == clubActivityRoom;
 
-        Flag(flags, 172, row172Applies);
-        bool row190Applies = social.HasHistoryEvent(
-            seat,
+        AddCoefficientRowIf(coefficientRows, 172, inOwnLockerOrClubRoom);
+        bool veryRecentEncounterWitness = social.HasHistoryEvent(
+            actorSeat,
             7,
             null,
             1);
 
-        Flag(flags, 190, row190Applies);
-        bool row193Applies = social.HasHistoryEvent(
-            seat,
+        AddCoefficientRowIf(coefficientRows, 190, veryRecentEncounterWitness);
+        bool recentNoticedSummons = social.HasHistoryEvent(
+            actorSeat,
             56,
             null,
             1);
 
-        Flag(flags, 193, row193Applies);
-        bool row206Applies = Enumerable.Range(0, ClassSaves.SeatCount).Any(
-            other => social.OrdinaryMatrixLevel(seat, other, 3) is not -1 and < 2);
+        AddCoefficientRowIf(coefficientRows, 193, recentNoticedSummons);
+        bool matrixHasNonneutralHate = Enumerable.Range(0, ClassSaves.SeatCount).Any(
+            matrixSeat => social.OrdinaryMatrixLevel(actorSeat, matrixSeat, 3) is not -1 and < 2);
 
-        Flag(flags, 206, row206Applies);
-        bool row207Applies = Enumerable.Range(0, ClassSaves.SeatCount).All(
-            other => social.OrdinaryMatrixLevel(seat, other, 0) is -1 or >= 2 && social.OrdinaryMatrixLevel(seat, other, 1) is -1 or >= 2);
+        AddCoefficientRowIf(coefficientRows, 206, matrixHasNonneutralHate);
+        bool matrixHasNoPositiveAffection = Enumerable.Range(0, ClassSaves.SeatCount).All(
+            matrixSeat => social.OrdinaryMatrixLevel(actorSeat, matrixSeat, 0) is -1 or >= 2 && social.OrdinaryMatrixLevel(actorSeat, matrixSeat, 1) is -1 or >= 2);
 
-        Flag(flags, 207, row207Applies);
-        bool row234Applies = period == CampusPeriod.BeforeClass && visited;
+        AddCoefficientRowIf(coefficientRows, 207, matrixHasNoPositiveAffection);
+        bool beforeClassAlreadyVisited = period == CampusPeriod.BeforeClass && visited;
 
-        Flag(flags, 234, row234Applies);
-        bool row242Applies = period == CampusPeriod.BeforeClass && ready && !visited;
+        AddCoefficientRowIf(coefficientRows, 234, beforeClassAlreadyVisited);
+        bool beforeClassReadyUnvisited = period == CampusPeriod.BeforeClass && ready && !visited;
 
-        Flag(flags, 242, row242Applies);
-        bool row243Applies = period == CampusPeriod.Lunch && !ready && !ate && room == (int)CampusRoom.Classroom;
+        AddCoefficientRowIf(coefficientRows, 242, beforeClassReadyUnvisited);
+        bool lunchUnreadyWithoutMealInClassroom = period == CampusPeriod.Lunch && !ready && !completedGroupLunch && actorRoom == (int)CampusRoom.Classroom;
 
-        Flag(flags, 243, row243Applies);
-        bool row244Applies = period == CampusPeriod.BeforeClubs && ready && !rested;
+        AddCoefficientRowIf(coefficientRows, 243, lunchUnreadyWithoutMealInClassroom);
+        bool beforeClubsReadyWithoutRest = period == CampusPeriod.BeforeClubs && ready && !completedGroupRest;
 
-        Flag(flags, 244, row244Applies);
-        bool row245Applies = period == CampusPeriod.BeforeClubs && !ready && !rested;
+        AddCoefficientRowIf(coefficientRows, 244, beforeClubsReadyWithoutRest);
+        bool beforeClubsUnreadyWithoutRest = period == CampusPeriod.BeforeClubs && !ready && !completedGroupRest;
 
-        Flag(flags, 245, row245Applies);
-        bool row247Applies = period == CampusPeriod.BeforeClubs && !ready && room is (int)CampusRoom.Pool or (int)CampusRoom.AthleticField or (int)CampusRoom.Gymnasium;
+        AddCoefficientRowIf(coefficientRows, 245, beforeClubsUnreadyWithoutRest);
+        bool beforeClubsUnreadyInSportsRoom = period == CampusPeriod.BeforeClubs && !ready && actorRoom is (int)CampusRoom.Pool or (int)CampusRoom.AthleticField or (int)CampusRoom.Gymnasium;
 
-        Flag(flags, 247, row247Applies);
-        bool row248Applies = period == CampusPeriod.Evening && !ready && room == clubRoom &&
+        AddCoefficientRowIf(coefficientRows, 247, beforeClubsUnreadyInSportsRoom);
+        bool eveningUnreadyInLowerCategoryClubRoom = period == CampusPeriod.Evening && !ready && actorRoom == clubActivityRoom &&
             (uint)member.Club < details.Clubs.Count && details.Clubs[member.Club].Category < PlannerPredicateCampusClubLimit;
 
-        Flag(flags, 248, row248Applies);
+        AddCoefficientRowIf(coefficientRows, 248, eveningUnreadyInLowerCategoryClubRoom);
         EmitFamilyActionFlags();
 
         if (CampusSocialState.IsEncounterConversation(action))
         {
             EmitEncounterActionFlags(
-                flags,
-                column,
+                coefficientRows,
+                coefficientColumn,
                 action,
-                seat,
-                room,
-                mood,
+                actorSeat,
+                actorRoom,
+                actorMoodAxis,
                 details,
                 subjects,
                 social);
         }
 
         EmitOrdinarySharedActionFlags(
-            flags,
-            column,
+            coefficientRows,
+            coefficientColumn,
             action,
-            seat,
-            room,
+            actorSeat,
+            actorRoom,
             period,
-            mood,
+            actorMoodAxis,
             details,
             subjects,
             social);
-        bool row256Applies = mood == 4;
+        bool actorSadMood = actorMoodAxis == 4;
 
-        Flag(flags, 256, row256Applies);
+        AddCoefficientRowIf(coefficientRows, 256, actorSadMood);
 
         return;
 
@@ -539,9 +539,9 @@ internal sealed partial class NpcPlanner
                     return;
                 case (int)CampusAction.Confess:
                     EmitConfessionActionFlags(
-                        flags,
-                        column,
-                        seat,
+                        coefficientRows,
+                        coefficientColumn,
+                        actorSeat,
                         roster,
                         social);
 
@@ -553,334 +553,334 @@ internal sealed partial class NpcPlanner
 
         void EmitMassageActionPredicates()
         {
-            bool row129Applies = social.HasHistoryEvent(
-                seat,
+            bool recentMassageAsSecondParticipant = social.HasHistoryEvent(
+                actorSeat,
                 57,
                 null,
                 2,
                 -1,
-                seat);
+                actorSeat);
 
-            Flag(flags, 129, row129Applies);
-            bool row131Applies = IsOwnChangingRoom(room, member.Gender);
+            AddCoefficientRowIf(coefficientRows, 129, recentMassageAsSecondParticipant);
+            bool inOwnChangingRoom = IsOwnChangingRoom(actorRoom, member.Gender);
 
-            Flag(flags, 131, row131Applies);
+            AddCoefficientRowIf(coefficientRows, 131, inOwnChangingRoom);
         }
 
         void EmitHomeStudyActionPredicates()
         {
-            int virtue = social.Virtue(seat);
+            int virtue = social.Virtue(actorSeat);
             if (virtue is >= 2 and <= 4)
             {
-                int coefficientRow15 = 150 + virtue;
+                int virtueFactorRow = 150 + virtue;
 
-                Flag(flags, coefficientRow15, true);
+                AddCoefficientRowIf(coefficientRows, virtueFactorRow, true);
             }
 
             bool lovesAnyone = Enumerable.Range(0, ClassSaves.SeatCount).Any(
-                other => social.OrdinaryMatrixLevel(seat, other, 0) == 0);
-            Flag(flags, 204, lovesAnyone);
-            bool row205Applies = Enumerable.Range(0, ClassSaves.SeatCount).Any(
-                other => social.OrdinaryMatrixLevel(seat, other, 0) == 1);
+                matrixSeat => social.OrdinaryMatrixLevel(actorSeat, matrixSeat, 0) == 0);
+            AddCoefficientRowIf(coefficientRows, 204, lovesAnyone);
+            bool matrixHasModerateLove = Enumerable.Range(0, ClassSaves.SeatCount).Any(
+                matrixSeat => social.OrdinaryMatrixLevel(actorSeat, matrixSeat, 0) == 1);
 
-            Flag(flags, 205, row205Applies);
-            bool row237Applies = social.HasTrait(seat, 5) && !lovesAnyone;
+            AddCoefficientRowIf(coefficientRows, 205, matrixHasModerateLove);
+            bool tsundereWithoutStrongMatrixLove = social.HasTrait(actorSeat, 5) && !lovesAnyone;
 
-            Flag(flags, 237, row237Applies);
-            bool row246Applies = period == CampusPeriod.Evening && ready;
+            AddCoefficientRowIf(coefficientRows, 237, tsundereWithoutStrongMatrixLove);
+            bool eveningReady = period == CampusPeriod.Evening && ready;
 
-            Flag(flags, 246, row246Applies);
+            AddCoefficientRowIf(coefficientRows, 246, eveningReady);
         }
     }
 
     private void EmitRecipientFlags(
-        SortedSet<int> flags,
+        SortedSet<int> coefficientRows,
         int action,
-        int column,
-        int seat,
-        NpcCandidate target,
+        int coefficientColumn,
+        int actorSeat,
+        NpcCandidate recipientCandidate,
         int? recipientOfTopic,
         CampusPeriod period,
-        int mood,
+        int actorMoodAxis,
         ClassData details,
         CampusSocialState social)
     {
-        if (social.AiActivity(target.Seat).Flag31)
+        if (social.AiActivity(recipientCandidate.Seat).IsLunchWithdrawn)
         {
             return;
         }
 
-        int recipient = target.Seat;
-        var actor = details.Roster[seat];
+        int recipient = recipientCandidate.Seat;
+        var actor = details.Roster[actorSeat];
         var member = details.Roster[recipient];
-        int love = social.RelationshipLevel(seat, recipient, 0);
-        int like = social.RelationshipLevel(seat, recipient, 1);
-        int dislike = social.RelationshipLevel(seat, recipient, 2);
-        int hate = social.RelationshipLevel(seat, recipient, 3);
-        int recipientMood = Mood(recipient, social);
+        int love = social.RelationshipLevel(actorSeat, recipient, 0);
+        int like = social.RelationshipLevel(actorSeat, recipient, 1);
+        int dislike = social.RelationshipLevel(actorSeat, recipient, 2);
+        int hate = social.RelationshipLevel(actorSeat, recipient, 3);
+        int recipientMoodAxis = EffectiveMoodAxis(recipient, social);
         int basis = love == 0 ? 2 : like == 0 ? 3 : love == 1 ? 4 : like == 1 ? 5 : hate < 2 ? 6 : dislike <= 1 ? 7 : 8;
-        flags.Add(0);
-        flags.Add(basis);
+        coefficientRows.Add(0);
+        coefficientRows.Add(basis);
         EmitOrdinarySharedRecipientFlags(
-            flags,
-            column,
+            coefficientRows,
+            coefficientColumn,
             action,
-            seat,
-            target,
+            actorSeat,
+            recipientCandidate,
             recipientOfTopic,
             period,
             details,
             social);
-        bool row13Applies2 = social.HasOpinionFlag(seat, recipient, 6);
+        bool actorHasGrievanceAgainstRecipient = social.HasOpinionFlag(actorSeat, recipient, 6);
 
-        Flag(flags, 13, row13Applies2);
-        for (int row = 15; row <= 18; row++)
+        AddCoefficientRowIf(coefficientRows, 13, actorHasGrievanceAgainstRecipient);
+        for (int moodSourceFactorRow = 15; moodSourceFactorRow <= 18; moodSourceFactorRow++)
         {
-            global::CampusSocialState receiverSocial3 = social;
-            int computedOwnerSeat = seat;
-            int computedOtherSeat = recipient;
-            int computedNativeByteOffset = 0x3a + row - 15;
-            bool coefficientApplies7 = receiverSocial3.HasOpinionFlag(computedOwnerSeat, computedOtherSeat, computedNativeByteOffset);
+            global::CampusSocialState socialState = social;
+            int opinionOwnerSeat = actorSeat;
+            int opinionTargetSeat = recipient;
+            int opinionByteOffset = 0x3a + moodSourceFactorRow - 15;
+            bool recipientIsRecordedMoodSource = socialState.HasOpinionFlag(opinionOwnerSeat, opinionTargetSeat, opinionByteOffset);
 
-            Flag(flags, row, coefficientApplies7);
+            AddCoefficientRowIf(coefficientRows, moodSourceFactorRow, recipientIsRecordedMoodSource);
         }
 
-        bool row19Applies2 = love != 0 && social.History(seat, 66)
+        bool acceptedRecipientEncounterHistoryWithoutStrongLove = love != 0 && social.History(actorSeat, 66)
             .Any(
-                entry => entry.Value > 0 && entry.Matches(recipient, seat, -1));
+                encounterRequestEvent => encounterRequestEvent.Payload > 0 && encounterRequestEvent.Matches(recipient, actorSeat, -1));
 
-        Flag(flags, 19, row19Applies2);
-        bool row20Applies = social.HasHistoryEvent(
-            seat,
+        AddCoefficientRowIf(coefficientRows, 19, acceptedRecipientEncounterHistoryWithoutStrongLove);
+        bool hasRecentAcceptedIgnoreRequestAboutRecipient = social.HasHistoryEvent(
+            actorSeat,
             65,
             1,
             2,
             -1,
-            seat,
+            actorSeat,
             recipient);
 
-        Flag(flags, 20, row20Applies);
-        bool row21Applies = recipientMood != 4;
+        AddCoefficientRowIf(coefficientRows, 20, hasRecentAcceptedIgnoreRequestAboutRecipient);
+        bool recipientNotSad = recipientMoodAxis != 4;
 
-        Flag(flags, 21, row21Applies);
-        bool row22Applies = recipientMood != 3;
+        AddCoefficientRowIf(coefficientRows, 21, recipientNotSad);
+        bool recipientNotAngry = recipientMoodAxis != 3;
 
-        Flag(flags, 22, row22Applies);
-        bool row23Applies = actor.Club != member.Club;
+        AddCoefficientRowIf(coefficientRows, 22, recipientNotAngry);
+        bool differentClubs = actor.Club != member.Club;
 
-        Flag(flags, 23, row23Applies);
-        bool row25Applies = target.Room == (int)CampusRoom.Classroom;
+        AddCoefficientRowIf(coefficientRows, 23, differentClubs);
+        bool recipientInClassroom = recipientCandidate.Room == (int)CampusRoom.Classroom;
 
-        Flag(flags, 25, row25Applies);
-        bool row26Applies = social.HasHistorySeat(
-            seat,
+        AddCoefficientRowIf(coefficientRows, 25, recipientInClassroom);
+        bool recentLunchWithRecipient = social.HasHistorySeat(
+            actorSeat,
             37,
             2,
             recipient);
 
-        Flag(flags, 26, row26Applies);
-        bool row27Applies = social.HasHistorySeat(
-            seat,
+        AddCoefficientRowIf(coefficientRows, 26, recentLunchWithRecipient);
+        bool recentRestWithRecipient = social.HasHistorySeat(
+            actorSeat,
             38,
             2,
             recipient);
 
-        Flag(flags, 27, row27Applies);
-        bool row31Applies = social.HasHistorySeat(
-            seat,
+        AddCoefficientRowIf(coefficientRows, 27, recentRestWithRecipient);
+        bool recentPromisedDateWithRecipient = social.HasHistorySeat(
+            actorSeat,
             20,
             2,
             recipient);
 
-        Flag(flags, 31, row31Applies);
-        bool lover = social.HasLover(seat, recipient);
-        int coefficientRow16 = lover ? 32 : 33;
+        AddCoefficientRowIf(coefficientRows, 31, recentPromisedDateWithRecipient);
+        bool lover = social.HasLover(actorSeat, recipient);
+        int loverStatusFactorRow = lover ? 32 : 33;
 
-        Flag(flags, coefficientRow16, true);
-        bool row51Applies2 = social.History(seat, 71)
+        AddCoefficientRowIf(coefficientRows, loverStatusFactorRow, true);
+        bool manyRecentPardonsForRecipient = social.History(actorSeat, 71)
             .Any(
-                entry => entry.Class < 2 && entry.Value > 3 && entry.Matches(recipient, -1, -1));
+                pardonEvent => pardonEvent.Class < 2 && pardonEvent.Payload > 3 && pardonEvent.Matches(recipient, -1, -1));
 
-        Flag(flags, 51, row51Applies2);
+        AddCoefficientRowIf(coefficientRows, 51, manyRecentPardonsForRecipient);
 
         var others = details.Roster.Keys.Where(
-            other => other != seat && other != recipient);
-        bool row54Applies2 = social.HasTrait(seat, 0) && social.HasHistoryEvent(
-            seat,
+            otherSeat => otherSeat != actorSeat && otherSeat != recipient);
+        bool easygoingRecentLoveTokenForRecipient = social.HasTrait(actorSeat, 0) && social.HasHistoryEvent(
+            actorSeat,
             70,
             null,
             2,
             recipient);
 
-        Flag(flags, 54, row54Applies2);
-        int coefficientRow6 = 57 + member.Gender;
-        int oppositeGenderTrait = 2 + member.Gender;
-        bool coefficientApplies8 = social.HasTrait(seat, oppositeGenderTrait) && love != 0 && like != 0;
+        AddCoefficientRowIf(coefficientRows, 54, easygoingRecentLoveTokenForRecipient);
+        int genderTraitFactorRow = 57 + member.Gender;
+        int recipientGenderTraitIndex = 2 + member.Gender;
+        bool genderAvoidanceWithoutStrongAffection = social.HasTrait(actorSeat, recipientGenderTraitIndex) && love != 0 && like != 0;
 
-        Flag(flags, coefficientRow6, coefficientApplies8);
-        bool row59Applies = social.HasTrait(seat, 4) && social.RelationshipLevel(recipient, seat, 0) < 2;
+        AddCoefficientRowIf(coefficientRows, genderTraitFactorRow, genderAvoidanceWithoutStrongAffection);
+        bool charmingWithReciprocatedLove = social.HasTrait(actorSeat, 4) && social.RelationshipLevel(recipient, actorSeat, 0) < 2;
 
-        Flag(flags, 59, row59Applies);
-        bool row60Applies2 = social.HasTrait(seat, 4) &&
-            social.RelationshipLevel(recipient, seat, 0) == 0 && others.Any(
-                other => social.HasLover(recipient, other));
+        AddCoefficientRowIf(coefficientRows, 59, charmingWithReciprocatedLove);
+        bool charmingLovedRecipientHasOtherLover = social.HasTrait(actorSeat, 4) &&
+            social.RelationshipLevel(recipient, actorSeat, 0) == 0 && others.Any(
+                thirdSeat => social.HasLover(recipient, thirdSeat));
 
-        Flag(flags, 60, row60Applies2);
-        bool row67Applies2 = social.HasTrait(seat, 8) && like == 0 && social.RelationshipLevel(recipient, seat, 1) == 0;
+        AddCoefficientRowIf(coefficientRows, 60, charmingLovedRecipientHasOtherLover);
+        bool obedientMutualStrongLike = social.HasTrait(actorSeat, 8) && like == 0 && social.RelationshipLevel(recipient, actorSeat, 1) == 0;
 
-        Flag(flags, 67, row67Applies2);
-        bool row68Applies2 = social.HasTrait(seat, 8) && love == 0 && social.RelationshipLevel(recipient, seat, 0) == 0;
+        AddCoefficientRowIf(coefficientRows, 67, obedientMutualStrongLike);
+        bool obedientMutualStrongLove = social.HasTrait(actorSeat, 8) && love == 0 && social.RelationshipLevel(recipient, actorSeat, 0) == 0;
 
-        Flag(flags, 68, row68Applies2);
-        bool row69Applies2 = social.HasTrait(seat, 9) && mood == 0;
+        AddCoefficientRowIf(coefficientRows, 68, obedientMutualStrongLove);
+        bool positiveActorEnergetic = social.HasTrait(actorSeat, 9) && actorMoodAxis == 0;
 
-        Flag(flags, 69, row69Applies2);
-        bool row70Applies = social.HasTrait(seat, 10) && social.Sociability(recipient) > 2;
+        AddCoefficientRowIf(coefficientRows, 69, positiveActorEnergetic);
+        bool shyWithHighSociabilityRecipient = social.HasTrait(actorSeat, 10) && social.Sociability(recipient) > 2;
 
-        Flag(flags, 70, row70Applies);
-        bool row71Applies2 = social.HasTrait(seat, 11) && others.Any(
-            other =>
-            social.RelationshipLevel(seat, other, 0) == 0 && social.RelationshipLevel(other, recipient, 0) < 2);
+        AddCoefficientRowIf(coefficientRows, 70, shyWithHighSociabilityRecipient);
+        bool jealousLovedThirdLovesRecipient = social.HasTrait(actorSeat, 11) && others.Any(
+            lovedThirdSeat =>
+            social.RelationshipLevel(actorSeat, lovedThirdSeat, 0) == 0 && social.RelationshipLevel(lovedThirdSeat, recipient, 0) < 2);
 
-        Flag(flags, 71, row71Applies2);
-        bool row72Applies = social.HasTrait(seat, 26) && Affinity(recipient, seat, social) > 1;
+        AddCoefficientRowIf(coefficientRows, 71, jealousLovedThirdLovesRecipient);
+        bool indecisiveWithoutRecipientAffection = social.HasTrait(actorSeat, 26) && Affinity(recipient, actorSeat, social) > 1;
 
-        Flag(flags, 72, row72Applies);
-        bool row73Applies = social.HasTrait(seat, 13) && recipientMood == 6 &&
+        AddCoefficientRowIf(coefficientRows, 72, indecisiveWithoutRecipientAffection);
+        bool pervertedArousedRecipientWithActorOrientationMatch = social.HasTrait(actorSeat, 13) && recipientMoodAxis == 6 &&
             RecipientOrientation() >= 0;
 
-        Flag(flags, 73, row73Applies);
-        bool row74Applies = social.HasTrait(seat, 14) && !social.History(recipient, 45).Any();
+        AddCoefficientRowIf(coefficientRows, 73, pervertedArousedRecipientWithActorOrientationMatch);
+        bool seriousRecipientHasNoOutingAbsenceHistory = social.HasTrait(actorSeat, 14) && !social.History(recipient, 45).Any();
 
-        Flag(flags, 74, row74Applies);
-        bool row75Applies = social.HasTrait(seat, 15) && recipientMood is 7 or 8;
+        AddCoefficientRowIf(coefficientRows, 74, seriousRecipientHasNoOutingAbsenceHistory);
+        bool calmWithSeriousOrNormalRecipient = social.HasTrait(actorSeat, 15) && recipientMoodAxis is 7 or 8;
 
-        Flag(flags, 75, row75Applies);
-        bool row77Applies = social.HasTrait(seat, 11) && others.Any(
-            other =>
-            social.RelationshipLevel(seat, other, 1) < 2 && social.RelationshipLevel(other, recipient, 1) < 2);
+        AddCoefficientRowIf(coefficientRows, 75, calmWithSeriousOrNormalRecipient);
+        bool jealousSharedLikeChain = social.HasTrait(actorSeat, 11) && others.Any(
+            likedThirdSeat =>
+            social.RelationshipLevel(actorSeat, likedThirdSeat, 1) < 2 && social.RelationshipLevel(likedThirdSeat, recipient, 1) < 2);
 
-        Flag(flags, 77, row77Applies);
-        bool row79Applies2 = social.HasTrait(seat, 19);
+        AddCoefficientRowIf(coefficientRows, 77, jealousSharedLikeChain);
+        bool actorPassive = social.HasTrait(actorSeat, 19);
 
-        Flag(flags, 79, row79Applies2);
-        if (social.HasTrait(seat, 20))
+        AddCoefficientRowIf(coefficientRows, 79, actorPassive);
+        if (social.HasTrait(actorSeat, 20))
         {
-            bool row81Applies2 = others.Any(
-                other =>
-                social.RelationshipLevel(seat, other, 1) < 2 && social.RelationshipLevel(other, recipient, 1) > 1);
+            bool meddlesomeLikedThirdDoesNotLikeRecipient = others.Any(
+                likedThirdSeat =>
+                social.RelationshipLevel(actorSeat, likedThirdSeat, 1) < 2 && social.RelationshipLevel(likedThirdSeat, recipient, 1) > 1);
 
-            Flag(flags, 81, row81Applies2);
-            bool row82Applies2 = others.Any(
-                other =>
-                social.RelationshipLevel(seat, other, 1) < 2 && social.RelationshipLevel(other, recipient, 0) == 0);
+            AddCoefficientRowIf(coefficientRows, 81, meddlesomeLikedThirdDoesNotLikeRecipient);
+            bool meddlesomeLikedThirdStronglyLovesRecipient = others.Any(
+                likedThirdSeat =>
+                social.RelationshipLevel(actorSeat, likedThirdSeat, 1) < 2 && social.RelationshipLevel(likedThirdSeat, recipient, 0) == 0);
 
-            Flag(flags, 82, row82Applies2);
+            AddCoefficientRowIf(coefficientRows, 82, meddlesomeLikedThirdStronglyLovesRecipient);
         }
-        bool row83Applies2 = Enumerable.Range((int)CampusAction.EncourageStudy, PlannerPredicateAdviceCount).Any(
-            id => social.HasDailyReceived(recipient, id));
+        bool recipientReceivedAdviceToday = Enumerable.Range((int)CampusAction.EncourageStudy, PlannerPredicateAdviceCount).Any(
+            adviceAction => social.HasDailyReceived(recipient, adviceAction));
 
-        Flag(flags, 83, row83Applies2);
-        bool row84Applies = social.HasTrait(seat, 21) && others.Any(
-            other =>
-            social.RelationshipLevel(recipient, other, 3) < 2 && social.RelationshipLevel(other, recipient, 3) < 2);
+        AddCoefficientRowIf(coefficientRows, 83, recipientReceivedAdviceToday);
+        bool classPresidentRecipientHasMutualHate = social.HasTrait(actorSeat, 21) && others.Any(
+            thirdSeat =>
+            social.RelationshipLevel(recipient, thirdSeat, 3) < 2 && social.RelationshipLevel(thirdSeat, recipient, 3) < 2);
 
-        Flag(flags, 84, row84Applies);
-        bool row86Applies = social.HasTrait(seat, 23) &&
+        AddCoefficientRowIf(coefficientRows, 84, classPresidentRecipientHasMutualHate);
+        bool alwaysHungryRecipientWithoutLunch = social.HasTrait(actorSeat, 23) &&
             period == CampusPeriod.Lunch && !social.HasGroupCompletion(recipient, (int)CampusAction.GroupHaveLunch);
 
-        Flag(flags, 86, row86Applies);
-        bool row87Applies = social.HasTrait(seat, 23) &&
+        AddCoefficientRowIf(coefficientRows, 86, alwaysHungryRecipientWithoutLunch);
+        bool alwaysHungryRecipientWithoutRest = social.HasTrait(actorSeat, 23) &&
             !social.HasGroupCompletion(recipient, (int)CampusAction.GroupTakeRest);
 
-        Flag(flags, 87, row87Applies);
-        bool row89Applies = social.HasTrait(seat, 24) && !details.Roster.Keys.Any(
-            other => social.HasLover(recipient, other));
+        AddCoefficientRowIf(coefficientRows, 87, alwaysHungryRecipientWithoutRest);
+        bool romanticRecipientHasNoLover = social.HasTrait(actorSeat, 24) && !details.Roster.Keys.Any(
+            possibleLoverSeat => social.HasLover(recipient, possibleLoverSeat));
 
-        Flag(flags, 89, row89Applies);
-        bool row90Applies = social.HasTrait(seat, 24) && love < 2 && social.HasOtherLover(recipient, seat);
+        AddCoefficientRowIf(coefficientRows, 89, romanticRecipientHasNoLover);
+        bool romanticLikedRecipientHasOtherLover = social.HasTrait(actorSeat, 24) && love < 2 && social.HasOtherLover(recipient, actorSeat);
 
-        Flag(flags, 90, row90Applies);
-        bool row91Applies = social.HasTrait(seat, 25) && lover;
+        AddCoefficientRowIf(coefficientRows, 90, romanticLikedRecipientHasOtherLover);
+        bool singlemindedWithFormalLover = social.HasTrait(actorSeat, 25) && lover;
 
-        Flag(flags, 91, row91Applies);
-        if (social.HasTrait(seat, 28))
+        AddCoefficientRowIf(coefficientRows, 91, singlemindedWithFormalLover);
+        if (social.HasTrait(actorSeat, 28))
         {
-            bool row98Applies = social.HasTrait(recipient, 31);
+            bool schemingRecipientMasochist = social.HasTrait(recipient, 31);
 
-            Flag(flags, 98, row98Applies);
-            bool row99Applies = love == 0;
+            AddCoefficientRowIf(coefficientRows, 98, schemingRecipientMasochist);
+            bool schemingStrongLoveForRecipient = love == 0;
 
-            Flag(flags, 99, row99Applies);
-            bool row100Applies = love == 0 && others.Any(
-                other =>
-                social.RelationshipLevel(other, recipient, 0) < 2);
+            AddCoefficientRowIf(coefficientRows, 99, schemingStrongLoveForRecipient);
+            bool schemingLovedRecipientHasOtherAdmirer = love == 0 && others.Any(
+                admirerSeat =>
+                social.RelationshipLevel(admirerSeat, recipient, 0) < 2);
 
-            Flag(flags, 100, row100Applies);
-            bool row101Applies = love == 0 && others.Any(
-                other =>
-                social.RelationshipLevel(recipient, other, 0) == 0);
+            AddCoefficientRowIf(coefficientRows, 100, schemingLovedRecipientHasOtherAdmirer);
+            bool schemingLovedRecipientStronglyLovesThird = love == 0 && others.Any(
+                thirdSeat =>
+                social.RelationshipLevel(recipient, thirdSeat, 0) == 0);
 
-            Flag(flags, 101, row101Applies);
-            bool row102Applies = hate < 2;
+            AddCoefficientRowIf(coefficientRows, 101, schemingLovedRecipientStronglyLovesThird);
+            bool schemingNonneutralHateForRecipient = hate < 2;
 
-            Flag(flags, 102, row102Applies);
-            bool row103Applies = hate < 2 && others.Any(
-                other =>
-                social.RelationshipLevel(other, recipient, 0) == 0);
+            AddCoefficientRowIf(coefficientRows, 102, schemingNonneutralHateForRecipient);
+            bool schemingHatedRecipientHasStrongAdmirer = hate < 2 && others.Any(
+                admirerSeat =>
+                social.RelationshipLevel(admirerSeat, recipient, 0) == 0);
 
-            Flag(flags, 103, row103Applies);
+            AddCoefficientRowIf(coefficientRows, 103, schemingHatedRecipientHasStrongAdmirer);
             if (actor.Gender == 1 && member.Gender == 1 &&
-                OrientationPair(seat, true, social) >= 0)
+                OrientationPair(actorSeat, true, social) >= 0)
             {
                 int partnerCount = StrongLoveCount(recipient);
-                bool row104Applies = details.Roster.Keys.All(
-                    other => StrongLoveCount(other) <= partnerCount);
+                bool schemingRecipientHasMostOutgoingStrongLove = details.Roster.Keys.All(
+                    comparisonSeat => StrongLoveCount(comparisonSeat) <= partnerCount);
 
-                Flag(flags, 104, row104Applies);
+                AddCoefficientRowIf(coefficientRows, 104, schemingRecipientHasMostOutgoingStrongLove);
             }
         }
-        bool row105Applies = social.HasTrait(seat, 29) &&
-            social.Grade(seat, 0) < social.Grade(recipient, 0) && social.Grade(seat, 1) < social.Grade(recipient, 1);
+        bool diligentRecipientSuperiorInBothAbilities = social.HasTrait(actorSeat, 29) &&
+            social.AbilityGrade(actorSeat, 0) < social.AbilityGrade(recipient, 0) && social.AbilityGrade(actorSeat, 1) < social.AbilityGrade(recipient, 1);
 
-        Flag(flags, 105, row105Applies);
-        bool row106Applies = social.HasTrait(seat, 28) && actor.Club == member.Club &&
-            social.Grade(seat, 2) < social.Grade(recipient, 2);
+        AddCoefficientRowIf(coefficientRows, 105, diligentRecipientSuperiorInBothAbilities);
+        bool schemingSameClubRecipientSuperiorClubGrade = social.HasTrait(actorSeat, 28) && actor.Club == member.Club &&
+            social.AbilityGrade(actorSeat, 2) < social.AbilityGrade(recipient, 2);
 
-        Flag(flags, 106, row106Applies);
-        bool row109Applies = social.HasTrait(seat, 31) && social.HasTrait(recipient, 28);
+        AddCoefficientRowIf(coefficientRows, 106, schemingSameClubRecipientSuperiorClubGrade);
+        bool masochistActorSchemingRecipient = social.HasTrait(actorSeat, 31) && social.HasTrait(recipient, 28);
 
-        Flag(flags, 109, row109Applies);
-        bool row115Applies2 = social.HasTrait(recipient, 38);
+        AddCoefficientRowIf(coefficientRows, 109, masochistActorSchemingRecipient);
+        bool recipientRainbow = social.HasTrait(recipient, 38);
 
-        Flag(flags, 115, row115Applies2);
+        AddCoefficientRowIf(coefficientRows, 115, recipientRainbow);
         int playerSeat = details.PlayerSeat;
-        if (Factor(_targetFactors, 116, column) != 1 && actor.Gender == 0 &&
+        if (Factor(_targetFactors, 116, coefficientColumn) != 1 && actor.Gender == 0 &&
             details.Roster.TryGetValue(playerSeat, out var player) && player.Gender == 0 &&
             RecipientOrientation() >= 0 &&
-            (social.HasTrait(seat, 4) || social.HasTrait(seat, 27) || social.HasTrait(seat, 28)))
+            (social.HasTrait(actorSeat, 4) || social.HasTrait(actorSeat, 27) || social.HasTrait(actorSeat, 28)))
         {
             var mostNoted = social.History(playerSeat, 1)
                 .Where(
-                    entry => entry.Value > 2 && entry.Seats.Length > 0)
+                    contactEvent => contactEvent.Payload > 2 && contactEvent.Seats.Length > 0)
                 .MaxBy(
-                    entry => entry.Value);
-            bool row116Applies2 = mostNoted?.Seats[0] == recipient;
+                    contactEvent => contactEvent.Payload);
+            bool recipientIsPlayersMostFrequentContact = mostNoted?.Seats[0] == recipient;
 
-            Flag(flags, 116, row116Applies2);
+            AddCoefficientRowIf(coefficientRows, 116, recipientIsPlayersMostFrequentContact);
         }
-        bool row121Applies2 = seat == ClassSaves.TeacherSeat &&
+        bool teacherRecipientHasStatusFlagForOther = actorSeat == ClassSaves.TeacherSeat &&
             Enumerable.Range(0, ClassSaves.SeatCount).Any(
-                other => other != seat && social.HasStatusSeatFlag(recipient, other));
+                flaggedSeat => flaggedSeat != actorSeat && social.HasStatusSeatFlag(recipient, flaggedSeat));
 
-        Flag(flags, 121, row121Applies2);
-        bool row122Applies2 = seat == ClassSaves.TeacherSeat &&
+        AddCoefficientRowIf(coefficientRows, 121, teacherRecipientHasStatusFlagForOther);
+        bool teacherRecipientHadAcceptedFightToday = actorSeat == ClassSaves.TeacherSeat &&
             (social.HasDailyAcceptedSent(recipient, (int)CampusAction.Fight) || social.HasDailyAcceptedReceived(recipient, (int)CampusAction.Fight));
 
-        Flag(flags, 122, row122Applies2);
-        bool row124Applies2 = actor.Club == member.Club;
+        AddCoefficientRowIf(coefficientRows, 122, teacherRecipientHadAcceptedFightToday);
+        bool sameClub = actor.Club == member.Club;
 
-        Flag(flags, 124, row124Applies2);
+        AddCoefficientRowIf(coefficientRows, 124, sameClub);
         bool needsAdvice = social.HasHistoryEvent(
             recipient,
             30,
@@ -895,219 +895,219 @@ internal sealed partial class NpcPlanner
                     25,
                     null,
                     2);
-        bool row148Applies = Enumerable.Range(0, ClassSaves.SeatCount).Any(
-            other => social.OrdinaryMatrixLevel(recipient, other, 3) < 2);
+        bool recipientMatrixHasHateLevelBelowNeutral = Enumerable.Range(0, ClassSaves.SeatCount).Any(
+            matrixSeat => social.OrdinaryMatrixLevel(recipient, matrixSeat, 3) < 2);
 
-        Flag(flags, 148, row148Applies);
-        bool row149Applies = !new[]
+        AddCoefficientRowIf(coefficientRows, 148, recipientMatrixHasHateLevelBelowNeutral);
+        bool recipientHasNoRecentContestOrFightResult = !new[]
             {
                 30,
                 23,
                 25
             }.Any(
-                type => social.HasHistoryEvent(
+                historyType => social.HasHistoryEvent(
                     recipient,
-                    type,
+                    historyType,
                     null,
                     2));
 
-        Flag(flags, 149, row149Applies);
-        bool row150Applies2 = !Enumerable.Range(0, ClassSaves.SeatCount).Any(
-            other => social.HasStatusSeatFlag(recipient, other)) &&
+        AddCoefficientRowIf(coefficientRows, 149, recipientHasNoRecentContestOrFightResult);
+        bool recipientWithoutStatusFlagsOrAcceptedAffection = !Enumerable.Range(0, ClassSaves.SeatCount).Any(
+            flaggedSeat => social.HasStatusSeatFlag(recipient, flaggedSeat)) &&
             !Enumerable.Range((int)CampusAction.Hug, PlannerPredicateAbilityCount).Any(
-                id => social.HasDailyAcceptedSent(recipient, id));
+                affectionAction => social.HasDailyAcceptedSent(recipient, affectionAction));
 
-        Flag(flags, 150, row150Applies2);
-        Flag(flags, 151, needsAdvice);
-        Flag(flags, 152, needsAdvice);
-        bool row159Applies = social.HasHistoryEvent(
-            seat,
+        AddCoefficientRowIf(coefficientRows, 150, recipientWithoutStatusFlagsOrAcceptedAffection);
+        AddCoefficientRowIf(coefficientRows, 151, needsAdvice);
+        AddCoefficientRowIf(coefficientRows, 152, needsAdvice);
+        bool receivedGetAlongAboutRecipient = social.HasHistoryEvent(
+            actorSeat,
             62,
             null,
             null,
             -1,
-            seat,
+            actorSeat,
             recipient);
 
-        Flag(flags, 159, row159Applies);
-        for (int gradeKind = 0; gradeKind < PlannerPredicateAbilityCount; gradeKind++)
+        AddCoefficientRowIf(coefficientRows, 159, receivedGetAlongAboutRecipient);
+        for (int abilityKind = 0; abilityKind < PlannerPredicateAbilityCount; abilityKind++)
         {
-            bool lower = social.Grade(recipient, gradeKind) < social.Grade(seat, gradeKind);
-            int coefficientRow7 = 117 + gradeKind;
-            bool coefficientApplies9 = lower && seat == ClassSaves.TeacherSeat && (gradeKind != 2 || actor.Club == member.Club);
+            bool lower = social.AbilityGrade(recipient, abilityKind) < social.AbilityGrade(actorSeat, abilityKind);
+            int teacherLowerGradeRow = 117 + abilityKind;
+            bool teacherRecipientHasLowerApplicableGrade = lower && actorSeat == ClassSaves.TeacherSeat && (abilityKind != 2 || actor.Club == member.Club);
 
-            Flag(flags, coefficientRow7, coefficientApplies9);
-            int coefficientRow17 = 143 + gradeKind * 2;
+            AddCoefficientRowIf(coefficientRows, teacherLowerGradeRow, teacherRecipientHasLowerApplicableGrade);
+            int lowerRecipientGradeRow = 143 + abilityKind * 2;
 
-            Flag(flags, coefficientRow17, lower);
+            AddCoefficientRowIf(coefficientRows, lowerRecipientGradeRow, lower);
         }
-        for (int kind = 0; kind < PlannerPredicateAbilityCount; kind++)
+        for (int abilityKind = 0; abilityKind < PlannerPredicateAbilityCount; abilityKind++)
         {
-            int coefficientRow8 = 172 + kind;
-            global::CampusSocialState receiverSocial4 = social;
-            int computedOwner3 = seat;
-            int computedAction3 = (int)CampusAction.EncourageStudy + kind;
-            bool coefficientApplies10 = receiverSocial4.HasDailyReceived(computedOwner3, computedAction3, recipient);
+            int adviceFromRecipientRow = 172 + abilityKind;
+            global::CampusSocialState socialState = social;
+            int adviceRecipientSeat = actorSeat;
+            int adviceAction = (int)CampusAction.EncourageStudy + abilityKind;
+            bool receivedAbilityAdviceFromRecipient = socialState.HasDailyReceived(adviceRecipientSeat, adviceAction, recipient);
 
-            Flag(flags, coefficientRow8, coefficientApplies10);
-            int coefficientRow9 = 175 + kind;
-            int computedType = 34 + kind;
-            bool coefficientApplies11 = HistoryClassThree(computedType);
+            AddCoefficientRowIf(coefficientRows, adviceFromRecipientRow, receivedAbilityAdviceFromRecipient);
+            int sharedTrainingHistoryRow = 175 + abilityKind;
+            int trainingHistoryType = 34 + abilityKind;
+            bool sharedTrainingAtDayClass = HistoryClassThree(trainingHistoryType);
 
-            Flag(flags, coefficientRow9, coefficientApplies11);
-            int coefficientRow10 = 178 + kind;
-            bool coefficientApplies12 = social.Grade(seat, kind) <= social.Grade(recipient, kind);
+            AddCoefficientRowIf(coefficientRows, sharedTrainingHistoryRow, sharedTrainingAtDayClass);
+            int recipientGradeNotLowerRow = 178 + abilityKind;
+            bool recipientGradeNotLower = social.AbilityGrade(actorSeat, abilityKind) <= social.AbilityGrade(recipient, abilityKind);
 
-            Flag(flags, coefficientRow10, coefficientApplies12);
+            AddCoefficientRowIf(coefficientRows, recipientGradeNotLowerRow, recipientGradeNotLower);
         }
-        bool row185Applies = actor.Club == member.Club;
+        bool sameClubForActivity = actor.Club == member.Club;
 
-        Flag(flags, 185, row185Applies);
-        for (int kind = 0; kind < PlannerPredicateAbilityCount; kind++)
+        AddCoefficientRowIf(coefficientRows, 185, sameClubForActivity);
+        for (int activityHistoryIndex = 0; activityHistoryIndex < PlannerPredicateAbilityCount; activityHistoryIndex++)
         {
-            int coefficientRow11 = 187 + kind;
-            int computedType2 = kind == 0 ? 32 : 36 + kind;
-            bool coefficientApplies13 = HistoryClassThree(computedType2);
+            int sharedDailyActivityHistoryRow = 187 + activityHistoryIndex;
+            int dailyActivityHistoryType = activityHistoryIndex == 0 ? 32 : 36 + activityHistoryIndex;
+            bool sharedDailyActivityAtDayClass = HistoryClassThree(dailyActivityHistoryType);
 
-            Flag(flags, coefficientRow11, coefficientApplies13);
+            AddCoefficientRowIf(coefficientRows, sharedDailyActivityHistoryRow, sharedDailyActivityAtDayClass);
         }
 
         int recipientOutfit = schoolDay?.Outfit(recipient) ?? 0;
-        bool row196Applies = recipientOutfit == 0;
+        bool recipientInUniform = recipientOutfit == 0;
 
-        Flag(flags, 196, row196Applies);
-        bool row197Applies = recipientOutfit == 1;
+        AddCoefficientRowIf(coefficientRows, 196, recipientInUniform);
+        bool recipientInSportswear = recipientOutfit == 1;
 
-        Flag(flags, 197, row197Applies);
-        bool row198Applies = schoolDay is not null && actor.Club == member.Club &&
-            schoolDay.Outfit(seat) == recipientOutfit;
+        AddCoefficientRowIf(coefficientRows, 197, recipientInSportswear);
+        bool sameClubMatchingOutfits = schoolDay is not null && actor.Club == member.Club &&
+            schoolDay.Outfit(actorSeat) == recipientOutfit;
 
-        Flag(flags, 198, row198Applies);
-        bool row199Applies = social.HasHistorySeat(
-            seat,
+        AddCoefficientRowIf(coefficientRows, 198, sameClubMatchingOutfits);
+        bool recentBestActivityWithRecipient = social.HasHistorySeat(
+            actorSeat,
             18,
             2,
             recipient);
 
-        Flag(flags, 199, row199Applies);
-        bool row261Applies = social.HasHistoryEvent(
-            seat,
+        AddCoefficientRowIf(coefficientRows, 199, recentBestActivityWithRecipient);
+        bool hasRecentUnresolvedContestWithRecipientInOwnerSlot = social.HasHistoryEvent(
+            actorSeat,
             23,
             -1,
             2,
             -1,
             recipient) ||
             social.HasHistoryEvent(
-                seat,
+                actorSeat,
                 25,
                 -1,
                 2,
                 -1,
                 recipient);
 
-        Flag(flags, 261, row261Applies);
+        AddCoefficientRowIf(coefficientRows, 261, hasRecentUnresolvedContestWithRecipientInOwnerSlot);
         if (recipientOfTopic is { } listener)
         {
-            bool row272Applies = social.HasStatusSeatFlag(recipient, listener);
+            bool topicSubjectHasStatusFlagForListener = social.HasStatusSeatFlag(recipient, listener);
 
-            Flag(flags, 272, row272Applies);
-            bool row275Applies = social.HasLover(recipient, listener);
+            AddCoefficientRowIf(coefficientRows, 272, topicSubjectHasStatusFlagForListener);
+            bool topicSubjectIsListenersLover = social.HasLover(recipient, listener);
 
-            Flag(flags, 275, row275Applies);
-            bool row276Applies = Affinity(recipient, listener, social) < 2;
+            AddCoefficientRowIf(coefficientRows, 275, topicSubjectIsListenersLover);
+            bool topicSubjectHasAffectionForListener = Affinity(recipient, listener, social) < 2;
 
-            Flag(flags, 276, row276Applies);
+            AddCoefficientRowIf(coefficientRows, 276, topicSubjectHasAffectionForListener);
         }
-        bool row284Applies = seat != recipient && social.HasStatusSeatFlag(seat, recipient);
+        bool actorHasStatusFlagForRecipient = actorSeat != recipient && social.HasStatusSeatFlag(actorSeat, recipient);
 
-        Flag(flags, 284, row284Applies);
-        bool row285Applies = recipient == ClassSaves.TeacherSeat;
+        AddCoefficientRowIf(coefficientRows, 284, actorHasStatusFlagForRecipient);
+        bool recipientIsTeacher = recipient == ClassSaves.TeacherSeat;
 
-        Flag(flags, 285, row285Applies);
+        AddCoefficientRowIf(coefficientRows, 285, recipientIsTeacher);
         EmitFamilyRecipientFlags();
 
         bool encounter = CampusSocialState.IsEncounterConversation(action);
         if (encounter)
         {
             EmitEncounterRecipientFlags(
-                flags,
-                column,
+                coefficientRows,
+                coefficientColumn,
                 action,
-                seat,
-                target,
+                actorSeat,
+                recipientCandidate,
                 details,
                 social,
                 love,
                 lover);
         }
 
-        int refusals = social.RecentRefusals(seat, recipient, action);
-        int attemptWeightCount = social.RecentAttempts(seat, recipient, action);
-        bool row292Applies = refusals > 0;
+        int refusals = social.RecentRefusals(actorSeat, recipient, action);
+        int attemptWeightCount = social.RecentAttempts(actorSeat, recipient, action);
+        bool hasRecentRefusal = refusals > 0;
 
-        Flag(flags, 292, row292Applies);
-        bool row300Applies = social.HasTrait(seat, 5) &&
-            social.RelationshipCount(seat, recipient, 0) < social.RelationshipCount(seat, recipient, 3);
+        AddCoefficientRowIf(coefficientRows, 292, hasRecentRefusal);
+        bool tsundereMoreHateThanLoveTokens = social.HasTrait(actorSeat, 5) &&
+            social.RelationshipCount(actorSeat, recipient, 0) < social.RelationshipCount(actorSeat, recipient, 3);
 
-        Flag(flags, 300, row300Applies);
-        bool row304Applies = period == CampusPeriod.BeforeClass &&
-            UniformReady(recipient, period, details) && !HasVisitedClassroom(recipient, target.Room);
+        AddCoefficientRowIf(coefficientRows, 300, tsundereMoreHateThanLoveTokens);
+        bool recipientReadyBeforeClassWithoutVisit = period == CampusPeriod.BeforeClass &&
+            UniformReady(recipient, period, details) && !HasVisitedClassroom(recipient, recipientCandidate.Room);
 
-        Flag(flags, 304, row304Applies);
-        bool row307Applies = social.History(seat, 71).Any(
-            entry =>
-            entry.Class < 2 && entry.Value > 2 && entry.Matches(recipient, -1, -1)) ||
-            HadRepeatedAssaults();
+        AddCoefficientRowIf(coefficientRows, 304, recipientReadyBeforeClassWithoutVisit);
+        bool hasRepeatedPardonsOrUnresolvedContestsOverRecipient = social.History(actorSeat, 71).Any(
+            pardonEvent =>
+            pardonEvent.Class < 2 && pardonEvent.Payload > 2 && pardonEvent.Matches(recipient, -1, -1)) ||
+            HasRepeatedUnresolvedContestsOverRecipient();
 
-        Flag(flags, 307, row307Applies);
-        bool row311Applies = target.Room == (int)CampusRoom.Infirmary;
+        AddCoefficientRowIf(coefficientRows, 307, hasRepeatedPardonsOrUnresolvedContestsOverRecipient);
+        bool recipientInInfirmary = recipientCandidate.Room == (int)CampusRoom.Infirmary;
 
-        Flag(flags, 311, row311Applies);
-        bool row337Applies = social.Virtue(recipient) < 2;
+        AddCoefficientRowIf(coefficientRows, 311, recipientInInfirmary);
+        bool recipientVirtueBelowNormal = social.Virtue(recipient) < 2;
 
-        Flag(flags, 337, row337Applies);
-        bool row339Applies = actor.Gender != member.Gender && social.HasTrait(recipient, 4);
+        AddCoefficientRowIf(coefficientRows, 337, recipientVirtueBelowNormal);
+        bool differentGenderCharmingRecipient = actor.Gender != member.Gender && social.HasTrait(recipient, 4);
 
-        Flag(flags, 339, row339Applies);
-        bool row340Applies = social.HasTrait(recipient, 13);
+        AddCoefficientRowIf(coefficientRows, 339, differentGenderCharmingRecipient);
+        bool recipientPerverted = social.HasTrait(recipient, 13);
 
-        Flag(flags, 340, row340Applies);
-        bool row341Applies = social.HasTrait(recipient, 14) || social.HasTrait(recipient, 29) || social.HasTrait(recipient, 21);
+        AddCoefficientRowIf(coefficientRows, 340, recipientPerverted);
+        bool recipientSeriousDiligentOrClassPresident = social.HasTrait(recipient, 14) || social.HasTrait(recipient, 29) || social.HasTrait(recipient, 21);
 
-        Flag(flags, 341, row341Applies);
-        bool row342Applies = social.HasTrait(recipient, 23);
+        AddCoefficientRowIf(coefficientRows, 341, recipientSeriousDiligentOrClassPresident);
+        bool recipientAlwaysHungry = social.HasTrait(recipient, 23);
 
-        Flag(flags, 342, row342Applies);
-        bool row345Applies = details.Roster.Keys.Any(
-            other => social.HasOpinionFlag(other, recipient, 0x3e));
+        AddCoefficientRowIf(coefficientRows, 342, recipientAlwaysHungry);
+        bool recipientHasManyPartnersOpinionFromAnyone = details.Roster.Keys.Any(
+            opinionOwnerSeat => social.HasOpinionFlag(opinionOwnerSeat, recipient, 0x3e));
 
-        Flag(flags, 345, row345Applies);
-        bool row349Applies = social.HasHistorySeat(
-            seat,
+        AddCoefficientRowIf(coefficientRows, 345, recipientHasManyPartnersOpinionFromAnyone);
+        bool recentIgnoredContactWithRecipient = social.HasHistorySeat(
+            actorSeat,
             80,
             1,
             recipient);
 
-        Flag(flags, 349, row349Applies);
-        bool row350Applies = social.HasHistorySeat(
+        AddCoefficientRowIf(coefficientRows, 349, recentIgnoredContactWithRecipient);
+        bool recipientRecentlyRecordedRepeatedRefusal = social.HasHistorySeat(
             recipient,
             69,
             1,
-            seat);
+            actorSeat);
 
-        Flag(flags, 350, row350Applies);
-        bool row351Applies = refusals >= PlannerPredicateRepeatCount;
+        AddCoefficientRowIf(coefficientRows, 350, recipientRecentlyRecordedRepeatedRefusal);
+        bool multipleRecentRefusals = refusals >= PlannerPredicateRepeatCount;
 
-        Flag(flags, 351, row351Applies);
-        bool row352Applies = actor.Gender == member.Gender && social.HasTrait(recipient, 6);
+        AddCoefficientRowIf(coefficientRows, 351, multipleRecentRefusals);
+        bool sameGenderChivalrousRecipient = actor.Gender == member.Gender && social.HasTrait(recipient, 6);
 
-        Flag(flags, 352, row352Applies);
-        bool row353Applies = attemptWeightCount > 0;
+        AddCoefficientRowIf(coefficientRows, 352, sameGenderChivalrousRecipient);
+        bool hasRecentAttempt = attemptWeightCount > 0;
 
-        Flag(flags, 353, row353Applies);
-        bool row354Applies = attemptWeightCount >= PlannerPredicateRepeatCount;
+        AddCoefficientRowIf(coefficientRows, 353, hasRecentAttempt);
+        bool multipleRecentAttempts = attemptWeightCount >= PlannerPredicateRepeatCount;
 
-        Flag(flags, 354, row354Applies);
+        AddCoefficientRowIf(coefficientRows, 354, multipleRecentAttempts);
 
         return;
 
@@ -1117,10 +1117,10 @@ internal sealed partial class NpcPlanner
             {
                 case (int)CampusAction.Massage:
                     EmitMassageRecipientFlags(
-                        flags,
-                        column,
-                        seat,
-                        target,
+                        coefficientRows,
+                        coefficientColumn,
+                        actorSeat,
+                        recipientCandidate,
                         details,
                         social,
                         love);
@@ -1128,10 +1128,10 @@ internal sealed partial class NpcPlanner
                     return;
                 case (int)CampusAction.StudyAtHome:
                     EmitHomeStudyRecipientFlags(
-                        flags,
-                        column,
-                        seat,
-                        target,
+                        coefficientRows,
+                        coefficientColumn,
+                        actorSeat,
+                        recipientCandidate,
                         details,
                         social,
                         love,
@@ -1140,10 +1140,10 @@ internal sealed partial class NpcPlanner
                     return;
                 case (int)CampusAction.Confess:
                     EmitConfessionRecipientFlags(
-                        flags,
-                        column,
-                        seat,
-                        target,
+                        coefficientRows,
+                        coefficientColumn,
+                        actorSeat,
+                        recipientCandidate,
                         details,
                         social,
                         love,
@@ -1159,78 +1159,80 @@ internal sealed partial class NpcPlanner
         {
             bool sameGender = actor.Gender == member.Gender;
 
-            return OrientationPair(seat, sameGender, social);
+            return OrientationPair(actorSeat, sameGender, social);
         }
 
-        bool HadRepeatedAssaults()
+        bool HasRepeatedUnresolvedContestsOverRecipient()
         {
-            var firstHistory = social.History(seat, 25);
-            var secondHistory = social.History(seat, 23);
+            const int encounterContestCompetitorHistoryType = 25;
+            const int conversationContestCompetitorHistoryType = 23;
+            var encounterContestHistory = social.History(actorSeat, encounterContestCompetitorHistoryType);
+            var conversationContestHistory = social.History(actorSeat, conversationContestCompetitorHistoryType);
 
-            return firstHistory.Concat(secondHistory).Count(
-                entry => entry.Class < 2 && entry.Value == -1 && entry.Matches(recipient, -1, -1)) > PlannerPredicateRepeatCount;
+            return encounterContestHistory.Concat(conversationContestHistory).Count(
+                contestResultEvent => contestResultEvent.Class < 2 && contestResultEvent.Payload == -1 && contestResultEvent.Matches(recipient, -1, -1)) > PlannerPredicateRepeatCount;
         }
 
-        bool HistoryClassThree(int type)
+        bool HistoryClassThree(int historyType)
         {
-            return social.History(seat, type)
+            return social.History(actorSeat, historyType)
             .Any(
-                entry => entry.Class == OrdinaryHistoryDayClass && OrdinaryHistoryIncludesSeat(entry, recipient));
+                historyEvent => historyEvent.Class == OrdinaryHistoryDayClass && OrdinaryHistoryIncludesSeat(historyEvent, recipient));
         }
 
-        int StrongLoveCount(int owner)
+        int StrongLoveCount(int ownerSeat)
         {
             return details.Roster.Keys.Count(
-                other => other != owner &&
-            social.RelationshipLevel(owner, other, 0) == 0);
+                otherSeat => otherSeat != ownerSeat &&
+            social.RelationshipLevel(ownerSeat, otherSeat, 0) == 0);
         }
     }
 
     private void EmitMassageRecipientFlags(
-        SortedSet<int> flags,
-        int column,
-        int seat,
-        NpcCandidate target,
+        SortedSet<int> coefficientRows,
+        int coefficientColumn,
+        int actorSeat,
+        NpcCandidate recipientCandidate,
         ClassData details,
         CampusSocialState social,
         int love)
     {
         // 57E960 biases the selection toward recent massage partners and people in their activity room.
-        int recipient = target.Seat;
-        if (social.HasTrait(seat, 26) && love < 2)
+        int recipient = recipientCandidate.Seat;
+        if (social.HasTrait(actorSeat, 26) && love < 2)
         {
-            var (highest, previous) = LoveRanks(
-                seat,
+            var (highest, matchesPreviousLoveRecord) = LoveRanks(
+                actorSeat,
                 recipient,
                 details,
                 social);
-            Flag(flags, 92, highest);
-            Flag(flags, 93, previous);
+            AddCoefficientRowIf(coefficientRows, 92, highest);
+            AddCoefficientRowIf(coefficientRows, 93, matchesPreviousLoveRecord);
         }
-        bool row181Applies = social.HasHistoryEvent(
-            seat,
+        bool recentMassageWithRecipientFirst = social.HasHistoryEvent(
+            actorSeat,
             57,
             null,
             2,
             recipient);
 
-        Flag(flags, 181, row181Applies);
-        bool row182Applies = social.History(seat, 57).Any(
-            entry =>
-            entry.Class == OrdinaryHistoryDayClass && entry.Value > 1 && entry.Matches(seat));
+        AddCoefficientRowIf(coefficientRows, 181, recentMassageWithRecipientFirst);
+        bool dayClassAboveOneMassageOutcome = social.History(actorSeat, 57).Any(
+            massageEvent =>
+            massageEvent.Class == OrdinaryHistoryDayClass && massageEvent.Payload > 1 && massageEvent.Matches(actorSeat));
 
-        Flag(flags, 182, row182Applies);
-        bool row186Applies = IsOwnChangingRoom(target.Room, details.Roster[recipient].Gender) ||
-            target.Room == CampusSchedule.ClubRoom(seat, details);
+        AddCoefficientRowIf(coefficientRows, 182, dayClassAboveOneMassageOutcome);
+        bool recipientInChangingOrActorClubRoom = IsOwnChangingRoom(recipientCandidate.Room, details.Roster[recipient].Gender) ||
+            recipientCandidate.Room == CampusSchedule.ClubRoomId(actorSeat, details);
 
-        Flag(flags, 186, row186Applies);
-        bool row218Applies = social.History(seat, 12).Any(
-            entry =>
-            entry.Class < OrdinaryHistoryDayClass && entry.Seats.Length >= 2 &&
-            (entry.Seats[0] == recipient && social.RelationshipLevel(seat, entry.Seats[1], 0) == 0 ||
-             entry.Seats[1] == recipient && social.RelationshipLevel(seat, entry.Seats[0], 0) == 0));
+        AddCoefficientRowIf(coefficientRows, 186, recipientInChangingOrActorClubRoom);
+        bool hasRecentWitnessedMassageWithCandidateAndStronglyLovedOther = social.History(actorSeat, 12).Any(
+            historyEvent =>
+            historyEvent.Class < OrdinaryHistoryDayClass && historyEvent.Seats.Length >= 2 &&
+            (historyEvent.Seats[0] == recipient && social.RelationshipLevel(actorSeat, historyEvent.Seats[1], 0) == 0 ||
+             historyEvent.Seats[1] == recipient && social.RelationshipLevel(actorSeat, historyEvent.Seats[0], 0) == 0));
 
-        Flag(flags, 218, row218Applies);
+        AddCoefficientRowIf(coefficientRows, 218, hasRecentWitnessedMassageWithCandidateAndStronglyLovedOther);
 
         return;
     }
@@ -1241,54 +1243,54 @@ internal sealed partial class NpcPlanner
     }
 
     private static CampusLoveRanks LoveRanks(
-        int seat,
+        int ownerSeat,
         int recipient,
         ClassData details,
         CampusSocialState social)
     {
-        int maximum = -1;
-        int previous = -1;
-        for (int other = 0; other < ClassSaves.SeatCount; other++)
+        int maximumLoveCount = -1;
+        int previousRecordLoveCount = -1;
+        for (int otherSeat = 0; otherSeat < ClassSaves.SeatCount; otherSeat++)
         {
-            int? savedCount = social.OrdinaryLoveCount(seat, other);
-            if (other == seat || savedCount is not { } count || count <= maximum)
+            int? savedCount = social.OrdinaryLoveCount(ownerSeat, otherSeat);
+            if (otherSeat == ownerSeat || savedCount is not { } loveCount || loveCount <= maximumLoveCount)
             {
                 continue;
             }
 
-            previous = maximum;
-            maximum = count;
+            previousRecordLoveCount = maximumLoveCount;
+            maximumLoveCount = loveCount;
         }
-        int current = social.RelationshipCount(seat, recipient, 0);
+        int recipientLoveCount = social.RelationshipCount(ownerSeat, recipient, 0);
 
-        bool computedHighest = current == maximum;
-        bool computedPrevious = current == previous;
+        bool matchesMaximumLoveCount = recipientLoveCount == maximumLoveCount;
+        bool matchesPreviousLoveRecord = recipientLoveCount == previousRecordLoveCount;
 
-        return new(computedHighest, computedPrevious);
+        return new(matchesMaximumLoveCount, matchesPreviousLoveRecord);
     }
 
     private void EmitHomeStudyRecipientFlags(
-        SortedSet<int> flags,
-        int column,
-        int seat,
-        NpcCandidate target,
+        SortedSet<int> coefficientRows,
+        int coefficientColumn,
+        int actorSeat,
+        NpcCandidate recipientCandidate,
         ClassData details,
         CampusSocialState social,
         int love,
         bool lover)
     {
-        int recipient = target.Seat;
-        bool sameGender = details.Roster[seat].Gender == details.Roster[recipient].Gender;
-        int orientation = OrientationPair(seat, sameGender, social);
-        int virtue = social.Virtue(seat);
-        bool singleMinded = social.HasTrait(seat, 25);
-        var history = social.HomeStudyTargetState(seat, recipient);
+        int recipient = recipientCandidate.Seat;
+        bool sameGender = details.Roster[actorSeat].Gender == details.Roster[recipient].Gender;
+        int orientation = OrientationPair(actorSeat, sameGender, social);
+        int virtue = social.Virtue(actorSeat);
+        bool singleMinded = social.HasTrait(actorSeat, 25);
+        var history = social.HomeStudyTargetState(actorSeat, recipient);
         var others = details.Roster.Keys.Where(
-            other => other != seat)
+            otherSeat => otherSeat != actorSeat)
             .Order()
             .ToArray();
         var (highestLove, previousLove) = LoveRanks(
-            seat,
+            actorSeat,
             recipient,
             details,
             social);
@@ -1297,110 +1299,110 @@ internal sealed partial class NpcPlanner
         {
             int[] counts = Enumerable.Range(0, OrdinaryHistoryAxisCount)
                 .Select(
-                    axis => social.RelationshipCount(seat, recipient, axis))
+                    axis => social.RelationshipCount(actorSeat, recipient, axis))
                 .ToArray();
-            int maximum = counts.Max();
+            int maximumAxisTokenCount = counts.Max();
             negativeDominates = counts.Any(
-                count => count > 0 && count < maximum) &&
-                (counts[3] == maximum || virtue == 1 && counts[2] == maximum);
+                axisTokenCount => axisTokenCount > 0 && axisTokenCount < maximumAxisTokenCount) &&
+                (counts[3] == maximumAxisTokenCount || virtue == 1 && counts[2] == maximumAxisTokenCount);
         }
 
         // These 57E960 predicates all set zero-weight gates in the shipped column for action 31.
-        bool row29Applies = orientation < 0;
+        bool actorOrientationMismatch = orientation < 0;
 
-        Flag(flags, 29, row29Applies);
-        bool row34Applies = orientation < 0 && OrientationPair(recipient, sameGender, social) < 0;
+        AddCoefficientRowIf(coefficientRows, 29, actorOrientationMismatch);
+        bool bothOrientationsMismatch = orientation < 0 && OrientationPair(recipient, sameGender, social) < 0;
 
-        Flag(flags, 34, row34Applies);
-        var agreement = social.EncounterTargetState(seat, recipient);
-        bool row35Applies = agreement.AgreementTo == 0;
+        AddCoefficientRowIf(coefficientRows, 34, bothOrientationsMismatch);
+        var agreement = social.EncounterTargetState(actorSeat, recipient);
+        bool outgoingAgreementUnearned = agreement.AgreementTo == 0;
 
-        Flag(flags, 35, row35Applies);
-        bool row36Applies = agreement.AgreementTo is > 0;
+        AddCoefficientRowIf(coefficientRows, 35, outgoingAgreementUnearned);
+        bool outgoingAgreementEarned = agreement.AgreementTo is > 0;
 
-        Flag(flags, 36, row36Applies);
-        bool row37Applies = agreement.AgreementFrom is not null;
+        AddCoefficientRowIf(coefficientRows, 36, outgoingAgreementEarned);
+        bool hasIncomingAgreement = agreement.AgreementFrom is not null;
 
-        Flag(flags, 37, row37Applies);
-        bool row38Applies = social.HasHistorySeat(
-            seat,
+        AddCoefficientRowIf(coefficientRows, 37, hasIncomingAgreement);
+        bool hasRecentFirstContactRefusalWithRecipient = social.HasHistorySeat(
+            actorSeat,
             49,
             2,
             recipient);
 
-        Flag(flags, 38, row38Applies);
-        int coefficientRow12 = 39 + virtue;
-        bool coefficientApplies14 = virtue <= 1 && negativeDominates;
+        AddCoefficientRowIf(coefficientRows, 38, hasRecentFirstContactRefusalWithRecipient);
+        int lowVirtueNegativeDominanceRow = 39 + virtue;
+        bool lowVirtueNegativeDominance = virtue <= 1 && negativeDominates;
 
-        Flag(flags, coefficientRow12, coefficientApplies14);
-        bool row41Applies = virtue == 2 && love > 1;
+        AddCoefficientRowIf(coefficientRows, lowVirtueNegativeDominanceRow, lowVirtueNegativeDominance);
+        bool normalVirtueWithoutPositiveLove = virtue == 2 && love > 1;
 
-        Flag(flags, 41, row41Applies);
-        bool row42Applies = virtue == 3 && love != 0;
+        AddCoefficientRowIf(coefficientRows, 41, normalVirtueWithoutPositiveLove);
+        bool highVirtueWithoutStrongLove = virtue == 3 && love != 0;
 
-        Flag(flags, 42, row42Applies);
-        bool row43Applies = virtue == 3 && !lover && love != 0;
+        AddCoefficientRowIf(coefficientRows, 42, highVirtueWithoutStrongLove);
+        bool highVirtueNonloverWithoutStrongLove = virtue == 3 && !lover && love != 0;
 
-        Flag(flags, 43, row43Applies);
-        bool row44Applies = virtue == 4 && (love != 0 || !highestLove);
+        AddCoefficientRowIf(coefficientRows, 43, highVirtueNonloverWithoutStrongLove);
+        bool highestVirtueWithoutTopStrongLove = virtue == 4 && (love != 0 || !highestLove);
 
-        Flag(flags, 44, row44Applies);
-        bool row45Applies = virtue == 4 && (!lover || love != 0 || !highestLove);
+        AddCoefficientRowIf(coefficientRows, 44, highestVirtueWithoutTopStrongLove);
+        bool highestVirtueWithoutLoverTopStrongLove = virtue == 4 && (!lover || love != 0 || !highestLove);
 
-        Flag(flags, 45, row45Applies);
-        bool rivalLover = social.HasOtherLover(recipient, seat);
-        bool row286Applies = singleMinded && !lover && others.Any(
-            other => social.HasLover(seat, other));
+        AddCoefficientRowIf(coefficientRows, 45, highestVirtueWithoutLoverTopStrongLove);
+        bool rivalLover = social.HasOtherLover(recipient, actorSeat);
+        bool singlemindedNonloverWithAnotherLover = singleMinded && !lover && others.Any(
+            possibleLoverSeat => social.HasLover(actorSeat, possibleLoverSeat));
 
-        Flag(flags, 286, row286Applies);
-        bool row287Applies = singleMinded && (love >= 2 || !highestLove);
+        AddCoefficientRowIf(coefficientRows, 286, singlemindedNonloverWithAnotherLover);
+        bool singlemindedWithoutTopPositiveLove = singleMinded && (love >= 2 || !highestLove);
 
-        Flag(flags, 287, row287Applies);
-        bool row291Applies = virtue > 2 && rivalLover;
+        AddCoefficientRowIf(coefficientRows, 287, singlemindedWithoutTopPositiveLove);
+        bool highVirtueRecipientHasOtherLover = virtue > 2 && rivalLover;
 
-        Flag(flags, 291, row291Applies);
-        bool row299Applies = social.HasTrait(seat, 5) && love != 0;
+        AddCoefficientRowIf(coefficientRows, 291, highVirtueRecipientHasOtherLover);
+        bool tsundereWithoutStrongLove = social.HasTrait(actorSeat, 5) && love != 0;
 
-        Flag(flags, 299, row299Applies);
+        AddCoefficientRowIf(coefficientRows, 299, tsundereWithoutStrongLove);
 
-        if (social.HasTrait(seat, 26) && love < 2)
+        if (social.HasTrait(actorSeat, 26) && love < 2)
         {
-            Flag(flags, 92, highestLove);
-            Flag(flags, 93, previousLove);
+            AddCoefficientRowIf(coefficientRows, 92, highestLove);
+            AddCoefficientRowIf(coefficientRows, 93, previousLove);
         }
-        bool row194Applies = social.History(seat, 42).Any(
-            entry =>
-            entry.Class == OrdinaryHistoryDayClass && OrdinaryHistoryIncludesSeat(entry, recipient));
+        bool homeStudyWithRecipientAtDayClass = social.History(actorSeat, 42).Any(
+            homeStudyEvent =>
+            homeStudyEvent.Class == OrdinaryHistoryDayClass && OrdinaryHistoryIncludesSeat(homeStudyEvent, recipient));
 
-        Flag(flags, 194, row194Applies);
+        AddCoefficientRowIf(coefficientRows, 194, homeStudyWithRecipientAtDayClass);
         if (virtue is >= 2 and <= 4 && history.DaysLovers < (virtue == 4 ? OrdinaryHistoryLongLoverDelay : virtue - 1) && history.PairCount == 0)
         {
-            int coefficientRow18 = 219 + virtue;
+            int shortLoverWithoutEncounterRow = 219 + virtue;
 
-            Flag(flags, coefficientRow18, true);
+            AddCoefficientRowIf(coefficientRows, shortLoverWithoutEncounterRow, true);
         }
 
-        bool row224Applies = history.Compatibility is >= OrdinaryHistoryMediumCompatibility and < OrdinaryHistoryHighCompatibility;
+        bool mediumCompatibility = history.Compatibility is >= OrdinaryHistoryMediumCompatibility and < OrdinaryHistoryHighCompatibility;
 
-        Flag(flags, 224, row224Applies);
-        bool row225Applies = history.Compatibility >= OrdinaryHistoryHighCompatibility;
+        AddCoefficientRowIf(coefficientRows, 224, mediumCompatibility);
+        bool highCompatibility = history.Compatibility >= OrdinaryHistoryHighCompatibility;
 
-        Flag(flags, 225, row225Applies);
-        bool row290Applies = virtue == 2 && rivalLover;
+        AddCoefficientRowIf(coefficientRows, 225, highCompatibility);
+        bool normalVirtueRecipientHasOtherLover = virtue == 2 && rivalLover;
 
-        Flag(flags, 290, row290Applies);
-        bool row319Applies = orientation == 0;
+        AddCoefficientRowIf(coefficientRows, 290, normalVirtueRecipientHasOtherLover);
+        bool actorOrientationPartialMatch = orientation == 0;
 
-        Flag(flags, 319, row319Applies);
+        AddCoefficientRowIf(coefficientRows, 319, actorOrientationPartialMatch);
 
         return;
     }
 
     // 55E4C0 and 4EC590 mark the teacher, Sunday, and matching outfits ready.
-    private bool UniformReady(int seat, CampusPeriod period, ClassData details)
+    private bool UniformReady(int actorSeat, CampusPeriod period, ClassData details)
     {
-        return schoolDay?.Ready(seat) ?? (
-        seat == ClassSaves.TeacherSeat || details.Weekday == DayOfWeek.Sunday || period == CampusPeriod.Evening ||
+        return schoolDay?.Ready(actorSeat) ?? (
+        actorSeat == ClassSaves.TeacherSeat || details.Weekday == DayOfWeek.Sunday || period == CampusPeriod.Evening ||
         period == CampusPeriod.BeforeClass && (details.Weekday != DayOfWeek.Saturday || details.CycleDay != PlannerPredicateUniformExceptionDay));
     }
 }

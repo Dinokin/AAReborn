@@ -22,37 +22,37 @@ internal sealed partial class CampusSocialState
 
     internal void CompleteNpcPromiseConversation(int action, int initiator, int recipient, int cycleDay, CampusPeriod period)
     {
-        var first = _actors[initiator];
-        var second = _actors[recipient];
+        var initiatorActor = _actors[initiator];
+        var recipientActor = _actors[recipient];
         switch (action)
         {
             case (int)CampusAction.LewdPromise:
-                first.Status.RecordEncounterAgreement(
+                initiatorActor.Status.RecordEncounterAgreement(
                     recipient,
                     outgoing: true,
                     cycleDay,
                     period);
-                second.Status.RecordEncounterAgreement(
+                recipientActor.Status.RecordEncounterAgreement(
                     initiator,
                     outgoing: false,
                     cycleDay,
                     period);
                 break;
             case (int)CampusAction.LewdReward:
-                first.Status.RemoveOutgoingEncounterAgreement(recipient);
-                second.Status.RemoveOutgoingEncounterAgreement(initiator);
+                initiatorActor.Status.RemoveOutgoingEncounterAgreement(recipient);
+                recipientActor.Status.RemoveOutgoingEncounterAgreement(initiator);
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(action));
         }
     }
 
-    private static void RefreshAcceptedAgreementOpinions(Actor first, Actor second, int response)
+    private static void RefreshAcceptedAgreementOpinions(Actor initiator, Actor recipient, int response)
     {
         if (response == (int)CampusResponse.Accepted)
         {
-            RefreshAgreementOpinion(first, second.Seat);
-            RefreshAgreementOpinion(second, first.Seat);
+            RefreshAgreementOpinion(initiator, recipient.Seat);
+            RefreshAgreementOpinion(recipient, initiator.Seat);
         }
     }
 
@@ -66,14 +66,14 @@ internal sealed partial class CampusSocialState
         private const int SouvenirBytes = 0x104;
         private bool _itemsChanged;
 
-        internal void ExchangeItem(Actor other, int kind)
+        internal void ExchangeItem(Actor exchangePartner, CreatorItem itemCategory)
         {
-            int ownOffset = RosterCard.PreviewLength(Card) + SouvenirOffset + kind * SouvenirBytes;
-            int otherOffset = RosterCard.PreviewLength(other.Card) + SouvenirOffset + kind * SouvenirBytes;
+            int ownOffset = RosterCard.PreviewLength(Card) + SouvenirOffset + (int)itemCategory * SouvenirBytes;
+            int otherOffset = RosterCard.PreviewLength(exchangePartner.Card) + SouvenirOffset + (int)itemCategory * SouvenirBytes;
             byte[] own = Card.AsSpan(ownOffset, SouvenirBytes).ToArray();
-            other.Card.AsSpan(otherOffset, SouvenirBytes).CopyTo(Card.AsSpan(ownOffset, SouvenirBytes));
-            own.CopyTo(other.Card.AsSpan(otherOffset, SouvenirBytes));
-            _itemsChanged = other._itemsChanged = true;
+            exchangePartner.Card.AsSpan(otherOffset, SouvenirBytes).CopyTo(Card.AsSpan(ownOffset, SouvenirBytes));
+            own.CopyTo(exchangePartner.Card.AsSpan(otherOffset, SouvenirBytes));
+            _itemsChanged = exchangePartner._itemsChanged = true;
         }
     }
 }
@@ -81,12 +81,12 @@ internal sealed partial class CampusSocialState
 internal sealed partial class CampusSocialStatus
 {
     private const int AgreementExamInterval = 14;
-    private const int AgreementExamKinds = 3;
+    private const int AgreementAssessmentKindCount = 3;
 
-    internal void RecordEncounterAgreement(int seat, bool outgoing, int cycleDay, CampusPeriod period)
+    internal void RecordEncounterAgreement(int counterpartSeat, bool outgoing, int cycleDay, CampusPeriod period)
     {
         var entries = _agreements[outgoing ? 1 : 0];
-        if (entries.Any(entry => entry.Seat == seat))
+        if (entries.Any(entry => entry.CounterpartSeat == counterpartSeat))
         {
             return;
         }
@@ -98,16 +98,16 @@ internal sealed partial class CampusSocialStatus
         }
         else
         {
-            exam %= AgreementExamKinds;
+            exam %= AgreementAssessmentKindCount;
         }
 
-        entries.Add(new(seat, exam, 0));
+        entries.Add(new(counterpartSeat, exam, 0));
         Changed = _agreementsChanged = true;
     }
 
-    internal void RemoveOutgoingEncounterAgreement(int seat)
+    internal void RemoveOutgoingEncounterAgreement(int counterpartSeat)
     {
-        int index = _agreements[1].FindIndex(entry => entry.Seat == seat);
+        int index = _agreements[1].FindIndex(entry => entry.CounterpartSeat == counterpartSeat);
         if (index >= 0)
         {
             _agreements[1].RemoveAt(index);

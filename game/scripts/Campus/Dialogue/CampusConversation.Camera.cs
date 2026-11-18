@@ -29,14 +29,14 @@ internal sealed partial class CampusConversation
                 continue;
             }
 
-            if (input is InputEventKey key)
+            if (input is InputEventKey keyEvent)
             {
-                if (preview.HandleRenderingShortcut(key))
+                if (preview.HandleRenderingShortcut(keyEvent))
                 {
                     return true;
                 }
 
-                handled |= preview.HandleCameraShortcut(key);
+                handled |= preview.HandleCameraShortcut(keyEvent);
             }
             else if (input is InputEventMouse)
             {

@@ -103,8 +103,8 @@ public partial class CampusScreen
         }
         catch (Exception error) when (error is IOException or ArgumentException or InvalidDataException or NotSupportedException)
         {
-            string computedMessage = $"Could not load the player's campus model. {error.Message}";
-            GD.PushWarning(computedMessage);
+            string modelLoadWarning = $"Could not load the player's campus model. {error.Message}";
+            GD.PushWarning(modelLoadWarning);
         }
     }
 }

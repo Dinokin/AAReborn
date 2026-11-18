@@ -32,12 +32,12 @@ public partial class EncounterScreen
         Add(recipient, false);
         RefreshEncounterFaces(EncounterExpressionState.Intro);
 
-        void Add(RosterMember member, bool first)
+        void Add(RosterMember member, bool isInitiator)
         {
             string name = member.Gender == 1 ? "H_Expression_State.lst" : "H_Expression_Male.lst";
             var states = Assets.Instance.ReadMember("jg2p09_00_00", name)!;
             var expressions = new EncounterExpressions(states, voices);
-            _encounterFaces.Add(new(first, expressions));
+            _encounterFaces.Add(new(isInitiator, expressions));
         }
     }
 
@@ -48,7 +48,7 @@ public partial class EncounterScreen
             bool primary = face.Initiator == _motion.InitiatorIsPrimary;
             var self = face.Initiator ? Session.Initiator : Session.Recipient;
             var speaker = _encounterSpeakers.FirstOrDefault(
-                value => value.Initiator == face.Initiator);
+                candidateSpeaker => candidateSpeaker.Initiator == face.Initiator);
             var conditions = EncounterExpressionCondition.None;
             var matches = _style is null ? default : Session.CurrentPreferenceMatches(_style);
             int matched = face.Initiator ? matches.Initiator : matches.Recipient;
@@ -108,7 +108,7 @@ public partial class EncounterScreen
         foreach (var face in _encounterFaces)
         {
             var speaker = _encounterSpeakers.FirstOrDefault(
-                value => value.Initiator == face.Initiator);
+                candidateSpeaker => candidateSpeaker.Initiator == face.Initiator);
             float mouth = 0;
             var expression = face.State;
             if (speaker is { Player.Playing: true, Mouth: not null })
@@ -130,7 +130,7 @@ public partial class EncounterScreen
     private void SelectEncounterVoiceFace(EncounterSpeaker speaker, EncounterVoiceTable.Entry voice)
     {
         var face = _encounterFaces.FirstOrDefault(
-            value => value.Initiator == speaker.Initiator);
+            candidateFace => candidateFace.Initiator == speaker.Initiator);
         if (face is not null)
             face.Voice = face.Expressions.SelectVoice(voice.Id);
     }

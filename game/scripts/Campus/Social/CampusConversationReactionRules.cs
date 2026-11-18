@@ -5,61 +5,61 @@ internal static class CampusConversationReactionRules
     private const int TableRows = 136;
     private const int TableColumns = 4;
 
-    internal static int[] Evaluate(int category, float[][] table, ReadOnlySpan<bool> rows)
+    internal static int[] Evaluate(int reactionCategory, float[][] table, ReadOnlySpan<bool> rows)
     {
-        if ((NpcReactionCategory)category is not (NpcReactionCategory.Conversation or NpcReactionCategory.Affection))
+        if ((NpcReactionCategory)reactionCategory is not (NpcReactionCategory.Conversation or NpcReactionCategory.Affection))
         {
-            throw new ArgumentOutOfRangeException(nameof(category));
+            throw new ArgumentOutOfRangeException(nameof(reactionCategory));
         }
 
         if (table.Length != TableRows || rows.Length != TableRows || table.Any(
-            row => row.Length != TableColumns))
+            coefficientRow => coefficientRow.Length != TableColumns))
         {
             throw new ArgumentException("Conversation reactions require136 rows and four native columns.");
         }
 
         var weights = new int[TableColumns];
-        for (int column = 0; column < TableColumns; column++)
+        for (int reactionColumn = 0; reactionColumn < TableColumns; reactionColumn++)
         {
-            float value = table[0][column];
-            for (int row = 1; row <= 81; row++)
+            float reactionWeight = table[0][reactionColumn];
+            for (int ordinaryFactorRow = 1; ordinaryFactorRow <= 81; ordinaryFactorRow++)
             {
-                if (rows[row])
+                if (rows[ordinaryFactorRow])
                 {
-                    value *= table[row][column];
+                    reactionWeight *= table[ordinaryFactorRow][reactionColumn];
                 }
             }
 
-            if ((NpcReactionCategory)category == NpcReactionCategory.Conversation)
+            if ((NpcReactionCategory)reactionCategory == NpcReactionCategory.Conversation)
             {
-                for (int row = 103; row <= 104; row++)
+                for (int clothingFactorRow = 103; clothingFactorRow <= 104; clothingFactorRow++)
                 {
-                    if (rows[row])
+                    if (rows[clothingFactorRow])
                     {
-                        value *= table[row][column];
+                        reactionWeight *= table[clothingFactorRow][reactionColumn];
                     }
                 }
             }
 
             if (rows[122])
             {
-                value *= table[122][column];
+                reactionWeight *= table[122][reactionColumn];
             }
 
             if (rows[123])
             {
-                value *= table[123][column];
+                reactionWeight *= table[123][reactionColumn];
             }
 
-            for (int row = 129; row <= 132; row++)
+            for (int lateFactorRow = 129; lateFactorRow <= 132; lateFactorRow++)
             {
-                if (rows[row])
+                if (rows[lateFactorRow])
                 {
-                    value *= table[row][column];
+                    reactionWeight *= table[lateFactorRow][reactionColumn];
                 }
             }
 
-            weights[column] = CampusAiMath.RoundWeight(value);
+            weights[reactionColumn] = CampusAiMath.RoundWeight(reactionWeight);
         }
 
         return weights;

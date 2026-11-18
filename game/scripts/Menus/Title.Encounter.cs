@@ -23,8 +23,8 @@ public partial class Title
         }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
         {
-            string computedMessage = $"Could not load the original encounter tables. {error.Message}";
-            GD.PushWarning(computedMessage);
+            string tableLoadWarning = $"Could not load the original encounter tables. {error.Message}";
+            GD.PushWarning(tableLoadWarning);
             campus.ShowEncounterNotice("This encounter scene is unavailable.");
             foreach (var request in requests)
             {
@@ -97,25 +97,25 @@ public partial class Title
             EncounterScreen screen;
             try
             {
-                global::CampusEncounterRequest computedRequest = request;
-                global::RosterMember computedInitiator2 = initiator;
-                global::RosterMember computedRecipient2 = recipient;
-                int computedPlayerSeat2 = playerSeat;
-                global::Godot.Control computedBackdrop2 = campus.EncounterBackdrop(request);
+                global::CampusEncounterRequest encounterRequest = request;
+                global::RosterMember initiatorMember = initiator;
+                global::RosterMember recipientMember = recipient;
+                int playerSeatArgument = playerSeat;
+                global::Godot.Control encounterBackdrop = campus.EncounterBackdrop(request);
                 screen = EncounterScreen.Build(
-                    computedRequest,
-                    computedInitiator2,
-                    computedRecipient2,
-                    computedPlayerSeat2,
-                    computedBackdrop2,
+                    encounterRequest,
+                    initiatorMember,
+                    recipientMember,
+                    playerSeatArgument,
+                    encounterBackdrop,
                     session,
                     styles,
                     campus.EncounterPeriod);
             }
             catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
             {
-                string computedMessage2 = $"Could not load the original encounter data. {error.Message}";
-                GD.PushWarning(computedMessage2);
+                string encounterLoadWarning = $"Could not load the original encounter data. {error.Message}";
+                GD.PushWarning(encounterLoadWarning);
                 campus.EndEncounterWorld(request);
                 campus.ShowEncounterNotice("This encounter scene is unavailable.");
                 campus.EncounterFinished(request);
@@ -125,8 +125,8 @@ public partial class Title
 
             campus.UpdateEncounterIntro(screen.InitiatorIsPrimary);
             campus.Hide();
-            string encounterMusic = request.Action == (int)CampusAction.ForceEncounter ? "Bgm08.ogg" : EncounterMusic;
-            FadeEncounterMusic(encounterMusic);
+            string encounterTrackName = request.ActionId == (int)CampusAction.ForceEncounter ? "Bgm08.ogg" : EncounterMusic;
+            FadeEncounterMusic(encounterTrackName);
             screen.SelectCueRequested += () => PlayClick(_listSound);
             screen.PositionChanged += (style, initiatorIsPrimary) =>
             {
@@ -156,7 +156,7 @@ public partial class Title
                         interruption,
                         activeDetails,
                         encounterPeriod,
-                        result =>
+                        interruptionResult =>
                         {
                             if (closing)
                             {
@@ -169,7 +169,7 @@ public partial class Title
                                 campus,
                                 screen,
                                 request,
-                                result,
+                                interruptionResult,
                                 styles);
                         }))
                     {

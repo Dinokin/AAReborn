@@ -2,8 +2,8 @@ internal sealed record CampusThreeCharacterEncounter(
     int InitiatorSeat,
     int RecipientSeat,
     int ThirdSeat,
-    int Room,
-    int Action = (int)CampusAction.JoinThreeCharacterEncounter);
+    int EncounterRoom,
+    int ActionId = (int)CampusAction.JoinThreeCharacterEncounter);
 
 internal sealed partial class CampusSocialState
 {
@@ -28,76 +28,76 @@ internal sealed partial class CampusSocialState
     {
         if (!_actors.TryGetValue(request.InitiatorSeat, out var initiator) ||
             !_actors.TryGetValue(request.RecipientSeat, out var recipient) ||
-            !_actors.TryGetValue(request.ThirdSeat, out var third))
+            !_actors.TryGetValue(request.ThirdSeat, out var thirdActor))
         {
             return false;
         }
 
-        Actor[] participants = [initiator, recipient, third];
-        for (int index = 0; index < ThreeCharacterParticipantCount; index++)
+        Actor[] participants = [initiator, recipient, thirdActor];
+        for (int participantIndex = 0; participantIndex < ThreeCharacterParticipantCount; participantIndex++)
         {
-            var owner = participants[index];
-            int nextIndex = (index + 1) % ThreeCharacterParticipantCount;
-            var next = participants[nextIndex];
-            owner.Status.IncrementEncounterWord(ThreeCharacterEncounterCountOffset, 1, capped: false);
-            owner.Status.SetEncounterPartner(ThreeCharacterLastPartnerIndex, next.EncounterName);
+            var participantActor = participants[participantIndex];
+            int nextIndex = (participantIndex + 1) % ThreeCharacterParticipantCount;
+            var nextParticipant = participants[nextIndex];
+            participantActor.Status.IncrementEncounterWord(ThreeCharacterEncounterCountOffset, 1, capped: false);
+            participantActor.Status.SetEncounterPartner(ThreeCharacterLastPartnerIndex, nextParticipant.EncounterName);
             for (int partnerOffset = 1; partnerOffset < ThreeCharacterParticipantCount; partnerOffset++)
             {
-                int partnerIndex = (index + partnerOffset) % ThreeCharacterParticipantCount;
+                int partnerIndex = (participantIndex + partnerOffset) % ThreeCharacterParticipantCount;
                 var partner = participants[partnerIndex];
-                CompleteThreeCharacterPair(owner, partner);
+                CompleteThreeCharacterPair(participantActor, partner);
             }
 
             foreach (var outsider in _actors.Values)
             {
-                if (participants.Contains(outsider) || outsider.HasLover(owner.Seat))
+                if (participants.Contains(outsider) || outsider.HasLover(participantActor.Seat))
                 {
                     continue;
                 }
 
-                int previous = outsider.CompatibilityWith(owner.Seat);
-                int minimum = previous > 0 ? 1 : 0;
-                int reduced = previous - ThreeCharacterOutsideCompatibilityLoss;
-                int compatibility = Math.Clamp(reduced, minimum, ThreeCharacterMaximumCompatibility);
-                outsider.SetCompatibility(owner.Seat, compatibility);
-                owner.SetCompatibility(outsider.Seat, compatibility);
+                int previousCompatibility = outsider.CompatibilityWith(participantActor.Seat);
+                int minimumCompatibility = previousCompatibility > 0 ? 1 : 0;
+                int reduced = previousCompatibility - ThreeCharacterOutsideCompatibilityLoss;
+                int compatibility = Math.Clamp(reduced, minimumCompatibility, ThreeCharacterMaximumCompatibility);
+                outsider.SetCompatibility(participantActor.Seat, compatibility);
+                participantActor.SetCompatibility(outsider.Seat, compatibility);
             }
         }
 
         return true;
     }
 
-    private static void CompleteThreeCharacterPair(Actor owner, Actor partner)
+    private static void CompleteThreeCharacterPair(Actor ownerActor, Actor partner)
     {
         int pairOffset = partner.Seat * sizeof(int);
         int pairCountOffset = ThreeCharacterPairCountOffset + pairOffset;
         int dailyPairCountOffset = ThreeCharacterDailyPairCountOffset + pairOffset;
-        owner.Status.IncrementEncounterWord(pairCountOffset, 1);
-        owner.Status.IncrementEncounterWord(dailyPairCountOffset, 1);
-        if (owner.Gender == 0 || partner.Gender == 0)
+        ownerActor.Status.IncrementEncounterWord(pairCountOffset, 1);
+        ownerActor.Status.IncrementEncounterWord(dailyPairCountOffset, 1);
+        if (ownerActor.Gender == 0 || partner.Gender == 0)
         {
             int malePairCountOffset = ThreeCharacterMalePairCountOffset + pairOffset;
             int internalCountOffset = ThreeCharacterInternalCountOffset + pairOffset;
             int finishCountOffset = ThreeCharacterFinishCountOffset + pairOffset;
-            owner.Status.IncrementEncounterWord(malePairCountOffset, 1);
-            owner.Status.IncrementEncounterWord(internalCountOffset, 1);
-            owner.Status.IncrementEncounterWord(finishCountOffset, 1);
+            ownerActor.Status.IncrementEncounterWord(malePairCountOffset, 1);
+            ownerActor.Status.IncrementEncounterWord(internalCountOffset, 1);
+            ownerActor.Status.IncrementEncounterWord(finishCountOffset, 1);
         }
 
         int climaxCountOffset = ThreeCharacterClimaxCountOffset + pairOffset;
         int sharedClimaxCountOffset = ThreeCharacterSharedClimaxCountOffset + pairOffset;
-        owner.Status.IncrementEncounterWord(climaxCountOffset, ThreeCharacterPairClimaxes);
-        owner.Status.IncrementEncounterWord(sharedClimaxCountOffset, 1);
-        owner.RecordEvent(ThreeCharacterEncounterEvent, 0, partner.Seat);
-        int previous = owner.CompatibilityWith(partner.Seat);
-        int minimum = previous > 0 ? 1 : 0;
-        int increased = previous + ThreeCharacterCompatibilityGain;
-        int compatibility = Math.Clamp(increased, minimum, ThreeCharacterMaximumCompatibility);
-        owner.SetCompatibility(partner.Seat, compatibility);
+        ownerActor.Status.IncrementEncounterWord(climaxCountOffset, ThreeCharacterPairClimaxes);
+        ownerActor.Status.IncrementEncounterWord(sharedClimaxCountOffset, 1);
+        ownerActor.RecordEvent(ThreeCharacterEncounterEvent, 0, partner.Seat);
+        int previousCompatibility = ownerActor.CompatibilityWith(partner.Seat);
+        int minimumCompatibility = previousCompatibility > 0 ? 1 : 0;
+        int increased = previousCompatibility + ThreeCharacterCompatibilityGain;
+        int compatibility = Math.Clamp(increased, minimumCompatibility, ThreeCharacterMaximumCompatibility);
+        ownerActor.SetCompatibility(partner.Seat, compatibility);
         bool crossedThreshold = false;
-        foreach (int threshold in EncounterCompatibilityThresholds)
+        foreach (int compatibilityThreshold in EncounterCompatibilityThresholds)
         {
-            if (previous < threshold && compatibility >= threshold)
+            if (previousCompatibility < compatibilityThreshold && compatibility >= compatibilityThreshold)
             {
                 crossedThreshold = true;
                 break;
@@ -105,11 +105,11 @@ internal sealed partial class CampusSocialState
         }
 
         int runtimeValue = crossedThreshold ? 1 : 0;
-        owner.Status.RecordRuntimeEvent(
+        ownerActor.Status.RecordRuntimeEvent(
             ThreeCharacterCompatibilityEvent,
             ThreeCharacterCompatibilityGain,
             runtimeValue,
-            owner.Seat,
+            ownerActor.Seat,
             partner.Seat);
     }
 }

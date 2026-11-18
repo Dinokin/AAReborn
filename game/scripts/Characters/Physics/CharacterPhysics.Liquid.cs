@@ -7,12 +7,12 @@ internal partial class CharacterPhysics
     internal LiquidBody[] LiquidBodies()
     {
         return _bodies.Select(
-            body => new LiquidBody(body.Data.Name, body.Node)).ToArray();
+            body => new LiquidBody(body.Definition.Name, body.RigidBody)).ToArray();
     }
 
-    internal string BoneForBody(RigidBody3D node)
+    internal string BoneForBody(RigidBody3D rigidBody)
     {
         return _bodies.First(
-            body => body.Node == node).Data.Name;
+            body => body.RigidBody == rigidBody).Definition.Name;
     }
 }

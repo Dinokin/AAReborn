@@ -47,9 +47,9 @@ public partial class CampusScreen
         _autonomy?.CompleteEncounterInterruption();
     }
 
-    internal void CompleteEncounterInterruptionResult(CampusEncounterInterruptionResult result)
+    internal void CompleteEncounterInterruptionResult(CampusEncounterInterruptionResult interruptionResult)
     {
-        _autonomy?.CompletePlayerEncounterInterruption(result);
+        _autonomy?.CompletePlayerEncounterInterruption(interruptionResult);
     }
 
     internal void FinalizePendingEncounters()
@@ -117,8 +117,8 @@ public partial class CampusScreen
         _arriving = false;
         _approachingClassmate = false;
         _statueArrival = null;
-        _pursuitSeat = null;
-        _queuedSeat = null;
+        _pursuitTargetSeat = null;
+        _queuedPursuitSeat = null;
         _hud.SetTarget("");
         _avatar?.SetWalking(false);
         _autonomy.ReserveEncounter(request.InitiatorSeat, request.RecipientSeat);
@@ -143,9 +143,9 @@ public partial class CampusScreen
         return true;
     }
 
-    private void ApplyEncounterBackgroundSettings(string group, string key)
+    private void ApplyEncounterBackgroundSettings(string group, string settingKey)
     {
-        if (group == "system" && key == "show_background_characters" && _worldEncounter is not null)
+        if (group == "system" && settingKey == "show_background_characters" && _worldEncounter is not null)
         {
             foreach (var (actor, visible) in _encounterBackgroundActors)
             {
@@ -172,11 +172,11 @@ public partial class CampusScreen
         {
             foreach (var actor in root.GetChildren().OfType<Node3D>())
             {
-                int seat = actor == _actor ? _details.PlayerSeat : actor.GetMeta("seat", -1).AsInt32();
-                if (!showOthers && seat >= 0)
+                int actorSeat = actor == _actor ? _details.PlayerSeat : actor.GetMeta("seat", -1).AsInt32();
+                if (!showOthers && actorSeat >= 0)
                 {
                     if (!_encounterBackgroundActors.Any(
-                        entry => entry.Actor == actor))
+                        savedVisibility => savedVisibility.Actor == actor))
                     {
                         _encounterBackgroundActors.Add((actor, actor.Visible));
                     }
@@ -231,12 +231,12 @@ public partial class CampusScreen
     internal void ShowEncounterEnding(CampusEncounterSession session)
     {
         var request = session.Request;
-        _homeEncounterReturn = request.Room is (int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome ? request : null;
+        _homeEncounterReturn = request.EncounterRoom is (int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome ? request : null;
         int partner = request.InitiatorSeat == _details.PlayerSeat ? request.RecipientSeat : request.InitiatorSeat;
         var participant = partner == request.InitiatorSeat ? session.Initiator : session.Recipient;
-        if (participant.Result is { } result)
+        if (participant.EndingResultCode is { } endingResult)
         {
-            OpenConversation(partner, encounterEndingResult: result);
+            OpenConversation(partner, encounterEndingResult: endingResult);
         }
     }
 

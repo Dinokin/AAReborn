@@ -1,11 +1,11 @@
 internal sealed partial class CampusAutonomy
 {
-    internal void ForgetRemovedClassmate(int seat)
+    internal void ForgetRemovedClassmate(int removedSeat)
     {
         foreach (var gathering in _gatherings.Where(
-            task => task.Includes(seat)).ToArray())
+            task => task.Includes(removedSeat)).ToArray())
         {
-            if (gathering.Action == EncounterGroupAction && HasManualPlayer(gathering))
+            if (gathering.ActionId == EncounterGroupAction && HasManualPlayer(gathering))
             {
                 CancelPlayerActivity();
 
@@ -13,7 +13,7 @@ internal sealed partial class CampusAutonomy
             }
 
             foreach (var routine in _routines.Values.Where(
-                item => item.Gathering == gathering).ToArray())
+                gatheringRoutine => gatheringRoutine.Gathering == gathering).ToArray())
             {
                 Finish(routine);
             }
@@ -21,41 +21,41 @@ internal sealed partial class CampusAutonomy
             _gatherings.Remove(gathering);
         }
         foreach (var routine in _routines.Values.Where(
-            item => item.Seat == seat ||
-            item.Plan.TargetSeat == seat || item.Plan.AboutSeat == seat).ToArray())
+            affectedRoutine => affectedRoutine.Seat == removedSeat ||
+            affectedRoutine.Plan.TargetSeat == removedSeat || affectedRoutine.Plan.AboutSeat == removedSeat).ToArray())
         {
             Finish(routine);
         }
 
-        _ready.Remove(seat);
-        _greetingStartled.Remove(seat);
-        if (_promisedDateActivity?.Companion == seat || _class.PlayerSeat == seat)
+        _ready.Remove(removedSeat);
+        _greetingStartled.Remove(removedSeat);
+        if (_promisedDateActivity?.Companion == removedSeat || _class.PlayerSeat == removedSeat)
         {
             _promisedDateActivity = null;
         }
-        _manualGreetingRoutines.Remove(seat);
-        _idleGreetingPoses.Remove(seat);
-        _aggregatePerceivedSeats.Remove(seat);
+        _manualGreetingRoutines.Remove(removedSeat);
+        _idleGreetingPoses.Remove(removedSeat);
+        _aggregatePerceivedSeats.Remove(removedSeat);
         foreach (int observer in _aggregatePerceivedSeats.Keys.ToArray())
         {
             _aggregatePerceivedSeats[observer] = _aggregatePerceivedSeats[observer].Where(
-                target => target != seat).ToArray();
+                perceivedSeat => perceivedSeat != removedSeat).ToArray();
         }
-        _publicContactIdle.Remove(seat);
-        _visitedClassroom.Remove(seat);
-        _encounterObservationTime.Remove(seat);
-        _encounterParticipantElapsed.Remove(seat);
-        _encounterRoleFlags.Remove(seat);
-        _encounterReactionActors.Remove(seat);
-        foreach (int owner in _encounterContinuations.Where(
-            entry => entry.Key == seat || entry.Value.WinnerSeat == seat || entry.Value.OtherSeat == seat)
+        _publicContactIdle.Remove(removedSeat);
+        _visitedClassroom.Remove(removedSeat);
+        _encounterObservationTime.Remove(removedSeat);
+        _encounterParticipantElapsed.Remove(removedSeat);
+        _encounterRoleFlags.Remove(removedSeat);
+        _encounterReactionActors.Remove(removedSeat);
+        foreach (int continuationOwnerSeat in _encounterContinuations.Where(
+            continuationEntry => continuationEntry.Key == removedSeat || continuationEntry.Value.WinnerSeat == removedSeat || continuationEntry.Value.OtherSeat == removedSeat)
             .Select(
-                entry => entry.Key)
+                continuationEntry => continuationEntry.Key)
             .ToArray())
         {
-            _encounterContinuations.Remove(owner);
+            _encounterContinuations.Remove(continuationOwnerSeat);
         }
 
-        _encounterParticipants.Remove(seat);
+        _encounterParticipants.Remove(removedSeat);
     }
 }

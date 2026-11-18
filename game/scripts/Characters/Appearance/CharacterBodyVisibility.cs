@@ -20,15 +20,15 @@ internal static class CharacterBodyVisibility
     internal static HashSet<string> BloodFrames(XxFrame root)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
-        if (Assets.Instance.ReadMember("jg2e00_00_00", "jg2p_00_01_00_00.lst") is not { } bytes)
+        if (Assets.Instance.ReadMember("jg2e00_00_00", "jg2p_00_01_00_00.lst") is not { } frameTableBytes)
         {
             return names;
         }
 
-        foreach (string line in Encoding.ASCII.GetString(bytes).Split('\n'))
+        foreach (string line in Encoding.ASCII.GetString(frameTableBytes).Split('\n'))
         {
             var columns = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            if (columns.Length <= BloodOverlayColumn || !int.TryParse(columns[0], out int row) || row != (int)PreviewFrameRow.FemaleOverlay)
+            if (columns.Length <= BloodOverlayColumn || !int.TryParse(columns[0], out int frameRowId) || frameRowId != (int)PreviewFrameRow.FemaleOverlay)
             {
                 continue;
             }
@@ -76,9 +76,9 @@ internal static class CharacterBodyVisibility
         }
         // 50EFD0 binds row2 to materialcache5/6; 511B70 calls516110(0),
         // setting both overlay material alphas to zero in an ordinary preview.
-        if (Assets.Instance.ReadMember("jg2e00_00_00", "jg2p_00_01_00_01.lst") is { } bytes)
+        if (Assets.Instance.ReadMember("jg2e00_00_00", "jg2p_00_01_00_01.lst") is { } materialTableBytes)
         {
-            foreach (string line in Encoding.ASCII.GetString(bytes).Split('\n'))
+            foreach (string line in Encoding.ASCII.GetString(materialTableBytes).Split('\n'))
             {
                 var columns = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
                 if (columns.Length > OverlayMaterialCount && columns[0] == OverlayMaterialRow)
@@ -98,16 +98,16 @@ internal static class CharacterBodyVisibility
     {
         var hidden = new HashSet<string>(StringComparer.Ordinal);
         string table = male ? "jg2p_00_00_00_00.lst" : "jg2p_00_01_00_00.lst";
-        if (Assets.Instance.ReadMember("jg2e00_00_00", table) is not { } bytes)
+        if (Assets.Instance.ReadMember("jg2e00_00_00", table) is not { } frameTableBytes)
         {
             return hidden;
         }
         // Native initialization 509670 calls 50D2F0(1) for the accessory subtree
         // and 50D450(0) for the six body effect layers. 609C10 propagates hiding.
-        foreach (string line in Encoding.ASCII.GetString(bytes).Split('\n'))
+        foreach (string line in Encoding.ASCII.GetString(frameTableBytes).Split('\n'))
         {
             var columns = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            if (columns.Length < 2 || !int.TryParse(columns[0], out int row))
+            if (columns.Length < 2 || !int.TryParse(columns[0], out int frameRowId))
             {
                 continue;
             }
@@ -115,7 +115,7 @@ internal static class CharacterBodyVisibility
             // Female body initialization 511B70 disables cached frames12..16:
             // row4's overlay roots. Their uninitialized placeholder textures
             // otherwise cover skin with opaque patches in custom body banks.
-            switch ((PreviewFrameRow)row)
+            switch ((PreviewFrameRow)frameRowId)
             {
                 case PreviewFrameRow.Accessory:
                     if (hideAccessory)
@@ -139,9 +139,9 @@ internal static class CharacterBodyVisibility
 
         return hidden;
 
-        void HideColumns(string[] columns, int count)
+        void HideColumns(string[] columns, int frameNameCount)
         {
-            foreach (string name in columns.Skip(1).Take(count))
+            foreach (string name in columns.Skip(1).Take(frameNameCount))
             {
                 Hide(name);
             }
@@ -150,11 +150,11 @@ internal static class CharacterBodyVisibility
         void Hide(string name)
         {
             if (CharacterModel.Frames(root).FirstOrDefault(
-                f => f.Name == name) is { } frame)
+                candidateFrame => candidateFrame.Name == name) is { } frame)
             {
-                foreach (var child in CharacterModel.Frames(frame))
+                foreach (var descendantFrame in CharacterModel.Frames(frame))
                 {
-                    hidden.Add(child.Name);
+                    hidden.Add(descendantFrame.Name);
                 }
             }
         }

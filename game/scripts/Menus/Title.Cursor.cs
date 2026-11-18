@@ -27,8 +27,8 @@ public partial class Title
         }
 
         _cursorHue = hue;
-        global::Godot.Resource computedImage = hue is { } degrees ? PeriodCursor(degrees) : _cursor;
-        Input.SetCustomMouseCursor(computedImage,
+        global::Godot.Resource cursorTexture = hue is { } degrees ? PeriodCursor(degrees) : _cursor;
+        Input.SetCustomMouseCursor(cursorTexture,
             Input.CursorShape.Arrow, Vector2.Zero);
     }
 
@@ -40,17 +40,17 @@ public partial class Title
         }
 
         using var image = _cursor!.GetImage();
-        float computedHue = hue / DegreesPerTurn;
-        var tint = Color.FromHsv(computedHue, 1, 1);
+        float normalizedHue = hue / DegreesPerTurn;
+        var tint = Color.FromHsv(normalizedHue, 1, 1);
         for (int y = 0; y < image.GetHeight(); y++)
         {
             for (int x = 0; x < image.GetWidth(); x++)
             {
-                global::Godot.Image receiverImage = image;
-                int computedX = x;
-                int computedY = y;
-                global::Godot.Color computedColor = image.GetPixel(x, y) * tint;
-                receiverImage.SetPixel(computedX, computedY, computedColor);
+                global::Godot.Image cursorImage = image;
+                int pixelX = x;
+                int pixelY = y;
+                global::Godot.Color tintedPixel = image.GetPixel(x, y) * tint;
+                cursorImage.SetPixel(pixelX, pixelY, tintedPixel);
             }
         }
 

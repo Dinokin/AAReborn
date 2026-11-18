@@ -56,14 +56,14 @@ public partial class EncounterScreen
         var conversation = new CampusConversation
         {
             Name = "EncounterInterruption",
-            Room = _request.Room,
+            RoomId = _request.EncounterRoom,
             Period = period
         };
         conversation.Configure(details, ClassSaves.Instance.Social, interruption.ObserverSeat);
         conversation.ConfigureEncounterInterruption(
             interruption,
             _request,
-            result =>
+            interruptionResult =>
         {
             if (_encounterInterruptionOverlay != conversation)
             {
@@ -76,7 +76,7 @@ public partial class EncounterScreen
             _endButton.Disabled = true;
             conversation.Hide();
             conversation.QueueFree();
-            finished(result);
+            finished(interruptionResult);
         });
         conversation.CueRequested += _ => SelectCueRequested?.Invoke();
         conversation.ThreeCharacterEncounterStarted += encounter => ThreeCharacterEncounterStarted?.Invoke(encounter);
@@ -107,7 +107,7 @@ public partial class EncounterScreen
 
     // Leave GUI events available to the overlaid original conversation controls,
     // but withhold them from the underlying scene's wheel/camera/playback handlers.
-    private bool HandleInterruptionInput(InputEvent input)
+    private bool HandleInterruptionInput(InputEvent inputEvent)
     {
         return _encounterInterruptionPending || _encounterInterruptionOverlay is not null;
     }

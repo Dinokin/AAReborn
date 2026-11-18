@@ -20,7 +20,7 @@ internal sealed class EncounterLighting
     {
         get;
     }
-    private CharacterLightingState Other
+    private CharacterLightingState OtherCharacter
     {
         get;
     }
@@ -36,7 +36,7 @@ internal sealed class EncounterLighting
         Recipient = new CharacterLightingState(Initiator.Profile);
         Prop = new CharacterLightingState(Initiator.Profile);
         Source = initiatorIsOriginalSlotZero ? Initiator : Recipient;
-        Other = initiatorIsOriginalSlotZero ? Recipient : Initiator;
+        OtherCharacter = initiatorIsOriginalSlotZero ? Recipient : Initiator;
     }
 
     // 47A4B6..47A4C8: room IDs do not participate in this choice.
@@ -73,7 +73,7 @@ internal sealed class EncounterLighting
     {
         int rotation = draw is null ? Random.Shared.Next(LightingRandomRange) : draw();
         Source.Rotate(rotation);
-        Other.CopyOrientationFrom(Source);
+        OtherCharacter.CopyOrientationFrom(Source);
         if (propPresent)
         {
             Prop.CopyOrientationFrom(Source);

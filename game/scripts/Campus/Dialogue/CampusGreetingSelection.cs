@@ -12,8 +12,8 @@ internal enum CampusGreetingRow
     AloneAfterEncounter = 9,
     ClassTogether = 10,
     PerceivedEncounter = 11,
-    ClothedIntrusion = 12,
-    UnclothedIntrusion = 13,
+    NonDressedObserverIntrusion = 12,
+    DressedObserverIntrusion = 13,
     ListenerWitness = 14,
     SpeakerWitness = 15,
     Startled = 16,
@@ -25,14 +25,14 @@ internal enum CampusGreetingRow
     LoverLoveFourth = 22,
     StrongLove = 23,
     StrongLike = 24,
-    StrongAxisThree = 25,
-    MoodZero = 26,
-    MoodOne = 27,
-    MoodTwo = 28,
-    MoodThree = 29,
-    MoodFour = 30,
-    MoodFive = 31,
-    MoodSix = 32,
+    StrongHate = 25,
+    EnergeticMood = 26,
+    EmbarrassedMood = 27,
+    JealousMood = 28,
+    AngryMood = 29,
+    SadMood = 30,
+    RelaxedMood = 31,
+    ArousedMood = 32,
     Neutral = 33,
     SundayOtherRoomDate = 519,
 }
@@ -44,7 +44,7 @@ internal sealed record CampusGreetingContext(
     bool WasFollowing = false,
     bool Startled = false,
     bool ObservationPose = false,
-    int IdlePose = -1);
+    IdleGreetingPhase IdlePose = IdleGreetingPhase.None);
 
 internal readonly record struct CampusGreetingSelection(CampusGreetingRow Row, bool ConsumeStartled = false)
 {

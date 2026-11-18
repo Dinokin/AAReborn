@@ -81,7 +81,7 @@ public partial class CampusScreen
             return _timeInPeriod >= PeriodSecondsPerMinute * GameSettings.Instance.GetValue("additional", "period_minutes").AsDouble();
         }
 
-        if (_autonomy?.ReadAiActivity(_details.PlayerSeat).F79 == true)
+        if (_autonomy?.ReadAiActivity(_details.PlayerSeat).IsEncounterActive == true)
         {
             return false;
         }
@@ -103,40 +103,40 @@ public partial class CampusScreen
 
     private void ApplyConversationCost(CampusSocialOutcome? outcome)
     {
-        if (TimedPeriod || outcome is not { Response: (int)CampusResponse.Accepted } result || result.InitiatorSeat != _details.PlayerSeat)
+        if (TimedPeriod || outcome is not { Response: (int)CampusResponse.Accepted } acceptedOutcome || acceptedOutcome.InitiatorSeat != _details.PlayerSeat)
         {
             return;
         }
 
         _commandCosts ??= ReadCommandCosts();
-        int row = result.Action switch
+        int costRow = acceptedOutcome.Action switch
         {
-            >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHome or >= (int)CampusAction.GoAway and <= (int)CampusAction.GatherAround => result.Action,
-            >= FirstShiftedCostAction and <= (int)CampusAction.FollowMe => result.Action - 1,
+            >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHome or >= (int)CampusAction.GoAway and <= (int)CampusAction.GatherAround => acceptedOutcome.Action,
+            >= FirstShiftedCostAction and <= (int)CampusAction.FollowMe => acceptedOutcome.Action - 1,
             SpecialDoorEncounterAction => SpecialDoorCommandCostRow,
-            FirstGroupCostAction or SecondGroupCostAction => result.Action - GroupCommandCostOffset,
+            FirstGroupCostAction or SecondGroupCostAction => acceptedOutcome.Action - GroupCommandCostOffset,
             _ => -1,
         };
-        if ((uint)row < _commandCosts.Length)
+        if ((uint)costRow < _commandCosts.Length)
         {
             int previousStamina = _periodStamina;
-            int remainingStamina = previousStamina - _commandCosts[row];
+            int remainingStamina = previousStamina - _commandCosts[costRow];
             _periodStamina = Math.Clamp(remainingStamina, -1, MaximumPeriodStamina);
         }
     }
 
     private static int[] ReadCommandCosts()
     {
-        var data = Assets.Instance.ReadMember("jg2p00_00_00", "jg2_00_00_05.lst");
-        if (data is null)
+        var costTableBytes = Assets.Instance.ReadMember("jg2p00_00_00", "jg2_00_00_05.lst");
+        if (costTableBytes is null)
         {
             return [];
         }
 
-        return Encoding.ASCII.GetString(data)
+        return Encoding.ASCII.GetString(costTableBytes)
             .Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
             .Select(
-                value => int.Parse(value, CultureInfo.InvariantCulture))
+                costText => int.Parse(costText, CultureInfo.InvariantCulture))
             .ToArray();
     }
 }

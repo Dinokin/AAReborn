@@ -41,7 +41,7 @@ internal sealed partial class CardModelOverrides
         Override = 2
     }
 
-    private readonly record struct Blob(string Path, int Offset, int Length);
+    private readonly record struct Blob(string Path, int DecodedOffset, int Length);
     private readonly record struct Rule(string Archive, string Member, string Replacement);
     private readonly record struct OutlineRule(
         string Model,
@@ -89,7 +89,7 @@ internal sealed partial class CardModelOverrides
         try
         {
             var footer = ReadAssetFooter(card, previewLength);
-            var result = new CardModelOverrides();
+            var overrides = new CardModelOverrides();
             int tagOffset = (int)tagStart;
             int tagLength = (int)tagSize;
             using var stream = new MemoryStream(
@@ -98,28 +98,28 @@ internal sealed partial class CardModelOverrides
                 tagLength,
                 writable: false);
             using var reader = new BinaryReader(stream);
-            int decodedSize = result.ReadTags(reader, styleIndex);
-            if (styleIndex < 0 || styleIndex >= result.Styles.Count)
+            int decodedSize = overrides.ReadTags(reader, styleIndex);
+            if (styleIndex < 0 || styleIndex >= overrides.Styles.Count)
                 return Read(card, previewLength);
 
             if (loadAssets && footer is { } layout && layout.BlobStart < card.Length - FooterBytes)
             {
-                if (decodedSize == 0 || result._blobs.Count == 0)
+                if (decodedSize == 0 || overrides._blobs.Count == 0)
                 {
                     throw new InvalidDataException("Character card blob metadata is missing.");
                 }
                 int blobOffset = layout.BlobStart;
                 int blobLength = card.Length - FooterBytes - blobOffset;
                 byte[] compressed = card.AsSpan(blobOffset, blobLength).ToArray();
-                result._decoded = GD.Decompress(compressed,
+                overrides._decoded = GD.Decompress(compressed,
                     decodedSize, Godot.FileAccess.CompressionMode.Zstd);
-                if (result._decoded.Length != decodedSize)
+                if (overrides._decoded.Length != decodedSize)
                 {
                     throw new InvalidDataException("Character card blob data is truncated.");
                 }
             }
 
-            return result;
+            return overrides;
         }
         catch (Exception error) when (error is InvalidDataException or EndOfStreamException)
         {
@@ -238,7 +238,7 @@ internal sealed partial class CardModelOverrides
         string material,
         XxOutline? original)
     {
-        if (original is not { } value)
+        if (original is not { } effectiveOutline)
         {
             return null;
         }
@@ -247,7 +247,7 @@ internal sealed partial class CardModelOverrides
         {
             if (Matches(rule.Model, model) && Matches(rule.Frame, frame) && Matches(rule.Material, material))
             {
-                value = value with
+                effectiveOutline = effectiveOutline with
                 {
                     Color = rule.Color,
                     Rate = rule.Rate
@@ -255,11 +255,11 @@ internal sealed partial class CardModelOverrides
             }
         }
 
-        return value;
+        return effectiveOutline;
 
-        static bool Matches(string selector, string value)
+        static bool Matches(string selector, string actualName)
         {
-            return selector.Length == 0 || selector == value;
+            return selector.Length == 0 || selector == actualName;
         }
     }
 
@@ -280,11 +280,11 @@ internal sealed partial class CardModelOverrides
             int tagStart = (int)stream.Position;
             bool selectedStyle = currentStyle == styleIndex;
             // AAUnlimited writes DWORD tags in little-endian byte order.
-            global::System.Text.Encoding receiverASCII = Encoding.ASCII;
-            byte[] computedBytes = reader.ReadBytes(TagBytes)
+            global::System.Text.Encoding asciiEncoding = Encoding.ASCII;
+            byte[] tagBytes = reader.ReadBytes(TagBytes)
                 .Reverse()
                 .ToArray();
-            var tag = receiverASCII.GetString(computedBytes);
+            var tag = asciiEncoding.GetString(tagBytes);
             switch (tag)
             {
                 case "Vers":
@@ -439,23 +439,23 @@ internal sealed partial class CardModelOverrides
     {
         foreach (int _ in Rows(reader))
         {
-            int type = reader.ReadInt32();
+            int storedBlobKind = reader.ReadInt32();
             string name = ReadText(reader);
-            uint length = reader.ReadUInt32();
-            if (length > MaximumDecodedBytes - decodedSize)
+            uint blobByteCount = reader.ReadUInt32();
+            if (blobByteCount > MaximumDecodedBytes - decodedSize)
             {
                 throw new InvalidDataException("Invalid card blob extent.");
             }
 
-            BlobKind kind = (BlobKind)type;
+            BlobKind kind = (BlobKind)storedBlobKind;
             string path = AssetPath(kind, name);
             _assetReferences.Add(path);
             string normalizedName = name.Replace('\\', '/');
             string normalized = $"{kind}/{normalizedName}";
-            var blob = new Blob(path, decodedSize, (int)length);
+            var blob = new Blob(path, decodedSize, (int)blobByteCount);
             _blobs.TryAdd(normalized, blob);
 
-            decodedSize += (int)length;
+            decodedSize += (int)blobByteCount;
         }
 
         return decodedSize;
@@ -504,19 +504,19 @@ internal sealed partial class CardModelOverrides
         uint outline = reader.ReadUInt32();
         if (selectedStyle)
         {
-            global::System.Collections.Generic.List<global::CardModelOverrides.OutlineRule> receiverOutlines = _outlines;
-            float computedR5 = (byte)outline / (float)byte.MaxValue;
-            float computedG3 = (byte)(outline >> 8) / (float)byte.MaxValue;
-            float computedB5 = (byte)(outline >> 16) / (float)byte.MaxValue;
-            global::Godot.Color computedColor4 = new Color(computedR5,
-                computedG3, computedB5);
-            global::CardModelOverrides.OutlineRule computedItem = new(
+            global::System.Collections.Generic.List<global::CardModelOverrides.OutlineRule> outlineRules = _outlines;
+            float outlineRed = (byte)outline / (float)byte.MaxValue;
+            float outlineGreen = (byte)(outline >> 8) / (float)byte.MaxValue;
+            float outlineBlue = (byte)(outline >> 16) / (float)byte.MaxValue;
+            global::Godot.Color outlineColor = new Color(outlineRed,
+                outlineGreen, outlineBlue);
+            global::CardModelOverrides.OutlineRule globalOutlineRule = new(
                 "",
                 "",
                 "",
-                computedColor4,
+                outlineColor,
                 OutlineRateScale);
-            receiverOutlines.Add(computedItem);
+            outlineRules.Add(globalOutlineRule);
         }
     }
 
@@ -589,18 +589,18 @@ internal sealed partial class CardModelOverrides
         {
             Skip(reader, sizeof(uint));
             ReadText(reader);
-            global::System.IO.BinaryReader computedReader4 = reader;
-            int computedCount4 = ReadCount(reader, MaximumDecodedBytes);
-            _hasInlineAssets |= computedCount4 > 0;
-            Skip(computedReader4, computedCount4);
+            global::System.IO.BinaryReader inlineFileReader = reader;
+            int inlineFileByteCount = ReadCount(reader, MaximumDecodedBytes);
+            _hasInlineAssets |= inlineFileByteCount > 0;
+            Skip(inlineFileReader, inlineFileByteCount);
         }
     }
 
     private static IEnumerable<int> Rows(BinaryReader reader)
     {
-        int computedCount5 = ReadCount(reader);
+        int rowCount = ReadCount(reader);
 
-        return Enumerable.Range(0, computedCount5);
+        return Enumerable.Range(0, rowCount);
     }
 
     private static int ReadCount(BinaryReader reader, int maximum = MaximumRows)
@@ -612,26 +612,26 @@ internal sealed partial class CardModelOverrides
 
     private static string ReadText(BinaryReader reader)
     {
-        int count = ReadCount(reader, MaximumTextCharacters) * sizeof(char);
-        byte[] bytes = ReadBytes(reader, count);
+        int textByteCount = ReadCount(reader, MaximumTextCharacters) * sizeof(char);
+        byte[] bytes = ReadBytes(reader, textByteCount);
 
         return Encoding.Unicode.GetString(bytes).TrimEnd('\0');
     }
 
-    private static byte[] ReadBytes(BinaryReader reader, int count)
+    private static byte[] ReadBytes(BinaryReader reader, int byteCount)
     {
-        byte[] bytes = reader.ReadBytes(count);
+        byte[] bytes = reader.ReadBytes(byteCount);
 
-        return bytes.Length == count ? bytes : throw new EndOfStreamException();
+        return bytes.Length == byteCount ? bytes : throw new EndOfStreamException();
     }
 
-    private static void Skip(BinaryReader reader, int count)
+    private static void Skip(BinaryReader reader, int byteCount)
     {
-        if (count > reader.BaseStream.Length - reader.BaseStream.Position)
+        if (byteCount > reader.BaseStream.Length - reader.BaseStream.Position)
         {
             throw new EndOfStreamException();
         }
 
-        reader.BaseStream.Position += count;
+        reader.BaseStream.Position += byteCount;
     }
 }

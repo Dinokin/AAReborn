@@ -6,7 +6,7 @@ internal sealed partial class CampusConversationLines
     internal static CampusConversationLine? GroupLine(
         ClassData details,
         int personality,
-        int index,
+        int dialogueRowIndex,
         int? subject)
     {
         if (personality < 0)
@@ -14,23 +14,23 @@ internal sealed partial class CampusConversationLines
             return null;
         }
         // 59DEA0 selects the group speaker's one-line table. 59D960 substitutes the introduced classmate.
-        global::System.FormattableString computedFormattable13 = $"jg2_03_00_{personality:D3}.lst";
-        string computedFile = FormattableString.Invariant(computedFormattable13);
-        string? computedExtraPacks = personality >= GameSettings.BasePersonalityCount ? "jg2p00_00_" : null;
-        var rows = Rows(computedFile,
-            computedExtraPacks);
-        if ((uint)index >= rows.Length || rows[index].Length < MinimumGroupLineFields || rows[index][1] is "" or "-1")
+        global::System.FormattableString groupDialogueFileTemplate = $"jg2_03_00_{personality:D3}.lst";
+        string groupDialogueFile = FormattableString.Invariant(groupDialogueFileTemplate);
+        string? expansionPackPrefix = personality >= GameSettings.BasePersonalityCount ? "jg2p00_00_" : null;
+        var rows = Rows(groupDialogueFile,
+            expansionPackPrefix);
+        if ((uint)dialogueRowIndex >= rows.Length || rows[dialogueRowIndex].Length < MinimumGroupLineFields || rows[dialogueRowIndex][1] is "" or "-1")
         {
             return null;
         }
 
-        var fields = rows[index];
-        string caption = fields[1];
+        var dialogueFields = rows[dialogueRowIndex];
+        string caption = dialogueFields[1];
         if (subject is { } seat && details.Roster.TryGetValue(seat, out var member))
         {
             caption = caption.Replace("@", member.Family, StringComparison.Ordinal);
         }
 
-        return new CampusConversationLine(caption, fields[0], NoGroupLineClip);
+        return new CampusConversationLine(caption, dialogueFields[0], NoGroupLineClip);
     }
 }

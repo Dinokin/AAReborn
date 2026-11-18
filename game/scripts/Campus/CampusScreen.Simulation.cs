@@ -7,18 +7,18 @@ public partial class CampusScreen
         if (_conversation is { } conversation)
         {
             yield return _details.PlayerSeat;
-            foreach (int seat in conversation.SimulationParticipants)
+            foreach (int participantSeat in conversation.SimulationParticipants)
             {
-                yield return seat;
+                yield return participantSeat;
             }
         }
         if (_incomingGroup is { } incoming)
         {
             yield return _details.PlayerSeat;
             yield return incoming.Initiator;
-            foreach (int seat in incoming.Participants)
+            foreach (int participantSeat in incoming.Participants)
             {
-                yield return seat;
+                yield return participantSeat;
             }
         }
         if (_fight is { } fight)
@@ -34,9 +34,9 @@ public partial class CampusScreen
         if (_outing is { } outing)
         {
             yield return outing.Initiator;
-            foreach (int seat in outing.Participants)
+            foreach (int participantSeat in outing.Participants)
             {
-                yield return seat;
+                yield return participantSeat;
             }
         }
         if (_playerActivity || _dismissalDestination is not null)
@@ -54,26 +54,26 @@ public partial class CampusScreen
 
         if ((_fight ?? _fightResult) is { } fight)
         {
-            int firstMotion = (int)CampusGesture.FightStance0 + FightGestureStyleStride * ClassSaves.Instance.Social.FightStyle(fight.InitiatorSeat);
-            int secondMotion = (int)CampusGesture.FightStance0 + FightGestureStyleStride * ClassSaves.Instance.Social.FightStyle(fight.RecipientSeat);
+            int initiatorGestureId = (int)CampusGesture.FightStance0 + FightGestureStyleStride * ClassSaves.Instance.Social.FightStyle(fight.InitiatorSeat);
+            int recipientGestureId = (int)CampusGesture.FightStance0 + FightGestureStyleStride * ClassSaves.Instance.Social.FightStyle(fight.RecipientSeat);
             if (_fightStep >= (int)ManualFightPhase.FadeIn && _fightPartnerWon is { } partnerWon)
             {
                 int partner = fight.InitiatorSeat == _details.PlayerSeat ? fight.RecipientSeat : fight.InitiatorSeat;
                 int loser = partnerWon ? _details.PlayerSeat : partner;
                 if (loser == fight.InitiatorSeat)
                 {
-                    firstMotion = (int)CampusGesture.FightFall;
+                    initiatorGestureId = (int)CampusGesture.FightFall;
                 }
                 else
                 {
-                    secondMotion = (int)CampusGesture.FightFall;
+                    recipientGestureId = (int)CampusGesture.FightFall;
                 }
             }
             _autonomy.SetManualFightContext(
                 fight.InitiatorSeat,
                 fight.RecipientSeat,
-                firstMotion,
-                secondMotion);
+                initiatorGestureId,
+                recipientGestureId);
         }
         else if (_conversation is { ManualIntervention: { } intervention })
         {
@@ -84,7 +84,7 @@ public partial class CampusScreen
             _autonomy.SetManualConversationContext(
                 _details.PlayerSeat,
                 conversation.PartnerSeat,
-                conversation.SimulationAction,
+                conversation.SimulationActionId,
                 conversation.SimulationOther);
         }
         else if (_dismissalDestination is not null)
@@ -152,12 +152,12 @@ public partial class CampusScreen
 
 internal sealed partial class CampusConversation
 {
-    internal int SimulationAction
+    internal int SimulationActionId
     {
         get
         {
-            return _encounterInterruption is not null || _interruptedEncounter is not null ? _action :
-                _manualIntervention?.Action ?? (_publicSlap || _incoming || IsPromisedDate ? _action : _outcome?.Action ?? (int)CampusAction.None);
+            return _encounterInterruption is not null || _interruptedEncounter is not null ? _actionId :
+                _manualIntervention?.ActionId ?? (_publicSlap || _incoming || IsPromisedDate ? _actionId : _outcome?.Action ?? (int)CampusAction.None);
         }
     }
 
@@ -176,12 +176,12 @@ internal sealed partial class CampusConversation
             yield return _partner;
             if (_manualIntervention is { } intervention)
             {
-                yield return intervention.Selected == _details.PlayerSeat ? intervention.Other : intervention.Selected;
+                yield return intervention.Selected == _details.PlayerSeat ? intervention.OtherSeat : intervention.Selected;
             }
 
-            if (_interruptedPartner is { } other)
+            if (_interruptedPartner is { } interruptedPartnerSeat)
             {
-                yield return other;
+                yield return interruptedPartnerSeat;
             }
         }
     }

@@ -15,22 +15,22 @@ internal static class EncounterProps
     private const int PlacementYawColumn = 3;
     private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(TableCodePage)!;
 
-    internal static string? ForIntro(int room, int slot)
+    internal static string? ForIntro(int roomId, int slot)
     {
-        var row = Rows("H_Intro.lst").FirstOrDefault(
-            row =>
-            row.Length > IntroStyleColumn && int.TryParse(row[0], out int id) && id == slot);
+        var introRow = Rows("H_Intro.lst").FirstOrDefault(
+            introEntry =>
+            introEntry.Length > IntroStyleColumn && int.TryParse(introEntry[0], out int clipSlot) && clipSlot == slot);
 
-        return row is null ? null : ForStyle(room, row[IntroStyleColumn]);
+        return introRow is null ? null : ForStyle(roomId, introRow[IntroStyleColumn]);
     }
 
-    internal static string? ForStyle(int room, string flags)
+    internal static string? ForStyle(int roomId, string propSelectors)
     {
-        var indices = flags.Split(',')
+        var indices = propSelectors.Split(',')
             .Select(
-                value => int.TryParse(value, out int id) ? id - 1 : -1)
+                selectorText => int.TryParse(selectorText, out int selectorNumber) ? selectorNumber - 1 : -1)
             .Where(
-                index => index >= 0 && index < Standard.Length + RoomFallback.Length)
+                selectorIndex => selectorIndex >= 0 && selectorIndex < Standard.Length + RoomFallback.Length)
             .Order()
             .ToArray();
         if (indices.Length == 0)
@@ -38,22 +38,22 @@ internal static class EncounterProps
             return null;
         }
 
-        global::System.FormattableString computedFormattable = $"MP{room:00}";
-        var key = FormattableString.Invariant(computedFormattable);
+        global::System.FormattableString roomKeyFormat = $"MP{roomId:00}";
+        var roomKey = FormattableString.Invariant(roomKeyFormat);
         var roomRow = Rows("MP_ITEM.lst").FirstOrDefault(
-            row => row.Length >= MinimumRoomColumns && row[0] == key);
+            roomEntry => roomEntry.Length >= MinimumRoomColumns && roomEntry[0] == roomKey);
         // 0x493BB0 takes the first available set bit. An empty room slot has a prop fallback.
-        foreach (int index in indices)
+        foreach (int selectorIndex in indices)
         {
-            if (index < Standard.Length)
+            if (selectorIndex < Standard.Length)
             {
-                return "MP_ITEM_" + Standard[index] + ".xx";
+                return "MP_ITEM_" + Standard[selectorIndex] + ".xx";
             }
 
-            int column = index - Standard.Length + 1;
-            if (roomRow is not null && roomRow[column] is not ("" or "-"))
+            int roomPropColumn = selectorIndex - Standard.Length + 1;
+            if (roomRow is not null && roomRow[roomPropColumn] is not ("" or "-"))
             {
-                return roomRow[column] + ".xx";
+                return roomRow[roomPropColumn] + ".xx";
             }
         }
 
@@ -62,12 +62,12 @@ internal static class EncounterProps
 
     internal static Node3D? Build(string member, CharacterLightingBinding? lighting = null)
     {
-        if (Assets.Instance.ReadMember(Models, member) is not { } data)
+        if (Assets.Instance.ReadMember(Models, member) is not { } modelBytes)
         {
             return null;
         }
 
-        var model = Assets.Instance.ReadModel(data);
+        var model = Assets.Instance.ReadModel(modelBytes);
         CampusRoomGeometry geometry = null!;
         Func<XxFrame, XxSurface, XxMaterial, Texture2D?, Material>? materialFactory = lighting is null ? null :
             (
@@ -106,47 +106,47 @@ internal static class EncounterProps
 
     internal static Transform3D? FinishPlacement(int slot)
     {
-        string[]? row = null;
+        string[]? placementRow = null;
         if (slot > 0)
         {
             var rows = Rows("H_BkkWait.lst");
             int rowIndex = slot - 1;
-            row = rows.ElementAtOrDefault(rowIndex);
+            placementRow = rows.ElementAtOrDefault(rowIndex);
         }
-        if (row is null || row.Length < PlacementColumnCount)
+        if (placementRow is null || placementRow.Length < PlacementColumnCount)
         {
             return null;
         }
 
-        Span<float> values = stackalloc float[PlacementColumnCount];
-        for (int i = 0; i < values.Length; i++)
+        Span<float> placementComponents = stackalloc float[PlacementColumnCount];
+        for (int componentIndex = 0; componentIndex < placementComponents.Length; componentIndex++)
         {
             if (!float.TryParse(
-                row[i],
+                placementRow[componentIndex],
                 NumberStyles.Float,
                 CultureInfo.InvariantCulture,
-                out values[i]) ||
-                !float.IsFinite(values[i]))
+                out placementComponents[componentIndex]) ||
+                !float.IsFinite(placementComponents[componentIndex]))
             {
                 return null;
             }
         }
 
-        float rotation = Mathf.DegToRad(values[PlacementYawColumn]);
+        float rotation = Mathf.DegToRad(placementComponents[PlacementYawColumn]);
         var basis = new Basis(Vector3.Up, rotation);
-        var position = new Vector3(values[0], values[1], values[2]);
+        var position = new Vector3(placementComponents[0], placementComponents[1], placementComponents[2]);
 
         return new(basis, position);
     }
 
     private static IEnumerable<string[]> Rows(string file)
     {
-        if (Assets.Instance.ReadMember(Tables, file) is not { } bytes)
+        if (Assets.Instance.ReadMember(Tables, file) is not { } tableBytes)
         {
             yield break;
         }
 
-        string text = ShiftJis.GetString(bytes);
+        string text = ShiftJis.GetString(tableBytes);
         using var rows = new StringReader(text);
         while (rows.ReadLine() is { } line)
         {

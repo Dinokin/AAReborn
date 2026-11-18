@@ -9,7 +9,7 @@ public partial class CreatorScreen
     private Button? _popoverTrigger;
     private FocusBehaviorRecursiveEnum _popoverFocusBehavior;
 
-    private VBoxContainer OpenCreatorPopover(Button trigger, Vector2 size)
+    private VBoxContainer OpenCreatorPopover(Button trigger, Vector2 popoverSize)
     {
         CloseCreatorPopover(false);
         _popoverFocusBehavior = FocusBehaviorRecursive;
@@ -37,16 +37,16 @@ public partial class CreatorScreen
         var panel = new PanelContainer
         {
             Name = "CreatorPopover",
-            Size = size,
+            Size = popoverSize,
             MouseFilter = MouseFilterEnum.Stop
         };
         var border = new Color("525967");
         var style = Box(Surface, border);
         panel.AddThemeStyleboxOverride("panel", style);
         overlay.AddChild(panel);
-        float maximumX = Size.X - size.X - PopoverInset;
-        float maximumY = Size.Y - size.Y - PopoverInset;
-        float desiredX = _right.Position.X - size.X - PopoverGap;
+        float maximumX = Size.X - popoverSize.X - PopoverInset;
+        float maximumY = Size.Y - popoverSize.Y - PopoverInset;
+        float desiredX = _inspectorPanel.Position.X - popoverSize.X - PopoverGap;
         float x = Mathf.Clamp(desiredX, PopoverInset, maximumX);
         float triggerY = trigger.GetGlobalRect().Position.Y - GlobalPosition.Y;
         float y = Mathf.Clamp(triggerY, PopoverInset, maximumY);
@@ -77,7 +77,7 @@ public partial class CreatorScreen
         _thumbnailGeneration++;
         _thumbnailWorker?.ReplaceRequests([]);
         _catalogThumbnails.RemoveAll(
-            item => overlay.IsAncestorOf(item.Button));
+            thumbnail => overlay.IsAncestorOf(thumbnail.Button));
         _catalogScrolls.RemoveWhere(
             scroll => overlay.IsAncestorOf(scroll));
         _continuousControls.RemoveAll(

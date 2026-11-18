@@ -83,9 +83,9 @@ public partial class ClassMenuScreen : Control
         {
             foreach (var child in GetChildren())
             {
-                if (child is CanvasItem item)
+                if (child is CanvasItem visibleItem)
                 {
-                    item.Hide();
+                    visibleItem.Hide();
                 }
             }
             GetNode<Label>("MissingAssets").Show();
@@ -170,15 +170,15 @@ public partial class ClassMenuScreen : Control
         string file,
         Material material)
     {
-        global::Godot.TextureButton receiverButton = button;
-        global::Godot.Node computedNode = new TextureRect
+        global::Godot.TextureButton overlayButton = button;
+        global::Godot.Node overlayTexture = new TextureRect
         {
             Name = name,
             Texture = Texture(file),
             Material = material,
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        receiverButton.AddChild(computedNode);
+        overlayButton.AddChild(overlayTexture);
     }
 
     protected Texture2D? Texture(string file)

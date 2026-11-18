@@ -48,17 +48,17 @@ internal partial class CharacterLiquidEffect : Node3D
     internal static CharacterLiquidEffect Launch(
         XxModel mesh,
         BpsModel physics,
-        Node3D target,
-        CharacterLiquidState owner,
+        Node3D targetModel,
+        CharacterLiquidState liquidStateOwner,
         Transform3D transform,
         Vector3 velocity,
         LaunchParameters parameters,
         bool condom,
         Action hit)
     {
-        var state = new State(mesh, physics, condom);
-        var effect = Restore(state, target);
-        effect._owner = owner;
+        var launchState = new State(mesh, physics, condom);
+        var effect = Restore(launchState, targetModel);
+        effect._owner = liquidStateOwner;
         effect._hit = hit;
         effect._velocity = velocity;
         effect._parameters = parameters;
@@ -68,20 +68,20 @@ internal partial class CharacterLiquidEffect : Node3D
         return effect;
     }
 
-    internal static CharacterLiquidEffect Restore(State state, Node3D target)
+    internal static CharacterLiquidEffect Restore(State savedState, Node3D targetModel)
     {
         var effect = new CharacterLiquidEffect
         {
             Name = "LiquidEffect",
-            _state = state,
-            _target = target,
+            _state = savedState,
+            _target = targetModel,
             _restoring = true,
             ProcessPhysicsPriority = -1,
         };
-        var lighting = CharacterLighting.ForModel(target)!.Binding;
-        var rig = CharacterModel.BuildLiquid(effect, state.Mesh, lighting);
+        var lighting = CharacterLighting.ForModel(targetModel)!.Binding;
+        var rig = CharacterModel.BuildLiquid(effect, savedState.Mesh, lighting);
         effect._physics = new CharacterPhysics();
-        effect._physics.AddCarrier(rig, state.Physics);
+        effect._physics.AddCarrier(rig, savedState.Physics);
         effect.AddChild(effect._physics);
 
         return effect;
@@ -96,42 +96,42 @@ internal partial class CharacterLiquidEffect : Node3D
             {
                 continue;
             }
-            for (int index = 0; index < skeleton.GetBoneCount(); index++)
+            for (int boneIndex = 0; boneIndex < skeleton.GetBoneCount(); boneIndex++)
             {
-                string name = skeleton.GetBoneName(index);
+                string name = skeleton.GetBoneName(boneIndex);
                 _targetBones.TryAdd(name, skeleton);
             }
         }
-        for (int index = 0; index < _bodies.Length; index++)
+        for (int bodyIndex = 0; bodyIndex < _bodies.Length; bodyIndex++)
         {
-            var body = _bodies[index];
-            var node = body.Node;
-            node.ContactMonitor = true;
-            node.MaxContactsReported = MaximumContacts;
-            node.ContinuousCd = true;
-            node.BodyEntered += collider => Hit(body, collider);
+            var body = _bodies[bodyIndex];
+            var rigidBody = body.Node;
+            rigidBody.ContactMonitor = true;
+            rigidBody.MaxContactsReported = MaximumContacts;
+            rigidBody.ContinuousCd = true;
+            rigidBody.BodyEntered += collider => Hit(body, collider);
             if (_restoring && _state.Bodies.TryGetValue(body.Bone, out var saved))
             {
-                node.GlobalTransform = _target.GlobalTransform * saved.Pose;
-                node.LinearVelocity = saved.Velocity;
-                node.GravityScale = saved.GravityScale;
+                rigidBody.GlobalTransform = _target.GlobalTransform * saved.Pose;
+                rigidBody.LinearVelocity = saved.Velocity;
+                rigidBody.GravityScale = saved.GravityScale;
                 if (saved.AttachedBone is not null)
                 {
-                    FixBody(node);
+                    FixBody(rigidBody);
                 }
             }
             else
             {
-                float factor = TailFactor(index);
+                float tailFactor = TailFactor(bodyIndex);
                 float speed = Mathf.Lerp(_parameters.MinimumSpeed, _parameters.MaximumSpeed, Random.Shared.NextSingle());
                 float yaw = Mathf.DegToRad((Random.Shared.NextSingle() * 2 - 1) * _parameters.YawSpread);
                 float pitch = Mathf.DegToRad((Random.Shared.NextSingle() * 2 - 1) * _parameters.PitchSpread);
                 var direction = _velocity.Rotated(GlobalBasis.Y, yaw).Rotated(GlobalBasis.X, pitch);
-                node.LinearVelocity = direction * speed * factor;
-                node.GravityScale *= factor;
+                rigidBody.LinearVelocity = direction * speed * tailFactor;
+                rigidBody.GravityScale *= tailFactor;
                 if (_parameters.AttractStart)
                 {
-                    node.GlobalPosition = GlobalPosition;
+                    rigidBody.GlobalPosition = GlobalPosition;
                 }
             }
         }
@@ -148,20 +148,20 @@ internal partial class CharacterLiquidEffect : Node3D
         }
         foreach (var body in _bodies)
         {
-            var previous = _state.Bodies.GetValueOrDefault(body.Bone);
-            if (previous?.AttachedBone is { } bone && _targetBones.TryGetValue(bone, out var skeleton))
+            var previousBodyState = _state.Bodies.GetValueOrDefault(body.Bone);
+            if (previousBodyState?.AttachedBone is { } bone && _targetBones.TryGetValue(bone, out var skeleton))
             {
-                int index = skeleton.FindBone(bone);
-                var pose = skeleton.GlobalTransform * skeleton.GetBoneGlobalPose(index);
-                body.Node.GlobalTransform = pose * previous.Attachment;
+                int attachmentBoneIndex = skeleton.FindBone(bone);
+                var pose = skeleton.GlobalTransform * skeleton.GetBoneGlobalPose(attachmentBoneIndex);
+                body.Node.GlobalTransform = pose * previousBodyState.Attachment;
             }
             var local = _target.GlobalTransform.AffineInverse() * body.Node.GlobalTransform;
-            var attachment = previous?.Attachment ?? Transform3D.Identity;
+            var attachment = previousBodyState?.Attachment ?? Transform3D.Identity;
             _state.Bodies[body.Bone] = new BodyState(
                 local,
                 body.Node.LinearVelocity,
                 body.Node.GravityScale,
-                previous?.AttachedBone,
+                previousBodyState?.AttachedBone,
                 attachment);
         }
     }
@@ -181,8 +181,8 @@ internal partial class CharacterLiquidEffect : Node3D
             return;
         }
 
-        int index = skeleton.FindBone(bone);
-        var pose = skeleton.GlobalTransform * skeleton.GetBoneGlobalPose(index);
+        int hitBoneIndex = skeleton.FindBone(bone);
+        var pose = skeleton.GlobalTransform * skeleton.GetBoneGlobalPose(hitBoneIndex);
         var attachment = pose.AffineInverse() * body.Node.GlobalTransform;
         var local = _target.GlobalTransform.AffineInverse() * body.Node.GlobalTransform;
         _state.Bodies[body.Bone] = new BodyState(
@@ -205,19 +205,19 @@ internal partial class CharacterLiquidEffect : Node3D
         }
     }
 
-    private void RecordRegionHit(RigidBody3D body, RigidBody3D target, string bone)
+    private void RecordRegionHit(RigidBody3D body, RigidBody3D targetBody, string bone)
     {
-        var state = PhysicsServer3D.BodyGetDirectState(body.GetRid());
-        ulong targetId = target.GetInstanceId();
-        for (int index = 0; index < state.GetContactCount(); index++)
+        var directBodyState = PhysicsServer3D.BodyGetDirectState(body.GetRid());
+        ulong targetInstanceId = targetBody.GetInstanceId();
+        for (int contactIndex = 0; contactIndex < directBodyState.GetContactCount(); contactIndex++)
         {
-            if (state.GetContactColliderId(index) != targetId)
+            if (directBodyState.GetContactColliderId(contactIndex) != targetInstanceId)
             {
                 continue;
             }
 
-            var worldPoint = state.GetContactColliderPosition(index);
-            var localPoint = target.GlobalTransform.AffineInverse() * worldPoint;
+            var worldPoint = directBodyState.GetContactColliderPosition(contactIndex);
+            var localPoint = targetBody.GlobalTransform.AffineInverse() * worldPoint;
             var region = _owner.ClassifyHit(bone, localPoint);
             _owner.RecordHit(region);
 
@@ -240,15 +240,15 @@ internal partial class CharacterLiquidEffect : Node3D
         body.AxisLockAngularZ = true;
     }
 
-    private float TailFactor(int index)
+    private float TailFactor(int bodyIndex)
     {
         const float slowFactor = 0.1f;
 
         return _parameters.Tail switch
         {
             TailMode.Uniform => 1,
-            TailMode.Slow => index == _bodies.Length - 1 ? 1 : slowFactor,
-            TailMode.Graduated => (index + 1f) / _bodies.Length,
+            TailMode.Slow => bodyIndex == _bodies.Length - 1 ? 1 : slowFactor,
+            TailMode.Graduated => (bodyIndex + 1f) / _bodies.Length,
             _ => throw new InvalidDataException("Unknown original liquid tail mode."),
         };
     }

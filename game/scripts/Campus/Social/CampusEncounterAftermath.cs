@@ -6,15 +6,15 @@ internal sealed partial class CampusSocialState
     private const int EncounterAftermathMoodBlock = 9;
     private const int EncounterAftermathRelationshipBlock = 4;
     private const int MaleEncounterResultOffset = 49;
-    private const int EncounterHighCountOffset = 0x26c;
-    private const int EncounterHighCountThreshold = 3;
+    private const int EncounterPartnerActivityWordOffset = 0x26c;
+    private const int EncounterPartnerActivityWordThreshold = 3;
     private const int EncounterStyleSlotsOffset = 0x6c9;
     private const int EncounterStyleSlots = 16;
     private const int NoEncounterTicketPriority = -1;
     private float[][]? _encounterMoods;
     private float[][]? _encounterRelationships;
     private bool _encounterAftermathLoaded;
-    private sealed record EncounterResultTicket(int Result, int Count);
+    private sealed record EncounterResultTicket(int ResultId, int Weight);
 
     private void ApplyEncounterAftermath(
         Actor initiator,
@@ -33,97 +33,97 @@ internal sealed partial class CampusSocialState
             return;
         }
 
-        var first = session.InitiatorIsFirst ? initiator : recipient;
-        var second = session.InitiatorIsFirst ? recipient : initiator;
+        var originalFirstActor = session.InitiatorIsFirst ? initiator : recipient;
+        var originalSecondActor = session.InitiatorIsFirst ? recipient : initiator;
         var firstState = session.InitiatorIsFirst ? session.Initiator : session.Recipient;
         var secondState = session.InitiatorIsFirst ? session.Recipient : session.Initiator;
-        int row;
+        int aftermathEffectRow;
         int moodBlock;
         Actor effectFirst;
         Actor effectSecond;
         if (session.Simulated)
         {
             // 0x441630 draws both directions, then 0x441440 consumes the second selection.
-            firstState.Result = SelectEncounterResult(
-                first,
-                second,
+            firstState.EndingResultCode = SelectEncounterResult(
+                originalFirstActor,
+                originalSecondActor,
                 firstState,
                 secondState,
                 session,
                 draw);
             int selected = SelectEncounterResult(
-                second,
-                first,
+                originalSecondActor,
+                originalFirstActor,
                 secondState,
                 firstState,
                 session,
                 draw);
-            secondState.Result = selected;
+            secondState.EndingResultCode = selected;
             bool maleRecipient = recipient.Gender == 0;
-            row = selected + (maleRecipient ? MaleEncounterResultOffset : 0);
-            effectFirst = second;
-            effectSecond = first;
-            moodBlock = (second == initiator) != (selected == 1) ? 1 : 0;
+            aftermathEffectRow = selected + (maleRecipient ? MaleEncounterResultOffset : 0);
+            effectFirst = originalSecondActor;
+            effectSecond = originalFirstActor;
+            moodBlock = (originalSecondActor == initiator) != (selected == 1) ? 1 : 0;
         }
         else
         {
             // 0x4839D0 evaluates the PC's partner. 0x43B7B0 chooses the matching table half.
             int selected = SelectEncounterResult(
-                second,
-                first,
+                originalSecondActor,
+                originalFirstActor,
                 secondState,
                 firstState,
                 session,
                 draw);
-            secondState.Result = selected;
-            row = selected + (second.Gender == 0 ? MaleEncounterResultOffset : 0);
-            effectFirst = first;
-            effectSecond = second;
+            secondState.EndingResultCode = selected;
+            aftermathEffectRow = selected + (originalSecondActor.Gender == 0 ? MaleEncounterResultOffset : 0);
+            effectFirst = originalFirstActor;
+            effectSecond = originalSecondActor;
             moodBlock = 1;
         }
-        if ((uint)row >= _encounterMoods.Length || (uint)row >= _encounterRelationships.Length)
+        if ((uint)aftermathEffectRow >= _encounterMoods.Length || (uint)aftermathEffectRow >= _encounterRelationships.Length)
         {
             return;
         }
 
         ApplyMood(effectFirst, effectSecond, moodBlock);
-        global::CampusSocialState.Actor computedOwner = effectSecond;
-        global::CampusSocialState.Actor computedOther = effectFirst;
-        int computedBlock = 1 - moodBlock;
-        ApplyMood(computedOwner, computedOther, computedBlock);
+        global::CampusSocialState.Actor secondMoodOwner = effectSecond;
+        global::CampusSocialState.Actor secondMoodSource = effectFirst;
+        int secondMoodBlock = 1 - moodBlock;
+        ApplyMood(secondMoodOwner, secondMoodSource, secondMoodBlock);
         // 4415D7/4415F0 pass the opposite mood blocks to 543690.
         int relationshipBlock = session.Simulated ? 1 - moodBlock : moodBlock;
         ApplyRelationship(effectFirst, effectSecond, relationshipBlock);
-        global::CampusSocialState.Actor computedOwner2 = effectSecond;
-        global::CampusSocialState.Actor computedOther2 = effectFirst;
-        int computedBlock2 = 1 - relationshipBlock;
-        ApplyRelationship(computedOwner2, computedOther2, computedBlock2);
+        global::CampusSocialState.Actor reverseRelationshipOwner = effectSecond;
+        global::CampusSocialState.Actor reverseRelationshipTarget = effectFirst;
+        int reverseRelationshipBlock = 1 - relationshipBlock;
+        ApplyRelationship(reverseRelationshipOwner, reverseRelationshipTarget, reverseRelationshipBlock);
         if (!session.Simulated)
         {
-            RefreshEncounterOpinions(first, second);
+            RefreshEncounterOpinions(originalFirstActor, originalSecondActor);
         }
 
-        void ApplyMood(Actor owner, Actor other, int block)
+        void ApplyMood(Actor moodOwner, Actor moodSource, int block)
         {
             int moodOffset = block * EncounterAftermathMoodBlock;
             if (rules.ApplyMood(
-                _encounterMoods[row],
+                _encounterMoods[aftermathEffectRow],
                 moodOffset,
-                owner,
+                moodOwner,
                 draw,
-                other) && row == 5)
+                moodSource) && aftermathEffectRow == 5)
             {
-                owner.RecordEvent(4, 0, other.Seat);
+                moodOwner.RecordEvent(4, 0, moodSource.Seat);
             }
         }
 
-        void ApplyRelationship(Actor owner, Actor other, int block)
+        void ApplyRelationship(Actor relationshipOwner, Actor relationshipTarget, int block)
         {
-            var key = (owner.Seat, other.Seat);
-            if (_relationships.TryGetValue(key, out var relationship))
+            var relationshipKey = (relationshipOwner.Seat, relationshipTarget.Seat);
+            if (_relationships.TryGetValue(relationshipKey, out var relationship))
             {
                 int relationshipOffset = block * EncounterAftermathRelationshipBlock;
-                var points = _encounterRelationships[row].AsSpan(relationshipOffset, EncounterAftermathRelationshipBlock);
+                var points = _encounterRelationships[aftermathEffectRow].AsSpan(relationshipOffset, EncounterAftermathRelationshipBlock);
                 if (points[0] + points[1] + points[2] + points[3] == 0)
                 {
                     return;
@@ -132,8 +132,8 @@ internal sealed partial class CampusSocialState
                 int[] integerPoints = [(int)points[0], (int)points[1], (int)points[2], (int)points[3]];
                 rules.ApplyRelationshipValues(
                     integerPoints,
-                    owner,
-                    other,
+                    relationshipOwner,
+                    relationshipTarget,
                     relationship,
                     draw,
                     requireTransformedSum: false);
@@ -142,8 +142,8 @@ internal sealed partial class CampusSocialState
     }
 
     private int SelectEncounterResult(
-        Actor owner,
-        Actor other,
+        Actor resultOwner,
+        Actor partnerActor,
         CampusEncounterSession.Participant self,
         CampusEncounterSession.Participant partner,
         CampusEncounterSession session,
@@ -151,46 +151,46 @@ internal sealed partial class CampusSocialState
     {
         var tickets = new List<EncounterResultTicket>();
         int priority = NoEncounterTicketPriority;
-        int flags = session.RouteFlags;
+        int routeFlags = session.RouteFlags;
         int selfClimaxes = self.Climaxes + self.SharedClimaxes;
         int partnerClimaxes = partner.Climaxes + partner.SharedClimaxes;
         bool experiencedFirst = self.FirstExperience;
-        bool selfTeacher = owner.Seat == ClassSaves.TeacherSeat, otherTeacher = other.Seat == ClassSaves.TeacherSeat;
-        int encounterCountOffset = EncounterHighCountOffset + other.Seat * sizeof(int);
-        bool highCount = (uint)owner.Status.EncounterWord(encounterCountOffset) > EncounterHighCountThreshold;
+        bool selfTeacher = resultOwner.Seat == ClassSaves.TeacherSeat, otherTeacher = partnerActor.Seat == ClassSaves.TeacherSeat;
+        int encounterCountOffset = EncounterPartnerActivityWordOffset + partnerActor.Seat * sizeof(int);
+        bool partnerActivityWordAboveThree = (uint)resultOwner.Status.EncounterWord(encounterCountOffset) > EncounterPartnerActivityWordThreshold;
 
-        if (owner.Gender == 0)
+        if (resultOwner.Gender == 0)
         {
             // 0x486C40 uses a separate 15-entry ID space for the male snapshot.
-            bool computedMatches = (flags & 4) != 0;
+            bool maleForcedRoute = (routeFlags & 4) != 0;
             Offer(
                 0,
                 8,
                 6,
-                computedMatches);
-            bool computedMatches2 = (flags & 0x18) != 0;
+                maleForcedRoute);
+            bool maleRouteMask18Set = (routeFlags & 0x18) != 0;
             Offer(
                 1,
                 8,
                 6,
-                computedMatches2);
+                maleRouteMask18Set);
             Offer(
                 2,
                 6,
                 6,
                 experiencedFirst);
-            bool computedMatches3 = (flags & 0x10000) != 0;
+            bool malePartnerInvitedHomeRoute = (routeFlags & 0x10000) != 0;
             Offer(
                 3,
                 2,
                 4,
-                computedMatches3);
-            bool computedMatches4 = (flags & 0x20000) != 0;
+                malePartnerInvitedHomeRoute);
+            bool malePlayerInvitedHomeRoute = (routeFlags & 0x20000) != 0;
             Offer(
                 4,
                 2,
                 4,
-                computedMatches4);
+                malePlayerInvitedHomeRoute);
             Offer(
                 5,
                 8,
@@ -201,24 +201,24 @@ internal sealed partial class CampusSocialState
                 1,
                 4,
                 self.ContinuedInPublic);
-            bool computedMatches5 = (flags & 0x4000) != 0;
+            bool maleSkipClassRoute = (routeFlags & 0x4000) != 0;
             Offer(
                 7,
                 2,
                 4,
-                computedMatches5);
-            bool computedMatches6 = partnerClimaxes > 0;
+                maleSkipClassRoute);
+            bool malePartnerClimaxed = partnerClimaxes > 0;
             Offer(
                 9,
                 2,
                 2,
-                computedMatches6);
-            bool computedMatches7 = selfClimaxes > 0;
+                malePartnerClimaxed);
+            bool maleOwnerClimaxed = selfClimaxes > 0;
             Offer(
                 10,
                 2,
                 2,
-                computedMatches7);
+                maleOwnerClimaxed);
             Offer(
                 11,
                 2,
@@ -238,177 +238,177 @@ internal sealed partial class CampusSocialState
                 8,
                 2,
                 2,
-                highCount);
+                partnerActivityWordAboveThree);
             Offer(
                 12,
                 0,
                 2,
                 true);
 
-            return DrawResult();
+            return DrawAftermathResult();
         }
 
         // 0x484CD0 draws names from prior partners before scoring. Those payloads do not affect the table row.
-        bool ownPrior = PriorPartners(owner, other);
-        bool otherPrior = PriorPartners(other, owner);
-        bool lover = owner.HasLover(other.Seat);
-        bool evil = owner.HasTrait(33);
-        bool malePartner = other.Gender == 0;
-        bool internalContact = (session.ContactFlags & 1) != 0;
+        bool ownPrior = PriorPartners(resultOwner, partnerActor);
+        bool otherPrior = PriorPartners(partnerActor, resultOwner);
+        bool lover = resultOwner.HasLover(partnerActor.Seat);
+        bool evil = resultOwner.HasTrait(33);
+        bool malePartner = partnerActor.Gender == 0;
+        bool internalContact = (session.ContactPartMask & 1) != 0;
         Offer(
             3,
             8,
             6,
             self.FirstContactRefused);
-        bool computedMatches8 = (flags & 4) != 0;
+        bool forcedRoute = (routeFlags & 4) != 0;
         Offer(
             0,
             8,
             6,
-            computedMatches8);
-        bool computedMatches9 = (flags & 0x18) != 0;
+            forcedRoute);
+        bool routeMask18Set = (routeFlags & 0x18) != 0;
         Offer(
             1,
             8,
             6,
-            computedMatches9);
-        bool computedMatches10 = malePartner && partner.FirstExperience;
+            routeMask18Set);
+        bool malePartnerFirstExperience = malePartner && partner.FirstExperience;
         Offer(
             9,
             7,
             6,
-            computedMatches10);
+            malePartnerFirstExperience);
         Offer(
             8,
             7,
             6,
             experiencedFirst);
-        bool computedMatches11 = self.FirstAnalExperience && !owner.HasEncounterExperience && !experiencedFirst;
+        bool firstAnalWithoutPriorEncounterExperience = self.FirstAnalExperience && !resultOwner.HasEncounterExperience && !experiencedFirst;
         Offer(
             6,
             7,
             6,
-            computedMatches11);
-        bool computedMatches12 = self.FirstAnalExperience && (owner.HasEncounterExperience || experiencedFirst);
+            firstAnalWithoutPriorEncounterExperience);
+        bool firstAnalWithEncounterExperience = self.FirstAnalExperience && (resultOwner.HasEncounterExperience || experiencedFirst);
         Offer(
             7,
             7,
             6,
-            computedMatches12);
-        bool computedMatches13 = experiencedFirst && other.EncounterName == owner.Status.EncounterPartner(1) ||
-            self.FirstAnalExperience && other.EncounterName == owner.Status.EncounterPartner(0);
+            firstAnalWithEncounterExperience);
+        bool firstExperienceWithRecordedOtherFirstPartner = experiencedFirst && partnerActor.EncounterName == resultOwner.Status.EncounterPartner(1) ||
+            self.FirstAnalExperience && partnerActor.EncounterName == resultOwner.Status.EncounterPartner(0);
         Offer(
             4,
             7,
             6,
-            computedMatches13);
-        bool computedMatches14 = !owner.Status.Events(4).Any(
-            entry =>
+            firstExperienceWithRecordedOtherFirstPartner);
+        bool noKissHistoryWithPartner = !resultOwner.Status.Events(4).Any(
+            kissEvent =>
             {
-                byte seat = (byte)other.Seat;
+                byte partnerSeatByte = (byte)partnerActor.Seat;
 
-                return entry.Seats.Contains(seat);
+                return kissEvent.Seats.Contains(partnerSeatByte);
             });
         Offer(
             5,
             7,
             6,
-            computedMatches14);
-        bool computedMatches15 = partnerClimaxes > 0;
+            noKissHistoryWithPartner);
+        bool partnerClimaxed = partnerClimaxes > 0;
         Offer(
             34,
             2,
             2,
-            computedMatches15);
-        bool computedMatches16 = selfClimaxes > 0;
+            partnerClimaxed);
+        bool ownerClimaxed = selfClimaxes > 0;
         Offer(
             35,
             2,
             2,
-            computedMatches16);
-        bool computedMatches17 = malePartner && partnerClimaxes > 2;
+            ownerClimaxed);
+        bool malePartnerClimaxedMoreThanTwice = malePartner && partnerClimaxes > 2;
         Offer(
             31,
             4,
             4,
-            computedMatches17);
-        bool computedMatches18 = selfClimaxes > 2;
+            malePartnerClimaxedMoreThanTwice);
+        bool ownerClimaxedMoreThanTwice = selfClimaxes > 2;
         Offer(
             32,
             4,
             4,
-            computedMatches18);
-        bool computedMatches19 = malePartner && partner.ClimaxOnSecondStyle;
+            ownerClimaxedMoreThanTwice);
+        bool malePartnerClimaxedOnSecondStyle = malePartner && partner.ClimaxOnSecondStyle;
         Offer(
             29,
             3,
             2,
-            computedMatches19);
+            malePartnerClimaxedOnSecondStyle);
         Offer(
             30,
             3,
             2,
             self.ClimaxOnSecondStyle);
-        bool computedMatches20 = self.SharedClimaxes > 0;
+        bool ownerHadSharedClimax = self.SharedClimaxes > 0;
         Offer(
             33,
             4,
             4,
-            computedMatches20);
-        bool computedMatches21 = self.Anal > 0;
+            ownerHadSharedClimax);
+        bool ownerHadAnalFinish = self.Anal > 0;
         Offer(
             27,
             3,
             4,
-            computedMatches21);
-        bool computedMatches22 = !self.Kissed && owner.EncounterCardFields.Slice(EncounterStyleSlotsOffset, EncounterStyleSlots).Contains((byte)8);
+            ownerHadAnalFinish);
+        bool noKissWithStyleSlotEight = !self.Kissed && resultOwner.EncounterCardFields.Slice(EncounterStyleSlotsOffset, EncounterStyleSlots).Contains((byte)8);
         Offer(
             28,
             4,
             4,
-            computedMatches22);
-        bool computedMatches23 = malePartner && self.Internal > 0 && !lover;
+            noKissWithStyleSlotEight);
+        bool malePartnerInternalFinishWithoutLover = malePartner && self.Internal > 0 && !lover;
         Offer(
             11,
             3,
             4,
-            computedMatches23);
-        bool computedMatches24 = malePartner && self.Internal > 0 && lover;
+            malePartnerInternalFinishWithoutLover);
+        bool malePartnerInternalFinishWithLover = malePartner && self.Internal > 0 && lover;
         Offer(
             10,
             3,
             4,
-            computedMatches24);
-        bool computedMatches25 = malePartner && session.CycleRisk == 1 && !session.Condom && self.Internal == 0 && internalContact;
+            malePartnerInternalFinishWithLover);
+        bool riskOneUnprotectedContactWithoutInternalFinish = malePartner && session.CycleRisk == 1 && !session.Condom && self.Internal == 0 && internalContact;
         Offer(
             12,
             3,
             6,
-            computedMatches25);
-        bool computedMatches26 = malePartner && session.CycleRisk == 2 && (flags & 0x100) == 0 && self.Internal > 0;
+            riskOneUnprotectedContactWithoutInternalFinish);
+        bool riskTwoInternalFinishWithoutWithdrawalRequest = malePartner && session.CycleRisk == 2 && (routeFlags & 0x100) == 0 && self.Internal > 0;
         Offer(
             13,
             6,
             2,
-            computedMatches26);
-        bool computedMatches27 = malePartner && (flags & 0x100) != 0 && self.Internal > 0;
+            riskTwoInternalFinishWithoutWithdrawalRequest);
+        bool internalFinishWithWithdrawalRequest = malePartner && (routeFlags & 0x100) != 0 && self.Internal > 0;
         Offer(
             15,
             6,
             2,
-            computedMatches27);
-        bool computedMatches28 = malePartner && session.CycleRisk != 2 && !session.Condom && internalContact;
+            internalFinishWithWithdrawalRequest);
+        bool nonRiskTwoUnprotectedContact = malePartner && session.CycleRisk != 2 && !session.Condom && internalContact;
         Offer(
             14,
             3,
             2,
-            computedMatches28);
-        bool computedMatches29 = selfClimaxes == 0;
+            nonRiskTwoUnprotectedContact);
+        bool ownerHadNoClimax = selfClimaxes == 0;
         Offer(
             36,
             2,
             2,
-            computedMatches29);
+            ownerHadNoClimax);
         bool repeatedPrimaryOral = self.PrimaryOralStyles >= 3;
         Offer(
             39,
@@ -420,19 +420,19 @@ internal sealed partial class CampusSocialState
             4,
             4,
             self.LiquidCovered);
-        bool computedMatches30 = self.Oral > 2;
+        bool moreThanTwoOralFinishes = self.Oral > 2;
         Offer(
             41,
             4,
             4,
-            computedMatches30);
-        bool computedMatches31 = partnerClimaxes == 0;
+            moreThanTwoOralFinishes);
+        bool partnerHadNoClimax = partnerClimaxes == 0;
         Offer(
             37,
             2,
             2,
-            computedMatches31);
-        bool kissedFirstAnalPartner = self.Kissed && other.EncounterName == owner.Status.EncounterPartner(1) && !owner.HasEncounterExperience && !experiencedFirst;
+            partnerHadNoClimax);
+        bool kissedFirstAnalPartner = self.Kissed && partnerActor.EncounterName == resultOwner.Status.EncounterPartner(1) && !resultOwner.HasEncounterExperience && !experiencedFirst;
         Offer(
             26,
             4,
@@ -443,18 +443,18 @@ internal sealed partial class CampusSocialState
             4,
             6,
             self.UsedClimaxCarry);
-        bool computedMatches32 = (flags & 0x10000) != 0;
+        bool partnerInvitedHomeRoute = (routeFlags & 0x10000) != 0;
         Offer(
             17,
             5,
             2,
-            computedMatches32);
-        bool computedMatches33 = (flags & 0x20000) != 0;
+            partnerInvitedHomeRoute);
+        bool playerInvitedHomeRoute = (routeFlags & 0x20000) != 0;
         Offer(
             18,
             5,
             2,
-            computedMatches33);
+            playerInvitedHomeRoute);
         Offer(
             19,
             8,
@@ -479,123 +479,123 @@ internal sealed partial class CampusSocialState
             23,
             2,
             2,
-            highCount);
-        bool computedMatches34 = evil && lover;
+            partnerActivityWordAboveThree);
+        bool evilWithFormalLover = evil && lover;
         Offer(
             48,
             3,
             4,
-            computedMatches34);
-        bool computedMatches35 = session.ContactFlags == 0 && malePartner;
+            evilWithFormalLover);
+        bool malePartnerWithoutContact = session.ContactPartMask == 0 && malePartner;
         Offer(
             42,
             2,
             2,
-            computedMatches35);
-        var relationshipKey = (owner.Seat, other.Seat);
+            malePartnerWithoutContact);
+        var relationshipKey = (resultOwner.Seat, partnerActor.Seat);
         if (_relationships.TryGetValue(relationshipKey, out var relationship))
         {
             int most = relationship.Counts.Max();
-            int second = relationship.Counts.Where(
-                value => value < most)
+            int secondDistinctRelationshipCount = relationship.Counts.Where(
+                relationshipCount => relationshipCount < most)
                 .DefaultIfEmpty(0)
                 .Max();
-            bool computedMatches36 = !lover && second > 0 && relationship.Counts[1] == most && relationship.Counts[0] == second;
+            bool likeDominantLoveSecondWithoutLover = !lover && secondDistinctRelationshipCount > 0 && relationship.Counts[1] == most && relationship.Counts[0] == secondDistinctRelationshipCount;
             Offer(
                 46,
                 3,
                 2,
-                computedMatches36);
-            bool computedMatches37 = lover && relationship.Levels[0] == 0;
+                likeDominantLoveSecondWithoutLover);
+            bool formalLoverWithStrongLove = lover && relationship.Levels[0] == 0;
             Offer(
                 47,
                 3,
                 2,
-                computedMatches37);
+                formalLoverWithStrongLove);
         }
-        bool computedMatches38 = self.Protected > 0;
+        bool ownerHadProtectedFinish = self.Protected > 0;
         Offer(
             16,
             3,
             2,
-            computedMatches38);
+            ownerHadProtectedFinish);
         Offer(
             24,
             2,
             2,
             ownPrior);
-        bool computedMatches39 = otherPrior && evil;
+        bool evilWithPartnerPriorContact = otherPrior && evil;
         Offer(
             25,
             2,
             2,
-            computedMatches39);
-        bool computedMatches40 = (flags & 0x4000) != 0;
+            evilWithPartnerPriorContact);
+        bool skipClassRoute = (routeFlags & 0x4000) != 0;
         Offer(
             21,
             5,
             2,
-            computedMatches40);
-        bool computedMatches41 = (flags & 0x8000) != 0;
+            skipClassRoute);
+        bool skipClassSurpriseRoute = (routeFlags & 0x8000) != 0;
         Offer(
             22,
             7,
             6,
-            computedMatches41);
-        bool computedMatches42 = !session.HasStyle || tickets.Count == 0;
+            skipClassSurpriseRoute);
+        bool noStyleOrEligibleTicket = !session.HasStyle || tickets.Count == 0;
         Offer(
             43,
             0,
             2,
-            computedMatches42);
+            noStyleOrEligibleTicket);
 
-        return DrawResult();
+        return DrawAftermathResult();
 
-        int DrawResult()
+        int DrawAftermathResult()
         {
-            int ticket = draw() % tickets.Sum(entry => entry.Count);
-            foreach (var entry in tickets.OrderBy(entry => entry.Count))
+            int ticket = draw() % tickets.Sum(resultTicket => resultTicket.Weight);
+            foreach (var resultTicket in tickets.OrderBy(resultTicket => resultTicket.Weight))
             {
-                if (ticket < entry.Count)
+                if (ticket < resultTicket.Weight)
                 {
-                    return entry.Result;
+                    return resultTicket.ResultId;
                 }
 
-                ticket -= entry.Count;
+                ticket -= resultTicket.Weight;
             }
 
             throw new InvalidOperationException();
         }
 
         void Offer(
-            int id,
-            int rank,
-            int count,
+            int resultId,
+            int candidatePriority,
+            int ticketWeight,
             bool matches)
         {
-            if (!matches || rank < priority)
+            if (!matches || candidatePriority < priority)
             {
                 return;
             }
 
-            if (rank > priority)
+            if (candidatePriority > priority)
             {
-                priority = rank;
+                priority = candidatePriority;
                 tickets.Clear();
             }
-            tickets.Add(new(id, count));
+            tickets.Add(new(resultId, ticketWeight));
         }
 
         bool PriorPartners(Actor actor, Actor exclude)
         {
-            int count = _actors.Keys.Count(
+            int priorPartnerCount = _actors.Keys.Count(
                 seat => seat != exclude.Seat && actor.Status.PairContactCount(seat) > 0);
-            if (count == 0)
+            if (priorPartnerCount == 0)
             {
                 return false;
             }
 
-            _ = draw() % count;
+            _ = draw() % priorPartnerCount;
 
             return true;
         }

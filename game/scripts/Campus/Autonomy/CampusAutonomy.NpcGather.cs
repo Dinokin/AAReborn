@@ -18,7 +18,7 @@ internal sealed partial class CampusAutonomy
 
     private bool IsNpcGather(Gathering gathering)
     {
-        return gathering.Group is { Action: (int)CampusAction.GatherAround, PlayerResponded: false } &&
+        return gathering.Group is { ActionId: (int)CampusAction.GatherAround, PlayerResponded: false } &&
         !HasManualPlayer(gathering);
     }
 
@@ -78,7 +78,7 @@ internal sealed partial class CampusAutonomy
         _actors.SetMotion(
             gathering.Initiator,
             false,
-            action: (int)CampusAction.GatherAround,
+            actionId: (int)CampusAction.GatherAround,
             gesture: CampusGesture.CallGroup);
     }
 
@@ -96,7 +96,7 @@ internal sealed partial class CampusAutonomy
         _actors.SetMotion(
             gathering.Initiator,
             false,
-            action: (int)CampusAction.GatherAround,
+            actionId: (int)CampusAction.GatherAround,
             gesture: CampusGesture.CallGroup);
     }
 

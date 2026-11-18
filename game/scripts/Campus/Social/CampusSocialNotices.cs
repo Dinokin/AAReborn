@@ -49,16 +49,16 @@ internal sealed partial class CampusSocialState
     internal CampusSpecialRemoval? CompleteTeacherDismissal(
         int action,
         int observer,
-        int first,
-        int second)
+        int firstParticipantSeat,
+        int secondParticipantSeat)
     {
         const int removedTeacherReason = (int)NoticeRemovalReason.TeacherDismissal;
         const int personalityOffset = 0x41d;
         if (_playerSeat == ClassSaves.TeacherSeat || !IsEncounterTeacherDismissal(
             action,
             observer,
-            first,
-            second))
+            firstParticipantSeat,
+            secondParticipantSeat))
         {
             return null;
         }
@@ -77,15 +77,15 @@ internal sealed partial class CampusSocialState
     internal bool IsEncounterTeacherDismissal(
         int action,
         int observer,
-        int first,
-        int second)
+        int firstParticipantSeat,
+        int secondParticipantSeat)
     {
         const int strictWitnessVirtue = 4;
 
-        return action is 66 or 67 && first != second && observer != first && observer != second &&
-            (first == ClassSaves.TeacherSeat || second == ClassSaves.TeacherSeat) &&
+        return action is 66 or 67 && firstParticipantSeat != secondParticipantSeat && observer != firstParticipantSeat && observer != secondParticipantSeat &&
+            (firstParticipantSeat == ClassSaves.TeacherSeat || secondParticipantSeat == ClassSaves.TeacherSeat) &&
             !CampusSocialRules.AdditionalFlag("pc_auto_mode") &&
             _actors.TryGetValue(observer, out var witness) && witness.Virtue == strictWitnessVirtue &&
-            _actors.ContainsKey(first) && _actors.ContainsKey(second);
+            _actors.ContainsKey(firstParticipantSeat) && _actors.ContainsKey(secondParticipantSeat);
     }
 }

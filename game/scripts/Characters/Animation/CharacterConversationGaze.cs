@@ -72,47 +72,47 @@ internal sealed class CharacterConversationGaze
         }
     }
 
-    internal static RoutingTable ReadRouting(byte[] bytes)
+    internal static RoutingTable ReadRouting(byte[] routingBytes)
     {
         var high = new Routing[RoutingSlotCount];
         var low = new Routing[RoutingSlotCount];
-        string text = Encoding.ASCII.GetString(bytes);
+        string text = Encoding.ASCII.GetString(routingBytes);
         using var lines = new StringReader(text);
-        int index = 0;
+        int routingRowIndex = 0;
         while (lines.ReadLine() is { } line)
         {
-            if (index == high.Length)
+            if (routingRowIndex == high.Length)
             {
                 throw new InvalidDataException("Too many eye/neck routing rows.");
             }
 
             var cells = line.TrimEnd('\0').Split('\t');
 
-            byte Value(int column)
+            byte ReadCellByte(int columnIndex)
             {
-                return column < cells.Length && int.TryParse(cells[column], out int value)
-                ? unchecked((byte)value) : (byte)0;
+                return columnIndex < cells.Length && int.TryParse(cells[columnIndex], out int cellValue)
+                ? unchecked((byte)cellValue) : (byte)0;
             }
 
-            bool highOverride = Value(0) != 0;
-            byte highSlot = Value(1);
-            byte highNeck = Value(2);
-            byte highEye = Value(3);
-            high[index] = new Routing(
+            bool highOverride = ReadCellByte(0) != 0;
+            byte highSlot = ReadCellByte(1);
+            byte highNeck = ReadCellByte(2);
+            byte highEye = ReadCellByte(3);
+            high[routingRowIndex] = new Routing(
                 highOverride,
                 highSlot,
                 highNeck,
                 highEye);
-            bool lowOverride = Value(4) != 0;
-            byte lowSlot = Value(5);
-            byte lowNeck = Value(6);
-            byte lowEye = Value(7);
-            low[index] = new Routing(
+            bool lowOverride = ReadCellByte(4) != 0;
+            byte lowSlot = ReadCellByte(5);
+            byte lowNeck = ReadCellByte(6);
+            byte lowEye = ReadCellByte(7);
+            low[routingRowIndex] = new Routing(
                 lowOverride,
                 lowSlot,
                 lowNeck,
                 lowEye);
-            index++;
+            routingRowIndex++;
         }
 
         return new RoutingTable(high, low);
@@ -133,66 +133,66 @@ internal sealed class CharacterConversationGaze
     // 0x507940 / 0x507390. Target types 3..12 select the ten authored relative matrices.
     internal sealed record LookTargets(Transform3D Base, Transform3D[] Offsets)
     {
-        internal Vector3 Resolve(byte targetType, Transform3D anchor)
+        internal Vector3 Resolve(byte authoredTargetId, Transform3D anchor)
         {
-            if (targetType is < FirstAuthoredTarget or > LastAuthoredTarget)
+            if (authoredTargetId is < FirstAuthoredTarget or > LastAuthoredTarget)
             {
-                throw new ArgumentOutOfRangeException(nameof(targetType));
+                throw new ArgumentOutOfRangeException(nameof(authoredTargetId));
             }
 
-            return (anchor * Base * Offsets[targetType - FirstAuthoredTarget]).Origin;
+            return (anchor * Base * Offsets[authoredTargetId - FirstAuthoredTarget]).Origin;
         }
     }
 
-    internal static LookTargets ReadLookTargets(byte[]? bytes)
+    internal static LookTargets ReadLookTargets(byte[]? targetDatBytes)
     {
-        if (bytes is null)
+        if (targetDatBytes is null)
         {
             // 0x5074E0 is the native missing-file fallback, not a replacement for available DAT data.
             Vector3[] positions = [new(0,0,-2.5f),new(0,0,7),new(0,1,0),new(-1,1,0),new(-1,0,0),
                 new(-1,-1,0),new(0,-1,0),new(1,-1,0),new(1,0,0),new(1,1,0)];
 
             var baseOrigin = new Vector3(0, -.3f, 3);
-            global::Godot.Transform3D computedBase = new Transform3D(Basis.Identity, baseOrigin);
-            global::Godot.Transform3D[] computedOffsets = positions.Select(
-                value => new Transform3D(Basis.Identity, value)).ToArray();
+            global::Godot.Transform3D fallbackBaseTransform = new Transform3D(Basis.Identity, baseOrigin);
+            global::Godot.Transform3D[] fallbackTargetOffsets = positions.Select(
+                targetOffset => new Transform3D(Basis.Identity, targetOffset)).ToArray();
 
             return new LookTargets(
-                computedBase,
-                computedOffsets);
+                fallbackBaseTransform,
+                fallbackTargetOffsets);
         }
-        if (bytes.Length != LookTargetFileBytes)
+        if (targetDatBytes.Length != LookTargetFileBytes)
         {
             throw new InvalidDataException("Invalid gaze target DAT length.");
         }
 
-        var stream = new MemoryStream(bytes, writable: false);
+        var stream = new MemoryStream(targetDatBytes, writable: false);
         using var reader = new BinaryReader(stream);
         _ = reader.ReadInt32();
 
         Transform3D Matrix()
         {
-            var m = new float[MatrixFloatCount];
-            for (int i = 0; i < MatrixFloatCount; i++)
+            var matrixValues = new float[MatrixFloatCount];
+            for (int elementIndex = 0; elementIndex < MatrixFloatCount; elementIndex++)
             {
-                m[i] = reader.ReadSingle();
+                matrixValues[elementIndex] = reader.ReadSingle();
             }
 
-            if (m.Any(
-                value => !float.IsFinite(value)))
+            if (matrixValues.Any(
+                matrixValue => !float.IsFinite(matrixValue)))
             {
                 throw new InvalidDataException("Invalid gaze target DAT matrix.");
             }
 
-            var x = new Vector3(m[0], m[1], m[2]);
-            var y = new Vector3(m[4], m[5], m[6]);
-            var z = new Vector3(m[8], m[9], m[10]);
-            var origin = new Vector3(m[12], m[13], m[14]);
+            var basisX = new Vector3(matrixValues[0], matrixValues[1], matrixValues[2]);
+            var basisY = new Vector3(matrixValues[4], matrixValues[5], matrixValues[6]);
+            var basisZ = new Vector3(matrixValues[8], matrixValues[9], matrixValues[10]);
+            var origin = new Vector3(matrixValues[12], matrixValues[13], matrixValues[14]);
 
             return new Transform3D(
-                x,
-                y,
-                z,
+                basisX,
+                basisY,
+                basisZ,
                 origin);
         }
         var origin = Matrix();
@@ -206,18 +206,18 @@ internal sealed class CharacterConversationGaze
 
     // 0x50C780/0x50C940: target 0 uses supplied camera; 1/2 use another character's cached frame.
     internal static Vector3 ResolveTarget(
-        byte targetType,
+        byte targetSourceId,
         Vector3 camera,
         LookTargets targets,
         Transform3D anchor,
         Func<int, Vector3?>? otherCharacterFrame = null)
     {
-        return targetType switch
+        return targetSourceId switch
         {
             (byte)TargetSource.Camera => camera,
             (byte)TargetSource.OtherEyes => otherCharacterFrame?.Invoke(OtherEyeFrame) ?? camera, // AS00_N_megane
             (byte)TargetSource.OtherPelvis => otherCharacterFrame?.Invoke(OtherPelvisFrame) ?? camera, // a01_J_Kokan_010
-            >= FirstAuthoredTarget and <= LastAuthoredTarget => targets.Resolve(targetType, anchor),
+            >= FirstAuthoredTarget and <= LastAuthoredTarget => targets.Resolve(targetSourceId, anchor),
             _ => camera,
         };
     }
@@ -340,19 +340,19 @@ internal sealed class CharacterConversationGaze
         _neck = neck;
     }
 
-    internal static Descriptor ReadEyes(byte[] bytes)
+    internal static Descriptor ReadEyes(byte[] eyeDescriptorBytes)
     {
-        return Read(bytes, eyes: true);
+        return Read(eyeDescriptorBytes, eyes: true);
     }
 
-    internal static Descriptor ReadNeck(byte[] bytes)
+    internal static Descriptor ReadNeck(byte[] neckDescriptorBytes)
     {
-        return Read(bytes, eyes: false);
+        return Read(neckDescriptorBytes, eyes: false);
     }
 
-    private static Descriptor Read(byte[] bytes, bool eyes)
+    private static Descriptor Read(byte[] descriptorBytes, bool eyes)
     {
-        var stream = new MemoryStream(bytes, writable: false);
+        var stream = new MemoryStream(descriptorBytes, writable: false);
         using var reader = new BinaryReader(stream);
         if (reader.ReadBytes(DescriptorHeaderBytes) is not [1, 0, 0, 0, 0])
         {
@@ -367,16 +367,16 @@ internal sealed class CharacterConversationGaze
 
         string Name()
         {
-            int length = reader.ReadByte();
-            var encoded = reader.ReadBytes(length);
-            if (encoded.Length != length)
+            int nameByteLength = reader.ReadByte();
+            var encoded = reader.ReadBytes(nameByteLength);
+            if (encoded.Length != nameByteLength)
             {
                 throw new EndOfStreamException();
             }
 
-            for (int i = 0; i < encoded.Length; i++)
+            for (int nameByteIndex = 0; nameByteIndex < encoded.Length; nameByteIndex++)
             {
-                encoded[i] ^= byte.MaxValue;
+                encoded[nameByteIndex] ^= byte.MaxValue;
             }
 
             // Frame names are ASCII. Display labels are Japanese and deliberately not used as keys.
@@ -391,52 +391,52 @@ internal sealed class CharacterConversationGaze
             Name()
         };
         var slots = new Dictionary<int, Parameters>();
-        int count = reader.ReadUInt16();
-        if (count > RoutingSlotCount)
+        int recordCount = reader.ReadUInt16();
+        if (recordCount > RoutingSlotCount)
         {
             throw new InvalidDataException("Too many gaze descriptor records.");
         }
 
-        for (int i = 0; i < count; i++)
+        for (int recordIndex = 0; recordIndex < recordCount; recordIndex++)
         {
             int slot = reader.ReadUInt16();
             _ = Name();
             var words = new uint[DescriptorParameterWords];
-            for (int j = 0; j < words.Length; j++)
+            for (int wordIndex = 0; wordIndex < words.Length; wordIndex++)
             {
-                words[j] = reader.ReadUInt32();
+                words[wordIndex] = reader.ReadUInt32();
             }
 
-            float F(int word)
+            float WordFloat(int word)
             {
                 return BitConverter.UInt32BitsToSingle(words[word]);
             }
 
-            float yawNegative = extended == 1 ? reader.ReadSingle() : -F(1);
-            float pitchNegative = extended == 1 ? reader.ReadSingle() : -F(2);
+            float yawNegative = extended == 1 ? reader.ReadSingle() : -WordFloat(1);
+            float pitchNegative = extended == 1 ? reader.ReadSingle() : -WordFloat(2);
             float extraNegative = eyes && extended == 1 ? reader.ReadSingle() : 0;
             float extraPositive = eyes && extended == 1 ? reader.ReadSingle() : 0;
-            global::CharacterConversationGaze.GazeAlgorithm computedAlgorithm = (GazeAlgorithm)words[0];
-            float computedYawNegative = yawNegative;
-            float computedYawPositive = F(1);
-            float computedPitchNegative = pitchNegative;
-            float computedPitchPositive = F(2);
-            uint computedDuration = words[3];
-            uint computedDelay = words[4];
-            float computedGain = F(5);
-            float computedTolerance = F(6);
-            float computedExtraAngle = F(7);
+            global::CharacterConversationGaze.GazeAlgorithm algorithm = (GazeAlgorithm)words[0];
+            float negativeYawLimit = yawNegative;
+            float positiveYawLimit = WordFloat(1);
+            float negativePitchLimit = pitchNegative;
+            float positivePitchLimit = WordFloat(2);
+            uint durationMilliseconds = words[3];
+            uint delayMilliseconds = words[4];
+            float gain = WordFloat(5);
+            float regionTolerance = WordFloat(6);
+            float extraAngleParameter = WordFloat(7);
             var parameter = new Parameters(
-                computedAlgorithm,
-                computedYawNegative,
-                computedYawPositive,
-                computedPitchNegative,
-                computedPitchPositive,
-                computedDuration,
-                computedDelay,
-                computedGain,
-                computedTolerance,
-                computedExtraAngle,
+                algorithm,
+                negativeYawLimit,
+                positiveYawLimit,
+                negativePitchLimit,
+                positivePitchLimit,
+                durationMilliseconds,
+                delayMilliseconds,
+                gain,
+                regionTolerance,
+                extraAngleParameter,
                 words[8],
                 words[9],
                 words[10],
@@ -447,17 +447,17 @@ internal sealed class CharacterConversationGaze
                 new[]
                 {
                     yawNegative,
-                    F(1),
+                    WordFloat(1),
                     pitchNegative,
-                    F(2),
-                    F(5),
-                    F(6),
-                    F(7),
+                    WordFloat(2),
+                    WordFloat(5),
+                    WordFloat(6),
+                    WordFloat(7),
                     extraNegative,
                     extraPositive
                 }
                     .Any(
-                        value => !float.IsFinite(value)))
+                        parameterValue => !float.IsFinite(parameterValue)))
             {
                 throw new InvalidDataException("Invalid gaze descriptor record.");
             }
@@ -469,16 +469,16 @@ internal sealed class CharacterConversationGaze
             throw new InvalidDataException("Invalid gaze descriptor trailer.");
         }
 
-        string[] computedTargets = names;
-        global::System.Collections.Generic.IReadOnlyDictionary<int, global::CharacterConversationGaze.Parameters> computedSlots = slots;
-        byte computedExtendedMode = extended;
-        float computedScale = extended == 0 ? 1 : ExtendedDescriptorScale;
+        string[] targetFrameNames = names;
+        global::System.Collections.Generic.IReadOnlyDictionary<int, global::CharacterConversationGaze.Parameters> slotParameters = slots;
+        byte descriptorVariant = extended;
+        float descriptorScale = extended == 0 ? 1 : ExtendedDescriptorScale;
 
         return new Descriptor(
-            computedTargets,
-            computedSlots,
-            computedExtendedMode,
-            computedScale,
+            targetFrameNames,
+            slotParameters,
+            descriptorVariant,
+            descriptorScale,
             convergence,
             correction);
     }
@@ -502,39 +502,39 @@ internal sealed class CharacterConversationGaze
         double delta)
     {
         uint dt = _neckMilliseconds.Advance(delta);
-        var p = _neck.At(_slot);
+        var neckParameters = _neck.At(_slot);
         _neckState.Initialize(authoredLocal);
         if (_neckChanged)
         {
             _neckChanged = false;
-            global::CharacterConversationGaze.Controller receiverNeckState = _neckState;
-            global::CharacterConversationGaze.Parameters computedOld = _neck.At(_previousSlot);
-            receiverNeckState.Select(
-                computedOld,
-                p,
+            global::CharacterConversationGaze.Controller neckController = _neckState;
+            global::CharacterConversationGaze.Parameters previousNeckParameters = _neck.At(_previousSlot);
+            neckController.Select(
+                previousNeckParameters,
+                neckParameters,
                 authoredLocal,
                 parentGlobal,
                 targetModel,
                 0);
         }
-        var result = _neckState.Update(
-            p,
+        var neckPose = _neckState.Update(
+            neckParameters,
             authoredLocal,
             parentGlobal,
             targetModel,
             0,
             dt);
         // 0x5C9A30 restores the original local row lengths after orientation mutation.
-        if (p.Algorithm != GazeAlgorithm.Unchanged || _neckState.Transition)
+        if (neckParameters.Algorithm != GazeAlgorithm.Unchanged || _neckState.Transition)
         {
-            var unitBasis = UnitBasis(result.Basis);
+            var unitBasis = UnitBasis(neckPose.Basis);
             var scale = Lengths(authoredLocal.Basis);
-            result.Basis = unitBasis * Basis.FromScale(scale);
+            neckPose.Basis = unitBasis * Basis.FromScale(scale);
         }
 
-        result.Origin = authoredLocal.Origin;
+        neckPose.Origin = authoredLocal.Origin;
 
-        return result;
+        return neckPose;
     }
 
     internal EyePoses UpdateEyes(
@@ -549,8 +549,8 @@ internal sealed class CharacterConversationGaze
         _right.Initialize(rightLocal);
         _left.Initialize(leftLocal);
         uint dt = _eyeMilliseconds.Advance(delta);
-        var p = _eyes.At(_slot);
-        var lp = p.Mirror();
+        var selectedEyeParameters = _eyes.At(_slot);
+        var lp = selectedEyeParameters.Mirror();
         // 0x5CAE23..5CAFD5 transforms (.25,0,0,0) through the left parent.
         var separation = leftParent.Basis * new Vector3(EyeSeparation, 0, 0);
         var rightTarget = targetModel - separation;
@@ -562,19 +562,19 @@ internal sealed class CharacterConversationGaze
         if (_eyesChanged)
         {
             _eyesChanged = false;
-            var previous = _eyes.At(_previousSlot);
-            global::CharacterConversationGaze.Clock receiverEyeClock = _eyeClock;
-            uint computedDuration2 = p.Algorithm == GazeAlgorithm.Damped ? 0 : previous.Duration;
-            receiverEyeClock.Reset(computedDuration2, previous.Delay);
+            var previousEyeParameters = _eyes.At(_previousSlot);
+            global::CharacterConversationGaze.Clock eyeTransitionClock = _eyeClock;
+            uint slotTransitionMilliseconds = selectedEyeParameters.Algorithm == GazeAlgorithm.Damped ? 0 : previousEyeParameters.Duration;
+            eyeTransitionClock.Reset(slotTransitionMilliseconds, previousEyeParameters.Delay);
             _eyeTransition = _eyeClock.Active;
-            _right.Previous = _right.Current;
-            _left.Previous = _left.Current;
-            _right.Damped = _right.Current;
-            _left.Damped = _left.Current;
+            _right.PreviousPose = _right.CurrentPose;
+            _left.PreviousPose = _left.CurrentPose;
+            _right.Damped = _right.CurrentPose;
+            _left.Damped = _left.CurrentPose;
             _eyesAway = false;
             // Setup evaluates against the outgoing record before committing the new slot.
             bool eyesRegion = RegionAtOrigin(
-                previous,
+                previousEyeParameters,
                 rightLocal.Origin,
                 rightParent,
                 rightTarget,
@@ -582,7 +582,7 @@ internal sealed class CharacterConversationGaze
                 true).Inside;
             if (!eyesRegion)
             {
-                var mirroredPrevious = previous.Mirror();
+                var mirroredPrevious = previousEyeParameters.Mirror();
                 eyesRegion = RegionAtOrigin(
                     mirroredPrevious,
                     leftLocal.Origin,
@@ -592,21 +592,21 @@ internal sealed class CharacterConversationGaze
                     true).Inside;
             }
             _eyesRegion = eyesRegion;
-            if (p.Algorithm == GazeAlgorithm.Averted)
+            if (selectedEyeParameters.Algorithm == GazeAlgorithm.Averted)
             {
-                global::Godot.Vector3 computedAxis4 = Vector3.Up;
-                float computedAngle4 = _right.Side ? previous.YawNegative : previous.YawPositive;
-                global::Godot.Basis computedBasis = new Basis(computedAxis4,
-                    computedAngle4);
-                var rightCandidate = new Transform3D(computedBasis, rightLocal.Origin);
-                var leftPrevious = previous.Mirror();
-                global::Godot.Vector3 computedAxis5 = Vector3.Up;
-                float computedAngle5 = _left.Side ? leftPrevious.YawNegative : leftPrevious.YawPositive;
-                global::Godot.Basis computedBasis2 = new Basis(computedAxis5,
-                    computedAngle5);
-                var leftCandidate = new Transform3D(computedBasis2, leftLocal.Origin);
+                global::Godot.Vector3 rightYawAxis = Vector3.Up;
+                float rightPreviousYaw = _right.Side ? previousEyeParameters.YawNegative : previousEyeParameters.YawPositive;
+                global::Godot.Basis rightPreviousYawBasis = new Basis(rightYawAxis,
+                    rightPreviousYaw);
+                var rightCandidate = new Transform3D(rightPreviousYawBasis, rightLocal.Origin);
+                var leftPrevious = previousEyeParameters.Mirror();
+                global::Godot.Vector3 leftYawAxis = Vector3.Up;
+                float leftPreviousYaw = _left.Side ? leftPrevious.YawNegative : leftPrevious.YawPositive;
+                global::Godot.Basis leftPreviousYawBasis = new Basis(leftYawAxis,
+                    leftPreviousYaw);
+                var leftCandidate = new Transform3D(leftPreviousYawBasis, leftLocal.Origin);
                 if (Region(
-                    previous,
+                    previousEyeParameters,
                     rightCandidate,
                     rightParent,
                     rightTarget,
@@ -630,12 +630,12 @@ internal sealed class CharacterConversationGaze
             }
         }
 
-        var r = _right.Current;
-        var l = _left.Current;
+        var rightPose = _right.CurrentPose;
+        var leftPose = _left.CurrentPose;
         if (_eyeTransition)
         {
             // The native wrapper evaluates a copied controller with record gain temporarily zero.
-            var rightParameters = p with
+            var rightParameters = selectedEyeParameters with
             {
                 Gain = 0
             };
@@ -643,7 +643,7 @@ internal sealed class CharacterConversationGaze
             {
                 Gain = 0
             };
-            (r, l) = EyeAlgorithm(
+            (rightPose, leftPose) = EyeAlgorithm(
                 rightParameters,
                 leftParameters,
                 rightLocal,
@@ -656,26 +656,26 @@ internal sealed class CharacterConversationGaze
                 lc,
                 dt,
                 mutateState: false);
-            r = CorrectOpenness(r, p, openness);
-            l = CorrectOpenness(l, lp, openness);
-            _right.Cached = r;
-            _left.Cached = l;
-            float weight = _eyeClock.Advance(dt);
+            rightPose = CorrectOpenness(rightPose, selectedEyeParameters, openness);
+            leftPose = CorrectOpenness(leftPose, lp, openness);
+            _right.Cached = rightPose;
+            _left.Cached = leftPose;
+            float transitionWeight = _eyeClock.Advance(dt);
             _eyeTransition = _eyeClock.Active;
-            r = _right.Previous.InterpolateWith(r, weight);
-            l = _left.Previous.InterpolateWith(l, weight);
-            if (p.Algorithm is GazeAlgorithm.Region or GazeAlgorithm.ImmediateRegion)
+            rightPose = _right.PreviousPose.InterpolateWith(rightPose, transitionWeight);
+            leftPose = _left.PreviousPose.InterpolateWith(leftPose, transitionWeight);
+            if (selectedEyeParameters.Algorithm is GazeAlgorithm.Region or GazeAlgorithm.ImmediateRegion)
             {
                 bool copiedRegion = RegionAtOrigin(
-                    p,
-                    r.Origin,
+                    selectedEyeParameters,
+                    rightPose.Origin,
                     rightParent,
                     rightTarget,
                     rc,
                     true).Inside ||
                     RegionAtOrigin(
                         lp,
-                        l.Origin,
+                        leftPose.Origin,
                         leftParent,
                         leftTarget,
                         lc,
@@ -683,14 +683,14 @@ internal sealed class CharacterConversationGaze
                 if (copiedRegion != _eyesRegion)
                 {
                     // 0x5CCFxx compares the copied region flag after blending, then dispatches live state.
-                    _right.Current = r;
-                    _left.Current = l;
-                    (r, l) = EyeAlgorithm(
-                        p,
+                    _right.CurrentPose = rightPose;
+                    _left.CurrentPose = leftPose;
+                    (rightPose, leftPose) = EyeAlgorithm(
+                        selectedEyeParameters,
                         lp,
-                        r,
+                        rightPose,
                         rightParent,
-                        l,
+                        leftPose,
                         leftParent,
                         rightTarget,
                         leftTarget,
@@ -698,15 +698,15 @@ internal sealed class CharacterConversationGaze
                         lc,
                         dt,
                         mutateState: true);
-                    r = CorrectOpenness(r, p, openness);
-                    l = CorrectOpenness(l, lp, openness);
+                    rightPose = CorrectOpenness(rightPose, selectedEyeParameters, openness);
+                    leftPose = CorrectOpenness(leftPose, lp, openness);
                 }
             }
         }
         else
         {
-            (r, l) = EyeAlgorithm(
-                p,
+            (rightPose, leftPose) = EyeAlgorithm(
+                selectedEyeParameters,
                 lp,
                 rightLocal,
                 rightParent,
@@ -718,23 +718,23 @@ internal sealed class CharacterConversationGaze
                 lc,
                 dt,
                 mutateState: true);
-            r = CorrectOpenness(r, p, openness);
-            l = CorrectOpenness(l, lp, openness);
+            rightPose = CorrectOpenness(rightPose, selectedEyeParameters, openness);
+            leftPose = CorrectOpenness(leftPose, lp, openness);
         }
-        r.Origin = rightLocal.Origin;
-        l.Origin = leftLocal.Origin;
-        _right.Current = r;
-        _left.Current = l;
+        rightPose.Origin = rightLocal.Origin;
+        leftPose.Origin = leftLocal.Origin;
+        _right.CurrentPose = rightPose;
+        _left.CurrentPose = leftPose;
 
-        return new EyePoses(r, l);
+        return new EyePoses(rightPose, leftPose);
     }
 
     private EyePoses EyeAlgorithm(
-        Parameters p,
+        Parameters rightEyeParameters,
         Parameters lp,
-        Transform3D r,
+        Transform3D rightLocalPose,
         Transform3D rp,
-        Transform3D l,
+        Transform3D leftLocalPose,
         Transform3D lparent,
         Vector3 rt,
         Vector3 lt,
@@ -743,60 +743,60 @@ internal sealed class CharacterConversationGaze
         uint dt,
         bool mutateState)
     {
-        if (p.Algorithm is not (GazeAlgorithm.Averted or GazeAlgorithm.Region or GazeAlgorithm.ImmediateRegion))
+        if (rightEyeParameters.Algorithm is not (GazeAlgorithm.Averted or GazeAlgorithm.Region or GazeAlgorithm.ImmediateRegion))
         {
-            global::Godot.Transform3D computedRight = Instant(
-                p,
-                r,
+            global::Godot.Transform3D instantRightPose = Instant(
+                rightEyeParameters,
+                rightLocalPose,
                 rp,
                 rt,
                 rc,
                 dt,
                 _right.Damped);
-            global::Godot.Transform3D computedLeft = Instant(
+            global::Godot.Transform3D instantLeftPose = Instant(
                 lp,
-                l,
+                leftLocalPose,
                 lparent,
                 lt,
                 lc,
                 dt,
                 _left.Damped);
-            var result = new EyePoses(computedRight,
-                computedLeft);
-            if (p.Algorithm == GazeAlgorithm.Damped && mutateState)
+            var eyePoses = new EyePoses(instantRightPose,
+                instantLeftPose);
+            if (rightEyeParameters.Algorithm == GazeAlgorithm.Damped && mutateState)
             {
-                (_right.Damped, _left.Damped) = result;
+                (_right.Damped, _left.Damped) = eyePoses;
                 _right.Cached = Bounded(
-                    p,
-                    r,
+                    rightEyeParameters,
+                    rightLocalPose,
                     rp,
                     rt,
                     rc);
                 _left.Cached = Bounded(
                     lp,
-                    l,
+                    leftLocalPose,
                     lparent,
                     lt,
                     lc);
             }
 
-            return result;
+            return eyePoses;
         }
         bool region = RegionAtOrigin(
-            p,
-            r.Origin,
+            rightEyeParameters,
+            rightLocalPose.Origin,
             rp,
             rt,
             rc,
             true).Inside ||
             RegionAtOrigin(
                 lp,
-                l.Origin,
+                leftLocalPose.Origin,
                 lparent,
                 lt,
                 lc,
                 true).Inside;
-        if (p.Algorithm == GazeAlgorithm.Averted)
+        if (rightEyeParameters.Algorithm == GazeAlgorithm.Averted)
         {
             if (!_eyesAway)
             {
@@ -814,7 +814,7 @@ internal sealed class CharacterConversationGaze
                         divideByDistance: true,
                         _eyeDistance)
                         : Region(
-                            p,
+                            rightEyeParameters,
                             _right.Cached,
                             rp,
                             rt,
@@ -826,54 +826,54 @@ internal sealed class CharacterConversationGaze
                     if (check.Inside && check.Sign == (side ? -1 : 1))
                     {
                         _eyesAway = true;
-                        BeginEyeTransition(p.EnterDuration, p.EnterDelay);
+                        BeginEyeTransition(rightEyeParameters.EnterDuration, rightEyeParameters.EnterDelay);
                     }
                 }
 
                 return new EyePoses(_right.Cached, _left.Cached);
             }
             // 0x5CD700 constructs one shared pitch from the right target, then applies each side's yaw.
-            var v = new Transform3D(Basis.Identity, r.Origin).AffineInverse() * (rp.AffineInverse() * rt);
-            float pitchY = -v.Y;
-            var pitchVector = new Vector3(0, pitchY, v.Z);
-            float pitchLimit = v.Y >= 0 ? p.PitchPositive : -p.PitchNegative;
+            var rightRelativeTarget = new Transform3D(Basis.Identity, rightLocalPose.Origin).AffineInverse() * (rp.AffineInverse() * rt);
+            float pitchY = -rightRelativeTarget.Y;
+            var pitchVector = new Vector3(0, pitchY, rightRelativeTarget.Z);
+            float pitchLimit = rightRelativeTarget.Y >= 0 ? rightEyeParameters.PitchPositive : -rightEyeParameters.PitchNegative;
             var pitch = Axis(pitchVector, Vector3.Back, pitchLimit).Rotation;
 
-            float rightYaw = _right.Side ? p.YawNegative : p.YawPositive;
-            global::Godot.Basis computedBasis6 = new Basis(Vector3.Up, rightYaw) * pitch;
-            global::Godot.Transform3D computedRight2 = new Transform3D(computedBasis6, r.Origin);
+            float rightYaw = _right.Side ? rightEyeParameters.YawNegative : rightEyeParameters.YawPositive;
+            global::Godot.Basis rightAvertedBasis = new Basis(Vector3.Up, rightYaw) * pitch;
+            global::Godot.Transform3D rightAvertedPose = new Transform3D(rightAvertedBasis, rightLocalPose.Origin);
             float leftYaw = _left.Side ? lp.YawNegative : lp.YawPositive;
-            global::Godot.Basis computedBasis7 = new Basis(Vector3.Up, leftYaw) * pitch;
-            global::Godot.Transform3D computedLeft2 = new Transform3D(computedBasis7, l.Origin);
+            global::Godot.Basis leftAvertedBasis = new Basis(Vector3.Up, leftYaw) * pitch;
+            global::Godot.Transform3D leftAvertedPose = new Transform3D(leftAvertedBasis, leftLocalPose.Origin);
 
-            return new EyePoses(computedRight2,
-                computedLeft2);
+            return new EyePoses(rightAvertedPose,
+                leftAvertedPose);
         }
         bool active = _eyesRegion;
         if (mutateState && region != active)
         {
             _eyesRegion = region;
-            uint computedDuration3 = region ? p.Algorithm == GazeAlgorithm.ImmediateRegion ? 0 : p.EnterDuration : p.ReturnDuration;
-            uint computedDelay2 = region ? p.EnterDelay : p.ReturnDelay;
-            BeginEyeTransition(computedDuration3,
-                computedDelay2);
+            uint regionTransitionMilliseconds = region ? rightEyeParameters.Algorithm == GazeAlgorithm.ImmediateRegion ? 0 : rightEyeParameters.EnterDuration : rightEyeParameters.ReturnDuration;
+            uint regionTransitionDelayMilliseconds = region ? rightEyeParameters.EnterDelay : rightEyeParameters.ReturnDelay;
+            BeginEyeTransition(regionTransitionMilliseconds,
+                regionTransitionDelayMilliseconds);
         }
         if (!active)
         {
-            var rightRest = new Transform3D(Basis.Identity, r.Origin);
-            var leftRest = new Transform3D(Basis.Identity, l.Origin);
+            var rightRest = new Transform3D(Basis.Identity, rightLocalPose.Origin);
+            var leftRest = new Transform3D(Basis.Identity, leftLocalPose.Origin);
 
             return new EyePoses(rightRest, leftRest);
         }
 
-        var algorithm = p.Algorithm == GazeAlgorithm.ImmediateRegion ? GazeAlgorithm.Damped : GazeAlgorithm.Bounded;
-        var rightParameters = p with
+        var algorithm = rightEyeParameters.Algorithm == GazeAlgorithm.ImmediateRegion ? GazeAlgorithm.Damped : GazeAlgorithm.Bounded;
+        var rightParameters = rightEyeParameters with
         {
             Algorithm = algorithm
         };
-        global::Godot.Transform3D computedRight3 = Instant(
+        global::Godot.Transform3D trackedRightPose = Instant(
             rightParameters,
-            r,
+            rightLocalPose,
             rp,
             rt,
             rc,
@@ -884,30 +884,30 @@ internal sealed class CharacterConversationGaze
         {
             Algorithm = algorithm
         };
-        global::Godot.Transform3D computedLeft3 = Instant(
+        global::Godot.Transform3D trackedLeftPose = Instant(
             leftParameters,
-            l,
+            leftLocalPose,
             lparent,
             lt,
             lc,
             dt,
             _left.Damped,
             wrap: false);
-        var tracked = new EyePoses(computedRight3,
-            computedLeft3);
+        var tracked = new EyePoses(trackedRightPose,
+            trackedLeftPose);
         if (algorithm == GazeAlgorithm.Damped && mutateState)
         {
             (_right.Damped, _left.Damped) = tracked;
             _right.Cached = Bounded(
-                p,
-                r,
+                rightEyeParameters,
+                rightLocalPose,
                 rp,
                 rt,
                 rc,
                 wrap: false);
             _left.Cached = Bounded(
                 lp,
-                l,
+                leftLocalPose,
                 lparent,
                 lt,
                 lc,
@@ -919,17 +919,17 @@ internal sealed class CharacterConversationGaze
 
     private void BeginEyeTransition(uint duration, uint delay)
     {
-        _right.Previous = _right.Current;
-        _left.Previous = _left.Current;
-        _right.Damped = _right.Current;
-        _left.Damped = _left.Current;
+        _right.PreviousPose = _right.CurrentPose;
+        _left.PreviousPose = _left.CurrentPose;
+        _right.Damped = _right.CurrentPose;
+        _left.Damped = _left.CurrentPose;
         _eyeClock.Reset(duration, delay);
         _eyeTransition = _eyeClock.Active;
     }
 
     private sealed class Controller
     {
-        internal Transform3D Current, Previous, Cached, Damped;
+        internal Transform3D CurrentPose, PreviousPose, Cached, Damped;
         internal bool Side;
         internal bool Transition
         {
@@ -944,7 +944,7 @@ internal sealed class CharacterConversationGaze
         private bool _away;
         private readonly Clock _clock = new();
 
-        internal void Initialize(Transform3D source)
+        internal void Initialize(Transform3D authoredLocalPose)
         {
             if (_initialized)
             {
@@ -952,34 +952,34 @@ internal sealed class CharacterConversationGaze
             }
 
             _initialized = true;
-            Current = Previous = Cached = Damped = source;
+            CurrentPose = PreviousPose = Cached = Damped = authoredLocalPose;
         }
 
         internal void Select(
             Parameters old,
-            Parameters next,
-            Transform3D source,
-            Transform3D parent,
-            Vector3 target,
+            Parameters nextParameters,
+            Transform3D authoredLocalPose,
+            Transform3D parentPose,
+            Vector3 modelTarget,
             float convergence)
         {
-            Previous = Current;
-            Damped = Current;
-            global::CharacterConversationGaze.Clock receiverClock = _clock;
-            uint computedDuration4 = next.Algorithm == GazeAlgorithm.Damped ? 0 : old.Duration;
-            receiverClock.Reset(computedDuration4, old.Delay);
+            PreviousPose = CurrentPose;
+            Damped = CurrentPose;
+            global::CharacterConversationGaze.Clock transitionClock = _clock;
+            uint slotTransitionMilliseconds = nextParameters.Algorithm == GazeAlgorithm.Damped ? 0 : old.Duration;
+            transitionClock.Reset(slotTransitionMilliseconds, old.Delay);
             _away = false;
-            if (next.Algorithm == GazeAlgorithm.Averted)
+            if (nextParameters.Algorithm == GazeAlgorithm.Averted)
             {
-                global::Godot.Vector3 computedAxis6 = Vector3.Up;
-                float computedAngle6 = Side ? old.YawNegative : old.YawPositive;
-                global::Godot.Basis computedBasis3 = new Basis(computedAxis6, computedAngle6);
-                var candidate = new Transform3D(computedBasis3, source.Origin);
+                global::Godot.Vector3 aversionYawAxis = Vector3.Up;
+                float previousAversionYaw = Side ? old.YawNegative : old.YawPositive;
+                global::Godot.Basis aversionYawBasis = new Basis(aversionYawAxis, previousAversionYaw);
+                var candidate = new Transform3D(aversionYawBasis, authoredLocalPose.Origin);
                 if (Region(
                     old,
                     candidate,
-                    parent,
-                    target,
+                    parentPose,
+                    modelTarget,
                     convergence,
                     false,
                     divideByDistance: true).Inside)
@@ -989,133 +989,133 @@ internal sealed class CharacterConversationGaze
             }
             _region = RegionAtOrigin(
                 old,
-                source.Origin,
-                parent,
-                target,
+                authoredLocalPose.Origin,
+                parentPose,
+                modelTarget,
                 convergence,
                 true).Inside;
         }
 
         internal Transform3D Update(
-            Parameters p,
-            Transform3D source,
-            Transform3D parent,
-            Vector3 target,
+            Parameters parameters,
+            Transform3D authoredLocalPose,
+            Transform3D parentPose,
+            Vector3 modelTarget,
             float convergence,
             uint dt)
         {
             bool transition = _clock.Active;
-            global::CharacterConversationGaze.Parameters computedP = transition ? p with
+            global::CharacterConversationGaze.Parameters evaluationParameters = transition ? parameters with
             {
                 Gain = 0
-            } : p;
-            global::Godot.Transform3D computedSource = source;
-            global::Godot.Transform3D computedParent = parent;
-            global::Godot.Vector3 computedTarget = target;
-            float computedConvergence = convergence;
-            uint computedDt = dt;
-            bool computedMutate = !transition;
-            var result = Evaluate(
-                computedP,
-                computedSource,
-                computedParent,
-                computedTarget,
-                computedConvergence,
-                computedDt,
-                computedMutate);
+            } : parameters;
+            global::Godot.Transform3D evaluationPose = authoredLocalPose;
+            global::Godot.Transform3D evaluationParentPose = parentPose;
+            global::Godot.Vector3 evaluationTarget = modelTarget;
+            float evaluationConvergence = convergence;
+            uint elapsedMilliseconds = dt;
+            bool mutateLiveState = !transition;
+            var updatedPose = Evaluate(
+                evaluationParameters,
+                evaluationPose,
+                evaluationParentPose,
+                evaluationTarget,
+                evaluationConvergence,
+                elapsedMilliseconds,
+                mutateLiveState);
             if (transition)
             {
-                Cached = result;
-                var previous = Previous;
-                float weight = _clock.Advance(dt);
-                result = previous.InterpolateWith(result, weight);
+                Cached = updatedPose;
+                var previousPose = PreviousPose;
+                float transitionWeight = _clock.Advance(dt);
+                updatedPose = previousPose.InterpolateWith(updatedPose, transitionWeight);
                 // The single transition wrapper shares byte +0x38 with mode-5's state.
-                if (p.Algorithm == GazeAlgorithm.Averted)
+                if (parameters.Algorithm == GazeAlgorithm.Averted)
                 {
                     _away = _clock.Active;
                 }
                 // 0x5CC389..5CC39B: the copy may cross a region during a fade.
                 // Re-dispatch live state immediately, using the just blended working local.
-                if (p.Algorithm is GazeAlgorithm.Region or GazeAlgorithm.ImmediateRegion && RegionAtOrigin(
-                    p,
-                    result.Origin,
-                    parent,
-                    target,
+                if (parameters.Algorithm is GazeAlgorithm.Region or GazeAlgorithm.ImmediateRegion && RegionAtOrigin(
+                    parameters,
+                    updatedPose.Origin,
+                    parentPose,
+                    modelTarget,
                     convergence,
                     true).Inside != _region)
                 {
-                    Current = result;
-                    result = Evaluate(
-                        p,
-                        result,
-                        parent,
-                        target,
+                    CurrentPose = updatedPose;
+                    updatedPose = Evaluate(
+                        parameters,
+                        updatedPose,
+                        parentPose,
+                        modelTarget,
                         convergence,
                         dt,
                         mutate: true);
                 }
             }
-            Current = result;
+            CurrentPose = updatedPose;
 
-            return result;
+            return updatedPose;
         }
 
         private Transform3D Evaluate(
-            Parameters p,
-            Transform3D source,
-            Transform3D parent,
-            Vector3 target,
+            Parameters parameters,
+            Transform3D authoredLocalPose,
+            Transform3D parentPose,
+            Vector3 modelTarget,
             float convergence,
             uint dt,
             bool mutate)
         {
-            if (p.Algorithm is not (GazeAlgorithm.Averted or GazeAlgorithm.Region or GazeAlgorithm.ImmediateRegion))
+            if (parameters.Algorithm is not (GazeAlgorithm.Averted or GazeAlgorithm.Region or GazeAlgorithm.ImmediateRegion))
             {
-                var result = Instant(
-                    p,
-                    source,
-                    parent,
-                    target,
+                var instantPose = Instant(
+                    parameters,
+                    authoredLocalPose,
+                    parentPose,
+                    modelTarget,
                     convergence,
                     dt,
                     Damped);
-                if (p.Algorithm == GazeAlgorithm.Damped && mutate)
+                if (parameters.Algorithm == GazeAlgorithm.Damped && mutate)
                 {
-                    Damped = result;
+                    Damped = instantPose;
                     Cached = Bounded(
-                        p,
-                        source,
-                        parent,
-                        target,
+                        parameters,
+                        authoredLocalPose,
+                        parentPose,
+                        modelTarget,
                         convergence);
                 }
 
-                return result;
+                return instantPose;
             }
-            global::CharacterConversationGaze.Parameters computedP2 = p;
-            global::Godot.Transform3D computedSource2 = p.Algorithm == GazeAlgorithm.Averted ? Cached : new Transform3D(Basis.Identity, source.Origin);
-            global::Godot.Transform3D computedParent2 = parent;
-            global::Godot.Vector3 computedTarget2 = target;
-            float computedConvergence2 = convergence;
-            bool computedUnboundedYaw = p.Algorithm != GazeAlgorithm.Averted;
-            bool computedDivideByDistance = p.Algorithm == GazeAlgorithm.Averted;
+            global::CharacterConversationGaze.Parameters regionParameters = parameters;
+            global::Godot.Transform3D regionSourcePose = parameters.Algorithm == GazeAlgorithm.Averted ? Cached : new Transform3D(Basis.Identity, authoredLocalPose.Origin);
+            global::Godot.Transform3D regionParentPose = parentPose;
+            global::Godot.Vector3 regionTarget = modelTarget;
+            float regionConvergence = convergence;
+            bool useUnboundedYaw = parameters.Algorithm != GazeAlgorithm.Averted;
+            bool scaleToleranceByDistance = parameters.Algorithm == GazeAlgorithm.Averted;
             var region = Region(
-                computedP2,
-                computedSource2,
-                computedParent2,
-                computedTarget2,
-                computedConvergence2,
-                computedUnboundedYaw,
-                divideByDistance: computedDivideByDistance);
-            if (p.Algorithm == GazeAlgorithm.Averted)
+                regionParameters,
+                regionSourcePose,
+                regionParentPose,
+                regionTarget,
+                regionConvergence,
+                useUnboundedYaw,
+                divideByDistance: scaleToleranceByDistance);
+            if (parameters.Algorithm == GazeAlgorithm.Averted)
             {
                 if (!_away)
                 {
                     if (region.Inside && mutate)
                     {
                         _away = true;
-                        Previous = Damped = Current;
-                        _clock.Reset(p.EnterDuration, p.EnterDelay);
+                        PreviousPose = Damped = CurrentPose;
+                        _clock.Reset(parameters.EnterDuration, parameters.EnterDelay);
                     }
 
                     return Cached;
@@ -1123,48 +1123,48 @@ internal sealed class CharacterConversationGaze
 
                 // 0x5CC5D0 delegates to projected rotation, with no explicit vector.
                 return Projected(
-                    p,
-                    source,
-                    parent,
-                    target);
+                    parameters,
+                    authoredLocalPose,
+                    parentPose,
+                    modelTarget);
             }
             bool active = _region;
             if (region.Inside != active && mutate)
             {
                 _region = region.Inside;
-                Previous = Damped = Current;
-                global::CharacterConversationGaze.Clock receiverClock2 = _clock;
-                uint computedDuration5 = region.Inside ? p.Algorithm == GazeAlgorithm.ImmediateRegion ? 0 : p.EnterDuration : p.ReturnDuration;
-                uint computedDelay3 = region.Inside ? p.EnterDelay : p.ReturnDelay;
-                receiverClock2.Reset(computedDuration5,
-                    computedDelay3);
+                PreviousPose = Damped = CurrentPose;
+                global::CharacterConversationGaze.Clock regionTransitionClock = _clock;
+                uint regionTransitionMilliseconds = region.Inside ? parameters.Algorithm == GazeAlgorithm.ImmediateRegion ? 0 : parameters.EnterDuration : parameters.ReturnDuration;
+                uint regionTransitionDelayMilliseconds = region.Inside ? parameters.EnterDelay : parameters.ReturnDelay;
+                regionTransitionClock.Reset(regionTransitionMilliseconds,
+                    regionTransitionDelayMilliseconds);
             }
             if (!active)
             {
-                return source;
+                return authoredLocalPose;
             }
 
-            var trackedParameters = p with
+            var trackedParameters = parameters with
             {
-                Algorithm = p.Algorithm == GazeAlgorithm.ImmediateRegion ? GazeAlgorithm.Damped : GazeAlgorithm.Bounded
+                Algorithm = parameters.Algorithm == GazeAlgorithm.ImmediateRegion ? GazeAlgorithm.Damped : GazeAlgorithm.Bounded
             };
             var tracked = Instant(
                 trackedParameters,
-                source,
-                parent,
-                target,
+                authoredLocalPose,
+                parentPose,
+                modelTarget,
                 convergence,
                 dt,
                 Damped,
                 wrap: false);
-            if (p.Algorithm == GazeAlgorithm.ImmediateRegion && mutate)
+            if (parameters.Algorithm == GazeAlgorithm.ImmediateRegion && mutate)
             {
                 Damped = tracked;
                 Cached = Bounded(
-                    p,
-                    source,
-                    parent,
-                    target,
+                    parameters,
+                    authoredLocalPose,
+                    parentPose,
+                    modelTarget,
                     convergence,
                     wrap: false);
             }
@@ -1174,45 +1174,45 @@ internal sealed class CharacterConversationGaze
     }
 
     private static Transform3D Instant(
-        Parameters p,
-        Transform3D source,
-        Transform3D parent,
-        Vector3 target,
+        Parameters parameters,
+        Transform3D authoredLocalPose,
+        Transform3D parentPose,
+        Vector3 modelTarget,
         float convergence,
         uint dt,
-        Transform3D previous,
+        Transform3D previousDampedPose,
         bool wrap = true)
     {
-        switch (p.Algorithm)
+        switch (parameters.Algorithm)
         {
             case GazeAlgorithm.Unchanged:
-                return source;
+                return authoredLocalPose;
             case GazeAlgorithm.Rest:
-                return new Transform3D(Basis.Identity, source.Origin);
+                return new Transform3D(Basis.Identity, authoredLocalPose.Origin);
             case GazeAlgorithm.Bounded:
                 return Bounded(
-                    p,
-                    source,
-                    parent,
-                    target,
+                    parameters,
+                    authoredLocalPose,
+                    parentPose,
+                    modelTarget,
                     convergence,
                     wrap);
             case GazeAlgorithm.Damped:
                 return Damped(
-                    p,
-                    source,
-                    parent,
-                    target,
+                    parameters,
+                    authoredLocalPose,
+                    parentPose,
+                    modelTarget,
                     convergence,
                     dt,
-                    previous,
+                    previousDampedPose,
                     wrap);
             case GazeAlgorithm.Projected:
                 return Projected(
-                    p,
-                    source,
-                    parent,
-                    target);
+                    parameters,
+                    authoredLocalPose,
+                    parentPose,
+                    modelTarget);
             case GazeAlgorithm.Averted:
             case GazeAlgorithm.Region:
             case GazeAlgorithm.ImmediateRegion:
@@ -1222,120 +1222,120 @@ internal sealed class CharacterConversationGaze
     }
 
     private static Transform3D Damped(
-        Parameters p,
-        Transform3D source,
-        Transform3D parent,
-        Vector3 target,
+        Parameters parameters,
+        Transform3D authoredLocalPose,
+        Transform3D parentPose,
+        Vector3 modelTarget,
         float convergence,
         uint dt,
-        Transform3D previous,
+        Transform3D previousDampedPose,
         bool wrap)
     {
         var bounded = Bounded(
-            p,
-            source,
-            parent,
-            target,
+            parameters,
+            authoredLocalPose,
+            parentPose,
+            modelTarget,
             convergence,
             wrap);
-        float gain = dt * p.Gain * DampedGainScale;
-        float weight = Math.Min(1, gain);
+        float gain = dt * parameters.Gain * DampedGainScale;
+        float dampingWeight = Math.Min(1, gain);
 
-        return previous.InterpolateWith(bounded, weight);
+        return previousDampedPose.InterpolateWith(bounded, dampingWeight);
     }
 
     // Native +Z forward; transposition reverses P*Y into Godot Y*P.
     internal static Transform3D Bounded(
-        Parameters p,
-        Transform3D source,
-        Transform3D parent,
-        Vector3 target,
+        Parameters parameters,
+        Transform3D authoredLocalPose,
+        Transform3D parentPose,
+        Vector3 modelTarget,
         float convergence = 0,
         bool wrap = true)
     {
-        var world = parent * new Transform3D(Basis.Identity, source.Origin);
-        var v = world.AffineInverse() * target;
-        float distance = v.Length();
+        var world = parentPose * new Transform3D(Basis.Identity, authoredLocalPose.Origin);
+        var originRelativeTarget = world.AffineInverse() * modelTarget;
+        float distance = originRelativeTarget.Length();
         if (distance != 0)
         {
-            v.X += convergence / Math.Max(distance, 1);
+            originRelativeTarget.X += convergence / Math.Max(distance, 1);
         }
 
         float scale = BoundedScaleHalf + BoundedScaleHalf * Mathf.Clamp(distance, 0, BoundedMaximumDistance) * BoundedDistanceReciprocal;
-        var yawVector = new Vector3(v.X, 0, v.Z);
+        var yawVector = new Vector3(originRelativeTarget.X, 0, originRelativeTarget.Z);
         var yaw = Axis(yawVector, Vector3.Back, NoAngleCap);
-        float bound = yaw.Axis.Y > 0 ? p.YawPositive * scale : -p.YawNegative * scale;
+        float bound = yaw.Axis.Y > 0 ? parameters.YawPositive * scale : -parameters.YawNegative * scale;
         float angle = ClampYaw(
             yaw.Angle,
             bound,
             wrap,
             strictPositive: false);
         Basis pitch = Basis.Identity;
-        if (p.PitchNegative != 0 || p.PitchPositive != 0)
+        if (parameters.PitchNegative != 0 || parameters.PitchPositive != 0)
         {
-            var u = (world * new Transform3D(yaw.Rotation, Vector3.Zero)).AffineInverse() * target;
-            var pitchVector = new Vector3(0, u.Y, u.Z);
-            float pitchLimit = u.Y < 0 ? p.PitchPositive : -p.PitchNegative;
+            var yawAdjustedTarget = (world * new Transform3D(yaw.Rotation, Vector3.Zero)).AffineInverse() * modelTarget;
+            var pitchVector = new Vector3(0, yawAdjustedTarget.Y, yawAdjustedTarget.Z);
+            float pitchLimit = yawAdjustedTarget.Y < 0 ? parameters.PitchPositive : -parameters.PitchNegative;
             pitch = Axis(pitchVector, Vector3.Back, pitchLimit).Rotation;
         }
-        Basis y;
+        Basis yawBasis;
         if (yaw.Axis.LengthSquared() > MinimumAxisSquared)
         {
-            y = new Basis(yaw.Axis, angle);
+            yawBasis = new Basis(yaw.Axis, angle);
         }
         else
         {
-            var sourceScale = Lengths(source.Basis);
-            y = Basis.FromScale(sourceScale);
+            var sourceScale = Lengths(authoredLocalPose.Basis);
+            yawBasis = Basis.FromScale(sourceScale);
         }
 
-        global::Godot.Basis computedBasis4 = y * pitch;
+        global::Godot.Basis gazeBasis = yawBasis * pitch;
 
-        return new Transform3D(computedBasis4, source.Origin);
+        return new Transform3D(gazeBasis, authoredLocalPose.Origin);
     }
 
     internal static Transform3D Projected(
-        Parameters p,
-        Transform3D source,
-        Transform3D parent,
-        Vector3 target)
+        Parameters parameters,
+        Transform3D authoredLocalPose,
+        Transform3D parentPose,
+        Vector3 modelTarget)
     {
-        var world = parent * new Transform3D(Basis.Identity, source.Origin);
-        var v = world.AffineInverse() * target;
-        float computedX4 = -v.X;
-        global::Godot.Vector3 computedA = new Vector3(computedX4, 0, v.Z);
-        var yaw = Axis(computedA, Vector3.Back, NoAngleCap);
-        float bound = v.X < 0 ? p.YawPositive : -p.YawNegative;
+        var world = parentPose * new Transform3D(Basis.Identity, authoredLocalPose.Origin);
+        var originRelativeTarget = world.AffineInverse() * modelTarget;
+        float mirroredTargetX = -originRelativeTarget.X;
+        global::Godot.Vector3 mirroredYawVector = new Vector3(mirroredTargetX, 0, originRelativeTarget.Z);
+        var yaw = Axis(mirroredYawVector, Vector3.Back, NoAngleCap);
+        float bound = originRelativeTarget.X < 0 ? parameters.YawPositive : -parameters.YawNegative;
         float angle = ClampYaw(
             yaw.Angle,
             bound,
             true,
             strictPositive: true);
         Basis pitch = Basis.Identity;
-        if (p.PitchNegative != 0 || p.PitchPositive != 0)
+        if (parameters.PitchNegative != 0 || parameters.PitchPositive != 0)
         {
-            var yawVector = new Vector3(v.X, 0, v.Z);
+            var yawVector = new Vector3(originRelativeTarget.X, 0, originRelativeTarget.Z);
             var unflipped = Axis(yawVector, Vector3.Back, NoAngleCap);
-            var u = (world * new Transform3D(unflipped.Rotation, Vector3.Zero)).AffineInverse() * target;
-            float pitchY = -u.Y;
-            var pitchVector = new Vector3(0, pitchY, u.Z);
-            float pitchLimit = u.Y >= 0 ? p.PitchPositive : -p.PitchNegative;
+            var yawAdjustedTarget = (world * new Transform3D(unflipped.Rotation, Vector3.Zero)).AffineInverse() * modelTarget;
+            float pitchY = -yawAdjustedTarget.Y;
+            var pitchVector = new Vector3(0, pitchY, yawAdjustedTarget.Z);
+            float pitchLimit = yawAdjustedTarget.Y >= 0 ? parameters.PitchPositive : -parameters.PitchNegative;
             pitch = Axis(pitchVector, Vector3.Back, pitchLimit).Rotation;
         }
-        Basis y;
+        Basis yawBasis;
         if (yaw.Axis.LengthSquared() > MinimumAxisSquared)
         {
-            y = new Basis(yaw.Axis, angle);
+            yawBasis = new Basis(yaw.Axis, angle);
         }
         else
         {
-            var sourceScale = Lengths(source.Basis);
-            y = Basis.FromScale(sourceScale);
+            var sourceScale = Lengths(authoredLocalPose.Basis);
+            yawBasis = Basis.FromScale(sourceScale);
         }
 
-        global::Godot.Basis computedBasis5 = y * pitch;
+        global::Godot.Basis gazeBasis = yawBasis * pitch;
 
-        return new Transform3D(computedBasis5, source.Origin);
+        return new Transform3D(gazeBasis, authoredLocalPose.Origin);
     }
 
     private static float ClampYaw(
@@ -1353,10 +1353,10 @@ internal sealed class CharacterConversationGaze
     }
 
     private static RegionResult Region(
-        Parameters p,
-        Transform3D source,
-        Transform3D parent,
-        Vector3 target,
+        Parameters parameters,
+        Transform3D sourcePose,
+        Transform3D parentPose,
+        Vector3 modelTarget,
         float convergence,
         bool unboundedYaw,
         bool divideByDistance = false,
@@ -1365,80 +1365,80 @@ internal sealed class CharacterConversationGaze
         // 0x5CEFB0..5CF023: the byte indexes {positiveYaw,-1} and {negativeYaw,-1}.
         // It is a bound selector, NOT the rear-wrap option. Region tests select index 1
         // for an uncapped yaw target; index 0 negates the stored negative input.
-        var regionParameters = unboundedYaw ? p with
+        var regionParameters = unboundedYaw ? parameters with
         {
             YawPositive = UnboundedYaw,
             YawNegative = 1
         }
-            : p with
+            : parameters with
             {
-                YawNegative = -p.YawNegative
+                YawNegative = -parameters.YawNegative
             };
         var bounded = Bounded(
             regionParameters,
-            source,
-            parent,
-            target,
+            sourcePose,
+            parentPose,
+            modelTarget,
             convergence,
             wrap: false);
-        var a = new Vector3(bounded.Basis.Z.X, 0, bounded.Basis.Z.Z);
-        var b = new Vector3(source.Basis.Z.X, 0, source.Basis.Z.Z);
-        float angle = AngleBetween(a, b);
-        float distance = measuredDistance ?? (parent * source).Origin.DistanceTo(target);
-        float tolerance = divideByDistance && distance != 0 ? p.Tolerance / distance : p.Tolerance;
+        var boundedForwardXZ = new Vector3(bounded.Basis.Z.X, 0, bounded.Basis.Z.Z);
+        var sourceForwardXZ = new Vector3(sourcePose.Basis.Z.X, 0, sourcePose.Basis.Z.Z);
+        float angle = AngleBetween(boundedForwardXZ, sourceForwardXZ);
+        float distance = measuredDistance ?? (parentPose * sourcePose).Origin.DistanceTo(modelTarget);
+        float tolerance = divideByDistance && distance != 0 ? parameters.Tolerance / distance : parameters.Tolerance;
 
         bool inside = angle <= tolerance;
-        float computedValue = a.X * b.Z - a.Z * b.X;
-        int sign = Math.Sign(computedValue);
+        float xzCrossDeterminant = boundedForwardXZ.X * sourceForwardXZ.Z - boundedForwardXZ.Z * sourceForwardXZ.X;
+        int sign = Math.Sign(xzCrossDeterminant);
 
         return new RegionResult(inside, sign);
     }
 
     private static RegionResult RegionAtOrigin(
-        Parameters p,
+        Parameters parameters,
         Vector3 origin,
-        Transform3D parent,
-        Vector3 target,
+        Transform3D parentPose,
+        Vector3 modelTarget,
         float convergence,
         bool unboundedYaw)
     {
-        var source = new Transform3D(Basis.Identity, origin);
+        var originPose = new Transform3D(Basis.Identity, origin);
 
         return Region(
-            p,
-            source,
-            parent,
-            target,
+            parameters,
+            originPose,
+            parentPose,
+            modelTarget,
             convergence,
             unboundedYaw);
     }
 
-    internal static Transform3D CorrectOpenness(Transform3D matrix, Parameters p, float openness)
+    internal static Transform3D CorrectOpenness(Transform3D matrix, Parameters parameters, float openness)
     {
         var forward = matrix.Basis.Z;
-        float length = forward.Length();
+        float forwardLength = forward.Length();
         float yaw = 0;
         float pitch = 0;
-        if (length != 0)
+        if (forwardLength != 0)
         {
-            float normalizedX = forward.X / length;
-            float normalizedZ = forward.Z / length;
+            float normalizedX = forward.X / forwardLength;
+            float normalizedZ = forward.Z / forwardLength;
             yaw = MathF.Atan2(normalizedX, normalizedZ);
-            float normalizedY = forward.Y / length;
+            float normalizedY = forward.Y / forwardLength;
             float boundedY = Mathf.Clamp(normalizedY, -1, 1);
             pitch = -MathF.Asin(boundedY);
         }
-        float e = openness * (1f / MaximumOpenness);
-        float computedVal1 = p.PitchNegative;
-        float computedVal12 = p.PitchPositive;
-        float computedVal22 = p.PitchPositive - (p.PitchPositive - p.PitchNegative) * e * e;
-        float computedVal2 = Math.Min(computedVal12,
-            computedVal22);
-        float lower = Math.Max(computedVal1, computedVal2);
-        float upper = Math.Max(p.PitchNegative, p.PitchPositive);
-        float computedVal13 = lower;
-        float computedVal23 = Math.Min(upper, pitch);
-        pitch = Math.Max(computedVal13, computedVal23);
+        float normalizedOpenness = openness * (1f / MaximumOpenness);
+        float negativePitchLimit = parameters.PitchNegative;
+        float positivePitchLimit = parameters.PitchPositive;
+        float opennessAdjustedPitchLimit = parameters.PitchPositive - (parameters.PitchPositive - parameters.PitchNegative) * normalizedOpenness * normalizedOpenness;
+        float upperClampedOpennessPitchLimit = Math.Min(positivePitchLimit,
+            opennessAdjustedPitchLimit);
+        float lower = Math.Max(negativePitchLimit, upperClampedOpennessPitchLimit);
+        float upper = Math.Max(parameters.PitchNegative, parameters.PitchPositive);
+        float lowerPitchLimit = lower;
+        float upperClampedPitch = Math.Min(upper, pitch);
+        pitch = Math.Max(lowerPitchLimit, upperClampedPitch);
         var rotation = new Basis(Vector3.Up, yaw) * new Basis(Vector3.Right, pitch);
         var scale = Lengths(matrix.Basis);
         matrix.Basis = rotation * Basis.FromScale(scale);
@@ -1446,15 +1446,15 @@ internal sealed class CharacterConversationGaze
         return matrix;
     }
 
-    private static AxisResult Axis(Vector3 a, Vector3 b, float cap)
+    private static AxisResult Axis(Vector3 targetDirection, Vector3 referenceDirection, float cap)
     {
-        float angle = AngleBetween(a, b);
+        float angle = AngleBetween(targetDirection, referenceDirection);
         if (cap > 0 && angle > cap)
         {
             angle = cap;
         }
 
-        var axis = b.Cross(a).Normalized();
+        var axis = referenceDirection.Cross(targetDirection).Normalized();
 
         var rotation = axis == Vector3.Zero ? Basis.Identity : new Basis(axis, angle);
 
@@ -1476,27 +1476,27 @@ internal sealed class CharacterConversationGaze
 
     private static Vector3 Lengths(Basis basis)
     {
-        float computedX = basis.X.Length();
-        float computedY = basis.Y.Length();
-        float computedZ = basis.Z.Length();
+        float xAxisLength = basis.X.Length();
+        float yAxisLength = basis.Y.Length();
+        float zAxisLength = basis.Z.Length();
 
-        return new(computedX, computedY, computedZ);
+        return new(xAxisLength, yAxisLength, zAxisLength);
     }
 
     private static Basis UnitBasis(Basis basis)
     {
-        global::Godot.Vector3 computedColumn0 = basis.X.Normalized();
-        global::Godot.Vector3 computedColumn1 = basis.Y.Normalized();
-        global::Godot.Vector3 computedColumn2 = basis.Z.Normalized();
+        global::Godot.Vector3 unitXAxis = basis.X.Normalized();
+        global::Godot.Vector3 unitYAxis = basis.Y.Normalized();
+        global::Godot.Vector3 unitZAxis = basis.Z.Normalized();
 
-        return new(computedColumn0, computedColumn1, computedColumn2);
+        return new(unitXAxis, unitYAxis, unitZAxis);
     }
 
     // 0x50DA30: transpose native S*rest into Godot rest*S, preserving rest translation.
     internal static Transform3D EyeExpressionScale(Transform3D rest, int selector)
     {
-        float factor = selector == 0 ? 1 : NarrowEyeScale;
-        var scale = new Vector3(factor, 1, factor);
+        float eyeScaleFactor = selector == 0 ? 1 : NarrowEyeScale;
+        var scale = new Vector3(eyeScaleFactor, 1, eyeScaleFactor);
         var basis = Basis.FromScale(scale);
         var extra = new Transform3D(basis, Vector3.Zero);
 
@@ -1568,7 +1568,7 @@ internal sealed class CharacterConversationGaze
 }
 
 // 0x50C0E0/0x50C330. Apply as a mode-2 extra matrix: local = authored * extra.
-internal sealed class NativeEyeHighlight
+internal sealed class EyeHighlightShimmer
 {
     private const uint InitialClock = 25;
     private const uint Duration = 50;
@@ -1586,16 +1586,16 @@ internal sealed class NativeEyeHighlight
     {
         uint elapsed = unchecked(_clock + _milliseconds.Advance(delta));
         _clock = Math.Min(Duration, elapsed);
-        float u = _clock * ProgressRate;
+        float phaseProgress = _clock * ProgressRate;
         const float amplitude = 0.008999999612569809f;
-        float a = _phase ? amplitude : -amplitude, b = -a;
-        float value = a + (b - a) * (3 - 2 * u) * u * u;
+        float phaseStartOffset = _phase ? amplitude : -amplitude, phaseEndOffset = -phaseStartOffset;
+        float localXOffset = phaseStartOffset + (phaseEndOffset - phaseStartOffset) * (3 - 2 * phaseProgress) * phaseProgress * phaseProgress;
         if (_clock == Duration)
         {
             _clock = 0;
             _phase = !_phase;
         }
 
-        return value;
+        return localXOffset;
     }
 }

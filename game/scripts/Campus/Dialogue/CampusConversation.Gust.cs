@@ -28,10 +28,10 @@ internal sealed partial class CampusConversation
     private bool TryArmGust(Func<int> draw)
     {
         int roll = draw() % GustDrawRange;
-        bool outside = Room is 0 or 1 or 2 or 3 or 22 or 24 or 25 or 27 or 28 or 29 or 30 or 36 or 37 or 39;
+        bool outside = RoomId is 0 or 1 or 2 or 3 or 22 or 24 or 25 or 27 or 28 or 29 or 30 or 36 or 37 or 39;
         var member = _details.Roster[_partner];
-        int outfit = _social.SchoolDay?.Outfit(_partner) ?? (int)WardrobeSlot.Uniform;
-        if (roll >= GustChance || _action is < (int)CampusAction.Encourage or > (int)CampusAction.GoToKaraoke || !outside || member.Gender == 0 || _social.GustOccurred(_partner) || !WardrobeFile.HasSkirt(member, outfit))
+        int outfitSlot = _social.SchoolDay?.Outfit(_partner) ?? (int)WardrobeSlot.Uniform;
+        if (roll >= GustChance || _actionId is < (int)CampusAction.Encourage or > (int)CampusAction.GoToKaraoke || !outside || member.Gender == 0 || _social.GustOccurred(_partner) || !WardrobeFile.HasSkirt(member, outfitSlot))
         {
             return false;
         }
@@ -52,7 +52,7 @@ internal sealed partial class CampusConversation
         _gustDelay = null;
         _gustStageElapsed = 0;
         _gustAdvanceRequested = false;
-        _action = (int)CampusAction.GustOfWind;
+        _actionId = (int)CampusAction.GustOfWind;
         _social.MarkGustOccurred(_partner);
         string prefix = CampusLowTalk.VoiceCode(_details.Roster[_partner].Personality)!;
         var opening = new CampusConversationLine("", prefix + "_k0_110_00_00.wav", GustOpeningClip)
@@ -208,7 +208,7 @@ internal sealed partial class CampusConversation
             (int)CampusAction.GustOfWind,
             _partner,
             _details.PlayerSeat,
-            conversationRoom: Room,
+            conversationRoom: RoomId,
             cycleDay: _details.CycleDay,
             playerResponse: response);
         GustReaction = response == (int)CampusResponse.Accepted && _social.RelationshipLevel(_partner, _details.PlayerSeat, 0) == 2 && _social.RelationshipLevel(_partner, _details.PlayerSeat, 1) == 2;

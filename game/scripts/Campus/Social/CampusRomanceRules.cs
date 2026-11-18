@@ -12,14 +12,14 @@ internal sealed class CampusRomanceRules(float[][] response)
 
     internal static CampusRomanceRules Load(Func<string, string, byte[]?> read)
     {
-        float[][] computedResponse = CampusSocialRules.ReadTable(
+        float[][] responseTable = CampusSocialRules.ReadTable(
             read,
             "jg2_01_00_06.lst",
             ResponseRows,
             ResponseColumns,
             skipIndex: true);
 
-        return new(computedResponse);
+        return new(responseTable);
     }
 
     internal readonly record struct Context(
@@ -45,45 +45,45 @@ internal sealed class CampusRomanceRules(float[][] response)
         CampusActionRecord attempts,
         Context context)
     {
-        int column = action - (int)CampusAction.RecruitToClub;
+        int actionColumn = action - (int)CampusAction.RecruitToClub;
         int love = relation.Levels[0], like = relation.Levels[1];
         bool neutral = love == 2 && like == 2;
         bool sameGender = recipient.Gender == initiator.Gender;
         bool recipientLovesInitiator = recipient.HasLover(initiator.Seat);
         bool auto = !initiator.IsPlayer || CampusSocialRules.AdditionalFlag("pc_auto_mode");
-        int row = love == 0 ? 0 : like == 0 ? 1 : love == 1 || like == 1 ? 2 :
+        int relationshipBaseRow = love == 0 ? 0 : like == 0 ? 1 : love == 1 || like == 1 ? 2 :
             relation.Levels[2] != 2 ? 3 : relation.Levels[3] != 2 ? 4 : 5;
-        float score = (int)response[row][column] * response[13][column];
-        int mood = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? 6 : recipient.Mood.Mode;
-        score *= response[MoodRows[mood]][column];
+        float score = (int)response[relationshipBaseRow][actionColumn] * response[13][actionColumn];
+        int recipientMoodAxis = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? 6 : recipient.Mood.Mode;
+        score *= response[MoodRows[recipientMoodAxis]][actionColumn];
         if (attempts.Refusals != 0)
         {
-            score *= response[22 + (int)Math.Min(3, attempts.Refusals)][column];
+            score *= response[22 + (int)Math.Min(3, attempts.Refusals)][actionColumn];
         }
 
         if (!auto && attempts.Total >= 3)
         {
-            score *= response[26][column];
+            score *= response[26][actionColumn];
         }
 
-        bool row27Applies = recipient.Opinion(initiator.Seat, 6);
+        bool hasGrievance = recipient.Opinion(initiator.Seat, 6);
 
-        Apply(27, row27Applies);
+        Apply(27, hasGrievance);
         int coefficientRow = 28 + recipient.Sociability;
-        bool coefficientApplies = (uint)recipient.Sociability < 5;
+        bool validSociability = (uint)recipient.Sociability < 5;
 
-        Apply(coefficientRow, coefficientApplies);
+        Apply(coefficientRow, validSociability);
         Apply(33, context.TopLove);
-        bool row34Applies = recipient.Club == initiator.Club;
+        bool sameClub = recipient.Club == initiator.Club;
 
-        Apply(34, row34Applies);
+        Apply(34, sameClub);
         //58AE79 divides by14, admits quotients1/2 and remainders9..13.
-        bool row35Applies = context.CycleDay is >= FirstCycleWindowStart and <= FirstCycleWindowEnd or >= SecondCycleWindowStart and <= SecondCycleWindowEnd;
+        bool inLateCycleWindow = context.CycleDay is >= FirstCycleWindowStart and <= FirstCycleWindowEnd or >= SecondCycleWindowStart and <= SecondCycleWindowEnd;
 
-        Apply(35, row35Applies);
-        bool row36Applies = recipient.HasRecruitmentRecord(initiator.Seat);
+        Apply(35, inLateCycleWindow);
+        bool hasClubAssessmentAgreement = recipient.HasRecruitmentRecord(initiator.Seat);
 
-        Apply(36, row36Applies);
+        Apply(36, hasClubAssessmentAgreement);
         Apply(37, context.NoClubmates);
         Apply(38, context.NeutralClubmate);
         Apply(39, context.HostileClubmate);
@@ -97,66 +97,66 @@ internal sealed class CampusRomanceRules(float[][] response)
             4 when !context.TopLove => 44,
             _ => -1,
         };
-        bool coefficientApplies2 = virtueRow >= 0;
+        bool hasVirtueCoefficient = virtueRow >= 0;
 
-        Apply(virtueRow, coefficientApplies2);
+        Apply(virtueRow, hasVirtueCoefficient);
         if (context.IsDatePartner)
         {
             Apply(56, true);
         }
         else if (context.HasOtherDatePartner)
         {
-            int coefficientRow2 = context.LovesOrLikesOtherDatePartner ? 45 : 46;
+            int otherDatePartnerRow = context.LovesOrLikesOtherDatePartner ? 45 : 46;
 
-            Apply(coefficientRow2, true);
+            Apply(otherDatePartnerRow, true);
         }
 
-        int coefficientRow3 = recipientLovesInitiator ? 47 : 48;
+        int loverStatusRow = recipientLovesInitiator ? 47 : 48;
 
-        Apply(coefficientRow3, true);
-        bool row50Applies = initiator.Seat == ClassSaves.TeacherSeat;
+        Apply(loverStatusRow, true);
+        bool initiatorIsTeacher = initiator.Seat == ClassSaves.TeacherSeat;
 
-        Apply(50, row50Applies);
-        bool row51Applies = recipient.Seat == ClassSaves.TeacherSeat;
+        Apply(50, initiatorIsTeacher);
+        bool recipientIsTeacher = recipient.Seat == ClassSaves.TeacherSeat;
 
-        Apply(51, row51Applies);
-        bool row52Applies = relation.Dominates(3);
+        Apply(51, recipientIsTeacher);
+        bool hateDominates = relation.Dominates(3);
 
-        Apply(52, row52Applies);
-        bool row53Applies = recipient.HasTrait(8);
+        Apply(52, hateDominates);
+        bool recipientObedient = recipient.HasTrait(8);
 
-        Apply(53, row53Applies);
-        bool row54Applies = recipient.HasTrait(33);
+        Apply(53, recipientObedient);
+        bool recipientEvil = recipient.HasTrait(33);
 
-        Apply(54, row54Applies);
-        bool row55Applies = context.Weekday == DayOfWeek.Sunday;
+        Apply(54, recipientEvil);
+        bool isSunday = context.Weekday == DayOfWeek.Sunday;
 
-        Apply(55, row55Applies);
-        bool row57Applies = recipient.Orientation == 0 && sameGender || recipient.Orientation == 4 && !sameGender;
+        Apply(55, isSunday);
+        bool orientationMismatch = recipient.Orientation == 0 && sameGender || recipient.Orientation == 4 && !sameGender;
 
-        Apply(57, row57Applies);
-        bool row58Applies = recipient.HasTrait(25) && context.RecipientHasLover;
+        Apply(57, orientationMismatch);
+        bool singlemindedRecipientHasLover = recipient.HasTrait(25) && context.RecipientHasLover;
 
-        Apply(58, row58Applies);
+        Apply(58, singlemindedRecipientHasLover);
         Apply(59, context.InRecipientClubRoom);
         Apply(60, auto);
-        bool row61Applies = recipient.Orientation == 1 && sameGender;
+        bool leansStraightSameGender = recipient.Orientation == 1 && sameGender;
 
-        Apply(61, row61Applies);
-        bool row62Applies = recipient.Orientation == 3 && !sameGender;
+        Apply(61, leansStraightSameGender);
+        bool leansGayDifferentGender = recipient.Orientation == 3 && !sameGender;
 
-        Apply(62, row62Applies);
-        bool row63Applies = recipient.HasTrait(12);
+        Apply(62, leansGayDifferentGender);
+        bool recipientMelancholic = recipient.HasTrait(12);
 
-        Apply(63, row63Applies);
+        Apply(63, recipientMelancholic);
         if (!recipientLovesInitiator && (context.RecipientHasLover || context.InitiatorHasLover))
         {
-            bool row49Applies = recipient.Virtue == 3;
+            bool recipientHighVirtue = recipient.Virtue == 3;
 
-            Apply(49, row49Applies);
-            bool row64Applies = recipient.Virtue == 4;
+            Apply(49, recipientHighVirtue);
+            bool recipientHighestVirtue = recipient.Virtue == 4;
 
-            Apply(64, row64Applies);
+            Apply(64, recipientHighestVirtue);
         }
 
         return CampusAiMath.RoundWeight(score);
@@ -165,7 +165,7 @@ internal sealed class CampusRomanceRules(float[][] response)
         {
             if (applies)
             {
-                score *= response[factorRow][column];
+                score *= response[factorRow][actionColumn];
             }
         }
 

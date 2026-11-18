@@ -66,7 +66,7 @@ internal sealed partial class CampusSocialState
             return false;
         }
 
-        const int alternateSlapTrait = 31;
+        const int masochistSlapTrait = 31;
         const int ordinarySlapRelationshipRow = 171;
         const int alternateSlapRelationshipRow = 172;
         const int ordinarySlapMoodRow = 176;
@@ -75,8 +75,8 @@ internal sealed partial class CampusSocialState
         slap.Completed = true;
         //459D40 completes after the NPC one-shot line: player-owned relation
         //first, NPC-owned relation second, then player mood and NPC mood.
-        int actorRow = victim.HasTrait(alternateSlapTrait) ? alternateSlapRelationshipRow : ordinarySlapRelationshipRow;
-        int victimRow = actor.HasTrait(alternateSlapTrait) ? alternateSlapRelationshipRow : ordinarySlapRelationshipRow;
+        int actorRow = victim.HasTrait(masochistSlapTrait) ? alternateSlapRelationshipRow : ordinarySlapRelationshipRow;
+        int victimRow = actor.HasTrait(masochistSlapTrait) ? alternateSlapRelationshipRow : ordinarySlapRelationshipRow;
         var victimRelation = _relationships[(slap.Recipient, slap.Initiator)];
         rules.ApplyRelationship(
             victimRow,
@@ -94,13 +94,13 @@ internal sealed partial class CampusSocialState
             actorRelation,
             draw);
         int victimMoodRow = ordinarySlapMoodRow;
-        if (victim.HasTrait(alternateSlapTrait))
+        if (victim.HasTrait(masochistSlapTrait))
         {
             victimMoodRow = alternateSlapMoodRow;
         }
 
         int actorMoodRow = ordinarySlapMoodRow;
-        if (actor.HasTrait(alternateSlapTrait))
+        if (actor.HasTrait(masochistSlapTrait))
         {
             actorMoodRow = alternateSlapMoodRow;
         }

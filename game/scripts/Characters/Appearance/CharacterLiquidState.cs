@@ -45,7 +45,7 @@ internal sealed class CharacterLiquidState
         get
         {
             return _regionHits.All(
-                count => count == MaximumRegionHits);
+                regionHitCount => regionHitCount == MaximumRegionHits);
         }
     }
 
@@ -88,9 +88,9 @@ internal sealed class CharacterLiquidState
             case CharacterLiquidRegion.LowerFront:
             case CharacterLiquidRegion.LowerBack:
             case CharacterLiquidRegion.Head:
-                int index = (int)region;
-                _regionHits[index] = Math.Min(_regionHits[index] + 1, MaximumRegionHits);
-                Skin.SetHitCount(region, _regionHits[index]);
+                int regionIndex = (int)region;
+                _regionHits[regionIndex] = Math.Min(_regionHits[regionIndex] + 1, MaximumRegionHits);
+                Skin.SetHitCount(region, _regionHits[regionIndex]);
                 break;
             case CharacterLiquidRegion.Unmapped:
                 return;
@@ -133,25 +133,25 @@ internal sealed class CharacterLiquidState
 
     private static Dictionary<string, HitPart> ReadHitParts()
     {
-        var bytes = Assets.Instance.ReadMember("jg2p09_00_00", "H_EjaHitParts.lst") ??
+        var hitPartTableBytes = Assets.Instance.ReadMember("jg2p09_00_00", "H_EjaHitParts.lst") ??
             throw new FileNotFoundException("The original liquid contact table is missing.");
         var parts = new Dictionary<string, HitPart>(StringComparer.Ordinal);
-        foreach (string line in Encoding.ASCII.GetString(bytes).Split('\n'))
+        foreach (string line in Encoding.ASCII.GetString(hitPartTableBytes).Split('\n'))
         {
-            var fields = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            if (fields.Length == 0)
+            var hitPartColumns = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (hitPartColumns.Length == 0)
             {
                 continue;
             }
 
-            var group = fields[1] switch
+            var group = hitPartColumns[1] switch
             {
                 "HEAD" => HitGroup.Head,
                 "UPPER" => HitGroup.Upper,
                 "LOWER" => HitGroup.Lower,
                 _ => throw new InvalidDataException("Unknown original liquid contact group."),
             };
-            var side = fields[2] switch
+            var side = hitPartColumns[2] switch
             {
                 "X+" => HitSide.PositiveX,
                 "X-" => HitSide.NegativeX,
@@ -163,7 +163,7 @@ internal sealed class CharacterLiquidState
                 "BB" => HitSide.Back,
                 _ => throw new InvalidDataException("Unknown original liquid contact side."),
             };
-            parts.Add(fields[0], new HitPart(group, side));
+            parts.Add(hitPartColumns[0], new HitPart(group, side));
         }
 
         return parts;

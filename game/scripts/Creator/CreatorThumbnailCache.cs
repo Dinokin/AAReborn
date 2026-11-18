@@ -30,44 +30,44 @@ internal sealed class CreatorThumbnailCache
         }
     }
 
-    private static string Hash(string value)
+    private static string Hash(string identityText)
     {
-        byte[] computedSource4 = Encoding.UTF8.GetBytes(value);
-        byte[] computedInArray = SHA256.HashData(computedSource4);
+        byte[] identityBytes = Encoding.UTF8.GetBytes(identityText);
+        byte[] digest = SHA256.HashData(identityBytes);
 
-        return Convert.ToHexString(computedInArray);
+        return Convert.ToHexString(digest);
     }
 
     internal static string Key(
-        string field,
-        int id,
+        string catalogField,
+        int choiceId,
         int gender,
         int useCase = 0,
         string? fileName = null,
         int patternSlot = 0)
     {
-        string identity = fileName is null ? id.ToString(System.Globalization.CultureInfo.InvariantCulture) : $"file/{fileName}";
-        string variant = field switch
+        string identity = fileName is null ? choiceId.ToString(System.Globalization.CultureInfo.InvariantCulture) : $"file/{fileName}";
+        string variant = catalogField switch
         {
             "outfit" => "/visibility-materials-v3",
             "skirtPattern" or "underwearPattern" => $"/slot/{patternSlot}/swatch-v1",
             _ => ""
         };
-        string computedValue = $"{Recipe}/{field}/{identity}/{gender}" + variant;
+        string recipeIdentity = $"{Recipe}/{catalogField}/{identity}/{gender}" + variant;
 
-        return Hash(computedValue);
+        return Hash(recipeIdentity);
     }
 
-    internal static bool IsPattern(string field)
+    internal static bool IsPattern(string catalogField)
     {
-        return field is "skirtPattern" or "underwearPattern";
+        return catalogField is "skirtPattern" or "underwearPattern";
     }
 
-    internal static string Key(int kind, CreatorCatalog.Hair hair)
+    internal static string Key(int hairKind, CreatorCatalog.Hair hair)
     {
-        string computedField = $"hair{kind}";
+        string hairField = $"hair{hairKind}";
 
-        return Key(computedField, hair.Id, 1);
+        return Key(hairField, hair.Id, 1);
     }
 
     internal CreatorThumbnailImage? ReadImage(string key, Dictionary<(string Kind, string Pack, string Member), string> validated)
@@ -87,9 +87,9 @@ internal sealed class CreatorThumbnailCache
                 return null;
             }
 
-            string computedPath4 = path + ".json";
-            string computedJson = File.ReadAllText(computedPath4);
-            var dependencies = JsonSerializer.Deserialize<CreatorAssetDependency[]>(computedJson);
+            string manifestFile = path + ".json";
+            string manifestJson = File.ReadAllText(manifestFile);
+            var dependencies = JsonSerializer.Deserialize<CreatorAssetDependency[]>(manifestJson);
             if (dependencies is null || !Valid(dependencies, validated))
             {
                 return null;
@@ -118,12 +118,12 @@ internal sealed class CreatorThumbnailCache
 
     internal Texture2D? ReadMemory(string key, Dictionary<(string Kind, string Pack, string Member), string> validated)
     {
-        if (!_memory.TryGetValue(key, out var entry))
+        if (!_memory.TryGetValue(key, out var cachedTexture))
         {
             return null;
         }
 
-        foreach (var dependency in entry.Dependencies)
+        foreach (var dependency in cachedTexture.Dependencies)
         {
             var query = (dependency.Kind, dependency.Pack, dependency.Member);
             if (!validated.TryGetValue(query, out string? checksum) || checksum != dependency.Checksum)
@@ -134,7 +134,7 @@ internal sealed class CreatorThumbnailCache
 
         Touch(key);
 
-        return entry.Texture;
+        return cachedTexture.Texture;
     }
 
     private static bool Valid(CreatorAssetDependency[] dependencies, Dictionary<(string Kind, string Pack, string Member), string>? validated)
@@ -149,8 +149,8 @@ internal sealed class CreatorThumbnailCache
             var query = (dependency.Kind, dependency.Pack, dependency.Member);
             if (validated is null || !validated.TryGetValue(query, out string? checksum))
             {
-                byte[]? computedBytes4 = Assets.Instance.ReadCreatorDependency(dependency);
-                checksum = CreatorAssetDependency.Hash(computedBytes4);
+                byte[]? dependencyBytes = Assets.Instance.ReadCreatorDependency(dependency);
+                checksum = CreatorAssetDependency.Hash(dependencyBytes);
                 if (validated is not null)
                 {
                     validated[query] = checksum;
@@ -172,28 +172,28 @@ internal sealed class CreatorThumbnailCache
             Directory.CreateDirectory(DirectoryPath);
             string path = Path.Combine(DirectoryPath, key);
             // Publish the manifest last, so interrupted writes cannot bless an outdated image.
-            string computedPath = path + ".json";
-            File.Delete(computedPath);
-            string computedPath2 = path + ".png";
-            byte[] computedBytes = image.SavePngToBuffer();
-            WriteAtomic(computedPath2, computedBytes);
-            string computedPath3 = path + ".json";
-            byte[] computedBytes2 = JsonSerializer.SerializeToUtf8Bytes(dependencies);
-            WriteAtomic(computedPath3, computedBytes2);
+            string staleManifestPath = path + ".json";
+            File.Delete(staleManifestPath);
+            string imagePath = path + ".png";
+            byte[] imageBytes = image.SavePngToBuffer();
+            WriteAtomic(imagePath, imageBytes);
+            string manifestPath = path + ".json";
+            byte[] manifestBytes = JsonSerializer.SerializeToUtf8Bytes(dependencies);
+            WriteAtomic(manifestPath, manifestBytes);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            string computedMessage = $"Could not save creator thumbnail cache: {error.Message}";
-            GD.PushWarning(computedMessage);
+            string cacheWriteWarning = $"Could not save creator thumbnail cache: {error.Message}";
+            GD.PushWarning(cacheWriteWarning);
         }
     }
 
-    private static void WriteAtomic(string path, byte[] bytes)
+    private static void WriteAtomic(string path, byte[] fileBytes)
     {
         string temporary = path + ".tmp";
         try
         {
-            File.WriteAllBytes(temporary, bytes);
+            File.WriteAllBytes(temporary, fileBytes);
             File.Move(temporary, path, true);
         }
         finally
@@ -211,9 +211,9 @@ internal sealed class CreatorThumbnailCache
         _memory[key] = (texture, dependencies);
         while (_recent.Count > MaximumMemoryEntries)
         {
-            global::System.Collections.Generic.Dictionary<string, (global::Godot.Texture2D Texture, global::CreatorAssetDependency[] Dependencies)> receiverMemory = _memory;
-            string computedKey3 = _recent.First!.Value;
-            receiverMemory.Remove(computedKey3);
+            global::System.Collections.Generic.Dictionary<string, (global::Godot.Texture2D Texture, global::CreatorAssetDependency[] Dependencies)> residentTextures = _memory;
+            string oldestKey = _recent.First!.Value;
+            residentTextures.Remove(oldestKey);
             _recent.RemoveFirst();
         }
 
@@ -226,16 +226,16 @@ internal sealed class CreatorThumbnailCache
         _recent.AddLast(key);
     }
 
-    internal static CreatorDocument Neutral(int kind, int id)
+    internal static CreatorDocument Neutral(int hairKind, int hairId)
     {
-        string computedField2 = $"hair{kind}";
+        string hairField = $"hair{hairKind}";
 
-        return Neutral(computedField2, id, 1);
+        return Neutral(hairField, hairId, 1);
     }
 
     internal static CreatorDocument Neutral(
-        string field,
-        int id,
+        string catalogField,
+        int choiceId,
         int gender,
         int useCase = 0,
         string? fileName = null)
@@ -243,37 +243,37 @@ internal sealed class CreatorThumbnailCache
         var document = CreatorDocument.New(gender);
         for (int part = 0; part < NeutralHairPartCount; part++)
         {
-            global::CreatorDocument receiverDocument = document;
-            string computedKey4 = $"hair{part}";
-            receiverDocument.Set(computedKey4, 0);
+            global::CreatorDocument neutralDocument = document;
+            string hairFieldKey = $"hair{part}";
+            neutralDocument.Set(hairFieldKey, 0);
         }
 
         document.Set("hairColor", 0xff685449);
         document.Set("eyebrowColor", 0xff685449);
-        if (field == "outfit")
+        if (catalogField == "outfit")
         {
             var member = document.ToMember();
             var style = WardrobeFile.Styles(member).First(
-                s => s.Id == id);
-            var record = document.Wardrobe.AsSpan(0, WardrobeFile.RecordSize);
-            WardrobeFile.SetStyle(record, style);
+                candidateStyle => candidateStyle.Id == choiceId);
+            var wardrobeRecord = document.Wardrobe.AsSpan(0, WardrobeFile.RecordSize);
+            WardrobeFile.SetStyle(wardrobeRecord, style);
             bool male = gender == 0;
-            if (WardrobeFile.DefaultPalette(male, id) is { } palette)
+            if (WardrobeFile.DefaultPalette(male, choiceId) is { } palette)
             {
-                WardrobeFile.ResetPalette(record, palette);
+                WardrobeFile.ResetPalette(wardrobeRecord, palette);
             }
         }
         else if (fileName is not null)
         {
-            bool highlight = field == "eyeHighlight";
+            bool highlight = catalogField == "eyeHighlight";
             document.SetEyeTextureFile(highlight, fileName);
         }
         else
         {
-            global::CreatorDocument receiverDocument2 = document;
-            string computedKey5 = field;
-            uint computedValue2 = (uint)id;
-            receiverDocument2.Set(computedKey5, computedValue2);
+            global::CreatorDocument fieldDocument = document;
+            string fieldKey = catalogField;
+            uint fieldValue = (uint)choiceId;
+            fieldDocument.Set(fieldKey, fieldValue);
         }
 
         return document;

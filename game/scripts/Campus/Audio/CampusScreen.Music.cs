@@ -44,11 +44,11 @@ public partial class CampusScreen
         }
 
         double milliseconds = delta * MusicMillisecondsPerSecond + _musicMillisecondFraction;
-        uint elapsed = (uint)Math.Min(milliseconds, uint.MaxValue);
-        _musicMillisecondFraction = milliseconds - elapsed;
+        uint elapsedMilliseconds = (uint)Math.Min(milliseconds, uint.MaxValue);
+        _musicMillisecondFraction = milliseconds - elapsedMilliseconds;
         var musicTiming = _musicTiming;
         var snapshot = MusicSnapshot();
-        if (musicTiming.Tick(snapshot, elapsed) is { } request)
+        if (musicTiming.Tick(snapshot, elapsedMilliseconds) is { } request)
         {
             MusicRequested?.Invoke(request);
         }
@@ -70,8 +70,8 @@ public partial class CampusScreen
             {
                 activity = activity with
                 {
-                    State = CampusMusicRules.ExecutingStage,
-                    Action = _conversation.ActiveAction,
+                    AiState = CampusMusicRules.ExecutingAiState,
+                    ActionId = _conversation.ActiveActionId,
                 };
             }
 
@@ -79,31 +79,31 @@ public partial class CampusScreen
             {
                 activity = activity with
                 {
-                    State = CampusMusicRules.ExecutingStage,
-                    Action = (int)CampusAction.Fight,
+                    AiState = CampusMusicRules.ExecutingAiState,
+                    ActionId = (int)CampusAction.Fight,
                 };
             }
 
-            global::System.Collections.Generic.List<global::CampusMusicOccupant> receiverOccupants = occupants;
-            int computedSeat12 = seat;
-            int computedRoom6 = location.Room;
-            int computedMood2 = social.Mood(seat);
-            int computedRank = social.SocialRank(seat);
-            int computedActionStage = activity.State;
-            int computedAction8 = activity.Action;
-            bool computedNativeF79 = activity.F79;
-            int? computedFirstRelationshipKindToPlayer = social.LeadingRelationshipAxis(seat, _details.PlayerSeat);
-            global::CampusMusicOccupant computedItem = new(
-                computedSeat12,
-                computedRoom6,
-                computedMood2,
-                computedRank,
-                computedActionStage,
-                computedAction8,
-                NativeF79: computedNativeF79,
+            global::System.Collections.Generic.List<global::CampusMusicOccupant> occupantSnapshots = occupants;
+            int occupantSeat = seat;
+            int occupantRoom = location.Room;
+            int occupantMood = social.MoodAxis(seat);
+            int occupantPopularityTier = social.PopularityTier(seat);
+            int occupantAiState = activity.AiState;
+            int occupantAction = activity.ActionId;
+            bool encounterActive = activity.IsEncounterActive;
+            int? occupantRelationshipAxisToPlayer = social.LeadingRelationshipAxis(seat, _details.PlayerSeat);
+            global::CampusMusicOccupant occupantSnapshot = new(
+                occupantSeat,
+                occupantRoom,
+                occupantMood,
+                occupantPopularityTier,
+                occupantAiState,
+                occupantAction,
+                IsEncounterActive: encounterActive,
                 FirstRelationshipKindToPlayer:
-                    computedFirstRelationshipKindToPlayer);
-            receiverOccupants.Add(computedItem);
+                    occupantRelationshipAxisToPlayer);
+            occupantSnapshots.Add(occupantSnapshot);
         }
         var playback = ReadMusicPlayback?.Invoke() ?? new CampusMusicPlayback(
             CampusMusicRules.DefaultTrack,
@@ -115,8 +115,8 @@ public partial class CampusScreen
         {
             playerActivity = playerActivity with
             {
-                State = CampusMusicRules.ExecutingStage,
-                Action = conversation.ActiveAction,
+                AiState = CampusMusicRules.ExecutingAiState,
+                ActionId = conversation.ActiveActionId,
             };
         }
 
@@ -124,25 +124,25 @@ public partial class CampusScreen
         {
             playerActivity = playerActivity with
             {
-                State = CampusMusicRules.ExecutingStage,
-                Action = (int)CampusAction.Fight,
+                AiState = CampusMusicRules.ExecutingAiState,
+                ActionId = (int)CampusAction.Fight,
             };
         }
 
-        int computedPlayerSeat = _details.PlayerSeat;
-        int computedPlayerRoom = _currentRoom;
-        bool computedPlayerFemale = _player.Gender == FemaleMusicGender;
+        int playerSeat = _details.PlayerSeat;
+        int playerRoom = _currentRoom;
+        bool playerIsFemale = _player.Gender == FemaleMusicGender;
 
         return new(
-            computedPlayerSeat,
-            computedPlayerRoom,
-            computedPlayerFemale,
+            playerSeat,
+            playerRoom,
+            playerIsFemale,
             occupants)
         {
-            PlayerActionStage = playerActivity.State,
-            PlayerAction = playerActivity.Action,
+            PlayerAiState = playerActivity.AiState,
+            PlayerAction = playerActivity.ActionId,
             PlayerAnimationLocked = _conversation is not null || _playerActivity,
-            PlayerNativeF79 = playerActivity.F79,
+            IsPlayerEncounterActive = playerActivity.IsEncounterActive,
             ForceMoodSix = CampusSocialRules.AdditionalFlag("everyone_in_mood"),
             CurrentTrack = playback.CurrentTrack,
             PendingTrack = playback.PendingTrack,

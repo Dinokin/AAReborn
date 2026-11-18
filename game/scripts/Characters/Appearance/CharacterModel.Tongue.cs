@@ -9,24 +9,24 @@ internal static partial class CharacterModel
         Transform3D head,
         Appearance colors,
         CardModelOverrides? overrides,
-        CharacterFaceExpression state)
+        CharacterFaceExpression faceExpression)
     {
         int variant = prefix == "S00" ? faceSlot : 0;
         FormattableString member = $"{prefix}_11_{variant:D2}_00.xx";
         string name = FormattableString.Invariant(member);
-        var file = ReadModelAsset(
+        var tongueModelFile = ReadModelAsset(
             Maker,
             name,
             "jg2e01_",
             overrides);
-        if (file is null)
+        if (tongueModelFile is null)
         {
             return null;
         }
 
-        var source = ParseModelAsset(name, file, overrides);
+        var tongueModel = ParseModelAsset(name, tongueModelFile, overrides);
         string rootName = prefix + "_N_sita";
-        var root = Attachment(source, rootName);
+        var root = Attachment(tongueModel, rootName);
         string motionName = Path.ChangeExtension(name, ".xa");
         var motion = ReadModelBytes(
             Maker,
@@ -43,11 +43,11 @@ internal static partial class CharacterModel
         var rig = new CharacterRig(tongue, "TongueRig");
         string meshName = prefix + "_O_sita";
         var visibility = ModelVisibility(
-            source,
+            tongueModel,
             frame => frame == meshName);
         AddMeshes(
             tongue,
-            source,
+            tongueModel,
             root,
             head,
             colors,
@@ -62,7 +62,7 @@ internal static partial class CharacterModel
             animation,
             locals,
             head);
-        tongue.Select(state);
+        tongue.Select(faceExpression);
 
         return tongue;
     }
@@ -91,15 +91,15 @@ internal sealed partial class CharacterTongue : Node3D
         _animation = animation;
         _locals = locals;
         _head = head;
-        int count = rig.GetBoneCount();
-        _widthBone = Enumerable.Range(0, count).FirstOrDefault(
+        int boneCount = rig.GetBoneCount();
+        _widthBone = Enumerable.Range(0, boneCount).FirstOrDefault(
             bone => rig.GetBoneName(bone).ToString().EndsWith("_J_sita00", StringComparison.Ordinal),
             NoBone);
     }
 
-    internal void Select(CharacterFaceExpression state)
+    internal void Select(CharacterFaceExpression faceExpression)
     {
-        _state = state;
+        _state = faceExpression;
         Apply(_mouth);
     }
 

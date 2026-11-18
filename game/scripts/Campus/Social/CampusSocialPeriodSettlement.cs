@@ -63,20 +63,20 @@ internal sealed partial class CampusSocialState
 
         foreach (int otherSeat in pendingSeats)
         {
-            Actor? other = null;
+            Actor? counterpart = null;
             if (present.Contains(otherSeat))
             {
-                _actors.TryGetValue(otherSeat, out other);
+                _actors.TryGetValue(otherSeat, out counterpart);
             }
 
             //Valid producers reject self pairs. Imported self requests still
             //receive mood, but the remake has no native self-relationship slot.
             ApplyPeriodSpecialMood(
                 owner,
-                other,
+                counterpart,
                 MissedMeetingMoodRow,
                 draw);
-            if (other is null || other == owner || GetRules() is not { } rules)
+            if (counterpart is null || counterpart == owner || GetRules() is not { } rules)
             {
                 continue;
             }
@@ -100,16 +100,16 @@ internal sealed partial class CampusSocialState
                 continue;
             }
 
-            var relation = _relationships[(owner.Seat, other.Seat)];
+            var relation = _relationships[(owner.Seat, counterpart.Seat)];
             rules.ApplyRelationshipValues(
                 _missedMeetingRelationshipPoints,
                 owner,
-                other,
+                counterpart,
                 relation,
                 draw,
                 requireTransformedSum: false);
-            owner.RefreshContactHistory(other.Seat);
-            owner.RefreshGrievance(other.Seat);
+            owner.RefreshContactHistory(counterpart.Seat);
+            owner.RefreshGrievance(counterpart.Seat);
         }
     }
 }
@@ -119,15 +119,15 @@ internal sealed partial class CampusSocialStatus
     internal IEnumerable<int> PendingOutgoingMeetingSeats()
     {
         const int activeOutgoingVector = 1;
-        const byte pendingState = 0;
+        const byte pendingFulfillmentState = 0;
         var seen = new HashSet<int>();
 
         //51A7D0(out,0) deduplicates only pending outgoing1, without a Room gate.
         foreach (var request in _roomRequests[activeOutgoingVector])
         {
-            if (request.State == pendingState && seen.Add(request.Seat))
+            if (request.FulfillmentState == pendingFulfillmentState && seen.Add(request.CounterpartSeat))
             {
-                yield return request.Seat;
+                yield return request.CounterpartSeat;
             }
         }
     }

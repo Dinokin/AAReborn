@@ -11,15 +11,15 @@ internal sealed partial class CampusSocialState
     private bool _loadedRomance;
 
     internal bool CanResolveRomance(
-        int action,
+        int actionId,
         int initiator,
         int recipient,
         ClassData details,
-        int room)
+        int roomId)
     {
         return initiator != recipient && _actors.ContainsKey(initiator) && _actors.ContainsKey(recipient) &&
-            (action != (int)CampusAction.RecruitToClub || room >= 0) && IsRomanceChoiceVisible(
-                action,
+            (actionId != (int)CampusAction.RecruitToClub || roomId >= 0) && IsRomanceChoiceVisible(
+                actionId,
                 initiator,
                 recipient,
                 details.Weekday) &&
@@ -28,12 +28,12 @@ internal sealed partial class CampusSocialState
 
     // 470E10 hides the second romance widget (date invitation) on Sunday.
     internal bool IsRomanceChoiceVisible(
-        int action,
+        int actionId,
         int initiator,
         int recipient,
         DayOfWeek weekday)
     {
-        return action switch
+        return actionId switch
         {
             (int)CampusAction.RecruitToClub or (int)CampusAction.Confess => true,
             (int)CampusAction.InviteOnDate => weekday != DayOfWeek.Sunday,
@@ -44,60 +44,60 @@ internal sealed partial class CampusSocialState
     }
 
     internal CampusSocialOutcome? ResolveRomance(
-        int action,
+        int actionId,
         int initiator,
         int recipient,
         ClassData details,
-        int room,
+        int roomId,
         Func<int>? draw = null,
         Action<CampusSocialOutcome>? beforeEffects = null,
-        int? playerResponse = null)
+        int? playerResponseOverride = null)
     {
         return ResolveRomanceCore(
-            action,
+            actionId,
             initiator,
             recipient,
             details,
-            room,
+            roomId,
             draw,
             beforeEffects,
-            playerResponse,
+            playerResponseOverride,
             nativeNpc: false);
     }
 
     private CampusSocialOutcome? ResolveRomanceCore(
-        int action,
+        int actionId,
         int initiator,
         int recipient,
         ClassData details,
-        int room,
+        int roomId,
         Func<int>? draw,
         Action<CampusSocialOutcome>? beforeEffects,
-        int? playerResponse,
+        int? playerResponseOverride,
         bool nativeNpc)
     {
         bool canResolve;
         if (nativeNpc)
         {
             canResolve = CanResolveNpcRomance(
-                action,
+                actionId,
                 initiator,
                 recipient,
                 details,
-                room);
+                roomId);
         }
         else
         {
             canResolve = CanResolveRomance(
-                action,
+                actionId,
                 initiator,
                 recipient,
                 details,
-                room);
+                roomId);
         }
 
-        bool invalidManualResponse = playerResponse.HasValue && (recipient != _playerSeat || playerResponse is < (int)CampusResponse.Refused or > (int)CampusResponse.Pardon);
-        if (!canResolve || invalidManualResponse)
+        bool invalidPlayerResponseOverride = playerResponseOverride.HasValue && (recipient != _playerSeat || playerResponseOverride is < (int)CampusResponse.Refused or > (int)CampusResponse.Pardon);
+        if (!canResolve || invalidPlayerResponseOverride)
         {
             return null;
         }
@@ -107,47 +107,47 @@ internal sealed partial class CampusSocialState
         var responder = _actors[recipient];
         var towardAsker = _relationships[(recipient, initiator)];
         var towardResponder = _relationships[(initiator, recipient)];
-        var key = (initiator, recipient, action);
-        var prior = _recent.GetValueOrDefault(key);
-        var context = RomanceContext(
+        var romanceHistoryKey = (initiator, recipient, actionId);
+        var prior = _recent.GetValueOrDefault(romanceHistoryKey);
+        var responseContext = RomanceContext(
             asker,
             responder,
             details,
-            room);
+            roomId);
         int score = _romance!.Score(
-            action,
+            actionId,
             asker,
             responder,
             towardAsker,
             prior,
-            context);
+            responseContext);
         if (score != 0 && asker.IsPlayer && CampusSocialRules.AdditionalFlag("always_accept_pc_action"))
         {
             score = ForcedPlayerResponseChance;
         }
 
         var rules = GetRules()!;
-        int response = playerResponse ?? RollResponse();
-        if (playerResponse.HasValue)
+        int response = playerResponseOverride ?? RollResponse();
+        if (playerResponseOverride.HasValue)
         {
             RecordOutcome();
         }
 
-        int row = EffectRow();
+        int relationshipEffectRow = EffectRow();
         var outcome = new CampusSocialOutcome(
-            action,
+            actionId,
             initiator,
             recipient,
             response,
             score,
-            row);
-        if (playerResponse.HasValue)
+            relationshipEffectRow);
+        if (playerResponseOverride.HasValue)
         {
             beforeEffects?.Invoke(outcome);
             RefreshRomanceOpinionOutcome(outcome);
         }
 
-        if (playerResponse.HasValue)
+        if (playerResponseOverride.HasValue)
         {
             Relationship(
                 responder,
@@ -178,12 +178,12 @@ internal sealed partial class CampusSocialState
             Mood(responder, RecipientMoodBlock);
         }
 
-        if (!playerResponse.HasValue)
+        if (!playerResponseOverride.HasValue)
         {
             beforeEffects?.Invoke(outcome);
         }
 
-        if (!playerResponse.HasValue)
+        if (!playerResponseOverride.HasValue)
         {
             RecordOutcome();
             RefreshRomanceOpinionOutcome(outcome);
@@ -207,7 +207,7 @@ internal sealed partial class CampusSocialState
             if (score < GuaranteedResponseChance && responder.HasTrait(PardonTraitIndex))
             {
                 int ignoreDraw = draw();
-                if (rules.Ignores(action, ignoreDraw))
+                if (rules.Ignores(actionId, ignoreDraw))
                 {
                     return (int)CampusResponse.Pardon;
                 }
@@ -218,7 +218,7 @@ internal sealed partial class CampusSocialState
 
         bool RepeatedRefusal()
         {
-            uint attempts = _recent.GetValueOrDefault(key).Total;
+            uint attempts = _recent.GetValueOrDefault(romanceHistoryKey).Total;
 
             return response == (int)CampusResponse.Refused && unchecked(attempts + 1) >= RepeatedAttemptBoundary;
         }
@@ -236,17 +236,17 @@ internal sealed partial class CampusSocialState
             }
 
             return CampusRomanceRules.EffectRow(
-                action,
+                actionId,
                 response,
                 asker,
                 responder,
                 towardAsker,
-                context.InitiatorHasLover);
+                responseContext.InitiatorHasLover);
         }
 
         void Relationship(
-            Actor owner,
-            Actor other,
+            Actor relationshipOwner,
+            Actor relationshipTarget,
             CampusSocialRelation relation,
             int block)
         {
@@ -254,13 +254,13 @@ internal sealed partial class CampusSocialState
             rules.ApplyRelationship(
                 relationshipRow,
                 block,
-                owner,
-                other,
+                relationshipOwner,
+                relationshipTarget,
                 relation,
                 draw);
         }
 
-        void Mood(Actor owner, int block)
+        void Mood(Actor moodOwner, int block)
         {
             if (RepeatedRefusal())
             {
@@ -268,18 +268,18 @@ internal sealed partial class CampusSocialState
             }
 
             int moodRow = EffectRow() + RomanceMoodRowOffset;
-            var other = responder;
-            if (owner == responder)
+            var moodSourceActor = responder;
+            if (moodOwner == responder)
             {
-                other = asker;
+                moodSourceActor = asker;
             }
 
             rules.ApplyMood(
                 moodRow,
                 block,
-                owner,
+                moodOwner,
                 draw,
-                other);
+                moodSourceActor);
         }
 
         void RecordOutcome()
@@ -287,7 +287,7 @@ internal sealed partial class CampusSocialState
             //458D70 records and tallies a manual reply before selectors read
             //the transient action counters;587C00 does so after its effects.
             ApplyRomanceOutcome(
-                action,
+                actionId,
                 response,
                 asker,
                 responder);
@@ -298,62 +298,62 @@ internal sealed partial class CampusSocialState
 
             asker.Status.RecordAction(
                 recipient,
-                action,
+                actionId,
                 response,
                 sent: true);
             responder.Status.RecordAction(
                 initiator,
-                action,
+                actionId,
                 response,
                 sent: false);
-            _recent[key] = _recent.GetValueOrDefault(key).Add(response);
-            _daily[key] = _daily.GetValueOrDefault(key).Add(response);
+            _recent[romanceHistoryKey] = _recent.GetValueOrDefault(romanceHistoryKey).Add(response);
+            _daily[romanceHistoryKey] = _daily.GetValueOrDefault(romanceHistoryKey).Add(response);
         }
     }
 
-    internal bool WriteRomanceLover(BinaryWriter writer, int owner, int other)
+    internal bool WriteRomanceLover(BinaryWriter writer, int ownerSeat, int loverSeat)
     {
-        return _actors.TryGetValue(owner, out var actor) && actor.WriteRomanceLover(writer, other);
+        return _actors.TryGetValue(ownerSeat, out var actor) && actor.WriteRomanceLover(writer, loverSeat);
     }
 
-    internal int? RomanceCounter(int owner, int index)
+    internal int? RomanceCounter(int ownerSeat, int counterIndex)
     {
-        return _actors.TryGetValue(owner, out var actor) ? actor.Status.RomanceCounter(index) : null;
+        return _actors.TryGetValue(ownerSeat, out var actor) ? actor.Status.RomanceCounter(counterIndex) : null;
     }
 
-    internal bool HasDatePromise(int owner, int other)
+    internal bool HasDatePromise(int ownerSeat, int partnerSeat)
     {
-        return _actors.TryGetValue(owner, out var actor) && actor.DatePartners.Contains(other);
+        return _actors.TryGetValue(ownerSeat, out var actor) && actor.DatePartners.Contains(partnerSeat);
     }
 
-    internal bool HasOtherDatePromise(int owner, int other)
+    internal bool HasDatePromiseOnlyWithOthers(int ownerSeat, int excludedPartnerSeat)
     {
-        return !HasDatePromise(owner, other) &&
-        _actors.TryGetValue(owner, out var actor) && actor.DatePartners.Any();
+        return !HasDatePromise(ownerSeat, excludedPartnerSeat) &&
+        _actors.TryGetValue(ownerSeat, out var actor) && actor.DatePartners.Any();
     }
 
-    internal bool HasOutgoingDatePromise(int owner, int other)
+    internal bool HasOutgoingDatePromise(int ownerSeat, int partnerSeat)
     {
-        return _actors.TryGetValue(owner, out var actor) && actor.Status.OutgoingDates.Contains(other);
+        return _actors.TryGetValue(ownerSeat, out var actor) && actor.Status.OutgoingDates.Contains(partnerSeat);
     }
 
-    internal bool IsFormerLover(int owner, int other)
+    internal bool IsFormerLover(int ownerSeat, int formerPartnerSeat)
     {
-        return _actors.TryGetValue(owner, out var actor) && !actor.HasLover(other) &&
+        return _actors.TryGetValue(ownerSeat, out var actor) && !actor.HasLover(formerPartnerSeat) &&
         actor.Events(6).Any(
-            entry =>
+            breakupEvent =>
             {
-                byte otherSeat = (byte)other;
+                byte formerPartnerSeatByte = (byte)formerPartnerSeat;
 
-                return entry.Seats.Contains(otherSeat);
+                return breakupEvent.Seats.Contains(formerPartnerSeatByte);
             });
     }
 
-    internal bool IsDominantRelationship(int owner, int other, int axis)
+    internal bool IsDominantRelationship(int ownerSeat, int targetSeat, int relationshipAxis)
     {
-        var key = (owner, other);
+        var relationshipKey = (ownerSeat, targetSeat);
 
-        return _relationships.TryGetValue(key, out var relation) && relation.Dominates(axis);
+        return _relationships.TryGetValue(relationshipKey, out var relation) && relation.Dominates(relationshipAxis);
     }
 
     // 55EF10 runs this settlement as Sunday changes to period 8.
@@ -377,8 +377,8 @@ internal sealed partial class CampusSocialState
         const int missedDateRelationshipRow = 2;
         const int missedDateOwnerMoodRow = 9;
         const int missedDateRecipientMoodRow = 24;
-        const int promisedDateLotteryOutcomes = 2;
-        const int promisedDateAcceptedOutcome = 0;
+        const int promisedDateLotterySize = 2;
+        const int promisedDateCompletionLotteryValue = 0;
 
         if (asker.Status.OutgoingDates.Count == 0 && asker.Status.IncomingDates.Count == 0)
         {
@@ -389,13 +389,13 @@ internal sealed partial class CampusSocialState
 
         if (!asker.IsPlayer)
         {
-            foreach (int other in asker.Status.OutgoingDates.ToArray())
+            foreach (int promisedPartnerSeat in asker.Status.OutgoingDates.ToArray())
             {
-                if (other != _playerSeat && draw() % promisedDateLotteryOutcomes == promisedDateAcceptedOutcome && present.Contains(other))
+                if (promisedPartnerSeat != _playerSeat && draw() % promisedDateLotterySize == promisedDateCompletionLotteryValue && present.Contains(promisedPartnerSeat))
                 {
                     CompletePromisedDate(
                         asker.Seat,
-                        other,
+                        promisedPartnerSeat,
                         null,
                         draw);
                 }
@@ -408,9 +408,9 @@ internal sealed partial class CampusSocialState
                 ConvertMeetingRelationshipPoint)
             .ToArray();
 
-        foreach (int other in asker.Status.OutgoingDates)
+        foreach (int missedOutgoingPartnerSeat in asker.Status.OutgoingDates)
         {
-            if (other == asker.Seat || !present.Contains(other) || !_actors.TryGetValue(other, out var responder))
+            if (missedOutgoingPartnerSeat == asker.Seat || !present.Contains(missedOutgoingPartnerSeat) || !_actors.TryGetValue(missedOutgoingPartnerSeat, out var responder))
             {
                 continue;
             }
@@ -422,7 +422,7 @@ internal sealed partial class CampusSocialState
                 draw);
             if (rules is not null && missedDatePoints is not null && missedDatePoints.Sum() != 0)
             {
-                var relation = _relationships[(asker.Seat, other)];
+                var relation = _relationships[(asker.Seat, missedOutgoingPartnerSeat)];
                 rules.ApplyRelationshipValues(
                     missedDatePoints,
                     asker,
@@ -439,32 +439,32 @@ internal sealed partial class CampusSocialState
                 draw);
         }
 
-        foreach (int other in asker.Status.IncomingDates)
+        foreach (int missedIncomingPartnerSeat in asker.Status.IncomingDates)
         {
-            if (other != asker.Seat && present.Contains(other) && _actors.ContainsKey(other))
+            if (missedIncomingPartnerSeat != asker.Seat && present.Contains(missedIncomingPartnerSeat) && _actors.ContainsKey(missedIncomingPartnerSeat))
             {
-                asker.RecordMissedDateOpinion(other);
+                asker.RecordMissedDateOpinion(missedIncomingPartnerSeat);
             }
         }
     }
 
-    private static void FinishSundayDateHistory(Actor owner)
+    private static void FinishSundayDateHistory(Actor dateOwner)
     {
         const int missedDateEvent = 22;
         const int missedDateValue = 0;
 
         //519D30 records all remaining outgoing dates after effects, then clears
         //both date vectors. Its caller ages the new history after this phase.
-        foreach (int other in owner.Status.OutgoingDates)
+        foreach (int missedPartnerSeat in dateOwner.Status.OutgoingDates)
         {
-            owner.RecordEvent(
+            dateOwner.RecordEvent(
                 missedDateEvent,
                 missedDateValue,
-                owner.Seat,
-                other);
+                dateOwner.Seat,
+                missedPartnerSeat);
         }
 
-        owner.Status.ClearDates();
+        dateOwner.Status.ClearDates();
     }
 
     internal int? CompletePromisedDate(
@@ -481,14 +481,14 @@ internal sealed partial class CampusSocialState
 
         draw ??= Draw;
         Actor[] attendees = [responder];
-        int? outcome = ApplyActivityOutcome(
+        int? activityOutcome = ApplyActivityOutcome(
             PromisedDateAction,
             GroupTrainingModeCount,
             asker,
             attendees,
             draw,
             playerChoice);
-        if (outcome is not { } result)
+        if (activityOutcome is not { } activityOutcomeTier)
         {
             return null;
         }
@@ -501,8 +501,8 @@ internal sealed partial class CampusSocialState
             responder
         })
         {
-            actor.RecordEvent(20, result, seats);
-            if (result == GroupBestOutcome)
+            actor.RecordEvent(20, activityOutcomeTier, seats);
+            if (activityOutcomeTier == GroupBestOutcome)
             {
                 actor.RecordEvent(21, 0, seats);
             }
@@ -513,7 +513,7 @@ internal sealed partial class CampusSocialState
         {
             if (LoadActivityRelationships() is { } rows)
             {
-                var points = rows[PromisedDateRelationshipRow + result];
+                var points = rows[PromisedDateRelationshipRow + activityOutcomeTier];
                 var towardAsker = _relationships[(recipient, initiator)];
                 rules.ApplyRelationshipValues(
                     points,
@@ -529,28 +529,28 @@ internal sealed partial class CampusSocialState
                     towardResponder,
                     draw);
             }
-            global::CampusSocialRules receiverRules = rules;
-            int computedRow = PromisedDateMoodRow + result;
-            receiverRules.ApplyTrainingMood(
-                computedRow,
+            global::CampusSocialRules recipientMoodRules = rules;
+            int recipientMoodRow = PromisedDateMoodRow + activityOutcomeTier;
+            recipientMoodRules.ApplyTrainingMood(
+                recipientMoodRow,
                 responder,
                 draw);
-            global::CampusSocialRules receiverRules2 = rules;
-            int computedRow2 = PromisedDateMoodRow + result;
-            receiverRules2.ApplyTrainingMood(
-                computedRow2,
+            global::CampusSocialRules initiatorMoodRules = rules;
+            int initiatorMoodRow = PromisedDateMoodRow + activityOutcomeTier;
+            initiatorMoodRules.ApplyTrainingMood(
+                initiatorMoodRow,
                 asker,
                 draw);
         }
 
-        return result;
+        return activityOutcomeTier;
     }
 
     private CampusRomanceRules.Context RomanceContext(
         Actor asker,
         Actor responder,
         ClassData details,
-        int room)
+        int roomId)
     {
         var peers = _actors.Values.Where(
             actor => actor.Seat != responder.Seat && actor.Club == responder.Club).ToArray();
@@ -558,56 +558,56 @@ internal sealed partial class CampusSocialState
             seat => seat != asker.Seat).ToArray();
         bool topLove = IsHighestLove(responder.Seat, asker.Seat);
 
-        bool computedTopLove = topLove;
-        bool computedNoClubmates = peers.Length == 0;
-        bool computedNeutralClubmate = peers.Any(
+        bool initiatorHasHighestRecipientLove = topLove;
+        bool recipientHasNoClubmates = peers.Length == 0;
+        bool recipientHasMutuallyNeutralClubmate = peers.Any(
             peer => Neutral(responder.Seat, peer.Seat) && Neutral(peer.Seat, responder.Seat));
-        bool computedHostileClubmate = peers.Any(
+        bool recipientHasMutuallyHostileClubmate = peers.Any(
             peer => Hostile(responder.Seat, peer.Seat) && Hostile(peer.Seat, responder.Seat));
-        bool computedIsDatePartner = responder.DatePartners.Contains(asker.Seat);
-        bool computedHasOtherDatePartner = peersInDates.Length != 0;
-        bool computedLovesOrLikesOtherDatePartner = peersInDates.Any(
+        bool initiatorIsDatePartner = responder.DatePartners.Contains(asker.Seat);
+        bool recipientHasOtherDatePartner = peersInDates.Length != 0;
+        bool recipientStronglyLovesOrLikesOtherDatePartner = peersInDates.Any(
             seat => RelationshipLevel(responder.Seat, seat, 0) == 0 ||
                 RelationshipLevel(responder.Seat, seat, 1) == 0);
-        bool computedRecipientHasLover = _actors.Keys.Any(
+        bool recipientHasFormalLover = _actors.Keys.Any(
             responder.HasLover);
-        bool computedInitiatorHasLover = _actors.Keys.Any(
+        bool initiatorHasFormalLover = _actors.Keys.Any(
             asker.HasLover);
-        bool computedInRecipientClubRoom = room == CampusSchedule.ClubRoom(responder.Seat, details);
+        bool inRecipientClubRoom = roomId == CampusSchedule.ClubRoomId(responder.Seat, details);
 
         return new(
-            TopLove: computedTopLove,
-            NoClubmates: computedNoClubmates,
-            NeutralClubmate: computedNeutralClubmate,
-            HostileClubmate: computedHostileClubmate,
-            IsDatePartner: computedIsDatePartner,
-            HasOtherDatePartner: computedHasOtherDatePartner,
-            LovesOrLikesOtherDatePartner: computedLovesOrLikesOtherDatePartner,
-            RecipientHasLover: computedRecipientHasLover,
-            InitiatorHasLover: computedInitiatorHasLover,
-            InRecipientClubRoom: computedInRecipientClubRoom,
+            TopLove: initiatorHasHighestRecipientLove,
+            NoClubmates: recipientHasNoClubmates,
+            NeutralClubmate: recipientHasMutuallyNeutralClubmate,
+            HostileClubmate: recipientHasMutuallyHostileClubmate,
+            IsDatePartner: initiatorIsDatePartner,
+            HasOtherDatePartner: recipientHasOtherDatePartner,
+            LovesOrLikesOtherDatePartner: recipientStronglyLovesOrLikesOtherDatePartner,
+            RecipientHasLover: recipientHasFormalLover,
+            InitiatorHasLover: initiatorHasFormalLover,
+            InRecipientClubRoom: inRecipientClubRoom,
             CycleDay: details.CycleDay,
             Weekday: details.Weekday);
 
-        bool Neutral(int owner, int other)
+        bool Neutral(int ownerSeat, int targetSeat)
         {
-            return RelationshipLevel(owner, other, 0) == 2 && RelationshipLevel(owner, other, 1) == 2;
+            return RelationshipLevel(ownerSeat, targetSeat, 0) == 2 && RelationshipLevel(ownerSeat, targetSeat, 1) == 2;
         }
 
-        bool Hostile(int owner, int other)
+        bool Hostile(int ownerSeat, int targetSeat)
         {
-            return RelationshipLevel(owner, other, 2) == 0 || RelationshipLevel(owner, other, 3) == 0;
+            return RelationshipLevel(ownerSeat, targetSeat, 2) == 0 || RelationshipLevel(ownerSeat, targetSeat, 3) == 0;
         }
     }
 
     // 455760 records the ordinary outcomes, and 45B360 updates club membership after recruitment.
     private static void ApplyRomanceOutcome(
-        int action,
+        int actionId,
         int response,
         Actor asker,
         Actor responder)
     {
-        switch (action)
+        switch (actionId)
         {
             case (int)CampusAction.RecruitToClub when response == (int)CampusResponse.Accepted:
                 responder.Club = asker.Club;
@@ -667,11 +667,11 @@ internal sealed partial class CampusSocialState
         {
             // 51A240 looks for the partner in breakup history before incrementing this counter.
             if (!actor.Events(6).Any(
-                entry =>
+                breakupEvent =>
                 {
-                    byte partnerSeat = (byte)partner;
+                    byte partnerSeatByte = (byte)partner;
 
-                    return entry.Seats.Contains(partnerSeat);
+                    return breakupEvent.Seats.Contains(partnerSeatByte);
                 }))
             {
                 actor.Status.IncrementRomanceCounter(RomanceJoinedCounter);
@@ -693,8 +693,8 @@ internal sealed partial class CampusSocialState
             }
             catch (Exception error) when (error is IOException or InvalidDataException)
             {
-                string computedMessage = $"Could not load the original romance response table. {error.Message}";
-                Godot.GD.PushWarning(computedMessage);
+                string loadWarningMessage = $"Could not load the original romance response table. {error.Message}";
+                Godot.GD.PushWarning(loadWarningMessage);
             }
         }
 
@@ -703,7 +703,7 @@ internal sealed partial class CampusSocialState
 
     internal sealed partial class Actor
     {
-        private readonly Dictionary<int, (bool Lover, int Secondary)> _romanceLovers = new();
+        private readonly Dictionary<int, (bool Lover, int LoverDayWord)> _romanceLovers = new();
 
         internal IEnumerable<int> DatePartners
         {
@@ -718,43 +718,43 @@ internal sealed partial class CampusSocialState
             return Status.HasRecruitmentRecord(asker);
         }
 
-        internal void RecordMissedDateOpinion(int other)
+        internal void RecordMissedDateOpinion(int missedPartnerSeat)
         {
             // 5215B0 sets the grievance source for the remaining incoming date.
-            SetOpinion(other, 0x4b, true);
-            RefreshGrievance(other);
+            SetOpinion(missedPartnerSeat, 0x4b, true);
+            RefreshGrievance(missedPartnerSeat);
         }
 
-        internal void SetRomanceLover(int other, bool lover)
+        internal void SetRomanceLover(int loverSeat, bool lover)
         {
-            int secondary = 0;
+            int loverDayWord = 0;
             if (lover)
             {
-                if (_romanceLovers.TryGetValue(other, out var current))
+                if (_romanceLovers.TryGetValue(loverSeat, out var existingLoverRecord))
                 {
-                    secondary = current.Secondary;
+                    loverDayWord = existingLoverRecord.LoverDayWord;
                 }
-                else if (!_clearedContacts.Contains(other) && _lovers is not null)
+                else if (!_clearedContacts.Contains(loverSeat) && _lovers is not null)
                 {
-                    int offset = other * ConflictLoverRecordSize + ConflictLoverDayOffset;
-                    var field = _lovers.AsSpan(offset, sizeof(int));
-                    secondary = BinaryPrimitives.ReadInt32LittleEndian(field);
+                    int loverDayWordOffset = loverSeat * ConflictLoverRecordSize + ConflictLoverDayOffset;
+                    var loverDayWordBytes = _lovers.AsSpan(loverDayWordOffset, sizeof(int));
+                    loverDayWord = BinaryPrimitives.ReadInt32LittleEndian(loverDayWordBytes);
                 }
             }
-            _romanceLovers[other] = (lover, secondary);
+            _romanceLovers[loverSeat] = (lover, loverDayWord);
         }
 
-        internal bool WriteRomanceLover(BinaryWriter writer, int other)
+        internal bool WriteRomanceLover(BinaryWriter writer, int loverSeat)
         {
-            if (!_romanceLovers.TryGetValue(other, out var entry))
+            if (!_romanceLovers.TryGetValue(loverSeat, out var loverRecord))
             {
                 return false;
             }
 
-            global::System.IO.BinaryWriter receiverWriter = writer;
-            byte computedValue = (byte)(entry.Lover ? 1 : 0);
-            receiverWriter.Write(computedValue);
-            writer.Write(entry.Secondary);
+            global::System.IO.BinaryWriter loverRecordWriter = writer;
+            byte loverFlagByte = (byte)(loverRecord.Lover ? 1 : 0);
+            loverRecordWriter.Write(loverFlagByte);
+            writer.Write(loverRecord.LoverDayWord);
 
             return true;
         }

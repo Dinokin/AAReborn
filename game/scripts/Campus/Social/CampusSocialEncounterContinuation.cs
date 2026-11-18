@@ -12,14 +12,14 @@ internal sealed partial class CampusSocialState
     private const int EncounterContinuationColumns = 3;
     private const int EncounterContinuationEvent = 25;
     private const int EncounterContinuationEventValue = 1;
-    private const int EncounterContinuationEventSeats = 2;
+    private const int EncounterContinuationParticipantSeatCount = 2;
     private const int EncounterContinuationFilteredWeight = 2;
     private const int EncounterContinuationCrowdSize = 3;
     private float[][]? _encounterContinuationFactors;
     private bool _loadedEncounterContinuationFactors;
 
-    internal int? SelectEncounterContinuationReaction(
-        int seat,
+    internal int? SelectEncounterContinuationOperation(
+        int observerSeat,
         IReadOnlyList<int> nearby,
         Func<int> draw)
     {
@@ -33,15 +33,15 @@ internal sealed partial class CampusSocialState
             return null;
         }
 
-        var actor = _actors[seat];
-        var activity = AiActivity(seat);
+        var actor = _actors[observerSeat];
+        var activity = AiActivity(observerSeat);
         var rows = new bool[ReactionCoefficientRows];
         const int traitCount = 39;
-        const int femaleTrait = 18;
+        const int femaleOnlyViolentTrait = 18;
         const int femaleGender = 1;
         const int moodFirstRow = 40;
         const int virtueFirstRow = 49;
-        const int everyoneMood = 6;
+        const int arousedMood = 6;
         const int forcedFirstRow = 89;
         const int forcedSecondRow = 90;
         const int loverSecondRow = 95;
@@ -51,52 +51,52 @@ internal sealed partial class CampusSocialState
         const int firstLovesObserverRow = 99;
         const int firstLovesNeitherRow = 100;
         const int loveFirstRow = 101;
-        const int likeFirstRow = 102;
+        const int moderateLoveFirstRow = 102;
         const int crowdRow = 107;
-        for (int trait = 0; trait < traitCount; trait++)
+        for (int traitId = 0; traitId < traitCount; traitId++)
         {
-            rows[1 + trait] = actor.HasTrait(trait) && (trait != femaleTrait || actor.Gender == femaleGender);
+            rows[1 + traitId] = actor.HasTrait(traitId) && (traitId != femaleOnlyViolentTrait || actor.Gender == femaleGender);
         }
 
-        int mood = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? everyoneMood : actor.Mood.Mode;
-        rows[moodFirstRow + mood] = true;
+        int observerMood = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? arousedMood : actor.Mood.Mode;
+        rows[moodFirstRow + observerMood] = true;
         rows[virtueFirstRow + actor.Virtue] = true;
-        rows[forcedFirstRow] = activity.Flag2D;
-        rows[forcedSecondRow] = activity.Flag2E;
+        rows[forcedFirstRow] = activity.ForcedEncounterAggressor;
+        rows[forcedSecondRow] = activity.ForcedEncounterRecipient;
         rows[crowdRow] = nearby.Count >= EncounterContinuationCrowdSize;
         // 591D/5922 reads history type25 (194 = 4 + 25*10h), value1, in stored order.
-        var previous = actor.Events(EncounterContinuationEvent).FirstOrDefault(
-            entry => entry.Value == EncounterContinuationEventValue);
-        if (previous is { Seats.Length: >= EncounterContinuationEventSeats } &&
-            _actors.TryGetValue(previous.Seats[0], out var first) && _actors.ContainsKey(previous.Seats[1]))
+        var winningEncounterContestEvent = actor.Events(EncounterContinuationEvent).FirstOrDefault(
+            contestEvent => contestEvent.Payload == EncounterContinuationEventValue);
+        if (winningEncounterContestEvent is { Seats.Length: >= EncounterContinuationParticipantSeatCount } &&
+            _actors.TryGetValue(winningEncounterContestEvent.Seats[0], out var contestedActor) && _actors.ContainsKey(winningEncounterContestEvent.Seats[1]))
         {
-            int second = previous.Seats[1];
-            rows[actor.HasLover(second) ? loverSecondRow : noLoverSecondRow] = true;
-            bool lovesSecond = first.HasLover(second);
-            bool lovesObserver = first.HasLover(seat);
+            int winningActorSeat = winningEncounterContestEvent.Seats[1];
+            rows[actor.HasLover(winningActorSeat) ? loverSecondRow : noLoverSecondRow] = true;
+            bool lovesSecond = contestedActor.HasLover(winningActorSeat);
+            bool lovesObserver = contestedActor.HasLover(observerSeat);
             int loverRow = lovesSecond ? lovesObserver ? firstLovesBothRow : firstLovesSecondRow
                 : lovesObserver ? firstLovesObserverRow : firstLovesNeitherRow;
             rows[loverRow] = true;
-            int love = RelationshipLevel(seat, first.Seat, 0);
+            int love = RelationshipLevel(observerSeat, contestedActor.Seat, 0);
             rows[loveFirstRow] = love == 0;
-            rows[likeFirstRow] = love == 1;
+            rows[moderateLoveFirstRow] = love == 1;
         }
 
         var weights = new int[EncounterContinuationColumns];
         int total = 0;
-        for (int column = 0; column < weights.Length; column++)
+        for (int operationColumn = 0; operationColumn < weights.Length; operationColumn++)
         {
-            float value = _encounterContinuationFactors[0][column];
-            for (int row = 1; row < rows.Length; row++)
+            float operationWeight = _encounterContinuationFactors[0][operationColumn];
+            for (int coefficientRow = 1; coefficientRow < rows.Length; coefficientRow++)
             {
-                if (rows[row])
+                if (rows[coefficientRow])
                 {
-                    value *= _encounterContinuationFactors[row][column];
+                    operationWeight *= _encounterContinuationFactors[coefficientRow][operationColumn];
                 }
             }
 
-            weights[column] = CampusAiMath.RoundWeight(value);
-            total = unchecked(total + weights[column]);
+            weights[operationColumn] = CampusAiMath.RoundWeight(operationWeight);
+            total = unchecked(total + weights[operationColumn]);
         }
         if (total == 0)
         {
@@ -106,16 +106,16 @@ internal sealed partial class CampusSocialState
         bool preventEscape = CampusSocialRules.AdditionalFlag("prevent_npc_escape");
         float filteredTotal = 0;
         int filteredCount = 0;
-        for (int column = 0; column < weights.Length; column++)
+        for (int filteredColumn = 0; filteredColumn < weights.Length; filteredColumn++)
         {
             // 593847 compares the weight against2, rather than the selected operation.
-            if (preventEscape && weights[column] == EncounterContinuationFilteredWeight)
+            if (preventEscape && weights[filteredColumn] == EncounterContinuationFilteredWeight)
             {
-                weights[column] = 0;
+                weights[filteredColumn] = 0;
             }
 
-            filteredTotal += weights[column];
-            if (weights[column] != 0)
+            filteredTotal += weights[filteredColumn];
+            if (weights[filteredColumn] != 0)
             {
                 filteredCount++;
             }
@@ -133,19 +133,19 @@ internal sealed partial class CampusSocialState
 
         EncounterContinuationOperation[] operations =
         [EncounterContinuationOperation.Watch, EncounterContinuationOperation.React, EncounterContinuationOperation.Escape];
-        float end = 0;
-        for (int column = 0; column < weights.Length; column++)
+        float intervalEnd = 0;
+        for (int operationColumn = 0; operationColumn < weights.Length; operationColumn++)
         {
-            if (weights[column] == 0)
+            if (weights[operationColumn] == 0)
             {
                 continue;
             }
 
-            float start = end;
-            end += weights[column];
-            if (start <= roll && roll <= end)
+            float intervalStart = intervalEnd;
+            intervalEnd += weights[operationColumn];
+            if (intervalStart <= roll && roll <= intervalEnd)
             {
-                return (int)operations[column];
+                return (int)operations[operationColumn];
             }
         }
 

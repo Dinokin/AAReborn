@@ -7,56 +7,56 @@ internal sealed partial class CampusAutonomy
         get; set;
     }
     internal event Action<int>? ManualInterventionCancelled;
-    private readonly Dictionary<Routine, (int Selected, int Other)> _manualInterventions = [];
+    private readonly Dictionary<Routine, (int Selected, int OtherSeat)> _manualInterventions = [];
 
     private bool IsManualInterventionPair(
-        int action,
+        int actionId,
         int observer,
         int selected,
-        int other)
+        int otherSeat)
     {
-        if (action is not ((int)CampusAction.ConversationIntervention or (int)CampusAction.FightIntervention) || IsManualPlayer(observer) ||
-            !(IsManualPlayer(selected) || IsManualPlayer(other)) || ManualInterventionPrompt is null ||
+        if (actionId is not ((int)CampusAction.ConversationIntervention or (int)CampusAction.FightIntervention) || IsManualPlayer(observer) ||
+            !(IsManualPlayer(selected) || IsManualPlayer(otherSeat)) || ManualInterventionPrompt is null ||
             !_social.CanBeginManualIntervention(
-                action,
+                actionId,
                 observer,
                 selected,
-                other))
+                otherSeat))
         {
             return false;
         }
 
-        var first = ReadAiActivity(selected);
-        var second = ReadAiActivity(other);
+        var selectedActivity = ReadAiActivity(selected);
+        var otherActivity = ReadAiActivity(otherSeat);
 
-        return first.State == (int)CampusAiState.Executing && second.State == (int)CampusAiState.Executing && first.PartnerSeat == other && second.PartnerSeat == selected &&
-            first.Action == second.Action && !first.Flag14 && !second.Flag14 && !first.Flag16 && !second.Flag16 &&
-            (action != (int)CampusAction.FightIntervention || first.Action == (int)CampusAction.Fight);
+        return selectedActivity.AiState == (int)CampusAiState.Executing && otherActivity.AiState == (int)CampusAiState.Executing && selectedActivity.PartnerSeat == otherSeat && otherActivity.PartnerSeat == selected &&
+            selectedActivity.ActionId == otherActivity.ActionId && !selectedActivity.PreserveActivity && !otherActivity.PreserveActivity && !selectedActivity.InteractionLocked && !otherActivity.InteractionLocked &&
+            (actionId != (int)CampusAction.FightIntervention || selectedActivity.ActionId == (int)CampusAction.Fight);
     }
 
-    private bool BeginManualInterventionPrompt(Routine routine, int selected, int other)
+    private bool BeginManualInterventionPrompt(Routine routine, int selected, int otherSeat)
     {
         if (!IsManualInterventionPair(
             routine.Plan.Action,
             routine.Seat,
             selected,
-            other))
+            otherSeat))
         {
             return false;
         }
 
-        _manualInterventions[routine] = (selected, other);
+        _manualInterventions[routine] = (selected, otherSeat);
         if (ManualInterventionPrompt?.Invoke(routine.Seat, routine.Plan) != true)
         {
             _manualInterventions.Remove(routine);
 
             return false;
         }
-        routine.Stage = Stage.PlayerPrompt;
+        routine.Stage = RoutineStage.PlayerPrompt;
         _actors.SetMotion(
             routine.Seat,
             false,
-            action: routine.Plan.Action,
+            actionId: routine.Plan.Action,
             partner: selected);
 
         return true;
@@ -92,17 +92,17 @@ internal sealed partial class CampusAutonomy
             ManualInterventionCancelled?.Invoke(routine.Seat);
         }
 
-        foreach (int seat in new[]
+        foreach (int participantSeat in new[]
         {
             routine.Seat,
             roles.Selected,
-            roles.Other
+            roles.OtherSeat
         })
         {
-            _actors.SetMotion(seat, false);
-            if (_class.Roster.ContainsKey(seat))
+            _actors.SetMotion(participantSeat, false);
+            if (_class.Roster.ContainsKey(participantSeat))
             {
-                _ready[seat] = _clock + IdleDelay(seat, suppressTurn: true);
+                _ready[participantSeat] = _clock + IdleDelay(participantSeat, suppressTurn: true);
             }
         }
 
@@ -124,20 +124,20 @@ internal sealed partial class CampusAutonomy
     {
         _manualAiActivities.Clear();
         _manualAiActivities[task.Observer] = new(
-            State: (int)CampusAiState.Executing,
-            Action: task.Action,
+            AiState: (int)CampusAiState.Executing,
+            ActionId: task.ActionId,
             PartnerSeat: task.Selected,
             ControllerTargetSeat: task.Selected,
             CanBeContacted: false);
         _manualAiActivities[task.Selected] = new(
-            State: (int)CampusAiState.Executing,
-            Action: task.Action,
+            AiState: (int)CampusAiState.Executing,
+            ActionId: task.ActionId,
             PartnerSeat: task.Observer,
             ControllerTargetSeat: task.Observer,
             CanBeContacted: false);
-        _manualAiActivities[task.Other] = new(
-            State: (int)CampusAiState.Executing,
-            Action: task.Action,
+        _manualAiActivities[task.OtherSeat] = new(
+            AiState: (int)CampusAiState.Executing,
+            ActionId: task.ActionId,
             PartnerSeat: task.Selected,
             ControllerTargetSeat: task.Selected,
             CanBeContacted: false);

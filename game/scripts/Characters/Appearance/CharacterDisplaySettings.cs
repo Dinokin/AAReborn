@@ -21,7 +21,7 @@ internal sealed partial class CharacterDisplaySettings : Node
         }
     }
 
-    private void ApplySettings(string group, string key)
+    private void ApplySettings(string group, string settingKey)
     {
         if (group != "system")
         {
@@ -48,7 +48,7 @@ internal sealed partial class CharacterDisplaySettings : Node
             }
         }
 
-        if (key == "show_shadows")
+        if (settingKey == "show_shadows")
         {
             var model = (Node3D)GetParent();
             CharacterLighting.ForModel(model)?.Refresh();

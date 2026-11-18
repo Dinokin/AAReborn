@@ -1,38 +1,38 @@
 internal sealed partial class NpcPlanner
 {
     private const int SpecialAttackBeforeEveningRow = 12;
-    private const int SpecialAttackTrait37 = 37;
-    private const int SpecialAttackTrait37Row = 95;
+    private const int SpecialAttackLuckyTrait = 37;
+    private const int SpecialAttackLuckyTraitRow = 95;
 
     private float SpecialAttackActionWeight(
-        float weight,
-        int column,
+        float actionWeight,
+        int actionFactorColumn,
         CampusPeriod period,
-        int seat,
+        int actorSeat,
         CampusSocialState social)
     {
         // Remaining nonunit coefficients for native action columns70/71.
-        float computedWeight2 = weight;
-        float[][] computedTable3 = _actionFactors;
-        int computedColumn5 = column;
-        bool computedEnabled21 = period != CampusPeriod.Evening;
-        weight = Apply(
-            computedWeight2,
-            computedTable3,
+        float weightBeforePeriodFactor = actionWeight;
+        float[][] periodFactors = _actionFactors;
+        int periodFactorColumn = actionFactorColumn;
+        bool isBeforeEvening = period != CampusPeriod.Evening;
+        actionWeight = Apply(
+            weightBeforePeriodFactor,
+            periodFactors,
             SpecialAttackBeforeEveningRow,
-            computedColumn5,
-            computedEnabled21);
+            periodFactorColumn,
+            isBeforeEvening);
 
-        float computedWeight = weight;
-        float[][] computedTable = _actionFactors;
-        int computedColumn = column;
-        bool computedEnabled = social.HasTrait(seat, SpecialAttackTrait37);
+        float weightBeforeLuckyFactor = actionWeight;
+        float[][] luckyFactors = _actionFactors;
+        int luckyFactorColumn = actionFactorColumn;
+        bool hasLuckyTrait = social.HasTrait(actorSeat, SpecialAttackLuckyTrait);
 
         return Apply(
-            computedWeight,
-            computedTable,
-            SpecialAttackTrait37Row,
-            computedColumn,
-            computedEnabled);
+            weightBeforeLuckyFactor,
+            luckyFactors,
+            SpecialAttackLuckyTraitRow,
+            luckyFactorColumn,
+            hasLuckyTrait);
     }
 }

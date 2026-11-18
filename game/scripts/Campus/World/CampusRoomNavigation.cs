@@ -144,7 +144,7 @@ internal sealed class CampusRoomNavigation
         return false;
     }
 
-    internal IReadOnlyList<Vector3> PathTo(Vector3 start, Vector3 goal, string? anchorName = null)
+    internal IReadOnlyList<Vector3> PathTo(Vector3 startRoomPosition, Vector3 goal, string? anchorName = null)
     {
         int destination = Array.FindIndex(
             _anchors,
@@ -163,7 +163,7 @@ internal sealed class CampusRoomNavigation
             }
         }
 
-        if (!CrossesWall(start, goal))
+        if (!CrossesWall(startRoomPosition, goal))
         {
             return [goal];
         }
@@ -176,10 +176,10 @@ internal sealed class CampusRoomNavigation
         if (destination < 0)
         {
             var nearest = NearestAnchors(goal).Where(
-                index => index < _wanderCount).ToArray();
+                anchorIndex => anchorIndex < _wanderCount).ToArray();
             destination = Array.FindIndex(
                 nearest,
-                index => !CrossesWall(_anchors[index].Pose.Origin, goal));
+                anchorIndex => !CrossesWall(_anchors[anchorIndex].Pose.Origin, goal));
             destination = destination >= 0 ? nearest[destination] : nearest.FirstOrDefault(-1);
             if (destination < 0)
             {
@@ -188,9 +188,9 @@ internal sealed class CampusRoomNavigation
         }
 
         var alternatives = new List<int[]>();
-        for (int source = 0; source < _anchors.Length; source++)
+        for (int sourceAnchorIndex = 0; sourceAnchorIndex < _anchors.Length; sourceAnchorIndex++)
         {
-            int[] route = _routes[source * _anchors.Length + destination];
+            int[] route = _routes[sourceAnchorIndex * _anchors.Length + destination];
             if (route.Length > 0)
             {
                 alternatives.Add(route);
@@ -198,7 +198,7 @@ internal sealed class CampusRoomNavigation
         }
 
         var visible = alternatives.Where(
-            route => !CrossesWall(start, _anchors[route[0]].Pose.Origin)).ToList();
+            route => !CrossesWall(startRoomPosition, _anchors[route[0]].Pose.Origin)).ToList();
         if (visible.Count > 0)
         {
             alternatives = visible;
@@ -209,28 +209,28 @@ internal sealed class CampusRoomNavigation
         }
 
         int[] selected = alternatives[0];
-        int first = 0;
+        int firstRouteNodeIndex = 0;
         float shortestLength = float.PositiveInfinity;
         foreach (int[] route in alternatives)
         {
-            int initial = route.Length >= MinimumSkippableRouteNodes && !CrossesWall(start, _anchors[route[1]].Pose.Origin) ? 1 : 0;
-            float length = 0;
-            var previous = start;
-            for (int index = initial; index < route.Length; index++)
+            int initial = route.Length >= MinimumSkippableRouteNodes && !CrossesWall(startRoomPosition, _anchors[route[1]].Pose.Origin) ? 1 : 0;
+            float routeLength = 0;
+            var previousWaypointRoomPosition = startRoomPosition;
+            for (int routeNodeIndex = initial; routeNodeIndex < route.Length; routeNodeIndex++)
             {
-                var next = _anchors[route[index]].Pose.Origin;
-                length += previous.DistanceTo(next);
-                previous = next;
+                var nextWaypointRoomPosition = _anchors[route[routeNodeIndex]].Pose.Origin;
+                routeLength += previousWaypointRoomPosition.DistanceTo(nextWaypointRoomPosition);
+                previousWaypointRoomPosition = nextWaypointRoomPosition;
             }
-            if (length < shortestLength)
+            if (routeLength < shortestLength)
             {
-                shortestLength = length;
+                shortestLength = routeLength;
                 selected = route;
-                first = initial;
+                firstRouteNodeIndex = initial;
             }
         }
-        var points = selected.Skip(first).Select(
-            index => _anchors[index].Pose.Origin).ToList();
+        var points = selected.Skip(firstRouteNodeIndex).Select(
+            anchorIndex => _anchors[anchorIndex].Pose.Origin).ToList();
         if (!points[^1].IsEqualApprox(goal))
         {
             points.Add(goal);
@@ -239,9 +239,9 @@ internal sealed class CampusRoomNavigation
         return points;
     }
 
-    internal bool CrossesWall(Vector3 start, Vector3 finish)
+    internal bool CrossesWall(Vector3 startRoomPosition, Vector3 finish)
     {
-        var origin = Plane(start);
+        var origin = Plane(startRoomPosition);
         var movement = Plane(finish) - origin;
         foreach (var wall in _walls)
         {
@@ -267,15 +267,15 @@ internal sealed class CampusRoomNavigation
     private IEnumerable<int> NearestAnchors(Vector3 position)
     {
         return Enumerable.Range(0, _anchors.Length).OrderBy(
-            index => _anchors[index].Pose.Origin.DistanceSquaredTo(position));
+            anchorIndex => _anchors[anchorIndex].Pose.Origin.DistanceSquaredTo(position));
     }
 
     private static bool TryHeight(Triangle triangle, Vector3 position, out float height)
     {
-        var a = Plane(triangle.A);
-        var ab = Plane(triangle.B) - a;
-        var ac = Plane(triangle.C) - a;
-        var point = Plane(position) - a;
+        var firstVertexXZ = Plane(triangle.A);
+        var ab = Plane(triangle.B) - firstVertexXZ;
+        var ac = Plane(triangle.C) - firstVertexXZ;
+        var point = Plane(position) - firstVertexXZ;
         float determinant = ab.Cross(ac);
         height = position.Y;
         if (determinant == 0)
@@ -283,20 +283,20 @@ internal sealed class CampusRoomNavigation
             return false;
         }
 
-        float b = point.Cross(ac) / determinant;
-        float c = ab.Cross(point) / determinant;
-        if (b < BarycentricMinimum || c < BarycentricMinimum || b + c > BarycentricMaximumSum)
+        float barycentricB = point.Cross(ac) / determinant;
+        float barycentricC = ab.Cross(point) / determinant;
+        if (barycentricB < BarycentricMinimum || barycentricC < BarycentricMinimum || barycentricB + barycentricC > BarycentricMaximumSum)
         {
             return false;
         }
 
-        height = triangle.A.Y + b * (triangle.B.Y - triangle.A.Y) + c * (triangle.C.Y - triangle.A.Y);
+        height = triangle.A.Y + barycentricB * (triangle.B.Y - triangle.A.Y) + barycentricC * (triangle.C.Y - triangle.A.Y);
 
         return true;
     }
 
     private static bool Crosses(
-        Vector2 start,
+        Vector2 segmentStartXZ,
         Vector2 movement,
         Edge edge,
         bool includeStart)
@@ -308,7 +308,7 @@ internal sealed class CampusRoomNavigation
             return false;
         }
 
-        var relative = edge.A - start;
+        var relative = edge.A - segmentStartXZ;
         float time = relative.Cross(span) / determinant;
         float along = relative.Cross(movement) / determinant;
 
@@ -325,27 +325,27 @@ internal sealed class CampusRoomNavigation
         // Native 0x506940 picks the first horizontal edge in AB, AC, BC order.
         if (HasFlatHeight(triangle.A, triangle.B))
         {
-            var start = Plane(triangle.A);
+            var firstEndpointXZ = Plane(triangle.A);
             var finish = Plane(triangle.B);
-            yield return new Edge(start, finish);
+            yield return new Edge(firstEndpointXZ, finish);
         }
         else if (HasFlatHeight(triangle.A, triangle.C))
         {
-            var start = Plane(triangle.A);
+            var firstEndpointXZ = Plane(triangle.A);
             var finish = Plane(triangle.C);
-            yield return new Edge(start, finish);
+            yield return new Edge(firstEndpointXZ, finish);
         }
         else if (HasFlatHeight(triangle.B, triangle.C))
         {
-            var start = Plane(triangle.B);
+            var firstEndpointXZ = Plane(triangle.B);
             var finish = Plane(triangle.C);
-            yield return new Edge(start, finish);
+            yield return new Edge(firstEndpointXZ, finish);
         }
     }
 
-    private static bool HasFlatHeight(Vector3 first, Vector3 second)
+    private static bool HasFlatHeight(Vector3 firstPoint, Vector3 secondPoint)
     {
-        float difference = first.Y - second.Y;
+        float difference = firstPoint.Y - secondPoint.Y;
 
         return Mathf.Abs(difference) <= FlatEdgeTolerance;
     }
@@ -358,12 +358,12 @@ internal sealed class CampusRoomNavigation
             yield break;
         }
 
-        for (int index = 0; index < surface.Indices.Length; index += TriangleVertexCount)
+        for (int indexBufferOffset = 0; indexBufferOffset < surface.Indices.Length; indexBufferOffset += TriangleVertexCount)
         {
-            var a = surface.Vertices[surface.Indices[index]].Position;
-            var b = surface.Vertices[surface.Indices[index + 1]].Position;
-            var c = surface.Vertices[surface.Indices[index + 2]].Position;
-            yield return new Triangle(a, b, c);
+            var firstVertexPosition = surface.Vertices[surface.Indices[indexBufferOffset]].Position;
+            var secondVertexPosition = surface.Vertices[surface.Indices[indexBufferOffset + 1]].Position;
+            var thirdVertexPosition = surface.Vertices[surface.Indices[indexBufferOffset + 2]].Position;
+            yield return new Triangle(firstVertexPosition, secondVertexPosition, thirdVertexPosition);
         }
     }
 
@@ -379,69 +379,69 @@ internal sealed class CampusRoomNavigation
             });
     }
 
-    private static IEnumerable<CampusRoomFrame> Frames(XxFrame frame, Transform3D parent)
+    private static IEnumerable<CampusRoomFrame> Frames(XxFrame frame, Transform3D parentModelTransform)
     {
-        var pose = parent * frame.Transform;
+        var pose = parentModelTransform * frame.Transform;
         yield return new(frame, pose);
-        foreach (var child in frame.Children)
+        foreach (var childFrame in frame.Children)
         {
-            foreach (var entry in Frames(child, pose))
+            foreach (var descendantFramePose in Frames(childFrame, pose))
             {
-                yield return entry;
+                yield return descendantFramePose;
             }
         }
     }
 
-    private static int[][] ReadRoutes(string[][] rows, int count)
+    private static int[][] ReadRoutes(string[][] rows, int anchorCount)
     {
-        if (count == 0 || (long)count * count != rows.Length)
+        if (anchorCount == 0 || (long)anchorCount * anchorCount != rows.Length)
         {
             return [];
         }
 
         var routes = new int[rows.Length][];
-        for (int index = 0; index < rows.Length; index++)
+        for (int routeRowIndex = 0; routeRowIndex < rows.Length; routeRowIndex++)
         {
-            var row = rows[index];
-            int source = index / count;
-            int destination = index % count;
-            routes[index] = [];
-            if (source == destination || !ReadIndex(row[0], count, out int leading) || leading != destination)
+            var routeTableRow = rows[routeRowIndex];
+            int sourceAnchorIndex = routeRowIndex / anchorCount;
+            int destination = routeRowIndex % anchorCount;
+            routes[routeRowIndex] = [];
+            if (sourceAnchorIndex == destination || !ReadIndex(routeTableRow[0], anchorCount, out int leading) || leading != destination)
             {
                 continue;
             }
 
-            int computedCapacity2 = row.Length - 1;
-            var path = new List<int>(computedCapacity2);
-            foreach (var cell in row.Skip(1))
+            int pathCapacity = routeTableRow.Length - 1;
+            var path = new List<int>(pathCapacity);
+            foreach (var cell in routeTableRow.Skip(1))
             {
                 if (cell.Length == 0 || cell == RouteTerminator)
                 {
                     break;
                 }
 
-                if (!ReadIndex(cell, count, out int node))
+                if (!ReadIndex(cell, anchorCount, out int pathAnchorIndex))
                 {
                     path.Clear();
                     break;
                 }
-                path.Add(node);
+                path.Add(pathAnchorIndex);
             }
-            if (path.Count >= 2 && path[0] == source && path[^1] == destination)
+            if (path.Count >= 2 && path[0] == sourceAnchorIndex && path[^1] == destination)
             {
-                routes[index] = path.ToArray();
+                routes[routeRowIndex] = path.ToArray();
             }
         }
 
         return routes;
     }
 
-    private static bool ReadIndex(string text, int count, out int index)
+    private static bool ReadIndex(string text, int anchorCount, out int anchorIndex)
     {
         return int.TryParse(
             text,
             NumberStyles.Integer,
             CultureInfo.InvariantCulture,
-            out index) && (uint)index < count;
+            out anchorIndex) && (uint)anchorIndex < anchorCount;
     }
 }

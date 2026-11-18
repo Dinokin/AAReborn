@@ -37,14 +37,14 @@ internal partial class CharacterChestPhysics : Node
     }
 
     private sealed record Group(
-        float[] Values,
+        float[] Parameters,
         PoseMode Mode,
         SpringResponse Response,
         float Translation,
         float UpwardTranslation,
         float Rotation,
         byte Anchor,
-        byte Output,
+        byte OutputHelperSlot,
         bool CorrectRotation,
         float CorrectionGain,
         bool SuppressPositiveCorrection);
@@ -95,20 +95,20 @@ internal partial class CharacterChestPhysics : Node
 
     internal static CharacterChestPhysics? Create(
         Skeleton3D skeleton,
-        byte[]? bytes,
+        byte[]? presetBytes,
         int figure,
-        int size,
+        int chestSize,
         bool clothed,
         CharacterChestFit fit)
     {
-        if (bytes is null || figure is < 0 or >= FigureCount)
+        if (presetBytes is null || figure is < 0 or >= FigureCount)
         {
             return null;
         }
 
         try
         {
-            using var stream = new MemoryStream(bytes, writable: false);
+            using var stream = new MemoryStream(presetBytes, writable: false);
             using var reader = new BinaryReader(stream);
             if (reader.ReadUInt32() != PresetVersion || reader.ReadByte() != ChainCount)
             {
@@ -117,7 +117,7 @@ internal partial class CharacterChestPhysics : Node
 
             var chainCounts = reader.ReadBytes(ChainCount);
             if (chainCounts.Length != ChainCount || chainCounts.Any(
-                count => count is 0 or > MaximumChainBones))
+                chainBoneCount => chainBoneCount is 0 or > MaximumChainBones))
             {
                 return null;
             }
@@ -128,9 +128,9 @@ internal partial class CharacterChestPhysics : Node
                 for (int chain = 0; chain < ChainCount; chain++)
                 {
                     var frames = new string[chainCounts[chain]];
-                    for (int other = 0; other < frames.Length; other++)
+                    for (int frameNameIndex = 0; frameNameIndex < frames.Length; frameNameIndex++)
                     {
-                        frames[other] = ReadName(reader);
+                        frames[frameNameIndex] = ReadName(reader);
                     }
 
                     names[side, chain] = frames;
@@ -138,15 +138,15 @@ internal partial class CharacterChestPhysics : Node
             }
 
             var presets = new Dictionary<int, Preset>();
-            int count = reader.ReadUInt16();
-            if (count > MaximumPresets)
+            int presetCount = reader.ReadUInt16();
+            if (presetCount > MaximumPresets)
             {
                 return null;
             }
 
-            for (int preset = 0; preset < count; preset++)
+            for (int preset = 0; preset < presetCount; preset++)
             {
-                int id = reader.ReadUInt16();
+                int presetId = reader.ReadUInt16();
                 SkipName(reader);
                 reader.ReadUInt32();
                 // Native 0x5B47A0 uses the per-chain solver when this mode byte is zero.
@@ -165,69 +165,69 @@ internal partial class CharacterChestPhysics : Node
                 }
 
                 reader.ReadByte();
-                var value = new Preset(perChain, groups);
-                presets.TryAdd(id, value);
+                var parsedPreset = new Preset(perChain, groups);
+                presets.TryAdd(presetId, parsedPreset);
             }
 
             // Native 0x54AFD0 keeps the base preset's update mode and blends size endpoints.
             int alternate = clothed ? 1 : 0;
-            size = Math.Clamp(size, 0, MaximumSize);
-            int half = size > SizeMidpoint ? 1 : 0;
-            int lowerId = SizePresetStart + half + PresetsPerFigure * (alternate + SideCount * figure);
-            int baselineId = BaselinePresetStart + PresetsPerFigure * alternate;
-            if (!presets.TryGetValue(baselineId, out var baseline) ||
-                !presets.TryGetValue(lowerId, out var lower))
+            chestSize = Math.Clamp(chestSize, 0, MaximumSize);
+            int half = chestSize > SizeMidpoint ? 1 : 0;
+            int lowerSizePresetId = SizePresetStart + half + PresetsPerFigure * (alternate + SideCount * figure);
+            int baselinePresetId = BaselinePresetStart + PresetsPerFigure * alternate;
+            if (!presets.TryGetValue(baselinePresetId, out var baseline) ||
+                !presets.TryGetValue(lowerSizePresetId, out var lower))
             {
                 return null;
             }
-            int upperId = lowerId + 1;
-            if (!presets.TryGetValue(upperId, out var upper))
+            int upperSizePresetId = lowerSizePresetId + 1;
+            if (!presets.TryGetValue(upperSizePresetId, out var upper))
             {
                 return null;
             }
 
-            float blend = (size - half * SizeMidpoint) * HalfSizeReciprocal;
+            float blend = (chestSize - half * SizeMidpoint) * HalfSizeReciprocal;
 
             var sides = new Chain[SideCount][];
             for (int side = 0; side < sides.Length; side++)
             {
                 var chains = new List<Chain>(ChainCount);
-                for (int index = 0; index < ChainCount; index++)
+                for (int chainIndex = 0; chainIndex < ChainCount; chainIndex++)
                 {
-                    var frames = names[side, index];
+                    var frames = names[side, chainIndex];
                     int bone = FindBone(frames[0]);
-                    if (bone < 0 || (index != TipChain && baseline.Groups[index].Mode == PoseMode.Rest))
+                    if (bone < 0 || (chainIndex != TipChain && baseline.Groups[chainIndex].Mode == PoseMode.Rest))
                     {
                         continue;
                     }
 
                     var response = BlendGroup(
-                        baseline.Groups[index],
-                        lower.Groups[index],
-                        upper.Groups[index],
+                        baseline.Groups[chainIndex],
+                        lower.Groups[chainIndex],
+                        upper.Groups[chainIndex],
                         blend);
                     // The native shape, roundness and direction stages only modify the ordinary bank.
                     if (alternate == 0)
                     {
-                        fit.Configure(response.Values, index);
+                        fit.Configure(response.Parameters, chainIndex);
                     }
 
-                    string computedName = CharacterChestFit.HelperName(frames, response.Anchor);
-                    int anchor = FindBone(computedName);
-                    global::System.Collections.Generic.List<global::CharacterChestPhysics.Chain> receiverChains = chains;
-                    int computedBone5 = bone;
-                    global::CharacterChestPhysics.Group computedGroup = response;
-                    global::Godot.Transform3D computedPose4 = skeleton.GetBonePose(bone);
-                    global::CharacterChestPhysics.Chain computedItem = new Chain(computedBone5, computedGroup, computedPose4)
+                    string anchorHelperName = CharacterChestFit.HelperName(frames, response.Anchor);
+                    int anchor = FindBone(anchorHelperName);
+                    global::System.Collections.Generic.List<global::CharacterChestPhysics.Chain> sideChains = chains;
+                    int drivenBoneIndex = bone;
+                    global::CharacterChestPhysics.Group interpolatedGroup = response;
+                    global::Godot.Transform3D initialLocalPose = skeleton.GetBonePose(bone);
+                    global::CharacterChestPhysics.Chain createdChain = new Chain(drivenBoneIndex, interpolatedGroup, initialLocalPose)
                     {
-                        AnchorRest = fit.ResolveHelper(frames, index, response.Anchor),
-                        OutputRest = fit.ResolveHelper(frames, index, response.Output),
+                        AnchorRest = fit.ResolveHelper(frames, chainIndex, response.Anchor),
+                        OutputRest = fit.ResolveHelper(frames, chainIndex, response.OutputHelperSlot),
                         AnchorParent = anchor < 0 ? skeleton.GetBoneParent(bone) : skeleton.GetBoneParent(anchor),
                         Mirrored = side == 1,
                         RotationReference = frames.Length > 1 ? FindBone(frames[1]) : -1,
-                        TipDepth = index == TipChain ? fit.TipDepth : null,
+                        TipDepth = chainIndex == TipChain ? fit.TipDepth : null,
                     };
-                    receiverChains.Add(computedItem);
+                    sideChains.Add(createdChain);
                 }
                 sides[side] = chains.ToArray();
             }
@@ -277,16 +277,16 @@ internal partial class CharacterChestPhysics : Node
         {
             foreach (var chain in side)
             {
-                var current = _skeleton.GetBonePose(chain.Bone);
-                if (!current.IsEqualApprox(chain.LastPose))
+                var currentLocalPose = _skeleton.GetBonePose(chain.Bone);
+                if (!currentLocalPose.IsEqualApprox(chain.LastPose))
                 {
-                    chain.BasePose = current;
+                    chain.BasePose = currentLocalPose;
                 }
             }
         }
 
-        float computedDelta = (float)delta;
-        UpdateSides(computedDelta);
+        float deltaSeconds = (float)delta;
+        UpdateSides(deltaSeconds);
     }
 
     private void UpdateSides(float delta)
@@ -303,9 +303,9 @@ internal partial class CharacterChestPhysics : Node
                         Advance(chain, delta);
                     }
 
-                    global::CharacterChestPhysics.Chain computedChain = chain;
-                    global::Godot.Transform3D computedPose = Evaluate(chain, chain);
-                    WritePose(computedChain, computedPose);
+                    global::CharacterChestPhysics.Chain outputChain = chain;
+                    global::Godot.Transform3D evaluatedLocalPose = Evaluate(chain, chain);
+                    WritePose(outputChain, evaluatedLocalPose);
                 }
                 continue;
             }
@@ -321,26 +321,26 @@ internal partial class CharacterChestPhysics : Node
                 Advance(spring, delta);
             }
             // 0x5B1220 evaluates each record with group zero before propagating the side.
-            for (int index = 0; index < side.Length; index++)
+            for (int chainIndex = 0; chainIndex < side.Length; chainIndex++)
             {
-                poses[index] = Evaluate(side[index], spring);
+                poses[chainIndex] = Evaluate(side[chainIndex], spring);
             }
 
-            for (int index = 0; index < side.Length; index++)
+            for (int chainIndex = 0; chainIndex < side.Length; chainIndex++)
             {
-                WritePose(side[index], poses[index]);
+                WritePose(side[chainIndex], poses[chainIndex]);
             }
         }
     }
 
     private void Advance(Chain chain, float delta)
     {
-        var values = chain.Group.Values;
-        var local = AnchorLocal(chain, values);
-        int parent = chain.AnchorRest.HasValue ? chain.AnchorParent : _skeleton.GetBoneParent(chain.Bone);
-        var anchor = parent < 0 ? _skeleton.GlobalTransform * local :
-            _skeleton.GlobalTransform * _skeleton.GetBoneGlobalPose(parent) * local;
-        float mass = values[31] * MassScale;
+        var springParameters = chain.Group.Parameters;
+        var local = AnchorLocal(chain, springParameters);
+        int anchorParentBoneIndex = chain.AnchorRest.HasValue ? chain.AnchorParent : _skeleton.GetBoneParent(chain.Bone);
+        var anchor = anchorParentBoneIndex < 0 ? _skeleton.GlobalTransform * local :
+            _skeleton.GlobalTransform * _skeleton.GetBoneGlobalPose(anchorParentBoneIndex) * local;
+        float mass = springParameters[31] * MassScale;
         if (mass <= 0 || !anchor.IsFinite() || Mathf.IsZeroApprox(anchor.Basis.Determinant()))
         {
             return;
@@ -348,30 +348,30 @@ internal partial class CharacterChestPhysics : Node
 
         var motion = PastOrigin(chain, anchor.Origin) - anchor.Origin;
         var inverse = anchor.Basis.Inverse();
-        var gravity = new Vector3(0, values[24], 0);
-        float maximumMotionSquared = Mathf.Max(0, values[22]);
+        var gravity = new Vector3(0, springParameters[24], 0);
+        float maximumMotionSquared = Mathf.Max(0, springParameters[22]);
         float maximumMotion = Mathf.Sqrt(maximumMotionSquared);
         var limitedMotion = motion.LimitLength(maximumMotion);
-        var acceleration = inverse * (gravity + limitedMotion * (values[21] / mass));
+        var acceleration = inverse * (gravity + limitedMotion * (springParameters[21] / mass));
 
         // The installed TTY uses a zero-length spring with a fixed second particle.
-        acceleration -= chain.Displacement * (values[28] / mass) + chain.Velocity * (values[25] / mass);
+        acceleration -= chain.Displacement * (springParameters[28] / mass) + chain.Velocity * (springParameters[25] / mass);
         if (!chain.Displacement.IsZeroApprox())
         {
             var direction = chain.Displacement.Normalized();
-            acceleration -= direction * (chain.Velocity.Dot(direction) * values[30] / mass);
+            acceleration -= direction * (chain.Velocity.Dot(direction) * springParameters[30] / mass);
         }
         chain.Velocity += acceleration * delta;
         var displacement = chain.Displacement + chain.Velocity * delta;
-        var minimum = Vector(values, 3);
-        var maximum = Vector(values, 0);
-        chain.Displacement = displacement.Clamp(minimum, maximum);
+        var minimumDisplacement = Vector(springParameters, 3);
+        var maximumDisplacement = Vector(springParameters, 0);
+        chain.Displacement = displacement.Clamp(minimumDisplacement, maximumDisplacement);
     }
 
-    private Vector3 PastOrigin(Chain chain, Vector3 current)
+    private Vector3 PastOrigin(Chain chain, Vector3 currentWorldOrigin)
     {
         var history = chain.History;
-        var samplePoint = (_time, current);
+        var samplePoint = (_time, currentWorldOrigin);
         history.Add(samplePoint);
         double sample = _time - MotionDelaySeconds;
         while (history.Count > 2 && history[1].Time <= sample)
@@ -394,20 +394,20 @@ internal partial class CharacterChestPhysics : Node
 
     private Transform3D Evaluate(Chain chain, Chain spring)
     {
-        var record = chain.Group;
-        var values = spring.Group.Values;
+        var outputGroup = chain.Group;
+        var springParameters = spring.Group.Parameters;
         var displacement = spring.Displacement;
-        var anchor = AnchorLocal(chain, values);
-        var pose = record.Mode == PoseMode.Rest ? chain.BasePose : OutputLocal(chain, spring.Group);
-        switch (record.Mode)
+        var anchor = AnchorLocal(chain, springParameters);
+        var pose = outputGroup.Mode == PoseMode.Rest ? chain.BasePose : OutputLocal(chain, spring.Group);
+        switch (outputGroup.Mode)
         {
             case PoseMode.Anchor:
                 pose.Origin = anchor.Origin;
                 break;
             case PoseMode.Spring:
                 pose = SpringPose(
-                    record,
-                    values,
+                    outputGroup,
+                    springParameters,
                     displacement,
                     anchor,
                     pose);
@@ -431,14 +431,14 @@ internal partial class CharacterChestPhysics : Node
     }
 
     private static Transform3D SpringPose(
-        Group record,
-        float[] values,
+        Group outputGroup,
+        float[] springParameters,
         Vector3 displacement,
         Transform3D anchor,
         Transform3D pose)
     {
-        var scale = Vector(values, 18);
-        switch (record.Response)
+        var scale = Vector(springParameters, 18);
+        switch (outputGroup.Response)
         {
             case SpringResponse.Combined:
                 Translate();
@@ -461,36 +461,36 @@ internal partial class CharacterChestPhysics : Node
 
         void Translate()
         {
-            var offset = displacement * record.Translation;
+            var translationOffsetLocal = displacement * outputGroup.Translation;
             if (displacement.Y > 0)
             {
-                offset.Y = displacement.Y * record.UpwardTranslation;
+                translationOffsetLocal.Y = displacement.Y * outputGroup.UpwardTranslation;
             }
 
-            pose.Origin = anchor * offset;
-            float end = offset.Z > 0 ? values[2] : values[5];
-            float ratio = end == 0 ? 0 : offset.Z / end;
-            float computedTo = values[offset.Z > 0 ? 35 : 34];
-            float xy = Mathf.Lerp(1, computedTo, ratio);
-            float computedTo2 = values[offset.Z > 0 ? 32 : 33];
-            float z = Mathf.Lerp(1, computedTo2, ratio);
-            scale *= new Vector3(xy, xy, z);
+            pose.Origin = anchor * translationOffsetLocal;
+            float zDisplacementLimit = translationOffsetLocal.Z > 0 ? springParameters[2] : springParameters[5];
+            float ratio = zDisplacementLimit == 0 ? 0 : translationOffsetLocal.Z / zDisplacementLimit;
+            float targetXyScale = springParameters[translationOffsetLocal.Z > 0 ? 35 : 34];
+            float xy = Mathf.Lerp(1, targetXyScale, ratio);
+            float targetZScale = springParameters[translationOffsetLocal.Z > 0 ? 32 : 33];
+            float zScale = Mathf.Lerp(1, targetZScale, ratio);
+            scale *= new Vector3(xy, xy, zScale);
         }
 
         void Rotate()
         {
             float pitch = -Angle(
                 displacement.Y,
-                values[1],
-                values[4],
-                values[6],
-                values[9]) * record.Rotation;
+                springParameters[1],
+                springParameters[4],
+                springParameters[6],
+                springParameters[9]) * outputGroup.Rotation;
             float yaw = Angle(
                 displacement.X,
-                values[0],
-                values[3],
-                values[7],
-                values[10]) * record.Rotation;
+                springParameters[0],
+                springParameters[3],
+                springParameters[7],
+                springParameters[10]) * outputGroup.Rotation;
             pose.Basis *= new Basis(Vector3.Up, yaw) * new Basis(Vector3.Right, pitch);
         }
     }
@@ -501,14 +501,14 @@ internal partial class CharacterChestPhysics : Node
         chain.LastPose = _skeleton.GetBonePose(chain.Bone);
     }
 
-    private static Transform3D AnchorLocal(Chain chain, float[] values)
+    private static Transform3D AnchorLocal(Chain chain, float[] springParameters)
     {
         if (chain.AnchorRest is not { } rest)
         {
             return chain.BasePose;
         }
 
-        rest.Origin += GroupTranslation(values, chain.Mirrored);
+        rest.Origin += GroupTranslation(springParameters, chain.Mirrored);
 
         return rest;
     }
@@ -520,10 +520,10 @@ internal partial class CharacterChestPhysics : Node
             return chain.BasePose;
         }
 
-        rest.Origin += GroupTranslation(group.Values, chain.Mirrored);
+        rest.Origin += GroupTranslation(group.Parameters, chain.Mirrored);
         if (chain.Group.Mode == PoseMode.Spring)
         {
-            var angles = Vector(group.Values, 12);
+            var angles = Vector(group.Parameters, 12);
             if (chain.Mirrored)
             {
                 angles.Y = -angles.Y;
@@ -543,9 +543,9 @@ internal partial class CharacterChestPhysics : Node
         return rest;
     }
 
-    private static Vector3 GroupTranslation(float[] values, bool mirrored)
+    private static Vector3 GroupTranslation(float[] parameters, bool mirrored)
     {
-        var translation = Vector(values, 15);
+        var translation = Vector(parameters, 15);
         if (mirrored)
         {
             translation.X = -translation.X;
@@ -566,13 +566,13 @@ internal partial class CharacterChestPhysics : Node
         return limit == 0 ? 0 : position / limit * (position < 0 ? lowerAngle : upperAngle);
     }
 
-    private static Vector3 Vector(float[] values, int index)
+    private static Vector3 Vector(float[] parameters, int firstComponentIndex)
     {
-        float computedX = values[index];
-        float computedY = values[index + 1];
-        float computedZ = values[index + 2];
+        float x = parameters[firstComponentIndex];
+        float y = parameters[firstComponentIndex + 1];
+        float z = parameters[firstComponentIndex + 2];
 
-        return new(computedX, computedY, computedZ);
+        return new(x, y, z);
     }
 
     private static Group BlendGroup(
@@ -581,15 +581,15 @@ internal partial class CharacterChestPhysics : Node
         Group upper,
         float blend)
     {
-        var values = new float[GroupValueCount];
-        for (int index = 0; index < values.Length; index++)
+        var blendedParameters = new float[GroupValueCount];
+        for (int parameterIndex = 0; parameterIndex < blendedParameters.Length; parameterIndex++)
         {
-            values[index] = Mathf.Lerp(lower.Values[index], upper.Values[index], blend);
+            blendedParameters[parameterIndex] = Mathf.Lerp(lower.Parameters[parameterIndex], upper.Parameters[parameterIndex], blend);
         }
 
         return baseline with
         {
-            Values = values,
+            Parameters = blendedParameters,
             Translation = Mathf.Lerp(lower.Translation, upper.Translation, blend),
             UpwardTranslation = Mathf.Lerp(lower.UpwardTranslation, upper.UpwardTranslation, blend),
             Rotation = Mathf.Lerp(lower.Rotation, upper.Rotation, blend),
@@ -601,63 +601,63 @@ internal partial class CharacterChestPhysics : Node
 
     private static string ReadName(BinaryReader reader)
     {
-        var count = reader.ReadByte();
-        var bytes = reader.ReadBytes(count);
-        if (bytes.Length != count)
+        var nameByteCount = reader.ReadByte();
+        var nameBytes = reader.ReadBytes(nameByteCount);
+        if (nameBytes.Length != nameByteCount)
         {
             throw new EndOfStreamException();
         }
 
-        for (int index = 0; index < bytes.Length; index++)
+        for (int byteIndex = 0; byteIndex < nameBytes.Length; byteIndex++)
         {
-            bytes[index] ^= byte.MaxValue;
+            nameBytes[byteIndex] ^= byte.MaxValue;
         }
 
-        return Encoding.ASCII.GetString(bytes).TrimEnd('\0');
+        return Encoding.ASCII.GetString(nameBytes).TrimEnd('\0');
     }
 
     private static void SkipName(BinaryReader reader)
     {
-        global::System.IO.Stream receiverBaseStream = reader.BaseStream;
-        long computedOffset = reader.ReadByte();
-        receiverBaseStream.Seek(computedOffset, SeekOrigin.Current);
+        global::System.IO.Stream presetStream = reader.BaseStream;
+        long nameByteCount = reader.ReadByte();
+        presetStream.Seek(nameByteCount, SeekOrigin.Current);
     }
 
     private static Group ReadGroup(BinaryReader reader)
     {
-        var values = new float[GroupValueCount];
-        for (int index = 0; index < values.Length; index++)
+        var parameters = new float[GroupValueCount];
+        for (int parameterIndex = 0; parameterIndex < parameters.Length; parameterIndex++)
         {
-            values[index] = reader.ReadSingle();
+            parameters[parameterIndex] = reader.ReadSingle();
         }
 
         bool correctRotation = reader.ReadByte() != 0;
         float correctionGain = reader.ReadSingle();
         bool suppressPositive = reader.ReadByte() != 0;
-        var mode = (PoseMode)reader.ReadByte();
+        var poseMode = (PoseMode)reader.ReadByte();
         byte anchor = reader.ReadByte();
-        byte output = reader.ReadByte();
+        byte outputHelperSlot = reader.ReadByte();
         var response = (SpringResponse)reader.ReadByte();
         float translation = reader.ReadSingle();
         float rotation = reader.ReadSingle();
         float upward = reader.ReadSingle();
-        if (values.Any(
-            value => !float.IsFinite(value)) || !float.IsFinite(translation) ||
+        if (parameters.Any(
+            parameter => !float.IsFinite(parameter)) || !float.IsFinite(translation) ||
             !float.IsFinite(upward) || !float.IsFinite(rotation) || !float.IsFinite(correctionGain) ||
-            values[0] < values[3] || values[1] < values[4] || values[2] < values[5])
+            parameters[0] < parameters[3] || parameters[1] < parameters[4] || parameters[2] < parameters[5])
         {
             throw new InvalidDataException("Invalid values in the TTY preset.");
         }
 
         return new Group(
-            values,
-            mode,
+            parameters,
+            poseMode,
             response,
             translation,
             upward,
             rotation,
             anchor,
-            output,
+            outputHelperSlot,
             correctRotation,
             correctionGain,
             suppressPositive);

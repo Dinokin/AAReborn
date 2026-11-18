@@ -22,33 +22,33 @@ public partial class CreatorScreen
         _properties.AddChild(grid);
         foreach (var preference in CreatorPersonality.Preferences)
         {
-            string key = CreatorPersonality.PreferenceKey(preference.Value);
-            var button = new Button
+            string preferenceKey = CreatorPersonality.PreferenceKey(preference.Preference);
+            var preferenceButton = new Button
             {
-                Name = $"Preference{(int)preference.Value}",
+                Name = $"Preference{(int)preference.Preference}",
                 Text = preference.Label,
                 ToggleMode = true,
                 MouseDefaultCursorShape = CursorShape.PointingHand,
-                ButtonPressed = Document.Get(key) != 0,
+                ButtonPressed = Document.Get(preferenceKey) != 0,
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 CustomMinimumSize = PreferenceButtonMinimumSize,
             };
 
             void OnToggled(bool enabled)
             {
-                uint value = enabled ? 1u : 0u;
+                uint preferenceFlag = enabled ? 1u : 0u;
                 Change(
-                    document => document.Set(key, value));
+                    document => document.Set(preferenceKey, preferenceFlag));
             }
 
-            button.AddThemeFontSizeOverride("font_size", PreferenceFontSize);
-            button.Toggled += OnToggled;
-            grid.AddChild(button);
+            preferenceButton.AddThemeFontSizeOverride("font_size", PreferenceFontSize);
+            preferenceButton.Toggled += OnToggled;
+            grid.AddChild(preferenceButton);
         }
 
         foreach (var item in CreatorPersonality.Items)
         {
-            BuildItem(item.Value, item.Label);
+            BuildItem(item.Item, item.Label);
         }
     }
 
@@ -78,20 +78,20 @@ public partial class CreatorScreen
             CustomMinimumSize = RandomItemMinimumSize,
         };
 
-        void OnTextChanged(string value)
+        void OnTextChanged(string itemText)
         {
             Change(
-                document => document.SetItem(item, value));
+                document => document.SetItem(item, itemText));
         }
 
         void OnRandom()
         {
             try
             {
-                string value = Document.CreateRandomItem(item);
+                string randomItemText = Document.CreateRandomItem(item);
                 Change(
-                    document => document.SetItem(item, value));
-                edit.Text = value;
+                    document => document.SetItem(item, randomItemText));
+                edit.Text = randomItemText;
             }
             catch (Exception error) when (error is IOException or InvalidDataException)
             {

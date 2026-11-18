@@ -1,8 +1,8 @@
 internal sealed partial class CampusAutonomy
 {
     private const int PublicConversationOpeningResponse = 0;
-    private const int NativeContestResult0 = 0;
-    private const int NativeContestResult1 = 1;
+    private const int ObserverWinsContestResult = 0;
+    private const int SelectedWinsContestResult = 1;
     private const double PublicConversationTailSeconds = 1;
 
     private enum PublicConversationRole
@@ -23,68 +23,68 @@ internal sealed partial class CampusAutonomy
     private readonly Dictionary<Routine, PublicConversationReaction> _publicConversationReactions = [];
 
     private bool BeginPublicConversationReactionApproach(
-        int seat,
-        int room,
+        int observerSeat,
+        int observerRoom,
         NpcReactionChoice choice,
         HashSet<int> busy)
     {
         if (choice is { OtherSeat: { } manualOther, Action: (int)CampusAction.ConversationIntervention or (int)CampusAction.FightIntervention } &&
             IsManualInterventionPair(
                 choice.Action.Value,
-                seat,
+                observerSeat,
                 choice.TargetSeat,
                 manualOther))
         {
             var manualPlan = new NpcPlan(
                 choice.Action.Value,
                 choice.TargetSeat,
-                room,
+                observerRoom,
                 manualOther);
-            var manual = new Routine(seat, manualPlan, running: true);
+            var manual = new Routine(observerSeat, manualPlan, running: true);
             if (!PrepareLeg(manual))
             {
                 return BlockPublicReaction(choice, "manual intervention approach unavailable");
             }
 
-            _routines[seat] = manual;
-            int[] manualParticipants = [seat, choice.TargetSeat, manualOther];
+            _routines[observerSeat] = manual;
+            int[] manualParticipants = [observerSeat, choice.TargetSeat, manualOther];
             busy.UnionWith(manualParticipants);
 
             return true;
         }
-        if (choice.OtherSeat is not { } other || choice.Action is not { } action ||
-            IsManualPlayer(seat) || IsManualPlayer(choice.TargetSeat) || IsManualPlayer(other))
+        if (choice.OtherSeat is not { } otherParticipantSeat || choice.Action is not { } interventionAction ||
+            IsManualPlayer(observerSeat) || IsManualPlayer(choice.TargetSeat) || IsManualPlayer(otherParticipantSeat))
         {
             return BlockPublicReaction(choice, "native manual-PC three-person intervention stream");
         }
 
         if (ActiveConversation(choice.TargetSeat) is not { } original ||
-            !(original.Seat == choice.TargetSeat && original.Plan.TargetSeat == other ||
-              original.Seat == other && original.Plan.TargetSeat == choice.TargetSeat) ||
-            !(action == (int)CampusAction.FightIntervention ? original.Plan.Action == (int)CampusAction.Fight && _publicFights.ContainsKey(original) &&
-                _social.CanResolveFightInterruption(seat, choice.TargetSeat, other) :
+            !(original.Seat == choice.TargetSeat && original.Plan.TargetSeat == otherParticipantSeat ||
+              original.Seat == otherParticipantSeat && original.Plan.TargetSeat == choice.TargetSeat) ||
+            !(interventionAction == (int)CampusAction.FightIntervention ? original.Plan.Action == (int)CampusAction.Fight && _publicFights.ContainsKey(original) &&
+                _social.CanResolveFightInterruption(observerSeat, choice.TargetSeat, otherParticipantSeat) :
                 _social.CanResolveConversationInterruption(
-                    action,
-                    seat,
+                    interventionAction,
+                    observerSeat,
                     choice.TargetSeat,
-                    other)))
+                    otherParticipantSeat)))
         {
             return BlockPublicReaction(choice, "native conversation triple or original coefficients unavailable");
         }
 
         var plan = new NpcPlan(
-            action,
+            interventionAction,
             choice.TargetSeat,
-            room,
-            other);
-        var routine = new Routine(seat, plan, running: true);
+            observerRoom,
+            otherParticipantSeat);
+        var routine = new Routine(observerSeat, plan, running: true);
         if (!PrepareLeg(routine))
         {
             return BlockPublicReaction(choice, "conversation intervention approach unavailable");
         }
 
-        _routines[seat] = routine;
-        int[] participants = [seat, choice.TargetSeat, other];
+        _routines[observerSeat] = routine;
+        int[] participants = [observerSeat, choice.TargetSeat, otherParticipantSeat];
         busy.UnionWith(participants);
 
         return true;
@@ -92,9 +92,9 @@ internal sealed partial class CampusAutonomy
 
     private bool BeginPublicConversationReaction(Routine routine)
     {
-        if (routine.Plan.Action is not (FirstNativeInterruptionAction or (int)CampusAction.ConversationIntervention or (int)CampusAction.FightIntervention or (int)CampusAction.ContestEncounter or NativeEncounterInterruption67 or (int)CampusAction.JoinThreeCharacterEncounter) || routine.Plan.TargetSeat is not { } target ||
-            routine.Plan.AboutSeat is not { } other || !_actors.TryGetLocation(routine.Seat, out var actor) ||
-            !TryTargetLocation(target, out var partner) || !TryTargetLocation(other, out var third))
+        if (routine.Plan.Action is not (FirstNativeInterruptionAction or (int)CampusAction.ConversationIntervention or (int)CampusAction.FightIntervention or (int)CampusAction.ContestEncounter or StopEncounterAction or (int)CampusAction.JoinThreeCharacterEncounter) || routine.Plan.TargetSeat is not { } selectedSeat ||
+            routine.Plan.AboutSeat is not { } otherParticipantSeat || !_actors.TryGetLocation(routine.Seat, out var actor) ||
+            !TryTargetLocation(selectedSeat, out var partner) || !TryTargetLocation(otherParticipantSeat, out var otherLocation))
         {
             return false;
         }
@@ -104,15 +104,15 @@ internal sealed partial class CampusAutonomy
             return PrepareLeg(routine);
         }
 
-        if (IsManualPlayer(target) || IsManualPlayer(other))
+        if (IsManualPlayer(selectedSeat) || IsManualPlayer(otherParticipantSeat))
         {
-            return third.Room == actor.Room && BeginManualInterventionPrompt(routine, target, other);
+            return otherLocation.Room == actor.Room && BeginManualInterventionPrompt(routine, selectedSeat, otherParticipantSeat);
         }
 
         var original = _routines.Values.FirstOrDefault(
-            candidate => candidate != routine && candidate.Stage == Stage.Acting &&
-            (candidate.Seat == target && candidate.Plan.TargetSeat == other || candidate.Seat == other && candidate.Plan.TargetSeat == target));
-        if (original is null || third.Room != actor.Room)
+            candidate => candidate != routine && candidate.Stage == RoutineStage.Acting &&
+            (candidate.Seat == selectedSeat && candidate.Plan.TargetSeat == otherParticipantSeat || candidate.Seat == otherParticipantSeat && candidate.Plan.TargetSeat == selectedSeat));
+        if (original is null || otherLocation.Room != actor.Room)
         {
             return false;
         }
@@ -123,13 +123,13 @@ internal sealed partial class CampusAutonomy
         }
 
         CampusEncounterRequest? interrupted = null;
-        if (routine.Plan.Action is (int)CampusAction.ContestEncounter or NativeEncounterInterruption67 or (int)CampusAction.JoinThreeCharacterEncounter)
+        if (routine.Plan.Action is (int)CampusAction.ContestEncounter or StopEncounterAction or (int)CampusAction.JoinThreeCharacterEncounter)
         {
             if (!_npcEncounters.TryGetValue(original, out var encounter) || !_social.CanResolveConversationInterruption(
                 routine.Plan.Action,
                 routine.Seat,
-                target,
-                other))
+                selectedSeat,
+                otherParticipantSeat))
             {
                 return false;
             }
@@ -138,18 +138,18 @@ internal sealed partial class CampusAutonomy
             foreach (int participant in new[]
             {
                 routine.Seat,
-                target,
-                other
+                selectedSeat,
+                otherParticipantSeat
             })
             {
                 var activity = ReadAiActivity(participant);
-                _encounterRoleFlags[participant] = new(activity.Flag2D, activity.Flag2E);
+                _encounterRoleFlags[participant] = new(activity.ForcedEncounterAggressor, activity.ForcedEncounterRecipient);
             }
 
             CancelNpcEncounter(original);
             _social.CompletePublicMeetingContact(
                 routine.Seat,
-                target,
+                selectedSeat,
                 actor.Room,
                 Draw);
         }
@@ -159,8 +159,8 @@ internal sealed partial class CampusAutonomy
         {
             resolved = _social.ResolveFightInterruption(
                 routine.Seat,
-                target,
-                other,
+                selectedSeat,
+                otherParticipantSeat,
                 Draw);
         }
         else if (interrupted is not null)
@@ -169,8 +169,8 @@ internal sealed partial class CampusAutonomy
             var interruption = new CampusEncounterInterruption(
                 routine.Seat,
                 routine.Plan.Action,
-                target,
-                other);
+                selectedSeat,
+                otherParticipantSeat);
             resolved = social.ResolveNpcEncounterInterruption(
                 interruption,
                 interrupted,
@@ -181,8 +181,8 @@ internal sealed partial class CampusAutonomy
             resolved = _social.ResolveConversationInterruption(
                 routine.Plan.Action,
                 routine.Seat,
-                target,
-                other,
+                selectedSeat,
+                otherParticipantSeat,
                 Draw);
         }
         if (resolved is not { } outcome)
@@ -200,86 +200,86 @@ internal sealed partial class CampusAutonomy
 
         _routines.Remove(original.Seat);
         _publicConversationReactions[routine] = new(outcome);
-        routine.Stage = Stage.Acting;
+        routine.Stage = RoutineStage.Acting;
         foreach (int participant in new[]
         {
             routine.Seat,
-            target,
-            other
+            selectedSeat,
+            otherParticipantSeat
         })
         {
             _encounterReactionActors.Remove(participant);
-            global::CampusPopulation receiverActors = _actors;
-            int computedSeat = participant;
-            int computedAction = routine.Plan.Action;
-            int computedPartner = participant == target ? routine.Seat : target;
-            receiverActors.SetMotion(
-                computedSeat,
+            global::CampusPopulation population = _actors;
+            int participantSeat = participant;
+            int interventionAction = routine.Plan.Action;
+            int participantPartnerSeat = participant == selectedSeat ? routine.Seat : selectedSeat;
+            population.SetMotion(
+                participantSeat,
                 false,
-                action: computedAction,
-                partner: computedPartner);
+                actionId: interventionAction,
+                partner: participantPartnerSeat);
         }
 
         QueuePhase(
             PublicConversationRole.Opening,
             PublicConversationOpeningResponse,
             routine.Seat,
-            target,
-            other);
-        if (routine.Plan.Action is (int)CampusAction.ConversationIntervention or (int)CampusAction.FightIntervention or NativeEncounterInterruption67 or (int)CampusAction.JoinThreeCharacterEncounter)
+            selectedSeat,
+            otherParticipantSeat);
+        if (routine.Plan.Action is (int)CampusAction.ConversationIntervention or (int)CampusAction.FightIntervention or StopEncounterAction or (int)CampusAction.JoinThreeCharacterEncounter)
         {
             QueuePhase(
                 PublicConversationRole.Passive,
                 outcome.SelectedResponse,
-                target,
+                selectedSeat,
                 routine.Seat,
-                other);
+                otherParticipantSeat);
             QueuePhase(
                 PublicConversationRole.Passive,
                 outcome.OtherResponse,
-                other,
+                otherParticipantSeat,
                 routine.Seat,
-                target);
+                selectedSeat);
         }
         else
         {
             QueuePhase(
                 PublicConversationRole.Answer,
                 outcome.ChallengeResponse,
-                target,
-                other,
+                selectedSeat,
+                otherParticipantSeat,
                 routine.Seat);
             QueuePhase(
                 PublicConversationRole.Reaction,
                 outcome.ChallengeResponse,
                 routine.Seat,
-                other,
-                target);
+                otherParticipantSeat,
+                selectedSeat);
             if (outcome.ChallengeResponse == (int)CampusResponse.Accepted)
             {
                 QueuePhase(
                     PublicConversationRole.Contest,
-                    outcome.Result,
-                    other,
+                    outcome.ContestResult,
+                    otherParticipantSeat,
                     routine.Seat,
-                    target);
-                int computedResponse = outcome.Result switch
+                    selectedSeat);
+                int observerPassiveResult = outcome.ContestResult switch
                 {
-                    NativeContestResult0 => NativeContestResult1,
-                    NativeContestResult1 => NativeContestResult0,
-                    _ => outcome.Result,
+                    ObserverWinsContestResult => SelectedWinsContestResult,
+                    SelectedWinsContestResult => ObserverWinsContestResult,
+                    _ => outcome.ContestResult,
                 };
                 QueuePhase(
                     PublicConversationRole.Passive,
-                    computedResponse,
+                    observerPassiveResult,
                     routine.Seat,
-                    other,
-                    target);
+                    otherParticipantSeat,
+                    selectedSeat);
                 QueuePhase(
                     PublicConversationRole.Passive,
-                    outcome.Result,
-                    target,
-                    other,
+                    outcome.ContestResult,
+                    selectedSeat,
+                    otherParticipantSeat,
                     routine.Seat);
             }
         }
@@ -290,7 +290,7 @@ internal sealed partial class CampusAutonomy
 
         void QueuePhase(
             PublicConversationRole phase,
-            int response,
+            int dialogueSelector,
             int speaker,
             int listener,
             int about)
@@ -308,7 +308,7 @@ internal sealed partial class CampusAutonomy
             if (lowTalk.ReactionPhase(
                 routine.Plan.Action,
                 role,
-                response,
+                dialogueSelector,
                 speaker,
                 listener,
                 about,
@@ -322,9 +322,9 @@ internal sealed partial class CampusAutonomy
 
     private void AdvancePublicConversationSpeech(Routine routine)
     {
-        var state = _publicConversationReactions[routine];
-        state.WaitingAfterVoice = false;
-        state.VoiceFinished = false;
+        var conversationController = _publicConversationReactions[routine];
+        conversationController.WaitingAfterVoice = false;
+        conversationController.VoiceFinished = false;
         if (routine.Speech.TryPeek(out var line))
         {
             var voiceLine = line;
@@ -332,15 +332,15 @@ internal sealed partial class CampusAutonomy
             if (voiceLine.Load(variant) is { } stream && stream.GetLength() > 0)
             {
                 routine.Until = _clock + stream.GetLength();
-                if (_actors.TryGetLocation(line.Seat, out var speaker))
+                if (_actors.TryGetLocation(line.SpeakerSeat, out var speaker))
                 {
-                    SpeechStarted?.Invoke(line.Seat, speaker.Room, stream);
+                    SpeechStarted?.Invoke(line.SpeakerSeat, speaker.Room, stream);
                 }
 
                 return;
             }
             //43E2A0 starts exactly one phase, even when its first file is absent.
-            state.VoiceFinished = true;
+            conversationController.VoiceFinished = true;
             routine.Until = _clock;
 
             return;
@@ -348,12 +348,12 @@ internal sealed partial class CampusAutonomy
         //441B60 intervention64 ends immediately;441E10 contest63 waits1s
         //after its final voice, independently of generic43EBE0's delay.
         routine.Until = _clock + (routine.Plan.Action is FirstNativeInterruptionAction or (int)CampusAction.ContestEncounter ? PublicConversationTailSeconds : 0);
-        state.WaitingAfterVoice = true;
+        conversationController.WaitingAfterVoice = true;
     }
 
     private bool UpdatePublicConversationReaction(Routine routine)
     {
-        if (!_publicConversationReactions.TryGetValue(routine, out var state))
+        if (!_publicConversationReactions.TryGetValue(routine, out var conversationController))
         {
             return false;
         }
@@ -363,13 +363,13 @@ internal sealed partial class CampusAutonomy
             return true;
         }
 
-        if (!state.WaitingAfterVoice && routine.Speech.Count != 0)
+        if (!conversationController.WaitingAfterVoice && routine.Speech.Count != 0)
         {
-            if (!state.VoiceFinished)
+            if (!conversationController.VoiceFinished)
             {
                 //43E390 tries the next variant of the CURRENT phase first.
                 AdvancePublicConversationSpeech(routine);
-                if (!state.VoiceFinished)
+                if (!conversationController.VoiceFinished)
                 {
                     return true;
                 }
@@ -379,24 +379,24 @@ internal sealed partial class CampusAutonomy
             AdvancePublicConversationSpeech(routine);
             //441B60/441E10 advance at most one phase in each update.64 can
             //complete this frame after its last phase;63 keeps its1s tail.
-            if (!state.WaitingAfterVoice || _clock < routine.Until)
+            if (!conversationController.WaitingAfterVoice || _clock < routine.Until)
             {
                 return true;
             }
         }
-        var completed = state.Outcome;
-        if (completed is { Action: (int)CampusAction.ContestEncounter, Winner: { } winner } outcome)
+        var completed = conversationController.Outcome;
+        if (completed is { ActionId: (int)CampusAction.ContestEncounter, Winner: { } winner } outcome)
         {
             int loser = winner == outcome.Observer ? outcome.Selected : outcome.Observer;
-            _encounterContinuations[loser] = new(winner, outcome.Other);
+            _encounterContinuations[loser] = new(winner, outcome.OtherSeat);
         }
 
-        if (completed.Action is (int)CampusAction.ContestEncounter or NativeEncounterInterruption67 && EncounterTerminalAllowed?.Invoke() != false &&
+        if (completed.ActionId is (int)CampusAction.ContestEncounter or StopEncounterAction && EncounterTerminalAllowed?.Invoke() != false &&
             _social.CompleteTeacherDismissal(
-                completed.Action,
+                completed.ActionId,
                 completed.Observer,
                 completed.Selected,
-                completed.Other) is { } removal)
+                completed.OtherSeat) is { } removal)
         {
             TryCancelPublicConversationReaction(routine);
             SpecialNoticeRemovalRequested?.Invoke(removal);
@@ -413,29 +413,29 @@ internal sealed partial class CampusAutonomy
     // approach has not replaced the original pair and remains normally owned.
     private bool TryCancelPublicConversationReaction(Routine routine)
     {
-        if (!_publicConversationReactions.Remove(routine, out var state))
+        if (!_publicConversationReactions.Remove(routine, out var conversationController))
         {
             return false;
         }
 
-        var outcome = state.Outcome;
+        var outcome = conversationController.Outcome;
         _routines.Remove(routine.Seat);
         routine.Speech.Clear();
-        foreach (int seat in new[]
+        foreach (int participantSeat in new[]
         {
             outcome.Observer,
             outcome.Selected,
-            outcome.Other
+            outcome.OtherSeat
         })
         {
-            if (outcome.Action != (int)CampusAction.ContestEncounter)
+            if (outcome.ActionId != (int)CampusAction.ContestEncounter)
             {
-                _encounterRoleFlags.Remove(seat);
+                _encounterRoleFlags.Remove(participantSeat);
             }
 
-            _encounterReactionActors.Remove(seat);
-            _actors.SetMotion(seat, false);
-            _ready[seat] = _clock + IdleDelay(seat, suppressTurn: true);
+            _encounterReactionActors.Remove(participantSeat);
+            _actors.SetMotion(participantSeat, false);
+            _ready[participantSeat] = _clock + IdleDelay(participantSeat, suppressTurn: true);
         }
 
         return true;

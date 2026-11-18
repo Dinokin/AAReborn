@@ -18,7 +18,7 @@ internal sealed partial class CampusConversation
     internal void ConfigurePublicSlap()
     {
         _publicSlap = true;
-        _action = (int)CampusAction.PublicSlap;
+        _actionId = (int)CampusAction.PublicSlap;
     }
 
     private bool StartPublicSlap()
@@ -37,12 +37,12 @@ internal sealed partial class CampusConversation
         }
         //460CF0:83+153h selects the original one-shot row422. It has no menu.
         var lines = _dialogue.Interruption(_partner, PublicSlapReplyRow);
-        global::CharacterPreview receiverPreview = _preview;
+        global::CharacterPreview slapReplyPreview = _preview;
         var partnerMember = _details.Roster[_partner];
-        global::CharacterCard computedSelected = RosterCard.PreviewMember(partnerMember);
-        int? computedConversationClip = lines.FirstOrDefault().Clip;
-        receiverPreview.Display(computedSelected,
-            conversationClip: computedConversationClip);
+        global::CharacterCard slapInitiatorCard = RosterCard.PreviewMember(partnerMember);
+        int? slapReplyClip = lines.FirstOrDefault().Clip;
+        slapReplyPreview.Display(slapInitiatorCard,
+            conversationClip: slapReplyClip);
         BeginLines(Phase.PublicReactionReply, lines);
 
         return true;
@@ -70,8 +70,8 @@ internal sealed partial class CampusConversation
 
             if (_lineIndex + 1 < _lines.Length)
             {
-                int computedIndex = ++_lineIndex;
-                DisplayLine(computedIndex);
+                int nextLineIndex = ++_lineIndex;
+                DisplayLine(nextLineIndex);
 
                 return true;
             }
@@ -98,8 +98,8 @@ internal sealed partial class CampusConversation
 
         if (_lineIndex + 1 < _lines.Length)
         {
-            int computedIndex2 = ++_lineIndex;
-            DisplayLine(computedIndex2);
+            int nextLineIndex = ++_lineIndex;
+            DisplayLine(nextLineIndex);
 
             return;
         }

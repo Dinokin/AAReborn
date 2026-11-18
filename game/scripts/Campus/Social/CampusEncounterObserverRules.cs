@@ -8,48 +8,48 @@ internal static class CampusEncounterObserverRules
     internal static int[] Evaluate(float[][] table, ReadOnlySpan<bool> rows)
     {
         if (table.Length != TableRows || rows.Length != TableRows || table.Any(
-            row => row.Length != Tokens.Length))
+            coefficientRow => coefficientRow.Length != Tokens.Length))
         {
             throw new ArgumentException("Encounter observer coefficients must contain 136 rows and 12 columns.");
         }
 
         var weights = new int[Tokens.Length];
-        for (int column = 0; column < weights.Length; column++)
+        for (int reactionColumn = 0; reactionColumn < weights.Length; reactionColumn++)
         {
-            float value = table[0][column];
-            for (int row = 1; row <= 76; row++)
+            float reactionWeight = table[0][reactionColumn];
+            for (int ordinaryFactorRow = 1; ordinaryFactorRow <= 76; ordinaryFactorRow++)
             {
-                if (rows[row])
+                if (rows[ordinaryFactorRow])
                 {
-                    value *= table[row][column];
+                    reactionWeight *= table[ordinaryFactorRow][reactionColumn];
                 }
             }
 
-            for (int row = 82; row <= 125; row++)
+            for (int encounterFactorRow = 82; encounterFactorRow <= 125; encounterFactorRow++)
             {
-                if (rows[row])
+                if (rows[encounterFactorRow])
                 {
-                    value *= table[row][column];
+                    reactionWeight *= table[encounterFactorRow][reactionColumn];
                 }
             }
 
-            for (int row = 129; row <= 135; row++)
+            for (int lateFactorRow = 129; lateFactorRow <= 135; lateFactorRow++)
             {
-                if (rows[row])
+                if (rows[lateFactorRow])
                 {
-                    value *= table[row][column];
+                    reactionWeight *= table[lateFactorRow][reactionColumn];
                 }
             }
 
-            weights[column] = Round(value);
+            weights[reactionColumn] = Round(reactionWeight);
         }
 
         return weights;
     }
 
     // Native floor for small positive weights, then half-away-from-zero conversion.
-    internal static int Round(float value)
+    internal static int Round(float weight)
     {
-        return CampusAiMath.RoundWeight(value);
+        return CampusAiMath.RoundWeight(weight);
     }
 }

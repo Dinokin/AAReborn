@@ -12,20 +12,20 @@ internal sealed partial class CampusAutonomy
         }
     }
 
-    private bool BeginManualSlapPrompt(Routine routine, int target)
+    private bool BeginManualSlapPrompt(Routine routine, int targetSeat)
     {
-        if (PublicSlapPrompt is null || !_social.CanBeginManualPublicSlap(routine.Seat, target) ||
+        if (PublicSlapPrompt is null || !_social.CanBeginManualPublicSlap(routine.Seat, targetSeat) ||
             !PublicSlapPrompt(routine.Seat, routine.Plan))
         {
             return false;
         }
 
-        routine.Stage = Stage.PlayerPrompt;
+        routine.Stage = RoutineStage.PlayerPrompt;
         _actors.SetMotion(
             routine.Seat,
             false,
-            action: (int)CampusAction.PublicSlap,
-            partner: target);
+            actionId: (int)CampusAction.PublicSlap,
+            partner: targetSeat);
 
         return true;
     }
@@ -33,7 +33,7 @@ internal sealed partial class CampusAutonomy
     internal void CompleteManualSlapPrompt(int initiator)
     {
         if (!_routines.TryGetValue(initiator, out var routine) || routine.Plan.Action != (int)CampusAction.PublicSlap ||
-            routine.Stage != Stage.PlayerPrompt || routine.Plan.TargetSeat != _class.PlayerSeat)
+            routine.Stage != RoutineStage.PlayerPrompt || routine.Plan.TargetSeat != _class.PlayerSeat)
         {
             return;
         }
@@ -43,12 +43,12 @@ internal sealed partial class CampusAutonomy
         int player = _class.PlayerSeat;
         double until = _clock + IdleDelay(player, fallen: true);
         _ready[player] = until;
-        int computedSeat = player;
-        int computedRoom6 = _playerLocation().Room;
-        global::NpcPlan computedPlan = new NpcPlan((int)CampusAction.PublicSlap, null, computedRoom6);
-        var fallen = new Routine(computedSeat, computedPlan, running: false)
+        int recoveringPlayerSeat = player;
+        int recoveryRoom = _playerLocation().Room;
+        global::NpcPlan recoveryPlan = new NpcPlan((int)CampusAction.PublicSlap, null, recoveryRoom);
+        var fallen = new Routine(recoveringPlayerSeat, recoveryPlan, running: false)
         {
-            Stage = Stage.Acting,
+            Stage = RoutineStage.Acting,
             Until = until
         };
         _routines[player] = fallen;
@@ -57,31 +57,31 @@ internal sealed partial class CampusAutonomy
 
     internal void CompleteManualFight(CampusSocialOutcome outcome, int winner)
     {
-        foreach (int seat in new[] { outcome.InitiatorSeat, outcome.RecipientSeat })
+        foreach (int participantSeat in new[] { outcome.InitiatorSeat, outcome.RecipientSeat })
         {
-            _routines.Remove(seat);
-            bool fallen = seat != winner;
-            double until = _clock + IdleDelay(seat, fallen: fallen, suppressTurn: !fallen);
-            _ready[seat] = until;
+            _routines.Remove(participantSeat);
+            bool fallen = participantSeat != winner;
+            double until = _clock + IdleDelay(participantSeat, fallen: fallen, suppressTurn: !fallen);
+            _ready[participantSeat] = until;
             if (fallen)
             {
-                TryTargetLocation(seat, out var location);
-                var plan = new NpcPlan((int)CampusAction.None, null, location.Room);
-                var idle = new Routine(seat, plan, running: false)
+                TryTargetLocation(participantSeat, out var location);
+                var fallenIdlePlan = new NpcPlan((int)CampusAction.None, null, location.Room);
+                var idle = new Routine(participantSeat, fallenIdlePlan, running: false)
                 {
-                    Stage = Stage.Acting,
+                    Stage = RoutineStage.Acting,
                     Until = until
                 };
-                _routines[seat] = idle;
-                _publicSlapRecovery[seat] = (idle, until);
+                _routines[participantSeat] = idle;
+                _publicSlapRecovery[participantSeat] = (idle, until);
                 _actors.SetMotion(
-                    seat,
+                    participantSeat,
                     false,
                     gesture: CampusGesture.FightFall);
             }
             else
             {
-                _actors.SetMotion(seat, false);
+                _actors.SetMotion(participantSeat, false);
             }
         }
     }

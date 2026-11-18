@@ -22,7 +22,7 @@ internal sealed partial class CampusSocialState
         int initiator,
         int recipient,
         Func<int> draw,
-        int room,
+        int conversationRoom,
         int cycleDay,
         int roomOccupants,
         Action<CampusSocialOutcome> beforeOutcomeHistory,
@@ -46,7 +46,7 @@ internal sealed partial class CampusSocialState
                 beforeOutcomeHistory(outcome);
                 RecordPublicPairContact(initiator, recipient); //43DC30 before455760 histories.
             },
-            conversationRoom: room,
+            conversationRoom: conversationRoom,
             cycleDay: cycleDay,
             roomOccupants: roomOccupants,
             details: details,
@@ -61,7 +61,7 @@ internal sealed partial class CampusSocialState
     {
         if (action is (int)CampusAction.Hug or (int)CampusAction.Kiss or (int)CampusAction.Touch or (int)CampusAction.RequestHug or (int)CampusAction.RequestKiss && observer != visible && observer != partner && _actors.TryGetValue(observer, out var actor))
         {
-            int history = action switch
+            int witnessHistoryType = action switch
             {
                 (int)CampusAction.Hug or (int)CampusAction.RequestHug => PublicHugWitnessHistory,
                 (int)CampusAction.Kiss or (int)CampusAction.RequestKiss => PublicKissWitnessHistory,
@@ -69,7 +69,7 @@ internal sealed partial class CampusSocialState
                 _ => throw new InvalidOperationException()
             };
             actor.RecordEvent(
-                history,
+                witnessHistoryType,
                 0,
                 visible,
                 partner);

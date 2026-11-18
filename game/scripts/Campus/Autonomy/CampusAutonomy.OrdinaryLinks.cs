@@ -4,7 +4,7 @@ internal sealed partial class CampusAutonomy
 {
     private const int OrdinaryLinkFacingTimeoutMilliseconds = 10000;
     private const float OrdinaryLinkPathClearance = 10;
-    private const float OrdinaryLinkNativeMovementRate = 10;
+    private const float OrdinaryLinkCatchupMovementRate = 10;
     private const int OrdinaryLinkMinimumRouteRooms = 2;
     private const int MaleOrdinaryLinkGender = 0;
 
@@ -35,19 +35,19 @@ internal sealed partial class CampusAutonomy
         internal Quaternion TurnTo;
         internal float TurnProgress;
         internal float TurnRate;
-        internal Vector3? Entry;
+        internal Vector3? EntryWaypoint;
     }
 
     private static bool IsOrdinaryLink(Routine routine)
     {
-        return routine.Plan.Action is NativeObserverAction106 or NativeOperation107 &&
+        return routine.Plan.Action is StalkAction or StalkFromAfarAction &&
         routine.Plan.TargetSeat.HasValue && routine.Gathering is null && !routine.TravelOnly;
     }
 
     private bool OrdinaryLinkCanPlan(Routine routine)
     {
         return IsOrdinaryLink(routine) &&
-        routine.Plan.Action == NativeOperation107 && !_manualInteractionSeats.Contains(routine.Seat);
+        routine.Plan.Action == StalkFromAfarAction && !_manualInteractionSeats.Contains(routine.Seat);
     }
 
     private bool OrdinaryLinkCanReact(Routine routine)
@@ -58,29 +58,29 @@ internal sealed partial class CampusAutonomy
 
     private bool PrepareOrdinaryLink(Routine routine)
     {
-        if (routine.Plan.TargetSeat is not { } target || !TryTargetLocation(target, out var recipient) ||
+        if (routine.Plan.TargetSeat is not { } targetSeat || !TryTargetLocation(targetSeat, out var recipient) ||
             !_actors.TryGetLocation(routine.Seat, out var actor))
         {
             return false;
         }
 
-        if (target == routine.Seat || _social.AiActivity(target).F79 || actor.Room is < 0 or >= PublicActivityRoomLimit ||
-            (routine.OrdinaryLink is null || routine.Plan.Action == NativeObserverAction106) && recipient.Room is < 0 or >= PublicActivityRoomLimit)
+        if (targetSeat == routine.Seat || _social.AiActivity(targetSeat).IsEncounterActive || actor.Room is < 0 or >= PublicActivityRoomLimit ||
+            (routine.OrdinaryLink is null || routine.Plan.Action == StalkAction) && recipient.Room is < 0 or >= PublicActivityRoomLimit)
         {
             return false;
         }
 
-        var state = routine.OrdinaryLink ??= new()
+        var linkState = routine.OrdinaryLink ??= new()
         {
-            Task = routine.Plan.Action == NativeObserverAction106 ? (int)OrdinaryLinkTask.Following : actor.Room == recipient.Room ? (int)OrdinaryLinkTask.Local : (int)OrdinaryLinkTask.Travel,
-            ActualTask = routine.Plan.Action == NativeObserverAction106 ? (int)OrdinaryLinkTask.Following : (int)OrdinaryLinkTask.None,
+            Task = routine.Plan.Action == StalkAction ? (int)OrdinaryLinkTask.Following : actor.Room == recipient.Room ? (int)OrdinaryLinkTask.Local : (int)OrdinaryLinkTask.Travel,
+            ActualTask = routine.Plan.Action == StalkAction ? (int)OrdinaryLinkTask.Following : (int)OrdinaryLinkTask.None,
             Destination = recipient.Room,
-            ControllerTarget = routine.Plan.Action == NativeObserverAction106 ? target : null,
+            ControllerTarget = routine.Plan.Action == StalkAction ? targetSeat : null,
         };
-        if (!state.Initialized)
+        if (!linkState.Initialized)
         {
             routine.Running = true; //585380's106/107 default mode1.
-            if (routine.Plan.Action == NativeObserverAction106)
+            if (routine.Plan.Action == StalkAction)
             {
                 routine.AnimationRate = AnimationRate(routine); //5754F0 before5549F0.
                 _ = MovementMinimumLimitMilliseconds + Draw() % MovementLimitChoices;
@@ -89,20 +89,20 @@ internal sealed partial class CampusAutonomy
                 routine.ApproachWaitMilliseconds = ApproachWaitMinimumMilliseconds + Draw() % ApproachWaitDelayChoices;
                 //570170106 does not poll these completion clocks.
             }
-            state.Initialized = true;
+            linkState.Initialized = true;
         }
         routine.Points.Clear();
         routine.MotionPending = false;
-        if (routine.Plan.Action == NativeObserverAction106)
+        if (routine.Plan.Action == StalkAction)
         {
-            state.Destination = recipient.Room;
+            linkState.Destination = recipient.Room;
             if (actor.Room == recipient.Room)
             {
                 float distance = FlatDistance(actor.Pose.Origin, recipient.Pose.Origin);
                 if (distance < FollowContactDistance)
                 {
-                    routine.Stage = Stage.Following;
-                    _actors.SetMotion(routine.Seat, false, partner: target);
+                    routine.Stage = RoutineStage.Following;
+                    _actors.SetMotion(routine.Seat, false, partner: targetSeat);
 
                     return true;
                 }
@@ -112,46 +112,46 @@ internal sealed partial class CampusAutonomy
                     return false;
                 }
 
-                var previous = path.Length > 1 ? path[^2] : actor.Pose.Origin;
-                global::Godot.Vector3 computedFrom = previous;
-                global::Godot.Vector3 computedTo = path[^1];
-                float last = FlatDistance(computedFrom, computedTo);
+                var penultimateWaypoint = path.Length > 1 ? path[^2] : actor.Pose.Origin;
+                global::Godot.Vector3 segmentStart = penultimateWaypoint;
+                global::Godot.Vector3 segmentEnd = path[^1];
+                float last = FlatDistance(segmentStart, segmentEnd);
                 if (last > OrdinaryLinkPathClearance)
                 {
                     var endpoint = path[^1];
                     float retainedFraction = 1 - OrdinaryLinkPathClearance / last;
-                    path[^1] = previous.Lerp(endpoint, retainedFraction);
+                    path[^1] = penultimateWaypoint.Lerp(endpoint, retainedFraction);
                 }
                 else
                 {
-                    path[^1] = previous;
+                    path[^1] = penultimateWaypoint;
                 }
                 routine.AnimationRate = AnimationRate(routine);
 
-                return Queue(routine, Stage.Approach, path);
+                return Queue(routine, RoutineStage.Approach, path);
             }
         }
-        else if (state.Task == (int)OrdinaryLinkTask.Facing)
+        else if (linkState.Task == (int)OrdinaryLinkTask.Facing)
         {
             return true;
         }
-        else if (state.Task == (int)OrdinaryLinkTask.Local || actor.Room == state.Destination)
+        else if (linkState.Task == (int)OrdinaryLinkTask.Local || actor.Room == linkState.Destination)
         {
-            state.Task = (int)OrdinaryLinkTask.Local;
+            linkState.Task = (int)OrdinaryLinkTask.Local;
             bool local = PrepareLocalLeg(
                 routine,
                 actor.Room,
                 actor.Pose.Origin,
-                state.Entry);
+                linkState.EntryWaypoint);
             if (local)
             {
-                state.ActualTask = (int)OrdinaryLinkTask.Local;
-                state.Entry = null;
+                linkState.ActualTask = (int)OrdinaryLinkTask.Local;
+                linkState.EntryWaypoint = null;
             }
 
             return local;
         }
-        var route = _rooms.GetRoute(actor.Room, state.Destination);
+        var route = _rooms.GetRoute(actor.Room, linkState.Destination);
         if (route.Count < OrdinaryLinkMinimumRouteRooms)
         {
             return false;
@@ -163,10 +163,10 @@ internal sealed partial class CampusAutonomy
             actor.Pose.Origin,
             routine.NextRoom);
         routine.ExitFrame = doorway.ExitFrame;
-        bool routed = routine.ExitFrame is not null && QueueLeg(routine, Stage.Door, doorway.Points);
-        if (routed && routine.Plan.Action == NativeOperation107)
+        bool routed = routine.ExitFrame is not null && QueueLeg(routine, RoutineStage.Door, doorway.Points);
+        if (routed && routine.Plan.Action == StalkFromAfarAction)
         {
-            state.ActualTask = (int)OrdinaryLinkTask.Travel;
+            linkState.ActualTask = (int)OrdinaryLinkTask.Travel;
         }
 
         return routed;
@@ -179,47 +179,47 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        if (routine.Plan.TargetSeat is not { } target || !TryTargetLocation(target, out var recipient) ||
-            !_actors.TryGetLocation(routine.Seat, out var actor) || _social.AiActivity(target).F79)
+        if (routine.Plan.TargetSeat is not { } targetSeat || !TryTargetLocation(targetSeat, out var recipient) ||
+            !_actors.TryGetLocation(routine.Seat, out var actor) || _social.AiActivity(targetSeat).IsEncounterActive)
         {
             Finish(routine);
 
             return true;
         }
-        var state = routine.OrdinaryLink;
-        if (state is null)
+        var linkState = routine.OrdinaryLink;
+        if (linkState is null)
         {
             if (!PrepareOrdinaryLink(routine))
             {
-                routine.Stage = Stage.PendingRoute;
+                routine.Stage = RoutineStage.PendingRoute;
             }
 
             return true;
         }
-        if (state.PendingInitialization)
+        if (linkState.PendingInitialization)
         {
             return true;
         }
 
-        if (routine.Plan.Action == NativeObserverAction106)
+        if (routine.Plan.Action == StalkAction)
         {
             if (!OrdinaryLinkRoomAllowed(routine.Seat, recipient.Room) ||
-                IsReciprocalOrdinaryFollow(routine.Seat, target))
+                IsReciprocalOrdinaryFollow(routine.Seat, targetSeat))
             {
                 Finish(routine);
 
                 return true;
             }
-            if (routine.Stage == Stage.Door && !routine.MotionPending && routine.Points.Count == 0)
+            if (routine.Stage == RoutineStage.Door && !routine.MotionPending && routine.Points.Count == 0)
             {
                 CrossOrdinaryLinkDoor(routine, actor.Room, actor.Pose);
             }
-            else if (routine.Stage is Stage.PendingRoute or Stage.Following ||
-                     routine.Stage is Stage.Entry or Stage.Approach && !routine.MotionPending)
+            else if (routine.Stage is RoutineStage.PendingRoute or RoutineStage.Following ||
+                     routine.Stage is RoutineStage.RoomEntry or RoutineStage.Approach && !routine.MotionPending)
             {
                 if (!PrepareOrdinaryLink(routine))
                 {
-                    routine.Stage = Stage.PendingRoute;
+                    routine.Stage = RoutineStage.PendingRoute;
                 }
             }
 
@@ -227,7 +227,7 @@ internal sealed partial class CampusAutonomy
         }
         //56E980 checks the latest D8 room during LOCAL,5764C0 during8.
         //The travel2 controller keeps its selected destination until arrival.
-        if (state.Task is (int)OrdinaryLinkTask.Local or (int)OrdinaryLinkTask.Facing && actor.Room != recipient.Room)
+        if (linkState.Task is (int)OrdinaryLinkTask.Local or (int)OrdinaryLinkTask.Facing && actor.Room != recipient.Room)
         {
             if (!OrdinaryLinkRoomAllowed(routine.Seat, recipient.Room))
             {
@@ -235,14 +235,14 @@ internal sealed partial class CampusAutonomy
 
                 return true;
             }
-            state.Task = (int)OrdinaryLinkTask.Travel;
-            state.Destination = recipient.Room;
+            linkState.Task = (int)OrdinaryLinkTask.Travel;
+            linkState.Destination = recipient.Room;
             routine.Running = true;
-            state.PendingInitialization = true;
+            linkState.PendingInitialization = true;
 
             return true;
         }
-        switch ((OrdinaryLinkTask)state.Task)
+        switch ((OrdinaryLinkTask)linkState.Task)
         {
             case OrdinaryLinkTask.Facing:
                 UpdateFacingTask();
@@ -262,46 +262,46 @@ internal sealed partial class CampusAutonomy
 
         void UpdateFacingTask()
         {
-            state.FacingMilliseconds += _publicContactFrameMilliseconds;
-            if (state.FacingMilliseconds >= OrdinaryLinkFacingTimeoutMilliseconds)
+            linkState.FacingMilliseconds += _publicContactFrameMilliseconds;
+            if (linkState.FacingMilliseconds >= OrdinaryLinkFacingTimeoutMilliseconds)
             {
-                state.Task = (int)OrdinaryLinkTask.Local;
+                linkState.Task = (int)OrdinaryLinkTask.Local;
                 routine.Running = false;
-                state.PendingInitialization = true;
+                linkState.PendingInitialization = true;
             }
 
         }
 
         void UpdateLocalTask()
         {
-            if (routine.Stage == Stage.PendingRoute)
+            if (routine.Stage == RoutineStage.PendingRoute)
             {
-                state.PendingInitialization = true;
+                linkState.PendingInitialization = true;
             }
             else if ((!routine.MotionPending && routine.Points.Count == 0) ||
                      routine.LocalDeadline > 0 && _clock >= routine.LocalDeadline)
             {
-                state.Task = (int)OrdinaryLinkTask.Facing;
-                state.PendingInitialization = true;
+                linkState.Task = (int)OrdinaryLinkTask.Facing;
+                linkState.PendingInitialization = true;
             }
 
         }
 
         void UpdateTravelTask()
         {
-            if (routine.Stage == Stage.PendingRoute)
+            if (routine.Stage == RoutineStage.PendingRoute)
             {
-                state.PendingInitialization = true;
+                linkState.PendingInitialization = true;
             }
             else if (!routine.MotionPending && routine.Points.Count == 0)
             {
-                if (routine.Stage == Stage.Door)
+                if (routine.Stage == RoutineStage.Door)
                 {
                     CrossOrdinaryLinkDoor(routine, actor.Room, actor.Pose);
                 }
                 else
                 {
-                    state.PendingInitialization = true;
+                    linkState.PendingInitialization = true;
                 }
             }
         }
@@ -309,89 +309,89 @@ internal sealed partial class CampusAutonomy
 
     //55BA10: the old task handler requests a command, then planning may replace
     //it, then56E210 initializes the surviving request in this shuffled slot.
-    private void InitializePendingOrdinaryLink(int seat)
+    private void InitializePendingOrdinaryLink(int actorSeat)
     {
-        if (!_routines.TryGetValue(seat, out var routine) || !IsOrdinaryLink(routine) ||
-            routine.OrdinaryLink is not { PendingInitialization: true } state || IsManualRoutineHeld(routine))
+        if (!_routines.TryGetValue(actorSeat, out var routine) || !IsOrdinaryLink(routine) ||
+            routine.OrdinaryLink is not { PendingInitialization: true } pendingLinkState || IsManualRoutineHeld(routine))
         {
             return;
         }
 
-        state.PendingInitialization = false;
-        if (state.Task == (int)OrdinaryLinkTask.Facing && TryTargetLocation(seat, out var actor) &&
-            routine.Plan.TargetSeat is { } target && TryTargetLocation(target, out var recipient))
+        pendingLinkState.PendingInitialization = false;
+        if (pendingLinkState.Task == (int)OrdinaryLinkTask.Facing && TryTargetLocation(actorSeat, out var actor) &&
+            routine.Plan.TargetSeat is { } targetSeat && TryTargetLocation(targetSeat, out var recipient))
         {
             BeginOrdinaryLinkFacing(routine, actor.Pose, recipient.Pose.Origin);
         }
         else if (!PrepareOrdinaryLink(routine))
         {
-            routine.Stage = Stage.PendingRoute;
+            routine.Stage = RoutineStage.PendingRoute;
         }
     }
 
-    private void CrossOrdinaryLinkDoor(Routine routine, int room, Transform3D pose)
+    private void CrossOrdinaryLinkDoor(Routine routine, int sourceRoom, Transform3D pose)
     {
-        if (routine.ExitFrame is null || _rooms.Crossing(room, routine.NextRoom, routine.ExitFrame) is not { } crossing)
+        if (routine.ExitFrame is null || _rooms.Crossing(sourceRoom, routine.NextRoom, routine.ExitFrame) is not { } crossing)
         {
-            routine.Stage = Stage.PendingRoute;
+            routine.Stage = RoutineStage.PendingRoute;
 
             return;
         }
         var spawn = crossing.Spawn;
         var inward = crossing.Inward;
         _actors.Move(routine.Seat, routine.NextRoom, spawn);
-        if (routine.Plan.Action == NativeOperation107 && routine.OrdinaryLink is { } state && routine.NextRoom == state.Destination)
+        if (routine.Plan.Action == StalkFromAfarAction && routine.OrdinaryLink is { } linkState && routine.NextRoom == linkState.Destination)
         {
-            state.Task = (int)OrdinaryLinkTask.Local;
-            state.Entry = inward;
-            state.PendingInitialization = true;
+            linkState.Task = (int)OrdinaryLinkTask.Local;
+            linkState.EntryWaypoint = inward;
+            linkState.PendingInitialization = true;
         }
-        else if (inward is { } entry)
+        else if (inward is { } inwardWaypoint)
         {
-            Vector3[] entryPath = [entry];
-            QueueLeg(routine, Stage.Entry, entryPath);
+            Vector3[] entryPath = [inwardWaypoint];
+            QueueLeg(routine, RoutineStage.RoomEntry, entryPath);
         }
         else if (!PrepareOrdinaryLink(routine))
         {
-            routine.Stage = Stage.PendingRoute;
+            routine.Stage = RoutineStage.PendingRoute;
         }
     }
 
-    private void BeginOrdinaryLinkFacing(Routine routine, Transform3D actor, Vector3 target)
+    private void BeginOrdinaryLinkFacing(Routine routine, Transform3D actor, Vector3 targetOrigin)
     {
-        var state = routine.OrdinaryLink!;
-        state.ActualTask = (int)OrdinaryLinkTask.Facing;
-        state.Task = (int)OrdinaryLinkTask.Facing;
-        state.ControllerTarget = routine.Plan.TargetSeat;
-        state.FacingMilliseconds = 0;
-        state.TurnProgress = 0;
-        state.TurnFrom = actor.Basis.GetRotationQuaternion();
-        state.TurnTo = Face(actor, target).Basis.GetRotationQuaternion();
+        var facingState = routine.OrdinaryLink!;
+        facingState.ActualTask = (int)OrdinaryLinkTask.Facing;
+        facingState.Task = (int)OrdinaryLinkTask.Facing;
+        facingState.ControllerTarget = routine.Plan.TargetSeat;
+        facingState.FacingMilliseconds = 0;
+        facingState.TurnProgress = 0;
+        facingState.TurnFrom = actor.Basis.GetRotationQuaternion();
+        facingState.TurnTo = Face(actor, targetOrigin).Basis.GetRotationQuaternion();
         var turningMember = _class.Roster[routine.Seat];
-        state.TurnRate = CampusMotion.TurningRate(turningMember, 1);
+        facingState.TurnRate = CampusMotion.TurningRate(turningMember, 1);
         routine.Points.Clear();
         routine.MotionPending = false;
-        routine.Stage = Stage.LinkedFacing;
+        routine.Stage = RoutineStage.LinkedFacing;
         routine.AnimationRate = 1;
         if (_actors.NativeGesture(routine.Seat) != (int)CampusGesture.CallGroup)
         {
-            global::CampusPopulation receiverActors = _actors;
-            int computedSeat = routine.Seat;
-            int computedPartner = routine.Plan.TargetSeat ?? NoActivitySeat;
+            global::CampusPopulation standingPopulation = _actors;
+            int standingActorSeat = routine.Seat;
+            int standingPartnerSeat = routine.Plan.TargetSeat ?? NoActivitySeat;
             var standingMember = _class.Roster[routine.Seat];
-            global::CampusGesture? computedGesture = CampusMotion.StandingGesture(standingMember);
-            receiverActors.SetMotion(
-                computedSeat,
+            global::CampusGesture? standingGesture = CampusMotion.StandingGesture(standingMember);
+            standingPopulation.SetMotion(
+                standingActorSeat,
                 false,
-                action: NativeOperation107,
-                partner: computedPartner,
-                gesture: computedGesture);
+                actionId: StalkFromAfarAction,
+                partner: standingPartnerSeat,
+                gesture: standingGesture);
         }
     }
 
     private bool AdvanceOrdinaryLinkMotion(Routine routine, float delta)
     {
-        if (!IsOrdinaryLink(routine) || routine.OrdinaryLink is not { } state)
+        if (!IsOrdinaryLink(routine) || routine.OrdinaryLink is not { } linkState)
         {
             return false;
         }
@@ -401,50 +401,50 @@ internal sealed partial class CampusAutonomy
             return true;
         }
 
-        if (state.Task == (int)OrdinaryLinkTask.Facing)
+        if (linkState.Task == (int)OrdinaryLinkTask.Facing)
         {
-            int ms = (int)Math.Clamp(_publicContactFrameMilliseconds, PublicContactMinimumFrameMilliseconds, PublicContactMaximumFrameMilliseconds);
-            float rate = state.TurnRate * PublicContactTurnRateScale;
-            float turnProgress = ms * (1f / PublicContactMinimumFrameMilliseconds) * rate + state.TurnProgress;
-            state.TurnProgress = Math.Clamp(turnProgress, 0, 1);
-            global::CampusPopulation receiverActors2 = _actors;
-            int computedSeat2 = routine.Seat;
-            int computedRoom = actor.Room;
-            global::Godot.Quaternion computedQuaternion = state.TurnFrom.Slerp(state.TurnTo, state.TurnProgress);
-            global::Godot.Basis computedBasis6 = new Basis(computedQuaternion);
-            global::Godot.Transform3D computedPose = new Transform3D(computedBasis6, actor.Pose.Origin);
-            receiverActors2.Move(computedSeat2, computedRoom, computedPose);
+            int clampedFrameMilliseconds = (int)Math.Clamp(_publicContactFrameMilliseconds, PublicContactMinimumFrameMilliseconds, PublicContactMaximumFrameMilliseconds);
+            float rate = linkState.TurnRate * PublicContactTurnRateScale;
+            float turnProgress = clampedFrameMilliseconds * (1f / PublicContactMinimumFrameMilliseconds) * rate + linkState.TurnProgress;
+            linkState.TurnProgress = Math.Clamp(turnProgress, 0, 1);
+            global::CampusPopulation turningPopulation = _actors;
+            int turningActorSeat = routine.Seat;
+            int turningRoom = actor.Room;
+            global::Godot.Quaternion turnRotation = linkState.TurnFrom.Slerp(linkState.TurnTo, linkState.TurnProgress);
+            global::Godot.Basis turnBasis = new Basis(turnRotation);
+            global::Godot.Transform3D turnPose = new Transform3D(turnBasis, actor.Pose.Origin);
+            turningPopulation.Move(turningActorSeat, turningRoom, turnPose);
 
             return true;
         }
-        if (routine.Plan.Action != NativeObserverAction106)
+        if (routine.Plan.Action != StalkAction)
         {
             return false;
         }
 
-        if (routine.Plan.TargetSeat is not { } target || !TryTargetLocation(target, out var recipient))
+        if (routine.Plan.TargetSeat is not { } targetSeat || !TryTargetLocation(targetSeat, out var recipient))
         {
             return true;
         }
 
-        if (state.Destination != recipient.Room)
+        if (linkState.Destination != recipient.Room)
         {
             if (!PrepareOrdinaryLink(routine))
             {
-                routine.Stage = Stage.PendingRoute;
+                routine.Stage = RoutineStage.PendingRoute;
 
                 return true;
             }
         }
-        if (routine.Stage is Stage.Approach or Stage.Following)
+        if (routine.Stage is RoutineStage.Approach or RoutineStage.Following)
         {
             if (!PrepareOrdinaryLink(routine))
             {
-                routine.Stage = Stage.PendingRoute;
+                routine.Stage = RoutineStage.PendingRoute;
 
                 return true;
             }
-            if (routine.Stage == Stage.Following)
+            if (routine.Stage == RoutineStage.Following)
             {
                 return true;
             }
@@ -453,13 +453,13 @@ internal sealed partial class CampusAutonomy
         float speed;
         if (distance is >= FollowContactDistance and < FollowMaximumMatchingDistance)
         {
-            var motion = IsManualPlayer(target) && ManualPlayerMotion is { } manualMotion
-                ? manualMotion() : _actors.ControllerMotion(target);
+            var motion = IsManualPlayer(targetSeat) && ManualPlayerMotion is { } manualMotion
+                ? manualMotion() : _actors.ControllerMotion(targetSeat);
             routine.Running = motion.Running;
             routine.AnimationRate = motion.Rate;
             if (motion.Walking)
             {
-                var targetMember = _class.Roster[target];
+                var targetMember = _class.Roster[targetSeat];
                 speed = CampusMotion.MovementSpeed(targetMember, motion.Running, motion.Rate);
             }
             else
@@ -470,7 +470,7 @@ internal sealed partial class CampusAutonomy
                 routine.Seat,
                 motion.Walking,
                 motion.Running,
-                partner: target,
+                partner: targetSeat,
                 animationRate: motion.Rate);
         }
         else
@@ -481,18 +481,18 @@ internal sealed partial class CampusAutonomy
             }
 
             var actorMember = _class.Roster[routine.Seat];
-            speed = CampusMotion.MovementSpeed(actorMember, routine.Running, OrdinaryLinkNativeMovementRate);
-            global::CampusPopulation receiverActors3 = _actors;
-            int computedSeat3 = routine.Seat;
-            bool computedRunning = routine.Running;
-            int computedPartner2 = target;
-            float computedAnimationRate = routine.AnimationRate * MovementScaleFor(routine.Seat);
-            receiverActors3.SetMotion(
-                computedSeat3,
+            speed = CampusMotion.MovementSpeed(actorMember, routine.Running, OrdinaryLinkCatchupMovementRate);
+            global::CampusPopulation catchupPopulation = _actors;
+            int catchupActorSeat = routine.Seat;
+            bool catchupRunning = routine.Running;
+            int catchupPartnerSeat = targetSeat;
+            float catchupAnimationRate = routine.AnimationRate * MovementScaleFor(routine.Seat);
+            catchupPopulation.SetMotion(
+                catchupActorSeat,
                 true,
-                computedRunning,
-                partner: computedPartner2,
-                animationRate: computedAnimationRate);
+                catchupRunning,
+                partner: catchupPartnerSeat,
+                animationRate: catchupAnimationRate);
         }
         //5709C0 copies the target physical rate or supplies gait*10. NPC speed
         //already affects a copied target rate; it does not scale the literal10.
@@ -508,16 +508,16 @@ internal sealed partial class CampusAutonomy
         return true;
     }
 
-    private bool OrdinaryLinkRoomAllowed(int actor, int room)
+    private bool OrdinaryLinkRoomAllowed(int actor, int roomId)
     {
-        return room is >= 0 and < PublicActivityRoomLimit &&
-        (_class.Roster[actor].Gender == MaleOrdinaryLinkGender ? room is not ((int)CampusRoom.FemaleLockerRoom or (int)CampusRoom.FemaleShower or (int)CampusRoom.FemaleRestroom) : room is not ((int)CampusRoom.MaleLockerRoom or (int)CampusRoom.MaleShower or (int)CampusRoom.MaleRestroom));
+        return roomId is >= 0 and < PublicActivityRoomLimit &&
+        (_class.Roster[actor].Gender == MaleOrdinaryLinkGender ? roomId is not ((int)CampusRoom.FemaleLockerRoom or (int)CampusRoom.FemaleShower or (int)CampusRoom.FemaleRestroom) : roomId is not ((int)CampusRoom.MaleLockerRoom or (int)CampusRoom.MaleShower or (int)CampusRoom.MaleRestroom));
     }
 
-    private bool IsReciprocalOrdinaryFollow(int actor, int target)
+    private bool IsReciprocalOrdinaryFollow(int actor, int targetSeat)
     {
-        return _routines.TryGetValue(target, out var reciprocal) &&
-        (reciprocal.FollowingPlayer || reciprocal.ObservingFight || reciprocal.Plan.Action == NativeObserverAction106) &&
+        return _routines.TryGetValue(targetSeat, out var reciprocal) &&
+        (reciprocal.FollowingPlayer || reciprocal.ObservingFight || reciprocal.Plan.Action == StalkAction) &&
         reciprocal.Plan.TargetSeat == actor;
     }
 }

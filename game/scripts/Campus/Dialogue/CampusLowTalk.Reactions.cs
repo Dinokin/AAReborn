@@ -9,13 +9,13 @@ internal sealed partial class CampusLowTalk
     internal static AudioStream? EscapeVoice(int personality)
     {
         if (VoiceCode(personality) is not { } voice ||
-            Assets.Instance.ReadMember("jg2p00_00_00", "jg2_05_00_000.lst") is not { } data)
+            Assets.Instance.ReadMember("jg2p00_00_00", "jg2_05_00_000.lst") is not { } escapeTableData)
         {
             return null;
         }
 
         var encoding = CodePagesEncodingProvider.Instance.GetEncoding(LowTalkCodePage)!;
-        string text = encoding.GetString(data);
+        string text = encoding.GetString(escapeTableData);
         using var reader = new StringReader(text);
         string? file = reader.ReadLine()?.TrimEnd('\0');
         if (file is null || !file.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
@@ -30,7 +30,7 @@ internal sealed partial class CampusLowTalk
     //4419C0/441BB0 select each explicit role independently. Unlike Select,
     //these controllers have three participants and roles Re/Contest.
     internal CampusSpeechLine? ReactionPhase(
-        int action,
+        int actionId,
         string phase,
         int response,
         int speaker,
@@ -44,41 +44,41 @@ internal sealed partial class CampusLowTalk
             return null;
         }
 
-        foreach (var row in _rows[action])
+        foreach (var reactionRow in _rows[actionId])
         {
-            if (row.Role != phase || row.Response != AnyReactionResponse && row.Response != response)
+            if (reactionRow.Role != phase || reactionRow.Response != AnyReactionResponse && reactionRow.Response != response)
             {
                 continue;
             }
 
-            var conditions = row.Conditions.Select(
+            var conditions = reactionRow.Conditions.Select(
                 condition =>
                 {
-                    string computedToken = condition;
-                    int computedSpeaker3 = speaker;
-                    int computedListener3 = listener;
-                    int? computedAbout2 = about;
-                    global::ClassData computedDetails2 = details;
-                    global::CampusSocialState computedSocial = social;
-                    int? computedAction9 = action;
-                    bool computedAnswerPhase = phase == "Ans";
+                    string conditionToken = condition;
+                    int conditionSpeakerSeat = speaker;
+                    int conditionListenerSeat = listener;
+                    int? conditionAboutSeat = about;
+                    global::ClassData conditionDetails = details;
+                    global::CampusSocialState conditionSocial = social;
+                    int? conditionActionId = actionId;
+                    bool isAnswerPhase = phase == "Ans";
 
                     return Matches(
-                        computedToken,
-                        computedSpeaker3,
-                        computedListener3,
-                        computedAbout2,
-                        computedDetails2,
-                        computedSocial,
-                        action: computedAction9,
-                        answerPhase: computedAnswerPhase);
+                        conditionToken,
+                        conditionSpeakerSeat,
+                        conditionListenerSeat,
+                        conditionAboutSeat,
+                        conditionDetails,
+                        conditionSocial,
+                        actionId: conditionActionId,
+                        answerPhase: isAnswerPhase);
                 }).ToArray();
             if (conditions.Contains(false))
             {
                 continue;
             }
 
-            string suffix = member.Gender == FemaleSpeechGender ? row.Female : row.Male;
+            string suffix = member.Gender == FemaleSpeechGender ? reactionRow.Female : reactionRow.Male;
 
             if (!conditions.Contains(null) && suffix.EndsWith('_') &&
                 suffix.All(
