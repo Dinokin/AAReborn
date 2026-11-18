@@ -5,6 +5,7 @@ internal static class CharacterBitmap
 {
     private enum Compression
     {
+        Rgb = 0,
         Rle8 = 1,
         Bitfields = 3,
         AlphaBitfields = 6
@@ -52,15 +53,18 @@ internal static class CharacterBitmap
         {
             return LoadBitfields(image, bytes);
         }
-        // AAUnlimited highlight maps can use Windows BI_RLE8, which Godot's BMP reader does not handle.
-        if (bytes.Length < MinimumHeaderBytes || !bytes.AsSpan().StartsWith("BM"u8) || (Compression)ReadInt(CompressionOffset) != Compression.Rle8 ||
-            ReadUshort(DepthOffset) != IndexedDepth)
+        if (bytes.Length < MinimumHeaderBytes || !bytes.AsSpan().StartsWith("BM"u8) || ReadUshort(DepthOffset) != IndexedDepth)
         {
             return image.LoadBmpFromBuffer(bytes);
         }
 
+        var compression = (Compression)ReadInt(CompressionOffset);
+        if (compression is not (Compression.Rgb or Compression.Rle8))
+            return image.LoadBmpFromBuffer(bytes);
+
         int width = ReadInt(WidthOffset);
-        int height = ReadInt(HeightOffset);
+        int signedHeight = ReadInt(HeightOffset);
+        int height = signedHeight == int.MinValue ? 0 : Math.Abs(signedHeight);
         int data = ReadInt(PixelDataOffset);
         long palette = (long)FileHeaderBytes + ReadInt(FileHeaderBytes);
         int colors = ReadInt(ColorsOffset);
@@ -76,6 +80,26 @@ internal static class CharacterBitmap
         }
 
         var indices = new byte[width * height];
+        if (compression == Compression.Rgb)
+        {
+            int stride = (width + StrideAlignmentBytes - 1) / StrideAlignmentBytes * StrideAlignmentBytes;
+            if (stride * height > bytes.Length - data)
+                return Error.FileCorrupt;
+
+            for (int row = 0; row < height; row++)
+            {
+                int sourceRow = signedHeight < 0 ? row : height - 1 - row;
+                int sourceOffset = data + sourceRow * stride;
+                var input = bytes.AsSpan(sourceOffset, width);
+                var output = indices.AsSpan(row * width, width);
+                input.CopyTo(output);
+            }
+
+            return ExpandPalette();
+        }
+        if (signedHeight < 0)
+            return Error.FileCorrupt;
+
         int x = 0;
         int y = 0;
         while (data < bytes.Length - 1)

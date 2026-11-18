@@ -9,14 +9,16 @@ public static partial class RosterCard
     private const int ChecksumTableEntries = 256;
     private const int ChecksumByteMask = ChecksumTableEntries - 1;
     private static readonly uint[] AppearanceChecksumTable = BuildAppearanceChecksumTable();
-    private sealed record SavedAppearance(CharacterAppearanceSettings? Settings, byte[]? ImportedCard);
-
-    internal static byte[] AppearanceSource(byte[] card)
+    private sealed record SavedAppearance(CharacterAppearanceSettings? Settings)
     {
-        int previewLength = PreviewLength(card);
-        var state = ReadAppearance(card.AsSpan(0, previewLength));
-
-        return state?.ImportedCard ?? card;
+        public bool EyeTextureEdited
+        {
+            get; init;
+        }
+        public bool EyeHighlightEdited
+        {
+            get; init;
+        }
     }
 
     private static SavedAppearance? ReadAppearance(ReadOnlySpan<byte> preview)
@@ -43,11 +45,6 @@ public static partial class RosterCard
                     var state = JsonSerializer.Deserialize<SavedAppearance>(preview.Slice(payloadOffset, length)) ?? throw new InvalidDataException("Character appearance data is empty.");
                     CharacterMeshVisibility.Validate(state.Settings);
                     CharacterCardAssets.Validate(state.Settings, []);
-                    if (state.ImportedCard is { Length: > 0 } imported)
-                    {
-                        PreviewLength(imported);
-                    }
-
                     return state;
                 }
                 catch (JsonException error)
@@ -61,17 +58,31 @@ public static partial class RosterCard
         return null;
     }
 
-    private static void WriteAppearancePreview(BinaryWriter writer, RosterMember member, ReadOnlySpan<byte> preview)
+    internal static ReadOnlySpan<byte> AauChunk(ReadOnlySpan<byte> preview)
     {
-        bool needsFilename = member.CardFilename.Length > 0 && ReadFilename(preview) != member.CardFilename;
-        bool hasAppearance = member.Appearance is not null || member.ImportedCardData is not null;
-        if (!needsFilename && !hasAppearance)
+        int end = preview.Length - PngChunkOverheadBytes;
+        for (int offset = PngSignatureBytes; offset < end;)
         {
-            writer.Write(preview);
-
-            return;
+            int length = BinaryPrimitives.ReadInt32BigEndian(preview[offset..]);
+            int typeOffset = offset + sizeof(int);
+            int chunkBytes = length + PngChunkOverheadBytes;
+            if (preview.Slice(typeOffset, PngChunkTypeBytes).SequenceEqual("aaUd"u8))
+            {
+                return preview.Slice(offset, chunkBytes);
+            }
+            offset += chunkBytes;
         }
 
+        return [];
+    }
+
+    internal static void WriteAppearancePreview(
+        BinaryWriter writer,
+        RosterMember member,
+        ReadOnlySpan<byte> preview,
+        ReadOnlySpan<byte> aauChunk)
+    {
+        bool needsFilename = member.CardFilename.Length > 0 && ReadFilename(preview) != member.CardFilename;
         writer.Write(preview[..PngSignatureBytes]);
         int end = preview.Length - PngChunkOverheadBytes;
         for (int offset = PngSignatureBytes; offset < end;)
@@ -80,9 +91,9 @@ public static partial class RosterCard
             int typeOffset = offset + sizeof(int);
             var type = preview.Slice(typeOffset, PngChunkTypeBytes);
             int chunkBytes = length + PngChunkOverheadBytes;
-            bool oldAppearance = type.SequenceEqual("arAp"u8);
+            bool replacedChunk = type.SequenceEqual("arAp"u8) || type.SequenceEqual("aaUd"u8);
             bool oldFilename = needsFilename && type.SequenceEqual("iTXt"u8) && preview.Slice(typeOffset + PngChunkTypeBytes, length).StartsWith(FilenameTag);
-            if (!oldAppearance && !oldFilename)
+            if (!replacedChunk && !oldFilename)
             {
                 writer.Write(preview.Slice(offset, chunkBytes));
             }
@@ -92,9 +103,14 @@ public static partial class RosterCard
         {
             WriteFilename(writer, member.CardFilename);
         }
-        if (hasAppearance)
+        bool hasEyeEdits = !aauChunk.IsEmpty && (member.EyeTextureEdited || member.EyeHighlightEdited);
+        if (member.Appearance is not null || hasEyeEdits)
         {
-            var state = new SavedAppearance(member.Appearance, member.ImportedCardData);
+            var state = new SavedAppearance(member.Appearance)
+            {
+                EyeTextureEdited = member.EyeTextureEdited,
+                EyeHighlightEdited = member.EyeHighlightEdited
+            };
             byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(state);
             if (bytes.Length > MaximumAppearanceBytes)
             {
@@ -102,6 +118,7 @@ public static partial class RosterCard
             }
             WriteAppearanceChunk(writer, bytes);
         }
+        writer.Write(aauChunk);
         writer.Write(preview[end..]);
     }
 
@@ -119,7 +136,7 @@ public static partial class RosterCard
         writer.Write(word);
     }
 
-    private static uint AppearanceChecksum(ReadOnlySpan<byte> bytes)
+    internal static uint AppearanceChecksum(ReadOnlySpan<byte> bytes)
     {
         uint crc = uint.MaxValue;
         foreach (byte value in bytes)

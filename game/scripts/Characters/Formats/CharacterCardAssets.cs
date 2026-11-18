@@ -1,49 +1,35 @@
-using System.Security.Cryptography;
+using System.Buffers.Binary;
 
 internal static class CharacterCardAssets
 {
     private const int MaximumPathCharacters = 8192;
     private const int AssetFooterBytes = 20;
     private const int AssetFooterMarkerBytes = 8;
+    private const int PngEndBytes = 12;
+    private const int PngChunkHeaderBytes = 8;
     private const int NativeGenderOffset = 0x14;
 
     internal static RosterMember Install(RosterMember member, string directory)
     {
         Validate(member.Appearance, member.EmbeddedAssets);
-        if (member.ImportedCardData is { Length: 0 })
-        {
-            InstallFiles(directory, member.EmbeddedAssets);
-
-            return member with
-            {
-                EmbeddedAssets = []
-            };
-        }
-        byte[]? imported = member.ImportedCardData;
-        byte[] source = imported is { Length: > 0 } ? RosterCard.AppearanceSource(imported) : member.NativeCard!;
+        byte[] native = member.NativeCard!;
+        int nativePreview = RosterCard.PreviewLength(native);
+        var nativeChunk = RosterCard.AauChunk(native.AsSpan(0, nativePreview));
+        byte[] source = member.ImportedCardData ?? native;
         int preview = RosterCard.PreviewLength(source);
-        var overrides = CardModelOverrides.Read(source, preview);
-        byte[] metadata = CardModelOverrides.WithoutEmbeddedAssets(source);
-        CharacterEmbeddedAsset[] embedded = [.. overrides?.EmbeddedAssets() ?? [], .. member.EmbeddedAssets];
-        InstallFiles(directory, embedded);
-        var appearance = member.Appearance;
-        if (overrides is not null && appearance?.SourceCardPath is null)
+        CharacterEmbeddedAsset[] embedded = member.EmbeddedAssets;
+        byte[] metadata = source;
+        if (HasEmbeddedAssets(source))
         {
-            byte[] digest = SHA256.HashData(metadata);
-            string hash = Convert.ToHexString(digest).ToLowerInvariant();
-            string path = $"override/cards/{hash}.png";
-            CharacterEmbeddedAsset[] metadataFile = [new(path, metadata)];
-            InstallFiles(directory, metadataFile);
-            appearance = (appearance ?? new CharacterAppearanceSettings()) with
-            {
-                SourceCardPath = path
-            };
+            var overrides = CardModelOverrides.Read(source, preview) ?? throw new InvalidDataException("Could not read embedded AAU assets.");
+            embedded = [.. overrides.EmbeddedAssets(), .. embedded];
+            metadata = CardModelOverrides.WithoutEmbeddedAssets(source);
         }
-
+        InstallFiles(directory, embedded);
+        var metadataChunk = RosterCard.AauChunk(metadata.AsSpan(0, preview));
         return member with
         {
-            Appearance = appearance,
-            ImportedCardData = [],
+            ImportedCardData = nativeChunk.IsEmpty && !metadataChunk.IsEmpty ? metadata : null,
             EmbeddedAssets = []
         };
     }
@@ -62,90 +48,113 @@ internal static class CharacterCardAssets
         };
     }
 
-    internal static CreatorDocument PrepareCard(CreatorDocument document, string directory)
+    internal static byte[] BuildCard(CreatorDocument document, string directory)
     {
         Validate(document.Appearance, document.EmbeddedAssets);
-        var stored = document.Clone();
-        byte[] source = ReadSourceCard(document.Appearance, document.ImportedCard, directory);
-        int sourcePreview = source.Length == 0 ? 0 : RosterCard.PreviewLength(source);
-        var overrides = source.Length == 0 ? new CardModelOverrides() : CardModelOverrides.Read(source, sourcePreview) ?? new CardModelOverrides();
-        overrides.WithEmbeddedAssets(document.EmbeddedAssets);
-        var assets = overrides.EmbeddedAssets().ToDictionary(
-            asset => asset.Path,
-            asset => asset,
-            StringComparer.OrdinalIgnoreCase);
-        if (document.EmbedCharacterAssets)
+        if (document.AauAssetReferencesEdited)
         {
-            foreach (string path in ReferencedPaths(document, overrides))
+            foreach (var rule in document.AauFileRules(allStyles: true))
             {
-                if (assets.ContainsKey(path))
-                {
-                    continue;
-                }
-                byte[] bytes = ReadAsset(directory, path) ?? throw new InvalidDataException($"Character asset is missing: {path}");
-                assets.Add(path, new(path, bytes));
+                if (string.IsNullOrWhiteSpace(rule.InputPath) || string.IsNullOrWhiteSpace(rule.OutputPath))
+                    throw new InvalidDataException("Each AA2U file override needs an input and replacement.");
             }
         }
-        else
+        var styleSave = document.WriteAauStyleData(document.ToMember());
+        var member = styleSave.Member;
+        byte[] native = member.NativeCard!;
+        int preview = RosterCard.PreviewLength(native);
+        byte[] source = document.ImportedCard;
+        int sourcePreview = source.Length == 0 ? 0 : RosterCard.PreviewLength(source);
+        if (source.Length > 0 && source[sourcePreview + NativeGenderOffset] != document.Gender)
         {
-            CharacterEmbeddedAsset[] installedAssets = assets.Values.ToArray();
-            InstallFiles(directory, installedAssets);
+            source = [];
+            sourcePreview = 0;
         }
-        stored.ImportedCard = CompactSourceCard(document, source);
-        stored.Cover = CreatorCardFile.CleanPreview(document.Cover);
-        stored.EmbeddedAssets = document.EmbedCharacterAssets ? assets.Values.ToArray() : [];
-        if (stored.Appearance is { } appearance)
+        var aauChunk = RosterCard.AauChunk(source.AsSpan(0, sourcePreview));
+        if (styleSave.UpdatedChunk is not null)
+            aauChunk = styleSave.UpdatedChunk;
+        var blob = CardModelOverrides.CompressedAssets(source, sourcePreview);
+        bool unchangedBlob = document.EmbedCharacterAssets && !blob.IsEmpty && document.EmbeddedAssets.Length == 0 &&
+            document.Appearance is null && document.EyeTextureFile is null && document.EyeHighlightFile is null && !document.AauAssetReferencesEdited;
+        if (!unchangedBlob)
         {
-            stored.Appearance = appearance with
+            var overrides = CardModelOverrides.Read(source, sourcePreview);
+            if (overrides is null && !blob.IsEmpty)
             {
-                SourceCardPath = null
-            };
+                throw new InvalidDataException("Could not read embedded AAU assets.");
+            }
+            overrides ??= new CardModelOverrides();
+            var originalReferences = overrides.ReferencedAssetPaths();
+            overrides.WithEmbeddedAssets(document.EmbeddedAssets);
+            var assets = overrides.EmbeddedAssets().ToDictionary(
+                asset => asset.Path,
+                StringComparer.OrdinalIgnoreCase);
+            if (document.EmbedCharacterAssets)
+            {
+                int originalAssetCount = assets.Count;
+                foreach (string path in ReferencedPaths(document, overrides))
+                {
+                    if (!assets.ContainsKey(path))
+                    {
+                        byte[]? asset = ReadAsset(directory, path);
+                        if (asset is not null)
+                        {
+                            assets.Add(path, new(path, asset));
+                        }
+                        else if (blob.IsEmpty || !originalReferences.Contains(path, StringComparer.OrdinalIgnoreCase))
+                        {
+                            throw new InvalidDataException($"Character asset is missing: {path}");
+                        }
+                    }
+                }
+                if (blob.IsEmpty || assets.Count != originalAssetCount || document.EmbeddedAssets.Length > 0)
+                {
+                    var block = CardModelOverrides.BuildAssetBlock(aauChunk, assets.Values);
+                    aauChunk = block.Chunk;
+                    blob = block.Compressed;
+                }
+            }
+            else
+            {
+                CharacterEmbeddedAsset[] looseAssets = assets.Values.ToArray();
+                InstallFiles(directory, looseAssets);
+                blob = [];
+            }
         }
-
-        return stored;
-    }
-
-    private static byte[] CompactSourceCard(CreatorDocument document, byte[] source)
-    {
-        byte[] original = source.Length == 0 ? document.ImportedCard : source;
-        if (original.Length == 0)
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        RosterCard.WriteAppearancePreview(
+            writer,
+            member,
+            native.AsSpan(0, preview),
+            aauChunk);
+        int nativeStart = (int)stream.Length;
+        writer.Write(native.AsSpan(preview));
+        if (!aauChunk.IsEmpty)
         {
-            return [];
-        }
-        byte[] metadata = CardModelOverrides.WithoutEmbeddedAssets(original);
-        int previewLength = RosterCard.PreviewLength(metadata);
-        byte[] originalPreview = metadata.AsSpan(0, previewLength).ToArray();
-        byte[] preview = CreatorCardFile.CleanPreview(originalPreview);
-        byte[] native = document.ToMember().NativeCard!;
-        int nativeStart = RosterCard.PreviewLength(native);
-        int nativeLength = native.Length - nativeStart;
-        var card = new byte[preview.Length + nativeLength];
-        preview.CopyTo(card, 0);
-        // Preserve opaque AAU metadata alongside the editor's current native fields.
-        var nativeFields = native.AsSpan(nativeStart);
-        var targetFields = card.AsSpan(preview.Length);
-        nativeFields.CopyTo(targetFields);
-        // Imported rules keep their original gender applicability after editor gender changes.
-        card[preview.Length + NativeGenderOffset] = metadata[previewLength + NativeGenderOffset];
-
-        return card;
-    }
-
-    internal static byte[] ReadSourceCard(CharacterAppearanceSettings? appearance, byte[] fallback, string directory)
-    {
-        if (appearance?.SourceCardPath is not { } path)
-        {
-            return fallback.Length == 0 ? fallback : RosterCard.AppearanceSource(fallback);
+            int blobStart = (int)stream.Length;
+            int fileLength = blobStart + blob.Length + AssetFooterBytes;
+            int aauStart = nativeStart - aauChunk.Length - PngEndBytes + PngChunkHeaderBytes;
+            writer.Write(blob);
+            writer.Write("MODCARD3"u8);
+            writer.Write(fileLength - blobStart);
+            writer.Write(fileLength - aauStart);
+            writer.Write(fileLength - nativeStart);
         }
 
-        return ReadAsset(directory, path) ?? throw new InvalidDataException($"Character override metadata is missing: {path}");
+        return stream.ToArray();
     }
 
     internal static bool HasEmbeddedAssets(byte[] card)
     {
         int footer = card.Length - AssetFooterBytes;
 
-        return footer >= 0 && card.AsSpan(footer, AssetFooterMarkerBytes).SequenceEqual("MODCARD3"u8);
+        if (footer < 0 || !card.AsSpan(footer, AssetFooterMarkerBytes).SequenceEqual("MODCARD3"u8))
+        {
+            return false;
+        }
+
+        return BinaryPrimitives.ReadUInt32LittleEndian(card.AsSpan(footer + AssetFooterMarkerBytes)) > AssetFooterBytes;
     }
 
     internal static byte[]? ReadAsset(string directory, string relative)
@@ -157,10 +166,6 @@ internal static class CharacterCardAssets
 
     internal static void Validate(CharacterAppearanceSettings? appearance, CharacterEmbeddedAsset[] assets)
     {
-        if (appearance?.SourceCardPath is { } source)
-        {
-            CardModelOverrides.NormalizeAssetPath(source);
-        }
         foreach (var rule in appearance?.FileOverrides ?? [])
         {
             if (rule is null || string.IsNullOrWhiteSpace(rule.InputPath) || string.IsNullOrWhiteSpace(rule.OutputPath) || rule.InputPath.Length > MaximumPathCharacters || rule.OutputPath.Length > MaximumPathCharacters)

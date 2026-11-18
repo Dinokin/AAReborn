@@ -30,7 +30,7 @@ internal sealed partial class CreatorDocument
         }
 
         int preview = RosterCard.PreviewLength(ImportedCard);
-        var overrides = CardModelOverrides.Read(ImportedCard, preview);
+        var overrides = CardModelOverrides.ReadStyle(ImportedCard, preview, AauStyleIndex);
         ExternalTextureKind kind = highlight ? ExternalTextureKind.Highlight : ExternalTextureKind.LeftEye;
         string? overrideName = overrides?.EyeTextureName(kind);
         if (!string.IsNullOrEmpty(overrideName))
@@ -38,14 +38,25 @@ internal sealed partial class CreatorDocument
             return overrideName;
         }
 
+        if (AauStyleIndex == DefaultAauStyle)
+            return ReadNativeEyeTexture(ImportedCard, preview, highlight);
+
+        byte[] native = ToMember().NativeCard!;
+        int nativePreview = RosterCard.PreviewLength(native);
+
+        return ReadNativeEyeTexture(native, nativePreview, highlight);
+    }
+
+    private static string ReadNativeEyeTexture(byte[] card, int preview, bool highlight)
+    {
         int enabledOffset = highlight ? ExternalHighlightEnabledOffset : ExternalEyeEnabledOffset;
-        if (ImportedCard[preview + enabledOffset] == 0)
+        if (card[preview + enabledOffset] == 0)
         {
             return "";
         }
 
         int nameOffset = highlight ? ExternalHighlightPathOffset : ExternalEyePathsOffset;
-        var field = ImportedCard.AsSpan(preview + nameOffset, NameBufferBytes);
+        var field = card.AsSpan(preview + nameOffset, NameBufferBytes);
 
         return ReadText(field);
     }

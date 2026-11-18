@@ -9,9 +9,13 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
         get;
         init;
     } = "";
+    internal bool IsReplacement
+    {
+        get; init;
+    }
     private const int MaximumBytes = 128 * 1024 * 1024;
 
-    public static XxModel Read(byte[] bytes)
+    public static XxModel Read(byte[] bytes, CardModelOverrides? overrides = null, string modelName = "")
     {
         ArgumentNullException.ThrowIfNull(bytes);
         if (bytes.Length > MaximumBytes)
@@ -19,12 +23,13 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
             throw new InvalidDataException("The AA2 model exceeds the supported size.");
         }
 
-        return new Reader(bytes).ReadModel();
+        return new Reader(bytes).ReadModel(overrides, modelName);
     }
 
     private sealed class Reader(byte[] bytes)
     {
         private const int MaximumFrameDepth = 128;
+        private const int ObjectOverrideFormat = 8;
         private const int MaximumNameBytes = 4096;
         private const int ShiftJisCodePage = 932;
         private const int HeaderBytes = 26;
@@ -56,7 +61,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
             }
         }
 
-        public XxModel ReadModel()
+        public XxModel ReadModel(CardModelOverrides? overrides, string modelName)
         {
             var header = Take(HeaderBytes);
             _format = BinaryPrimitives.ReadInt32LittleEndian(header);
@@ -101,9 +106,59 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                 throw new InvalidDataException("Unexpected data after the AA2 model footer.");
             }
 
+            if (_format == ObjectOverrideFormat && overrides is { HasObjectOverrides: true })
+            {
+                root = ApplyObjectOverrides(root, overrides);
+            }
             ValidateMaterialIndices(root, materials.Length);
+            root = overrides?.ApplyTransforms(root, modelName) ?? root;
+            var model = new XxModel(root, materials, textures)
+            {
+                Name = modelName
+            };
 
-            return new XxModel(root, materials, textures);
+            return overrides?.ApplySubmeshRules(model) ?? model;
+        }
+
+        private static XxFrame ApplyObjectOverrides(XxFrame frame, CardModelOverrides overrides)
+        {
+            if (overrides.FindObject(frame.Name) is { } replacement)
+            {
+                var reader = new Reader(replacement.Bytes)
+                {
+                    _format = ObjectOverrideFormat
+                };
+                var parsed = reader.ReadFrame(1);
+                if (reader._offset != replacement.Bytes.Length)
+                {
+                    throw new InvalidDataException($"Unexpected data after AA2U object '{replacement.Name}'.");
+                }
+
+                return MarkObjectReplacement(parsed);
+            }
+            if (frame.Children.Length == 0)
+            {
+                return frame;
+            }
+
+            var children = frame.Children.Select(
+                child => ApplyObjectOverrides(child, overrides)).ToArray();
+
+            return frame with
+            {
+                Children = children
+            };
+        }
+
+        private static XxFrame MarkObjectReplacement(XxFrame frame)
+        {
+            return frame with
+            {
+                IsObjectReplacement = true,
+                Children = Array.ConvertAll(
+                    frame.Children,
+                    MarkObjectReplacement)
+            };
         }
 
         private XxFrame ReadFrame(int depth)
@@ -339,6 +394,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                 ShadowReceiver = surfaceData.Length >= ShadowSurfaceBytes && surfaceData[280] != 0,
                 ShadowColor = surfaceData.Length >= ShadowSurfaceBytes ? ReadShadowColor(surfaceData) : Colors.Transparent,
                 ShadowFacing = surfaceData.Length >= ShadowSurfaceBytes ? Scalar(surfaceData, 272) : 0,
+                ShadowBlur = surfaceData.Length >= ShadowSurfaceBytes ? Scalar(surfaceData, 276) : 0,
             };
         }
 
@@ -595,6 +651,10 @@ internal sealed record XxFrame(
     XxBone[] Bones,
     XxFrame[] Children)
 {
+    internal bool IsObjectReplacement
+    {
+        get; init;
+    }
     public bool Hidden
     {
         get; init;
@@ -604,6 +664,10 @@ internal sealed record XxFrame(
         get; init;
     }
     public bool ShadowReceiver
+    {
+        get; init;
+    }
+    public bool AauTransformParent
     {
         get; init;
     }
@@ -648,6 +712,14 @@ internal sealed record XxSurface(
         get; init;
     }
     public float ShadowFacing
+    {
+        get; init;
+    }
+    public float ShadowBlur
+    {
+        get; init;
+    }
+    public bool HasShadowOverride
     {
         get; init;
     }

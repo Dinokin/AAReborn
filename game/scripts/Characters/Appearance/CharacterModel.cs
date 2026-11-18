@@ -65,6 +65,8 @@ internal static partial class CharacterModel
     private const int CardUpperLashOffset = 0x66d;
     private const int CardLowerLashOffset = 0x66e;
     private const int CardLashSelectionCount = 3;
+    private const char LastIrisFrameSuffix = '3';
+    private const char LastFaceLayerFrameSuffix = '7';
     private const int CardGlassesOffset = 0x66f;
     private const int CardMoleOffset = 0x670;
     private const int CardMoleCount = 4;
@@ -382,7 +384,7 @@ internal static partial class CharacterModel
             string bodyArchive = bodyVariant == 0 ? Maker : Clothing;
             global::System.FormattableString computedFormattable3 = $"{prefix}_{slot:D2}_{height:D2}_{bodyVariant:D2}.xx";
             string bodyName = FormattableString.Invariant(computedFormattable3);
-            var body = ReadModelBytes(
+            var body = ReadModelAsset(
                 bodyArchive,
                 bodyName,
                 "jg2p01_",
@@ -392,13 +394,13 @@ internal static partial class CharacterModel
                 slot = 0;
                 global::System.FormattableString computedFormattable13 = $"{prefix}_00_{height:D2}_{bodyVariant:D2}.xx";
                 bodyName = FormattableString.Invariant(computedFormattable13);
-                body = ReadModelBytes(
+                body = ReadModelAsset(
                     bodyArchive,
                     bodyName,
                     "jg2p01_",
                     overrides);
             }
-            var bodyModel = ParseModel(bodyName, body);
+            var bodyModel = ParseModelAsset(bodyName, body, overrides);
             global::System.FormattableString computedFormattable14 = $"{sex}01_00_{height:D2}_00.xx";
             string computedName3 = FormattableString.Invariant(computedFormattable14);
             var legs = ReadModel(Maker, computedName3, overrides: overrides);
@@ -454,7 +456,7 @@ internal static partial class CharacterModel
                 int figureSlot = bodyVariant == 0 ? 5 : slot;
                 global::XxModel computedModel12 = bodyModel;
                 byte[]? computedCarrier = ReadBodyFigure(figureSlot, suffix, bodyVariant);
-                bodyModel = CharacterFigure.Apply(computedModel12, computedCarrier);
+                bodyModel = CharacterFigure.Apply(computedModel12, computedCarrier, overrides);
                 int chestSize = appearance[CardChestOffset];
                 global::XxModel computedModel3 = bodyModel;
                 byte[]? computedSmall = null;
@@ -475,7 +477,7 @@ internal static partial class CharacterModel
                 global::Assets receiverInstance5 = Assets.Instance;
                 string computedName25 = $"A01_00_O_body{suffix}.sviex";
                 byte[]? computedCarrier2 = receiverInstance5.ReadMember("jg2e04_00_00", computedName25);
-                legs = CharacterFigure.Apply(computedModel13, computedCarrier2);
+                legs = CharacterFigure.Apply(computedModel13, computedCarrier2, overrides);
             }
             if (!male && (slot == 5 || bodyVariant is 0 or 2 or 4))
             {
@@ -538,13 +540,22 @@ internal static partial class CharacterModel
             global::XxFrame computedStart2 = bodyModel.Root;
             global::Godot.Transform3D computedOrigin = Transform3D.Identity;
             global::CharacterModel.Appearance computedAppearance = colors;
-            global::System.Func<string, bool> computedVisible = name => !hiddenPreviewFrames.Contains(name) && !bloodFramesInBody.Contains(name) && ClothingFrame(
-                name,
-                prefix,
-                male,
-                slot,
-                bodyVariant,
-                encounter is not null);
+            string accessoryFrame = prefix + "_O_dan00";
+            bool IsBodyFrameEnabled(string name)
+            {
+                return !hiddenPreviewFrames.Contains(name) && !bloodFramesInBody.Contains(name);
+            }
+
+            var computedVisible = ModelVisibility(
+                bodyModel,
+                name => IsBodyFrameEnabled(name) && ClothingFrame(
+                    name,
+                    prefix,
+                    male,
+                    slot,
+                    bodyVariant,
+                    encounter is not null),
+                name => IsBodyFrameEnabled(name) && name != accessoryFrame && (encounter is not null || name != "S00_O_gomu00"));
             global::System.Collections.Generic.IReadOnlyDictionary<string, global::Godot.Transform3D> computedShared = rig;
             global::CharacterRig computedSkinRig = bodyRig;
             global::System.Collections.Generic.IReadOnlySet<string>? computedHiddenMaterials = encounter is null ? CharacterBodyVisibility.TransparentPreviewMaterials(male) : null;
@@ -578,7 +589,7 @@ internal static partial class CharacterModel
                     bloodModel.Root,
                     Transform3D.Identity,
                     colors,
-                    bloodFrames.Contains,
+                    ModelVisibility(bloodModel, bloodFrames.Contains, bloodFrames.Contains),
                     rig,
                     skinRig: bodyRig,
                     created: bloodMeshes);
@@ -587,6 +598,7 @@ internal static partial class CharacterModel
 
             var wardrobe = encounter is null ? member.Wardrobe : null;
             int recordOffset = useCase * WardrobeFile.RecordSize;
+            var legSelection = new CharacterLegSelection(legs.Root, male);
             var legChoices = new Dictionary<(int Socks, int Shoes, bool Outdoor), (Appearance Colors, List<MeshInstance3D> Meshes)>();
             (Appearance Colors, List<MeshInstance3D> Meshes)? visibleLegs = null;
             var characterFields = wardrobe is null ? null : appearance.ToArray();
@@ -611,20 +623,16 @@ internal static partial class CharacterModel
                 Appearance legColors,
                 List<MeshInstance3D>? meshes)
             {
-                var names = CharacterLegSelection.Frames(
-                    legs.Root,
-                    male,
-                    socks,
-                    shoes)
-                    ?? CharacterLegSelection.Frames(
-                        legs.Root,
-                        male,
-                        0,
-                        0);
-                if (names is null)
+                var names = legSelection.Frames(socks, shoes) ?? legSelection.Frames(0, 0);
+                bool IsSelected(string name)
                 {
-                    return;
+                    return names?.Contains(name) == true;
                 }
+
+                var legVisibility = ModelVisibility(
+                    legs,
+                    IsSelected,
+                    name => IsSelected(name) || !legSelection.Controls(name));
 
                 AddMeshes(
                     model,
@@ -632,7 +640,7 @@ internal static partial class CharacterModel
                     legs.Root,
                     Transform3D.Identity,
                     legColors,
-                    names.Contains,
+                    legVisibility,
                     rig,
                     skinRig: bodyRig,
                     created: meshes,
@@ -644,11 +652,7 @@ internal static partial class CharacterModel
                 var record = wardrobe.AsSpan(recordOffset, WardrobeFile.RecordSize);
                 var key = (displayOutfit?.Socks ?? (int)record[5], displayOutfit?.Shoes ?? (int)record[outdoor ? 7 : 6], outdoor);
                 // 5415C0 leaves the previous branch visible for an unsupported combination.
-                if (visibleLegs is not null && CharacterLegSelection.Frames(
-                    legs.Root,
-                    male,
-                    key.Item1,
-                    key.Item2) is null)
+                if (visibleLegs is not null && legSelection.Frames(key.Item1, key.Item2) is null)
                 {
                     return;
                 }
@@ -712,19 +716,27 @@ internal static partial class CharacterModel
                 global::System.FormattableString computedFormattable5 = $"A02_{slot:D2}_00_{figure:D2}.xx";
                 string skirtName = FormattableString.Invariant(computedFormattable5);
                 string skirtArchive = slot == 0 ? Maker : Clothing;
-                if (ReadModelBytes(
+                if (ReadModelAsset(
                     skirtArchive,
                     skirtName,
                     "jg2p01_",
-                    overrides) is { } skirtBytes)
+                    overrides) is { } skirtFile)
                 {
                     model.SetMeta("encounter_skirt_available", true);
                     if (displayOutfit?.HideSkirt != true)
                     {
-                        var skirt = ParseModel(skirtName, skirtBytes);
+                        var skirt = ParseModelAsset(skirtName, skirtFile, overrides);
                         meshParts.AddRange(CharacterMeshVisibility.Describe(skirt));
                         var branches = SkirtBranches(skirt.Root);
                         int length = displayOutfit?.LiftSkirt == true ? MaximumSkirtLength : Math.Min(outfit[4], (byte)MaximumSkirtLength);
+                        var controlled = branches.SelectMany(
+                            branch => branch).ToHashSet(StringComparer.Ordinal);
+                        var selectedBranch = branches[length];
+                        var skirtVisibility = ModelVisibility(
+                            skirt,
+                            name => selectedBranch.Contains(name),
+                            name => !controlled.Contains(name) || selectedBranch.Contains(name));
+                        var buildVisibility = wardrobe is null ? skirtVisibility : ModelVisibility(skirt, controlled.Contains);
                         var meshes = new List<MeshInstance3D>();
                         AddMeshes(
                             model,
@@ -732,8 +744,7 @@ internal static partial class CharacterModel
                             skirt.Root,
                             Transform3D.Identity,
                             colors,
-                            name => wardrobe is null ? branches[length].Contains(name) : branches.Any(
-                                branch => branch.Contains(name)),
+                            buildVisibility,
                             rig,
                             skinRig: bodyRig,
                             created: meshes,
@@ -759,11 +770,11 @@ internal static partial class CharacterModel
                             {
                                 selectSkirt = () =>
                                 {
-                                    var visible = branches[Math.Min(wardrobe[recordOffset + 4], (byte)MaximumSkirtLength)];
+                                    selectedBranch = branches[Math.Min(wardrobe[recordOffset + 4], (byte)MaximumSkirtLength)];
                                     foreach (var mesh in meshes)
                                     {
-                                        string meshName = mesh.Name.ToString();
-                                        bool original = visible.Contains(meshName);
+                                        string meshName = mesh.GetMeta(CreatorSourceFrameMetadata).AsString();
+                                        bool original = skirtVisibility(meshName);
                                         colors.SetOriginalMeshVisibility(mesh, original);
                                         mesh.Visible = CharacterMeshVisibility.Visible(mesh, original);
                                     }
@@ -854,12 +865,13 @@ internal static partial class CharacterModel
             head *= new Transform3D(headBasis, Vector3.Zero);
             global::System.FormattableString computedFormattable7 = $"{prefix}_10_{faceSlot:D2}_00.xx";
             string faceName = FormattableString.Invariant(computedFormattable7);
-            var faceBytes = ReadModelBytes(
+            var faceFile = ReadModelAsset(
                 Maker,
                 faceName,
                 "jg2e01_",
                 overrides);
-            var face = ParseModel(faceName, faceBytes);
+            var face = ParseModelAsset(faceName, faceFile, overrides);
+            var faceVisibility = FaceVisibility(face, keepLayers: false);
             string computedName4 = Path.ChangeExtension(faceName, ".xa");
             byte[]? faceMotion = ReadModelBytes(
                 Maker,
@@ -956,11 +968,31 @@ internal static partial class CharacterModel
                     target => faceController.OtherCharacterFrame = target);
             }
 
-            var creatorHairUpdates = new Dictionary<int, Action<byte, Transform3D>>();
             var creatorHairParts = new Dictionary<int, CreatorHairPart>();
+            var extraHairUpdates = new List<Action<Transform3D>>();
             for (int kind = 0; kind < HairPartCount; kind++)
             {
                 SelectHair(kind, appearance);
+                if (overrides is null)
+                    continue;
+
+                var extras = overrides.ExtraHair(kind);
+                for (int index = 0; index < extras.Count; index++)
+                {
+                    var extra = extras[index];
+                    string rigName = $"HairRig{kind}_{extra.Slot}_{extra.Flip}_Extra{index}";
+                    var part = BuildHair(
+                        kind,
+                        extra.Slot,
+                        extra.Flip,
+                        extra.Adjustment,
+                        rigName);
+                    if (part is not null)
+                    {
+                        extraHairUpdates.Add(
+                            delta => part.Update(extra.Adjustment, delta));
+                    }
+                }
             }
 
             void SelectHair(int kind, ReadOnlySpan<byte> fields)
@@ -980,97 +1012,104 @@ internal static partial class CharacterModel
                         previous.Rig.Skeleton.Free();
                     }
                 }
-                creatorHairUpdates.Remove(kind);
-                var key = (kind, fields[HairSlotOffset + kind], fields[HairFlipOffset + kind]);
+
+                byte hairSlot = fields[HairSlotOffset + kind];
+                byte hairFlip = fields[HairFlipOffset + kind];
+                byte adjustment = fields[HairLengthOffset + kind];
+                string rigName = $"HairRig{kind}_{hairSlot}_{hairFlip}";
+                var part = BuildHair(
+                    kind,
+                    hairSlot,
+                    hairFlip,
+                    adjustment,
+                    rigName);
+                if (part is not null)
+                    creatorHairParts[kind] = part;
+            }
+
+            CreatorHairPart? BuildHair(int kind, byte slot, byte flip, byte adjustment, string rigName)
+            {
                 if (ReadHair(
                     kind,
-                    fields[HairSlotOffset + kind],
-                    fields[HairFlipOffset + kind],
+                    slot,
+                    flip,
                     overrides) is not { } hair)
                 {
-                    return;
+                    return null;
                 }
 
                 var hairRoot = Attachment(hair.Model, "AS00_N_kami");
-                global::System.Collections.Generic.IEnumerable<global::XxFrame> computedFrames2 = Frames(hairRoot);
-                byte[]? computedMotion2 = hair.Motion;
-                byte computedLength2 = fields[HairLengthOffset + kind];
-                var hairPose = CharacterAppearanceMotion.AdjustHair(computedFrames2, computedMotion2, computedLength2);
-                CharacterRig? hairRig = null;
-                if (hair.Physics is not null)
-                {
-                    string hairRigName = $"HairRig{kind}_{key.Item2}_{key.Item3}";
-                    hairRig = new CharacterRig(model, hairRigName);
-                }
+                var frames = Frames(hairRoot);
+                var hairPose = CharacterAppearanceMotion.AdjustHair(frames, hair.Motion, adjustment);
+                var hairRig = hair.Physics is null ? null : new CharacterRig(model, rigName);
                 var hairMeshes = new List<MeshInstance3D>();
+                var hairVisibility = ModelVisibility(
+                    hair.Model,
+                    name => name.StartsWith("A00_O_kami", StringComparison.Ordinal));
                 AddMeshes(
                     model,
                     hair.Model,
                     hairRoot,
                     head,
                     colors,
-                    name => name.StartsWith("A00_O_kami", StringComparison.Ordinal),
+                    hairVisibility,
                     pose: hairPose,
                     skinRig: hairRig,
                     created: hairMeshes);
+
+                var targets = hairMeshes.ToDictionary(
+                    mesh => mesh.GetMeta(CreatorSourceFrameMetadata).AsString());
+                Action<byte, Transform3D> update = (value, headDelta) =>
                 {
-                    var targets = hairMeshes.ToDictionary(
-                            mesh => mesh.GetMeta(CreatorSourceFrameMetadata).AsString());
-                    Action<byte, Transform3D> update = (value, headDelta) =>
+                    var adjusted = CharacterAppearanceMotion.AdjustHair(frames, hair.Motion, value);
+                    if (hairRig is not null)
                     {
-                        global::System.Collections.Generic.IEnumerable<global::XxFrame> computedFrames3 = Frames(hairRoot);
-                        var adjusted = CharacterAppearanceMotion.AdjustHair(computedFrames3, hair.Motion, value);
-                        if (hairRig is not null)
+                        var headOrigin = headDelta * head;
+                        var posedFrames = FrameTransforms(hairRoot, headOrigin, pose: adjusted);
+                        var restFrames = FrameTransforms(hairRoot, head, pose: adjusted);
+                        UpdateCreatorRest(hairRig.Skeleton, restFrames);
+                        ApplyCreatorRig(hairRig.Skeleton, posedFrames);
+                    }
+                    else
+                    {
+                        using var temporary = new Node3D();
+                        AddMeshes(
+                            temporary,
+                            hair.Model,
+                            hairRoot,
+                            head,
+                            colors,
+                            targets.ContainsKey,
+                            pose: adjusted,
+                            materialSources: targets);
+                        ReplaceCreatorMeshes(temporary, targets);
+                        temporary.Free();
+                        foreach (var mesh in targets.Values)
                         {
-                            global::Godot.Skeleton3D computedRig2 = hairRig.Skeleton;
-                            global::XxFrame computedRoot = hairRoot;
-                            global::Godot.Transform3D computedOrigin3 = headDelta * head;
-                            global::System.Collections.Generic.IReadOnlyDictionary<string, global::Godot.Transform3D> computedFrames4 = FrameTransforms(computedRoot, computedOrigin3, pose: adjusted);
-                            var restFrames = FrameTransforms(hairRoot, head, pose: adjusted);
-                            UpdateCreatorRest(hairRig.Skeleton, restFrames);
-                            ApplyCreatorRig(computedRig2, computedFrames4);
+                            mesh.Transform = headDelta;
                         }
-                        else
-                        {
-                            using var temporary = new Node3D();
-                            AddMeshes(
-                                temporary,
-                                hair.Model,
-                                hairRoot,
-                                head,
-                                colors,
-                                targets.ContainsKey,
-                                pose: adjusted,
-                                materialSources: targets);
-                            ReplaceCreatorMeshes(temporary, targets);
-                            temporary.Free();
-                            foreach (var mesh in targets.Values)
-                            {
-                                mesh.Transform = headDelta;
-                            }
-                        }
-                    };
-                    var part = new CreatorHairPart(hairMeshes, hairRig, hair.Physics, update);
-                    ShowHair(part);
+                    }
+                };
+
+                var part = new CreatorHairPart(
+                    hairMeshes,
+                    hairRig,
+                    hair.Physics,
+                    update);
+                foreach (var mesh in part.Meshes)
+                {
+                    mesh.Show();
+                }
+                if (part.Rig is not null)
+                {
+                    physics?.AddCarrier(
+                        part.Rig,
+                        part.Physics,
+                        floorGravity: true,
+                        tuneMotion: true);
                 }
 
-                void ShowHair(CreatorHairPart part)
-                {
-                    foreach (var mesh in part.Meshes)
-                    {
-                        mesh.Show();
-                    }
-                    if (part.Rig is not null)
-                    {
-                        physics?.AddCarrier(
-                            part.Rig,
-                            part.Physics,
-                            floorGravity: true,
-                            tuneMotion: true);
-                    }
-                    creatorHairParts[kind] = part;
-                    creatorHairUpdates[kind] = part.Update;
-                }
+                return part;
             }
             var creatorGlasses = new Dictionary<byte, List<MeshInstance3D>>();
             SelectGlasses(appearance[CardGlassesOffset], Transform3D.Identity);
@@ -1093,24 +1132,27 @@ internal static partial class CharacterModel
                 }
                 global::System.FormattableString computedFormattable8 = $"AS00_3{slot - 1}_00_00.xx";
                 string glassesName = FormattableString.Invariant(computedFormattable8);
-                if (ReadModelBytes(
+                if (ReadModelAsset(
                     Maker,
                     glassesName,
                     "jg2e01_",
-                    overrides) is { } glassesBytes)
+                    overrides) is { } glassesFile)
                 {
-                    var glasses = ReadModel(Maker, glassesName, glassesBytes);
+                    var glasses = ParseModelAsset(glassesName, glassesFile, overrides);
                     global::Godot.Node3D computedModel5 = model;
                     global::XxModel computedSource2 = glasses;
                     global::XxFrame computedStart3 = Attachment(glasses, "AS00_N_megane");
                     var meshes = new List<MeshInstance3D>();
+                    var glassesVisibility = ModelVisibility(
+                        glasses,
+                        name => name.Contains("_O_", StringComparison.Ordinal));
                     AddMeshes(
                         computedModel5,
                         computedSource2,
                         computedStart3,
                         glassesAnchor,
                         colors,
-                        name => name.Contains("_O_", StringComparison.Ordinal),
+                        glassesVisibility,
                         created: meshes);
                     creatorGlasses.Add(slot, meshes);
                     ShowGlasses(meshes);
@@ -1307,7 +1349,7 @@ internal static partial class CharacterModel
                         try
                         {
                             var generated = new List<MeshInstance3D>();
-                            var variantSource = ParseModel(faceName, faceBytes);
+                            var variantSource = ParseModelAsset(faceName, faceFile, overrides);
                             var variantRig = new CharacterRig(temporary, "FaceRig");
                             var builtVariant = BuildFace(
                                 temporary,
@@ -1412,8 +1454,11 @@ internal static partial class CharacterModel
                         colors.RefreshFaceLayers(fields);
                         foreach (var mesh in faceTargets.Values)
                         {
-                            string name = mesh.Name.ToString();
-                            mesh.Visible = FaceFrame(name, prefix, colors);
+                            string name = mesh.GetMeta(CreatorSourceFrameMetadata).AsString();
+                            if (CreatorFaceLayer(name, prefix))
+                            {
+                                mesh.Visible = faceVisibility(name);
+                            }
                         }
                     }
                     if (glassesChanged && !headChanged)
@@ -1426,14 +1471,14 @@ internal static partial class CharacterModel
                     }
                     if (!male && (Changed(CardChestOffset) || Changed(CardBodyDetailSizeOffset)))
                     {
-                        var updated = ParseModel(bodyName, body);
+                        var updated = ParseModelAsset(bodyName, body, overrides);
                         if (figure < FigureCount)
                         {
                             string suffix = BodyFigureSuffix(figure);
                             int figureSlot = bodyVariant == 0 ? 5 : slot;
                             global::XxModel computedModel15 = updated;
                             byte[]? computedCarrier3 = ReadBodyFigure(figureSlot, suffix, bodyVariant);
-                            updated = CharacterFigure.Apply(computedModel15, computedCarrier3);
+                            updated = CharacterFigure.Apply(computedModel15, computedCarrier3, overrides);
                             global::XxModel computedModel6 = updated;
                             byte[]? computedSmall2 = null;
                             if (fields[CardChestOffset] <= SizeMidpoint)
@@ -1513,11 +1558,14 @@ internal static partial class CharacterModel
                             {
                                 SelectGlasses(fields[CardGlassesOffset], delta);
                             }
-                            foreach (var (kind, update) in creatorHairUpdates)
+                            foreach (var (kind, part) in creatorHairParts)
                             {
-                                global::System.Action<byte, global::Godot.Transform3D> callbackUpdate = update;
-                                byte computedArg12 = fields[HairLengthOffset + kind];
-                                callbackUpdate(computedArg12, delta);
+                                byte adjustment = fields[HairLengthOffset + kind];
+                                part.Update(adjustment, delta);
+                            }
+                            foreach (var update in extraHairUpdates)
+                            {
+                                update(delta);
                             }
                             RefreshEditorAttachments();
                         });
@@ -1569,7 +1617,7 @@ internal static partial class CharacterModel
                 {
                     using var temporary = new Node3D();
                     var temporaryRig = new CharacterRig(temporary, "FaceRig");
-                    var source = ParseModel(faceName, faceBytes);
+                    var source = ParseModelAsset(faceName, faceFile, overrides);
                     var updatedFace = BuildFace(
                         temporary,
                         source,
@@ -1673,6 +1721,32 @@ internal static partial class CharacterModel
                 return true;
             }
 
+            Func<string, bool> FaceVisibility(XxModel source, bool keepLayers)
+            {
+                bool showEffects = conversationClip.HasValue || encounter is not null;
+                string lipFrame = prefix + "_O_kutibil";
+
+                return ModelVisibility(
+                    source,
+                    name => (showEffects && CharacterFaceEffects.IsEffectFrame(name)) || FaceFrame(name, prefix, colors) ||
+                        (keepLayers && CreatorFaceLayer(name, prefix)),
+                    ReplacementFaceVisible);
+
+                bool ReplacementFaceVisible(string name)
+                {
+                    if (CharacterFaceEffects.IsEffectFrame(name))
+                    {
+                        return showEffects;
+                    }
+                    if (name == lipFrame)
+                    {
+                        return FaceFrame(name, prefix, colors);
+                    }
+
+                    return keepLayers || !CreatorFaceLayer(name, prefix) || FaceFrame(name, prefix, colors);
+                }
+            }
+
             FaceBuild BuildFace(
                 Node3D target,
                 XxModel source,
@@ -1722,9 +1796,7 @@ internal static partial class CharacterModel
                 global::XxFrame computedStart4 = root;
                 global::Godot.Transform3D computedOrigin2 = head;
                 global::CharacterModel.Appearance computedAppearance2 = colors;
-                global::System.Func<string, bool> computedVisible2 = name =>
-                    ((conversationClip.HasValue || encounter is not null) && CharacterFaceEffects.IsEffectFrame(name)) || FaceFrame(name, prefix, colors) ||
-                    (bindShape is not null && CreatorFaceLayer(name, prefix));
+                var computedVisible2 = FaceVisibility(source, keepLayers: bindShape is not null);
                 global::System.Collections.Generic.IReadOnlyDictionary<string, global::Godot.Transform3D> computedPose2 = facePose.Pose;
                 global::CharacterRig? computedSkinRig2 = temporaryRig ?? faceRenderRig;
                 var rig = AddMeshes(
@@ -1747,10 +1819,10 @@ internal static partial class CharacterModel
                 {
                     foreach (var mesh in target.GetChildren().OfType<MeshInstance3D>())
                     {
-                        string name = mesh.Name.ToString();
+                        string name = mesh.GetMeta(CreatorSourceFrameMetadata).AsString();
                         if (CreatorFaceLayer(name, prefix))
                         {
-                            mesh.Visible = FaceFrame(name, prefix, colors);
+                            mesh.Visible = faceVisibility(name);
                         }
                     }
                 }
@@ -2101,18 +2173,15 @@ internal static partial class CharacterModel
     private static XxModel ReadModel(
         string pack,
         string name,
-        byte[]? data = null,
-        string? registry = null,
         CardModelOverrides? overrides = null)
     {
-        string computedName13 = name;
-        byte[]? computedData2 = data ?? ReadModelBytes(
+        var file = ReadModelAsset(
             pack,
             name,
-            registry,
+            null,
             overrides);
 
-        return ParseModel(computedName13, computedData2);
+        return ParseModelAsset(name, file, overrides);
     }
 
     internal static byte[]? ReadModelBytes(
@@ -2121,11 +2190,23 @@ internal static partial class CharacterModel
         string? registry,
         CardModelOverrides? overrides)
     {
-        var assets = Assets.Instance;
-        var data = overrides is null ? assets.ReadMember(pack, name) : overrides.ReadArchive(pack, name)?.Bytes;
-        if (data is not null || registry is null)
+        return ReadModelAsset(
+            pack,
+            name,
+            registry,
+            overrides)?.Bytes;
+    }
+
+    private static AssetFile? ReadModelAsset(
+        string pack,
+        string name,
+        string? registry,
+        CardModelOverrides? overrides)
+    {
+        var file = ReadMember(pack);
+        if (file is not null || registry is null)
         {
-            return data;
+            return file;
         }
         if (overrides is not null)
         {
@@ -2134,18 +2215,38 @@ internal static partial class CharacterModel
                 return null;
         }
 
-        foreach (string candidate in assets.MemberPacks(registry, name))
+        foreach (string candidate in Assets.Instance.MemberPacks(registry, name))
         {
-            if ((overrides is null ? assets.ReadMember(candidate, name) : overrides.ReadArchive(candidate, name)?.Bytes) is { } bytes)
+            if (ReadMember(candidate) is { } member)
             {
-                return bytes;
+                return member;
             }
         }
 
         return null;
+
+        AssetFile? ReadMember(string archive)
+        {
+            if (overrides is not null)
+            {
+                return overrides.ReadArchive(archive, name);
+            }
+
+            return Assets.Instance.ReadMember(archive, name) is { } bytes ? new AssetFile(name, bytes) : null;
+        }
     }
 
-    internal static XxModel ParseModel(string name, byte[]? data)
+    private static XxModel ParseModelAsset(string name, AssetFile? file, CardModelOverrides? overrides)
+    {
+        var model = ParseModel(name, file?.Bytes, overrides);
+
+        return file!.IsReplacement ? model with
+        {
+            IsReplacement = true
+        } : model;
+    }
+
+    internal static XxModel ParseModel(string name, byte[]? data, CardModelOverrides? overrides = null)
     {
         if (data is null)
         {
@@ -2155,10 +2256,7 @@ internal static partial class CharacterModel
 
         try
         {
-            return Assets.Instance.ReadModel(data) with
-            {
-                Name = name
-            };
+            return Assets.Instance.ReadModel(data, overrides, name);
         }
         catch (Exception error) when (error is InvalidDataException or EndOfStreamException)
         {
@@ -2230,7 +2328,11 @@ internal static partial class CharacterModel
             string modelPrefix = lowDetail ? "L" : "AS";
             string name = template.Replace("%s", modelPrefix, StringComparison.Ordinal)
                 .Replace("%02d", flipSuffix, StringComparison.Ordinal);
-            byte[]? hair = overrides is null ? Assets.Instance.ReadMember(pack, name) : overrides.ReadArchive(pack, name)?.Bytes;
+            var hair = ReadModelAsset(
+                pack,
+                name,
+                null,
+                overrides);
             if (hair is null)
             {
                 return null;
@@ -2238,7 +2340,7 @@ internal static partial class CharacterModel
 
             if (lowDetail)
             {
-                global::XxModel computedModel10 = ParseModel(name, hair);
+                global::XxModel computedModel10 = ParseModelAsset(name, hair, overrides);
 
                 return new HairPart(computedModel10, null, null);
             }
@@ -2248,7 +2350,7 @@ internal static partial class CharacterModel
                 ? (overrides is null ? Assets.Instance.ReadMember(pack, motionName) : overrides.ReadArchive(pack, motionName)?.Bytes)
                 : null;
 
-            global::XxModel computedModel11 = ParseModel(name, hair);
+            global::XxModel computedModel11 = ParseModelAsset(name, hair, overrides);
             byte[]? computedMotion3 = motion;
             string computedPack3 = pack;
             string computedName18 = Path.ChangeExtension(name, ".bps");
@@ -2265,7 +2367,7 @@ internal static partial class CharacterModel
     private static XxFrame Attachment(XxModel model, string name)
     {
         var attachment = Frames(model.Root).FirstOrDefault(
-            frame => frame.Name == name);
+            frame => frame.Name == name || (frame.AauTransformParent && frame.Children[0].Name == name));
         if (attachment is not null)
         {
             return attachment;
@@ -2344,13 +2446,35 @@ internal static partial class CharacterModel
         {
             var local = pose is not null && pose.TryGetValue(frame.Name, out var animated) ? animated : frame.Transform;
             var transform = shared is not null && shared.TryGetValue(frame.Name, out var source)
-                ? source : isRoot ? parent : parent * local;
+                ? source : isRoot && !frame.AauTransformParent ? parent : parent * local;
             frames.TryAdd(frame.Name, transform);
             foreach (var child in frame.Children)
             {
-                Register(child, transform, false);
+                bool originalRoot = isRoot && frame.AauTransformParent;
+                Register(child, transform, originalRoot);
             }
         }
+    }
+
+    private readonly record struct CardShadowMaterialKey(Color Color, float Facing, float Blur, bool Receiver);
+
+    private static Func<string, bool> ModelVisibility(XxModel source, Func<string, bool> stock, Func<string, bool>? replacement = null)
+    {
+        Dictionary<string, bool>? authored = null;
+        foreach (var frame in Frames(source.Root))
+        {
+            if ((source.IsReplacement || frame.IsObjectReplacement) && frame.Surfaces.Length != 0)
+            {
+                (authored ??= new(StringComparer.Ordinal)).TryAdd(frame.Name, !frame.Hidden);
+            }
+        }
+
+        if (authored is null)
+        {
+            return stock;
+        }
+
+        return name => authored.TryGetValue(name, out bool visible) ? visible && (replacement?.Invoke(name) ?? true) : stock(name);
     }
 
     private static Dictionary<string, Transform3D> AddMeshes(
@@ -2383,7 +2507,7 @@ internal static partial class CharacterModel
             shared,
             closedPose);
         skinRig?.AddFrames(start, frames);
-        var materials = new Dictionary<(int, bool, bool, byte, XxOutline?, bool, XxHairGloss?, bool), Material>();
+        var materials = new Dictionary<(int, bool, bool, byte, XxOutline?, bool, XxHairGloss?, bool, CardShadowMaterialKey?), Material>();
         var visibility = editableMeshes is null ? new Dictionary<XxFrame, bool>() : CharacterMeshVisibility.Resolve(source, appearance.Settings, appearance.UseCase);
         foreach (var frame in Frames(start))
         {
@@ -2443,8 +2567,9 @@ internal static partial class CharacterModel
             }
             var hiddenSurfaces = new List<int>();
             bool originalSurface = false;
-            foreach (var surface in frame.Surfaces)
+            foreach (var originalSurfaceData in frame.Surfaces)
             {
+                var surface = originalSurfaceData;
                 if (surface.MaterialIndex < 0)
                 {
                     continue;
@@ -2465,13 +2590,23 @@ internal static partial class CharacterModel
                     originalSurface = true;
                 }
 
-                var outline = appearance.Outline(
-                    source.Name,
-                    frame.Name,
-                    native,
-                    surface);
+                var outline = native.Color.A == 1 ? surface.Outline : null;
+                CardShadowMaterialKey? shadow = null;
+                if (surface.HasShadowOverride)
+                {
+                    bool receivesShadow = frame.ShadowReceiver && surface.ShadowReceiver;
+                    surface = surface with
+                    {
+                        ShadowReceiver = receivesShadow
+                    };
+                    shadow = new CardShadowMaterialKey(
+                        surface.ShadowColor,
+                        surface.ShadowFacing,
+                        surface.ShadowBlur,
+                        receivesShadow);
+                }
                 var materialKey = (surface.MaterialIndex, frame.Toon, surface.TwoSided, surface.AlphaCutoff,
-                    outline, surface.Gloss, surface.SphericalGloss, (surface.Flags & 0x02) != 0);
+                    outline, surface.Gloss, surface.SphericalGloss, (surface.Flags & 0x02) != 0, shadow);
                 if (!materials.TryGetValue(materialKey, out var material))
                 {
                     var glossFrame = surface.SphericalGloss is { } gloss
@@ -2939,11 +3074,16 @@ internal static partial class CharacterModel
         {
             return false;
         }
-        string part = name[FramePartNameOffset..];
-
-        return part.StartsWith("meL", StringComparison.Ordinal) || part.StartsWith("meR", StringComparison.Ordinal) ||
-            part.StartsWith("mehi", StringComparison.Ordinal) || part.StartsWith("mabuta", StringComparison.Ordinal) ||
-            part.StartsWith("matuge", StringComparison.Ordinal) || part.StartsWith("hokuro", StringComparison.Ordinal);
+        return name.AsSpan(FramePartNameOffset) switch
+        {
+            ['m', 'e', 'L' or 'R', >= '0' and <= LastIrisFrameSuffix] => true,
+            ['m', 'e', 'h', 'i', 'L' or 'R', >= '0' and <= LastIrisFrameSuffix] => true,
+            ['m', 'a', 'b', 'u', 't', 'a', >= '0' and <= LastFaceLayerFrameSuffix] => true,
+            ['m', 'a', 't', 'u', 'g', 'e', 'U' or 'S', >= '0' and <= LastFaceLayerFrameSuffix] => true,
+            ['m', 'a', 't', 'u', 'g', 'e', 'U', >= '0' and <= LastFaceLayerFrameSuffix, 't'] => true,
+            "hokuroLU" or "hokuroRU" or "hokuroLS" or "hokuroRS" => true,
+            _ => false
+        };
     }
 
     private static float Proportion(byte value, float lower, float upper)
@@ -3380,24 +3520,6 @@ internal static partial class CharacterModel
             }
         }
 
-        public XxOutline? Outline(
-            string model,
-            string frame,
-            XxMaterial material,
-            XxSurface surface)
-        {
-            if (material.Color.A != 1 || surface.Outline is not { } outline)
-            {
-                return null;
-            }
-
-            return _overrides?.Outline(
-                model,
-                frame,
-                material.Name,
-                outline) ?? outline;
-        }
-
         public Material Material(
             XxMaterial native,
             Dictionary<string, byte[]> textures,
@@ -3609,7 +3731,8 @@ internal static partial class CharacterModel
             using var image = texture?.GetImage();
             bool cutout = image?.DetectAlpha() is Image.AlphaMode.Blend or Image.AlphaMode.Bit;
             float cutoff = surface.AlphaCutoff > 0 ? surface.AlphaCutoff / (float)byte.MaxValue : cutout ? DefaultCutoutThreshold : 0f;
-            Material material = toon && (layer.Palette is Palette.Skin or Palette.Hair || garment >= 0)
+            bool cardShadowReceiver = surface.HasShadowOverride && surface.ShadowReceiver;
+            Material material = toon && (layer.Palette is Palette.Skin or Palette.Hair || garment >= 0 || cardShadowReceiver)
                 ? ToonMaterial(
                     native,
                     texture,
@@ -3986,6 +4109,12 @@ internal static partial class CharacterModel
                 surface.ShadowColor.A);
             material.SetShaderParameter("native_shadow_tint", shadowTint);
             material.SetShaderParameter("native_shadow_facing", surface.ShadowFacing);
+            if (surface.HasShadowOverride)
+            {
+                material.SetShaderParameter("has_card_shadow", true);
+                material.SetShaderParameter("receive_card_shadow", surface.ShadowReceiver);
+                material.SetShaderParameter("card_shadow_blur", surface.ShadowBlur);
+            }
             if (applyGloss)
             {
                 ApplyGloss(

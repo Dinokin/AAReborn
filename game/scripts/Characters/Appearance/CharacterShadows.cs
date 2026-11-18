@@ -179,22 +179,26 @@ internal sealed partial class CharacterShadows : Node
         bool shadowsEnabled)
     {
         var meshes = CharacterModel.Meshes(model).ToArray();
-        var receivers = new List<(ShaderMaterial Material, Texture2D Joints)>();
+        var receivers = new Dictionary<ShaderMaterial, Texture2D?>();
         foreach (var mesh in meshes)
         {
-            if (mesh.Skin is not { } skin || mesh.GetNodeOrNull<Skeleton3D>(mesh.Skeleton) is not { } rig)
-            {
-                continue;
-            }
-
+            var skin = mesh.Skin;
+            var rig = skin is null ? null : mesh.GetNodeOrNull<Skeleton3D>(mesh.Skeleton);
             Texture2D? joints = null;
             for (int surface = 0; surface < mesh.Mesh.GetSurfaceCount(); surface++)
             {
-                if (ToonMaterial(mesh, surface) is not { } source || !IsTorsoSkin(source))
+                if (ToonMaterial(mesh, surface) is not { } source)
+                    continue;
+
+                bool cardReceiver = source.GetShaderParameter("receive_card_shadow").AsBool();
+                bool torso = rig is not null && IsTorsoSkin(source);
+                if (!torso)
                 {
+                    if (shadowsEnabled && cardReceiver)
+                        receivers.TryAdd(source, null);
+
                     continue;
                 }
-
                 var outline = source.NextPass as ShaderMaterial;
                 if (!shadowsEnabled && outline is null)
                 {
@@ -213,9 +217,10 @@ internal sealed partial class CharacterShadows : Node
                 _appearanceCopies.Add(appearanceCopy);
                 if (shadowsEnabled)
                 {
-                    joints ??= CreateNeckJoints(skin, rig);
-                    var receiver = (material, joints);
-                    receivers.Add(receiver);
+                    if (!cardReceiver)
+                        joints ??= CreateNeckJoints(skin!, rig!);
+
+                    receivers.Add(material, cardReceiver ? null : joints);
                 }
             }
         }
@@ -268,7 +273,8 @@ internal sealed partial class CharacterShadows : Node
             global::Godot.Variant computedCharacterShadowMap = map.GetTexture();
             receiverMaterial.SetShaderParameter(computedParam6, computedCharacterShadowMap);
             material.SetShaderParameter("character_shadow_jitter", _jitter);
-            material.SetShaderParameter("character_shadow_joints", joints);
+            if (joints is not null)
+                material.SetShaderParameter("character_shadow_joints", joints);
             material.SetShaderParameter("character_shadow_direction", lightDirection);
             var lightBasis = lightCamera.IsInsideTree() ? lightCamera.GlobalBasis : lightCamera.Basis;
             material.SetShaderParameter("character_shadow_up", lightBasis.Y);

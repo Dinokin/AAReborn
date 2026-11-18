@@ -1,13 +1,11 @@
 using System.Buffers.Binary;
 using System.Text;
-using System.Text.Json;
 using Godot;
 
 // Named editor values are authoritative. The imported card retains fields and
-// AAU metadata that the editor does not yet expose; it is never overwritten.
+// AAU metadata that the editor does not yet expose.
 internal sealed partial class CreatorDocument
 {
-    private const int CurrentDocumentVersion = 1;
     private const int MaximumStatisticTier = 4;
     private const uint StatisticRankBandSize = 100;
     private const uint MaximumMaleBodyType = 3;
@@ -49,16 +47,6 @@ internal sealed partial class CreatorDocument
     private const uint SliderDefault = 50;
     private const int ShiftJisCodePage = 932;
     internal const int NativeTanChoiceCount = 6;
-    public string Format
-    {
-        get;
-        set;
-    } = "AAReborn.Character";
-    public int Version
-    {
-        get;
-        set;
-    } = CurrentDocumentVersion;
     public string Id
     {
         get;
@@ -526,8 +514,7 @@ internal sealed partial class CreatorDocument
         {
             Appearance = appearance with
             {
-                SkinTable = string.IsNullOrEmpty(appearance.SkinTable) ? appearance.SkinTable : "",
-                SourceCardPath = null
+                SkinTable = string.IsNullOrEmpty(appearance.SkinTable) ? appearance.SkinTable : ""
             };
         }
         Wardrobe = defaults.Wardrobe;
@@ -570,8 +557,6 @@ internal sealed partial class CreatorDocument
     {
         return new()
         {
-            Format = Format,
-            Version = Version,
             Id = Id,
             Family = Family,
             Given = Given,
@@ -585,6 +570,12 @@ internal sealed partial class CreatorDocument
             EmbedCharacterAssets = EmbedCharacterAssets,
             EmbeddedAssets = EmbeddedAssets,
             Gender = Gender,
+            AauStyleIndex = AauStyleIndex,
+            AauAssetReferencesEdited = AauAssetReferencesEdited,
+            _aauStyles = _aauStyles,
+            _aauStyleEdits = _aauStyleEdits,
+            _defaultAauStyleData = _defaultAauStyleData,
+            _aauEyeEdits = _aauEyeEdits,
             ImportedCard = ImportedCard,
             Cover = Cover,
             Portrait = Portrait,
@@ -604,7 +595,7 @@ internal sealed partial class CreatorDocument
             Gender = member.Gender,
             Appearance = member.Appearance,
             ImportedCard = bytes.ToArray(),
-            EmbedCharacterAssets = member.ImportedCardData is { Length: > 0 },
+            EmbedCharacterAssets = CharacterCardAssets.HasEmbeddedAssets(bytes),
             Cover = bytes[..header],
             Portrait = member.Portrait.Length == 0 ? [] : Convert.FromBase64String(member.Portrait),
             Wardrobe = WardrobeFile.Read(member).ToArray()
@@ -612,6 +603,14 @@ internal sealed partial class CreatorDocument
         int descriptionOffset = header + NativeDescriptionOffset;
         var description = bytes.AsSpan(descriptionOffset, DescriptionBufferBytes);
         result.Description = ReadText(description);
+        if (member.EyeTextureEdited)
+        {
+            result.EyeTextureFile = ReadNativeEyeTexture(bytes, header, false);
+        }
+        if (member.EyeHighlightEdited)
+        {
+            result.EyeHighlightFile = ReadNativeEyeTexture(bytes, header, true);
+        }
         foreach (var f in Fields)
         {
             var values = result.Values;
@@ -687,6 +686,7 @@ internal sealed partial class CreatorDocument
             RosterCard.ReadNative(ImportedCard, "");
             int previewLength = RosterCard.PreviewLength(ImportedCard);
             payload = ImportedCard.AsSpan(previewLength, NativeFieldBytes).ToArray();
+            ApplySelectedAauStyle(payload);
         }
         else
         {
@@ -772,13 +772,14 @@ internal sealed partial class CreatorDocument
         {
             NativeCard = stream.ToArray(),
             Wardrobe = Wardrobe.ToArray(),
+            AauStyleIndex = AauStyleIndex,
             Personality = (int)Get("personality"),
             EyeTextureEdited = EyeTextureFile is not null,
             EyeHighlightEdited = EyeHighlightFile is not null,
             Appearance = Appearance,
             EmbeddedAssets = EmbeddedAssets,
             ImportedCardData = ImportedCard.Length > 0 &&
-                ImportedCard[RosterCard.PreviewLength(ImportedCard) + NativeGenderOffset] == Gender ? RosterCard.AppearanceSource(ImportedCard) : []
+                ImportedCard[RosterCard.PreviewLength(ImportedCard) + NativeGenderOffset] == Gender ? ImportedCard : null
         };
     }
 

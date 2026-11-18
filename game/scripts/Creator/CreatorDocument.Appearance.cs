@@ -19,18 +19,13 @@ internal sealed partial class CreatorDocument
     internal CardModelOverrides GetAppearanceOverrides()
     {
         CardModelOverrides? overrides = null;
-        byte[] imported = CharacterCardAssets.ReadSourceCard(Appearance, ImportedCard, Assets.DataDirectory);
+        byte[] imported = ImportedCard;
         if (imported.Length > 0)
         {
             int preview = RosterCard.PreviewLength(imported);
             if (imported[preview + NativeGenderOffset] == Gender)
             {
-                byte[] source = RosterCard.AppearanceSource(imported);
-                if (source.Length > 0)
-                {
-                    int sourcePreview = RosterCard.PreviewLength(source);
-                    overrides = CardModelOverrides.Read(source, sourcePreview);
-                }
+                overrides = CardModelOverrides.ReadStyle(imported, preview, AauStyleIndex);
             }
         }
 

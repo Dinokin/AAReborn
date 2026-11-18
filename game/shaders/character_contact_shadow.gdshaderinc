@@ -59,13 +59,19 @@ float character_shadow_tap(
 	vec2 center,
 	float depth,
 	vec2 slope,
-	float neck_receiver) {
+	float neck_receiver,
+	bool card_shadow_map) {
 	vec2 minimum_uv = vec2(0.0);
 	vec2 maximum_uv = vec2(1.0);
 	bvec2 below_minimum = lessThan(uv, minimum_uv);
 	bvec2 at_or_above_maximum = greaterThanEqual(uv, maximum_uv);
 	if (any(below_minimum) || any(at_or_above_maximum)) {
 		return 0.0;
+	}
+	if (card_shadow_map) {
+		vec2 packed_depth = texture(character_shadow_map, uv).rg;
+		float blocker = packed_depth.r + packed_depth.g / CONTACT_SHADOW_DEPTH_PACK_SCALE;
+		return blocker < CONTACT_SHADOW_CLEAR_DEPTH && blocker < depth ? 1.0 : 0.0;
 	}
 	// Interpolate coverage. Interpolating depth and caster identity blends unrelated surfaces at creases.
 	ivec2 map_size = textureSize(character_shadow_map, 0);
@@ -106,7 +112,9 @@ float character_contact_shadow(
 	vec3 world_position,
 	vec3 surface_normal,
 	vec2 pixel,
-	float neck_weight) {
+	float neck_weight,
+	bool card_shadow_map,
+	float card_shadow_blur) {
 	float neck_receiver = smoothstep(CONTACT_SHADOW_NECK_WEIGHT_START, CONTACT_SHADOW_NECK_WEIGHT_END, neck_weight);
 	vec3 relative = world_position - vec3(0.0, 15.0, 0.0);
 	float horizontal = dot(relative, character_shadow_right);
@@ -129,26 +137,29 @@ float character_contact_shadow(
 	vec2 minimum_slope = vec2(-CONTACT_SHADOW_MAXIMUM_SLOPE);
 	vec2 maximum_slope = vec2(CONTACT_SHADOW_MAXIMUM_SLOPE);
 	slope = clamp(slope, minimum_slope, maximum_slope);
+	float radius = card_shadow_map ? card_shadow_blur : CONTACT_SHADOW_SAMPLE_RADIUS;
 	float occlusion = 0.0;
 	for (int i = 0; i < CONTACT_SHADOW_KERNEL_ITERATIONS; i++) {
 		vec2 jitter_uv = pixel / CONTACT_SHADOW_JITTER_PIXEL_PERIOD;
 		float jitter_layer = (float(i) + CONTACT_SHADOW_JITTER_LAYER_OFFSET) / CONTACT_SHADOW_JITTER_LAYER_PERIOD;
 		vec3 coord = vec3(jitter_uv, jitter_layer);
 		vec4 offset = textureLod(character_shadow_jitter, coord, 0.0) * CONTACT_SHADOW_JITTER_DIAMETER - 1.0;
-		vec2 first_uv = uv + offset.xy * CONTACT_SHADOW_SAMPLE_RADIUS;
+		vec2 first_uv = uv + offset.xy * radius;
 		occlusion += character_shadow_tap(
 			first_uv,
 			uv,
 			depth,
 			slope,
-			neck_receiver);
-		vec2 second_uv = uv + offset.zw * CONTACT_SHADOW_SAMPLE_RADIUS;
+			neck_receiver,
+			card_shadow_map);
+		vec2 second_uv = uv + offset.zw * radius;
 		occlusion += character_shadow_tap(
 			second_uv,
 			uv,
 			depth,
 			slope,
-			neck_receiver);
+			neck_receiver,
+			card_shadow_map);
 		if (i == CONTACT_SHADOW_EARLY_ITERATION && (occlusion == 0.0 || occlusion == CONTACT_SHADOW_EARLY_TAPS)) {
 			return occlusion / CONTACT_SHADOW_EARLY_TAPS;
 		}

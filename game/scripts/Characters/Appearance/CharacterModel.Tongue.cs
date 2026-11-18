@@ -14,17 +14,17 @@ internal static partial class CharacterModel
         int variant = prefix == "S00" ? faceSlot : 0;
         FormattableString member = $"{prefix}_11_{variant:D2}_00.xx";
         string name = FormattableString.Invariant(member);
-        var bytes = ReadModelBytes(
+        var file = ReadModelAsset(
             Maker,
             name,
             "jg2e01_",
             overrides);
-        if (bytes is null)
+        if (file is null)
         {
             return null;
         }
 
-        var source = ParseModel(name, bytes);
+        var source = ParseModelAsset(name, file, overrides);
         string rootName = prefix + "_N_sita";
         var root = Attachment(source, rootName);
         string motionName = Path.ChangeExtension(name, ".xa");
@@ -42,13 +42,16 @@ internal static partial class CharacterModel
         model.AddChild(tongue);
         var rig = new CharacterRig(tongue, "TongueRig");
         string meshName = prefix + "_O_sita";
+        var visibility = ModelVisibility(
+            source,
+            frame => frame == meshName);
         AddMeshes(
             tongue,
             source,
             root,
             head,
             colors,
-            frame => frame == meshName,
+            visibility,
             skinRig: rig);
         var locals = Frames(root).ToDictionary(
             frame => frame.Name,

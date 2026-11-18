@@ -1,6 +1,12 @@
 using Godot;
 
-internal sealed record AssetFile(string Name, byte[] Bytes);
+internal sealed record AssetFile(string Name, byte[] Bytes)
+{
+    internal bool IsReplacement
+    {
+        get; init;
+    }
+}
 
 public partial class Assets
 {
@@ -27,9 +33,9 @@ public partial class Assets
         return ReadDataFile(path);
     }
 
-    internal XxModel ReadModel(byte[] bytes)
+    internal XxModel ReadModel(byte[] bytes, CardModelOverrides? overrides = null, string modelName = "")
     {
-        var model = XxModel.Read(bytes);
+        var model = XxModel.Read(bytes, overrides, modelName);
         foreach (string name in model.Textures.Keys.ToArray())
         {
             if (ReadGlobalTexture(name) is { } replacement)

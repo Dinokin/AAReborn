@@ -7,7 +7,8 @@ internal enum CreatorCategory
     Hair = 2,
     Body = 3,
     Clothing = 4,
-    Personality = 5
+    Personality = 5,
+    Overrides = 6
 }
 
 internal enum CreatorSection
@@ -29,7 +30,9 @@ internal enum CreatorSection
     Voice = 14,
     Traits = 15,
     Preferences = 16,
-    Meshes = 17
+    Meshes = 17,
+    FileOverrides = 18,
+    Styles = 19
 }
 
 public partial class CreatorScreen : Control
@@ -271,6 +274,7 @@ public partial class CreatorScreen : Control
 
         if (_renderedDocument is not { } previous || _previewMember is null || !_preview.PreviewAvailable ||
             previous.Gender != Document.Gender || _renderedClothingState != _clothingState ||
+            previous.AauStyleIndex != Document.AauStyleIndex ||
             !ReferenceEquals(previous.ImportedCard, Document.ImportedCard))
         {
             return false;

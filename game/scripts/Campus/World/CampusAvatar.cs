@@ -128,7 +128,7 @@ public partial class CampusAvatar : Node3D
                 null,
                 overrides);
         }
-        var body = CharacterModel.ParseModel(bodyName, bodyBytes);
+        var body = CharacterModel.ParseModel(bodyName, bodyBytes, overrides);
         var visibility = CharacterMeshVisibility.Resolve(body, overrides?.Appearance, (WardrobeSlot)outfitIndex);
         var palette = new CampusAvatarMaterials(
             appearance,
@@ -245,7 +245,7 @@ public partial class CampusAvatar : Node3D
                     null,
                     overrides);
             }
-            var face = CharacterModel.ParseModel(faceName, faceBytes);
+            var face = CharacterModel.ParseModel(faceName, faceBytes, overrides);
             palette.SetFaceModel(faceName);
             if (rig.FindBone(headName) < 0)
             {
@@ -273,6 +273,14 @@ public partial class CampusAvatar : Node3D
             {
                 byte hairSlot = appearance[HairSlotOffset + kind];
                 byte hairFlip = appearance[HairFlipOffset + kind];
+                if (overrides?.ExtraHair(kind) is { Count: > 0 } extras)
+                {
+                    // AA2Play replaces its single low-poly mesh for this kind on each load.
+                    var extra = extras[^1];
+                    hairSlot = extra.Slot;
+                    hairFlip = extra.Flip;
+                }
+
                 if (CharacterModel.ReadHair(
                     kind,
                     hairSlot,
@@ -283,11 +291,10 @@ public partial class CampusAvatar : Node3D
                     continue;
                 }
 
-                global::XxModel computedModel2 = hair;
-                global::XxFrame computedFrame2 = FindFrame(hair, "LP_NP_kami");
+                var root = FindFrame(hair, "LP_NP_kami");
                 var part = StaticBranch(
-                    computedModel2,
-                    computedFrame2,
+                    hair,
+                    root,
                     palette,
                     true);
                 part.Name = $"Hair{kind}";
@@ -303,7 +310,7 @@ public partial class CampusAvatar : Node3D
                     "jg2p01_",
                     overrides) is { } glassesBytes)
                 {
-                    var glasses = CharacterModel.ParseModel(glassesName, glassesBytes);
+                    var glasses = CharacterModel.ParseModel(glassesName, glassesBytes, overrides);
                     global::Godot.Node3D receiverMount = mount;
                     global::XxModel computedModel12 = glasses;
                     global::XxFrame computedFrame3 = FindFrame(glasses, "LP_N_megane");
@@ -573,7 +580,7 @@ public partial class CampusAvatar : Node3D
     private static XxFrame FindFrame(XxModel model, string name)
     {
         var frame = CharacterModel.Frames(model.Root).FirstOrDefault(
-            frame => frame.Name == name);
+            frame => frame.Name == name || (frame.AauTransformParent && frame.Children[0].Name == name));
         if (frame is null)
         {
             string message = $"Missing campus avatar attachment '{name}' in '{model.Name}'.";
@@ -595,7 +602,7 @@ public partial class CampusAvatar : Node3D
     {
         string heightRoot = rigPrefix + "_N_zentai";
         var frames = new List<XxFrame>();
-        AddBones(body.Root, -1);
+        AddBones(body.Root, -1, true);
         for (int index = 0; index < frames.Count; index++)
         {
             var frame = frames[index];
@@ -729,13 +736,13 @@ public partial class CampusAvatar : Node3D
             instance.Visible = (modes & (1 << (int)_footwear)) != 0;
         }
 
-        void AddBones(XxFrame frame, int parent)
+        void AddBones(XxFrame frame, int parent, bool modelRoot)
         {
             int index = frames.Count;
             frames.Add(frame);
             rig.AddBone(frame.Name);
             rig.SetBoneParent(index, parent);
-            var rest = parent < 0 ? Transform3D.Identity : frame.Transform;
+            var rest = modelRoot && !frame.AauTransformParent ? Transform3D.Identity : frame.Transform;
             if (frame.Name == heightRoot)
             {
                 var scale = Vector3.One * heightScale;
@@ -746,7 +753,8 @@ public partial class CampusAvatar : Node3D
             rig.SetBonePose(index, rest);
             foreach (var child in frame.Children)
             {
-                AddBones(child, index);
+                bool originalRoot = modelRoot && frame.AauTransformParent;
+                AddBones(child, index, originalRoot);
             }
         }
     }
@@ -759,11 +767,16 @@ public partial class CampusAvatar : Node3D
     {
         Node3D node = frame.Surfaces.Length == 0 ? new Node3D() : Mesh(model, frame, palette);
         node.Name = frame.Name;
-        node.Transform = attachmentRoot ? Transform3D.Identity : frame.Transform;
+        node.Transform = attachmentRoot && !frame.AauTransformParent ? Transform3D.Identity : frame.Transform;
         foreach (var child in frame.Children)
         {
             global::Godot.Node3D receiverNode = node;
-            global::Godot.Node computedNode3 = StaticBranch(model, child, palette);
+            bool originalRoot = attachmentRoot && frame.AauTransformParent;
+            global::Godot.Node computedNode3 = StaticBranch(
+                model,
+                child,
+                palette,
+                originalRoot);
             receiverNode.AddChild(computedNode3);
         }
 

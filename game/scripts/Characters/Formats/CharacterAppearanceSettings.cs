@@ -1,9 +1,5 @@
 public sealed record CharacterAppearanceSettings
 {
-    public string? SourceCardPath
-    {
-        get; init;
-    }
     public CharacterFileOverride[]? FileOverrides
     {
         get; init;

@@ -38,7 +38,9 @@ internal sealed partial class CardModelOverrides
 
             const string prefix = "meshes/body/";
             string? selected = null;
-            foreach (string path in _textures.Values)
+            var paths = _textures.Values.SelectMany(
+                targets => targets);
+            foreach (string path in paths)
             {
                 string normalized = path.Replace('\\', '/');
                 if (!normalized.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
@@ -97,7 +99,7 @@ internal sealed partial class CardModelOverrides
         Redirect? wildcard = null;
         foreach (var redirect in _redirects)
         {
-            if (!redirect.Member.Equals(member, StringComparison.OrdinalIgnoreCase))
+            if (redirect.Member != member)
             {
                 continue;
             }
@@ -105,7 +107,7 @@ internal sealed partial class CardModelOverrides
             {
                 wildcard ??= redirect;
             }
-            else if (ArchiveName(redirect.Archive).Equals(archive, StringComparison.OrdinalIgnoreCase))
+            else if (ArchiveName(redirect.Archive) == archive)
             {
                 return new ArchiveMember(ArchiveName(redirect.TargetArchive), redirect.TargetMember);
             }
@@ -119,7 +121,10 @@ internal sealed partial class CardModelOverrides
         var edited = ReadEditedOverride(pack, member);
         if (edited is not null)
         {
-            return edited;
+            return edited with
+            {
+                IsReplacement = true
+            };
         }
         var resolved = ResolveArchive(pack, member);
         if (SelectedTable(ArchiveName(pack), member) is { } table)
@@ -142,12 +147,17 @@ internal sealed partial class CardModelOverrides
         var overridden = FindFile(resolved.Pack, resolved.Member);
         if (overridden is not null)
         {
-            return overridden;
+            return overridden with
+            {
+                IsReplacement = true
+            };
         }
         byte[]? global = IsTexture(resolved.Member) ? Assets.Instance.ReadGlobalTexture(resolved.Member) : null;
         byte[]? bytes = global ?? Assets.Instance.ReadMember(resolved.Pack, resolved.Member);
+        bool redirected = !resolved.Pack.Equals(ArchiveName(pack), StringComparison.OrdinalIgnoreCase) ||
+            !resolved.Member.Equals(member, StringComparison.OrdinalIgnoreCase);
 
-        return bytes is null ? null : new AssetFile(resolved.Member, bytes);
+        return bytes is null ? null : new AssetFile(resolved.Member, bytes) { IsReplacement = redirected };
     }
 
     internal AssetFile? ReadTan(int component)
@@ -168,7 +178,7 @@ internal sealed partial class CardModelOverrides
         Rule? wildcard = null;
         foreach (var rule in _rules)
         {
-            if (!rule.Member.Equals(member, StringComparison.OrdinalIgnoreCase))
+            if (rule.Member != member)
             {
                 continue;
             }
@@ -176,7 +186,7 @@ internal sealed partial class CardModelOverrides
             {
                 wildcard ??= rule;
             }
-            else if (ArchiveName(rule.Archive).Equals(ArchiveName(pack), StringComparison.OrdinalIgnoreCase))
+            else if (ArchiveName(rule.Archive) == ArchiveName(pack))
             {
                 return rule;
             }
@@ -189,8 +199,8 @@ internal sealed partial class CardModelOverrides
     {
         foreach (var rule in _rules)
         {
-            bool archiveMatches = rule.Archive.Length > 0 && ArchiveName(rule.Archive).Equals(ArchiveName(pack), StringComparison.OrdinalIgnoreCase);
-            if (!rule.Member.Equals(member, StringComparison.OrdinalIgnoreCase) || (exact ? !archiveMatches : rule.Archive.Length > 0))
+            bool archiveMatches = rule.Archive.Length > 0 && ArchiveName(rule.Archive) == ArchiveName(pack);
+            if (rule.Member != member || (exact ? !archiveMatches : rule.Archive.Length > 0))
             {
                 continue;
             }

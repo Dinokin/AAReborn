@@ -9,7 +9,6 @@ public static partial class RosterCard
 {
     internal readonly record struct NativeCardRead(RosterMember Member, int Size);
 
-    private const int MaxCardBytes = 32 * 1024 * 1024;
     private const int MaxPortraitBytes = 48 * 1024;
     private const int V103HeaderSize = 0xbc7;
     private const uint NativeCardVersion = 103;
@@ -99,12 +98,9 @@ public static partial class RosterCard
     {
         try
         {
-            var card = CreatorCardFile.ReadCard(path);
-            var document = card.Document;
-            bool original = card.Original;
+            byte[] bytes = CreatorCardFile.ReadBytes(path);
             string filename = path.GetFile();
-            var member = original ? ReadNative(document.ImportedCard, filename).Member
-                : document.ToMember(filename);
+            var member = ReadNative(bytes, filename).Member;
 
             global::RosterMember computedMember = member;
             string computedPath = path;
@@ -151,49 +147,12 @@ public static partial class RosterCard
         bool eyeTextureEdited = selected.Member.EyeTextureEdited;
         bool eyeHighlightEdited = selected.Member.EyeHighlightEdited;
         CharacterAppearanceSettings? appearance = selected.Member.Appearance;
-        byte[]? bytes = selected.Member.ImportedCardData;
-        if (appearance?.SourceCardPath is { } sourcePath)
-        {
-            bytes = CharacterCardAssets.ReadAsset(Assets.DataDirectory, sourcePath) ?? [];
-        }
-        if (bytes is null && selected.Path.Length > 0)
-        {
-            try
-            {
-                if (selected.Path.EndsWith(CreatorCardFile.Extension, StringComparison.OrdinalIgnoreCase))
-                {
-                    var document = CreatorCardFile.Read(selected.Path);
-                    bytes = document.ImportedCard;
-                    eyeTextureEdited |= document.EyeTextureFile is not null;
-                    eyeHighlightEdited |= document.EyeHighlightFile is not null;
-                    appearance ??= document.Appearance;
-                }
-                else if (selected.Member.NativeCard is { } native)
-                {
-                    int previewLength = PreviewLength(native);
-                    if (native.AsSpan(0, previewLength).IndexOf("aaUd"u8) >= 0)
-                    {
-                        bytes = CardBytes(selected.Path);
-                    }
-                }
-            }
-            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
-            {
-                string computedMessage = $"Could not load character overrides: {error.Message}";
-                GD.PushWarning(computedMessage);
-            }
-        }
-
-        bytes ??= selected.Member.NativeCard;
+        byte[]? bytes = selected.Member.ImportedCardData ?? selected.Member.NativeCard;
         CardModelOverrides? overrides = null;
         if (bytes is { Length: > 0 })
         {
-            bytes = AppearanceSource(bytes);
-            if (bytes.Length > 0)
-            {
-                int length = PreviewLength(bytes);
-                overrides = CardModelOverrides.Read(bytes, length);
-            }
+            int length = PreviewLength(bytes);
+            overrides = CardModelOverrides.ReadStyle(bytes, length, selected.Member.AauStyleIndex);
         }
         if (appearance is not null)
         {
@@ -313,7 +272,7 @@ public static partial class RosterCard
         int computedVal1 = (int)data[NativeClubOffset];
         int club = Math.Min(computedVal1, MaximumClub);
         var savedAppearance = ReadAppearance(bytes[..header]);
-        byte[]? imported = savedAppearance?.ImportedCard;
+        byte[]? imported = null;
         if (bytes.Length >= size + CardFooterBytes && bytes.Slice(bytes.Length - CardFooterBytes, CardFooterMarkerBytes).SequenceEqual("MODCARD3"u8))
         {
             imported = bytes.ToArray();
@@ -329,6 +288,8 @@ public static partial class RosterCard
             NativeCard = bytes[..size].ToArray(),
             ImportedCardData = imported,
             Appearance = savedAppearance?.Settings,
+            EyeTextureEdited = savedAppearance?.EyeTextureEdited == true,
+            EyeHighlightEdited = savedAppearance?.EyeHighlightEdited == true,
             Personality = data[NativePersonalityOffset],
         };
 
@@ -372,7 +333,22 @@ public static partial class RosterCard
     {
         var bytes = member.NativeCard ?? throw new InvalidDataException("A roster member has no native card.");
         int header = PreviewLength(bytes);
-        WriteAppearancePreview(writer, member, bytes.AsSpan(0, header));
+        var preview = bytes.AsSpan(0, header);
+        var aauChunk = AauChunk(preview);
+        if (member.ImportedCardData is { Length: > 0 } source)
+        {
+            int sourcePreview = PreviewLength(source);
+            var originalChunk = AauChunk(source.AsSpan(0, sourcePreview));
+            if (!originalChunk.IsEmpty)
+            {
+                aauChunk = originalChunk;
+            }
+        }
+        WriteAppearancePreview(
+            writer,
+            member,
+            preview,
+            aauChunk);
 
         int clubOffset = header + NativeClubOffset;
         int beforeClubBytes = clubOffset - header;
@@ -424,6 +400,31 @@ public static partial class RosterCard
         writer.Write(word);
     }
 
+    internal static string AauStorageKey(RosterMember member, int seat)
+    {
+        byte[] native = member.NativeCard!;
+        int preview = PreviewLength(native);
+        string family = ReadStorageName(native.AsSpan(preview + NativeFamilyNameOffset, NativeNameBytes));
+        string given = ReadStorageName(native.AsSpan(preview + NativeGivenNameOffset, NativeNameBytes));
+
+        return FormattableString.Invariant($"{seat} {family} {given}");
+    }
+
+    private static string ReadStorageName(ReadOnlySpan<byte> field)
+    {
+        Span<byte> name = stackalloc byte[NativeNameBytes];
+        int length = 0;
+        foreach (byte encoded in field)
+        {
+            if (encoded == byte.MaxValue)
+                break;
+
+            name[length++] = (byte)(encoded ^ byte.MaxValue);
+        }
+
+        return Encoding.Latin1.GetString(name[..length]);
+    }
+
     private static string ReadName(ReadOnlySpan<byte> data)
     {
         Span<byte> name = stackalloc byte[NativeNameBytes];
@@ -459,25 +460,6 @@ public static partial class RosterCard
         }
 
         return name[..length];
-    }
-
-    internal static byte[] CardBytes(string path)
-    {
-        using var file = FileAccess.Open(path, FileAccess.ModeFlags.Read);
-        if (file is null)
-        {
-            return [];
-        }
-
-        var length = file.GetLength();
-
-        if (length > MaxCardBytes)
-        {
-            return [];
-        }
-        long bufferLength = (long)length;
-
-        return file.GetBuffer(bufferLength);
     }
 
     internal static Texture2D? CoverTexture(RosterMember member)
