@@ -534,7 +534,8 @@ internal static partial class CharacterModel
             (string File, Color Tint, Palette Palette) layer = part switch
             {
                 _ when skinTexture is not null => (skinTexture, _skin, Palette.Skin),
-                "kami" => ("a00_20_00_00_00.tga", _hair, Palette.Hair),
+                // AAU archive rules match the original member name case-sensitively.
+                "kami" => ("A00_20_00_00_00.tga", _hair, Palette.Hair),
                 "kutibil" => ($"{_prefix}_14_00_00_{_lipColor:D2}.tga", Colors.White, Palette.None),
                 "megane_00" when native.Name.StartsWith("AS00_", StringComparison.Ordinal) => ("", _glasses, Palette.None),
                 "mayu" => ("", _brows, Palette.None),

@@ -90,6 +90,10 @@ internal static partial class CharacterModel
         {
             get; init;
         }
+        internal Action<double>? UpdateCardGaze
+        {
+            get; init;
+        }
         internal int InitialEditorClip
         {
             get; init;
@@ -828,7 +832,7 @@ internal static partial class CharacterModel
             global::Assets faceAssets = Assets.Instance;
             string faceEditMotionName = male ? "SEditFaceParts01.xa" : "AEditFaceParts02.xa";
             byte[]? faceEdit = faceAssets.ReadMember(Maker, faceEditMotionName);
-            var faceMeshes = conversationClip.HasValue || encounter is not null || bindShape is not null ? new List<MeshInstance3D>() : null;
+            var faceMeshes = conversationClip.HasValue || encounter is not null || bindShape is not null || cardPose is not null ? new List<MeshInstance3D>() : null;
             var faceRenderRig = faceMeshes is not null ? new CharacterRig(model, "FaceRig") : null;
             var creatorFaceMeshes = bindShape is null ? null : faceMeshes;
             var generatedFaceMeshes = faceMeshes ?? creatorFaceMeshes;
@@ -914,6 +918,9 @@ internal static partial class CharacterModel
                 bindGazeTarget?.Invoke(
                     otherCharacterFrameProvider => faceController.OtherCharacterFrame = otherCharacterFrameProvider);
             }
+
+            if (cardPose is { } capturePose)
+                faceController?.SelectCardEyes(capturePose.Face);
 
             var creatorHairParts = new Dictionary<int, CreatorHairPart>();
             var extraHairUpdates = new List<Action<Transform3D>>();
@@ -1630,6 +1637,7 @@ internal static partial class CharacterModel
                 EditorPoses = editorAnimation is null ? [] : CharacterEditorPose.Read(poseBytes!),
                 EditorAnimation = editorAnimation,
                 SetEditorLookAtCamera = editorAnimation is null || faceController is null ? null : faceController.SetEditorCameraTracking,
+                UpdateCardGaze = cardPose is null || faceController is null ? null : faceController.ApplyEyeGaze,
                 InitialEditorClip = initialClip
             };
 
@@ -1754,7 +1762,7 @@ internal static partial class CharacterModel
                     created: created,
                     faceAnimation: animation,
                     materialSources: materialSources,
-                    skinRigidFrames: bindShape is not null);
+                    skinRigidFrames: bindShape is not null || cardPose is not null);
 
                 if (bindShape is not null)
                 {

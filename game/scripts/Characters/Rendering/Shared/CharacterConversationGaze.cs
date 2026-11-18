@@ -9,6 +9,8 @@ internal sealed class CharacterConversationGaze
     private const int RoutingSlotCount = 32;
     private const float ClosedEyeThreshold = 2;
     private const byte ClosedEyeSlot = 1;
+    private const int CardEyeTrackingSlot = 1;
+    private const float CardEyeTrackingGain = 2;
     private const byte FirstAuthoredTarget = 3;
     private const byte LastAuthoredTarget = 12;
     private const int AuthoredTargetCount = 10;
@@ -282,6 +284,7 @@ internal sealed class CharacterConversationGaze
 
     private readonly Descriptor _eyes;
     private readonly Descriptor _neck;
+    private Parameters? _cardEyeParameters;
     private readonly Controller _neckState = new();
     private readonly Controller _right = new();
     private readonly Controller _left = new();
@@ -495,6 +498,16 @@ internal sealed class CharacterConversationGaze
         _neckChanged = _eyesChanged = true;
     }
 
+    internal void SelectCardEyes()
+    {
+        // AA2Edit 005242DF / 00525B86 select the eye-only slot without an entry fade.
+        _slot = CardEyeTrackingSlot;
+        _cardEyeParameters = _eyes.At(CardEyeTrackingSlot) with
+        {
+            Gain = CardEyeTrackingGain
+        };
+    }
+
     internal Transform3D UpdateNeck(
         Transform3D authoredLocal,
         Transform3D parentGlobal,
@@ -549,7 +562,7 @@ internal sealed class CharacterConversationGaze
         _right.Initialize(rightLocal);
         _left.Initialize(leftLocal);
         uint dt = _eyeMilliseconds.Advance(delta);
-        var selectedEyeParameters = _eyes.At(_slot);
+        var selectedEyeParameters = _cardEyeParameters ?? _eyes.At(_slot);
         var lp = selectedEyeParameters.Mirror();
         // 0x5CAE23..5CAFD5 transforms (.25,0,0,0) through the left parent.
         var separation = leftParent.Basis * new Vector3(EyeSeparation, 0, 0);

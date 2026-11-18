@@ -71,6 +71,11 @@ internal readonly record struct CharacterFaceExpression(
         get;
         init;
     } = NoPreviousExpression;
+    internal bool UseRestoredCardBrow
+    {
+        get;
+        init;
+    }
 }
 
 internal static class CharacterAppearanceMotion
@@ -87,13 +92,14 @@ internal static class CharacterAppearanceMotion
     private const float EyeDepthRange = 0.55f;
     private const int MaximumOpenness = 9;
     private const int ChannelSampleCount = 10;
-    private const int BrowStyleKeySpan = 70;
+    private const int BrowExpressionsPerStyle = 7;
+    private const int BrowStyleKeySpan = BrowExpressionsPerStyle * ChannelSampleCount;
     private const int FirstFixedBrowEyeExpression = 4;
     private const int LastFixedBrowEyeExpression = 7;
     private const int MaximumNameBytes = 4096;
     private const int VectorBytes = 3 * sizeof(float);
     internal sealed record FacePose(Dictionary<string, Transform3D> Pose, Dictionary<string, XxVertex[]> Blink, Transform3D? ClosedBrow);
-    private readonly record struct MorphInterval(MorphKey First, MorphKey Last, float Blend);
+    private readonly record struct MorphInterval(MorphKey First, MorphKey Last, float Blend, bool HasKeyPair = false);
 
     internal const string BrowBone = "A00_J_mayumaba";
     private readonly record struct MorphIndices(ushort[] Mesh, ushort[] Morph);
@@ -546,6 +552,9 @@ internal static class CharacterAppearanceMotion
                 continue;
             }
 
+            if (mode == CharacterMorphMode.Brows && interval.HasKeyPair && expressionState?.UseRestoredCardBrow == true)
+                interval = RestoredBrowInterval(eyes, interval.Blend) ?? interval;
+
             var lower = interval.First;
             var upper = interval.Last;
             float fraction = interval.Blend;
@@ -620,7 +629,7 @@ internal static class CharacterAppearanceMotion
                     {
                         blend = (coordinate - points[intervalIndex].Key) / (points[intervalIndex + 1].Key - points[intervalIndex].Key);
 
-                        return new MorphInterval(first, last, blend);
+                        return new MorphInterval(first, last, blend, true);
                     }
                 }
 
@@ -632,6 +641,26 @@ internal static class CharacterAppearanceMotion
                 last = first;
 
                 return new MorphInterval(first, last, blend);
+            }
+
+            MorphInterval? RestoredBrowInterval(float openness, float blend)
+            {
+                // 524ACC reapplies the style to an already combined selector. If the XA has no pair, 5F28E0 retains the cover's brow vertices.
+                int restoredBrow = unchecked((byte)(2 * browStyle * BrowExpressionsPerStyle));
+                float coordinate = restoredBrow * ChannelSampleCount + openness;
+                var points = references.OrderBy(pair => pair.Key).ToArray();
+                for (int index = 0; index < points.Length - 1; index++)
+                {
+                    var first = points[index];
+                    var last = points[index + 1];
+                    if (first.Key % ChannelSampleCount == 0 && first.Key <= coordinate && coordinate <= last.Key &&
+                        keys.TryGetValue(first.Value, out var previousFirst) && keys.TryGetValue(last.Value, out var previousLast))
+                    {
+                        return new MorphInterval(previousFirst, previousLast, blend, true);
+                    }
+                }
+
+                return null;
             }
 
             void Apply(

@@ -13,10 +13,9 @@ internal static partial class CharacterModel
     private const int StockBrowColumn = 6;
     private const int RegisteredEyesColumn = 11;
     private const int StockEyesColumn = 7;
-    private const int RegisteredMouthColumn = 13;
-    private const int StockMouthColumn = 9;
     private const int RegisteredEyeMaximumColumn = 12;
     private const int StockEyeMaximumColumn = 8;
+    private const int NeutralExpressionIndex = 0;
 
     internal static CardRenderPose ReadCardPose(CharacterCard selected, bool portrait)
     {
@@ -36,9 +35,7 @@ internal static partial class CharacterModel
             throw new InvalidDataException(invalidCardCameraMessage);
         }
 
-        // AA2Edit 5227D0 remaps stock columns 5/6/7/8/9 to selectors
-        // 4/5/6/7/8. Registry records put
-        // selectors 4/5/6/7/8 in columns 9/10/11/12/13 (523710 remaps selectors).
+        // AA2Edit 5227D0 maps stock columns 5–8 to selectors 4–7. Registry records use columns 9–12 (523710).
         string[]? columns = null;
         bool registered = false;
         const string registry = "jg2p_00_00_00_00.lst";
@@ -70,14 +67,11 @@ internal static partial class CharacterModel
         {
             throw new InvalidDataException("Invalid card pose clip.");
         }
-        // 5241D2/5241E5/52421F: brow, eyes, mouth. 5286C0 supplies EYE maximum,
-        // not mouth opening. Both exports explicitly close the mouth (XX+294=0).
         int browColumn = registered ? RegisteredBrowColumn : StockBrowColumn;
         int brow = Integer(browColumn);
         int eyesColumn = registered ? RegisteredEyesColumn : StockEyesColumn;
-        int eyes = Integer(eyesColumn);
-        int mouthColumn = registered ? RegisteredMouthColumn : StockMouthColumn;
-        int mouth = Integer(mouthColumn);
+        // Save resets the face (4360D0) and freezes its expression clock. The cover applies its eye selector immediately.
+        int eyes = portrait ? NeutralExpressionIndex : Integer(eyesColumn);
         int eyeColumn = registered ? RegisteredEyeMaximumColumn : StockEyeMaximumColumn;
         if (columns.Length <= eyeColumn || !float.TryParse(
             columns[eyeColumn],
@@ -91,11 +85,12 @@ internal static partial class CharacterModel
         var face = new CharacterFaceExpression(
             eyes,
             eyeMaximum,
-            mouth,
+            NeutralExpressionIndex,
             0,
             false)
         {
-            Brow = brow
+            Brow = brow,
+            UseRestoredCardBrow = portrait
         };
 
         return new(clip, face, camera);

@@ -132,6 +132,12 @@ internal sealed class CharacterConversationFace
         }
     }
 
+    internal void SelectCardEyes(CharacterFaceExpression expression)
+    {
+        _expressionState = expression;
+        _gaze?.SelectCardEyes();
+    }
+
     internal void ApplyEditorExpression(
         float eyes,
         float mouth,
@@ -146,7 +152,7 @@ internal sealed class CharacterConversationFace
             var pose = animation.GetBrowPose(eyes, rest);
             _rig.SetBonePose(brow, pose);
         }
-        ApplyEditorGaze(delta);
+        ApplyEyeGaze(delta);
     }
 
     internal bool ConstrainNeck(Dictionary<string, Transform3D> locals,
@@ -215,7 +221,7 @@ internal sealed class CharacterConversationFace
             faceSkeleton.SetBonePose(browBoneIndex, browPose);
         }
 
-        ApplyEditorGaze(delta);
+        ApplyEyeGaze(delta);
 
         global::CharacterMouthVariation mouthVariation = _mouth;
         uint mouthMilliseconds = _mouthMilliseconds.Advance(delta);
@@ -258,7 +264,7 @@ internal sealed class CharacterConversationFace
         }
     }
 
-    internal void ApplyEditorGaze(double delta)
+    internal void ApplyEyeGaze(double delta)
     {
         if (_gazeEnabled && _gaze is not null && TryTarget(out var eyeTarget))
         {

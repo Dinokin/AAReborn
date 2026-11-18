@@ -7,8 +7,12 @@ public partial class CharacterPreview
     private const int CardFullWidth = 800;
     private const int CardFullHeight = 1200;
     private const int CardSettleFrames = 100;
+    private const int PortraitGazeIterations = 2;
+    private const double CardGazeDeltaSeconds = 10;
 
     private bool _cardRender;
+    private bool _cardPortrait;
+    private Action<double>? _updateCardGaze;
 
     // Use a separate preview instance: this method never reads the creator's
     // camera, current outfit visibility, expression timers or animated model.
@@ -22,6 +26,7 @@ public partial class CharacterPreview
         var pose = CharacterModel.ReadCardPose(selected, portrait);
         ClearModel();
         _cardRender = true;
+        _cardPortrait = portrait;
         _conversation = false;
         SetProcess(false);
         SetProcessInput(false);
@@ -31,14 +36,16 @@ public partial class CharacterPreview
         _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
         LightingProfile = 0;
         var lighting = PrepareLighting(true);
-        _model = CharacterModel.Build(
+        var capture = CharacterModel.Build(
             selected,
             useCase,
             false,
             CharacterModel.WardrobePreviewMode.Edit,
             null,
             lighting: lighting,
-            cardPose: pose).Model;
+            cardPose: pose);
+        _model = capture.Model;
+        _updateCardGaze = capture.UpdateCardGaze;
         _viewport.AddChild(_model);
         var native = pose.Camera;
         // AA2Edit 4D2E90 consumes the same eight ICF floats as the conversation
@@ -61,6 +68,7 @@ public partial class CharacterPreview
         }
 
         var model = _model;
+        int gazeIterations = _cardPortrait ? PortraitGazeIterations : CardSettleFrames;
         // Native card export settles secondary motion for 100 iterations. Godot
         // rigid bodies must run through real physics ticks, not direct callbacks.
         for (int settleFrameIndex = 0; settleFrameIndex < CardSettleFrames; settleFrameIndex++)
@@ -71,6 +79,10 @@ public partial class CharacterPreview
             {
                 throw new InvalidOperationException("The card model changed during capture.");
             }
+
+            // AA2Edit updates gaze in two portrait draws or 100 cover draws, with a 10000 ms delta.
+            if (settleFrameIndex < gazeIterations)
+                _updateCardGaze?.Invoke(CardGazeDeltaSeconds);
 
             if (progress is not null)
             {
