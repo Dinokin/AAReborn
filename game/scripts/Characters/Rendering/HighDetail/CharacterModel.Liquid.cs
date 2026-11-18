@@ -3,33 +3,6 @@ using Godot;
 internal static partial class CharacterModel
 {
     private const int LiquidNoMipmapsFlag = 2;
-    private static void AddLiquidCollisions(Node3D model, CharacterRig rig, BpsModel? collisionCarrier)
-    {
-        if (collisionCarrier is null)
-        {
-            return;
-        }
-
-        // The encounter motion owns this rig; its collision shapes must follow
-        // the animation without writing another physics pose over it.
-        var bodies = collisionCarrier.Bodies.Select(
-            body => body with
-            {
-                Mass = 0,
-                Writeback = false,
-            }).ToArray();
-        var collisionOnlyCarrier = collisionCarrier with
-        {
-            Bodies = bodies,
-            Joints = [],
-        };
-        var physics = new CharacterPhysics
-        {
-            Name = "LiquidCollisions",
-        };
-        physics.AddCarrier(rig, collisionOnlyCarrier);
-        model.AddChild(physics);
-    }
 
     internal static CharacterRig BuildLiquid(Node3D root, XxModel liquidModel, CharacterLightingBinding lighting)
     {

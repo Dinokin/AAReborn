@@ -15,6 +15,7 @@ internal partial class CharacterPhysics : Node3D
     private const int SupportedJointType = 0;
     private const float InertiaScale = 0.4f;
     private const float MinimumInertia = 0.001f;
+    private const int BpsCollisionLayerCount = 16;
 
     // Firmer accessory motion; only hair/clothing carriers opt in.
     private const float MotionStiffnessScale = 1.10f;
@@ -41,6 +42,22 @@ internal partial class CharacterPhysics : Node3D
     private readonly List<Body> _bodies = [];
     private readonly List<Joint> _joints = [];
     private Body[] _writeback = [];
+
+    internal bool UseUpperCollisionLayers
+    {
+        get; set;
+    }
+
+    internal bool WritesBone(Skeleton3D rig, int bone)
+    {
+        foreach (var body in _writeback)
+        {
+            if (body.Bone == bone && body.Rig.Skeleton == rig)
+                return true;
+        }
+
+        return false;
+    }
 
     public void AddCarrier(
         CharacterRig rig,
@@ -83,6 +100,7 @@ internal partial class CharacterPhysics : Node3D
 
     private void BindBodies()
     {
+        _liquidAttachmentBones.Clear();
         foreach (var (rig, model, floorGravity, tuneMotion) in _carriers)
         {
             var bodies = new Body?[model.Bodies.Length];
@@ -102,6 +120,8 @@ internal partial class CharacterPhysics : Node3D
                         boneIndex,
                         bodyData,
                         dampingScale);
+                    if (ReferenceEquals(model, _bodyCollisionAsset) && bodies[bodyIndex] is { } target)
+                        _liquidAttachmentBones.Add(target.RigidBody, target.Definition.Name);
                 }
             }
             foreach (var joint in model.Joints)
@@ -124,15 +144,18 @@ internal partial class CharacterPhysics : Node3D
         {
             for (int bodyIndexB = bodyIndexA + 1; bodyIndexB < _bodies.Count; bodyIndexB++)
             {
-                var rigidBodyA = _bodies[bodyIndexA].RigidBody;
-                var rigidBodyB = _bodies[bodyIndexB].RigidBody;
-                if (((rigidBodyA.CollisionLayer & rigidBodyB.CollisionMask) != 0) != ((rigidBodyB.CollisionLayer & rigidBodyA.CollisionMask) != 0))
+                var bodyA = _bodies[bodyIndexA];
+                var bodyB = _bodies[bodyIndexB];
+                if (HasOneWayCollision(bodyA.Definition, bodyB.Definition))
                 {
-                    rigidBodyA.AddCollisionExceptionWith(rigidBodyB);
-                    rigidBodyB.AddCollisionExceptionWith(rigidBodyA);
+                    bodyA.RigidBody.AddCollisionExceptionWith(bodyB.RigidBody);
+                    bodyB.RigidBody.AddCollisionExceptionWith(bodyA.RigidBody);
                 }
             }
         }
+
+        foreach (var source in _liquidSources)
+            SetLiquidContactExceptions(source, ignore: true);
 
         _writeback = _bodies.Where(
             body => body.Definition.Writeback && !body.RigidBody.Freeze)
@@ -143,6 +166,11 @@ internal partial class CharacterPhysics : Node3D
         SetMeta("constraints", _joints.Count);
         bool hasBodies = _bodies.Count != 0;
         SetPhysicsProcess(hasBodies);
+    }
+
+    private static bool HasOneWayCollision(BpsBody bodyA, BpsBody bodyB)
+    {
+        return ((bodyA.Group & bodyB.CollidesWith) != 0) != ((bodyB.Group & bodyA.CollidesWith) != 0);
     }
 
     private static int FindBodyBone(CharacterRig rig, BpsModel model, int body)
@@ -257,6 +285,7 @@ internal partial class CharacterPhysics : Node3D
         }
 
         var initial = (pose * bodyDefinition.Local).Orthonormalized();
+        int collisionLayerOffset = UseUpperCollisionLayers ? BpsCollisionLayerCount : 0;
         var rigidBody = new RigidBody3D
         {
             Name = $"BpsBody{_bodies.Count}",
@@ -269,8 +298,8 @@ internal partial class CharacterPhysics : Node3D
             AngularDampMode = RigidBody3D.DampMode.Replace,
             LinearDamp = DampingRate(bodyDefinition.LinearDamping) * dampingScale,
             AngularDamp = DampingRate(bodyDefinition.AngularDamping) * dampingScale,
-            CollisionLayer = bodyDefinition.Group,
-            CollisionMask = bodyDefinition.CollidesWith,
+            CollisionLayer = (uint)bodyDefinition.Group << collisionLayerOffset,
+            CollisionMask = (uint)bodyDefinition.CollidesWith << collisionLayerOffset,
             AxisLockLinearX = bodyDefinition.LinearFactor.X == 0,
             AxisLockLinearY = bodyDefinition.LinearFactor.Y == 0,
             AxisLockLinearZ = bodyDefinition.LinearFactor.Z == 0,
