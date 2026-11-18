@@ -31,10 +31,10 @@ internal readonly record struct CharacterConversationCamera(
         // Original member names are ASCII even when the table itself uses CP932.
         string tableText = Encoding.ASCII.GetString(table);
         using var reader = new StringReader(tableText);
-        int target = preset * HeightCount + speakerHeight;
-        for (int row = 0; reader.ReadLine() is { } line; row++)
+        int cameraTableRowIndex = preset * HeightCount + speakerHeight;
+        for (int tableRowIndex = 0; reader.ReadLine() is { } line; tableRowIndex++)
         {
-            if (row == target)
+            if (tableRowIndex == cameraTableRowIndex)
             {
                 var columns = line.TrimEnd('\0').Split('\t');
 
@@ -54,32 +54,32 @@ internal readonly record struct CharacterConversationCamera(
     }
 
     // 0x4F2100 reads eight floats; the optional sixteen-float tail is not consumed.
-    internal static CharacterConversationCamera? Read(ReadOnlySpan<byte> bytes)
+    internal static CharacterConversationCamera? Read(ReadOnlySpan<byte> presetBytes)
     {
-        if (bytes.Length < CameraBytes)
+        if (presetBytes.Length < CameraBytes)
         {
             return null;
         }
 
-        Span<float> values = stackalloc float[CameraFloatCount];
-        for (int i = 0; i < CameraFloatCount; i++)
+        Span<float> cameraParameters = stackalloc float[CameraFloatCount];
+        for (int parameterIndex = 0; parameterIndex < CameraFloatCount; parameterIndex++)
         {
-            var field = bytes[(i * sizeof(float))..];
-            values[i] = BinaryPrimitives.ReadSingleLittleEndian(field);
-            if (!float.IsFinite(values[i]))
+            var parameterBytes = presetBytes[(parameterIndex * sizeof(float))..];
+            cameraParameters[parameterIndex] = BinaryPrimitives.ReadSingleLittleEndian(parameterBytes);
+            if (!float.IsFinite(cameraParameters[parameterIndex]))
             {
                 return null;
             }
         }
 
         return new(
-            values[0],
-            values[1],
-            values[2],
-            values[3],
-            values[4],
-            values[5],
-            values[6],
-            values[7]);
+            cameraParameters[0],
+            cameraParameters[1],
+            cameraParameters[2],
+            cameraParameters[3],
+            cameraParameters[4],
+            cameraParameters[5],
+            cameraParameters[6],
+            cameraParameters[7]);
     }
 }

@@ -54,7 +54,7 @@ public partial class CampusMap : Control
         Close();
     }
 
-    internal void Open(int currentRoom, Func<int, bool> canNavigate, bool allowCurrent = false)
+    internal void Open(int currentRoomId, Func<int, bool> canNavigate, bool allowCurrent = false)
     {
         if (!_built)
         {
@@ -64,18 +64,18 @@ public partial class CampusMap : Control
         GetViewport().GuiGetFocusOwner()?.ReleaseFocus();
         foreach (var (room, tile) in _rooms)
         {
-            bool current = room == currentRoom;
-            bool unavailable = (!current || allowCurrent) && !canNavigate(room);
-            tile.Button.Disabled = (current && !allowCurrent) || unavailable;
+            bool isCurrentRoom = room == currentRoomId;
+            bool unavailable = (!isCurrentRoom || allowCurrent) && !canNavigate(room);
+            tile.Button.Disabled = (isCurrentRoom && !allowCurrent) || unavailable;
             tile.Button.TooltipText = unavailable ? "Unavailable" : "";
-            tile.Button.AccessibilityName = current ? $"{tile.Sprite.Label} (current location)" : tile.Sprite.Label;
+            tile.Button.AccessibilityName = isCurrentRoom ? $"{tile.Sprite.Label} (current location)" : tile.Sprite.Label;
             tile.Shade.Visible = unavailable;
         }
 
         if (_marker is not null)
         {
             _markerTime = 0;
-            _marker.Visible = _rooms.TryGetValue(currentRoom, out var tile);
+            _marker.Visible = _rooms.TryGetValue(currentRoomId, out var tile);
             if (tile is not null)
             {
                 _marker.Position = tile.Sprite.Bounds.GetCenter() - _marker.PivotOffset;
@@ -95,14 +95,14 @@ public partial class CampusMap : Control
         SetProcess(false);
     }
 
-    public override void _Input(InputEvent input)
+    public override void _Input(InputEvent inputEvent)
     {
-        if (Title.IsQuitShortcut(input))
+        if (Title.IsQuitShortcut(inputEvent))
         {
             return;
         }
 
-        if (!IsVisibleInTree() || (!input.IsActionPressed("menu_back") && !input.IsActionPressed("ui_cancel")))
+        if (!IsVisibleInTree() || (!inputEvent.IsActionPressed("menu_back") && !inputEvent.IsActionPressed("ui_cancel")))
         {
             return;
         }
@@ -304,15 +304,15 @@ public partial class CampusMap : Control
     private static Dictionary<string, Sprite> ReadLayout()
     {
         var sprites = new Dictionary<string, Sprite>(StringComparer.Ordinal);
-        var data = Assets.Instance.ReadMember("jg2p00_00_00", "2DMap.lst");
-        if (data is null)
+        var layoutBytes = Assets.Instance.ReadMember("jg2p00_00_00", "2DMap.lst");
+        if (layoutBytes is null)
         {
             return sprites;
         }
 
         var textures = new List<(string Label, string File)>();
         bool spriteRows = false;
-        string layout = ShiftJis.GetString(data);
+        string layout = ShiftJis.GetString(layoutBytes);
         using var reader = new StringReader(layout);
         while (reader.ReadLine() is { } line)
         {
@@ -321,25 +321,25 @@ public partial class CampusMap : Control
                 spriteRows = true;
             }
 
-            var fields = line.Split('\t');
-            if (!spriteRows && fields.Length >= TextureDefinitionFieldCount)
+            var layoutColumns = line.Split('\t');
+            if (!spriteRows && layoutColumns.Length >= TextureDefinitionFieldCount)
             {
-                textures.Add((fields[TextureLabelColumn], fields[TextureFileColumn]));
+                textures.Add((layoutColumns[TextureLabelColumn], layoutColumns[TextureFileColumn]));
             }
-            else if (spriteRows && fields.Length >= SpriteFieldCount &&
-                int.TryParse(fields[SpriteTextureColumn], CultureInfo.InvariantCulture, out int texture) &&
+            else if (spriteRows && layoutColumns.Length >= SpriteFieldCount &&
+                int.TryParse(layoutColumns[SpriteTextureColumn], CultureInfo.InvariantCulture, out int texture) &&
                 texture >= 0 && texture < textures.Count &&
-                int.TryParse(fields[SpriteWidthColumn], CultureInfo.InvariantCulture, out int width) &&
-                int.TryParse(fields[SpriteHeightColumn], CultureInfo.InvariantCulture, out int height) &&
-                int.TryParse(fields[SpriteXColumn], CultureInfo.InvariantCulture, out int x) &&
-                int.TryParse(fields[SpriteYColumn], CultureInfo.InvariantCulture, out int y))
+                int.TryParse(layoutColumns[SpriteWidthColumn], CultureInfo.InvariantCulture, out int width) &&
+                int.TryParse(layoutColumns[SpriteHeightColumn], CultureInfo.InvariantCulture, out int height) &&
+                int.TryParse(layoutColumns[SpriteXColumn], CultureInfo.InvariantCulture, out int spriteX) &&
+                int.TryParse(layoutColumns[SpriteYColumn], CultureInfo.InvariantCulture, out int spriteY))
             {
                 var (label, file) = textures[texture];
-                var name = fields[SpriteNameColumn].StartsWith("BG_", StringComparison.Ordinal) ? "BG" : fields[SpriteNameColumn];
+                var name = layoutColumns[SpriteNameColumn].StartsWith("BG_", StringComparison.Ordinal) ? "BG" : layoutColumns[SpriteNameColumn];
                 var roomLabel = label.Split('_', TextureLabelPartCount).Last();
                 var bounds = new Rect2(
-                    x,
-                    y,
+                    spriteX,
+                    spriteY,
                     width,
                     height);
                 sprites[name] = new Sprite(file, roomLabel, bounds);

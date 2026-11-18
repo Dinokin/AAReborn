@@ -186,8 +186,8 @@ internal sealed partial class CampusSocialRules
         }
         catch (Exception error) when (error is IOException or InvalidDataException)
         {
-            string computedMessage = $"Could not load the original campus social tables. {error.Message}";
-            Godot.GD.PushWarning(computedMessage);
+            string loadWarning = $"Could not load the original campus social tables. {error.Message}";
+            Godot.GD.PushWarning(loadWarning);
 
             return null;
         }
@@ -199,7 +199,7 @@ internal sealed partial class CampusSocialRules
         Actor recipient,
         CampusSocialRelation relation,
         int refusals,
-        int initiatorRank,
+        int initiatorPopularityTier,
         Func<int, bool> acceptedTalk,
         int pendingInvitationRow,
         bool hadLunch,
@@ -215,26 +215,26 @@ internal sealed partial class CampusSocialRules
         bool highestLove = false)
     {
         // Response families 589290, 589500 and 589A70 share the same first 27 rows.
-        var table = action <= (int)CampusAction.Apologize ? _reassurance : action <= (int)CampusAction.Reprimand ? _suggestions : action <= (int)CampusAction.AskAboutLove ? _about :
+        var responseTable = action <= (int)CampusAction.Apologize ? _reassurance : action <= (int)CampusAction.Reprimand ? _suggestions : action <= (int)CampusAction.AskAboutLove ? _about :
             action <= (int)CampusAction.ChatLewdTopics ? _talk : _invitations;
-        int column = action <= (int)CampusAction.Apologize ? action : action <= (int)CampusAction.Reprimand ? action - (int)CampusAction.EncourageStudy : action <= (int)CampusAction.AskAboutLove ? action - (int)CampusAction.SpreadGoodRumor :
+        int actionColumn = action <= (int)CampusAction.Apologize ? action : action <= (int)CampusAction.Reprimand ? action - (int)CampusAction.EncourageStudy : action <= (int)CampusAction.AskAboutLove ? action - (int)CampusAction.SpreadGoodRumor :
             action <= (int)CampusAction.ChatLewdTopics ? action - (int)CampusAction.ChatDailyLife : action - (int)CampusAction.StudyTogether;
         int baseRow = relation.Levels[0] == 0 ? 0 : relation.Levels[1] == 0 ? 1 :
             relation.Levels[0] == 1 || relation.Levels[1] == 1 ? 2 : relation.Levels[2] != 2 ? 3 :
             relation.Levels[3] != 2 ? 4 : 5;
         // Absent world state selects row13; the base table value is integer-valued.
-        float common = (int)Factor(baseRow) * Factor(DefaultAmbienceRow);
+        float common = (int)ResponseFactor(baseRow) * ResponseFactor(DefaultAmbienceRow);
         bool forceMood = AdditionalFlag("everyone_in_mood");
-        float previousFactorValue1 = common;
-        int factorRow1 = MoodRows[forceMood ? 6 : recipient.Mood.Mode];
-        float factorValue1 = Factor(factorRow1);
-        common = previousFactorValue1 * factorValue1;
+        float commonBeforeRecipientMood = common;
+        int recipientMoodFactorRow = MoodRows[forceMood ? 6 : recipient.Mood.Mode];
+        float recipientMoodFactor = ResponseFactor(recipientMoodFactorRow);
+        common = commonBeforeRecipientMood * recipientMoodFactor;
         if (refusals > 0)
         {
-            float previousFactorValue2 = common;
-            int factorRow2 = 22 + Math.Min(MaximumRefusalFactor, refusals);
-            float factorValue2 = Factor(factorRow2);
-            common = previousFactorValue2 * factorValue2;
+            float commonBeforeRefusals = common;
+            int refusalFactorRow = 22 + Math.Min(MaximumRefusalFactor, refusals);
+            float refusalFactor = ResponseFactor(refusalFactorRow);
+            common = commonBeforeRefusals * refusalFactor;
         }
 
         bool autoPc = AdditionalFlag("pc_auto_mode");
@@ -242,30 +242,30 @@ internal sealed partial class CampusSocialRules
         // depends on total attempts (including accepted/ignored), only for the manual PC.
         if (priorAttempts >= ManualAttemptFactorThreshold && initiator.IsPlayer && !autoPc)
         {
-            common *= Factor(26);
+            common *= ResponseFactor(26);
         }
 
         bool opinion = recipient.Opinion(initiator.Seat, 6);
         float score = common;
         if (opinion)
         {
-            score *= Factor(27);
+            score *= ResponseFactor(27);
         }
 
         if (action <= (int)CampusAction.Apologize)
         {
-            float previousFactorValue3 = score;
-            int factorRow3 = MoodRows[forceMood ? 6 : initiator.Mood.Mode] + 14;
-            float factorValue3 = Factor(factorRow3);
-            score = previousFactorValue3 * factorValue3;
+            float scoreBeforeInitiatorMood = score;
+            int initiatorMoodFactorRow = MoodRows[forceMood ? 6 : initiator.Mood.Mode] + 14;
+            float initiatorMoodFactor = ResponseFactor(initiatorMoodFactorRow);
+            score = scoreBeforeInitiatorMood * initiatorMoodFactor;
             if (recipient.HasTrait(0))
             {
-                score *= Factor(37);
+                score *= ResponseFactor(37);
             }
 
             if (!initiator.IsPlayer || autoPc)
             {
-                score *= Factor(38);
+                score *= ResponseFactor(38);
             }
 
             if (!opinion && recipient.HasOpinion(initiator.Seat) && !recipient.HasEvent(
@@ -274,55 +274,55 @@ internal sealed partial class CampusSocialRules
                 null,
                 initiator.Seat))
             {
-                score *= Factor(39);
+                score *= ResponseFactor(39);
             }
         }
         else if (action <= (int)CampusAction.Reprimand)
         {
             if ((uint)recipient.Virtue <= MaximumOrdinalTrait)
             {
-                float previousFactorValue4 = score;
-                int factorRow4 = 28 + recipient.Virtue;
-                float factorValue4 = Factor(factorRow4);
-                score = previousFactorValue4 * factorValue4;
+                float scoreBeforeVirtue = score;
+                int virtueFactorRow = 28 + recipient.Virtue;
+                float virtueFactor = ResponseFactor(virtueFactorRow);
+                score = scoreBeforeVirtue * virtueFactor;
             }
 
             if (initiator.Seat == ClassSaves.TeacherSeat)
             {
-                score *= Factor(33);
+                score *= ResponseFactor(33);
             }
 
-            if (initiatorRank > TopRankCount)
+            if (initiatorPopularityTier > TopRankCount)
             {
-                score *= Factor(34);
+                score *= ResponseFactor(34);
             }
 
             if (initiator.HasTrait(21))
             {
-                score *= Factor(35);
+                score *= ResponseFactor(35);
             }
 
             if (initiator.Club != recipient.Club)
             {
-                score *= Factor(38);
+                score *= ResponseFactor(38);
             }
-            else if (recipient.Values[2] < initiator.Values[2])
+            else if (recipient.AbilityValues[2] < initiator.AbilityValues[2])
             {
-                score *= Factor(36);
+                score *= ResponseFactor(36);
             }
-            else if (recipient.Values[2] > initiator.Values[2])
+            else if (recipient.AbilityValues[2] > initiator.AbilityValues[2])
             {
-                score *= Factor(37);
-            }
-
-            if (recipient.Values[0] < initiator.Values[0])
-            {
-                score *= Factor(39);
+                score *= ResponseFactor(37);
             }
 
-            if (recipient.Values[1] < initiator.Values[1])
+            if (recipient.AbilityValues[0] < initiator.AbilityValues[0])
             {
-                score *= Factor(40);
+                score *= ResponseFactor(39);
+            }
+
+            if (recipient.AbilityValues[1] < initiator.AbilityValues[1])
+            {
+                score *= ResponseFactor(40);
             }
         }
         else if (action <= (int)CampusAction.AskAboutLove)
@@ -330,10 +330,10 @@ internal sealed partial class CampusSocialRules
             // 589760 checks the respondent's history and their directional relationship to the subject.
             if ((uint)recipient.Sociability <= MaximumOrdinalTrait)
             {
-                float previousFactorValue5 = score;
-                int factorRow5 = 28 + recipient.Sociability;
-                float factorValue5 = Factor(factorRow5);
-                score = previousFactorValue5 * factorValue5;
+                float scoreBeforeAboutSociability = score;
+                int aboutSociabilityFactorRow = 28 + recipient.Sociability;
+                float aboutSociabilityFactor = ResponseFactor(aboutSociabilityFactorRow);
+                score = scoreBeforeAboutSociability * aboutSociabilityFactor;
             }
 
             if (aboutSeat is { } subject)
@@ -346,7 +346,7 @@ internal sealed partial class CampusSocialRules
                     recipient.Seat,
                     subject))
                 {
-                    score *= Factor(33);
+                    score *= ResponseFactor(33);
                 }
 
                 if (recipient.HasEvent(
@@ -357,19 +357,19 @@ internal sealed partial class CampusSocialRules
                     recipient.Seat,
                     subject))
                 {
-                    score *= Factor(34);
+                    score *= ResponseFactor(34);
                 }
 
                 if (aboutRelation is not null)
                 {
                     if (aboutRelation.Dominates(0) || aboutRelation.Dominates(1))
                     {
-                        score *= Factor(35);
+                        score *= ResponseFactor(35);
                     }
 
                     if (aboutRelation.Levels[3] != 2)
                     {
-                        score *= Factor(36);
+                        score *= ResponseFactor(36);
                     }
                 }
             }
@@ -378,49 +378,49 @@ internal sealed partial class CampusSocialRules
         {
             if ((uint)recipient.Sociability <= MaximumOrdinalTrait)
             {
-                float previousFactorValue6 = score;
-                int factorRow6 = 28 + recipient.Sociability;
-                float factorValue6 = Factor(factorRow6);
-                score = previousFactorValue6 * factorValue6;
+                float scoreBeforeTalkSociability = score;
+                int talkSociabilityFactorRow = 28 + recipient.Sociability;
+                float talkSociabilityFactor = ResponseFactor(talkSociabilityFactorRow);
+                score = scoreBeforeTalkSociability * talkSociabilityFactor;
             }
 
             if (recipient.HasTrait(22))
             {
-                score *= Factor(33);
+                score *= ResponseFactor(33);
             }
 
             if (recipient.HasTrait(23))
             {
-                score *= Factor(34);
+                score *= ResponseFactor(34);
             }
 
             if (recipient.HasTrait(24))
             {
-                score *= Factor(35);
+                score *= ResponseFactor(35);
             }
 
             if (recipient.HasTrait(14))
             {
-                score *= Factor(36);
+                score *= ResponseFactor(36);
             }
 
             if (recipient.HasTrait(13))
             {
-                score *= Factor(37);
+                score *= ResponseFactor(37);
             }
 
-            for (int talk = (int)CampusAction.ChatDailyLife; talk <= (int)CampusAction.ChatLove; talk++)
+            for (int talkAction = (int)CampusAction.ChatDailyLife; talkAction <= (int)CampusAction.ChatLove; talkAction++)
             {
-                if (acceptedTalk(talk))
+                if (acceptedTalk(talkAction))
                 {
-                    float previousFactorValue7 = score;
-                    int factorRow7 = 38 + talk - (int)CampusAction.ChatDailyLife;
-                    float factorValue7 = Factor(factorRow7);
-                    score = previousFactorValue7 * factorValue7;
+                    float scoreBeforeAcceptedTalk = score;
+                    int acceptedTalkFactorRow = 38 + talkAction - (int)CampusAction.ChatDailyLife;
+                    float acceptedTalkFactor = ResponseFactor(acceptedTalkFactorRow);
+                    score = scoreBeforeAcceptedTalk * acceptedTalkFactor;
                 }
             }
 
-            score = acceptedTalk((int)CampusAction.ChatLewdTopics) ? score * Factor(42) : score;
+            score = acceptedTalk((int)CampusAction.ChatLewdTopics) ? score * ResponseFactor(42) : score;
             if (recipient.HasEvent(
                 62,
                 1,
@@ -429,7 +429,7 @@ internal sealed partial class CampusSocialRules
                 recipient.Seat,
                 initiator.Seat))
             {
-                score *= Factor(43);
+                score *= ResponseFactor(43);
             }
         }
         else
@@ -437,10 +437,10 @@ internal sealed partial class CampusSocialRules
             // 589DD0 applies calendar and outfit factors around the common invitation multipliers.
             if ((uint)recipient.Sociability <= MaximumOrdinalTrait)
             {
-                float previousFactorValue8 = score;
-                int factorRow8 = 28 + recipient.Sociability;
-                float factorValue8 = Factor(factorRow8);
-                score = previousFactorValue8 * factorValue8;
+                float scoreBeforeInvitationSociability = score;
+                int invitationSociabilityFactorRow = 28 + recipient.Sociability;
+                float invitationSociabilityFactor = ResponseFactor(invitationSociabilityFactorRow);
+                score = scoreBeforeInvitationSociability * invitationSociabilityFactor;
             }
 
             bool campusTime = weekday != DayOfWeek.Sunday &&
@@ -448,86 +448,86 @@ internal sealed partial class CampusSocialRules
                 !(period == CampusPeriod.BeforeClass && weekday == DayOfWeek.Saturday && cycleDay % CycleWeekDays == 0);
             if (campusTime)
             {
-                score *= Factor(33);
+                score *= ResponseFactor(33);
                 if (recipient.HasTrait(14))
                 {
-                    score *= Factor(34);
+                    score *= ResponseFactor(34);
                 }
 
                 if (recipient.HasTrait(21))
                 {
-                    score *= Factor(35);
+                    score *= ResponseFactor(35);
                 }
 
                 if (recipient.Seat == ClassSaves.TeacherSeat)
                 {
-                    score *= Factor(36);
+                    score *= ResponseFactor(36);
                 }
 
                 if (initiator.Seat == ClassSaves.TeacherSeat && (!initiator.IsPlayer || autoPc))
                 {
-                    score *= Factor(37);
+                    score *= ResponseFactor(37);
                 }
             }
             if (pendingInvitationRow >= 0)
             {
-                score *= Factor(pendingInvitationRow);
+                score *= ResponseFactor(pendingInvitationRow);
             }
 
             if (initiator.Seat == ClassSaves.TeacherSeat)
             {
-                score *= Factor(40);
+                score *= ResponseFactor(40);
                 if (initiator.Club == recipient.Club)
                 {
-                    score *= Factor(41);
+                    score *= ResponseFactor(41);
                 }
             }
-            if (recipient.Values[0] < initiator.Values[0])
+            if (recipient.AbilityValues[0] < initiator.AbilityValues[0])
             {
-                score *= Factor(42);
+                score *= ResponseFactor(42);
             }
 
-            if (recipient.Values[1] < initiator.Values[1])
+            if (recipient.AbilityValues[1] < initiator.AbilityValues[1])
             {
-                score *= Factor(43);
+                score *= ResponseFactor(43);
             }
 
             if (initiator.Club != recipient.Club)
             {
-                score *= Factor(45);
+                score *= ResponseFactor(45);
             }
-            else if (recipient.Values[2] < initiator.Values[2])
+            else if (recipient.AbilityValues[2] < initiator.AbilityValues[2])
             {
-                score *= Factor(44);
+                score *= ResponseFactor(44);
             }
 
             if (!recipientOutfitReady)
             {
-                score *= Factor(46);
+                score *= ResponseFactor(46);
             }
 
             if (recipient.HasTrait(23))
             {
-                score *= Factor(47);
+                score *= ResponseFactor(47);
             }
             else if (hadLunch)
             {
-                score *= Factor(48);
+                score *= ResponseFactor(48);
             }
 
             if (recipient.HasTrait(22))
             {
-                score *= Factor(49);
+                score *= ResponseFactor(49);
             }
 
             if (hadBreak)
             {
-                score *= Factor(50);
+                score *= ResponseFactor(50);
             }
 
             if (relation.Counts[0] == 0)
             {
-                score *= Factor(51);
+                score *= ResponseFactor(51);
             }
 
             score = action is (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter ? HomeStudyScore(
@@ -536,10 +536,10 @@ internal sealed partial class CampusSocialRules
                 recipient,
                 relation,
                 highestLove,
-                Factor) : score;
+                ResponseFactor) : score;
             if (recipient.Seat == ClassSaves.TeacherSeat && recipient.Virtue > 2)
             {
-                score *= Factor(70);
+                score *= ResponseFactor(70);
             }
 
             if (action is (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter)
@@ -547,32 +547,32 @@ internal sealed partial class CampusSocialRules
                 int compatibility = recipient.CompatibilityWith(initiator.Seat);
                 if (compatibility is >= MediumCompatibilityMinimum and < HighCompatibilityMinimum)
                 {
-                    score *= Factor(71);
+                    score *= ResponseFactor(71);
                 }
 
                 if (compatibility is >= HighCompatibilityMinimum and < CompatibilityMaximumExclusive)
                 {
-                    score *= Factor(72);
+                    score *= ResponseFactor(72);
                 }
 
                 if (recipient.Virtue > 2 && recipient.Gender == 1 && recipient.CycleRisk(cycleDay) == 2)
                 {
-                    score *= Factor(73);
+                    score *= ResponseFactor(73);
                 }
             }
             if (period == CampusPeriod.BeforeClass)
             {
-                score *= Factor(74);
+                score *= ResponseFactor(74);
             }
 
             if (recipientOutfit == 0)
             {
-                score *= Factor(75);
+                score *= ResponseFactor(75);
             }
 
             if (campusTime && recipient.HasTrait(30))
             {
-                score *= Factor(76);
+                score *= ResponseFactor(76);
             }
 
             if (action is (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter && !recipient.HasLover(initiator.Seat))
@@ -580,28 +580,28 @@ internal sealed partial class CampusSocialRules
                 if (recipient.Virtue > 2 && Enumerable.Range(0, ClassSaves.SeatCount).Any(
                     recipient.HasLover))
                 {
-                    score *= Factor(77);
+                    score *= ResponseFactor(77);
                 }
 
                 if (recipient.Virtue == 4 && Enumerable.Range(0, ClassSaves.SeatCount).Any(
                     initiator.HasLover))
                 {
-                    score *= Factor(78);
+                    score *= ResponseFactor(78);
                 }
             }
             if (recipient.HasTrait(25) && !recipient.HasLover(initiator.Seat))
             {
-                score *= Factor(79);
+                score *= ResponseFactor(79);
             }
 
             if (recipientOutfit != 0)
             {
-                score *= Factor(80);
+                score *= ResponseFactor(80);
             }
 
             if (recipient.HasLover(initiator.Seat))
             {
-                score *= Factor(81);
+                score *= ResponseFactor(81);
             }
 
             if (action is (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter)
@@ -609,30 +609,30 @@ internal sealed partial class CampusSocialRules
                 bool sameGender = initiator.Gender == recipient.Gender;
                 if (recipient.Orientation == (sameGender ? 0 : 4))
                 {
-                    score *= Factor(82);
+                    score *= ResponseFactor(82);
                 }
 
                 if (sameGender && recipient.Orientation == 1)
                 {
-                    score *= Factor(84);
+                    score *= ResponseFactor(84);
                 }
 
                 if (!sameGender && recipient.Orientation == 3)
                 {
-                    score *= Factor(85);
+                    score *= ResponseFactor(85);
                 }
             }
             if (campusTime && recipient.IsPlayer && autoPc)
             {
-                score *= Factor(86);
+                score *= ResponseFactor(86);
             }
         }
 
         return CampusAiMath.RoundWeight(score);
 
-        float Factor(int row)
+        float ResponseFactor(int factorRow)
         {
-            return table[row][column];
+            return responseTable[factorRow][actionColumn];
         }
     }
 
@@ -642,28 +642,28 @@ internal sealed partial class CampusSocialRules
         Actor recipient,
         CampusSocialRelation relation,
         bool highestLove,
-        Func<int, float> factor)
+        Func<int, float> responseFactor)
     {
         // 589DD0 uses recipient status, then the initiator's matching conversation history.
-        int seat = initiator.Seat;
+        int initiatorSeat = initiator.Seat;
         bool loves = relation.Levels[0] == 0;
         if (!loves && recipient.Events(66).Any(
-            entry => entry.Value > 0 && entry.Matches(seat, recipient.Seat)))
+            encounterHistoryEvent => encounterHistoryEvent.Payload > 0 && encounterHistoryEvent.Matches(initiatorSeat, recipient.Seat)))
         {
-            score *= factor(53);
+            score *= responseFactor(53);
         }
 
         int virtue = recipient.Virtue;
         if (virtue == 0)
         {
-            score *= factor(65);
+            score *= responseFactor(65);
         }
 
-        if (virtue is >= 2 and <= MaximumOrdinalTrait && recipient.DaysLovers(seat) < (virtue == 4 ? 5 : virtue - 1) &&
-            recipient.Status.PairEncounterCount(seat) == 0)
+        if (virtue is >= 2 and <= MaximumOrdinalTrait && recipient.DaysLovers(initiatorSeat) < (virtue == 4 ? 5 : virtue - 1) &&
+            recipient.Status.PairEncounterCount(initiatorSeat) == 0)
         {
             int virtueRow = 65 + virtue;
-            score *= factor(virtueRow);
+            score *= responseFactor(virtueRow);
         }
 
         int virtueGate = virtue switch
@@ -671,24 +671,24 @@ internal sealed partial class CampusSocialRules
             0 when relation.Dominates(3) => 54,
             1 when relation.Dominates(2) || relation.Dominates(3) => 55,
             2 when relation.Levels[0] == 2 && relation.Levels[1] == 2 => 56,
-            3 when !recipient.HasLover(seat) || !loves => 57,
-            4 when !recipient.HasLover(seat) || !loves || !highestLove => 58,
+            3 when !recipient.HasLover(initiatorSeat) || !loves => 57,
+            4 when !recipient.HasLover(initiatorSeat) || !loves || !highestLove => 58,
             _ => -1,
         };
         if (virtueGate >= 0)
         {
-            score *= factor(virtueGate);
+            score *= responseFactor(virtueGate);
         }
 
         if (virtue == 4 && !initiator.Events(5).Any(
-            entry =>
+            historyEvent =>
             {
                 byte recipientSeat = (byte)recipient.Seat;
 
-                return entry.Seats.Contains(recipientSeat);
+                return historyEvent.Seats.Contains(recipientSeat);
             }))
         {
-            score *= factor(59);
+            score *= responseFactor(59);
         }
 
         if (initiator.HasEvent(
@@ -698,20 +698,20 @@ internal sealed partial class CampusSocialRules
             -1,
             recipient.Seat))
         {
-            score *= factor(60);
+            score *= responseFactor(60);
         }
 
-        if (recipient.Status.EncounterAgreement(1, seat) is { } first)
+        if (recipient.Status.EncounterAgreement(1, initiatorSeat) is { } outgoingAgreementEarnedFlag)
         {
-            int agreementRow = first == 0 ? 61 : 62;
-            score *= factor(agreementRow);
+            int agreementRow = outgoingAgreementEarnedFlag == 0 ? 61 : 62;
+            score *= responseFactor(agreementRow);
         }
 
-        if (recipient.Status.EncounterAgreement(0, seat) is { } second)
+        if (recipient.Status.EncounterAgreement(0, initiatorSeat) is { } incomingAgreementEarnedFlag)
         {
-            int agreementRow = second == 0 ? 63 : 64;
+            int agreementRow = incomingAgreementEarnedFlag == 0 ? 63 : 64;
 
-            return score * factor(agreementRow);
+            return score * responseFactor(agreementRow);
         }
 
         return score;
@@ -721,18 +721,18 @@ internal sealed partial class CampusSocialRules
     {
         return action < (int)CampusAction.StudyTogether ||
         Enumerable.Range(27, 60).All(
-            row =>
-            row is >= 27 and <= 51 or 70 or >= 74 and <= 76 or >= 79 and <= 81 or 83 or 86 ||
-            action is (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter && row is >= 53 and <= 65 or >= 67 and <= 69 or >= 71 and <= 73 or 77 or 78 or 82 or 84 or 85 ||
-            _invitations[row][action - (int)CampusAction.StudyTogether] == 1);
+            factorRow =>
+            factorRow is >= 27 and <= 51 or 70 or >= 74 and <= 76 or >= 79 and <= 81 or 83 or 86 ||
+            action is (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter && factorRow is >= 53 and <= 65 or >= 67 and <= 69 or >= 71 and <= 73 or 77 or 78 or 82 or 84 or 85 ||
+            _invitations[factorRow][action - (int)CampusAction.StudyTogether] == 1);
     }
 
     internal bool Ignores(int action, int draw)
     {
-        int weight = (int)_deaf[action][0];
+        int ignoreWeight = (int)_deaf[action][0];
 
         // 6315D0 includes the upper bound of the first candidate's interval.
-        return draw * (1f / NativeRandomMaximum) * ProbabilityPercent > ProbabilityPercent - weight && weight > 0;
+        return draw * (1f / NativeRandomMaximum) * ProbabilityPercent > ProbabilityPercent - ignoreWeight && ignoreWeight > 0;
     }
 
     internal static int EffectRow(
@@ -777,8 +777,8 @@ internal sealed partial class CampusSocialRules
         int response,
         bool initiatorOwns,
         bool aboutIsInitiator,
-        Actor owner,
-        Actor other,
+        Actor relationshipOwner,
+        Actor relationshipTarget,
         Actor subject,
         CampusSocialRelation relation,
         CampusSocialRelation? toSubject,
@@ -789,50 +789,50 @@ internal sealed partial class CampusSocialRules
             return;
         }
 
-        int row;
+        int relationshipEffectRow;
         if (action == (int)CampusAction.AskAboutSexWithSomeone)
         {
             if (toSubject is null)
             {
                 return;
             }
-            int offset = SexPartnerQuestionAboutOffset(
+            int questionRelationOffset = SexPartnerQuestionAboutOffset(
                 initiatorOwns,
-                owner,
-                other,
+                relationshipOwner,
+                relationshipTarget,
                 relation,
                 toSubject);
-            row = (response == (int)CampusResponse.Refused ? SexPartnerQuestionRelationshipRefusedRow : SexPartnerQuestionRelationshipAcceptedRow) + offset;
+            relationshipEffectRow = (response == (int)CampusResponse.Refused ? SexPartnerQuestionRelationshipRefusedRow : SexPartnerQuestionRelationshipAcceptedRow) + questionRelationOffset;
         }
         else if (action != (int)CampusAction.AskAboutLove)
         {
-            row = (action - (int)CampusAction.SpreadGoodRumor) * 18 + (response == (int)CampusResponse.Refused ? 9 : 0) + 3 * RelationCategory(relation) + RelationCategory(toSubject);
+            relationshipEffectRow = (action - (int)CampusAction.SpreadGoodRumor) * 18 + (response == (int)CampusResponse.Refused ? 9 : 0) + 3 * AboutRelationshipCategory(relation) + AboutRelationshipCategory(toSubject);
         }
         else if (response == (int)CampusResponse.Refused)
         {
-            row = aboutIsInitiator ? (IsNeutral(relation) ? 84 : 85) : (IsNeutral(relation) ? 77 : 78);
+            relationshipEffectRow = aboutIsInitiator ? (IsNeutral(relation) ? 84 : 85) : (IsNeutral(relation) ? 77 : 78);
         }
         else if (aboutIsInitiator)
         {
-            row = relation.Levels[0] == 0 ? (toSubject is null ? 82 : 79) : 83;
+            relationshipEffectRow = relation.Levels[0] == 0 ? (toSubject is null ? 82 : 79) : 83;
         }
         else
         {
-            row = relation.Levels[0] == 0 ? RelationshipAboutBand(toSubject) : 76;
+            relationshipEffectRow = relation.Levels[0] == 0 ? RelationshipAboutBand(toSubject) : 76;
         }
 
         bool manualPlayerSelfQuestion = action == (int)CampusAction.AskAboutLove && aboutIsInitiator &&
-            (initiatorOwns ? other.IsPlayer : owner.IsPlayer) && !AdditionalFlag("pc_auto_mode");
+            (initiatorOwns ? relationshipTarget.IsPlayer : relationshipOwner.IsPlayer) && !AdditionalFlag("pc_auto_mode");
         if (manualPlayerSelfQuestion)
         {
-            row += ManualPlayerAboutRelationshipOffset;
+            relationshipEffectRow += ManualPlayerAboutRelationshipOffset;
         }
 
         // 544A40 switches both the table and its directed owner by activity byte 19.
-        var source = (initiatorOwns ? _aboutInitiatorRelationship : _aboutRecipientRelationship)[row];
+        var relationshipEffects = (initiatorOwns ? _aboutInitiatorRelationship : _aboutRecipientRelationship)[relationshipEffectRow];
         ApplyBlock(
             0,
-            other,
+            relationshipTarget,
             relation,
             backlog: true);
         if (!aboutIsInitiator && toSubject is not null)
@@ -845,17 +845,17 @@ internal sealed partial class CampusSocialRules
         }
 
         void ApplyBlock(
-            int column,
+            int blockColumn,
             Actor contact,
             CampusSocialRelation targetRelation,
             bool backlog)
         {
-            int[] points = [(int)source[column], (int)source[column + 1], (int)source[column + 2], (int)source[column + 3]];
+            int[] points = [(int)relationshipEffects[blockColumn], (int)relationshipEffects[blockColumn + 1], (int)relationshipEffects[blockColumn + 2], (int)relationshipEffects[blockColumn + 3]];
             if (points.Sum() != 0)
             {
                 ApplyRelationshipValues(
                     points,
-                    owner,
+                    relationshipOwner,
                     contact,
                     targetRelation,
                     draw,
@@ -871,8 +871,8 @@ internal sealed partial class CampusSocialRules
         int response,
         bool initiatorOwns,
         bool aboutIsInitiator,
-        Actor owner,
-        Actor other,
+        Actor moodOwner,
+        Actor sourceActor,
         CampusSocialRelation relation,
         CampusSocialRelation? toSubject,
         Func<int> draw)
@@ -882,47 +882,47 @@ internal sealed partial class CampusSocialRules
             return;
         }
 
-        int row;
+        int moodEffectRow;
         if (action == (int)CampusAction.AskAboutSexWithSomeone)
         {
             if (toSubject is null)
             {
                 return;
             }
-            int offset = SexPartnerQuestionAboutOffset(
+            int questionRelationOffset = SexPartnerQuestionAboutOffset(
                 initiatorOwns,
-                owner,
-                other,
+                moodOwner,
+                sourceActor,
                 relation,
                 toSubject);
-            row = (response == (int)CampusResponse.Refused ? SexPartnerQuestionMoodRefusedRow : SexPartnerQuestionMoodAcceptedRow) + offset;
+            moodEffectRow = (response == (int)CampusResponse.Refused ? SexPartnerQuestionMoodRefusedRow : SexPartnerQuestionMoodAcceptedRow) + questionRelationOffset;
         }
         else if (action != (int)CampusAction.AskAboutLove)
         {
-            row = (action - (int)CampusAction.SpreadGoodRumor) * 18 + (response == (int)CampusResponse.Refused ? 9 : 0) + 3 * RelationCategory(relation) + RelationCategory(toSubject);
+            moodEffectRow = (action - (int)CampusAction.SpreadGoodRumor) * 18 + (response == (int)CampusResponse.Refused ? 9 : 0) + 3 * AboutRelationshipCategory(relation) + AboutRelationshipCategory(toSubject);
         }
         else if (response == (int)CampusResponse.Refused)
         {
-            row = IsNeutral(relation) ? 78 : 79;
+            moodEffectRow = IsNeutral(relation) ? 78 : 79;
         }
         else if (relation.Levels[0] != 0)
         {
-            row = 77;
+            moodEffectRow = 77;
         }
         else if (aboutIsInitiator)
         {
-            row = owner.HasLover(other.Seat) ? 73 : 72;
+            moodEffectRow = moodOwner.HasLover(sourceActor.Seat) ? 73 : 72;
         }
         else
         {
-            row = toSubject?.Levels[0] == 0 ? 73 : !IsNeutral(toSubject) ? 74 : toSubject?.Levels[3] == 2 ? 76 : 75;
+            moodEffectRow = toSubject?.Levels[0] == 0 ? 73 : !IsNeutral(toSubject) ? 74 : toSubject?.Levels[3] == 2 ? 76 : 75;
         }
 
         bool manualPlayerSelfQuestion = action == (int)CampusAction.AskAboutLove && aboutIsInitiator &&
-            (initiatorOwns ? other.IsPlayer : owner.IsPlayer) && !AdditionalFlag("pc_auto_mode");
+            (initiatorOwns ? sourceActor.IsPlayer : moodOwner.IsPlayer) && !AdditionalFlag("pc_auto_mode");
         if (manualPlayerSelfQuestion)
         {
-            row += ManualPlayerAboutMoodOffset;
+            moodEffectRow += ManualPlayerAboutMoodOffset;
         }
 
         float[][] table = _aboutRecipientMood;
@@ -932,27 +932,27 @@ internal sealed partial class CampusSocialRules
         }
 
         ApplyMood(
-            table[row],
+            table[moodEffectRow],
             0,
-            owner,
+            moodOwner,
             draw,
-            other);
+            sourceActor);
     }
 
     private static int SexPartnerQuestionAboutOffset(
         bool initiatorOwns,
-        Actor owner,
-        Actor other,
+        Actor relationshipOwner,
+        Actor relationshipTarget,
         CampusSocialRelation relation,
         CampusSocialRelation toSubject)
     {
-        bool recipientLover = initiatorOwns ? other.HasLover(owner.Seat) : owner.HasLover(other.Seat);
+        bool recipientLover = initiatorOwns ? relationshipTarget.HasLover(relationshipOwner.Seat) : relationshipOwner.HasLover(relationshipTarget.Seat);
         int group = recipientLover ? 0 : relation.Levels[0] == 2 ? SexPartnerQuestionNeutralGroup : SexPartnerQuestionNonloverGroup;
 
         return group + toSubject.Levels[0];
     }
 
-    private static int RelationCategory(CampusSocialRelation? relation)
+    private static int AboutRelationshipCategory(CampusSocialRelation? relation)
     {
         return relation?.Levels[0] == 0 ? 0 :
         IsNeutral(relation) ? 2 : 1;
@@ -971,29 +971,29 @@ internal sealed partial class CampusSocialRules
     }
 
     internal bool ApplyRelationship(
-        int row,
+        int relationshipEffectRow,
         int block,
-        Actor owner,
-        Actor other,
+        Actor relationshipOwner,
+        Actor relationshipTarget,
         CampusSocialRelation relation,
         Func<int> draw)
     {
-        var source = _relationship[row];
+        var relationshipEffects = _relationship[relationshipEffectRow];
 
-        ReadOnlySpan<int> points = [(int)source[block], (int)source[block + 1], (int)source[block + 2], (int)source[block + 3]];
+        ReadOnlySpan<int> points = [(int)relationshipEffects[block], (int)relationshipEffects[block + 1], (int)relationshipEffects[block + 2], (int)relationshipEffects[block + 3]];
 
         return ApplyRelationshipValues(
             points,
-            owner,
-            other,
+            relationshipOwner,
+            relationshipTarget,
             relation,
             draw);
     }
 
     internal bool ApplyRelationshipValues(
         ReadOnlySpan<int> points,
-        Actor owner,
-        Actor other,
+        Actor relationshipOwner,
+        Actor relationshipTarget,
         CampusSocialRelation relation,
         Func<int> draw,
         bool backlog = true,
@@ -1004,34 +1004,34 @@ internal sealed partial class CampusSocialRules
         int like = points[1];
         int dislike = points[2];
         int hate = points[3];
-        bool sameGender = owner.Gender == other.Gender;
-        if (owner.HasTrait(0) && relation.Dominates(0))
+        bool sameGender = relationshipOwner.Gender == relationshipTarget.Gender;
+        if (relationshipOwner.HasTrait(0) && relation.Dominates(0))
         {
             love = Multiply(love, _traits[1][0]);
         }
 
-        if (owner.HasTrait(1) && relation.Dominates(1))
+        if (relationshipOwner.HasTrait(1) && relation.Dominates(1))
         {
             like = Multiply(like, _traits[2][0]);
         }
 
-        int badWith = other.Gender == 0 ? 2 : 3;
-        if (owner.HasTrait(badWith))
+        int badWith = relationshipTarget.Gender == 0 ? 2 : 3;
+        if (relationshipOwner.HasTrait(badWith))
         {
-            int computedValue10 = love;
-            float computedScale2 = _traits[badWith + 1][1];
-            love = Multiply(computedValue10, computedScale2);
-            int computedValue11 = like;
-            float computedScale3 = _traits[badWith + 1][1];
-            like = Multiply(computedValue11, computedScale3);
-            int computedValue12 = dislike;
-            float computedScale4 = _traits[badWith + 1][0];
-            dislike = Multiply(computedValue12, computedScale4);
-            int computedValue13 = hate;
-            float computedScale5 = _traits[badWith + 1][0];
-            hate = Multiply(computedValue13, computedScale5);
+            int loveBeforeGenderTrait = love;
+            float loveGenderTraitScale = _traits[badWith + 1][1];
+            love = Multiply(loveBeforeGenderTrait, loveGenderTraitScale);
+            int likeBeforeGenderTrait = like;
+            float likeGenderTraitScale = _traits[badWith + 1][1];
+            like = Multiply(likeBeforeGenderTrait, likeGenderTraitScale);
+            int dislikeBeforeGenderTrait = dislike;
+            float dislikeGenderTraitScale = _traits[badWith + 1][0];
+            dislike = Multiply(dislikeBeforeGenderTrait, dislikeGenderTraitScale);
+            int hateBeforeGenderTrait = hate;
+            float hateGenderTraitScale = _traits[badWith + 1][0];
+            hate = Multiply(hateBeforeGenderTrait, hateGenderTraitScale);
         }
-        if (other.HasTrait(4))
+        if (relationshipTarget.HasTrait(4))
         {
             if (sameGender)
             {
@@ -1044,53 +1044,53 @@ internal sealed partial class CampusSocialRules
                 like = Multiply(like, _traits[5][0]);
             }
         }
-        if (owner.HasTrait(5))
+        if (relationshipOwner.HasTrait(5))
         {
-            float computedValue = relation.Counts[0] * (1f / RelationshipShareDenominator);
-            float loveShare = Math.Clamp(computedValue, 0, 1);
-            float computedValue2 = relation.Counts[3] * (1f / RelationshipShareDenominator);
-            float hateShare = Math.Clamp(computedValue2, 0, 1);
+            float unclampedLoveShare = relation.Counts[0] * (1f / RelationshipShareDenominator);
+            float loveShare = Math.Clamp(unclampedLoveShare, 0, 1);
+            float unclampedHateShare = relation.Counts[3] * (1f / RelationshipShareDenominator);
+            float hateShare = Math.Clamp(unclampedHateShare, 0, 1);
             float loveTransfer = hateShare * RelationshipTransfer;
             float hateTransfer = loveShare * -RelationshipTransfer + RelationshipTransfer;
             int oldLove = love;
             love += Multiply(hate, loveTransfer);
             hate += Multiply(oldLove, hateTransfer);
         }
-        if (sameGender && other.HasTrait(6))
+        if (sameGender && relationshipTarget.HasTrait(6))
         {
             love = Multiply(love, _traits[7][0]);
             like = Multiply(like, _traits[7][0]);
         }
-        if (owner.HasTrait(7))
+        if (relationshipOwner.HasTrait(7))
         {
             love = Multiply(love, _traits[8][0]);
             like = Multiply(like, _traits[8][0]);
             dislike = Multiply(dislike, _traits[8][0]);
             hate = Multiply(hate, _traits[8][0]);
         }
-        if (owner.HasTrait(17))
+        if (relationshipOwner.HasTrait(17))
         {
             dislike = Multiply(dislike, _traits[18][1]);
             hate = Multiply(hate, _traits[18][1]);
         }
         // 546020 checks the literal card byte 0x6F1, independently of community trait names.
-        if (other.HasTrait(38))
+        if (relationshipTarget.HasTrait(38))
         {
             love = Multiply(love, _traits[39][0]);
             like = Multiply(like, _traits[39][0]);
         }
 
-        string ratePrefix = owner.IsPlayer ? "pc_to_npc" : other.IsPlayer ? "npc_to_pc" : "npc_to_npc";
-        string computedKey = ratePrefix + "_love";
-        int? positiveRate = AdditionalRate(computedKey);
-        string computedKey2 = ratePrefix + "_hate";
-        int? negativeRate = AdditionalRate(computedKey2);
+        string ratePrefix = relationshipOwner.IsPlayer ? "pc_to_npc" : relationshipTarget.IsPlayer ? "npc_to_pc" : "npc_to_npc";
+        string positiveRelationshipRateKey = ratePrefix + "_love";
+        int? positiveRate = AdditionalRate(positiveRelationshipRateKey);
+        string negativeRelationshipRateKey = ratePrefix + "_hate";
+        int? negativeRate = AdditionalRate(negativeRelationshipRateKey);
         love *= positiveRate ?? 1;
         like *= positiveRate ?? 1;
         dislike *= negativeRate ?? 1;
         hate *= negativeRate ?? 1;
 
-        (love, like) = (owner.Orientation, sameGender) switch
+        (love, like) = (relationshipOwner.Orientation, sameGender) switch
         {
             (0, true) or (4, false) => (0, like),
             (0, false) or (4, true) => (love, 0),
@@ -1100,7 +1100,7 @@ internal sealed partial class CampusSocialRules
         };
         if (backlog && relation.TokenCount < BacklogTokenMinimum)
         {
-            int scale = !owner.IsPlayer && !other.IsPlayer || AdditionalFlag("pc_auto_mode") ? AutomaticBacklogScale : ManualBacklogScale;
+            int scale = !relationshipOwner.IsPlayer && !relationshipTarget.IsPlayer || AdditionalFlag("pc_auto_mode") ? AutomaticBacklogScale : ManualBacklogScale;
             if (!positiveRate.HasValue)
             {
                 love *= scale;
@@ -1123,27 +1123,27 @@ internal sealed partial class CampusSocialRules
             {
                 ApplySpecialMood(
                     LoveThresholdMoodRow,
-                    owner,
+                    relationshipOwner,
                     draw,
-                    other);
+                    relationshipTarget);
             }
 
             if (like >= RelationshipMoodThreshold)
             {
                 ApplySpecialMood(
                     LikeThresholdMoodRow,
-                    owner,
+                    relationshipOwner,
                     draw,
-                    other);
+                    relationshipTarget);
             }
 
             if (hate >= RelationshipMoodThreshold)
             {
                 ApplySpecialMood(
                     HateThresholdMoodRow,
-                    owner,
+                    relationshipOwner,
                     draw,
-                    other);
+                    relationshipTarget);
             }
         }
 
@@ -1151,95 +1151,95 @@ internal sealed partial class CampusSocialRules
         relation.Apply(
             transformedPoints,
             draw,
-            () => owner.RecordEvent(70, 0, other.Seat));
-        _refreshRelationshipOpinions(owner, other);
+            () => relationshipOwner.RecordEvent(70, 0, relationshipTarget.Seat));
+        _refreshRelationshipOpinions(relationshipOwner, relationshipTarget);
 
         return true;
     }
 
     internal bool ApplyMood(
-        int row,
+        int moodEffectRow,
         int block,
-        Actor owner,
+        Actor moodOwner,
         Func<int> draw,
-        Actor? other = null)
+        Actor? sourceActor = null)
     {
-        float[] source = _mood[row];
+        float[] moodEffects = _mood[moodEffectRow];
 
         return ApplyMood(
-            source,
+            moodEffects,
             block,
-            owner,
+            moodOwner,
             draw,
-            other);
+            sourceActor);
     }
 
     internal void ApplySpecialMood(
-        int row,
-        Actor owner,
+        int specialMoodRow,
+        Actor moodOwner,
         Func<int> draw,
-        Actor? other = null)
+        Actor? sourceActor = null)
     {
-        float[] source = _specialMood[row];
+        float[] moodEffects = _specialMood[specialMoodRow];
         ApplyMood(
-            source,
+            moodEffects,
             0,
-            owner,
+            moodOwner,
             draw,
-            other);
+            sourceActor);
     }
 
-    internal void ApplyTrainingMood(int row, Actor owner, Func<int> draw)
+    internal void ApplyTrainingMood(int activityMoodRow, Actor moodOwner, Func<int> draw)
     {
         ApplyMood(
-            _trainingMood[row],
+            _trainingMood[activityMoodRow],
             0,
-            owner,
+            moodOwner,
             draw);
     }
 
     internal int CompleteTraining(
-        int kind,
-        int category,
+        int trainingKind,
+        int clubCategory,
         Actor actor,
         Func<int> draw)
     {
         // 569370 reads current mood tokens, runs 56A680's outcome lottery, then dispatches 56A880.
         float average = actor.Mood.CurrentAverage(TrainingMoodWeights);
-        int outcome = actor.IsPlayer && AdditionalFlag("max_training_bonus") ? BestTrainingOutcome : PickTrainingOutcome(
+        int outcomeTier = actor.IsPlayer && AdditionalFlag("max_training_bonus") ? BestTrainingOutcome : PickActivityOutcomeTier(
             average,
             draw);
         ApplyTrainingGains(
-            kind,
-            category,
-            outcome,
+            trainingKind,
+            clubCategory,
+            outcomeTier,
             actor);
-        int computedRow = 58 + outcome;
+        int trainingMoodRow = 58 + outcomeTier;
         ApplyTrainingMood(
-            computedRow,
+            trainingMoodRow,
             actor,
             draw);
 
-        return outcome;
+        return outcomeTier;
     }
 
     internal static void ApplyTrainingGains(
-        int kind,
-        int category,
-        int outcome,
+        int trainingKind,
+        int clubCategory,
+        int outcomeTier,
         Actor actor)
     {
-        int gain = TrainingGain[outcome];
-        var (intelligence, strength) = (kind, category) switch
+        int gain = TrainingGain[outcomeTier];
+        var (intelligence, strength) = (trainingKind, clubCategory) switch
         {
             (0, _) or (2, 5 or 6) => (gain, -2),
             (1, _) or (2, < 5) => (-2, gain),
-            _ => (MixedClubGain[outcome], MixedClubGain[outcome]),
+            _ => (MixedClubGain[outcomeTier], MixedClubGain[outcomeTier]),
         };
-        actor.Train(intelligence, strength, category);
+        actor.Train(intelligence, strength, clubCategory);
     }
 
-    internal static int PickTrainingOutcome(float average, Func<int> draw)
+    internal static int PickActivityOutcomeTier(float average, Func<int> draw)
     {
         if (average < TrainingMinimumAverage || average >= TrainingMaximumAverage)
         {
@@ -1259,15 +1259,15 @@ internal sealed partial class CampusSocialRules
             high,
             0,
             highCount);
-        int[] computedArray = tickets;
-        int computedValue3 = high - 1;
-        int computedStartIndex = highCount;
-        int computedCount = tickets.Length - highCount;
+        int[] outcomeTickets = tickets;
+        int lowerOutcomeTier = high - 1;
+        int lowerTicketStart = highCount;
+        int lowerTicketCount = tickets.Length - highCount;
         Array.Fill(
-            computedArray,
-            computedValue3,
-            computedStartIndex,
-            computedCount);
+            outcomeTickets,
+            lowerOutcomeTier,
+            lowerTicketStart,
+            lowerTicketCount);
         CampusSocialState.Shuffle(
             tickets,
             draw);
@@ -1276,39 +1276,39 @@ internal sealed partial class CampusSocialRules
     }
 
     internal bool ApplyMood(
-        float[] source,
+        float[] moodEffects,
         int block,
-        Actor owner,
+        Actor moodOwner,
         Func<int> draw,
-        Actor? other = null)
+        Actor? sourceActor = null)
     {
         Span<int> points = stackalloc int[MoodAxisCount];
         int total = 0;
         for (int axis = 0; axis < points.Length; axis++)
         {
-            int value = (int)source[axis + block];
+            int moodPoints = (int)moodEffects[axis + block];
             // 53F800 uses the absolute column, so only the first block gets the per-axis trait multipliers.
-            if (owner.HasTrait(16))
+            if (moodOwner.HasTrait(16))
             {
-                value = Multiply(value, _traits[17][0]);
+                moodPoints = Multiply(moodPoints, _traits[17][0]);
             }
             else if (block == 0)
             {
-                int moodTrait = MoodTraits[axis];
-                if (owner.HasTrait(moodTrait))
+                int moodTraitIndex = MoodTraits[axis];
+                if (moodOwner.HasTrait(moodTraitIndex))
                 {
                     float scale = _traits[MoodTraitRows[axis]][0];
-                    value = Multiply(value, scale);
+                    moodPoints = Multiply(moodPoints, scale);
                 }
 
-                if (axis == 6 && owner.HasTrait(19))
+                if (axis == 6 && moodOwner.HasTrait(19))
                 {
-                    value = Multiply(value, _traits[20][0]);
+                    moodPoints = Multiply(moodPoints, _traits[20][0]);
                 }
             }
 
-            points[axis] = value;
-            total += value;
+            points[axis] = moodPoints;
+            total += moodPoints;
         }
 
         if (total == 0)
@@ -1316,33 +1316,33 @@ internal sealed partial class CampusSocialRules
             return false;
         }
 
-        owner.Mood.Apply(
+        moodOwner.Mood.Apply(
             points,
             draw);
-        if (other is not null)
+        if (sourceActor is not null)
         {
-            owner.RecordMoodSources(other, points);
+            moodOwner.RecordMoodSources(sourceActor, points);
         }
 
         return true;
     }
 
-    private static int Multiply(int value, float scale)
+    private static int Multiply(int points, float scale)
     {
-        return (int)(value * scale);
+        return (int)(points * scale);
     }
 
-    internal static bool AdditionalFlag(string key)
+    internal static bool AdditionalFlag(string settingKey)
     {
-        return GameSettings.Instance?.GetValue("additional", key).AsBool() ?? false;
+        return GameSettings.Instance?.GetValue("additional", settingKey).AsBool() ?? false;
     }
 
-    private static int? AdditionalRate(string key)
+    private static int? AdditionalRate(string settingKey)
     {
-        string enabledKey = key + "_enabled";
+        string enabledKey = settingKey + "_enabled";
 
         return AdditionalFlag(enabledKey)
-        ? GameSettings.Instance.GetValue("additional", key).AsInt32() : null;
+        ? GameSettings.Instance.GetValue("additional", settingKey).AsInt32() : null;
     }
 
     internal static float[][] ReadTable(
@@ -1352,48 +1352,48 @@ internal sealed partial class CampusSocialRules
         int columns,
         bool skipIndex = false)
     {
-        var bytes = read(Pack, name);
-        if (bytes is null)
+        var tableBytes = read(Pack, name);
+        if (tableBytes is null)
         {
             string missingMessage = $"Missing {name}.";
             throw new InvalidDataException(missingMessage);
         }
-        var lines = Encoding.ASCII.GetString(bytes).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var lines = Encoding.ASCII.GetString(tableBytes).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         if (lines.Length != rowCount)
         {
-            string computedMessage4 = $"Invalid row count in {name}.";
-            throw new InvalidDataException(computedMessage4);
+            string invalidRowCountMessage = $"Invalid row count in {name}.";
+            throw new InvalidDataException(invalidRowCountMessage);
         }
 
-        var result = new float[rowCount][];
-        int first = skipIndex ? 1 : 0;
+        var tableData = new float[rowCount][];
+        int firstCoefficientField = skipIndex ? 1 : 0;
         for (int row = 0; row < rowCount; row++)
         {
-            var fields = lines[row].Split('\t');
-            if (fields.Length != columns + first)
+            var rowFields = lines[row].Split('\t');
+            if (rowFields.Length != columns + firstCoefficientField)
             {
-                string computedMessage5 = $"Invalid column count in {name} at row {row}.";
-                throw new InvalidDataException(computedMessage5);
+                string invalidColumnCountMessage = $"Invalid column count in {name} at row {row}.";
+                throw new InvalidDataException(invalidColumnCountMessage);
             }
 
-            result[row] = new float[columns];
+            tableData[row] = new float[columns];
             for (int column = 0; column < columns; column++)
             {
                 if (!float.TryParse(
-                    fields[column + first],
+                    rowFields[column + firstCoefficientField],
                     NumberStyles.Float,
                     CultureInfo.InvariantCulture,
-                    out float value) ||
-                    !float.IsFinite(value))
+                    out float coefficient) ||
+                    !float.IsFinite(coefficient))
                 {
-                    string computedMessage6 = $"Invalid coefficient in {name} at row {row}.";
-                    throw new InvalidDataException(computedMessage6);
+                    string invalidCoefficientMessage = $"Invalid coefficient in {name} at row {row}.";
+                    throw new InvalidDataException(invalidCoefficientMessage);
                 }
 
-                result[row][column] = value;
+                tableData[row][column] = coefficient;
             }
         }
 
-        return result;
+        return tableData;
     }
 }

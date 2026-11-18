@@ -1,12 +1,12 @@
 internal sealed record CampusConversationInterruptionOutcome(
-    int Action,
+    int ActionId,
     int Observer,
     int Selected,
-    int Other,
+    int OtherSeat,
     int SelectedResponse,
     int OtherResponse,
     int ChallengeResponse,
-    int Result,
+    int ContestResult,
     int? Winner);
 
 internal sealed partial class CampusSocialState
@@ -17,10 +17,10 @@ internal sealed partial class CampusSocialState
     private bool _loadedConversationInterruptions;
 
     internal bool CanResolveConversationInterruption(
-        int action,
+        int actionId,
         int observer,
         int selected,
-        int other)
+        int otherSeat)
     {
         const int interruptRelationRows = 13;
         const int interruptRelationColumns = 16;
@@ -32,10 +32,10 @@ internal sealed partial class CampusSocialState
         const int interruptTraitColumns = 2;
         const int responseMoodRows = 191;
         const int responseMoodColumns = 18;
-        const int agreementHistoryType = 65;
+        const int ignoreRequestHistoryType = 65;
         const int maximumHistoryClassExclusive = 3;
-        if (action is not ((int)CampusAction.ContestConversation or (int)CampusAction.ConversationIntervention or (int)CampusAction.ContestEncounter or EncounterInterruptionAction67 or (int)CampusAction.JoinThreeCharacterEncounter) || observer == selected || observer == other || selected == other ||
-            !_actors.ContainsKey(observer) || !_actors.ContainsKey(selected) || !_actors.ContainsKey(other))
+        if (actionId is not ((int)CampusAction.ContestConversation or (int)CampusAction.ConversationIntervention or (int)CampusAction.ContestEncounter or StopEncounterAction or (int)CampusAction.JoinThreeCharacterEncounter) || observer == selected || observer == otherSeat || selected == otherSeat ||
+            !_actors.ContainsKey(observer) || !_actors.ContainsKey(selected) || !_actors.ContainsKey(otherSeat))
         {
             return false;
         }
@@ -58,41 +58,41 @@ internal sealed partial class CampusSocialState
         }
 
         return _conversationInterruptMoods is not null && _conversationInterruptTraits is not null && GetRules() is not null &&
-            (action is (int)CampusAction.ConversationIntervention or EncounterInterruptionAction67 or (int)CampusAction.JoinThreeCharacterEncounter ? _conversationInterruptResponses is not null && _conversationInterruptRelations is not null :
+            (actionId is (int)CampusAction.ConversationIntervention or StopEncounterAction or (int)CampusAction.JoinThreeCharacterEncounter ? _conversationInterruptResponses is not null && _conversationInterruptRelations is not null :
                 _conversationContestResponse is not null && _conversationContestWeights is not null && _conversationContestRelations is not null && _conversationResponseMoods is not null) &&
             //43C610's provisional two-person Ignore888 continuation is separate.
-            (action is (int)CampusAction.ContestEncounter or EncounterInterruptionAction67 or (int)CampusAction.JoinThreeCharacterEncounter || !_actors[selected].Events(agreementHistoryType).Any(
-                entry => entry.Class < maximumHistoryClassExclusive && entry.Value == 1 && entry.Matches(-1, selected, observer)));
+            (actionId is (int)CampusAction.ContestEncounter or StopEncounterAction or (int)CampusAction.JoinThreeCharacterEncounter || !_actors[selected].Events(ignoreRequestHistoryType).Any(
+                ignoreRequestEvent => ignoreRequestEvent.Class < maximumHistoryClassExclusive && ignoreRequestEvent.Payload == 1 && ignoreRequestEvent.Matches(-1, selected, observer)));
     }
 
     internal CampusConversationInterruptionOutcome? ResolveConversationInterruption(
-        int action,
+        int actionId,
         int observer,
         int selected,
-        int other,
+        int otherSeat,
         Func<int> draw)
     {
         if (!CanResolveConversationInterruption(
-            action,
+            actionId,
             observer,
             selected,
-            other))
+            otherSeat))
         {
             return null;
         }
 
         const int controllerRecordedResponse = 0;
-        const int responseCount = (int)CampusResponse.Pardon + 1;
+        const int responseCombinationStride = (int)CampusResponse.Pardon + 1;
         const int refusedMoodRow = 2;
         const int acceptedMoodRow = 3;
         const int pardonMoodRow = 4;
         const int contestOtherOpinionOffset = 0x45;
         const int contestWinnerOpinionOffset = 0x46;
-        const int participantResultHistoryType = 23;
-        const int otherResultHistoryType = 24;
+        const int contestParticipantHistoryType = 23;
+        const int contestedActorHistoryType = 24;
         const int contestResultCounter = 2;
         const int relationshipWidth = 4;
-        Actor[] roles = [_actors[observer], _actors[selected], _actors[other]];
+        Actor[] roles = [_actors[observer], _actors[selected], _actors[otherSeat]];
         var rules = _rules!;
         //4397E0 reuses the old pair controller via43C0E0/43C610 before43C280.
         //587C00 returns0 for63..68 before its lottery/effects.43DC30 contacts
@@ -101,72 +101,72 @@ internal sealed partial class CampusSocialState
         Contact((int)EncounterInterruptionRole.Observer, (int)EncounterInterruptionRole.Target);
         roles[(int)EncounterInterruptionRole.Observer].Status.RecordAction(
             selected,
-            action,
+            actionId,
             controllerRecordedResponse,
             sent: true);
         roles[(int)EncounterInterruptionRole.Target].Status.RecordAction(
             observer,
-            action,
+            actionId,
             controllerRecordedResponse,
             sent: false);
-        var key = (observer, selected, action);
-        _recent[key] = _recent.GetValueOrDefault(key).Add(controllerRecordedResponse);
-        _daily[key] = _daily.GetValueOrDefault(key).Add(controllerRecordedResponse);
+        var interruptionHistoryKey = (observer, selected, actionId);
+        _recent[interruptionHistoryKey] = _recent.GetValueOrDefault(interruptionHistoryKey).Add(controllerRecordedResponse);
+        _daily[interruptionHistoryKey] = _daily.GetValueOrDefault(interruptionHistoryKey).Add(controllerRecordedResponse);
         roles[(int)EncounterInterruptionRole.Observer].RefreshContactHistory(selected);
         roles[(int)EncounterInterruptionRole.Target].RefreshContactHistory(observer);
         roles[(int)EncounterInterruptionRole.Target].RefreshGrievance(observer);
-        int selectedResponse = 0, otherResponse = 0, challenge = 0, result = -1;
+        int selectedResponse = 0, otherResponse = 0, challenge = 0, contestResult = -1;
         int? winner = null;
-        if (action == (int)CampusAction.ConversationIntervention)
+        if (actionId == (int)CampusAction.ConversationIntervention)
         {
             //588840: four ordered strong-love bits, then neutral additions.
-            int row = (Love(selected, other) == 0 ? 0 : 8) + (Love(other, selected) == 0 ? 0 : 4) +
-                (Love(selected, observer) == 0 ? 0 : 2) + (Love(other, observer) == 0 ? 0 : 1);
-            selectedResponse = (int)_conversationInterruptResponses![row][0] + (Neutral(selected, observer) ? 1 : 0);
-            otherResponse = (int)_conversationInterruptResponses[row][1] + (Neutral(other, observer) ? 1 : 0);
-            row = selectedResponse is >= (int)CampusResponse.Refused and <= (int)CampusResponse.Pardon && otherResponse is >= (int)CampusResponse.Refused and <= (int)CampusResponse.Pardon ? selectedResponse * responseCount + otherResponse : -1;
+            int interventionEffectRow = (Love(selected, otherSeat) == 0 ? 0 : 8) + (Love(otherSeat, selected) == 0 ? 0 : 4) +
+                (Love(selected, observer) == 0 ? 0 : 2) + (Love(otherSeat, observer) == 0 ? 0 : 1);
+            selectedResponse = (int)_conversationInterruptResponses![interventionEffectRow][0] + (Neutral(selected, observer) ? 1 : 0);
+            otherResponse = (int)_conversationInterruptResponses[interventionEffectRow][1] + (Neutral(otherSeat, observer) ? 1 : 0);
+            interventionEffectRow = selectedResponse is >= (int)CampusResponse.Refused and <= (int)CampusResponse.Pardon && otherResponse is >= (int)CampusResponse.Refused and <= (int)CampusResponse.Pardon ? selectedResponse * responseCombinationStride + otherResponse : -1;
             ApplyRelation(
                 _conversationInterruptRelations!,
-                row,
+                interventionEffectRow,
                 0,
                 (int)EncounterInterruptionRole.Observer,
                 (int)EncounterInterruptionRole.Target);
             ApplyRelation(
                 _conversationInterruptRelations!,
-                row,
+                interventionEffectRow,
                 1,
                 (int)EncounterInterruptionRole.Observer,
                 (int)EncounterInterruptionRole.Other);
             ApplyRelation(
                 _conversationInterruptRelations!,
-                row,
+                interventionEffectRow,
                 2,
                 (int)EncounterInterruptionRole.Target,
                 (int)EncounterInterruptionRole.Observer);
             ApplyRelation(
                 _conversationInterruptRelations!,
-                row,
+                interventionEffectRow,
                 3,
                 (int)EncounterInterruptionRole.Other,
                 (int)EncounterInterruptionRole.Observer);
-            int computedRow = !Neutral(observer, selected) || !Neutral(observer, other) ? 0 : 1;
-            ApplyMood((int)EncounterInterruptionRole.Observer, computedRow);
-            int computedRow2 = selectedResponse switch
+            int observerMoodRow = !Neutral(observer, selected) || !Neutral(observer, otherSeat) ? 0 : 1;
+            ApplyMood((int)EncounterInterruptionRole.Observer, observerMoodRow);
+            int selectedMoodRow = selectedResponse switch
             {
                 (int)CampusResponse.Refused => refusedMoodRow,
                 (int)CampusResponse.Accepted => acceptedMoodRow,
                 (int)CampusResponse.Pardon => pardonMoodRow,
                 _ => pardonMoodRow,
             };
-            ApplyMood((int)EncounterInterruptionRole.Target, computedRow2);
-            int computedRow3 = otherResponse switch
+            ApplyMood((int)EncounterInterruptionRole.Target, selectedMoodRow);
+            int otherMoodRow = otherResponse switch
             {
                 (int)CampusResponse.Refused => refusedMoodRow,
                 (int)CampusResponse.Accepted => acceptedMoodRow,
                 (int)CampusResponse.Pardon => pardonMoodRow,
                 _ => pardonMoodRow,
             };
-            ApplyMood((int)EncounterInterruptionRole.Other, computedRow3);
+            ApplyMood((int)EncounterInterruptionRole.Other, otherMoodRow);
             Contact((int)EncounterInterruptionRole.Observer, (int)EncounterInterruptionRole.Target);
             Contact((int)EncounterInterruptionRole.Observer, (int)EncounterInterruptionRole.Other);
             Contact((int)EncounterInterruptionRole.Target, (int)EncounterInterruptionRole.Other);
@@ -181,188 +181,188 @@ internal sealed partial class CampusSocialState
             challenge = ResolveConversationChallenge(
                 observer,
                 selected,
-                other,
+                otherSeat,
                 draw);
             switch ((CampusResponse)challenge)
             {
                 case CampusResponse.Accepted:
-                    result = ConversationContestResult(
+                    contestResult = ConversationContestResult(
                         observer,
                         selected,
-                        other,
+                        otherSeat,
                         draw);
                     break;
                 case CampusResponse.Refused:
-                    result = -1;
+                    contestResult = -1;
                     break;
                 case CampusResponse.Pardon:
                 default:
-                    result = ContestFallbackOutcome;
+                    contestResult = ContestFallbackResult;
                     break;
             }
-            if (result is (int)EncounterInterruptionRole.Observer or (int)EncounterInterruptionRole.Target)
+            if (contestResult is (int)EncounterInterruptionRole.Observer or (int)EncounterInterruptionRole.Target)
             {
-                winner = result == (int)EncounterInterruptionRole.Observer ? observer : selected;
-                int loser = result == (int)EncounterInterruptionRole.Observer ? selected : observer;
-                _actors[loser].SetOpinion(other, contestOtherOpinionOffset, true);
-                _actors[loser].RefreshGrievance(other);
-                _actors[loser].SetOpinion(winner.Value, contestWinnerOpinionOffset, true);
-                _actors[loser].RefreshGrievance(winner.Value);
+                winner = contestResult == (int)EncounterInterruptionRole.Observer ? observer : selected;
+                int losingActor = contestResult == (int)EncounterInterruptionRole.Observer ? selected : observer;
+                _actors[losingActor].SetOpinion(otherSeat, contestOtherOpinionOffset, true);
+                _actors[losingActor].RefreshGrievance(otherSeat);
+                _actors[losingActor].SetOpinion(winner.Value, contestWinnerOpinionOffset, true);
+                _actors[losingActor].RefreshGrievance(winner.Value);
             }
-            for (int role = 0; role < roles.Length; role++)
+            for (int roleIndex = 0; roleIndex < roles.Length; roleIndex++)
             {
-                int computedRole = role;
-                int computedRow4 = result switch
+                int moodOwnerRole = roleIndex;
+                int contestMoodRow = contestResult switch
                 {
-                    -1 => role switch
+                    -1 => roleIndex switch
                     {
                         (int)EncounterInterruptionRole.Target => 9,
                         (int)EncounterInterruptionRole.Observer => 10,
                         (int)EncounterInterruptionRole.Other => 11,
                         _ => 11,
                     },
-                    2 => role == (int)EncounterInterruptionRole.Other ? 16 : 15,
-                    3 => role == (int)EncounterInterruptionRole.Other ? 17 : 18,
-                    0 or 1 => role == (int)EncounterInterruptionRole.Other ? 14 : role == result ? 12 : 13,
-                    _ => role == (int)EncounterInterruptionRole.Other ? 14 : role == result ? 12 : 13,
+                    2 => roleIndex == (int)EncounterInterruptionRole.Other ? 16 : 15,
+                    3 => roleIndex == (int)EncounterInterruptionRole.Other ? 17 : 18,
+                    0 or 1 => roleIndex == (int)EncounterInterruptionRole.Other ? 14 : roleIndex == contestResult ? 12 : 13,
+                    _ => roleIndex == (int)EncounterInterruptionRole.Other ? 14 : roleIndex == contestResult ? 12 : 13,
                 };
-                ApplyMood(computedRole, computedRow4);
+                ApplyMood(moodOwnerRole, contestMoodRow);
             }
 
-            int row = result + 1;
+            int contestRelationshipRow = contestResult + 1;
             ApplyRelation(
                 _conversationContestRelations!,
-                row,
+                contestRelationshipRow,
                 0,
                 (int)EncounterInterruptionRole.Observer,
                 (int)EncounterInterruptionRole.Other);
             ApplyRelation(
                 _conversationContestRelations!,
-                row,
+                contestRelationshipRow,
                 1,
                 (int)EncounterInterruptionRole.Observer,
                 (int)EncounterInterruptionRole.Target);
             ApplyRelation(
                 _conversationContestRelations!,
-                row,
+                contestRelationshipRow,
                 4,
                 (int)EncounterInterruptionRole.Target,
                 (int)EncounterInterruptionRole.Other);
             ApplyRelation(
                 _conversationContestRelations!,
-                row,
+                contestRelationshipRow,
                 5,
                 (int)EncounterInterruptionRole.Target,
                 (int)EncounterInterruptionRole.Observer);
             ApplyRelation(
                 _conversationContestRelations!,
-                row,
+                contestRelationshipRow,
                 2,
                 (int)EncounterInterruptionRole.Other,
                 (int)EncounterInterruptionRole.Observer);
             ApplyRelation(
                 _conversationContestRelations!,
-                row,
+                contestRelationshipRow,
                 3,
                 (int)EncounterInterruptionRole.Other,
                 (int)EncounterInterruptionRole.Target);
             //456530 writes role-specific23/24 tuples and result values.
-            var otherResultOwner = roles[(int)EncounterInterruptionRole.Other];
-            int otherResult = winner ?? -1;
-            otherResultOwner.RecordEvent(
-                otherResultHistoryType,
-                otherResult,
+            var contestedActor = roles[(int)EncounterInterruptionRole.Other];
+            int winningSeatOrNone = winner ?? -1;
+            contestedActor.RecordEvent(
+                contestedActorHistoryType,
+                winningSeatOrNone,
                 selected,
                 observer);
-            var selectedResultOwner = roles[(int)EncounterInterruptionRole.Target];
-            int selectedResult = winner == observer ? 0 : winner == selected ? 1 : -1;
-            selectedResultOwner.RecordEvent(
-                participantResultHistoryType,
-                selectedResult,
-                other,
+            var selectedActor = roles[(int)EncounterInterruptionRole.Target];
+            int selectedContestOutcome = winner == observer ? 0 : winner == selected ? 1 : -1;
+            selectedActor.RecordEvent(
+                contestParticipantHistoryType,
+                selectedContestOutcome,
+                otherSeat,
                 selected);
-            var observerResultOwner = roles[(int)EncounterInterruptionRole.Observer];
-            int observerResult = winner == selected ? 0 : winner == observer ? 1 : -1;
-            observerResultOwner.RecordEvent(
-                participantResultHistoryType,
-                observerResult,
-                other,
+            var observerActor = roles[(int)EncounterInterruptionRole.Observer];
+            int observerContestOutcome = winner == selected ? 0 : winner == observer ? 1 : -1;
+            observerActor.RecordEvent(
+                contestParticipantHistoryType,
+                observerContestOutcome,
+                otherSeat,
                 observer);
             if (winner is { } victor)
             {
                 _actors[victor].Status.IncrementFixedCounter(contestResultCounter); //status1E4
             }
         }
-        if (action == (int)CampusAction.ContestConversation)
+        if (actionId == (int)CampusAction.ContestConversation)
         {
-            foreach (var owner in roles)
+            foreach (var contactOwner in roles)
             {
                 foreach (var recipient in roles.Where(
-                    recipient => recipient != owner))
+                    recipient => recipient != contactOwner))
                 {
-                    owner.RefreshContactHistory(recipient.Seat);
+                    contactOwner.RefreshContactHistory(recipient.Seat);
                 }
             }
         }
 
         return new(
-            action,
+            actionId,
             observer,
             selected,
-            other,
+            otherSeat,
             selectedResponse,
             otherResponse,
             challenge,
-            result,
+            contestResult,
             winner);
 
-        int Love(int owner, int target)
+        int Love(int ownerSeat, int targetSeat)
         {
-            return RelationshipLevel(owner, target, 0);
+            return RelationshipLevel(ownerSeat, targetSeat, 0);
         }
 
-        bool Neutral(int owner, int target)
+        bool Neutral(int ownerSeat, int targetSeat)
         {
-            return Love(owner, target) == 2 && RelationshipLevel(owner, target, 1) == 2;
+            return Love(ownerSeat, targetSeat) == 2 && RelationshipLevel(ownerSeat, targetSeat, 1) == 2;
         }
 
-        void Contact(int first, int second)
+        void Contact(int firstRole, int secondRole)
         {
-            foreach (int type in new[]
+            foreach (int contactHistoryType in new[]
             {
                 EncounterFirstContactHistoryType,
                 EncounterSecondContactHistoryType
             })
             {
-                roles[first].RecordEvent(type, 1, roles[second].Seat);
-                roles[second].RecordEvent(type, 1, roles[first].Seat);
+                roles[firstRole].RecordEvent(contactHistoryType, 1, roles[secondRole].Seat);
+                roles[secondRole].RecordEvent(contactHistoryType, 1, roles[firstRole].Seat);
             }
         }
 
         void ApplyRelation(
             float[][] table,
-            int row,
+            int effectRow,
             int block,
-            int owner,
+            int ownerRole,
             int recipient)
         {
-            if ((uint)row >= table.Length)
+            if ((uint)effectRow >= table.Length)
             {
                 return;
             }
 
-            var source = table[row];
-            int offset = block * relationshipWidth;
-            int[] points = source.Skip(offset)
+            var relationshipRow = table[effectRow];
+            int relationshipBlockOffset = block * relationshipWidth;
+            int[] points = relationshipRow.Skip(relationshipBlockOffset)
                 .Take(relationshipWidth)
                 .Select(
-                    value => (int)value)
+                    relationshipPoint => (int)relationshipPoint)
                 .ToArray();
             if (points.Sum() != 0)
             {
-                var ownerActor = roles[owner];
+                var ownerActor = roles[ownerRole];
                 var recipientActor = roles[recipient];
-                var relation = _relationships[(roles[owner].Seat, roles[recipient].Seat)];
+                var relation = _relationships[(roles[ownerRole].Seat, roles[recipient].Seat)];
                 rules.ApplyRelationshipValues(
                     points,
                     ownerActor,
@@ -373,36 +373,36 @@ internal sealed partial class CampusSocialState
             }
         }
 
-        void ApplyMood(int role, int row)
+        void ApplyMood(int ownerRole, int moodRow)
         {
-            var owner = roles[role];
+            var moodOwner = roles[ownerRole];
             int[] points = CampusEncounterInterruptionEffects.MoodPoints(
-                _conversationInterruptMoods![row],
+                _conversationInterruptMoods![moodRow],
                 _conversationInterruptTraits!,
-                owner.HasTrait);
-            global::CampusSocialState.Actor computedOwner = owner;
-            int[] computedPoints = points;
-            global::System.Collections.Generic.IEnumerable<global::CampusSocialState.Actor> computedRecipients = roles.Where(
-                recipient => recipient != owner);
+                moodOwner.HasTrait);
+            global::CampusSocialState.Actor moodOwnerActor = moodOwner;
+            int[] moodPoints = points;
+            global::System.Collections.Generic.IEnumerable<global::CampusSocialState.Actor> moodSourceActors = roles.Where(
+                recipient => recipient != moodOwner);
             ApplyMoodValues(
-                computedOwner,
-                computedPoints,
-                computedRecipients);
+                moodOwnerActor,
+                moodPoints,
+                moodSourceActors);
         }
 
-        void ApplyMoodValues(Actor owner, int[] points, IEnumerable<Actor> recipients)
+        void ApplyMoodValues(Actor moodOwner, int[] points, IEnumerable<Actor> recipients)
         {
             if (points.Sum() == 0)
             {
                 return;
             }
 
-            owner.Mood.Apply(
+            moodOwner.Mood.Apply(
                 points,
                 draw);
             foreach (var recipient in recipients)
             {
-                owner.RecordMoodSources(recipient, points);
+                moodOwner.RecordMoodSources(recipient, points);
             }
         }
     }
@@ -410,116 +410,116 @@ internal sealed partial class CampusSocialState
     private int ResolveConversationChallenge(
         int observer,
         int selected,
-        int other,
+        int otherSeat,
         Func<int> draw,
-        int action = (int)CampusAction.ContestConversation)
+        int actionId = (int)CampusAction.ContestConversation)
     {
         const int challengeRepeatThreshold = 3;
         const int moodAxisCount = 9;
-        const int recipientMoodTrait = 16;
-        const int repeatedHistoryType = 69;
+        const int recipientImpulsiveMoodTrait = 16;
+        const int repeatedRefusalHistoryType = 69;
         var rules = _rules!;
         var sender = _actors[observer];
-        var responder = _actors[other];
-        int score = ConversationChallengeScore(observer, selected, other);
+        var responder = _actors[otherSeat];
+        int score = ConversationChallengeScore(observer, selected, otherSeat);
         int roll = draw() % ResponseLotterySize;
-        int challenge = (int)CampusResponse.Refused;
+        int challengeResponse = (int)CampusResponse.Refused;
         if (score > 0 && (score >= GuaranteedResponseChance || roll <= score))
         {
-            challenge = (int)CampusResponse.Accepted;
+            challengeResponse = (int)CampusResponse.Accepted;
             if (score < GuaranteedResponseChance && responder.HasTrait(PardonTraitIndex))
             {
                 int ignoreDraw = draw();
                 if (rules.Ignores((int)CampusAction.NeverMind, ignoreDraw))
                 {
-                    challenge = (int)CampusResponse.Pardon;
+                    challengeResponse = (int)CampusResponse.Pardon;
                 }
             }
         }
-        bool repeated = challenge == (int)CampusResponse.Refused && RecentAttempts(observer, other, action) >= challengeRepeatThreshold;
-        int relationRow = challenge == (int)CampusResponse.Pardon ? PardonRelationshipRow : repeated ? RepeatedRelationshipRow : -1;
-        if (relationRow >= 0)
+        bool repeatedRefusal = challengeResponse == (int)CampusResponse.Refused && RecentAttempts(observer, otherSeat, actionId) >= challengeRepeatThreshold;
+        int relationshipEffectRow = challengeResponse == (int)CampusResponse.Pardon ? PardonRelationshipRow : repeatedRefusal ? RepeatedRelationshipRow : -1;
+        if (relationshipEffectRow >= 0)
         {
-            var senderRelation = _relationships[(observer, other)];
+            var senderRelation = _relationships[(observer, otherSeat)];
             rules.ApplyRelationship(
-                relationRow,
+                relationshipEffectRow,
                 InitiatorRelationshipBlock,
                 sender,
                 responder,
                 senderRelation,
                 draw);
-            var responderRelation = _relationships[(other, observer)];
+            var responderRelation = _relationships[(otherSeat, observer)];
             rules.ApplyRelationship(
-                relationRow,
+                relationshipEffectRow,
                 RecipientRelationshipBlock,
                 responder,
                 sender,
                 responderRelation,
                 draw);
-            int moodRow = challenge == (int)CampusResponse.Pardon ? PardonMoodRow : RepeatedMoodRow;
-            foreach (var (owner, block, recipient) in new[]
+            int moodEffectRow = challengeResponse == (int)CampusResponse.Pardon ? PardonMoodRow : RepeatedMoodRow;
+            foreach (var (moodOwner, block, recipient) in new[]
             {
                 (sender, InitiatorMoodBlock, responder),
                 (responder, RecipientMoodBlock, sender)
             })
             {
-                var source = _conversationResponseMoods![moodRow].Skip(block)
+                var moodBlock = _conversationResponseMoods![moodEffectRow].Skip(block)
                     .Take(moodAxisCount)
                     .ToArray();
                 int[] points = CampusEncounterInterruptionEffects.MoodPoints(
-                    source,
+                    moodBlock,
                     _conversationInterruptTraits!,
-                    trait => (block == InitiatorMoodBlock || trait == recipientMoodTrait) && owner.HasTrait(trait));
+                    trait => (block == InitiatorMoodBlock || trait == recipientImpulsiveMoodTrait) && moodOwner.HasTrait(trait));
                 if (points.Sum() != 0)
                 {
-                    owner.Mood.Apply(
+                    moodOwner.Mood.Apply(
                         points,
                         draw);
-                    owner.RecordMoodSources(recipient, points);
+                    moodOwner.RecordMoodSources(recipient, points);
                 }
             }
-            if (repeated)
+            if (repeatedRefusal)
             {
-                responder.RecordEvent(repeatedHistoryType, 0, observer);
+                responder.RecordEvent(repeatedRefusalHistoryType, 0, observer);
             }
         }
 
-        return challenge;
+        return challengeResponse;
     }
 
-    private int ConversationChallengeScore(int observer, int selected, int other)
+    private int ConversationChallengeScore(int observer, int selected, int otherSeat)
     {
-        var owner = _actors[other];
-        int a = RelationshipLevel(other, observer, 0);
-        int b = RelationshipLevel(other, selected, 0);
+        var responder = _actors[otherSeat];
+        int observerLoveLevel = RelationshipLevel(otherSeat, observer, 0);
+        int selectedLoveLevel = RelationshipLevel(otherSeat, selected, 0);
         var responseTable = _conversationContestResponse!;
-        int relationIndex = b * ContestResponseRelationStride + a;
+        int relationIndex = selectedLoveLevel * ContestResponseRelationStride + observerLoveLevel;
         int relationRow = Math.Min(relationIndex, ContestResponseMaximumRelationRow);
         float score = (int)responseTable[relationRow][0];
 
-        float Factor(int row)
+        float ResponseFactor(int responseRow)
         {
-            return _conversationContestResponse![row][0];
+            return _conversationContestResponse![responseRow][0];
         }
 
         const int sociabilityFirstRow = 7;
-        int sociabilityRow = sociabilityFirstRow + owner.Sociability;
-        score *= Factor(sociabilityRow);
-        int selectedLoverRow = owner.HasLover(selected) ? ContestSelectedLoverRow : ContestSelectedNonLoverRow;
-        score *= Factor(selectedLoverRow);
-        if (owner.HasLover(observer))
+        int sociabilityRow = sociabilityFirstRow + responder.Sociability;
+        score *= ResponseFactor(sociabilityRow);
+        int selectedLoverRow = responder.HasLover(selected) ? ContestSelectedLoverRow : ContestSelectedNonLoverRow;
+        score *= ResponseFactor(selectedLoverRow);
+        if (responder.HasLover(observer))
         {
-            score *= Factor(ContestPlayerLoverRow);
+            score *= ResponseFactor(ContestPlayerLoverRow);
         }
 
         int observerLoverRow = _actors[selected].HasLover(observer) ? ContestPartnerPlayerLoverRow : ContestPartnerPlayerNonLoverRow;
-        score *= Factor(observerLoverRow);
-        if (other == ClassSaves.TeacherSeat)
+        score *= ResponseFactor(observerLoverRow);
+        if (otherSeat == ClassSaves.TeacherSeat)
         {
-            score *= Factor(ContestTeacherRow);
+            score *= ResponseFactor(ContestTeacherRow);
         }
 
-        foreach (var (trait, row) in new[]
+        foreach (var (trait, traitResponseRow) in new[]
         {
             (11, 18),
             (26, 19),
@@ -527,104 +527,104 @@ internal sealed partial class CampusSocialState
             (27, 21)
         })
         {
-            if (owner.HasTrait(trait))
+            if (responder.HasTrait(trait))
             {
-                score *= Factor(row);
+                score *= ResponseFactor(traitResponseRow);
             }
         }
 
-        int result = CampusAiMath.RoundWeight(score);
-        if (result != 0 && _actors[observer].IsPlayer && CampusSocialRules.AdditionalFlag("always_accept_pc_action"))
+        int responseScore = CampusAiMath.RoundWeight(score);
+        if (responseScore != 0 && _actors[observer].IsPlayer && CampusSocialRules.AdditionalFlag("always_accept_pc_action"))
         {
-            result = ForcedPlayerResponseChance;
+            responseScore = ForcedPlayerResponseChance;
         }
 
-        return result;
+        return responseScore;
     }
 
     private int ConversationContestResult(
         int observer,
         int selected,
-        int other,
+        int otherSeat,
         Func<int> draw)
     {
-        const int agreementHistoryType = 65;
+        const int ignoreRequestHistoryType = 65;
         const int maximumHistoryClassExclusive = 3;
         const int priorityOutcomeResult = 3;
         const int unresolvedLeaderColumn = 3;
-        var owner = _actors[other];
-        bool neutralA = IsNeutral(other, observer), neutralB = IsNeutral(other, selected);
-        bool loverA = owner.HasLover(observer), loverB = owner.HasLover(selected);
-        int difference = RelationshipCount(other, observer, 0) - RelationshipCount(other, selected, 0);
+        var contestedActor = _actors[otherSeat];
+        bool neutralA = IsNeutral(otherSeat, observer), neutralB = IsNeutral(otherSeat, selected);
+        bool loverA = contestedActor.HasLover(observer), loverB = contestedActor.HasLover(selected);
+        int difference = RelationshipCount(otherSeat, observer, 0) - RelationshipCount(otherSeat, selected, 0);
         var scores = new int[ContestOutcomeCount];
-        for (int column = 0; column < ContestOutcomeCount; column++)
+        for (int outcomeColumn = 0; outcomeColumn < ContestOutcomeCount; outcomeColumn++)
         {
-            int Factor(int row)
+            int ContestScoreCell(int scoreRow)
             {
-                return (int)_conversationContestWeights![row][column];
+                return (int)_conversationContestWeights![scoreRow][outcomeColumn];
             }
 
             if (neutralA && neutralB)
             {
-                scores[column] = Factor(0);
+                scores[outcomeColumn] = ContestScoreCell(0);
                 continue;
             }
-            int row = loverA && loverB ? Math.Abs(difference) > ContestBothLoversDifferenceThreshold ? 6 : 5 : !loverA && !loverB ? Math.Abs(difference) > ContestNeitherLoversDifferenceThreshold ? 8 : 7 :
+            int loverPreferenceRow = loverA && loverB ? Math.Abs(difference) > ContestBothLoversDifferenceThreshold ? 6 : 5 : !loverA && !loverB ? Math.Abs(difference) > ContestNeitherLoversDifferenceThreshold ? 8 : 7 :
                 (loverA ? difference : -difference) switch
                 {
                     >= ContestPreferredDifferenceMinimum => 9,
                     < ContestOtherDifferenceMaximumExclusive => 10,
                     _ => 11
                 };
-            int score = Factor(row);
-            if (owner.HasTrait(26))
+            int score = ContestScoreCell(loverPreferenceRow);
+            if (contestedActor.HasTrait(26))
             {
-                score += Factor(1);
+                score += ContestScoreCell(1);
             }
 
-            if (owner.HasTrait(6))
+            if (contestedActor.HasTrait(6))
             {
-                score += Factor(2);
+                score += ContestScoreCell(2);
             }
 
-            if (owner.HasTrait(34))
+            if (contestedActor.HasTrait(34))
             {
                 int neutralRow = IsNeutral(observer, selected) || IsNeutral(selected, observer) ? 4 : 3;
-                score += Factor(neutralRow);
+                score += ContestScoreCell(neutralRow);
             }
 
-            if (loverA != loverB && owner.HasTrait(25))
+            if (loverA != loverB && contestedActor.HasTrait(25))
             {
-                score += Factor(12);
+                score += ContestScoreCell(12);
             }
 
-            if (owner.Events(agreementHistoryType).Any(
-                entry => entry.Class < maximumHistoryClassExclusive && entry.Value == 1 &&
-                (entry.Matches(-1, other, observer) || entry.Matches(-1, other, selected))))
+            if (contestedActor.Events(ignoreRequestHistoryType).Any(
+                ignoreRequestEvent => ignoreRequestEvent.Class < maximumHistoryClassExclusive && ignoreRequestEvent.Payload == 1 &&
+                (ignoreRequestEvent.Matches(-1, otherSeat, observer) || ignoreRequestEvent.Matches(-1, otherSeat, selected))))
             {
-                score += Factor(13);
+                score += ContestScoreCell(13);
             }
 
-            scores[column] = score;
+            scores[outcomeColumn] = score;
         }
         int top = scores.Max();
         if (top == 0)
         {
-            return ContestFallbackOutcome;
+            return ContestFallbackResult;
         }
 
-        if (scores[ContestPriorityOutcome] == top)
+        if (scores[ContestPriorityScoreColumn] == top)
         {
             return priorityOutcomeResult;
         }
 
         var leaders = Enumerable.Range(0, ContestOrdinaryOutcomeCount)
             .Where(
-                index => scores[index] == top)
+                candidateColumn => scores[candidateColumn] == top)
             .ToArray();
         if (leaders.Length != 1 || leaders[0] == unresolvedLeaderColumn)
         {
-            return ContestFallbackOutcome;
+            return ContestFallbackResult;
         }
 
         return leaders[0] switch

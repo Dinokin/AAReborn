@@ -13,10 +13,10 @@ internal static class CreatorCardFile
 
     internal static CreatorDocument Read(string path)
     {
-        byte[] bytes = ReadBytes(path);
+        byte[] cardBytes = ReadBytes(path);
         string filename = Path.GetFileName(path);
 
-        return CreatorDocument.Import(bytes, filename);
+        return CreatorDocument.Import(cardBytes, filename);
     }
 
     internal static byte[] ReadBytes(string path)
@@ -76,23 +76,23 @@ internal static class CreatorCardFile
             throw new InvalidDataException("A card preview image is required before saving.");
         }
 
-        byte[] bytes = CharacterCardAssets.BuildCard(document, Assets.DataDirectory);
-        if (bytes.Length > MaximumBytes)
+        byte[] cardBytes = CharacterCardAssets.BuildCard(document, Assets.DataDirectory);
+        if (cardBytes.Length > MaximumBytes)
         {
             throw new InvalidDataException("Character card is too large.");
         }
 
-        string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        string temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.WriteAllBytes(temp, bytes);
-            File.Move(temp, path, overwrite is not null);
+            File.WriteAllBytes(temporaryPath, cardBytes);
+            File.Move(temporaryPath, path, overwrite is not null);
         }
         finally
         {
-            if (File.Exists(temp))
+            if (File.Exists(temporaryPath))
             {
-                File.Delete(temp);
+                File.Delete(temporaryPath);
             }
         }
 
@@ -104,9 +104,9 @@ internal static class CreatorCardFile
         string genderCode = gender == 0 ? "m" : "f";
         var filenames = Directory.EnumerateFiles(directory).Select(
             path => Path.GetFileName(path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        for (int number = 1; number <= MaximumCardNumber; number++)
+        for (int cardNumber = 1; cardNumber <= MaximumCardNumber; cardNumber++)
         {
-            FormattableString filename = $"aar_{genderCode}_{number:D4}{Extension}";
+            FormattableString filename = $"aar_{genderCode}_{cardNumber:D4}{Extension}";
             string name = FormattableString.Invariant(filename);
             if (!filenames.Contains(name))
             {
@@ -117,20 +117,20 @@ internal static class CreatorCardFile
         throw new IOException("All four-digit character card filenames are already in use.");
     }
 
-    private static void ValidatePreview(byte[] bytes)
+    private static void ValidatePreview(byte[] previewBytes)
     {
-        if (bytes.Length == 0)
+        if (previewBytes.Length == 0)
         {
             return;
         }
 
-        if (bytes.Length > MaximumPreviewBytes || RosterCard.PreviewLength(bytes) != bytes.Length || bytes.Length < MinimumPngHeaderBytes)
+        if (previewBytes.Length > MaximumPreviewBytes || RosterCard.PreviewLength(previewBytes) != previewBytes.Length || previewBytes.Length < MinimumPngHeaderBytes)
         {
             throw new InvalidDataException("Invalid character preview image.");
         }
 
-        var widthBytes = bytes.AsSpan(PngWidthOffset);
-        var heightBytes = bytes.AsSpan(PngHeightOffset);
+        var widthBytes = previewBytes.AsSpan(PngWidthOffset);
+        var heightBytes = previewBytes.AsSpan(PngHeightOffset);
         int width = BinaryPrimitives.ReadInt32BigEndian(widthBytes);
         int height = BinaryPrimitives.ReadInt32BigEndian(heightBytes);
         if (width is < 1 or > MaximumPreviewDimension || height is < 1 or > MaximumPreviewDimension)

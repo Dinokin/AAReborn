@@ -15,21 +15,21 @@ internal readonly record struct CampusConversationLine(
 
     internal AudioStream? LoadVoice(int personality)
     {
-        var id = CampusLowTalk.VoiceCode(personality);
+        var personalityVoiceCode = CampusLowTalk.VoiceCode(personality);
 
-        if (id is null || File is null)
+        if (personalityVoiceCode is null || File is null)
         {
             return null;
         }
-        string prefix = id + "_";
+        string prefix = personalityVoiceCode + "_";
         if (!File.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || !File.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
         {
             return null;
         }
         var assets = Assets.Instance;
-        string suffix = File[id.Length..^WaveExtensionLength];
+        string suffix = File[personalityVoiceCode.Length..^WaveExtensionLength];
 
-        return assets.Voice(id, suffix);
+        return assets.Voice(personalityVoiceCode, suffix);
     }
 }
 
@@ -87,48 +87,48 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         const int partnerInvitedRow = 188;
         const int rewardRow = 419;
         int speaker = outcome.InitiatorSeat == details.PlayerSeat ? outcome.RecipientSeat : outcome.InitiatorSeat;
-        int row = outcome.Action == (int)CampusAction.LewdReward
+        int dialogueRowIndex = outcome.Action == (int)CampusAction.LewdReward
             ? rewardRow : outcome.InitiatorSeat == details.PlayerSeat ? playerInvitedRow : partnerInvitedRow;
 
-        return Read(speaker, row, null);
+        return Read(speaker, dialogueRowIndex, null);
     }
 
-    internal CampusConversationLine[] Greeting(int seat)
+    internal CampusConversationLine[] Greeting(int speakerSeat)
     {
-        var context = new CampusGreetingContext(0, [], []);
+        var greetingContext = new CampusGreetingContext(0, [], []);
         var selection = social.SelectGreeting(
-            seat,
+            speakerSeat,
             details.PlayerSeat,
             details,
             period,
-            context);
+            greetingContext);
 
-        return ReadGreeting(seat, selection);
+        return ReadGreeting(speakerSeat, selection);
     }
 
-    internal CampusConversationLine[] ReadGreeting(int seat, CampusGreetingSelection selection)
+    internal CampusConversationLine[] ReadGreeting(int speakerSeat, CampusGreetingSelection selection)
     {
-        int row = (int)selection.Row;
+        int dialogueRowIndex = (int)selection.Row;
 
-        return Read(seat, row, null);
+        return Read(speakerSeat, dialogueRowIndex, null);
     }
 
     internal CampusConversationLine[] Opening(
-        int action,
+        int actionId,
         int player,
         int partner,
         int? subject)
     {
         _openingEncounterFlags = CampusEncounterReplyFlags.None;
-        if (CampusSocialState.IsForcedConversation(action))
+        if (CampusSocialState.IsForcedConversation(actionId))
         {
-            int row = action + ForcedOpeningRowOffset;
+            int forcedOpeningRowIndex = actionId + ForcedOpeningRowOffset;
 
-            return Read(player, row, subject);
+            return Read(player, forcedOpeningRowIndex, subject);
         }
 
         return Select(
-            action,
+            actionId,
             "能動",
             player,
             partner,
@@ -136,52 +136,52 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
             opening: true);
     }
 
-    internal CampusConversationLine[] FightResult(int seat, bool won)
+    internal CampusConversationLine[] FightResult(int speakerSeat, bool won)
     {
-        string computedRole = won ? "勝利" : "敗北";
+        string fightResultRole = won ? "勝利" : "敗北";
 
         return Select(
             (int)CampusAction.Fight,
-            computedRole,
-            seat,
+            fightResultRole,
+            speakerSeat,
             details.PlayerSeat,
             null);
     }
 
-    internal CampusConversationLine[] Interruption(int seat, int row)
+    internal CampusConversationLine[] Interruption(int speakerSeat, int dialogueRowIndex)
     {
-        return Read(seat, row, null);
+        return Read(speakerSeat, dialogueRowIndex, null);
     }
 
-    internal CampusConversationLine[] EncounterEnding(int seat, int result)
+    internal CampusConversationLine[] EncounterEnding(int speakerSeat, int encounterResultCode)
     {
         // 462210 selects the partner's authored ending row from the saved encounter result.
-        int firstRow = details.Roster[seat].Gender == FemaleDialogueGender ? FemaleEncounterEndingRow : MaleEncounterEndingRow;
-        int row = firstRow + result;
+        int firstRow = details.Roster[speakerSeat].Gender == FemaleDialogueGender ? FemaleEncounterEndingRow : MaleEncounterEndingRow;
+        int endingRowIndex = firstRow + encounterResultCode;
 
-        return Read(seat, row, null);
+        return Read(speakerSeat, endingRowIndex, null);
     }
 
     internal CampusConversationLine[] Reply(
-        int action,
+        int actionId,
         int partner,
         int player,
         int? subject,
-        int response,
+        int responseCode,
         int score = 0,
         CampusSocialOutcome? outcome = null)
     {
-        if (response == (int)CampusResponse.Pardon)
+        if (responseCode == (int)CampusResponse.Pardon)
         {
             return Read(partner, PardonReplyRow, subject);
         }
-        string role = action == (int)CampusAction.NeverMind ? "受動" : response == (int)CampusResponse.Accepted ? "Ｙｅｓ" : "Ｎｏ";
-        bool studyIntent = action == (int)CampusAction.StudyAtHome && score < StudyIntentMaximumScore;
-        var encounterOutcome = action == (int)CampusAction.InviteToEncounter && response == (int)CampusResponse.Accepted ? outcome : null;
+        string replyRole = actionId == (int)CampusAction.NeverMind ? "受動" : responseCode == (int)CampusResponse.Accepted ? "Ｙｅｓ" : "Ｎｏ";
+        bool studyIntent = actionId == (int)CampusAction.StudyAtHome && score < StudyIntentMaximumScore;
+        var encounterOutcome = actionId == (int)CampusAction.InviteToEncounter && responseCode == (int)CampusResponse.Accepted ? outcome : null;
 
         return Select(
-            action,
-            role,
+            actionId,
+            replyRole,
             partner,
             player,
             subject,
@@ -197,7 +197,7 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
     }
 
     private CampusConversationLine[] Select(
-        int action,
+        int actionId,
         string role,
         int speaker,
         int listener,
@@ -206,27 +206,27 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         CampusSocialOutcome? outcome = null,
         bool opening = false)
     {
-        foreach (var row in _conditions)
+        foreach (var conditionRecord in _conditions)
         {
-            if (row.Length < ConditionColumnCount)
+            if (conditionRecord.Length < ConditionColumnCount)
             {
                 continue;
             }
-            string actionField = row[(int)ConditionColumn.Action];
-            if (!int.TryParse(actionField, out int id) || id != action || row[(int)ConditionColumn.Role] != role)
+            string actionField = conditionRecord[(int)ConditionColumn.Action];
+            if (!int.TryParse(actionField, out int conditionActionId) || conditionActionId != actionId || conditionRecord[(int)ConditionColumn.Role] != role)
             {
                 continue;
             }
-            string rowField = row[(int)ConditionColumn.Row];
-            if (!int.TryParse(rowField, out int index))
+            string dialogueRowField = conditionRecord[(int)ConditionColumn.Row];
+            if (!int.TryParse(dialogueRowField, out int dialogueRowIndex))
             {
                 continue;
             }
-            var conditions = row[(int)ConditionColumn.Conditions].Split(',');
-            if (conditions.All(
+            var conditionTokens = conditionRecord[(int)ConditionColumn.Conditions].Split(',');
+            if (conditionTokens.All(
                 condition =>
                 Matches(
-                    action,
+                    actionId,
                     condition,
                     speaker,
                     listener,
@@ -235,25 +235,25 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
             {
                 if (opening)
                 {
-                    _openingEncounterFlags = EncounterFlags(index);
+                    _openingEncounterFlags = EncounterFlags(dialogueRowIndex);
                 }
 
                 if (outcome is not null)
                 {
-                    outcome.ReplyFlags = EncounterFlags(index);
+                    outcome.ReplyFlags = EncounterFlags(dialogueRowIndex);
                 }
 
-                return Read(speaker, index, subject);
+                return Read(speaker, dialogueRowIndex, subject);
             }
         }
 
         return [];
     }
 
-    private static CampusEncounterReplyFlags EncounterFlags(int row)
+    private static CampusEncounterReplyFlags EncounterFlags(int dialogueRowIndex)
     {
         // 460CF0 replaces global+9C with the exact selected TalkCondition row's flag.
-        return (EncounterReplyRow)row switch
+        return (EncounterReplyRow)dialogueRowIndex switch
         {
             EncounterReplyRow.ProtectionRequired => CampusEncounterReplyFlags.ProtectionRequired,
             EncounterReplyRow.ProtectionRejected => CampusEncounterReplyFlags.ProtectionRejected,
@@ -269,69 +269,69 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
     }
 
     private bool Matches(
-        int action,
-        string token,
+        int actionId,
+        string conditionToken,
         int speaker,
         int listener,
         int? subject,
         bool studyIntent)
     {
-        bool negated = token.StartsWith('!');
-        string condition = negated ? token[1..] : token;
-        bool? value = condition switch
+        bool negated = conditionToken.StartsWith('!');
+        string condition = negated ? conditionToken[1..] : conditionToken;
+        bool? knownConditionMatch = condition switch
         {
             "帰宅前" => period == CampusPeriod.Evening,
             "サボりになる" => period is CampusPeriod.BeforeClass or CampusPeriod.Lunch or CampusPeriod.BeforeClubs &&
                 details.Weekday != DayOfWeek.Sunday &&
                 !(period == CampusPeriod.BeforeClass && details.Weekday == DayOfWeek.Saturday && details.CycleDay % AlternateSaturdayCycleDays == 0),
-            "Y返答済み" => social.HadAcceptedAction(listener, speaker, action),
+            "Y返答済み" => social.HadAcceptedAction(listener, speaker, actionId),
             // 45B360 records the listener's intent before the accepted Study at Home reply.
-            "勉強のつもり" when action == (int)CampusAction.StudyAtHome => studyIntent,
-            "Hのつもり" when action == (int)CampusAction.StudyAtHome => !studyIntent,
+            "勉強のつもり" when actionId == (int)CampusAction.StudyAtHome => studyIntent,
+            "Hのつもり" when actionId == (int)CampusAction.StudyAtHome => !studyIntent,
             _ => null,
         };
 
-        return value.HasValue ? value.Value != negated :
+        return knownConditionMatch.HasValue ? knownConditionMatch.Value != negated :
             CampusLowTalk.Matches(
-                token,
+                conditionToken,
                 speaker,
                 listener,
                 subject,
                 details,
                 social,
-                action: action) == true;
+                actionId: actionId) == true;
     }
 
-    private CampusConversationLine[] Read(int seat, int index, int? subject)
+    private CampusConversationLine[] Read(int speakerSeat, int dialogueRowIndex, int? subject)
     {
-        int personality = details.Roster[seat].Personality;
+        int personality = details.Roster[speakerSeat].Personality;
         if (!_personalities.TryGetValue(personality, out var rows))
         {
-            global::System.Collections.Generic.Dictionary<int, string[][]> receiverPersonalities = _personalities;
-            int computedKey = personality;
-            global::System.FormattableString computedFormattable16 = $"jg2_02_00_{personality:D3}.lst";
-            string computedFile5 = FormattableString.Invariant(computedFormattable16);
-            rows = Rows(computedFile5, "jg2p05_");
-            string[][] computedValue = rows;
-            receiverPersonalities.Add(computedKey, computedValue);
+            global::System.Collections.Generic.Dictionary<int, string[][]> personalityDialogueCache = _personalities;
+            int personalityCacheKey = personality;
+            global::System.FormattableString dialogueFileTemplate = $"jg2_02_00_{personality:D3}.lst";
+            string personalityDialogueFile = FormattableString.Invariant(dialogueFileTemplate);
+            rows = Rows(personalityDialogueFile, "jg2p05_");
+            string[][] personalityDialogueRows = rows;
+            personalityDialogueCache.Add(personalityCacheKey, personalityDialogueRows);
         }
 
-        if ((uint)index >= rows.Length)
+        if ((uint)dialogueRowIndex >= rows.Length)
         {
             return [];
         }
 
-        var fields = rows[index];
+        var dialogueFields = rows[dialogueRowIndex];
         var lines = new List<CampusConversationLine>(DialogueInitialLineCapacity);
-        for (int start = 0; start + (int)CampusDialogueColumn.Clip < fields.Length; start += LineColumns)
+        for (int lineFieldOffset = 0; lineFieldOffset + (int)CampusDialogueColumn.Clip < dialogueFields.Length; lineFieldOffset += LineColumns)
         {
-            string file = fields[start];
+            string file = dialogueFields[lineFieldOffset];
             if (file is "0" or "")
             {
                 break; // 452EC0: voice records end here, independently of captions.
             }
 
-            string caption = fields[start + (int)CampusDialogueColumn.Caption];
+            string caption = dialogueFields[lineFieldOffset + (int)CampusDialogueColumn.Caption];
             if (caption is "" or "-1" && (lines.Count == 0 || !file.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)))
             {
                 continue;
@@ -341,61 +341,61 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
             {
                 caption = lines[^1].Caption;
             }
-            else if (subject is { } target)
+            else if (subject is { } subjectSeat)
             {
-                caption = caption.Replace("@", details.Roster[target].Family, StringComparison.Ordinal);
+                caption = caption.Replace("@", details.Roster[subjectSeat].Family, StringComparison.Ordinal);
             }
             // 453010 reads tokens using one-based counts; these are zero-based columns.
             // 472290 applies eye maximum7, mouth maximum10 and mouth minimum11.
             CharacterFaceExpression? face = ReadFace();
-            global::System.Collections.Generic.List<global::CampusConversationLine> receiverLines = lines;
-            string computedCaption = caption;
-            string computedFile6 = file;
-            int computedClip3 = Number(CampusDialogueColumn.Clip, NoGroupLineClip);
-            int computedClip2 = ResolveClip(computedClip3);
-            global::CampusConversationLine computedItem = new(
-                computedCaption,
-                computedFile6,
-                computedClip2,
+            global::System.Collections.Generic.List<global::CampusConversationLine> conversationLines = lines;
+            string lineCaption = caption;
+            string voiceFile = file;
+            int authoredClipId = ReadIntegerColumn(CampusDialogueColumn.Clip, NoGroupLineClip);
+            int resolvedClipId = ResolveClip(authoredClipId);
+            global::CampusConversationLine conversationLine = new(
+                lineCaption,
+                voiceFile,
+                resolvedClipId,
                 face)
             {
-                CameraMode = Number(CampusDialogueColumn.Camera)
+                CameraMode = ReadIntegerColumn(CampusDialogueColumn.Camera)
             };
-            receiverLines.Add(computedItem);
+            conversationLines.Add(conversationLine);
 
-            int Number(CampusDialogueColumn column, int fallback = 0)
+            int ReadIntegerColumn(CampusDialogueColumn dialogueColumn, int fallback = 0)
             {
-                string field = fields[start + (int)column];
+                string columnText = dialogueFields[lineFieldOffset + (int)dialogueColumn];
 
-                return int.TryParse(field, out int value) ? value : fallback;
+                return int.TryParse(columnText, out int parsedInteger) ? parsedInteger : fallback;
             }
 
-            float Decimal(CampusDialogueColumn column, float fallback = 0)
+            float Decimal(CampusDialogueColumn dialogueColumn, float fallback = 0)
             {
-                string field = fields[start + (int)column];
+                string columnText = dialogueFields[lineFieldOffset + (int)dialogueColumn];
 
                 return float.TryParse(
-                    field,
+                    columnText,
                     System.Globalization.NumberStyles.Float,
                     System.Globalization.CultureInfo.InvariantCulture,
-                    out float value) && float.IsFinite(value) ? value : fallback;
+                    out float parsedDecimal) && float.IsFinite(parsedDecimal) ? parsedDecimal : fallback;
             }
 
             CharacterFaceExpression? ReadFace()
             {
-                if (start + (int)CampusDialogueColumn.EyeHighlights >= fields.Length)
+                if (lineFieldOffset + (int)CampusDialogueColumn.EyeHighlights >= dialogueFields.Length)
                 {
                     return null;
                 }
 
-                int eyes = Number(CampusDialogueColumn.Eyes);
+                int eyes = ReadIntegerColumn(CampusDialogueColumn.Eyes);
                 float rawEyeMaximum = Decimal(CampusDialogueColumn.EyeMaximum, FaceCoordinateMaximum);
                 float eyeMaximum = Math.Clamp(rawEyeMaximum, 0, FaceCoordinateMaximum);
-                int mouth = Number(CampusDialogueColumn.Mouth);
+                int mouth = ReadIntegerColumn(CampusDialogueColumn.Mouth);
                 float rawMouthMaximum = Decimal(CampusDialogueColumn.MouthMaximum, FaceCoordinateMaximum);
                 float mouthMaximum = Math.Clamp(rawMouthMaximum, 0, FaceCoordinateMaximum);
-                int tearMode = Number(CampusDialogueColumn.Tears);
-                bool tears = tearMode is (int)CharacterFaceEffects.TearMode.Tears or (int)CharacterFaceEffects.TearMode.TearsAndShimmer;
+                int tearModeCode = ReadIntegerColumn(CampusDialogueColumn.Tears);
+                bool tears = tearModeCode is (int)CharacterFaceEffects.TearMode.Tears or (int)CharacterFaceEffects.TearMode.TearsAndShimmer;
 
                 return new(
                     eyes,
@@ -404,24 +404,24 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
                     mouthMaximum,
                     tears)
                 {
-                    Gaze = Number(CampusDialogueColumn.Gaze),
-                    Brow = Number(CampusDialogueColumn.Brow),
-                    NarrowEyes = Number(CampusDialogueColumn.NarrowEyes) != 0,
+                    Gaze = ReadIntegerColumn(CampusDialogueColumn.Gaze),
+                    Brow = ReadIntegerColumn(CampusDialogueColumn.Brow),
+                    NarrowEyes = ReadIntegerColumn(CampusDialogueColumn.NarrowEyes) != 0,
                     MouthMinimum = ReadMouthMinimum(),
                     MouthWidthMaximum = Decimal(CampusDialogueColumn.MouthWidthMaximum, MouthWidthMaximum),
                     MouthWidthMinimum = Decimal(CampusDialogueColumn.MouthWidthMinimum, MouthWidthMinimum),
-                    BlushLines = Number(CampusDialogueColumn.BlushLines) * DialogueBlushScale,
-                    Blush = Number(CampusDialogueColumn.Blush) * DialogueBlushScale,
-                    TearMode = Number(CampusDialogueColumn.Tears),
-                    EyeHighlights = Number(CampusDialogueColumn.EyeHighlights) != 0,
+                    BlushLines = ReadIntegerColumn(CampusDialogueColumn.BlushLines) * DialogueBlushScale,
+                    Blush = ReadIntegerColumn(CampusDialogueColumn.Blush) * DialogueBlushScale,
+                    TearMode = ReadIntegerColumn(CampusDialogueColumn.Tears),
+                    EyeHighlights = ReadIntegerColumn(CampusDialogueColumn.EyeHighlights) != 0,
                 };
             }
 
             float ReadMouthMinimum()
             {
-                float value = Decimal(CampusDialogueColumn.MouthMinimum);
+                float mouthMinimumCoordinate = Decimal(CampusDialogueColumn.MouthMinimum);
 
-                return Math.Clamp(value, 0, FaceCoordinateMaximum);
+                return Math.Clamp(mouthMinimumCoordinate, 0, FaceCoordinateMaximum);
             }
         }
 
@@ -448,21 +448,21 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
 
     private static string[][] Rows(string file, string? extraPacks = null)
     {
-        var data = Assets.Instance.ReadMember(Pack, file) ?? Assets.Instance.ReadRegisteredMember("jg2p00_", file) ??
+        var dialogueTableBytes = Assets.Instance.ReadMember(Pack, file) ?? Assets.Instance.ReadRegisteredMember("jg2p00_", file) ??
             (extraPacks is null ? null : Assets.Instance.ReadRegisteredMember(extraPacks, file));
-        if (data is null)
+        if (dialogueTableBytes is null)
         {
             return [];
         }
 
-        string text = ShiftJis.GetString(data);
+        string text = ShiftJis.GetString(dialogueTableBytes);
         using var reader = new StringReader(text);
         var rows = new List<string[]>();
-        while (reader.ReadLine() is { } row)
+        while (reader.ReadLine() is { } tableLine)
         {
-            global::System.Collections.Generic.List<string[]> receiverRows = rows;
-            string[] computedItem2 = row.TrimEnd('\0').Split('\t');
-            receiverRows.Add(computedItem2);
+            global::System.Collections.Generic.List<string[]> parsedRows = rows;
+            string[] rowFields = tableLine.TrimEnd('\0').Split('\t');
+            parsedRows.Add(rowFields);
         }
 
         return rows.ToArray();

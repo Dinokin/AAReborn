@@ -63,20 +63,20 @@ public partial class EncounterScreen
         // Native 47FC70 starts with the second participant, then alternates
         // while each participant still has unmatched preference tickets.
         int maximumMatches = Math.Max(matches.Initiator, matches.Recipient);
-        for (int index = 0; index < maximumMatches; index++)
+        for (int matchIndex = 0; matchIndex < maximumMatches; matchIndex++)
         {
-            if (index < matches.Recipient)
+            if (matchIndex < matches.Recipient)
             {
-                global::System.Collections.Generic.List<bool> receiverCycle = cycle;
-                bool computedItem = _request.RecipientSeat == _playerSeat;
-                receiverCycle.Add(computedItem);
+                global::System.Collections.Generic.List<bool> recipientCycle = cycle;
+                bool recipientIsPlayer = _request.RecipientSeat == _playerSeat;
+                recipientCycle.Add(recipientIsPlayer);
             }
 
-            if (index < matches.Initiator)
+            if (matchIndex < matches.Initiator)
             {
-                global::System.Collections.Generic.List<bool> receiverCycle2 = cycle;
-                bool computedItem2 = _request.InitiatorSeat == _playerSeat;
-                receiverCycle2.Add(computedItem2);
+                global::System.Collections.Generic.List<bool> initiatorCycle = cycle;
+                bool initiatorIsPlayer = _request.InitiatorSeat == _playerSeat;
+                initiatorCycle.Add(initiatorIsPlayer);
             }
         }
         _preferenceHeartCycle = cycle.ToArray();
@@ -92,39 +92,39 @@ public partial class EncounterScreen
         // Convert both endpoints so high-resolution canvas stretching does not
         // move the feedback away from the pointer or change its logical density.
         var inverse = GetGlobalTransformWithCanvas().AffineInverse();
-        var start = inverse * (motion.Position - motion.Relative);
-        var end = inverse * motion.Position;
-        var delta = end - start;
-        float length = delta.Length();
-        if (length <= 0)
+        var pathStart = inverse * (motion.Position - motion.Relative);
+        var pathEnd = inverse * motion.Position;
+        var delta = pathEnd - pathStart;
+        float pathLength = delta.Length();
+        if (pathLength <= 0)
         {
             return;
         }
 
-        var direction = delta / length;
+        var direction = delta / pathLength;
         float spacing = PreferenceHeartSpacing / _preferenceHeartCycle.Length;
         float distance = _preferenceHeartDistance;
         var window = GetWindow();
         float resolutionScale = (float)window.Size.X / FrameSize.X;
         float stretchScale = window.GetStretchTransform().Scale.X;
         // 48B2E0 and 613910 each apply the native width/1280 scale.
-        float size = PreferenceHeartSize * resolutionScale * resolutionScale / stretchScale;
-        var heartSize = Vector2.One * size;
+        float heartSizePixels = PreferenceHeartSize * resolutionScale * resolutionScale / stretchScale;
+        var heartSize = Vector2.One * heartSizePixels;
         var center = heartSize / 2;
-        while (distance < length)
+        while (distance < pathLength)
         {
             bool player = _preferenceHeartCycle[_preferenceHeartIndex];
             var texture = player ? _playerHeart : _partnerHeart;
             if (texture is not null)
             {
-                float factor = _preferenceHeartCycle.Length + 1;
-                float minimumAngle = -PreferenceHeartAngleSpread * factor;
-                float maximumAngle = PreferenceHeartAngleSpread * factor;
+                float spreadFactor = _preferenceHeartCycle.Length + 1;
+                float minimumAngle = -PreferenceHeartAngleSpread * spreadFactor;
+                float maximumAngle = PreferenceHeartAngleSpread * spreadFactor;
                 float angleDraw = Random.Shared.NextSingle();
                 float spread = Mathf.Lerp(minimumAngle, maximumAngle, angleDraw);
                 float angle = direction.Angle() + Mathf.Pi + Mathf.DegToRad(spread);
-                float minimumSpeed = MinimumPreferenceHeartSpeed * factor;
-                float maximumSpeed = MaximumPreferenceHeartSpeed * factor;
+                float minimumSpeed = MinimumPreferenceHeartSpeed * spreadFactor;
+                float maximumSpeed = MaximumPreferenceHeartSpeed * spreadFactor;
                 float speedDraw = Random.Shared.NextSingle();
                 float speed = Mathf.Lerp(minimumSpeed, maximumSpeed, speedDraw);
                 var image = new TextureRect
@@ -132,7 +132,7 @@ public partial class EncounterScreen
                     Name = player ? "PlayerHeart" : "PartnerHeart",
                     Texture = texture,
                     ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                    Position = start + direction * distance - center,
+                    Position = pathStart + direction * distance - center,
                     Size = heartSize,
                     PivotOffset = center,
                     MouseFilter = MouseFilterEnum.Ignore,
@@ -146,15 +146,15 @@ public partial class EncounterScreen
             _preferenceHeartIndex = (_preferenceHeartIndex + 1) % _preferenceHeartCycle.Length;
             distance += spacing;
         }
-        _preferenceHeartDistance = distance - length;
+        _preferenceHeartDistance = distance - pathLength;
     }
 
     private void TickPreferenceHearts(double delta)
     {
         float seconds = (float)Math.Max(0, delta);
-        for (int index = _preferenceHearts.Count - 1; index >= 0; index--)
+        for (int heartIndex = _preferenceHearts.Count - 1; heartIndex >= 0; heartIndex--)
         {
-            var heart = _preferenceHearts[index];
+            var heart = _preferenceHearts[heartIndex];
             // 48B420 uses the prior age for movement/appearance, then advances
             // age and damps velocity. These UI effects continue while playback is paused.
             heart.Image.Position += heart.Velocity * seconds;
@@ -171,7 +171,7 @@ public partial class EncounterScreen
             if (heart.Age > PreferenceHeartLifetime)
             {
                 heart.Image.QueueFree();
-                _preferenceHearts.RemoveAt(index);
+                _preferenceHearts.RemoveAt(heartIndex);
             }
         }
     }

@@ -51,7 +51,7 @@ public partial class Assets
     {
         public IReadOnlyList<string> DataFileNames(string relative)
         {
-            string? directory = ResolveLoosePath(_data, relative);
+            string? directory = ResolveLoosePath(_dataDirectory, relative);
             if (directory is null || !Directory.Exists(directory))
             {
                 return [];
@@ -66,7 +66,7 @@ public partial class Assets
 
         public byte[]? ReadDataFile(string relative)
         {
-            string? path = ResolveLoosePath(_data, relative);
+            string? path = ResolveLoosePath(_dataDirectory, relative);
 
             return path is null ? null : ReadLoose(path);
         }
@@ -95,15 +95,15 @@ public partial class Assets
                 return null;
             }
 
-            string current = root;
+            string resolvedPath = root;
             foreach (string part in parts)
             {
-                if (!Directory.Exists(current))
+                if (!Directory.Exists(resolvedPath))
                 {
                     return null;
                 }
 
-                string? match = Directory.EnumerateFileSystemEntries(current)
+                string? match = Directory.EnumerateFileSystemEntries(resolvedPath)
                     .Order(StringComparer.Ordinal)
                     .FirstOrDefault(
                         entry => Path.GetFileName(entry).Equals(part, StringComparison.OrdinalIgnoreCase));
@@ -112,15 +112,15 @@ public partial class Assets
                     return null;
                 }
 
-                current = match;
+                resolvedPath = match;
             }
 
-            return current;
+            return resolvedPath;
         }
 
         private IEnumerable<string> EnabledSets()
         {
-            string? directory = ResolveLoosePath(_data, "sets");
+            string? directory = ResolveLoosePath(_dataDirectory, "sets");
 
             return directory is null ? [] : Directory.EnumerateDirectories(directory)
                 .Where(
@@ -132,7 +132,7 @@ public partial class Assets
 
         private IEnumerable<string> LooseMemberPacks(string prefix, string name)
         {
-            IEnumerable<string> roots = [_data, .. EnabledSets()];
+            IEnumerable<string> roots = [_dataDirectory, .. EnabledSets()];
             foreach (string root in roots)
             {
                 foreach (string directory in Directory.EnumerateDirectories(root).Order(StringComparer.OrdinalIgnoreCase))

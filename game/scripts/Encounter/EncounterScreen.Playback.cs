@@ -41,15 +41,15 @@ public partial class EncounterScreen
 
     private sealed class LoopAxis
     {
-        internal float Value;
+        internal float CurrentCoordinate;
         internal float Target;
         internal float Rate;
         internal double Remaining;
     }
 
-    public override void _Input(InputEvent input)
+    public override void _Input(InputEvent inputEvent)
     {
-        if (HandleInterruptionInput(input))
+        if (HandleInterruptionInput(inputEvent))
         {
             return;
         }
@@ -59,24 +59,24 @@ public partial class EncounterScreen
             return;
         }
 
-        if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left } click && HandleFocusClick(click))
+        if (inputEvent is InputEventMouseButton { ButtonIndex: MouseButton.Left } click && HandleFocusClick(click))
         {
             GetViewport().SetInputAsHandled();
 
             return;
         }
 
-        if (input is InputEventMouseMotion motion)
+        if (inputEvent is InputEventMouseMotion motion)
         {
             EmitPreferenceHearts(motion);
         }
-        if (input is InputEventKey { Pressed: true } key && GetViewport().GuiGetFocusOwner() is not (LineEdit or TextEdit) && HandleCameraShortcut(key))
+        if (inputEvent is InputEventKey { Pressed: true } keyEvent && GetViewport().GuiGetFocusOwner() is not (LineEdit or TextEdit) && HandleCameraShortcut(keyEvent))
         {
             GetViewport().SetInputAsHandled();
 
             return;
         }
-        if (input is InputEventKey { Pressed: false } released)
+        if (inputEvent is InputEventKey { Pressed: false } released)
         {
             Key releasedCode = GameCameraShortcuts.Code(released);
             if (GameCameraShortcuts.Command(releasedCode) != CameraShortcut.None || releasedCode is Key.Q or Key.W or Key.E)
@@ -87,30 +87,30 @@ public partial class EncounterScreen
         }
         // The original wheel state is global, including while the pointer is
         // over a control. Do not depend on the root control receiving GUI input.
-        if (HandlePlaybackMouse(input))
+        if (HandlePlaybackMouse(inputEvent))
         {
             GetViewport().SetInputAsHandled();
         }
     }
 
-    public override void _UnhandledInput(InputEvent input)
+    public override void _UnhandledInput(InputEvent inputEvent)
     {
-        if (HandleInterruptionInput(input))
+        if (HandleInterruptionInput(inputEvent))
         {
             return;
         }
 
-        if (_ending || input is not InputEventKey { Pressed: true } key || GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit)
+        if (_ending || inputEvent is not InputEventKey { Pressed: true } keyEvent || GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit)
         {
             return;
         }
 
-        if (key.Echo)
+        if (keyEvent.Echo)
         {
             return;
         }
 
-        Key code = GameCameraShortcuts.Code(key);
+        Key code = GameCameraShortcuts.Code(keyEvent);
         switch (code)
         {
             case Key.Space:
@@ -129,9 +129,9 @@ public partial class EncounterScreen
         GetViewport().SetInputAsHandled();
     }
 
-    public override void _GuiInput(InputEvent input)
+    public override void _GuiInput(InputEvent inputEvent)
     {
-        if (HandleInterruptionInput(input))
+        if (HandleInterruptionInput(inputEvent))
         {
             return;
         }
@@ -141,27 +141,27 @@ public partial class EncounterScreen
             return;
         }
 
-        if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left or MouseButton.Right } button)
+        if (inputEvent is InputEventMouseButton { ButtonIndex: MouseButton.Left or MouseButton.Right } button)
         {
             _cameraMarkerActive = button.Pressed || (button.ButtonMask & (MouseButtonMask.Left | MouseButtonMask.Right)) != 0;
             RefreshCameraMarker();
         }
 
-        if (input is InputEventMouseMotion motion && MoveCamera(motion))
+        if (inputEvent is InputEventMouseMotion motion && MoveCamera(motion))
         {
             AcceptEvent();
 
             return;
         }
-        if (HandlePlaybackMouse(input))
+        if (HandlePlaybackMouse(inputEvent))
         {
             AcceptEvent();
         }
     }
 
-    private bool HandlePlaybackMouse(InputEvent input)
+    private bool HandlePlaybackMouse(InputEvent inputEvent)
     {
-        if (_ending || !CanAdjustPlayback || input is not InputEventMouseButton { Pressed: true } mouse)
+        if (_ending || !CanAdjustPlayback || inputEvent is not InputEventMouseButton { Pressed: true } mouse)
         {
             return false;
         }
@@ -267,7 +267,7 @@ public partial class EncounterScreen
     {
         foreach (var axis in _variation)
         {
-            axis.Value = 0;
+            axis.CurrentCoordinate = 0;
             axis.Target = 0;
             axis.Rate = 0;
             axis.Remaining = 0;
@@ -319,9 +319,9 @@ public partial class EncounterScreen
         }
         float normalizedSpeed = (_speed - MinimumPlaybackSpeed) / (MaximumPlaybackSpeed - MinimumPlaybackSpeed);
         var random = Random.Shared;
-        for (int index = 0; index < _variation.Length; index++)
+        for (int axisIndex = 0; axisIndex < _variation.Length; axisIndex++)
         {
-            var axis = _variation[index];
+            var axis = _variation[axisIndex];
             if (sudden || axis.Remaining <= 0)
             {
                 int minimumDuration = completion ? completionMinimumDurationMs : minimumDurationMs;
@@ -331,10 +331,10 @@ public partial class EncounterScreen
                 int speedDurationMs = random.Next(minimumSpeedDuration, maximumDuration);
                 axis.Remaining = (durationMs + speedDurationMs * (1 - normalizedSpeed)) / millisecondsPerSecond;
                 float draw = random.NextSingle();
-                if (index == 0)
+                if (axisIndex == 0)
                 {
-                    float target = sudden ? draw * suddenVariationScale : Mathf.Pow(draw, regularTargetExponent) * regularVariationScale;
-                    axis.Target = (sudden ? axis.Value <= targetMidpoint : random.Next(binaryChoices) != 0) ? 1 - target : target;
+                    float targetOffset = sudden ? draw * suddenVariationScale : Mathf.Pow(draw, regularTargetExponent) * regularVariationScale;
+                    axis.Target = (sudden ? axis.CurrentCoordinate <= targetMidpoint : random.Next(binaryChoices) != 0) ? 1 - targetOffset : targetOffset;
                 }
                 else
                 {
@@ -344,11 +344,11 @@ public partial class EncounterScreen
                         axis.Target += targetMidpoint;
                     }
                 }
-                float difference = axis.Target - axis.Value;
-                float minimum = sudden ? minimumSuddenRate : minimumRegularRate;
-                float maximum = sudden ? maximumSuddenRate : (regularBaseRate + normalizedSpeed * regularSpeedRate) * (1 - difference * difference);
+                float difference = axis.Target - axis.CurrentCoordinate;
+                float minimumRate = sudden ? minimumSuddenRate : minimumRegularRate;
+                float maximumRate = sudden ? maximumSuddenRate : (regularBaseRate + normalizedSpeed * regularSpeedRate) * (1 - difference * difference);
                 float rateDraw = random.NextSingle();
-                axis.Rate = Mathf.Lerp(minimum, maximum, rateDraw);
+                axis.Rate = Mathf.Lerp(minimumRate, maximumRate, rateDraw);
             }
             else
             {
@@ -356,10 +356,10 @@ public partial class EncounterScreen
             }
 
             float change = axis.Rate * (float)delta;
-            float weight = Math.Min(1, change);
-            axis.Value = Mathf.Lerp(axis.Value, axis.Target, weight);
+            float blendWeight = Math.Min(1, change);
+            axis.CurrentCoordinate = Mathf.Lerp(axis.CurrentCoordinate, axis.Target, blendWeight);
         }
-        _motion.SampleLoop(_elapsed, _variation[1].Value, _variation[0].Value);
+        _motion.SampleLoop(_elapsed, _variation[1].CurrentCoordinate, _variation[0].CurrentCoordinate);
     }
 
     private void UpdateEndingPlaybackSpeed(double delta)
@@ -388,8 +388,8 @@ public partial class EncounterScreen
             _endingSpeed.Remaining -= delta;
         }
 
-        float weight = Math.Min(1, _endingSpeed.Rate * (float)delta);
-        _speed = Mathf.Lerp(_speed, _endingSpeed.Target, weight);
+        float speedBlendWeight = Math.Min(1, _endingSpeed.Rate * (float)delta);
+        _speed = Mathf.Lerp(_speed, _endingSpeed.Target, speedBlendWeight);
     }
 
     private void SampleEndingMotion(double delta)
@@ -461,27 +461,27 @@ public partial class EncounterScreen
             int maximumWaitMsExclusive = maximumWaitMs + 1;
             int randomWaitMs = Random.Shared.Next(maximumWaitMsExclusive);
             variation.Remaining = (cycleMs + waitMs + randomWaitMs) / millisecondsPerSecond;
-            variation.Value = 0;
+            variation.CurrentCoordinate = 0;
         }
 
         variation.Remaining -= delta;
-        variation.Value += variation.Rate * (float)delta;
+        variation.CurrentCoordinate += variation.Rate * (float)delta;
         float clipDuration = _motion.RecoveryVariationDuration(_recoverySecond);
-        variation.Value = Math.Min(variation.Value, clipDuration);
-        float progress = variation.Value / clipDuration;
+        variation.CurrentCoordinate = Math.Min(variation.CurrentCoordinate, clipDuration);
+        float progress = variation.CurrentCoordinate / clipDuration;
         float envelope = progress <= fadeStart ? 1 : (1 - progress) / (1 - fadeStart);
-        float weight = variation.Target * envelope;
+        float amplitudeWeight = variation.Target * envelope;
         _motion.SampleRecovery(
             _elapsed,
-            variation.Value,
+            variation.CurrentCoordinate,
             _recoverySecond,
-            weight);
+            amplitudeWeight);
     }
 
     private void BeginEndingSequence(int[] slots)
     {
-        int roleMask = CurrentClimaxRoleMask(_style!);
-        Session.EnterPreClimax(_style!, _motion.InitiatorIsPrimary, roleMask);
+        int preferenceRoleMask = CurrentClimaxRoleMask(_style!);
+        Session.EnterPreClimax(_style!, _motion.InitiatorIsPrimary, preferenceRoleMask);
         _endingSlots = slots;
         _endingPhase = (int)EncounterEndingPhase.Initial;
         _finishing = true;
@@ -489,9 +489,9 @@ public partial class EncounterScreen
         // 495D60 uses 4x for the pre-climax clip until its dialogue ends.
         _speed = InitialEndingPlaybackSpeed;
         _endButton.Disabled = true;
-        Func<bool>? finish = _style?.Fields[EndingModeColumn] == "3" && Session.PairMode == (int)EncounterPairMode.Mixed ? TryOutsideFinish : null;
+        Func<bool>? outsideFinishChoice = _style?.Fields[EndingModeColumn] == "3" && Session.PairMode == (int)EncounterPairMode.Mixed ? TryOutsideFinish : null;
         SetEncounterTerminalChoice(
-            finish);
+            outsideFinishChoice);
     }
 
     private int CurrentClimaxRoleMask(EncounterStyle style)
@@ -511,7 +511,7 @@ public partial class EncounterScreen
         }
 
         bool voicesFinished = EncounterVoicesFinished();
-        int phase;
+        int nextEndingPhase;
         switch ((EncounterEndingPhase)_endingPhase)
         {
             case EncounterEndingPhase.Initial:
@@ -520,16 +520,16 @@ public partial class EncounterScreen
                     return;
                 }
 
-                phase = (int)EncounterEndingPhase.Climax;
+                nextEndingPhase = (int)EncounterEndingPhase.Climax;
                 break;
             case EncounterEndingPhase.Climax:
                 if (voicesFinished)
                 {
-                    phase = (int)EncounterEndingPhase.Recovery;
+                    nextEndingPhase = (int)EncounterEndingPhase.Recovery;
                 }
                 else if (_elapsed >= _motion.Duration)
                 {
-                    phase = (int)EncounterEndingPhase.Completion;
+                    nextEndingPhase = (int)EncounterEndingPhase.Completion;
                 }
                 else
                 {
@@ -543,7 +543,7 @@ public partial class EncounterScreen
                     return;
                 }
 
-                phase = (int)EncounterEndingPhase.Recovery;
+                nextEndingPhase = (int)EncounterEndingPhase.Recovery;
                 break;
             case EncounterEndingPhase.Recovery:
                 return;
@@ -553,19 +553,19 @@ public partial class EncounterScreen
 
         // 496190 waits for voices; 4967D0 starts the completion clip at the
         // animation endpoint and enters recovery when the climax voices end.
-        int previousPhase = _endingPhase;
-        if (previousPhase == (int)EncounterEndingPhase.Completion)
+        int previousEndingPhase = _endingPhase;
+        if (previousEndingPhase == (int)EncounterEndingPhase.Completion)
         {
-            int roleMask = CurrentClimaxRoleMask(style);
+            int preferenceRoleMask = CurrentClimaxRoleMask(style);
             Session.LeaveCompletion(
                 style,
                 _motion.InitiatorIsPrimary,
-                roleMask,
+                preferenceRoleMask,
                 completed: true);
         }
-        _endingPhase = phase;
-        EncounterAudioPhaseChanged(phase);
-        if (phase == (int)EncounterEndingPhase.Climax)
+        _endingPhase = nextEndingPhase;
+        EncounterAudioPhaseChanged(nextEndingPhase);
+        if (nextEndingPhase == (int)EncounterEndingPhase.Climax)
         {
             _speed = StandardPlaybackSpeed;
             ResetLoopVariation();
@@ -577,13 +577,13 @@ public partial class EncounterScreen
                 return;
             }
         }
-        if (previousPhase == (int)EncounterEndingPhase.Climax && _elapsed >= _motion.Duration)
+        if (previousEndingPhase == (int)EncounterEndingPhase.Climax && _elapsed >= _motion.Duration)
         {
             Session.CompleteClimax(style, _motion.InitiatorIsPrimary);
             EncounterEffectsClimaxCompleted();
         }
 
-        int index = (EncounterEndingPhase)phase switch
+        int endingSlotIndex = (EncounterEndingPhase)nextEndingPhase switch
         {
             EncounterEndingPhase.Initial => -1,
             EncounterEndingPhase.Climax => ClimaxSlotIndex,
@@ -591,24 +591,24 @@ public partial class EncounterScreen
             EncounterEndingPhase.Recovery => RecoverySlotIndex,
             _ => throw new InvalidOperationException("Unknown encounter ending phase.")
         };
-        if (index >= 0 && index < _endingSlots.Length)
+        if (endingSlotIndex >= 0 && endingSlotIndex < _endingSlots.Length)
         {
             try
             {
-                float fadeSeconds = phase == (int)EncounterEndingPhase.Climax ? ClimaxTransitionSeconds : 0;
+                float fadeSeconds = nextEndingPhase == (int)EncounterEndingPhase.Climax ? ClimaxTransitionSeconds : 0;
                 _motion.StartPosition(
                     style,
-                    _endingSlots[index],
+                    _endingSlots[endingSlotIndex],
                     swapRoles: _swapped,
                     fadeSeconds: fadeSeconds);
                 _elapsed = 0;
-                if (phase == (int)EncounterEndingPhase.Recovery)
+                if (nextEndingPhase == (int)EncounterEndingPhase.Recovery)
                 {
                     _speed = StandardPlaybackSpeed;
                     ResetLoopVariation();
                     ReleaseEndingControls();
                 }
-                else if (phase == (int)EncounterEndingPhase.Completion)
+                else if (nextEndingPhase == (int)EncounterEndingPhase.Completion)
                 {
                     // 4967D0 -> 497A90 enables position changes before speech ends.
                     ReleaseEndingControls();
@@ -618,7 +618,7 @@ public partial class EncounterScreen
             }
             catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
             {
-                string message = $"Could not load encounter phase {index + 1} for '{style.Stem}'. {error.Message}";
+                string message = $"Could not load encounter phase {endingSlotIndex + 1} for '{style.Stem}'. {error.Message}";
                 GD.PushWarning(message);
             }
         }

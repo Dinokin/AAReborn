@@ -85,12 +85,12 @@ internal static class ClothingPresetFile
             {
                 if (Read(file, gender) is { } record)
                 {
-                    global::System.Collections.Generic.List<global::ClothingPresetFile.Preset> receiverPresets = presets;
-                    string computedFileName2 = file;
-                    global::System.DateTime computedModifiedAt = File.GetLastWriteTime(path);
-                    int computedStyle = BinaryPrimitives.ReadInt32LittleEndian(record);
-                    global::ClothingPresetFile.Preset computedItem = new Preset(computedFileName2, computedModifiedAt, computedStyle);
-                    receiverPresets.Add(computedItem);
+                    global::System.Collections.Generic.List<global::ClothingPresetFile.Preset> presetCatalog = presets;
+                    string presetFileName = file;
+                    global::System.DateTime modifiedAt = File.GetLastWriteTime(path);
+                    int styleId = BinaryPrimitives.ReadInt32LittleEndian(record);
+                    global::ClothingPresetFile.Preset preset = new Preset(presetFileName, modifiedAt, styleId);
+                    presetCatalog.Add(preset);
                 }
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -147,14 +147,14 @@ internal static class ClothingPresetFile
             throw new IOException("The costume folder is a link.");
         }
 
-        string computedPath1 = Folder;
-        string computedPath2 = $"{Guid.NewGuid():N}.tmp";
-        string temporary = Path.Combine(computedPath1, computedPath2);
+        string presetDirectory = Folder;
+        string temporaryFileName = $"{Guid.NewGuid():N}.tmp";
+        string temporary = Path.Combine(presetDirectory, temporaryFileName);
         try
         {
-            string computedPath = temporary;
-            byte[] computedBytes = Encode(record, gender);
-            File.WriteAllBytes(computedPath, computedBytes);
+            string temporaryPath = temporary;
+            byte[] packedPresetBytes = Encode(record, gender);
+            File.WriteAllBytes(temporaryPath, packedPresetBytes);
             File.Move(temporary, path, overwrite);
         }
         finally
@@ -167,8 +167,8 @@ internal static class ClothingPresetFile
     {
         if (PresetFolderExists())
         {
-            string computedPath3 = PresetPath(file);
-            File.Delete(computedPath3);
+            string presetPath = PresetPath(file);
+            File.Delete(presetPath);
         }
     }
 
@@ -228,9 +228,9 @@ internal static class ClothingPresetFile
 
     private static bool ValidFileName(string file)
     {
-        string? computedA = FileName(file);
+        string? normalizedFileName = FileName(file);
 
-        return string.Equals(computedA, file, StringComparison.OrdinalIgnoreCase);
+        return string.Equals(normalizedFileName, file, StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool PresetFolderExists()

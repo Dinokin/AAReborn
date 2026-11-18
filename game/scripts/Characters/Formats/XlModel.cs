@@ -10,7 +10,7 @@ internal sealed record XlModel
     private const int ShiftJisCodePage = 932;
     private const uint MinimumVersion = 1;
     private const uint ExtendedHeaderVersion = 2;
-    private const uint ExtraHeaderFieldsVersion = 3;
+    private const uint HemisphereLightingVersion = 3;
     private const uint LightFlagsVersion = 4;
     private const uint LightOrientationVersion = 5;
 
@@ -26,11 +26,11 @@ internal sealed record XlModel
     {
         get;
     }
-    public uint? Version2DWORD
+    public uint? AmbientAnimationTrackId
     {
         get;
     }
-    public XlVersion3Fields? Version3Fields
+    public XlHemisphereLighting? HemisphereLighting
     {
         get;
     }
@@ -43,15 +43,15 @@ internal sealed record XlModel
         uint version,
         byte headerByte,
         uint ambient,
-        uint? version2,
-        XlVersion3Fields? version3,
+        uint? ambientAnimationTrackId,
+        XlHemisphereLighting? hemisphereLighting,
         XlLight[] lights)
     {
         Version = version;
         HeaderByte = headerByte;
         GlobalAmbient = ambient;
-        Version2DWORD = version2;
-        Version3Fields = version3;
+        AmbientAnimationTrackId = ambientAnimationTrackId;
+        HemisphereLighting = hemisphereLighting;
         Lights = new ReadOnlyCollection<XlLight>(lights);
     }
 
@@ -59,9 +59,9 @@ internal sealed record XlModel
     {
         ArgumentNullException.ThrowIfNull(bytes);
 
-        var data = bytes.AsSpan();
+        var lightingFileSpan = bytes.AsSpan();
 
-        return Read(data);
+        return Read(lightingFileSpan);
     }
 
     public static XlModel Read(ReadOnlySpan<byte> bytes)
@@ -96,20 +96,20 @@ internal sealed record XlModel
 
             byte headerByte = Byte();
             uint ambient = UInt32();
-            uint? version2 = version >= ExtendedHeaderVersion ? UInt32() : null;
-            // These header DWORDs are copied verbatim by 0x606650; their meaning is unconfirmed.
-            XlVersion3Fields? version3 = null;
-            if (version >= ExtraHeaderFieldsVersion)
+            uint? ambientAnimationTrackId = version >= ExtendedHeaderVersion ? UInt32() : null;
+            // Keep pitch/yaw as raw words to preserve the file's exact float bit patterns.
+            XlHemisphereLighting? hemisphereLighting = null;
+            if (version >= HemisphereLightingVersion)
             {
-                uint first = UInt32();
-                uint second = UInt32();
-                uint third = UInt32();
-                uint fourth = UInt32();
-                version3 = new XlVersion3Fields(
-                    first,
-                    second,
-                    third,
-                    fourth);
+                uint skyColor = UInt32();
+                uint groundColor = UInt32();
+                uint pitchBits = UInt32();
+                uint yawBits = UInt32();
+                hemisphereLighting = new XlHemisphereLighting(
+                    skyColor,
+                    groundColor,
+                    pitchBits,
+                    yawBits);
             }
             var lights = new XlLight[Byte()];
             for (int i = 0; i < lights.Length; i++)
@@ -126,8 +126,8 @@ internal sealed record XlModel
                 version,
                 headerByte,
                 ambient,
-                version2,
-                version3,
+                ambientAnimationTrackId,
+                hemisphereLighting,
                 lights);
         }
 
@@ -136,7 +136,7 @@ internal sealed record XlModel
             // Native 0x606650: complemented length-prefixed names, kind, D3DLIGHT9, matrix.
             string name = Name();
             string attachment = Name();
-            byte kind = Byte();
+            byte engineKind = Byte();
             uint d3dType = UInt32();
             var diffuse = Vector4();
             var specular = Vector4();
@@ -146,40 +146,40 @@ internal sealed record XlModel
             float range = Float(), falloff = Float();
             float attenuation0 = Float(), attenuation1 = Float(), attenuation2 = Float();
             float theta = Float(), phi = Float();
-            float computedM11 = Float();
-            float computedM12 = Float();
-            float computedM13 = Float();
-            float computedM14 = Float();
-            float computedM21 = Float();
-            float computedM22 = Float();
-            float computedM23 = Float();
-            float computedM24 = Float();
-            float computedM31 = Float();
-            float computedM32 = Float();
-            float computedM33 = Float();
-            float computedM34 = Float();
-            float computedM41 = Float();
-            float computedM42 = Float();
-            float computedM43 = Float();
-            float computedM44 = Float();
+            float matrixM11 = Float();
+            float matrixM12 = Float();
+            float matrixM13 = Float();
+            float matrixM14 = Float();
+            float matrixM21 = Float();
+            float matrixM22 = Float();
+            float matrixM23 = Float();
+            float matrixM24 = Float();
+            float matrixM31 = Float();
+            float matrixM32 = Float();
+            float matrixM33 = Float();
+            float matrixM34 = Float();
+            float matrixM41 = Float();
+            float matrixM42 = Float();
+            float matrixM43 = Float();
+            float matrixM44 = Float();
             var matrix = new Matrix4x4(
-                computedM11,
-                computedM12,
-                computedM13,
-                computedM14,
-                computedM21,
-                computedM22,
-                computedM23,
-                computedM24,
-                computedM31,
-                computedM32,
-                computedM33,
-                computedM34,
-                computedM41,
-                computedM42,
-                computedM43,
-                computedM44);
-            uint? version2 = version >= ExtendedHeaderVersion ? UInt32() : null;
+                matrixM11,
+                matrixM12,
+                matrixM13,
+                matrixM14,
+                matrixM21,
+                matrixM22,
+                matrixM23,
+                matrixM24,
+                matrixM31,
+                matrixM32,
+                matrixM33,
+                matrixM34,
+                matrixM41,
+                matrixM42,
+                matrixM43,
+                matrixM44);
+            uint? animationTrackId = version >= ExtendedHeaderVersion ? UInt32() : null;
             byte flags = version >= LightFlagsVersion ? Byte() : (byte)0;
             float? pitch = null, yaw = null, roll = null;
             Vector3? translation = null;
@@ -197,7 +197,7 @@ internal sealed record XlModel
             return new XlLight(
                 name,
                 attachment,
-                kind,
+                engineKind,
                 d3dType,
                 diffuse,
                 specular,
@@ -212,7 +212,7 @@ internal sealed record XlModel
                 theta,
                 phi,
                 matrix,
-                version2,
+                animationTrackId,
                 flags,
                 pitch,
                 yaw,
@@ -222,13 +222,13 @@ internal sealed record XlModel
 
         private string Name()
         {
-            uint length = UInt32();
-            if (length > MaximumNameBytes)
+            uint nameByteCount = UInt32();
+            if (nameByteCount > MaximumNameBytes)
             {
                 throw new InvalidDataException("The AA2 lighting name exceeds the supported size.");
             }
 
-            int nameLength = (int)length;
+            int nameLength = (int)nameByteCount;
             byte[] encoded = Take(nameLength).ToArray();
             for (int i = 0; i < encoded.Length; i++)
             {
@@ -260,46 +260,46 @@ internal sealed record XlModel
         private float Float()
         {
             var field = Take(sizeof(float));
-            float value = BinaryPrimitives.ReadSingleLittleEndian(field);
+            float decodedLightingScalar = BinaryPrimitives.ReadSingleLittleEndian(field);
 
-            return float.IsFinite(value) ? value :
+            return float.IsFinite(decodedLightingScalar) ? decodedLightingScalar :
                 throw new InvalidDataException("Invalid AA2 lighting number.");
         }
 
         private Vector3 Vector3()
         {
-            float computedX = Float();
-            float computedY = Float();
-            float computedZ = Float();
+            float x = Float();
+            float y = Float();
+            float z = Float();
 
-            return new(computedX, computedY, computedZ);
+            return new(x, y, z);
         }
 
         private Vector4 Vector4()
         {
-            float computedX2 = Float();
-            float computedY2 = Float();
-            float computedZ2 = Float();
-            float computedW = Float();
+            float x = Float();
+            float y = Float();
+            float z = Float();
+            float w = Float();
 
             return new(
-                computedX2,
-                computedY2,
-                computedZ2,
-                computedW);
+                x,
+                y,
+                z,
+                w);
         }
 
-        private ReadOnlySpan<byte> Take(int length)
+        private ReadOnlySpan<byte> Take(int byteCount)
         {
-            if ((uint)length > (uint)(_bytes.Length - _offset))
+            if ((uint)byteCount > (uint)(_bytes.Length - _offset))
             {
                 throw new EndOfStreamException("Truncated AA2 lighting data.");
             }
 
-            var result = _bytes.Slice(_offset, length);
-            _offset += length;
+            var takenBytes = _bytes.Slice(_offset, byteCount);
+            _offset += byteCount;
 
-            return result;
+            return takenBytes;
         }
     }
 }
@@ -322,15 +322,15 @@ internal sealed record XlLight(
     float Theta,
     float Phi,
     Matrix4x4 OriginalMatrix,
-    uint? Version2DWORD,
+    uint? AnimationTrackId,
     byte Flags,
     float? Pitch,
     float? Yaw,
     float? Roll,
     Vector3? Translation);
 
-internal readonly record struct XlVersion3Fields(
-    uint First,
-    uint Second,
-    uint Third,
-    uint Fourth);
+internal readonly record struct XlHemisphereLighting(
+    uint SkyColor,
+    uint GroundColor,
+    uint PitchBits,
+    uint YawBits);

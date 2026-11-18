@@ -16,40 +16,40 @@ internal sealed partial class CampusAutonomy
 
         var nearby = _class.Roster.Keys.Where(
             seat => seat != observer && TryTargetLocation(seat, out var location) && location.Room == actor.Room).ToArray();
-        int? selected = _social.SelectEncounterContinuationReaction(
+        int? selected = _social.SelectEncounterContinuationOperation(
             observer,
             nearby,
             Draw);
-        if (selected is not { } operation)
+        if (selected is not { } reactionToken)
         {
             return false;
         }
 
-        var choice = new NpcReactionChoice(
+        var continuationChoice = new NpcReactionChoice(
             (int)NpcReactionCategory.EncounterContinuation,
-            operation,
+            reactionToken,
             continuation.OtherSeat);
-        if (operation is (int)NpcReactionToken.Observe or (int)NpcReactionToken.ObserveAlternate && !TryTargetLocation(continuation.OtherSeat, out _))
+        if (reactionToken is (int)NpcReactionToken.Observe or (int)NpcReactionToken.ObserveAlternate && !TryTargetLocation(continuation.OtherSeat, out _))
         {
             return false;
         }
 
-        PrepareEncounterReaction(observer, operation);
+        PrepareEncounterReaction(observer, reactionToken);
         _social.ApplyEncounterObservation(
-            operation,
+            reactionToken,
             observer,
             continuation.OtherSeat,
             NoActivitySeat,
             Draw,
-            category: (int)NpcReactionCategory.EncounterContinuation);
+            reactionCategory: (int)NpcReactionCategory.EncounterContinuation);
         _social.RecordEncounterReactionHistory(
             observer,
-            operation,
+            reactionToken,
             continuation.OtherSeat,
             continuation.WinnerSeat,
             continuation: true);
         bool accepted;
-        switch ((NpcReactionToken)operation)
+        switch ((NpcReactionToken)reactionToken)
         {
             case NpcReactionToken.None:
             case NpcReactionToken.Remember:
@@ -59,7 +59,7 @@ internal sealed partial class CampusAutonomy
                 accepted = BeginPublicReactionEscape(
                     observer,
                     actor.Room,
-                    choice,
+                    continuationChoice,
                     busy);
                 break;
             case NpcReactionToken.Observe:
@@ -67,12 +67,12 @@ internal sealed partial class CampusAutonomy
                 accepted = DispatchEncounterObserverTask(
                     observer,
                     actor.Room,
-                    choice,
+                    continuationChoice,
                     busy);
                 break;
-            case NpcReactionToken.Action65:
-            case NpcReactionToken.Action63:
-            case NpcReactionToken.Action64:
+            case NpcReactionToken.FightIntervention:
+            case NpcReactionToken.ContestConversation:
+            case NpcReactionToken.ConversationIntervention:
             case NpcReactionToken.Gather:
             case NpcReactionToken.OutgoingSummons:
             case NpcReactionToken.IncomingSummons:
@@ -82,8 +82,8 @@ internal sealed partial class CampusAutonomy
             case NpcReactionToken.Fight:
             case NpcReactionToken.PublicSlap:
             case NpcReactionToken.NoneAlternate:
-            case NpcReactionToken.Action66:
-            case NpcReactionToken.Action67:
+            case NpcReactionToken.ContestEncounter:
+            case NpcReactionToken.StopEncounter:
             case NpcReactionToken.JoinThreeCharacter:
             case NpcReactionToken.AlternatePartner:
             case NpcReactionToken.EncounterGroup:
@@ -96,19 +96,19 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        CompleteEncounterReaction(observer, operation);
+        CompleteEncounterReaction(observer, reactionToken);
 
         return true;
     }
 
-    private void CompleteEncounterReaction(int observer, int operation)
+    private void CompleteEncounterReaction(int observer, int reactionToken)
     {
         _encounterContinuations.Remove(observer);
     }
 
-    private void PrepareEncounterReaction(int observer, int operation)
+    private void PrepareEncounterReaction(int observer, int reactionToken)
     {
-        if (operation != (int)NpcReactionToken.Remember)
+        if (reactionToken != (int)NpcReactionToken.Remember)
         {
             _encounterRoleFlags.Remove(observer);
             _encounterReactionActors.Add(observer);

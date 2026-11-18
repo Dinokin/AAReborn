@@ -3,7 +3,7 @@ internal sealed record CampusPregnancyReveal(int MotherSeat, int PartnerSeat);
 internal sealed partial class CampusSocialState
 {
     private const int PregnancyEventType = 46;
-    private const int PregnancyExemptTrait = 36;
+    private const int PregnancyAsexualTrait = 36;
     private const int PregnancyLoveAxis = 0;
     private const int PregnancyLikeAxis = 1;
     private const int PregnancyNeutralLevel = 2;
@@ -16,34 +16,34 @@ internal sealed partial class CampusSocialState
         RecordContact(reveal.MotherSeat, reveal.PartnerSeat);
         RecordContact(reveal.PartnerSeat, reveal.MotherSeat);
 
-        void RecordContact(int owner, int other)
+        void RecordContact(int ownerSeat, int counterpartSeat)
         {
-            var actor = _actors[owner];
-            actor.RecordEvent(PregnancyContactHistory, PregnancyContactValue, other);
-            actor.RecordEvent(PregnancyConversationHistory, PregnancyContactValue, other);
-            actor.RefreshContactHistory(other);
+            var actor = _actors[ownerSeat];
+            actor.RecordEvent(PregnancyContactHistory, PregnancyContactValue, counterpartSeat);
+            actor.RecordEvent(PregnancyConversationHistory, PregnancyContactValue, counterpartSeat);
+            actor.RefreshContactHistory(counterpartSeat);
         }
     }
 
-    internal CampusPregnancyReveal? PregnancyReveal(int initiatorSeat, int recipientSeat)
+    internal CampusPregnancyReveal? PregnancyReveal(int motherSeat, int playerPartnerSeat)
     {
-        if (initiatorSeat == _playerSeat || recipientSeat != _playerSeat ||
+        if (motherSeat == _playerSeat || playerPartnerSeat != _playerSeat ||
             CampusSocialRules.AdditionalFlag("pc_auto_mode") ||
-            !_actors.TryGetValue(initiatorSeat, out var mother) ||
-            !_actors.ContainsKey(recipientSeat) || mother.Gender != 1 ||
-            mother.HasTrait(PregnancyExemptTrait) || !HasPregnancyPartner(mother, recipientSeat))
+            !_actors.TryGetValue(motherSeat, out var mother) ||
+            !_actors.ContainsKey(playerPartnerSeat) || mother.Gender != 1 ||
+            mother.HasTrait(PregnancyAsexualTrait) || !HasPregnancyPartner(mother, playerPartnerSeat))
         {
             return null;
         }
 
-        int love = RelationshipLevel(initiatorSeat, recipientSeat, PregnancyLoveAxis);
-        int like = RelationshipLevel(initiatorSeat, recipientSeat, PregnancyLikeAxis);
+        int love = RelationshipLevel(motherSeat, playerPartnerSeat, PregnancyLoveAxis);
+        int like = RelationshipLevel(motherSeat, playerPartnerSeat, PregnancyLikeAxis);
         if (love >= PregnancyNeutralLevel && like >= PregnancyNeutralLevel)
         {
             return null;
         }
 
-        return new(initiatorSeat, recipientSeat);
+        return new(motherSeat, playerPartnerSeat);
     }
 
     internal int? PregnancyExpulsionSubject(Func<int>? draw = null)
@@ -85,6 +85,6 @@ internal sealed partial class CampusSocialState
     private static bool HasPregnancyPartner(Actor actor, int partner)
     {
         return actor.Events(PregnancyEventType).Any(
-            entry => entry.Seats.Contains((byte)partner));
+            pregnancyEvent => pregnancyEvent.Seats.Contains((byte)partner));
     }
 }

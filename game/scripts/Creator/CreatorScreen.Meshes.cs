@@ -32,16 +32,16 @@ public partial class CreatorScreen
             selected = 0;
             _meshModel = models[selected];
         }
-        var options = models.Select(
-            (name, index) => new CreatorCatalog.Choice(index, name)).ToList();
+        var modelChoices = models.Select(
+            (name, modelIndex) => new CreatorCatalog.Choice(modelIndex, name)).ToList();
         var useCase = (WardrobeSlot)_useCase;
         Choice(
             "Model",
-            options,
+            modelChoices,
             selected,
-            index =>
+            modelIndex =>
             {
-                _meshModel = models[index];
+                _meshModel = models[modelIndex];
                 RefreshClothingOptions();
             });
         ActionButton(
@@ -75,12 +75,12 @@ public partial class CreatorScreen
         }
 
         var parts = _preview.MeshParts;
-        foreach (var entry in _meshToggles)
+        foreach (var meshToggle in _meshToggles)
         {
             var part = parts.First(
-                part => part.Model == entry.Value.Model && part.Path == entry.Value.Path);
+                part => part.Model == meshToggle.Value.Model && part.Path == meshToggle.Value.Path);
             bool visible = Document.GetMeshVisibility(part, (WardrobeSlot)_useCase) ?? part.Visible;
-            entry.Key.SetPressedNoSignal(visible);
+            meshToggle.Key.SetPressedNoSignal(visible);
         }
     }
 }

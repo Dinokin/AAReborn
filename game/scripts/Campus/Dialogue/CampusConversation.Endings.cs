@@ -4,27 +4,27 @@ internal sealed partial class CampusConversation
 {
     private const int GameEndingDialogueRowOffset = 339;
     private const double GameEndingDialogueTimeout = 10;
-    private int? _gameEndingAction;
+    private int? _gameEndingActionId;
     private Action? _gameEndingFinished;
     private double _gameEndingElapsed;
     private bool _gameEndingComplete;
 
-    internal void ConfigureGameEnding(int action, Action finished)
+    internal void ConfigureGameEnding(int actionId, Action finished)
     {
-        _gameEndingAction = action;
-        _action = action;
+        _gameEndingActionId = actionId;
+        _actionId = actionId;
         _gameEndingFinished = finished;
     }
 
     private bool StartGameEnding()
     {
-        if (_gameEndingAction is not { } action)
+        if (_gameEndingActionId is not { } actionId)
         {
             return false;
         }
 
-        int row = action + GameEndingDialogueRowOffset;
-        var lines = _dialogue.Interruption(_partner, row);
+        int endingDialogueRow = actionId + GameEndingDialogueRowOffset;
+        var lines = _dialogue.Interruption(_partner, endingDialogueRow);
         var member = _details.Roster[_partner];
         var card = RosterCard.PreviewMember(member);
         int? clip = lines.Length == 0 ? NoInterruptionClip : lines[0].Clip;
@@ -36,7 +36,7 @@ internal sealed partial class CampusConversation
 
     private bool TickGameEnding(double delta)
     {
-        if (_gameEndingAction is null)
+        if (_gameEndingActionId is null)
         {
             return false;
         }
@@ -78,7 +78,7 @@ internal sealed partial class CampusConversation
 
     internal void AdvanceTerminalMessage()
     {
-        if (_gameEndingAction is not null)
+        if (_gameEndingActionId is not null)
         {
             AdvanceGameEnding();
         }

@@ -18,7 +18,7 @@ internal sealed class PpAssetIndex
     private readonly string dataDirectory;
     private readonly Dictionary<string, Archive> archives = new(StringComparer.OrdinalIgnoreCase);
 
-    private readonly record struct Member(long Offset, uint Size);
+    private readonly record struct Member(long ArchiveOffset, uint Size);
 
     private sealed record Archive(
         long Length,
@@ -85,7 +85,7 @@ internal sealed class PpAssetIndex
                 return null;
             }
 
-            stream.Position = entry.Offset;
+            stream.Position = entry.ArchiveOffset;
             var bytes = new byte[(int)entry.Size];
             stream.ReadExactly(bytes);
             if (archive.IsRetail)
@@ -130,13 +130,13 @@ internal sealed class PpAssetIndex
 
     private static Dictionary<string, Member>? ReadSb3Directory(FileStream stream, ReadOnlySpan<byte> prefix)
     {
-        int count = BinaryPrimitives.ReadInt32LittleEndian(prefix);
+        int memberCount = BinaryPrimitives.ReadInt32LittleEndian(prefix);
         var declaredSizeField = prefix[sizeof(int)..];
         uint declaredSize = BinaryPrimitives.ReadUInt32LittleEndian(declaredSizeField);
-        long sizeTable = Sb3HeaderPrefixSize + (long)count * Sb3NameSize;
-        long payloadOffset = sizeTable + (long)count * sizeof(uint);
-        long length = stream.Length;
-        if (count <= 0 || payloadOffset > length || declaredSize != length - payloadOffset)
+        long sizeTable = Sb3HeaderPrefixSize + (long)memberCount * Sb3NameSize;
+        long payloadOffset = sizeTable + (long)memberCount * sizeof(uint);
+        long archiveLength = stream.Length;
+        if (memberCount <= 0 || payloadOffset > archiveLength || declaredSize != archiveLength - payloadOffset)
         {
             return null;
         }
@@ -144,12 +144,12 @@ internal sealed class PpAssetIndex
         var members = new Dictionary<string, Member>(StringComparer.OrdinalIgnoreCase);
         Span<byte> name = stackalloc byte[Sb3NameSize];
         Span<byte> sizeBytes = stackalloc byte[sizeof(uint)];
-        for (int i = 0; i < count; i++)
+        for (int i = 0; i < memberCount; i++)
         {
             stream.Position = sizeTable + (long)i * sizeof(uint);
             stream.ReadExactly(sizeBytes);
-            uint size = BinaryPrimitives.ReadUInt32LittleEndian(sizeBytes);
-            if (size > length - payloadOffset)
+            uint memberByteCount = BinaryPrimitives.ReadUInt32LittleEndian(sizeBytes);
+            if (memberByteCount > archiveLength - payloadOffset)
             {
                 return null;
             }
@@ -157,20 +157,20 @@ internal sealed class PpAssetIndex
             stream.Position = Sb3HeaderPrefixSize + (long)i * Sb3NameSize;
             stream.ReadExactly(name);
             DecodeSb3(name);
-            global::System.Collections.Generic.Dictionary<string, global::PpAssetIndex.Member> receiverMembers = members;
-            string computedKey = ReadName(name);
-            var entry = new Member(payloadOffset, size);
-            receiverMembers.TryAdd(computedKey, entry);
-            payloadOffset += size;
+            global::System.Collections.Generic.Dictionary<string, global::PpAssetIndex.Member> memberIndex = members;
+            string memberName = ReadName(name);
+            var entry = new Member(payloadOffset, memberByteCount);
+            memberIndex.TryAdd(memberName, entry);
+            payloadOffset += memberByteCount;
         }
 
-        return payloadOffset == length ? members : null;
+        return payloadOffset == archiveLength ? members : null;
     }
 
     private static Dictionary<string, Member>? ReadRetailDirectory(FileStream stream)
     {
-        long length = stream.Length;
-        if (length < RetailDirectoryOffset + sizeof(uint))
+        long archiveLength = stream.Length;
+        if (archiveLength < RetailDirectoryOffset + sizeof(uint))
         {
             return null;
         }
@@ -178,48 +178,48 @@ internal sealed class PpAssetIndex
         // The flag, count, directory and footer each start a separate header cipher stream.
         stream.Position = RetailFlagOffset;
         Span<byte> flag = stackalloc byte[1];
-        Span<byte> field = stackalloc byte[sizeof(uint)];
+        Span<byte> headerFieldBytes = stackalloc byte[sizeof(uint)];
         stream.ReadExactly(flag);
         DecodeRetailHeader(flag, 0);
-        stream.ReadExactly(field);
-        DecodeRetailHeader(field, 0);
-        int count = BinaryPrimitives.ReadInt32LittleEndian(field);
-        long headerSize = RetailDirectoryOffset + (long)count * RetailEntrySize + sizeof(uint);
-        if (flag[0] != 1 || count <= 0 || headerSize > length)
+        stream.ReadExactly(headerFieldBytes);
+        DecodeRetailHeader(headerFieldBytes, 0);
+        int memberCount = BinaryPrimitives.ReadInt32LittleEndian(headerFieldBytes);
+        long headerSize = RetailDirectoryOffset + (long)memberCount * RetailEntrySize + sizeof(uint);
+        if (flag[0] != 1 || memberCount <= 0 || headerSize > archiveLength)
         {
             return null;
         }
 
         stream.Position = headerSize - sizeof(uint);
-        stream.ReadExactly(field);
-        DecodeRetailHeader(field, 0);
-        if (BinaryPrimitives.ReadUInt32LittleEndian(field) != headerSize)
+        stream.ReadExactly(headerFieldBytes);
+        DecodeRetailHeader(headerFieldBytes, 0);
+        if (BinaryPrimitives.ReadUInt32LittleEndian(headerFieldBytes) != headerSize)
         {
             return null;
         }
 
         stream.Position = RetailDirectoryOffset;
         var members = new Dictionary<string, Member>(StringComparer.OrdinalIgnoreCase);
-        Span<byte> record = stackalloc byte[RetailEntrySize];
-        for (int i = 0; i < count; i++)
+        Span<byte> directoryEntryBytes = stackalloc byte[RetailEntrySize];
+        for (int i = 0; i < memberCount; i++)
         {
-            stream.ReadExactly(record);
+            stream.ReadExactly(directoryEntryBytes);
             long recordOffset = (long)i * RetailEntrySize;
-            DecodeRetailHeader(record, recordOffset);
-            var sizeField = record[RetailNameSize..];
-            uint size = BinaryPrimitives.ReadUInt32LittleEndian(sizeField);
-            var offsetField = record[(RetailNameSize + sizeof(uint))..];
-            uint offset = BinaryPrimitives.ReadUInt32LittleEndian(offsetField);
-            if (offset < headerSize || offset > length || size > length - offset)
+            DecodeRetailHeader(directoryEntryBytes, recordOffset);
+            var sizeField = directoryEntryBytes[RetailNameSize..];
+            uint memberByteCount = BinaryPrimitives.ReadUInt32LittleEndian(sizeField);
+            var offsetField = directoryEntryBytes[(RetailNameSize + sizeof(uint))..];
+            uint memberArchiveOffset = BinaryPrimitives.ReadUInt32LittleEndian(offsetField);
+            if (memberArchiveOffset < headerSize || memberArchiveOffset > archiveLength || memberByteCount > archiveLength - memberArchiveOffset)
             {
                 return null;
             }
 
-            global::System.Collections.Generic.Dictionary<string, global::PpAssetIndex.Member> receiverMembers2 = members;
-            var name = record[..RetailNameSize];
-            string computedKey2 = ReadName(name);
-            var entry = new Member(offset, size);
-            receiverMembers2.TryAdd(computedKey2, entry);
+            global::System.Collections.Generic.Dictionary<string, global::PpAssetIndex.Member> memberIndex = members;
+            var name = directoryEntryBytes[..RetailNameSize];
+            string memberName = ReadName(name);
+            var entry = new Member(memberArchiveOffset, memberByteCount);
+            memberIndex.TryAdd(memberName, entry);
         }
 
         return members;
@@ -227,9 +227,9 @@ internal sealed class PpAssetIndex
 
     private static string ReadName(ReadOnlySpan<byte> bytes)
     {
-        int end = bytes.IndexOf((byte)0);
+        int nullTerminatorIndex = bytes.IndexOf((byte)0);
 
-        var name = end < 0 ? bytes : bytes[..end];
+        var name = nullTerminatorIndex < 0 ? bytes : bytes[..nullTerminatorIndex];
 
         return ShiftJis.GetString(name);
     }
@@ -245,13 +245,13 @@ internal sealed class PpAssetIndex
     private static void DecodeRetailHeader(Span<byte> bytes, long position)
     {
         // Each of the eight byte lanes advances modulo 256 once per round.
-        ReadOnlySpan<byte> start = [0xfa, 0x49, 0x7b, 0x1c, 0xf9, 0x4d, 0x83, 0x0a];
+        ReadOnlySpan<byte> laneInitialValues = [0xfa, 0x49, 0x7b, 0x1c, 0xf9, 0x4d, 0x83, 0x0a];
         ReadOnlySpan<byte> step = [0x3a, 0xe3, 0x87, 0xc2, 0xbd, 0x1e, 0xa6, 0xfe];
         for (int i = 0; i < bytes.Length; i++, position++)
         {
             int lane = (int)(position & HeaderCipherLaneMask);
             int round = (int)((position >> HeaderCipherLaneShift) & byte.MaxValue) + 1;
-            bytes[i] ^= unchecked((byte)(start[lane] + round * step[lane]));
+            bytes[i] ^= unchecked((byte)(laneInitialValues[lane] + round * step[lane]));
         }
     }
 

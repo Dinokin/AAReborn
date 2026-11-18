@@ -11,14 +11,14 @@ public partial class CampusPopulation
         }
     }
 
-    internal void SetAutoPlayer(bool enabled, int room, Transform3D pose)
+    internal void SetAutoPlayer(bool enabled, int roomId, Transform3D pose)
     {
         int player = _details.PlayerSeat;
         if (enabled)
         {
-            var location = new CampusActorLocation(room, pose);
+            var location = new CampusActorLocation(roomId, pose);
             _locations.TryAdd(player, location);
-            SchoolDay.EnterRoom(player, room);
+            SchoolDay.EnterRoom(player, roomId);
         }
         else if (_locations.Remove(player))
         {
@@ -30,11 +30,11 @@ public partial class CampusPopulation
         }
     }
 
-    internal void RefreshAutoPlayerPose(int room, Transform3D pose)
+    internal void RefreshAutoPlayerPose(int roomId, Transform3D pose)
     {
         if (HasAutoPlayer)
         {
-            Move(_details.PlayerSeat, room, pose);
+            Move(_details.PlayerSeat, roomId, pose);
         }
     }
 

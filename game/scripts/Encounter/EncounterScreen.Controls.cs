@@ -72,22 +72,22 @@ public partial class EncounterScreen
         TextureButton? swap = null;
         TextureButton? drawer = null;
         TextureRect? drawerGlow = null;
-        int openCategory = -1;
+        int openCategoryIndex = -1;
         int selectedPosition = -1;
         bool drawerOpen = false;
 
-        for (int index = 0; index < icons.Length; index++)
+        for (int categoryIndex = 0; categoryIndex < icons.Length; categoryIndex++)
         {
-            int category = index;
-            global::Godot.Control computedParent = categories;
-            string computedName = $"Category{category}";
-            string computedLabel = PositionCategories[category];
-            string computedMember = $"sph_98_00_{category:00}.tga";
+            int capturedCategoryIndex = categoryIndex;
+            global::Godot.Control categoryParent = categories;
+            string categoryNodeName = $"Category{capturedCategoryIndex}";
+            string categoryLabel = PositionCategories[capturedCategoryIndex];
+            string categoryTextureMember = $"sph_98_00_{capturedCategoryIndex:00}.tga";
             var icon = AddEncounterButton(
-                computedParent,
-                computedName,
-                computedLabel,
-                computedMember,
+                categoryParent,
+                categoryNodeName,
+                categoryLabel,
+                categoryTextureMember,
                 CategoryControlSize,
                 () =>
                 {
@@ -97,7 +97,7 @@ public partial class EncounterScreen
                     }
 
                     playSelectSound?.Invoke();
-                    openCategory = openCategory == category ? -1 : category;
+                    openCategoryIndex = openCategoryIndex == capturedCategoryIndex ? -1 : capturedCategoryIndex;
                     RefreshPositions();
                 });
             if (icon is null)
@@ -105,7 +105,7 @@ public partial class EncounterScreen
                 continue;
             }
 
-            icons[index] = (icon, AddHighlight(icon, categorySelected, additive: false));
+            icons[categoryIndex] = (icon, AddHighlight(icon, categorySelected, additive: false));
             AttachHover(icon, categoryGlow);
         }
 
@@ -127,9 +127,9 @@ public partial class EncounterScreen
         {
             float swapX = FrameSize.X - SwapRightInset;
             swap.Position = new Vector2(swapX, SwapTop);
-            global::Godot.TextureButton computedButton = swap;
-            global::Godot.Texture2D? computedArt = Assets.Instance.Texture("sph_99_01_01.bmp");
-            AttachHover(computedButton, computedArt);
+            global::Godot.TextureButton swapButton = swap;
+            global::Godot.Texture2D? swapHoverTexture = Assets.Instance.Texture("sph_99_01_01.bmp");
+            AttachHover(swapButton, swapHoverTexture);
         }
 
         drawer = tryWardrobe is null ? null : AddEncounterButton(
@@ -159,18 +159,18 @@ public partial class EncounterScreen
 
         if (tryWardrobe is not null)
         {
-            for (int index = 0; index < wardrobeButtons.Length; index++)
+            for (int wardrobeIndex = 0; wardrobeIndex < wardrobeButtons.Length; wardrobeIndex++)
             {
-                var command = (EncounterWardrobeControl)index;
-                global::Godot.Control computedParent2 = wardrobe;
-                string computedName2 = command.ToString();
-                string computedLabel2 = WardrobeLabels[index];
-                string computedMember2 = $"sph_99_00_{FirstWardrobeIcon - index:00}.tga";
+                var command = (EncounterWardrobeControl)wardrobeIndex;
+                global::Godot.Control wardrobeParent = wardrobe;
+                string wardrobeNodeName = command.ToString();
+                string wardrobeLabel = WardrobeLabels[wardrobeIndex];
+                string wardrobeTextureMember = $"sph_99_00_{FirstWardrobeIcon - wardrobeIndex:00}.tga";
                 var button = AddEncounterButton(
-                    computedParent2,
-                    computedName2,
-                    computedLabel2,
-                    computedMember2,
+                    wardrobeParent,
+                    wardrobeNodeName,
+                    wardrobeLabel,
+                    wardrobeTextureMember,
                     WardrobeControlSize,
                     () =>
                     {
@@ -180,7 +180,7 @@ public partial class EncounterScreen
                             RefreshWardrobe();
                         }
                     });
-                wardrobeButtons[index] = button;
+                wardrobeButtons[wardrobeIndex] = button;
                 if (button is not null)
                 {
                     AttachHover(button, wardrobeGlow);
@@ -222,18 +222,18 @@ public partial class EncounterScreen
         void Refresh()
         {
             int shown = 0;
-            int limit = _encounterControlsLoop ? icons.Length : (int)EncounterStyleCategory.CaressClimax;
+            int categoryLimit = _encounterControlsLoop ? icons.Length : (int)EncounterStyleCategory.CaressClimax;
             int rating = compatibility();
-            for (int index = 0; index < icons.Length; index++)
+            for (int categoryIndex = 0; categoryIndex < icons.Length; categoryIndex++)
             {
-                var button = icons[index].Button;
+                var button = icons[categoryIndex].Button;
                 if (button is null)
                 {
                     continue;
                 }
 
-                button.Visible = !_encounterControlsLocked && index < limit &&
-                    categoryRows[index].Any(
+                button.Visible = !_encounterControlsLocked && categoryIndex < categoryLimit &&
+                    categoryRows[categoryIndex].Any(
                         style => style.CompatibilityRequired <= rating);
                 if (button.Visible)
                 {
@@ -253,50 +253,50 @@ public partial class EncounterScreen
 
         void RefreshPositions()
         {
-            if (openCategory >= 0 && icons[openCategory].Button?.Visible != true)
+            if (openCategoryIndex >= 0 && icons[openCategoryIndex].Button?.Visible != true)
             {
-                openCategory = -1;
+                openCategoryIndex = -1;
             }
 
-            for (int index = 0; index < icons.Length; index++)
+            for (int categoryIndex = 0; categoryIndex < icons.Length; categoryIndex++)
             {
-                if (icons[index].Highlight is { } highlight)
+                if (icons[categoryIndex].Highlight is { } highlight)
                 {
-                    highlight.Visible = index == openCategory;
+                    highlight.Visible = categoryIndex == openCategoryIndex;
                 }
             }
-            foreach (Node previous in positions.GetChildren())
+            foreach (Node previousPositionNode in positions.GetChildren())
             {
-                positions.RemoveChild(previous);
-                previous.QueueFree();
+                positions.RemoveChild(previousPositionNode);
+                previousPositionNode.QueueFree();
             }
-            if (openCategory < 0 || icons[openCategory].Button is not { } owner)
+            if (openCategoryIndex < 0 || icons[openCategoryIndex].Button is not { } categoryButton)
             {
                 return;
             }
 
             // 0x47E5F0 centers the compact submenu on the category and constrains it to the category strip.
-            var rows = categoryRows[openCategory].ToArray();
+            var rows = categoryRows[openCategoryIndex].ToArray();
             int height = rows.Length * PositionHeight + (rows.Length - 1) * PositionGap;
             float minimumTop = FrameSize.Y / 2 - MenuHalfHeight;
-            float computedA = minimumTop;
-            float computedB = FrameSize.Y / 2 + MenuHalfHeight - height;
-            float maximumTop = Mathf.Max(computedA, computedB);
-            float computedValue = owner.Position.Y + CategoryControlHalfHeight - height * 0.5f;
-            float top = Mathf.Clamp(computedValue, minimumTop, maximumTop);
+            float upperStripTop = minimumTop;
+            float lowerStripTopLimit = FrameSize.Y / 2 + MenuHalfHeight - height;
+            float maximumTop = Mathf.Max(upperStripTop, lowerStripTopLimit);
+            float centeredSubmenuTop = categoryButton.Position.Y + CategoryControlHalfHeight - height * 0.5f;
+            float top = Mathf.Clamp(centeredSubmenuTop, minimumTop, maximumTop);
             int rating = compatibility();
-            for (int index = 0; index < rows.Length; index++)
+            for (int positionIndex = 0; positionIndex < rows.Length; positionIndex++)
             {
-                var style = rows[index];
-                global::Godot.Control computedParent3 = positions;
-                string computedName3 = $"Position{style.Index}";
-                string computedLabel3 = style.Name;
-                string computedMember3 = $"sp{style.Stem}_00.tga";
-                var button = AddEncounterButton(
-                    computedParent3,
-                    computedName3,
-                    computedLabel3,
-                    computedMember3,
+                var style = rows[positionIndex];
+                global::Godot.Control positionParent = positions;
+                string positionNodeName = $"Position{style.StyleIndex}";
+                string positionLabel = style.Name;
+                string positionTextureMember = $"sp{style.Stem}_00.tga";
+                var positionButton = AddEncounterButton(
+                    positionParent,
+                    positionNodeName,
+                    positionLabel,
+                    positionTextureMember,
                     PositionControlSize,
                     () =>
                     {
@@ -311,33 +311,33 @@ public partial class EncounterScreen
                             return;
                         }
 
-                        selectedPosition = style.Index;
-                        openCategory = -1;
+                        selectedPosition = style.StyleIndex;
+                        openCategoryIndex = -1;
                         drawerOpen = style.Category < (int)EncounterStyleCategory.CaressClimax;
-                        bool computedLooping = style.Category < (int)EncounterStyleCategory.CaressClimax;
-                        bool computedLocked = style.Category >= (int)EncounterStyleCategory.CaressClimax;
-                        SetEncounterControlPhase(looping: computedLooping, locked: computedLocked);
+                        bool isLoopingStyle = style.Category < (int)EncounterStyleCategory.CaressClimax;
+                        bool locksControls = style.Category >= (int)EncounterStyleCategory.CaressClimax;
+                        SetEncounterControlPhase(looping: isLoopingStyle, locked: locksControls);
                     });
-                if (button is null)
+                if (positionButton is null)
                 {
                     continue;
                 }
 
                 float positionX = FrameSize.X - PositionLeft;
-                float positionY = top + index * (PositionHeight + PositionGap);
-                button.Position = new Vector2(positionX, positionY);
-                button.Disabled = style.CompatibilityRequired > rating;
-                if (button.Disabled)
+                float positionY = top + positionIndex * (PositionHeight + PositionGap);
+                positionButton.Position = new Vector2(positionX, positionY);
+                positionButton.Disabled = style.CompatibilityRequired > rating;
+                if (positionButton.Disabled)
                 {
-                    button.Modulate = new Color(
+                    positionButton.Modulate = new Color(
                         1f,
                         1f,
                         1f,
                         DisabledControlAlpha);
                 }
-                else if (style.Index == selectedPosition)
+                else if (style.StyleIndex == selectedPosition)
                 {
-                    var highlight = AddHighlight(button, positionGlow);
+                    var highlight = AddHighlight(positionButton, positionGlow);
                     if (highlight is not null)
                     {
                         highlight.Show();
@@ -345,7 +345,7 @@ public partial class EncounterScreen
                 }
                 else
                 {
-                    AttachHover(button, positionGlow);
+                    AttachHover(positionButton, positionGlow);
                 }
             }
         }
@@ -374,26 +374,26 @@ public partial class EncounterScreen
 
             wardrobe.Visible = !drawer.Disabled && drawerOpen;
             int shown = 0;
-            for (int index = 0; index < wardrobeButtons.Length; index++)
+            for (int wardrobeIndex = 0; wardrobeIndex < wardrobeButtons.Length; wardrobeIndex++)
             {
-                if (wardrobeButtons[index] is not { } button)
+                if (wardrobeButtons[wardrobeIndex] is not { } button)
                 {
                     continue;
                 }
 
-                var command = (EncounterWardrobeControl)index;
-                EncounterWardrobeState state;
+                var command = (EncounterWardrobeControl)wardrobeIndex;
+                EncounterWardrobeState wardrobeControlState;
                 if (wardrobeState is not null)
                 {
-                    state = wardrobeState(command);
+                    wardrobeControlState = wardrobeState(command);
                 }
                 else
                 {
-                    bool visible = command == EncounterWardrobeControl.MaleDisplay ? pairMode != (int)EncounterPairMode.Female : pairMode != (int)EncounterPairMode.Male;
-                    state = new EncounterWardrobeState(visible, true);
+                    bool controlVisible = command == EncounterWardrobeControl.MaleDisplay ? pairMode != (int)EncounterPairMode.Female : pairMode != (int)EncounterPairMode.Male;
+                    wardrobeControlState = new EncounterWardrobeState(controlVisible, true);
                 }
-                button.Visible = state.Visible;
-                button.Disabled = !state.Enabled;
+                button.Visible = wardrobeControlState.Visible;
+                button.Disabled = !wardrobeControlState.Enabled;
                 float buttonAlpha = button.Disabled ? DisabledControlAlpha : 1f;
                 button.Modulate = new Color(
                     1f,
@@ -423,25 +423,25 @@ public partial class EncounterScreen
             tryFinish);
     }
 
-    private static Control AddControlLayer(Control parent, string name)
+    private static Control AddControlLayer(Control parentControl, string name)
     {
         var layer = new Control
         {
             Name = name,
             MouseFilter = MouseFilterEnum.Ignore
         };
-        parent.AddChild(layer);
+        parentControl.AddChild(layer);
         layer.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
         return layer;
     }
 
     private static TextureButton? AddEncounterButton(
-        Control parent,
+        Control parentControl,
         string name,
         string label,
         string member,
-        Vector2 size,
+        Vector2 buttonSize,
         Action pressed)
     {
         if (Assets.Instance.Texture(member) is not { } art)
@@ -453,19 +453,19 @@ public partial class EncounterScreen
         {
             Name = name,
             AccessibilityName = label,
-            Size = size,
+            Size = buttonSize,
             IgnoreTextureSize = true,
             StretchMode = TextureButton.StretchModeEnum.Scale,
             TextureNormal = art,
             TextureDisabled = art,
         };
         button.Pressed += pressed;
-        parent.AddChild(button);
+        parentControl.AddChild(button);
 
         return button;
     }
 
-    private static TextureRect? AddHighlight(TextureButton owner, Texture2D? art, bool additive = true)
+    private static TextureRect? AddHighlight(TextureButton highlightButton, Texture2D? art, bool additive = true)
     {
         if (art is null)
         {
@@ -483,7 +483,7 @@ public partial class EncounterScreen
                 BlendMode = additive ? CanvasItemMaterial.BlendModeEnum.Add : CanvasItemMaterial.BlendModeEnum.Mix
             },
         };
-        owner.AddChild(layer);
+        highlightButton.AddChild(layer);
         layer.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
         return layer;

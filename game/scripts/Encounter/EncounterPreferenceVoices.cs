@@ -80,43 +80,43 @@ internal sealed class EncounterPreferenceVoices
     private readonly Entry[] _entries;
     private readonly Dictionary<string, Entry> _byKey;
 
-    internal EncounterPreferenceVoices(byte[] bytes)
+    internal EncounterPreferenceVoices(byte[] tableBytes)
     {
-        var text = CodePagesEncodingProvider.Instance.GetEncoding(TableCodePage)!.GetString(bytes);
+        var text = CodePagesEncodingProvider.Instance.GetEncoding(TableCodePage)!.GetString(tableBytes);
         _entries = text.Split('\n', StringSplitOptions.RemoveEmptyEntries)
             .Skip(1)
             .Select(
                 line => line.TrimEnd('\r').Split('\t', StringSplitOptions.TrimEntries))
             .Where(
-                row => row.Length >= MinimumColumnCount && int.TryParse(row[VoiceIdColumn], out _))
+                preferenceRow => preferenceRow.Length >= MinimumColumnCount && int.TryParse(preferenceRow[VoiceIdColumn], out _))
             .Select(
-                row =>
+                preferenceRow =>
                 {
-                    string computedKey10 = row[KeyColumn];
-                    int computedVoiceId = int.Parse(row[VoiceIdColumn]);
-                    string[] computedLinks = row[LinksColumn] == "-" ? [] : row[LinksColumn].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                    int computedRestrictedVocabulary = Flag(row[VocabularyColumn]);
-                    int computedExpression2 = Flag(row[ExpressionColumn]);
-                    int computedSelfParts2 = row[SelfPartsColumn] == "-" ? -1 : EncounterVoiceTable.Parts(row[SelfPartsColumn]);
-                    int computedPartnerParts2 = row[PartnerPartsColumn] == "-" ? -1 : EncounterVoiceTable.Parts(row[PartnerPartsColumn]);
-                    int computedFirstExperience2 = Flag(row[FirstExperienceColumn]);
-                    int computedFemalePair2 = Flag(row[FemalePairColumn]);
+                    string entryKey = preferenceRow[KeyColumn];
+                    int voiceId = int.Parse(preferenceRow[VoiceIdColumn]);
+                    string[] linkedKeys = preferenceRow[LinksColumn] == "-" ? [] : preferenceRow[LinksColumn].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                    int vocabularyRequirement = ParseRequirementValue(preferenceRow[VocabularyColumn]);
+                    int expressionRequirement = ParseRequirementValue(preferenceRow[ExpressionColumn]);
+                    int selfPartMask = preferenceRow[SelfPartsColumn] == "-" ? -1 : EncounterVoiceTable.Parts(preferenceRow[SelfPartsColumn]);
+                    int partnerPartMask = preferenceRow[PartnerPartsColumn] == "-" ? -1 : EncounterVoiceTable.Parts(preferenceRow[PartnerPartsColumn]);
+                    int firstExperienceRequirement = ParseRequirementValue(preferenceRow[FirstExperienceColumn]);
+                    int femalePairRequirement = ParseRequirementValue(preferenceRow[FemalePairColumn]);
 
                     return new Entry(
-                        computedKey10,
-                        computedVoiceId,
-                        computedLinks,
-                        computedRestrictedVocabulary,
-                        computedExpression2,
-                        computedSelfParts2,
-                        computedPartnerParts2,
-                        computedFirstExperience2,
-                        computedFemalePair2,
-                        row[StemColumn]);
+                        entryKey,
+                        voiceId,
+                        linkedKeys,
+                        vocabularyRequirement,
+                        expressionRequirement,
+                        selfPartMask,
+                        partnerPartMask,
+                        firstExperienceRequirement,
+                        femalePairRequirement,
+                        preferenceRow[StemColumn]);
                 })
             .ToArray();
         _byKey = _entries.ToDictionary(
-            entry => entry.Key,
+            preferenceEntry => preferenceEntry.Key,
             StringComparer.OrdinalIgnoreCase);
     }
 
@@ -124,20 +124,20 @@ internal sealed class EncounterPreferenceVoices
     // The owner queues the two records only if both are present (49AE40).
     internal VoicePair? Select(Context context, Func<int> draw)
     {
-        var first = _entries.Where(
-            entry => entry.Key.StartsWith('A') && Matches(entry, context)).ToArray();
-        if (first.Length == 0)
+        var firstCandidates = _entries.Where(
+            candidateEntry => candidateEntry.Key.StartsWith('A') && Matches(candidateEntry, context)).ToArray();
+        if (firstCandidates.Length == 0)
         {
             return null;
         }
 
-        var selected = first[(int)((uint)draw() % (uint)first.Length)];
-        var linked = selected.Links.Where(
+        var firstEntry = firstCandidates[(int)((uint)draw() % (uint)firstCandidates.Length)];
+        var linked = firstEntry.Links.Where(
             _byKey.ContainsKey)
             .Select(
-                key => _byKey[key])
+                linkedKey => _byKey[linkedKey])
             .Where(
-                entry => Matches(entry, context))
+                linkedEntry => Matches(linkedEntry, context))
             .ToArray();
 
         if (linked.Length == 0)
@@ -145,34 +145,34 @@ internal sealed class EncounterPreferenceVoices
             return null;
         }
 
-        var second = linked[(int)((uint)draw() % (uint)linked.Length)];
+        var secondEntry = linked[(int)((uint)draw() % (uint)linked.Length)];
 
-        return new(selected, second);
+        return new(firstEntry, secondEntry);
     }
 
-    private static bool Matches(Entry entry, Context state)
+    private static bool Matches(Entry entry, Context context)
     {
-        return !(entry.RestrictedVocabulary == (int)OptionalFlag.Enabled && state.Compatibility > MaximumRestrictedVocabularyBand) &&
-        Match(entry.Expression, state.Expression) &&
-        (entry.SelfParts == -1 || (entry.SelfParts & state.SelfParts) != 0) &&
-        (entry.PartnerParts == -1 || (entry.PartnerParts & state.PartnerParts) != 0) &&
-        Match(entry.FirstExperience, state.FirstExperience) &&
+        return !(entry.RestrictedVocabulary == (int)OptionalFlag.Enabled && context.Compatibility > MaximumRestrictedVocabularyBand) &&
+        Match(entry.Expression, context.Expression) &&
+        (entry.SelfParts == -1 || (entry.SelfParts & context.SelfParts) != 0) &&
+        (entry.PartnerParts == -1 || (entry.PartnerParts & context.PartnerParts) != 0) &&
+        Match(entry.FirstExperience, context.FirstExperience) &&
         ((FemalePairRequirement)entry.FemalePair switch
         {
             FemalePairRequirement.Any => true,
-            FemalePairRequirement.FemaleOnly => state.FemalePair,
-            FemalePairRequirement.OppositeOnly => !state.FemalePair,
+            FemalePairRequirement.FemaleOnly => context.FemalePair,
+            FemalePairRequirement.OppositeOnly => !context.FemalePair,
             _ => false,
         });
     }
 
-    private static int Flag(string value)
+    private static int ParseRequirementValue(string cellText)
     {
-        return int.TryParse(value, out int number) ? number : (int)OptionalFlag.Unspecified;
+        return int.TryParse(cellText, out int requirementValue) ? requirementValue : (int)OptionalFlag.Unspecified;
     }
 
-    private static bool Match(int expected, bool value)
+    private static bool Match(int expected, bool actualValue)
     {
-        return expected == (int)OptionalFlag.Unspecified || (expected != (int)OptionalFlag.Disabled) == value;
+        return expected == (int)OptionalFlag.Unspecified || (expected != (int)OptionalFlag.Disabled) == actualValue;
     }
 }

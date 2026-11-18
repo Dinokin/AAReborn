@@ -30,7 +30,7 @@ internal sealed partial class CampusConversation
     private const int SecondEncounterChoice = 1;
     private const int DeafInterruptionTrait = 34;
     private const int EncounterLoveAxis = 0;
-    private const int EncounterFriendshipAxis = 1;
+    private const int EncounterLikeAxis = 1;
     private const int StrongestEncounterRelationshipLevel = 0;
     private const int FightInterruptionChoiceSpriteIndex = 8;
     private const int PartnerInterruptionChoiceSpriteIndex = 4;
@@ -57,7 +57,7 @@ internal sealed partial class CampusConversation
     private enum EncounterPartnerSelection
     {
         Unmade = -1,
-        Target = 0,
+        ApproachedParticipant = 0,
         Observer = 1,
         Neither = 2,
         Pardon = 3,
@@ -66,14 +66,14 @@ internal sealed partial class CampusConversation
     private enum EncounterContestResult
     {
         Observer = 0,
-        Target = 1,
+        ApproachedParticipant = 1,
         Neither = 2,
         Pardon = 3,
     }
     private CampusEncounterInterruption? _encounterInterruption;
     private CampusEncounterRequest? _interruptedEncounter;
     private Action<CampusEncounterInterruptionResult>? _encounterInterruptionFinished;
-    private int _encounterInterruptionPhase;
+    private int _encounterInterruptionStep;
     private int _encounterInterruptionSpeaker;
     private int _encounterInterruptionResponse = (int)CampusResponse.Accepted;
     private EncounterPartnerSelection _encounterInterruptionChoice = EncounterPartnerSelection.Unmade;
@@ -101,7 +101,7 @@ internal sealed partial class CampusConversation
         _encounterInterruption = interruption;
         _interruptedEncounter = request;
         _encounterInterruptionFinished = finished;
-        _action = interruption.Action;
+        _actionId = interruption.ActionId;
         var npcs = new[]
         {
             interruption.ObserverSeat,
@@ -123,17 +123,17 @@ internal sealed partial class CampusConversation
 
         _categories.Hide();
         _actions.Hide();
-        global::CharacterPreview receiverPreview = _preview;
+        global::CharacterPreview partnerPreview = _preview;
         var partnerMember = _details.Roster[_partner];
-        global::CharacterCard computedSelected = RosterCard.PreviewMember(partnerMember);
-        bool preservePartnerLiquid = _action == (int)CampusAction.ContestEncounter && _partner != _encounterInterruption.ObserverSeat;
-        receiverPreview.Display(
-            computedSelected,
+        global::CharacterCard partnerCard = RosterCard.PreviewMember(partnerMember);
+        bool preservePartnerLiquid = _actionId == (int)CampusAction.ContestEncounter && _partner != _encounterInterruption.ObserverSeat;
+        partnerPreview.Display(
+            partnerCard,
             conversationClip: NoInterruptionClip,
             preserveSkinLiquid: preservePartnerLiquid);
-        global::RosterMember computedMember9 = _details.Roster[_interruptedPartner!.Value];
-        var interruptionMember = RosterCard.PreviewMember(computedMember9);
-        bool preserveOtherLiquid = _action == (int)CampusAction.ContestEncounter && _interruptedPartner != _encounterInterruption.ObserverSeat;
+        global::RosterMember otherParticipantMember = _details.Roster[_interruptedPartner!.Value];
+        var interruptionMember = RosterCard.PreviewMember(otherParticipantMember);
+        bool preserveOtherLiquid = _actionId == (int)CampusAction.ContestEncounter && _interruptedPartner != _encounterInterruption.ObserverSeat;
         _interruptionPreview!.Display(
             interruptionMember,
             conversationClip: NoInterruptionClip,
@@ -181,8 +181,8 @@ internal sealed partial class CampusConversation
             return;
         }
 
-        int step = _encounterInterruptionPhase++;
-        switch (task.Action)
+        int step = _encounterInterruptionStep++;
+        switch (task.ActionId)
         {
             case ThreeCharacterJoinAction:
                 AdvanceThreeCharacterEncounter(
@@ -190,7 +190,7 @@ internal sealed partial class CampusConversation
                     Say,
                     Complete);
                 break;
-            case NativeEncounterInterruptionAction67:
+            case StopEncounterAction:
                 AdvanceEncounterStop();
                 break;
             default:
@@ -221,11 +221,11 @@ internal sealed partial class CampusConversation
 
         void ReadEncounterStopReply()
         {
-            int speaker = step == (int)EncounterContestStep.TargetReply ? task.TargetSeat : task.OtherSeat;
-            int row = IsReluctant(speaker) ? EncounterStopReluctantRow :
-                _social.RelationshipLevel(speaker, task.ObserverSeat, EncounterLoveAxis) == StrongestEncounterRelationshipLevel ||
-                _social.RelationshipLevel(speaker, task.ObserverSeat, EncounterFriendshipAxis) == StrongestEncounterRelationshipLevel ? EncounterStopLoveRow : EncounterStopNeutralRow;
-            Say(speaker, row);
+            int speakerSeat = step == (int)EncounterContestStep.TargetReply ? task.TargetSeat : task.OtherSeat;
+            int replyRow = IsReluctant(speakerSeat) ? EncounterStopReluctantRow :
+                _social.RelationshipLevel(speakerSeat, task.ObserverSeat, EncounterLoveAxis) == StrongestEncounterRelationshipLevel ||
+                _social.RelationshipLevel(speakerSeat, task.ObserverSeat, EncounterLikeAxis) == StrongestEncounterRelationshipLevel ? EncounterStopLoveRow : EncounterStopNeutralRow;
+            Say(speakerSeat, replyRow);
         }
 
         void AdvanceEncounterContest()
@@ -279,7 +279,7 @@ internal sealed partial class CampusConversation
                     };
                     if (answer != (int)EncounterFightChoice.Fight)
                     {
-                        _encounterInterruptionPhase = (int)EncounterContestStep.Complete;
+                        _encounterInterruptionStep = (int)EncounterContestStep.Complete;
                     }
 
                     AdvanceEncounterInterruption();
@@ -287,9 +287,9 @@ internal sealed partial class CampusConversation
             }
             else
             {
-                int computedSeat = task.TargetSeat;
-                int computedRow = ReluctantWithoutLove(task.TargetSeat) ? EncounterContestReluctantTargetRow : EncounterContestTargetRow;
-                Say(computedSeat, computedRow);
+                int targetSeat = task.TargetSeat;
+                int targetReplyRow = ReluctantWithoutLove(task.TargetSeat) ? EncounterContestReluctantTargetRow : EncounterContestTargetRow;
+                Say(targetSeat, targetReplyRow);
             }
 
         }
@@ -305,36 +305,36 @@ internal sealed partial class CampusConversation
                 {
                     int selected = answer == FirstEncounterChoice ? _partner : _interruptedPartner!.Value;
                     _encounterInterruptionWinner = answer < (int)EncounterPartnerSelection.Neither ? selected : null;
-                    _encounterInterruptionChoice = answer >= (int)EncounterPartnerSelection.Neither ? (EncounterPartnerSelection)answer : selected == task.TargetSeat ? EncounterPartnerSelection.Target : EncounterPartnerSelection.Observer;
+                    _encounterInterruptionChoice = answer >= (int)EncounterPartnerSelection.Neither ? (EncounterPartnerSelection)answer : selected == task.TargetSeat ? EncounterPartnerSelection.ApproachedParticipant : EncounterPartnerSelection.Observer;
                     AdvanceEncounterInterruption();
                 });
             }
             else
             {
-                int result = _social.EncounterInterruptionContestResult(task.ObserverSeat, task.TargetSeat, task.OtherSeat);
-                if (result == (int)EncounterContestResult.Neither && _social.HasTrait(task.OtherSeat, DeafInterruptionTrait))
+                int contestResult = _social.EncounterInterruptionContestResult(task.ObserverSeat, task.TargetSeat, task.OtherSeat);
+                if (contestResult == (int)EncounterContestResult.Neither && _social.HasTrait(task.OtherSeat, DeafInterruptionTrait))
                 {
-                    result = (int)EncounterContestResult.Pardon;
+                    contestResult = (int)EncounterContestResult.Pardon;
                 }
 
-                _encounterInterruptionChoice = (EncounterContestResult)result switch
+                _encounterInterruptionChoice = (EncounterContestResult)contestResult switch
                 {
                     EncounterContestResult.Observer => EncounterPartnerSelection.Observer,
-                    EncounterContestResult.Target => EncounterPartnerSelection.Target,
+                    EncounterContestResult.ApproachedParticipant => EncounterPartnerSelection.ApproachedParticipant,
                     EncounterContestResult.Neither => EncounterPartnerSelection.Neither,
                     EncounterContestResult.Pardon => EncounterPartnerSelection.Pardon,
-                    _ => (EncounterPartnerSelection)result,
+                    _ => (EncounterPartnerSelection)contestResult,
                 };
-                _encounterInterruptionWinner = (EncounterContestResult)result switch
+                _encounterInterruptionWinner = (EncounterContestResult)contestResult switch
                 {
                     EncounterContestResult.Observer => task.ObserverSeat,
-                    EncounterContestResult.Target => task.TargetSeat,
+                    EncounterContestResult.ApproachedParticipant => task.TargetSeat,
                     EncounterContestResult.Neither or EncounterContestResult.Pardon => null,
                     _ => null,
                 };
                 int replyRow = _encounterInterruptionChoice switch
                 {
-                    EncounterPartnerSelection.Target or EncounterPartnerSelection.Observer => EncounterContestChosenRow,
+                    EncounterPartnerSelection.ApproachedParticipant or EncounterPartnerSelection.Observer => EncounterContestChosenRow,
                     EncounterPartnerSelection.Neither => EncounterContestNeitherRow,
                     EncounterPartnerSelection.Unmade or EncounterPartnerSelection.Pardon => EncounterContestPardonRow,
                     _ => EncounterContestPardonRow,
@@ -343,33 +343,33 @@ internal sealed partial class CampusConversation
             }
         }
 
-        void Say(int seat, int row)
+        void Say(int speakerSeat, int scriptRow)
         {
-            SayEncounterInterruptionPhase(seat, row);
+            SayEncounterInterruptionPhase(speakerSeat, scriptRow);
         }
 
-        int ReactionRow(int seat)
+        int ReactionRow(int speakerSeat)
         {
             return _encounterInterruptionChoice switch
             {
-                EncounterPartnerSelection.Target => ReluctantWithoutLove(seat) ? EncounterContestReluctantTargetResultRow : EncounterContestTargetResultRow,
-                EncounterPartnerSelection.Observer => ReluctantWithoutLove(seat) ? EncounterContestReluctantObserverResultRow : EncounterContestObserverResultRow,
+                EncounterPartnerSelection.ApproachedParticipant => ReluctantWithoutLove(speakerSeat) ? EncounterContestReluctantTargetResultRow : EncounterContestTargetResultRow,
+                EncounterPartnerSelection.Observer => ReluctantWithoutLove(speakerSeat) ? EncounterContestReluctantObserverResultRow : EncounterContestObserverResultRow,
                 EncounterPartnerSelection.Neither => EncounterContestNeitherResultRow,
                 EncounterPartnerSelection.Unmade or EncounterPartnerSelection.Pardon => EncounterContestPardonResultRow,
                 _ => EncounterContestPardonResultRow,
             };
         }
 
-        bool IsReluctant(int seat)
+        bool IsReluctant(int participantSeat)
         {
-            return _interruptedEncounter is { Action: (int)CampusAction.ForceEncounter } original &&
-            seat == original.RecipientSeat;
+            return _interruptedEncounter is { ActionId: (int)CampusAction.ForceEncounter } original &&
+            participantSeat == original.RecipientSeat;
         }
 
-        bool ReluctantWithoutLove(int seat)
+        bool ReluctantWithoutLove(int participantSeat)
         {
-            return IsReluctant(seat) &&
-            _social.RelationshipLevel(seat, _interruptedEncounter!.InitiatorSeat, EncounterLoveAxis) != StrongestEncounterRelationshipLevel;
+            return IsReluctant(participantSeat) &&
+            _social.RelationshipLevel(participantSeat, _interruptedEncounter!.InitiatorSeat, EncounterLoveAxis) != StrongestEncounterRelationshipLevel;
         }
 
         void Complete()
@@ -377,19 +377,19 @@ internal sealed partial class CampusConversation
             _encounterInterruptionComplete = true;
             // 44DC90 only starts another high-detail scene for a non-null
             // winner paired with +64, and only when that new pair includes PC.
-            bool restart = task.Action == (int)CampusAction.ContestEncounter && _encounterInterruptionWinner is { } winner &&
+            bool restartEncounter = task.ActionId == (int)CampusAction.ContestEncounter && _encounterInterruptionWinner is { } winner &&
                 (winner == _details.PlayerSeat || task.OtherSeat == _details.PlayerSeat);
             _voice.Stop();
             if (_encounterInterruptionFinished is { } finished)
             {
                 int choice = (int)_encounterInterruptionChoice;
-                var result = new CampusEncounterInterruptionResult(
+                var interruptionResult = new CampusEncounterInterruptionResult(
                     task,
                     _encounterInterruptionResponse,
                     choice,
                     _encounterInterruptionWinner,
-                    restart);
-                finished(result);
+                    restartEncounter);
+                finished(interruptionResult);
             }
         }
     }
@@ -410,32 +410,32 @@ internal sealed partial class CampusConversation
             MouseFilter = MouseFilterEnum.Ignore
         };
         AddChild(_interruptionChoices);
-        string computedName = fight ? "Fight" : _details.Roster[_partner].Given;
-        int computedIndex = fight ? FightInterruptionChoiceSpriteIndex : PartnerInterruptionChoiceSpriteIndex;
+        string firstChoiceName = fight ? "Fight" : _details.Roster[_partner].Given;
+        int firstChoiceArtIndex = fight ? FightInterruptionChoiceSpriteIndex : PartnerInterruptionChoiceSpriteIndex;
         Add(
-            computedName,
+            firstChoiceName,
             FirstEncounterChoice,
             InterruptionFirstChoiceGroup,
-            computedIndex,
+            firstChoiceArtIndex,
             InterruptionFirstChoiceBounds);
-        string computedName2 = fight ? "Avoid" : _details.Roster[_interruptedPartner!.Value].Given;
-        int computedIndex2 = fight ? FightInterruptionChoiceSpriteIndex : PartnerInterruptionChoiceSpriteIndex;
+        string secondChoiceName = fight ? "Avoid" : _details.Roster[_interruptedPartner!.Value].Given;
+        int secondChoiceArtIndex = fight ? FightInterruptionChoiceSpriteIndex : PartnerInterruptionChoiceSpriteIndex;
         Add(
-            computedName2,
+            secondChoiceName,
             SecondEncounterChoice,
             InterruptionSecondChoiceGroup,
-            computedIndex2,
+            secondChoiceArtIndex,
             InterruptionSecondChoiceBounds);
         if (!fight || deaf)
         {
-            string computedName3 = deaf ? "Pardon" : "Neither";
-            int computedAnswer = fight ? (int)EncounterFightChoice.Pardon : deaf ? (int)EncounterPartnerSelection.Pardon : (int)EncounterPartnerSelection.Neither;
-            int computedIndex3 = deaf ? PardonInterruptionChoiceSpriteIndex : PartnerInterruptionChoiceSpriteIndex;
+            string thirdChoiceName = deaf ? "Pardon" : "Neither";
+            int thirdChoiceAnswer = fight ? (int)EncounterFightChoice.Pardon : deaf ? (int)EncounterPartnerSelection.Pardon : (int)EncounterPartnerSelection.Neither;
+            int thirdChoiceArtIndex = deaf ? PardonInterruptionChoiceSpriteIndex : PartnerInterruptionChoiceSpriteIndex;
             Add(
-                computedName3,
-                computedAnswer,
+                thirdChoiceName,
+                thirdChoiceAnswer,
                 InterruptionThirdChoiceGroup,
-                computedIndex3,
+                thirdChoiceArtIndex,
                 InterruptionThirdChoiceBounds);
         }
 
@@ -443,14 +443,14 @@ internal sealed partial class CampusConversation
             string name,
             int answer,
             int group,
-            int index,
+            int artIndex,
             Rect2 bounds)
         {
             AddDialogueChoice(
                 _interruptionChoices,
                 name,
                 group,
-                index,
+                artIndex,
                 bounds).Pressed += () =>
             {
                 if (_encounterChoiceHandler is not { } handler)

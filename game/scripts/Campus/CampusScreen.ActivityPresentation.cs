@@ -52,8 +52,8 @@ public partial class CampusScreen
             ("SpeakerPlate", "sp_06_01_01.tga", ActivitySpeakerBounds),
         })
         {
-            global::Godot.Control receiverActivityChrome = _activityChrome;
-            global::Godot.Node computedNode = new TextureRect
+            global::Godot.Control dialogueChrome = _activityChrome;
+            global::Godot.Node chromeImage = new TextureRect
             {
                 Name = name,
                 Texture = Assets.Instance.Texture(file),
@@ -62,7 +62,7 @@ public partial class CampusScreen
                 ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
                 MouseFilter = MouseFilterEnum.Ignore,
             };
-            receiverActivityChrome.AddChild(computedNode);
+            dialogueChrome.AddChild(chromeImage);
         }
     }
 

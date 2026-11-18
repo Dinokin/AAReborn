@@ -39,20 +39,20 @@ internal sealed partial class CampusSocialState
             return null;
         }
 
-        bool HasFlag(int index)
+        bool HasFlag(int displayOpinionIndex)
         {
-            global::CampusSocialState.Actor receiverOwner = owner;
-            int computedTarget = subjectSeat;
-            int computedField = index + OpinionFlagOffset;
+            global::CampusSocialState.Actor opinionOwner = owner;
+            int opinionSubjectSeat = subjectSeat;
+            int opinionField = displayOpinionIndex + OpinionFlagOffset;
 
-            return receiverOwner.Opinion(computedTarget, computedField);
+            return opinionOwner.Opinion(opinionSubjectSeat, opinionField);
         }
 
-        foreach (int index in OpinionPriority)
+        foreach (int priorityOpinionIndex in OpinionPriority)
         {
-            if (HasFlag(index))
+            if (HasFlag(priorityOpinionIndex))
             {
-                return index;
+                return priorityOpinionIndex;
             }
         }
 
@@ -65,20 +65,20 @@ internal sealed partial class CampusSocialState
     }
 
     // 0x4c3780 scales the three displayed bars.
-    internal float RankingScore(int seat, int category)
+    internal float RankingScore(int seat, int rankingCategory)
     {
-        if (category == PopularityRankingCategory)
+        if (rankingCategory == PopularityRankingCategory)
         {
-            float computedValue = Popularity(seat) / MaximumPopularityScore;
+            float normalizedPopularity = Popularity(seat) / MaximumPopularityScore;
 
-            return Math.Clamp(computedValue, 0f, 1f);
+            return Math.Clamp(normalizedPopularity, 0f, 1f);
         }
 
         if (!_actors.TryGetValue(seat, out var actor))
         {
             return 0f;
         }
-        float score = (actor.Values[category] - RankingValueMinimum) / RankingValueRange;
+        float score = (actor.AbilityValues[rankingCategory] - RankingValueMinimum) / RankingValueRange;
 
         return Math.Clamp(score, 0f, 1f);
     }
@@ -88,11 +88,11 @@ internal sealed partial class CampusSocialState
         // Runtime status 0x1dc..0x208 is the twelve-word fixed section of 0x518540.
         int[] counters = [0x1e8, 0x208, 0x1ec, 0x1dc, 0x1e4, 0x1e0];
         int[] grades = [0x1f0, 0x1f4, 0x1f8];
-        Span<byte> fields = Span<byte>.Empty;
+        Span<byte> cardFields = Span<byte>.Empty;
         if (member.NativeCard is { } card)
         {
             int previewLength = RosterCard.PreviewLength(card);
-            fields = card.AsSpan(previewLength);
+            cardFields = card.AsSpan(previewLength);
         }
         var items = new string[RecordItemCount];
         var partners = new string[RecordItemCount];
@@ -101,10 +101,10 @@ internal sealed partial class CampusSocialState
             var targetItems = items;
             int itemIndex = index;
             string item = "";
-            if (fields.Length >= RecordCardMinimumBytes)
+            if (cardFields.Length >= RecordCardMinimumBytes)
             {
                 int itemOffset = RecordItemsOffset + index * RecordItemBytes;
-                var itemData = fields.Slice(itemOffset, RecordItemBytes);
+                var itemData = cardFields.Slice(itemOffset, RecordItemBytes);
                 item = ReadRecordText(itemData, inverted: true);
             }
             targetItems[itemIndex] = item;
@@ -120,68 +120,68 @@ internal sealed partial class CampusSocialState
             }
             targetPartners[partnerIndex] = partner;
         }
-        var values = counters.Select(
-            offset => RecordWord(saved, offset, 0) & 0xffff).ToArray();
+        var counterValues = counters.Select(
+            counterOffset => RecordWord(saved, counterOffset, 0) & 0xffff).ToArray();
         if (LiveActor(seat, member) is { } actor)
         {
-            values[1] = actor.Status.EncounterWord(0x208) & 0xffff;
-            for (int index = 0; index < partners.Length; index++)
+            counterValues[1] = actor.Status.EncounterWord(0x208) & 0xffff;
+            for (int partnerSlot = 0; partnerSlot < partners.Length; partnerSlot++)
             {
-                partners[index] = actor.Status.EncounterPartner(index) ?? partners[index];
+                partners[partnerSlot] = actor.Status.EncounterPartner(partnerSlot) ?? partners[partnerSlot];
             }
         }
 
-        int[] computedCounters = values;
-        int[] computedGrades = grades.Select(
-            offset => LiveActor(seat, member)?.Status.EncounterWord(offset) ??
-                RecordWord(saved, offset, -1)).ToArray();
-        string[] computedPartners = partners;
-        string[] computedItems = items;
-        string computedNotes = "";
-        if (fields.Length >= RecordNotesEnd)
+        int[] recordCounters = counterValues;
+        int[] assessmentOutcomes = grades.Select(
+            assessmentOffset => LiveActor(seat, member)?.Status.EncounterWord(assessmentOffset) ??
+                RecordWord(saved, assessmentOffset, -1)).ToArray();
+        string[] recordPartners = partners;
+        string[] recordItems = items;
+        string recordNotes = "";
+        if (cardFields.Length >= RecordNotesEnd)
         {
-            var noteData = fields.Slice(RecordNotesOffset, RecordNotesBytes);
-            computedNotes = ReadRecordText(noteData, inverted: true);
+            var noteData = cardFields.Slice(RecordNotesOffset, RecordNotesBytes);
+            recordNotes = ReadRecordText(noteData, inverted: true);
         }
 
         return new IndividualRecord(
-            computedCounters,
-            computedGrades,
-            computedPartners,
-            computedItems,
-            computedNotes);
+            recordCounters,
+            assessmentOutcomes,
+            recordPartners,
+            recordItems,
+            recordNotes);
     }
 
     internal PairRecord ReadPairRecord(
-        int seat,
+        int ownerSeat,
         RosterMember member,
         NativeMemberState? saved,
-        int target)
+        int targetSeat)
     {
         // 0x4c2d20 reads the first character's directional record for the second seat.
         int[] offsets = [0x334, 0x398, 0x3fc, 0x460, 0x4c4, 0x528, 0x58c, 0x5f0, 0x654, 0x6b8];
         var counts = new int[offsets.Length];
-        var actor = LiveActor(seat, member);
+        var actor = LiveActor(ownerSeat, member);
         for (int index = 0; index < counts.Length; index++)
         {
-            int offset = offsets[index] + target * 4;
-            int value = actor?.Status.EncounterWord(offset) ?? RecordWord(saved, offset, 0);
-            counts[index] = value * (index >= 6 ? 3 : 1) & 0xffff;
+            int counterOffset = offsets[index] + targetSeat * 4;
+            int storedCounter = actor?.Status.EncounterWord(counterOffset) ?? RecordWord(saved, counterOffset, 0);
+            counts[index] = storedCounter * (index >= 6 ? 3 : 1) & 0xffff;
         }
-        Span<byte> fields = Span<byte>.Empty;
+        Span<byte> cardFields = Span<byte>.Empty;
         if (member.NativeCard is { } card)
         {
             int previewLength = RosterCard.PreviewLength(card);
-            fields = card.AsSpan(previewLength);
+            cardFields = card.AsSpan(previewLength);
         }
         int compatibility = 0;
-        if (fields.Length >= RecordCompatibilityMinimumBytes)
+        if (cardFields.Length >= RecordCompatibilityMinimumBytes)
         {
-            int compatibilityOffset = RecordCompatibilityOffset + target * sizeof(int);
-            var compatibilityField = fields[compatibilityOffset..];
+            int compatibilityOffset = RecordCompatibilityOffset + targetSeat * sizeof(int);
+            var compatibilityField = cardFields[compatibilityOffset..];
             compatibility = BinaryPrimitives.ReadInt32LittleEndian(compatibilityField);
         }
-        compatibility = actor?.CompatibilityWith(target) ?? compatibility;
+        compatibility = actor?.CompatibilityWith(targetSeat) ?? compatibility;
         int? band = compatibility == 0 ? null : compatibility switch
         {
             <= FirstCompatibilityBoundary => 0,
@@ -207,28 +207,28 @@ internal sealed partial class CampusSocialState
         }
 
         var status = saved.Status;
-        int offset = saved.StatusLayout.FixedStart + runtimeOffset - RecordFixedOffset;
-        var data = status.AsSpan(offset);
+        int serializedOffset = saved.StatusLayout.FixedStart + runtimeOffset - RecordFixedOffset;
+        var wordBytes = status.AsSpan(serializedOffset);
 
-        return BinaryPrimitives.ReadInt32LittleEndian(data);
+        return BinaryPrimitives.ReadInt32LittleEndian(wordBytes);
     }
 
-    private static string ReadRecordText(ReadOnlySpan<byte> bytes, bool inverted = false)
+    private static string ReadRecordText(ReadOnlySpan<byte> encodedBytes, bool inverted = false)
     {
-        Span<byte> decoded = stackalloc byte[bytes.Length];
-        int length = 0;
-        foreach (byte value in bytes)
+        Span<byte> decoded = stackalloc byte[encodedBytes.Length];
+        int decodedByteCount = 0;
+        foreach (byte encodedByte in encodedBytes)
         {
-            byte character = inverted ? (byte)~value : value;
+            byte character = inverted ? (byte)~encodedByte : encodedByte;
             if (character == 0)
             {
                 break;
             }
 
-            decoded[length++] = character;
+            decoded[decodedByteCount++] = character;
         }
 
-        var text = decoded[..length];
+        var text = decoded[..decodedByteCount];
 
         return RecordText.GetString(text).Trim();
     }

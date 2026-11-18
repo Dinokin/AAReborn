@@ -7,7 +7,7 @@ internal sealed partial class CampusSocialStatus
     private const int PregnancyUnflaggedMinimum = 10;
     private const int PregnancyFlaggedMinimum = 2;
 
-    private sealed record PregnancyCandidate(int Seat, bool Flagged);
+    private sealed record PregnancyCandidate(int PartnerSeat, bool Flagged);
 
     internal void AdvancePregnancy(bool exempt, Func<int> draw)
     {
@@ -17,20 +17,20 @@ internal sealed partial class CampusSocialStatus
         }
 
         var candidates = new List<PregnancyCandidate>();
-        for (int seat = 0; seat < ClassSaves.SeatCount; seat++)
+        for (int partnerSeat = 0; partnerSeat < ClassSaves.SeatCount; partnerSeat++)
         {
-            int partnerOffset = seat * sizeof(int);
+            int partnerOffset = partnerSeat * sizeof(int);
             int countOffset = PregnancyRiskCountOffset + partnerOffset;
             int flagOffset = PregnancyRiskFlagOffset + partnerOffset;
-            int count = EncounterWord(countOffset);
+            int riskyInternalFinishCount = EncounterWord(countOffset);
             bool flagged = EncounterWord(flagOffset) != 0;
-            if (count >= PregnancyCertainCount)
+            if (riskyInternalFinishCount >= PregnancyCertainCount)
             {
-                candidates.Add(new(seat, false));
+                candidates.Add(new(partnerSeat, false));
             }
-            else if (flagged ? count >= PregnancyFlaggedMinimum : count >= PregnancyUnflaggedMinimum)
+            else if (flagged ? riskyInternalFinishCount >= PregnancyFlaggedMinimum : riskyInternalFinishCount >= PregnancyUnflaggedMinimum)
             {
-                candidates.Add(new(seat, flagged));
+                candidates.Add(new(partnerSeat, flagged));
             }
         }
 
@@ -38,13 +38,13 @@ internal sealed partial class CampusSocialStatus
         {
             int selectedIndex = draw() % candidates.Count;
             var selected = candidates[selectedIndex];
-            int value = selected.Flagged ? 1 : 0;
-            RecordEvent(PregnancyHistoryType, value, selected.Seat);
+            int pregnancyHistoryValue = selected.Flagged ? 1 : 0;
+            RecordEvent(PregnancyHistoryType, pregnancyHistoryValue, selected.PartnerSeat);
         }
 
-        for (int seat = 0; seat < ClassSaves.SeatCount; seat++)
+        for (int partnerSeat = 0; partnerSeat < ClassSaves.SeatCount; partnerSeat++)
         {
-            int partnerOffset = seat * sizeof(int);
+            int partnerOffset = partnerSeat * sizeof(int);
             int countOffset = PregnancyRiskCountOffset + partnerOffset;
             int flagOffset = PregnancyRiskFlagOffset + partnerOffset;
             SetEncounterWord(countOffset, 0);

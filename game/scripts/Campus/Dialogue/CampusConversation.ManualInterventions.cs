@@ -11,7 +11,7 @@ internal sealed partial class CampusConversation
     {
         Observer = 0,
         Selected = 1,
-        Other = 2,
+        OtherParticipant = 2,
         Complete = 3,
     }
     private CampusManualIntervention? _manualIntervention;
@@ -28,7 +28,7 @@ internal sealed partial class CampusConversation
     internal void ConfigureManualIntervention(CampusManualIntervention task)
     {
         _manualIntervention = task;
-        _action = task.Action;
+        _actionId = task.ActionId;
     }
 
     internal void StopForManualIntervention()
@@ -45,12 +45,12 @@ internal sealed partial class CampusConversation
             return false;
         }
 
-        int second = task.Selected == _details.PlayerSeat ? task.Other : task.Selected;
-        global::CharacterPreview receiverPreview = _preview;
+        int secondPreviewSeat = task.Selected == _details.PlayerSeat ? task.OtherSeat : task.Selected;
+        global::CharacterPreview observerPreview = _preview;
         var observerMember = _details.Roster[task.Observer];
-        global::CharacterCard computedSelected = RosterCard.PreviewMember(observerMember);
-        receiverPreview.Display(computedSelected, conversationClip: NoInterruptionClip);
-        var secondMember = _details.Roster[second];
+        global::CharacterCard observerCard = RosterCard.PreviewMember(observerMember);
+        observerPreview.Display(observerCard, conversationClip: NoInterruptionClip);
+        var secondMember = _details.Roster[secondPreviewSeat];
         var interruptionMember = RosterCard.PreviewMember(secondMember);
         _interruptionPreview!.Display(interruptionMember, conversationClip: NoInterruptionClip);
         _preview.PlaceConversationModel(InterruptionModelOffset, 0);
@@ -76,14 +76,14 @@ internal sealed partial class CampusConversation
         {
             ManualInterventionPhase.Observer => task.Observer,
             ManualInterventionPhase.Selected => task.Selected,
-            ManualInterventionPhase.Other or ManualInterventionPhase.Complete => task.Other,
-            _ => task.Other
+            ManualInterventionPhase.OtherParticipant or ManualInterventionPhase.Complete => task.OtherSeat,
+            _ => task.OtherSeat
         };
-        int row = task.Action == (int)CampusAction.ConversationIntervention ? _manualInterventionPhase == ManualInterventionPhase.Observer ? ConversationInterventionOpeningRow :
+        int interventionDialogueRow = task.ActionId == (int)CampusAction.ConversationIntervention ? _manualInterventionPhase == ManualInterventionPhase.Observer ? ConversationInterventionOpeningRow :
             ConversationInterventionResponseRow + (_manualInterventionPhase == ManualInterventionPhase.Selected ? task.SelectedResponse : task.OtherResponse) :
             _manualInterventionPhase == ManualInterventionPhase.Observer ? FightInterventionOpeningRow : FightInterventionResponseRow;
-        global::CampusConversationLine[] computedLines = _dialogue.Interruption(_manualInterventionSpeaker, row);
-        BeginLines(Phase.ManualInterventionReply, computedLines);
+        global::CampusConversationLine[] interventionLines = _dialogue.Interruption(_manualInterventionSpeaker, interventionDialogueRow);
+        BeginLines(Phase.ManualInterventionReply, interventionLines);
     }
 
     private bool TickManualIntervention(double delta)
@@ -125,8 +125,8 @@ internal sealed partial class CampusConversation
 
         if (_lineIndex + 1 < _lines.Length)
         {
-            int computedIndex = ++_lineIndex;
-            DisplayLine(computedIndex);
+            int nextLineIndex = ++_lineIndex;
+            DisplayLine(nextLineIndex);
 
             return;
         }
@@ -137,7 +137,7 @@ internal sealed partial class CampusConversation
             _manualInterventionPhase++;
         }
         while (_manualInterventionPhase < ManualInterventionPhase.Complete &&
-            (_manualInterventionPhase == ManualInterventionPhase.Selected ? task.Selected : task.Other) == _details.PlayerSeat);
+            (_manualInterventionPhase == ManualInterventionPhase.Selected ? task.Selected : task.OtherSeat) == _details.PlayerSeat);
         if (_manualInterventionPhase < ManualInterventionPhase.Complete)
         {
             BeginManualInterventionPhase();

@@ -5,7 +5,7 @@ public partial class CampusScreen
     private bool OpenPublicSlap(int initiator, NpcPlan plan)
     {
         if (plan is not { Action: (int)CampusAction.PublicSlap } || plan.TargetSeat != _details.PlayerSeat ||
-            _map.Visible || InDoorway || _pursuitSeat is not null ||
+            _map.Visible || InDoorway || _pursuitTargetSeat is not null ||
             !ClassSaves.Instance.Social.CanBeginManualPublicSlap(initiator, _details.PlayerSeat))
         {
             return false;

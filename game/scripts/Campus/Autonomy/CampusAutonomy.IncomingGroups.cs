@@ -18,17 +18,17 @@ internal sealed partial class CampusAutonomy
     }
     internal event Action? PlayerGroupTravelExpired;
 
-    internal bool AnswerIncomingGroup(CampusGroupTask invitation, int response)
+    internal bool AnswerIncomingGroup(CampusGroupTask invitation, int responseCode)
     {
-        if (invitation.Action == EncounterGroupAction)
+        if (invitation.ActionId == EncounterGroupAction)
         {
-            return AnswerIncomingEncounterGroup(invitation, response);
+            return AnswerIncomingEncounterGroup(invitation, responseCode);
         }
 
         // 5A0840 removes a declining observer from the task but leaves the other participants.
         int player = _class.PlayerSeat;
-        bool joins = response == (int)CampusResponse.Accepted && MovePlayerForGroup?.Invoke(invitation.Room) == true;
-        var participants = joins ? invitation.Participants : invitation.Participants.Where(
+        bool playerJoined = responseCode == (int)CampusResponse.Accepted && MovePlayerForGroup?.Invoke(invitation.DestinationRoom) == true;
+        var participants = playerJoined ? invitation.Participants : invitation.Participants.Where(
             seat => seat != player).ToArray();
         if (participants.Count == 0)
         {
@@ -44,7 +44,7 @@ internal sealed partial class CampusAutonomy
             Deadline = _clock + IncomingGroupDeadlineSeconds
         };
         // The passive training and break handlers commit group contact before sending the actors to the room.
-        if (group.Action is >= FirstPassiveGatheringAction and <= LastPassiveGatheringAction)
+        if (group.ActionId is >= FirstPassiveGatheringAction and <= LastPassiveGatheringAction)
         {
             _social.BeginSocialGathering(
                 group,
@@ -52,13 +52,13 @@ internal sealed partial class CampusAutonomy
         }
 
         var gathering = new Gathering(
-            group.Action,
+            group.ActionId,
             group.Initiator,
-            group.Room,
+            group.DestinationRoom,
             group.Participants,
             group);
         StartGathering(gathering);
 
-        return joins;
+        return playerJoined;
     }
 }

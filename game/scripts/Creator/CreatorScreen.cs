@@ -73,9 +73,9 @@ public partial class CreatorScreen : Control
     }
 
     private CharacterPreview _preview = null!;
-    private Panel _top = null!, _nav = null!, _right = null!, _bottom = null!;
+    private Panel _top = null!, _nav = null!, _inspectorPanel = null!, _bottom = null!;
     private VBoxContainer _properties = null!;
-    private TextureRect _stage = null!;
+    private TextureRect _previewBackdrop = null!;
     private Label _name = null!, _status = null!;
     private Button _undo = null!, _redo = null!;
     private readonly List<BaseButton> _documentButtons = [];
@@ -94,7 +94,7 @@ public partial class CreatorScreen : Control
     private bool _renderedOutdoorShoes;
     private CreatorDocument? _renderedDocument;
     private RosterMember? _previewMember;
-    private int _hairKind;
+    private int _hairPartIndex;
     private string _hairSearch = "";
     private int _thumbnailGeneration;
     private readonly CreatorThumbnailCache _thumbnailCache = new();
@@ -119,8 +119,8 @@ public partial class CreatorScreen : Control
         {
             if (InitialGender is int gender)
             {
-                global::CreatorDocument computedDocument = CreatorDocument.New(gender);
-                LoadDocument(computedDocument, null);
+                global::CreatorDocument initialDocument = CreatorDocument.New(gender);
+                LoadDocument(initialDocument, null);
             }
         }
         catch (Exception error) when (error is IOException or InvalidDataException)
@@ -233,18 +233,18 @@ public partial class CreatorScreen : Control
         }
         RefreshClothingStates();
         _previewMember = Document.ToMember();
-        global::CharacterPreview receiverPreview = _preview;
-        global::CharacterCard computedSelected = new(_previewMember, "", 0);
-        int computedUseCase = _useCase;
-        bool computedResetCamera = reset;
-        bool computedOutdoorShoes = _outdoorShoes;
-        global::CharacterModel.EncounterOutfit? computedPreviewOutfit = PreviewOutfit();
-        receiverPreview.Display(
-            computedSelected,
-            computedUseCase,
-            computedResetCamera,
-            outdoorShoes: computedOutdoorShoes,
-            previewOutfit: computedPreviewOutfit);
+        global::CharacterPreview characterPreview = _preview;
+        global::CharacterCard previewCard = new(_previewMember, "", 0);
+        int previewUseCase = _useCase;
+        bool shouldResetCamera = reset;
+        bool showOutdoorShoes = _outdoorShoes;
+        global::CharacterModel.EncounterOutfit? previewOutfit = PreviewOutfit();
+        characterPreview.Display(
+            previewCard,
+            previewUseCase,
+            shouldResetCamera,
+            outdoorShoes: showOutdoorShoes,
+            previewOutfit: previewOutfit);
         RefreshEditorPoses();
         _renderedDocument = Document.Clone();
         _renderedUseCase = _useCase;
@@ -296,7 +296,7 @@ public partial class CreatorScreen : Control
             }
         }
 
-        int offset = _useCase * WardrobeFile.RecordSize;
+        int wardrobeRecordOffset = _useCase * WardrobeFile.RecordSize;
         int previousOffset = _renderedUseCase * WardrobeFile.RecordSize;
         for (int within = 0; within < WardrobeFile.RecordSize; within++)
         {
@@ -305,7 +305,7 @@ public partial class CreatorScreen : Control
                 continue;
             }
 
-            if (Document.Wardrobe[offset + within] != previous.Wardrobe[previousOffset + within])
+            if (Document.Wardrobe[wardrobeRecordOffset + within] != previous.Wardrobe[previousOffset + within])
             {
                 return false;
             }
@@ -329,14 +329,14 @@ public partial class CreatorScreen : Control
         {
             var native = Document.ToMember().NativeCard!;
             int headerLength = RosterCard.PreviewLength(native);
-            byte[] fields = native.AsSpan(headerLength).ToArray();
+            byte[] nativeCardFields = native.AsSpan(headerLength).ToArray();
             if (paletteChanged)
             {
-                _preview.UpdatePalette(fields);
+                _preview.UpdatePalette(nativeCardFields);
             }
             if (shapeChanged)
             {
-                _preview.UpdateShape(fields);
+                _preview.UpdateShape(nativeCardFields);
             }
         }
         if (useCaseChanged)
@@ -358,10 +358,10 @@ public partial class CreatorScreen : Control
         for (int part = 0; part < PreviewOutfitPartCount; part++)
         {
             byte[] previousWardrobe = previous.Wardrobe;
-            int previousPartOffset = offset + PreviewPaletteOffset + part * sizeof(uint);
+            int previousPartOffset = wardrobeRecordOffset + PreviewPaletteOffset + part * sizeof(uint);
             var previousPart = previousWardrobe.AsSpan(previousPartOffset, sizeof(uint));
             byte[] currentWardrobe = Document.Wardrobe;
-            int currentPartOffset = offset + PreviewPaletteOffset + part * sizeof(uint);
+            int currentPartOffset = wardrobeRecordOffset + PreviewPaletteOffset + part * sizeof(uint);
             var currentPart = currentWardrobe.AsSpan(currentPartOffset, sizeof(uint));
             if (!previousPart.SequenceEqual(currentPart))
             {
@@ -375,15 +375,15 @@ public partial class CreatorScreen : Control
             false
         })
         {
-            var previousRecord = previous.Wardrobe.AsSpan(offset, WardrobeFile.RecordSize);
+            var previousRecord = previous.Wardrobe.AsSpan(wardrobeRecordOffset, WardrobeFile.RecordSize);
             var previousPattern = WardrobePatterns.Read(previousRecord, skirt);
-            var currentRecord = Document.Wardrobe.AsSpan(offset, WardrobeFile.RecordSize);
+            var currentRecord = Document.Wardrobe.AsSpan(wardrobeRecordOffset, WardrobeFile.RecordSize);
             var currentPattern = WardrobePatterns.Read(currentRecord, skirt);
             if (previousPattern != currentPattern)
             {
-                global::CharacterPreview receiverPreview3 = _preview;
-                int computedPart = skirt ? PreviewSkirtPart : PreviewShirtPart;
-                receiverPreview3.OutfitPartChanged(computedPart);
+                global::CharacterPreview patternPreview = _preview;
+                int patternPartIndex = skirt ? PreviewSkirtPart : PreviewShirtPart;
+                patternPreview.OutfitPartChanged(patternPartIndex);
             }
         }
 
@@ -391,10 +391,10 @@ public partial class CreatorScreen : Control
         if (!legwearChanged)
         {
             byte[] previousWardrobe = previous.Wardrobe;
-            int previousLegwearOffset = offset + PreviewLegwearOffset;
+            int previousLegwearOffset = wardrobeRecordOffset + PreviewLegwearOffset;
             var previousLegwear = previousWardrobe.AsSpan(previousLegwearOffset, PreviewLegwearCount);
             byte[] currentWardrobe = Document.Wardrobe;
-            int currentLegwearOffset = offset + PreviewLegwearOffset;
+            int currentLegwearOffset = wardrobeRecordOffset + PreviewLegwearOffset;
             var currentLegwear = currentWardrobe.AsSpan(currentLegwearOffset, PreviewLegwearCount);
             legwearChanged = !previousLegwear.SequenceEqual(currentLegwear);
         }
@@ -405,7 +405,7 @@ public partial class CreatorScreen : Control
         }
 
         _renderedOutdoorShoes = _outdoorShoes;
-        if (previous.Wardrobe[offset + PreviewSkirtLengthOffset] != Document.Wardrobe[offset + PreviewSkirtLengthOffset])
+        if (previous.Wardrobe[wardrobeRecordOffset + PreviewSkirtLengthOffset] != Document.Wardrobe[wardrobeRecordOffset + PreviewSkirtLengthOffset])
         {
             _preview.ChangeSkirtLength();
         }
@@ -500,19 +500,19 @@ public partial class CreatorScreen : Control
         return panel;
     }
 
-    private static void Bounds(Control node, Rect2 r)
+    private static void Bounds(Control control, Rect2 bounds)
     {
-        node.Position = r.Position;
-        node.Size = r.Size;
+        control.Position = bounds.Position;
+        control.Size = bounds.Size;
     }
 
-    private static Label Text(Node parent, string text, int size = DefaultTextFontSize)
+    private static Label Text(Node parent, string text, int fontSize = DefaultTextFontSize)
     {
         var label = new Label
         {
             Text = text
         };
-        label.AddThemeFontSizeOverride("font_size", size);
+        label.AddThemeFontSizeOverride("font_size", fontSize);
         parent.AddChild(label);
 
         return label;
@@ -522,7 +522,7 @@ public partial class CreatorScreen : Control
         Node parent,
         string text,
         Rect2 bounds,
-        Action action)
+        Action pressed)
     {
         var button = new Button
         {
@@ -531,7 +531,7 @@ public partial class CreatorScreen : Control
         };
         parent.AddChild(button);
         Bounds(button, bounds);
-        button.Pressed += action;
+        button.Pressed += pressed;
 
         return button;
     }

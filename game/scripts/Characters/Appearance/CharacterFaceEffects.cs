@@ -40,14 +40,14 @@ internal sealed class CharacterFaceEffects
         name.EndsWith("_O_namida", StringComparison.Ordinal);
     }
 
-    internal static bool TearsVisible(int mode)
+    internal static bool TearsVisible(int tearMode)
     {
-        return (TearMode)mode is TearMode.Tears or TearMode.TearsAndShimmer;
+        return (TearMode)tearMode is TearMode.Tears or TearMode.TearsAndShimmer;
     }
 
-    internal static bool HighlightShimmer(int mode)
+    internal static bool HighlightShimmer(int tearMode)
     {
-        return (TearMode)mode is TearMode.Shimmer or TearMode.TearsAndShimmer;
+        return (TearMode)tearMode is TearMode.Shimmer or TearMode.TearsAndShimmer;
     }
 
     internal static Material CreateMaterial(XxMaterial native, Texture2D? originalTexture, XxSurface surface)
@@ -70,15 +70,15 @@ internal sealed class CharacterFaceEffects
 
         var diffuse = new Vector3(native.Color.R, native.Color.G, native.Color.B);
         material.SetShaderParameter("diffuse", diffuse);
-        global::Godot.ShaderMaterial receiverMaterial = material;
-        global::Godot.StringName computedParam = "opacity";
-        global::Godot.Variant computedOpacity = tears ? native.Color.A : 0f;
-        receiverMaterial.SetShaderParameter(computedParam, computedOpacity);
+        global::Godot.ShaderMaterial opacityMaterial = material;
+        global::Godot.StringName opacityParameter = "opacity";
+        global::Godot.Variant initialOpacity = tears ? native.Color.A : 0f;
+        opacityMaterial.SetShaderParameter(opacityParameter, initialOpacity);
         material.SetShaderParameter("two_sided", surface.TwoSided);
-        global::Godot.ShaderMaterial receiverMaterial2 = material;
-        global::Godot.StringName computedParam2 = "alpha_cutoff";
-        global::Godot.Variant computedAlphaCutoff = surface.AlphaCutoff / AlphaByteScale;
-        receiverMaterial2.SetShaderParameter(computedParam2, computedAlphaCutoff);
+        global::Godot.ShaderMaterial cutoutMaterial = material;
+        global::Godot.StringName alphaCutoffParameter = "alpha_cutoff";
+        global::Godot.Variant alphaCutoff = surface.AlphaCutoff / AlphaByteScale;
+        cutoutMaterial.SetShaderParameter(alphaCutoffParameter, alphaCutoff);
 
         return material;
     }
@@ -86,11 +86,11 @@ internal sealed class CharacterFaceEffects
     public void Retarget(IEnumerable<MeshInstance3D> meshes)
     {
         _meshes.Clear();
-        global::System.Collections.Generic.List<global::Godot.MeshInstance3D> receiverMeshes = _meshes;
-        global::System.Collections.Generic.IEnumerable<global::Godot.MeshInstance3D> computedCollection = meshes.Where(
+        global::System.Collections.Generic.List<global::Godot.MeshInstance3D> effectMeshes = _meshes;
+        global::System.Collections.Generic.IEnumerable<global::Godot.MeshInstance3D> matchingEffectMeshes = meshes.Where(
             mesh => IsEffectFrame(mesh.Name));
-        receiverMeshes.AddRange(
-            computedCollection);
+        effectMeshes.AddRange(
+            matchingEffectMeshes);
         foreach (var mesh in _meshes)
         {
             mesh.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
@@ -109,9 +109,9 @@ internal sealed class CharacterFaceEffects
         Refresh();
     }
 
-    private static float Alpha(float value)
+    private static float Alpha(float normalizedAlpha)
     {
-        return float.IsFinite(value) ? Mathf.Clamp(value, 0, 1) : 0;
+        return float.IsFinite(normalizedAlpha) ? Mathf.Clamp(normalizedAlpha, 0, 1) : 0;
     }
 
     private void Refresh()

@@ -24,7 +24,7 @@ public partial class CreatorScreen
 
     private void EditName(
         string label,
-        string value,
+        string initialName,
         Action<CreatorDocument, string> changed,
         Func<string> random)
     {
@@ -36,7 +36,7 @@ public partial class CreatorScreen
         caption.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         var edit = new LineEdit
         {
-            Text = value,
+            Text = initialName,
             AccessibilityName = label,
             MaxLength = CatalogMaximumNameCharacters,
             CustomMinimumSize = new(0, CatalogInputHeight),
@@ -72,67 +72,67 @@ public partial class CreatorScreen
         };
     }
 
-    private void CatalogField(string key, int count)
+    private void CatalogField(string key, int nativeChoiceCount)
     {
         bool eyeTexture = key is "eyeTexture" or "eyeHighlight";
         var field = CreatorDocument.Fields.First(
             f => f.Key == key);
-        string computedLabel = field.Label;
-        string computedField = key;
-        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> computedOptions = Enumerable.Range(0, count)
+        string fieldLabel = field.Label;
+        string catalogField = key;
+        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> catalogChoices = Enumerable.Range(0, nativeChoiceCount)
                 .Select(
-                    id =>
+                    nativeChoiceId =>
                     {
-                        int computedId5 = id;
-                        string computedName22 = $"{field.Label} {id + 1}";
+                        int choiceId = nativeChoiceId;
+                        string choiceLabel = $"{field.Label} {nativeChoiceId + 1}";
 
-                        return new CreatorCatalog.Choice(computedId5, computedName22);
+                        return new CreatorCatalog.Choice(choiceId, choiceLabel);
                     })
                 .ToList();
-        int computedSelected = (int)Document.Get(key);
+        int selectedChoiceId = (int)Document.Get(key);
         bool highlight = key == "eyeHighlight";
         if (eyeTexture)
         {
-            string current = Document.GetEyeTextureFile(highlight);
+            string currentTextureFile = Document.GetEyeTextureFile(highlight);
             var files = CreatorCatalog.EyeTextures(highlight);
-            if (current.Length > 0 && !files.Contains(current, StringComparer.OrdinalIgnoreCase))
+            if (currentTextureFile.Length > 0 && !files.Contains(currentTextureFile, StringComparer.OrdinalIgnoreCase))
             {
-                files.Add(current);
+                files.Add(currentTextureFile);
             }
 
             foreach (string file in files)
             {
-                int id = computedOptions.Count;
-                var choice = new CreatorCatalog.Choice(id, file)
+                int fileChoiceId = catalogChoices.Count;
+                var choice = new CreatorCatalog.Choice(fileChoiceId, file)
                 {
                     FileName = file
                 };
-                computedOptions.Add(choice);
-                if (file.Equals(current, StringComparison.OrdinalIgnoreCase))
+                catalogChoices.Add(choice);
+                if (file.Equals(currentTextureFile, StringComparison.OrdinalIgnoreCase))
                 {
-                    computedSelected = id;
+                    selectedChoiceId = fileChoiceId;
                 }
             }
         }
 
         CatalogChoices(
-            computedLabel,
-            computedField,
-            computedOptions,
-            computedSelected,
-            id => Change(
+            fieldLabel,
+            catalogField,
+            catalogChoices,
+            selectedChoiceId,
+            choiceId => Change(
                 d =>
                 {
-                    var choice = computedOptions.First(
-                        option => option.Id == id);
+                    var choice = catalogChoices.First(
+                        option => option.Id == choiceId);
                     if (choice.FileName is { } filename)
                     {
                         d.SetEyeTextureFile(highlight, filename);
                     }
                     else
                     {
-                        uint value = (uint)id;
-                        d.Set(key, value);
+                        uint nativeChoiceValue = (uint)choiceId;
+                        d.Set(key, nativeChoiceValue);
                         if (eyeTexture)
                         {
                             d.SetEyeTextureFile(highlight, "");
@@ -143,7 +143,7 @@ public partial class CreatorScreen
 
     private void CatalogChoices(
         string label,
-        string field,
+        string catalogField,
         List<CreatorCatalog.Choice> options,
         int selected,
         Action<int> changed,
@@ -151,7 +151,7 @@ public partial class CreatorScreen
     {
         var trigger = new Button
         {
-            Name = field + "Selection",
+            Name = catalogField + "Selection",
             CustomMinimumSize = new(0, CatalogSelectionHeight),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             ToggleMode = true,
@@ -177,9 +177,9 @@ public partial class CreatorScreen
         labels.AddThemeConstantOverride("separation", 0);
         row.AddChild(labels);
         Text(labels, label, CatalogSelectionFontSize);
-        var current = Text(labels, "", CatalogSelectionFontSize);
-        current.Modulate = Muted;
-        current.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        var selectionLabel = Text(labels, "", CatalogSelectionFontSize);
+        selectionLabel.Modulate = Muted;
+        selectionLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         var miniature = new Button
         {
             CustomMinimumSize = new(CatalogMiniatureWidth, 0),
@@ -192,28 +192,28 @@ public partial class CreatorScreen
         row.AddChild(miniature);
         var arrow = Text(row, "›", NavigationFontSize);
         arrow.VerticalAlignment = VerticalAlignment.Center;
-        int currentId = selected;
+        int selectedChoiceId = selected;
 
         void RefreshSelection()
         {
             var choice = options.FirstOrDefault(
-                option => option.Id == currentId);
-            string name = choice.Name ?? $"Unavailable ({currentId})";
-            current.Text = name;
+                option => option.Id == selectedChoiceId);
+            string name = choice.Name ?? $"Unavailable ({selectedChoiceId})";
+            selectionLabel.Text = name;
             trigger.AccessibilityName = $"{label}: {name}";
             trigger.TooltipText = name;
             UpdateCatalogMiniature(
                 miniature,
-                field,
+                catalogField,
                 choice,
                 _propertyScroll,
                 patternSlot);
         }
 
-        void Select(int id)
+        void Select(int choiceId)
         {
-            currentId = id;
-            changed(id);
+            selectedChoiceId = choiceId;
+            changed(choiceId);
             if (IsInstanceValid(trigger) && trigger.IsInsideTree() && !trigger.IsQueuedForDeletion())
             {
                 RefreshSelection();
@@ -224,25 +224,25 @@ public partial class CreatorScreen
         trigger.Pressed += () => OpenCatalog(
             trigger,
             label,
-            field,
+            catalogField,
             options,
-            currentId,
+            selectedChoiceId,
             Select,
             patternSlot);
     }
 
     private void UpdateCatalogMiniature(
         Button button,
-        string field,
+        string catalogField,
         CreatorCatalog.Choice choice,
         ScrollContainer scroll,
         int patternSlot)
     {
         _catalogThumbnails.RemoveAll(
-            item => item.Button == button);
+            thumbnail => thumbnail.Button == button);
         button.Icon = null;
         button.Text = "";
-        if (choice.Name is null || !CatalogHasThumbnail(field, choice))
+        if (choice.Name is null || !CatalogHasThumbnail(catalogField, choice))
         {
             return;
         }
@@ -250,7 +250,7 @@ public partial class CreatorScreen
         button.Text = "…";
         RegisterCatalogThumbnail(
             button,
-            field,
+            catalogField,
             choice.Id,
             Document.Gender,
             scroll,
@@ -259,17 +259,17 @@ public partial class CreatorScreen
             patternSlot);
     }
 
-    private static bool CatalogHasThumbnail(string field, CreatorCatalog.Choice choice)
+    private static bool CatalogHasThumbnail(string catalogField, CreatorCatalog.Choice choice)
     {
-        if (CreatorThumbnailCache.IsPattern(field))
+        if (CreatorThumbnailCache.IsPattern(catalogField))
         {
             return choice.Id != 0;
         }
-        if (field.StartsWith("hair", StringComparison.Ordinal))
+        if (catalogField.StartsWith("hair", StringComparison.Ordinal))
         {
-            int kind = int.Parse(field[HairFieldPrefixLength..]);
-            var hair = CreatorCatalog.Hairs(kind).FirstOrDefault(
-                item => item.Id == choice.Id);
+            int hairKind = int.Parse(catalogField[HairFieldPrefixLength..]);
+            var hair = CreatorCatalog.Hairs(hairKind).FirstOrDefault(
+                hair => hair.Id == choice.Id);
 
             return hair is not null && hair.Model.Length > 0;
         }
@@ -280,13 +280,13 @@ public partial class CreatorScreen
     private void OpenCatalog(
         Button trigger,
         string label,
-        string field,
+        string catalogField,
         List<CreatorCatalog.Choice> options,
         int selected,
         Action<int> changed,
         int patternSlot)
     {
-        bool hair = field.StartsWith("hair", StringComparison.Ordinal);
+        bool hair = catalogField.StartsWith("hair", StringComparison.Ordinal);
         var popupSize = hair ? HairPopoverSize : CatalogPopoverSize;
         var content = OpenCreatorPopover(trigger, popupSize);
         content.AccessibilityName = label;
@@ -322,16 +322,16 @@ public partial class CreatorScreen
         grid.AddThemeConstantOverride("h_separation", CatalogGridSeparation);
         grid.AddThemeConstantOverride("v_separation", CatalogGridSeparation);
         scroll.AddChild(grid);
-        var current = Text(content, "", CatalogSelectionFontSize);
-        current.Modulate = Muted;
-        current.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        var selectionLabel = Text(content, "", CatalogSelectionFontSize);
+        selectionLabel.Modulate = Muted;
+        selectionLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
 
         void Populate(bool focusSelection)
         {
             _thumbnailGeneration++;
             _thumbnailWorker?.ReplaceRequests([]);
             _catalogThumbnails.RemoveAll(
-                item => scroll.IsAncestorOf(item.Button));
+                thumbnail => scroll.IsAncestorOf(thumbnail.Button));
             foreach (var child in grid.GetChildren())
             {
                 grid.RemoveChild(child);
@@ -343,15 +343,15 @@ public partial class CreatorScreen
             Button? selectedButton = null;
             foreach (var choice in filtered)
             {
-                var button = CreateCatalogTile(field, choice, selected);
+                var button = CreateCatalogTile(catalogField, choice, selected);
                 grid.AddChild(button);
                 UpdateCatalogMiniature(
                     button,
-                    field,
+                    catalogField,
                     choice,
                     scroll,
                     patternSlot);
-                if (!CatalogHasThumbnail(field, choice))
+                if (!CatalogHasThumbnail(catalogField, choice))
                 {
                     button.Text = choice.Name;
                 }
@@ -368,7 +368,7 @@ public partial class CreatorScreen
                         return;
                     }
 
-                    current.Text = choice.Name;
+                    selectionLabel.Text = choice.Name;
                     foreach (var tile in grid.GetChildren().OfType<Button>())
                     {
                         bool active = tile == button;
@@ -379,7 +379,7 @@ public partial class CreatorScreen
             }
             var selectedChoice = options.FirstOrDefault(
                 option => option.Id == selected);
-            current.Text = selectedChoice.Name ?? $"Unavailable ({selected})";
+            selectionLabel.Text = selectedChoice.Name ?? $"Unavailable ({selected})";
             if (grid.GetChildCount() == 0)
             {
                 Text(grid, "No hairstyles", CatalogSelectionFontSize);
@@ -394,20 +394,20 @@ public partial class CreatorScreen
 
         if (search is not null)
         {
-            void Search(string value)
+            void Search(string searchText)
             {
-                _hairSearch = value.Trim();
+                _hairSearch = searchText.Trim();
                 scroll.ScrollVertical = 0;
                 Populate(false);
                 search.GrabFocus();
             }
 
             search.TextSubmitted += Search;
-            search.TextChanged += value =>
+            search.TextChanged += searchText =>
             {
-                if (value.Length == 0)
+                if (searchText.Length == 0)
                 {
-                    Search(value);
+                    Search(searchText);
                 }
             };
         }
@@ -432,7 +432,7 @@ public partial class CreatorScreen
         }
     }
 
-    private Button CreateCatalogTile(string field, CreatorCatalog.Choice choice, int selected)
+    private Button CreateCatalogTile(string catalogField, CreatorCatalog.Choice choice, int selected)
     {
         var button = new Button
         {
@@ -449,7 +449,7 @@ public partial class CreatorScreen
         var style = ThumbnailStyle(active);
         button.AddThemeStyleboxOverride("normal", style);
         string caption = choice.Id.ToString("00");
-        if (!CatalogHasThumbnail(field, choice))
+        if (!CatalogHasThumbnail(catalogField, choice))
         {
             caption = "";
         }

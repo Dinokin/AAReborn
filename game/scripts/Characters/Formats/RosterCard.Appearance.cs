@@ -23,26 +23,26 @@ public static partial class RosterCard
 
     private static SavedAppearance? ReadAppearance(ReadOnlySpan<byte> preview)
     {
-        for (int offset = PngSignatureBytes; offset <= preview.Length - PngChunkOverheadBytes;)
+        for (int chunkOffset = PngSignatureBytes; chunkOffset <= preview.Length - PngChunkOverheadBytes;)
         {
-            int length = BinaryPrimitives.ReadInt32BigEndian(preview[offset..]);
-            int typeOffset = offset + sizeof(int);
+            int chunkPayloadBytes = BinaryPrimitives.ReadInt32BigEndian(preview[chunkOffset..]);
+            int typeOffset = chunkOffset + sizeof(int);
             int payloadOffset = typeOffset + PngChunkTypeBytes;
             if (preview.Slice(typeOffset, PngChunkTypeBytes).SequenceEqual("arAp"u8))
             {
-                if (length > MaximumAppearanceBytes)
+                if (chunkPayloadBytes > MaximumAppearanceBytes)
                 {
                     throw new InvalidDataException("Character appearance data is too large.");
                 }
-                var chunk = preview.Slice(typeOffset, PngChunkTypeBytes + length);
-                uint checksum = BinaryPrimitives.ReadUInt32BigEndian(preview[(payloadOffset + length)..]);
+                var chunk = preview.Slice(typeOffset, PngChunkTypeBytes + chunkPayloadBytes);
+                uint checksum = BinaryPrimitives.ReadUInt32BigEndian(preview[(payloadOffset + chunkPayloadBytes)..]);
                 if (AppearanceChecksum(chunk) != checksum)
                 {
                     throw new InvalidDataException("Character appearance checksum failed.");
                 }
                 try
                 {
-                    var state = JsonSerializer.Deserialize<SavedAppearance>(preview.Slice(payloadOffset, length)) ?? throw new InvalidDataException("Character appearance data is empty.");
+                    var state = JsonSerializer.Deserialize<SavedAppearance>(preview.Slice(payloadOffset, chunkPayloadBytes)) ?? throw new InvalidDataException("Character appearance data is empty.");
                     CharacterMeshVisibility.Validate(state.Settings);
                     CharacterCardAssets.Validate(state.Settings, []);
                     return state;
@@ -52,7 +52,7 @@ public static partial class RosterCard
                     throw new InvalidDataException("Invalid character appearance data.", error);
                 }
             }
-            offset += length + PngChunkOverheadBytes;
+            chunkOffset += chunkPayloadBytes + PngChunkOverheadBytes;
         }
 
         return null;
@@ -84,20 +84,20 @@ public static partial class RosterCard
     {
         bool needsFilename = member.CardFilename.Length > 0 && ReadFilename(preview) != member.CardFilename;
         writer.Write(preview[..PngSignatureBytes]);
-        int end = preview.Length - PngChunkOverheadBytes;
-        for (int offset = PngSignatureBytes; offset < end;)
+        int endChunkOffset = preview.Length - PngChunkOverheadBytes;
+        for (int chunkOffset = PngSignatureBytes; chunkOffset < endChunkOffset;)
         {
-            int length = BinaryPrimitives.ReadInt32BigEndian(preview[offset..]);
-            int typeOffset = offset + sizeof(int);
-            var type = preview.Slice(typeOffset, PngChunkTypeBytes);
-            int chunkBytes = length + PngChunkOverheadBytes;
-            bool replacedChunk = type.SequenceEqual("arAp"u8) || type.SequenceEqual("aaUd"u8);
-            bool oldFilename = needsFilename && type.SequenceEqual("iTXt"u8) && preview.Slice(typeOffset + PngChunkTypeBytes, length).StartsWith(FilenameTag);
+            int chunkPayloadBytes = BinaryPrimitives.ReadInt32BigEndian(preview[chunkOffset..]);
+            int typeOffset = chunkOffset + sizeof(int);
+            var chunkType = preview.Slice(typeOffset, PngChunkTypeBytes);
+            int chunkBytes = chunkPayloadBytes + PngChunkOverheadBytes;
+            bool replacedChunk = chunkType.SequenceEqual("arAp"u8) || chunkType.SequenceEqual("aaUd"u8);
+            bool oldFilename = needsFilename && chunkType.SequenceEqual("iTXt"u8) && preview.Slice(typeOffset + PngChunkTypeBytes, chunkPayloadBytes).StartsWith(FilenameTag);
             if (!replacedChunk && !oldFilename)
             {
-                writer.Write(preview.Slice(offset, chunkBytes));
+                writer.Write(preview.Slice(chunkOffset, chunkBytes));
             }
-            offset += chunkBytes;
+            chunkOffset += chunkBytes;
         }
         if (needsFilename)
         {
@@ -111,15 +111,15 @@ public static partial class RosterCard
                 EyeTextureEdited = member.EyeTextureEdited,
                 EyeHighlightEdited = member.EyeHighlightEdited
             };
-            byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(state);
-            if (bytes.Length > MaximumAppearanceBytes)
+            byte[] appearancePayload = JsonSerializer.SerializeToUtf8Bytes(state);
+            if (appearancePayload.Length > MaximumAppearanceBytes)
             {
                 throw new InvalidDataException("Character appearance data is too large.");
             }
-            WriteAppearanceChunk(writer, bytes);
+            WriteAppearanceChunk(writer, appearancePayload);
         }
         writer.Write(aauChunk);
-        writer.Write(preview[end..]);
+        writer.Write(preview[endChunkOffset..]);
     }
 
     private static void WriteAppearanceChunk(BinaryWriter writer, byte[] payload)
@@ -139,9 +139,9 @@ public static partial class RosterCard
     internal static uint AppearanceChecksum(ReadOnlySpan<byte> bytes)
     {
         uint crc = uint.MaxValue;
-        foreach (byte value in bytes)
+        foreach (byte chunkByte in bytes)
         {
-            uint index = (crc ^ value) & ChecksumByteMask;
+            uint index = (crc ^ chunkByte) & ChecksumByteMask;
             crc = (crc >> BitsPerByte) ^ AppearanceChecksumTable[index];
         }
 

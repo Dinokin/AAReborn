@@ -1,4 +1,4 @@
-internal readonly record struct CampusApologyPredicates(bool Row12, bool Row360);
+internal readonly record struct CampusApologyPredicates(bool LacksSharedOrEarlyApologyCause, bool LacksSharedOrLateApologyCause);
 
 internal readonly record struct CampusSavedLoveRelationship(int Seat, int Level, int Count);
 
@@ -15,10 +15,10 @@ internal sealed partial class CampusSocialState
         return _actors[owner].OrdinaryLoverFlag(other);
     }
 
-    internal int OrdinaryAbilityValue(int seat, int kind)
+    internal int OrdinaryAbilityValue(int seat, int abilityIndex)
     {
-        return _actors.TryGetValue(seat, out var actor) && (uint)kind < OrdinaryAbilityCount
-        ? actor.Values[kind] : 0;
+        return _actors.TryGetValue(seat, out var actor) && (uint)abilityIndex < OrdinaryAbilityCount
+        ? actor.AbilityValues[abilityIndex] : 0;
     }
 
     internal bool HasOrdinaryReservationTo(int owner, int other)
@@ -39,10 +39,10 @@ internal sealed partial class CampusSocialState
         int action,
         bool sent)
     {
-        global::System.Collections.Generic.Dictionary<(int Initiator, int Recipient, int Action), global::CampusActionRecord> receiverDaily = _daily;
-        (int, int, int action) computedKey = sent ? (owner, other, action) : (other, owner, action);
+        global::System.Collections.Generic.Dictionary<(int Initiator, int Recipient, int Action), global::CampusActionRecord> dailyConversations = _daily;
+        (int, int, int action) conversationKey = sent ? (owner, other, action) : (other, owner, action);
 
-        return receiverDaily.ContainsKey(computedKey);
+        return dailyConversations.ContainsKey(conversationKey);
     }
 
     internal bool HasOrdinaryStoredAction(
@@ -58,26 +58,26 @@ internal sealed partial class CampusSocialState
     // It copies existing relation levels and writes 2 only when that entry is absent.
     internal int OrdinaryMatrixLevel(int owner, int other, int axis)
     {
-        var key = (owner, other);
+        var relationshipKey = (owner, other);
 
         return (uint)other < ClassSaves.SeatCount && (uint)axis < OrdinaryRelationshipAxisCount && _actors.TryGetValue(owner, out var actor)
-            ? _relationships.TryGetValue(key, out var relation)
+            ? _relationships.TryGetValue(relationshipKey, out var relation)
                 ? relation.Levels[axis] : actor.OrdinarySavedRelationshipLevel(other, axis)
             : OrdinaryNeutralLevel;
     }
 
     internal int? OrdinaryLoveCount(int owner, int other)
     {
-        var key = (owner, other);
+        var relationshipKey = (owner, other);
 
-        return _relationships.TryGetValue(key, out var relation)
+        return _relationships.TryGetValue(relationshipKey, out var relation)
             ? relation.Counts[0] : _actors[owner].OrdinarySavedLoveCount(other);
     }
 
-    internal bool OrdinaryRecipient52(int owner, int recipient, int cycleDay)
+    internal bool IsTriadWithActiveRecipientEligible(int owner, int recipient, int cycleDay)
     {
         var candidate = AiActivity(recipient);
-        if (!candidate.F79 || candidate.PartnerSeat is not { } partner || owner == recipient || owner == partner || recipient == partner || !_actors.ContainsKey(partner))
+        if (!candidate.IsEncounterActive || candidate.PartnerSeat is not { } partner || owner == recipient || owner == partner || recipient == partner || !_actors.ContainsKey(partner))
         {
             return false;
         }
@@ -88,11 +88,11 @@ internal sealed partial class CampusSocialState
     internal bool OrdinaryHasEligibleTriad(int owner, int cycleDay)
     {
         int[] others = _actors.Keys.Where(seat => seat != owner).ToArray();
-        for (int first = 0; first < others.Length; first++)
+        for (int firstCandidateIndex = 0; firstCandidateIndex < others.Length; firstCandidateIndex++)
         {
-            for (int second = first + 1; second < others.Length; second++)
+            for (int secondCandidateIndex = firstCandidateIndex + 1; secondCandidateIndex < others.Length; secondCandidateIndex++)
             {
-                if (OrdinaryTriadEligible(owner, others[first], others[second], cycleDay))
+                if (OrdinaryTriadEligible(owner, others[firstCandidateIndex], others[secondCandidateIndex], cycleDay))
                 {
                     return true;
                 }
@@ -110,10 +110,10 @@ internal sealed partial class CampusSocialState
             return false;
         }
 
-        int? room = AiActivity(owner).Room;
+        int? actorRoom = AiActivity(owner).RoomId;
         foreach (var member in members)
         {
-            if (AiActivity(member.Seat).Room != room || member.Gender == 1 && (!member.HasEncounterExperience || member.CycleRisk(cycleDay) == 2))
+            if (AiActivity(member.Seat).RoomId != actorRoom || member.Gender == 1 && (!member.HasEncounterExperience || member.CycleRisk(cycleDay) == 2))
             {
                 return false;
             }
@@ -125,8 +125,8 @@ internal sealed partial class CampusSocialState
                     continue;
                 }
 
-                int? count = OrdinaryLoveCount(member.Seat, other.Seat);
-                if (count is not null && OrdinaryMatrixLevel(member.Seat, other.Seat, 0) != 0 || member.OrdinaryLoverFlag(other.Seat) == 0 || member.Opinion(other.Seat, 6) || member.Status.EncounterAgreement(1, other.Seat) is not null)
+                int? loveCount = OrdinaryLoveCount(member.Seat, other.Seat);
+                if (loveCount is not null && OrdinaryMatrixLevel(member.Seat, other.Seat, 0) != 0 || member.OrdinaryLoverFlag(other.Seat) == 0 || member.Opinion(other.Seat, 6) || member.Status.EncounterAgreement(1, other.Seat) is not null)
                 {
                     return false;
                 }
@@ -136,7 +136,7 @@ internal sealed partial class CampusSocialState
         return true;
     }
 
-    internal bool OrdinaryRecipient63(int owner, int recipient)
+    internal bool ChivalrousActorHasMaleRecipientLoverOrdinalMatch(int owner, int recipient)
     {
         if (!_actors.TryGetValue(recipient, out var actor) || actor.Gender != 0 || !HasTrait(owner, 6))
         {
@@ -159,7 +159,7 @@ internal sealed partial class CampusSocialState
             (OrdinaryMatrixLevel(owner, ordinal, 0) < 2 || OrdinaryMatrixLevel(owner, ordinal, 1) < 2)).Any();
     }
 
-    internal bool OrdinaryRecipient355(int owner, int recipient)
+    internal bool HasStrongSelfAffectionAndRecipientHate(int owner, int recipient)
     {
         return owner != recipient &&
         (OrdinaryMatrixLevel(owner, owner, 0) == 0 || OrdinaryMatrixLevel(owner, owner, 1) == 0) &&
@@ -177,12 +177,12 @@ internal sealed partial class CampusSocialState
                 return;
             }
 
-            foreach (var (target, bytes) in saved.Relationships)
+            foreach (var (targetSeat, relationshipBytes) in saved.Relationships)
             {
-                if ((uint)target < ClassSaves.SeatCount)
+                if ((uint)targetSeat < ClassSaves.SeatCount)
                 {
-                    var relation = new CampusSocialRelation(bytes);
-                    _ordinarySavedRelationshipSlots[target] = relation;
+                    var relation = new CampusSocialRelation(relationshipBytes);
+                    _ordinarySavedRelationshipSlots[targetSeat] = relation;
                 }
             }
         }
@@ -273,15 +273,15 @@ internal sealed partial class CampusSocialState
         var disagreements = firstDisagreements.Concat(secondDisagreements).ToArray();
         bool early = disagreements.Any(
             entry => entry.Class < 2 &&
-            (entry.Value == 0 && entry.Matches(-1, recipient) || entry.Value == 1 && entry.Matches(recipient)));
+            (entry.Payload == 0 && entry.Matches(-1, recipient) || entry.Payload == 1 && entry.Matches(recipient)));
         bool late = disagreements.Any(
-            entry => entry.Class < 3 && entry.Value != recipient && entry.Value != -1 &&
+            entry => entry.Class < 3 && entry.Payload != recipient && entry.Payload != -1 &&
             (entry.Matches(recipient) || entry.Matches(-1, recipient)));
 
-        bool row12 = !(shared || early);
-        bool row360 = !(shared || late);
+        bool lacksSharedOrEarlyApologyCause = !(shared || early);
+        bool lacksSharedOrLateApologyCause = !(shared || late);
 
-        return new(row12, row360);
+        return new(lacksSharedOrEarlyApologyCause, lacksSharedOrLateApologyCause);
     }
 }
 
@@ -291,7 +291,7 @@ internal sealed partial class CampusSocialStatus
     internal bool HasOrdinaryReservationTo(int other)
     {
         return _roomRequests[1].Any(
-            request => request.State == 0 && request.Seat == other);
+            request => request.FulfillmentState == 0 && request.CounterpartSeat == other);
     }
 
     internal IEnumerable<int> OrdinaryReservedSeats
@@ -300,9 +300,9 @@ internal sealed partial class CampusSocialStatus
         {
             return _roomRequests[1].Concat(_roomRequests[3])
         .Where(
-            request => request.State == 0)
+            request => request.FulfillmentState == 0)
                 .Select(
-                    request => request.Seat)
+                    request => request.CounterpartSeat)
                 .Distinct();
         }
     }
@@ -311,7 +311,7 @@ internal sealed partial class CampusSocialStatus
     {
         return _actions[sent ? 1 : 0]
         .Any(
-            entry => entry.Seat == other && entry.Actions.Any(
-                record => record.Id == action));
+            entry => entry.CounterpartSeat == other && entry.Actions.Any(
+                record => record.ActionId == action));
     }
 }

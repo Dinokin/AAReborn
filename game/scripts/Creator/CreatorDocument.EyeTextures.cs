@@ -31,8 +31,8 @@ internal sealed partial class CreatorDocument
 
         int preview = RosterCard.PreviewLength(ImportedCard);
         var overrides = CardModelOverrides.ReadStyle(ImportedCard, preview, AauStyleIndex);
-        ExternalTextureKind kind = highlight ? ExternalTextureKind.Highlight : ExternalTextureKind.LeftEye;
-        string? overrideName = overrides?.EyeTextureName(kind);
+        ExternalTextureKind textureKind = highlight ? ExternalTextureKind.Highlight : ExternalTextureKind.LeftEye;
+        string? overrideName = overrides?.EyeTextureName(textureKind);
         if (!string.IsNullOrEmpty(overrideName))
         {
             return overrideName;
@@ -56,9 +56,9 @@ internal sealed partial class CreatorDocument
         }
 
         int nameOffset = highlight ? ExternalHighlightPathOffset : ExternalEyePathsOffset;
-        var field = card.AsSpan(preview + nameOffset, NameBufferBytes);
+        var texturePathBytes = card.AsSpan(preview + nameOffset, NameBufferBytes);
 
-        return ReadText(field);
+        return ReadText(texturePathBytes);
     }
 
     internal void SetEyeTextureFile(bool highlight, string filename)
@@ -78,15 +78,15 @@ internal sealed partial class CreatorDocument
         if (EyeTextureFile is not null)
         {
             payload[ExternalEyeEnabledOffset] = EyeTextureFile.Length > 0 ? (byte)1 : (byte)0;
-            var field = payload.AsSpan(ExternalEyePathsOffset, NameBufferBytes);
-            WriteText(field, EyeTextureFile);
+            var eyePathBytes = payload.AsSpan(ExternalEyePathsOffset, NameBufferBytes);
+            WriteText(eyePathBytes, EyeTextureFile);
         }
 
         if (EyeHighlightFile is not null)
         {
             payload[ExternalHighlightEnabledOffset] = EyeHighlightFile.Length > 0 ? (byte)1 : (byte)0;
-            var field = payload.AsSpan(ExternalHighlightPathOffset, NameBufferBytes);
-            WriteText(field, EyeHighlightFile);
+            var highlightPathBytes = payload.AsSpan(ExternalHighlightPathOffset, NameBufferBytes);
+            WriteText(highlightPathBytes, EyeHighlightFile);
         }
     }
 }

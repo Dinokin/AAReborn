@@ -1,31 +1,31 @@
 internal sealed partial class CampusAutonomy
 {
     private const int PublicReactionLoveAxis = 0;
-    private const int PublicReactionDislikeAxis = 3;
-    private const int PublicReactionDislikeRejectionLevel = 2;
-    private const int NativePairInterruptionMode = 2;
-    private readonly Dictionary<int, (int First, int Second)[]> _fightReactionViews = [];
+    private const int PublicReactionHateAxis = 3;
+    private const int PublicReactionHateNeutralLevel = 2;
+    private const int NativeContactAndInterruptionMode = 2;
+    private readonly Dictionary<int, (int FirstSeat, int SecondSeat)[]> _fightReactionViews = [];
 
     private void ObserveFightReactions(int observer, IReadOnlyCollection<int> perceived)
     {
-        var owner = ReadAiActivity(observer);
-        if (owner.State == (int)CampusAiState.Executing || owner.F79)
+        var observerActivity = ReadAiActivity(observer);
+        if (observerActivity.AiState == (int)CampusAiState.Executing || observerActivity.IsEncounterActive)
         {
             return;
         }
 
-        var pairs = new List<(int First, int Second)>();
+        var pairs = new List<(int FirstSeat, int SecondSeat)>();
         foreach (int visible in perceived)
         {
             var fighter = ReadAiActivity(visible);
-            if (fighter is not { State: (int)CampusAiState.Executing, Action: (int)CampusAction.Fight, PartnerSeat: { } partner, Motion: >= (int)CampusGesture.FightStance0 and <= (int)CampusGesture.FightReceive2 } ||
+            if (fighter is not { AiState: (int)CampusAiState.Executing, ActionId: (int)CampusAction.Fight, PartnerSeat: { } partner, GestureId: >= (int)CampusGesture.FightStance0 and <= (int)CampusGesture.FightReceive2 } ||
                 partner == observer)
             {
                 continue;
             }
 
-            var other = ReadAiActivity(partner);
-            if (other.State != (int)CampusAiState.Executing || other.Action != (int)CampusAction.Fight || other.PartnerSeat != visible)
+            var partnerActivity = ReadAiActivity(partner);
+            if (partnerActivity.AiState != (int)CampusAiState.Executing || partnerActivity.ActionId != (int)CampusAction.Fight || partnerActivity.PartnerSeat != visible)
             {
                 continue;
             }
@@ -33,8 +33,8 @@ internal sealed partial class CampusAutonomy
             //vector deduplicates the unordered pair independently afterwards.
             _social.RecordPublicFightWitness(observer, visible, partner);
             if (!pairs.Any(
-                pair => pair.First == visible && pair.Second == partner ||
-                pair.First == partner && pair.Second == visible))
+                pair => pair.FirstSeat == visible && pair.SecondSeat == partner ||
+                pair.FirstSeat == partner && pair.SecondSeat == visible))
             {
                 var observedPair = (First: visible, Second: partner);
                 pairs.Add(observedPair);
@@ -46,79 +46,79 @@ internal sealed partial class CampusAutonomy
         }
     }
 
-    private bool IsFightRoomTarget(int observer, int target, bool resolving)
+    private bool IsFightRoomTarget(int observer, int targetSeat, bool resolving)
     {
-        if (target == observer || !_actors.TryGetLocation(observer, out var actor) ||
-            !TryTargetLocation(target, out var other) || actor.Room != other.Room ||
-            _social.RelationshipLevel(observer, target, PublicReactionDislikeAxis) == PublicReactionDislikeRejectionLevel)
+        if (targetSeat == observer || !_actors.TryGetLocation(observer, out var actor) ||
+            !TryTargetLocation(targetSeat, out var targetLocation) || actor.Room != targetLocation.Room ||
+            _social.RelationshipLevel(observer, targetSeat, PublicReactionHateAxis) == PublicReactionHateNeutralLevel)
         {
             return false;
         }
 
-        var activity = ReadAiActivity(target);
+        var activity = ReadAiActivity(targetSeat);
 
-        return activity.CanBeContacted == true && !activity.F79 && activity.Action != (int)CampusAction.Fight &&
-            !(activity.PartnerSeat.HasValue && activity.State is (int)CampusAiState.ContactRecipient or (int)CampusAiState.ContactInitiator or (int)CampusAiState.Executing) &&
-            (!resolving || !_social.HasFightIgnoreHistory(observer, target));
+        return activity.CanBeContacted == true && !activity.IsEncounterActive && activity.ActionId != (int)CampusAction.Fight &&
+            !(activity.PartnerSeat.HasValue && activity.AiState is (int)CampusAiState.ContactRecipient or (int)CampusAiState.ContactInitiator or (int)CampusAiState.Executing) &&
+            (!resolving || !_social.HasFightIgnoreHistory(observer, targetSeat));
     }
 
-    private NpcReactionChoice? PlanFightReaction(int seat, double delta)
+    private NpcReactionChoice? PlanFightReaction(int observerSeat, double delta)
     {
-        var pairs = _fightReactionViews.GetValueOrDefault(seat) ?? [];
+        var pairs = _fightReactionViews.GetValueOrDefault(observerSeat) ?? [];
         bool targetAvailable = _class.Roster.Keys.Any(
-            target => IsFightRoomTarget(seat, target, resolving: false));
+            candidateSeat => IsFightRoomTarget(observerSeat, candidateSeat, resolving: false));
         int category = (int)NpcReactionCategory.Fight;
         double milliseconds = delta * ReactionMillisecondsPerSecond;
 
         return _publicReactions.PlanPair(
-            seat,
+            observerSeat,
             category,
             milliseconds,
             pairs,
             pair => _social.FightReactionWeights(
-                seat,
-                pair.First,
-                pair.Second,
+                observerSeat,
+                pair.FirstSeat,
+                pair.SecondSeat,
                 targetAvailable),
-            (token, pair) => FightReactionOperationEnabled(seat, token, pair),
-            (owner, target) => _social.RelationshipLevel(owner, target, PublicReactionLoveAxis),
+            (operationToken, pair) => FightReactionOperationEnabled(observerSeat, operationToken, pair),
+            (relationshipOwnerSeat, relationshipTargetSeat) => _social.RelationshipLevel(relationshipOwnerSeat, relationshipTargetSeat, PublicReactionLoveAxis),
             Draw);
     }
 
-    private bool FightReactionOperationEnabled(int observer, int token, (int First, int Second) pair)
+    private bool FightReactionOperationEnabled(int observer, int operationToken, (int FirstSeat, int SecondSeat) pair)
     {
-        bool Flag(string key)
+        bool AdditionalSettingEnabled(string settingKey)
         {
-            return CampusSocialRules.AdditionalFlag(key);
+            return CampusSocialRules.AdditionalFlag(settingKey);
         }
 
-        if (token == (int)NpcReactionToken.Action65)
+        if (operationToken == (int)NpcReactionToken.FightIntervention)
         {
-            bool playerPair = pair.First == _class.PlayerSeat || pair.Second == _class.PlayerSeat;
-            bool automaticPlayer = observer == _class.PlayerSeat && Flag("pc_auto_mode");
+            bool playerPair = pair.FirstSeat == _class.PlayerSeat || pair.SecondSeat == _class.PlayerSeat;
+            bool automaticPlayer = observer == _class.PlayerSeat && AdditionalSettingEnabled("pc_auto_mode");
             if (!CampusIntrusionReactionRules.InteractionEnabled(
-                NativePairInterruptionMode,
+                NativeContactAndInterruptionMode,
                 playerPair,
                 automaticPlayer,
-                Flag))
+                AdditionalSettingEnabled))
             {
                 return false;
             }
         }
 
-        switch ((NpcReactionToken)token)
+        switch ((NpcReactionToken)operationToken)
         {
             case NpcReactionToken.Fight:
-                return !Flag("disable_violence");
+                return !AdditionalSettingEnabled("disable_violence");
             case NpcReactionToken.Gather:
-                return !Flag("disable_everyone_actions");
+                return !AdditionalSettingEnabled("disable_everyone_actions");
             case NpcReactionToken.SummonTeacher:
             case NpcReactionToken.Escape:
-                return !Flag("prevent_npc_escape");
+                return !AdditionalSettingEnabled("prevent_npc_escape");
             case NpcReactionToken.None:
-            case NpcReactionToken.Action65:
-            case NpcReactionToken.Action63:
-            case NpcReactionToken.Action64:
+            case NpcReactionToken.FightIntervention:
+            case NpcReactionToken.ContestConversation:
+            case NpcReactionToken.ConversationIntervention:
             case NpcReactionToken.Observe:
             case NpcReactionToken.ObserveAlternate:
             case NpcReactionToken.OutgoingSummons:
@@ -128,8 +128,8 @@ internal sealed partial class CampusAutonomy
             case NpcReactionToken.PublicSlap:
             case NpcReactionToken.Remember:
             case NpcReactionToken.NoneAlternate:
-            case NpcReactionToken.Action66:
-            case NpcReactionToken.Action67:
+            case NpcReactionToken.ContestEncounter:
+            case NpcReactionToken.StopEncounter:
             case NpcReactionToken.JoinThreeCharacter:
             case NpcReactionToken.AlternatePartner:
             case NpcReactionToken.EncounterGroup:
@@ -141,7 +141,7 @@ internal sealed partial class CampusAutonomy
 
     private bool DispatchFightReaction(
         int observer,
-        int room,
+        int observerRoom,
         NpcReactionChoice choice,
         HashSet<int> busy)
     {
@@ -149,7 +149,7 @@ internal sealed partial class CampusAutonomy
         {
             case NpcReactionToken.Fight:
                 return DispatchFightTarget();
-            case NpcReactionToken.Action65:
+            case NpcReactionToken.FightIntervention:
                 return DispatchFightIntervention();
             case NpcReactionToken.SummonTeacher:
                 return DispatchTeacher();
@@ -157,8 +157,8 @@ internal sealed partial class CampusAutonomy
                 return DispatchObservation();
             case NpcReactionToken.None:
             case NpcReactionToken.Escape:
-            case NpcReactionToken.Action63:
-            case NpcReactionToken.Action64:
+            case NpcReactionToken.ContestConversation:
+            case NpcReactionToken.ConversationIntervention:
             case NpcReactionToken.ObserveAlternate:
             case NpcReactionToken.Gather:
             case NpcReactionToken.OutgoingSummons:
@@ -168,8 +168,8 @@ internal sealed partial class CampusAutonomy
             case NpcReactionToken.PublicSlap:
             case NpcReactionToken.Remember:
             case NpcReactionToken.NoneAlternate:
-            case NpcReactionToken.Action66:
-            case NpcReactionToken.Action67:
+            case NpcReactionToken.ContestEncounter:
+            case NpcReactionToken.StopEncounter:
             case NpcReactionToken.JoinThreeCharacter:
             case NpcReactionToken.AlternatePartner:
             case NpcReactionToken.EncounterGroup:
@@ -183,11 +183,11 @@ internal sealed partial class CampusAutonomy
         bool DispatchFightTarget()
         {
             var candidates = _class.Roster.Keys.Where(
-                target => IsFightRoomTarget(observer, target, resolving: true)).ToArray();
-            for (int index = 1; index < candidates.Length; index++)
+                candidateSeat => IsFightRoomTarget(observer, candidateSeat, resolving: true)).ToArray();
+            for (int shuffleIndex = 1; shuffleIndex < candidates.Length; shuffleIndex++)
             {
-                int swap = Draw() % (index + 1);
-                (candidates[index], candidates[swap]) = (candidates[swap], candidates[index]);
+                int swap = Draw() % (shuffleIndex + 1);
+                (candidates[shuffleIndex], candidates[swap]) = (candidates[swap], candidates[shuffleIndex]);
             }
             //Actual592D80 failure: no effects, no timer reset, no lower category.
             if (candidates.Length == 0)
@@ -195,35 +195,35 @@ internal sealed partial class CampusAutonomy
                 return false;
             }
 
-            int target = candidates[0];
+            int selectedTargetSeat = candidates[0];
 
-            bool Flag(string key)
+            bool AdditionalSettingEnabled(string settingKey)
             {
-                return CampusSocialRules.AdditionalFlag(key);
+                return CampusSocialRules.AdditionalFlag(settingKey);
             }
 
-            bool playerTarget = target == _class.PlayerSeat;
-            bool automaticPlayer = observer == _class.PlayerSeat && Flag("pc_auto_mode");
+            bool playerTarget = selectedTargetSeat == _class.PlayerSeat;
+            bool automaticPlayer = observer == _class.PlayerSeat && AdditionalSettingEnabled("pc_auto_mode");
             if (!CampusIntrusionReactionRules.InteractionEnabled(
                 NativePublicContactMode,
                 playerTarget,
                 automaticPlayer,
-                Flag))
+                AdditionalSettingEnabled))
             {
                 return false;
             }
 
             choice = choice with
             {
-                TargetSeat = target
+                TargetSeat = selectedTargetSeat
             };
-            if (IsManualPlayer(target) || !_social.CanResolvePublicFight(observer, target))
+            if (IsManualPlayer(selectedTargetSeat) || !_social.CanResolvePublicFight(observer, selectedTargetSeat))
             {
                 return BlockPublicReaction(choice, "native manual-PC fight34 or Ignore888 stream");
             }
 
-            var plan = new NpcPlan((int)CampusAction.Fight, target, room);
-            var routine = new Routine(observer, plan, running: true);
+            var fightPlan = new NpcPlan((int)CampusAction.Fight, selectedTargetSeat, observerRoom);
+            var routine = new Routine(observer, fightPlan, running: true);
             if (!FinalizeFightReaction())
             {
                 return BlockPublicReaction(choice, "original fight reaction effect tables unavailable");
@@ -235,7 +235,7 @@ internal sealed partial class CampusAutonomy
             }
 
             _routines[observer] = routine;
-            int[] participants = [observer, target];
+            int[] participants = [observer, selectedTargetSeat];
             busy.UnionWith(participants);
 
             return true;
@@ -243,13 +243,13 @@ internal sealed partial class CampusAutonomy
 
         bool DispatchFightIntervention()
         {
-            if (choice.OtherSeat is not { } other || !(IsManualPlayer(choice.TargetSeat) || IsManualPlayer(other)
+            if (choice.OtherSeat is not { } otherFighterSeat || !(IsManualPlayer(choice.TargetSeat) || IsManualPlayer(otherFighterSeat)
                 ? _social.CanBeginManualIntervention(
                     (int)CampusAction.FightIntervention,
                     observer,
                     choice.TargetSeat,
-                    other)
-                : _social.CanResolveFightInterruption(observer, choice.TargetSeat, other)))
+                    otherFighterSeat)
+                : _social.CanResolveFightInterruption(observer, choice.TargetSeat, otherFighterSeat)))
             {
                 return BlockPublicReaction(choice, "native65 selected triple or Ignore888 stream");
             }
@@ -261,14 +261,14 @@ internal sealed partial class CampusAutonomy
 
             return BeginPublicConversationReactionApproach(
                 observer,
-                room,
+                observerRoom,
                 choice,
                 busy);
         }
 
         bool DispatchTeacher()
         {
-            var summons = PrepareFightTeacherSummons(observer, room, choice);
+            var summons = PrepareFightTeacherSummons(observer, observerRoom, choice);
             if (!summons.Accepted)
             {
                 return BlockPublicReaction(choice, "native595310 moving teacher eligibility unresolved");
@@ -285,7 +285,7 @@ internal sealed partial class CampusAutonomy
                 //tail, but its task's route initialization runs afterwards.
                 if (!PrepareLeg(teacher))
                 {
-                    teacher.Stage = Stage.PendingRoute;
+                    teacher.Stage = RoutineStage.PendingRoute;
                 }
 
                 _routines[ClassSaves.TeacherSeat] = teacher;
@@ -294,7 +294,7 @@ internal sealed partial class CampusAutonomy
 
             return BeginPublicReactionEscape(
                 observer,
-                room,
+                observerRoom,
                 choice,
                 busy);
         }
@@ -308,7 +308,7 @@ internal sealed partial class CampusAutonomy
 
             return BeginPublicFightObservation(
                 observer,
-                room,
+                observerRoom,
                 choice,
                 busy);
         }
@@ -328,18 +328,18 @@ internal sealed partial class CampusAutonomy
                 case NpcReactionToken.Gather:
                     return BeginPublicReactionGather(
                         observer,
-                        room,
+                        observerRoom,
                         choice,
                         busy);
                 case NpcReactionToken.Escape:
                     return BeginPublicReactionEscape(
                         observer,
-                        room,
+                        observerRoom,
                         choice,
                         busy);
-                case NpcReactionToken.Action65:
-                case NpcReactionToken.Action63:
-                case NpcReactionToken.Action64:
+                case NpcReactionToken.FightIntervention:
+                case NpcReactionToken.ContestConversation:
+                case NpcReactionToken.ConversationIntervention:
                 case NpcReactionToken.Observe:
                 case NpcReactionToken.ObserveAlternate:
                 case NpcReactionToken.OutgoingSummons:
@@ -350,8 +350,8 @@ internal sealed partial class CampusAutonomy
                 case NpcReactionToken.Fight:
                 case NpcReactionToken.PublicSlap:
                 case NpcReactionToken.NoneAlternate:
-                case NpcReactionToken.Action66:
-                case NpcReactionToken.Action67:
+                case NpcReactionToken.ContestEncounter:
+                case NpcReactionToken.StopEncounter:
                 case NpcReactionToken.JoinThreeCharacter:
                 case NpcReactionToken.AlternatePartner:
                 case NpcReactionToken.EncounterGroup:
@@ -363,12 +363,12 @@ internal sealed partial class CampusAutonomy
 
         bool FinalizeFightReaction()
         {
-            if (choice.OtherSeat is not { } other ||
+            if (choice.OtherSeat is not { } otherFighterSeat ||
                 !_social.ApplyFightReaction(
                     choice.Token,
                     observer,
                     choice.TargetSeat,
-                    other,
+                    otherFighterSeat,
                     Draw))
             {
                 return false;

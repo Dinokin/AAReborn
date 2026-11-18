@@ -294,46 +294,46 @@ public partial class CreatorScreen
         }
 
         CharacterFileOverride[] rules = Document.Appearance?.FileOverrides ?? [];
-        for (int index = 0; index < rules.Length; index++)
+        for (int ruleIndex = 0; ruleIndex < rules.Length; ruleIndex++)
         {
-            var rule = rules[index];
-            BuildFileOverrideRow(rows, index, rule);
+            var rule = rules[ruleIndex];
+            BuildFileOverrideRow(rows, ruleIndex, rule);
         }
     }
 
-    private void BuildFileOverrideRow(VBoxContainer rows, int index, CharacterFileOverride rule)
+    private void BuildFileOverrideRow(VBoxContainer rows, int ruleIndex, CharacterFileOverride rule)
     {
         var document = Document;
         var currentRule = rule;
-        var row = new VBoxContainer
+        var overrideRow = new VBoxContainer
         {
-            Name = $"Override{index}"
+            Name = $"Override{ruleIndex}"
         };
-        row.AddThemeConstantOverride("separation", PropertiesSeparation);
-        rows.AddChild(row);
-        Text(row, $"Override #{index + 1}");
+        overrideRow.AddThemeConstantOverride("separation", PropertiesSeparation);
+        rows.AddChild(overrideRow);
+        Text(overrideRow, $"Override #{ruleIndex + 1}");
         var paths = new HBoxContainer
         {
             Name = "Paths"
         };
         paths.AddThemeConstantOverride("separation", PropertiesSeparation);
-        row.AddChild(paths);
+        overrideRow.AddChild(paths);
         var inputColumn = new VBoxContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         paths.AddChild(inputColumn);
         Text(inputColumn, "Input path");
-        var input = OverridePathEdit("InputPath", currentRule.InputPath, "Original file");
-        inputColumn.AddChild(input);
+        var inputPathEdit = OverridePathEdit("InputPath", currentRule.InputPath, "Original file");
+        inputColumn.AddChild(inputPathEdit);
         var outputColumn = new VBoxContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         paths.AddChild(outputColumn);
         Text(outputColumn, "Output path");
-        var output = OverridePathEdit("OutputPath", currentRule.OutputPath, "Override file");
-        outputColumn.AddChild(output);
+        var outputPathEdit = OverridePathEdit("OutputPath", currentRule.OutputPath, "Override file");
+        outputColumn.AddChild(outputPathEdit);
         var remove = new Button
         {
             Name = "RemoveOverride",
@@ -345,14 +345,14 @@ public partial class CreatorScreen
 
         void Commit()
         {
-            var current = Document.Appearance?.FileOverrides;
+            var currentOverrides = Document.Appearance?.FileOverrides;
             // Undo and row removal can retire controls before their focus-exit signal arrives.
-            if (!ReferenceEquals(Document, document) || current is null || index >= current.Length || !ReferenceEquals(current[index], currentRule))
+            if (!ReferenceEquals(Document, document) || currentOverrides is null || ruleIndex >= currentOverrides.Length || !ReferenceEquals(currentOverrides[ruleIndex], currentRule))
             {
                 return;
             }
-            var next = new CharacterFileOverride(input.Text, output.Text);
-            if (next == currentRule)
+            var updatedRule = new CharacterFileOverride(inputPathEdit.Text, outputPathEdit.Text);
+            if (updatedRule == currentRule)
             {
                 return;
             }
@@ -360,20 +360,20 @@ public partial class CreatorScreen
             Change(
                 changed =>
                 {
-                    var updated = current.ToArray();
-                    updated[index] = next;
+                    var updated = currentOverrides.ToArray();
+                    updated[ruleIndex] = updatedRule;
                     changed.Appearance = changed.Appearance! with
                     {
                         FileOverrides = updated
                     };
                 });
-            currentRule = next;
+            currentRule = updatedRule;
         }
 
-        input.TextSubmitted += _ => Commit();
-        input.FocusExited += Commit;
-        output.TextSubmitted += _ => Commit();
-        output.FocusExited += Commit;
+        inputPathEdit.TextSubmitted += _ => Commit();
+        inputPathEdit.FocusExited += Commit;
+        outputPathEdit.TextSubmitted += _ => Commit();
+        outputPathEdit.FocusExited += Commit;
         remove.Pressed += () =>
         {
             Change(
@@ -381,7 +381,7 @@ public partial class CreatorScreen
                 {
                     var appearance = changed.Appearance!;
                     var updated = appearance.FileOverrides!.Where(
-                        (_, rowIndex) => rowIndex != index).ToArray();
+                        (_, rowIndex) => rowIndex != ruleIndex).ToArray();
                     changed.Appearance = appearance with
                     {
                         FileOverrides = updated.Length == 0 ? null : updated
@@ -391,12 +391,12 @@ public partial class CreatorScreen
         };
     }
 
-    private static LineEdit OverridePathEdit(string name, string value, string placeholder)
+    private static LineEdit OverridePathEdit(string name, string pathText, string placeholder)
     {
         return new LineEdit
         {
             Name = name,
-            Text = value,
+            Text = pathText,
             PlaceholderText = placeholder,
             MaxLength = MaximumOverridePathCharacters,
             CustomMinimumSize = new(0, CreatorControlHeight),

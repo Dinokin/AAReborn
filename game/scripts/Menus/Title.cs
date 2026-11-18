@@ -81,13 +81,13 @@ public partial class Title : Control
             return;
         }
 
-        for (var index = 0; index < MenuActions.Length; index++)
+        for (var choiceIndex = 0; choiceIndex < MenuActions.Length; choiceIndex++)
         {
-            var button = _menu.GetChild<TextureButton>(index);
-            string computedFile = $"sp_14_01_{index:00}.tga";
-            var normal = Texture(computedFile);
-            string computedFile2 = $"sp_14_02_{index:00}.tga";
-            var hover = Texture(computedFile2);
+            var button = _menu.GetChild<TextureButton>(choiceIndex);
+            string normalArt = $"sp_14_01_{choiceIndex:00}.tga";
+            var normal = Texture(normalArt);
+            string hoverArt = $"sp_14_02_{choiceIndex:00}.tga";
+            var hover = Texture(hoverArt);
             if (normal is null || hover is null)
             {
                 ShowMissingAssets();
@@ -98,8 +98,8 @@ public partial class Title : Control
             button.TextureHover = hover;
             button.TextureFocused = hover;
             button.TextureDisabled = normal;
-            button.AccessibilityName = MenuActions[index];
-            var choice = (TitleChoice)index;
+            button.AccessibilityName = MenuActions[choiceIndex];
+            var choice = (TitleChoice)choiceIndex;
             button.Pressed += () => Choose(choice, button);
         }
 
@@ -128,8 +128,8 @@ public partial class Title : Control
         ApplySoundSettings("sound", "");
 
         PlayMusic(TitleMusic);
-        global::Godot.Tween computedTween = BeginFade(Colors.White, 1);
-        Reveal(computedTween, FadeSeconds);
+        global::Godot.Tween introTween = BeginFade(Colors.White, 1);
+        Reveal(introTween, FadeSeconds);
     }
 
     public override void _ExitTree()
@@ -165,11 +165,11 @@ public partial class Title : Control
 
     private static AudioStream? Sound(MenuSound cue)
     {
-        global::Assets receiverInstance = Assets.Instance;
+        global::Assets assets = Assets.Instance;
         int slot = (int)cue;
-        string computedName = $"dse_00_{slot:00}.wav";
+        string cueFileName = $"dse_00_{slot:00}.wav";
 
-        return receiverInstance.Sound(computedName);
+        return assets.Sound(cueFileName);
     }
 
     private static Texture2D? Texture(string file)
@@ -212,8 +212,8 @@ public partial class Title : Control
                 FadeTo(
                     () =>
                     {
-                        bool computedNewClass = choice == TitleChoice.NewGame;
-                        OpenClassScreen(computedNewClass);
+                        bool startNewClass = choice == TitleChoice.NewGame;
+                        OpenClassScreen(startNewClass);
                     },
                     _confirmSound);
                 break;
@@ -282,9 +282,9 @@ public partial class Title : Control
             if (!statue)
             {
                 _roster.ReadCampusStatus = campus.ReadRosterStatus;
-                _roster.CampusTargetSelected += target =>
+                _roster.CampusTargetSelected += targetSeat =>
                 {
-                    campus.SelectRosterTarget(target);
+                    campus.SelectRosterTarget(targetSeat);
                     CloseRoster(_confirmSound);
                 };
             }
@@ -298,16 +298,16 @@ public partial class Title : Control
         _roster.CardSelected += () => PlayClick(_listSound);
         _roster.WardrobeClosing += (close, applied) =>
         {
-            global::System.Action computedSwap = close;
-            global::Godot.AudioStream? computedCue = applied ? _confirmSound : _cancelSound;
+            global::System.Action closeWardrobe = close;
+            global::Godot.AudioStream? wardrobeCue = applied ? _confirmSound : _cancelSound;
             FadeTo(
-                computedSwap,
-                computedCue);
+                closeWardrobe,
+                wardrobeCue);
         };
         _roster.WardrobePresetCue += cue =>
         {
-            global::Godot.AudioStream? computedStream = Sound(cue);
-            PlayClick(computedStream);
+            global::Godot.AudioStream? presetCue = Sound(cue);
+            PlayClick(presetCue);
         };
         _roster.SeatClicked += () => PlayClick(_confirmSound);
         _roster.ActionRequested += OnSubmenuAction;
@@ -410,9 +410,9 @@ public partial class Title : Control
             return;
         }
 
-        global::NewGameScreen receiverScreen = screen;
-        global::System.Collections.Generic.IReadOnlyList<global::Club> computedClubs = _clubSetup.ClubDetails();
-        var draft = receiverScreen.CreateClass(computedClubs);
+        global::NewGameScreen newGameScreen = screen;
+        global::System.Collections.Generic.IReadOnlyList<global::Club> clubDetails = _clubSetup.ClubDetails();
+        var draft = newGameScreen.CreateClass(clubDetails);
         DiscardClubSetup();
         screen.QueueFree();
         _classScreen = null;
@@ -420,7 +420,7 @@ public partial class Title : Control
         OpenBedroom();
     }
 
-    private void RequestLoad(ClassSave record)
+    private void RequestLoad(ClassSave saveRecord)
     {
         if (_settings is not null && !_settings.SaveChanges())
         {
@@ -429,16 +429,16 @@ public partial class Title : Control
             return;
         }
         FadeTo(
-            () => LoadBedroom(record),
+            () => LoadBedroom(saveRecord),
             _confirmSound,
             Colors.White);
     }
 
-    private void LoadBedroom(ClassSave record)
+    private void LoadBedroom(ClassSave saveRecord)
     {
         try
         {
-            ClassSaves.Instance.ResumeClass(record);
+            ClassSaves.Instance.ResumeClass(saveRecord);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
         {
@@ -474,8 +474,8 @@ public partial class Title : Control
 
     private void PlayBedroomMusic()
     {
-        string computedName2 = ClassSaves.Instance.Weekday == DayOfWeek.Sunday ? SundayBedroomMusic : WeekdayBedroomMusic;
-        PlayMusic(computedName2);
+        string bedroomMusic = ClassSaves.Instance.Weekday == DayOfWeek.Sunday ? SundayBedroomMusic : WeekdayBedroomMusic;
+        PlayMusic(bedroomMusic);
     }
 
     private void DepartForCampus()
@@ -724,41 +724,41 @@ public partial class Title : Control
 
     private void SaveBedroom(bool replace = false)
     {
-        var result = ClassSaves.Instance.SaveActive(replace);
-        if (result == Error.AlreadyExists)
+        var saveError = ClassSaves.Instance.SaveActive(replace);
+        if (saveError == Error.AlreadyExists)
         {
             PlayClick(_confirmSound);
-            global::Godot.Texture2D? computedPanel = Texture("sp_02_00_02.tga");
-            OpenPrompt(PromptAction.OverwriteSave, computedPanel);
+            global::Godot.Texture2D? overwritePanel = Texture("sp_02_00_02.tga");
+            OpenPrompt(PromptAction.OverwriteSave, overwritePanel);
 
             return;
         }
 
         _submenuButton = null;
-        if (result == Error.Ok)
+        if (saveError == Error.Ok)
         {
             PlayClick(_confirmSound);
             _bedroom?.ShowSaved();
         }
         else
         {
-            string computedMessage = $"Could not save this class. {ErrorDescription(result)}.";
-            ShowSaveError(computedMessage);
+            string saveErrorMessage = $"Could not save this class. {ErrorDescription(saveError)}.";
+            ShowSaveError(saveErrorMessage);
         }
     }
 
     private void RequestDelete()
     {
         PlayClick(_listSound);
-        global::Godot.Texture2D? computedPanel2 = Texture("sp_02_00_03.tga");
-        OpenPrompt(PromptAction.DeleteSave, computedPanel2);
+        global::Godot.Texture2D? deletePanel = Texture("sp_02_00_03.tga");
+        OpenPrompt(PromptAction.DeleteSave, deletePanel);
     }
 
     private void RequestTransferOut()
     {
         PlayClick(_selectSound);
-        global::Godot.Texture2D? computedPanel3 = Texture("sp_02_00_04.tga");
-        OpenPrompt(PromptAction.TransferOut, computedPanel3);
+        global::Godot.Texture2D? transferOutPanel = Texture("sp_02_00_04.tga");
+        OpenPrompt(PromptAction.TransferOut, transferOutPanel);
     }
 
     private void ShowSaveError(string message)
@@ -847,9 +847,9 @@ public partial class Title : Control
         var encounter = GetChildren().OfType<Control>().LastOrDefault(
             screen => screen.IsVisibleInTree() && screen is EncounterScreen or CampusConversation);
         Control? classScreen = _clubSetup is { Visible: true } ? _clubSetup : _classScreen is { Visible: true } ? _classScreen : null;
-        Control target = (Control?)_settings ?? (Control?)_creator ?? classScreen ?? (Control?)_roster ?? encounter ?? (Control?)_campus ?? (Control?)_bedroom ?? _menu;
-        target.ProcessMode = active ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
-        if (_campus is { HasActiveEncounter: true } campus && target != campus)
+        Control activeScreen = (Control?)_settings ?? (Control?)_creator ?? classScreen ?? (Control?)_roster ?? encounter ?? (Control?)_campus ?? (Control?)_bedroom ?? _menu;
+        activeScreen.ProcessMode = active ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
+        if (_campus is { HasActiveEncounter: true } campus && activeScreen != campus)
         {
             campus.ProcessMode = active && _settings is null ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
         }
@@ -874,8 +874,8 @@ public partial class Title : Control
         }
         if (_returnFocus is not null && IsInstanceValid(_returnFocus))
         {
-            var target = _returnFocus.Disabled ? GetNode<TextureButton>("Menu/NewGame") : _returnFocus;
-            target.GrabFocus();
+            var focusButton = _returnFocus.Disabled ? GetNode<TextureButton>("Menu/NewGame") : _returnFocus;
+            focusButton.GrabFocus();
             _returnFocus = null;
         }
     }
@@ -973,21 +973,21 @@ public partial class Title : Control
         }
 
         PlayClick(cue);
-        global::Godot.Color computedTint = tint ?? Colors.Black;
-        var tween = BeginFade(computedTint, 0);
+        global::Godot.Color fadeTint = tint ?? Colors.Black;
+        var tween = BeginFade(fadeTint, 0);
         tween.TweenProperty(
             _fade,
             "color:a",
             1.0,
             duration);
-        global::Godot.Tween receiverTween = tween;
-        global::Godot.Callable computedCallback = Callable.From(
+        global::Godot.Tween swapTween = tween;
+        global::Godot.Callable swapCallback = Callable.From(
             swap);
-        receiverTween.TweenCallback(
-            computedCallback);
-        global::Godot.Tween computedTween2 = tween;
-        double computedDuration = revealDuration ?? duration;
-        Reveal(computedTween2, computedDuration);
+        swapTween.TweenCallback(
+            swapCallback);
+        global::Godot.Tween revealTween = tween;
+        double revealSeconds = revealDuration ?? duration;
+        Reveal(revealTween, revealSeconds);
     }
 
     private Tween BeginFade(Color tint, float alpha)
@@ -1005,11 +1005,11 @@ public partial class Title : Control
             "color:a",
             0.0,
             duration);
-        global::Godot.Tween receiverTween2 = tween;
-        global::Godot.Callable computedCallback2 = Callable.From(
+        global::Godot.Tween hideTween = tween;
+        global::Godot.Callable hideCallback = Callable.From(
             _fade.Hide);
-        receiverTween2.TweenCallback(
-            computedCallback2);
+        hideTween.TweenCallback(
+            hideCallback);
     }
 
     public override void _Input(InputEvent input)

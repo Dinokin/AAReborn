@@ -55,19 +55,19 @@ public partial class CreatorScreen
 
     private void BuildFaceShape()
     {
-        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> computedOptions = CreatorCatalog.Faces(Document.Gender);
-        int computedSelected = (int)Document.Get("face");
+        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> faceChoices = CreatorCatalog.Faces(Document.Gender);
+        int selectedFaceId = (int)Document.Get("face");
         CatalogChoices(
             "Face type",
             "face",
-            computedOptions,
-            computedSelected,
-            id => Change(
+            faceChoices,
+            selectedFaceId,
+            faceId => Change(
                 d =>
             {
-                global::CreatorDocument receiverD2 = d;
-                uint computedFace2 = (uint)id;
-                receiverD2.Set("face", computedFace2);
+                global::CreatorDocument faceDocument = d;
+                uint faceValue = (uint)faceId;
+                faceDocument.Set("face", faceValue);
             }));
         FieldSlider("headSize");
         FieldSlider("headLength");
@@ -96,9 +96,9 @@ public partial class CreatorScreen
             () => Change(
                 d =>
                 {
-                    global::CreatorDocument receiverD3 = d;
-                    uint computedRightEyeColor = d.Get("leftEyeColor");
-                    receiverD3.Set("rightEyeColor", computedRightEyeColor);
+                    global::CreatorDocument eyeColorDocument = d;
+                    uint leftEyeColor = d.Get("leftEyeColor");
+                    eyeColorDocument.Set("rightEyeColor", leftEyeColor);
                 },
                 true));
         foreach (string key in new[]
@@ -122,9 +122,9 @@ public partial class CreatorScreen
             () => Change(
                 d =>
                 {
-                    global::CreatorDocument receiverD4 = d;
-                    uint computedHairColor = d.Get("eyebrowColor");
-                    receiverD4.Set("hairColor", computedHairColor);
+                    global::CreatorDocument hairColorDocument = d;
+                    uint eyebrowColor = d.Get("eyebrowColor");
+                    hairColorDocument.Set("hairColor", eyebrowColor);
                 }));
     }
 
@@ -144,25 +144,25 @@ public partial class CreatorScreen
             };
             moles.AddThemeConstantOverride("h_separation", TraitHorizontalSeparation);
             _properties.AddChild(moles);
-            for (int i = 0; i < MoleFieldCount; i++)
+            for (int moleIndex = 0; moleIndex < MoleFieldCount; moleIndex++)
             {
-                string key = $"mole{i}";
+                string moleKey = $"mole{moleIndex}";
                 var field = CreatorDocument.Fields.First(
-                    f => f.Key == key);
+                    f => f.Key == moleKey);
                 var check = new CheckBox
                 {
                     Text = field.Label,
-                    ButtonPressed = Document.Get(key) != 0,
+                    ButtonPressed = Document.Get(moleKey) != 0,
                     SizeFlagsHorizontal = SizeFlags.ExpandFill
                 };
                 moles.AddChild(check);
                 check.Toggled += enabled => Change(
                     d =>
                     {
-                        global::CreatorDocument receiverD5 = d;
-                        string computedKey10 = key;
-                        uint computedValue14 = enabled ? 1u : 0u;
-                        receiverD5.Set(computedKey10, computedValue14);
+                        global::CreatorDocument moleDocument = d;
+                        string moleFieldKey = moleKey;
+                        uint moleFlag = enabled ? 1u : 0u;
+                        moleDocument.Set(moleFieldKey, moleFlag);
                     });
             }
             NumberedChoice("lipColor", LipColorChoiceCount);
@@ -186,11 +186,11 @@ public partial class CreatorScreen
         }
         foreach (var (name, button) in _categories)
         {
-            global::Godot.Button receiverButton = button;
-            global::Godot.StringName computedName = "normal";
-            bool computedSelected17 = name == _category;
-            global::Godot.StyleBox computedStylebox = NavigationStyle(computedSelected17);
-            receiverButton.AddThemeStyleboxOverride(computedName, computedStylebox);
+            global::Godot.Button categoryButton = button;
+            global::Godot.StringName normalStyleName = "normal";
+            bool isCurrentCategory = name == _category;
+            global::Godot.StyleBox categoryStyle = NavigationStyle(isCurrentCategory);
+            categoryButton.AddThemeStyleboxOverride(normalStyleName, categoryStyle);
         }
 
         _properties.AddThemeConstantOverride("separation", PropertiesSeparation);
@@ -226,17 +226,17 @@ public partial class CreatorScreen
 
     private void BuildIdentity()
     {
-        string computedMessage = Document.Gender == 0 ? "Male" : "Female";
-        Hint(computedMessage);
+        string genderLabel = Document.Gender == 0 ? "Male" : "Female";
+        Hint(genderLabel);
         EditName(
             "Name",
             Document.Given,
-            (d, s) => d.Given = s,
+            (d, givenName) => d.Given = givenName,
             () => CreatorNames.RandomGiven(Document.Gender));
         EditName(
             "Surname",
             Document.Family,
-            (d, s) => d.Family = s,
+            (d, familyName) => d.Family = familyName,
             () => CreatorNames.RandomFamily(Document.Gender));
         Text(_properties, "Description");
         var description = new TextEdit
@@ -250,12 +250,12 @@ public partial class CreatorScreen
             d => d.Description = description.Text.Length <= CreatorDescriptionMaximumCharacters ? description.Text : description.Text[..CreatorDescriptionMaximumCharacters]);
     }
 
-    private void EditText(string label, string value, Action<CreatorDocument, string> changed)
+    private void EditText(string label, string initialText, Action<CreatorDocument, string> changed)
     {
         Text(_properties, label);
         var edit = new LineEdit
         {
-            Text = value,
+            Text = initialText,
             MaxLength = CatalogMaximumNameCharacters,
             CustomMinimumSize = new(0, CreatorControlHeight)
         };
@@ -378,7 +378,7 @@ public partial class CreatorScreen
         }
     }
 
-    private void ActionButton(string label, Action action)
+    private void ActionButton(string label, Action pressed)
     {
         var button = new Button
         {
@@ -386,7 +386,7 @@ public partial class CreatorScreen
             CustomMinimumSize = new(0, CreatorControlHeight)
         };
         _properties.AddChild(button);
-        button.Pressed += action;
+        button.Pressed += pressed;
     }
 
     private void GroupTitle(string title)
@@ -424,7 +424,7 @@ public partial class CreatorScreen
         string[] partNames = ["Front", "Sides", "Back", "Extra"];
         for (int part = 0; part < HairPartCount; part++)
         {
-            int kind = part;
+            int hairKind = part;
             var button = new Button
             {
                 Text = partNames[part],
@@ -432,17 +432,17 @@ public partial class CreatorScreen
                 CustomMinimumSize = new(0, HairPartButtonHeight),
                 MouseDefaultCursorShape = CursorShape.PointingHand
             };
-            bool selected = part == _hairKind;
+            bool selected = part == _hairPartIndex;
             var style = NavigationStyle(selected);
             button.AddThemeStyleboxOverride("normal", style);
             parts.AddChild(button);
             button.Pressed += () =>
             {
-                if (_hairKind == kind)
+                if (_hairPartIndex == hairKind)
                 {
                     return;
                 }
-                _hairKind = kind;
+                _hairPartIndex = hairKind;
                 _hairSearch = "";
                 CloseCreatorPopover(false);
                 foreach (var tab in parts.GetChildren().OfType<Button>())
@@ -456,10 +456,10 @@ public partial class CreatorScreen
                     hairOptions.RemoveChild(child);
                     child.QueueFree();
                 }
-                var parent = _properties;
+                var propertiesParent = _properties;
                 _properties = hairOptions;
                 BuildHairOptions();
-                _properties = parent;
+                _properties = propertiesParent;
             };
         }
 
@@ -472,25 +472,25 @@ public partial class CreatorScreen
 
     private void BuildHairOptions()
     {
-        var styles = CreatorCatalog.Hairs(_hairKind);
+        var styles = CreatorCatalog.Hairs(_hairPartIndex);
         var choices = styles.Select(
             hair => new CreatorCatalog.Choice(hair.Id, hair.Name)).ToList();
-        string hairKey = $"hair{_hairKind}";
-        int selectedHair = (int)Document.Get(hairKey);
+        string hairKey = $"hair{_hairPartIndex}";
+        int selectedHairId = (int)Document.Get(hairKey);
         CatalogChoices(
             "Hairstyle",
             hairKey,
             choices,
-            selectedHair,
-            id =>
+            selectedHairId,
+            hairId =>
             {
-                uint value = (uint)id;
+                uint hairValue = (uint)hairId;
                 Change(
-                    document => document.Set(hairKey, value));
+                    document => document.Set(hairKey, hairValue));
             });
-        string adjustKey = $"hairAdjust{_hairKind}";
+        string adjustKey = $"hairAdjust{_hairPartIndex}";
         FieldSlider(adjustKey);
-        string flipKey = $"hairFlip{_hairKind}";
+        string flipKey = $"hairFlip{_hairPartIndex}";
         var flip = new CheckBox
         {
             Text = "Flip",
@@ -499,9 +499,9 @@ public partial class CreatorScreen
         _properties.AddChild(flip);
         flip.Toggled += enabled =>
         {
-            uint value = enabled ? 1u : 0u;
+            uint flipFlag = enabled ? 1u : 0u;
             Change(
-                document => document.Set(flipKey, value));
+                document => document.Set(flipKey, flipFlag));
         };
     }
 
@@ -510,7 +510,7 @@ public partial class CreatorScreen
 
     private void BuildClothing()
     {
-        List<CreatorCatalog.Choice> useCases =
+        List<CreatorCatalog.Choice> wardrobeSlots =
         [
             new((int)WardrobeSlot.Uniform, "Uniform"),
             new((int)WardrobeSlot.Sports, "Sports"),
@@ -524,31 +524,31 @@ public partial class CreatorScreen
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             CustomMinimumSize = new(0, CreatorControlHeight)
         };
-        foreach (var useCase in useCases)
+        foreach (var useCase in wardrobeSlots)
         {
             destination.AddItem(useCase.Name, useCase.Id);
         }
 
         void RefreshDestination()
         {
-            for (int index = 0; index < destination.ItemCount; index++)
+            for (int itemIndex = 0; itemIndex < destination.ItemCount; itemIndex++)
             {
-                destination.SetItemDisabled(index, destination.GetItemId(index) == _useCase);
+                destination.SetItemDisabled(itemIndex, destination.GetItemId(itemIndex) == _useCase);
             }
             if (destination.GetSelectedId() == _useCase)
             {
-                int next = (_useCase + 1) % WardrobeFile.SlotCount;
-                destination.Select(destination.GetItemIndex(next));
+                int nextSlotId = (_useCase + 1) % WardrobeFile.SlotCount;
+                destination.Select(destination.GetItemIndex(nextSlotId));
             }
         }
 
-        void SelectUseCase(int id)
+        void SelectUseCase(int slotId)
         {
-            if (_useCase == id)
+            if (_useCase == slotId)
             {
                 return;
             }
-            _useCase = id;
+            _useCase = slotId;
             RefreshDestination();
             RefreshClothingContent();
             RefreshClothingStates();
@@ -557,7 +557,7 @@ public partial class CreatorScreen
 
         Choice(
             "Use case",
-            useCases,
+            wardrobeSlots,
             _useCase,
             SelectUseCase);
 
@@ -578,10 +578,10 @@ public partial class CreatorScreen
         copyRow.AddChild(copy);
         copy.Pressed += () =>
         {
-            var source = (WardrobeSlot)_useCase;
-            var target = (WardrobeSlot)destination.GetSelectedId();
+            var sourceSlot = (WardrobeSlot)_useCase;
+            var destinationSlot = (WardrobeSlot)destination.GetSelectedId();
             Change(
-                document => document.CopyOutfit(source, target));
+                document => document.CopyOutfit(sourceSlot, destinationSlot));
         };
         _clothingContent = new VBoxContainer
         {
@@ -601,10 +601,10 @@ public partial class CreatorScreen
             _clothingContent.RemoveChild(child);
             child.QueueFree();
         }
-        var parent = _properties;
+        var propertiesParent = _properties;
         _properties = _clothingContent;
         BuildClothingContent();
-        _properties = parent;
+        _properties = propertiesParent;
     }
 
     private void BuildClothingContent()
@@ -617,30 +617,30 @@ public partial class CreatorScreen
         int selected = WardrobeFile.StyleId(Document.Wardrobe, _useCase);
         if (Section == CreatorSection.Outfit)
         {
-            global::System.Collections.Generic.List<global::CreatorCatalog.Choice> computedOptions2 = styles.Select(
+            global::System.Collections.Generic.List<global::CreatorCatalog.Choice> outfitChoices = styles.Select(
                 style =>
                     {
-                        int computedId5 = style.Id;
-                        string computedName22 = $"Outfit {style.Id:00}";
+                        int outfitId = style.Id;
+                        string outfitLabel = $"Outfit {style.Id:00}";
 
-                        return new CreatorCatalog.Choice(computedId5, computedName22);
+                        return new CreatorCatalog.Choice(outfitId, outfitLabel);
                     }).ToList();
             CatalogChoices(
                 "Outfit",
                 "outfit",
-                computedOptions2,
+                outfitChoices,
                 selected,
-                id =>
+                outfitId =>
             {
                 Change(
                     d =>
                     {
                         byte[] wardrobe = d.Wardrobe;
                         int recordOffset = _useCase * WardrobeFile.RecordSize;
-                        var record = wardrobe.AsSpan(recordOffset, WardrobeFile.RecordSize);
+                        var wardrobeRecord = wardrobe.AsSpan(recordOffset, WardrobeFile.RecordSize);
                         var selectedStyle = styles.First(
-                            style => style.Id == id);
-                        WardrobeFile.SetStyle(record, selectedStyle);
+                            style => style.Id == outfitId);
+                        WardrobeFile.SetStyle(wardrobeRecord, selectedStyle);
                     });
                 RefreshClothingOptions();
             });
@@ -674,7 +674,7 @@ public partial class CreatorScreen
             _clothingOptions.RemoveChild(child);
             child.QueueFree();
         }
-        var parent = _properties;
+        var propertiesParent = _properties;
         try
         {
             _properties = _clothingOptions;
@@ -682,7 +682,7 @@ public partial class CreatorScreen
         }
         finally
         {
-            _properties = parent;
+            _properties = propertiesParent;
         }
     }
 
@@ -694,23 +694,23 @@ public partial class CreatorScreen
 
             return;
         }
-        global::RosterMember computedMember = Document.ToMember();
-        var styles = WardrobeFile.Styles(computedMember);
+        global::RosterMember member = Document.ToMember();
+        var styles = WardrobeFile.Styles(member);
         int selected = WardrobeFile.StyleId(Document.Wardrobe, _useCase);
         var style = styles.FirstOrDefault(
-            s => s.Id == selected);
+            candidateStyle => candidateStyle.Id == selected);
         if (style is null)
         {
             Hint("This outfit is not installed. Its saved settings are preserved.");
 
             return;
         }
-        int offset = _useCase * WardrobeFile.RecordSize;
+        int wardrobeRecordOffset = _useCase * WardrobeFile.RecordSize;
         if (Section == CreatorSection.Outfit)
         {
             if (style.SelectableSocks)
             {
-                global::System.Collections.Generic.List<global::CreatorCatalog.Choice> computedOptions3 = (Document.Gender == 0 ? new[]
+                global::System.Collections.Generic.List<global::CreatorCatalog.Choice> sockChoices = (Document.Gender == 0 ? new[]
                     {
                         "None",
                         "Socks"
@@ -722,14 +722,14 @@ public partial class CreatorScreen
                         "Loose socks",
                         "Ankle socks"
                     }).Select(
-                        (s, i) => new CreatorCatalog.Choice(i, s)).ToList();
-                int computedSelected2 = Document.Wardrobe[offset + CreatorSocksOffset];
+                        (sockLabel, socksId) => new CreatorCatalog.Choice(socksId, sockLabel)).ToList();
+                int selectedSocksId = Document.Wardrobe[wardrobeRecordOffset + CreatorSocksOffset];
                 Choice(
                     "Socks",
-                    computedOptions3,
-                    computedSelected2,
-                    id => Change(
-                        d => d.Wardrobe[offset + CreatorSocksOffset] = (byte)id));
+                    sockChoices,
+                    selectedSocksId,
+                    socksId => Change(
+                        d => d.Wardrobe[wardrobeRecordOffset + CreatorSocksOffset] = (byte)socksId));
             }
             else
             {
@@ -740,64 +740,64 @@ public partial class CreatorScreen
             int shoeChoiceCount = Document.Gender == 0 ? MaleShoeChoiceCount : FemaleShoeChoiceCount;
             var shoes = Enumerable.Range(0, shoeChoiceCount)
                 .Select(
-                    id =>
+                    shoeId =>
                     {
-                        int computedId6 = id;
-                        string computedName23 = id == 0 ? "None" : $"Shoes {id}";
+                        int shoeChoiceId = shoeId;
+                        string shoeLabel = shoeId == 0 ? "None" : $"Shoes {shoeId}";
 
-                        return new CreatorCatalog.Choice(computedId6, computedName23);
+                        return new CreatorCatalog.Choice(shoeChoiceId, shoeLabel);
                     })
                 .ToList();
-            global::System.Collections.Generic.List<global::CreatorCatalog.Choice> computedOptions4 = shoes;
-            int computedSelected3 = Document.Wardrobe[offset + CreatorIndoorShoesOffset];
+            global::System.Collections.Generic.List<global::CreatorCatalog.Choice> indoorShoeChoices = shoes;
+            int selectedIndoorShoesId = Document.Wardrobe[wardrobeRecordOffset + CreatorIndoorShoesOffset];
             Choice(
                 "Indoor shoes",
-                computedOptions4,
-                computedSelected3,
-                id => Change(
-                    d => d.Wardrobe[offset + CreatorIndoorShoesOffset] = (byte)id));
-            global::System.Collections.Generic.List<global::CreatorCatalog.Choice> computedOptions5 = shoes;
-            int computedSelected4 = Document.Wardrobe[offset + CreatorOutdoorShoesOffset];
+                indoorShoeChoices,
+                selectedIndoorShoesId,
+                indoorShoesId => Change(
+                    d => d.Wardrobe[wardrobeRecordOffset + CreatorIndoorShoesOffset] = (byte)indoorShoesId));
+            global::System.Collections.Generic.List<global::CreatorCatalog.Choice> outdoorShoeChoices = shoes;
+            int selectedOutdoorShoesId = Document.Wardrobe[wardrobeRecordOffset + CreatorOutdoorShoesOffset];
             Choice(
                 "Outdoor shoes",
-                computedOptions5,
-                computedSelected4,
-                id => Change(
-                    d => d.Wardrobe[offset + CreatorOutdoorShoesOffset] = (byte)id));
+                outdoorShoeChoices,
+                selectedOutdoorShoesId,
+                outdoorShoesId => Change(
+                    d => d.Wardrobe[wardrobeRecordOffset + CreatorOutdoorShoesOffset] = (byte)outdoorShoesId));
         }
         if (Section == CreatorSection.Outfit && style.Skirt && selected != CreatorSkirtFlagExemptStyle)
         {
-            global::System.Collections.Generic.List<global::CreatorCatalog.Choice> computedOptions6 = [new(0, "Long"), new(1, "Short")];
-            int computedSelected5 = Document.Wardrobe[offset + CreatorSkirtLengthOffset];
+            global::System.Collections.Generic.List<global::CreatorCatalog.Choice> skirtLengthChoices = [new(0, "Long"), new(1, "Short")];
+            int selectedSkirtLength = Document.Wardrobe[wardrobeRecordOffset + CreatorSkirtLengthOffset];
             Choice(
                 "Skirt length",
-                computedOptions6,
-                computedSelected5,
-                id => Change(
-                    d => d.Wardrobe[offset + CreatorSkirtLengthOffset] = (byte)id));
+                skirtLengthChoices,
+                selectedSkirtLength,
+                skirtLength => Change(
+                    d => d.Wardrobe[wardrobeRecordOffset + CreatorSkirtLengthOffset] = (byte)skirtLength));
         }
 
         string[] parts = ["Top 1", "Top 2", "Top 3", "Top 4", "Bottom 1", "Bottom 2", "Underwear", "Socks", "Indoor shoes", "Outdoor shoes"];
-        for (int i = 0; Section == CreatorSection.Colors && i < parts.Length; i++)
+        for (int palettePartIndex = 0; Section == CreatorSection.Colors && palettePartIndex < parts.Length; palettePartIndex++)
         {
-            if ((style.EditableParts & (1 << i)) == 0)
+            if ((style.EditableParts & (1 << palettePartIndex)) == 0)
             {
                 continue;
             }
 
-            int part = i;
-            int at = offset + CreatorPaletteOffset + part * sizeof(uint);
-            string computedLabel = parts[i];
+            int part = palettePartIndex;
+            int at = wardrobeRecordOffset + CreatorPaletteOffset + part * sizeof(uint);
+            string partLabel = parts[palettePartIndex];
             var partBytes = Document.Wardrobe.AsSpan(at);
-            uint computedValue = BinaryPrimitives.ReadUInt32LittleEndian(partBytes);
+            uint partColor = BinaryPrimitives.ReadUInt32LittleEndian(partBytes);
             ColorControl(
-                computedLabel,
-                computedValue,
+                partLabel,
+                partColor,
                 rgb => Change(
                     d =>
                     {
-                        var target = d.Wardrobe.AsSpan(at);
-                        BinaryPrimitives.WriteUInt32LittleEndian(target, rgb);
+                        var partColorBytes = d.Wardrobe.AsSpan(at);
+                        BinaryPrimitives.WriteUInt32LittleEndian(partColorBytes, rgb);
                     }));
         }
         if (Section != CreatorSection.Outfit)
@@ -822,58 +822,58 @@ public partial class CreatorScreen
                 continue;
             }
 
-            var patternRecord = Document.Wardrobe.AsSpan(offset, WardrobeFile.RecordSize);
+            var patternRecord = Document.Wardrobe.AsSpan(wardrobeRecordOffset, WardrobeFile.RecordSize);
             int pattern = WardrobePatterns.Read(patternRecord, skirt).Id;
-            string computedLabel2 = skirt ? "Skirt texture" : "Underwear texture";
-            string field = skirt ? "skirtPattern" : "underwearPattern";
-            global::System.Collections.Generic.List<global::CreatorCatalog.Choice> computedOptions7 = patterns.Select(
-                p => new CreatorCatalog.Choice(p.Id, p.Label)).ToList();
+            string patternLabel = skirt ? "Skirt texture" : "Underwear texture";
+            string patternField = skirt ? "skirtPattern" : "underwearPattern";
+            global::System.Collections.Generic.List<global::CreatorCatalog.Choice> patternChoices = patterns.Select(
+                patternChoice => new CreatorCatalog.Choice(patternChoice.Id, patternChoice.Label)).ToList();
             CatalogChoices(
-                computedLabel2,
-                field,
-                computedOptions7,
+                patternLabel,
+                patternField,
+                patternChoices,
                 pattern,
-                id => Change(
+                patternId => Change(
                     d =>
                     {
-                        var record = d.Wardrobe.AsSpan(offset, WardrobeFile.RecordSize);
-                        var settings = WardrobePatterns.Read(record, skirt) with
+                        var wardrobeRecord = d.Wardrobe.AsSpan(wardrobeRecordOffset, WardrobeFile.RecordSize);
+                        var patternSettings = WardrobePatterns.Read(wardrobeRecord, skirt) with
                         {
-                            Id = id
+                            Id = patternId
                         };
-                        WardrobePatterns.Write(record, skirt, settings);
+                        WardrobePatterns.Write(wardrobeRecord, skirt, patternSettings);
                     }),
                 selected);
         }
     }
 
-    private void NumberedChoice(string key, int count)
+    private void NumberedChoice(string key, int choiceCount)
     {
         var field = CreatorDocument.Fields.First(
             f => f.Key == key);
-        string computedLabel3 = field.Label;
-        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> computedOptions8 = Enumerable.Range(0, count)
+        string fieldLabel = field.Label;
+        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> fieldChoices = Enumerable.Range(0, choiceCount)
                 .Select(
-                    id =>
+                    choiceId =>
                     {
-                        int computedId7 = id;
-                        string computedName24 = key == "glasses" && id == 0 ? "None" : $"{field.Label} {id + 1}";
+                        int catalogChoiceId = choiceId;
+                        string choiceLabel = key == "glasses" && choiceId == 0 ? "None" : $"{field.Label} {choiceId + 1}";
 
-                        return new CreatorCatalog.Choice(computedId7, computedName24);
+                        return new CreatorCatalog.Choice(catalogChoiceId, choiceLabel);
                     })
                 .ToList();
-        int computedSelected6 = (int)Document.Get(key);
+        int selectedChoiceId = (int)Document.Get(key);
         Choice(
-            computedLabel3,
-            computedOptions8,
-            computedSelected6,
-            id => Change(
+            fieldLabel,
+            fieldChoices,
+            selectedChoiceId,
+            choiceId => Change(
                 d =>
                 {
-                    global::CreatorDocument receiverD10 = d;
-                    string computedKey14 = key;
-                    uint computedValue18 = (uint)id;
-                    receiverD10.Set(computedKey14, computedValue18);
+                    global::CreatorDocument choiceDocument = d;
+                    string fieldKey = key;
+                    uint choiceValue = (uint)choiceId;
+                    choiceDocument.Set(fieldKey, choiceValue);
                 }));
     }
 
@@ -897,7 +897,7 @@ public partial class CreatorScreen
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             CustomMinimumSize = new(SliderWidth, CreatorRowHeight)
         };
-        var number = new SpinBox
+        var valueInput = new SpinBox
         {
             MinValue = 0,
             MaxValue = field.Maximum,
@@ -906,10 +906,10 @@ public partial class CreatorScreen
             CustomMinimumSize = new(SliderNumberWidth, CreatorRowHeight)
         };
         row.AddChild(slider);
-        row.AddChild(number);
-        number.GetLineEdit().Alignment = HorizontalAlignment.Center;
+        row.AddChild(valueInput);
+        valueInput.GetLineEdit().Alignment = HorizontalAlignment.Center;
         _continuousControls.Add(slider);
-        _continuousControls.Add(number);
+        _continuousControls.Add(valueInput);
         slider.DragStarted += _history.BeginGesture;
         slider.DragEnded += _ => EndContinuousEdit();
         if (!PaletteFields.Contains(key) && !ShapeFields.Contains(key))
@@ -922,45 +922,45 @@ public partial class CreatorScreen
             };
             slider.TreeExiting += () => _geometrySliderDragging = false;
         }
-        slider.ValueChanged += value =>
+        slider.ValueChanged += sliderValue =>
         {
-            number.SetValueNoSignal(value);
+            valueInput.SetValueNoSignal(sliderValue);
             Change(
                 d =>
                 {
-                    global::CreatorDocument receiverD11 = d;
-                    string computedKey15 = key;
-                    uint computedValue19 = (uint)value;
-                    receiverD11.Set(computedKey15, computedValue19);
+                    global::CreatorDocument sliderDocument = d;
+                    string sliderFieldKey = key;
+                    uint sliderFieldValue = (uint)sliderValue;
+                    sliderDocument.Set(sliderFieldKey, sliderFieldValue);
                 });
         };
-        number.ValueChanged += value =>
+        valueInput.ValueChanged += inputValue =>
         {
-            slider.SetValueNoSignal(value);
+            slider.SetValueNoSignal(inputValue);
             Change(
                 d =>
                 {
-                    global::CreatorDocument receiverD12 = d;
-                    string computedKey16 = key;
-                    uint computedValue20 = (uint)value;
-                    receiverD12.Set(computedKey16, computedValue20);
+                    global::CreatorDocument inputDocument = d;
+                    string inputFieldKey = key;
+                    uint inputFieldValue = (uint)inputValue;
+                    inputDocument.Set(inputFieldKey, inputFieldValue);
                 });
         };
     }
 
     private void ColorField(string key)
     {
-        string computedLabel4 = CreatorDocument.Fields.First(
+        string colorLabel = CreatorDocument.Fields.First(
             f => f.Key == key).Label;
-        uint computedValue2 = Document.Get(key);
+        uint currentColor = Document.Get(key);
         ColorControl(
-            computedLabel4,
-            computedValue2,
-            value => Change(
-                d => d.Set(key, value)));
+            colorLabel,
+            currentColor,
+            selectedColor => Change(
+                d => d.Set(key, selectedColor)));
     }
 
-    private void ColorControl(string label, uint value, Action<uint> changed)
+    private void ColorControl(string label, uint packedColor, Action<uint> changed)
     {
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", ChoiceRowSeparation);
@@ -984,9 +984,9 @@ public partial class CreatorScreen
         };
         hex.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
         row.AddChild(hex);
-        byte red = (byte)(value >> 16);
-        byte green = (byte)(value >> 8);
-        byte blue = (byte)value;
+        byte red = (byte)(packedColor >> 16);
+        byte green = (byte)(packedColor >> 8);
+        byte blue = (byte)packedColor;
         var color = Color.Color8(red, green, blue);
 
         void DisplayColor(Color selected)
@@ -1004,8 +1004,8 @@ public partial class CreatorScreen
         void SelectColor(Color selected)
         {
             DisplayColor(selected);
-            uint selectedValue = 0xff000000 | (uint)selected.R8 << 16 | (uint)selected.G8 << 8 | (uint)selected.B8;
-            changed(selectedValue);
+            uint selectedPackedColor = 0xff000000 | (uint)selected.R8 << 16 | (uint)selected.G8 << 8 | (uint)selected.B8;
+            changed(selectedPackedColor);
         }
 
         DisplayColor(color);
@@ -1031,11 +1031,11 @@ public partial class CreatorScreen
             picker.ColorChanged += SelectColor;
             picker.FindNextValidFocus()?.GrabFocus();
         };
-        hex.TextSubmitted += input =>
+        hex.TextSubmitted += hexText =>
         {
-            if (Color.HtmlIsValid(input))
+            if (Color.HtmlIsValid(hexText))
             {
-                var selected = Color.FromHtml(input);
+                var selected = Color.FromHtml(hexText);
                 SelectColor(selected);
             }
             else
@@ -1080,29 +1080,29 @@ public partial class CreatorScreen
             row.AddChild(play);
             play.Pressed += replay;
         }
-        foreach (var (id, name) in options)
+        foreach (var (choiceId, name) in options)
         {
-            select.AddItem(name, id);
+            select.AddItem(name, choiceId);
         }
 
         int at = options.FindIndex(
-            p => p.Id == selected);
+            choice => choice.Id == selected);
         if (at < 0)
         {
             at = select.ItemCount;
-            global::Godot.OptionButton receiverSelect = select;
-            string computedLabel5 = $"Unavailable ({selected})";
-            receiverSelect.AddItem(computedLabel5, selected);
+            global::Godot.OptionButton choicePicker = select;
+            string unavailableLabel = $"Unavailable ({selected})";
+            choicePicker.AddItem(unavailableLabel, selected);
             select.SetItemDisabled(at, true);
         }
         select.Select(at);
-        select.ItemSelected += index =>
+        select.ItemSelected += itemIndex =>
         {
-            global::System.Action<int> callbackChanged3 = changed;
-            global::Godot.OptionButton receiverSelect2 = select;
-            int computedIdx2 = (int)index;
-            int computedObj3 = receiverSelect2.GetItemId(computedIdx2);
-            callbackChanged3(computedObj3);
+            global::System.Action<int> selectionChanged = changed;
+            global::Godot.OptionButton choicePicker = select;
+            int selectedItemIndex = (int)itemIndex;
+            int selectedChoiceId = choicePicker.GetItemId(selectedItemIndex);
+            selectionChanged(selectedChoiceId);
         };
 
     }
@@ -1153,53 +1153,53 @@ public partial class CreatorScreen
             FieldSlider(key);
         }
 
-        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> computedOptions9 = [new(0, "Soft"), new(1, "Medium"), new(2, "Hard")];
-        int computedSelected7 = (int)Document.Get("chestSoftness");
+        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> softnessChoices = [new(0, "Soft"), new(1, "Medium"), new(2, "Hard")];
+        int selectedSoftness = (int)Document.Get("chestSoftness");
         Choice(
             "Softness",
-            computedOptions9,
-            computedSelected7,
-            id => Change(
+            softnessChoices,
+            selectedSoftness,
+            softnessId => Change(
                 d =>
         {
-            global::CreatorDocument receiverD13 = d;
-            uint computedChestSoftness = (uint)id;
-            receiverD13.Set("chestSoftness", computedChestSoftness);
+            global::CreatorDocument softnessDocument = d;
+            uint softnessValue = (uint)softnessId;
+            softnessDocument.Set("chestSoftness", softnessValue);
         }));
     }
 
     private void BuildBodyFigure()
     {
         string height = Document.Gender == 0 ? "maleHeight" : "height";
-        string computedLabel6 = Document.Gender == 0 ? "Body type" : "Height";
-        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> computedOptions10 = Document.Gender == 0 ? [new(0, "Delicate"), new(1, "Normal"), new(2, "Tall"), new(3, "Large build")] : [new(0, "Lowest"), new(1, "Normal"), new(2, "Highest")];
-        int computedSelected8 = (int)Document.Get(height);
+        string heightLabel = Document.Gender == 0 ? "Body type" : "Height";
+        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> heightChoices = Document.Gender == 0 ? [new(0, "Delicate"), new(1, "Normal"), new(2, "Tall"), new(3, "Large build")] : [new(0, "Lowest"), new(1, "Normal"), new(2, "Highest")];
+        int selectedHeight = (int)Document.Get(height);
         Choice(
-            computedLabel6,
-            computedOptions10,
-            computedSelected8,
-            id => Change(
+            heightLabel,
+            heightChoices,
+            selectedHeight,
+            heightId => Change(
                 d =>
         {
-            global::CreatorDocument receiverD14 = d;
-            string computedKey17 = height;
-            uint computedValue21 = (uint)id;
-            receiverD14.Set(computedKey17, computedValue21);
+            global::CreatorDocument heightDocument = d;
+            string heightFieldKey = height;
+            uint heightValue = (uint)heightId;
+            heightDocument.Set(heightFieldKey, heightValue);
         }));
         if (Document.Gender == 1)
         {
-            global::System.Collections.Generic.List<global::CreatorCatalog.Choice> computedOptions11 = [new(0, "Thin"), new(1, "Normal"), new(2, "Chubby")];
-            int computedSelected9 = (int)Document.Get("figure");
+            global::System.Collections.Generic.List<global::CreatorCatalog.Choice> figureChoices = [new(0, "Thin"), new(1, "Normal"), new(2, "Chubby")];
+            int selectedFigure = (int)Document.Get("figure");
             Choice(
                 "Build",
-                computedOptions11,
-                computedSelected9,
-                id => Change(
+                figureChoices,
+                selectedFigure,
+                figureId => Change(
                     d =>
             {
-                global::CreatorDocument receiverD15 = d;
-                uint computedFigure = (uint)id;
-                receiverD15.Set("figure", computedFigure);
+                global::CreatorDocument figureDocument = d;
+                uint figureValue = (uint)figureId;
+                figureDocument.Set("figure", figureValue);
             }));
         }
 
@@ -1211,38 +1211,38 @@ public partial class CreatorScreen
 
     private void BuildPersonalityVoice()
     {
-        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> computedOptions12 = CreatorCatalog.Personalities(Document.Gender);
-        int computedSelected10 = (int)Document.Get("personality");
+        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> personalityChoices = CreatorCatalog.Personalities(Document.Gender);
+        int selectedPersonalityId = (int)Document.Get("personality");
         Choice(
             "Personality",
-            computedOptions12,
-            computedSelected10,
-            id =>
+            personalityChoices,
+            selectedPersonalityId,
+            personalityId =>
         {
             Change(
                 d =>
             {
-                global::CreatorDocument receiverD16 = d;
-                uint computedPersonality2 = (uint)id;
-                receiverD16.Set("personality", computedPersonality2);
+                global::CreatorDocument personalityDocument = d;
+                uint personalityValue = (uint)personalityId;
+                personalityDocument.Set("personality", personalityValue);
             });
             PlayVoicePreview();
         },
             PlayVoicePreview);
-        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> computedOptions13 = [new(0, "Lowest"), new(1, "Low"), new(2, "Normal"), new(3, "High"), new(4, "Highest")];
-        int computedSelected11 = (int)Document.Get("voicePitch");
+        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> pitchChoices = [new(0, "Lowest"), new(1, "Low"), new(2, "Normal"), new(3, "High"), new(4, "Highest")];
+        int selectedPitch = (int)Document.Get("voicePitch");
         Choice(
             "Voice pitch",
-            computedOptions13,
-            computedSelected11,
-            id =>
+            pitchChoices,
+            selectedPitch,
+            pitchId =>
         {
             Change(
                 d =>
             {
-                global::CreatorDocument receiverD17 = d;
-                uint computedVoicePitch = (uint)id;
-                receiverD17.Set("voicePitch", computedVoicePitch);
+                global::CreatorDocument pitchDocument = d;
+                uint pitchValue = (uint)pitchId;
+                pitchDocument.Set("voicePitch", pitchValue);
             });
             PlayVoicePreview();
         },
@@ -1259,69 +1259,69 @@ public partial class CreatorScreen
 
         )
         {
-            string computedLabel7 = CreatorDocument.Fields.First(
+            string statisticLabel = CreatorDocument.Fields.First(
                 f => f.Key == key).Label;
-            global::System.Collections.Generic.List<global::CreatorCatalog.Choice> computedOptions14 = [new(0, "Very low"), new(1, "Low"), new(2, "Average"), new(3, "High"), new(4, "Very high")];
-            int computedSelected12 = (int)Document.Get(key);
+            global::System.Collections.Generic.List<global::CreatorCatalog.Choice> statisticTierChoices = [new(0, "Very low"), new(1, "Low"), new(2, "Average"), new(3, "High"), new(4, "Very high")];
+            int selectedStatisticTier = (int)Document.Get(key);
             Choice(
-                computedLabel7,
-                computedOptions14,
-                computedSelected12,
-                id => Change(
-                    d => d.SetStatistic(key, id)));
+                statisticLabel,
+                statisticTierChoices,
+                selectedStatisticTier,
+                statisticTier => Change(
+                    d => d.SetStatistic(key, statisticTier)));
         }
 
-        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> computedOptions15 = [new(0, "Very low"), new(1, "Low"), new(2, "Average"), new(3, "High"), new(4, "Very high")];
-        int computedSelected13 = (int)Document.Get("sociability");
+        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> sociabilityChoices = [new(0, "Very low"), new(1, "Low"), new(2, "Average"), new(3, "High"), new(4, "Very high")];
+        int selectedSociability = (int)Document.Get("sociability");
         Choice(
             "Sociability",
-            computedOptions15,
-            computedSelected13,
-            id => Change(
+            sociabilityChoices,
+            selectedSociability,
+            sociabilityId => Change(
                 d =>
         {
-            global::CreatorDocument receiverD18 = d;
-            uint computedSociability = (uint)id;
-            receiverD18.Set("sociability", computedSociability);
+            global::CreatorDocument sociabilityDocument = d;
+            uint sociabilityValue = (uint)sociabilityId;
+            sociabilityDocument.Set("sociability", sociabilityValue);
         }));
-        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> computedOptions16 = [new(0, "All-out"), new(1, "One blow"), new(2, "Exotic")];
-        int computedSelected14 = (int)Document.Get("fightingStyle");
+        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> fightingStyleChoices = [new(0, "All-out"), new(1, "One blow"), new(2, "Exotic")];
+        int selectedFightingStyle = (int)Document.Get("fightingStyle");
         Choice(
             "Fighting style",
-            computedOptions16,
-            computedSelected14,
-            id => Change(
+            fightingStyleChoices,
+            selectedFightingStyle,
+            fightingStyleId => Change(
                 d =>
         {
-            global::CreatorDocument receiverD19 = d;
-            uint computedFightingStyle = (uint)id;
-            receiverD19.Set("fightingStyle", computedFightingStyle);
+            global::CreatorDocument fightingStyleDocument = d;
+            uint fightingStyleValue = (uint)fightingStyleId;
+            fightingStyleDocument.Set("fightingStyle", fightingStyleValue);
         }));
-        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> computedOptions17 = [new(0, "Lowest"), new(1, "Low"), new(2, "Normal"), new(3, "High"), new(4, "Highest")];
-        int computedSelected15 = (int)Document.Get("virtue");
+        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> virtueChoices = [new(0, "Lowest"), new(1, "Low"), new(2, "Normal"), new(3, "High"), new(4, "Highest")];
+        int selectedVirtue = (int)Document.Get("virtue");
         Choice(
             "Virtue",
-            computedOptions17,
-            computedSelected15,
-            id => Change(
+            virtueChoices,
+            selectedVirtue,
+            virtueId => Change(
                 d =>
         {
-            global::CreatorDocument receiverD20 = d;
-            uint computedVirtue = (uint)id;
-            receiverD20.Set("virtue", computedVirtue);
+            global::CreatorDocument virtueDocument = d;
+            uint virtueValue = (uint)virtueId;
+            virtueDocument.Set("virtue", virtueValue);
         }));
-        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> computedOptions18 = [new(0, "Straight"), new(1, "Leans straight"), new(2, "Bisexual"), new(3, "Leans gay"), new(4, "Gay")];
-        int computedSelected16 = (int)Document.Get("orientation");
+        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> orientationChoices = [new(0, "Straight"), new(1, "Leans straight"), new(2, "Bisexual"), new(3, "Leans gay"), new(4, "Gay")];
+        int selectedOrientation = (int)Document.Get("orientation");
         Choice(
             "Orientation",
-            computedOptions18,
-            computedSelected16,
-            id => Change(
+            orientationChoices,
+            selectedOrientation,
+            orientationId => Change(
                 d =>
         {
-            global::CreatorDocument receiverD21 = d;
-            uint computedOrientation = (uint)id;
-            receiverD21.Set("orientation", computedOrientation);
+            global::CreatorDocument orientationDocument = d;
+            uint orientationValue = (uint)orientationId;
+            orientationDocument.Set("orientation", orientationValue);
         }));
     }
 
@@ -1338,27 +1338,27 @@ public partial class CreatorScreen
         var checks = new List<(Button Button, string Key)>();
         foreach (var trait in CreatorDocument.Traits)
         {
-            int index = trait.Index;
-            string key = $"trait{index}";
+            int traitIndex = trait.Index;
+            string traitKey = $"trait{traitIndex}";
             var button = new Button
             {
                 Text = trait.Label,
                 ToggleMode = true,
-                ButtonPressed = Document.Get(key) != 0,
+                ButtonPressed = Document.Get(traitKey) != 0,
                 CustomMinimumSize = TraitButtonSize
             };
             button.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
             grid.AddChild(button);
-            checks.Add((button, key));
+            checks.Add((button, traitKey));
             button.Toggled += enabled =>
             {
                 Change(
-                    d => d.SetTrait(index, enabled));
-                foreach (var item in checks)
+                    d => d.SetTrait(traitIndex, enabled));
+                foreach (var traitControl in checks)
                 {
-                    global::Godot.Button receiverButton4 = item.Button;
-                    bool computedPressed = Document.Get(item.Key) != 0;
-                    receiverButton4.SetPressedNoSignal(computedPressed);
+                    global::Godot.Button traitButton = traitControl.Button;
+                    bool traitEnabled = Document.Get(traitControl.Key) != 0;
+                    traitButton.SetPressedNoSignal(traitEnabled);
                 }
             };
         }

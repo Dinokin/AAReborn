@@ -59,7 +59,7 @@ public partial class CampusRoomView
         _clothesButton = null;
         _clickedDoor = null;
         _specialDoorButtons.Clear();
-        _room = destination;
+        _roomId = destination;
         ActorRoot = actorRoot;
         ArrivalPath = [];
 
@@ -68,51 +68,51 @@ public partial class CampusRoomView
 
     // MP43..52 contain only their backdrop rows; unlike public room tables they
     // do not have navigation carriers between END_2D and END_3D.
-    private static void AddPrivateBackdrop(Control parent, int destination, bool evening)
+    private static void AddPrivateBackdrop(Control backdropParent, int destination, bool evening)
     {
-        bool home = destination is (int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome;
-        if (!home && destination is < FirstPrivateBackdropRoom or > LastPrivateBackdropRoom)
+        bool isHomeRoom = destination is (int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome;
+        if (!isHomeRoom && destination is < FirstPrivateBackdropRoom or > LastPrivateBackdropRoom)
         {
             return;
         }
 
         var registration = ReadRows("js_map_00_00_00.lst").FirstOrDefault(
-            row =>
-            row.Length >= 3 && int.TryParse(row[0], out int id) && id == destination);
+            registrationRow =>
+            registrationRow.Length >= 3 && int.TryParse(registrationRow[0], out int registeredRoomId) && registeredRoomId == destination);
         if (registration is null)
         {
             return;
         }
 
-        foreach (var row in ReadRows(registration[2]))
+        foreach (var backdropRow in ReadRows(registration[2]))
         {
-            if (row[0] == "END_2D")
+            if (backdropRow[0] == "END_2D")
             {
                 break;
             }
 
             if (!ReadNumbers(
-                row,
+                backdropRow,
                 1,
                 BackdropValueCount,
-                out var values) || values[0] <= 0 || values[1] <= 0 ||
-                values[4] is not ((int)BackdropMode.Base or (int)BackdropMode.Additive or (int)BackdropMode.Foreground) || LoadBackdrop(row[0], evening) is not { } texture)
+                out var backdropValues) || backdropValues[0] <= 0 || backdropValues[1] <= 0 ||
+                backdropValues[4] is not ((int)BackdropMode.Base or (int)BackdropMode.Additive or (int)BackdropMode.Foreground) || LoadBackdrop(backdropRow[0], evening) is not { } texture)
             {
                 continue;
             }
 
-            global::Godot.Control computedParent = parent;
-            string computedFile5 = row[0];
-            global::Godot.Rect2 computedBounds9 = new Rect2(
-                values[2],
-                values[3],
-                values[0],
-                values[1]);
-            BackdropMode computedMode2 = (BackdropMode)(int)values[4];
-            global::CampusRoomView.Backdrop computedBackdrop = new Backdrop(computedFile5,
-                computedBounds9, computedMode2);
-            var image = AddBackdrop(computedParent, computedBackdrop, texture);
-            if (values[4] == (int)BackdropMode.Additive)
+            global::Godot.Control backdropContainer = backdropParent;
+            string backdropFile = backdropRow[0];
+            global::Godot.Rect2 backdropBounds = new Rect2(
+                backdropValues[2],
+                backdropValues[3],
+                backdropValues[0],
+                backdropValues[1]);
+            BackdropMode backdropMode = (BackdropMode)(int)backdropValues[4];
+            global::CampusRoomView.Backdrop backdropDefinition = new Backdrop(backdropFile,
+                backdropBounds, backdropMode);
+            var image = AddBackdrop(backdropContainer, backdropDefinition, texture);
+            if (backdropValues[4] == (int)BackdropMode.Additive)
             {
                 image.Material = new CanvasItemMaterial
                 {

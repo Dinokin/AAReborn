@@ -12,22 +12,22 @@ internal sealed partial class CampusSocialState
     private bool _loadedEncounterParticipantFactors;
 
     internal CampusEncounterReaction? SelectEncounterParticipantReaction(
-        int seat,
+        int participantSeat,
         CampusEncounterRequest request,
         IReadOnlyList<int> perceived,
         IReadOnlyList<int> nearby,
         Func<int> draw)
     {
         const int traitCount = 39;
-        const int femaleOnlyTrait = 18;
-        const int everyoneMood = 6;
+        const int femaleOnlyViolentTrait = 18;
+        const int arousedMood = 6;
         const int firstMoodRow = 40;
         const int firstVirtueRow = 49;
         const int teacherRow = 59;
         const int perceivedTeacherRow = 60;
         const int perceivedLoverRow = 66;
         const int perceivedLoveRow = 68;
-        const int perceivedLikeRow = 69;
+        const int perceivedModerateLoveRow = 69;
         const int forcedInitiatorNpcRow = 85;
         const int forcedRecipientNpcRow = 86;
         const int forcedInitiatorPlayerRow = 87;
@@ -37,7 +37,7 @@ internal sealed partial class CampusSocialState
         const int crowdFlagRow = 118;
         const int specialActivityRow = 119;
         const int groupActionRow = 133;
-        const int groupAction = 117;
+        const int groupEncounterAction = 117;
         const int crowdSize = 3;
         const int nativeRandomUnitBits = 0x38000100;
         const int relationshipEffectRows = 25;
@@ -56,27 +56,27 @@ internal sealed partial class CampusSocialState
             return null;
         }
 
-        var actor = _actors[seat];
-        bool initiator = seat == request.InitiatorSeat;
+        var actor = _actors[participantSeat];
+        bool initiator = participantSeat == request.InitiatorSeat;
         int partner = initiator ? request.RecipientSeat : request.InitiatorSeat;
         var rows = new bool[ReactionCoefficientRows];
-        for (int trait = 0; trait < traitCount; trait++)
+        for (int traitId = 0; traitId < traitCount; traitId++)
         {
-            rows[1 + trait] = actor.HasTrait(trait) && (trait != femaleOnlyTrait || actor.Gender == 1);
+            rows[1 + traitId] = actor.HasTrait(traitId) && (traitId != femaleOnlyViolentTrait || actor.Gender == 1);
         }
 
-        int mood = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? everyoneMood : actor.Mood.Mode;
-        rows[firstMoodRow + mood] = true;
+        int participantMood = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? arousedMood : actor.Mood.Mode;
+        rows[firstMoodRow + participantMood] = true;
         rows[firstVirtueRow + actor.Virtue] = true;
-        rows[teacherRow] = seat == ClassSaves.TeacherSeat;
+        rows[teacherRow] = participantSeat == ClassSaves.TeacherSeat;
         rows[perceivedTeacherRow] = perceived.Contains(ClassSaves.TeacherSeat);
         rows[perceivedLoverRow] = perceived.Any(
             actor.HasLover);
         rows[perceivedLoveRow] = perceived.Any(
-            other => RelationshipLevel(seat, other, 0) == 0);
-        rows[perceivedLikeRow] = perceived.Any(
-            other => RelationshipLevel(seat, other, 0) == 1);
-        if (request.Action == (int)CampusAction.ForceEncounter)
+            perceivedSeat => RelationshipLevel(participantSeat, perceivedSeat, 0) == 0);
+        rows[perceivedModerateLoveRow] = perceived.Any(
+            perceivedSeat => RelationshipLevel(participantSeat, perceivedSeat, 0) == 1);
+        if (request.ActionId == (int)CampusAction.ForceEncounter)
         {
             int forcedRow = _actors[partner].IsPlayer ? initiator ? forcedInitiatorPlayerRow : forcedRecipientPlayerRow : initiator ? forcedInitiatorNpcRow : forcedRecipientNpcRow;
             rows[forcedRow] = true;
@@ -85,25 +85,25 @@ internal sealed partial class CampusSocialState
         rows[sameGenderRow] = actor.Gender == _actors[partner].Gender;
         rows[crowdRow] = nearby.Count >= crowdSize;
         rows[crowdFlagRow] = nearby.Count(
-            other => AiActivity(other).F79) >= crowdSize;
+            nearbySeat => AiActivity(nearbySeat).IsEncounterActive) >= crowdSize;
         rows[specialActivityRow] = nearby.Any(
-            other => AiActivity(other).Activity64 != -1);
-        rows[groupActionRow] = request.GroupAction == groupAction;
+            nearbySeat => AiActivity(nearbySeat).ObservationMode != CampusObservationMode.None);
+        rows[groupActionRow] = request.GroupActionId == groupEncounterAction;
         var weights = new int[EncounterParticipantColumns];
         int total = 0;
-        for (int column = 0; column < weights.Length; column++)
+        for (int reactionColumn = 0; reactionColumn < weights.Length; reactionColumn++)
         {
-            float value = _encounterParticipantFactors[0][column];
-            for (int row = 1; row < rows.Length; row++)
+            float reactionWeight = _encounterParticipantFactors[0][reactionColumn];
+            for (int coefficientRow = 1; coefficientRow < rows.Length; coefficientRow++)
             {
-                if (rows[row])
+                if (rows[coefficientRow])
                 {
-                    value *= _encounterParticipantFactors[row][column];
+                    reactionWeight *= _encounterParticipantFactors[coefficientRow][reactionColumn];
                 }
             }
 
-            weights[column] = CampusAiMath.RoundWeight(value);
-            total = unchecked(total + weights[column]);
+            weights[reactionColumn] = CampusAiMath.RoundWeight(reactionWeight);
+            total = unchecked(total + weights[reactionColumn]);
         }
         if (total == 0)
         {
@@ -112,20 +112,20 @@ internal sealed partial class CampusSocialState
 
         float randomUnit = BitConverter.Int32BitsToSingle(nativeRandomUnitBits);
         float roll = draw() * randomUnit * total;
-        float end = 0;
+        float intervalEnd = 0;
         var selected = CampusEncounterReaction.Continue;
-        for (int column = 0; column < weights.Length; column++)
+        for (int reactionColumn = 0; reactionColumn < weights.Length; reactionColumn++)
         {
-            if (weights[column] == 0)
+            if (weights[reactionColumn] == 0)
             {
                 continue;
             }
 
-            float start = end;
-            end += weights[column];
-            if (start <= roll && roll <= end)
+            float intervalStart = intervalEnd;
+            intervalEnd += weights[reactionColumn];
+            if (intervalStart <= roll && roll <= intervalEnd)
             {
-                selected = (CampusEncounterReaction)column;
+                selected = (CampusEncounterReaction)reactionColumn;
                 break;
             }
         }
@@ -139,9 +139,9 @@ internal sealed partial class CampusSocialState
         }
         if (_reactionMoods is not null && GetRules() is { } rules)
         {
-            int row = (int)selected;
+            int reactionMoodRow = (int)selected;
             rules.ApplyMood(
-                _reactionMoods[row],
+                _reactionMoods[reactionMoodRow],
                 0,
                 actor,
                 draw);

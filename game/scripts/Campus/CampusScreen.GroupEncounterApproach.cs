@@ -4,7 +4,7 @@ public partial class CampusScreen
 
     private bool StartPlayerGroupEncounterApproach(CampusEncounterRequest request)
     {
-        if (!_population.TryGetLocation(request.RecipientSeat, out var target) || target.Room != _currentRoom)
+        if (!_population.TryGetLocation(request.RecipientSeat, out var recipientLocation) || recipientLocation.Room != _currentRoom)
         {
             return false;
         }
@@ -12,12 +12,12 @@ public partial class CampusScreen
         StopWalking();
         _playerGroupEncounterApproach = request;
         _playerActivity = true;
-        _pursuitSeat = request.RecipientSeat;
+        _pursuitTargetSeat = request.RecipientSeat;
         _pursuitRefresh = 0;
         ShowTarget(request.RecipientSeat);
-        ApproachClassmate(target.Pose.Origin);
+        ApproachClassmate(recipientLocation.Pose.Origin);
 
-        return _playerGroupEncounterApproach is null || _pursuitSeat == request.RecipientSeat;
+        return _playerGroupEncounterApproach is null || _pursuitTargetSeat == request.RecipientSeat;
     }
 
     private bool CompletePlayerGroupEncounterApproach(int partner)

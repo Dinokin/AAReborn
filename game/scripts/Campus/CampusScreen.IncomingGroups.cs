@@ -38,10 +38,10 @@ public partial class CampusScreen
     private double _incomingGroupTime;
     private int? _incomingGroupResponse;
 
-    private bool CanOpenIncomingGroup(int room)
+    private bool CanOpenIncomingGroup(int roomId)
     {
-        return room == _currentRoom && CanNavigate && !_map.Visible &&
-        !InDoorway && _pursuitSeat is null && (_waypoints.Count == 0 ||
+        return roomId == _currentRoom && CanNavigate && !_map.Visible &&
+        !InDoorway && _pursuitTargetSeat is null && (_waypoints.Count == 0 ||
             !GameSettings.Instance.GetValue("additional", "disable_npc_to_pc_interruption").AsBool());
     }
 
@@ -52,29 +52,29 @@ public partial class CampusScreen
         _incomingGroupTime = 0;
         _playerActivity = true;
         StopWalking();
-        if (group.Action != (int)CampusAction.GroupEncounter)
+        if (group.ActionId != (int)CampusAction.GroupEncounter)
         {
             StopNpcVoice();
         }
         _hud.Hide();
 
-        if (group.Action == (int)CampusAction.GroupEncounter)
+        if (group.ActionId == (int)CampusAction.GroupEncounter)
         {
             return;
         }
 
-        int seat = group.Initiator;
+        int initiatorSeat = group.Initiator;
         _population.SetMotion(
-            seat,
+            initiatorSeat,
             false,
-            action: group.Action,
+            actionId: group.ActionId,
             gesture: CampusGesture.CallGroup);
-        var member = _details.Roster[seat];
-        int row = group.Action == (int)CampusAction.GroupBefriend ? GroupBefriendLineRow : group.Action - (int)CampusAction.GroupStudyTogether + FirstGroupInvitationRow;
+        var member = _details.Roster[initiatorSeat];
+        int invitationRow = group.ActionId == (int)CampusAction.GroupBefriend ? GroupBefriendLineRow : group.ActionId - (int)CampusAction.GroupStudyTogether + FirstGroupInvitationRow;
         if (CampusConversationLines.GroupLine(
             _details,
             member.Personality,
-            row,
+            invitationRow,
             group.SubjectSeat) is { } line)
         {
             var voice = line.LoadVoice(member.Personality);
@@ -82,7 +82,7 @@ public partial class CampusScreen
             double readingDuration = Math.Clamp(captionDuration, MinimumCaptionDurationSeconds, MaximumCaptionDurationSeconds);
             double voiceDuration = voice?.GetLength() ?? 0;
             _incomingGroupTime = Math.Max(readingDuration, voiceDuration);
-            ShowPlayerGroupLine(seat, line.Caption, voice);
+            ShowPlayerGroupLine(initiatorSeat, line.Caption, voice);
         }
     }
 
@@ -97,14 +97,14 @@ public partial class CampusScreen
         const int unusedRecipient = -1;
         const int unusedScore = 0;
         const int unusedEffect = -1;
-        var outcome = new CampusSocialOutcome(
+        var costOutcome = new CampusSocialOutcome(
             (int)CampusAction.GroupEncounter,
             _details.PlayerSeat,
             unusedRecipient,
             (int)CampusResponse.Accepted,
             unusedScore,
             unusedEffect);
-        ApplyConversationCost(outcome);
+        ApplyConversationCost(costOutcome);
     }
 
     private bool ProcessIncomingGroup(double delta)
@@ -142,7 +142,7 @@ public partial class CampusScreen
             CueRequested?.Invoke(CampusCue.Confirm);
         }
 
-        if (group.Action != (int)CampusAction.GroupEncounter)
+        if (group.ActionId != (int)CampusAction.GroupEncounter)
         {
             _population.SetMotion(group.Initiator, false);
         }
@@ -206,12 +206,12 @@ public partial class CampusScreen
             IncomingGroupChoiceArt art,
             Rect2 bounds)
         {
-            global::Assets receiverInstance = Assets.Instance;
-            string computedName = $"sp_05_{(int)art:00}_00.tga";
-            var normal = receiverInstance.Texture(computedName);
-            global::Assets receiverInstance2 = Assets.Instance;
-            string computedName2 = $"sp_05_{(int)art:00}_01.tga";
-            var highlight = receiverInstance2.Texture(computedName2);
+            global::Assets normalTextureAssets = Assets.Instance;
+            string normalTextureFile = $"sp_05_{(int)art:00}_00.tga";
+            var normal = normalTextureAssets.Texture(normalTextureFile);
+            global::Assets highlightTextureAssets = Assets.Instance;
+            string highlightTextureFile = $"sp_05_{(int)art:00}_01.tga";
+            var highlight = highlightTextureAssets.Texture(highlightTextureFile);
             var button = new TextureButton
             {
                 Name = label,

@@ -5,9 +5,9 @@ internal sealed partial class CampusSocialState
     private const int GroupEncounterMedianDivisor = 8;
 
     private sealed record GroupEncounterCandidate(
-        int First,
-        int Second,
-        int Rank,
+        int InitiatorSeat,
+        int RecipientSeat,
+        int RelationshipWeight,
         bool Lover);
 
     private static void SortGroupEncounterTies(GroupEncounterCandidate[] candidates)
@@ -28,17 +28,17 @@ internal sealed partial class CampusSocialState
 
     private static void InsertGroupEncounterTies(GroupEncounterCandidate[] candidates)
     {
-        for (int index = 1; index < candidates.Length; index++)
+        for (int candidateIndex = 1; candidateIndex < candidates.Length; candidateIndex++)
         {
-            var value = candidates[index];
-            int position = index;
-            while (position > 0 && !value.Lover && candidates[position - 1].Lover)
+            var currentCandidate = candidates[candidateIndex];
+            int position = candidateIndex;
+            while (position > 0 && !currentCandidate.Lover && candidates[position - 1].Lover)
             {
                 candidates[position] = candidates[position - 1];
                 position--;
             }
 
-            candidates[position] = value;
+            candidates[position] = currentCandidate;
         }
     }
 
@@ -87,13 +87,13 @@ internal sealed partial class CampusSocialState
 
     private static void SortGroupEncounterMedian(
         GroupEncounterCandidate[] candidates,
-        int first,
+        int firstIndex,
         int middle,
         int last)
     {
-        if (!candidates[middle].Lover && candidates[first].Lover)
+        if (!candidates[middle].Lover && candidates[firstIndex].Lover)
         {
-            SwapGroupEncounterCandidates(candidates, middle, first);
+            SwapGroupEncounterCandidates(candidates, middle, firstIndex);
         }
 
         if (!candidates[last].Lover && candidates[middle].Lover)
@@ -101,16 +101,16 @@ internal sealed partial class CampusSocialState
             SwapGroupEncounterCandidates(candidates, last, middle);
         }
 
-        if (!candidates[middle].Lover && candidates[first].Lover)
+        if (!candidates[middle].Lover && candidates[firstIndex].Lover)
         {
-            SwapGroupEncounterCandidates(candidates, middle, first);
+            SwapGroupEncounterCandidates(candidates, middle, firstIndex);
         }
     }
 
     private static void PartitionGroupEncounterTies(GroupEncounterCandidate[] candidates)
     {
-        int count = candidates.Length;
-        int middle = count / 2;
+        int candidateCount = candidates.Length;
+        int middle = candidateCount / 2;
         GuessGroupEncounterMedian(candidates, middle);
         int pivotFirst = middle;
         int pivotLast = middle + 1;
@@ -119,7 +119,7 @@ internal sealed partial class CampusSocialState
             pivotFirst--;
         }
 
-        while (pivotLast < count && candidates[pivotLast].Lover == candidates[pivotFirst].Lover)
+        while (pivotLast < candidateCount && candidates[pivotLast].Lover == candidates[pivotFirst].Lover)
         {
             pivotLast++;
         }
@@ -128,7 +128,7 @@ internal sealed partial class CampusSocialState
         int lessLast = pivotFirst;
         while (true)
         {
-            while (greaterFirst < count)
+            while (greaterFirst < candidateCount)
             {
                 if (!candidates[pivotFirst].Lover && candidates[greaterFirst].Lover)
                 {
@@ -148,24 +148,24 @@ internal sealed partial class CampusSocialState
 
             while (lessLast > 0)
             {
-                int previous = lessLast - 1;
-                if (!candidates[previous].Lover && candidates[pivotFirst].Lover)
+                int previousIndex = lessLast - 1;
+                if (!candidates[previousIndex].Lover && candidates[pivotFirst].Lover)
                 {
                     lessLast--;
                     continue;
                 }
 
-                if (!candidates[pivotFirst].Lover && candidates[previous].Lover)
+                if (!candidates[pivotFirst].Lover && candidates[previousIndex].Lover)
                 {
                     break;
                 }
 
                 pivotFirst--;
-                SwapGroupEncounterCandidates(candidates, pivotFirst, previous);
+                SwapGroupEncounterCandidates(candidates, pivotFirst, previousIndex);
                 lessLast--;
             }
 
-            if (lessLast == 0 && greaterFirst == count)
+            if (lessLast == 0 && greaterFirst == candidateCount)
             {
                 // A bool key leaves homogeneous outer ranges. Further native recursion cannot move their equal records.
                 return;
@@ -183,7 +183,7 @@ internal sealed partial class CampusSocialState
                 pivotFirst++;
                 greaterFirst++;
             }
-            else if (greaterFirst == count)
+            else if (greaterFirst == candidateCount)
             {
                 lessLast--;
                 pivotFirst--;
@@ -200,10 +200,10 @@ internal sealed partial class CampusSocialState
         }
     }
 
-    private static void SwapGroupEncounterCandidates(GroupEncounterCandidate[] candidates, int first, int second)
+    private static void SwapGroupEncounterCandidates(GroupEncounterCandidate[] candidates, int firstIndex, int secondIndex)
     {
-        var value = candidates[first];
-        candidates[first] = candidates[second];
-        candidates[second] = value;
+        var firstCandidate = candidates[firstIndex];
+        candidates[firstIndex] = candidates[secondIndex];
+        candidates[secondIndex] = firstCandidate;
     }
 }

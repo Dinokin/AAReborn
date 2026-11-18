@@ -36,7 +36,7 @@ public partial class CreatorScreen
             return;
         }
         if (_history.Document is null || GetChildren().OfType<Window>().Any(
-            w => w.Visible))
+            dialogWindow => dialogWindow.Visible))
         {
             return;
         }
@@ -47,15 +47,15 @@ public partial class CreatorScreen
             {
                 _history.EndGesture();
                 if (_continuousControls.Any(
-                    c =>
+                    continuousControl =>
                     {
-                        if (!IsInstanceValid(c) || !c.IsVisibleInTree())
+                        if (!IsInstanceValid(continuousControl) || !continuousControl.IsVisibleInTree())
                         {
                             return false;
                         }
 
-                        var bounds = c.GetGlobalRect();
-                        var mousePosition = c.GetGlobalMousePosition();
+                        var bounds = continuousControl.GetGlobalRect();
+                        var mousePosition = continuousControl.GetGlobalMousePosition();
 
                         return bounds.HasPoint(mousePosition);
                     }))
@@ -83,7 +83,7 @@ public partial class CreatorScreen
         {
             var focus = GetViewport().GuiGetFocusOwner();
             if (focus is not null && _continuousControls.Any(
-                c => IsInstanceValid(c) && (c == focus || c.IsAncestorOf(focus))))
+                continuousControl => IsInstanceValid(continuousControl) && (continuousControl == focus || continuousControl.IsAncestorOf(focus))))
             {
                 if (key.Pressed)
                 {

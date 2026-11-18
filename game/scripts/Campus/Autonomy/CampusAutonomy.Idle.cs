@@ -5,23 +5,17 @@ internal sealed partial class CampusAutonomy
     private const float IdleTurnStepDegrees = 45f;
     private const float IdleRadiansPerDegree = 0.017453292f;
     private readonly Dictionary<int, int> _idleSecondaryMilliseconds = [];
-    private const int IdlePoseMood = 6;
+    private const int IdlePoseArousedMood = 6;
     private const int IdlePoseMinimumMilliseconds = 30000;
     private const int IdlePoseDelayChoices = 30001;
     private const int IdlePoseVirtueRollChoices = 100;
-    private const int IdlePoseCurrentMoodAxis = 3;
+    private const int IdlePoseAngryMoodAxis = 3;
     private const int IdlePoseCurrentMoodCount = 9;
     private const int IdlePoseAlternativeRollChoices = 10;
     private const int IdlePoseAlternativeThreshold = 3;
-    private enum IdleGreetingPhase
-    {
-        None = -1,
-        Alternative = 0,
-        Observation = 1,
-    }
     private sealed class IdleGreetingPose
     {
-        internal int Room = NoRoutineRoom;
+        internal int LastSuccessfulPoseRoom = NoRoutineRoom;
         internal IdleGreetingPhase Phase = IdleGreetingPhase.None;
         internal double Until;
     }
@@ -71,18 +65,18 @@ internal sealed partial class CampusAutonomy
             _idleGreetingPoses.Add(seat, pose);
         }
         pose.Phase = IdleGreetingPhase.None;
-        if (pose.Room == location.Room || IsManualPlayer(seat))
+        if (pose.LastSuccessfulPoseRoom == location.Room || IsManualPlayer(seat))
         {
             return duration;
         }
 
         var view = ReadPublicPerception(seat);
-        bool effectiveMood = CampusSocialRules.AdditionalFlag("everyone_in_mood") || _social.Mood(seat) == IdlePoseMood;
+        bool effectiveMood = CampusSocialRules.AdditionalFlag("everyone_in_mood") || _social.MoodAxis(seat) == IdlePoseArousedMood;
         if (effectiveMood && view.OtherRoomSeats.Length == 0)
         {
             int virtue = _social.Virtue(seat);
             int roll = Draw() % IdlePoseVirtueRollChoices;
-            int threshold = virtue switch
+            int maximumVirtueRollInclusive = virtue switch
             {
                 0 => 99,
                 1 => 79,
@@ -90,7 +84,7 @@ internal sealed partial class CampusAutonomy
                 3 => 19,
                 _ => -1,
             };
-            if (roll <= threshold)
+            if (roll <= maximumVirtueRollInclusive)
             {
                 duration = IdlePoseMinimumMilliseconds + Draw() % IdlePoseDelayChoices;
                 pose.Phase = IdleGreetingPhase.Observation;
@@ -99,7 +93,7 @@ internal sealed partial class CampusAutonomy
         }
 
         if (pose.Phase == IdleGreetingPhase.None &&
-            _social.CurrentMoodTokenCount(seat, IdlePoseCurrentMoodAxis) == IdlePoseCurrentMoodCount &&
+            _social.CurrentMoodTokenCount(seat, IdlePoseAngryMoodAxis) == IdlePoseCurrentMoodCount &&
             location.Room != _playerLocation().Room && Draw() % IdlePoseAlternativeRollChoices < IdlePoseAlternativeThreshold)
         {
             pose.Phase = IdleGreetingPhase.Alternative;
@@ -108,7 +102,7 @@ internal sealed partial class CampusAutonomy
 
         if (pose.Phase != IdleGreetingPhase.None)
         {
-            pose.Room = location.Room;
+            pose.LastSuccessfulPoseRoom = location.Room;
             pose.Until = _clock + duration / CampusMillisecondsPerSecond;
         }
 
@@ -117,11 +111,11 @@ internal sealed partial class CampusAutonomy
 
     private double IdleDelay(int seat, bool fallen = false, bool suppressTurn = false)
     {
-        global::System.Func<int> computedDraw = Draw;
-        bool computedAllowTurn = !IsManualPlayer(seat) && !suppressTurn;
+        global::System.Func<int> idleDraw = Draw;
+        bool allowIdleTurn = !IsManualPlayer(seat) && !suppressTurn;
         var choice = CampusIdleRules.Select(
-            computedDraw,
-            computedAllowTurn,
+            idleDraw,
+            allowIdleTurn,
             fallen);
         _idleSecondaryMilliseconds[seat] = choice.SecondaryMs;
         if (choice.TurnStep is > 0 and var step && _actors.TryGetLocation(seat, out var location))

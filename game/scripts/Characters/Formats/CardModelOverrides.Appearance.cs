@@ -47,8 +47,8 @@ internal sealed partial class CardModelOverrides
                 {
                     continue;
                 }
-                int end = normalized.LastIndexOf('/');
-                string style = normalized[prefix.Length..end];
+                int lastSeparatorIndex = normalized.LastIndexOf('/');
+                string style = normalized[prefix.Length..lastSeparatorIndex];
                 if (selected is not null && selected != style)
                 {
                     return "";
@@ -245,7 +245,7 @@ internal sealed partial class CardModelOverrides
         }
 
         string relative = "override/" + directory;
-        string key = BodyTextureKey(name);
+        string textureMatchKey = BodyTextureKey(name);
         string prefix = relative + "/";
         var embedded = _attachedAssets.Keys.Concat(_blobs.Values.Select(
             blob => blob.Path)).Where(
@@ -255,7 +255,7 @@ internal sealed partial class CardModelOverrides
         foreach (string candidate in names.OrderByDescending(
             candidate => candidate.Contains("-2K", StringComparison.OrdinalIgnoreCase)))
         {
-            if (!BodyTextureKey(candidate).Equals(key, StringComparison.OrdinalIgnoreCase))
+            if (!BodyTextureKey(candidate).Equals(textureMatchKey, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
@@ -313,28 +313,28 @@ internal sealed partial class CardModelOverrides
         int footer = card.Length - FooterBytes;
         if (footer >= 0 && card.AsSpan(footer, FooterMarkerBytes).SequenceEqual("MODCARD3"u8))
         {
-            int field = footer + FooterTagOffset;
-            long start = card.Length - (long)BinaryPrimitives.ReadUInt32LittleEndian(card.AsSpan(field));
-            if (start >= MinimumTagStart && start <= previewLength - TagBytes && card.AsSpan((int)start - TagBytes, TagBytes).SequenceEqual("aaUd"u8))
+            int tagOffsetField = footer + FooterTagOffset;
+            long tagStartOffset = card.Length - (long)BinaryPrimitives.ReadUInt32LittleEndian(card.AsSpan(tagOffsetField));
+            if (tagStartOffset >= MinimumTagStart && tagStartOffset <= previewLength - TagBytes && card.AsSpan((int)tagStartOffset - TagBytes, TagBytes).SequenceEqual("aaUd"u8))
             {
-                return (int)start;
+                return (int)tagStartOffset;
             }
         }
 
-        int offset = PngSignatureBytes;
-        while (offset <= previewLength - PngChunkOverheadBytes)
+        int chunkOffset = PngSignatureBytes;
+        while (chunkOffset <= previewLength - PngChunkOverheadBytes)
         {
-            uint size = BinaryPrimitives.ReadUInt32BigEndian(card.AsSpan(offset));
-            if (size > previewLength - offset - PngChunkOverheadBytes)
+            uint chunkPayloadBytes = BinaryPrimitives.ReadUInt32BigEndian(card.AsSpan(chunkOffset));
+            if (chunkPayloadBytes > previewLength - chunkOffset - PngChunkOverheadBytes)
             {
                 return -1;
             }
-            int type = offset + TagBytes;
-            if (card.AsSpan(type, TagBytes).SequenceEqual("aaUd"u8))
+            int chunkTypeOffset = chunkOffset + TagBytes;
+            if (card.AsSpan(chunkTypeOffset, TagBytes).SequenceEqual("aaUd"u8))
             {
-                return offset + PngChunkHeaderBytes;
+                return chunkOffset + PngChunkHeaderBytes;
             }
-            offset += (int)size + PngChunkOverheadBytes;
+            chunkOffset += (int)chunkPayloadBytes + PngChunkOverheadBytes;
         }
 
         return -1;

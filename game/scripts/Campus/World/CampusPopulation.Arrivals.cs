@@ -20,8 +20,8 @@ public partial class CampusPopulation
     private const int ArrivalLotteryTickets = 100;
     private const int LastMorningPresentTicket = 48;
     private const int PhysicalClubCategoryCount = 5;
-    private const int MorningAbsenceTrait = 17;
-    private const int MorningClassroomTrait = 14;
+    private const int MorningAbsentmindedTrait = 17;
+    private const int MorningSeriousTrait = 14;
     private const int MorningLoveAxis = 0;
     private const int MorningStrongLoveLevel = 0;
     private const int PopulationPublicRoomCount = 40;
@@ -31,7 +31,7 @@ public partial class CampusPopulation
     internal void BeginMorning(
         CampusSocialState social,
         Func<int> draw,
-        int playerRoom,
+        int playerRoomId,
         Vector3 playerPosition)
     {
         _morningArrivals.Clear();
@@ -46,97 +46,97 @@ public partial class CampusPopulation
             // 55ECD0: preserve precedence, including the shuffled 49/51 lottery.
             var lottery = Enumerable.Range(0, ArrivalLotteryTickets)
                 .Select(
-                    i => i > LastMorningPresentTicket)
+                    ticketIndex => ticketIndex > LastMorningPresentTicket)
                 .ToArray();
-            for (int i = 1; i < lottery.Length; i++)
+            for (int shuffleIndex = 1; shuffleIndex < lottery.Length; shuffleIndex++)
             {
-                int j = draw() % (i + 1);
-                (lottery[i], lottery[j]) = (lottery[j], lottery[i]);
+                int swapIndex = draw() % (shuffleIndex + 1);
+                (lottery[shuffleIndex], lottery[swapIndex]) = (lottery[swapIndex], lottery[shuffleIndex]);
             }
-            int club = (uint)member.Club < _details.Clubs.Count ? member.Club : 0;
+            int clubIndex = (uint)member.Club < _details.Clubs.Count ? member.Club : 0;
             bool absent = false;
-            if (social.HasTrait(seat, MorningAbsenceTrait))
+            if (social.HasTrait(seat, MorningAbsentmindedTrait))
             {
                 var tickets = lottery;
                 int ticket = draw() % ArrivalLotteryTickets;
                 absent = tickets[ticket];
             }
-            var state = absent ? MorningArrivalKind.Absent : _details.Clubs[club].Category < PhysicalClubCategoryCount ? MorningArrivalKind.Club :
-                seat == ClassSaves.TeacherSeat ? MorningArrivalKind.Teacher : social.HasTrait(seat, MorningClassroomTrait) ? MorningArrivalKind.Classroom :
+            var arrivalKind = absent ? MorningArrivalKind.Absent : _details.Clubs[clubIndex].Category < PhysicalClubCategoryCount ? MorningArrivalKind.Club :
+                seat == ClassSaves.TeacherSeat ? MorningArrivalKind.Teacher : social.HasTrait(seat, MorningSeriousTrait) ? MorningArrivalKind.Classroom :
                 social.RelationshipLevel(seat, _details.PlayerSeat, MorningLoveAxis) == MorningStrongLoveLevel ? MorningArrivalKind.Station : MorningArrivalKind.Late;
-            int room = state switch
+            int arrivalRoomId = arrivalKind switch
             {
-                MorningArrivalKind.Club => CampusSchedule.ClubRoom(seat, _details),
+                MorningArrivalKind.Club => CampusSchedule.ClubRoomId(seat, _details),
                 MorningArrivalKind.Teacher => (int)CampusRoom.StaffRoom,
                 MorningArrivalKind.Classroom => (int)CampusRoom.Classroom,
                 MorningArrivalKind.Station => (int)CampusRoom.Station,
                 MorningArrivalKind.Absent or MorningArrivalKind.Late => (int)CampusRoom.MaleHome + member.Gender,
                 _ => (int)CampusRoom.MaleHome + member.Gender
             };
-            global::CampusSchoolDay receiverSchoolDay = SchoolDay;
-            int computedSeat = seat;
-            int computedOutfit = state == MorningArrivalKind.Club && seat != ClassSaves.TeacherSeat ? (int)WardrobeSlot.Club : (int)WardrobeSlot.Uniform;
-            receiverSchoolDay.Start(computedSeat, computedOutfit, room);
-            if (state == MorningArrivalKind.Late)
+            global::CampusSchoolDay schoolDay = SchoolDay;
+            int startingActorSeat = seat;
+            int startingOutfitIndex = arrivalKind == MorningArrivalKind.Club && seat != ClassSaves.TeacherSeat ? (int)WardrobeSlot.Club : (int)WardrobeSlot.Uniform;
+            schoolDay.InitializeActorState(startingActorSeat, startingOutfitIndex, arrivalRoomId);
+            if (arrivalKind == MorningArrivalKind.Late)
             {
                 _morningArrivals[seat] = (LateArrivalMinimumMilliseconds + draw() % LateArrivalDelayChoices) / ArrivalMillisecondsPerSecond;
             }
 
-            if (room >= PopulationPublicRoomCount)
+            if (arrivalRoomId >= PopulationPublicRoomCount)
             {
-                _locations[seat] = new(room, Transform3D.Identity);
+                _locations[seat] = new(arrivalRoomId, Transform3D.Identity);
             }
             else
             {
-                placements.Add((seat, room));
+                placements.Add((seat, arrivalRoomId));
             }
         }
-        Place(placements, playerRoom, playerPosition);
+        Place(placements, playerRoomId, playerPosition);
     }
 
     internal void TickMorning(
         double delta,
         CampusPeriod period,
         DayOfWeek weekday,
-        int playerRoom = (int)CampusRoom.Station)
+        int playerRoomId = (int)CampusRoom.Station)
     {
-        _arrivalPlayerRoom = playerRoom;
+        _arrivalPlayerRoom = playerRoomId;
         bool sunday = weekday == DayOfWeek.Sunday;
         if (delta <= 0 || (sunday ? period is not (CampusPeriod.BeforeClass or CampusPeriod.Evening) : period != CampusPeriod.BeforeClass))
         {
             return;
         }
 
-        foreach (int seat in _morningArrivals.Keys.ToArray())
+        foreach (int pendingArrivalSeat in _morningArrivals.Keys.ToArray())
         {
-            _morningArrivals[seat] -= delta;
-            if (_morningArrivals[seat] > 0)
+            _morningArrivals[pendingArrivalSeat] -= delta;
+            if (_morningArrivals[pendingArrivalSeat] > 0)
             {
                 continue;
             }
 
             if (sunday && _arrivalSocial is { } social && _arrivalDraw is { } draw &&
                 !SundayWantsToArrive(
-                    seat,
+                    pendingArrivalSeat,
                     social,
                     draw,
                     retry: true,
                     period))
             {
-                _morningArrivals[seat] = (ArrivalMinimumMilliseconds + draw() % ArrivalDelayChoices) / ArrivalMillisecondsPerSecond;
+                _morningArrivals[pendingArrivalSeat] = (ArrivalMinimumMilliseconds + draw() % ArrivalDelayChoices) / ArrivalMillisecondsPerSecond;
                 continue;
             }
             // 55E800 enters station 39 through the gender-specific home anchor.
             var layout = _layout;
-            int homeRoom = (int)CampusRoom.MaleHome + _details.Roster[seat].Gender;
-            if (!layout.TryStationAnchor(homeRoom, 0, out var pose))
+            int homeRoomId = (int)CampusRoom.MaleHome + _details.Roster[pendingArrivalSeat].Gender;
+            if (!layout.TryStationAnchor(homeRoomId, 0, out var pose))
             {
                 continue;
             }
 
-            _morningArrivals.Remove(seat);
-            Move(seat, (int)CampusRoom.Station, pose);
-            SetMotion(seat, false);
+            _morningArrivals.Remove(pendingArrivalSeat);
+            Move(pendingArrivalSeat, (int)CampusRoom.Station, pose);
+            SetMotion(pendingArrivalSeat, false);
         }
     }
 }

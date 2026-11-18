@@ -6,13 +6,13 @@ internal sealed partial class CampusSocialState
     private const int FightStopTraitColumns = 2;
     private float[][]? _fightStopMoods, _fightStopTraits;
 
-    internal bool CanResolveFightInterruption(int observer, int selected, int other)
+    internal bool CanResolveFightInterruption(int observer, int selected, int otherSeat)
     {
         _fightStopMoods ??= ReadActivityTable("jg2_01_01_03.lst", FightStopMoodRows, FightStopMoodColumns);
         _fightStopTraits ??= ReadActivityTable("jg2_00_00_04.lst", FightStopTraitRows, FightStopTraitColumns);
 
-        return observer != selected && observer != other && selected != other &&
-            _actors.ContainsKey(observer) && _actors.ContainsKey(selected) && _actors.ContainsKey(other) &&
+        return observer != selected && observer != otherSeat && selected != otherSeat &&
+            _actors.ContainsKey(observer) && _actors.ContainsKey(selected) && _actors.ContainsKey(otherSeat) &&
             GetRules() is not null && LoadActivityRelationships() is not null &&
             _fightStopMoods is not null && _fightStopTraits is not null &&
             !HasFightIgnoreHistory(selected, observer);
@@ -21,15 +21,15 @@ internal sealed partial class CampusSocialState
     internal CampusConversationInterruptionOutcome? ResolveFightInterruption(
         int observer,
         int selected,
-        int other,
+        int otherSeat,
         Func<int> draw)
     {
-        if (!CanResolveFightInterruption(observer, selected, other))
+        if (!CanResolveFightInterruption(observer, selected, otherSeat))
         {
             return null;
         }
 
-        Actor[] roles = [_actors[observer], _actors[selected], _actors[other]];
+        Actor[] roles = [_actors[observer], _actors[selected], _actors[otherSeat]];
         var rules = _rules!;
         //4397E0/43C0E0 provisionally enters65 with response0.587C00 returns
         //before a response lottery, then43DC30 records a second contact.
@@ -45,27 +45,27 @@ internal sealed partial class CampusSocialState
             (int)CampusAction.FightIntervention,
             0,
             sent: false);
-        var key = (observer, selected, (int)CampusAction.FightIntervention);
-        _recent[key] = _recent.GetValueOrDefault(key).Add(0);
-        _daily[key] = _daily.GetValueOrDefault(key).Add(0);
+        var interventionHistoryKey = (observer, selected, (int)CampusAction.FightIntervention);
+        _recent[interventionHistoryKey] = _recent.GetValueOrDefault(interventionHistoryKey).Add(0);
+        _daily[interventionHistoryKey] = _daily.GetValueOrDefault(interventionHistoryKey).Add(0);
         //43C280 emits31 on the intervening actor, with original fighter order.
         roles[0].RecordEvent(
             31,
             0,
             selected,
-            other);
+            otherSeat);
         var points = LoadActivityRelationships()![34];
         rules.ApplyRelationshipValues(
             points,
             roles[1],
             roles[2],
-            _relationships[(selected, other)],
+            _relationships[(selected, otherSeat)],
             draw);
         rules.ApplyRelationshipValues(
             points,
             roles[2],
             roles[1],
-            _relationships[(other, selected)],
+            _relationships[(otherSeat, selected)],
             draw);
         //The observer's35 effect is two separate calls, each attributed to
         //one fighter. Fighters'34 effects are each attributed to the observer.
@@ -78,12 +78,12 @@ internal sealed partial class CampusSocialState
         Contact(0, 1);
         Contact(0, 2);
         Contact(1, 2);
-        foreach (var owner in roles)
+        foreach (var contactOwner in roles)
         {
             foreach (var recipient in roles.Where(
-                recipient => recipient != owner))
+                recipient => recipient != contactOwner))
             {
-                owner.RefreshContactHistory(recipient.Seat);
+                contactOwner.RefreshContactHistory(recipient.Seat);
             }
         }
 
@@ -91,31 +91,31 @@ internal sealed partial class CampusSocialState
             (int)CampusAction.FightIntervention,
             observer,
             selected,
-            other,
+            otherSeat,
             0,
             0,
             0,
             -1,
             null);
 
-        void Contact(int first, int second)
+        void Contact(int firstRole, int secondRole)
         {
-            foreach (int type in new[]
+            foreach (int contactHistoryType in new[]
             {
                 0,
                 1
             })
             {
-                roles[first].RecordEvent(type, 1, roles[second].Seat);
-                roles[second].RecordEvent(type, 1, roles[first].Seat);
+                roles[firstRole].RecordEvent(contactHistoryType, 1, roles[secondRole].Seat);
+                roles[secondRole].RecordEvent(contactHistoryType, 1, roles[firstRole].Seat);
             }
         }
 
-        void ApplyMood(int role, int row, int target)
+        void ApplyMood(int moodOwnerRole, int moodRow, int moodSourceRole)
         {
-            var actor = roles[role];
+            var actor = roles[moodOwnerRole];
             int[] mood = CampusEncounterInterruptionEffects.MoodPoints(
-                _fightStopMoods![row],
+                _fightStopMoods![moodRow],
                 _fightStopTraits!,
                 actor.HasTrait);
             if (mood.Sum() == 0)
@@ -126,8 +126,8 @@ internal sealed partial class CampusSocialState
             actor.Mood.Apply(
                 mood,
                 draw);
-            var other = roles[target];
-            actor.RecordMoodSources(other, mood);
+            var moodSourceActor = roles[moodSourceRole];
+            actor.RecordMoodSources(moodSourceActor, mood);
         }
     }
 }

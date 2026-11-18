@@ -17,8 +17,8 @@ public partial class NewGameScreen : ClassMenuScreen
         _classNumber = GetNode<LineEdit>("ClassNumber");
         _done = GetNode<TextureButton>("Done");
         _university.TextChanged += _ => UpdateForm();
-        _year.TextChanged += value => FilterNumber(value, _year);
-        _classNumber.TextChanged += value => FilterNumber(value, _classNumber);
+        _year.TextChanged += yearText => FilterNumber(yearText, _year);
+        _classNumber.TextChanged += classNumberText => FilterNumber(classNumberText, _classNumber);
         _done.Pressed += () =>
         {
             if (!_done.Disabled)
@@ -29,11 +29,11 @@ public partial class NewGameScreen : ClassMenuScreen
         UpdateForm();
     }
 
-    private void FilterNumber(string value, LineEdit field)
+    private void FilterNumber(string numberText, LineEdit numberInput)
     {
-        if (value.Length > 0 && !"123456789".Contains(value, StringComparison.Ordinal))
+        if (numberText.Length > 0 && !"123456789".Contains(numberText, StringComparison.Ordinal))
         {
-            field.Text = "";
+            numberInput.Text = "";
         }
 
         UpdateForm();
@@ -47,14 +47,14 @@ public partial class NewGameScreen : ClassMenuScreen
 
     public ClassData CreateClass(IReadOnlyList<Club> clubs)
     {
-        string computedUniversity = _university.Text.StripEdges();
-        int computedYear = _year.Text[0] - '0';
-        int computedClassNumber = _classNumber.Text[0] - '0';
+        string universityName = _university.Text.StripEdges();
+        int year = _year.Text[0] - '0';
+        int classNumber = _classNumber.Text[0] - '0';
 
         return new(
-            computedUniversity,
-            computedYear,
-            computedClassNumber,
+            universityName,
+            year,
+            classNumber,
             clubs);
     }
 }

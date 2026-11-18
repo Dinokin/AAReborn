@@ -8,18 +8,18 @@ internal sealed partial class CampusAutonomy
 
     internal event Action<CampusSpecialAttackRequest, CampusSpecialRemoval[]>? NpcSpecialAttackCompleted;
 
-    private bool BeginSpecialAttack(Routine routine, int target)
+    private bool BeginSpecialAttack(Routine routine, int targetSeat)
     {
         var plan = routine.Plan;
         if (_specialAttackPending || EncounterTerminalAllowed?.Invoke() == false ||
-            !_social.CanResolveSpecialAttack(plan.Action, routine.Seat, target))
+            !_social.CanResolveSpecialAttack(plan.Action, routine.Seat, targetSeat))
         {
             return false;
         }
 
-        var action = (CampusAction)plan.Action;
-        var request = new CampusSpecialAttackRequest(action, routine.Seat, target);
-        if (IsManualPlayer(target))
+        var attackAction = (CampusAction)plan.Action;
+        var request = new CampusSpecialAttackRequest(attackAction, routine.Seat, targetSeat);
+        if (IsManualPlayer(targetSeat))
         {
             if (PlayerSpecialAttackRequested?.Invoke(request) != true)
             {
@@ -38,7 +38,7 @@ internal sealed partial class CampusAutonomy
         }
 
         _specialAttackPending = true;
-        var removals = _social.CompleteSpecialAttack(plan.Action, routine.Seat, target);
+        var removals = _social.CompleteSpecialAttack(plan.Action, routine.Seat, targetSeat);
         Finish(routine);
         if (NpcSpecialAttackCompleted is { } completed)
         {

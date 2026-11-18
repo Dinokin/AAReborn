@@ -50,7 +50,7 @@ internal sealed partial class CampusAutonomy
             }
 
             bool neutral = Enumerable.Range(0, ClassSaves.SeatCount).All(
-                other => _social.OrdinaryMatrixLevel(seat, other, 0) == 2 && _social.OrdinaryMatrixLevel(seat, other, 1) == 2);
+                otherSeat => _social.OrdinaryMatrixLevel(seat, otherSeat, 0) == 2 && _social.OrdinaryMatrixLevel(seat, otherSeat, 1) == 2);
             if (!neutral || Draw() % LunchWithdrawalDrawRange > LunchWithdrawalChanceBoundary)
             {
                 continue;

@@ -22,10 +22,10 @@ internal sealed class CharacterConversationFace
     private CharacterConversationGaze.Routing _route;
     private readonly CharacterFaceEffects _effects;
     private readonly MeshInstance3D[] _meshes;
-    private readonly NativeEyeHighlight _highlight = new();
+    private readonly EyeHighlightShimmer _highlight = new();
     private readonly CharacterMouthVariation _mouth = new();
     private readonly CharacterConversationGaze.MillisecondDelta _mouthMilliseconds = new();
-    private CharacterFaceExpression _state = new(
+    private CharacterFaceExpression _expressionState = new(
         0,
         MaximumInitialEyeOpenness,
         0,
@@ -61,15 +61,15 @@ internal sealed class CharacterConversationFace
         _neckTargets = neckTargets;
     }
 
-    internal void Select(CharacterFaceExpression state)
+    internal void Select(CharacterFaceExpression expressionState)
     {
         // 472290 skips both setters for out-of-range values (one installed
         // line uses 5); it does not clear an effect left by the previous line.
-        if ((uint)state.TearMode >= TearModeCount)
+        if ((uint)expressionState.TearMode >= TearModeCount)
         {
-            state = state with
+            expressionState = expressionState with
             {
-                TearMode = _state.TearMode
+                TearMode = _expressionState.TearMode
             };
         }
         else
@@ -77,28 +77,28 @@ internal sealed class CharacterConversationFace
             _highlight.Restart(); // 50C0E0 restarts at25ms, retaining the alternating phase.
         }
 
-        _state = state;
+        _expressionState = expressionState;
         if (_gaze is not null && _routing is not null)
         {
             _route = _gaze.SelectSelection(
                 _routing,
-                state.Gaze,
+                expressionState.Gaze,
                 true,
-                state.EyeOpenness);
+                expressionState.EyeOpenness);
         }
 
         _effects.Retarget(_meshes);
-        global::CharacterFaceEffects receiverEffects = _effects;
-        float computedBlush = state.Blush;
-        float computedBlushLines = state.BlushLines;
-        int computedTearMode = (CharacterFaceEffects.TearMode)state.TearMode == CharacterFaceEffects.TearMode.None && state.Tears
-            ? (int)CharacterFaceEffects.TearMode.Tears : state.TearMode;
-        receiverEffects.Apply(computedBlush, computedBlushLines, computedTearMode);
+        global::CharacterFaceEffects faceEffects = _effects;
+        float blushIntensity = expressionState.Blush;
+        float blushLineIntensity = expressionState.BlushLines;
+        int tearMode = (CharacterFaceEffects.TearMode)expressionState.TearMode == CharacterFaceEffects.TearMode.None && expressionState.Tears
+            ? (int)CharacterFaceEffects.TearMode.Tears : expressionState.TearMode;
+        faceEffects.Apply(blushIntensity, blushLineIntensity, tearMode);
         foreach (var mesh in _meshes)
         {
             if (mesh.Name.ToString().Contains("_O_mehi", StringComparison.Ordinal))
             {
-                mesh.Visible = state.EyeHighlights;
+                mesh.Visible = expressionState.EyeHighlights;
             }
         }
     }
@@ -164,7 +164,7 @@ internal sealed class CharacterConversationFace
     internal bool ConstrainNeck(Dictionary<string, Transform3D> locals,
         Dictionary<string, Transform3D> frames, double delta)
     {
-        if (!_gazeEnabled || _gaze is null || !TryTarget(out var target))
+        if (!_gazeEnabled || _gaze is null || !TryTarget(out var neckTarget))
         {
             return false;
         }
@@ -175,26 +175,26 @@ internal sealed class CharacterConversationFace
             return false;
         }
 
-        int parent = _body.GetBoneParent(bone);
+        int parentBoneIndex = _body.GetBoneParent(bone);
         var parentGlobal = Transform3D.Identity;
-        if (parent >= 0)
+        if (parentBoneIndex >= 0)
         {
-            string parentName = _body.GetBoneName(parent);
-            var parentPose = _body.GetBoneGlobalPose(parent);
+            string parentName = _body.GetBoneName(parentBoneIndex);
+            var parentPose = _body.GetBoneGlobalPose(parentBoneIndex);
             parentGlobal = frames.GetValueOrDefault(parentName, parentPose);
         }
         var authored = parentGlobal.AffineInverse() * global;
         var anchor = frames.GetValueOrDefault("a01_J_Spin_020", Transform3D.Identity);
-        target = CharacterConversationGaze.ResolveTarget(
+        neckTarget = CharacterConversationGaze.ResolveTarget(
             _route.NeckTarget,
-            target,
+            neckTarget,
             _neckTargets,
             anchor,
             OtherFrame);
         locals[_gaze.NeckName] = _gaze.UpdateNeck(
             authored,
             parentGlobal,
-            target,
+            neckTarget,
             delta);
 
         return true;
@@ -218,25 +218,25 @@ internal sealed class CharacterConversationFace
         int brow = _rig.FindBone(CharacterAppearanceMotion.BrowBone);
         if (brow >= 0 && animation is not null)
         {
-            global::Godot.Skeleton3D receiverRig = _rig;
-            int computedBoneIdx = brow;
-            global::CharacterFaceAnimation receiverAnimation = animation;
-            float computedOpenness3 = eyes;
-            global::Godot.Transform3D computedBasePose = _rig.GetBoneRest(brow);
-            global::Godot.Transform3D computedPose = receiverAnimation.GetBrowPose(computedOpenness3, computedBasePose);
-            receiverRig.SetBonePose(computedBoneIdx, computedPose);
+            global::Godot.Skeleton3D faceSkeleton = _rig;
+            int browBoneIndex = brow;
+            global::CharacterFaceAnimation faceAnimation = animation;
+            float eyeOpenness = eyes;
+            global::Godot.Transform3D browRestPose = _rig.GetBoneRest(brow);
+            global::Godot.Transform3D browPose = faceAnimation.GetBrowPose(eyeOpenness, browRestPose);
+            faceSkeleton.SetBonePose(browBoneIndex, browPose);
         }
 
         ApplyEditorGaze(delta);
 
-        global::CharacterMouthVariation receiverMouth = _mouth;
+        global::CharacterMouthVariation mouthVariation = _mouth;
         uint mouthMilliseconds = _mouthMilliseconds.Advance(delta);
-        int computedDeltaMilliseconds = (int)Math.Min(mouthMilliseconds, int.MaxValue);
-        float sampledWidth = receiverMouth.Sample(computedDeltaMilliseconds,
-            _state.MouthWidthMaximum, _state.MouthWidthMinimum);
+        int mouthDeltaMilliseconds = (int)Math.Min(mouthMilliseconds, int.MaxValue);
+        float sampledWidth = mouthVariation.Sample(mouthDeltaMilliseconds,
+            _expressionState.MouthWidthMaximum, _expressionState.MouthWidthMinimum);
         float width = mouth >= MinimumMouthWidthOpenness ? sampledWidth : 1;
         ApplyTongueWidth?.Invoke(width);
-        float shimmer = CharacterFaceEffects.HighlightShimmer(_state.TearMode) ? _highlight.Update(delta) : 0;
+        float shimmer = CharacterFaceEffects.HighlightShimmer(_expressionState.TearMode) ? _highlight.Update(delta) : 0;
         for (int bone = 0; bone < _rig.GetBoneCount(); bone++)
         {
             string name = _rig.GetBoneName(bone);
@@ -250,17 +250,17 @@ internal sealed class CharacterConversationFace
             else if (IsNumbered(name, "_O_meL") || IsNumbered(name, "_O_meR"))
             {
                 var pose = _rig.GetBoneRest(bone);
-                global::Godot.Skeleton3D receiverRig2 = _rig;
-                int computedBoneIdx2 = bone;
-                global::Godot.Transform3D computedRest = pose;
-                int computedSelector = _state.NarrowEyes ? 1 : 0;
-                global::Godot.Transform3D computedPose2 = CharacterConversationGaze.EyeExpressionScale(computedRest, computedSelector);
-                receiverRig2.SetBonePose(computedBoneIdx2, computedPose2);
+                global::Godot.Skeleton3D eyeShapeSkeleton = _rig;
+                int eyeBoneIndex = bone;
+                global::Godot.Transform3D eyeRestPose = pose;
+                int eyeScaleSelector = _expressionState.NarrowEyes ? 1 : 0;
+                global::Godot.Transform3D scaledEyePose = CharacterConversationGaze.EyeExpressionScale(eyeRestPose, eyeScaleSelector);
+                eyeShapeSkeleton.SetBonePose(eyeBoneIndex, scaledEyePose);
             }
             else if (IsNumbered(name, "_O_mehiL") || IsNumbered(name, "_O_mehiR"))
             {
                 var pose = _rig.GetBoneRest(bone);
-                if (CharacterFaceEffects.HighlightShimmer(_state.TearMode))
+                if (CharacterFaceEffects.HighlightShimmer(_expressionState.TearMode))
                 {
                     pose.Origin.X += shimmer;
                 }
@@ -272,10 +272,10 @@ internal sealed class CharacterConversationFace
 
     internal void ApplyEditorGaze(double delta)
     {
-        if (_gazeEnabled && _gaze is not null && TryTarget(out var target))
+        if (_gazeEnabled && _gaze is not null && TryTarget(out var eyeTarget))
         {
-            int right = _rig.FindBone(_gaze.RightEyeName), left = _rig.FindBone(_gaze.LeftEyeName);
-            if (right >= 0 && left >= 0)
+            int rightEyeBoneIndex = _rig.FindBone(_gaze.RightEyeName), leftEyeBoneIndex = _rig.FindBone(_gaze.LeftEyeName);
+            if (rightEyeBoneIndex >= 0 && leftEyeBoneIndex >= 0)
             {
                 int boneCount = _rig.GetBoneCount();
                 int center = Enumerable.Range(0, boneCount).FirstOrDefault(
@@ -286,31 +286,31 @@ internal sealed class CharacterConversationFace
                 var anchor = Transform3D.Identity;
                 if (center >= 0)
                 {
-                    var parentTransform = Parent(center);
+                    var parentTransform = ParentBonePose(center);
                     var centerOrigin = _rig.GetBoneRest(center).Origin;
                     anchor = parentTransform * new Transform3D(Basis.Identity, centerOrigin);
                 }
-                target = CharacterConversationGaze.ResolveTarget(
+                eyeTarget = CharacterConversationGaze.ResolveTarget(
                     _route.EyeTarget,
-                    target,
+                    eyeTarget,
                     _eyeTargets,
                     anchor,
                     OtherFrame);
-                global::CharacterConversationGaze receiverGaze = _gaze;
-                global::Godot.Transform3D computedRightLocal = _rig.GetBoneRest(right);
-                global::Godot.Transform3D computedRightParent = Parent(right);
-                global::Godot.Transform3D computedLeftLocal = _rig.GetBoneRest(left);
-                global::Godot.Transform3D computedLeftParent = Parent(left);
-                var poses = receiverGaze.UpdateEyes(
-                    computedRightLocal,
-                    computedRightParent,
-                    computedLeftLocal,
-                    computedLeftParent,
-                    target,
+                global::CharacterConversationGaze gazeController = _gaze;
+                global::Godot.Transform3D rightEyeRestPose = _rig.GetBoneRest(rightEyeBoneIndex);
+                global::Godot.Transform3D rightParentPose = ParentBonePose(rightEyeBoneIndex);
+                global::Godot.Transform3D leftEyeRestPose = _rig.GetBoneRest(leftEyeBoneIndex);
+                global::Godot.Transform3D leftParentPose = ParentBonePose(leftEyeBoneIndex);
+                var poses = gazeController.UpdateEyes(
+                    rightEyeRestPose,
+                    rightParentPose,
+                    leftEyeRestPose,
+                    leftParentPose,
+                    eyeTarget,
                     delta,
-                    _state.EyeOpenness);
-                _rig.SetBonePose(right, poses.Right);
-                _rig.SetBonePose(left, poses.Left);
+                    _expressionState.EyeOpenness);
+                _rig.SetBonePose(rightEyeBoneIndex, poses.Right);
+                _rig.SetBonePose(leftEyeBoneIndex, poses.Left);
                 CopyEyeOrientation(_gaze.RightEyeName, poses.Right.Basis);
                 CopyEyeOrientation(_gaze.LeftEyeName, poses.Left.Basis);
             }
@@ -318,19 +318,19 @@ internal sealed class CharacterConversationFace
 
     }
 
-    private Transform3D Parent(int bone)
+    private Transform3D ParentBonePose(int bone)
     {
-        return _rig.GetBoneParent(bone) is var parent && parent >= 0
-        ? _rig.GetBoneGlobalPose(parent) : Transform3D.Identity;
+        return _rig.GetBoneParent(bone) is var parentBoneIndex && parentBoneIndex >= 0
+        ? _rig.GetBoneGlobalPose(parentBoneIndex) : Transform3D.Identity;
     }
 
     private void CopyEyeOrientation(string observationFrame, Basis orientation)
     {
         // 5CB732..5CB7B9 copies the observation frame's 3x3 matrix into
         // its sibling sisen frame, which actually owns the iris hierarchy.
-        global::Godot.Skeleton3D receiverRig3 = _rig;
-        string computedName = observationFrame.Replace("_N_kansoku", "_N_sisen", StringComparison.Ordinal);
-        int bone = receiverRig3.FindBone(computedName);
+        global::Godot.Skeleton3D eyeSkeleton = _rig;
+        string irisFrameName = observationFrame.Replace("_N_kansoku", "_N_sisen", StringComparison.Ordinal);
+        int bone = eyeSkeleton.FindBone(irisFrameName);
         if (bone < 0)
         {
             return;
@@ -341,21 +341,21 @@ internal sealed class CharacterConversationFace
         _rig.SetBonePose(bone, pose);
     }
 
-    private Vector3? OtherFrame(int index)
+    private Vector3? OtherFrame(int frameCacheIndex)
     {
-        return OtherCharacterFrame?.Invoke(index) is { } world
+        return OtherCharacterFrame?.Invoke(frameCacheIndex) is { } world
         ? _model.ToLocal(world) : null;
     }
 
-    private bool TryTarget(out Vector3 target)
+    private bool TryTarget(out Vector3 cameraTarget)
     {
         if (_model.IsInsideTree() && _model.GetViewport().GetCamera3D() is { } camera)
         {
-            target = _model.ToLocal(camera.GlobalPosition);
+            cameraTarget = _model.ToLocal(camera.GlobalPosition);
 
             return true;
         }
-        target = default;
+        cameraTarget = default;
 
         return false;
     }

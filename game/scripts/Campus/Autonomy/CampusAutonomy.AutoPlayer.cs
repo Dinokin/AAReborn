@@ -21,7 +21,7 @@ internal sealed partial class CampusAutonomy
         get
         {
             if (!AutoPlayerActive || !_actors.TryGetLocation(_class.PlayerSeat, out var location) ||
-                location.Room is not (AutomaticFirstHomeRoom or AutomaticSecondHomeRoom))
+                location.Room is not (AutomaticMaleHomeRoom or AutomaticFemaleHomeRoom))
             {
                 return false;
             }
@@ -29,11 +29,11 @@ internal sealed partial class CampusAutonomy
             // be home, with action -1 or27. Temporary home-study visits do not end school.
             if (_routines.TryGetValue(_class.PlayerSeat, out var routine))
             {
-                return routine.Plan.Room is AutomaticFirstHomeRoom or AutomaticSecondHomeRoom && routine.Plan.Action is (int)CampusAction.None or (int)CampusAction.GoHome;
+                return routine.Plan.Room is AutomaticMaleHomeRoom or AutomaticFemaleHomeRoom && routine.Plan.Action is (int)CampusAction.None or (int)CampusAction.GoHome;
             }
 
             return !_gatherings.Any(
-                gathering => gathering.Includes(_class.PlayerSeat) && gathering.Action != (int)CampusAction.GoHome);
+                gathering => gathering.Includes(_class.PlayerSeat) && gathering.ActionId != (int)CampusAction.GoHome);
         }
     }
 

@@ -383,37 +383,37 @@ internal sealed partial class CreatorDocument
         .. CreatorPersonality.Preferences.Select(
             CreatePreferenceField),
         .. Traits.Select(
-            t =>
+            trait =>
             {
-                string computedKey10 = $"trait{t.Index}";
-                string computedLabel13 = t.Label;
-                int computedOffset18 = NativeTraitsOffset + t.Index;
+                string traitKey = $"trait{trait.Index}";
+                string traitLabel = trait.Label;
+                int traitOffset = NativeTraitsOffset + trait.Index;
 
                 return new Field(
-                    computedKey10,
-                    computedLabel13,
-                    computedOffset18,
+                    traitKey,
+                    traitLabel,
+                    traitOffset,
                     1);
             })
     ];
 
-    private static Field CreatePreferenceField((CreatorPreference Value, string Label) preference)
+    private static Field CreatePreferenceField((CreatorPreference Preference, string Label) preference)
     {
-        string key = CreatorPersonality.PreferenceKey(preference.Value);
-        int offset = CreatorPersonality.PreferenceOffset + (int)preference.Value;
+        string preferenceKey = CreatorPersonality.PreferenceKey(preference.Preference);
+        int preferenceOffset = CreatorPersonality.PreferenceOffset + (int)preference.Preference;
 
         return new Field(
-            key,
+            preferenceKey,
             preference.Label,
-            offset,
+            preferenceOffset,
             1);
     }
 
     internal uint Get(string key)
     {
-        if (Values.TryGetValue(key, out var value))
+        if (Values.TryGetValue(key, out var editedFieldContents))
         {
-            return value;
+            return editedFieldContents;
         }
 
         var field = Fields.First(
@@ -424,9 +424,9 @@ internal sealed partial class CreatorDocument
 
             if (field.Width == sizeof(uint))
             {
-                var bytes = ImportedCard.AsSpan(at);
+                var fieldBytes = ImportedCard.AsSpan(at);
 
-                return BinaryPrimitives.ReadUInt32LittleEndian(bytes);
+                return BinaryPrimitives.ReadUInt32LittleEndian(fieldBytes);
             }
 
             return ImportedCard[at];
@@ -450,33 +450,33 @@ internal sealed partial class CreatorDocument
 
     internal int TraitCount()
     {
-        int count = 0, start = ImportedCard.Length == 0 ? 0 : RosterCard.PreviewLength(ImportedCard);
-        for (int i = 0; i < TraitSlots; i++)
+        int enabledTraitCount = 0, previewLength = ImportedCard.Length == 0 ? 0 : RosterCard.PreviewLength(ImportedCard);
+        for (int traitIndex = 0; traitIndex < TraitSlots; traitIndex++)
         {
-            var values = Values;
-            string key = $"trait{i}";
-            uint value = values.TryGetValue(key, out var edited) ? edited :
-                ImportedCard.Length > 0 ? ImportedCard[start + NativeTraitsOffset + i] : 0u;
-            if (value != 0)
+            var editedValues = Values;
+            string traitKey = $"trait{traitIndex}";
+            uint traitValue = editedValues.TryGetValue(traitKey, out var edited) ? edited :
+                ImportedCard.Length > 0 ? ImportedCard[previewLength + NativeTraitsOffset + traitIndex] : 0u;
+            if (traitValue != 0)
             {
-                count++;
+                enabledTraitCount++;
             }
         }
 
-        return count;
+        return enabledTraitCount;
     }
 
-    internal void SetTrait(int index, bool enabled)
+    internal void SetTrait(int traitIndex, bool enabled)
     {
-        string key = $"trait{index}";
-        if ((uint)index >= TraitSlots)
+        string traitKey = $"trait{traitIndex}";
+        if ((uint)traitIndex >= TraitSlots)
         {
-            throw new ArgumentOutOfRangeException(nameof(index));
+            throw new ArgumentOutOfRangeException(nameof(traitIndex));
         }
 
-        string computedKey = key;
-        uint computedValue = enabled ? 1u : 0u;
-        Set(computedKey, computedValue);
+        string traitFieldKey = traitKey;
+        uint traitFlag = enabled ? 1u : 0u;
+        Set(traitFieldKey, traitFlag);
     }
 
     internal void SetStatistic(string key, int tier)
@@ -488,17 +488,17 @@ internal sealed partial class CreatorDocument
         // AA2Play 0x539F30 / 0x53A090. Choose once when edited, never during preview/render.
         int[] low = [100, 200, 400, 600, 800], high = [199, 399, 599, 799, 899];
         var random = Random.Shared;
-        int minimum = low[tier];
+        int minimumStatisticValue = low[tier];
         int maximumExclusive = high[tier] + 1;
-        uint value = (uint)random.Next(minimum, maximumExclusive);
-        string computedKey2 = key;
-        uint computedValue2 = (uint)tier;
-        Set(computedKey2, computedValue2);
-        string computedKey3 = key + "Value";
-        Set(computedKey3, value);
-        string computedKey4 = key + "Rank";
-        uint computedValue3 = value / StatisticRankBandSize - 1;
-        Set(computedKey4, computedValue3);
+        uint statisticValue = (uint)random.Next(minimumStatisticValue, maximumExclusive);
+        string statisticTierKey = key;
+        uint statisticTier = (uint)tier;
+        Set(statisticTierKey, statisticTier);
+        string statisticValueKey = key + "Value";
+        Set(statisticValueKey, statisticValue);
+        string statisticRankKey = key + "Rank";
+        uint statisticRank = statisticValue / StatisticRankBandSize - 1;
+        Set(statisticRankKey, statisticRank);
     }
 
     internal void ChangeGender(int gender)
@@ -520,31 +520,31 @@ internal sealed partial class CreatorDocument
         Wardrobe = defaults.Wardrobe;
         if (gender == 0)
         {
-            uint computedMaleHeight = Get("maleHeight") <= MaximumMaleBodyType ? Get("maleHeight") : DefaultMaleBodyType;
-            Set("maleHeight", computedMaleHeight);
+            uint maleBodyType = Get("maleHeight") <= MaximumMaleBodyType ? Get("maleHeight") : DefaultMaleBodyType;
+            Set("maleHeight", maleBodyType);
         }
 
-        uint computedFace = defaults.Get("face");
-        Set("face", computedFace);
-        uint computedPersonality = defaults.Get("personality");
-        Set("personality", computedPersonality);
+        uint defaultFaceId = defaults.Get("face");
+        Set("face", defaultFaceId);
+        uint defaultPersonalityId = defaults.Get("personality");
+        Set("personality", defaultPersonalityId);
     }
 
-    internal void Set(string key, uint value)
+    internal void Set(string key, uint fieldContents)
     {
         var field = Fields.First(
             f => f.Key == key);
-        if (field.Width == sizeof(byte) && value > field.Maximum)
+        if (field.Width == sizeof(byte) && fieldContents > field.Maximum)
         {
-            string computedMessage4 = $"Invalid {field.Label} value.";
-            throw new InvalidDataException(computedMessage4);
+            string invalidFieldValueMessage = $"Invalid {field.Label} value.";
+            throw new InvalidDataException(invalidFieldValueMessage);
         }
 
-        Values[key] = value;
+        Values[key] = fieldContents;
         if (key == "maleHeight" && Gender == 0)
         {
-            Values["height"] = ((value >> 1) & 1) + 1;
-            Values["figure"] = value switch
+            Values["height"] = ((fieldContents >> 1) & 1) + 1;
+            Values["figure"] = fieldContents switch
             {
                 MaximumMaleBodyType => 2u,
                 0 => 0u,
@@ -584,50 +584,50 @@ internal sealed partial class CreatorDocument
         };
     }
 
-    internal static CreatorDocument Import(byte[] bytes, string name)
+    internal static CreatorDocument Import(byte[] cardBytes, string name)
     {
-        var member = RosterCard.ReadNative(bytes, name).Member;
-        int header = RosterCard.PreviewLength(bytes);
-        var result = new CreatorDocument
+        var member = RosterCard.ReadNative(cardBytes, name).Member;
+        int header = RosterCard.PreviewLength(cardBytes);
+        var document = new CreatorDocument
         {
             Family = member.Family,
             Given = member.Given,
             Gender = member.Gender,
             Appearance = member.Appearance,
-            ImportedCard = bytes.ToArray(),
-            EmbedCharacterAssets = CharacterCardAssets.HasEmbeddedAssets(bytes),
-            Cover = bytes[..header],
+            ImportedCard = cardBytes.ToArray(),
+            EmbedCharacterAssets = CharacterCardAssets.HasEmbeddedAssets(cardBytes),
+            Cover = cardBytes[..header],
             Portrait = member.Portrait.Length == 0 ? [] : Convert.FromBase64String(member.Portrait),
             Wardrobe = WardrobeFile.Read(member).ToArray()
         };
         int descriptionOffset = header + NativeDescriptionOffset;
-        var description = bytes.AsSpan(descriptionOffset, DescriptionBufferBytes);
-        result.Description = ReadText(description);
+        var description = cardBytes.AsSpan(descriptionOffset, DescriptionBufferBytes);
+        document.Description = ReadText(description);
         if (member.EyeTextureEdited)
         {
-            result.EyeTextureFile = ReadNativeEyeTexture(bytes, header, false);
+            document.EyeTextureFile = ReadNativeEyeTexture(cardBytes, header, false);
         }
         if (member.EyeHighlightEdited)
         {
-            result.EyeHighlightFile = ReadNativeEyeTexture(bytes, header, true);
+            document.EyeHighlightFile = ReadNativeEyeTexture(cardBytes, header, true);
         }
-        foreach (var f in Fields)
+        foreach (var field in Fields)
         {
-            var values = result.Values;
-            string key = f.Key;
-            if (f.Width == sizeof(uint))
+            var editedValues = document.Values;
+            string fieldKey = field.Key;
+            if (field.Width == sizeof(uint))
             {
-                int offset = header + f.Offset;
-                var fieldBytes = bytes.AsSpan(offset);
-                values[key] = BinaryPrimitives.ReadUInt32LittleEndian(fieldBytes);
+                int fieldOffset = header + field.Offset;
+                var fieldBytes = cardBytes.AsSpan(fieldOffset);
+                editedValues[fieldKey] = BinaryPrimitives.ReadUInt32LittleEndian(fieldBytes);
             }
             else
             {
-                values[key] = bytes[header + f.Offset];
+                editedValues[fieldKey] = cardBytes[header + field.Offset];
             }
         }
 
-        return result;
+        return document;
     }
 
     internal static CreatorDocument New(int gender)
@@ -641,36 +641,36 @@ internal sealed partial class CreatorDocument
         string name = $"def{gender:00}.png";
         var packed = Assets.Instance.ReadMember("jg2e01_00_00", name)
             ?? throw new InvalidDataException($"The original creator preset {name} is missing.");
-        byte[] computedBytes = CreatorNativePreset.Upgrade(packed);
-        var result = Import(computedBytes, "");
-        if (result.Gender != gender)
+        byte[] upgradedPresetBytes = CreatorNativePreset.Upgrade(packed);
+        var document = Import(upgradedPresetBytes, "");
+        if (document.Gender != gender)
         {
-            string computedMessage5 = $"The original creator preset {name} has the wrong gender.";
-            throw new InvalidDataException(computedMessage5);
+            string presetGenderMismatchMessage = $"The original creator preset {name} has the wrong gender.";
+            throw new InvalidDataException(presetGenderMismatchMessage);
         }
 
-        result.Cover = [];
-        result.Portrait = [];
+        document.Cover = [];
+        document.Portrait = [];
         // 0x41caf0 clears garment patterns and installs the native garment flags.
-        byte[] flags = gender == 0 ? new byte[WardrobeSlots * WardrobeFlagsPerSlot] : [0, 1, 1, 0, 1, 0, 1, 0, 0, 0, 1, 0];
-        for (int i = 0; i < WardrobeSlots; i++)
+        byte[] wardrobeFlags = gender == 0 ? new byte[WardrobeSlots * WardrobeFlagsPerSlot] : [0, 1, 1, 0, 1, 0, 1, 0, 0, 0, 1, 0];
+        for (int wardrobeSlotIndex = 0; wardrobeSlotIndex < WardrobeSlots; wardrobeSlotIndex++)
         {
-            byte[] wardrobe = result.Wardrobe;
-            int recordOffset = i * WardrobeFile.RecordSize;
-            var record = wardrobe.AsSpan(recordOffset, WardrobeFile.RecordSize);
-            record[WardrobePatternOffset..WardrobeFlagsOffset].Clear();
-            record[WardrobeOptionsOffset..].Clear();
-            int flagsOffset = i * WardrobeFlagsPerSlot;
-            var slotFlags = flags.AsSpan(flagsOffset, WardrobeFlagsPerSlot);
-            var targetFlags = record[WardrobeFlagsOffset..];
+            byte[] wardrobe = document.Wardrobe;
+            int recordOffset = wardrobeSlotIndex * WardrobeFile.RecordSize;
+            var wardrobeRecord = wardrobe.AsSpan(recordOffset, WardrobeFile.RecordSize);
+            wardrobeRecord[WardrobePatternOffset..WardrobeFlagsOffset].Clear();
+            wardrobeRecord[WardrobeOptionsOffset..].Clear();
+            int flagsOffset = wardrobeSlotIndex * WardrobeFlagsPerSlot;
+            var slotFlags = wardrobeFlags.AsSpan(flagsOffset, WardrobeFlagsPerSlot);
+            var targetFlags = wardrobeRecord[WardrobeFlagsOffset..];
             slotFlags.CopyTo(targetFlags);
-            if (gender == 0 && i == (int)WardrobeSlot.Swimsuit)
+            if (gender == 0 && wardrobeSlotIndex == (int)WardrobeSlot.Swimsuit)
             {
-                record[NativeIndoorShoesOffset] = MaleSwimsuitIndoorShoes;
+                wardrobeRecord[NativeIndoorShoesOffset] = MaleSwimsuitIndoorShoes;
             }
         }
 
-        return result;
+        return document;
     }
 
     internal RosterMember ToMember(string filename = "")
@@ -708,20 +708,20 @@ internal sealed partial class CreatorDocument
         payload[NativeGenderOffset] = (byte)Gender;
         foreach (var field in Fields)
         {
-            uint value = Get(field.Key);
+            uint fieldValue = Get(field.Key);
             if (field.Width == sizeof(uint))
             {
                 var fieldBytes = payload.AsSpan(field.Offset);
-                BinaryPrimitives.WriteUInt32LittleEndian(fieldBytes, value);
+                BinaryPrimitives.WriteUInt32LittleEndian(fieldBytes, fieldValue);
             }
-            else if (value <= byte.MaxValue)
+            else if (fieldValue <= byte.MaxValue)
             {
-                payload[field.Offset] = (byte)value;
+                payload[field.Offset] = (byte)fieldValue;
             }
             else
             {
-                string computedMessage6 = $"Invalid {field.Label}.";
-                throw new InvalidDataException(computedMessage6);
+                string invalidFieldMessage = $"Invalid {field.Label}.";
+                throw new InvalidDataException(invalidFieldMessage);
             }
         }
         var familyBytes = payload.AsSpan(NativeFamilyOffset, NameBufferBytes);
@@ -732,15 +732,15 @@ internal sealed partial class CreatorDocument
         WriteText(descriptionBytes, Description);
         foreach (var item in CreatorPersonality.Items)
         {
-            if (EditedItem(item.Value) is null)
+            if (EditedItem(item.Item) is null)
             {
                 continue;
             }
 
-            int offset = CreatorPersonality.ItemOffset(item.Value);
-            var target = payload.AsSpan(offset, CreatorPersonality.ItemBufferLength);
-            string value = GetItem(item.Value);
-            WriteText(target, value);
+            int itemOffset = CreatorPersonality.ItemOffset(item.Item);
+            var itemTextBytes = payload.AsSpan(itemOffset, CreatorPersonality.ItemBufferLength);
+            string itemText = GetItem(item.Item);
+            WriteText(itemTextBytes, itemText);
         }
 
         WriteEyeTextureFiles(payload);
@@ -756,18 +756,18 @@ internal sealed partial class CreatorDocument
         uint nativeSize = (uint)(NativeHeaderBytes + Portrait.Length + sizeof(uint));
         writer.Write(nativeSize);
 
-        string computedFamily = Family;
-        string computedGiven = Given;
-        int computedGender = Gender;
-        int computedClub = payload[NativeClubOffset];
-        string computedPortrait = Convert.ToBase64String(Portrait);
+        string familyName = Family;
+        string givenName = Given;
+        int gender = Gender;
+        int clubId = payload[NativeClubOffset];
+        string portraitBase64 = Convert.ToBase64String(Portrait);
 
         return new(
-            computedFamily,
-            computedGiven,
-            computedGender,
-            computedClub,
-            computedPortrait,
+            familyName,
+            givenName,
+            gender,
+            clubId,
+            portraitBase64,
             filename)
         {
             NativeCard = stream.ToArray(),
@@ -796,25 +796,25 @@ internal sealed partial class CreatorDocument
         return image.SavePngToBuffer();
     }
 
-    private static void WriteText(Span<byte> target, string value)
+    private static void WriteText(Span<byte> target, string unicodeText)
     {
         var encoding = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
         target.Fill(byte.MaxValue);
         // Unicode lives losslessly in the editor document; this is only the legacy runtime adapter.
-        int count = 0;
-        foreach (var rune in value.EnumerateRunes())
+        int writtenByteCount = 0;
+        foreach (var rune in unicodeText.EnumerateRunes())
         {
-            global::System.Text.Encoding receiverEncoding = encoding;
-            string computedS = rune.ToString();
-            byte[] bytes = receiverEncoding.GetBytes(computedS);
-            if (count + bytes.Length >= target.Length)
+            global::System.Text.Encoding shiftJisEncoding = encoding;
+            string runeText = rune.ToString();
+            byte[] bytes = shiftJisEncoding.GetBytes(runeText);
+            if (writtenByteCount + bytes.Length >= target.Length)
             {
                 break;
             }
 
             foreach (byte b in bytes)
             {
-                target[count++] = (byte)(b ^ byte.MaxValue);
+                target[writtenByteCount++] = (byte)(b ^ byte.MaxValue);
             }
         }
     }

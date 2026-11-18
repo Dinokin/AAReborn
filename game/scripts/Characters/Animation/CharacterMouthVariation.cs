@@ -7,27 +7,27 @@ internal sealed class CharacterMouthVariation
     private const float TransitionRate = 0.02f;
     private const int CoordinateScale = 10;
     private const float CoordinateUnit = 0.1f;
-    private const int RandomMask = 0x7fffffff;
+    private const int NonnegativeRandomMask = 0x7fffffff;
     private const float DefaultMaximum = 1.2f;
     private const float DefaultMinimum = 0.8f;
 
     private readonly Func<int> _random;
     private uint _elapsed;
     private int _interval;
-    private float _previous = 1;
-    private float _target = 1;
+    private float _previousWidthScale = 1;
+    private float _targetWidthScale = 1;
 
     internal CharacterMouthVariation(Func<int>? random = null)
     {
         // Explicit samples allow isolated tests.
         _random = random ?? CampusRandom.Draw;
-        _interval = Next() % IntervalRange + MinimumIntervalMilliseconds;
+        _interval = NextRandomSample() % IntervalRange + MinimumIntervalMilliseconds;
     }
 
     internal float Sample(
         int deltaMilliseconds,
-        float maximum = DefaultMaximum,
-        float minimum = DefaultMinimum,
+        float maximumWidthScale = DefaultMaximum,
+        float minimumWidthScale = DefaultMinimum,
         bool enabled = true)
     {
         bool changed = false;
@@ -37,19 +37,19 @@ internal sealed class CharacterMouthVariation
             if (_elapsed >= _interval)
             {
                 _elapsed = 0; // Native discards overshoot and schedules at most one target per call.
-                _interval = Next() % IntervalRange + MinimumIntervalMilliseconds;
-                _previous = _target;
-                if (float.IsFinite(maximum) && float.IsFinite(minimum))
+                _interval = NextRandomSample() % IntervalRange + MinimumIntervalMilliseconds;
+                _previousWidthScale = _targetWidthScale;
+                if (float.IsFinite(maximumWidthScale) && float.IsFinite(minimumWidthScale))
                 {
                     // x87 multiply then truncation; tenths, not hundredths.
-                    int low = (int)((double)minimum * CoordinateScale);
-                    int high = (int)((double)maximum * CoordinateScale);
-                    _target = high >= low && (long)high - low < int.MaxValue
-                        ? (Next() % (high - low + 1) + low) * CoordinateUnit : 1;
+                    int low = (int)((double)minimumWidthScale * CoordinateScale);
+                    int high = (int)((double)maximumWidthScale * CoordinateScale);
+                    _targetWidthScale = high >= low && (long)high - low < int.MaxValue
+                        ? (NextRandomSample() % (high - low + 1) + low) * CoordinateUnit : 1;
                 }
                 else
                 {
-                    _target = 1;
+                    _targetWidthScale = 1;
                 }
 
                 changed = true;
@@ -57,11 +57,11 @@ internal sealed class CharacterMouthVariation
         }
         float progress = changed ? 0 : Math.Min(_elapsed, TransitionMilliseconds) * TransitionRate;
 
-        return (_target - _previous) * progress + _previous;
+        return (_targetWidthScale - _previousWidthScale) * progress + _previousWidthScale;
     }
 
-    private int Next()
+    private int NextRandomSample()
     {
-        return _random() & RandomMask;
+        return _random() & NonnegativeRandomMask;
     }
 }

@@ -2,7 +2,7 @@ internal sealed partial class CampusSocialState
 {
     private const int EncounterWitnessEvent = 7;
     private const int SoloEncounterWitnessEvent = 8;
-    private const int EncounterIgnoreToken = (int)NpcReactionToken.Remember;
+    private const int EncounterRememberToken = (int)NpcReactionToken.Remember;
     private const int EncounterIgnoredRelationshipRow = 6;
     private const int EncounterOtherRelationshipRow = 7;
     private const int ObservedLoverOpinion = 0x41;
@@ -14,75 +14,75 @@ internal sealed partial class CampusSocialState
     private const int LoverEvilOpinion = 4;
     private const int OtherEvilOpinion = 5;
 
-    internal void ObserveEncounterPair(int observer, int first, int second)
+    internal void ObserveEncounterPair(int observer, int firstObservedSeat, int secondObservedSeat)
     {
         var actor = _actors[observer];
-        bool lovesFirst = actor.HasLover(first);
-        bool lovesSecond = actor.HasLover(second);
-        if (lovesFirst == lovesSecond || !actor.HasOpinion(first) || !actor.HasOpinion(second))
+        bool lovesFirst = actor.HasLover(firstObservedSeat);
+        bool lovesSecond = actor.HasLover(secondObservedSeat);
+        if (lovesFirst == lovesSecond || !actor.HasOpinion(firstObservedSeat) || !actor.HasOpinion(secondObservedSeat))
         {
             return;
         }
 
         var relationships = _relationships;
-        var firstKey = (observer, first);
+        var firstKey = (observer, firstObservedSeat);
         if (!relationships.TryGetValue(firstKey, out var firstRelation))
         {
             return;
         }
 
         relationships = _relationships;
-        var secondKey = (observer, second);
+        var secondKey = (observer, secondObservedSeat);
         if (!relationships.TryGetValue(secondKey, out var secondRelation))
         {
             return;
         }
 
-        int lover = lovesFirst ? first : second;
-        int other = lovesFirst ? second : first;
+        int lover = lovesFirst ? firstObservedSeat : secondObservedSeat;
+        int nonLoverSeat = lovesFirst ? secondObservedSeat : firstObservedSeat;
         var loverRelation = lovesFirst ? firstRelation : secondRelation;
         var otherRelation = lovesFirst ? secondRelation : firstRelation;
         actor.SetOpinion(lover, ObservedLoverOpinion, true);
-        global::CampusSocialState.Actor receiverActor = actor;
-        int computedTarget = lover;
-        bool computedValue = loverRelation.Levels[0] != 0;
-        receiverActor.SetOpinion(computedTarget, ObservedLoverLoveOpinion, computedValue);
-        actor.SetOpinion(other, ObservedOtherOpinion, true);
-        global::CampusSocialState.Actor receiverActor2 = actor;
-        int computedTarget2 = other;
-        bool computedValue2 = otherRelation.Levels[0] == 2 && otherRelation.Levels[1] == 2;
-        receiverActor2.SetOpinion(computedTarget2, ObservedOtherNeutralOpinion, computedValue2);
+        global::CampusSocialState.Actor loverOpinionOwner = actor;
+        int observedLoverSeat = lover;
+        bool loverNotStronglyLoved = loverRelation.Levels[0] != 0;
+        loverOpinionOwner.SetOpinion(observedLoverSeat, ObservedLoverLoveOpinion, loverNotStronglyLoved);
+        actor.SetOpinion(nonLoverSeat, ObservedOtherOpinion, true);
+        global::CampusSocialState.Actor nonLoverOpinionOwner = actor;
+        int observedNonLoverSeat = nonLoverSeat;
+        bool neutralTowardNonLover = otherRelation.Levels[0] == 2 && otherRelation.Levels[1] == 2;
+        nonLoverOpinionOwner.SetOpinion(observedNonLoverSeat, ObservedOtherNeutralOpinion, neutralTowardNonLover);
         actor.RecordEncounterConcern(lover);
-        foreach (int target in new[]
+        foreach (int observedSeat in new[]
         {
-            first,
-            second
+            firstObservedSeat,
+            secondObservedSeat
         })
         {
-            bool loverConcern = actor.HasTrait(EvilTrait) && actor.HasLover(target) &&
-                actor.Opinion(target, ObservedLoverOpinion) && actor.Opinion(target, ObservedLoverLoveOpinion);
-            bool otherConcern = actor.HasTrait(EvilTrait) && actor.Opinion(target, ObservedOtherOpinion) &&
-                actor.Opinion(target, ObservedOtherNeutralOpinion);
-            actor.SetOpinion(target, LoverEvilOpinion, loverConcern);
-            actor.SetOpinion(target, OtherEvilOpinion, otherConcern);
-            actor.RefreshGrievance(target);
+            bool loverConcern = actor.HasTrait(EvilTrait) && actor.HasLover(observedSeat) &&
+                actor.Opinion(observedSeat, ObservedLoverOpinion) && actor.Opinion(observedSeat, ObservedLoverLoveOpinion);
+            bool otherConcern = actor.HasTrait(EvilTrait) && actor.Opinion(observedSeat, ObservedOtherOpinion) &&
+                actor.Opinion(observedSeat, ObservedOtherNeutralOpinion);
+            actor.SetOpinion(observedSeat, LoverEvilOpinion, loverConcern);
+            actor.SetOpinion(observedSeat, OtherEvilOpinion, otherConcern);
+            actor.RefreshGrievance(observedSeat);
         }
     }
 
     internal sealed partial class Actor
     {
-        internal void RecordEncounterConcern(int target)
+        internal void RecordEncounterConcern(int observedLoverSeat)
         {
             const int concernTimerOffset = 0x55;
             const int concernDays = 2;
-            if (!Opinion(target, ObservedLoverConcernOpinion))
+            if (!Opinion(observedLoverSeat, ObservedLoverConcernOpinion))
             {
-                SetOpinion(target, ObservedLoverConcernOpinion, true);
-                var timer = EditOpinion(target).AsSpan(concernTimerOffset);
+                SetOpinion(observedLoverSeat, ObservedLoverConcernOpinion, true);
+                var timer = EditOpinion(observedLoverSeat).AsSpan(concernTimerOffset);
                 System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(timer, concernDays);
             }
 
-            RefreshRomanticConcern(target);
+            RefreshRomanticConcern(observedLoverSeat);
         }
     }
 
@@ -98,20 +98,20 @@ internal sealed partial class CampusSocialState
     internal void ObserveSoloEncounterWitnesses(int observer, IReadOnlyList<int> perceived)
     {
         var activity = AiActivity(observer);
-        if (activity.State == (int)CampusAiState.Executing || activity.F79)
+        if (activity.AiState == (int)CampusAiState.Executing || activity.IsEncounterActive)
         {
             return;
         }
 
         foreach (int visible in perceived)
         {
-            var target = AiActivity(visible);
-            if (target.Motion != (int)CampusGesture.SoloEncounter)
+            var visibleActivity = AiActivity(visible);
+            if (visibleActivity.GestureId != (int)CampusGesture.SoloEncounter)
             {
                 continue;
             }
 
-            if (target.PartnerSeat is { } partner && partner != visible)
+            if (visibleActivity.PartnerSeat is { } partner && partner != visible)
             {
                 _actors[observer].RecordEvent(
                     SoloEncounterWitnessEvent,
@@ -126,27 +126,27 @@ internal sealed partial class CampusSocialState
         }
     }
 
-    internal void RecordEncounterObserverSummons(int seat)
+    internal void RecordEncounterObserverSummons(int observerSeat)
     {
         const int summonsEvent = 55;
-        _actors[seat].RecordEvent(summonsEvent, 0);
+        _actors[observerSeat].RecordEvent(summonsEvent, 0);
     }
 
     internal bool ApplyEncounterObservation(
-        int token,
+        int reactionToken,
         int observer,
-        int target,
+        int firstTargetSeat,
         int otherTarget,
         Func<int> draw,
-        int category = (int)NpcReactionCategory.Encounter)
+        int reactionCategory = (int)NpcReactionCategory.Encounter)
     {
         if (!_actors.TryGetValue(observer, out var actor) || GetRules() is not { } rules)
         {
             return false;
         }
 
-        _actors.TryGetValue(target, out var first);
-        _actors.TryGetValue(otherTarget, out var second);
+        _actors.TryGetValue(firstTargetSeat, out var firstTargetActor);
+        _actors.TryGetValue(otherTarget, out var secondTargetActor);
 
         const int relationshipRows = 25;
         const int relationshipColumns = 4;
@@ -166,7 +166,7 @@ internal sealed partial class CampusSocialState
             return false;
         }
 
-        const int continuationCategory = (int)NpcReactionCategory.EncounterContinuation;
+        const int encounterContinuationCategory = (int)NpcReactionCategory.EncounterContinuation;
         const int normalRelationshipRow = 0;
         const int watchRelationshipRow = 1;
         const int reactRelationshipRow = 2;
@@ -177,9 +177,9 @@ internal sealed partial class CampusSocialState
         const int continuationReactRelationshipRow = 9;
         const int continuationOtherRelationshipRow = 10;
         const int moodRowOffset = 3;
-        int relationshipRow = category switch
+        int observationRelationshipRow = reactionCategory switch
         {
-            (int)NpcReactionCategory.Encounter => token switch
+            (int)NpcReactionCategory.Encounter => reactionToken switch
             {
                 (int)NpcReactionToken.AlternatePartner => normalRelationshipRow,
                 (int)NpcReactionToken.Observe => watchRelationshipRow,
@@ -187,49 +187,49 @@ internal sealed partial class CampusSocialState
                 (int)NpcReactionToken.Gather => gatherRelationshipRow,
                 (int)NpcReactionToken.OutgoingSummons => summonOutgoingRelationshipRow,
                 (int)NpcReactionToken.IncomingSummons => summonIncomingRelationshipRow,
-                EncounterIgnoreToken => EncounterIgnoredRelationshipRow,
-                (int)NpcReactionToken.None or (int)NpcReactionToken.NoneAlternate or (int)NpcReactionToken.Escape or (int)NpcReactionToken.Action66 or (int)NpcReactionToken.Action67 or (int)NpcReactionToken.Action65 or (int)NpcReactionToken.Action63 or (int)NpcReactionToken.Action64 or (int)NpcReactionToken.SummonTeacher or (int)NpcReactionToken.GoAway or (int)NpcReactionToken.Insult or (int)NpcReactionToken.Fight or (int)NpcReactionToken.PublicSlap or (int)NpcReactionToken.JoinThreeCharacter or (int)NpcReactionToken.EncounterGroup => EncounterOtherRelationshipRow,
+                EncounterRememberToken => EncounterIgnoredRelationshipRow,
+                (int)NpcReactionToken.None or (int)NpcReactionToken.NoneAlternate or (int)NpcReactionToken.Escape or (int)NpcReactionToken.ContestEncounter or (int)NpcReactionToken.StopEncounter or (int)NpcReactionToken.FightIntervention or (int)NpcReactionToken.ContestConversation or (int)NpcReactionToken.ConversationIntervention or (int)NpcReactionToken.SummonTeacher or (int)NpcReactionToken.GoAway or (int)NpcReactionToken.Insult or (int)NpcReactionToken.Fight or (int)NpcReactionToken.PublicSlap or (int)NpcReactionToken.JoinThreeCharacter or (int)NpcReactionToken.EncounterGroup => EncounterOtherRelationshipRow,
                 _ => EncounterOtherRelationshipRow,
             },
-            continuationCategory => token switch
+            encounterContinuationCategory => reactionToken switch
             {
                 (int)NpcReactionToken.Observe => continuationWatchRelationshipRow,
                 (int)NpcReactionToken.ObserveAlternate => continuationReactRelationshipRow,
-                (int)NpcReactionToken.None or (int)NpcReactionToken.NoneAlternate or (int)NpcReactionToken.Escape or (int)NpcReactionToken.Action66 or (int)NpcReactionToken.Action67 or (int)NpcReactionToken.Action65 or (int)NpcReactionToken.Action63 or (int)NpcReactionToken.Action64 or (int)NpcReactionToken.SummonTeacher or (int)NpcReactionToken.GoAway or (int)NpcReactionToken.Insult or (int)NpcReactionToken.Fight or (int)NpcReactionToken.PublicSlap or (int)NpcReactionToken.JoinThreeCharacter or (int)NpcReactionToken.EncounterGroup or (int)NpcReactionToken.AlternatePartner or (int)NpcReactionToken.Gather or (int)NpcReactionToken.OutgoingSummons or (int)NpcReactionToken.IncomingSummons or EncounterIgnoreToken => continuationOtherRelationshipRow,
+                (int)NpcReactionToken.None or (int)NpcReactionToken.NoneAlternate or (int)NpcReactionToken.Escape or (int)NpcReactionToken.ContestEncounter or (int)NpcReactionToken.StopEncounter or (int)NpcReactionToken.FightIntervention or (int)NpcReactionToken.ContestConversation or (int)NpcReactionToken.ConversationIntervention or (int)NpcReactionToken.SummonTeacher or (int)NpcReactionToken.GoAway or (int)NpcReactionToken.Insult or (int)NpcReactionToken.Fight or (int)NpcReactionToken.PublicSlap or (int)NpcReactionToken.JoinThreeCharacter or (int)NpcReactionToken.EncounterGroup or (int)NpcReactionToken.AlternatePartner or (int)NpcReactionToken.Gather or (int)NpcReactionToken.OutgoingSummons or (int)NpcReactionToken.IncomingSummons or EncounterRememberToken => continuationOtherRelationshipRow,
                 _ => continuationOtherRelationshipRow,
             },
-            (int)NpcReactionCategory.Intrusion or (int)NpcReactionCategory.Fight or (int)NpcReactionCategory.Conversation or (int)NpcReactionCategory.Affection or (int)NpcReactionCategory.WrongRoom => throw new ArgumentOutOfRangeException(nameof(category)),
-            _ => throw new ArgumentOutOfRangeException(nameof(category)),
+            (int)NpcReactionCategory.Intrusion or (int)NpcReactionCategory.Fight or (int)NpcReactionCategory.Conversation or (int)NpcReactionCategory.Affection or (int)NpcReactionCategory.WrongRoom => throw new ArgumentOutOfRangeException(nameof(reactionCategory)),
+            _ => throw new ArgumentOutOfRangeException(nameof(reactionCategory)),
         };
-        int[] points = _reactionRelationships[relationshipRow].Select(
-            value => (int)value).ToArray();
+        int[] points = _reactionRelationships[observationRelationshipRow].Select(
+            relationshipPoint => (int)relationshipPoint).ToArray();
         if (points.Sum() != 0)
         {
-            foreach (var other in new[]
+            foreach (var observedTargetActor in new[]
             {
-                first,
-                second
+                firstTargetActor,
+                secondTargetActor
             })
             {
-                if (other is null)
+                if (observedTargetActor is null)
                 {
                     continue;
                 }
 
-                var relation = _relationships[(observer, other.Seat)];
+                var relation = _relationships[(observer, observedTargetActor.Seat)];
                 rules.ApplyRelationshipValues(
                     points,
                     actor,
-                    other,
+                    observedTargetActor,
                     relation,
                     draw,
                     requireTransformedSum: false);
-                actor.RefreshContactHistory(other.Seat);
-                actor.RefreshGrievance(other.Seat);
+                actor.RefreshContactHistory(observedTargetActor.Seat);
+                actor.RefreshGrievance(observedTargetActor.Seat);
             }
         }
 
-        int moodRow = relationshipRow + moodRowOffset;
+        int moodRow = observationRelationshipRow + moodRowOffset;
         var moods = CampusEncounterInterruptionEffects.MoodPoints(
             _reactionMoods[moodRow],
             _reactionMoodTraits,
@@ -239,13 +239,13 @@ internal sealed partial class CampusSocialState
             actor.Mood.Apply(
                 moods,
                 draw);
-            if (first is not null)
+            if (firstTargetActor is not null)
             {
-                actor.RecordMoodSources(first, moods);
+                actor.RecordMoodSources(firstTargetActor, moods);
             }
-            if (second is not null)
+            if (secondTargetActor is not null)
             {
-                actor.RecordMoodSources(second, moods);
+                actor.RecordMoodSources(secondTargetActor, moods);
             }
         }
 

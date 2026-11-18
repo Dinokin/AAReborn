@@ -6,8 +6,8 @@ internal sealed partial class CharacterLighting : Node
 {
     private const string ShaderPath = "res://game/shaders/character_toon.gdshader";
     private const uint DirectionalD3DType = 3;
-    private const int FirstShaderFlagMask = 0x20;
-    private const int SecondShaderFlagMask = 0x40;
+    private const int ToonRampLightFlagMask = 0x20;
+    private const int ShadowSuppressionLightFlagMask = 0x40;
     private const float MinimumShadowDirectionSquared = 0.5f;
     private CharacterLightingBinding _binding = null!;
     private readonly List<ShaderMaterial> _materials = [];
@@ -55,13 +55,13 @@ internal sealed partial class CharacterLighting : Node
         // Shadow receivers duplicate materials after this node becomes ready.
         // Resolve active materials again rather than updating a stale source.
         _materials.Clear();
-        global::Godot.Node computedNode5 = GetParent();
-        foreach (var mesh in Meshes(computedNode5))
+        global::Godot.Node modelRoot = GetParent();
+        foreach (var mesh in Meshes(modelRoot))
         {
-            for (int i = 0; i < mesh.Mesh.GetSurfaceCount(); i++)
+            for (int surfaceIndex = 0; surfaceIndex < mesh.Mesh.GetSurfaceCount(); surfaceIndex++)
             {
-                if (mesh.GetActiveMaterial(i) is ShaderMaterial material &&
-                    IsNativeMaterial(material) &&
+                if (mesh.GetActiveMaterial(surfaceIndex) is ShaderMaterial material &&
+                    UsesCharacterLightingShader(material) &&
                     !_materials.Contains(material))
                 {
                     _materials.Add(material);
@@ -80,7 +80,7 @@ internal sealed partial class CharacterLighting : Node
         return model.GetNodeOrNull<CharacterLighting>("CharacterLighting");
     }
 
-    private static bool IsNativeMaterial(ShaderMaterial material)
+    private static bool UsesCharacterLightingShader(ShaderMaterial material)
     {
         return material.Shader.ResourcePath is ShaderPath or
         "res://game/shaders/encounter_prop.gdshader" or "res://game/shaders/encounter_prop_additive.gdshader" or
@@ -94,59 +94,59 @@ internal sealed partial class CharacterLighting : Node
         var directions = new Vector3[CharacterLightingState.MaximumOrdinaryLights];
         var diffuse = new Vector3[CharacterLightingState.MaximumOrdinaryLights];
         var specular = new Vector3[CharacterLightingState.MaximumOrdinaryLights];
-        var flags = new Vector3[CharacterLightingState.MaximumOrdinaryLights];
+        var shaderLightFlags = new Vector3[CharacterLightingState.MaximumOrdinaryLights];
         var ambient = Vector3.Zero;
-        int count = 0;
-        foreach (int index in actor.OrdinaryLights)
+        int shaderLightCount = 0;
+        foreach (int profileLightIndex in actor.OrdinaryLights)
         {
-            var light = actor.Profile.Lights[index];
+            var light = actor.Profile.Lights[profileLightIndex];
             if (light.D3DType != DirectionalD3DType || light.Attachment.Length != 0)
             {
                 throw new NotSupportedException("The native profile requires an unsupported attached or positional light.");
             }
 
-            directions[count] = actor.Direction(index);
-            diffuse[count] = Rgb(light.Diffuse);
-            specular[count] = Rgb(light.Specular);
+            directions[shaderLightCount] = actor.Direction(profileLightIndex);
+            diffuse[shaderLightCount] = Rgb(light.Diffuse);
+            specular[shaderLightCount] = Rgb(light.Specular);
             ambient += Rgb(light.Ambient);
             // 50AF70/50BAF0 identify camera lights by their three-byte prefix.
-            float firstFlag = (light.Flags & FirstShaderFlagMask) != 0 ? 1 : 0;
-            float secondFlag = (light.Flags & SecondShaderFlagMask) != 0 ? 1 : 0;
+            float toonRampFlag = (light.Flags & ToonRampLightFlagMask) != 0 ? 1 : 0;
+            float shadowSuppressionFlag = (light.Flags & ShadowSuppressionLightFlagMask) != 0 ? 1 : 0;
             float cameraFlag = light.Name.StartsWith("cam", StringComparison.Ordinal) ? 1 : 0;
-            flags[count] = new(firstFlag, secondFlag, cameraFlag);
-            count++;
+            shaderLightFlags[shaderLightCount] = new(toonRampFlag, shadowSuppressionFlag, cameraFlag);
+            shaderLightCount++;
         }
         material.SetShaderParameter("native_lighting", true);
-        material.SetShaderParameter("native_light_count", count);
+        material.SetShaderParameter("native_light_count", shaderLightCount);
         material.SetShaderParameter("native_light_directions", directions);
         material.SetShaderParameter("native_light_diffuse", diffuse);
         material.SetShaderParameter("native_light_specular", specular);
-        material.SetShaderParameter("native_light_flags", flags);
+        material.SetShaderParameter("native_light_flags", shaderLightFlags);
         material.SetShaderParameter("native_light_ambient", ambient);
         material.SetShaderParameter("native_global_ambient", actor.GlobalAmbient);
         material.SetShaderParameter("native_shadow_direction", binding.ShadowSource.ShadowDirection);
-        global::Godot.ShaderMaterial receiverMaterial = material;
-        global::Godot.StringName computedParam = "native_shadow_enabled";
-        global::Godot.Variant computedNativeShadowEnabled = binding.ShadowSource.ShadowDirection.LengthSquared() > MinimumShadowDirectionSquared &&
+        global::Godot.ShaderMaterial shadowMaterial = material;
+        global::Godot.StringName shadowEnabledParameter = "native_shadow_enabled";
+        global::Godot.Variant shadowsEnabled = binding.ShadowSource.ShadowDirection.LengthSquared() > MinimumShadowDirectionSquared &&
             (GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true);
-        receiverMaterial.SetShaderParameter(computedParam, computedNativeShadowEnabled);
+        shadowMaterial.SetShaderParameter(shadowEnabledParameter, shadowsEnabled);
     }
 
-    private static Vector3 Rgb(System.Numerics.Vector4 value)
+    private static Vector3 Rgb(System.Numerics.Vector4 rgba)
     {
-        return new(value.X, value.Y, value.Z);
+        return new(rgba.X, rgba.Y, rgba.Z);
     }
 
-    private static IEnumerable<MeshInstance3D> Meshes(Node node)
+    private static IEnumerable<MeshInstance3D> Meshes(Node subtreeNode)
     {
-        if (node is MeshInstance3D mesh)
+        if (subtreeNode is MeshInstance3D mesh)
         {
             yield return mesh;
         }
 
-        foreach (var child in node.GetChildren())
+        foreach (var childNode in subtreeNode.GetChildren())
         {
-            foreach (var nested in Meshes(child))
+            foreach (var nested in Meshes(childNode))
             {
                 yield return nested;
             }

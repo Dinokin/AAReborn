@@ -109,7 +109,7 @@ public partial class CreatorScreen
         {
             Colors = [new Color("b5afb3"), new Color("928f98")]
         };
-        _stage = new TextureRect
+        _previewBackdrop = new TextureRect
         {
             MouseFilter = MouseFilterEnum.Ignore,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
@@ -123,7 +123,7 @@ public partial class CreatorScreen
                 FillTo = new(1, 1)
             }
         };
-        AddChild(_stage);
+        AddChild(_previewBackdrop);
         _preview = new CharacterPreview
         {
             Name = "CreatorPreview",
@@ -138,20 +138,20 @@ public partial class CreatorScreen
         AddChild(_preview);
         _top = PanelAt();
         _nav = PanelAt();
-        _right = PanelAt();
+        _inspectorPanel = PanelAt();
         _bottom = PanelAt();
         foreach (var panel in new[]
         {
             _top,
             _nav,
-            _right,
+            _inspectorPanel,
             _bottom
         })
         {
-            global::Godot.Panel receiverPanel = panel;
-            global::Godot.StringName computedName = "panel";
-            global::Godot.StyleBox computedStylebox = Chrome();
-            receiverPanel.AddThemeStyleboxOverride(computedName, computedStylebox);
+            global::Godot.Panel chromePanel = panel;
+            global::Godot.StringName panelStyleName = "panel";
+            global::Godot.StyleBox chromeStyle = Chrome();
+            chromePanel.AddThemeStyleboxOverride(panelStyleName, chromeStyle);
         }
 
         var role = Text(_top, "CHARACTER CREATOR", ChromeLabelFontSize);
@@ -194,7 +194,7 @@ public partial class CreatorScreen
             HeaderToolBounds,
             () => Guard(
                 () => Closed?.Invoke()));
-        int row = 0;
+        int categoryRow = 0;
         foreach (var category in new[]
         {
             CreatorCategory.Identity,
@@ -207,19 +207,19 @@ public partial class CreatorScreen
         })
         {
             string name = category.ToString();
-            global::Godot.Node computedParent = _nav;
-            string computedLabel = name;
-            float computedY = NavigationStartY + NavigationStep * row++;
-            global::Godot.Rect2 computedBounds = new(
+            global::Godot.Node navigationParent = _nav;
+            string categoryLabel = name;
+            float categoryY = NavigationStartY + NavigationStep * categoryRow++;
+            global::Godot.Rect2 categoryBounds = new(
                 NavigationButtonX,
-                computedY,
+                categoryY,
                 NavigationButtonWidth,
                 NavigationButtonHeight);
             var button = IconButton(
-                computedParent,
-                computedLabel,
-                computedLabel,
-                computedBounds,
+                navigationParent,
+                categoryLabel,
+                categoryLabel,
+                categoryBounds,
                 () => SelectCategory(category));
             button.Alignment = HorizontalAlignment.Center;
             button.AddThemeFontSizeOverride("font_size", NavigationFontSize);
@@ -248,13 +248,13 @@ public partial class CreatorScreen
             Size = SectionTabsSize
         };
         _sectionTabs.AddThemeConstantOverride("separation", SectionTabSeparation);
-        _right.AddChild(_sectionTabs);
+        _inspectorPanel.AddChild(_sectionTabs);
         _propertyScroll = new ScrollContainer
         {
             Name = "PropertiesScroll",
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
         };
-        _right.AddChild(_propertyScroll);
+        _inspectorPanel.AddChild(_propertyScroll);
         _propertyScroll.GetVScrollBar().ValueChanged += _ => ScheduleCatalogThumbnails();
         _properties = new VBoxContainer
         {
@@ -325,9 +325,9 @@ public partial class CreatorScreen
         };
         _clothingStatePicker.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
         footer.AddChild(_clothingStatePicker);
-        _clothingStatePicker.ItemSelected += index =>
+        _clothingStatePicker.ItemSelected += itemIndex =>
         {
-            int selectedIndex = (int)index;
+            int selectedIndex = (int)itemIndex;
             _clothingState = _clothingStatePicker.GetItemId(selectedIndex);
             QueuePreview();
             if (_category == CreatorCategory.Clothing && Section == CreatorSection.Meshes)
@@ -360,7 +360,7 @@ public partial class CreatorScreen
 
     private void Layout()
     {
-        if (_right is null)
+        if (_inspectorPanel is null)
         {
             return;
         }
@@ -401,8 +401,8 @@ public partial class CreatorScreen
             FooterHeight);
         Bounds(_top, topBounds);
         Bounds(_nav, navigationBounds);
-        Bounds(_right, inspectorBounds);
-        Bounds(_stage, viewBounds);
+        Bounds(_inspectorPanel, inspectorBounds);
+        Bounds(_previewBackdrop, viewBounds);
         Bounds(_preview, viewBounds);
         Bounds(_bottom, bottomBounds);
         float cameraY = contentTop + CameraToolsInset;
@@ -477,12 +477,12 @@ public partial class CreatorScreen
                 MouseDefaultCursorShape = CursorShape.PointingHand
             };
             button.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
-            global::Godot.Button receiverButton = button;
-            global::Godot.StringName computedName2 = "normal";
-            global::Godot.Color computedColor4 = name == Section ? Accent : new Color("30333b");
-            global::Godot.Color? computedBorder3 = name == Section ? new Color("69b5ff") : new Color("525660");
-            global::Godot.StyleBox computedStylebox2 = Box(computedColor4, computedBorder3);
-            receiverButton.AddThemeStyleboxOverride(computedName2, computedStylebox2);
+            global::Godot.Button sectionButton = button;
+            global::Godot.StringName normalStyleName = "normal";
+            global::Godot.Color sectionBackground = name == Section ? Accent : new Color("30333b");
+            global::Godot.Color? sectionBorder = name == Section ? new Color("69b5ff") : new Color("525660");
+            global::Godot.StyleBox sectionStyle = Box(sectionBackground, sectionBorder);
+            sectionButton.AddThemeStyleboxOverride(normalStyleName, sectionStyle);
             _sectionTabs.AddChild(button);
             button.Pressed += () =>
             {
@@ -500,14 +500,14 @@ public partial class CreatorScreen
         string label,
         string icon,
         Rect2 bounds,
-        Action action)
+        Action pressed)
     {
         var button = ToolbarButton(
             parent,
             "",
             icon,
             bounds,
-            action);
+            pressed);
         button.AccessibilityName = label;
         button.TooltipText = label;
         button.IconAlignment = HorizontalAlignment.Center;
@@ -520,13 +520,13 @@ public partial class CreatorScreen
         string text,
         string icon,
         Rect2 bounds,
-        Action action)
+        Action pressed)
     {
         var button = ButtonAt(
             parent,
             text,
             bounds,
-            action);
+            pressed);
         button.Icon = CreatorIcons.Get(icon);
         button.AddThemeConstantOverride("icon_max_width", ToolbarIconSize);
         button.AddThemeConstantOverride("h_separation", ToolbarSeparation);
@@ -536,9 +536,9 @@ public partial class CreatorScreen
 
     private static StyleBoxFlat NavigationStyle(bool selected)
     {
-        global::Godot.Color computedColor = selected ? Accent : Surface;
-        global::Godot.Color? computedBorder = selected ? Accent : new Color("40434c");
-        var style = Box(computedColor, computedBorder);
+        global::Godot.Color navigationBackground = selected ? Accent : Surface;
+        global::Godot.Color? navigationBorder = selected ? Accent : new Color("40434c");
+        var style = Box(navigationBackground, navigationBorder);
         style.SetCornerRadiusAll(0);
         style.SetBorderWidthAll(0);
         style.BorderWidthBottom = 1;
@@ -550,12 +550,12 @@ public partial class CreatorScreen
 
     private static StyleBoxFlat ThumbnailStyle(bool selected)
     {
-        global::Godot.Color computedColor2 = new("8d8b92");
-        global::Godot.Color? computedBorder2 = selected ? new Color("63b5ff") : new Color("a1a0a6");
-        var style = Box(computedColor2, computedBorder2);
-        global::Godot.StyleBoxFlat receiverStyle = style;
-        int computedWidth2 = selected ? ThumbnailSelectedBorderWidth : ThumbnailBorderWidth;
-        receiverStyle.SetBorderWidthAll(computedWidth2);
+        global::Godot.Color thumbnailBackground = new("8d8b92");
+        global::Godot.Color? thumbnailBorder = selected ? new Color("63b5ff") : new Color("a1a0a6");
+        var style = Box(thumbnailBackground, thumbnailBorder);
+        global::Godot.StyleBoxFlat thumbnailStyle = style;
+        int borderWidth = selected ? ThumbnailSelectedBorderWidth : ThumbnailBorderWidth;
+        thumbnailStyle.SetBorderWidthAll(borderWidth);
         style.ContentMarginLeft = ThumbnailMargin;
         style.ContentMarginRight = ThumbnailMargin;
         style.ContentMarginTop = ThumbnailMargin;
@@ -588,93 +588,93 @@ public partial class CreatorScreen
             },
             DefaultFontSize = DefaultTextFontSize
         };
-        global::Godot.Theme receiverTheme = theme;
-        global::Godot.StringName computedName4 = "panel";
-        global::Godot.StringName computedThemeType = "Panel";
-        global::Godot.StyleBox computedTexture = Chrome();
-        receiverTheme.SetStylebox(computedName4, computedThemeType, computedTexture);
-        foreach (string type in new[]
+        global::Godot.Theme panelTheme = theme;
+        global::Godot.StringName panelStyleName = "panel";
+        global::Godot.StringName panelControlType = "Panel";
+        global::Godot.StyleBox panelStyle = Chrome();
+        panelTheme.SetStylebox(panelStyleName, panelControlType, panelStyle);
+        foreach (string controlType in new[]
         {
             "Button",
             "OptionButton"
         })
         {
-            global::Godot.Theme receiverTheme2 = theme;
-            global::Godot.StringName computedName5 = "normal";
-            global::Godot.StringName computedThemeType2 = type;
+            global::Godot.Theme normalTheme = theme;
+            global::Godot.StringName normalStyleName = "normal";
+            global::Godot.StringName normalControlType = controlType;
             var normalBackground = new Color("30333b");
             var normalBorder = new Color("565963");
-            global::Godot.StyleBox computedTexture2 = Box(normalBackground, normalBorder);
-            receiverTheme2.SetStylebox(computedName5, computedThemeType2, computedTexture2);
-            global::Godot.Theme receiverTheme3 = theme;
-            global::Godot.StringName computedName6 = "hover";
-            global::Godot.StringName computedThemeType3 = type;
+            global::Godot.StyleBox normalStyle = Box(normalBackground, normalBorder);
+            normalTheme.SetStylebox(normalStyleName, normalControlType, normalStyle);
+            global::Godot.Theme hoverTheme = theme;
+            global::Godot.StringName hoverStyleName = "hover";
+            global::Godot.StringName hoverControlType = controlType;
             var hoverBackground = new Color("3c424d");
             var hoverBorder = new Color("8694a8");
-            global::Godot.StyleBox computedTexture3 = Box(hoverBackground, hoverBorder);
-            receiverTheme3.SetStylebox(computedName6, computedThemeType3, computedTexture3);
-            global::Godot.Theme receiverTheme4 = theme;
-            global::Godot.StringName computedName7 = "pressed";
-            global::Godot.StringName computedThemeType4 = type;
+            global::Godot.StyleBox hoverStyle = Box(hoverBackground, hoverBorder);
+            hoverTheme.SetStylebox(hoverStyleName, hoverControlType, hoverStyle);
+            global::Godot.Theme pressedTheme = theme;
+            global::Godot.StringName pressedStyleName = "pressed";
+            global::Godot.StringName pressedControlType = controlType;
             var pressedBackground = new Color("2879d1");
-            global::Godot.StyleBox computedTexture4 = Box(pressedBackground, Accent);
-            receiverTheme4.SetStylebox(computedName7, computedThemeType4, computedTexture4);
-            global::Godot.Theme receiverTheme5 = theme;
-            global::Godot.StringName computedName8 = "disabled";
-            global::Godot.StringName computedThemeType5 = type;
+            global::Godot.StyleBox pressedStyle = Box(pressedBackground, Accent);
+            pressedTheme.SetStylebox(pressedStyleName, pressedControlType, pressedStyle);
+            global::Godot.Theme disabledTheme = theme;
+            global::Godot.StringName disabledStyleName = "disabled";
+            global::Godot.StringName disabledControlType = controlType;
             var disabledBackground = new Color("292c33");
             var disabledBorder = new Color("41444c");
-            global::Godot.StyleBox computedTexture5 = Box(disabledBackground, disabledBorder);
-            receiverTheme5.SetStylebox(computedName8, computedThemeType5, computedTexture5);
-            global::Godot.Theme receiverTheme6 = theme;
-            global::Godot.StringName computedName9 = "focus";
-            global::Godot.StringName computedThemeType6 = type;
+            global::Godot.StyleBox disabledStyle = Box(disabledBackground, disabledBorder);
+            disabledTheme.SetStylebox(disabledStyleName, disabledControlType, disabledStyle);
+            global::Godot.Theme focusTheme = theme;
+            global::Godot.StringName focusStyleName = "focus";
+            global::Godot.StringName focusControlType = controlType;
             var focusBorder = new Color("8bc9ff");
-            global::Godot.StyleBox computedTexture6 = Box(Colors.Transparent, focusBorder);
-            receiverTheme6.SetStylebox(computedName9, computedThemeType6, computedTexture6);
-            theme.SetColor("font_color", type, Ink);
+            global::Godot.StyleBox focusStyle = Box(Colors.Transparent, focusBorder);
+            focusTheme.SetStylebox(focusStyleName, focusControlType, focusStyle);
+            theme.SetColor("font_color", controlType, Ink);
             var disabledFontColor = new Color("858a96");
-            theme.SetColor("font_disabled_color", type, disabledFontColor);
+            theme.SetColor("font_disabled_color", controlType, disabledFontColor);
         }
-        foreach (string type in new[] { "CheckBox", "CheckButton" })
+        foreach (string controlType in new[] { "CheckBox", "CheckButton" })
         {
             var checkboxStyle = new StyleBoxEmpty();
             foreach (string state in new[] { "normal", "hover", "pressed", "hover_pressed", "disabled" })
             {
-                theme.SetStylebox(state, type, checkboxStyle);
+                theme.SetStylebox(state, controlType, checkboxStyle);
             }
             var focus = Box(Colors.Transparent, Accent);
             focus.ContentMarginLeft = 0;
             focus.ContentMarginRight = 0;
             focus.ContentMarginTop = 0;
             focus.ContentMarginBottom = 0;
-            theme.SetStylebox("focus", type, focus);
-            theme.SetColor("font_color", type, Ink);
-            theme.SetColor("font_pressed_color", type, Ink);
-            theme.SetColor("font_hover_color", type, Ink);
-            theme.SetColor("font_hover_pressed_color", type, Ink);
+            theme.SetStylebox("focus", controlType, focus);
+            theme.SetColor("font_color", controlType, Ink);
+            theme.SetColor("font_pressed_color", controlType, Ink);
+            theme.SetColor("font_hover_color", controlType, Ink);
+            theme.SetColor("font_hover_pressed_color", controlType, Ink);
         }
         theme.SetColor("font_color", "Label", Ink);
-        foreach (string type in new[]
+        foreach (string controlType in new[]
         {
             "LineEdit",
             "TextEdit"
         })
         {
-            global::Godot.Theme receiverTheme7 = theme;
-            global::Godot.StringName computedName10 = "normal";
-            global::Godot.StringName computedThemeType7 = type;
+            global::Godot.Theme inputNormalTheme = theme;
+            global::Godot.StringName inputNormalStyleName = "normal";
+            global::Godot.StringName inputNormalControlType = controlType;
             var inputBackground = new Color("1e2128");
             var inputBorder = new Color("4c505a");
-            global::Godot.StyleBox computedTexture7 = Box(inputBackground, inputBorder);
-            receiverTheme7.SetStylebox(computedName10, computedThemeType7, computedTexture7);
-            global::Godot.Theme receiverTheme8 = theme;
-            global::Godot.StringName computedName11 = "focus";
-            global::Godot.StringName computedThemeType8 = type;
+            global::Godot.StyleBox inputNormalStyle = Box(inputBackground, inputBorder);
+            inputNormalTheme.SetStylebox(inputNormalStyleName, inputNormalControlType, inputNormalStyle);
+            global::Godot.Theme inputFocusTheme = theme;
+            global::Godot.StringName inputFocusStyleName = "focus";
+            global::Godot.StringName inputFocusControlType = controlType;
             var focusedInputBackground = new Color("1e2128");
-            global::Godot.StyleBox computedTexture8 = Box(focusedInputBackground, Accent);
-            receiverTheme8.SetStylebox(computedName11, computedThemeType8, computedTexture8);
-            theme.SetColor("font_color", type, Ink);
+            global::Godot.StyleBox inputFocusStyle = Box(focusedInputBackground, Accent);
+            inputFocusTheme.SetStylebox(inputFocusStyleName, inputFocusControlType, inputFocusStyle);
+            theme.SetColor("font_color", controlType, Ink);
         }
         var trackColor = new Color("535761");
         var track = Box(trackColor, trackColor);
@@ -688,16 +688,16 @@ public partial class CreatorScreen
         theme.SetStylebox("slider", "HSlider", track);
         theme.SetStylebox("grabber_area", "HSlider", fill);
         theme.SetStylebox("grabber_area_highlight", "HSlider", fill);
-        global::Godot.Theme receiverTheme9 = theme;
-        global::Godot.StringName computedName12 = "grabber";
-        global::Godot.StringName computedThemeType9 = "HSlider";
-        global::Godot.Texture2D computedTexture9 = CreatorIcons.Get("knob");
-        receiverTheme9.SetIcon(computedName12, computedThemeType9, computedTexture9);
-        global::Godot.Theme receiverTheme10 = theme;
-        global::Godot.StringName computedName13 = "grabber_highlight";
-        global::Godot.StringName computedThemeType10 = "HSlider";
-        global::Godot.Texture2D computedTexture10 = CreatorIcons.Get("knob");
-        receiverTheme10.SetIcon(computedName13, computedThemeType10, computedTexture10);
+        global::Godot.Theme sliderGrabberTheme = theme;
+        global::Godot.StringName sliderGrabberName = "grabber";
+        global::Godot.StringName sliderGrabberControlType = "HSlider";
+        global::Godot.Texture2D sliderGrabberIcon = CreatorIcons.Get("knob");
+        sliderGrabberTheme.SetIcon(sliderGrabberName, sliderGrabberControlType, sliderGrabberIcon);
+        global::Godot.Theme sliderHighlightTheme = theme;
+        global::Godot.StringName sliderHighlightName = "grabber_highlight";
+        global::Godot.StringName sliderHighlightControlType = "HSlider";
+        global::Godot.Texture2D sliderHighlightIcon = CreatorIcons.Get("knob");
+        sliderHighlightTheme.SetIcon(sliderHighlightName, sliderHighlightControlType, sliderHighlightIcon);
         var scrollTrackColor = new Color("24272e");
         var scrollTrack = Box(scrollTrackColor, scrollTrackColor);
         scrollTrack.ContentMarginLeft = ScrollbarThemeMargin;
@@ -710,17 +710,17 @@ public partial class CreatorScreen
         thumb.SetBorderWidthAll(0);
         theme.SetStylebox("scroll", "VScrollBar", scrollTrack);
         theme.SetStylebox("grabber", "VScrollBar", thumb);
-        global::Godot.Theme receiverTheme11 = theme;
-        global::Godot.StringName computedName14 = "grabber_highlight";
-        global::Godot.StringName computedThemeType11 = "VScrollBar";
+        global::Godot.Theme scrollbarHighlightTheme = theme;
+        global::Godot.StringName scrollbarHighlightName = "grabber_highlight";
+        global::Godot.StringName scrollbarHighlightControlType = "VScrollBar";
         var highlightedScrollbarBackground = new Color("8793a5");
-        global::Godot.StyleBox computedTexture11 = Box(highlightedScrollbarBackground);
-        receiverTheme11.SetStylebox(computedName14, computedThemeType11, computedTexture11);
-        global::Godot.Theme receiverTheme12 = theme;
-        global::Godot.StringName computedName15 = "grabber_pressed";
-        global::Godot.StringName computedThemeType12 = "VScrollBar";
-        global::Godot.StyleBox computedTexture12 = Box(Accent);
-        receiverTheme12.SetStylebox(computedName15, computedThemeType12, computedTexture12);
+        global::Godot.StyleBox scrollbarHighlightStyle = Box(highlightedScrollbarBackground);
+        scrollbarHighlightTheme.SetStylebox(scrollbarHighlightName, scrollbarHighlightControlType, scrollbarHighlightStyle);
+        global::Godot.Theme scrollbarPressedTheme = theme;
+        global::Godot.StringName scrollbarPressedName = "grabber_pressed";
+        global::Godot.StringName scrollbarPressedControlType = "VScrollBar";
+        global::Godot.StyleBox scrollbarPressedStyle = Box(Accent);
+        scrollbarPressedTheme.SetStylebox(scrollbarPressedName, scrollbarPressedControlType, scrollbarPressedStyle);
 
         return theme;
     }

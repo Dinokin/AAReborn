@@ -122,9 +122,9 @@ public partial class WardrobeScreen
         var opened = OpenPresetPanel("SaveCostume");
         var panel = opened.Layer;
         var close = opened.Close;
-        global::Godot.Rect2 computedBounds = SavePresetPanelBounds;
-        global::Godot.Texture2D? computedTexture = Texture("sp_01_00_00.tga");
-        AddArt(computedBounds, computedTexture, panel);
+        global::Godot.Rect2 savePanelBounds = SavePresetPanelBounds;
+        global::Godot.Texture2D? savePanelTexture = Texture("sp_01_00_00.tga");
+        AddArt(savePanelBounds, savePanelTexture, panel);
         var name = new LineEdit
         {
             Name = "PresetName",
@@ -199,11 +199,11 @@ public partial class WardrobeScreen
         {
             try
             {
-                var record = CurrentRecord();
+                var wardrobeRecord = CurrentRecord();
                 byte gender = (byte)Member.Gender;
                 ClothingPresetFile.Save(
                     file,
-                    record,
+                    wardrobeRecord,
                     gender,
                     overwrite);
                 PresetCue?.Invoke(MenuSound.Confirm);
@@ -222,9 +222,9 @@ public partial class WardrobeScreen
         var opened = OpenPresetPanel("LoadCostume");
         var panel = opened.Layer;
         var close = opened.Close;
-        global::Godot.Rect2 computedBounds2 = LoadPresetPanelBounds;
-        global::Godot.Texture2D? computedTexture2 = Texture("sp_01_02_00.tga");
-        AddArt(computedBounds2, computedTexture2, panel);
+        global::Godot.Rect2 loadPanelBounds = LoadPresetPanelBounds;
+        global::Godot.Texture2D? loadPanelTexture = Texture("sp_01_02_00.tga");
+        AddArt(loadPanelBounds, loadPanelTexture, panel);
         var rows = new (TextureButton Button, TextureRect Star, TextureRect Icon, Label Name, Label Date)[PresetRows];
         var presets = new List<ClothingPresetFile.Preset>();
         ClothingPresetFile.Preset? selected = null;
@@ -272,19 +272,19 @@ public partial class WardrobeScreen
             () => Sort(true),
             panel);
 
-        for (int index = 0; index < rows.Length; index++)
+        for (int rowPosition = 0; rowPosition < rows.Length; rowPosition++)
         {
-            int rowIndex = index;
-            string computedName = $"PresetRow{index}";
-            float computedY4 = PresetListTop + index * PresetRowHeight;
-            global::Godot.Rect2 computedBounds3 = new Rect2(
+            int rowIndex = rowPosition;
+            string rowNodeName = $"PresetRow{rowPosition}";
+            float rowY = PresetListTop + rowPosition * PresetRowHeight;
+            global::Godot.Rect2 rowBounds = new Rect2(
                 PresetListLeft,
-                computedY4,
+                rowY,
                 PresetListWidth,
                 PresetRowHeight);
-            var row = AddButton(
-                computedName,
-                computedBounds3,
+            var rowButton = AddButton(
+                rowNodeName,
+                rowBounds,
                 () =>
                 {
                     selected = presets[(int)scroll.Value + rowIndex];
@@ -292,24 +292,24 @@ public partial class WardrobeScreen
                     Refresh();
                 },
                 panel);
-            global::Godot.Rect2 computedBounds4 = PresetRowArtworkBounds;
-            global::Godot.Texture2D? computedTexture3 = Texture("sp_01_02_06.bmp");
-            AddArt(computedBounds4, computedTexture3, row);
-            global::Godot.Rect2 computedBounds5 = PresetRowArtworkBounds;
-            global::Godot.Texture2D? computedTexture4 = Texture("sp_01_02_07.tga");
-            var star = AddArt(computedBounds5, computedTexture4, row);
-            var icon = AddArt(PresetRowIconBounds, null, row);
+            global::Godot.Rect2 rowArtBounds = PresetRowArtworkBounds;
+            global::Godot.Texture2D? rowTexture = Texture("sp_01_02_06.bmp");
+            AddArt(rowArtBounds, rowTexture, rowButton);
+            global::Godot.Rect2 selectionBounds = PresetRowArtworkBounds;
+            global::Godot.Texture2D? selectionTexture = Texture("sp_01_02_07.tga");
+            var star = AddArt(selectionBounds, selectionTexture, rowButton);
+            var icon = AddArt(PresetRowIconBounds, null, rowButton);
             var name = PresetLabel(
-                row,
+                rowButton,
                 PresetRowNameBounds,
                 PresetNameFontSize,
                 PresetTextColor);
             var date = PresetLabel(
-                row,
+                rowButton,
                 PresetRowDateBounds,
                 PresetDateFontSize,
                 PresetTextColor);
-            rows[index] = (row, star, icon, name, date);
+            rows[rowPosition] = (rowButton, star, icon, name, date);
         }
         delete.Pressed += Delete;
         cancel.Pressed += () => CancelPreset(
@@ -324,8 +324,8 @@ public partial class WardrobeScreen
             selected = null;
             try
             {
-                byte computedGender2 = (byte)Member.Gender;
-                presets = ClothingPresetFile.Catalog(computedGender2);
+                byte memberGender = (byte)Member.Gender;
+                presets = ClothingPresetFile.Catalog(memberGender);
                 status.Text = presets.Count == 0 ? "No compatible costumes found." : "";
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -359,41 +359,41 @@ public partial class WardrobeScreen
                 return ascending ? comparison : -comparison;
             });
             scroll.MaxValue = Math.Max(PresetRows, presets.Count);
-            int index = selected is null ? -1 : presets.IndexOf(selected);
-            if (index < 0)
+            int selectedPresetIndex = selected is null ? -1 : presets.IndexOf(selected);
+            if (selectedPresetIndex < 0)
             {
                 scroll.Value = 0;
             }
             else
             {
                 double currentValue = scroll.Value;
-                int minimumIndex = index - PresetRows + 1;
-                int minimum = Math.Max(minimumIndex, 0);
-                scroll.Value = Math.Clamp(currentValue, minimum, index);
+                int minimumIndex = selectedPresetIndex - PresetRows + 1;
+                int minimumScrollOffset = Math.Max(minimumIndex, 0);
+                scroll.Value = Math.Clamp(currentValue, minimumScrollOffset, selectedPresetIndex);
             }
             Refresh();
         }
 
         void Refresh()
         {
-            for (int index = 0; index < rows.Length; index++)
+            for (int rowIndex = 0; rowIndex < rows.Length; rowIndex++)
             {
-                var row = rows[index];
-                int presetIndex = (int)scroll.Value + index;
-                row.Button.Visible = presetIndex < presets.Count;
-                if (!row.Button.Visible)
+                var rowControls = rows[rowIndex];
+                int presetIndex = (int)scroll.Value + rowIndex;
+                rowControls.Button.Visible = presetIndex < presets.Count;
+                if (!rowControls.Button.Visible)
                 {
                     continue;
                 }
 
                 var preset = presets[presetIndex];
-                row.Button.AccessibilityName = preset.Name;
-                row.Star.Visible = preset == selected;
-                row.Name.Text = preset.Name;
-                row.Date.Text = preset.ModifiedAt.ToString("yyyy/MM/dd HH:mm", CultureInfo.InvariantCulture);
+                rowControls.Button.AccessibilityName = preset.Name;
+                rowControls.Star.Visible = preset == selected;
+                rowControls.Name.Text = preset.Name;
+                rowControls.Date.Text = preset.ModifiedAt.ToString("yyyy/MM/dd HH:mm", CultureInfo.InvariantCulture);
                 var style = _styles.Find(
                     choice => choice.Style.Id == preset.Style);
-                row.Icon.Texture = style.Icon ?? (_styles.Count > 0 ? _styles[0].Icon : null);
+                rowControls.Icon.Texture = style.Icon ?? (_styles.Count > 0 ? _styles[0].Icon : null);
             }
             dateArrow.Position = dateArrow.Position with
             {
@@ -415,18 +415,18 @@ public partial class WardrobeScreen
                 return;
             }
 
-            byte[]? record;
+            byte[]? presetRecord;
             try
             {
-                string computedFile5 = preset.FileName;
-                byte computedGender3 = (byte)Member.Gender;
-                record = ClothingPresetFile.Read(computedFile5, computedGender3);
+                string presetFileName = preset.FileName;
+                byte memberGender = (byte)Member.Gender;
+                presetRecord = ClothingPresetFile.Read(presetFileName, memberGender);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                record = null;
+                presetRecord = null;
             }
-            if (record is null)
+            if (presetRecord is null)
             {
                 Reload();
                 status.Text = "Could not read the costume.";
@@ -434,7 +434,7 @@ public partial class WardrobeScreen
                 return;
             }
 
-            int style = WardrobeFile.StyleId(record, 0);
+            int style = WardrobeFile.StyleId(presetRecord, 0);
             int styleIndex = _styles.FindIndex(
                 choice => choice.Style.Id == style);
             if (styleIndex < 0)
@@ -449,18 +449,18 @@ public partial class WardrobeScreen
                 false
             })
             {
-                var pattern = WardrobePatterns.Read(record, skirt);
+                var pattern = WardrobePatterns.Read(presetRecord, skirt);
                 if (pattern.Id != 0 && !Assets.Instance.ClothingPatternIds(style, skirt).Contains(pattern.Id))
                 {
                     var plain = pattern with
                     {
                         Id = 0
                     };
-                    WardrobePatterns.Write(record, skirt, plain);
+                    WardrobePatterns.Write(presetRecord, skirt, plain);
                 }
             }
-            var target = CurrentRecord();
-            record.CopyTo(target);
+            var wardrobeRecord = CurrentRecord();
+            presetRecord.CopyTo(wardrobeRecord);
             _page = styleIndex / StylesPerPage;
             _part = _patternPart = WardrobePart.None;
             close();
@@ -564,9 +564,9 @@ public partial class WardrobeScreen
             layer.Hide();
             layer.QueueFree();
             _presetBack = null;
-            foreach (var (control, mode) in controls)
+            foreach (var (control, previousProcessMode) in controls)
             {
-                control.ProcessMode = mode;
+                control.ProcessMode = previousProcessMode;
             }
 
             focus?.GrabFocus();
@@ -588,9 +588,9 @@ public partial class WardrobeScreen
         var panelBack = _presetBack;
         var prompt = AddPresetBackdrop(this, "ConfirmCostume");
         panel.ProcessMode = ProcessModeEnum.Disabled;
-        global::Godot.Rect2 computedBounds6 = ConfirmPresetBounds;
-        global::Godot.Texture2D? computedTexture5 = Texture(art);
-        AddArt(computedBounds6, computedTexture5, prompt);
+        global::Godot.Rect2 confirmationBounds = ConfirmPresetBounds;
+        global::Godot.Texture2D? confirmationTexture = Texture(art);
+        AddArt(confirmationBounds, confirmationTexture, prompt);
         var yes = AddButton(
             "Yes",
             ConfirmPresetYesBounds,
@@ -680,7 +680,7 @@ public partial class WardrobeScreen
     private static Label PresetLabel(
         Control parent,
         Rect2 rect,
-        int size,
+        int fontSize,
         Color color)
     {
         var label = new Label
@@ -691,7 +691,7 @@ public partial class WardrobeScreen
             TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        label.AddThemeFontSizeOverride("font_size", size);
+        label.AddThemeFontSizeOverride("font_size", fontSize);
         label.AddThemeColorOverride("font_color", color);
         parent.AddChild(label);
 

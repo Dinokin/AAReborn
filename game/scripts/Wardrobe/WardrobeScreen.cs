@@ -88,8 +88,8 @@ public partial class WardrobeScreen : ClassMenuScreen
     private byte[] _wardrobe = [];
     private CharacterPreview _preview = null!;
     private TextureButton _reset = null!;
-    private TextureButton? _previous;
-    private TextureButton? _next;
+    private TextureButton? _previousStylePage;
+    private TextureButton? _nextStylePage;
     private WardrobeSlot _useCase = WardrobeSlot.Uniform;
     private int _page;
     private bool _expandedClothes;
@@ -105,9 +105,9 @@ public partial class WardrobeScreen : ClassMenuScreen
         _card = RosterCard.PreviewMember(previewMember);
 
         var background = Member.Gender == 0 ? "sp_00_08_00_00.bmp" : "sp_00_08_00_01.bmp";
-        global::Godot.Rect2 computedBounds = WardrobeFrameBounds;
-        global::Godot.Texture2D? computedTexture = Texture(background);
-        AddArt(computedBounds, computedTexture);
+        global::Godot.Rect2 frameBounds = WardrobeFrameBounds;
+        global::Godot.Texture2D? frameTexture = Texture(background);
+        AddArt(frameBounds, frameTexture);
         var marker = new TextureRect
         {
             Name = "CameraCenter",
@@ -125,12 +125,12 @@ public partial class WardrobeScreen : ClassMenuScreen
             CameraCenterMarker = marker,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
         };
-        global::Godot.Rect2 computedBounds2 = WardrobeTopBounds;
-        global::Godot.Texture2D? computedTexture2 = Texture("sp_00_08_00_02.bmp");
-        AddArt(computedBounds2, computedTexture2);
-        global::Godot.Rect2 computedBounds3 = WardrobeBottomBounds;
-        global::Godot.Texture2D? computedTexture3 = Texture("sp_00_08_00_03.bmp");
-        AddArt(computedBounds3, computedTexture3);
+        global::Godot.Rect2 headerBounds = WardrobeTopBounds;
+        global::Godot.Texture2D? headerTexture = Texture("sp_00_08_00_02.bmp");
+        AddArt(headerBounds, headerTexture);
+        global::Godot.Rect2 footerBounds = WardrobeBottomBounds;
+        global::Godot.Texture2D? footerTexture = Texture("sp_00_08_00_03.bmp");
+        AddArt(footerBounds, footerTexture);
         AddChild(marker);
         AddChild(_preview);
 
@@ -183,29 +183,29 @@ public partial class WardrobeScreen : ClassMenuScreen
         int iconGroup = Member.Gender == 0 ? MaleStyleIconGroup : FemaleStyleIconGroup;
         foreach (var style in WardrobeFile.Styles(Member))
         {
-            global::System.FormattableString computedFormattable = $"sp_00_00_{iconGroup:D2}_{style.Id:D2}.tga";
-            string name = FormattableString.Invariant(computedFormattable);
+            global::System.FormattableString styleIconFormat = $"sp_00_00_{iconGroup:D2}_{style.Id:D2}.tga";
+            string name = FormattableString.Invariant(styleIconFormat);
             var choice = (style, Assets.Instance.Texture(style.Pack, name));
             _styles.Add(choice);
         }
 
         _expandedClothes = _styles.Count > (Member.Gender == 0 ? CompactMaleStyleCount : CompactFemaleStyleCount);
-        string computedFile = _expandedClothes ? "sp_00_00_00_01.tga" : "sp_00_00_00_00.tga";
-        var panel = Texture(computedFile);
-        float computedHeight4 = _expandedClothes ? ExpandedClothesPanelHeight : CompactClothesPanelHeight;
-        global::Godot.Rect2 computedBounds4 = new Rect2(
+        string panelArt = _expandedClothes ? "sp_00_00_00_01.tga" : "sp_00_00_00_00.tga";
+        var panel = Texture(panelArt);
+        float panelHeight = _expandedClothes ? ExpandedClothesPanelHeight : CompactClothesPanelHeight;
+        global::Godot.Rect2 panelBounds = new Rect2(
             ClothesPanelX,
             ClothesPanelY,
             ClothesPanelWidth,
-            computedHeight4);
-        AddArt(computedBounds4, panel);
-        for (int index = 0; index < UseCases.Length; index++)
+            panelHeight);
+        AddArt(panelBounds, panel);
+        for (int tabIndex = 0; tabIndex < UseCases.Length; tabIndex++)
         {
-            var use = UseCases[index];
+            var use = UseCases[tabIndex];
             WardrobeSlot useCase = use.Slot;
-            float computedX = ClothesTabX + ClothesTabStep * index;
+            float tabX = ClothesTabX + ClothesTabStep * tabIndex;
             var bounds = new Rect2(
-                computedX,
+                tabX,
                 ClothesTabY,
                 ClothesTabWidth,
                 ClothesTabHeight);
@@ -217,32 +217,32 @@ public partial class WardrobeScreen : ClassMenuScreen
             _tabs.Add(button);
         }
 
-        for (int index = 0; index < Math.Min(_styles.Count, StylesPerPage); index++)
+        for (int buttonIndex = 0; buttonIndex < Math.Min(_styles.Count, StylesPerPage); buttonIndex++)
         {
-            int row = index;
-            string computedName = $"Style{index}";
-            float computedX4 = StyleGridX + index % StyleGridColumns * StyleGridColumnStep;
-            float computedY4 = StyleGridY + index / StyleGridColumns * StyleGridRowStep;
-            global::Godot.Rect2 computedBounds5 = new Rect2(
-                computedX4,
-                computedY4,
+            int visibleStyleRow = buttonIndex;
+            string styleNodeName = $"Style{buttonIndex}";
+            float styleX = StyleGridX + buttonIndex % StyleGridColumns * StyleGridColumnStep;
+            float styleY = StyleGridY + buttonIndex / StyleGridColumns * StyleGridRowStep;
+            global::Godot.Rect2 styleBounds = new Rect2(
+                styleX,
+                styleY,
                 StyleGridButtonSize,
                 StyleGridButtonSize);
             var button = AddButton(
-                computedName,
-                computedBounds5,
-                () => SelectStyle(row));
+                styleNodeName,
+                styleBounds,
+                () => SelectStyle(visibleStyleRow));
             AddSelection(button);
             _styleButtons.Add(button);
         }
 
         if (_expandedClothes)
         {
-            _next = AddButton(
+            _nextStylePage = AddButton(
                 "Next",
                 WardrobeNextBounds,
                 () => ChangePage(1));
-            _previous = AddButton(
+            _previousStylePage = AddButton(
                 "Previous",
                 WardrobePreviousBounds,
                 () => ChangePage(-1));
@@ -258,22 +258,22 @@ public partial class WardrobeScreen : ClassMenuScreen
 
         _useCase = useCase;
         _part = WardrobePart.None;
-        int index = _styles.FindIndex(
+        int styleIndex = _styles.FindIndex(
             choice =>
             {
-                int id = choice.Style.Id;
+                int styleId = choice.Style.Id;
                 int useCase = (int)_useCase;
 
-                return id == WardrobeFile.StyleId(_wardrobe, useCase);
+                return styleId == WardrobeFile.StyleId(_wardrobe, useCase);
             });
-        _page = Math.Max(0, index) / StylesPerPage;
+        _page = Math.Max(0, styleIndex) / StylesPerPage;
         RefreshOutfit();
         SelectionChanged?.Invoke();
     }
 
-    private void SelectStyle(int row)
+    private void SelectStyle(int rowIndex)
     {
-        var (style, _) = _styles[_page * StylesPerPage + row];
+        var (style, _) = _styles[_page * StylesPerPage + rowIndex];
         int styleId = style.Id;
         int useCase = (int)_useCase;
         if (styleId == WardrobeFile.StyleId(_wardrobe, useCase))
@@ -281,8 +281,8 @@ public partial class WardrobeScreen : ClassMenuScreen
             return;
         }
 
-        var record = CurrentRecord();
-        WardrobeFile.SetStyle(record, style);
+        var wardrobeRecord = CurrentRecord();
+        WardrobeFile.SetStyle(wardrobeRecord, style);
         _part = WardrobePart.None;
         RefreshOutfit();
         SelectionChanged?.Invoke();
@@ -299,8 +299,8 @@ public partial class WardrobeScreen : ClassMenuScreen
             return;
         }
 
-        var record = CurrentRecord();
-        WardrobeFile.ResetPalette(record, palette);
+        var wardrobeRecord = CurrentRecord();
+        WardrobeFile.ResetPalette(wardrobeRecord, palette);
         RefreshEditingPanels();
         for (int part = 0; part < PartNames.Length; part++)
         {
@@ -312,25 +312,25 @@ public partial class WardrobeScreen : ClassMenuScreen
 
     private Span<byte> CurrentRecord()
     {
-        int offset = (int)_useCase * WardrobeFile.RecordSize;
+        int recordOffset = (int)_useCase * WardrobeFile.RecordSize;
 
-        return _wardrobe.AsSpan(offset, WardrobeFile.RecordSize);
+        return _wardrobe.AsSpan(recordOffset, WardrobeFile.RecordSize);
     }
 
     private void RefreshOutfit(bool resetCamera = false)
     {
         RefreshSelection();
         RefreshEditingPanels();
-        global::CharacterPreview receiverPreview = _preview;
-        global::CharacterCard computedSelected = _card;
-        int computedUseCase = (int)_useCase;
-        bool computedResetCamera = resetCamera;
-        bool computedOutdoorShoes = _part == WardrobePart.OutdoorShoes;
-        receiverPreview.Display(
-            computedSelected,
-            computedUseCase,
-            computedResetCamera,
-            computedOutdoorShoes);
+        global::CharacterPreview characterPreview = _preview;
+        global::CharacterCard previewCard = _card;
+        int previewUseCase = (int)_useCase;
+        bool shouldResetCamera = resetCamera;
+        bool showOutdoorShoes = _part == WardrobePart.OutdoorShoes;
+        characterPreview.Display(
+            previewCard,
+            previewUseCase,
+            shouldResetCamera,
+            showOutdoorShoes);
         bool male = Member.Gender == 0;
         int useCase = (int)_useCase;
         int style = WardrobeFile.StyleId(_wardrobe, useCase);
@@ -347,32 +347,32 @@ public partial class WardrobeScreen : ClassMenuScreen
 
     private void RefreshSelection()
     {
-        for (int index = 0; index < _tabs.Count; index++)
+        for (int tabIndex = 0; tabIndex < _tabs.Count; tabIndex++)
         {
-            _tabs[index].GetNode<Panel>("Selection").Visible = index == (int)_useCase;
+            _tabs[tabIndex].GetNode<Panel>("Selection").Visible = tabIndex == (int)_useCase;
         }
 
         int useCase = (int)_useCase;
         int style = WardrobeFile.StyleId(_wardrobe, useCase);
-        for (int row = 0; row < _styleButtons.Count; row++)
+        for (int rowIndex = 0; rowIndex < _styleButtons.Count; rowIndex++)
         {
-            var button = _styleButtons[row];
-            int index = _page * StylesPerPage + row;
-            button.Visible = index < _styles.Count;
+            var button = _styleButtons[rowIndex];
+            int styleIndex = _page * StylesPerPage + rowIndex;
+            button.Visible = styleIndex < _styles.Count;
             if (!button.Visible)
             {
                 continue;
             }
 
-            var choice = _styles[index];
+            var choice = _styles[styleIndex];
             button.TextureNormal = choice.Icon;
             button.AccessibilityName = $"Clothing style {choice.Style.Id + 1}";
             button.GetNode<Panel>("Selection").Visible = style == choice.Style.Id;
         }
-        if (_next is not null && _previous is not null)
+        if (_nextStylePage is not null && _previousStylePage is not null)
         {
-            _next.Disabled = (_page + 1) * StylesPerPage >= _styles.Count;
-            _previous.Disabled = _page == 0;
+            _nextStylePage.Disabled = (_page + 1) * StylesPerPage >= _styles.Count;
+            _previousStylePage.Disabled = _page == 0;
         }
     }
 
@@ -413,7 +413,7 @@ public partial class WardrobeScreen : ClassMenuScreen
         string name,
         string asset,
         int x,
-        Action action)
+        Action pressed)
     {
         var bounds = new Rect2(
             x,
@@ -423,7 +423,7 @@ public partial class WardrobeScreen : ClassMenuScreen
         var button = AddButton(
             name,
             bounds,
-            action);
+            pressed);
         button.TextureNormal = Texture(asset);
         StyleButton(button);
 
@@ -433,7 +433,7 @@ public partial class WardrobeScreen : ClassMenuScreen
     private TextureButton AddButton(
         string name,
         Rect2 bounds,
-        Action? action,
+        Action? pressed,
         Control? parent = null)
     {
         var button = new TextureButton
@@ -445,9 +445,9 @@ public partial class WardrobeScreen : ClassMenuScreen
             IgnoreTextureSize = true,
             StretchMode = TextureButton.StretchModeEnum.Scale,
         };
-        if (action is not null)
+        if (pressed is not null)
         {
-            button.Pressed += action;
+            button.Pressed += pressed;
         }
 
         (parent ?? this).AddChild(button);

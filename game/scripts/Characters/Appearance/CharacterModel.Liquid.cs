@@ -3,22 +3,22 @@ using Godot;
 internal static partial class CharacterModel
 {
     private const int LiquidNoMipmapsFlag = 2;
-    private static void AddLiquidCollisions(Node3D model, CharacterRig rig, BpsModel? source)
+    private static void AddLiquidCollisions(Node3D model, CharacterRig rig, BpsModel? collisionCarrier)
     {
-        if (source is null)
+        if (collisionCarrier is null)
         {
             return;
         }
 
         // The encounter motion owns this rig; its collision shapes must follow
         // the animation without writing another physics pose over it.
-        var bodies = source.Bodies.Select(
+        var bodies = collisionCarrier.Bodies.Select(
             body => body with
             {
                 Mass = 0,
                 Writeback = false,
             }).ToArray();
-        var data = source with
+        var collisionOnlyCarrier = collisionCarrier with
         {
             Bodies = bodies,
             Joints = [],
@@ -27,17 +27,17 @@ internal static partial class CharacterModel
         {
             Name = "LiquidCollisions",
         };
-        physics.AddCarrier(rig, data);
+        physics.AddCarrier(rig, collisionOnlyCarrier);
         model.AddChild(physics);
     }
 
-    internal static CharacterRig BuildLiquid(Node3D root, XxModel source, CharacterLightingBinding lighting)
+    internal static CharacterRig BuildLiquid(Node3D root, XxModel liquidModel, CharacterLightingBinding lighting)
     {
-        var transforms = FrameTransforms(source.Root, Transform3D.Identity);
+        var transforms = FrameTransforms(liquidModel.Root, Transform3D.Identity);
         var rig = new CharacterRig(root, "LiquidRig");
-        rig.AddFrames(source.Root, transforms);
+        rig.AddFrames(liquidModel.Root, transforms);
         var geometry = new CampusRoomGeometry(
-            source,
+            liquidModel,
             null,
             (
                 frame,
@@ -68,7 +68,7 @@ internal static partial class CharacterModel
         {
             materials[rootMesh.Name] = rootMesh;
         }
-        foreach (var frame in Frames(source.Root))
+        foreach (var frame in Frames(liquidModel.Root))
         {
             if (frame.Surfaces.Length == 0)
             {
@@ -79,19 +79,19 @@ internal static partial class CharacterModel
             var slots = new Dictionary<int, int>();
             foreach (var bone in frame.Bones)
             {
-                int index = rig.Find(bone.Name);
-                slots[bone.Index] = skin.GetBindCount();
-                skin.AddBind(index, bone.Bind);
+                int skeletonBoneIndex = rig.Find(bone.Name);
+                slots[bone.VertexBoneIndex] = skin.GetBindCount();
+                skin.AddBind(skeletonBoneIndex, bone.Bind);
             }
             int fallback = skin.GetBindCount();
             int frameBone = rig.Find(frame.Name);
             skin.AddBind(frameBone, Transform3D.Identity);
             var mesh = new ArrayMesh();
             var bones = new Dictionary<int, Transform3D>();
-            for (int index = 0; index < frame.Surfaces.Length; index++)
+            for (int surfaceIndex = 0; surfaceIndex < frame.Surfaces.Length; surfaceIndex++)
             {
-                var material = materials[frame.Name].Mesh.SurfaceGetMaterial(index);
-                var surface = frame.Surfaces[index];
+                var material = materials[frame.Name].Mesh.SurfaceGetMaterial(surfaceIndex);
+                var surface = frame.Surfaces[surfaceIndex];
                 var pose = transforms[frame.Name];
                 AddSurface(
                     mesh,

@@ -150,7 +150,7 @@ public partial class CampusScreen
             _population.SetMotion(
                 partner,
                 false,
-                action: (int)CampusAction.Fight,
+                actionId: (int)CampusAction.Fight,
                 partner: player,
                 gesture: CampusGesture.FightFall);
         }
@@ -184,13 +184,13 @@ public partial class CampusScreen
 
     private bool CloseManualFight(CampusConversation conversation)
     {
-        if (_fightResult is not { } result || conversation.FightWon is not { } partnerWon)
+        if (_fightResult is not { } fightOutcome || conversation.FightWon is not { } partnerWon)
         {
             return false;
         }
 
         int winner = partnerWon ? conversation.PartnerSeat : _details.PlayerSeat;
-        _autonomy?.CompleteManualFight(result, winner);
+        _autonomy?.CompleteManualFight(fightOutcome, winner);
         _fightResult = null;
         _fightPartnerWon = null;
         if (winner == _details.PlayerSeat)
@@ -218,7 +218,7 @@ public partial class CampusScreen
         _population.SetMotion(
             partner,
             false,
-            action: (int)CampusAction.Fight,
+            actionId: (int)CampusAction.Fight,
             partner: player,
             gesture: partnerGesture);
     }
@@ -251,10 +251,10 @@ public partial class CampusScreen
 
     private void StartPairedGesture(CampusSocialOutcome outcome)
     {
-        bool affection = outcome.Response == (int)CampusResponse.Accepted &&
+        bool isAcceptedAffection = outcome.Response == (int)CampusResponse.Accepted &&
             outcome.Action is >= (int)CampusAction.Caress and <= (int)CampusAction.Touch or (int)CampusAction.RequestKiss or (int)CampusAction.RequestHug;
-        bool refusal = outcome.Response == (int)CampusResponse.Refused && CampusMotion.HasRefusal(outcome.Action);
-        if (!affection && !refusal)
+        bool hasRefusalGesture = outcome.Response == (int)CampusResponse.Refused && CampusMotion.HasRefusal(outcome.Action);
+        if (!isAcceptedAffection && !hasRefusalGesture)
         {
             return;
         }
@@ -269,11 +269,11 @@ public partial class CampusScreen
         var initiatorMember = _details.Roster[outcome.InitiatorSeat];
         var recipientMember = _details.Roster[outcome.RecipientSeat];
         int difference = HeightCategory(initiatorMember) - HeightCategory(recipientMember);
-        var gestures = outcome.Response == (int)CampusResponse.Refused
+        var pairedGestures = outcome.Response == (int)CampusResponse.Refused
             ? new CampusAffectionGestures(CampusGesture.RefusalFirst, CampusGesture.RefusalSecond)
             : CampusMotion.Affection(outcome.Action, difference, recipientMember.Gender);
-        var playerGesture = playerInitiated ? gestures.Initiator : gestures.Recipient;
-        var partnerGesture = playerInitiated ? gestures.Recipient : gestures.Initiator;
+        var playerGesture = playerInitiated ? pairedGestures.Initiator : pairedGestures.Recipient;
+        var partnerGesture = playerInitiated ? pairedGestures.Recipient : pairedGestures.Initiator;
         AlignPairedGesture(
             outcome.Action,
             partner,
@@ -293,7 +293,7 @@ public partial class CampusScreen
     }
 
     private void AlignPairedGesture(
-        int action,
+        int actionId,
         int partner,
         CampusGesture playerGesture,
         CampusGesture partnerGesture,
@@ -305,18 +305,18 @@ public partial class CampusScreen
         _gesturePose = (partner, _actor.Transform, partnerPose);
         var origin = _actor.Position.Lerp(partnerPose.Origin, PairedGestureMidpointWeight);
         var actor = _actor;
-        int pairedAction = action;
+        int affectionActionId = actionId;
         var initiatorFacing = playerInitiated ? _actor.Basis : partnerPose.Basis;
         var recipientFacing = playerInitiated ? partnerPose.Basis : _actor.Basis;
         bool refused = playerGesture is CampusGesture.RefusalFirst or CampusGesture.RefusalSecond;
-        var facing = refused ? recipientFacing : CampusMotion.AffectionFacing(pairedAction, initiatorFacing, recipientFacing);
+        var facing = refused ? recipientFacing : CampusMotion.AffectionFacing(affectionActionId, initiatorFacing, recipientFacing);
         actor.Transform = new Transform3D(facing, origin);
         _population.Move(partner, _currentRoom, _actor.Transform);
         _avatar?.PlayGesture(playerGesture);
         _population.SetMotion(
             partner,
             false,
-            action: action,
+            actionId: actionId,
             partner: _details.PlayerSeat,
             gesture: partnerGesture);
     }
@@ -335,17 +335,17 @@ public partial class CampusScreen
         return CampusMotion.HeightCategory(member);
     }
 
-    private void StartEffortPrompt(int action, int initiator, int recipient)
+    private void StartEffortPrompt(int actionId, int initiator, int recipient)
     {
         StartEffortPrompt(
-            action,
+            actionId,
             initiator,
             recipient,
             choice => _autonomy?.ChooseEffort(choice));
     }
 
     private void StartEffortPrompt(
-        int action,
+        int actionId,
         int initiator,
         int recipient,
         Action<int> applyEffort)
@@ -355,24 +355,24 @@ public partial class CampusScreen
         // Native AD0 is initialized to AD4: the readiness wait is already
         // satisfied here. The fade, not a second 2/4-second delay, gates UI.
         _effortElapsed = 0;
-        if (action is (int)CampusAction.Massage or (int)CampusAction.RequestMassage)
+        if (actionId is (int)CampusAction.Massage or (int)CampusAction.RequestMassage)
         {
             bool playerInitiates = initiator == _details.PlayerSeat;
-            bool playerGives = playerInitiates != (action == (int)CampusAction.RequestMassage);
+            bool playerIsGiver = playerInitiates != (actionId == (int)CampusAction.RequestMassage);
             int partner = playerInitiates ? recipient : initiator;
             if (_population.TryGetLocation(partner, out var location) && location.Room == _currentRoom)
             {
-                int computedAction = action;
-                int computedPartner = partner;
-                global::CampusGesture computedPlayerGesture = playerGives ? CampusGesture.MassageGive : CampusGesture.MassageReceive;
-                global::CampusGesture computedPartnerGesture = playerGives ? CampusGesture.MassageReceive : CampusGesture.MassageGive;
+                int massageActionId = actionId;
+                int partnerSeatArgument = partner;
+                global::CampusGesture playerMassageGesture = playerIsGiver ? CampusGesture.MassageGive : CampusGesture.MassageReceive;
+                global::CampusGesture partnerMassageGesture = playerIsGiver ? CampusGesture.MassageReceive : CampusGesture.MassageGive;
                 AlignPairedGesture(
-                    computedAction,
-                    computedPartner,
-                    computedPlayerGesture,
-                    computedPartnerGesture,
+                    massageActionId,
+                    partnerSeatArgument,
+                    playerMassageGesture,
+                    partnerMassageGesture,
                     location.Pose,
-                    playerGives);
+                    playerIsGiver);
             }
         }
         BeginActivityPresentation();
@@ -384,19 +384,19 @@ public partial class CampusScreen
         };
         _activityPresentation!.AddChild(_effortPrompt);
         _effortPrompt.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        for (int index = 0; index < EffortChoices.Length; index++)
+        for (int choiceIndex = 0; choiceIndex < EffortChoices.Length; choiceIndex++)
         {
-            var choice = (CampusEffortChoice)index;
-            var (label, bounds) = EffortChoices[index];
-            global::Assets receiverInstance = Assets.Instance;
-            string computedName = $"sp_05_{FirstEffortArtIndex + index:00}_04.tga";
-            var normal = receiverInstance.Texture(computedName);
-            global::Assets receiverInstance2 = Assets.Instance;
-            string computedName2 = $"sp_05_{FirstEffortArtIndex + index:00}_05.tga";
-            var glow = receiverInstance2.Texture(computedName2);
+            var choice = (CampusEffortChoice)choiceIndex;
+            var (label, bounds) = EffortChoices[choiceIndex];
+            global::Assets normalArtAssets = Assets.Instance;
+            string normalArtName = $"sp_05_{FirstEffortArtIndex + choiceIndex:00}_04.tga";
+            var normal = normalArtAssets.Texture(normalArtName);
+            global::Assets highlightArtAssets = Assets.Instance;
+            string highlightArtName = $"sp_05_{FirstEffortArtIndex + choiceIndex:00}_05.tga";
+            var glow = highlightArtAssets.Texture(highlightArtName);
             var button = new TextureButton
             {
-                Name = $"Choice{index}",
+                Name = $"Choice{choiceIndex}",
                 AccessibilityName = label,
                 TextureNormal = normal,
                 TextureHover = glow,
@@ -463,21 +463,21 @@ public partial class CampusScreen
         applyEffort?.Invoke(choice);
     }
 
-    private bool ShowActivityResult(int action, int initiator, int outcome)
+    private bool ShowActivityResult(int actionId, int initiator, int outcomeTier)
     {
         // Native result table starts at the per-action row in 59E550.
-        int baseRow = action switch
+        int resultBaseRow = actionId switch
         {
             >= (int)CampusAction.ChatDailyLife and <= (int)CampusAction.ChatLewdTopics => (int)ActivityResultRow.Chat,
-            >= (int)CampusAction.StudyTogether and <= (int)CampusAction.DoClubActivity => (int)ActivityResultRow.Study + (action - (int)CampusAction.StudyTogether) * ActivityResultRowsPerAction,
+            >= (int)CampusAction.StudyTogether and <= (int)CampusAction.DoClubActivity => (int)ActivityResultRow.Study + (actionId - (int)CampusAction.StudyTogether) * ActivityResultRowsPerAction,
             (int)CampusAction.StudyAtHome => (int)ActivityResultRow.Study,
             (int)CampusAction.Massage => initiator == _details.PlayerSeat ? (int)ActivityResultRow.MassageGiver : (int)ActivityResultRow.MassageReceiver,
             (int)CampusAction.RequestMassage => initiator == _details.PlayerSeat ? (int)ActivityResultRow.MassageReceiver : (int)ActivityResultRow.MassageGiver,
-            (int)CampusAction.HaveLunch or (int)CampusAction.TakeRest => (int)ActivityResultRow.Lunch + (action - (int)CampusAction.HaveLunch) * ActivityResultRowsPerAction,
-            >= FirstSpecialResultAction and <= LastSpecialResultAction => (int)ActivityResultRow.Special + (action - FirstSpecialResultAction) * ActivityResultRowsPerAction,
+            (int)CampusAction.HaveLunch or (int)CampusAction.TakeRest => (int)ActivityResultRow.Lunch + (actionId - (int)CampusAction.HaveLunch) * ActivityResultRowsPerAction,
+            >= FirstSpecialResultAction and <= LastSpecialResultAction => (int)ActivityResultRow.Special + (actionId - FirstSpecialResultAction) * ActivityResultRowsPerAction,
             _ => -1,
         };
-        if (baseRow < 0)
+        if (resultBaseRow < 0)
         {
             return false;
         }
@@ -492,17 +492,17 @@ public partial class CampusScreen
         _activityResultRemaining = ActivityResultHoldSeconds;
         _activityPresentation!.AddChild(panel);
         panel.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        global::Godot.Control computedPanel = panel;
-        int computedRow = baseRow + outcome;
-        AddActivityResultText(computedPanel, computedRow);
-        _activityResultCue = outcome + ActivityResultEffectBaseSlot;
+        global::Godot.Control resultPanel = panel;
+        int resultTextRow = resultBaseRow + outcomeTier;
+        AddActivityResultText(resultPanel, resultTextRow);
+        _activityResultCue = outcomeTier + ActivityResultEffectBaseSlot;
 
         return true;
     }
 
     private bool ProcessActivityResult(double delta)
     {
-        if (_activityResult is not { } result)
+        if (_activityResult is not { } resultPanel)
         {
             return false;
         }
@@ -512,9 +512,9 @@ public partial class CampusScreen
             return true;
         }
 
-        if (!result.Visible)
+        if (!resultPanel.Visible)
         {
-            result.Show();
+            resultPanel.Show();
             if (_activityResultCue is { } cue)
             {
                 PlayActivitySound(cue);
@@ -526,8 +526,8 @@ public partial class CampusScreen
         if (_activityResultRemaining <= 0)
         {
             _activityResult = null;
-            result.Hide();
-            result.QueueFree();
+            resultPanel.Hide();
+            resultPanel.QueueFree();
             RevealActivity();
         }
 

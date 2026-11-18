@@ -45,27 +45,27 @@ internal static class CharacterBitmap
     private const int StrideAlignmentBits = 32;
     private const int StrideAlignmentBytes = 4;
 
-    public static Error Load(Image image, byte[] bytes)
+    public static Error Load(Image image, byte[] bitmapBytes)
     {
         // Some outfit mods store 32-bit ARGB rather than BGRA. Their BITFIELDS
         // masks are authoritative; the generic BMP loader reads these as BGRA.
-        if (bytes.Length >= MinimumHeaderBytes && bytes.AsSpan().StartsWith("BM"u8) && (Compression)ReadInt(CompressionOffset) is Compression.Bitfields or Compression.AlphaBitfields)
+        if (bitmapBytes.Length >= MinimumHeaderBytes && bitmapBytes.AsSpan().StartsWith("BM"u8) && (Compression)ReadInt(CompressionOffset) is Compression.Bitfields or Compression.AlphaBitfields)
         {
-            return LoadBitfields(image, bytes);
+            return LoadBitfields(image, bitmapBytes);
         }
-        if (bytes.Length < MinimumHeaderBytes || !bytes.AsSpan().StartsWith("BM"u8) || ReadUshort(DepthOffset) != IndexedDepth)
+        if (bitmapBytes.Length < MinimumHeaderBytes || !bitmapBytes.AsSpan().StartsWith("BM"u8) || ReadUshort(DepthOffset) != IndexedDepth)
         {
-            return image.LoadBmpFromBuffer(bytes);
+            return image.LoadBmpFromBuffer(bitmapBytes);
         }
 
         var compression = (Compression)ReadInt(CompressionOffset);
         if (compression is not (Compression.Rgb or Compression.Rle8))
-            return image.LoadBmpFromBuffer(bytes);
+            return image.LoadBmpFromBuffer(bitmapBytes);
 
         int width = ReadInt(WidthOffset);
         int signedHeight = ReadInt(HeightOffset);
         int height = signedHeight == int.MinValue ? 0 : Math.Abs(signedHeight);
-        int data = ReadInt(PixelDataOffset);
+        int pixelDataCursor = ReadInt(PixelDataOffset);
         long palette = (long)FileHeaderBytes + ReadInt(FileHeaderBytes);
         int colors = ReadInt(ColorsOffset);
         if (colors == 0)
@@ -74,7 +74,7 @@ internal static class CharacterBitmap
         }
 
         if (width is <= 0 or > MaximumDimension || height is <= 0 or > MaximumDimension || colors is < 1 or > MaximumPaletteColors ||
-            palette < MinimumHeaderBytes || data < palette + PaletteEntryBytes * colors || data > bytes.Length)
+            palette < MinimumHeaderBytes || pixelDataCursor < palette + PaletteEntryBytes * colors || pixelDataCursor > bitmapBytes.Length)
         {
             return Error.FileCorrupt;
         }
@@ -83,14 +83,14 @@ internal static class CharacterBitmap
         if (compression == Compression.Rgb)
         {
             int stride = (width + StrideAlignmentBytes - 1) / StrideAlignmentBytes * StrideAlignmentBytes;
-            if (stride * height > bytes.Length - data)
+            if (stride * height > bitmapBytes.Length - pixelDataCursor)
                 return Error.FileCorrupt;
 
             for (int row = 0; row < height; row++)
             {
                 int sourceRow = signedHeight < 0 ? row : height - 1 - row;
-                int sourceOffset = data + sourceRow * stride;
-                var input = bytes.AsSpan(sourceOffset, width);
+                int sourceOffset = pixelDataCursor + sourceRow * stride;
+                var input = bitmapBytes.AsSpan(sourceOffset, width);
                 var output = indices.AsSpan(row * width, width);
                 input.CopyTo(output);
             }
@@ -100,20 +100,20 @@ internal static class CharacterBitmap
         if (signedHeight < 0)
             return Error.FileCorrupt;
 
-        int x = 0;
-        int y = 0;
-        while (data < bytes.Length - 1)
+        int pixelX = 0;
+        int bottomUpRow = 0;
+        while (pixelDataCursor < bitmapBytes.Length - 1)
         {
-            int count = bytes[data++];
-            int value = bytes[data++];
+            int runCount = bitmapBytes[pixelDataCursor++];
+            int runValue = bitmapBytes[pixelDataCursor++];
             bool literal = false;
-            if (count == 0)
+            if (runCount == 0)
             {
-                switch ((RleEscape)value)
+                switch ((RleEscape)runValue)
                 {
                     case RleEscape.EndOfLine:
-                        x = 0;
-                        y++;
+                        pixelX = 0;
+                        bottomUpRow++;
                         continue;
                     case RleEscape.EndOfBitmap:
                         return ExpandPalette();
@@ -128,72 +128,72 @@ internal static class CharacterBitmap
                         break;
                 }
             }
-            int length = literal ? value : count;
-            int literalBytes = literal ? length + (length & 1) : 0;
-            if (x + length > width || y >= height || literalBytes > bytes.Length - data)
+            int runLength = literal ? runValue : runCount;
+            int literalBytes = literal ? runLength + (runLength & 1) : 0;
+            if (pixelX + runLength > width || bottomUpRow >= height || literalBytes > bitmapBytes.Length - pixelDataCursor)
             {
                 return Error.FileCorrupt;
             }
 
-            int rowOffset = (height - 1 - y) * width + x;
-            var row = indices.AsSpan(rowOffset, length);
+            int rowOffset = (height - 1 - bottomUpRow) * width + pixelX;
+            var indexRun = indices.AsSpan(rowOffset, runLength);
             if (literal)
             {
-                bytes.AsSpan(data, length).CopyTo(row);
+                bitmapBytes.AsSpan(pixelDataCursor, runLength).CopyTo(indexRun);
             }
             else
             {
-                byte repeatedIndex = (byte)value;
-                row.Fill(repeatedIndex);
+                byte repeatedIndex = (byte)runValue;
+                indexRun.Fill(repeatedIndex);
             }
 
-            x += length;
-            data += literalBytes;
+            pixelX += runLength;
+            pixelDataCursor += literalBytes;
         }
 
         return Error.FileCorrupt;
 
         bool MoveCursor()
         {
-            if (data > bytes.Length - sizeof(ushort))
+            if (pixelDataCursor > bitmapBytes.Length - sizeof(ushort))
             {
                 return false;
             }
 
-            x += bytes[data++];
-            y += bytes[data++];
+            pixelX += bitmapBytes[pixelDataCursor++];
+            bottomUpRow += bitmapBytes[pixelDataCursor++];
 
-            return x <= width && y <= height;
+            return pixelX <= width && bottomUpRow <= height;
         }
 
-        ushort ReadUshort(int offset)
+        ushort ReadUshort(int byteOffset)
         {
-            var field = bytes.AsSpan(offset, sizeof(ushort));
+            var headerField = bitmapBytes.AsSpan(byteOffset, sizeof(ushort));
 
-            return BinaryPrimitives.ReadUInt16LittleEndian(field);
+            return BinaryPrimitives.ReadUInt16LittleEndian(headerField);
         }
 
-        int ReadInt(int offset)
+        int ReadInt(int byteOffset)
         {
-            var field = bytes.AsSpan(offset, sizeof(int));
+            var headerField = bitmapBytes.AsSpan(byteOffset, sizeof(int));
 
-            return BinaryPrimitives.ReadInt32LittleEndian(field);
+            return BinaryPrimitives.ReadInt32LittleEndian(headerField);
         }
 
         Error ExpandPalette()
         {
             var rgb = new byte[indices.Length * RgbChannels];
-            for (int i = 0; i < indices.Length; i++)
+            for (int pixelIndex = 0; pixelIndex < indices.Length; pixelIndex++)
             {
-                if (indices[i] >= colors)
+                if (indices[pixelIndex] >= colors)
                 {
                     return Error.FileCorrupt;
                 }
 
-                int entry = (int)palette + indices[i] * PaletteEntryBytes;
-                rgb[i * RgbChannels] = bytes[entry + 2];
-                rgb[i * RgbChannels + 1] = bytes[entry + 1];
-                rgb[i * RgbChannels + 2] = bytes[entry];
+                int paletteEntryOffset = (int)palette + indices[pixelIndex] * PaletteEntryBytes;
+                rgb[pixelIndex * RgbChannels] = bitmapBytes[paletteEntryOffset + 2];
+                rgb[pixelIndex * RgbChannels + 1] = bitmapBytes[paletteEntryOffset + 1];
+                rgb[pixelIndex * RgbChannels + 2] = bitmapBytes[paletteEntryOffset];
             }
             image.SetData(
                 width,
@@ -206,31 +206,31 @@ internal static class CharacterBitmap
         }
     }
 
-    private static Error LoadBitfields(Image image, byte[] bytes)
+    private static Error LoadBitfields(Image image, byte[] bitmapBytes)
     {
-        ushort ReadUshort(int offset)
+        ushort ReadUshort(int byteOffset)
         {
-            var field = bytes.AsSpan(offset, sizeof(ushort));
+            var fieldBytes = bitmapBytes.AsSpan(byteOffset, sizeof(ushort));
 
-            return BinaryPrimitives.ReadUInt16LittleEndian(field);
+            return BinaryPrimitives.ReadUInt16LittleEndian(fieldBytes);
         }
 
-        int ReadInt(int offset)
+        int ReadInt(int byteOffset)
         {
-            var field = bytes.AsSpan(offset, sizeof(int));
+            var fieldBytes = bitmapBytes.AsSpan(byteOffset, sizeof(int));
 
-            return BinaryPrimitives.ReadInt32LittleEndian(field);
+            return BinaryPrimitives.ReadInt32LittleEndian(fieldBytes);
         }
 
-        uint ReadMask(int offset)
+        uint ReadUInt32(int byteOffset)
         {
-            var field = bytes.AsSpan(offset, sizeof(uint));
+            var fieldBytes = bitmapBytes.AsSpan(byteOffset, sizeof(uint));
 
-            return BinaryPrimitives.ReadUInt32LittleEndian(field);
+            return BinaryPrimitives.ReadUInt32LittleEndian(fieldBytes);
         }
 
         int header = ReadInt(FileHeaderBytes);
-        int offset = ReadInt(PixelDataOffset);
+        int pixelDataOffset = ReadInt(PixelDataOffset);
         int width = ReadInt(WidthOffset);
         int signedHeight = ReadInt(HeightOffset);
         int depth = ReadUshort(DepthOffset);
@@ -241,16 +241,16 @@ internal static class CharacterBitmap
         long minimumPixelOffset = (long)FileHeaderBytes + header;
         if (header < MinimumDibHeaderBytes || width is <= 0 or > MaximumDimension || height is <= 0 or > MaximumDimension || depth is not (PackedDepth or FullDepth) ||
             ReadUshort(PlanesOffset) != 1 ||
-            bytes.Length < maskEnd || offset < Math.Max(minimumPixelOffset, maskEnd) ||
-            offset + stride * height > bytes.Length)
+            bitmapBytes.Length < maskEnd || pixelDataOffset < Math.Max(minimumPixelOffset, maskEnd) ||
+            pixelDataOffset + stride * height > bitmapBytes.Length)
         {
             return Error.FileCorrupt;
         }
 
-        uint red = ReadMask(RedMaskOffset);
-        uint green = ReadMask(GreenMaskOffset);
-        uint blue = ReadMask(BlueMaskOffset);
-        uint opacity = alpha ? ReadMask(AlphaMaskOffset) : 0;
+        uint red = ReadUInt32(RedMaskOffset);
+        uint green = ReadUInt32(GreenMaskOffset);
+        uint blue = ReadUInt32(BlueMaskOffset);
+        uint opacity = alpha ? ReadUInt32(AlphaMaskOffset) : 0;
         uint all = red | green | blue | opacity;
         if (!ValidMask(red) || !ValidMask(green) || !ValidMask(blue) || (opacity != 0 && !ValidMask(opacity)) ||
             (red & (green | blue | opacity)) != 0 || (green & (blue | opacity)) != 0 || (blue & opacity) != 0 ||
@@ -260,18 +260,18 @@ internal static class CharacterBitmap
         }
 
         var rgba = new byte[width * height * RgbaChannels];
-        for (int y = 0; y < height; y++)
+        for (int pixelY = 0; pixelY < height; pixelY++)
         {
-            int source = checked(offset + (int)stride * (signedHeight > 0 ? height - y - 1 : y));
-            for (int x = 0; x < width; x++)
+            int sourceRowOffset = checked(pixelDataOffset + (int)stride * (signedHeight > 0 ? height - pixelY - 1 : pixelY));
+            for (int pixelX = 0; pixelX < width; pixelX++)
             {
-                int pixelOffset = depth == FullDepth ? source + x * sizeof(uint) : source + x * sizeof(ushort);
-                uint pixel = depth == FullDepth ? ReadMask(pixelOffset) : ReadUshort(pixelOffset);
-                int target = (y * width + x) * RgbaChannels;
-                rgba[target] = Channel(pixel, red);
-                rgba[target + 1] = Channel(pixel, green);
-                rgba[target + 2] = Channel(pixel, blue);
-                rgba[target + 3] = opacity == 0 ? byte.MaxValue : Channel(pixel, opacity);
+                int pixelOffset = depth == FullDepth ? sourceRowOffset + pixelX * sizeof(uint) : sourceRowOffset + pixelX * sizeof(ushort);
+                uint pixel = depth == FullDepth ? ReadUInt32(pixelOffset) : ReadUshort(pixelOffset);
+                int rgbaPixelOffset = (pixelY * width + pixelX) * RgbaChannels;
+                rgba[rgbaPixelOffset] = Channel(pixel, red);
+                rgba[rgbaPixelOffset + 1] = Channel(pixel, green);
+                rgba[rgbaPixelOffset + 2] = Channel(pixel, blue);
+                rgba[rgbaPixelOffset + 3] = opacity == 0 ? byte.MaxValue : Channel(pixel, opacity);
             }
         }
         image.SetData(
@@ -283,24 +283,24 @@ internal static class CharacterBitmap
 
         return Error.Ok;
 
-        static bool ValidMask(uint mask)
+        static bool ValidMask(uint channelMask)
         {
-            if (mask == 0)
+            if (channelMask == 0)
             {
                 return false;
             }
 
-            uint bits = mask >> System.Numerics.BitOperations.TrailingZeroCount(mask);
+            uint bits = channelMask >> System.Numerics.BitOperations.TrailingZeroCount(channelMask);
 
             return (bits & (bits + 1)) == 0;
         }
 
-        static byte Channel(uint pixel, uint mask)
+        static byte Channel(uint pixel, uint channelMask)
         {
-            int shift = System.Numerics.BitOperations.TrailingZeroCount(mask);
-            uint maximum = mask >> shift;
+            int shift = System.Numerics.BitOperations.TrailingZeroCount(channelMask);
+            uint channelMaximum = channelMask >> shift;
 
-            return (byte)(((ulong)((pixel & mask) >> shift) * byte.MaxValue + maximum / 2) / maximum);
+            return (byte)(((ulong)((pixel & channelMask) >> shift) * byte.MaxValue + channelMaximum / 2) / channelMaximum);
         }
     }
 }

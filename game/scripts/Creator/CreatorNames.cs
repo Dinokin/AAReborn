@@ -9,7 +9,7 @@ internal static class CreatorNames
     private const int FamilyColumn = 1;
     private const int GivenColumn = 2;
 
-    private static Assets? _owner;
+    private static Assets? _assetsOwner;
     private static readonly Dictionary<int, Names> Cache = [];
 
     private static Names Read(int gender)
@@ -19,9 +19,9 @@ internal static class CreatorNames
             throw new ArgumentOutOfRangeException(nameof(gender));
         }
 
-        if (!ReferenceEquals(_owner, Assets.Instance))
+        if (!ReferenceEquals(_assetsOwner, Assets.Instance))
         {
-            _owner = Assets.Instance;
+            _assetsOwner = Assets.Instance;
             Cache.Clear();
         }
         if (Cache.TryGetValue(gender, out var names))
@@ -29,30 +29,30 @@ internal static class CreatorNames
             return names;
         }
         // Original maker tables: column 0 is the row ID, 1 surname, 2 given name.
-        global::Assets receiverInstance = Assets.Instance;
-        string computedName = $"jg2e_00_00_{gender:00}_00.lst";
-        var bytes = receiverInstance.ReadMember("jg2e00_00_00", computedName);
-        if (bytes is null)
+        global::Assets assets = Assets.Instance;
+        string nameTable = $"jg2e_00_00_{gender:00}_00.lst";
+        var nameTableBytes = assets.ReadMember("jg2e00_00_00", nameTable);
+        if (nameTableBytes is null)
         {
             throw new InvalidDataException("The original name database is missing.");
         }
 
-        var rows = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!.GetString(bytes)
+        var rows = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!.GetString(nameTableBytes)
             .Split('\n')
             .Select(
                 line => line.TrimEnd('\r').Split('\t'))
             .Where(
-                c => c.Length >= RequiredColumns && int.TryParse(c[0], out _))
+                columns => columns.Length >= RequiredColumns && int.TryParse(columns[0], out _))
             .ToArray();
         var family = rows.Select(
-            c => c[FamilyColumn])
+            columns => columns[FamilyColumn])
             .Where(
-                s => s != "0" && !string.IsNullOrWhiteSpace(s))
+                familyName => familyName != "0" && !string.IsNullOrWhiteSpace(familyName))
             .ToArray();
         var given = rows.Select(
-            c => c[GivenColumn])
+            columns => columns[GivenColumn])
                 .Where(
-                    s => s != "0" && !string.IsNullOrWhiteSpace(s))
+                    givenName => givenName != "0" && !string.IsNullOrWhiteSpace(givenName))
                 .ToArray();
         names = new(family, given);
         if (names.Family.Length == 0 || names.Given.Length == 0)

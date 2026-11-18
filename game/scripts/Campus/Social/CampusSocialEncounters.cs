@@ -11,7 +11,7 @@ internal sealed partial class CampusSocialState
     private const int EncounterPartnerInvitedHomeFlag = 0x10000;
     private const int EncounterSkipClassFlag = 0x4000;
     private const int EncounterSkipClassSurpriseFlag = 0x8000;
-    private const int EncounterGroupAction117 = (int)CampusAction.GroupEncounter;
+    private const int GroupEncounterAction = (int)CampusAction.GroupEncounter;
     private const int EncounterMaximumCompatibility = 999;
     private const int EncounterOutsideCompatibilityDivisor = 2;
     private const int EncounterFirstExperienceFlag = 1;
@@ -32,9 +32,9 @@ internal sealed partial class CampusSocialState
 
     internal bool HasEncounterPreference(int owner, CreatorPreference preference)
     {
-        int mask = 1 << (int)preference;
+        int preferenceMask = 1 << (int)preference;
 
-        return (_actors[owner].EncounterPreferences & mask) != 0;
+        return (_actors[owner].EncounterPreferences & preferenceMask) != 0;
     }
 
     internal bool HasOtherCheater(int owner, int listener)
@@ -57,7 +57,7 @@ internal sealed partial class CampusSocialState
         return CreateEncounterSession(request, cycleDay, EncounterRestartFlag);
     }
 
-    private CampusEncounterSession? CreateEncounterSession(CampusEncounterRequest request, int cycleDay, int? nativeFlags)
+    private CampusEncounterSession? CreateEncounterSession(CampusEncounterRequest request, int cycleDay, int? routeFlagsOverride)
     {
         if (EncounterActors(request) is not { } actors)
         {
@@ -68,7 +68,7 @@ internal sealed partial class CampusSocialState
         var recipient = actors.Recipient;
         var woman = initiator.Gender == 1 ? initiator : recipient;
         int risk = initiator.Gender != recipient.Gender ? woman.CycleRisk(cycleDay) : -1;
-        int flags = nativeFlags ?? (request.Route switch
+        int routeFlags = routeFlagsOverride ?? (request.Route switch
         {
             CampusEncounterRoute.ForcedByLovedOne => EncounterForcedByLovedOneFlag,
             CampusEncounterRoute.Forced => EncounterForcedFlag,
@@ -79,33 +79,33 @@ internal sealed partial class CampusSocialState
             CampusEncounterRoute.SkipClassSurprise => EncounterSkipClassSurpriseFlag,
             _ => throw new ArgumentOutOfRangeException(nameof(request.Route)),
         });
-        if (nativeFlags is null)
+        if (routeFlagsOverride is null)
         {
-            flags |= (int)request.ReplyFlags;
+            routeFlags |= (int)request.ReplyFlags;
         }
 
-        if (nativeFlags is null && request.GroupAction == EncounterGroupAction117 && (initiator.IsPlayer || recipient.IsPlayer) &&
+        if (routeFlagsOverride is null && request.GroupActionId == GroupEncounterAction && (initiator.IsPlayer || recipient.IsPlayer) &&
             !CampusSocialRules.AdditionalFlag("pc_auto_mode"))
         {
             const int groupPlayerSlotOrderFlag = CampusEncounterSession.ReversedOriginalOrderFlag;
-            flags |= groupPlayerSlotOrderFlag;
+            routeFlags |= groupPlayerSlotOrderFlag;
         }
 
         bool initiatorFirst = CampusEncounterSession.InitiatorComesFirst(initiator, recipient);
-        var first = initiatorFirst ? initiator : recipient;
-        var second = initiatorFirst ? recipient : initiator;
+        var firstParticipant = initiatorFirst ? initiator : recipient;
+        var secondParticipant = initiatorFirst ? recipient : initiator;
         bool protection = initiator.Gender != recipient.Gender && UseProtection(
-            first,
-            second,
+            firstParticipant,
+            secondParticipant,
             risk,
-            flags);
+            routeFlags);
 
         return new CampusEncounterSession(
             request,
             initiator,
             recipient,
             risk,
-            flags,
+            routeFlags,
             protection);
     }
 
@@ -123,18 +123,18 @@ internal sealed partial class CampusSocialState
         Actor initiator,
         Actor recipient,
         int risk,
-        int flags)
+        int routeFlags)
     {
         const int requiredProtectionFlags = 0x20;
-        const int rejectedProtectionFlags = 0x1c0;
-        const int enabledProtectionFlags = 0x200;
+        const int protectionBlockingReplyFlags = 0x1c0;
+        const int requestedProtectionFlag = 0x200;
         const int unprotectedRouteFlags = 0x41f;
-        const int protectionExclusionTrait = 36;
-        const int protectionPreferenceTrait = 14;
+        const int asexualTrait = 36;
+        const int seriousTrait = 14;
         const int firstProtectionExclusionOffset = 0x6d2;
         const int secondProtectionExclusionOffset = 0x6d4;
-        const int firstProtectionRiskPhase = 2;
-        const int secondProtectionRiskPhase = 0;
+        const int dangerousCyclePhase = 2;
+        const int normalCyclePhase = 0;
         const int firstProtectionVirtueThreshold = 2;
         const int secondProtectionVirtueThreshold = 3;
         if (CampusSocialRules.AdditionalFlag("force_condom_enabled"))
@@ -143,29 +143,29 @@ internal sealed partial class CampusSocialState
         }
         // 0x478C00 reads the participant other than the PC, or the first participant offscreen.
         var partner = initiator.IsPlayer ? recipient : initiator;
-        if ((flags & requiredProtectionFlags) != 0)
+        if ((routeFlags & requiredProtectionFlags) != 0)
         {
             return true;
         }
 
-        if ((flags & rejectedProtectionFlags) != 0)
+        if ((routeFlags & protectionBlockingReplyFlags) != 0)
         {
             return false;
         }
 
-        if ((flags & enabledProtectionFlags) != 0)
+        if ((routeFlags & requestedProtectionFlag) != 0)
         {
             return true;
         }
 
-        if ((flags & unprotectedRouteFlags) != 0 || partner.HasTrait(protectionExclusionTrait) || partner.EncounterCardFields[firstProtectionExclusionOffset] != 0 ||
+        if ((routeFlags & unprotectedRouteFlags) != 0 || partner.HasTrait(asexualTrait) || partner.EncounterCardFields[firstProtectionExclusionOffset] != 0 ||
             partner.EncounterCardFields[secondProtectionExclusionOffset] != 0)
         {
             return false;
         }
 
-        return partner.HasTrait(protectionPreferenceTrait) || (flags & EncounterSavedAgreementFlag) != 0 ||
-            risk == firstProtectionRiskPhase && partner.Virtue >= firstProtectionVirtueThreshold || risk == secondProtectionRiskPhase && partner.Virtue >= secondProtectionVirtueThreshold;
+        return partner.HasTrait(seriousTrait) || (routeFlags & EncounterSavedAgreementFlag) != 0 ||
+            risk == dangerousCyclePhase && partner.Virtue >= firstProtectionVirtueThreshold || risk == normalCyclePhase && partner.Virtue >= secondProtectionVirtueThreshold;
     }
 
     internal bool SimulateEncounter(
@@ -202,10 +202,10 @@ internal sealed partial class CampusSocialState
         IReadOnlyList<EncounterStyle> styles,
         Func<int>? draw = null)
     {
-        global::CampusEncounterSession? computedSession2 = BeginRestartedEncounter(request, cycleDay);
+        global::CampusEncounterSession? restartedSession = BeginRestartedEncounter(request, cycleDay);
 
         return SimulatePreparedEncounter(
-            computedSession2,
+            restartedSession,
             styles,
             draw);
     }
@@ -285,28 +285,28 @@ internal sealed partial class CampusSocialState
             initiatorFirst = !initiatorFirst;
         }
 
-        var first = initiatorFirst ? initiator : recipient;
-        var second = initiatorFirst ? recipient : initiator;
+        var firstCompatibilityActor = initiatorFirst ? initiator : recipient;
+        var secondCompatibilityActor = initiatorFirst ? recipient : initiator;
         int compatibilityDelta = session?.CompatibilityDelta ?? 0;
-        ApplyCompatibility(first, second, compatibilityDelta);
+        ApplyCompatibility(firstCompatibilityActor, secondCompatibilityActor, compatibilityDelta);
         if (session is not null && applyAftermath)
         {
-            global::CampusSocialState.Actor computedInitiator = initiator;
-            global::CampusSocialState.Actor computedRecipient = recipient;
-            global::CampusEncounterSession computedSession3 = session;
-            global::System.Func<int> computedDraw = draw ?? Draw;
+            global::CampusSocialState.Actor aftermathInitiator = initiator;
+            global::CampusSocialState.Actor aftermathRecipient = recipient;
+            global::CampusEncounterSession aftermathSession = session;
+            global::System.Func<int> aftermathDraw = draw ?? Draw;
             ApplyEncounterAftermath(
-                computedInitiator,
-                computedRecipient,
-                computedSession3,
-                computedDraw);
+                aftermathInitiator,
+                aftermathRecipient,
+                aftermathSession,
+                aftermathDraw);
         }
     }
 
     private static void ApplySnapshot(
         Actor owner,
-        Actor other,
-        CampusEncounterSession.Participant? state,
+        Actor counterpart,
+        CampusEncounterSession.Participant? ownerState,
         CampusEncounterSession.Participant? partner,
         CampusEncounterSession? session)
     {
@@ -336,115 +336,115 @@ internal sealed partial class CampusSocialState
         const int protectedFinishCountMultiplier = 2;
         const int playerOwnershipFlags = 6;
         const int otherOwnershipFlags = 0x18;
-        const int recordedCycleRiskPhase = 2;
-        owner.RecordEvent(encounterHistoryType, 0, other.Seat);
-        if (state is null || partner is null || session is null)
+        const int dangerousCyclePhase = 2;
+        owner.RecordEvent(encounterHistoryType, 0, counterpart.Seat);
+        if (ownerState is null || partner is null || session is null)
         {
             return;
         }
 
         var status = owner.Status;
-        int pair = other.Seat * sizeof(int);
-        if (state.StoppedInPublic)
+        int pair = counterpart.Seat * sizeof(int);
+        if (ownerState.StoppedInPublic)
         {
             const int publicStopEvent = 50;
             owner.RecordEvent(
                 publicStopEvent,
                 0,
                 owner.Seat,
-                other.Seat);
+                counterpart.Seat);
         }
-        if (state.Kissed)
+        if (ownerState.Kissed)
         {
-            owner.RecordEvent(kissHistoryType, 0, other.Seat);
+            owner.RecordEvent(kissHistoryType, 0, counterpart.Seat);
         }
 
-        if (session.ContactFlags != 0)
+        if (session.ContactPartMask != 0)
         {
             status.IncrementEncounterWord(encounterCountOffset, 1, capped: false);
-            if (status.PairEncounterCount(other.Seat) == 0)
+            if (status.PairEncounterCount(counterpart.Seat) == 0)
             {
                 status.IncrementEncounterWord(firstPairCountOffset, 1, capped: false);
             }
 
-            if (state.FirstExperience)
+            if (ownerState.FirstExperience)
             {
-                status.SetEncounterPartner(firstExperiencePartner, other.EncounterName);
+                status.SetEncounterPartner(firstExperiencePartner, counterpart.EncounterName);
                 owner._encounterExperience |= EncounterFirstExperienceFlag;
             }
-            if (state.FirstAnalExperience)
+            if (ownerState.FirstAnalExperience)
             {
-                status.SetEncounterPartner(firstAnalExperiencePartner, other.EncounterName);
+                status.SetEncounterPartner(firstAnalExperiencePartner, counterpart.EncounterName);
                 owner._encounterExperience |= EncounterFirstAnalExperienceFlag;
             }
-            status.SetEncounterPartner(lastEncounterPartner, other.EncounterName);
-            global::CampusSocialStatus receiverStatus = status;
-            int computedOffset = pairCountOffset + pair;
-            receiverStatus.IncrementEncounterWord(computedOffset, 1);
-            global::CampusSocialStatus receiverStatus2 = status;
-            int computedOffset2 = dailyPairCountOffset + pair;
-            receiverStatus2.IncrementEncounterWord(computedOffset2, 1);
+            status.SetEncounterPartner(lastEncounterPartner, counterpart.EncounterName);
+            global::CampusSocialStatus pairContactStatus = status;
+            int partnerContactCountOffset = pairCountOffset + pair;
+            pairContactStatus.IncrementEncounterWord(partnerContactCountOffset, 1);
+            global::CampusSocialStatus pairEncounterStatus = status;
+            int partnerEncounterCountOffset = dailyPairCountOffset + pair;
+            pairEncounterStatus.IncrementEncounterWord(partnerEncounterCountOffset, 1);
         }
-        if ((session.ContactFlags & firstContactFlag) != 0)
+        if ((session.ContactPartMask & firstContactFlag) != 0)
         {
-            global::CampusSocialStatus receiverStatus3 = status;
-            int computedOffset3 = firstContactCountOffset + pair;
-            receiverStatus3.IncrementEncounterWord(computedOffset3, 1);
-        }
-
-        if ((session.ContactFlags & secondContactFlag) != 0)
-        {
-            global::CampusSocialStatus receiverStatus4 = status;
-            int computedOffset4 = secondContactCountOffset + pair;
-            receiverStatus4.IncrementEncounterWord(computedOffset4, 1);
+            global::CampusSocialStatus vaginalContactStatus = status;
+            int partnerVaginalContactOffset = firstContactCountOffset + pair;
+            vaginalContactStatus.IncrementEncounterWord(partnerVaginalContactOffset, 1);
         }
 
-        global::CampusSocialStatus receiverStatus5 = status;
-        int computedOffset5 = protectionCountOffset + pair;
-        receiverStatus5.IncrementEncounterWord(computedOffset5, session.ProtectionUses);
-        global::CampusSocialStatus receiverStatus6 = status;
-        int computedOffset6 = climaxCountOffset + pair;
-        int computedAmount = state.Climaxes + state.SharedClimaxes + partner.Climaxes;
-        receiverStatus6.IncrementEncounterWord(computedOffset6, computedAmount);
-        global::CampusSocialStatus receiverStatus7 = status;
-        int computedOffset7 = sharedClimaxCountOffset + pair;
-        receiverStatus7.IncrementEncounterWord(computedOffset7, state.SharedClimaxes);
-        global::CampusSocialStatus receiverStatus8 = status;
-        int computedOffset8 = finishCountOffset + pair;
-        int computedAmount2 = state.Outside + state.Anal + state.Oral + state.Internal + state.Protected * protectedFinishCountMultiplier;
-        receiverStatus8.IncrementEncounterWord(computedOffset8, computedAmount2);
-        global::CampusSocialStatus receiverStatus9 = status;
-        int computedOffset9 = analCountOffset + pair;
-        receiverStatus9.IncrementEncounterWord(computedOffset9, state.Anal);
-        global::CampusSocialStatus receiverStatus10 = status;
-        int computedOffset10 = oralCountOffset + pair;
-        receiverStatus10.IncrementEncounterWord(computedOffset10, state.Oral);
-        if (owner.Gender != other.Gender)
+        if ((session.ContactPartMask & secondContactFlag) != 0)
         {
-            global::CampusSocialStatus receiverStatus11 = status;
-            int computedOffset11 = internalCountOffset + pair;
-            int computedAmount3 = state.Internal + state.Protected;
-            receiverStatus11.IncrementEncounterWord(computedOffset11, computedAmount3);
+            global::CampusSocialStatus analContactStatus = status;
+            int partnerAnalContactOffset = secondContactCountOffset + pair;
+            analContactStatus.IncrementEncounterWord(partnerAnalContactOffset, 1);
         }
 
-        int ownFlags = !session.Simulated && owner.IsPlayer ? playerOwnershipFlags : otherOwnershipFlags;
-        if ((session.RouteFlags & ownFlags) != 0)
+        global::CampusSocialStatus protectionStatus = status;
+        int partnerProtectionUseOffset = protectionCountOffset + pair;
+        protectionStatus.IncrementEncounterWord(partnerProtectionUseOffset, session.ProtectionUses);
+        global::CampusSocialStatus climaxStatus = status;
+        int partnerClimaxOffset = climaxCountOffset + pair;
+        int combinedClimaxCount = ownerState.Climaxes + ownerState.SharedClimaxes + partner.Climaxes;
+        climaxStatus.IncrementEncounterWord(partnerClimaxOffset, combinedClimaxCount);
+        global::CampusSocialStatus sharedClimaxStatus = status;
+        int partnerSharedClimaxOffset = sharedClimaxCountOffset + pair;
+        sharedClimaxStatus.IncrementEncounterWord(partnerSharedClimaxOffset, ownerState.SharedClimaxes);
+        global::CampusSocialStatus finishStatus = status;
+        int partnerFinishOffset = finishCountOffset + pair;
+        int weightedFinishCount = ownerState.Outside + ownerState.Anal + ownerState.Oral + ownerState.Internal + ownerState.Protected * protectedFinishCountMultiplier;
+        finishStatus.IncrementEncounterWord(partnerFinishOffset, weightedFinishCount);
+        global::CampusSocialStatus analFinishStatus = status;
+        int partnerAnalFinishOffset = analCountOffset + pair;
+        analFinishStatus.IncrementEncounterWord(partnerAnalFinishOffset, ownerState.Anal);
+        global::CampusSocialStatus oralFinishStatus = status;
+        int partnerOralFinishOffset = oralCountOffset + pair;
+        oralFinishStatus.IncrementEncounterWord(partnerOralFinishOffset, ownerState.Oral);
+        if (owner.Gender != counterpart.Gender)
         {
-            global::CampusSocialStatus receiverStatus12 = status;
-            int computedOffset12 = ownFlagOffset + pair;
-            receiverStatus12.SetEncounterWord(computedOffset12, 1);
+            global::CampusSocialStatus internalFinishStatus = status;
+            int partnerInternalFinishOffset = internalCountOffset + pair;
+            int internalAndProtectedFinishCount = ownerState.Internal + ownerState.Protected;
+            internalFinishStatus.IncrementEncounterWord(partnerInternalFinishOffset, internalAndProtectedFinishCount);
         }
 
-        if (!session.Simulated && owner.Gender == 1 && other.IsPlayer && session.CycleRisk == recordedCycleRiskPhase)
+        int ownerRouteMask = !session.Simulated && owner.IsPlayer ? playerOwnershipFlags : otherOwnershipFlags;
+        if ((session.RouteFlags & ownerRouteMask) != 0)
         {
-            global::CampusSocialStatus receiverStatus13 = status;
-            int computedOffset13 = cycleRiskCountOffset + pair;
-            receiverStatus13.IncrementEncounterWord(computedOffset13, state.Internal);
-            if ((session.RouteFlags & (ownFlags == playerOwnershipFlags ? otherOwnershipFlags : playerOwnershipFlags)) != 0)
+            global::CampusSocialStatus ownerRouteStatus = status;
+            int partnerOwnerRouteFlagOffset = ownFlagOffset + pair;
+            ownerRouteStatus.SetEncounterWord(partnerOwnerRouteFlagOffset, 1);
+        }
+
+        if (!session.Simulated && owner.Gender == 1 && counterpart.IsPlayer && session.CycleRisk == dangerousCyclePhase)
+        {
+            global::CampusSocialStatus riskyInternalFinishStatus = status;
+            int partnerRiskyInternalFinishOffset = cycleRiskCountOffset + pair;
+            riskyInternalFinishStatus.IncrementEncounterWord(partnerRiskyInternalFinishOffset, ownerState.Internal);
+            if ((session.RouteFlags & (ownerRouteMask == playerOwnershipFlags ? otherOwnershipFlags : playerOwnershipFlags)) != 0)
             {
-                global::CampusSocialStatus receiverStatus14 = status;
-                int computedOffset14 = otherFlagOffset + pair;
-                receiverStatus14.SetEncounterWord(computedOffset14, 1);
+                global::CampusSocialStatus otherRouteStatus = status;
+                int partnerOtherRouteFlagOffset = otherFlagOffset + pair;
+                otherRouteStatus.SetEncounterWord(partnerOtherRouteFlagOffset, 1);
             }
         }
     }
@@ -452,14 +452,14 @@ internal sealed partial class CampusSocialState
     private void ApplyCompatibility(Actor initiator, Actor recipient, int delta)
     {
         const int compatibilityHistoryType = 47;
-        int previous = initiator.CompatibilityWith(recipient.Seat);
-        int computedValue = previous + delta;
-        int value = Math.Clamp(computedValue, 0, EncounterMaximumCompatibility);
+        int previousCompatibility = initiator.CompatibilityWith(recipient.Seat);
+        int unclampedCompatibility = previousCompatibility + delta;
+        int compatibility = Math.Clamp(unclampedCompatibility, 0, EncounterMaximumCompatibility);
         bool crossedThreshold = EncounterCompatibilityThresholds.Any(
-            threshold => previous < threshold && value >= threshold);
+            threshold => previousCompatibility < threshold && compatibility >= threshold);
         int runtimeValue = crossedThreshold ? 1 : 0;
-        initiator.SetCompatibility(recipient.Seat, value);
-        recipient.SetCompatibility(initiator.Seat, value);
+        initiator.SetCompatibility(recipient.Seat, compatibility);
+        recipient.SetCompatibility(initiator.Seat, compatibility);
         foreach (var (owner, partner) in new[]
         {
             (initiator, recipient),
@@ -467,15 +467,15 @@ internal sealed partial class CampusSocialState
         })
         {
             // 0x4793E0 changes compatibility symmetrically, preserving nonzero values at a minimum of 1.
-            foreach (var other in _actors.Values.Where(
+            foreach (var outsideActor in _actors.Values.Where(
                 actor => actor != owner && actor != partner))
             {
-                int old = owner.CompatibilityWith(other.Seat);
-                int computedValue2 = old - (owner.HasLover(other.Seat) ? 0 : delta / EncounterOutsideCompatibilityDivisor);
-                int computedMin = old == 0 ? 0 : 1;
-                int updated = Math.Clamp(computedValue2, computedMin, EncounterMaximumCompatibility);
-                owner.SetCompatibility(other.Seat, updated);
-                other.SetCompatibility(owner.Seat, updated);
+                int old = owner.CompatibilityWith(outsideActor.Seat);
+                int outsideCompatibilityBeforeClamp = old - (owner.HasLover(outsideActor.Seat) ? 0 : delta / EncounterOutsideCompatibilityDivisor);
+                int minimumOutsideCompatibility = old == 0 ? 0 : 1;
+                int updated = Math.Clamp(outsideCompatibilityBeforeClamp, minimumOutsideCompatibility, EncounterMaximumCompatibility);
+                owner.SetCompatibility(outsideActor.Seat, updated);
+                outsideActor.SetCompatibility(owner.Seat, updated);
             }
             owner.Status.RecordRuntimeEvent(
                 compatibilityHistoryType,
@@ -537,45 +537,45 @@ internal sealed partial class CampusSocialState
         {
             get
             {
-                int mask = 0;
-                var bytes = EncounterCardFields.Slice(SnapshotEncounterPreferenceOffset, EncounterPreferenceBytes);
-                for (int index = 0; index < bytes.Length; index++)
+                int preferenceMask = 0;
+                var preferenceBytes = EncounterCardFields.Slice(SnapshotEncounterPreferenceOffset, EncounterPreferenceBytes);
+                for (int preferenceIndex = 0; preferenceIndex < preferenceBytes.Length; preferenceIndex++)
                 {
-                    if (bytes[index] != 0)
+                    if (preferenceBytes[preferenceIndex] != 0)
                     {
-                        mask |= 1 << index;
+                        preferenceMask |= 1 << preferenceIndex;
                     }
                 }
 
-                return mask;
+                return preferenceMask;
             }
         }
 
-        internal void SetCompatibility(int seat, int value)
+        internal void SetCompatibility(int seat, int compatibilityScore)
         {
-            if (value != CompatibilityWith(seat))
+            if (compatibilityScore != CompatibilityWith(seat))
             {
-                _encounterCompatibility[seat] = value;
+                _encounterCompatibility[seat] = compatibilityScore;
             }
         }
 
-        private void WriteEncounterCardFields(Span<byte> fields)
+        private void WriteEncounterCardFields(Span<byte> nativeCardFields)
         {
             if ((_encounterExperience & EncounterFirstExperienceFlag) != 0)
             {
-                fields[FirstExperienceCardOffset] = 1;
+                nativeCardFields[FirstExperienceCardOffset] = 1;
             }
 
             if ((_encounterExperience & EncounterFirstAnalExperienceFlag) != 0)
             {
-                fields[FirstAnalExperienceCardOffset] = 1;
+                nativeCardFields[FirstAnalExperienceCardOffset] = 1;
             }
 
-            foreach (var (seat, value) in _encounterCompatibility)
+            foreach (var (seat, compatibilityScore) in _encounterCompatibility)
             {
-                int offset = ActorEncounterCompatibilityOffset + seat * sizeof(int);
-                var target = fields[offset..];
-                BinaryPrimitives.WriteInt32LittleEndian(target, value);
+                int compatibilityOffset = ActorEncounterCompatibilityOffset + seat * sizeof(int);
+                var compatibilityBytes = nativeCardFields[compatibilityOffset..];
+                BinaryPrimitives.WriteInt32LittleEndian(compatibilityBytes, compatibilityScore);
             }
         }
     }

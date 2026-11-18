@@ -25,52 +25,52 @@ internal sealed class CampusSchoolDay(ClassData details)
         private set;
     } = CampusPeriod.BeforeClass;
 
-    internal int Outfit(int seat)
+    internal int Outfit(int actorSeat)
     {
-        return _students.GetValueOrDefault(seat)?.Outfit ?? (int)WardrobeSlot.Uniform;
+        return _students.GetValueOrDefault(actorSeat)?.Outfit ?? (int)WardrobeSlot.Uniform;
     }
 
-    internal bool Ready(int seat)
+    internal bool Ready(int actorSeat)
     {
-        return _students.GetValueOrDefault(seat)?.Ready ?? true;
+        return _students.GetValueOrDefault(actorSeat)?.Ready ?? true;
     }
 
-    internal ClothingPreviewState ClothingState(int seat)
+    internal ClothingPreviewState ClothingState(int actorSeat)
     {
-        return _students[seat].Clothing;
+        return _students[actorSeat].Clothing;
     }
 
-    internal void SetClothingState(int seat, ClothingPreviewState clothing)
+    internal void SetClothingState(int actorSeat, ClothingPreviewState clothing)
     {
-        _students[seat].Clothing = clothing;
+        _students[actorSeat].Clothing = clothing;
     }
 
-    internal void RestoreRoomClothing(int seat)
+    internal void RestoreRoomClothing(int actorSeat)
     {
-        var student = _students[seat];
-        student.Clothing = RoomClothing(seat, student.Room);
+        var student = _students[actorSeat];
+        student.Clothing = RoomClothing(actorSeat, student.Room);
     }
 
-    internal bool CarryingBag(int seat)
+    internal bool CarryingBag(int actorSeat)
     {
-        return _students.GetValueOrDefault(seat)?.Bag == true;
+        return _students.GetValueOrDefault(actorSeat)?.Bag == true;
     }
 
-    internal void Remove(int seat)
+    internal void Remove(int actorSeat)
     {
-        _students.Remove(seat);
+        _students.Remove(actorSeat);
     }
 
-    internal void Start(int seat, int outfit, int room)
+    internal void InitializeActorState(int actorSeat, int outfit, int roomId)
     {
-        var student = _students[seat];
+        var student = _students[actorSeat];
         student.Outfit = outfit;
         student.Room = -1;
         student.Clothing = ClothingPreviewState.Dressed;
-        student.Bag = details.Weekday != DayOfWeek.Sunday && seat != ClassSaves.TeacherSeat &&
+        student.Bag = details.Weekday != DayOfWeek.Sunday && actorSeat != ClassSaves.TeacherSeat &&
             outfit == (int)WardrobeSlot.Uniform;
-        student.Ready = ExpectedOutfit(seat) is not { } expected || expected == outfit;
-        EnterRoom(seat, room);
+        student.Ready = ExpectedOutfit(actorSeat) is not { } expected || expected == outfit;
+        EnterRoom(actorSeat, roomId);
     }
 
     internal void BeginPeriod(CampusPeriod period)
@@ -117,44 +117,44 @@ internal sealed class CampusSchoolDay(ClassData details)
         }
     }
 
-    internal void EnterRoom(int seat, int room)
+    internal void EnterRoom(int actorSeat, int roomId)
     {
-        var student = _students[seat];
-        if (student.Room != room)
+        var student = _students[actorSeat];
+        if (student.Room != roomId)
         {
-            student.Room = room;
-            student.Clothing = RoomClothing(seat, room);
+            student.Room = roomId;
+            student.Clothing = RoomClothing(actorSeat, roomId);
         }
 
         // 55C0B0/55C5C0 permanently put the morning bag away on classroom entry.
-        if (Period == CampusPeriod.BeforeClass && room == (int)CampusRoom.Classroom && details.Weekday != DayOfWeek.Sunday)
+        if (Period == CampusPeriod.BeforeClass && roomId == (int)CampusRoom.Classroom && details.Weekday != DayOfWeek.Sunday)
         {
-            _students[seat].Bag = false;
+            _students[actorSeat].Bag = false;
         }
     }
 
-    internal bool Prepare(int seat, int room)
+    internal bool Prepare(int actorSeat, int roomId)
     {
-        int lockerRoom = (int)CampusRoom.MaleLockerRoom + details.Roster[seat].Gender;
-        if (room != lockerRoom || ExpectedOutfit(seat) is not { } outfit)
+        int ownLockerRoomId = (int)CampusRoom.MaleLockerRoom + details.Roster[actorSeat].Gender;
+        if (roomId != ownLockerRoomId || ExpectedOutfit(actorSeat) is not { } outfit)
         {
             return false;
         }
 
-        var student = _students[seat];
+        var student = _students[actorSeat];
         student.Outfit = outfit;
-        student.Clothing = RoomClothing(seat, room);
+        student.Clothing = RoomClothing(actorSeat, roomId);
         student.Ready = true;
         // 56E980 action105, shared with the manual wardrobe handler 4D95E0.
         student.Bag = outfit == (int)WardrobeSlot.Uniform && Period == CampusPeriod.Evening &&
-            details.Weekday != DayOfWeek.Sunday && seat != ClassSaves.TeacherSeat;
+            details.Weekday != DayOfWeek.Sunday && actorSeat != ClassSaves.TeacherSeat;
 
         return true;
     }
 
-    internal bool ChangeOutfit(int seat, int outfit)
+    internal bool ChangeOutfit(int actorSeat, int outfit)
     {
-        if (outfit < 0 || outfit >= WardrobeFile.SlotCount || !_students.TryGetValue(seat, out var student))
+        if (outfit < 0 || outfit >= WardrobeFile.SlotCount || !_students.TryGetValue(actorSeat, out var student))
         {
             return false;
         }
@@ -166,7 +166,7 @@ internal sealed class CampusSchoolDay(ClassData details)
         {
             student.Bag = false;
         }
-        else if (Period == CampusPeriod.Evening && details.Weekday != DayOfWeek.Sunday && seat != ClassSaves.TeacherSeat)
+        else if (Period == CampusPeriod.Evening && details.Weekday != DayOfWeek.Sunday && actorSeat != ClassSaves.TeacherSeat)
         {
             student.Bag = true;
         }
@@ -174,9 +174,9 @@ internal sealed class CampusSchoolDay(ClassData details)
         return true;
     }
 
-    internal int? ExpectedOutfit(int seat)
+    internal int? ExpectedOutfit(int actorSeat)
     {
-        if (seat == ClassSaves.TeacherSeat || details.Weekday == DayOfWeek.Sunday ||
+        if (actorSeat == ClassSaves.TeacherSeat || details.Weekday == DayOfWeek.Sunday ||
             details.Weekday == DayOfWeek.Saturday && details.CycleDay % ExamIntervalDays == 0 &&
             (Period == CampusPeriod.Evening || Period == CampusPeriod.BeforeClass && details.CycleDay == FinalCycleDay))
         {
@@ -194,16 +194,16 @@ internal sealed class CampusSchoolDay(ClassData details)
         };
     }
 
-    private ClothingPreviewState RoomClothing(int seat, int room)
+    private ClothingPreviewState RoomClothing(int actorSeat, int roomId)
     {
-        var member = details.Roster[seat];
-        switch ((CampusRoom)room)
+        var member = details.Roster[actorSeat];
+        switch ((CampusRoom)roomId)
         {
             case CampusRoom.FemaleLockerRoom when member.Gender == 1:
                 var wardrobe = WardrobeFile.Read(member);
-                int offset = _students[seat].Outfit * WardrobeFile.RecordSize + UnderwearOffset;
+                int underwearFlagOffset = _students[actorSeat].Outfit * WardrobeFile.RecordSize + UnderwearOffset;
 
-                return wardrobe[offset] != 0 ? ClothingPreviewState.Underwear : ClothingPreviewState.Naked;
+                return wardrobe[underwearFlagOffset] != 0 ? ClothingPreviewState.Underwear : ClothingPreviewState.Naked;
             case CampusRoom.MaleShower when member.Gender == 0:
             case CampusRoom.FemaleShower when member.Gender == 1:
             case (CampusRoom)MalePrivateShower when member.Gender == 0:

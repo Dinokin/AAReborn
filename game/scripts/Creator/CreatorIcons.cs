@@ -34,10 +34,10 @@ internal static class CreatorIcons
             _ => "<circle cx='12' cy='12' r='8'/>"
         };
         using var image = new Image();
-        global::Godot.Image receiverImage = image;
-        string computedSvgStr = $"<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><g fill='none' stroke='#edf0f5' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'>{paths}</g></svg>";
-        float computedScale = name == "knob" ? KnobSvgScale : IconSvgScale;
-        receiverImage.LoadSvgFromString(computedSvgStr, computedScale);
+        global::Godot.Image iconImage = image;
+        string svgText = $"<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><g fill='none' stroke='#edf0f5' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'>{paths}</g></svg>";
+        float rasterScale = name == "knob" ? KnobSvgScale : IconSvgScale;
+        iconImage.LoadSvgFromString(svgText, rasterScale);
 
         return Cache[name] = ImageTexture.CreateFromImage(image);
     }

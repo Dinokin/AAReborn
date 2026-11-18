@@ -20,8 +20,8 @@ public partial class EncounterScreen
             GameSettings.Instance.GetValue("system", "show_shadows").AsBool();
         if (direction.LengthSquared() > MinimumShadowDirectionLengthSquared)
         {
-            global::Godot.Vector3 computedTarget = -direction;
-            var basis = Basis.LookingAt(computedTarget, Vector3.Up);
+            global::Godot.Vector3 shadowLookDirection = -direction;
+            var basis = Basis.LookingAt(shadowLookDirection, Vector3.Up);
             var origin = direction * ShadowLightDistance;
             _lightingPass.Transform = new Transform3D(basis, origin);
         }

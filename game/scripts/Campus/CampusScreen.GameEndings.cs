@@ -33,11 +33,11 @@ public partial class CampusScreen
 
         _playerSpecialAttack = request;
         ClassSaves.Instance.Social.BeginPlayerSpecialAttack(request);
-        int other = request.Initiator == _details.PlayerSeat ? request.Recipient : request.Initiator;
-        int action = (int)request.Action;
+        int partnerSeat = request.Initiator == _details.PlayerSeat ? request.Recipient : request.Initiator;
+        int actionId = (int)request.Action;
         OpenEndingConversation(
-            action,
-            other,
+            actionId,
+            partnerSeat,
             () => BeginSpecialAttackFade(PlayerAttackSound));
 
         return true;
@@ -59,17 +59,17 @@ public partial class CampusScreen
         return true;
     }
 
-    private void OpenEndingConversation(int action, int partner, Action finished)
+    private void OpenEndingConversation(int actionId, int partner, Action finished)
     {
         var conversation = new CampusConversation
         {
             Name = "EndingConversation",
-            Room = _currentRoom,
+            RoomId = _currentRoom,
             Period = _period,
         };
         var social = ClassSaves.Instance.Social;
         conversation.Configure(_details, social, partner);
-        conversation.ConfigureGameEnding(action, finished);
+        conversation.ConfigureGameEnding(actionId, finished);
         _conversation = conversation;
         AddChild(conversation);
         conversation.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);

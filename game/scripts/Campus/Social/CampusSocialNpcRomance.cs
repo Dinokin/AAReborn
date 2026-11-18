@@ -7,10 +7,10 @@ internal sealed partial class CampusSocialState
         int initiator,
         int recipient,
         ClassData details,
-        int room)
+        int conversationRoom)
     {
         return action is >= (int)CampusAction.RecruitToClub and <= (int)CampusAction.BreakUp && initiator != recipient && _actors.ContainsKey(initiator) &&
-        _actors.ContainsKey(recipient) && (action != (int)CampusAction.RecruitToClub || room >= 0) &&
+        _actors.ContainsKey(recipient) && (action != (int)CampusAction.RecruitToClub || conversationRoom >= 0) &&
         !HasFightIgnoreHistory(recipient, initiator) && GetRomanceRules() is not null && GetRules() is not null;
     }
 
@@ -19,7 +19,7 @@ internal sealed partial class CampusSocialState
         int initiator,
         int recipient,
         ClassData details,
-        int room,
+        int conversationRoom,
         Func<int> draw,
         Action<CampusSocialOutcome>? beforeEffects = null)
     {
@@ -28,7 +28,7 @@ internal sealed partial class CampusSocialState
             initiator,
             recipient,
             details,
-            room))
+            conversationRoom))
         {
             return null;
         }
@@ -40,14 +40,14 @@ internal sealed partial class CampusSocialState
             initiator,
             recipient,
             details,
-            room,
+            conversationRoom,
             draw,
             outcome =>
             {
                 beforeEffects?.Invoke(outcome);
                 RecordPublicPairContact(initiator, recipient);
             },
-            playerResponse: null,
+            playerResponseOverride: null,
             nativeNpc: true);
     }
 }

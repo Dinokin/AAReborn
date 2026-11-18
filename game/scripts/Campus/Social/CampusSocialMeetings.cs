@@ -6,10 +6,10 @@ internal sealed partial class CampusSocialState
     private const int MeetingFulfilledRelationshipRow = 0;
     private int[]? _meetingRelationshipPoints;
 
-    private static int MeetingSavedAction(Actor asker, int? playerResponse)
+    private static int MeetingSavedAction(Actor asker, int? playerResponseOverride)
     {
         //45B360 writes literal0 only for a manual player-sender request.
-        if (asker.IsPlayer && !CampusSocialRules.AdditionalFlag("pc_auto_mode") && !playerResponse.HasValue)
+        if (asker.IsPlayer && !CampusSocialRules.AdditionalFlag("pc_auto_mode") && !playerResponseOverride.HasValue)
         {
             return 0;
         }
@@ -34,7 +34,7 @@ internal sealed partial class CampusSocialState
     internal void CompletePublicMeetingContact(
         int initiator,
         int recipient,
-        int room,
+        int contactRoom,
         Func<int> draw)
     {
         if (initiator == recipient || !_actors.TryGetValue(initiator, out var sender) ||
@@ -48,10 +48,10 @@ internal sealed partial class CampusSocialState
         CompleteOwner(sender, responder);
         CompleteOwner(responder, sender);
 
-        void CompleteOwner(Actor owner, Actor other)
+        void CompleteOwner(Actor meetingOwner, Actor counterpartActor)
         {
-            bool outgoing = owner.Status.FulfillActiveMeeting(other.Seat, room, sent: true);
-            owner.Status.FulfillActiveMeeting(other.Seat, room, sent: false);
+            bool outgoing = meetingOwner.Status.FulfillActiveMeeting(counterpartActor.Seat, contactRoom, sent: true);
+            meetingOwner.Status.FulfillActiveMeeting(counterpartActor.Seat, contactRoom, sent: false);
             if (!outgoing || GetRules() is not { } rules)
             {
                 return;
@@ -79,21 +79,21 @@ internal sealed partial class CampusSocialState
 
             //543880 gates the base sum only. Traits, orientation, backlog,
             //threshold moods and opinion refresh use the shared native policy.
-            var relationship = _relationships[(owner.Seat, other.Seat)];
+            var relationship = _relationships[(meetingOwner.Seat, counterpartActor.Seat)];
             rules.ApplyRelationshipValues(
                 _meetingRelationshipPoints,
-                owner,
-                other,
+                meetingOwner,
+                counterpartActor,
                 relationship,
                 draw,
                 requireTransformedSum: false);
-            owner.RefreshContactHistory(other.Seat);
-            owner.RefreshGrievance(other.Seat);
+            meetingOwner.RefreshContactHistory(counterpartActor.Seat);
+            meetingOwner.RefreshGrievance(counterpartActor.Seat);
         }
     }
 
-    private static int ConvertMeetingRelationshipPoint(float value)
+    private static int ConvertMeetingRelationshipPoint(float relationshipPoint)
     {
-        return (int)value;
+        return (int)relationshipPoint;
     }
 }

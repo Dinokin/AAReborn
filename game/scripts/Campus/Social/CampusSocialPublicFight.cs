@@ -15,7 +15,7 @@ internal sealed partial class CampusSocialState
         int initiator,
         int recipient,
         Func<int> draw,
-        int room,
+        int conversationRoom,
         int cycleDay,
         int roomOccupants,
         bool witnessedFight = false)
@@ -26,23 +26,23 @@ internal sealed partial class CampusSocialState
         }
 
         Contact(); //43C610 prelude455610.
-        var outcome = ResolveConflict(
+        var conversationOutcome = ResolveConflict(
             (int)CampusAction.Fight,
             initiator,
             recipient,
             draw: draw,
-            conversationRoom: room,
+            conversationRoom: conversationRoom,
             cycleDay: cycleDay,
             roomOccupants: roomOccupants,
             witnessedFight: witnessedFight);
-        if (outcome is null)
+        if (conversationOutcome is null)
         {
             return null;
         }
 
         int? winner = null;
         int duration = 0;
-        if (outcome.Response == (int)CampusResponse.Accepted)
+        if (conversationOutcome.Response == (int)CampusResponse.Accepted)
         {
             //5881C0 draws winner (ties only), then10..60-second duration at
             //43EC90 construction, before the later43DC30 contact prelude.
@@ -55,7 +55,7 @@ internal sealed partial class CampusSocialState
         }
         Contact();
 
-        return new(outcome, winner, duration);
+        return new(conversationOutcome, winner, duration);
 
         void Contact()
         {

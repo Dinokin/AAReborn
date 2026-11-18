@@ -22,7 +22,7 @@ internal enum EncounterPairMode
     Male = 2,
 }
 
-internal sealed record EncounterStyle(int Index, int Category, string[] Fields)
+internal sealed record EncounterStyle(int StyleIndex, int Category, string[] Fields)
 {
     private const string Archive = "jg2p09_00_00";
     private const int TableCodePage = 932;
@@ -100,19 +100,19 @@ internal sealed record EncounterStyle(int Index, int Category, string[] Fields)
         }
     }
 
-    internal int HalfDressRoles
+    internal int HalfDressRoleMask
     {
         get
         {
-            return RoleMask(Fields[HalfDressColumn]);
+            return ParseRoleMask(Fields[HalfDressColumn]);
         }
     }
 
-    internal int SkirtLiftRoles
+    internal int SkirtLiftRoleMask
     {
         get
         {
-            return RoleMask(Fields[SkirtLiftColumn]);
+            return ParseRoleMask(Fields[SkirtLiftColumn]);
         }
     }
 
@@ -124,11 +124,11 @@ internal sealed record EncounterStyle(int Index, int Category, string[] Fields)
         }
     }
 
-    internal int AccessoryRoles
+    internal int AccessoryRoleMask
     {
         get
         {
-            return RoleMask(Fields[AccessoryRolesColumn]);
+            return ParseRoleMask(Fields[AccessoryRolesColumn]);
         }
     }
 
@@ -149,11 +149,11 @@ internal sealed record EncounterStyle(int Index, int Category, string[] Fields)
     {
         get
         {
-            float computedX = ReadFloat(Fields[PlacementXColumn]);
-            float computedY = ReadFloat(Fields[PlacementYColumn]);
-            float computedZ = ReadFloat(Fields[PlacementZColumn]);
+            float placementX = ReadFloat(Fields[PlacementXColumn]);
+            float placementY = ReadFloat(Fields[PlacementYColumn]);
+            float placementZ = ReadFloat(Fields[PlacementZColumn]);
 
-            return new(computedX, computedY, computedZ);
+            return new(placementX, placementY, placementZ);
         }
     }
 
@@ -175,21 +175,21 @@ internal sealed record EncounterStyle(int Index, int Category, string[] Fields)
     internal static IReadOnlyList<EncounterStyle> Load()
     {
         var styles = new List<EncounterStyle>();
-        foreach (var row in ReadRows("H_Style.lst").Skip(1))
+        foreach (var styleRow in ReadRows("H_Style.lst").Skip(1))
         {
-            if (row.Length == 1 && row[0].Length == 0)
+            if (styleRow.Length == 1 && styleRow[0].Length == 0)
             {
                 continue;
             }
 
-            int category = row.Length >= MinimumStyleColumns ? Array.IndexOf(Categories, row[CategoryColumn]) : -1;
-            if (category < 0 || row[StemColumn].Length == 0)
+            int categoryIndex = styleRow.Length >= MinimumStyleColumns ? Array.IndexOf(Categories, styleRow[CategoryColumn]) : -1;
+            if (categoryIndex < 0 || styleRow[StemColumn].Length == 0)
             {
-                string computedMessage4 = $"The original encounter style row {styles.Count + 1} is invalid.";
-                throw new InvalidDataException(computedMessage4);
+                string invalidStyleMessage = $"The original encounter style row {styles.Count + 1} is invalid.";
+                throw new InvalidDataException(invalidStyleMessage);
             }
 
-            var style = new EncounterStyle(styles.Count, category, row);
+            var style = new EncounterStyle(styles.Count, categoryIndex, styleRow);
             styles.Add(style);
         }
 
@@ -210,38 +210,38 @@ internal sealed record EncounterStyle(int Index, int Category, string[] Fields)
                 countText,
                 NumberStyles.None,
                 CultureInfo.InvariantCulture,
-                out int count) || count is < 1 or > MaximumMotionSlots)
+                out int clipSlotCount) || clipSlotCount is < 1 or > MaximumMotionSlots)
             {
                 break;
             }
 
-            var slots = new int[count];
-            for (int index = 0; index < slots.Length; index++)
+            var slots = new int[clipSlotCount];
+            for (int slotIndex = 0; slotIndex < slots.Length; slotIndex++)
             {
                 if (!rows.MoveNext() || rows.Current.Length <= MotionSlotColumn ||
                     !int.TryParse(
                         rows.Current[MotionSlotColumn],
                         NumberStyles.Integer,
                         CultureInfo.InvariantCulture,
-                        out slots[index]) ||
-                    !CharacterPose.IsClipIndex(slots[index]))
+                        out slots[slotIndex]) ||
+                    !CharacterPose.IsClipIndex(slots[slotIndex]))
                 {
-                    string computedMessage5 = $"The original encounter motion section '{section}' has invalid slots.";
-                    throw new InvalidDataException(computedMessage5);
+                    string invalidSlotsMessage = $"The original encounter motion section '{section}' has invalid slots.";
+                    throw new InvalidDataException(invalidSlotsMessage);
                 }
             }
 
             return slots;
         }
-        string computedMessage6 = $"The original encounter motion section '{section}' is missing.";
-        throw new InvalidDataException(computedMessage6);
+        string missingSectionMessage = $"The original encounter motion section '{section}' is missing.";
+        throw new InvalidDataException(missingSectionMessage);
     }
 
     private static IEnumerable<string[]> ReadRows(string member)
     {
-        var bytes = Assets.Instance.ReadMember(Archive, member) ??
+        var tableBytes = Assets.Instance.ReadMember(Archive, member) ??
             throw new FileNotFoundException($"Original encounter table '{member}' is missing.", member);
-        string text = ShiftJis.GetString(bytes);
+        string text = ShiftJis.GetString(tableBytes);
         using var reader = new StringReader(text);
         while (reader.ReadLine() is { } line)
         {
@@ -259,7 +259,7 @@ internal sealed record EncounterStyle(int Index, int Category, string[] Fields)
         return float.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
     }
 
-    private static int RoleMask(string text)
+    private static int ParseRoleMask(string text)
     {
         return (text.Contains('S') ? SRoleFlag : 0) | (text.Contains('U') ? URoleFlag : 0);
     }

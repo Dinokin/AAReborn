@@ -1,9 +1,9 @@
-internal readonly record struct CampusMusicActivity(int Stage, int Action);
+internal readonly record struct CampusMusicActivity(int AiState, int ActionId);
 
 internal sealed partial class CampusAutonomy
 {
-    private const int ExecutingMusicStage = (int)CampusAiState.Executing;
-    private const int InactiveMusicStage = (int)CampusAiState.Idle;
+    private const int ExecutingMusicAiState = (int)CampusAiState.Executing;
+    private const int IdleMusicAiState = (int)CampusAiState.Idle;
 
     internal CampusMusicActivity MusicActivity(int seat)
     {
@@ -12,16 +12,16 @@ internal sealed partial class CampusAutonomy
         var active = ActiveConversation(seat);
         if (active is not null)
         {
-            return new(ExecutingMusicStage, active.MotionAction);
+            return new(ExecutingMusicAiState, active.MotionActionId);
         }
 
         if (_routines.TryGetValue(seat, out var routine))
         {
-            int stage = routine.Stage == Stage.Acting ? ExecutingMusicStage : InactiveMusicStage;
+            int musicAiState = routine.Stage == RoutineStage.Acting ? ExecutingMusicAiState : IdleMusicAiState;
 
-            return new(stage, routine.MotionAction);
+            return new(musicAiState, routine.MotionActionId);
         }
 
-        return new(InactiveMusicStage, (int)CampusAction.None);
+        return new(IdleMusicAiState, (int)CampusAction.None);
     }
 }

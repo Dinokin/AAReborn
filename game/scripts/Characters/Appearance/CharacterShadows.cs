@@ -38,7 +38,7 @@ internal sealed partial class CharacterShadows : Node
     private Camera3D? _lightCamera;
     private Vector3 _shadowDirection = LightDirection;
     private readonly List<ShaderMaterial> _receivers = [];
-    private readonly List<(ShaderMaterial Source, ShaderMaterial Receiver)> _appearanceCopies = [];
+    private readonly List<(ShaderMaterial SourceMaterial, ShaderMaterial Receiver)> _appearanceCopies = [];
 
     internal void RefreshSettings()
     {
@@ -58,7 +58,7 @@ internal sealed partial class CharacterShadows : Node
     {
         // Torso receivers need per-mesh shadow uniforms, but their palette still
         // belongs to the source material updated by the creator/wardrobe.
-        foreach (var (source, receiver) in _appearanceCopies)
+        foreach (var (sourceMaterial, receiver) in _appearanceCopies)
         {
             foreach (string parameter in new[]
             {
@@ -70,10 +70,10 @@ internal sealed partial class CharacterShadows : Node
                 "alpha_cutoff"
             })
             {
-                global::Godot.ShaderMaterial receiverReceiver = receiver;
-                global::Godot.StringName computedParam = parameter;
-                global::Godot.Variant computedValue = source.GetShaderParameter(parameter);
-                receiverReceiver.SetShaderParameter(computedParam, computedValue);
+                global::Godot.ShaderMaterial shadowReceiverMaterial = receiver;
+                global::Godot.StringName appearanceUniformName = parameter;
+                global::Godot.Variant appearanceUniformValue = sourceMaterial.GetShaderParameter(parameter);
+                shadowReceiverMaterial.SetShaderParameter(appearanceUniformName, appearanceUniformValue);
             }
         }
     }
@@ -129,17 +129,17 @@ internal sealed partial class CharacterShadows : Node
         }
 
         var direction = CharacterLighting.ForModel(model)?.ShadowDirection ?? LightDirection;
-        global::Godot.Node3D computedModel = model;
-        global::Godot.Camera3D computedViewCamera = camera;
-        global::Godot.Vector3 computedLightDirection = direction;
-        bool computedShadowsEnabled = GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true;
+        global::Godot.Node3D characterModel = model;
+        global::Godot.Camera3D sceneViewCamera = camera;
+        global::Godot.Vector3 modelShadowDirection = direction;
+        bool showCharacterShadows = GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true;
         Attach(
-            computedModel,
-            computedViewCamera,
-            computedLightDirection,
-            computedShadowsEnabled);
-        bool computedEnable = _casters.Count > 0;
-        SetProcess(computedEnable);
+            characterModel,
+            sceneViewCamera,
+            modelShadowDirection,
+            showCharacterShadows);
+        bool hasShadowCasters = _casters.Count > 0;
+        SetProcess(hasShadowCasters);
     }
 
     public override void _Process(double delta)
@@ -155,19 +155,19 @@ internal sealed partial class CharacterShadows : Node
             UpdateProjection(direction);
         }
 
-        foreach (var (source, caster) in _casters)
+        foreach (var (sourceMesh, caster) in _casters)
         {
-            if (caster.Mesh != source.Mesh)
+            if (caster.Mesh != sourceMesh.Mesh)
             {
-                caster.Mesh = source.Mesh;
+                caster.Mesh = sourceMesh.Mesh;
             }
 
-            for (int shape = 0; shape < source.GetBlendShapeCount(); shape++)
+            for (int shape = 0; shape < sourceMesh.GetBlendShapeCount(); shape++)
             {
-                global::Godot.MeshInstance3D receiverCaster = caster;
-                int computedBlendShapeIdx = shape;
-                float computedValue2 = source.GetBlendShapeValue(shape);
-                receiverCaster.SetBlendShapeValue(computedBlendShapeIdx, computedValue2);
+                global::Godot.MeshInstance3D shadowCasterMesh = caster;
+                int blendShapeIndex = shape;
+                float blendShapeWeight = sourceMesh.GetBlendShapeValue(shape);
+                shadowCasterMesh.SetBlendShapeValue(blendShapeIndex, blendShapeWeight);
             }
         }
     }
@@ -187,25 +187,25 @@ internal sealed partial class CharacterShadows : Node
             Texture2D? joints = null;
             for (int surface = 0; surface < mesh.Mesh.GetSurfaceCount(); surface++)
             {
-                if (ToonMaterial(mesh, surface) is not { } source)
+                if (ToonMaterial(mesh, surface) is not { } sourceMaterial)
                     continue;
 
-                bool cardReceiver = source.GetShaderParameter("receive_card_shadow").AsBool();
-                bool torso = rig is not null && IsTorsoSkin(source);
+                bool cardReceiver = sourceMaterial.GetShaderParameter("receive_card_shadow").AsBool();
+                bool torso = rig is not null && IsTorsoSkin(sourceMaterial);
                 if (!torso)
                 {
                     if (shadowsEnabled && cardReceiver)
-                        receivers.TryAdd(source, null);
+                        receivers.TryAdd(sourceMaterial, null);
 
                     continue;
                 }
-                var outline = source.NextPass as ShaderMaterial;
+                var outline = sourceMaterial.NextPass as ShaderMaterial;
                 if (!shadowsEnabled && outline is null)
                 {
                     continue;
                 }
 
-                var material = (ShaderMaterial)source.Duplicate();
+                var material = (ShaderMaterial)sourceMaterial.Duplicate();
                 if (outline is not null)
                 {
                     var depthOutline = (ShaderMaterial)outline.Duplicate();
@@ -213,7 +213,7 @@ internal sealed partial class CharacterShadows : Node
                     material.NextPass = depthOutline;
                 }
                 mesh.SetSurfaceOverrideMaterial(surface, material);
-                var appearanceCopy = (source, material);
+                var appearanceCopy = (sourceMaterial, material);
                 _appearanceCopies.Add(appearanceCopy);
                 if (shadowsEnabled)
                 {
@@ -235,14 +235,14 @@ internal sealed partial class CharacterShadows : Node
             return;
         }
 
-        var map = new SubViewport
+        var shadowMapViewport = new SubViewport
         {
             Name = "ContactShadowMap",
             Size = new Vector2I(ShadowMapSize, ShadowMapSize),
             UseHdr2D = true,
             RenderTargetUpdateMode = SubViewport.UpdateMode.WhenParentVisible,
         };
-        model.AddChild(map);
+        model.AddChild(shadowMapViewport);
         var lightCamera = new Camera3D
         {
             Projection = Camera3D.ProjectionType.Orthogonal,
@@ -257,7 +257,7 @@ internal sealed partial class CharacterShadows : Node
                 BackgroundColor = new Color(1, 0, 0),
             },
         };
-        map.AddChild(lightCamera);
+        shadowMapViewport.AddChild(lightCamera);
         _lightCamera = lightCamera;
         UpdateProjection(lightDirection);
         viewCamera.CullMask &= ~CasterLayer;
@@ -268,10 +268,10 @@ internal sealed partial class CharacterShadows : Node
         {
             _receivers.Add(material);
             material.SetShaderParameter("use_character_contact_shadow", true);
-            global::Godot.ShaderMaterial receiverMaterial = material;
-            global::Godot.StringName computedParam6 = "character_shadow_map";
-            global::Godot.Variant computedCharacterShadowMap = map.GetTexture();
-            receiverMaterial.SetShaderParameter(computedParam6, computedCharacterShadowMap);
+            global::Godot.ShaderMaterial shadowReceiverMaterial = material;
+            global::Godot.StringName shadowMapUniformName = "character_shadow_map";
+            global::Godot.Variant shadowMapTexture = shadowMapViewport.GetTexture();
+            shadowReceiverMaterial.SetShaderParameter(shadowMapUniformName, shadowMapTexture);
             material.SetShaderParameter("character_shadow_jitter", _jitter);
             if (joints is not null)
                 material.SetShaderParameter("character_shadow_joints", joints);
@@ -288,11 +288,11 @@ internal sealed partial class CharacterShadows : Node
         {
             return;
         }
-        foreach (var source in _casters.Keys.ToArray())
+        foreach (var sourceMesh in _casters.Keys.ToArray())
         {
-            if (!GodotObject.IsInstanceValid(source))
+            if (!GodotObject.IsInstanceValid(sourceMesh))
             {
-                _casters.Remove(source);
+                _casters.Remove(sourceMesh);
             }
         }
         var meshes = CharacterModel.Meshes(model).ToArray();
@@ -304,11 +304,11 @@ internal sealed partial class CharacterShadows : Node
                 activeMaterials.Add(mesh.GetActiveMaterial(surface));
             }
         }
-        foreach (var key in _depthMaterials.Keys.ToArray())
+        foreach (var depthMaterialKey in _depthMaterials.Keys.ToArray())
         {
-            if (!activeMaterials.Contains(key.Material))
+            if (!activeMaterials.Contains(depthMaterialKey.Material))
             {
-                _depthMaterials.Remove(key);
+                _depthMaterials.Remove(depthMaterialKey);
             }
         }
         var depthShader = GD.Load<Shader>("res://game/shaders/character_shadow_depth.gdshader");
@@ -317,70 +317,70 @@ internal sealed partial class CharacterShadows : Node
             Shader = depthShader
         };
         skipSurface.SetShaderParameter("skip_surface", true);
-        foreach (var source in meshes)
+        foreach (var sourceMesh in meshes)
         {
-            if (!_casters.TryGetValue(source, out var caster))
+            if (!_casters.TryGetValue(sourceMesh, out var caster))
             {
                 caster = new MeshInstance3D
                 {
-                    Mesh = source.Mesh,
-                    Skin = source.Skin,
+                    Mesh = sourceMesh.Mesh,
+                    Skin = sourceMesh.Skin,
                     Layers = CasterLayer,
                     CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
                 };
-                source.AddChild(caster);
-                if (source.Skin is not null && source.GetNodeOrNull<Skeleton3D>(source.Skeleton) is { } rig)
+                sourceMesh.AddChild(caster);
+                if (sourceMesh.Skin is not null && sourceMesh.GetNodeOrNull<Skeleton3D>(sourceMesh.Skeleton) is { } rig)
                 {
                     caster.Skeleton = caster.GetPathTo(rig);
                 }
-                _casters.Add(source, caster);
+                _casters.Add(sourceMesh, caster);
             }
             else
             {
-                caster.Mesh = source.Mesh;
+                caster.Mesh = sourceMesh.Mesh;
             }
 
-            bool isHead = source.Name.ToString().EndsWith("_O_kao", StringComparison.Ordinal);
+            bool isHead = sourceMesh.Name.ToString().EndsWith("_O_kao", StringComparison.Ordinal);
 
-            for (int surface = 0; surface < source.Mesh.GetSurfaceCount(); surface++)
+            for (int surface = 0; surface < sourceMesh.Mesh.GetSurfaceCount(); surface++)
             {
-                var material = ToonMaterial(source, surface);
+                var material = ToonMaterial(sourceMesh, surface);
                 if (material is null)
                 {
                     caster.SetSurfaceOverrideMaterial(surface, skipSurface);
                     continue;
                 }
                 var region = IsTorsoSkin(material) ? CasterRegion.Torso : isHead ? CasterRegion.Head : CasterRegion.Other;
-                var key = (material, region);
-                if (!_depthMaterials.TryGetValue(key, out var depth))
+                var depthMaterialKey = (material, region);
+                if (!_depthMaterials.TryGetValue(depthMaterialKey, out var depth))
                 {
                     depth = new ShaderMaterial
                     {
                         Shader = depthShader
                     };
-                    global::Godot.ShaderMaterial receiverDepth = depth;
-                    global::Godot.StringName computedParam2 = "two_sided";
-                    global::Godot.Variant computedTwoSided = material.GetShaderParameter("two_sided");
-                    receiverDepth.SetShaderParameter(computedParam2, computedTwoSided);
-                    global::Godot.ShaderMaterial receiverDepth2 = depth;
-                    global::Godot.StringName computedParam3 = "caster_region";
-                    global::Godot.Variant computedCasterRegion = (int)region;
-                    receiverDepth2.SetShaderParameter(computedParam3, computedCasterRegion);
+                    global::Godot.ShaderMaterial twoSidedDepthMaterial = depth;
+                    global::Godot.StringName twoSidedUniformName = "two_sided";
+                    global::Godot.Variant twoSidedUniformValue = material.GetShaderParameter("two_sided");
+                    twoSidedDepthMaterial.SetShaderParameter(twoSidedUniformName, twoSidedUniformValue);
+                    global::Godot.ShaderMaterial regionDepthMaterial = depth;
+                    global::Godot.StringName casterRegionUniformName = "caster_region";
+                    global::Godot.Variant casterRegionUniformValue = (int)region;
+                    regionDepthMaterial.SetShaderParameter(casterRegionUniformName, casterRegionUniformValue);
                     var cutoff = material.GetShaderParameter("alpha_cutoff").AsSingle();
                     depth.SetShaderParameter("alpha_cutoff", cutoff);
                     if (cutoff > 0)
                     {
                         string decal = material.GetShaderParameter("use_sharp_decal").AsBool() ? "sharp_decal" : "decal";
-                        global::Godot.ShaderMaterial receiverDepth3 = depth;
-                        global::Godot.StringName computedParam4 = "use_sharp_decal";
-                        global::Godot.Variant computedUseSharpDecal = decal == "sharp_decal";
-                        receiverDepth3.SetShaderParameter(computedParam4, computedUseSharpDecal);
-                        global::Godot.ShaderMaterial receiverDepth4 = depth;
-                        global::Godot.StringName computedParam5 = decal;
-                        global::Godot.Variant computedValue3 = material.GetShaderParameter(decal);
-                        receiverDepth4.SetShaderParameter(computedParam5, computedValue3);
+                        global::Godot.ShaderMaterial decalSelectionDepthMaterial = depth;
+                        global::Godot.StringName sharpDecalUniformName = "use_sharp_decal";
+                        global::Godot.Variant useSharpDecal = decal == "sharp_decal";
+                        decalSelectionDepthMaterial.SetShaderParameter(sharpDecalUniformName, useSharpDecal);
+                        global::Godot.ShaderMaterial decalTextureDepthMaterial = depth;
+                        global::Godot.StringName decalTextureUniformName = decal;
+                        global::Godot.Variant decalTextureUniformValue = material.GetShaderParameter(decal);
+                        decalTextureDepthMaterial.SetShaderParameter(decalTextureUniformName, decalTextureUniformValue);
                     }
-                    _depthMaterials.Add(key, depth);
+                    _depthMaterials.Add(depthMaterialKey, depth);
                 }
                 caster.SetSurfaceOverrideMaterial(surface, depth);
             }
@@ -396,17 +396,17 @@ internal sealed partial class CharacterShadows : Node
             return;
         }
 
-        var target = new Vector3(0, ShadowTargetHeight, 0);
-        global::Godot.Camera3D receiverLightCamera = _lightCamera;
-        global::Godot.Vector3 computedPosition = target + direction * (ProjectionWidth / 2 + _lightCamera.Near);
+        var projectionTarget = new Vector3(0, ShadowTargetHeight, 0);
+        global::Godot.Camera3D shadowProjectionCamera = _lightCamera;
+        global::Godot.Vector3 shadowCameraPosition = projectionTarget + direction * (ProjectionWidth / 2 + _lightCamera.Near);
         if (_lightCamera.IsInsideTree())
         {
-            receiverLightCamera.LookAtFromPosition(computedPosition, target, Vector3.Up);
+            shadowProjectionCamera.LookAtFromPosition(shadowCameraPosition, projectionTarget, Vector3.Up);
         }
         else
         {
-            var transform = new Transform3D(Basis.Identity, computedPosition);
-            _lightCamera.Transform = transform.LookingAt(target, Vector3.Up);
+            var transform = new Transform3D(Basis.Identity, shadowCameraPosition);
+            _lightCamera.Transform = transform.LookingAt(projectionTarget, Vector3.Up);
         }
 
         var lightBasis = _lightCamera.IsInsideTree() ? _lightCamera.GlobalBasis : _lightCamera.Basis;
@@ -457,32 +457,32 @@ internal sealed partial class CharacterShadows : Node
 
     private static ImageTexture3D? CreateJitter()
     {
-        const int size = JitterSize;
-        var volume = new byte[size][];
-        for (int z = 0; z < size; z++)
+        const int volumeSize = JitterSize;
+        var volume = new byte[volumeSize][];
+        for (int z = 0; z < volumeSize; z++)
         {
-            volume[z] = new byte[size * size * JitterChannels];
+            volume[z] = new byte[volumeSize * volumeSize * JitterChannels];
         }
         // Reproduce AA2's CRT random sequence and paired radial/angle strata with a fixed seed.
-        uint state = 1;
-        for (int x = 0; x < size; x++)
+        uint crtRandomState = 1;
+        for (int x = 0; x < volumeSize; x++)
         {
-            for (int y = 0; y < size; y++)
+            for (int y = 0; y < volumeSize; y++)
             {
-                float rotation = (Next() - 1) * Mathf.Tau;
-                for (int z = 0; z < size; z++)
+                float rotation = (NextRandomUnitValue() - 1) * Mathf.Tau;
+                for (int z = 0; z < volumeSize; z++)
                 {
                     int angle = z % JitterChannels * JitterAnglesPerSlice;
                     int radius = JitterStrata - 1 - z / JitterChannels;
-                    var first = Sample(angle, radius, rotation);
-                    int computedAngle = angle + 1;
-                    var second = Sample(computedAngle, radius, rotation);
-                    int offset = (x + y * size) * JitterChannels;
+                    var firstFilterSample = Sample(angle, radius, rotation);
+                    int secondSampleAngleStratum = angle + 1;
+                    var secondFilterSample = Sample(secondSampleAngleStratum, radius, rotation);
+                    int texelByteOffset = (x + y * volumeSize) * JitterChannels;
                     // Preserve the channel order read from AA2's A8R8G8B8 texture.
-                    volume[z][offset] = Pack(second.X);
-                    volume[z][offset + 1] = Pack(first.Y);
-                    volume[z][offset + 2] = Pack(first.X);
-                    volume[z][offset + 3] = Pack(second.Y);
+                    volume[z][texelByteOffset] = Pack(secondFilterSample.X);
+                    volume[z][texelByteOffset + 1] = Pack(firstFilterSample.Y);
+                    volume[z][texelByteOffset + 2] = Pack(firstFilterSample.X);
+                    volume[z][texelByteOffset + 3] = Pack(secondFilterSample.Y);
                 }
             }
         }
@@ -490,22 +490,22 @@ internal sealed partial class CharacterShadows : Node
         var images = new Godot.Collections.Array<Image>();
         foreach (var slice in volume)
         {
-            global::Godot.Collections.Array<global::Godot.Image> receiverImages = images;
-            global::Godot.Image computedItem = Image.CreateFromData(
-                size,
-                size,
+            global::Godot.Collections.Array<global::Godot.Image> jitterSliceImages = images;
+            global::Godot.Image jitterSliceImage = Image.CreateFromData(
+                volumeSize,
+                volumeSize,
                 false,
                 Image.Format.Rgba8,
                 slice);
-            receiverImages.Add(computedItem);
+            jitterSliceImages.Add(jitterSliceImage);
         }
 
-        var result = new ImageTexture3D();
-        var error = result.Create(
+        var jitterTexture = new ImageTexture3D();
+        var error = jitterTexture.Create(
             Image.Format.Rgba8,
-            size,
-            size,
-            size,
+            volumeSize,
+            volumeSize,
+            volumeSize,
             false,
             images);
         foreach (var image in images)
@@ -515,38 +515,38 @@ internal sealed partial class CharacterShadows : Node
 
         if (error == Error.Ok)
         {
-            return result;
+            return jitterTexture;
         }
 
-        result.Dispose();
-        string computedMessage = $"Could not create the character shadow filter ({error}).";
-        GD.PushWarning(computedMessage);
+        jitterTexture.Dispose();
+        string textureCreationWarning = $"Could not create the character shadow filter ({error}).";
+        GD.PushWarning(textureCreationWarning);
 
         return null;
 
-        float Next()
+        float NextRandomUnitValue()
         {
-            state = unchecked(state * RandomMultiplier + RandomIncrement);
+            crtRandomState = unchecked(crtRandomState * RandomMultiplier + RandomIncrement);
 
-            return ((state >> RandomShift) & RandomMask) / RandomMaximum;
+            return ((crtRandomState >> RandomShift) & RandomMask) / RandomMaximum;
         }
 
         Vector2 Sample(int angle, int radius, float rotation)
         {
-            float phi = (angle + JitterAnglesPerSlice * Next() - JitterCellCenter) * Mathf.Tau / JitterStrata + rotation;
-            float computedB3 = (radius + JitterAnglesPerSlice * Next() - JitterCellCenter) / JitterStrata;
-            float computedS = Mathf.Max(0, computedB3);
-            float r = Mathf.Sqrt(computedS);
+            float phi = (angle + JitterAnglesPerSlice * NextRandomUnitValue() - JitterCellCenter) * Mathf.Tau / JitterStrata + rotation;
+            float radialStratumCoordinate = (radius + JitterAnglesPerSlice * NextRandomUnitValue() - JitterCellCenter) / JitterStrata;
+            float nonnegativeRadiusSquared = Mathf.Max(0, radialStratumCoordinate);
+            float sampleRadius = Mathf.Sqrt(nonnegativeRadiusSquared);
 
             float x = Mathf.Cos(phi);
             float y = Mathf.Sin(phi);
 
-            return r * new Vector2(x, y);
+            return sampleRadius * new Vector2(x, y);
         }
 
-        static byte Pack(float value)
+        static byte Pack(float signedSampleChannel)
         {
-            float scaled = (value + 1) * SignedChannelScale;
+            float scaled = (signedSampleChannel + 1) * SignedChannelScale;
             int rounded = Mathf.RoundToInt(scaled);
 
             return (byte)Mathf.Clamp(rounded, 0, byte.MaxValue);

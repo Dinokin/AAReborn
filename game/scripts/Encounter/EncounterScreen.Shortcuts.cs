@@ -30,7 +30,7 @@ public partial class EncounterScreen
             return false;
         }
 
-        Vector3? target = null;
+        Vector3? focusTarget = null;
         float nearest = float.PositiveInfinity;
         float halfFov = Mathf.DegToRad(_camera.Fov) * 0.5f;
         var renderSize = _camera.GetViewport().GetVisibleRect().Size;
@@ -56,11 +56,11 @@ public partial class EncounterScreen
                 if (distance <= radius && distance < nearest)
                 {
                     nearest = distance;
-                    target = position;
+                    focusTarget = position;
                 }
             }
         }
-        if (target is not { } selected)
+        if (focusTarget is not { } selected)
         {
             return false;
         }
@@ -75,15 +75,15 @@ public partial class EncounterScreen
         return true;
     }
 
-    private bool HandleCameraShortcut(InputEventKey key)
+    private bool HandleCameraShortcut(InputEventKey keyEvent)
     {
-        if (key.CtrlPressed || key.AltPressed || key.MetaPressed)
+        if (keyEvent.CtrlPressed || keyEvent.AltPressed || keyEvent.MetaPressed)
         {
             return false;
         }
 
-        Key code = GameCameraShortcuts.Code(key);
-        if (!key.Echo && GameSettings.Instance.ToggleDisplayShortcut(code))
+        Key code = GameCameraShortcuts.Code(keyEvent);
+        if (!keyEvent.Echo && GameSettings.Instance.ToggleDisplayShortcut(code))
         {
             return true;
         }
@@ -98,20 +98,20 @@ public partial class EncounterScreen
         GameCameraPose pose;
         if (focus is { } point)
         {
-            if (key.Echo || key.ShiftPressed)
+            if (keyEvent.Echo || keyEvent.ShiftPressed)
             {
                 return false;
             }
 
             bool initiatorFirst = (_request.InitiatorSeat == _playerSeat) == ((Session.RouteFlags & CampusEncounterSession.ReversedOriginalOrderFlag) == 0);
-            if (_motion.FocusPoint(point, initiatorFirst) is not { } target)
+            if (_motion.FocusPoint(point, initiatorFirst) is not { } focusTarget)
             {
                 return false;
             }
 
             pose = _cameraPose with
             {
-                Target = target
+                Target = focusTarget
             };
         }
         else

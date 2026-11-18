@@ -88,7 +88,7 @@ public partial class CampusRoomView : Control
     private Camera3D? _camera;
     private Node3D? _geometry;
     private Door? _clickedDoor;
-    private int _room = -1;
+    private int _roomId = -1;
     private TextureButton? _clothesButton;
 
     internal Node3D? ActorRoot
@@ -126,8 +126,8 @@ public partial class CampusRoomView : Control
     internal CampusAnchorPath PathToStatue(Vector3 start)
     {
         var pose = Transform3D.Identity;
-        if (!Rooms.TryGetValue(_room, out var room) || room.Statue is null ||
-            Navigation(_room) is not { } navigation || !navigation.TryAnchor(StatueFrame, out pose))
+        if (!Rooms.TryGetValue(_roomId, out var room) || room.Statue is null ||
+            Navigation(_roomId) is not { } navigation || !navigation.TryAnchor(StatueFrame, out pose))
         {
             return new([], pose);
         }
@@ -140,8 +140,8 @@ public partial class CampusRoomView : Control
     internal CampusAnchorPath PathToClothes(Vector3 start)
     {
         var pose = Transform3D.Identity;
-        if (!Rooms.TryGetValue(_room, out var room) || room.Clothes is not { } clothes ||
-            Navigation(_room) is not { } navigation || !navigation.TryAnchor(clothes.Anchor, out pose))
+        if (!Rooms.TryGetValue(_roomId, out var room) || room.Clothes is not { } clothes ||
+            Navigation(_roomId) is not { } navigation || !navigation.TryAnchor(clothes.Anchor, out pose))
         {
             return new([], pose);
         }
@@ -174,9 +174,9 @@ public partial class CampusRoomView : Control
         }
     }
 
-    internal bool CanShowRoom(int id)
+    internal bool CanShowRoom(int roomId)
     {
-        return Rooms.ContainsKey(id);
+        return Rooms.ContainsKey(roomId);
     }
 
     internal IReadOnlyList<int> GetExits(int roomId)
@@ -184,7 +184,7 @@ public partial class CampusRoomView : Control
         return Rooms.TryGetValue(roomId, out var room) ? room.Exits : [];
     }
 
-    internal int DismissalRoom(int room)
+    internal int DismissalRoom(int roomId)
     {
         // 4EAD00 builds the room-indexed GetOut vector used by 5A85D0.
         if (_dismissalRooms is null)
@@ -192,14 +192,14 @@ public partial class CampusRoomView : Control
             _dismissalRooms = [];
             foreach (var row in ReadRows("MP_tousou.lst"))
             {
-                if (row.Length >= 2 && ReadId(row[0], out int source) && ReadId(row[1], out int destination))
+                if (row.Length >= 2 && ReadId(row[0], out int sourceRoomId) && ReadId(row[1], out int destination))
                 {
-                    _dismissalRooms[source] = destination;
+                    _dismissalRooms[sourceRoomId] = destination;
                 }
             }
         }
 
-        return _dismissalRooms.GetValueOrDefault(room, -1);
+        return _dismissalRooms.GetValueOrDefault(roomId, -1);
     }
 
     internal IReadOnlyList<int> GetRoute(int origin, int destination)
@@ -240,7 +240,7 @@ public partial class CampusRoomView : Control
 
     internal IReadOnlyList<Vector3> PathToFloor(Vector3 start, Vector2 position)
     {
-        if (Navigation(_room) is not { } navigation || PointerRay(position) is not { } ray)
+        if (Navigation(_roomId) is not { } navigation || PointerRay(position) is not { } ray)
         {
             return [];
         }
@@ -256,11 +256,11 @@ public partial class CampusRoomView : Control
         }
 
         var normalized = position / Size * 2 - Vector2.One;
-        float computedS = Mathf.DegToRad(_camera.Fov) * 0.5f;
-        float tangent = Mathf.Tan(computedS);
-        float computedX = normalized.X * tangent * FrameSize.X / FrameSize.Y;
-        float computedY = -normalized.Y * tangent;
-        var direction = new Vector3(computedX, computedY, -1);
+        float halfVerticalFovRadians = Mathf.DegToRad(_camera.Fov) * 0.5f;
+        float tangent = Mathf.Tan(halfVerticalFovRadians);
+        float cameraRayX = normalized.X * tangent * FrameSize.X / FrameSize.Y;
+        float cameraRayY = -normalized.Y * tangent;
+        var direction = new Vector3(cameraRayX, cameraRayY, -1);
         var origin = _camera.Transform.Origin;
         var ray = (_camera.Transform.Basis * direction).Normalized();
 
@@ -269,14 +269,14 @@ public partial class CampusRoomView : Control
 
     internal bool TryFloorHeight(Vector3 position, out float height)
     {
-        return TryFloorHeight(_room, position, out height);
+        return TryFloorHeight(_roomId, position, out height);
     }
 
-    internal bool TryFloorHeight(int room, Vector3 position, out float height)
+    internal bool TryFloorHeight(int roomId, Vector3 position, out float height)
     {
         height = position.Y;
 
-        return Navigation(room) is { } navigation && navigation.TryFloorHeight(position, out height);
+        return Navigation(roomId) is { } navigation && navigation.TryFloorHeight(position, out height);
     }
 
     internal IReadOnlyList<Transform3D> ClassmateSpawns(int roomId)
@@ -304,20 +304,20 @@ public partial class CampusRoomView : Control
 
     internal IReadOnlyList<Vector3> PathToClassmate(Vector3 start, Vector3 destination)
     {
-        return PathInRoom(_room, start, destination);
+        return PathInRoom(_roomId, start, destination);
     }
 
-    internal IReadOnlyList<Vector3> PathInRoom(int room, Vector3 start, Vector3 destination)
+    internal IReadOnlyList<Vector3> PathInRoom(int roomId, Vector3 start, Vector3 destination)
     {
-        return Navigation(room)?.PathTo(start, destination) ?? [];
+        return Navigation(roomId)?.PathTo(start, destination) ?? [];
     }
 
-    internal bool CrossesWall(int room, Vector3 start, Vector3 finish)
+    internal bool CrossesWall(int roomId, Vector3 start, Vector3 finish)
     {
-        return Navigation(room)?.CrossesWall(start, finish) ?? false;
+        return Navigation(roomId)?.CrossesWall(start, finish) ?? false;
     }
 
-    internal void UpdatePath(int room, Vector3 start, Queue<Vector3> points)
+    internal void UpdatePath(int roomId, Vector3 start, Queue<Vector3> points)
     {
         if (points.Count < MinimumDetourPoints)
         {
@@ -325,7 +325,7 @@ public partial class CampusRoomView : Control
         }
 
         var goal = points.Last();
-        if (CrossesWall(room, start, goal))
+        if (CrossesWall(roomId, start, goal))
         {
             return;
         }
@@ -336,7 +336,7 @@ public partial class CampusRoomView : Control
 
     internal IReadOnlyList<Vector3> PathIntoView(Vector3 start)
     {
-        if (_camera is not { } camera || IsInView(start) || Navigation(_room) is not { } navigation)
+        if (_camera is not { } camera || IsInView(start) || Navigation(_roomId) is not { } navigation)
         {
             return [];
         }
@@ -369,7 +369,7 @@ public partial class CampusRoomView : Control
     internal CampusDoorPath PathToDoor(Vector3 start, int destination)
     {
         return PathToDoor(
-            _room,
+            _roomId,
             start,
             destination,
             _clickedDoor);
@@ -387,7 +387,7 @@ public partial class CampusRoomView : Control
     internal IReadOnlyList<Vector3> PathToSpecialDoor(Vector3 start, int destination)
     {
         return PathToDoor(
-            _room,
+            _roomId,
             start,
             destination,
             _clickedDoor,
@@ -421,7 +421,7 @@ public partial class CampusRoomView : Control
         return navigation.TryAnchor(anchorName, out anchor);
     }
 
-    internal bool TryKaraokeSeat(int seat, out Transform3D pose)
+    internal bool TryKaraokeSeat(int chairIndex, out Transform3D pose)
     {
         pose = default;
 
@@ -429,7 +429,7 @@ public partial class CampusRoomView : Control
 
             return false;
 
-        string anchorName = $"MP40_isu_GC_{seat:00}";
+        string anchorName = $"MP40_isu_GC_{chairIndex:00}";
 
         return navigation.TryAnchor(anchorName, out pose);
     }
@@ -467,16 +467,16 @@ public partial class CampusRoomView : Control
                 continue;
             }
 
-            float length = 0;
-            var previous = start;
+            float pathLength = 0;
+            var previousPoint = start;
             foreach (var point in path)
             {
-                length += previous.DistanceTo(point);
-                previous = point;
+                pathLength += previousPoint.DistanceTo(point);
+                previousPoint = point;
             }
-            if (length < shortestLength)
+            if (pathLength < shortestLength)
             {
-                shortestLength = length;
+                shortestLength = pathLength;
                 shortest = path;
                 exitFrame = name;
             }
@@ -497,14 +497,14 @@ public partial class CampusRoomView : Control
         return new(spawn, null);
     }
 
-    internal bool ShowRoom(int id, bool evening = false, string? crossing = null)
+    internal bool ShowRoom(int roomId, bool evening = false, string? crossing = null)
     {
-        if (id is (int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome)
+        if (roomId is (int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome)
         {
-            return ShowHomeBackdrop(id, evening);
+            return ShowHomeBackdrop(roomId, evening);
         }
 
-        if (!Rooms.TryGetValue(id, out var room))
+        if (!Rooms.TryGetValue(roomId, out var room))
         {
             return false;
         }
@@ -568,8 +568,8 @@ public partial class CampusRoomView : Control
                 Name = "Actors"
             };
             viewport.AddChild(actorRoot);
-            var navigation = Navigation(id);
-            var arrival = crossing is null ? null : Reciprocal(_room, id, crossing);
+            var navigation = Navigation(roomId);
+            var arrival = crossing is null ? null : Reciprocal(_roomId, roomId, crossing);
             if (crossing is not null && arrival is null)
             {
                 layers.Free();
@@ -577,7 +577,7 @@ public partial class CampusRoomView : Control
                 return false;
             }
             var spawn = arrival is { } anchor ? Upright(anchor)
-                : id == _room ? SpawnTransform : FindSpawn(id, navigation, camera);
+                : roomId == _roomId ? SpawnTransform : FindSpawn(roomId, navigation, camera);
             foreach (var backdrop in room.Backdrops.Where(
                 layer => layer.Mode == BackdropMode.Foreground))
             {
@@ -615,7 +615,7 @@ public partial class CampusRoomView : Control
             _layers = layers;
             _camera = camera;
             _geometry = geometry;
-            _room = id;
+            _roomId = roomId;
             ActorRoot = actorRoot;
             SpawnTransform = spawn;
             ArrivalPath = [];
@@ -625,8 +625,8 @@ public partial class CampusRoomView : Control
         catch (Exception error) when (error is IOException or ArgumentException or InvalidDataException or NotSupportedException)
         {
             layers.Free();
-            string computedMessage = $"Could not load AA2 room {id}. {error.Message}";
-            GD.PushWarning(computedMessage);
+            string roomLoadFailureMessage = $"Could not load AA2 room {roomId}. {error.Message}";
+            GD.PushWarning(roomLoadFailureMessage);
 
             return false;
         }
@@ -646,22 +646,22 @@ public partial class CampusRoomView : Control
         var cameras = ReadRows("cam.lst");
         foreach (var registration in ReadRows("js_map_00_00_00.lst"))
         {
-            if (registration.Length < RoomRegistrationColumns || !int.TryParse(registration[0], out int id) ||
-                id is < 0 or > (int)CampusRoom.Karaoke || id >= cameras.Length)
+            if (registration.Length < RoomRegistrationColumns || !int.TryParse(registration[0], out int roomId) ||
+                roomId is < 0 or > (int)CampusRoom.Karaoke || roomId >= cameras.Length)
             {
                 continue;
             }
 
             var rows = ReadRows(registration[2]);
-            int end2D = Array.FindIndex(
+            int end2DRowIndex = Array.FindIndex(
                 rows,
                 row => row[0] == "END_2D");
-            int end3D = Array.FindIndex(
+            int end3DRowIndex = Array.FindIndex(
                 rows,
                 row => row[0] == "END_3D");
-            if (end2D < 1 || end3D != end2D + 2 ||
+            if (end2DRowIndex < 1 || end3DRowIndex != end2DRowIndex + 2 ||
                 !ReadNumbers(
-                    cameras[id],
+                    cameras[roomId],
                     0,
                     CameraValueCount,
                     out var camera) || camera[0] is <= 0 or >= Mathf.Pi)
@@ -670,28 +670,28 @@ public partial class CampusRoomView : Control
             }
 
             var backdrops = new List<Backdrop>();
-            foreach (var row in rows[..end2D])
+            foreach (var backdropRow in rows[..end2DRowIndex])
             {
                 if (!ReadNumbers(
-                    row,
+                    backdropRow,
                     1,
                     BackdropValueCount,
-                    out var values) || values[0] <= 0 || values[1] <= 0 ||
-                    values[4] is not ((int)BackdropMode.Base or (int)BackdropMode.Additive or (int)BackdropMode.Foreground))
+                    out var backdropValues) || backdropValues[0] <= 0 || backdropValues[1] <= 0 ||
+                    backdropValues[4] is not ((int)BackdropMode.Base or (int)BackdropMode.Additive or (int)BackdropMode.Foreground))
                 {
                     continue;
                 }
 
-                global::System.Collections.Generic.List<global::CampusRoomView.Backdrop> receiverBackdrops = backdrops;
-                string computedFile5 = row[0];
-                global::Godot.Rect2 computedBounds9 = new Rect2(
-                    values[2],
-                    values[3],
-                    values[0],
-                    values[1]);
-                BackdropMode computedMode2 = (BackdropMode)(int)values[4];
-                global::CampusRoomView.Backdrop computedItem = new Backdrop(computedFile5, computedBounds9, computedMode2);
-                receiverBackdrops.Add(computedItem);
+                global::System.Collections.Generic.List<global::CampusRoomView.Backdrop> backdropLayers = backdrops;
+                string backdropFile = backdropRow[0];
+                global::Godot.Rect2 backdropBounds = new Rect2(
+                    backdropValues[2],
+                    backdropValues[3],
+                    backdropValues[0],
+                    backdropValues[1]);
+                BackdropMode backdropMode = (BackdropMode)(int)backdropValues[4];
+                global::CampusRoomView.Backdrop backdropLayer = new Backdrop(backdropFile, backdropBounds, backdropMode);
+                backdropLayers.Add(backdropLayer);
             }
             if (!backdrops.Any(
                 backdrop => backdrop.Mode == BackdropMode.Base))
@@ -699,15 +699,15 @@ public partial class CampusRoomView : Control
                 continue;
             }
 
-            var carriers = rows[end2D + 1];
+            var carriers = rows[end2DRowIndex + 1];
             var doors = new List<Door>();
             Statue? statue = null;
             Clothes? clothes = null;
-            string computedFile6 = registration[1] + "_2D.lst";
-            foreach (var row in ReadRows(computedFile6))
+            string hotspotTableFile = registration[1] + "_2D.lst";
+            foreach (var hotspotRow in ReadRows(hotspotTableFile))
             {
-                if (row.Length < HotspotMinimumColumns || !ReadNumbers(
-                    row,
+                if (hotspotRow.Length < HotspotMinimumColumns || !ReadNumbers(
+                    hotspotRow,
                     1,
                     HotspotBoundsCount,
                     out var bounds) ||
@@ -716,21 +716,21 @@ public partial class CampusRoomView : Control
                     continue;
                 }
 
-                float computedX2 = bounds[0];
-                float computedY2 = bounds[1];
-                float computedWidth = bounds[2] - bounds[0];
-                float computedHeight = bounds[3] - bounds[1];
+                float hotspotX = bounds[0];
+                float hotspotY = bounds[1];
+                float hotspotWidth = bounds[2] - bounds[0];
+                float hotspotHeight = bounds[3] - bounds[1];
                 var area = new Rect2(
-                    computedX2,
-                    computedY2,
-                    computedWidth,
-                    computedHeight);
+                    hotspotX,
+                    hotspotY,
+                    hotspotWidth,
+                    hotspotHeight);
                 Vector2? hint = ReadNumbers(
-                    row,
+                    hotspotRow,
                     HotspotHintColumn,
                     HotspotHintValueCount,
                     out var label) ? new Vector2(label[0], label[1]) : null;
-                HotspotKind? kind = row[0] switch
+                HotspotKind? kind = hotspotRow[0] switch
                 {
                     "0" => HotspotKind.Door,
                     "1" => HotspotKind.Statue,
@@ -740,19 +740,19 @@ public partial class CampusRoomView : Control
                 };
                 switch (kind)
                 {
-                    case HotspotKind.Door when ReadId(row[7], out int destination):
+                    case HotspotKind.Door when ReadId(hotspotRow[7], out int destination):
                         AddDoorRow(destination, requiresFollower: false);
                         break;
-                    case HotspotKind.SpecialDoor when int.TryParse(row[7], out int privateDestination) && privateDestination is >= FirstPrivateBackdropRoom and <= LastPrivateBackdropRoom:
+                    case HotspotKind.SpecialDoor when int.TryParse(hotspotRow[7], out int privateDestination) && privateDestination is >= FirstPrivateBackdropRoom and <= LastPrivateBackdropRoom:
                         AddDoorRow(privateDestination, requiresFollower: true);
                         break;
-                    case HotspotKind.Statue when row[5].Equals(StatueFrame, StringComparison.OrdinalIgnoreCase) && hint is { } position:
+                    case HotspotKind.Statue when hotspotRow[5].Equals(StatueFrame, StringComparison.OrdinalIgnoreCase) && hint is { } position:
                         statue = new Statue(area, position);
                         break;
-                    case HotspotKind.Clothes when hint is { } clothesPosition && int.TryParse(row[7], out int gender):
+                    case HotspotKind.Clothes when hint is { } clothesPosition && int.TryParse(hotspotRow[7], out int gender):
                         clothes = new Clothes(
                             area,
-                            row[5],
+                            hotspotRow[5],
                             clothesPosition,
                             gender);
                         break;
@@ -766,7 +766,7 @@ public partial class CampusRoomView : Control
 
                 void AddDoorRow(int destination, bool requiresFollower)
                 {
-                    string[] anchors = row[5..7].Where(
+                    string[] anchors = hotspotRow[5..7].Where(
                         name => name.Length > 0 && name != "-1").ToArray();
                     var door = new Door(
                         destination,
@@ -780,19 +780,19 @@ public partial class CampusRoomView : Control
             string model = MemberName(carriers, 0);
             string navigation = MemberName(carriers, 1);
             string wanderGroup = "";
-            if (id == (int)CampusRoom.Karaoke)
+            if (roomId == (int)CampusRoom.Karaoke)
             {
                 wanderGroup = "MP40_isu_GP_00";
             }
-            else if (end3D + 2 < rows.Length)
+            else if (end3DRowIndex + 2 < rows.Length)
             {
-                wanderGroup = rows[end3D + 2][0];
+                wanderGroup = rows[end3DRowIndex + 2][0];
             }
 
             string exitGroup = "";
-            if (end3D + 1 < rows.Length)
+            if (end3DRowIndex + 1 < rows.Length)
             {
-                exitGroup = rows[end3D + 1][0];
+                exitGroup = rows[end3DRowIndex + 1][0];
             }
 
             int[] exits = doors
@@ -802,29 +802,29 @@ public partial class CampusRoomView : Control
                     door => door.Destination)
                 .Distinct()
                 .ToArray();
-            global::CampusRoomView.Backdrop[] computedBackdrops = backdrops.ToArray();
-            string computedModel = model;
-            string computedNavigation = navigation;
-            string computedWanderGroup = wanderGroup;
-            string computedExitGroup = exitGroup;
-            string computedRouteTable = registration[3];
-            string computedLocalRoutes = registration[4];
-            float[] computedCamera = camera;
-            global::CampusRoomView.Door[] computedDoors = doors.ToArray();
+            global::CampusRoomView.Backdrop[] roomBackdrops = backdrops.ToArray();
+            string modelMember = model;
+            string navigationMember = navigation;
+            string wanderGroupName = wanderGroup;
+            string exitGroupName = exitGroup;
+            string routeTableFile = registration[3];
+            string localRoutesFile = registration[4];
+            float[] cameraValues = camera;
+            global::CampusRoomView.Door[] roomDoors = doors.ToArray();
             var room = new Room(
-                computedBackdrops,
-                computedModel,
-                computedNavigation,
-                computedWanderGroup,
-                computedExitGroup,
-                computedRouteTable,
-                computedLocalRoutes,
-                computedCamera,
-                computedDoors,
+                roomBackdrops,
+                modelMember,
+                navigationMember,
+                wanderGroupName,
+                exitGroupName,
+                routeTableFile,
+                localRoutesFile,
+                cameraValues,
+                roomDoors,
                 exits,
                 statue,
                 clothes);
-            rooms.TryAdd(id, room);
+            rooms.TryAdd(roomId, room);
         }
 
         return rooms;
@@ -851,15 +851,15 @@ public partial class CampusRoomView : Control
             }
 
             bool valid = true;
-            for (int index = 0; index < steps.Length; index++)
+            for (int stepIndex = 0; stepIndex < steps.Length; stepIndex++)
             {
-                if (ReadId(steps[index], out path[index]) && CanShowRoom(path[index]))
+                if (ReadId(steps[stepIndex], out path[stepIndex]) && CanShowRoom(path[stepIndex]))
                 {
-                    if (index == 0)
+                    if (stepIndex == 0)
                         continue;
 
-                    int previousRoom = path[index - 1];
-                    if (GetExits(previousRoom).Contains(path[index]))
+                    int previousRoom = path[stepIndex - 1];
+                    if (GetExits(previousRoom).Contains(path[stepIndex]))
                         continue;
                 }
 
@@ -875,25 +875,25 @@ public partial class CampusRoomView : Control
         return routes;
     }
 
-    private static bool ReadId(string text, out int id)
+    private static bool ReadId(string text, out int roomId)
     {
         return int.TryParse(
             text,
             NumberStyles.Integer,
             CultureInfo.InvariantCulture,
-            out id) && id is >= 0 and < PublicRoomCount;
+            out roomId) && roomId is >= 0 and < PublicRoomCount;
     }
 
-    private static string MemberName(string[] row, int index)
+    private static string MemberName(string[] row, int columnIndex)
     {
-        return index < row.Length && row[index] != "-1" ? row[index] : "";
+        return columnIndex < row.Length && row[columnIndex] != "-1" ? row[columnIndex] : "";
     }
 
     private static string[][] ReadRows(string file)
     {
-        var bytes = Assets.Instance.ReadMember(Tables, file);
+        var tableBytes = Assets.Instance.ReadMember(Tables, file);
 
-        return bytes is null ? [] : ShiftJis.GetString(bytes)
+        return tableBytes is null ? [] : ShiftJis.GetString(tableBytes)
             .Split('\n', StringSplitOptions.RemoveEmptyEntries)
             .Select(
                 line => line.TrimEnd('\r').Split('\t'))
@@ -902,24 +902,24 @@ public partial class CampusRoomView : Control
 
     private static bool ReadNumbers(
         string[] row,
-        int offset,
-        int count,
+        int firstColumn,
+        int valueCount,
         out float[] values)
     {
-        values = new float[count];
-        if (row.Length < offset + count)
+        values = new float[valueCount];
+        if (row.Length < firstColumn + valueCount)
         {
             return false;
         }
 
-        for (int index = 0; index < count; index++)
+        for (int valueIndex = 0; valueIndex < valueCount; valueIndex++)
         {
             if (!float.TryParse(
-                row[offset + index],
+                row[firstColumn + valueIndex],
                 NumberStyles.Float,
                 CultureInfo.InvariantCulture,
-                out values[index]) ||
-                !float.IsFinite(values[index]))
+                out values[valueIndex]) ||
+                !float.IsFinite(values[valueIndex]))
             {
                 return false;
             }
@@ -963,7 +963,7 @@ public partial class CampusRoomView : Control
     }
 
     internal Control CreateEncounterBackdrop(
-        int id,
+        int roomId,
         bool evening,
         int initiator,
         int recipient)
@@ -973,9 +973,9 @@ public partial class CampusRoomView : Control
             Name = "CampusBackdrop",
             MouseFilter = MouseFilterEnum.Ignore
         };
-        if (!Rooms.TryGetValue(id, out var room))
+        if (!Rooms.TryGetValue(roomId, out var room))
         {
-            AddPrivateBackdrop(layers, id, evening);
+            AddPrivateBackdrop(layers, roomId, evening);
 
             return layers;
         }
@@ -999,7 +999,7 @@ public partial class CampusRoomView : Control
         // 4F1850 retains the live ordinary-room pass behind the scene. Sharing
         // its viewport texture keeps moving background actors live; duplicating
         // their current meshes here freezes both movement and animation.
-        if (id == _room && _layers?.GetNodeOrNull<TextureRect>("RoomGeometry") is { Texture: { } liveRoom })
+        if (roomId == _roomId && _layers?.GetNodeOrNull<TextureRect>("RoomGeometry") is { Texture: { } liveRoom })
         {
             var background = new TextureRect
             {
@@ -1041,14 +1041,14 @@ public partial class CampusRoomView : Control
 
     private static SubViewport AddViewport(Control parent)
     {
-        var output = new TextureRect
+        var viewportImage = new TextureRect
         {
             Name = "RoomGeometry",
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        parent.AddChild(output);
-        output.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        parent.AddChild(viewportImage);
+        viewportImage.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var viewport = new SubViewport
         {
             Size = FrameSize,
@@ -1056,24 +1056,24 @@ public partial class CampusRoomView : Control
             TransparentBg = true,
             RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible,
         };
-        output.AddChild(viewport);
+        viewportImage.AddChild(viewport);
         ViewportResolution.FitWindow(viewport, FrameSize);
-        output.Texture = viewport.GetTexture();
+        viewportImage.Texture = viewport.GetTexture();
 
         return viewport;
     }
 
-    private static Camera3D MakeCamera(float[] values)
+    private static Camera3D MakeCamera(float[] cameraValues)
     {
-        global::Godot.Vector3 computedAxis = Vector3.Right;
-        float computedAngle = Mathf.DegToRad(values[4]);
-        var x = new Basis(computedAxis, computedAngle);
-        global::Godot.Vector3 computedAxis2 = Vector3.Up;
-        float computedAngle2 = Mathf.DegToRad(values[5]);
-        var y = new Basis(computedAxis2, computedAngle2);
-        global::Godot.Vector3 computedAxis3 = Vector3.Back;
-        float computedAngle3 = Mathf.DegToRad(values[6]);
-        var z = new Basis(computedAxis3, computedAngle3);
+        global::Godot.Vector3 xAxis = Vector3.Right;
+        float xRotationRadians = Mathf.DegToRad(cameraValues[4]);
+        var xRotation = new Basis(xAxis, xRotationRadians);
+        global::Godot.Vector3 yAxis = Vector3.Up;
+        float yRotationRadians = Mathf.DegToRad(cameraValues[5]);
+        var yRotation = new Basis(yAxis, yRotationRadians);
+        global::Godot.Vector3 zAxis = Vector3.Back;
+        float zRotationRadians = Mathf.DegToRad(cameraValues[6]);
+        var zRotation = new Basis(zAxis, zRotationRadians);
 
         var camera = new Camera3D
         {
@@ -1081,47 +1081,47 @@ public partial class CampusRoomView : Control
             Current = true,
             Near = RoomCameraNear,
             Far = RoomCameraFar,
-            Fov = Mathf.RadToDeg(values[0]),
+            Fov = Mathf.RadToDeg(cameraValues[0]),
             KeepAspect = Camera3D.KeepAspectEnum.Height,
         };
-        var basis = z * y * x;
-        var position = new Vector3(values[1], values[2], values[3]);
+        var basis = zRotation * yRotation * xRotation;
+        var position = new Vector3(cameraValues[1], cameraValues[2], cameraValues[3]);
         camera.Transform = new Transform3D(basis, position);
 
         return camera;
     }
 
-    private CampusRoomNavigation? Navigation(int id)
+    private CampusRoomNavigation? Navigation(int roomId)
     {
-        if (_navigation.TryGetValue(id, out var navigation))
+        if (_navigation.TryGetValue(roomId, out var navigation))
         {
             return navigation;
         }
 
-        if (Rooms.TryGetValue(id, out var room) && room.Navigation.Length > 0)
+        if (Rooms.TryGetValue(roomId, out var room) && room.Navigation.Length > 0)
         {
             try
             {
-                if (Assets.Instance.ReadMember(Artwork, room.Navigation) is { } bytes)
+                if (Assets.Instance.ReadMember(Artwork, room.Navigation) is { } navigationBytes)
                 {
-                    global::XxModel computedModel12 = Assets.Instance.ReadModel(bytes);
-                    string computedWanderGroup2 = room.WanderGroup;
-                    string computedExitGroup2 = room.ExitGroup;
-                    string[][] computedRoutes = ReadRows(room.LocalRoutes);
+                    global::XxModel navigationModel = Assets.Instance.ReadModel(navigationBytes);
+                    string wanderGroupName = room.WanderGroup;
+                    string exitGroupName = room.ExitGroup;
+                    string[][] localRouteRows = ReadRows(room.LocalRoutes);
                     navigation = new CampusRoomNavigation(
-                        computedModel12,
-                        computedWanderGroup2,
-                        computedExitGroup2,
-                        computedRoutes);
+                        navigationModel,
+                        wanderGroupName,
+                        exitGroupName,
+                        localRouteRows);
                 }
             }
             catch (Exception error) when (error is IOException or ArgumentException or InvalidDataException or NotSupportedException)
             {
-                string computedMessage2 = $"Could not read AA2 room {id} navigation. {error.Message}";
-                GD.PushWarning(computedMessage2);
+                string navigationLoadFailureMessage = $"Could not read AA2 room {roomId} navigation. {error.Message}";
+                GD.PushWarning(navigationLoadFailureMessage);
             }
         }
-        _navigation.Add(id, navigation);
+        _navigation.Add(roomId, navigation);
 
         return navigation;
     }
@@ -1158,33 +1158,33 @@ public partial class CampusRoomView : Control
         return fallback;
     }
 
-    private Transform3D FindSpawn(int id, CampusRoomNavigation? navigation, Camera3D camera)
+    private Transform3D FindSpawn(int roomId, CampusRoomNavigation? navigation, Camera3D camera)
     {
         if (navigation is null)
         {
             return Transform3D.Identity;
         }
         // This authored anchor is closest to the player's feet in the native morning station capture.
-        if (id == (int)CampusRoom.Station && _room < 0 && navigation.TryAnchor("MP39_URO_GC_07", out var arrival))
+        if (roomId == (int)CampusRoom.Station && _roomId < 0 && navigation.TryAnchor("MP39_URO_GC_07", out var arrival))
         {
             return Upright(arrival);
         }
 
-        global::Godot.Transform3D computedPose = navigation.WanderPoints.OrderBy(
+        global::Godot.Transform3D spawnPose = navigation.WanderPoints.OrderBy(
             pose => FrameDistance(camera, pose.Origin))
             .FirstOrDefault(Transform3D.Identity);
 
         return Upright(
-            computedPose);
+            spawnPose);
     }
 
     private static Transform3D Upright(Transform3D pose)
     {
-        global::Godot.Vector3 computedAxis4 = Vector3.Up;
-        float computedAngle4 = Mathf.Atan2(pose.Basis.Z.X, pose.Basis.Z.Z);
-        global::Godot.Basis computedBasis = new Basis(computedAxis4, computedAngle4);
+        global::Godot.Vector3 upAxis = Vector3.Up;
+        float yawRadians = Mathf.Atan2(pose.Basis.Z.X, pose.Basis.Z.Z);
+        global::Godot.Basis yawBasis = new Basis(upAxis, yawRadians);
 
-        return new(computedBasis, pose.Origin);
+        return new(yawBasis, pose.Origin);
     }
 
     private static float FrameDistance(Camera3D camera, Vector3 world)
@@ -1204,10 +1204,10 @@ public partial class CampusRoomView : Control
         float halfHeight = -local.Z * Mathf.Tan(halfAngle);
         float halfWidth = halfHeight * FrameSize.X / FrameSize.Y;
 
-        float computedX3 = 0.5f + local.X / (2 * halfWidth);
-        float computedY3 = 0.5f - local.Y / (2 * halfHeight);
+        float normalizedScreenX = 0.5f + local.X / (2 * halfWidth);
+        float normalizedScreenY = 0.5f - local.Y / (2 * halfHeight);
 
-        return new Vector2(computedX3, computedY3);
+        return new Vector2(normalizedScreenX, normalizedScreenY);
     }
 
     private void AddDoor(Control parent, Door door, TextureRect hint)

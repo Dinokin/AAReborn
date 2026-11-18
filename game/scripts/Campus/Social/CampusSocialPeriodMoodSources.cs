@@ -13,8 +13,8 @@ internal sealed partial class CampusSocialState
 
     private void ApplyPeriodSpecialMood(
         Actor owner,
-        Actor? other,
-        int row,
+        Actor? sourceActor,
+        int moodRow,
         Func<int> draw)
     {
         if (GetRules() is not { } rules)
@@ -23,10 +23,10 @@ internal sealed partial class CampusSocialState
         }
 
         rules.ApplySpecialMood(
-            row,
+            moodRow,
             owner,
             draw,
-            other);
+            sourceActor);
     }
 
     private void ClearPeriodMoodSourcesForDay(Actor owner)
@@ -35,52 +35,52 @@ internal sealed partial class CampusSocialState
 
         //449420 calls519FD0, then5240A0/5241D0/524270/524310 for every
         //other loaded activity. This also clears cached flags loaded from save.
-        foreach (int other in _actors.Keys)
+        foreach (int counterpartSeat in _actors.Keys)
         {
-            if (owner.Seat == other)
+            if (owner.Seat == counterpartSeat)
             {
                 continue;
             }
 
-            owner.RefreshMoodSourceOpinions(other);
+            owner.RefreshMoodSourceOpinions(counterpartSeat);
         }
     }
 
     internal sealed partial class Actor
     {
-        private readonly HashSet<(int Axis, int OtherSeat)> _moodSources = [];
+        private readonly HashSet<(int MoodAxis, int SourceSeat)> _moodSources = [];
 
-        internal void RecordMoodSources(Actor other, ReadOnlySpan<int> points)
+        internal void RecordMoodSources(Actor sourceActor, ReadOnlySpan<int> points)
         {
-            bool refreshOpinions = CanRefreshMoodSourceOpinions(other.Seat);
-            for (int axis = 0; axis < points.Length; axis++)
+            bool refreshOpinions = CanRefreshMoodSourceOpinions(sourceActor.Seat);
+            for (int moodAxis = 0; moodAxis < points.Length; moodAxis++)
             {
-                if (points[axis] < MoodSourceThreshold)
+                if (points[moodAxis] < MoodSourceThreshold)
                 {
                     continue;
                 }
 
-                var source = (axis, other.Seat);
-                _moodSources.Add(source);
+                var sourceKey = (moodAxis, sourceActor.Seat);
+                _moodSources.Add(sourceKey);
                 //53F480 recomputes grievance even when the source was already present.
-                if (refreshOpinions && axis is AngryMoodAxis or SadMoodAxis)
+                if (refreshOpinions && moodAxis is AngryMoodAxis or SadMoodAxis)
                 {
-                    RefreshGrievance(other.Seat);
+                    RefreshGrievance(sourceActor.Seat);
                 }
             }
 
             //520F50 refreshes retained membership after every successful nonzero row.
-            RefreshMoodSourceOpinions(other.Seat);
+            RefreshMoodSourceOpinions(sourceActor.Seat);
         }
 
-        private bool CanRefreshMoodSourceOpinions(int other)
+        private bool CanRefreshMoodSourceOpinions(int sourceSeat)
         {
-            if (other == Seat)
+            if (sourceSeat == Seat)
             {
-                return HasSavedOpinionSlot(other);
+                return HasSavedOpinionSlot(sourceSeat);
             }
 
-            return HasOpinion(other);
+            return HasOpinion(sourceSeat);
         }
 
         internal void ClearMoodSources()
@@ -88,35 +88,35 @@ internal sealed partial class CampusSocialState
             _moodSources.Clear();
         }
 
-        internal void RefreshMoodSourceOpinions(int other)
+        internal void RefreshMoodSourceOpinions(int sourceSeat)
         {
-            if (!CanRefreshMoodSourceOpinions(other))
+            if (!CanRefreshMoodSourceOpinions(sourceSeat))
             {
                 return;
             }
 
-            bool positive = HasMoodSource(FirstPositiveMoodAxis, other) || HasMoodSource(SecondPositiveMoodAxis, other);
-            bool angry = HasMoodSource(AngryMoodAxis, other);
-            bool sad = HasMoodSource(SadMoodAxis, other);
-            bool aroused = HasMoodSource(ArousedMoodAxis, other);
-            SetOpinion(other, PositiveMoodSourceOpinion, positive);
-            SetOpinion(other, AngryMoodSourceOpinion, angry);
-            SetOpinion(other, SadMoodSourceOpinion, sad);
-            SetOpinion(other, ArousedMoodSourceOpinion, aroused);
+            bool positive = HasMoodSource(FirstPositiveMoodAxis, sourceSeat) || HasMoodSource(SecondPositiveMoodAxis, sourceSeat);
+            bool angry = HasMoodSource(AngryMoodAxis, sourceSeat);
+            bool sad = HasMoodSource(SadMoodAxis, sourceSeat);
+            bool aroused = HasMoodSource(ArousedMoodAxis, sourceSeat);
+            SetOpinion(sourceSeat, PositiveMoodSourceOpinion, positive);
+            SetOpinion(sourceSeat, AngryMoodSourceOpinion, angry);
+            SetOpinion(sourceSeat, SadMoodSourceOpinion, sad);
+            SetOpinion(sourceSeat, ArousedMoodSourceOpinion, aroused);
         }
 
-        private bool HasMoodSource(int axis, int other)
+        private bool HasMoodSource(int moodAxis, int sourceSeat)
         {
-            var source = (axis, other);
+            var sourceKey = (moodAxis, sourceSeat);
 
-            return _moodSources.Contains(source);
+            return _moodSources.Contains(sourceKey);
         }
 
-        internal bool HasSavedOpinionSlot(int target)
+        internal bool HasSavedOpinionSlot(int targetSeat)
         {
             //5240A0 and siblings search existing native entries. A default
             //HasOpinion result does not establish an imported self slot.
-            return _opinions is not null && _opinions.ContainsKey(target);
+            return _opinions is not null && _opinions.ContainsKey(targetSeat);
         }
     }
 }

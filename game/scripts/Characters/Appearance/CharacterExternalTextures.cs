@@ -19,33 +19,33 @@ internal sealed record CharacterExternalTextures(AssetFile? LeftEye, AssetFile? 
 
     internal static CharacterExternalTextures Read(ReadOnlySpan<byte> card, CardModelOverrides? overrides)
     {
-        var eye = ReadNative(
+        var eye = ReadCardTexture(
             card,
             EyeEnabledOffset,
             EyeNameOffset,
             "eye",
             overrides);
-        var highlight = ReadNative(
+        var highlight = ReadCardTexture(
             card,
             HighlightEnabledOffset,
             HighlightNameOffset,
             "hilight",
             overrides);
-        var left = overrides?.FindEyeTexture(ExternalTextureKind.LeftEye) ?? eye;
-        var right = overrides?.FindEyeTexture(ExternalTextureKind.RightEye) ?? eye;
+        var leftEyeTexture = overrides?.FindEyeTexture(ExternalTextureKind.LeftEye) ?? eye;
+        var rightEyeTexture = overrides?.FindEyeTexture(ExternalTextureKind.RightEye) ?? eye;
         highlight = overrides?.FindEyeTexture(ExternalTextureKind.Highlight) ?? highlight;
 
-        return new(left, right, highlight);
+        return new(leftEyeTexture, rightEyeTexture, highlight);
     }
 
-    private static AssetFile? ReadNative(
+    private static AssetFile? ReadCardTexture(
         ReadOnlySpan<byte> card,
         int enabledOffset,
         int nameOffset,
         string folder,
         CardModelOverrides? overrides)
     {
-        string? path = NativePath(
+        string? path = CardTexturePath(
             card,
             enabledOffset,
             nameOffset,
@@ -60,20 +60,20 @@ internal sealed record CharacterExternalTextures(AssetFile? LeftEye, AssetFile? 
         {
             return edited;
         }
-        byte[]? bytes = overrides?.ReadLooseAsset(path) ?? Assets.Instance.ReadDataFile(path);
+        byte[]? textureBytes = overrides?.ReadLooseAsset(path) ?? Assets.Instance.ReadDataFile(path);
 
-        return bytes is null ? null : new AssetFile(name, bytes);
+        return textureBytes is null ? null : new AssetFile(name, textureBytes);
     }
 
     internal static IReadOnlyList<string> ReferencedPaths(ReadOnlySpan<byte> card)
     {
         var paths = new List<string>();
-        string? eye = NativePath(
+        string? eye = CardTexturePath(
             card,
             EyeEnabledOffset,
             EyeNameOffset,
             "eye");
-        string? highlight = NativePath(
+        string? highlight = CardTexturePath(
             card,
             HighlightEnabledOffset,
             HighlightNameOffset,
@@ -90,7 +90,7 @@ internal sealed record CharacterExternalTextures(AssetFile? LeftEye, AssetFile? 
         return paths;
     }
 
-    private static string? NativePath(
+    private static string? CardTexturePath(
         ReadOnlySpan<byte> card,
         int enabledOffset,
         int nameOffset,
@@ -101,13 +101,13 @@ internal sealed record CharacterExternalTextures(AssetFile? LeftEye, AssetFile? 
             return null;
         }
 
-        byte[] field = card.Slice(nameOffset, NameBytes).ToArray();
-        for (int index = 0; index < field.Length; index++)
+        byte[] encodedNameBytes = card.Slice(nameOffset, NameBytes).ToArray();
+        for (int byteIndex = 0; byteIndex < encodedNameBytes.Length; byteIndex++)
         {
-            field[index] ^= byte.MaxValue;
+            encodedNameBytes[byteIndex] ^= byte.MaxValue;
         }
-        int terminator = field.AsSpan().IndexOf((byte)0);
-        string name = ShiftJis.GetString(terminator < 0 ? field : field.AsSpan(0, terminator));
+        int terminator = encodedNameBytes.AsSpan().IndexOf((byte)0);
+        string name = ShiftJis.GetString(terminator < 0 ? encodedNameBytes : encodedNameBytes.AsSpan(0, terminator));
         string relative = $"texture/{folder}/{name}";
         return relative;
     }

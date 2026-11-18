@@ -124,8 +124,8 @@ internal sealed partial class CampusConversation
 
     private EncounterPhaseScript ReadEncounterPhaseScript(int personality, int rowIndex)
     {
-        global::System.FormattableString computedFormattable = $"jg2_02_00_{personality:D3}.lst";
-        string member = FormattableString.Invariant(computedFormattable);
+        global::System.FormattableString dialogueTableFormat = $"jg2_02_00_{personality:D3}.lst";
+        string member = FormattableString.Invariant(dialogueTableFormat);
         var table = Assets.Instance.ReadMember("jg2p00_00_00", member) ??
             Assets.Instance.ReadRegisteredMember("jg2p00_", member) ??
             Assets.Instance.ReadRegisteredMember("jg2p05_", member);
@@ -138,7 +138,7 @@ internal sealed partial class CampusConversation
         var encoding = CodePagesEncodingProvider.Instance.GetEncoding(TeacherDismissalCodePage)!;
         string text = encoding.GetString(table);
         using var reader = new StringReader(text);
-        for (int index = 0; index < rowIndex; index++)
+        for (int skippedRowCount = 0; skippedRowCount < rowIndex; skippedRowCount++)
         {
             if (reader.ReadLine() is null)
             {
@@ -146,31 +146,31 @@ internal sealed partial class CampusConversation
             }
         }
 
-        if (reader.ReadLine() is not { } row)
+        if (reader.ReadLine() is not { } scriptRowText)
         {
             return new([], captions);
         }
 
-        var fields = row.TrimEnd('\0').Split('\t');
-        for (int index = 0; index < TeacherDismissalMaximumLines; index++)
+        var columns = scriptRowText.TrimEnd('\0').Split('\t');
+        for (int captionIndex = 0; captionIndex < TeacherDismissalMaximumLines; captionIndex++)
         {
-            int captionColumn = index * TeacherDismissalLineColumns + (int)CampusDialogueColumn.Caption;
-            if (captionColumn < fields.Length)
+            int captionColumn = captionIndex * TeacherDismissalLineColumns + (int)CampusDialogueColumn.Caption;
+            if (captionColumn < columns.Length)
             {
-                captions.Add(fields[captionColumn]);
+                captions.Add(columns[captionColumn]);
             }
         }
 
         var lines = new List<CampusConversationLine>(TeacherDismissalMaximumLines);
-        for (int index = 0; index < TeacherDismissalMaximumLines; index++)
+        for (int lineIndex = 0; lineIndex < TeacherDismissalMaximumLines; lineIndex++)
         {
-            int voiceColumn = index * TeacherDismissalLineColumns;
-            if (voiceColumn >= fields.Length || fields[voiceColumn] is "" or "0")
+            int voiceColumn = lineIndex * TeacherDismissalLineColumns;
+            if (voiceColumn >= columns.Length || columns[voiceColumn] is "" or "0")
             {
                 break;
             }
 
-            var line = ReadEncounterPhaseLine(fields, voiceColumn);
+            var line = ReadEncounterPhaseLine(columns, voiceColumn);
             lines.Add(line);
         }
 
@@ -179,47 +179,47 @@ internal sealed partial class CampusConversation
         return new(voices, captions);
     }
 
-    private CampusConversationLine ReadEncounterPhaseLine(string[] fields, int start)
+    private CampusConversationLine ReadEncounterPhaseLine(string[] columns, int lineStartColumn)
     {
-        int Number(CampusDialogueColumn column, int fallback = 0)
+        int ReadInteger(CampusDialogueColumn column, int fallback = 0)
         {
-            int index = start + (int)column;
-            if (index >= fields.Length)
+            int columnIndex = lineStartColumn + (int)column;
+            if (columnIndex >= columns.Length)
             {
                 return fallback;
             }
-            string field = fields[index];
+            string columnText = columns[columnIndex];
 
-            return int.TryParse(field, out int value) ? value : fallback;
+            return int.TryParse(columnText, out int parsedInteger) ? parsedInteger : fallback;
         }
 
         float Decimal(CampusDialogueColumn column, float fallback = 0)
         {
-            int index = start + (int)column;
-            if (index >= fields.Length)
+            int columnIndex = lineStartColumn + (int)column;
+            if (columnIndex >= columns.Length)
             {
                 return fallback;
             }
 
-            string field = fields[index];
+            string columnText = columns[columnIndex];
 
             return float.TryParse(
-                field,
+                columnText,
                 System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture,
-                out float value) && float.IsFinite(value) ? value : fallback;
+                out float parsedDecimal) && float.IsFinite(parsedDecimal) ? parsedDecimal : fallback;
         }
 
         CharacterFaceExpression? face = null;
-        if (start + TeacherDismissalLineColumns <= fields.Length)
+        if (lineStartColumn + TeacherDismissalLineColumns <= columns.Length)
         {
-            int eyes = Number(CampusDialogueColumn.Eyes);
-            float computedValue = Decimal(CampusDialogueColumn.EyeMaximum, EncounterFaceMaximum);
-            float eyeMaximum = Math.Clamp(computedValue, 0, EncounterFaceMaximum);
-            int mouth = Number(CampusDialogueColumn.Mouth);
-            float computedValue2 = Decimal(CampusDialogueColumn.MouthMaximum, EncounterFaceMaximum);
-            float mouthMaximum = Math.Clamp(computedValue2, 0, EncounterFaceMaximum);
-            int tearMode = Number(CampusDialogueColumn.Tears);
+            int eyes = ReadInteger(CampusDialogueColumn.Eyes);
+            float rawEyeMaximum = Decimal(CampusDialogueColumn.EyeMaximum, EncounterFaceMaximum);
+            float eyeMaximum = Math.Clamp(rawEyeMaximum, 0, EncounterFaceMaximum);
+            int mouth = ReadInteger(CampusDialogueColumn.Mouth);
+            float rawMouthMaximum = Decimal(CampusDialogueColumn.MouthMaximum, EncounterFaceMaximum);
+            float mouthMaximum = Math.Clamp(rawMouthMaximum, 0, EncounterFaceMaximum);
+            int tearMode = ReadInteger(CampusDialogueColumn.Tears);
             bool tears = tearMode is (int)CharacterFaceEffects.TearMode.Tears or (int)CharacterFaceEffects.TearMode.TearsAndShimmer;
             face = new(
                 eyes,
@@ -228,20 +228,20 @@ internal sealed partial class CampusConversation
                 mouthMaximum,
                 tears)
             {
-                Gaze = Number(CampusDialogueColumn.Gaze),
-                Brow = Number(CampusDialogueColumn.Brow),
-                NarrowEyes = Number(CampusDialogueColumn.NarrowEyes) != 0,
+                Gaze = ReadInteger(CampusDialogueColumn.Gaze),
+                Brow = ReadInteger(CampusDialogueColumn.Brow),
+                NarrowEyes = ReadInteger(CampusDialogueColumn.NarrowEyes) != 0,
                 MouthMinimum = ReadMouthMinimum(),
                 MouthWidthMaximum = Decimal(CampusDialogueColumn.MouthWidthMaximum, EncounterMouthWidthMaximum),
                 MouthWidthMinimum = Decimal(CampusDialogueColumn.MouthWidthMinimum, EncounterMouthWidthMinimum),
-                BlushLines = Number(CampusDialogueColumn.BlushLines) * EncounterBlushScale,
-                Blush = Number(CampusDialogueColumn.Blush) * EncounterBlushScale,
+                BlushLines = ReadInteger(CampusDialogueColumn.BlushLines) * EncounterBlushScale,
+                Blush = ReadInteger(CampusDialogueColumn.Blush) * EncounterBlushScale,
                 TearMode = tearMode,
-                EyeHighlights = Number(CampusDialogueColumn.EyeHighlights) != 0,
+                EyeHighlights = ReadInteger(CampusDialogueColumn.EyeHighlights) != 0,
             };
         }
 
-        int clip = Number(CampusDialogueColumn.Clip, NoInterruptionClip);
+        int clip = ReadInteger(CampusDialogueColumn.Clip, NoInterruptionClip);
         if (clip is >= EncounterFirstHeightClip and <= EncounterLastHeightClip && (clip - EncounterFirstHeightClip) % EncounterHeightClipStride == 0)
         {
             const int heightOffset = 0x42a;
@@ -251,8 +251,8 @@ internal sealed partial class CampusConversation
             clip += Math.Min(EncounterMaximumHeightVariant, height);
         }
 
-        string caption = start + (int)CampusDialogueColumn.Caption < fields.Length ? fields[start + (int)CampusDialogueColumn.Caption] : "";
-        string file = fields[start];
+        string caption = lineStartColumn + (int)CampusDialogueColumn.Caption < columns.Length ? columns[lineStartColumn + (int)CampusDialogueColumn.Caption] : "";
+        string file = columns[lineStartColumn];
 
         return new(
             caption,
@@ -260,14 +260,14 @@ internal sealed partial class CampusConversation
             clip,
             face)
         {
-            CameraMode = Number(CampusDialogueColumn.Camera)
+            CameraMode = ReadInteger(CampusDialogueColumn.Camera)
         };
 
         float ReadMouthMinimum()
         {
-            float value = Decimal(CampusDialogueColumn.MouthMinimum);
+            float rawMouthMinimum = Decimal(CampusDialogueColumn.MouthMinimum);
 
-            return Math.Clamp(value, 0, EncounterFaceMaximum);
+            return Math.Clamp(rawMouthMinimum, 0, EncounterFaceMaximum);
         }
     }
 
@@ -275,13 +275,13 @@ internal sealed partial class CampusConversation
     {
         var teacher = _teacherDismissalIdentity;
         string name = $"{teacher.Family} {teacher.Given}".Trim();
-        for (int index = 0; index < captions.Count; index++)
+        for (int captionIndex = 0; captionIndex < captions.Count; captionIndex++)
         {
-            string caption = captions[index];
+            string caption = captions[captionIndex];
             int marker = caption.IndexOf('@');
             if (marker >= 0)
             {
-                captions[index] = caption[..marker] + name + caption[(marker + 1)..];
+                captions[captionIndex] = caption[..marker] + name + caption[(marker + 1)..];
 
                 return;
             }
@@ -301,7 +301,7 @@ internal sealed partial class CampusConversation
             return;
         }
 
-        string key = GameSettings.Personalities[personality].ToLowerInvariant();
+        string personalityKey = GameSettings.Personalities[personality].ToLowerInvariant();
         string file = _lines[_lineIndex].File;
         if (LoadTeacherDismissalVoice(file) is not { } voice)
         {
@@ -313,20 +313,20 @@ internal sealed partial class CampusConversation
         var voiceData = card.AsSpan(previewLength);
         float pitch = CharacterVoice.PitchScale(voiceData);
         // 45F520 keeps the archived resource ID; 4EF800/4ED9B0 still use live seat24 for pitch and gain.
-        string volumeKey = key + "_volume";
+        string volumeKey = personalityKey + "_volume";
         float gain = settings.GetValue("sound", volumeKey).AsSingle() / EncounterVoiceVolumePercent;
         float volume = settings.ChannelVolumeDb("voice", gain);
         var voiceOwner = _voice;
-        string enabledKey = key + "_enabled";
+        string enabledKey = personalityKey + "_enabled";
         voiceOwner.VolumeDb = settings.GetValue("sound", enabledKey).AsBool() ? volume : EncounterPhaseMutedVolumeDb;
         _voice.Stream = voice;
         _voice.PitchScale = pitch;
         _voice.Play();
     }
 
-    private int EncounterDialoguePersonality(int seat)
+    private int EncounterDialoguePersonality(int speakerSeat)
     {
-        var card = _details.Roster[seat].NativeCard!;
+        var card = _details.Roster[speakerSeat].NativeCard!;
         int personalityIndex = RosterCard.PreviewLength(card) + TeacherDismissalPersonalityOffset;
 
         return card[personalityIndex];

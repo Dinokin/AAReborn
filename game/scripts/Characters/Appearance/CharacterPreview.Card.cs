@@ -70,10 +70,10 @@ public partial class CharacterPreview
         var model = _model;
         // Native card export settles secondary motion for 100 iterations. Godot
         // rigid bodies must run through real physics ticks, not direct callbacks.
-        for (int i = 0; i < CardSettleFrames; i++)
+        for (int settleFrameIndex = 0; settleFrameIndex < CardSettleFrames; settleFrameIndex++)
         {
-            global::Godot.GodotObject computedSource4 = GetTree();
-            await ToSignal(computedSource4, SceneTree.SignalName.PhysicsFrame);
+            global::Godot.GodotObject physicsFrameTree = GetTree();
+            await ToSignal(physicsFrameTree, SceneTree.SignalName.PhysicsFrame);
             if (!GodotObject.IsInstanceValid(model) || _model != model)
             {
                 throw new InvalidOperationException("The card model changed during capture.");
@@ -81,12 +81,12 @@ public partial class CharacterPreview
 
             if (progress is not null)
             {
-                float fraction = (i + 1) / (float)CardSettleFrames;
+                float fraction = (settleFrameIndex + 1) / (float)CardSettleFrames;
                 progress.Invoke(fraction);
             }
         }
-        global::Godot.GodotObject computedSource5 = GetTree();
-        await ToSignal(computedSource5, SceneTree.SignalName.ProcessFrame);
+        global::Godot.GodotObject processFrameTree = GetTree();
+        await ToSignal(processFrameTree, SceneTree.SignalName.ProcessFrame);
         foreach (var body in model.FindChildren(
             "*",
             "RigidBody3D",

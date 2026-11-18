@@ -36,15 +36,15 @@ internal static class WardrobeFile
 
         var card = member.NativeCard ?? throw new InvalidDataException("Character card data is missing.");
 
-        int offset = RosterCard.PreviewLength(card) + Offset;
+        int wardrobeOffset = RosterCard.PreviewLength(card) + Offset;
 
-        return card.AsSpan(offset, Size);
+        return card.AsSpan(wardrobeOffset, Size);
     }
 
     internal static int StyleId(ReadOnlySpan<byte> wardrobe, int useCase)
     {
-        int offset = useCase * RecordSize;
-        var record = wardrobe.Slice(offset, RecordSize);
+        int recordOffset = useCase * RecordSize;
+        var record = wardrobe.Slice(recordOffset, RecordSize);
 
         return BinaryPrimitives.ReadInt32LittleEndian(record);
     }
@@ -78,8 +78,8 @@ internal static class WardrobeFile
 
     internal static byte[]? DefaultPalette(bool male, int style)
     {
-        global::System.FormattableString computedFormattable = $"{(male ? 'S' : 'A')}00_{style:D2}_00_00.color";
-        var name = FormattableString.Invariant(computedFormattable);
+        global::System.FormattableString paletteNameFormat = $"{(male ? 'S' : 'A')}00_{style:D2}_00_00.color";
+        var name = FormattableString.Invariant(paletteNameFormat);
         var assets = Assets.Instance;
 
         return (assets.ReadMember("jg2p01_00_00", name) ?? assets.ReadRegisteredMember("jg2p01_", name))
@@ -88,8 +88,8 @@ internal static class WardrobeFile
 
     internal static void ResetPalette(Span<byte> record, byte[] palette)
     {
-        var target = record[PaletteOffset..];
-        palette.CopyTo(target);
+        var paletteDestination = record[PaletteOffset..];
+        palette.CopyTo(paletteDestination);
         ClearPatterns(record);
     }
 
@@ -116,8 +116,8 @@ internal static class WardrobeFile
         bool male = member.Gender == 0;
         var styles = new Dictionary<int, Style>();
         var assets = Assets.Instance;
-        global::System.FormattableString computedFormattable2 = $"jg2p_00_{member.Gender:D2}_02_00.lst";
-        string baseTable = FormattableString.Invariant(computedFormattable2);
+        global::System.FormattableString styleTableNameFormat = $"jg2p_00_{member.Gender:D2}_02_00.lst";
+        string baseTable = FormattableString.Invariant(styleTableNameFormat);
         byte[]? baseBytes = assets.ReadMember("jg2p00_00_00", baseTable);
         foreach (var row in Rows(baseBytes))
         {
@@ -126,8 +126,8 @@ internal static class WardrobeFile
                 continue;
             }
 
-            global::System.Collections.Generic.Dictionary<int, global::WardrobeFile.Style> receiverStyles = styles;
-            int computedKey = id;
+            global::System.Collections.Generic.Dictionary<int, global::WardrobeFile.Style> baseStyleIndex = styles;
+            int baseStyleId = id;
             bool onePiece = row[2] != "0";
             bool skirt = row[3] != "0";
             bool underwear = row[11] != "0";
@@ -136,7 +136,7 @@ internal static class WardrobeFile
             byte outdoorShoes = Selection(row[16]);
             int editableParts = Parts(row, BaseEditablePartsColumn);
             bool selectableSocks = row[4] == "1";
-            global::WardrobeFile.Style computedValue = new Style(
+            global::WardrobeFile.Style baseStyle = new Style(
                 id,
                 "jg2p06_00_00",
                 onePiece,
@@ -147,7 +147,7 @@ internal static class WardrobeFile
                 outdoorShoes,
                 editableParts,
                 selectableSocks);
-            receiverStyles.TryAdd(computedKey, computedValue);
+            baseStyleIndex.TryAdd(baseStyleId, baseStyle);
         }
 
         const string registry = "jg2p_00_00_00_00.lst";
@@ -162,8 +162,8 @@ internal static class WardrobeFile
                     continue;
                 }
 
-                global::System.Collections.Generic.Dictionary<int, global::WardrobeFile.Style> receiverStyles2 = styles;
-                int computedKey2 = id;
+                global::System.Collections.Generic.Dictionary<int, global::WardrobeFile.Style> registeredStyleIndex = styles;
+                int registeredStyleId = id;
                 bool onePiece = row[6] != "0";
                 bool skirt = row[7] != "0";
                 bool underwear = row[15] != "0";
@@ -172,7 +172,7 @@ internal static class WardrobeFile
                 byte outdoorShoes = Selection(row[20]);
                 int editableParts = Parts(row, RegisteredEditablePartsColumn);
                 bool selectableSocks = row[8] == "1";
-                global::WardrobeFile.Style computedValue2 = new Style(
+                global::WardrobeFile.Style registeredStyle = new Style(
                     id,
                     pack,
                     onePiece,
@@ -183,29 +183,29 @@ internal static class WardrobeFile
                     outdoorShoes,
                     editableParts,
                     selectableSocks);
-                receiverStyles2.TryAdd(computedKey2, computedValue2);
+                registeredStyleIndex.TryAdd(registeredStyleId, registeredStyle);
             }
         }
 
         return styles.Values.ToList();
     }
 
-    private static byte Socks(string value)
+    private static byte Socks(string socksToken)
     {
-        return value == "2" ? AlternateSocksSelection : DefaultSocksSelection;
+        return socksToken == "2" ? AlternateSocksSelection : DefaultSocksSelection;
     }
 
-    private static byte Selection(string value)
+    private static byte Selection(string shoeSelectionToken)
     {
-        return byte.TryParse(value, out byte selection) ? selection : (byte)0;
+        return byte.TryParse(shoeSelectionToken, out byte selection) ? selection : (byte)0;
     }
 
-    private static int Parts(string[] row, int start)
+    private static int Parts(string[] row, int firstPartColumn)
     {
         int mask = 0;
         for (int part = 0; part < EditablePartCount; part++)
         {
-            if (row[start + part] != "0")
+            if (row[firstPartColumn + part] != "0")
             {
                 mask |= 1 << part;
             }

@@ -30,20 +30,20 @@ public partial class CampusScreen
             return;
         }
 
-        global::CampusSocialState receiverSocial = ClassSaves.Instance.Social;
-        int computedInitiator = _details.PlayerSeat;
-        int computedFollower = follower;
-        global::ClassData computedDetails = _details;
-        global::CampusPeriod computedPeriod = _period;
-        int computedRoom = _currentRoom;
-        int computedOccupants = _autonomy.RoomOccupants(_currentRoom);
-        var outcome = receiverSocial.ResolveSpecialDoor(
-            computedInitiator,
-            computedFollower,
-            computedDetails,
-            computedPeriod,
-            computedRoom,
-            computedOccupants);
+        global::CampusSocialState socialState = ClassSaves.Instance.Social;
+        int initiatorSeat = _details.PlayerSeat;
+        int followerSeat = follower;
+        global::ClassData classDetails = _details;
+        global::CampusPeriod periodArgument = _period;
+        int currentRoomArgument = _currentRoom;
+        int occupantCount = _autonomy.RoomOccupants(_currentRoom);
+        var outcome = socialState.ResolveSpecialDoor(
+            initiatorSeat,
+            followerSeat,
+            classDetails,
+            periodArgument,
+            currentRoomArgument,
+            occupantCount);
         if (outcome is null)
         {
             _hud.ShowNotice("This location is unavailable.");

@@ -49,51 +49,51 @@ public partial class ClubSetupScreen : ClassMenuScreen
         _typeSelection = GetNode<TextureRect>("TypeSelection");
         var inputTheme = GD.Load<Theme>(InputThemePath);
         var hoverArt = Texture("sp_11_00_02.bmp");
-        for (var index = 0; index < CategoryNames.Length; index++)
+        for (var categoryIndex = 0; categoryIndex < CategoryNames.Length; categoryIndex++)
         {
-            global::System.Collections.Generic.List<global::Godot.Texture2D?> receiverIconArt = _iconArt;
-            string computedFile5 = $"sp_11_01_{index:00}.tga";
-            global::Godot.Texture2D? computedItem = Texture(computedFile5);
-            receiverIconArt.Add(computedItem);
-            BuildRow(index, inputTheme);
-            BuildTypeButton(index, hoverArt);
+            global::System.Collections.Generic.List<global::Godot.Texture2D?> categoryIcons = _iconArt;
+            string categoryArt = $"sp_11_01_{categoryIndex:00}.tga";
+            global::Godot.Texture2D? categoryTexture = Texture(categoryArt);
+            categoryIcons.Add(categoryTexture);
+            BuildRow(categoryIndex, inputTheme);
+            BuildTypeButton(categoryIndex, hoverArt);
         }
 
         SelectRow(0);
         GetNode<TextureButton>("Done").Pressed += () => Confirmed?.Invoke();
     }
 
-    private void BuildRow(int index, Theme inputTheme)
+    private void BuildRow(int clubIndex, Theme inputTheme)
     {
-        var y = FirstClubRowY + index * ClubRowHeight;
+        var rowY = FirstClubRowY + clubIndex * ClubRowHeight;
         var icon = new TextureRect
         {
-            Position = new Vector2(ClubIconX, y),
+            Position = new Vector2(ClubIconX, rowY),
             Size = new Vector2(ClubIconSize, ClubIconSize),
-            Texture = _iconArt[index],
+            Texture = _iconArt[clubIndex],
             MouseFilter = MouseFilterEnum.Ignore,
         };
         GetNode<Control>("Icons").AddChild(icon);
         _icons.Add(icon);
-        _categories.Add(index);
+        _categories.Add(clubIndex);
 
-        var field = new LineEdit
+        var nameInput = new LineEdit
         {
-            Name = $"Club{index + 1}",
-            Position = new Vector2(ClubNameX, y),
+            Name = $"Club{clubIndex + 1}",
+            Position = new Vector2(ClubNameX, rowY),
             Size = new Vector2(ClubNameWidth, ClubRowHeight),
             Theme = inputTheme,
             ThemeTypeVariation = "ClubName",
-            Text = DefaultNames[index],
+            Text = DefaultNames[clubIndex],
             MaxLength = MaximumClubNameCharacters,
-            AccessibilityName = $"Club {index + 1} name",
+            AccessibilityName = $"Club {clubIndex + 1} name",
             MouseDefaultCursorShape = CursorShape.Arrow,
         };
-        GetNode<Control>("Names").AddChild(field);
-        _names.Add(field);
-        field.GuiInput += OnNameInput;
-        field.FocusEntered += () => SelectRow(index);
-        field.TextSubmitted += _ => field.ReleaseFocus();
+        GetNode<Control>("Names").AddChild(nameInput);
+        _names.Add(nameInput);
+        nameInput.GuiInput += OnNameInput;
+        nameInput.FocusEntered += () => SelectRow(clubIndex);
+        nameInput.TextSubmitted += _ => nameInput.ReleaseFocus();
     }
 
     private void OnNameInput(InputEvent input)
@@ -104,19 +104,19 @@ public partial class ClubSetupScreen : ClassMenuScreen
         }
     }
 
-    private void BuildTypeButton(int index, Texture2D? hoverArt)
+    private void BuildTypeButton(int categoryIndex, Texture2D? hoverArt)
     {
-        int x = FirstCategoryX + index % CategoryColumns * CategoryColumnSpacing;
-        int y = FirstCategoryY + index / CategoryColumns * CategoryRowSpacing;
+        int x = FirstCategoryX + categoryIndex % CategoryColumns * CategoryColumnSpacing;
+        int y = FirstCategoryY + categoryIndex / CategoryColumns * CategoryRowSpacing;
         var button = new TextureButton
         {
             Position = new Vector2(x, y),
             Size = new Vector2(CategoryButtonWidth, CategoryButtonHeight),
-            AccessibilityName = CategoryNames[index],
+            AccessibilityName = CategoryNames[categoryIndex],
         };
         GetNode<Control>("Categories").AddChild(button);
         _typeButtons.Add(button);
-        button.Pressed += () => SetCategory(index);
+        button.Pressed += () => SetCategory(categoryIndex);
 
         var glow = new TextureRect
         {
@@ -138,37 +138,37 @@ public partial class ClubSetupScreen : ClassMenuScreen
         Refresh();
     }
 
-    private void SelectRow(int index)
+    private void SelectRow(int clubIndex)
     {
-        _selectedRow = index;
+        _selectedRow = clubIndex;
         var rowSelection = _rowSelection;
         float x = _rowSelection.Position.X;
-        int y = FirstClubRowY + index * ClubRowHeight;
-        rowSelection.Position = new Vector2(x, y);
-        _typeSelection.Position = _typeButtons[_categories[index]].Position;
+        int rowY = FirstClubRowY + clubIndex * ClubRowHeight;
+        rowSelection.Position = new Vector2(x, rowY);
+        _typeSelection.Position = _typeButtons[_categories[clubIndex]].Position;
     }
 
-    private void SetCategory(int index)
+    private void SetCategory(int categoryIndex)
     {
         CategoryClicked?.Invoke();
-        if (_categories[_selectedRow] == index)
+        if (_categories[_selectedRow] == categoryIndex)
         {
             return;
         }
 
-        _categories[_selectedRow] = index;
-        _icons[_selectedRow].Texture = _iconArt[index];
-        _typeSelection.Position = _typeButtons[index].Position;
+        _categories[_selectedRow] = categoryIndex;
+        _icons[_selectedRow].Texture = _iconArt[categoryIndex];
+        _typeSelection.Position = _typeButtons[categoryIndex].Position;
     }
 
     public IReadOnlyList<Club> ClubDetails()
     {
         return _names.Select(
-            (field, index) =>
+            (nameInput, clubIndex) =>
             {
-                string computedName22 = field.Text.StripEdges();
+                string clubName = nameInput.Text.StripEdges();
 
-                return new Club(computedName22, _categories[index]);
+                return new Club(clubName, _categories[clubIndex]);
             }).ToArray();
     }
 }

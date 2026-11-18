@@ -20,20 +20,20 @@ internal static partial class CharacterModel
 
     internal static CardRenderPose ReadCardPose(CharacterCard selected, bool portrait)
     {
-        var bytes = selected.Member.NativeCard ?? throw new InvalidDataException("Character card data is missing.");
-        int previewLength = RosterCard.PreviewLength(bytes);
-        var fields = bytes.AsSpan(previewLength);
-        int personality = fields[CardPersonalityOffset];
-        int height = fields[selected.Member.Gender == 0 ? MaleCardHeightOffset : FemaleCardHeightOffset];
-        global::System.FormattableString computedFormattable = $"e{(portrait ? 1 : 0):D2}_{personality:D2}_{height:D2}.icf";
-        string cameraName = FormattableString.Invariant(computedFormattable);
+        var cardBytes = selected.Member.NativeCard ?? throw new InvalidDataException("Character card data is missing.");
+        int previewLength = RosterCard.PreviewLength(cardBytes);
+        var cardFields = cardBytes.AsSpan(previewLength);
+        int personality = cardFields[CardPersonalityOffset];
+        int height = cardFields[selected.Member.Gender == 0 ? MaleCardHeightOffset : FemaleCardHeightOffset];
+        global::System.FormattableString cardCameraNameFormat = $"e{(portrait ? 1 : 0):D2}_{personality:D2}_{height:D2}.icf";
+        string cameraName = FormattableString.Invariant(cardCameraNameFormat);
         var cameraBytes = Assets.Instance.ReadMember(Maker, cameraName) ??
             Assets.Instance.ReadRegisteredMember("jg2p01_", cameraName);
         if (cameraBytes is null || CharacterConversationCamera.Read(cameraBytes) is not { } camera ||
             camera.Fov <= 0 || camera.Fov >= Mathf.Pi)
         {
-            string computedMessage4 = $"Missing or invalid card camera '{cameraName}'.";
-            throw new InvalidDataException(computedMessage4);
+            string invalidCardCameraMessage = $"Missing or invalid card camera '{cameraName}'.";
+            throw new InvalidDataException(invalidCardCameraMessage);
         }
 
         // AA2Edit 5227D0 remaps stock columns 5/6/7/8/9 to selectors
@@ -45,9 +45,9 @@ internal static partial class CharacterModel
         foreach (string pack in Assets.Instance.MemberPacks("jg2p05_", registry))
         {
             var registeredTable = Assets.Instance.ReadMember(pack, registry);
-            if (Find(registeredTable, 1) is { } row)
+            if (Find(registeredTable, 1) is { } registeredPoseRow)
             {
-                columns = row;
+                columns = registeredPoseRow;
                 registered = true;
                 break;
             }
@@ -60,24 +60,24 @@ internal static partial class CharacterModel
         }
         if (columns is null)
         {
-            string computedMessage5 = $"Missing card pose for personality {personality}.";
-            throw new InvalidDataException(computedMessage5);
+            string missingCardPoseMessage = $"Missing card pose for personality {personality}.";
+            throw new InvalidDataException(missingCardPoseMessage);
         }
 
-        int computedColumn = registered ? RegisteredClipColumn : StockClipColumn;
-        int clip = Integer(computedColumn);
+        int clipColumn = registered ? RegisteredClipColumn : StockClipColumn;
+        int clip = Integer(clipColumn);
         if (!CharacterPose.IsClipIndex(clip))
         {
             throw new InvalidDataException("Invalid card pose clip.");
         }
         // 5241D2/5241E5/52421F: brow, eyes, mouth. 5286C0 supplies EYE maximum,
         // not mouth opening. Both exports explicitly close the mouth (XX+294=0).
-        int computedColumn2 = registered ? RegisteredBrowColumn : StockBrowColumn;
-        int brow = Integer(computedColumn2);
-        int computedColumn3 = registered ? RegisteredEyesColumn : StockEyesColumn;
-        int eyes = Integer(computedColumn3);
-        int computedColumn4 = registered ? RegisteredMouthColumn : StockMouthColumn;
-        int mouth = Integer(computedColumn4);
+        int browColumn = registered ? RegisteredBrowColumn : StockBrowColumn;
+        int brow = Integer(browColumn);
+        int eyesColumn = registered ? RegisteredEyesColumn : StockEyesColumn;
+        int eyes = Integer(eyesColumn);
+        int mouthColumn = registered ? RegisteredMouthColumn : StockMouthColumn;
+        int mouth = Integer(mouthColumn);
         int eyeColumn = registered ? RegisteredEyeMaximumColumn : StockEyeMaximumColumn;
         if (columns.Length <= eyeColumn || !float.TryParse(
             columns[eyeColumn],
@@ -100,18 +100,18 @@ internal static partial class CharacterModel
 
         return new(clip, face, camera);
 
-        int Integer(int column)
+        int Integer(int selectorColumn)
         {
-            if (columns.Length > column && int.TryParse(
-                columns[column],
+            if (columns.Length > selectorColumn && int.TryParse(
+                columns[selectorColumn],
                 NumberStyles.Integer,
                 CultureInfo.InvariantCulture,
-                out int value))
+                out int selectorValue))
             {
-                return value;
+                return selectorValue;
             }
 
-            string message = $"Invalid card expression selector {column} for personality {personality}.";
+            string message = $"Invalid card expression selector {selectorColumn} for personality {personality}.";
             throw new InvalidDataException(message);
         }
 
@@ -124,10 +124,10 @@ internal static partial class CharacterModel
 
             foreach (string line in ShiftJis.GetString(table).Split('\n'))
             {
-                var row = line.TrimEnd('\r', '\0').Split('\t');
-                if (row.Length > idColumn && int.TryParse(row[idColumn], out int id) && id == personality)
+                var poseTableColumns = line.TrimEnd('\r', '\0').Split('\t');
+                if (poseTableColumns.Length > idColumn && int.TryParse(poseTableColumns[idColumn], out int personalityId) && personalityId == personality)
                 {
-                    return row;
+                    return poseTableColumns;
                 }
             }
 

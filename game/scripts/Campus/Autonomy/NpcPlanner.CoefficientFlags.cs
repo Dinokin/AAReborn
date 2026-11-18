@@ -2,108 +2,108 @@ internal sealed partial class NpcPlanner
 {
     private float ActionWeight(
         int action,
-        int seat,
-        int room,
+        int actorSeat,
+        int actorRoom,
         CampusPeriod period,
-        int mood,
+        int actorMood,
         ClassData details,
         NpcCandidate[] targets,
         IReadOnlyList<NpcCandidate> subjects,
         CampusSocialState social)
     {
-        var flags = new SortedSet<int>();
+        var coefficientRows = new SortedSet<int>();
         EmitActionFlags(
-            flags,
+            coefficientRows,
             action,
-            seat,
-            room,
+            actorSeat,
+            actorRoom,
             period,
-            mood,
+            actorMood,
             details,
             targets,
             subjects,
             social);
 
-        return CoefficientProduct(_actionFactors, _columns[action].Action, flags);
+        return CoefficientProduct(_actionFactors, _columns[action].ActionFactorColumn, coefficientRows);
     }
 
     private float RecipientWeight(
         int action,
-        int column,
-        int seat,
+        int coefficientColumn,
+        int actorSeat,
         NpcCandidate target,
         int? recipientOfTopic,
         CampusPeriod period,
-        int mood,
+        int actorMood,
         ClassData details,
         CampusSocialState social)
     {
-        if (!MaySelectOrdinaryCandidate(seat, target.Seat, details) || social.AiActivity(target.Seat).Flag31)
+        if (!MaySelectOrdinaryCandidate(actorSeat, target.Seat, details) || social.AiActivity(target.Seat).IsLunchWithdrawn)
         {
             return 0;
         }
 
-        var flags = new SortedSet<int>();
+        var coefficientRows = new SortedSet<int>();
         EmitRecipientFlags(
-            flags,
+            coefficientRows,
             action,
-            column,
-            seat,
+            coefficientColumn,
+            actorSeat,
             target,
             recipientOfTopic,
             period,
-            mood,
+            actorMood,
             details,
             social);
 
         return CoefficientProduct(
             _targetFactors,
-            column,
-            flags,
+            coefficientColumn,
+            coefficientRows,
             stopAtZero: true);
     }
 
     private float RecipientWeightInWorld(
         int action,
-        int column,
-        int seat,
+        int coefficientColumn,
+        int actorSeat,
         NpcCandidate target,
         int? recipientOfTopic,
         CampusPeriod period,
-        int mood,
+        int actorMood,
         ClassData details,
         CampusSocialState social,
         int actorRoom,
         IReadOnlyList<NpcCandidate> population)
     {
-        if (!MaySelectOrdinaryCandidate(seat, target.Seat, details) || social.AiActivity(target.Seat).Flag31)
+        if (!MaySelectOrdinaryCandidate(actorSeat, target.Seat, details) || social.AiActivity(target.Seat).IsLunchWithdrawn)
         {
             return 0;
         }
 
-        var flags = new SortedSet<int>();
+        var coefficientRows = new SortedSet<int>();
         EmitRecipientFlags(
-            flags,
+            coefficientRows,
             action,
-            column,
-            seat,
+            coefficientColumn,
+            actorSeat,
             target,
             recipientOfTopic,
             period,
-            mood,
+            actorMood,
             details,
             social);
         const int sameRoomLoveThreshold = 29;
-        bool row230Applies = actorRoom == target.Room && population.Count(
-            other => other.Seat != seat && other.Room == actorRoom) == 1 &&
-            social.RelationshipCount(seat, target.Seat, 0) > sameRoomLoveThreshold;
+        bool aloneWithTargetAndHighLoveCount = actorRoom == target.Room && population.Count(
+            other => other.Seat != actorSeat && other.Room == actorRoom) == 1 &&
+            social.RelationshipCount(actorSeat, target.Seat, 0) > sameRoomLoveThreshold;
 
-        Flag(flags, 230, row230Applies);
+        AddCoefficientRowIf(coefficientRows, 230, aloneWithTargetAndHighLoveCount);
 
         return CoefficientProduct(
             _targetFactors,
-            column,
-            flags,
+            coefficientColumn,
+            coefficientRows,
             stopAtZero: true);
     }
 
@@ -118,11 +118,11 @@ internal sealed partial class NpcPlanner
             !(autoActor && Setting("disable_auto_pc_action"));
     }
 
-    private static void Flag(SortedSet<int> flags, int row, bool enabled)
+    private static void AddCoefficientRowIf(SortedSet<int> coefficientRows, int row, bool enabled)
     {
         if (enabled)
         {
-            flags.Add(row);
+            coefficientRows.Add(row);
         }
     }
 
@@ -130,12 +130,12 @@ internal sealed partial class NpcPlanner
     private static float CoefficientProduct(
         float[][] table,
         int column,
-        SortedSet<int> flags,
+        SortedSet<int> coefficientRows,
         bool stopAtZero = false)
     {
         float weight = 1;
         bool applied = false;
-        foreach (int row in flags)
+        foreach (int row in coefficientRows)
         {
             if (stopAtZero && ((uint)row >= table.Length || (uint)column >= table[row].Length))
             {

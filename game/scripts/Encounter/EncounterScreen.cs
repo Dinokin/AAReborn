@@ -51,14 +51,14 @@ public partial class EncounterScreen : Control
         CampusPeriod period = CampusPeriod.BeforeClass)
     {
         EncounterMotion? motion = null;
-        Texture2D end;
+        Texture2D endButtonTexture;
         GameCameraPose camera;
         EncounterLighting lightingState;
         try
         {
             initiator.Liquid.Skin.Clear();
             recipient.Liquid.Skin.Clear();
-            end = Assets.Instance.Texture("sph_99_00_00.tga") ??
+            endButtonTexture = Assets.Instance.Texture("sph_99_00_00.tga") ??
                 throw new InvalidDataException("The original End button artwork is missing.");
             // Native original slot zero is the context player, unless flag 0x80000
             // reverses the initial ordering. Role swaps do not change this identity.
@@ -71,7 +71,7 @@ public partial class EncounterScreen : Control
                 initiatorLighting: lightingState.InitiatorBinding,
                 recipientLighting: lightingState.RecipientBinding);
             motion.SetProtection(session.Condom);
-            FormattableString cameraName = $"cam_intro_{motion.IntroCameraId:00}.icf";
+            FormattableString cameraName = $"cam_intro_{motion.IntroMotionSlot:00}.icf";
             string member = FormattableString.Invariant(cameraName);
             camera = LoadCamera(member) ?? throw new FileNotFoundException($"The original encounter camera '{member}' is missing.", member);
         }
@@ -96,9 +96,9 @@ public partial class EncounterScreen : Control
         };
         screen.AddModels(camera, backdrop);
         screen.ApplyBodyVisibility();
-        var prop = EncounterProps.ForIntro(request.Room, motion.IntroCameraId);
+        var prop = EncounterProps.ForIntro(request.EncounterRoom, motion.IntroMotionSlot);
         screen.SetProp(prop);
-        screen.AddEndButton(end);
+        screen.AddEndButton(endButtonTexture);
         screen.AddEncounterControls(
             styles,
             session.PairMode,
@@ -154,44 +154,44 @@ public partial class EncounterScreen : Control
 
     private static GameCameraPose? LoadCamera(string member)
     {
-        if (Assets.Instance.ReadMember("jg2p09_01_00", member) is not { } bytes)
+        if (Assets.Instance.ReadMember("jg2p09_01_00", member) is not { } cameraBytes)
         {
             return null;
         }
 
-        Span<float> values = stackalloc float[CameraFloatCount];
-        if (bytes.Length < values.Length * sizeof(float))
+        Span<float> cameraComponents = stackalloc float[CameraFloatCount];
+        if (cameraBytes.Length < cameraComponents.Length * sizeof(float))
         {
-            string computedMessage4 = $"The original encounter camera '{member}' is truncated.";
-            throw new InvalidDataException(computedMessage4);
+            string truncatedCameraMessage = $"The original encounter camera '{member}' is truncated.";
+            throw new InvalidDataException(truncatedCameraMessage);
         }
 
-        for (int index = 0; index < values.Length; index++)
+        for (int componentIndex = 0; componentIndex < cameraComponents.Length; componentIndex++)
         {
-            int offset = index * sizeof(float);
-            var encoded = bytes.AsSpan(offset);
-            values[index] = BinaryPrimitives.ReadSingleLittleEndian(encoded);
-            if (!float.IsFinite(values[index]))
+            int componentByteOffset = componentIndex * sizeof(float);
+            var encoded = cameraBytes.AsSpan(componentByteOffset);
+            cameraComponents[componentIndex] = BinaryPrimitives.ReadSingleLittleEndian(encoded);
+            if (!float.IsFinite(cameraComponents[componentIndex]))
             {
-                string computedMessage5 = $"The original encounter camera '{member}' has invalid coordinates.";
-                throw new InvalidDataException(computedMessage5);
+                string invalidCoordinatesMessage = $"The original encounter camera '{member}' has invalid coordinates.";
+                throw new InvalidDataException(invalidCoordinatesMessage);
             }
         }
-        if (values[4] is <= 0 or >= Mathf.Pi)
+        if (cameraComponents[4] is <= 0 or >= Mathf.Pi)
         {
-            string computedMessage6 = $"The original encounter camera '{member}' has an invalid field of view.";
-            throw new InvalidDataException(computedMessage6);
+            string invalidFieldOfViewMessage = $"The original encounter camera '{member}' has an invalid field of view.";
+            throw new InvalidDataException(invalidFieldOfViewMessage);
         }
 
         // 0x5B41E0 composes the local Z dolly, yaw/pitch/roll and scene anchor.
-        var angles = new Vector3(values[0], values[1], values[2]);
-        var target = new Vector3(values[5], values[6], values[7]);
-        float fov = Mathf.RadToDeg(values[4]);
+        var angles = new Vector3(cameraComponents[0], cameraComponents[1], cameraComponents[2]);
+        var cameraTarget = new Vector3(cameraComponents[5], cameraComponents[6], cameraComponents[7]);
+        float fov = Mathf.RadToDeg(cameraComponents[4]);
 
         return new(
             angles,
-            target,
-            values[3],
+            cameraTarget,
+            cameraComponents[3],
             fov);
     }
 
@@ -258,15 +258,15 @@ public partial class EncounterScreen : Control
         _lighting.Source.Changed += ApplyShadowLight;
         ApplyShadowLight();
 
-        var output = new TextureRect
+        var viewportTexture = new TextureRect
         {
             Name = "Models",
             MouseFilter = MouseFilterEnum.Ignore,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             Texture = viewport.GetTexture(),
         };
-        AddChild(output);
-        output.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        AddChild(viewportTexture);
+        viewportTexture.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddCameraMarker();
 
         void ResizeBackground()
@@ -283,7 +283,7 @@ public partial class EncounterScreen : Control
         GameSettings.Instance.ValueChanged += ApplyLiveSettings;
     }
 
-    private void ApplyLiveSettings(string group, string key)
+    private void ApplyLiveSettings(string group, string settingKey)
     {
         if (group == "sound")
         {
@@ -299,7 +299,7 @@ public partial class EncounterScreen : Control
             return;
         }
 
-        switch (key)
+        switch (settingKey)
         {
             case "show_current_character":
             case "show_partner":
@@ -330,7 +330,7 @@ public partial class EncounterScreen : Control
             case "boy_blue":
                 break;
             default:
-                throw new InvalidOperationException($"Unknown system setting '{key}'.");
+                throw new InvalidOperationException($"Unknown system setting '{settingKey}'.");
         }
     }
 
@@ -395,7 +395,7 @@ public partial class EncounterScreen : Control
         return true;
     }
 
-    private bool ChangePosition(EncounterStyle style, bool swapped, bool record)
+    private bool ChangePosition(EncounterStyle style, bool swapped, bool recordStyle)
     {
         if (_ending || _finishing)
         {
@@ -403,7 +403,7 @@ public partial class EncounterScreen : Control
         }
 
         bool initiatorPrimary = _motion.PreviewInitiatorIsPrimary(style, swapped);
-        if (record && Session.TryRefuseStyle(style, initiatorPrimary))
+        if (recordStyle && Session.TryRefuseStyle(style, initiatorPrimary))
         {
             _ending = true;
             StopEncounterAudio();
@@ -415,7 +415,7 @@ public partial class EncounterScreen : Control
 
         var previousStyle = _style;
         bool previousPrimary = _motion.InitiatorIsPrimary;
-        int previousRoleMask = previousStyle is null ? 0 : CurrentClimaxRoleMask(previousStyle);
+        int previousPreferenceRoleMask = previousStyle is null ? 0 : CurrentClimaxRoleMask(previousStyle);
         GameCameraPose? camera;
         int[] sequence;
         try
@@ -445,7 +445,7 @@ public partial class EncounterScreen : Control
             Session.LeaveCompletion(
                 previousStyle,
                 previousPrimary,
-                previousRoleMask,
+                previousPreferenceRoleMask,
                 completed: false);
         }
         if (style.Category < (int)EncounterStyleCategory.CaressClimax)
@@ -468,12 +468,12 @@ public partial class EncounterScreen : Control
                 ApplyCamera(pose);
             }
         }
-        string? prop = EncounterProps.ForStyle(_request.Room, style.Fields[StylePropColumn]);
+        string? prop = EncounterProps.ForStyle(_request.EncounterRoom, style.Fields[StylePropColumn]);
         SetProp(prop);
-        if (record)
+        if (recordStyle)
         {
-            bool complete = style.Category < (int)EncounterStyleCategory.CaressClimax;
-            Session.RecordStyle(style, _motion.InitiatorIsPrimary, complete: complete);
+            bool completeImmediately = style.Category < (int)EncounterStyleCategory.CaressClimax;
+            Session.RecordStyle(style, _motion.InitiatorIsPrimary, complete: completeImmediately);
         }
 
         if (sequence.Length > 0)
@@ -488,17 +488,17 @@ public partial class EncounterScreen : Control
         return true;
     }
 
-    private bool TryWardrobe(EncounterWardrobeControl control)
+    private bool TryWardrobe(EncounterWardrobeControl wardrobeCommand)
     {
-        var state = _motion.WardrobeState(control);
-        if (_ending || _finishing || !state.Visible || !state.Enabled)
+        var wardrobeState = _motion.WardrobeState(wardrobeCommand);
+        if (_ending || _finishing || !wardrobeState.Visible || !wardrobeState.Enabled)
         {
             return false;
         }
 
         try
         {
-            _motion.ChangeWardrobe(control);
+            _motion.ChangeWardrobe(wardrobeCommand);
             _motion.Sample(_elapsed);
 
             return true;
@@ -568,20 +568,20 @@ public partial class EncounterScreen : Control
     private void RefreshProp()
     {
         string? member = _style is { } style
-            ? EncounterProps.ForStyle(_request.Room, style.Fields[StylePropColumn])
-            : EncounterProps.ForIntro(_request.Room, _motion.IntroCameraId);
+            ? EncounterProps.ForStyle(_request.EncounterRoom, style.Fields[StylePropColumn])
+            : EncounterProps.ForIntro(_request.EncounterRoom, _motion.IntroMotionSlot);
         SetProp(member);
     }
 
     private void AddEndButton(Texture2D art)
     {
-        float y = FrameSize.Y - EndButtonInset - art.GetHeight();
+        float buttonY = FrameSize.Y - EndButtonInset - art.GetHeight();
         _endButton = new TextureButton
         {
             Name = "End",
             AccessibilityName = "End",
             TextureNormal = art,
-            Position = new Vector2(EndButtonInset, y),
+            Position = new Vector2(EndButtonInset, buttonY),
         };
         AddChild(_endButton);
         _endButton.Pressed += () =>

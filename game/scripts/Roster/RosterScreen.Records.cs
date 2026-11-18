@@ -130,7 +130,7 @@ public partial class RosterScreen
     private readonly Dictionary<int, int?[]> _opinionsBySubject = [];
     private bool _statueRoster;
     private RecordMode _recordMode;
-    private int _recordSeat = -1;
+    private int _recordSubjectSeat = -1;
     private RankingCategory _rankingCategory;
     private int[] _rankingOrder = [];
     private Control? _recordModal;
@@ -139,12 +139,12 @@ public partial class RosterScreen
 
     private void AddRecordButtons()
     {
-        for (int index = 0; index < RecordNames.Length; index++)
+        for (int modeIndex = 0; modeIndex < RecordNames.Length; modeIndex++)
         {
-            var mode = (RecordMode)index;
-            string computedName = RecordNames[index];
-            string computedAsset = $"sp_07_01_{RecordArt[index]}.tga";
-            var button = AddFooterButton(computedName, computedAsset, RecordButtonX[index]);
+            var mode = (RecordMode)modeIndex;
+            string recordButtonName = RecordNames[modeIndex];
+            string recordButtonArt = $"sp_07_01_{RecordArt[modeIndex]}.tga";
+            var button = AddFooterButton(recordButtonName, recordButtonArt, RecordButtonX[modeIndex]);
             button.Disabled = mode == RecordMode.Book;
             button.Pressed += () => SetRecordMode(mode);
             _recordButtons.Add(button);
@@ -160,10 +160,10 @@ public partial class RosterScreen
 
         ClearRecordSelection();
         _recordMode = mode;
-        for (int index = 0; index < _recordButtons.Count; index++)
+        for (int buttonIndex = 0; buttonIndex < _recordButtons.Count; buttonIndex++)
         {
-            _recordButtons[index].Disabled = index == (int)mode;
-            RefreshButtonArt(_recordButtons[index]);
+            _recordButtons[buttonIndex].Disabled = buttonIndex == (int)mode;
+            RefreshButtonArt(_recordButtons[buttonIndex]);
         }
         if (mode == RecordMode.Ranking)
         {
@@ -190,8 +190,8 @@ public partial class RosterScreen
             case RecordMode.Individual:
                 ShowIndividual(seat, member);
                 break;
-            case RecordMode.Pair when _recordSeat >= 0:
-                if (_recordSeat == seat)
+            case RecordMode.Pair when _recordSubjectSeat >= 0:
+                if (_recordSubjectSeat == seat)
                 {
                     return;
                 }
@@ -216,32 +216,32 @@ public partial class RosterScreen
     private void SelectRecordSubject(int seat)
     {
         ClearRecordSelection();
-        _recordSeat = seat;
+        _recordSubjectSeat = seat;
         _seats[seat].Selection.Show();
     }
 
     private void ShowSelectedPair(int seat, RosterMember member)
     {
-        int first = _recordSeat;
+        int ownerSeat = _recordSubjectSeat;
         ClearRecordSelection();
-        int computedOwner = first;
-        int computedTarget = seat;
-        global::RosterMember computedFirst = _draft!.Roster[first];
+        int pairOwnerSeat = ownerSeat;
+        int pairTargetSeat = seat;
+        global::RosterMember ownerMember = _draft!.Roster[ownerSeat];
         ShowPair(
-            computedOwner,
-            computedTarget,
-            computedFirst,
+            pairOwnerSeat,
+            pairTargetSeat,
+            ownerMember,
             member);
     }
 
     private void ClearRecordSelection()
     {
-        if (_recordSeat >= 0)
+        if (_recordSubjectSeat >= 0)
         {
-            _seats[_recordSeat].Selection.Hide();
+            _seats[_recordSubjectSeat].Selection.Hide();
         }
 
-        _recordSeat = -1;
+        _recordSubjectSeat = -1;
         foreach (var seat in _seats)
         {
             seat.Button.GetNodeOrNull<TextureRect>("Opinion")?.Hide();
@@ -256,28 +256,28 @@ public partial class RosterScreen
         {
             opinions = Enumerable.Range(0, _seats.Count)
                 .Select(
-                    owner => social.RosterOpinion(owner, subject))
+                    ownerSeat => social.RosterOpinion(ownerSeat, subject))
                 .ToArray();
             _opinionsBySubject.Add(subject, opinions);
         }
-        for (int owner = 0; owner < opinions.Length; owner++)
+        for (int ownerSeat = 0; ownerSeat < opinions.Length; ownerSeat++)
         {
-            if (opinions[owner] is not { } opinion)
+            if (opinions[ownerSeat] is not { } opinion)
             {
                 continue;
             }
 
-            int computedSeat = owner;
-            string computedFile = $"sp_09_04_{opinion:00}.tga";
+            int opinionOwnerSeat = ownerSeat;
+            string opinionArt = $"sp_09_04_{opinion:00}.tga";
             SetSeatStatusArt(
-                computedSeat,
+                opinionOwnerSeat,
                 "Opinion",
-                computedFile,
+                opinionArt,
                 RosterOpinionBounds);
-            if (social.HasLover(owner, subject))
+            if (social.HasLover(ownerSeat, subject))
             {
                 SetSeatStatusArt(
-                    owner,
+                    ownerSeat,
                     "Lover",
                     "sp_09_02_03.tga",
                     RosterLoverBounds);
@@ -295,9 +295,9 @@ public partial class RosterScreen
         var image = button.GetNodeOrNull<TextureRect>(name);
         if (image is null)
         {
-            global::Godot.Control computedParent19 = button;
-            global::Godot.Texture2D? computedTexture13 = Texture(file);
-            image = AddRecordImage(computedParent19, computedTexture13, bounds);
+            global::Godot.Control statusParent = button;
+            global::Godot.Texture2D? statusTexture = Texture(file);
+            image = AddRecordImage(statusParent, statusTexture, bounds);
             image.Name = name;
         }
         else
@@ -326,99 +326,99 @@ public partial class RosterScreen
             "sp_13_01_00.bmp",
             "sp_13_01_01.bmp",
             IndividualRecordBounds);
-        global::Godot.Control computedParent = view;
-        global::Godot.Texture2D? computedTexture = RosterCard.CoverTexture(member);
-        AddRecordImage(computedParent, computedTexture, IndividualCoverBounds);
+        global::Godot.Control coverParent = view;
+        global::Godot.Texture2D? coverTexture = RosterCard.CoverTexture(member);
+        AddRecordImage(coverParent, coverTexture, IndividualCoverBounds);
         var social = ClassSaves.Instance.Social;
-        global::CampusSocialState receiverSocial = social;
-        int computedSeat2 = seat;
-        global::RosterMember computedMember = member;
-        global::NativeMemberState? computedSaved = SavedMember(seat);
-        var record = receiverSocial.ReadIndividualRecord(computedSeat2, computedMember, computedSaved);
-        record.Counters[0] = social.RomanceCounter(seat, 0) ?? record.Counters[0];
-        record.Counters[2] = social.RomanceCounter(seat, 1) ?? record.Counters[2];
-        record.Counters[3] = social.LiveVictoryCount(seat);
-        record.Counters[5] = social.LiveClassesSkipped(seat);
-        for (int index = 0; index < IndividualMainCounterCount; index++)
+        global::CampusSocialState socialState = social;
+        int recordSeat = seat;
+        global::RosterMember recordMember = member;
+        global::NativeMemberState? savedMember = SavedMember(seat);
+        var individualRecord = socialState.ReadIndividualRecord(recordSeat, recordMember, savedMember);
+        individualRecord.Counters[0] = social.RomanceCounter(seat, 0) ?? individualRecord.Counters[0];
+        individualRecord.Counters[2] = social.RomanceCounter(seat, 1) ?? individualRecord.Counters[2];
+        individualRecord.Counters[3] = social.LiveVictoryCount(seat);
+        individualRecord.Counters[5] = social.LiveClassesSkipped(seat);
+        for (int counterIndex = 0; counterIndex < IndividualMainCounterCount; counterIndex++)
         {
-            global::Godot.Control computedParent2 = view;
-            int computedY = IndividualCounterTop + index * RecordRowStep;
+            global::Godot.Control counterParent = view;
+            int counterY = IndividualCounterTop + counterIndex * RecordRowStep;
             AddCounter(
-                computedParent2,
+                counterParent,
                 IndividualCounterX,
-                computedY,
-                record.Counters[index]);
+                counterY,
+                individualRecord.Counters[counterIndex]);
         }
 
         AddCounter(
             view,
             IndividualSecondaryCounterX,
             IndividualCounterTop,
-            record.Counters[5]);
-        for (int index = 0; index < IndividualGradeCount; index++)
+            individualRecord.Counters[5]);
+        for (int detailSlot = 0; detailSlot < IndividualGradeCount; detailSlot++)
         {
-            int grade = record.Grades[index];
-            string art = grade is >= 0 and < ValidIndividualGradeCount ? $"sp_13_0{(index == 2 ? 5 : 4)}_{grade:00}.bmp" : "sp_13_03_00.bmp";
-            global::Godot.Control computedParent3 = view;
-            global::Godot.Texture2D? computedTexture2 = Texture(art);
-            float computedY4 = GradeTop + index * RecordRowStep;
-            global::Godot.Rect2 computedBounds = new Rect2(
+            int assessmentOutcome = individualRecord.Grades[detailSlot];
+            string art = assessmentOutcome is >= 0 and < ValidIndividualGradeCount ? $"sp_13_0{(detailSlot == 2 ? 5 : 4)}_{assessmentOutcome:00}.bmp" : "sp_13_03_00.bmp";
+            global::Godot.Control gradeParent = view;
+            global::Godot.Texture2D? gradeTexture = Texture(art);
+            float gradeY = GradeTop + detailSlot * RecordRowStep;
+            global::Godot.Rect2 gradeBounds = new Rect2(
                 GradeX,
-                computedY4,
+                gradeY,
                 GradeWidth,
                 RecordLineHeight);
-            AddRecordImage(computedParent3, computedTexture2, computedBounds);
-            if (string.IsNullOrEmpty(record.Partners[index]))
+            AddRecordImage(gradeParent, gradeTexture, gradeBounds);
+            if (string.IsNullOrEmpty(individualRecord.Partners[detailSlot]))
             {
-                global::Godot.Control computedParent4 = view;
-                global::Godot.Texture2D? computedTexture3 = Texture("sp_13_03_00.bmp");
-                float computedY5 = PartnersTop + index * RecordRowStep;
-                global::Godot.Rect2 computedBounds2 = new Rect2(
+                global::Godot.Control partnerPlaceholderParent = view;
+                global::Godot.Texture2D? partnerPlaceholderTexture = Texture("sp_13_03_00.bmp");
+                float partnerPlaceholderY = PartnersTop + detailSlot * RecordRowStep;
+                global::Godot.Rect2 partnerPlaceholderBounds = new Rect2(
                     GradeX,
-                    computedY5,
+                    partnerPlaceholderY,
                     GradeWidth,
                     RecordLineHeight);
-                AddRecordImage(computedParent4, computedTexture3, computedBounds2);
+                AddRecordImage(partnerPlaceholderParent, partnerPlaceholderTexture, partnerPlaceholderBounds);
             }
             else
             {
-                global::Godot.Control computedParent5 = view;
-                string computedText = record.Partners[index];
-                float computedY6 = PartnersTop + index * RecordRowStep;
-                global::Godot.Rect2 computedBounds3 = new Rect2(
+                global::Godot.Control partnerParent = view;
+                string partnerName = individualRecord.Partners[detailSlot];
+                float partnerY = PartnersTop + detailSlot * RecordRowStep;
+                global::Godot.Rect2 partnerBounds = new Rect2(
                     RecordTextX,
-                    computedY6,
+                    partnerY,
                     RecordTextWidth,
                     RecordLineHeight);
                 AddRecordLabel(
-                    computedParent5,
-                    computedText,
-                    computedBounds3,
+                    partnerParent,
+                    partnerName,
+                    partnerBounds,
                     PartnerFontSize,
                     HorizontalAlignment.Right);
             }
 
-            if (!string.IsNullOrEmpty(record.Items[index]))
+            if (!string.IsNullOrEmpty(individualRecord.Items[detailSlot]))
             {
-                global::Godot.Control computedParent6 = view;
-                string computedText2 = record.Items[index];
-                float computedY7 = ItemsTop + index * RecordRowStep;
-                global::Godot.Rect2 computedBounds4 = new Rect2(
+                global::Godot.Control itemParent = view;
+                string itemText = individualRecord.Items[detailSlot];
+                float itemY = ItemsTop + detailSlot * RecordRowStep;
+                global::Godot.Rect2 itemBounds = new Rect2(
                     RecordTextX,
-                    computedY7,
+                    itemY,
                     RecordTextWidth,
                     RecordLineHeight);
                 AddRecordLabel(
-                    computedParent6,
-                    computedText2,
-                    computedBounds4,
+                    itemParent,
+                    itemText,
+                    itemBounds,
                     RecordNotesFontSize,
                     HorizontalAlignment.Center);
             }
         }
         var notes = AddRecordLabel(
             view,
-            record.Notes,
+            individualRecord.Notes,
             IndividualNotesBounds,
             RecordNotesFontSize);
         notes.AutowrapMode = TextServer.AutowrapMode.WordSmart;
@@ -427,51 +427,51 @@ public partial class RosterScreen
     }
 
     private void ShowPair(
-        int owner,
-        int target,
-        RosterMember first,
-        RosterMember second)
+        int ownerSeat,
+        int targetSeat,
+        RosterMember ownerMember,
+        RosterMember targetMember)
     {
         var view = OpenRecordModal(
             "PairRecord",
             "sp_13_06_00.bmp",
             "sp_13_06_01.bmp",
             PairRecordBounds);
-        global::Godot.Control computedParent7 = view;
-        global::Godot.Texture2D? computedTexture4 = RosterCard.CoverTexture(first);
-        AddRecordImage(computedParent7, computedTexture4, FirstPairCoverBounds);
-        global::Godot.Control computedParent8 = view;
-        global::Godot.Texture2D? computedTexture5 = RosterCard.CoverTexture(second);
-        AddRecordImage(computedParent8, computedTexture5, SecondPairCoverBounds);
-        global::CampusSocialState receiverSocial2 = ClassSaves.Instance.Social;
-        int computedSeat3 = owner;
-        global::RosterMember computedMember2 = first;
-        global::NativeMemberState? computedSaved2 = SavedMember(owner);
-        var record = receiverSocial2.ReadPairRecord(
-            computedSeat3,
-            computedMember2,
-            computedSaved2,
-            target);
-        if (record.Compatibility is { } band)
+        global::Godot.Control ownerCoverParent = view;
+        global::Godot.Texture2D? ownerCoverTexture = RosterCard.CoverTexture(ownerMember);
+        AddRecordImage(ownerCoverParent, ownerCoverTexture, FirstPairCoverBounds);
+        global::Godot.Control targetCoverParent = view;
+        global::Godot.Texture2D? targetCoverTexture = RosterCard.CoverTexture(targetMember);
+        AddRecordImage(targetCoverParent, targetCoverTexture, SecondPairCoverBounds);
+        global::CampusSocialState socialState = ClassSaves.Instance.Social;
+        int pairOwnerSeat = ownerSeat;
+        global::RosterMember pairOwnerMember = ownerMember;
+        global::NativeMemberState? savedOwner = SavedMember(ownerSeat);
+        var pairRecord = socialState.ReadPairRecord(
+            pairOwnerSeat,
+            pairOwnerMember,
+            savedOwner,
+            targetSeat);
+        if (pairRecord.Compatibility is { } band)
         {
-            global::Godot.Control computedParent9 = view;
-            string computedFile5 = $"sp_13_07_{band:00}.bmp";
-            global::Godot.Texture2D? computedTexture6 = Texture(computedFile5);
-            AddRecordImage(computedParent9, computedTexture6, PairCompatibilityBounds);
+            global::Godot.Control compatibilityParent = view;
+            string compatibilityArt = $"sp_13_07_{band:00}.bmp";
+            global::Godot.Texture2D? compatibilityTexture = Texture(compatibilityArt);
+            AddRecordImage(compatibilityParent, compatibilityTexture, PairCompatibilityBounds);
         }
 
-        for (int index = 0; index < record.Counters.Length; index++)
+        for (int counterIndex = 0; counterIndex < pairRecord.Counters.Length; counterIndex++)
         {
-            global::Godot.Control computedParent10 = view;
-            int computedY2 = GradeTop + index * RecordRowStep;
-            int computedValue = record.Counters[index];
-            bool computedVolume = index >= FirstVolumeCounter;
+            global::Godot.Control counterParent = view;
+            int counterY = GradeTop + counterIndex * RecordRowStep;
+            int counterValue = pairRecord.Counters[counterIndex];
+            bool isVolume = counterIndex >= FirstVolumeCounter;
             AddCounter(
-                computedParent10,
+                counterParent,
                 PairCounterX,
-                computedY2,
-                computedValue,
-                computedVolume);
+                counterY,
+                counterValue,
+                isVolume);
         }
     }
 
@@ -502,12 +502,12 @@ public partial class RosterScreen
         };
         AddChild(view);
         _recordModal = view;
-        global::Godot.Control computedParent11 = view;
-        global::Godot.Texture2D? computedTexture7 = Texture(header);
-        AddRecordImage(computedParent11, computedTexture7, RecordHeaderBounds);
-        global::Godot.Control computedParent12 = view;
-        global::Godot.Texture2D? computedTexture8 = Texture(panel);
-        AddRecordImage(computedParent12, computedTexture8, bounds);
+        global::Godot.Control headerParent = view;
+        global::Godot.Texture2D? headerTexture = Texture(header);
+        AddRecordImage(headerParent, headerTexture, RecordHeaderBounds);
+        global::Godot.Control panelParent = view;
+        global::Godot.Texture2D? panelTexture = Texture(panel);
+        AddRecordImage(panelParent, panelTexture, bounds);
 
         return view;
     }
@@ -530,27 +530,27 @@ public partial class RosterScreen
         };
         // Draw over the roster and behind its shared footer buttons.
         AddChild(board);
-        global::Godot.Node computedChildNode = board;
-        int computedToIndex = GetNode<Control>("Seats").GetIndex() + 1;
-        MoveChild(computedChildNode, computedToIndex);
+        global::Godot.Node rankingBoard = board;
+        int boardChildIndex = GetNode<Control>("Seats").GetIndex() + 1;
+        MoveChild(rankingBoard, boardChildIndex);
         _rankingBoard = board;
-        global::Godot.Control computedParent13 = board;
-        global::Godot.Texture2D? computedTexture9 = Texture("sp_13_00_00.bmp");
-        AddRecordImage(computedParent13, computedTexture9, RankingBackgroundBounds);
-        for (int index = 0; index < RankingNames.Length; index++)
+        global::Godot.Control boardParent = board;
+        global::Godot.Texture2D? boardBackground = Texture("sp_13_00_00.bmp");
+        AddRecordImage(boardParent, boardBackground, RankingBackgroundBounds);
+        for (int categoryIndex = 0; categoryIndex < RankingNames.Length; categoryIndex++)
         {
-            var category = (RankingCategory)index;
+            var category = (RankingCategory)categoryIndex;
             var button = new TextureButton
             {
-                Name = RankingNames[index],
-                AccessibilityName = RankingNames[index],
+                Name = RankingNames[categoryIndex],
+                AccessibilityName = RankingNames[categoryIndex],
             };
-            int buttonX = RankingButtonLeft + index * RankingButtonStep;
+            int buttonX = RankingButtonLeft + categoryIndex * RankingButtonStep;
             button.Position = new Vector2(buttonX, RankingButtonTop);
             button.Size = RankingButtonSize;
             button.IgnoreTextureSize = true;
             button.StretchMode = TextureButton.StretchModeEnum.Scale;
-            string buttonArt = $"sp_13_00_{index + FirstRankingButtonArt:00}.tga";
+            string buttonArt = $"sp_13_00_{categoryIndex + FirstRankingButtonArt:00}.tga";
             button.TextureNormal = Texture(buttonArt);
             board.AddChild(button);
             StyleButton(button, "sp_03_00_10.bmp");
@@ -579,10 +579,10 @@ public partial class RosterScreen
         };
         _rankingBoard!.AddChild(rows);
         _rankingRows = rows;
-        global::Godot.Control computedParent14 = rows;
-        string computedFile6 = $"sp_13_00_{(int)_rankingCategory + 1:00}.tga";
-        global::Godot.Texture2D? computedTexture10 = Texture(computedFile6);
-        AddRecordImage(computedParent14, computedTexture10, RankingTitleBounds);
+        global::Godot.Control titleParent = rows;
+        string rankingTitleArt = $"sp_13_00_{(int)_rankingCategory + 1:00}.tga";
+        global::Godot.Texture2D? rankingTitleTexture = Texture(rankingTitleArt);
+        AddRecordImage(titleParent, rankingTitleTexture, RankingTitleBounds);
         if (_draft is null)
         {
             return;
@@ -592,8 +592,8 @@ public partial class RosterScreen
         var ranking = _rankingOrder.Select(
             seat =>
             {
-                int category = (int)_rankingCategory;
-                float score = social.RankingScore(seat, category);
+                int rankingCategory = (int)_rankingCategory;
+                float score = social.RankingScore(seat, rankingCategory);
 
                 return (Seat: seat, Score: score);
             })
@@ -606,21 +606,21 @@ public partial class RosterScreen
         int position = 0;
         foreach (var entry in ranking)
         {
-            float x = position < RankingRowsPerColumn ? 0 : RankingColumnStep;
-            float y = RankingTop + (position < RankingRowsPerColumn ? position : position - RankingRowsPerColumn) * RankingRowStep;
+            float columnX = position < RankingRowsPerColumn ? 0 : RankingColumnStep;
+            float rowY = RankingTop + (position < RankingRowsPerColumn ? position : position - RankingRowsPerColumn) * RankingRowStep;
             position++;
-            global::Godot.Control computedParent15 = rows;
-            string computedText3 = DisplayName(_draft.Roster[entry.Seat]);
-            float computedX4 = x + RankingNameInset;
-            global::Godot.Rect2 computedBounds5 = new Rect2(
-                computedX4,
-                y,
+            global::Godot.Control nameParent = rows;
+            string memberName = DisplayName(_draft.Roster[entry.Seat]);
+            float nameX = columnX + RankingNameInset;
+            global::Godot.Rect2 nameBounds = new Rect2(
+                nameX,
+                rowY,
                 RankingNameWidth,
                 RankingRowStep);
             AddRecordLabel(
-                computedParent15,
-                computedText3,
-                computedBounds5,
+                nameParent,
+                memberName,
+                nameBounds,
                 RankingNameFontSize,
                 color: Colors.White);
             if (bar is not null && entry.Score > 0)
@@ -637,17 +637,17 @@ public partial class RosterScreen
                     regionWidth,
                     regionHeight);
                 region.FilterClip = true;
-                global::Godot.Control computedParent16 = rows;
-                global::Godot.Texture2D computedTexture11 = region;
-                float computedX5 = x + RankingBarInset;
-                float computedY8 = y + RankingBarTopInset;
-                float computedWidth4 = RankingBarWidth * entry.Score;
-                global::Godot.Rect2 computedBounds6 = new Rect2(
-                    computedX5,
-                    computedY8,
-                    computedWidth4,
+                global::Godot.Control barParent = rows;
+                global::Godot.Texture2D barTexture = region;
+                float barX = columnX + RankingBarInset;
+                float barY = rowY + RankingBarTopInset;
+                float barWidth = RankingBarWidth * entry.Score;
+                global::Godot.Rect2 barBounds = new Rect2(
+                    barX,
+                    barY,
+                    barWidth,
                     RankingBarHeight);
-                AddRecordImage(computedParent16, computedTexture11, computedBounds6);
+                AddRecordImage(barParent, barTexture, barBounds);
             }
         }
     }
@@ -671,39 +671,39 @@ public partial class RosterScreen
 
     private static void AddCounter(
         Control parent,
-        int right,
+        int rightX,
         int y,
-        int value,
+        int counterValue,
         bool volume = false)
     {
-        global::Godot.Control computedParent17 = parent;
-        string computedText4 = value.ToString(CultureInfo.InvariantCulture);
-        float computedX6 = right - CounterWidth;
-        global::Godot.Rect2 computedBounds7 = new Rect2(
-            computedX6,
+        global::Godot.Control counterParent = parent;
+        string counterText = counterValue.ToString(CultureInfo.InvariantCulture);
+        float counterX = rightX - CounterWidth;
+        global::Godot.Rect2 counterBounds = new Rect2(
+            counterX,
             y,
             CounterWidth,
             RecordLineHeight);
         AddRecordLabel(
-            computedParent17,
-            computedText4,
-            computedBounds7,
+            counterParent,
+            counterText,
+            counterBounds,
             CounterFontSize,
             HorizontalAlignment.Right);
         if (volume)
         {
-            global::Godot.Control computedParent18 = parent;
-            float computedX7 = right + CounterUnitLeftInset;
-            float computedY9 = y + CounterUnitTopInset;
-            global::Godot.Rect2 computedBounds8 = new Rect2(
-                computedX7,
-                computedY9,
+            global::Godot.Control unitParent = parent;
+            float unitX = rightX + CounterUnitLeftInset;
+            float unitY = y + CounterUnitTopInset;
+            global::Godot.Rect2 unitBounds = new Rect2(
+                unitX,
+                unitY,
                 CounterUnitWidth,
                 RecordLineHeight);
             AddRecordLabel(
-                computedParent18,
+                unitParent,
                 "cc",
-                computedBounds8,
+                unitBounds,
                 CounterUnitFontSize);
         }
     }
@@ -727,10 +727,10 @@ public partial class RosterScreen
             TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
         };
         label.AddThemeFontSizeOverride("font_size", fontSize);
-        global::Godot.Label receiverLabel = label;
-        global::Godot.StringName computedName2 = "font_color";
-        global::Godot.Color computedColor = color ?? new Color("#2a1c15");
-        receiverLabel.AddThemeColorOverride(computedName2, computedColor);
+        global::Godot.Label recordLabel = label;
+        global::Godot.StringName fontColorName = "font_color";
+        global::Godot.Color textColor = color ?? new Color("#2a1c15");
+        recordLabel.AddThemeColorOverride(fontColorName, textColor);
         parent.AddChild(label);
 
         return label;

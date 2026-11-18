@@ -12,7 +12,7 @@ internal static class CharacterPose
     private const int MaximumTrackCount = 8192;
     private const int KeyReservedBytes = 8;
 
-    internal readonly record struct TrackHeader(string Name, int KeyCount, int Mode);
+    internal readonly record struct TrackHeader(string Name, int KeyCount, int TransformEncoding);
     internal const int ClipSize = 108;
     internal const int ClipCount = 1024;
     internal const int KeySize = 52;
@@ -22,91 +22,91 @@ internal static class CharacterPose
         return clip is >= 0 and < ClipCount;
     }
 
-    public static Dictionary<string, Transform3D>? Read(byte[] bytes, int clip)
+    public static Dictionary<string, Transform3D>? Read(byte[] animationBytes, int clip)
     {
         // The native SchoolIn HAE/HSE files use XA v3 with only an animation section.
-        if (!IsClipIndex(clip) || !IsAnimationOnly(bytes))
+        if (!IsClipIndex(clip) || !IsAnimationOnly(animationBytes))
         {
             return null;
         }
 
-        using var stream = new MemoryStream(bytes, writable: false);
+        using var stream = new MemoryStream(animationBytes, writable: false);
         using var reader = new BinaryReader(stream);
         int clipOffset = AnimationHeaderBytes + clip * ClipSize;
         stream.Position = clipOffset + ClipStartOffset;
-        float start = reader.ReadSingle();
+        float sampleFrame = reader.ReadSingle();
         float endFrame = reader.ReadSingle();
-        if (bytes[clipOffset + ClipUseEndOffset] == 1)
+        if (animationBytes[clipOffset + ClipUseEndOffset] == 1)
         {
-            start = endFrame;
+            sampleFrame = endFrame;
         }
 
-        if (!float.IsFinite(start) || start < 0)
+        if (!float.IsFinite(sampleFrame) || sampleFrame < 0)
         {
             return null;
         }
 
         stream.Position = AnimationHeaderBytes + ClipCount * ClipSize;
-        int tracks = reader.ReadInt32();
-        if (tracks is < 0 or > MaximumTrackCount)
+        int trackCount = reader.ReadInt32();
+        if (trackCount is < 0 or > MaximumTrackCount)
         {
             throw new InvalidDataException("Invalid character pose track count.");
         }
 
-        var result = new Dictionary<string, Transform3D>(StringComparer.Ordinal);
-        for (int i = 0; i < tracks; i++)
+        var boneTransforms = new Dictionary<string, Transform3D>(StringComparer.Ordinal);
+        for (int trackIndex = 0; trackIndex < trackCount; trackIndex++)
         {
             var (name, keys, _) = ReadTrackHeader(reader);
-            long end = stream.Position + keys * (long)KeySize;
+            long trackEndByteOffset = stream.Position + keys * (long)KeySize;
             int previousIndex = -1;
-            Transform3D previous = Transform3D.Identity;
-            for (int key = 0; key < keys; key++)
+            Transform3D previousTransform = Transform3D.Identity;
+            for (int keyIndex = 0; keyIndex < keys; keyIndex++)
             {
-                int index = reader.ReadInt32();
-                float computedX = reader.ReadSingle();
-                float computedY = reader.ReadSingle();
-                float computedZ = reader.ReadSingle();
-                float computedW = reader.ReadSingle();
+                int frameIndex = reader.ReadInt32();
+                float rotationX = reader.ReadSingle();
+                float rotationY = reader.ReadSingle();
+                float rotationZ = reader.ReadSingle();
+                float rotationW = reader.ReadSingle();
                 var rotation = new Quaternion(
-                    computedX,
-                    computedY,
-                    computedZ,
-                    computedW);
+                    rotationX,
+                    rotationY,
+                    rotationZ,
+                    rotationW);
                 stream.Position += KeyReservedBytes;
                 var position = ReadVector(reader);
                 var scale = ReadVector(reader);
                 var normalizedRotation = rotation.Normalized();
-                global::Godot.Basis computedBasis = new Basis(normalizedRotation) * Basis.FromScale(scale);
-                var transform = new Transform3D(computedBasis, position);
-                if (index >= start)
+                global::Godot.Basis keyframeBasis = new Basis(normalizedRotation) * Basis.FromScale(scale);
+                var transform = new Transform3D(keyframeBasis, position);
+                if (frameIndex >= sampleFrame)
                 {
-                    if (previousIndex >= 0 && index > previousIndex)
+                    if (previousIndex >= 0 && frameIndex > previousIndex)
                     {
-                        float progress = (start - previousIndex) / (index - previousIndex);
-                        transform = previous.InterpolateWith(transform, progress);
+                        float progress = (sampleFrame - previousIndex) / (frameIndex - previousIndex);
+                        transform = previousTransform.InterpolateWith(transform, progress);
                     }
 
-                    result[name] = transform;
+                    boneTransforms[name] = transform;
                     break;
                 }
-                previousIndex = index;
-                previous = transform;
+                previousIndex = frameIndex;
+                previousTransform = transform;
             }
             if (previousIndex >= 0)
             {
-                result.TryAdd(name, previous);
+                boneTransforms.TryAdd(name, previousTransform);
             }
 
-            stream.Position = end;
+            stream.Position = trackEndByteOffset;
         }
 
-        return result;
+        return boneTransforms;
     }
 
-    internal static bool IsAnimationOnly(byte[] bytes)
+    internal static bool IsAnimationOnly(byte[] animationBytes)
     {
-        return bytes.Length >= MinimumAnimationBytes + ClipCount * ClipSize &&
-        bytes.AsSpan().StartsWith("\x03\0\0\0\0\0\0\0\0\x01"u8);
+        return animationBytes.Length >= MinimumAnimationBytes + ClipCount * ClipSize &&
+        animationBytes.AsSpan().StartsWith("\x03\0\0\0\0\0\0\0\0\x01"u8);
     }
 
     internal static TrackHeader ReadTrackHeader(BinaryReader reader)
@@ -119,28 +119,28 @@ internal static class CharacterPose
         }
 
         var nameBytes = reader.ReadBytes(nameLength);
-        for (int i = 0; i < nameBytes.Length; i++)
+        for (int nameByteIndex = 0; nameByteIndex < nameBytes.Length; nameByteIndex++)
         {
-            nameBytes[i] ^= byte.MaxValue;
+            nameBytes[nameByteIndex] ^= byte.MaxValue;
         }
 
         string name = Encoding.ASCII.GetString(nameBytes).TrimEnd('\0');
         int keys = reader.ReadInt32();
-        int mode = reader.ReadInt32();
+        int transformEncoding = reader.ReadInt32();
         if (keys < 0 || keys > (stream.Length - stream.Position) / KeySize)
         {
             throw new InvalidDataException("Invalid character pose key count.");
         }
 
-        return new TrackHeader(name, keys, mode);
+        return new TrackHeader(name, keys, transformEncoding);
     }
 
     internal static Vector3 ReadVector(BinaryReader reader)
     {
-        float computedX2 = reader.ReadSingle();
-        float computedY2 = reader.ReadSingle();
-        float computedZ2 = reader.ReadSingle();
+        float vectorX = reader.ReadSingle();
+        float vectorY = reader.ReadSingle();
+        float vectorZ = reader.ReadSingle();
 
-        return new(computedX2, computedY2, computedZ2);
+        return new(vectorX, vectorY, vectorZ);
     }
 }

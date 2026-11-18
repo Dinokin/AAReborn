@@ -26,26 +26,26 @@ internal static class WardrobePatterns
 
     internal static IReadOnlyList<Choice> List(int style, bool skirt)
     {
-        var result = new List<Choice>
+        var choices = new List<Choice>
         {
             new(0, "Plain")
         };
         foreach (int id in Assets.Instance.ClothingPatternIds(style, skirt))
         {
-            global::System.FormattableString computedFormattable = $"{id:D3}";
-            string label = FormattableString.Invariant(computedFormattable);
+            global::System.FormattableString patternLabelFormat = $"{id:D3}";
+            string label = FormattableString.Invariant(patternLabelFormat);
             var choice = new Choice(id, label);
-            result.Add(choice);
+            choices.Add(choice);
         }
 
-        return result;
+        return choices;
     }
 
     internal static Image ReadThumbnail(
         int slot,
         int pattern,
         bool skirt,
-        Vector2I size)
+        Vector2I thumbnailSize)
     {
         var bytes = Assets.Instance.ReadClothingPattern(slot, pattern, skirt)
             ?? throw new FileNotFoundException($"Clothing texture {slot}/{pattern} is missing.");
@@ -58,8 +58,8 @@ internal static class WardrobePatterns
         }
 
         source.Convert(Image.Format.Rgba8);
-        float widthScale = (float)size.X / source.GetWidth();
-        float heightScale = (float)size.Y / source.GetHeight();
+        float widthScale = (float)thumbnailSize.X / source.GetWidth();
+        float heightScale = (float)thumbnailSize.Y / source.GetHeight();
         float scale = Mathf.Min(widthScale, heightScale);
         int scaledWidth = Mathf.RoundToInt(source.GetWidth() * scale);
         int scaledHeight = Mathf.RoundToInt(source.GetHeight() * scale);
@@ -67,14 +67,14 @@ internal static class WardrobePatterns
         int height = Mathf.Max(MinimumThumbnailDimension, scaledHeight);
         source.Resize(width, height, Image.Interpolation.Lanczos);
         var image = Image.CreateEmpty(
-            size.X,
-            size.Y,
+            thumbnailSize.X,
+            thumbnailSize.Y,
             false,
             Image.Format.Rgba8);
         image.Fill(Colors.Transparent);
         var scaledSize = new Vector2I(width, height);
         var sourceRect = new Rect2I(Vector2I.Zero, scaledSize);
-        var destination = (size - scaledSize) / 2;
+        var destination = (thumbnailSize - scaledSize) / 2;
         image.BlitRect(source, sourceRect, destination);
 
         return image;
@@ -82,17 +82,17 @@ internal static class WardrobePatterns
 
     internal static Settings Read(ReadOnlySpan<byte> record, bool skirt)
     {
-        int offset = skirt ? 0 : ShirtAdjustmentOffset;
+        int adjustmentOffset = skirt ? 0 : ShirtAdjustmentOffset;
         int patternOffset = skirt ? PatternOffset : ShirtPatternOffset;
         var pattern = record[patternOffset..];
         int id = BinaryPrimitives.ReadInt32LittleEndian(pattern);
-        var hueBytes = record[(HueOffset + offset)..];
+        var hueBytes = record[(HueOffset + adjustmentOffset)..];
         int hue = BinaryPrimitives.ReadInt32LittleEndian(hueBytes);
-        var lightnessBytes = record[(LightnessOffset + offset)..];
+        var lightnessBytes = record[(LightnessOffset + adjustmentOffset)..];
         int lightness = BinaryPrimitives.ReadInt32LittleEndian(lightnessBytes);
-        var shadowHueBytes = record[(ShadowHueOffset + offset)..];
+        var shadowHueBytes = record[(ShadowHueOffset + adjustmentOffset)..];
         int shadowHue = BinaryPrimitives.ReadInt32LittleEndian(shadowHueBytes);
-        var shadowLightnessBytes = record[(ShadowLightnessOffset + offset)..];
+        var shadowLightnessBytes = record[(ShadowLightnessOffset + adjustmentOffset)..];
         int shadowLightness = BinaryPrimitives.ReadInt32LittleEndian(shadowLightnessBytes);
 
         return new Settings(
@@ -106,17 +106,17 @@ internal static class WardrobePatterns
     internal static void Write(Span<byte> record, bool skirt, Settings settings)
     {
         // The card stores both texture adjustments before the selection flags and both shadow adjustments after.
-        int offset = skirt ? 0 : ShirtAdjustmentOffset;
+        int adjustmentOffset = skirt ? 0 : ShirtAdjustmentOffset;
         int patternOffset = skirt ? PatternOffset : ShirtPatternOffset;
         var pattern = record[patternOffset..];
         BinaryPrimitives.WriteInt32LittleEndian(pattern, settings.Id);
-        var hue = record[(HueOffset + offset)..];
+        var hue = record[(HueOffset + adjustmentOffset)..];
         BinaryPrimitives.WriteInt32LittleEndian(hue, settings.Hue);
-        var lightness = record[(LightnessOffset + offset)..];
+        var lightness = record[(LightnessOffset + adjustmentOffset)..];
         BinaryPrimitives.WriteInt32LittleEndian(lightness, settings.Lightness);
-        var shadowHue = record[(ShadowHueOffset + offset)..];
+        var shadowHue = record[(ShadowHueOffset + adjustmentOffset)..];
         BinaryPrimitives.WriteInt32LittleEndian(shadowHue, settings.ShadowHue);
-        var shadowLightness = record[(ShadowLightnessOffset + offset)..];
+        var shadowLightness = record[(ShadowLightnessOffset + adjustmentOffset)..];
         BinaryPrimitives.WriteInt32LittleEndian(shadowLightness, settings.ShadowLightness);
     }
 }

@@ -45,26 +45,26 @@ internal sealed partial class CampusAutonomy
 
     private void ObserveEncounterWitnesses(int observer, IReadOnlyList<int> perceived)
     {
-        var owner = ReadAiActivity(observer);
-        if (owner.State == (int)CampusAiState.Executing || owner.F79)
+        var observerActivity = ReadAiActivity(observer);
+        if (observerActivity.AiState == (int)CampusAiState.Executing || observerActivity.IsEncounterActive)
         {
             return;
         }
 
         foreach (int visible in perceived)
         {
-            var first = ReadAiActivity(visible);
-            if (!first.F79 || first.PartnerSeat is not { } partner || partner == observer ||
-                first.Motion is not (>= (int)CampusGesture.HugReceive and <= (int)CampusGesture.EncounterPrimary19 or >= (int)CampusGesture.EncounterSecondary20 and <= (int)CampusGesture.EncounterPrimary25))
+            var visibleActivity = ReadAiActivity(visible);
+            if (!visibleActivity.IsEncounterActive || visibleActivity.PartnerSeat is not { } partner || partner == observer ||
+                visibleActivity.GestureId is not (>= (int)CampusGesture.HugReceive and <= (int)CampusGesture.EncounterPrimarySelector19 or >= (int)CampusGesture.EncounterSecondarySelector20 and <= (int)CampusGesture.EncounterPrimarySelector25))
             {
                 continue;
             }
 
-            var second = ReadAiActivity(partner);
-            if (second.F79 && second.PartnerSeat == visible && second.Action == first.Action)
+            var partnerActivity = ReadAiActivity(partner);
+            if (partnerActivity.IsEncounterActive && partnerActivity.PartnerSeat == visible && partnerActivity.ActionId == visibleActivity.ActionId)
             {
                 _social.RecordEncounterWitness(observer, visible, partner);
-                if (!first.Flag32 && !second.Flag32)
+                if (!visibleActivity.HasGroupEncounterPairContext && !partnerActivity.HasGroupEncounterPairContext)
                 {
                     _social.ObserveEncounterPair(observer, visible, partner);
                 }
@@ -75,13 +75,13 @@ internal sealed partial class CampusAutonomy
     internal bool BeginNpcEncounter(CampusEncounterRequest request, IReadOnlyList<EncounterStyle> styles)
     {
         if (IsManualPlayer(request.InitiatorSeat) || IsManualPlayer(request.RecipientSeat) ||
-            !_actors.TryGetLocation(request.InitiatorSeat, out var first) ||
-            !_actors.TryGetLocation(request.RecipientSeat, out var second) || first.Room != second.Room)
+            !_actors.TryGetLocation(request.InitiatorSeat, out var initiatorLocation) ||
+            !_actors.TryGetLocation(request.RecipientSeat, out var recipientLocation) || initiatorLocation.Room != recipientLocation.Room)
         {
             return false;
         }
 
-        if (request.GroupAction == EncounterGroupAction)
+        if (request.GroupActionId == EncounterGroupAction)
         {
             _social.BeginNpcGroupEncounterEntry(request);
         }
@@ -92,14 +92,14 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        if (request.GroupAction == EncounterGroupAction)
+        if (request.GroupActionId == EncounterGroupAction)
         {
             _social.CompleteNpcGroupEncounterEntry(request);
         }
 
         Routine routine;
         if (_routines.TryGetValue(request.InitiatorSeat, out var existing) &&
-            existing.Plan.TargetSeat == request.RecipientSeat && existing.Stage == Stage.Acting)
+            existing.Plan.TargetSeat == request.RecipientSeat && existing.Stage == RoutineStage.Acting)
         {
             routine = existing;
         }
@@ -107,10 +107,10 @@ internal sealed partial class CampusAutonomy
         {
             InterruptForPlayer(request.InitiatorSeat);
             InterruptForPlayer(request.RecipientSeat);
-            var plan = new NpcPlan(request.Action, request.RecipientSeat, first.Room);
+            var plan = new NpcPlan(request.ActionId, request.RecipientSeat, initiatorLocation.Room);
             routine = new Routine(request.InitiatorSeat, plan, running: false)
             {
-                Stage = Stage.Acting
+                Stage = RoutineStage.Acting
             };
             _routines[request.InitiatorSeat] = routine;
         }
@@ -121,11 +121,11 @@ internal sealed partial class CampusAutonomy
         _encounterContinuations.Remove(request.InitiatorSeat);
         _encounterContinuations.Remove(request.RecipientSeat);
         _npcEncounters.Add(routine, encounter);
-        PrepareNpcEncounterClothing(request, first.Room);
-        var midpoint = first.Pose.Origin.Lerp(second.Pose.Origin, NpcEncounterAlignmentWeight);
-        var aligned = new Transform3D(second.Pose.Basis, midpoint);
-        _actors.Move(request.InitiatorSeat, first.Room, aligned);
-        _actors.Move(request.RecipientSeat, second.Room, aligned);
+        PrepareNpcEncounterClothing(request, initiatorLocation.Room);
+        var midpoint = initiatorLocation.Pose.Origin.Lerp(recipientLocation.Pose.Origin, NpcEncounterAlignmentWeight);
+        var aligned = new Transform3D(recipientLocation.Pose.Basis, midpoint);
+        _actors.Move(request.InitiatorSeat, initiatorLocation.Room, aligned);
+        _actors.Move(request.RecipientSeat, recipientLocation.Room, aligned);
         AdvanceNpcEncounter(routine, encounter, starting: true);
 
         return true;
@@ -173,30 +173,30 @@ internal sealed partial class CampusAutonomy
     private void PlayNpcEncounterVoices(NpcEncounterState encounter)
     {
         var request = encounter.Session.Request;
-        int first = encounter.Session.InitiatorIsFirst ? request.InitiatorSeat : request.RecipientSeat;
-        int second = encounter.Session.InitiatorIsFirst ? request.RecipientSeat : request.InitiatorSeat;
-        string computedS = encounter.Style!.Fields[EncounterStyleSelectorColumn];
-        int selector = int.Parse(computedS, System.Globalization.CultureInfo.InvariantCulture);
+        int originalFirstSeat = encounter.Session.InitiatorIsFirst ? request.InitiatorSeat : request.RecipientSeat;
+        int originalSecondSeat = encounter.Session.InitiatorIsFirst ? request.RecipientSeat : request.InitiatorSeat;
+        string voiceSelectorField = encounter.Style!.Fields[EncounterStyleSelectorColumn];
+        int selector = int.Parse(voiceSelectorField, System.Globalization.CultureInfo.InvariantCulture);
         bool changed = selector != encounter.VoiceSelector;
         encounter.VoiceSelector = selector;
-        foreach (int seat in new[]
+        foreach (int speakerSeat in new[]
         {
-            first,
-            second
+            originalFirstSeat,
+            originalSecondSeat
         })
         {
-            var member = _class.Roster[seat];
-            if (member.Gender != FemaleEncounterGender || !changed && _clock < encounter.VoiceUntil.GetValueOrDefault(seat))
+            var member = _class.Roster[speakerSeat];
+            if (member.Gender != FemaleEncounterGender || !changed && _clock < encounter.VoiceUntil.GetValueOrDefault(speakerSeat))
             {
                 continue;
             }
 
             int group = selector switch
             {
-                >= FirstInitialEncounterVoiceSelector and <= LastInitialEncounterVoiceSelector => seat == first ? 0 : 1,
+                >= FirstInitialEncounterVoiceSelector and <= LastInitialEncounterVoiceSelector => speakerSeat == originalFirstSeat ? 0 : 1,
                 >= FirstSharedEncounterVoiceSelector and <= LastSharedEncounterVoiceSelector or NativeEncounterVoiceSelector24 => 1,
-                NativeEncounterVoiceSelector23 => seat == first ? 0 : 2,
-                NativeEncounterVoiceSelector25 => seat == first ? 3 : 1,
+                NativeEncounterVoiceSelector23 => speakerSeat == originalFirstSeat ? 0 : 2,
+                NativeEncounterVoiceSelector25 => speakerSeat == originalFirstSeat ? 3 : 1,
                 _ => NoNpcEncounterVoiceGroup,
             };
             if (group < 0)
@@ -209,59 +209,59 @@ internal sealed partial class CampusAutonomy
             string suffix = "_" + stem;
             if (CampusLowTalk.VoiceCode(member.Personality) is not { } voice ||
                 Assets.Instance.Voice(voice, suffix) is not { } stream ||
-                !_actors.TryGetLocation(seat, out var actor))
+                !_actors.TryGetLocation(speakerSeat, out var actor))
             {
                 continue;
             }
 
-            encounter.VoiceUntil[seat] = _clock + stream.GetLength();
-            SpeechStarted?.Invoke(seat, actor.Room, stream);
+            encounter.VoiceUntil[speakerSeat] = _clock + stream.GetLength();
+            SpeechStarted?.Invoke(speakerSeat, actor.Room, stream);
         }
     }
 
     private void UpdateEncounterParticipantReactions(Routine routine, NpcEncounterState encounter)
     {
         var request = encounter.Session.Request;
-        int first = encounter.Session.InitiatorIsFirst ? request.InitiatorSeat : request.RecipientSeat;
-        int second = encounter.Session.InitiatorIsFirst ? request.RecipientSeat : request.InitiatorSeat;
+        int originalFirstSeat = encounter.Session.InitiatorIsFirst ? request.InitiatorSeat : request.RecipientSeat;
+        int originalSecondSeat = encounter.Session.InitiatorIsFirst ? request.RecipientSeat : request.InitiatorSeat;
         CampusEncounterReaction? reaction = null;
-        foreach (int seat in new[]
+        foreach (int participantSeat in new[]
         {
-            first,
-            second
+            originalFirstSeat,
+            originalSecondSeat
         })
         {
-            if (!_actors.TryGetLocation(seat, out var actor) || actor.Room is < 0 or >= PublicActivityRoomLimit)
+            if (!_actors.TryGetLocation(participantSeat, out var actor) || actor.Room is < 0 or >= PublicActivityRoomLimit)
             {
                 continue;
             }
 
             var nearby = _class.Roster.Keys.Where(
-                other => other != seat && TryTargetLocation(other, out var location) && location.Room == actor.Room).ToArray();
+                nearbySeat => nearbySeat != participantSeat && TryTargetLocation(nearbySeat, out var location) && location.Room == actor.Room).ToArray();
             var perceived = nearby.Where(
-                other => TryTargetLocation(other, out var location) && CanObserveEncounter(actor.Pose, location.Pose)).ToArray();
+                perceivedSeat => TryTargetLocation(perceivedSeat, out var location) && CanObserveEncounter(actor.Pose, location.Pose)).ToArray();
             if (perceived.Length <= MinimumParticipantReactionWitnesses)
             {
                 continue;
             }
 
-            double accumulated = _encounterParticipantElapsed.GetValueOrDefault(seat) + _publicContactFrameMilliseconds;
+            double accumulated = _encounterParticipantElapsed.GetValueOrDefault(participantSeat) + _publicContactFrameMilliseconds;
             double elapsed = Math.Min(ParticipantReactionDelayMilliseconds, accumulated);
-            _encounterParticipantElapsed[seat] = elapsed;
+            _encounterParticipantElapsed[participantSeat] = elapsed;
             if (elapsed < ParticipantReactionDelayMilliseconds)
             {
                 continue;
             }
 
             var selected = _social.SelectEncounterParticipantReaction(
-                seat,
+                participantSeat,
                 request,
                 perceived,
                 nearby,
                 Draw);
             if (selected.HasValue)
             {
-                _encounterParticipantElapsed[seat] = 0;
+                _encounterParticipantElapsed[participantSeat] = 0;
                 reaction = selected;
             }
         }
@@ -269,15 +269,15 @@ internal sealed partial class CampusAutonomy
         switch (reaction)
         {
             case CampusEncounterReaction.Continue:
-                encounter.Session.RecordPublicReaction(stopped: false, first: true);
-                encounter.Session.RecordPublicReaction(stopped: false, first: false);
+                encounter.Session.RecordPublicReaction(stopped: false, isFirstOrderedParticipant: true);
+                encounter.Session.RecordPublicReaction(stopped: false, isFirstOrderedParticipant: false);
                 break;
             case CampusEncounterReaction.Stop:
             case CampusEncounterReaction.StopAlternate:
                 // 43FAE5 finalizes both snapshots before the second role's flag is written.
-                encounter.Session.RecordPublicReaction(stopped: true, first: true);
+                encounter.Session.RecordPublicReaction(stopped: true, isFirstOrderedParticipant: true);
                 CompleteNpcEncounter(routine, encounter);
-                encounter.Session.RecordPublicReaction(stopped: true, first: false);
+                encounter.Session.RecordPublicReaction(stopped: true, isFirstOrderedParticipant: false);
                 break;
             case null:
                 break;
@@ -301,16 +301,16 @@ internal sealed partial class CampusAutonomy
         _actors.SetMotion(request.InitiatorSeat, false);
         _actors.SetMotion(request.RecipientSeat, false);
         routine.Speech.Clear();
-        if (encounter.Session.Recipient.Result is { } result)
+        if (encounter.Session.Recipient.EndingResultCode is { } endingResultCode)
         {
-            int row = result + (_class.Roster[request.RecipientSeat].Gender == MaleEncounterGender ? MaleEncounterResultOffset : 0);
+            int endingDialogueRow = endingResultCode + (_class.Roster[request.RecipientSeat].Gender == MaleEncounterGender ? MaleEncounterResultOffset : 0);
             var outcome = new CampusSocialOutcome(
                 EncounterEndingAction,
                 request.RecipientSeat,
                 request.InitiatorSeat,
-                row,
+                endingDialogueRow,
                 0,
-                row);
+                endingDialogueRow);
             foreach (var line in _lowTalk.Select(outcome, _class, _social))
             {
                 routine.Speech.Enqueue(line);
@@ -364,21 +364,21 @@ internal sealed partial class CampusAutonomy
     }
 
     private void SetNpcEncounterMotion(
-        int seat,
+        int participantSeat,
         int partner,
         NpcEncounterState encounter,
-        bool first)
+        bool isOriginalFirstParticipant)
     {
         var request = encounter.Session.Request;
-        int secondSeat = encounter.Session.InitiatorIsFirst ? request.RecipientSeat : request.InitiatorSeat;
-        string computedS2 = encounter.Style!.Fields[EncounterStyleSelectorColumn];
-        int selector = int.Parse(computedS2, System.Globalization.CultureInfo.InvariantCulture);
-        int secondGender = _class.Roster[secondSeat].Gender;
-        var gesture = CampusMotion.EncounterGesture(selector, first, secondGender);
+        int originalSecondSeat = encounter.Session.InitiatorIsFirst ? request.RecipientSeat : request.InitiatorSeat;
+        string motionSelectorField = encounter.Style!.Fields[EncounterStyleSelectorColumn];
+        int selector = int.Parse(motionSelectorField, System.Globalization.CultureInfo.InvariantCulture);
+        int secondGender = _class.Roster[originalSecondSeat].Gender;
+        var gesture = CampusMotion.EncounterGesture(selector, isOriginalFirstParticipant, secondGender);
         _actors.SetMotion(
-            seat,
+            participantSeat,
             false,
-            action: request.Action,
+            actionId: request.ActionId,
             partner: partner,
             gesture: gesture);
     }
@@ -397,11 +397,11 @@ internal sealed partial class CampusAutonomy
         }
     }
 
-    private void PrepareNpcEncounterClothing(CampusEncounterRequest request, int room)
+    private void PrepareNpcEncounterClothing(CampusEncounterRequest request, int encounterRoom)
     {
         bool aroused = CampusSocialRules.AdditionalFlag("everyone_in_mood") ||
-            _social.Mood(request.InitiatorSeat) == ArousedEncounterMood && _social.Mood(request.RecipientSeat) == ArousedEncounterMood;
-        if (aroused && RoomOccupants(room) == PrivateEncounterOccupants)
+            _social.MoodAxis(request.InitiatorSeat) == ArousedEncounterMood && _social.MoodAxis(request.RecipientSeat) == ArousedEncounterMood;
+        if (aroused && RoomOccupants(encounterRoom) == PrivateEncounterOccupants)
         {
             _actors.SetClothingState(request.InitiatorSeat, ClothingPreviewState.Naked);
             _actors.SetClothingState(request.RecipientSeat, ClothingPreviewState.Naked);
@@ -423,12 +423,12 @@ internal sealed partial class CampusAutonomy
         }
     }
 
-    internal int RoomOccupants(int room)
+    internal int RoomOccupants(int roomId)
     {
         return _actors.Seats.Append(_class.PlayerSeat)
             .Distinct()
         .Count(
-            seat => TryTargetLocation(seat, out var location) && location.Room == room);
+            seat => TryTargetLocation(seat, out var location) && location.Room == roomId);
     }
 
     private bool FinishNpcEncounterConversation(Routine routine)
@@ -461,31 +461,31 @@ internal sealed partial class CampusAutonomy
 
         int recipientGender = _class.Roster[outcome.RecipientSeat].Gender;
         var (give, receive) = CampusMotion.Affection((int)CampusAction.Touch, 0, recipientGender);
-        double computedVal1 = _actors.GestureDuration(outcome.InitiatorSeat, give);
-        double computedVal2 = _actors.GestureDuration(outcome.RecipientSeat, receive);
-        double duration = Math.Max(computedVal1,
-            computedVal2);
+        double initiatorGestureSeconds = _actors.GestureDuration(outcome.InitiatorSeat, give);
+        double recipientGestureSeconds = _actors.GestureDuration(outcome.RecipientSeat, receive);
+        double duration = Math.Max(initiatorGestureSeconds,
+            recipientGestureSeconds);
         if (duration <= 0)
         {
             return false;
         }
 
         routine.TouchPoses = (initiator.Room, initiator.Pose, recipient.Pose);
-        global::Godot.Basis computedBasis = recipient.Pose.Basis;
-        global::Godot.Vector3 computedOrigin = initiator.Pose.Origin.Lerp(recipient.Pose.Origin, NpcEncounterAlignmentWeight);
-        var aligned = new Transform3D(computedBasis, computedOrigin);
+        global::Godot.Basis touchAlignmentBasis = recipient.Pose.Basis;
+        global::Godot.Vector3 touchAlignmentOrigin = initiator.Pose.Origin.Lerp(recipient.Pose.Origin, NpcEncounterAlignmentWeight);
+        var aligned = new Transform3D(touchAlignmentBasis, touchAlignmentOrigin);
         _actors.Move(outcome.InitiatorSeat, initiator.Room, aligned);
         _actors.Move(outcome.RecipientSeat, recipient.Room, aligned);
         _actors.SetMotion(
             outcome.InitiatorSeat,
             false,
-            action: (int)CampusAction.Touch,
+            actionId: (int)CampusAction.Touch,
             partner: outcome.RecipientSeat,
             gesture: give);
         _actors.SetMotion(
             outcome.RecipientSeat,
             false,
-            action: (int)CampusAction.Touch,
+            actionId: (int)CampusAction.Touch,
             partner: outcome.InitiatorSeat,
             gesture: receive);
         routine.Until = _clock + duration;
@@ -495,13 +495,13 @@ internal sealed partial class CampusAutonomy
 
     private void RestoreNpcTouch(Routine routine)
     {
-        if (routine.TouchPoses is not { } pose || routine.Plan.TargetSeat is not { } target)
+        if (routine.TouchPoses is not { } pose || routine.Plan.TargetSeat is not { } targetSeat)
         {
             return;
         }
 
-        _actors.Move(routine.Seat, pose.Room, pose.Initiator);
-        _actors.Move(target, pose.Room, pose.Recipient);
+        _actors.Move(routine.Seat, pose.OriginalRoom, pose.Initiator);
+        _actors.Move(targetSeat, pose.OriginalRoom, pose.Recipient);
         routine.TouchPoses = null;
     }
 }

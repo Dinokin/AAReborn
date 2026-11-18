@@ -30,16 +30,16 @@ internal sealed partial class CampusAutonomy
 
     private void StartGroupEncounterApproach(CampusEncounterRequest request)
     {
-        var plan = new NpcPlan(request.Action, request.RecipientSeat, request.Room);
-        bool running = ShouldRun(request.InitiatorSeat, request.Room, plan);
+        var plan = new NpcPlan(request.ActionId, request.RecipientSeat, request.EncounterRoom);
+        bool running = ShouldRun(request.InitiatorSeat, request.EncounterRoom, plan);
         var initiator = new Routine(request.InitiatorSeat, plan, running);
         Routine? recipient = null;
         if (!IsManualPlayer(request.RecipientSeat))
         {
-            var waitingPlan = new NpcPlan((int)CampusAction.None, null, request.Room);
-            recipient = new Routine(request.RecipientSeat, waitingPlan, running: false)
+            var recipientWaitingPlan = new NpcPlan((int)CampusAction.None, null, request.EncounterRoom);
+            recipient = new Routine(request.RecipientSeat, recipientWaitingPlan, running: false)
             {
-                Stage = Stage.Gathering,
+                Stage = RoutineStage.Gathering,
             };
             _routines[request.RecipientSeat] = recipient;
             _actors.SetMotion(request.RecipientSeat, false);
@@ -50,17 +50,17 @@ internal sealed partial class CampusAutonomy
         _routines[request.InitiatorSeat] = initiator;
         if (IsManualPlayer(request.InitiatorSeat))
         {
-            initiator.Stage = Stage.PlayerPrompt;
+            initiator.Stage = RoutineStage.PlayerPrompt;
             InitializeEncounterGroupApproachMotion(initiator);
             approach.PlayerMovementStarted = StartPlayerGroupEncounterApproach?.Invoke(request) == true;
         }
         else if (!PrepareLeg(initiator))
         {
-            initiator.Stage = Stage.PendingRoute;
+            initiator.Stage = RoutineStage.PendingRoute;
             _actors.SetMotion(
                 initiator.Seat,
                 false,
-                action: request.Action,
+                actionId: request.ActionId,
                 partner: request.RecipientSeat);
         }
     }
@@ -112,16 +112,16 @@ internal sealed partial class CampusAutonomy
             return true;
         }
 
-        if (!TryTargetLocation(request.InitiatorSeat, out var first) ||
-            !TryTargetLocation(request.RecipientSeat, out var second))
+        if (!TryTargetLocation(request.InitiatorSeat, out var initiatorLocation) ||
+            !TryTargetLocation(request.RecipientSeat, out var recipientLocation))
         {
             return false;
         }
 
         bool reached = HasReachedContactTarget(
             routine,
-            first,
-            second,
+            initiatorLocation,
+            recipientLocation,
             0);
         if (!reached)
         {
@@ -134,8 +134,8 @@ internal sealed partial class CampusAutonomy
         }
         else
         {
-            var previous = ReadAiActivity(request.RecipientSeat);
-            var contact = new PublicContact(routine, request.RecipientSeat, previous);
+            var previousRecipientActivity = ReadAiActivity(request.RecipientSeat);
+            var contact = new PublicContact(routine, request.RecipientSeat, previousRecipientActivity);
             _publicContacts[routine] = contact;
             if (approach.Recipient is { } recipient)
             {
@@ -144,14 +144,14 @@ internal sealed partial class CampusAutonomy
 
             routine.Points.Clear();
             routine.MotionPending = false;
-            routine.Stage = Stage.ContactWaiting;
+            routine.Stage = RoutineStage.ContactWaiting;
             _actors.SetMotion(
                 routine.Seat,
                 false,
-                action: request.Action,
+                actionId: request.ActionId,
                 partner: request.RecipientSeat);
-            var facing = Face(first.Pose, second.Pose.Origin);
-            _actors.Move(routine.Seat, first.Room, facing);
+            var facing = Face(initiatorLocation.Pose, recipientLocation.Pose.Origin);
+            _actors.Move(routine.Seat, initiatorLocation.Room, facing);
         }
 
         return true;
@@ -230,50 +230,50 @@ internal sealed partial class CampusAutonomy
         _groupEncounterApproaches.Clear();
     }
 
-    private CampusAiActivity? ReadEncounterGroupApproachActivity(int seat)
+    private CampusAiActivity? ReadEncounterGroupApproachActivity(int actorSeat)
     {
         foreach (var approach in _groupEncounterApproaches.Values)
         {
-            bool first = approach.Request.InitiatorSeat == seat;
-            if (!first && approach.Request.RecipientSeat != seat)
+            bool isInitiator = approach.Request.InitiatorSeat == actorSeat;
+            if (!isInitiator && approach.Request.RecipientSeat != actorSeat)
             {
                 continue;
             }
 
             if (_publicContacts.TryGetValue(approach.Initiator, out var contact))
             {
-                int state = contact.ControllerStarting ? (int)CampusAiState.Executing : first ? (int)CampusAiState.ContactInitiator : contact.RecipientInitialized ? (int)CampusAiState.ContactRecipient : contact.PreviousState;
-                int action = first || contact.ControllerStarting ? approach.Request.Action : contact.PreviousAction;
-                int partner = first ? approach.Request.RecipientSeat : approach.Request.InitiatorSeat;
+                int contactAiState = contact.ControllerStarting ? (int)CampusAiState.Executing : isInitiator ? (int)CampusAiState.ContactInitiator : contact.RecipientInitialized ? (int)CampusAiState.ContactRecipient : contact.RecipientPreviousAiState;
+                int contactActionId = isInitiator || contact.ControllerStarting ? approach.Request.ActionId : contact.RecipientPreviousActionId;
+                int partner = isInitiator ? approach.Request.RecipientSeat : approach.Request.InitiatorSeat;
 
-                int computedState = state;
-                int computedAction = action;
-                int? computedPartnerSeat = partner;
-                int? computedControllerTargetSeat = partner;
-                int? computedMotion = _actors.NativeGesture(seat);
+                int projectedContactAiState = contactAiState;
+                int projectedContactActionId = contactActionId;
+                int? contactPartnerSeat = partner;
+                int? contactControllerTargetSeat = partner;
+                int? contactGesture = _actors.NativeGesture(actorSeat);
 
                 return new CampusAiActivity(
-                    State: computedState,
-                    Action: computedAction,
-                    PartnerSeat: computedPartnerSeat,
-                    ControllerTargetSeat: computedControllerTargetSeat,
-                    Motion: computedMotion,
+                    AiState: projectedContactAiState,
+                    ActionId: projectedContactActionId,
+                    PartnerSeat: contactPartnerSeat,
+                    ControllerTargetSeat: contactControllerTargetSeat,
+                    GestureId: contactGesture,
                     CanBeContacted: false,
-                    Flag32: true);
+                    HasGroupEncounterPairContext: true);
             }
 
-            int computedState2 = first ? (int)CampusAiState.ContactPursuit : (int)CampusAiState.Unknown;
-            int computedAction2 = first ? approach.Request.Action : (int)CampusAction.None;
-            int? computedControllerTargetSeat2 = first ? approach.Request.RecipientSeat : null;
-            int? computedMotion2 = _actors.NativeGesture(seat);
+            int approachAiState = isInitiator ? (int)CampusAiState.ContactPursuit : (int)CampusAiState.Unknown;
+            int approachActionId = isInitiator ? approach.Request.ActionId : (int)CampusAction.None;
+            int? approachControllerTargetSeat = isInitiator ? approach.Request.RecipientSeat : null;
+            int? approachGesture = _actors.NativeGesture(actorSeat);
 
             return new CampusAiActivity(
-                State: computedState2,
-                Action: computedAction2,
-                ControllerTargetSeat: computedControllerTargetSeat2,
-                Motion: computedMotion2,
+                AiState: approachAiState,
+                ActionId: approachActionId,
+                ControllerTargetSeat: approachControllerTargetSeat,
+                GestureId: approachGesture,
                 CanBeContacted: false,
-                Flag32: true);
+                HasGroupEncounterPairContext: true);
         }
 
         return null;

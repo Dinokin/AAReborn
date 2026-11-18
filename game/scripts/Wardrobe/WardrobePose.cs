@@ -8,7 +8,7 @@ internal static class WardrobePose
 
     internal static int EditClip(
         bool male,
-        int current,
+        int currentClip,
         int editing,
         bool underwear = false)
     {
@@ -17,7 +17,7 @@ internal static class WardrobePose
             return DefaultEditClip;
         }
 
-        return current is >= FirstStandingClip and <= LastStandingClip ? current : editing;
+        return currentClip is >= FirstStandingClip and <= LastStandingClip ? currentClip : editing;
     }
 
     internal static Action<bool> Create(
@@ -100,23 +100,23 @@ internal static class WardrobePose
         for (int bone = 0; bone < boneCount; bone++)
         {
             string name = rig.GetBoneName(bone);
-            if (!frames.TryGetValue(name, out var target))
+            if (!frames.TryGetValue(name, out var bonePose))
             {
                 continue;
             }
 
-            int parent = rig.GetBoneParent(bone);
-            if (parent >= 0)
+            int parentBoneIndex = rig.GetBoneParent(bone);
+            if (parentBoneIndex >= 0)
             {
-                string parentName = rig.GetBoneName(parent);
+                string parentName = rig.GetBoneName(parentBoneIndex);
                 if (!frames.TryGetValue(parentName, out var parentPose))
                 {
-                    parentPose = rig.GetBoneGlobalPose(parent);
+                    parentPose = rig.GetBoneGlobalPose(parentBoneIndex);
                 }
 
-                target = parentPose.AffineInverse() * target;
+                bonePose = parentPose.AffineInverse() * bonePose;
             }
-            rig.SetBonePose(bone, target);
+            rig.SetBonePose(bone, bonePose);
         }
 
         var neck = frames["a01_J_Neck_03"] * initialNeckInverse;

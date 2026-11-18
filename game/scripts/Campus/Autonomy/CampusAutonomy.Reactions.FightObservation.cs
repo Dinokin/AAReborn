@@ -2,10 +2,6 @@ using Godot;
 
 internal sealed partial class CampusAutonomy
 {
-    private const int NoEncounterObservationMode = -1;
-    private const int ReactiveEncounterObservationMode = 1;
-    private const int PassiveEncounterObservationMode = 0;
-
     private sealed class PublicFightObservation(double clock, bool reactsToEncounter)
     {
         internal double LastClock = clock;
@@ -22,7 +18,7 @@ internal sealed partial class CampusAutonomy
 
     private bool BeginPublicFightObservation(
         int observer,
-        int room,
+        int observerRoom,
         NpcReactionChoice choice,
         HashSet<int> busy)
     {
@@ -31,8 +27,8 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        var plan = new NpcPlan((int)CampusAction.None, choice.TargetSeat, room);
-        var routine = new Routine(observer, plan, running: true)
+        var observationPlan = new NpcPlan((int)CampusAction.None, choice.TargetSeat, observerRoom);
+        var routine = new Routine(observer, observationPlan, running: true)
         {
             ObservingFight = true
         };
@@ -44,7 +40,7 @@ internal sealed partial class CampusAutonomy
             //produce a current path. Keep the accepted observation intent.
             routine.AnimationRate = AnimationRate(routine);
             InitializePublicFightObservationMotion(routine);
-            routine.Stage = Stage.PendingRoute;
+            routine.Stage = RoutineStage.PendingRoute;
         }
 
         if (_publicFightObservations[routine].ReactInitially)
@@ -63,14 +59,14 @@ internal sealed partial class CampusAutonomy
         return true;
     }
 
-    private int EncounterObservationMode(int seat)
+    private CampusObservationMode EncounterObservationMode(int observerSeat)
     {
-        if (_routines.TryGetValue(seat, out var routine) && _publicFightObservations.TryGetValue(routine, out var observation))
+        if (_routines.TryGetValue(observerSeat, out var routine) && _publicFightObservations.TryGetValue(routine, out var observation))
         {
-            return observation.ReactsToEncounter ? ReactiveEncounterObservationMode : PassiveEncounterObservationMode;
+            return observation.ReactsToEncounter ? CampusObservationMode.Reactive : CampusObservationMode.Passive;
         }
 
-        return NoEncounterObservationMode;
+        return CampusObservationMode.None;
     }
 
     //56FF40:5754F0 locomotion precedes557D40/5549F0's two mover draws,
@@ -78,25 +74,25 @@ internal sealed partial class CampusAutonomy
     //its locomotion-rate setup, including a cross-room path refresh.
     private void InitializePublicFightObservationMotion(Routine routine)
     {
-        var state = _publicFightObservations[routine];
-        if (state.Initialized)
+        var observationController = _publicFightObservations[routine];
+        if (observationController.Initialized)
         {
             return;
         }
 
-        state.MovementLimitMs = MovementMinimumLimitMilliseconds + Draw() % MovementLimitChoices;
+        observationController.MovementLimitMs = MovementMinimumLimitMilliseconds + Draw() % MovementLimitChoices;
         _ = Draw(); //literalfloat00736354 is0:10 + rand*unit*0, still draws.
-        state.ReactInitially = state.ReactsToEncounter && routine.Plan.TargetSeat is { } target &&
-            ReadAiActivity(target).F79 && CanStartEncounterObservationMotion(routine, target);
+        observationController.ReactInitially = observationController.ReactsToEncounter && routine.Plan.TargetSeat is { } observedSeat &&
+            ReadAiActivity(observedSeat).IsEncounterActive && CanStartEncounterObservationMotion(routine, observedSeat);
         routine.ApproachFollowMilliseconds = ApproachFollowMinimumMilliseconds + Draw() % ApproachFollowDelayChoices;
         routine.ApproachWaitMilliseconds = ApproachWaitMinimumMilliseconds + Draw() % ApproachWaitDelayChoices;
-        state.Initialized = true;
+        observationController.Initialized = true;
     }
 
-    private bool CanStartEncounterObservationMotion(Routine routine, int target)
+    private bool CanStartEncounterObservationMotion(Routine routine, int observedSeat)
     {
         const float immediateDistance = 5.5f;
-        if (!_actors.TryGetLocation(routine.Seat, out var actor) || !TryTargetLocation(target, out var partner) ||
+        if (!_actors.TryGetLocation(routine.Seat, out var actor) || !TryTargetLocation(observedSeat, out var partner) ||
             actor.Room != partner.Room)
         {
             return false;
@@ -112,67 +108,67 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        var start = actor.Pose.Origin;
-        var finish = start + actor.Pose.Basis.Z.Normalized() * CampusMotion.ConversationDistance;
+        var observerPosition = actor.Pose.Origin;
+        var finish = observerPosition + actor.Pose.Basis.Z.Normalized() * CampusMotion.ConversationDistance;
 
-        return _rooms.CrossesWall(partner.Room, start, finish);
+        return _rooms.CrossesWall(partner.Room, observerPosition, finish);
     }
 
     private bool UpdatePublicFightObservation(Routine routine)
     {
-        if (!_publicFightObservations.TryGetValue(routine, out var state))
+        if (!_publicFightObservations.TryGetValue(routine, out var observationController))
         {
             return false;
         }
 
-        if (routine.Plan.TargetSeat is not { } target || !TryTargetLocation(target, out var partner) ||
+        if (routine.Plan.TargetSeat is not { } observedSeat || !TryTargetLocation(observedSeat, out var partner) ||
             !_actors.TryGetLocation(routine.Seat, out var actor))
         {
             Finish(routine);
 
             return true;
         }
-        double computedVal2 = (_clock - state.LastClock) * ReactionMillisecondsPerSecond;
-        double deltaMs = Math.Max(0, computedVal2);
-        state.LastClock = _clock;
+        double rawFrameMilliseconds = (_clock - observationController.LastClock) * ReactionMillisecondsPerSecond;
+        double deltaMs = Math.Max(0, rawFrameMilliseconds);
+        observationController.LastClock = _clock;
         //554FA0 increments the physical mover clock for a target outside43/44,
         //including stationary frames, then clears its moving flag at the limit.
-        if (partner.Room is not (AutomaticFirstHomeRoom or AutomaticSecondHomeRoom))
+        if (partner.Room is not (AutomaticMaleHomeRoom or AutomaticFemaleHomeRoom))
         {
-            state.MovementElapsedMs += deltaMs;
+            observationController.MovementElapsedMs += deltaMs;
         }
 
-        if (state.MovementElapsedMs >= state.MovementLimitMs)
+        if (observationController.MovementElapsedMs >= observationController.MovementLimitMs)
         {
-            state.MovementExpired = true;
+            observationController.MovementExpired = true;
         }
 
-        var activity = ReadAiActivity(target);
-        if (!activity.F79)
+        var activity = ReadAiActivity(observedSeat);
+        if (!activity.IsEncounterActive)
         {
-            state.PoseActive = false;
+            observationController.PoseActive = false;
         }
-        bool moving = !state.MovementExpired && (actor.Room != partner.Room ||
+        bool moving = !observationController.MovementExpired && (actor.Room != partner.Room ||
             FlatDistance(actor.Pose.Origin, partner.Pose.Origin) > ConversationSpacing + PublicReactionSpacingTolerance);
         if (!moving)
         {
             routine.Points.Clear();
             routine.MotionPending = false;
-            routine.Stage = Stage.Approach;
-            if (!activity.F79)
+            routine.Stage = RoutineStage.Approach;
+            if (!activity.IsEncounterActive)
             {
                 _ = AnimationRate(routine);
             }
 
-            CampusGesture? gesture = activity.F79 && state.ReactsToEncounter ? CampusGesture.EncounterObservation : null;
+            CampusGesture? gesture = activity.IsEncounterActive && observationController.ReactsToEncounter ? CampusGesture.EncounterObservation : null;
             _actors.SetMotion(
                 routine.Seat,
                 false,
-                partner: target,
+                partner: observedSeat,
                 gesture: gesture);
         }
 
-        if (activity.State is (int)CampusAiState.NativeTask4 or (int)CampusAiState.Executing && activity.PartnerSeat == routine.Seat)
+        if (activity.AiState is (int)CampusAiState.TargetTracking or (int)CampusAiState.Executing && activity.PartnerSeat == routine.Seat)
         {
             Finish(routine);
 
@@ -185,20 +181,20 @@ internal sealed partial class CampusAutonomy
             {
                 //554BC0 retains chasing4 when its path preparation fails.
                 //Do not enter an old Door handler with stale NextRoom data.
-                routine.Stage = Stage.PendingRoute;
-                _actors.SetMotion(routine.Seat, false, partner: target);
+                routine.Stage = RoutineStage.PendingRoute;
+                _actors.SetMotion(routine.Seat, false, partner: observedSeat);
 
                 return true;
             }
 
             return false;
         }
-        state.WaitingElapsedMs += deltaMs;
-        bool react = activity.F79 && state.ReactsToEncounter;
-        bool watch = (activity.Action == (int)CampusAction.Fight || activity.F79) && !state.ReactsToEncounter;
+        observationController.WaitingElapsedMs += deltaMs;
+        bool react = activity.IsEncounterActive && observationController.ReactsToEncounter;
+        bool passiveObservationActive = (activity.ActionId == (int)CampusAction.Fight || activity.IsEncounterActive) && !observationController.ReactsToEncounter;
         if (react)
         {
-            state.PoseActive = true;
+            observationController.PoseActive = true;
             const float minimumRate = .7f;
             const int rateRangeBits = 0x3f000001;
             const int randomUnitBits = 0x38000100;
@@ -208,17 +204,17 @@ internal sealed partial class CampusAutonomy
             _actors.SetMotion(
                 routine.Seat,
                 false,
-                partner: target,
+                partner: observedSeat,
                 gesture: CampusGesture.EncounterObservation,
                 animationRate: rate);
         }
-        else if (watch)
+        else if (passiveObservationActive)
         {
-            _actors.SetMotion(routine.Seat, false, partner: target);
+            _actors.SetMotion(routine.Seat, false, partner: observedSeat);
         }
 
-        if (!react && !watch ||
-            state.WaitingElapsedMs >= routine.ApproachWaitMilliseconds)
+        if (!react && !passiveObservationActive ||
+            observationController.WaitingElapsedMs >= routine.ApproachWaitMilliseconds)
         {
             Finish(routine);
 

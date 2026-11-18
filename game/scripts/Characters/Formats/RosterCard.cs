@@ -7,7 +7,7 @@ internal sealed record CharacterCard(RosterMember Member, string Path, ulong Mod
 
 public static partial class RosterCard
 {
-    internal readonly record struct NativeCardRead(RosterMember Member, int Size);
+    internal readonly record struct NativeCardRead(RosterMember Member, int ConsumedBytes);
 
     private const int MaxPortraitBytes = 48 * 1024;
     private const int V103HeaderSize = 0xbc7;
@@ -102,11 +102,11 @@ public static partial class RosterCard
             string filename = path.GetFile();
             var member = ReadNative(bytes, filename).Member;
 
-            global::RosterMember computedMember = member;
-            string computedPath = path;
-            ulong computedModified = FileAccess.GetModifiedTime(path);
+            global::RosterMember rosterMember = member;
+            string cardPath = path;
+            ulong modifiedAt = FileAccess.GetModifiedTime(path);
 
-            return new(computedMember, computedPath, computedModified);
+            return new(rosterMember, cardPath, modifiedAt);
         }
         catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -136,10 +136,10 @@ public static partial class RosterCard
             return new(member, "", 0);
         }
 
-        global::RosterMember computedMember2 = member;
-        string computedPath2 = Path.Combine(path, filename);
+        global::RosterMember previewMember = member;
+        string cardPath = Path.Combine(path, filename);
 
-        return new(computedMember2, computedPath2, 0);
+        return new(previewMember, cardPath, 0);
     }
 
     internal static CardModelOverrides? ModelOverrides(CharacterCard selected)
@@ -147,12 +147,12 @@ public static partial class RosterCard
         bool eyeTextureEdited = selected.Member.EyeTextureEdited;
         bool eyeHighlightEdited = selected.Member.EyeHighlightEdited;
         CharacterAppearanceSettings? appearance = selected.Member.Appearance;
-        byte[]? bytes = selected.Member.ImportedCardData ?? selected.Member.NativeCard;
+        byte[]? overrideCardBytes = selected.Member.ImportedCardData ?? selected.Member.NativeCard;
         CardModelOverrides? overrides = null;
-        if (bytes is { Length: > 0 })
+        if (overrideCardBytes is { Length: > 0 })
         {
-            int length = PreviewLength(bytes);
-            overrides = CardModelOverrides.ReadStyle(bytes, length, selected.Member.AauStyleIndex);
+            int previewByteCount = PreviewLength(overrideCardBytes);
+            overrides = CardModelOverrides.ReadStyle(overrideCardBytes, previewByteCount, selected.Member.AauStyleIndex);
         }
         if (appearance is not null)
         {
@@ -176,22 +176,22 @@ public static partial class RosterCard
             throw new InvalidDataException("Missing card preview PNG.");
         }
 
-        int offset = PngSignatureBytes;
-        while (bytes.Length - offset >= PngChunkOverheadBytes)
+        int chunkOffset = PngSignatureBytes;
+        while (bytes.Length - chunkOffset >= PngChunkOverheadBytes)
         {
-            var sizeField = bytes[offset..];
-            uint size = BinaryPrimitives.ReadUInt32BigEndian(sizeField);
-            if (size > bytes.Length - offset - PngChunkOverheadBytes)
+            var sizeField = bytes[chunkOffset..];
+            uint chunkPayloadBytes = BinaryPrimitives.ReadUInt32BigEndian(sizeField);
+            if (chunkPayloadBytes > bytes.Length - chunkOffset - PngChunkOverheadBytes)
             {
                 break;
             }
 
-            int typeOffset = offset + sizeof(uint);
-            bool end = bytes.Slice(typeOffset, PngChunkTypeBytes).SequenceEqual("IEND"u8);
-            offset += (int)size + PngChunkOverheadBytes;
-            if (end && size == 0)
+            int typeOffset = chunkOffset + sizeof(uint);
+            bool isEndChunk = bytes.Slice(typeOffset, PngChunkTypeBytes).SequenceEqual("IEND"u8);
+            chunkOffset += (int)chunkPayloadBytes + PngChunkOverheadBytes;
+            if (isEndChunk && chunkPayloadBytes == 0)
             {
-                return offset;
+                return chunkOffset;
             }
         }
         throw new InvalidDataException("Truncated card preview PNG.");
@@ -200,11 +200,11 @@ public static partial class RosterCard
     internal static NativeCardRead ReadNative(ReadOnlySpan<byte> bytes, string filename)
     {
         int header = PreviewLength(bytes);
-        var data = bytes[header..];
-        bool invalidVersion = data.Length < V103HeaderSize + NativeLengthBytes || !data.StartsWith(NativeMarker);
+        var nativeFields = bytes[header..];
+        bool invalidVersion = nativeFields.Length < V103HeaderSize + NativeLengthBytes || !nativeFields.StartsWith(NativeMarker);
         if (!invalidVersion)
         {
-            var versionField = data[NativeVersionOffset..];
+            var versionField = nativeFields[NativeVersionOffset..];
             invalidVersion = BinaryPrimitives.ReadUInt32LittleEndian(versionField) != NativeCardVersion;
         }
         if (invalidVersion)
@@ -212,7 +212,7 @@ public static partial class RosterCard
             throw new InvalidDataException("Expected a version 103 character card.");
         }
 
-        var gender = data[NativeGenderOffset];
+        var gender = nativeFields[NativeGenderOffset];
         if (gender > 1)
         {
             throw new InvalidDataException("Invalid character card gender.");
@@ -224,9 +224,9 @@ public static partial class RosterCard
             filename = ReadFilename(preview);
         }
 
-        var familyField = data[NativeFamilyNameOffset..];
+        var familyField = nativeFields[NativeFamilyNameOffset..];
         var family = ReadName(familyField);
-        var givenField = data[NativeGivenNameOffset..];
+        var givenField = nativeFields[NativeGivenNameOffset..];
         var given = ReadName(givenField);
         if (family.Length == 0 && given.Length == 0)
         {
@@ -244,36 +244,36 @@ public static partial class RosterCard
         }
 
         var portrait = "";
-        var portraitLengthField = data[NativePortraitLengthOffset..];
+        var portraitLengthField = nativeFields[NativePortraitLengthOffset..];
         var portraitLength = BinaryPrimitives.ReadUInt32LittleEndian(portraitLengthField);
-        if (portraitLength > data.Length - V103HeaderSize - NativeLengthBytes)
+        if (portraitLength > nativeFields.Length - V103HeaderSize - NativeLengthBytes)
         {
             throw new InvalidDataException("Truncated character card portrait.");
         }
 
         int nativeSize = V103HeaderSize + (int)portraitLength + NativeLengthBytes;
-        var nativeLengthField = data[(nativeSize - NativeLengthBytes)..];
+        var nativeLengthField = nativeFields[(nativeSize - NativeLengthBytes)..];
         if (BinaryPrimitives.ReadUInt32LittleEndian(nativeLengthField) != nativeSize)
         {
             throw new InvalidDataException("Invalid character card length.");
         }
 
-        int size = header + nativeSize;
+        int consumedBytes = header + nativeSize;
         if (portraitLength <= MaxPortraitBytes)
         {
             int portraitBytes = (int)portraitLength;
-            var png = data.Slice(V103HeaderSize, portraitBytes);
+            var png = nativeFields.Slice(V103HeaderSize, portraitBytes);
             if (IsBoundedPng(png, MaximumPortraitDimension))
             {
                 portrait = Convert.ToBase64String(png);
             }
         }
 
-        int computedVal1 = (int)data[NativeClubOffset];
-        int club = Math.Min(computedVal1, MaximumClub);
+        int storedClub = (int)nativeFields[NativeClubOffset];
+        int club = Math.Min(storedClub, MaximumClub);
         var savedAppearance = ReadAppearance(bytes[..header]);
         byte[]? imported = null;
-        if (bytes.Length >= size + CardFooterBytes && bytes.Slice(bytes.Length - CardFooterBytes, CardFooterMarkerBytes).SequenceEqual("MODCARD3"u8))
+        if (bytes.Length >= consumedBytes + CardFooterBytes && bytes.Slice(bytes.Length - CardFooterBytes, CardFooterMarkerBytes).SequenceEqual("MODCARD3"u8))
         {
             imported = bytes.ToArray();
         }
@@ -285,15 +285,15 @@ public static partial class RosterCard
             portrait,
             filename)
         {
-            NativeCard = bytes[..size].ToArray(),
+            NativeCard = bytes[..consumedBytes].ToArray(),
             ImportedCardData = imported,
             Appearance = savedAppearance?.Settings,
             EyeTextureEdited = savedAppearance?.EyeTextureEdited == true,
             EyeHighlightEdited = savedAppearance?.EyeHighlightEdited == true,
-            Personality = data[NativePersonalityOffset],
+            Personality = nativeFields[NativePersonalityOffset],
         };
 
-        return new NativeCardRead(member, size);
+        return new NativeCardRead(member, consumedBytes);
     }
 
     private static ReadOnlySpan<byte> FilenameTag
@@ -306,14 +306,14 @@ public static partial class RosterCard
 
     private static string ReadFilename(ReadOnlySpan<byte> preview)
     {
-        for (int offset = PngSignatureBytes; offset < preview.Length;)
+        for (int chunkLengthOffset = PngSignatureBytes; chunkLengthOffset < preview.Length;)
         {
-            var lengthField = preview[offset..];
-            int length = BinaryPrimitives.ReadInt32BigEndian(lengthField);
-            int chunkOffset = offset + sizeof(int);
-            int chunkBytes = length + PngChunkTypeBytes;
+            var lengthField = preview[chunkLengthOffset..];
+            int chunkPayloadBytes = BinaryPrimitives.ReadInt32BigEndian(lengthField);
+            int chunkOffset = chunkLengthOffset + sizeof(int);
+            int chunkBytes = chunkPayloadBytes + PngChunkTypeBytes;
             var chunk = preview.Slice(chunkOffset, chunkBytes);
-            if (chunk.StartsWith("iTXt"u8) && chunk[PngChunkTypeBytes..].StartsWith(FilenameTag) && length <= MaximumFilenameChunkBytes)
+            if (chunk.StartsWith("iTXt"u8) && chunk[PngChunkTypeBytes..].StartsWith(FilenameTag) && chunkPayloadBytes <= MaximumFilenameChunkBytes)
             {
                 var nameField = chunk[(PngChunkTypeBytes + FilenameTag.Length)..];
                 string name = Encoding.UTF8.GetString(nameField);
@@ -323,7 +323,7 @@ public static partial class RosterCard
                     return name;
                 }
             }
-            offset += length + PngChunkOverheadBytes;
+            chunkLengthOffset += chunkPayloadBytes + PngChunkOverheadBytes;
         }
 
         return "";
@@ -354,9 +354,9 @@ public static partial class RosterCard
         int beforeClubBytes = clubOffset - header;
         var beforeClub = bytes.AsSpan(header, beforeClubBytes);
         writer.Write(beforeClub);
-        global::System.IO.BinaryWriter receiverWriter = writer;
-        byte computedValue = (byte)member.Club;
-        receiverWriter.Write(computedValue);
+        global::System.IO.BinaryWriter clubWriter = writer;
+        byte clubByte = (byte)member.Club;
+        clubWriter.Write(clubByte);
         int afterClub = clubOffset + 1;
         if (member.Wardrobe is { } wardrobe)
         {
@@ -387,9 +387,9 @@ public static partial class RosterCard
         name.CopyTo(nameDestination);
         writer.Write(chunk);
         uint crc = uint.MaxValue;
-        foreach (byte value in chunk)
+        foreach (byte chunkByte in chunk)
         {
-            crc ^= value;
+            crc ^= chunkByte;
             for (int bit = 0; bit < BitsPerByte; bit++)
             {
                 crc = (crc >> 1) ^ ((crc & 1) == 0 ? 0 : CrcPolynomial);
@@ -425,11 +425,11 @@ public static partial class RosterCard
         return Encoding.Latin1.GetString(name[..length]);
     }
 
-    private static string ReadName(ReadOnlySpan<byte> data)
+    private static string ReadName(ReadOnlySpan<byte> encodedNameSpan)
     {
         Span<byte> name = stackalloc byte[NativeNameBytes];
-        var length = 0;
-        foreach (var encoded in data[..NativeNameBytes])
+        var decodedByteCount = 0;
+        foreach (var encoded in encodedNameSpan[..NativeNameBytes])
         {
             var character = encoded ^ byte.MaxValue;
             if (character == 0)
@@ -442,24 +442,24 @@ public static partial class RosterCard
                 return "";
             }
 
-            name[length++] = (byte)character;
+            name[decodedByteCount++] = (byte)character;
         }
 
-        var nameField = name[..length];
-        string computedName = ShiftJis.GetString(nameField).Trim();
+        var nameField = name[..decodedByteCount];
+        string decodedName = ShiftJis.GetString(nameField).Trim();
 
-        return LimitFallbackName(computedName);
+        return LimitFallbackName(decodedName);
     }
 
     private static string LimitFallbackName(string name)
     {
-        var length = 0;
+        var utf16Length = 0;
         foreach (var rune in name.EnumerateRunes().Take(MaximumNameRunes))
         {
-            length += rune.Utf16SequenceLength;
+            utf16Length += rune.Utf16SequenceLength;
         }
 
-        return name[..length];
+        return name[..utf16Length];
     }
 
     internal static Texture2D? CoverTexture(RosterMember member)
@@ -474,9 +474,9 @@ public static partial class RosterCard
             return null;
         }
 
-        byte[] computedBytes = Marshalls.Base64ToRaw(encoded);
+        byte[] portraitBytes = Marshalls.Base64ToRaw(encoded);
 
-        return PngTexture(computedBytes, MaximumPortraitDimension);
+        return PngTexture(portraitBytes, MaximumPortraitDimension);
     }
 
     private static Texture2D? PngTexture(byte[] bytes, int maxDimension)

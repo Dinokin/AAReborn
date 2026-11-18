@@ -1,7 +1,7 @@
 internal sealed record CampusGroupTask(
-    int Action,
+    int ActionId,
     int Initiator,
-    int Room,
+    int DestinationRoom,
     IReadOnlyList<int> Participants,
     double Deadline)
 {
@@ -69,7 +69,7 @@ internal sealed class CampusGroupRules
             // 59CCE0 requests one destination for the entire group. 4EC4C0 resolves the club room.
             53 => (int)CampusRoom.Classroom,
             54 => (int)CampusRoom.Gymnasium,
-            55 => CampusSchedule.ClubRoom(initiatorSeat, details),
+            55 => CampusSchedule.ClubRoomId(initiatorSeat, details),
             56 => (int)CampusRoom.Cafeteria,
             57 => (int)CampusRoom.Courtyard,
             >= FirstGroupOutingAction and <= LastGroupOutingAction => (int)CampusRoom.Station,
@@ -169,12 +169,12 @@ internal sealed class CampusGroupRules
         Func<int, int, bool>? reachable,
         bool includeManualPlayer)
     {
-        int room = Destination(
+        int destinationRoom = Destination(
             action,
             initiatorSeat,
             details,
             initiatorRoom);
-        if (!CampusSchedule.IsFreeTime(period) || room is not (>= 0 and < PublicRoomCount) ||
+        if (!CampusSchedule.IsFreeTime(period) || destinationRoom is not (>= 0 and < PublicRoomCount) ||
             action == 56 && period != CampusPeriod.Lunch || action == 57 && period != CampusPeriod.BeforeClubs ||
             action == GroupIntroductionAction && (details.Roster.Count < IntroductionMinimumRoster || subjectSeat is not { } subject ||
                 subject == initiatorSeat || !details.Roster.ContainsKey(subject)))
@@ -219,7 +219,7 @@ internal sealed class CampusGroupRules
         return new CampusGroupTask(
             action,
             initiatorSeat,
-            room,
+            destinationRoom,
             participants,
             deadline)
         {

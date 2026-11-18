@@ -15,15 +15,15 @@ internal static class CharacterCardAssets
         byte[] native = member.NativeCard!;
         int nativePreview = RosterCard.PreviewLength(native);
         var nativeChunk = RosterCard.AauChunk(native.AsSpan(0, nativePreview));
-        byte[] source = member.ImportedCardData ?? native;
-        int preview = RosterCard.PreviewLength(source);
+        byte[] sourceCardBytes = member.ImportedCardData ?? native;
+        int preview = RosterCard.PreviewLength(sourceCardBytes);
         CharacterEmbeddedAsset[] embedded = member.EmbeddedAssets;
-        byte[] metadata = source;
-        if (HasEmbeddedAssets(source))
+        byte[] metadata = sourceCardBytes;
+        if (HasEmbeddedAssets(sourceCardBytes))
         {
-            var overrides = CardModelOverrides.Read(source, preview) ?? throw new InvalidDataException("Could not read embedded AAU assets.");
+            var overrides = CardModelOverrides.Read(sourceCardBytes, preview) ?? throw new InvalidDataException("Could not read embedded AAU assets.");
             embedded = [.. overrides.EmbeddedAssets(), .. embedded];
-            metadata = CardModelOverrides.WithoutEmbeddedAssets(source);
+            metadata = CardModelOverrides.WithoutEmbeddedAssets(sourceCardBytes);
         }
         InstallFiles(directory, embedded);
         var metadataChunk = RosterCard.AauChunk(metadata.AsSpan(0, preview));
@@ -34,15 +34,15 @@ internal static class CharacterCardAssets
         };
     }
 
-    internal static ClassData InstallClass(ClassData data, string directory)
+    internal static ClassData InstallClass(ClassData classDetails, string directory)
     {
         var roster = new Dictionary<int, RosterMember>();
-        foreach (var entry in data.Roster)
+        foreach (var entry in classDetails.Roster)
         {
             roster.Add(entry.Key, Install(entry.Value, directory));
         }
 
-        return data with
+        return classDetails with
         {
             Roster = roster
         };
@@ -63,22 +63,22 @@ internal static class CharacterCardAssets
         var member = styleSave.Member;
         byte[] native = member.NativeCard!;
         int preview = RosterCard.PreviewLength(native);
-        byte[] source = document.ImportedCard;
-        int sourcePreview = source.Length == 0 ? 0 : RosterCard.PreviewLength(source);
-        if (source.Length > 0 && source[sourcePreview + NativeGenderOffset] != document.Gender)
+        byte[] sourceCardBytes = document.ImportedCard;
+        int sourcePreview = sourceCardBytes.Length == 0 ? 0 : RosterCard.PreviewLength(sourceCardBytes);
+        if (sourceCardBytes.Length > 0 && sourceCardBytes[sourcePreview + NativeGenderOffset] != document.Gender)
         {
-            source = [];
+            sourceCardBytes = [];
             sourcePreview = 0;
         }
-        var aauChunk = RosterCard.AauChunk(source.AsSpan(0, sourcePreview));
+        var aauChunk = RosterCard.AauChunk(sourceCardBytes.AsSpan(0, sourcePreview));
         if (styleSave.UpdatedChunk is not null)
             aauChunk = styleSave.UpdatedChunk;
-        var blob = CardModelOverrides.CompressedAssets(source, sourcePreview);
+        var blob = CardModelOverrides.CompressedAssets(sourceCardBytes, sourcePreview);
         bool unchangedBlob = document.EmbedCharacterAssets && !blob.IsEmpty && document.EmbeddedAssets.Length == 0 &&
             document.Appearance is null && document.EyeTextureFile is null && document.EyeHighlightFile is null && !document.AauAssetReferencesEdited;
         if (!unchangedBlob)
         {
-            var overrides = CardModelOverrides.Read(source, sourcePreview);
+            var overrides = CardModelOverrides.Read(sourceCardBytes, sourcePreview);
             if (overrides is null && !blob.IsEmpty)
             {
                 throw new InvalidDataException("Could not read embedded AAU assets.");
@@ -179,8 +179,8 @@ internal static class CharacterCardAssets
             {
                 throw new InvalidDataException("Override input must be an archive/member path or a texture name.");
             }
-            string output = "override/" + rule.OutputPath;
-            CardModelOverrides.NormalizeAssetPath(output);
+            string outputAssetPath = "override/" + rule.OutputPath;
+            CardModelOverrides.NormalizeAssetPath(outputAssetPath);
         }
         foreach (var asset in assets)
         {
@@ -268,8 +268,8 @@ internal static class CharacterCardAssets
             {
                 continue;
             }
-            string parent = Path.GetDirectoryName(path)!;
-            Directory.CreateDirectory(parent);
+            string parentDirectory = Path.GetDirectoryName(path)!;
+            Directory.CreateDirectory(parentDirectory);
             string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
@@ -289,26 +289,26 @@ internal static class CharacterCardAssets
     private static string AssetPath(string directory, string relative)
     {
         string normalized = CardModelOverrides.NormalizeAssetPath(relative);
-        string current = Path.GetFullPath(directory);
+        string resolvedPath = Path.GetFullPath(directory);
         foreach (string part in normalized.Split('/'))
         {
-            if (new DirectoryInfo(current).LinkTarget is not null)
+            if (new DirectoryInfo(resolvedPath).LinkTarget is not null)
             {
                 throw new InvalidDataException("Character assets cannot use linked folders.");
             }
-            string next = Path.Combine(current, part);
-            if (!OperatingSystem.IsWindows() && Directory.Exists(current))
+            string nextPath = Path.Combine(resolvedPath, part);
+            if (!OperatingSystem.IsWindows() && Directory.Exists(resolvedPath))
             {
-                next = Directory.EnumerateFileSystemEntries(current).FirstOrDefault(
-                    entry => Path.GetFileName(entry).Equals(part, StringComparison.OrdinalIgnoreCase)) ?? next;
+                nextPath = Directory.EnumerateFileSystemEntries(resolvedPath).FirstOrDefault(
+                    entry => Path.GetFileName(entry).Equals(part, StringComparison.OrdinalIgnoreCase)) ?? nextPath;
             }
-            current = next;
+            resolvedPath = nextPath;
         }
-        if (new FileInfo(current).LinkTarget is not null)
+        if (new FileInfo(resolvedPath).LinkTarget is not null)
         {
             throw new InvalidDataException("Character assets cannot use linked files.");
         }
 
-        return current;
+        return resolvedPath;
     }
 }

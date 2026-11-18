@@ -1,21 +1,21 @@
 internal sealed partial class CampusSocialState
 {
-    private const int InternalConversation52Action = (int)CampusAction.NeverMind;
-    private const int InternalConversation52Response = (int)CampusResponse.Refused;
-    private const int InternalConversation52Score = 0;
-    private const int InternalConversation52RelationshipRow = 137;
-    private const int InternalConversation52MoodRow = 142;
-    private const int InternalConversation52SenderRelationshipColumn = 0;
-    private const int InternalConversation52RecipientRelationshipColumn = 4;
-    private const int InternalConversation52SenderMoodColumn = 0;
-    private const int InternalConversation52RecipientMoodColumn = 9;
+    private const int NeverMindAction = (int)CampusAction.NeverMind;
+    private const int NeverMindControllerResponse = (int)CampusResponse.Refused;
+    private const int NeverMindControllerScore = 0;
+    private const int NeverMindRelationshipRow = 137;
+    private const int NeverMindMoodRow = 142;
+    private const int NeverMindInitiatorRelationshipOffset = 0;
+    private const int NeverMindRecipientRelationshipOffset = 4;
+    private const int NeverMindInitiatorMoodOffset = 0;
+    private const int NeverMindRecipientMoodOffset = 9;
     private const int LastManualEncounterRoom = 52;
 
-    internal CampusSocialOutcome? ResolveManualConversation52(
+    internal CampusSocialOutcome? ResolveManualNeverMindConversation(
         int initiator,
         int recipient,
         Func<int> draw,
-        int? room = null)
+        int? conversationRoom = null)
     {
         if (GetRules() is not { } rules)
         {
@@ -23,14 +23,14 @@ internal sealed partial class CampusSocialState
         }
 
         var outcome = new CampusSocialOutcome(
-            InternalConversation52Action,
+            NeverMindAction,
             initiator,
             recipient,
-            InternalConversation52Response,
-            InternalConversation52Score,
-            InternalConversation52RelationshipRow);
-        ApplyManualTerminalEffects(outcome, InternalConversation52MoodRow, draw);
-        if (room is >= (int)CampusRoom.MaleHome and <= LastManualEncounterRoom)
+            NeverMindControllerResponse,
+            NeverMindControllerScore,
+            NeverMindRelationshipRow);
+        ApplyManualTerminalEffects(outcome, NeverMindMoodRow, draw);
+        if (conversationRoom is >= (int)CampusRoom.MaleHome and <= LastManualEncounterRoom)
         {
             int partner = initiator == _playerSeat ? recipient : initiator;
             ConsumeEarnedManualEncounterAgreements(partner);
@@ -45,50 +45,50 @@ internal sealed partial class CampusSocialState
         var rules = _rules!;
         int partner = outcome.InitiatorSeat == _playerSeat ? outcome.RecipientSeat : outcome.InitiatorSeat;
         var player = _actors[_playerSeat];
-        var other = _actors[partner];
+        var partnerActor = _actors[partner];
         bool playerInitiates = outcome.InitiatorSeat == _playerSeat;
-        int playerRelationshipColumn = playerInitiates ? InternalConversation52SenderRelationshipColumn : InternalConversation52RecipientRelationshipColumn;
-        int otherRelationshipColumn = playerInitiates ? InternalConversation52RecipientRelationshipColumn : InternalConversation52SenderRelationshipColumn;
-        int playerMoodColumn = playerInitiates ? InternalConversation52SenderMoodColumn : InternalConversation52RecipientMoodColumn;
-        int otherMoodColumn = playerInitiates ? InternalConversation52RecipientMoodColumn : InternalConversation52SenderMoodColumn;
+        int playerRelationshipColumn = playerInitiates ? NeverMindInitiatorRelationshipOffset : NeverMindRecipientRelationshipOffset;
+        int otherRelationshipColumn = playerInitiates ? NeverMindRecipientRelationshipOffset : NeverMindInitiatorRelationshipOffset;
+        int playerMoodColumn = playerInitiates ? NeverMindInitiatorMoodOffset : NeverMindRecipientMoodOffset;
+        int otherMoodColumn = playerInitiates ? NeverMindRecipientMoodOffset : NeverMindInitiatorMoodOffset;
         rules.ApplyRelationship(
             outcome.EffectRow,
             playerRelationshipColumn,
             player,
-            other,
+            partnerActor,
             _relationships[(_playerSeat, partner)],
             draw);
         rules.ApplyRelationship(
             outcome.EffectRow,
             otherRelationshipColumn,
-            other,
+            partnerActor,
             player,
             _relationships[(partner, _playerSeat)],
             draw);
         if (repeatedRefusal)
         {
-            _actors[outcome.RecipientSeat].RecordEvent(AutomaticRepeatedHistoryType, 0, outcome.InitiatorSeat);
+            _actors[outcome.RecipientSeat].RecordEvent(AutomaticRepeatedAttemptHistoryType, 0, outcome.InitiatorSeat);
         }
         rules.ApplyMood(
             moodRow,
             playerMoodColumn,
             player,
             draw,
-            other);
+            partnerActor);
         if (repeatedRefusal)
         {
-            _actors[outcome.RecipientSeat].RecordEvent(AutomaticRepeatedHistoryType, 0, outcome.InitiatorSeat);
+            _actors[outcome.RecipientSeat].RecordEvent(AutomaticRepeatedAttemptHistoryType, 0, outcome.InitiatorSeat);
         }
         rules.ApplyMood(
             moodRow,
             otherMoodColumn,
-            other,
+            partnerActor,
             draw,
             player);
 
     }
 
-    internal bool CanResolveNormalPublicConversation52(int initiator, int recipient)
+    internal bool CanResolvePublicNeverMindConversation(int initiator, int recipient)
     {
         if (initiator == recipient || !_actors.ContainsKey(initiator) || !_actors.ContainsKey(recipient))
         {
@@ -114,13 +114,13 @@ internal sealed partial class CampusSocialState
     // Only the owned normal public controller may enter here. Native alternate
     // controller 1A and activity flag 32 have distinct continuations; their scene
     // producers are not represented or inferred by this response 0 resolver.
-    internal CampusSocialOutcome? ResolveNormalPublicConversation52(
+    internal CampusSocialOutcome? ResolvePublicNeverMindConversation(
         int initiator,
         int recipient,
         Func<int> draw,
         Action<CampusSocialOutcome> startController)
     {
-        if (!CanResolveNormalPublicConversation52(initiator, recipient))
+        if (!CanResolvePublicNeverMindConversation(initiator, recipient))
         {
             return null;
         }
@@ -135,39 +135,39 @@ internal sealed partial class CampusSocialState
         // 587C00's action 52 branch returns before score, response and Ignore lotteries.
         // 587C9F/587CB9 update recipient then initiator.
         rules.ApplyRelationship(
-            InternalConversation52RelationshipRow,
-            InternalConversation52RecipientRelationshipColumn,
+            NeverMindRelationshipRow,
+            NeverMindRecipientRelationshipOffset,
             receiver,
             sender,
             towardSender,
             draw);
         rules.ApplyRelationship(
-            InternalConversation52RelationshipRow,
-            InternalConversation52SenderRelationshipColumn,
+            NeverMindRelationshipRow,
+            NeverMindInitiatorRelationshipOffset,
             sender,
             receiver,
             towardRecipient,
             draw);
         rules.ApplyMood(
-            InternalConversation52MoodRow,
-            InternalConversation52RecipientMoodColumn,
+            NeverMindMoodRow,
+            NeverMindRecipientMoodOffset,
             receiver,
             draw,
             sender);
         rules.ApplyMood(
-            InternalConversation52MoodRow,
-            InternalConversation52SenderMoodColumn,
+            NeverMindMoodRow,
+            NeverMindInitiatorMoodOffset,
             sender,
             draw,
             receiver);
 
         var outcome = new CampusSocialOutcome(
-            InternalConversation52Action,
+            NeverMindAction,
             initiator,
             recipient,
-            InternalConversation52Response,
-            InternalConversation52Score,
-            InternalConversation52RelationshipRow);
+            NeverMindControllerResponse,
+            NeverMindControllerScore,
+            NeverMindRelationshipRow);
 
         // 43E600 starts the original voice before 43DC30's second contact and
         // 5193F0/519390's counters for action 52 with response 0.
@@ -175,17 +175,17 @@ internal sealed partial class CampusSocialState
         RecordPublicPairContact(initiator, recipient);
         sender.Status.RecordAction(
             recipient,
-            InternalConversation52Action,
-            InternalConversation52Response,
+            NeverMindAction,
+            NeverMindControllerResponse,
             sent: true);
         receiver.Status.RecordAction(
             initiator,
-            InternalConversation52Action,
-            InternalConversation52Response,
+            NeverMindAction,
+            NeverMindControllerResponse,
             sent: false);
-        var key = (initiator, recipient, InternalConversation52Action);
-        _recent[key] = _recent.GetValueOrDefault(key).Add(InternalConversation52Response);
-        _daily[key] = _daily.GetValueOrDefault(key).Add(InternalConversation52Response);
+        var conversationHistoryKey = (initiator, recipient, NeverMindAction);
+        _recent[conversationHistoryKey] = _recent.GetValueOrDefault(conversationHistoryKey).Add(NeverMindControllerResponse);
+        _daily[conversationHistoryKey] = _daily.GetValueOrDefault(conversationHistoryKey).Add(NeverMindControllerResponse);
         sender.RefreshContactHistory(recipient);
         receiver.RefreshContactHistory(initiator);
         receiver.RefreshGrievance(initiator);

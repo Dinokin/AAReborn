@@ -40,10 +40,10 @@ internal sealed class CharacterFaceAnimation
         string Mesh,
         ushort[] MeshIndices,
         ushort[] MorphIndices,
-        CharacterMorphMode Mode,
+        CharacterMorphMode MorphMode,
         SortedDictionary<int, MorphKey> Keys);
 
-    private readonly Dictionary<string, XxSurface[]> _source;
+    private readonly Dictionary<string, XxSurface[]> _sourceSurfacesByMesh;
     private readonly List<MorphTrack> _tracks;
     private readonly KeyValuePair<int, Vector3>[] _brows;
     private readonly CharacterFaceExpression _expression;
@@ -65,7 +65,7 @@ internal sealed class CharacterFaceAnimation
         int browStyle,
         CharacterFaceExpression expression)
     {
-        _source = frames.GroupBy(
+        _sourceSurfacesByMesh = frames.GroupBy(
             frame => frame.Name,
             StringComparer.Ordinal).ToDictionary(
                 group => group.Key,
@@ -84,9 +84,9 @@ internal sealed class CharacterFaceAnimation
         _mouthSamples = SampleTimes(expression.MouthOpenness, expression.MouthMinimum);
     }
 
-    private static float[] SampleTimes(float maximum, float minimum)
+    private static float[] SampleTimes(float maximumOpenness, float minimumOpenness)
     {
-        float range = Math.Min(maximum, OpennessCap) - minimum;
+        float range = Math.Min(maximumOpenness, OpennessCap) - minimumOpenness;
         var times = new SortedSet<float>
         {
             0,
@@ -94,9 +94,9 @@ internal sealed class CharacterFaceAnimation
         };
         if (range != 0)
         {
-            for (int key = 1; key < MaximumOpenness; key++)
+            for (int morphCoordinate = 1; morphCoordinate < MaximumOpenness; morphCoordinate++)
             {
-                float time = (key - minimum) * MaximumOpenness / range;
+                float time = (morphCoordinate - minimumOpenness) * MaximumOpenness / range;
                 if (time > 0 && time < MaximumOpenness)
                 {
                     times.Add(time);
@@ -104,33 +104,33 @@ internal sealed class CharacterFaceAnimation
             }
         }
 
-        var result = times.ToList();
-        while (result.Count < ChannelSampleCount)
+        var sampleOpennessValues = times.ToList();
+        while (sampleOpennessValues.Count < ChannelSampleCount)
         {
             int largest = 0;
-            for (int i = 1; i < result.Count - 1; i++)
+            for (int sampleIntervalIndex = 1; sampleIntervalIndex < sampleOpennessValues.Count - 1; sampleIntervalIndex++)
             {
-                if (result[i + 1] - result[i] > result[largest + 1] - result[largest])
+                if (sampleOpennessValues[sampleIntervalIndex + 1] - sampleOpennessValues[sampleIntervalIndex] > sampleOpennessValues[largest + 1] - sampleOpennessValues[largest])
                 {
-                    largest = i;
+                    largest = sampleIntervalIndex;
                 }
             }
 
-            global::System.Collections.Generic.List<float> receiverResult = result;
-            int computedIndex = largest + 1;
-            float computedItem = (result[largest] + result[largest + 1]) * 0.5f;
-            receiverResult.Insert(computedIndex, computedItem);
+            global::System.Collections.Generic.List<float> opennessSamples = sampleOpennessValues;
+            int midpointInsertionIndex = largest + 1;
+            float midpointOpenness = (sampleOpennessValues[largest] + sampleOpennessValues[largest + 1]) * 0.5f;
+            opennessSamples.Insert(midpointInsertionIndex, midpointOpenness);
         }
 
-        return result.ToArray();
+        return sampleOpennessValues.ToArray();
     }
 
-    internal static float Coordinate(float openness, float maximum = MaximumOpenness, float minimum = 0)
+    internal static float Coordinate(float openness, float maximumOpenness = MaximumOpenness, float minimumOpenness = 0)
     {
-        float range = Math.Min(maximum, OpennessCap) - minimum;
+        float range = Math.Min(maximumOpenness, OpennessCap) - minimumOpenness;
         float finiteOpenness = float.IsFinite(openness) ? openness : 0;
 
-        return minimum + range * Mathf.Clamp(finiteOpenness, 0, MaximumOpenness) * (1f / MaximumOpenness);
+        return minimumOpenness + range * Mathf.Clamp(finiteOpenness, 0, MaximumOpenness) * (1f / MaximumOpenness);
     }
 
     public Transform3D GetBrowPose(float openness, Transform3D basePose)
@@ -154,15 +154,15 @@ internal sealed class CharacterFaceAnimation
             return _brows[0].Value;
         }
 
-        for (int i = 0; i < _brows.Length - 1; i++)
+        for (int browIntervalIndex = 0; browIntervalIndex < _brows.Length - 1; browIntervalIndex++)
         {
-            if (time <= _brows[i + 1].Key)
+            if (time <= _brows[browIntervalIndex + 1].Key)
             {
-                var first = _brows[i].Value;
-                var last = _brows[i + 1].Value;
-                float fraction = (time - _brows[i].Key) / (_brows[i + 1].Key - _brows[i].Key);
+                var firstBrowPosition = _brows[browIntervalIndex].Value;
+                var last = _brows[browIntervalIndex + 1].Value;
+                float fraction = (time - _brows[browIntervalIndex].Key) / (_brows[browIntervalIndex + 1].Key - _brows[browIntervalIndex].Key);
 
-                return first.Lerp(last, fraction);
+                return firstBrowPosition.Lerp(last, fraction);
             }
         }
 
@@ -178,7 +178,7 @@ internal sealed class CharacterFaceAnimation
         Transform3D openFrame,
         Func<float, EyeTransforms>? transformsForEye = null)
     {
-        if (instance.Mesh is not ArrayMesh original || !_source.TryGetValue(frame.Name, out var surfaces) ||
+        if (instance.Mesh is not ArrayMesh original || !_sourceSurfacesByMesh.TryGetValue(frame.Name, out var surfaces) ||
             surfaces.Length != 1 || original.GetSurfaceCount() != 1)
         {
             return;
@@ -219,25 +219,25 @@ internal sealed class CharacterFaceAnimation
         {
             BlendShapeMode = Mesh.BlendShapeMode.Normalized
         };
-        for (int i = 0; i < ChannelBlendShapeCount; i++)
+        for (int blendShapeIndex = 0; blendShapeIndex < ChannelBlendShapeCount; blendShapeIndex++)
         {
-            global::Godot.ArrayMesh receiverMesh = mesh;
-            global::Godot.StringName computedName = i < ChannelSampleCount ? $"NativeEye{i}" : $"NativeMouth{i - ChannelSampleCount}";
-            receiverMesh.AddBlendShape(computedName);
+            global::Godot.ArrayMesh morphMesh = mesh;
+            global::Godot.StringName blendShapeName = blendShapeIndex < ChannelSampleCount ? $"NativeEye{blendShapeIndex}" : $"NativeMouth{blendShapeIndex - ChannelSampleCount}";
+            morphMesh.AddBlendShape(blendShapeName);
         }
 
         using var arrays = original.SurfaceGetArrays(0);
         var shapes = new Godot.Collections.Array<Godot.Collections.Array>();
-        for (int i = 0; i < ChannelBlendShapeCount; i++)
+        for (int blendShapeIndex = 0; blendShapeIndex < ChannelBlendShapeCount; blendShapeIndex++)
         {
-            float eyes = i < ChannelSampleCount ? _eyeSamples[i] : MaximumOpenness;
-            float mouth = i >= ChannelSampleCount ? _mouthSamples[i - ChannelSampleCount] : 0;
+            float eyes = blendShapeIndex < ChannelSampleCount ? _eyeSamples[blendShapeIndex] : MaximumOpenness;
+            float mouth = blendShapeIndex >= ChannelSampleCount ? _mouthSamples[blendShapeIndex - ChannelSampleCount] : 0;
             var vertices = Sample(
                 frame.Name,
                 0,
                 eyes,
                 mouth);
-            var transforms = i < ChannelSampleCount && transformsForEye is not null
+            var transforms = blendShapeIndex < ChannelSampleCount && transformsForEye is not null
                 ? transformsForEye(eyes) : new EyeTransforms(bones, openFrame);
             var baked = Bake(vertices, transforms.Bones, transforms.Frame);
             Vector3[] positions = baked.Positions;
@@ -250,9 +250,9 @@ internal sealed class CharacterFaceAnimation
             shapes.Add(shape);
         }
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, shapes);
-        global::Godot.ArrayMesh receiverMesh2 = mesh;
-        global::Godot.Material computedMaterial = original.SurfaceGetMaterial(0);
-        receiverMesh2.SurfaceSetMaterial(0, computedMaterial);
+        global::Godot.ArrayMesh morphMeshWithSurface = mesh;
+        global::Godot.Material sourceMaterial = original.SurfaceGetMaterial(0);
+        morphMeshWithSurface.SurfaceSetMaterial(0, sourceMaterial);
         instance.Mesh = mesh;
         _meshes.Add(instance);
         _meshNames.Add(instance.Name);
@@ -262,18 +262,18 @@ internal sealed class CharacterFaceAnimation
     public void Retarget(IEnumerable<MeshInstance3D> meshes)
     {
         _meshes.Clear();
-        global::System.Collections.Generic.List<global::Godot.MeshInstance3D> receiverMeshes = _meshes;
-        global::System.Collections.Generic.IEnumerable<global::Godot.MeshInstance3D> computedCollection = meshes.Where(
+        global::System.Collections.Generic.List<global::Godot.MeshInstance3D> attachedMeshes = _meshes;
+        global::System.Collections.Generic.IEnumerable<global::Godot.MeshInstance3D> matchingMorphMeshes = meshes.Where(
             mesh => _meshNames.Contains(mesh.Name) && mesh.GetBlendShapeCount() is ChannelBlendShapeCount or TransitionBlendShapeCount);
-        receiverMeshes.AddRange(
-            computedCollection);
+        attachedMeshes.AddRange(
+            matchingMorphMeshes);
         _lastEye = _lastMouth = float.NaN;
         _lastEyeBlend = _lastMouthBlend = _lastBrowBlend = float.NaN;
     }
 
-    private static CharacterMorphChannel Channel(CharacterMorphMode mode)
+    private static CharacterMorphChannel Channel(CharacterMorphMode morphMode)
     {
-        return mode switch
+        return morphMode switch
         {
             CharacterMorphMode.Eyes or CharacterMorphMode.AlternateEyes => CharacterMorphChannel.Eyes,
             CharacterMorphMode.Mouth => CharacterMorphChannel.Mouth,
@@ -282,23 +282,23 @@ internal sealed class CharacterFaceAnimation
         };
     }
 
-    private int ExpressionIndex(CharacterMorphChannel channel, bool previous)
+    private int ExpressionIndex(CharacterMorphChannel channel, bool usePreviousExpression)
     {
         return channel switch
         {
-            CharacterMorphChannel.Eyes => previous && _expression.PreviousEyes >= 0 ? _expression.PreviousEyes : _expression.Eyes,
-            CharacterMorphChannel.Mouth => previous && _expression.PreviousMouth >= 0 ? _expression.PreviousMouth : _expression.Mouth,
-            CharacterMorphChannel.None or CharacterMorphChannel.Brows => _browStyle * BrowExpressionsPerStyle + (previous && _expression.PreviousBrow >= 0 ? _expression.PreviousBrow : _expression.Brow),
-            _ => _browStyle * BrowExpressionsPerStyle + (previous && _expression.PreviousBrow >= 0 ? _expression.PreviousBrow : _expression.Brow),
+            CharacterMorphChannel.Eyes => usePreviousExpression && _expression.PreviousEyes >= 0 ? _expression.PreviousEyes : _expression.Eyes,
+            CharacterMorphChannel.Mouth => usePreviousExpression && _expression.PreviousMouth >= 0 ? _expression.PreviousMouth : _expression.Mouth,
+            CharacterMorphChannel.None or CharacterMorphChannel.Brows => _browStyle * BrowExpressionsPerStyle + (usePreviousExpression && _expression.PreviousBrow >= 0 ? _expression.PreviousBrow : _expression.Brow),
+            _ => _browStyle * BrowExpressionsPerStyle + (usePreviousExpression && _expression.PreviousBrow >= 0 ? _expression.PreviousBrow : _expression.Brow),
         };
     }
 
-    private MorphInterval? TransitionKeys(MorphTrack track, float coordinate, bool previous)
+    private MorphInterval? TransitionKeys(MorphTrack track, float coordinate, bool usePreviousExpression)
     {
-        var channel = Channel(track.Mode);
-        int current = ExpressionIndex(channel, false);
-        float currentTime = current * ChannelSampleCount + coordinate;
-        var interval = Interval(track.Keys, current, currentTime);
+        var channel = Channel(track.MorphMode);
+        int currentExpressionIndex = ExpressionIndex(channel, false);
+        float currentTime = currentExpressionIndex * ChannelSampleCount + coordinate;
+        var interval = Interval(track.Keys, currentExpressionIndex, currentTime);
         if (interval is null)
         {
             int neutral = channel == CharacterMorphChannel.Brows ? _browStyle * BrowExpressionsPerStyle : 0;
@@ -309,7 +309,7 @@ internal sealed class CharacterFaceAnimation
                 return null;
             }
         }
-        if (!previous)
+        if (!usePreviousExpression)
         {
             return interval;
         }
@@ -335,7 +335,7 @@ internal sealed class CharacterFaceAnimation
         MeshInstance3D instance,
         string name,
         ArrayMesh original,
-        XxSurface source)
+        XxSurface sourceSurface)
     {
         var mesh = new ArrayMesh
         {
@@ -347,9 +347,9 @@ internal sealed class CharacterFaceAnimation
             {
                 for (int knot = 0; knot < ChannelSampleCount; knot++)
                 {
-                    global::Godot.ArrayMesh receiverMesh3 = mesh;
-                    global::Godot.StringName computedName2 = $"NativeChannel{channel}_{endpoint}_{knot}";
-                    receiverMesh3.AddBlendShape(computedName2);
+                    global::Godot.ArrayMesh transitionMorphMesh = mesh;
+                    global::Godot.StringName transitionBlendShapeName = $"NativeChannel{channel}_{endpoint}_{knot}";
+                    transitionMorphMesh.AddBlendShape(transitionBlendShapeName);
                 }
             }
         }
@@ -357,19 +357,19 @@ internal sealed class CharacterFaceAnimation
         using var arrays = original.SurfaceGetArrays(0);
         // Three channel weights sum to three. With normalized absolute shapes
         // the base contributes -2*canonical, retaining each channel's delta once.
-        arrays[(int)Mesh.ArrayType.Vertex] = source.Vertices.Select(
+        arrays[(int)Mesh.ArrayType.Vertex] = sourceSurface.Vertices.Select(
             vertex => vertex.Position).ToArray();
-        arrays[(int)Mesh.ArrayType.Normal] = source.Vertices.Select(
+        arrays[(int)Mesh.ArrayType.Normal] = sourceSurface.Vertices.Select(
             vertex => vertex.Normal.Normalized()).ToArray();
-        var owners = Enumerable.Repeat((int)CharacterMorphChannel.None, source.Vertices.Length).ToArray();
+        var vertexChannelOwners = Enumerable.Repeat((int)CharacterMorphChannel.None, sourceSurface.Vertices.Length).ToArray();
         foreach (var track in _tracks.Where(
             track => track.Mesh == name))
         {
             foreach (int vertex in track.MeshIndices)
             {
-                if (vertex < owners.Length)
+                if (vertex < vertexChannelOwners.Length)
                 {
-                    owners[vertex] = (int)Channel(track.Mode);
+                    vertexChannelOwners[vertex] = (int)Channel(track.MorphMode);
                 }
             }
         }
@@ -386,30 +386,30 @@ internal sealed class CharacterFaceAnimation
                     float coordinate = morphChannel == CharacterMorphChannel.Mouth
                         ? Coordinate(openness, _expression.MouthOpenness, _expression.MouthMinimum)
                         : Coordinate(openness, _expression.EyeOpenness);
-                    var vertices = (XxVertex[])source.Vertices.Clone();
+                    var vertices = (XxVertex[])sourceSurface.Vertices.Clone();
                     foreach (var track in _tracks.Where(
-                        track => track.Mesh == name && Channel(track.Mode) == morphChannel))
+                        track => track.Mesh == name && Channel(track.MorphMode) == morphChannel))
                     {
-                        bool previous = endpoint == 0;
-                        if (TransitionKeys(track, coordinate, previous) is not { } interval)
+                        bool usePreviousExpression = endpoint == 0;
+                        if (TransitionKeys(track, coordinate, usePreviousExpression) is not { } interval)
                         {
                             continue;
                         }
 
-                        var (first, last, blend) = interval;
-                        for (int j = 0; j < track.MeshIndices.Length; j++)
+                        var (firstMorphKey, last, blend) = interval;
+                        for (int indexMapEntry = 0; indexMapEntry < track.MeshIndices.Length; indexMapEntry++)
                         {
-                            int vertex = track.MeshIndices[j], morph = track.MorphIndices[j];
-                            if (vertex >= vertices.Length || owners[vertex] != channel ||
-                                morph >= first.Positions.Length || morph >= last.Positions.Length)
+                            int vertex = track.MeshIndices[indexMapEntry], morph = track.MorphIndices[indexMapEntry];
+                            if (vertex >= vertices.Length || vertexChannelOwners[vertex] != channel ||
+                                morph >= firstMorphKey.Positions.Length || morph >= last.Positions.Length)
                             {
                                 continue;
                             }
 
                             vertices[vertex] = vertices[vertex] with
                             {
-                                Position = first.Positions[morph].Lerp(last.Positions[morph], blend),
-                                Normal = source.MorphNormals ? first.Normals[morph].Lerp(last.Normals[morph], blend)
+                                Position = firstMorphKey.Positions[morph].Lerp(last.Positions[morph], blend),
+                                Normal = sourceSurface.MorphNormals ? firstMorphKey.Normals[morph].Lerp(last.Normals[morph], blend)
                                     : vertices[vertex].Normal,
                             };
                         }
@@ -426,9 +426,9 @@ internal sealed class CharacterFaceAnimation
         }
 
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, shapes);
-        global::Godot.ArrayMesh receiverMesh4 = mesh;
-        global::Godot.Material computedMaterial2 = original.SurfaceGetMaterial(0);
-        receiverMesh4.SurfaceSetMaterial(0, computedMaterial2);
+        global::Godot.ArrayMesh transitionMeshWithSurface = mesh;
+        global::Godot.Material sourceMaterial = original.SurfaceGetMaterial(0);
+        transitionMeshWithSurface.SurfaceSetMaterial(0, sourceMaterial);
         instance.Mesh = mesh;
         _meshes.Add(instance);
         _meshNames.Add(instance.Name);
@@ -445,12 +445,12 @@ internal sealed class CharacterFaceAnimation
         float mouthBlend,
         float browBlend)
     {
-        var source = _source[mesh][surfaceIndex];
-        var vertices = (XxVertex[])source.Vertices.Clone();
+        var sourceSurface = _sourceSurfacesByMesh[mesh][surfaceIndex];
+        var vertices = (XxVertex[])sourceSurface.Vertices.Clone();
         foreach (var track in _tracks.Where(
             track => track.Mesh == mesh))
         {
-            var channel = Channel(track.Mode);
+            var channel = Channel(track.MorphMode);
             float coordinate = channel == CharacterMorphChannel.Mouth ? Coordinate(mouth, _expression.MouthOpenness, _expression.MouthMinimum)
                 : Coordinate(eyes, _expression.EyeOpenness);
             if (TransitionKeys(track, coordinate, false) is not { } interval ||
@@ -459,7 +459,7 @@ internal sealed class CharacterFaceAnimation
                 continue;
             }
 
-            var (first, last, fraction) = interval;
+            var (firstCurrentKey, last, fraction) = interval;
             var (previousFirst, previousLast, previousFraction) = previousInterval;
             float channelProgress = channel switch
             {
@@ -469,23 +469,23 @@ internal sealed class CharacterFaceAnimation
                 _ => browBlend
             };
             float progress = Mathf.Clamp(channelProgress, 0, 1);
-            for (int j = 0; j < track.MeshIndices.Length; j++)
+            for (int indexMapEntry = 0; indexMapEntry < track.MeshIndices.Length; indexMapEntry++)
             {
-                int vertex = track.MeshIndices[j], morph = track.MorphIndices[j];
-                if (vertex >= vertices.Length || morph >= first.Positions.Length || morph >= last.Positions.Length ||
+                int vertex = track.MeshIndices[indexMapEntry], morph = track.MorphIndices[indexMapEntry];
+                if (vertex >= vertices.Length || morph >= firstCurrentKey.Positions.Length || morph >= last.Positions.Length ||
                     morph >= previousFirst.Positions.Length || morph >= previousLast.Positions.Length)
                 {
                     continue;
                 }
 
                 var previousPosition = previousFirst.Positions[morph].Lerp(previousLast.Positions[morph], previousFraction);
-                var currentPosition = first.Positions[morph].Lerp(last.Positions[morph], fraction);
+                var currentPosition = firstCurrentKey.Positions[morph].Lerp(last.Positions[morph], fraction);
                 var position = previousPosition.Lerp(currentPosition, progress);
                 var normal = vertices[vertex].Normal;
-                if (source.MorphNormals)
+                if (sourceSurface.MorphNormals)
                 {
                     var previousNormal = previousFirst.Normals[morph].Lerp(previousLast.Normals[morph], previousFraction);
-                    var currentNormal = first.Normals[morph].Lerp(last.Normals[morph], fraction);
+                    var currentNormal = firstCurrentKey.Normals[morph].Lerp(last.Normals[morph], fraction);
                     normal = previousNormal.Lerp(currentNormal, progress);
                 }
                 vertices[vertex] = vertices[vertex] with
@@ -505,7 +505,7 @@ internal sealed class CharacterFaceAnimation
         float eyeOpenness,
         float mouthOpenness)
     {
-        var surface = _source[mesh][surfaceIndex];
+        var surface = _sourceSurfacesByMesh[mesh][surfaceIndex];
         var vertices = (XxVertex[])surface.Vertices.Clone();
         foreach (var track in _tracks)
         {
@@ -514,14 +514,14 @@ internal sealed class CharacterFaceAnimation
                 continue;
             }
 
-            int expression = track.Mode switch
+            int expression = track.MorphMode switch
             {
                 CharacterMorphMode.Eyes or CharacterMorphMode.AlternateEyes => _expression.Eyes,
                 CharacterMorphMode.Mouth => _expression.Mouth,
                 CharacterMorphMode.Brows => _browStyle * BrowExpressionsPerStyle + _expression.Brow,
                 _ => 0,
             };
-            float coordinate = track.Mode == CharacterMorphMode.Mouth
+            float coordinate = track.MorphMode == CharacterMorphMode.Mouth
                 ? Coordinate(mouthOpenness, _expression.MouthOpenness, _expression.MouthMinimum)
                 : Coordinate(eyeOpenness, _expression.EyeOpenness);
             float time = expression * ChannelSampleCount + coordinate;
@@ -529,8 +529,8 @@ internal sealed class CharacterFaceAnimation
             if (interval is null)
             {
                 // Match the static loader's neutral fallback for unsupported expression blocks.
-                int neutral = track.Mode == CharacterMorphMode.Brows ? _browStyle * BrowExpressionsPerStyle : 0;
-                int neutralOpenness = track.Mode == CharacterMorphMode.Mouth ? 0 : MaximumOpenness;
+                int neutral = track.MorphMode == CharacterMorphMode.Brows ? _browStyle * BrowExpressionsPerStyle : 0;
+                int neutralOpenness = track.MorphMode == CharacterMorphMode.Mouth ? 0 : MaximumOpenness;
                 float neutralTime = neutral * ChannelSampleCount + Coordinate(neutralOpenness);
                 interval = Interval(track.Keys, neutral, neutralTime);
                 if (interval is null)
@@ -538,20 +538,20 @@ internal sealed class CharacterFaceAnimation
                     continue;
                 }
             }
-            var (first, last, blend) = interval;
-            for (int j = 0; j < track.MeshIndices.Length; j++)
+            var (firstMorphKey, last, blend) = interval;
+            for (int indexMapEntry = 0; indexMapEntry < track.MeshIndices.Length; indexMapEntry++)
             {
-                int index = track.MeshIndices[j], morph = track.MorphIndices[j];
-                if (index >= vertices.Length || morph >= first.Positions.Length || morph >= last.Positions.Length)
+                int meshVertexIndex = track.MeshIndices[indexMapEntry], morph = track.MorphIndices[indexMapEntry];
+                if (meshVertexIndex >= vertices.Length || morph >= firstMorphKey.Positions.Length || morph >= last.Positions.Length)
                 {
                     continue;
                 }
 
-                var vertex = vertices[index];
-                vertices[index] = vertex with
+                var vertex = vertices[meshVertexIndex];
+                vertices[meshVertexIndex] = vertex with
                 {
-                    Position = first.Positions[morph].Lerp(last.Positions[morph], blend),
-                    Normal = surface.MorphNormals ? first.Normals[morph].Lerp(last.Normals[morph], blend) : vertex.Normal,
+                    Position = firstMorphKey.Positions[morph].Lerp(last.Positions[morph], blend),
+                    Normal = surface.MorphNormals ? firstMorphKey.Normals[morph].Lerp(last.Normals[morph], blend) : vertex.Normal,
                 };
             }
         }
@@ -564,7 +564,7 @@ internal sealed class CharacterFaceAnimation
         int expression,
         float time)
     {
-        MorphKey first;
+        MorphKey firstKey;
         MorphKey last;
         float blend = 0;
         var block = keys.Where(
@@ -574,25 +574,25 @@ internal sealed class CharacterFaceAnimation
             return null;
         }
 
-        first = last = block[0].Value;
-        for (int i = 0; i < block.Length - 1; i++)
+        firstKey = last = block[0].Value;
+        for (int keyIntervalIndex = 0; keyIntervalIndex < block.Length - 1; keyIntervalIndex++)
         {
-            if (time >= block[i].Key && time <= block[i + 1].Key)
+            if (time >= block[keyIntervalIndex].Key && time <= block[keyIntervalIndex + 1].Key)
             {
-                first = block[i].Value;
-                last = block[i + 1].Value;
-                blend = (time - block[i].Key) / (block[i + 1].Key - block[i].Key);
+                firstKey = block[keyIntervalIndex].Value;
+                last = block[keyIntervalIndex + 1].Value;
+                blend = (time - block[keyIntervalIndex].Key) / (block[keyIntervalIndex + 1].Key - block[keyIntervalIndex].Key);
 
-                return new MorphInterval(first, last, blend);
+                return new MorphInterval(firstKey, last, blend);
             }
         }
 
         if (time >= block[^1].Key)
         {
-            first = last = block[^1].Value;
+            firstKey = last = block[^1].Value;
         }
 
-        return new MorphInterval(first, last, blend);
+        return new MorphInterval(firstKey, last, blend);
     }
 
     public void Apply(
@@ -627,22 +627,22 @@ internal sealed class CharacterFaceAnimation
                     float progress = Mathf.Clamp(channelProgress, 0, 1);
                     float openness = morphChannel == CharacterMorphChannel.Mouth ? mouth : eyes;
                     float[] times = morphChannel == CharacterMorphChannel.Mouth ? _mouthSamples : _eyeSamples;
-                    global::Godot.MeshInstance3D computedMesh = mesh;
-                    int computedStart = channel * ChannelBlendShapeCount;
-                    float computedValue = openness;
-                    float[] computedTimes = times;
-                    float computedWeight = 1 - progress;
+                    global::Godot.MeshInstance3D previousEndpointMesh = mesh;
+                    int previousEndpointShapeStart = channel * ChannelBlendShapeCount;
+                    float channelOpenness = openness;
+                    float[] channelSampleOpenness = times;
+                    float previousExpressionWeight = 1 - progress;
                     SetWeights(
-                        computedMesh,
-                        computedStart,
-                        computedValue,
-                        computedTimes,
-                        computedWeight);
-                    global::Godot.MeshInstance3D computedMesh2 = mesh;
-                    int computedStart2 = channel * ChannelBlendShapeCount + ChannelSampleCount;
+                        previousEndpointMesh,
+                        previousEndpointShapeStart,
+                        channelOpenness,
+                        channelSampleOpenness,
+                        previousExpressionWeight);
+                    global::Godot.MeshInstance3D currentEndpointMesh = mesh;
+                    int currentEndpointShapeStart = channel * ChannelBlendShapeCount + ChannelSampleCount;
                     SetWeights(
-                        computedMesh2,
-                        computedStart2,
+                        currentEndpointMesh,
+                        currentEndpointShapeStart,
                         openness,
                         times,
                         progress);
@@ -676,25 +676,25 @@ internal sealed class CharacterFaceAnimation
 
     private static void SetWeights(
         MeshInstance3D mesh,
-        int start,
-        float value,
+        int firstBlendShapeIndex,
+        float openness,
         float[] times,
-        float weight = 1)
+        float endpointWeight = 1)
     {
-        int first = 0;
-        while (first < ChannelSampleCount - 2 && value > times[first + 1])
+        int lowerSampleIndex = 0;
+        while (lowerSampleIndex < ChannelSampleCount - 2 && openness > times[lowerSampleIndex + 1])
         {
-            first++;
+            lowerSampleIndex++;
         }
 
-        float range = times[first + 1] - times[first];
-        float blend = range > 0 ? (value - times[first]) / range : 0;
-        for (int i = 0; i < ChannelSampleCount; i++)
+        float range = times[lowerSampleIndex + 1] - times[lowerSampleIndex];
+        float blend = range > 0 ? (openness - times[lowerSampleIndex]) / range : 0;
+        for (int sampleIndex = 0; sampleIndex < ChannelSampleCount; sampleIndex++)
         {
-            global::Godot.MeshInstance3D receiverMesh5 = mesh;
-            int computedBlendShapeIdx = start + i;
-            float computedValue2 = weight * (i == first ? 1 - blend : i == first + 1 ? blend : 0);
-            receiverMesh5.SetBlendShapeValue(computedBlendShapeIdx, computedValue2);
+            global::Godot.MeshInstance3D targetMesh = mesh;
+            int blendShapeIndex = firstBlendShapeIndex + sampleIndex;
+            float blendShapeWeight = endpointWeight * (sampleIndex == lowerSampleIndex ? 1 - blend : sampleIndex == lowerSampleIndex + 1 ? blend : 0);
+            targetMesh.SetBlendShapeValue(blendShapeIndex, blendShapeWeight);
         }
     }
 
@@ -705,25 +705,25 @@ internal sealed class CharacterFaceAnimation
     {
         var positions = new Vector3[vertices.Length];
         var normals = new Vector3[vertices.Length];
-        for (int i = 0; i < vertices.Length; i++)
+        for (int vertexIndex = 0; vertexIndex < vertices.Length; vertexIndex++)
         {
-            var vertex = vertices[i];
+            var vertex = vertices[vertexIndex];
             float total = 0;
-            for (int j = 0; j < MaximumBoneInfluences; j++)
+            for (int influenceIndex = 0; influenceIndex < MaximumBoneInfluences; influenceIndex++)
             {
-                int bone = (byte)(vertex.BoneIndices >> (BoneIndexBits * j));
-                float weight = j == MaximumBoneInfluences - 1 ? 1 - vertex.Weights.X - vertex.Weights.Y - vertex.Weights.Z : vertex.Weights[j];
-                if (bone == byte.MaxValue || weight <= 0 || !bones.TryGetValue(bone, out var transform))
+                int bone = (byte)(vertex.BoneIndices >> (BoneIndexBits * influenceIndex));
+                float influenceWeight = influenceIndex == MaximumBoneInfluences - 1 ? 1 - vertex.Weights.X - vertex.Weights.Y - vertex.Weights.Z : vertex.Weights[influenceIndex];
+                if (bone == byte.MaxValue || influenceWeight <= 0 || !bones.TryGetValue(bone, out var transform))
                 {
                     continue;
                 }
 
-                positions[i] += (transform * vertex.Position) * weight;
-                normals[i] += (transform.Basis * vertex.Normal) * weight;
-                total += weight;
+                positions[vertexIndex] += (transform * vertex.Position) * influenceWeight;
+                normals[vertexIndex] += (transform.Basis * vertex.Normal) * influenceWeight;
+                total += influenceWeight;
             }
-            positions[i] = total > 0 ? positions[i] / total : frame * vertex.Position;
-            normals[i] = (total > 0 ? normals[i] : frame.Basis * vertex.Normal).Normalized();
+            positions[vertexIndex] = total > 0 ? positions[vertexIndex] / total : frame * vertex.Position;
+            normals[vertexIndex] = (total > 0 ? normals[vertexIndex] : frame.Basis * vertex.Normal).Normalized();
         }
 
         return new BakedVertices(positions, normals);
@@ -765,8 +765,8 @@ internal sealed class NativeBlink
     public float Update(double delta)
     {
         _clock += Math.Max(0, delta) * MillisecondsPerSecond;
-        int now = (int)Math.Min(_clock, int.MaxValue);
-        int remaining = _due - now;
+        int nowMilliseconds = (int)Math.Min(_clock, int.MaxValue);
+        int remaining = _due - nowMilliseconds;
         float fraction = Math.Max(remaining, 0) / (float)_duration;
         float rawOpenness = _state switch
         {
@@ -776,7 +776,7 @@ internal sealed class NativeBlink
             _ => MaximumOpenness * (1 - fraction)
         };
         float openness = Mathf.Clamp(rawOpenness, 0, MaximumOpenness);
-        if (now <= _due)
+        if (nowMilliseconds <= _due)
         {
             return openness;
         }
@@ -784,15 +784,15 @@ internal sealed class NativeBlink
         switch (_state)
         {
             case BlinkState.Opening:
-                ScheduleWait(now);
+                ScheduleWait(nowMilliseconds);
                 break;
             case BlinkState.Waiting:
-                BeginClosing(now);
+                BeginClosing(nowMilliseconds);
                 break;
             case BlinkState.Closing:
                 if (--_repeat < 1)
                 {
-                    BeginOpening(now);
+                    BeginOpening(nowMilliseconds);
                 }
                 break;
             default:
@@ -806,9 +806,9 @@ internal sealed class NativeBlink
     {
         const int scale = 30;
         const int waitMultiplierMilliseconds = 200;
-        int q = _random() / (RandomMaximum / scale);
-        float u = q / (float)scale;
-        _due = now + (int)((2 - u) * u * scale) * waitMultiplierMilliseconds;
+        int waitDrawBucket = _random() / (RandomMaximum / scale);
+        float normalizedWaitBucket = waitDrawBucket / (float)scale;
+        _due = now + (int)((2 - normalizedWaitBucket) * normalizedWaitBucket * scale) * waitMultiplierMilliseconds;
         _state = BlinkState.Waiting;
     }
 

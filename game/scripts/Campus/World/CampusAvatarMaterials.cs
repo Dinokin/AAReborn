@@ -43,7 +43,7 @@ internal sealed class CampusAvatarMaterials
     private readonly float _tanOpacity;
     private string[][]? _skinTable;
     private string _faceModel = "";
-    private readonly Dictionary<(string Model, string Material, bool TwoSided, byte Flags, byte Cutoff), Material> _materials = [];
+    private readonly Dictionary<(string Model, string Material, bool TwoSided, byte SurfaceFlags, byte Cutoff), Material> _materials = [];
 
     internal CampusAvatarMaterials(
         ReadOnlySpan<byte> card,
@@ -67,17 +67,17 @@ internal sealed class CampusAvatarMaterials
         _externalTextures = CharacterExternalTextures.Read(card, overrides);
         _male = male;
         _tanOpacity = card[TanOpacityOffset] / 100f;
-        for (int index = 0; index < _outfit.Length; index++)
+        for (int outfitColorIndex = 0; outfitColorIndex < _outfit.Length; outfitColorIndex++)
         {
-            int colorOffset = OutfitColorsOffset + sizeof(uint) * index;
-            _outfit[index] = ReadColor(outfit, colorOffset);
+            int colorOffset = OutfitColorsOffset + sizeof(uint) * outfitColorIndex;
+            _outfit[outfitColorIndex] = ReadColor(outfit, colorOffset);
         }
     }
 
-    internal Material Get(XxModel source, XxMaterial native, XxSurface surface)
+    internal Material Get(XxModel sourceModel, XxMaterial native, XxSurface surface)
     {
-        var key = (source.Name, native.Name, surface.TwoSided, surface.Flags, surface.AlphaCutoff);
-        if (_materials.TryGetValue(key, out var cached))
+        var materialCacheKey = (sourceModel.Name, native.Name, surface.TwoSided, surface.Flags, surface.AlphaCutoff);
+        if (_materials.TryGetValue(materialCacheKey, out var cached))
         {
             return cached;
         }
@@ -85,13 +85,13 @@ internal sealed class CampusAvatarMaterials
         int separator = native.Name.IndexOf("_M_", StringComparison.Ordinal);
         string part = separator >= 0 ? native.Name[(separator + MaterialSeparatorLength)..] : native.Name;
         var palette = SelectPalette(part);
-        int skinColumn = SkinColumn(source.Name, native.Name);
+        int skinColumn = SkinColumn(sourceModel.Name, native.Name);
         if (skinColumn >= 0)
             palette = null;
 
         string textureName = native.Texture;
         var meshOverride = _overrides?.FindTexture(textureName);
-        byte[]? raw = meshOverride?.Bytes ?? source.Textures.GetValueOrDefault(textureName);
+        byte[]? raw = meshOverride?.Bytes ?? sourceModel.Textures.GetValueOrDefault(textureName);
         textureName = meshOverride?.Name ?? textureName;
         string? selectedTexture = part switch
         {
@@ -165,7 +165,7 @@ internal sealed class CampusAvatarMaterials
             texture.ResourceName = textureName;
         }
 
-        _materials.Add(key, material);
+        _materials.Add(materialCacheKey, material);
 
         return material;
     }
@@ -175,29 +175,29 @@ internal sealed class CampusAvatarMaterials
         if (_skinTable is null)
         {
             string name = _male ? "jg2pl_00_00_00_03.lst" : "jg2pl_00_01_00_03.lst";
-            byte[]? bytes = _overrides is null ? Assets.Instance.ReadMember("jg2p00_00_00", name) : _overrides.ReadArchive("jg2p00_00_00", name)?.Bytes;
-            if (bytes is null)
+            byte[]? skinTableBytes = _overrides is null ? Assets.Instance.ReadMember("jg2p00_00_00", name) : _overrides.ReadArchive("jg2p00_00_00", name)?.Bytes;
+            if (skinTableBytes is null)
                 throw new FileNotFoundException("The campus skin table is missing.", name);
 
-            var lines = Encoding.ASCII.GetString(bytes).Split('\n');
+            var lines = Encoding.ASCII.GetString(skinTableBytes).Split('\n');
             if (lines.Length < 2)
                 throw new InvalidDataException("The campus skin table is incomplete.");
 
             _skinTable = new string[2][];
-            for (int row = 0; row < _skinTable.Length; row++)
+            for (int tableRowIndex = 0; tableRowIndex < _skinTable.Length; tableRowIndex++)
             {
-                _skinTable[row] = lines[row].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-                if (_skinTable[row].Length <= LowSkinColumns)
+                _skinTable[tableRowIndex] = lines[tableRowIndex].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                if (_skinTable[tableRowIndex].Length <= LowSkinColumns)
                     throw new InvalidDataException("The campus skin table has an incomplete skin row.");
             }
         }
         bool face = model == _faceModel;
-        int first = face ? LowSkinColumns - 1 : 0;
-        int end = face ? LowSkinColumns : LowSkinColumns - 1;
-        for (int column = first; column < end; column++)
+        int firstSkinColumn = face ? LowSkinColumns - 1 : 0;
+        int skinColumnEnd = face ? LowSkinColumns : LowSkinColumns - 1;
+        for (int skinColumnIndex = firstSkinColumn; skinColumnIndex < skinColumnEnd; skinColumnIndex++)
         {
-            if (_skinTable[0][column + 1].Equals(material, StringComparison.Ordinal))
-                return column;
+            if (_skinTable[0][skinColumnIndex + 1].Equals(material, StringComparison.Ordinal))
+                return skinColumnIndex;
         }
 
         return -1;
@@ -238,23 +238,23 @@ internal sealed class CampusAvatarMaterials
         };
     }
 
-    private static Image? Decode(string name, byte[] bytes)
+    private static Image? Decode(string name, byte[] textureBytes)
     {
         var image = new Image();
-        string extension = CharacterTextureFormat.Extension(name, bytes);
-        if (extension == ".bmp" && bytes.Length >= BitmapMinimumHeaderLength &&
-            bytes[0] == 0 && bytes[1] == 0)
+        string extension = CharacterTextureFormat.Extension(name, textureBytes);
+        if (extension == ".bmp" && textureBytes.Length >= BitmapMinimumHeaderLength &&
+            textureBytes[0] == 0 && textureBytes[1] == 0)
         {
-            bytes = (byte[])bytes.Clone();
-            bytes[0] = (byte)'B';
-            bytes[1] = (byte)'M';
+            textureBytes = (byte[])textureBytes.Clone();
+            textureBytes[0] = (byte)'B';
+            textureBytes[1] = (byte)'M';
         }
         var status = extension switch
         {
-            ".bmp" => CharacterBitmap.Load(image, bytes),
-            ".tga" => image.LoadTgaFromBuffer(bytes),
-            ".dds" => image.LoadDdsFromBuffer(bytes),
-            ".png" => image.LoadPngFromBuffer(bytes),
+            ".bmp" => CharacterBitmap.Load(image, textureBytes),
+            ".tga" => image.LoadTgaFromBuffer(textureBytes),
+            ".dds" => image.LoadDdsFromBuffer(textureBytes),
+            ".png" => image.LoadPngFromBuffer(textureBytes),
             _ => Error.FileUnrecognized,
         };
         if (status == Error.Ok)
@@ -272,22 +272,22 @@ internal sealed class CampusAvatarMaterials
         image.ClearMipmaps();
         image.Convert(Image.Format.Rgba8);
         var pixels = image.GetData();
-        for (int offset = 0; offset < pixels.Length; offset += 4)
+        for (int pixelByteOffset = 0; pixelByteOffset < pixels.Length; pixelByteOffset += 4)
         {
             for (int channel = 0; channel < 3; channel++)
             {
-                float modulated = pixels[offset + channel] * palette.Tint[channel] + palette.Fill[channel];
+                float modulated = pixels[pixelByteOffset + channel] * palette.Tint[channel] + palette.Fill[channel];
                 int rounded = Mathf.RoundToInt(modulated);
-                pixels[offset + channel] = (byte)Mathf.Clamp(rounded, 0, 255);
+                pixels[pixelByteOffset + channel] = (byte)Mathf.Clamp(rounded, 0, 255);
             }
         }
 
-        global::Godot.Image receiverImage = image;
-        int computedWidth = image.GetWidth();
-        int computedHeight = image.GetHeight();
-        receiverImage.SetData(
-            computedWidth,
-            computedHeight,
+        global::Godot.Image modulatedImage = image;
+        int imageWidth = image.GetWidth();
+        int imageHeight = image.GetHeight();
+        modulatedImage.SetData(
+            imageWidth,
+            imageHeight,
             false,
             Image.Format.Rgba8,
             pixels);
@@ -295,26 +295,26 @@ internal sealed class CampusAvatarMaterials
 
     private static Color TintWithFill(Palette palette)
     {
-        float computedA3 = palette.Tint.R + palette.Fill.X / 255;
-        float computedR = Mathf.Min(computedA3, 1);
-        float computedA4 = palette.Tint.G + palette.Fill.Y / 255;
-        float computedG = Mathf.Min(computedA4, 1);
-        float computedA5 = palette.Tint.B + palette.Fill.Z / 255;
-        float computedB = Mathf.Min(computedA5, 1);
+        float redWithFill = palette.Tint.R + palette.Fill.X / 255;
+        float clampedRed = Mathf.Min(redWithFill, 1);
+        float greenWithFill = palette.Tint.G + palette.Fill.Y / 255;
+        float clampedGreen = Mathf.Min(greenWithFill, 1);
+        float blueWithFill = palette.Tint.B + palette.Fill.Z / 255;
+        float clampedBlue = Mathf.Min(blueWithFill, 1);
 
         return new(
-        computedR,
-        computedG,
-        computedB);
+        clampedRed,
+        clampedGreen,
+        clampedBlue);
     }
 
-    private static Color ReadColor(ReadOnlySpan<byte> bytes, int offset)
+    private static Color ReadColor(ReadOnlySpan<byte> colorBytes, int colorByteOffset)
     {
-        var field = bytes[offset..];
-        uint argb = BinaryPrimitives.ReadUInt32LittleEndian(field);
+        var colorFieldBytes = colorBytes[colorByteOffset..];
+        uint argb = BinaryPrimitives.ReadUInt32LittleEndian(colorFieldBytes);
 
-        uint computedRgba = (argb << 8) | 0xffu;
+        uint opaqueRgba = (argb << 8) | 0xffu;
 
-        return new Color(computedRgba);
+        return new Color(opaqueRgba);
     }
 }

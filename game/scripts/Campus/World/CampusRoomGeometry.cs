@@ -45,7 +45,7 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive,
             var material = ReadMaterial(frame, surface);
             mesh.SurfaceSetMaterial(surfaceIndex, material);
         }
-        Node3D node = mesh.GetSurfaceCount() > 0
+        Node3D frameNode = mesh.GetSurfaceCount() > 0
             ? new MeshInstance3D
             {
                 Mesh = mesh,
@@ -54,17 +54,17 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive,
             : new Node3D();
         if (!string.IsNullOrEmpty(frame.Name))
         {
-            node.Name = frame.Name;
+            frameNode.Name = frame.Name;
         }
 
-        node.Transform = attachmentRoot ? Transform3D.Identity : frame.Transform;
-        foreach (var child in frame.Children)
+        frameNode.Transform = attachmentRoot ? Transform3D.Identity : frame.Transform;
+        foreach (var childFrame in frame.Children)
         {
-            var branch = BuildBranch(child);
-            node.AddChild(branch);
+            var branch = BuildBranch(childFrame);
+            frameNode.AddChild(branch);
         }
 
-        return node;
+        return frameNode;
     }
 
     private Material ReadMaterial(XxFrame frame, XxSurface surface)
@@ -86,8 +86,8 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive,
         }
         bool alphaBlend = ((surface.Flags >> BlendModeShift) & BlendModeMask) == AlphaBlendMode;
         bool alphaDepthWrite = alphaBlend && (surface.Flags & DisableAlphaDepthWriteFlag) == 0;
-        var key = (surface.MaterialIndex, surface.TwoSided, alphaBlend, alphaDepthWrite);
-        if (_materials.TryGetValue(key, out var material))
+        var materialCacheKey = (surface.MaterialIndex, surface.TwoSided, alphaBlend, alphaDepthWrite);
+        if (_materials.TryGetValue(materialCacheKey, out var material))
         {
             return material;
         }
@@ -117,14 +117,14 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive,
             };
         }
         material.ResourceName = native.Name;
-        _materials.Add(key, material);
+        _materials.Add(materialCacheKey, material);
 
         return material;
     }
 
     internal CampusRoomTexture ReadTexture(string name)
     {
-        if (name.Length == 0 || !model.Textures.TryGetValue(name, out var bytes))
+        if (name.Length == 0 || !model.Textures.TryGetValue(name, out var textureBytes))
         {
             return new(null, false);
         }
@@ -134,30 +134,30 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive,
             return texture;
         }
 
-        string extension = CharacterTextureFormat.Extension(name, bytes);
-        if (extension == ".bmp" && bytes.Length >= BitmapMinimumHeaderLength && bytes[0] == 0 && bytes[1] == 0)
+        string extension = CharacterTextureFormat.Extension(name, textureBytes);
+        if (extension == ".bmp" && textureBytes.Length >= BitmapMinimumHeaderLength && textureBytes[0] == 0 && textureBytes[1] == 0)
         {
-            var dibHeader = bytes.AsSpan(BitmapDibHeaderOffset);
+            var dibHeader = textureBytes.AsSpan(BitmapDibHeaderOffset);
             if (BinaryPrimitives.ReadUInt32LittleEndian(dibHeader) == BitmapInfoHeaderLength)
             {
-                bytes = (byte[])bytes.Clone();
-                bytes[0] = (byte)'B';
-                bytes[1] = (byte)'M';
+                textureBytes = (byte[])textureBytes.Clone();
+                textureBytes[0] = (byte)'B';
+                textureBytes[1] = (byte)'M';
             }
         }
         using var image = new Image();
-        var result = extension switch
+        var decodeResult = extension switch
         {
-            ".bmp" => CharacterBitmap.Load(image, bytes),
-            ".tga" => image.LoadTgaFromBuffer(bytes),
-            ".png" => image.LoadPngFromBuffer(bytes),
-            ".dds" => image.LoadDdsFromBuffer(bytes),
+            ".bmp" => CharacterBitmap.Load(image, textureBytes),
+            ".tga" => image.LoadTgaFromBuffer(textureBytes),
+            ".png" => image.LoadPngFromBuffer(textureBytes),
+            ".dds" => image.LoadDdsFromBuffer(textureBytes),
             _ => Error.FileUnrecognized,
         };
-        if (result != Error.Ok)
+        if (decodeResult != Error.Ok)
         {
-            string computedMessage4 = $"Could not decode embedded room texture {name} ({result}).";
-            throw new InvalidDataException(computedMessage4);
+            string textureDecodeFailureMessage = $"Could not decode embedded room texture {name} ({decodeResult}).";
+            throw new InvalidDataException(textureDecodeFailureMessage);
         }
 
         bool hasAlpha = image.DetectAlpha() != Image.AlphaMode.None;

@@ -1,6 +1,6 @@
 internal sealed partial class CampusSocialState
 {
-    private const int SpecialDoorSavedAction = 102;
+    private const int SpecialDoorEncounterAction = 102;
     private const int SpecialDoorTableRows = 76;
     private const int SpecialDoorRepeatedAttempts = 3;
     private const int SpecialDoorRelationshipRow = 131;
@@ -14,7 +14,7 @@ internal sealed partial class CampusSocialState
         int follower,
         ClassData details,
         CampusPeriod period,
-        int room,
+        int currentRoom,
         int occupants,
         Func<int>? draw = null)
     {
@@ -37,7 +37,7 @@ internal sealed partial class CampusSocialState
                 1,
                 skipIndex: true)?
                 .Select(
-                    row => row[0]).ToArray();
+                    responseRow => responseRow[0]).ToArray();
         }
         if (_specialDoorResponses is null)
         {
@@ -45,27 +45,27 @@ internal sealed partial class CampusSocialState
         }
 
         bool autoPlayer = CampusSocialRules.AdditionalFlag("pc_auto_mode");
-        var prior = recipient.Status.Action(initiator, SpecialDoorSavedAction, sent: false);
+        var prior = recipient.Status.ActionHistory(initiator, SpecialDoorEncounterAction, sent: false);
         bool busyPeriod = details.Weekday != DayOfWeek.Sunday &&
             period is CampusPeriod.BeforeClass or CampusPeriod.Lunch or CampusPeriod.BeforeClubs &&
             !(details.Weekday == DayOfWeek.Saturday && details.CycleDay % SpecialDoorSaturdayCadence == 0 && period == CampusPeriod.BeforeClass);
-        var state = new CampusSpecialDoorRules.State
+        var responseState = new CampusSpecialDoorRules.DoorResponseContext
         {
             Love = relation.Levels[0],
             Like = relation.Levels[1],
-            Desire = relation.Levels[2],
+            DislikeLevel = relation.Levels[2],
             Hate = relation.Levels[3],
             LoveCount = relation.Counts[0],
-            Mood = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? 6 : recipient.Mood.Mode,
+            RecipientMoodAxis = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? 6 : recipient.Mood.Mode,
             Refusals = (int)Math.Min(int.MaxValue, prior.Refusals),
             Attempts = (int)Math.Min(int.MaxValue, prior.Total),
             ManualPlayer = asker.IsPlayer && !autoPlayer,
             Grievance = recipient.Opinion(initiator, 6),
             InitiatorSociability = asker.Sociability,
             Virtue = recipient.Virtue,
-            WasForcedByInitiator = recipient.Events(66).Any(
-                entry => entry.Value > 0 && entry.Matches(initiator, follower)),
-            DominantDesire = relation.Dominates(2),
+            AcceptedConflictFromInitiator = recipient.Events(66).Any(
+                conflictResponseEvent => conflictResponseEvent.Payload > 0 && conflictResponseEvent.Matches(initiator, follower)),
+            DominantDislike = relation.Dominates(2),
             DominantHate = relation.Dominates(3),
             Lover = recipient.HasLover(initiator),
             ExperiencedPair = recipient.Status.PairEncounterCount(initiator) != 0,
@@ -73,41 +73,41 @@ internal sealed partial class CampusSocialState
             //58CEE1 copies recipient16A24, including saved self/absent slots.
             HighestLove = IsHighestLove(follower, initiator),
             KissedInitiator = recipient.Events(4).Any(
-                entry =>
+                kissEvent =>
                 {
-                    byte seat = (byte)initiator;
+                    byte initiatorSeatByte = (byte)initiator;
 
-                    return entry.Seats.Contains(seat);
+                    return kissEvent.Seats.Contains(initiatorSeatByte);
                 }),
             InitiatorTouchedRecipient = asker.Events(5).Any(
-                entry =>
+                touchEvent =>
                 {
-                    byte seat = (byte)follower;
+                    byte followerSeatByte = (byte)follower;
 
-                    return entry.Seats.Contains(seat);
+                    return touchEvent.Seats.Contains(followerSeatByte);
                 }),
-            InitiatorHasRecentRejection = asker.Events(49).Any(
-                entry => entry.Class < 3 && entry.Seats.Length >= 2 && entry.Seats[1] == follower),
-            ReceivedAgreement = recipient.Status.EncounterAgreement(1, initiator),
-            SentAgreement = recipient.Status.EncounterAgreement(0, initiator),
+            InitiatorHasRecentFirstContactRefusalForRecipient = asker.Events(49).Any(
+                firstContactRefusal => firstContactRefusal.Class < 3 && firstContactRefusal.Seats.Length >= 2 && firstContactRefusal.Seats[1] == follower),
+            OutgoingAgreementEarnedFlag = recipient.Status.EncounterAgreement(1, initiator),
+            IncomingAgreementEarnedFlag = recipient.Status.EncounterAgreement(0, initiator),
             RecipientTeacher = follower == ClassSaves.TeacherSeat,
             InitiatorTeacher = initiator == ClassSaves.TeacherSeat,
             InitiatorManualPlayer = asker.IsPlayer && !autoPlayer,
             Occupants = occupants,
-            Room = room,
+            CurrentRoomId = currentRoom,
             Compatibility = recipient.CompatibilityWith(initiator),
-            Fertile = recipient.Gender != 0 && recipient.CycleRisk(details.CycleDay) == 2,
+            FemaleWithCycleRiskCodeTwo = recipient.Gender != 0 && recipient.CycleRisk(details.CycleDay) == 2,
             BusyPeriod = busyPeriod,
             Morning = period == CampusPeriod.BeforeClass,
-            Serious = recipient.HasTrait(11),
-            ScheduleTrait18 = recipient.HasTrait(18),
+            RecipientJealousTrait = recipient.HasTrait(11),
+            RecipientViolentTrait = recipient.HasTrait(18),
             RecipientHasOtherLover = HasOtherLover(follower, initiator),
             InitiatorHasOtherLover = HasOtherLover(initiator, follower),
             SingleMinded = recipient.HasTrait(25),
             Orientation = recipient.Orientation,
             SameGender = asker.Gender == recipient.Gender,
         };
-        int score = CampusSpecialDoorRules.Score(_specialDoorResponses, state);
+        int score = CampusSpecialDoorRules.Score(_specialDoorResponses, responseState);
         if (score != 0 && asker.IsPlayer && CampusSocialRules.AdditionalFlag("always_accept_pc_action"))
         {
             score = ForcedPlayerResponseChance;
@@ -153,15 +153,15 @@ internal sealed partial class CampusSocialState
         }
 
         // This decision does not consume the ordinary 38/48 pending requests.
-        int computedInitiatorSeat = initiator;
-        int computedRecipientSeat = follower;
-        int computedResponse = accepted ? (int)CampusResponse.Accepted : (int)CampusResponse.Refused;
+        int initiatorSeat = initiator;
+        int followerSeat = follower;
+        int responseCode = accepted ? (int)CampusResponse.Accepted : (int)CampusResponse.Refused;
 
         return new(
-            SpecialDoorSavedAction,
-            computedInitiatorSeat,
-            computedRecipientSeat,
-            computedResponse,
+            SpecialDoorEncounterAction,
+            initiatorSeat,
+            followerSeat,
+            responseCode,
             score,
             relationshipRow);
     }

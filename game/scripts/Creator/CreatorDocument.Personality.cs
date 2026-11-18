@@ -23,7 +23,7 @@ internal sealed partial class CreatorDocument
 
     internal string GetItem(CreatorItem item)
     {
-        int offset = CreatorPersonality.ItemOffset(item);
+        int itemOffset = CreatorPersonality.ItemOffset(item);
         string? edited = EditedItem(item);
 
         if (edited is not null)
@@ -38,10 +38,10 @@ internal sealed partial class CreatorDocument
             return "";
         }
 
-        int start = RosterCard.PreviewLength(ImportedCard) + offset;
-        var bytes = ImportedCard.AsSpan(start, CreatorPersonality.ItemBufferLength);
+        int itemCardOffset = RosterCard.PreviewLength(ImportedCard) + itemOffset;
+        var itemTextBytes = ImportedCard.AsSpan(itemCardOffset, CreatorPersonality.ItemBufferLength);
 
-        return ReadText(bytes);
+        return ReadText(itemTextBytes);
     }
 
     private string? EditedItem(CreatorItem item)
@@ -57,32 +57,32 @@ internal sealed partial class CreatorDocument
 
     internal string CreateRandomItem(CreatorItem item)
     {
-        string value = CreatorPersonality.RandomItem(item);
-        string owner = Family + Given;
-        if (owner.Length == 0)
+        string itemName = CreatorPersonality.RandomItem(item);
+        string ownerName = Family + Given;
+        if (ownerName.Length == 0)
         {
-            return value;
+            return itemName;
         }
 
-        return owner + "'s " + value;
+        return ownerName + "'s " + itemName;
     }
 
-    private static void ValidateItemText(string value)
+    private static void ValidateItemText(string itemText)
     {
-        int characterCount = value.EnumerateRunes().Count();
+        int characterCount = itemText.EnumerateRunes().Count();
         ReadOnlySpan<char> invalidCharacters = ['\0', '\r', '\n'];
-        var text = value.AsSpan();
+        var text = itemText.AsSpan();
         if (characterCount > CreatorPersonality.MaximumItemCharacters || text.IndexOfAny(invalidCharacters) >= 0)
         {
             throw new InvalidDataException("Invalid character item text.");
         }
     }
 
-    internal void SetItem(CreatorItem item, string value)
+    internal void SetItem(CreatorItem item, string itemText)
     {
-        ArgumentNullException.ThrowIfNull(value);
-        ValidateItemText(value);
-        if (value == GetItem(item))
+        ArgumentNullException.ThrowIfNull(itemText);
+        ValidateItemText(itemText);
+        if (itemText == GetItem(item))
         {
             return;
         }
@@ -90,13 +90,13 @@ internal sealed partial class CreatorDocument
         switch (item)
         {
             case CreatorItem.Lover:
-                LoverItem = value;
+                LoverItem = itemText;
                 break;
             case CreatorItem.Friend:
-                FriendItem = value;
+                FriendItem = itemText;
                 break;
             case CreatorItem.Sexual:
-                SexualItem = value;
+                SexualItem = itemText;
                 break;
         }
     }

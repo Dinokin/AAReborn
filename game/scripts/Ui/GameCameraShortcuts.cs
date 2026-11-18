@@ -44,19 +44,19 @@ internal static class GameCameraShortcuts
     private const float MinimumFov = 1;
     private const float MaximumFov = 170;
 
-    internal static Key Code(InputEventKey key)
+    internal static Key Code(InputEventKey keyEvent)
     {
-        if (key.Keycode is Key.Semicolon or Key.Colon or Key.Bracketright or Key.Period or Key.Slash or Key.Backslash or Key.Apostrophe)
+        if (keyEvent.Keycode is Key.Semicolon or Key.Colon or Key.Bracketright or Key.Period or Key.Slash or Key.Backslash or Key.Apostrophe)
         {
-            return key.Keycode;
+            return keyEvent.Keycode;
         }
 
-        return key.PhysicalKeycode == Key.None ? key.Keycode : key.PhysicalKeycode;
+        return keyEvent.PhysicalKeycode == Key.None ? keyEvent.Keycode : keyEvent.PhysicalKeycode;
     }
 
-    internal static CameraShortcut Command(Key key)
+    internal static CameraShortcut Command(Key keyCode)
     {
-        return key switch
+        return keyCode switch
         {
             Key.R => CameraShortcut.Reset,
             Key.Kp4 => CameraShortcut.RotateLeft,

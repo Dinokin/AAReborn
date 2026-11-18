@@ -18,12 +18,12 @@ internal sealed partial class CampusAutonomy
         const string alternateMaleSuffix = "_k0_099_00_00";
         const string maleFallbackSuffix = "_k0_048_00_00";
         if (CampusLowTalk.VoiceCode(member.Personality) is not { } voiceId ||
-            Assets.Instance.ReadMember("jg2p00_00_00", "jg2_05_00_000.lst") is not { } data)
+            Assets.Instance.ReadMember("jg2p00_00_00", "jg2_05_00_000.lst") is not { } proposalTableBytes)
         {
             return null;
         }
 
-        var rows = Encoding.ASCII.GetString(data).Split('\n', StringSplitOptions.TrimEntries);
+        var rows = Encoding.ASCII.GetString(proposalTableBytes).Split('\n', StringSplitOptions.TrimEntries);
         if (rows.Length <= proposalRow || !rows[proposalRow].EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
         {
             return null;
@@ -69,15 +69,15 @@ internal sealed partial class CampusAutonomy
 
     private bool PlayGroupSpeech(
         Gathering gathering,
-        int seat,
-        int row,
+        int speakerSeat,
+        int dialogueRow,
         int? subject)
     {
-        if (!_class.Roster.TryGetValue(seat, out var speaker) ||
+        if (!_class.Roster.TryGetValue(speakerSeat, out var speaker) ||
             CampusConversationLines.GroupLine(
                 _class,
                 speaker.Personality,
-                row,
+                dialogueRow,
                 subject) is not { } line)
         {
             return false;
@@ -89,7 +89,7 @@ internal sealed partial class CampusAutonomy
         double startedAt = _clock;
         double voiceDuration = voice?.GetLength() ?? 0;
         gathering.GroupSpeechUntil = startedAt + Math.Max(duration, voiceDuration);
-        PlayerGroupLineStarted?.Invoke(seat, line.Caption, voice);
+        PlayerGroupLineStarted?.Invoke(speakerSeat, line.Caption, voice);
 
         return true;
     }

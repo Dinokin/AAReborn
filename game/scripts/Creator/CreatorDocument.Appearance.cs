@@ -47,30 +47,30 @@ internal sealed partial class CreatorDocument
         };
     }
 
-    internal void SetAppearanceChoice(CreatorAppearanceKind kind, string value)
+    internal void SetAppearanceChoice(CreatorAppearanceKind kind, string assetChoice)
     {
-        var current = Appearance ?? new CharacterAppearanceSettings();
+        var currentAppearance = Appearance ?? new CharacterAppearanceSettings();
         Appearance = kind switch
         {
-            CreatorAppearanceKind.SkinTable => current with { SkinTable = value },
-            CreatorAppearanceKind.BodyStyle => current with { BodyStyle = value },
-            CreatorAppearanceKind.Tan => current with { Tan = value },
+            CreatorAppearanceKind.SkinTable => currentAppearance with { SkinTable = assetChoice },
+            CreatorAppearanceKind.BodyStyle => currentAppearance with { BodyStyle = assetChoice },
+            CreatorAppearanceKind.Tan => currentAppearance with { Tan = assetChoice },
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
     }
 
     internal void SetTanColor(uint color)
     {
-        var current = Appearance ?? new CharacterAppearanceSettings();
-        Appearance = current with
+        var currentAppearance = Appearance ?? new CharacterAppearanceSettings();
+        Appearance = currentAppearance with
         {
             TanColor = color
         };
     }
 
-    internal void CopyOutfit(WardrobeSlot source, WardrobeSlot destination)
+    internal void CopyOutfit(WardrobeSlot sourceSlot, WardrobeSlot destination)
     {
-        int sourceOffset = (int)source * WardrobeFile.RecordSize;
+        int sourceOffset = (int)sourceSlot * WardrobeFile.RecordSize;
         int destinationOffset = (int)destination * WardrobeFile.RecordSize;
         var sourceRecord = Wardrobe.AsSpan(sourceOffset, WardrobeFile.RecordSize);
         var destinationRecord = Wardrobe.AsSpan(destinationOffset, WardrobeFile.RecordSize);
@@ -83,7 +83,7 @@ internal sealed partial class CreatorDocument
         var remaining = rules.Where(
             rule => rule.UseCase != destination);
         var copied = rules.Where(
-            rule => rule.UseCase == source).Select(
+            rule => rule.UseCase == sourceSlot).Select(
             rule => rule with { UseCase = destination });
         var visibility = remaining.Concat(copied).ToArray();
         Appearance = Appearance with
@@ -106,11 +106,11 @@ internal sealed partial class CreatorDocument
         {
             return;
         }
-        var current = Appearance ?? new CharacterAppearanceSettings();
-        var rules = current.MeshVisibility?.Where(
+        var currentAppearance = Appearance ?? new CharacterAppearanceSettings();
+        var rules = currentAppearance.MeshVisibility?.Where(
             rule => rule.UseCase != useCase || !rule.Model.Equals(part.Model, StringComparison.OrdinalIgnoreCase) || rule.Frame != part.Path).ToList() ?? [];
         rules.Add(new CharacterMeshVisibilityOverride(part.Model, part.Path, visible) { UseCase = useCase });
-        Appearance = current with
+        Appearance = currentAppearance with
         {
             MeshVisibility = rules.ToArray()
         };
@@ -118,13 +118,13 @@ internal sealed partial class CreatorDocument
 
     internal void ResetMeshVisibility(string model, WardrobeSlot useCase)
     {
-        if (Appearance?.MeshVisibility is not { } current)
+        if (Appearance?.MeshVisibility is not { } currentVisibility)
         {
             return;
         }
-        var remaining = current.Where(
+        var remaining = currentVisibility.Where(
             rule => rule.UseCase != useCase || !rule.Model.Equals(model, StringComparison.OrdinalIgnoreCase)).ToArray();
-        if (remaining.Length == current.Length)
+        if (remaining.Length == currentVisibility.Length)
         {
             return;
         }

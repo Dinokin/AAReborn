@@ -29,7 +29,7 @@ public partial class EncounterScreen
     private const int PenileVoicePart = 0x80;
     private const int BreathingVoicePart = 0x40;
     private static readonly int[] VoiceOrientationWeights = [2, 0, 2, 1, 2, 2, 1, 2, 0, 2];
-    private const int CreampiesVoicePreference = 1 << (int)CreatorPreference.Creampies;
+    private const int CreampiesVoicePreferenceMask = 1 << (int)CreatorPreference.Creampies;
     private const float VoiceVolumePercentageDivisor = 100f;
     private const float MutedVoiceVolumeDb = -100;
 
@@ -53,13 +53,13 @@ public partial class EncounterScreen
 
     private void InitializeEncounterAudio(RosterMember initiator, RosterMember recipient)
     {
-        var bytes = Assets.Instance.ReadMember("jg2p09_00_00", "H_Voice.lst");
-        if (bytes is null)
+        var voiceTableBytes = Assets.Instance.ReadMember("jg2p09_00_00", "H_Voice.lst");
+        if (voiceTableBytes is null)
         {
             return;
         }
 
-        _encounterVoices = new(bytes);
+        _encounterVoices = new(voiceTableBytes);
         if (Assets.Instance.ReadMember("jg2p09_00_00", "H_TasteHitVoice.lst") is { } linked)
         {
             _preferenceVoices = new(linked);
@@ -69,14 +69,14 @@ public partial class EncounterScreen
         Add(recipient, false);
         if (IsNodeReady())
         {
-            Start();
+            StartBreathingVoices();
         }
         else
         {
-            Ready += Start;
+            Ready += StartBreathingVoices;
         }
 
-        void Start()
+        void StartBreathingVoices()
         {
             foreach (var speaker in _encounterSpeakers)
             {
@@ -84,7 +84,7 @@ public partial class EncounterScreen
             }
         }
 
-        void Add(RosterMember member, bool first)
+        void Add(RosterMember member, bool isInitiator)
         {
             // 483160 dispatches these voice requests only for the female actor rig.
             if (member.Gender != 1 || CampusLowTalk.VoiceCode(member.Personality) is null)
@@ -94,10 +94,10 @@ public partial class EncounterScreen
 
             var player = new AudioStreamPlayer
             {
-                Name = first ? "InitiatorVoice" : "RecipientVoice"
+                Name = isInitiator ? "InitiatorVoice" : "RecipientVoice"
             };
             AddChild(player);
-            var speaker = new EncounterSpeaker(member, first, player);
+            var speaker = new EncounterSpeaker(member, isInitiator, player);
             _encounterSpeakers.Add(speaker);
         }
     }
@@ -123,14 +123,14 @@ public partial class EncounterScreen
                 continue;
             }
             // Motion-boundary requests below handle slow speech and speed changes.
-            bool ordinary = _style is { Category: < (int)EncounterStyleCategory.CaressClimax } && _speed >= EncounterVoiceTable.MinimumMediumSpeed;
-            if (ordinary && (!speaker.Player.Playing || speaker.Current is { Loop: true }))
+            bool canRefreshActionVoice = _style is { Category: < (int)EncounterStyleCategory.CaressClimax } && _speed >= EncounterVoiceTable.MinimumMediumSpeed;
+            if (canRefreshActionVoice && (!speaker.Player.Playing || speaker.Current is { Loop: true }))
             {
                 bool preferred = _style is { } style && Session.CurrentPreferenceMatches(style) is var matches &&
                     (speaker.Initiator ? matches.Initiator : matches.Recipient) > 0;
-                bool linked = preferred && _speed > EncounterVoiceTable.MinimumMediumSpeed && _speed <= EncounterVoiceTable.MaximumMediumSpeed && speaker.Current?.Kind != (int)EncounterVoiceKind.Preference &&
+                bool playedPreferencePair = preferred && _speed > EncounterVoiceTable.MinimumMediumSpeed && _speed <= EncounterVoiceTable.MaximumMediumSpeed && speaker.Current?.Kind != (int)EncounterVoiceKind.Preference &&
                     PlayEncounterPreference(speaker);
-                if (!linked)
+                if (!playedPreferencePair)
                 {
                     PlayEncounterVoice(speaker, (int)EncounterVoiceKind.Action);
                 }
@@ -154,16 +154,16 @@ public partial class EncounterScreen
         }
     }
 
-    private void EncounterAudioPositionChanged(EncounterStyle? previous, EncounterStyle current)
+    private void EncounterAudioPositionChanged(EncounterStyle? previousStyle, EncounterStyle currentStyle)
     {
         StopEncounterLoopEffects();
-        int oldContact = previous?.Category switch
+        int oldContact = previousStyle?.Category switch
         {
             (int)EncounterStyleCategory.Vaginal or (int)EncounterStyleCategory.VaginalClimax => (int)EncounterContact.Vaginal,
             (int)EncounterStyleCategory.Anal or (int)EncounterStyleCategory.AnalClimax => (int)EncounterContact.Anal,
             _ => (int)EncounterContact.None
         };
-        int newContact = current.Category switch
+        int newContact = currentStyle.Category switch
         {
             (int)EncounterStyleCategory.Vaginal or (int)EncounterStyleCategory.VaginalClimax => (int)EncounterContact.Vaginal,
             (int)EncounterStyleCategory.Anal or (int)EncounterStyleCategory.AnalClimax => (int)EncounterContact.Anal,
@@ -182,7 +182,7 @@ public partial class EncounterScreen
             {
                 speaker.Expression = false;
             }
-            if (current.Category < (int)EncounterStyleCategory.CaressClimax)
+            if (currentStyle.Category < (int)EncounterStyleCategory.CaressClimax)
             {
                 speaker.ExpressionReady = false;
             }
@@ -191,7 +191,7 @@ public partial class EncounterScreen
             speaker.Player.Stop();
         }
 
-        if (current.Category >= (int)EncounterStyleCategory.CaressClimax)
+        if (currentStyle.Category >= (int)EncounterStyleCategory.CaressClimax)
         {
             EncounterAudioPhaseChanged(VoicePreClimaxPhase);
 
@@ -220,7 +220,7 @@ public partial class EncounterScreen
 
         foreach (var speaker in _encounterSpeakers)
         {
-            bool changedSpeed = speaker.Current is { Speed: >= 0 } current && current.Speed != EncounterVoiceTable.SpeedClass(_speed);
+            bool changedSpeed = speaker.Current is { Speed: >= 0 } currentVoice && currentVoice.Speed != EncounterVoiceTable.SpeedClass(_speed);
             bool slow = _speed < EncounterVoiceTable.MinimumMediumSpeed;
             if (slow || changedSpeed)
             {
@@ -240,14 +240,14 @@ public partial class EncounterScreen
         }
     }
 
-    private void EncounterAudioPhaseChanged(int phase)
+    private void EncounterAudioPhaseChanged(int endingPhase)
     {
         if (_style is not { } style)
         {
             return;
         }
 
-        if (phase == VoicePreClimaxPhase)
+        if (endingPhase == VoicePreClimaxPhase)
         {
             EncounterEffectsPreClimaxStarted();
         }
@@ -266,22 +266,22 @@ public partial class EncounterScreen
             bool self = both || (primary ? roles.Contains('責') : roles.Contains('受'));
             bool preferred = (speaker.Initiator ? matches.Initiator : matches.Recipient) > 0;
             bool expressionRole = hasResultRole && self && preferred;
-            bool expressionEvent = phase == VoicePreClimaxPhase && expressionRole && speaker.ExpressionReady;
+            bool expressionEvent = endingPhase == VoicePreClimaxPhase && expressionRole && speaker.ExpressionReady;
             // 495D60 sets participant+64 before entering the 496360 dispatch.
             if (expressionEvent)
             {
                 speaker.Expression = true;
             }
-            if (phase == VoiceClimaxPhase)
+            if (endingPhase == VoiceClimaxPhase)
             {
                 speaker.UnfinishedPreferredClimax = expressionRole;
             }
-            else if (phase >= VoiceRecoveryStartPhase)
+            else if (endingPhase >= VoiceRecoveryStartPhase)
             {
                 speaker.UnfinishedPreferredClimax = false;
             }
 
-            int kind = phase switch
+            int voiceKind = endingPhase switch
             {
                 VoicePreClimaxPhase => !hasResultRole ? (int)EncounterVoiceKind.Breathing : both ? (int)EncounterVoiceKind.BothBefore : self ? (int)EncounterVoiceKind.SelfBefore : (int)EncounterVoiceKind.PartnerBefore,
                 VoiceClimaxPhase => !hasResultRole ? (int)EncounterVoiceKind.Breathing : both ? (int)EncounterVoiceKind.BothClimax : self ? (int)EncounterVoiceKind.SelfClimax : (int)EncounterVoiceKind.PartnerClimax,
@@ -290,17 +290,17 @@ public partial class EncounterScreen
                 >= VoiceRecoveryStartPhase => (int)EncounterVoiceKind.PartnerAfter - (((primary ? 0 : 1) & (both || roles.Contains('責') ? 1 : roles.Contains('受') ? 2 : 0)) != 0 ? 1 : 0),
                 _ => -1,
             };
-            if (kind >= 0)
+            if (voiceKind >= 0)
             {
                 var eventFlags = expressionEvent ? EncounterVoiceCondition.ExpressionEvent : EncounterVoiceCondition.None;
                 PlayEncounterVoice(
                     speaker,
-                    kind,
+                    voiceKind,
                     force: true,
                     eventFlags);
             }
         }
-        var faceState = phase >= VoiceRecoveryStartPhase ? EncounterExpressionState.Recovery : EncounterExpressionState.Action;
+        var faceState = endingPhase >= VoiceRecoveryStartPhase ? EncounterExpressionState.Recovery : EncounterExpressionState.Action;
         RefreshEncounterFaces(faceState, clearVoice: false);
     }
 
@@ -323,7 +323,7 @@ public partial class EncounterScreen
 
     private bool PlayEncounterVoice(
         EncounterSpeaker speaker,
-        int kind,
+        int voiceKind,
         bool force = false,
         EncounterVoiceCondition eventFlags = EncounterVoiceCondition.None)
     {
@@ -332,39 +332,39 @@ public partial class EncounterScreen
             return false;
         }
 
-        var state = EncounterVoiceContext(speaker) with
+        var voiceContext = EncounterVoiceContext(speaker) with
         {
             EventFlags = eventFlags
         };
-        var entry = _encounterVoices.Select(
-            kind,
-            state,
+        var selectedVoice = _encounterVoices.Select(
+            voiceKind,
+            voiceContext,
             speaker.Played,
             speaker.Current,
             () => Random.Shared.Next());
-        if (entry is null || !force && speaker.Player.Playing && speaker.Current is { } current &&
-            (entry.Priority < current.Priority || entry.Priority == current.Priority && !entry.EqualPriorityInterrupt))
+        if (selectedVoice is null || !force && speaker.Player.Playing && speaker.Current is { } currentVoice &&
+            (selectedVoice.Priority < currentVoice.Priority || selectedVoice.Priority == currentVoice.Priority && !selectedVoice.EqualPriorityInterrupt))
         {
             return false;
         }
 
-        return PlayEncounterEntry(speaker, entry);
+        return PlayEncounterEntry(speaker, selectedVoice);
     }
 
-    private bool PlayEncounterEntry(EncounterSpeaker speaker, EncounterVoiceTable.Entry entry)
+    private bool PlayEncounterEntry(EncounterSpeaker speaker, EncounterVoiceTable.Entry voiceEntry)
     {
         if (CampusLowTalk.VoiceCode(speaker.Member.Personality) is not { } voice)
         {
             return false;
         }
 
-        string suffix = "_" + entry.Stem;
+        string suffix = "_" + voiceEntry.Stem;
         if (Assets.Instance.Voice(voice, suffix) is not { } stream)
         {
             return false;
         }
 
-        if (entry.Loop)
+        if (voiceEntry.Loop)
         {
             stream = (AudioStream)stream.Duplicate();
             switch (stream)
@@ -383,10 +383,10 @@ public partial class EncounterScreen
             }
         }
 
-        speaker.Current = entry;
+        speaker.Current = voiceEntry;
         speaker.Mouth = new VoiceMouth(stream);
-        SelectEncounterVoiceFace(speaker, entry);
-        speaker.Played.Add(entry.SourceRecord);
+        SelectEncounterVoiceFace(speaker, voiceEntry);
+        speaker.Played.Add(voiceEntry.SourceRecord);
         speaker.Player.Stream = stream;
         var player = speaker.Player;
         float pitch = 1;
@@ -406,7 +406,7 @@ public partial class EncounterScreen
     private bool PlayEncounterPreference(EncounterSpeaker speaker)
     {
         if (_preferenceVoices is null || _encounterVoices is null || _style is not { } style ||
-            (EncounterOriginalRouteFlags(speaker) & OriginalReceivingRouteMask) != 0 ||
+            (OriginalSpeakerRouteFlags(speaker) & OriginalReceivingRouteMask) != 0 ||
             speaker.Player.Playing && speaker.Current is { Priority: >= MinimumPreferenceVoicePriority })
         {
             return false;
@@ -415,31 +415,31 @@ public partial class EncounterScreen
         bool primary = speaker.Initiator == _motion.InitiatorIsPrimary;
         var self = speaker.Initiator ? Session.Initiator : Session.Recipient;
         var partner = speaker.Initiator ? Session.Recipient : Session.Initiator;
-        int computedSelfParts = EncounterVoiceParts(style, primary, self.Gender);
-        int computedPartnerParts = EncounterVoiceParts(style, !primary, partner.Gender);
-        int computedCompatibility = Session.CompatibilityBand;
-        bool computedFirstExperience = (EncounterInitialContact(speaker) & VaginalVoicePart) != 0;
-        bool computedFemalePair = Session.PairMode == (int)EncounterPairMode.Female;
-        var context = new EncounterPreferenceVoices.Context(
-            computedSelfParts,
-            computedPartnerParts,
-            computedCompatibility,
+        int selfPartMask = EncounterVoiceParts(style, primary, self.Gender);
+        int partnerPartMask = EncounterVoiceParts(style, !primary, partner.Gender);
+        int compatibilityBand = Session.CompatibilityBand;
+        bool isFirstVaginalContact = (EncounterInitialContact(speaker) & VaginalVoicePart) != 0;
+        bool isFemalePair = Session.PairMode == (int)EncounterPairMode.Female;
+        var preferenceContext = new EncounterPreferenceVoices.Context(
+            selfPartMask,
+            partnerPartMask,
+            compatibilityBand,
             speaker.Expression,
-            computedFirstExperience,
-            computedFemalePair);
+            isFirstVaginalContact,
+            isFemalePair);
         if (_preferenceVoices.Select(
-            context,
+            preferenceContext,
             () => Random.Shared.Next()) is not { } pair ||
             !PlayEncounterEntry(speaker, pair.First.Voice))
         {
             return false;
         }
 
-        global::EncounterVoiceTable receiverEncounterVoices = _encounterVoices;
-        global::EncounterVoiceTable.Context computedContext = EncounterVoiceContext(speaker);
-        var interlude = receiverEncounterVoices.Select(
+        global::EncounterVoiceTable voiceTable = _encounterVoices;
+        global::EncounterVoiceTable.Context interludeContext = EncounterVoiceContext(speaker);
+        var interlude = voiceTable.Select(
             (int)EncounterVoiceKind.Interlude,
-            computedContext,
+            interludeContext,
             speaker.Played,
             speaker.Current,
             () => Random.Shared.Next());
@@ -458,13 +458,13 @@ public partial class EncounterScreen
         bool primary = speaker.Initiator == _motion.InitiatorIsPrimary;
         var self = speaker.Initiator ? Session.Initiator : Session.Recipient;
         var partner = speaker.Initiator ? Session.Recipient : Session.Initiator;
-        int selfRoute = EncounterOriginalRouteFlags(speaker);
+        int selfRoute = OriginalSpeakerRouteFlags(speaker);
         int partnerRoute = Session.RouteFlags >> (EncounterSpeakerIsOriginalFirst(speaker) ? OriginalRouteSlotShift : 0);
         bool sameGender = self.Gender == partner.Gender;
         int orientationIndex = self.Actor.Orientation * 2 + (sameGender ? 1 : 0);
         int partnerSeat = speaker.Initiator ? _request.RecipientSeat : _request.InitiatorSeat;
         int speakerSeat = speaker.Initiator ? _request.InitiatorSeat : _request.RecipientSeat;
-        var conditions = new Dictionary<string, bool>
+        var voiceConditions = new Dictionary<string, bool>
         {
             ["初挿入先"] = EncounterInitialContact(speaker) != 0,
             ["外出しSTG中"] = OutsideFinishEffectActive,
@@ -474,7 +474,7 @@ public partial class EncounterScreen
             ["危険日"] = Session.CycleRisk == RiskyVoiceCyclePhase,
             ["中出しOK"] = (Session.RouteFlags & (int)CampusEncounterReplyFlags.InternalAllowed) != 0,
             ["外出しお願い"] = (Session.RouteFlags & (int)CampusEncounterReplyFlags.WithdrawRequested) != 0,
-            ["中出し好き"] = Session.PairMode == (int)EncounterPairMode.Mixed && (self.Preferences & CreampiesVoicePreference) != 0,
+            ["中出し好き"] = Session.PairMode == (int)EncounterPairMode.Mixed && (self.Preferences & CreampiesVoicePreferenceMask) != 0,
             ["自分連続絶頂"] = self.Climaxes + self.SharedClimaxes > 0,
             ["相手連続絶頂"] = partner.Climaxes + partner.SharedClimaxes > 0,
             ["やられる"] = (selfRoute & OriginalReceivingRouteMask) != 0,
@@ -488,10 +488,10 @@ public partial class EncounterScreen
         };
         if (_style is { } style)
         {
-            conditions["生挿入"] = Session.PairMode == (int)EncounterPairMode.Mixed && !Session.Condom;
-            conditions["男主導"] = style.ForcedPrimaryGender == 0 && !primary && partner.Gender == 0;
-            conditions["女主導"] = style.ForcedPrimaryGender == 1 && primary && self.Gender == 1;
-            conditions["同時絶頂"] = style.Fields[VoiceRoleColumn].Contains('両');
+            voiceConditions["生挿入"] = Session.PairMode == (int)EncounterPairMode.Mixed && !Session.Condom;
+            voiceConditions["男主導"] = style.ForcedPrimaryGender == 0 && !primary && partner.Gender == 0;
+            voiceConditions["女主導"] = style.ForcedPrimaryGender == 1 && primary && self.Gender == 1;
+            voiceConditions["同時絶頂"] = style.Fields[VoiceRoleColumn].Contains('両');
         }
         // 479700/478B00 copy the route flags into controller+60. 49B590 uses
         // bits 2/4 for the original participant slots, independent of role swaps.
@@ -501,23 +501,23 @@ public partial class EncounterScreen
         bool? preference = _style is { } currentStyle && Session.CurrentPreferenceMatches(currentStyle) is var matches
             ? (speaker.Initiator ? matches.Initiator : matches.Recipient) > 0 : null;
 
-        int computedPartMask = 0;
-        if (_style is { } current)
+        int speakerPartMask = 0;
+        if (_style is { } styleForParts)
         {
-            computedPartMask = EncounterVoiceParts(current, primary, self.Gender);
+            speakerPartMask = EncounterVoiceParts(styleForParts, primary, self.Gender);
         }
-        int computedSpeed = EncounterVoiceTable.SpeedClass(_speed);
-        bool computedKiss = _style?.Fields[VoiceKissColumn] != "0" && _style is not null;
+        int speedClass = EncounterVoiceTable.SpeedClass(_speed);
+        bool allowsKiss = _style?.Fields[VoiceKissColumn] != "0" && _style is not null;
 
         return new(
-            computedPartMask,
-            computedSpeed,
-            computedKiss,
+            speakerPartMask,
+            speedClass,
+            allowsKiss,
             false,
             preference,
             speaker.Expression,
             unwilling,
-            conditions);
+            voiceConditions);
     }
 
     private bool EncounterSpeakerIsOriginalFirst(EncounterSpeaker speaker)
@@ -527,7 +527,7 @@ public partial class EncounterScreen
         return speaker.Initiator == initiatorFirst;
     }
 
-    private int EncounterOriginalRouteFlags(EncounterSpeaker speaker)
+    private int OriginalSpeakerRouteFlags(EncounterSpeaker speaker)
     {
         return Session.RouteFlags >> (EncounterSpeakerIsOriginalFirst(speaker) ? 0 : OriginalRouteSlotShift);
     }
@@ -540,7 +540,7 @@ public partial class EncounterScreen
             return 0;
         }
 
-        int contact = style.Category switch
+        int contactPartMask = style.Category switch
         {
             (int)EncounterStyleCategory.Vaginal or (int)EncounterStyleCategory.VaginalClimax => VaginalVoicePart,
             (int)EncounterStyleCategory.Anal or (int)EncounterStyleCategory.AnalClimax => AnalVoicePart,
@@ -550,7 +550,7 @@ public partial class EncounterScreen
         int parts = EncounterVoiceParts(style, primary, self.Gender);
         int inexperienced = (self.Experienced ? 0 : VaginalVoicePart) | (self.AnalExperience ? 0 : AnalVoicePart);
 
-        return contact & parts & inexperienced;
+        return contactPartMask & parts & inexperienced;
     }
 
     private static int EncounterVoiceParts(EncounterStyle style, bool primary, int gender)
@@ -567,13 +567,13 @@ public partial class EncounterScreen
     private static void ApplyEncounterVoiceVolume(EncounterSpeaker speaker)
     {
         var settings = GameSettings.Instance;
-        string key = GameSettings.Personalities[speaker.Member.Personality].ToLowerInvariant();
+        string personalityKey = GameSettings.Personalities[speaker.Member.Personality].ToLowerInvariant();
         var player = speaker.Player;
         float volumeDb = MutedVoiceVolumeDb;
-        string enabledKey = key + "_enabled";
+        string enabledKey = personalityKey + "_enabled";
         if (settings.GetValue("sound", enabledKey).AsBool())
         {
-            string volumeKey = key + "_volume";
+            string volumeKey = personalityKey + "_volume";
             float volume = settings.GetValue("sound", volumeKey).AsSingle() / VoiceVolumePercentageDivisor;
             volumeDb = settings.ChannelVolumeDb("voice", volume);
         }
