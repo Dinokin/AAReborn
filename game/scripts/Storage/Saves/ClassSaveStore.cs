@@ -5,7 +5,9 @@ using GodotFile = Godot.FileAccess;
 
 internal static class ClassSaveStore
 {
-    private const int MaxSaveBytes = 128 * 1024 * 1024;
+    // JSON expands the cards to base64 and also stores structured class progress.
+    private const int MaxSaveBytes = 256 * 1024 * 1024;
+    private const int DocumentPrefixBytes = 64;
     private const string Extension = ".json";
     private static string Folder => Path.Combine(Assets.DataDirectory, "save", "class");
 
@@ -16,7 +18,7 @@ internal static class ClassSaveStore
 
         using var folder = DirAccess.Open(Folder);
 
-        return folder is null || folder.GetFiles().Any(file => IsSaveFile(file) && !folder.IsLink(file));
+        return folder is null || folder.GetFiles().Any(file => IsSaveFile(file) && !folder.IsLink(file) && !IsAauSidecarPath(Path.Combine(Folder, file)));
     }
 
     internal static ClassCatalog Catalog()
@@ -35,11 +37,12 @@ internal static class ClassSaveStore
             if (!IsSaveFile(file) || folder.IsLink(file))
                 continue;
 
-            if (ReadPath(Path.Combine(Folder, file), file.GetBaseName()) is { } record)
+            string path = Path.Combine(Folder, file);
+            if (ReadPath(path, file.GetBaseName()) is { } record)
             {
                 records.Add(record);
             }
-            else
+            else if (!IsAauSidecarPath(path))
             {
                 unreadable++;
             }
@@ -56,6 +59,11 @@ internal static class ClassSaveStore
     internal static bool Exists(string id)
     {
         return File.Exists(SavePath(id));
+    }
+
+    internal static bool IsAauSidecar(string id)
+    {
+        return IsAauSidecarPath(SavePath(id));
     }
 
     internal static Error Write(string id, byte[] snapshot)
@@ -115,6 +123,38 @@ internal static class ClassSaveStore
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidDataException)
         {
             return null;
+        }
+    }
+
+    private static bool IsAauSidecarPath(string path)
+    {
+        try
+        {
+            var file = new FileInfo(path);
+            if (!file.Exists || file.Length > MaxSaveBytes || (file.Attributes & FileAttributes.ReparsePoint) != 0)
+                return false;
+
+            using var stream = file.OpenRead();
+            Span<byte> prefix = stackalloc byte[DocumentPrefixBytes];
+            int prefixLength = stream.ReadAtLeast(prefix, prefix.Length, throwOnEndOfStream: false);
+            ReadOnlySpan<byte> header = prefix[..prefixLength];
+            if (header.StartsWith("\uFEFF"u8))
+                header = header["\uFEFF"u8.Length..];
+
+            var reader = new Utf8JsonReader(header, isFinalBlock: false, state: default);
+            // The game's own saves put version first, so the menu can recognize them without reading the cards.
+            if (reader.Read() && reader.TokenType == JsonTokenType.StartObject && reader.Read() && reader.TokenType == JsonTokenType.PropertyName && reader.ValueTextEquals("version"u8))
+                return false;
+
+            stream.Position = 0;
+            using var document = JsonDocument.Parse(stream);
+            return document.RootElement is { ValueKind: JsonValueKind.Object } root &&
+                root.TryGetProperty("class_name", out var name) && name.ValueKind == JsonValueKind.String &&
+                !root.TryGetProperty("version", out _) && !root.TryGetProperty("class", out _);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return false;
         }
     }
 

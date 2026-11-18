@@ -38,6 +38,8 @@ internal static partial class CharacterModel
         private const int OutfitPaletteOffset = 8;
         private const int MaximumPatternId = 999;
         private const float DefaultCutoutThreshold = 0.5f;
+        private const byte SurfaceBlendMask = 0x1c;
+        private const byte SurfaceAdditiveBlend = 0x04;
         private const float MinimumGlossDeterminant = 0.00001f;
         private const float MinimumGlossPower = 0.001f;
         private const float ChromaticSaturationThreshold = 0.0001f;
@@ -277,7 +279,7 @@ internal static partial class CharacterModel
             int eyelidStyleIndex = _prefix == "s00" ? 0 : cardFields[CardEyelidOffset];
             int upperLash = _prefix == "s00" ? 0 : cardFields[CardUpperLashOffset];
             int lowerLash = _prefix == "s00" ? 0 : cardFields[CardLowerLashOffset];
-            FaceLayers.UnionWith([$"meL{shape}", $"meR{shape}", $"mehiL{shape}", $"mehiR{shape}", $"mabuta{eyelidStyleIndex}",
+            FaceLayers.UnionWith([$"meL{shape}", $"meR{shape}", $"mehiL{shape}", $"mehiR{shape}", $"merefL{shape}", $"merefR{shape}", $"mabuta{eyelidStyleIndex}",
                 $"matugeU{upperLash}", $"matugeU{upperLash}t", $"matugeS{lowerLash}"]);
             if (_prefix != "s00")
             {
@@ -643,7 +645,14 @@ internal static partial class CharacterModel
             bool cutout = image?.DetectAlpha() is Image.AlphaMode.Blend or Image.AlphaMode.Bit;
             float cutoff = surface.AlphaCutoff > 0 ? surface.AlphaCutoff / (float)byte.MaxValue : cutout ? DefaultCutoutThreshold : 0f;
             bool cardShadowReceiver = surface.HasShadowOverride && surface.ShadowReceiver;
-            Material material = toon && (layer.Palette is Palette.Skin or Palette.Hair || garment >= 0 || cardShadowReceiver)
+            bool additiveEyeLayer = part switch
+            {
+                "mehi" => true,
+                "meref" => (surface.Flags & SurfaceBlendMask) == SurfaceAdditiveBlend,
+                _ => false
+            };
+            Material? reflection = part == "meref" && additiveEyeLayer ? IrisReflectionMaterial(native, surface, texture, textures) : null;
+            Material material = reflection ?? (toon && (layer.Palette is Palette.Skin or Palette.Hair || garment >= 0 || cardShadowReceiver)
                 ? ToonMaterial(
                     native,
                     texture,
@@ -665,16 +674,16 @@ internal static partial class CharacterModel
                         1,
                         _lipOpacity) : tint == Colors.White && texture is null ? native.Color : tint,
                     AlbedoTexture = texture,
-                    TextureFilter = part is "meL" or "meR" or "mehi" || (GarmentPart)garment == GarmentPart.Socks
+                    TextureFilter = part is "meL" or "meR" or "mehi" or "meref" || (GarmentPart)garment == GarmentPart.Socks
                         ? BaseMaterial3D.TextureFilterEnum.Linear : BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps,
                     ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
                     CullMode = surface.TwoSided ? BaseMaterial3D.CullModeEnum.Disabled : BaseMaterial3D.CullModeEnum.Front,
-                    BlendMode = part == "mehi" ? BaseMaterial3D.BlendModeEnum.Add : BaseMaterial3D.BlendModeEnum.Mix,
-                    DepthDrawMode = part == "mehi" ? BaseMaterial3D.DepthDrawModeEnum.Disabled : BaseMaterial3D.DepthDrawModeEnum.OpaqueOnly,
+                    BlendMode = additiveEyeLayer ? BaseMaterial3D.BlendModeEnum.Add : BaseMaterial3D.BlendModeEnum.Mix,
+                    DepthDrawMode = additiveEyeLayer ? BaseMaterial3D.DepthDrawModeEnum.Disabled : BaseMaterial3D.DepthDrawModeEnum.OpaqueOnly,
                     AlphaScissorThreshold = cutoff,
-                    Transparency = part is "mehi" or "kutibil" ? BaseMaterial3D.TransparencyEnum.Alpha
+                    Transparency = additiveEyeLayer || part == "kutibil" ? BaseMaterial3D.TransparencyEnum.Alpha
                         : cutout ? BaseMaterial3D.TransparencyEnum.AlphaScissor : BaseMaterial3D.TransparencyEnum.Disabled,
-                };
+                });
 
             if (outline is { } edge && (edge.Rate > 0 || edge.Limits.X > 0))
             {
@@ -936,6 +945,33 @@ internal static partial class CharacterModel
                 skin,
                 shadow,
                 opacity);
+        }
+
+        private ShaderMaterial? IrisReflectionMaterial(XxMaterial native, XxSurface surface, ImageTexture? mask, Dictionary<string, byte[]> textures)
+        {
+            if (native.SecondaryLayer is not { Blend: XxTextureBlend.ReverseSubtract, Coordinates: XxTextureCoordinates.CameraReflection } reflection)
+                return null;
+
+            ImageTexture? texture = _overrides?.FindTexture(reflection.Name) is { } replacement ? Decode(replacement.Name, replacement.Bytes) : null;
+            if (texture is null && textures.TryGetValue(reflection.Name, out var embedded))
+                texture = Decode(reflection.Name, embedded);
+
+            var material = new ShaderMaterial
+            {
+                ResourceName = native.Name,
+                Shader = GD.Load<Shader>("res://game/shaders/character_iris_reflection.gdshader")
+            };
+            if (mask is not null)
+                material.SetShaderParameter("iris_mask", mask);
+            if (texture is not null)
+                material.SetShaderParameter("iris_shine", texture);
+
+            material.SetShaderParameter("diffuse", Rgb(native.Color));
+            material.SetShaderParameter("opacity", native.Color.A);
+            material.SetShaderParameter("two_sided", surface.TwoSided);
+            material.SetShaderParameter("alpha_cutoff", surface.AlphaCutoff / (float)byte.MaxValue);
+
+            return material;
         }
 
         private ShaderMaterial ToonMaterial(

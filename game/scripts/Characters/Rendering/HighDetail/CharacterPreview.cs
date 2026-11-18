@@ -130,6 +130,11 @@ public partial class CharacterPreview : TextureRect
     {
         get; init;
     }
+    internal bool WardrobeEditor
+    {
+        get; init;
+    }
+
     internal bool PreviewAvailable
     {
         get
@@ -293,7 +298,12 @@ public partial class CharacterPreview : TextureRect
                 global::CharacterCard selectedCard = selected;
                 int modelUseCase = useCase;
                 bool useOutdoorShoes = outdoorShoes;
-                bool preserveEditingPose = !resetCamera;
+                var wardrobeMode = (EditorInput || WardrobeEditor, resetCamera) switch
+                {
+                    (false, _) => CharacterModel.WardrobePreviewMode.ReadOnly,
+                    (true, true) => CharacterModel.WardrobePreviewMode.Edit,
+                    (true, false) => CharacterModel.WardrobePreviewMode.KeepEditPose
+                };
                 int? conversationClipIndex = conversationClip;
                 global::System.Action<global::System.Action<float, float, double>>? bindFaceAnimator = animate => _animateFace = animate;
                 global::System.Action<global::System.Action<global::System.Func<int, global::Godot.Vector3?>?>>? bindGazeTargetSetter = setter => _setGazeTarget = setter;
@@ -305,7 +315,7 @@ public partial class CharacterPreview : TextureRect
                     selectedCard,
                     modelUseCase,
                     useOutdoorShoes,
-                    editingPose: preserveEditingPose,
+                    wardrobeMode,
                     conversationClipIndex,
                     bindFaceAnimation: bindFaceAnimator,
                     bindGazeTarget: bindGazeTargetSetter,

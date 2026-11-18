@@ -118,6 +118,7 @@ public partial class WardrobeScreen : ClassMenuScreen
         _preview = new CharacterPreview
         {
             Name = "CharacterPreview",
+            WardrobeEditor = true,
             LightingProfile = 0,
             Size = new Vector2(WardrobeFrameWidth, WardrobeFrameHeight),
             RenderSize = new Vector2I(WardrobeFrameWidth, WardrobeFrameHeight),

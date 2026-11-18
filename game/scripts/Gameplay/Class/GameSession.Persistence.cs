@@ -3,6 +3,8 @@ using Godot;
 
 public partial class GameSession
 {
+    private const string CollidingSaveSuffix = " (AAReborn)";
+
     public bool HasSaves()
     {
         return ClassSaveStore.HasSaves();
@@ -27,12 +29,20 @@ public partial class GameSession
         if (!ClassSaveStore.ValidName(id))
             return Error.InvalidData;
 
-        if (ClassSaveStore.Exists(id))
+        while (ClassSaveStore.Exists(id))
         {
-            if (ReadSave(id) is null)
+            if (ReadSave(id) is not null)
+            {
+                if (_savedId != id && !replace)
+                    return Error.AlreadyExists;
+
+                break;
+            }
+
+            if (!ClassSaveStore.IsAauSidecar(id))
                 return Error.FileCorrupt;
-            if (_savedId != id && !replace)
-                return Error.AlreadyExists;
+
+            id += CollidingSaveSuffix;
         }
 
         byte[] snapshot;

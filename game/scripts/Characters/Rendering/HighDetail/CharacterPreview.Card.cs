@@ -35,7 +35,7 @@ public partial class CharacterPreview
             selected,
             useCase,
             false,
-            false,
+            CharacterModel.WardrobePreviewMode.Edit,
             null,
             lighting: lighting,
             cardPose: pose).Model;
