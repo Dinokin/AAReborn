@@ -12,7 +12,7 @@ internal sealed class EncounterMotion
         Hidden = 3,
     }
 
-    private enum BodyVariant
+    internal enum BodyVariant
     {
         Naked = 0,
         Dressed = 1,
@@ -86,6 +86,8 @@ internal sealed class EncounterMotion
 
     private EncounterMotion(Role primary, Role secondary, bool initiatorPrimary)
     {
+        // The two participants share a physics world, so their BPS groups need separate layers.
+        secondary.UseUpperCollisionLayers();
         _primary = primary;
         _feminineRole = secondary;
         _initiator = initiatorPrimary ? primary : secondary;
@@ -869,6 +871,7 @@ internal sealed class EncounterMotion
         private float? _variationFrame;
         private bool _bloodVisible;
         private bool _wornCondom;
+        private bool _useUpperCollisionLayers;
         private int _footwearMode = (int)FootwearMode.Default;
         private int _outerwearMode = (int)OuterwearMode.Dressed;
         private LoopSequence? _loopSequence;
@@ -940,6 +943,12 @@ internal sealed class EncounterMotion
         internal Node3D Model
         {
             get;
+        }
+
+        internal void UseUpperCollisionLayers()
+        {
+            _useUpperCollisionLayers = true;
+            _visual.Physics.UseUpperCollisionLayers = true;
         }
         internal CharacterModel.EncounterOutfit Outfit
         {
@@ -1153,6 +1162,7 @@ internal sealed class EncounterMotion
                     prior.Model.Free();
                 }
                 _visual = prepared.Visual;
+                _visual.Physics.UseUpperCollisionLayers = _useUpperCollisionLayers;
                 Model.AddChild(_visual.Model);
             }
             CharacterBodyVisibility.SetBloodVisible(_visual.Model, _bloodVisible);
@@ -1364,6 +1374,7 @@ internal sealed class EncounterMotion
     {
         private Action<float, float, double>? _animateFace;
         private readonly Action<int, CharacterFaceExpression?>? _changeFace;
+        private readonly CharacterChestPhysics? _chestPhysics;
         private CharacterFaceExpression? _faceExpression;
         private Skeleton3D _rig = null!;
         private Node3D[] _attachments = [];
@@ -1376,6 +1387,7 @@ internal sealed class EncounterMotion
         private Motion? _fadingMotion;
         private float _fadingFrame;
         private float _fadeSeconds;
+        private bool _rebuildPhysics;
         private readonly Dictionary<int, Transform3D> _fadingPose = [];
         private int _neck;
         private Transform3D _neckInverse;
@@ -1407,6 +1419,8 @@ internal sealed class EncounterMotion
                 lighting: lighting,
                 bindFaceAnimation: BindFace);
             Model = built.Model;
+            Physics = Model.GetNode<CharacterPhysics>("CharacterPhysics");
+            _chestPhysics = Model.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics");
             _changeFace = built.ChangeConversationPose;
 
             void BindFace(Action<float, float, double> animate)
@@ -1448,6 +1462,11 @@ internal sealed class EncounterMotion
         }
 
         internal Node3D Model
+        {
+            get;
+        }
+
+        internal CharacterPhysics Physics
         {
             get;
         }
@@ -1507,24 +1526,23 @@ internal sealed class EncounterMotion
             _fadingMotion = fadeSeconds > 0 ? outgoing : null;
             _fadingFrame = outgoing?.Frame(elapsed) ?? 0;
             _fadeSeconds = fadeSeconds;
-            foreach (var track in _tracks)
-            {
-                _rig.SetBonePose(track.Bone, _baseline[track.Bone]);
-            }
-
-            foreach (var track in _firstVariationTracks)
-            {
-                _rig.SetBonePose(track.Bone, _baseline[track.Bone]);
-            }
-
-            foreach (var track in _secondVariationTracks)
-            {
-                _rig.SetBonePose(track.Bone, _baseline[track.Bone]);
-            }
+            ResetTracks(_tracks);
+            ResetTracks(_firstVariationTracks);
+            ResetTracks(_secondVariationTracks);
 
             _tracks = tracks;
             _firstVariationTracks = firstVariationTracks;
             _secondVariationTracks = secondVariationTracks;
+            _rebuildPhysics = true;
+
+            void ResetTracks(BoundTrack[] previousTracks)
+            {
+                foreach (var track in previousTracks)
+                {
+                    if (!Physics.WritesBone(_rig, track.Bone))
+                        _rig.SetBonePose(track.Bone, _baseline[track.Bone]);
+                }
+            }
         }
 
         internal void Sample(
@@ -1550,25 +1568,41 @@ internal sealed class EncounterMotion
                 }
             }
 
-            foreach (var (bone, track, fit) in _tracks)
-            {
-                var pose = track.At(frame);
-                global::Godot.Skeleton3D bodySkeleton = _rig;
-                int boneIndex = bone;
-                global::Godot.Transform3D sampledLocalPose = fit is { } correction ? pose * correction : pose;
-                if (_fadingPose.TryGetValue(bone, out var fading))
-                {
-                    sampledLocalPose = fading.InterpolateWith(sampledLocalPose, fadeWeight);
-                }
+            bool resetPhysics = _rebuildPhysics && (_fadingTracks.Length == 0 || elapsed >= _fadeSeconds);
+            if (resetPhysics && Model.IsInsideTree())
+                Physics.RebuildForPose(ApplyPose);
+            else
+                ApplyPose();
 
-                bodySkeleton.SetBonePose(boneIndex, sampledLocalPose);
+            if (resetPhysics)
+                _rebuildPhysics = false;
+
+            // Render-frame samples can run after the physics tick. Apply its current result to the fresh pose.
+            if (Model.IsInsideTree())
+                _chestPhysics?.ApplyPose();
+
+            void ApplyPose()
+            {
+                if (resetPhysics)
+                    _rig.ResetBonePoses();
+
+                foreach (var (bone, track, fit) in _tracks)
+                {
+                    if (!resetPhysics && Physics.WritesBone(_rig, bone))
+                        continue;
+
+                    var pose = track.At(frame);
+                    var sampledLocalPose = fit is { } correction ? pose * correction : pose;
+                    if (_fadingPose.TryGetValue(bone, out var fading))
+                        sampledLocalPose = fading.InterpolateWith(sampledLocalPose, fadeWeight);
+
+                    _rig.SetBonePose(bone, sampledLocalPose);
+                }
+                Blend(_firstVariationTracks, firstFrame, firstWeight);
+                Blend(_secondVariationTracks, secondFrame, secondWeight);
+                var headDelta = _rig.GetBoneGlobalPose(_neck) * _neckInverse;
+                CharacterModel.MoveHead(_attachments, headDelta, resetPoses: resetPhysics);
             }
-            Blend(_firstVariationTracks, firstFrame, firstWeight);
-            Blend(_secondVariationTracks, secondFrame, secondWeight);
-            var neck = _rig.GetBoneGlobalPose(_neck);
-            global::Godot.Node3D[] headAttachments = _attachments;
-            global::Godot.Transform3D headDelta = neck * _neckInverse;
-            CharacterModel.MoveHead(headAttachments, headDelta);
 
             void Blend(BoundTrack[] tracks, float overlayFrame, float variationWeight)
             {
@@ -1579,16 +1613,14 @@ internal sealed class EncounterMotion
 
                 foreach (var (bone, track, fit) in tracks)
                 {
+                    if (!resetPhysics && Physics.WritesBone(_rig, bone))
+                        continue;
+
                     var pose = track.At(overlayFrame);
                     if (fit is { } correction)
-                    {
                         pose *= correction;
-                    }
 
-                    global::Godot.Skeleton3D variationSkeleton = _rig;
-                    int variationBoneIndex = bone;
-                    global::Godot.Transform3D blendedLocalPose = _rig.GetBonePose(bone).InterpolateWith(pose, variationWeight);
-                    variationSkeleton.SetBonePose(variationBoneIndex, blendedLocalPose);
+                    _rig.SetBonePose(bone, _rig.GetBonePose(bone).InterpolateWith(pose, variationWeight));
                 }
             }
         }

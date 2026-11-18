@@ -271,7 +271,11 @@ internal partial class CharacterChestPhysics : Node
         }
 
         _time += delta;
+        ApplyPose((float)delta);
+    }
 
+    internal void ApplyPose(float delta = 0)
+    {
         // A new animation pose is distinct from the last pose this controller applied.
         foreach (var side in _sides)
         {
@@ -285,8 +289,7 @@ internal partial class CharacterChestPhysics : Node
             }
         }
 
-        float deltaSeconds = (float)delta;
-        UpdateSides(deltaSeconds);
+        UpdateSides(delta);
     }
 
     private void UpdateSides(float delta)

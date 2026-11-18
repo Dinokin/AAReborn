@@ -29,6 +29,7 @@ internal partial class CharacterLiquidEffect : Node3D
         internal readonly BpsModel Physics = physics;
         internal readonly bool Condom = condom;
         internal readonly Dictionary<string, BodyState> Bodies = [];
+        internal readonly HashSet<string> HairContacts = [];
         internal bool Stored;
         internal bool Active = true;
     }
@@ -37,6 +38,7 @@ internal partial class CharacterLiquidEffect : Node3D
     private Node3D _target = null!;
     private CharacterLiquidState _owner = null!;
     private CharacterPhysics _physics = null!;
+    private CharacterPhysics? _targetPhysics;
     private CharacterPhysics.LiquidBody[] _bodies = [];
     private readonly Dictionary<string, Skeleton3D> _targetBones = [];
     private Action? _hit;
@@ -87,9 +89,16 @@ internal partial class CharacterLiquidEffect : Node3D
         return effect;
     }
 
+    public override void _EnterTree()
+    {
+        _targetPhysics = _target.GetNodeOrNull<CharacterPhysics>("CharacterPhysics");
+        _physics.UseUpperCollisionLayers = _targetPhysics?.UseUpperCollisionLayers == true;
+    }
+
     public override void _Ready()
     {
         _bodies = _physics.LiquidBodies();
+        _targetPhysics?.RegisterLiquidSource(_physics);
         foreach (var skeleton in _target.FindChildren("*", "Skeleton3D", owned: false).Cast<Skeleton3D>())
         {
             if (IsAncestorOf(skeleton))
@@ -137,6 +146,11 @@ internal partial class CharacterLiquidEffect : Node3D
         }
     }
 
+    public override void _ExitTree()
+    {
+        _targetPhysics?.UnregisterLiquidSource(_physics);
+    }
+
     public override void _PhysicsProcess(double delta)
     {
         _age += delta;
@@ -168,18 +182,20 @@ internal partial class CharacterLiquidEffect : Node3D
 
     private void Hit(CharacterPhysics.LiquidBody body, Node collider)
     {
-        if (collider is not RigidBody3D targetBody || !_target.IsAncestorOf(collider) || IsAncestorOf(collider) ||
-            collider.GetParent() is not CharacterPhysics targetPhysics ||
-            _state.Bodies.GetValueOrDefault(body.Bone)?.AttachedBone is not null)
-        {
+        if (collider is not RigidBody3D targetBody || collider.GetParent() is not CharacterPhysics targetPhysics || targetPhysics != _targetPhysics ||
+            _state.Bodies.GetValueOrDefault(body.Bone)?.AttachedBone is not null || _state.HairContacts.Contains(body.Bone))
             return;
-        }
 
-        string bone = targetPhysics.BoneForBody(targetBody);
-        if (!_targetBones.TryGetValue(bone, out var skeleton))
+        string? bone = targetPhysics.LiquidAttachmentBone(targetBody);
+        if (bone is null)
         {
+            // The native contact callback consumes the particle's attachment attempt on hair contact.
+            _state.HairContacts.Add(body.Bone);
+
             return;
         }
+        if (!_targetBones.TryGetValue(bone, out var skeleton))
+            return;
 
         int hitBoneIndex = skeleton.FindBone(bone);
         var pose = skeleton.GlobalTransform * skeleton.GetBoneGlobalPose(hitBoneIndex);
