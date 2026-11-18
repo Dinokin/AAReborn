@@ -2,18 +2,8 @@ using System.Buffers.Binary;
 
 internal static class ClothingPresetFile
 {
-    private const int FileSize = 1 + WardrobeFile.RecordSize;
     private const string Extension = ".cloth";
     private const int MaximumFileStemCharacters = 249;
-    private const int PresetHeaderBytes = 8;
-    private const int PresetFlagsOffset = 9;
-    private const int PresetPaletteOffset = 12;
-    private const int PresetShadowOffset = 76;
-    private const int RecordFlagsOffset = 0x48;
-    private const int RecordShadowOffset = 0x4b;
-    private const int RecordSkirtOffset = 0x4a;
-    private const int MaleOnePieceStyle = 2;
-    private const int FemaleSkirtStyleLimit = 4;
     private static string Folder
     {
         get
@@ -111,15 +101,15 @@ internal static class ClothingPresetFile
         }
 
         using var stream = File.OpenRead(path);
-        if (stream.Length != FileSize)
+        if (stream.Length != ClothingPresetFormat.FileSize)
         {
             return null;
         }
 
-        Span<byte> packed = stackalloc byte[FileSize];
+        Span<byte> packed = stackalloc byte[ClothingPresetFormat.FileSize];
         stream.ReadExactly(packed);
 
-        return Decode(packed, gender);
+        return ClothingPresetFormat.Decode(packed, gender);
     }
 
     internal static bool Exists(string file)
@@ -153,7 +143,7 @@ internal static class ClothingPresetFile
         try
         {
             string temporaryPath = temporary;
-            byte[] packedPresetBytes = Encode(record, gender);
+            byte[] packedPresetBytes = ClothingPresetFormat.Encode(record, gender);
             File.WriteAllBytes(temporaryPath, packedPresetBytes);
             File.Move(temporary, path, overwrite);
         }
@@ -170,60 +160,6 @@ internal static class ClothingPresetFile
             string presetPath = PresetPath(file);
             File.Delete(presetPath);
         }
-    }
-
-    internal static byte[]? Decode(ReadOnlySpan<byte> packed, byte gender)
-    {
-        if (packed.Length != FileSize || gender > 1 || packed[0] != gender)
-        {
-            return null;
-        }
-
-        var record = new byte[WardrobeFile.RecordSize];
-        packed[1..PresetFlagsOffset].CopyTo(record);
-        // Standalone presets put the three garment flags before the palette.
-        var flags = packed[PresetFlagsOffset..PresetPaletteOffset];
-        var flagsDestination = record.AsSpan(RecordFlagsOffset);
-        flags.CopyTo(flagsDestination);
-        var palette = packed[PresetPaletteOffset..PresetShadowOffset];
-        var paletteDestination = record.AsSpan(PresetHeaderBytes);
-        palette.CopyTo(paletteDestination);
-        var shadows = packed[PresetShadowOffset..];
-        var shadowDestination = record.AsSpan(RecordShadowOffset);
-        shadows.CopyTo(shadowDestination);
-
-        int style = BinaryPrimitives.ReadInt32LittleEndian(record);
-        if (gender == 0 && style == MaleOnePieceStyle)
-        {
-            record[RecordFlagsOffset] = 1;
-        }
-
-        if (gender == 1 && style < FemaleSkirtStyleLimit)
-        {
-            record[RecordSkirtOffset] = style == 0 ? (byte)1 : (byte)0;
-        }
-
-        return record;
-    }
-
-    internal static byte[] Encode(ReadOnlySpan<byte> record, byte gender)
-    {
-        var packed = new byte[FileSize];
-        packed[0] = gender;
-        var header = record[..PresetHeaderBytes];
-        var headerDestination = packed.AsSpan(1);
-        header.CopyTo(headerDestination);
-        var flags = record[RecordFlagsOffset..RecordShadowOffset];
-        var flagsDestination = packed.AsSpan(PresetFlagsOffset);
-        flags.CopyTo(flagsDestination);
-        var palette = record[PresetHeaderBytes..RecordFlagsOffset];
-        var paletteDestination = packed.AsSpan(PresetPaletteOffset);
-        palette.CopyTo(paletteDestination);
-        var shadows = record[RecordShadowOffset..];
-        var shadowDestination = packed.AsSpan(PresetShadowOffset);
-        shadows.CopyTo(shadowDestination);
-
-        return packed;
     }
 
     private static bool ValidFileName(string file)

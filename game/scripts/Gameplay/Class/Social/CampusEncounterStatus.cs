@@ -1,0 +1,104 @@
+using System.Buffers.Binary;
+
+internal sealed partial class CampusSocialStatus
+{
+    private const int FixedStart = 0x1dc;
+    private const int EncounterActivityFlagsOffset = 0x26c;
+    private const int FirstAssessmentOffset = 0x1f0;
+    private const int LastAssessmentOffset = 0x200;
+    private const int MaximumEncounterCounter = 9999;
+    private const int PartnerCount = 3;
+    private readonly Dictionary<int, int> _encounterWords = new();
+    private readonly string?[] _encounterPartners = new string?[PartnerCount];
+
+    internal static int SavedEncounterWord(MemoryProgress saved, int offset, int initial)
+    {
+        int fixedIndex = (offset - FixedStart) / sizeof(int);
+        if (offset >= FixedStart && offset % sizeof(int) == 0 && (uint)fixedIndex < saved.FixedCounters.Length)
+            return saved.FixedCounters[fixedIndex];
+
+        int activityIndex = (offset - EncounterActivityFlagsOffset) / sizeof(int);
+        if (offset >= EncounterActivityFlagsOffset && offset % sizeof(int) == 0 && (uint)activityIndex < saved.ActivityWords.Length)
+            return saved.ActivityWords[activityIndex];
+
+        return saved.EncounterCounters.FirstOrDefault(counter => OriginalEncounterCounterIds.ToOffset(counter) == offset)?.Count ?? initial;
+    }
+
+    internal int EncounterWord(int nativeWordOffset)
+    {
+        // These serialized words also have live typed owners. Read those
+        // owners first so daily aging and fixed-counter writers are visible.
+        if (nativeWordOffset >= FixedStart && nativeWordOffset < FixedStart + sizeof(int) * _fixedCounters.Length && nativeWordOffset % 4 == 0)
+        {
+            return _fixedCounters[(nativeWordOffset - FixedStart) / sizeof(int)];
+        }
+
+        if (nativeWordOffset >= EncounterActivityFlagsOffset && nativeWordOffset < EncounterActivityFlagsOffset + _activityFlags.Length && nativeWordOffset % sizeof(int) == 0)
+        {
+            int activityFlagOffset = nativeWordOffset - EncounterActivityFlagsOffset;
+
+            return ReadFlag(activityFlagOffset);
+        }
+
+        if (_encounterWords.TryGetValue(nativeWordOffset, out int changed))
+        {
+            return changed;
+        }
+
+        // 518540 / InitialStatus: the three assessment grades and two ranks
+        // start at -1. Treating them as zero loses the first lowest-grade result.
+        return nativeWordOffset is >= FirstAssessmentOffset and <= LastAssessmentOffset && nativeWordOffset % sizeof(int) == 0 ? -1 : 0;
+    }
+
+    internal void IncrementEncounterWord(int nativeWordOffset, int amount, bool capped = true)
+    {
+        if (amount == 0)
+        {
+            return;
+        }
+
+        int total = EncounterWord(nativeWordOffset) + amount;
+        int updatedWordOffset = nativeWordOffset;
+        int updatedCount = capped ? Math.Clamp(total, 0, MaximumEncounterCounter) : total;
+        SetEncounterWord(updatedWordOffset, updatedCount);
+    }
+
+    internal void SetEncounterWord(int nativeWordOffset, int statusWord)
+    {
+        if (EncounterWord(nativeWordOffset) == statusWord)
+        {
+            return;
+        }
+
+        if (nativeWordOffset >= FixedStart && nativeWordOffset < FixedStart + sizeof(int) * _fixedCounters.Length && nativeWordOffset % 4 == 0)
+        {
+            _fixedCounters[(nativeWordOffset - FixedStart) / sizeof(int)] = statusWord;
+            Changed = true;
+
+            return;
+        }
+        if (nativeWordOffset >= EncounterActivityFlagsOffset && nativeWordOffset < EncounterActivityFlagsOffset + _activityFlags.Length && nativeWordOffset % sizeof(int) == 0)
+        {
+            int flagOffset = nativeWordOffset - EncounterActivityFlagsOffset;
+            var activityWordBytes = _activityFlags.AsSpan(flagOffset);
+            BinaryPrimitives.WriteInt32LittleEndian(activityWordBytes, statusWord);
+            Changed = true;
+
+            return;
+        }
+        _encounterWords[nativeWordOffset] = statusWord;
+        Changed = true;
+    }
+
+    internal string? EncounterPartner(int partnerSlot)
+    {
+        return _encounterPartners[partnerSlot];
+    }
+
+    internal void SetEncounterPartner(int partnerSlot, string name)
+    {
+        _encounterPartners[partnerSlot] = name;
+        Changed = true;
+    }
+
+}

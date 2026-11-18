@@ -1,4 +1,5 @@
 #include "res://game/shaders/character_lighting.gdshaderinc"
+#include "res://game/shaders/color_space.gdshaderinc"
 uniform sampler2D decal : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform sampler2D secondary_decal : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform int secondary_blend = 255;
@@ -21,11 +22,6 @@ uniform float prop_shadow_facing;
 const float ENCOUNTER_PROP_CAMERA_LIGHT_THRESHOLD = 0.5;
 const float ENCOUNTER_PROP_SHADOW_FACING_CUTOFF = 0.5;
 const float ENCOUNTER_PROP_POSITIVE_SHADOW_SLOPE = 2.0;
-const float ENCOUNTER_PROP_SRGB_LINEAR_SCALE = 12.92;
-const float ENCOUNTER_PROP_SRGB_POWER_OFFSET = 0.055;
-const float ENCOUNTER_PROP_SRGB_POWER_SCALE = 1.055;
-const float ENCOUNTER_PROP_SRGB_GAMMA = 2.4;
-const float ENCOUNTER_PROP_SRGB_DISPLAY_BREAKPOINT = 0.04045;
 const int ENCOUNTER_PROP_CAMERA_NORMAL = 1;
 const int ENCOUNTER_PROP_CAMERA_POSITION = 2;
 const int ENCOUNTER_PROP_CAMERA_REFLECTION = 3;
@@ -146,12 +142,6 @@ void light() {
 		vec3 lighting_rgb = shaded * vertex_lighting + vertex_specular;
 		vec3 minimum_rgb = vec3(0.0);
 		vec3 rgb = clamp(lighting_rgb, minimum_rgb, maximum_rgb);
-		vec3 low = rgb / ENCOUNTER_PROP_SRGB_LINEAR_SCALE;
-		vec3 corrected = (rgb + ENCOUNTER_PROP_SRGB_POWER_OFFSET) / ENCOUNTER_PROP_SRGB_POWER_SCALE;
-		vec3 exponent = vec3(ENCOUNTER_PROP_SRGB_GAMMA);
-		vec3 high = pow(corrected, exponent);
-		vec3 threshold = vec3(ENCOUNTER_PROP_SRGB_DISPLAY_BREAKPOINT);
-		vec3 selection = step(threshold, rgb);
-		DIFFUSE_LIGHT += mix(low, high, selection);
+		DIFFUSE_LIGHT += srgb_to_linear(rgb);
 	}
 }

@@ -1,0 +1,887 @@
+using Godot;
+
+internal sealed partial class CampusAutonomy
+{
+    internal bool CanChangePlayerClothes(int room)
+    {
+        return room == (int)CampusRoom.MaleLockerRoom + _class.Roster[_class.PlayerSeat].Gender && !IsPlayerSlapRecovering;
+    }
+
+    internal bool ChangePlayerOutfit(int outfit)
+    {
+        return _actors.SchoolDay.ChangeOutfit(_class.PlayerSeat, outfit);
+    }
+    private const int NoActivitySeat = -1;
+    private const int StalkFromAfarAction = 107;
+    private const int ThreeCharacterEncounterAction = (int)CampusAction.ThreeCharacterEncounter;
+    private const int PublicActivityRoomLimit = 40;
+    private readonly Dictionary<int, CampusAiActivity> _manualAiActivities = [];
+    private readonly HashSet<int> _greetingStartled = [];
+    private sealed record ManualGreetingContact(Routine? Routine, bool RetainDeparture);
+    private readonly Dictionary<int, ManualGreetingContact> _manualGreetingRoutines = [];
+
+    internal CampusGreetingContext CaptureGreetingContext(int speaker, int listener)
+    {
+        var view = ReadPublicPerception(speaker);
+        var activity = ReadAiActivity(speaker);
+        bool wasFollowing = activity.ActionId == (int)CampusAction.FollowMe;
+        var perceived = _aggregatePerceivedSeats.GetValueOrDefault(speaker, []);
+
+        return new(
+            activity.RoomId ?? NoRoutineRoom,
+            view.OtherRoomSeats,
+            perceived,
+            wasFollowing,
+            activity.Startled,
+            activity.ObservationPoseActive,
+            activity.IdlePosePhase);
+    }
+
+    internal CampusGreetingContext BeginManualGreetingContact(int partner)
+    {
+        ProduceGreetingStartled(partner);
+        var greetingContext = CaptureGreetingContext(partner, _class.PlayerSeat);
+        var routine = _routines.GetValueOrDefault(partner);
+        bool retainDeparture = ReadAiActivity(partner).PreserveActivity || routine is { FollowingPlayer: true } && _doorFollower == partner;
+        _manualGreetingRoutines[partner] = new(routine, retainDeparture);
+        ClearIdleGreetingPose(partner);
+
+        return greetingContext;
+    }
+
+    private void ProduceGreetingStartled(int actorSeat)
+    {
+        var perceived = _aggregatePerceivedSeats.GetValueOrDefault(actorSeat, []);
+        if (perceived.Length == 0)
+        {
+            _greetingStartled.Add(actorSeat);
+        }
+    }
+
+    internal void ConsumeGreetingStartled(int actorSeat)
+    {
+        _greetingStartled.Remove(actorSeat);
+    }
+
+    internal void CompleteManualGreeting(int actorSeat)
+    {
+        if (!_manualGreetingRoutines.Remove(actorSeat, out var contact))
+        {
+            return;
+        }
+
+        var currentRoutine = _routines.GetValueOrDefault(actorSeat);
+        if (currentRoutine != contact.Routine || contact.RetainDeparture || IsEncounterParticipant(actorSeat))
+        {
+            return;
+        }
+
+        ClearIdleGreetingPose(actorSeat);
+        if (currentRoutine is not null)
+        {
+            FinishRoutine(currentRoutine, ordinaryManualClose: true);
+        }
+        else
+        {
+            _actors.SetMotion(actorSeat, false);
+            _ready[actorSeat] = _clock + IdleDelay(actorSeat, suppressTurn: true);
+        }
+    }
+
+    internal CampusAiActivity ReadAiActivity(int actorSeat)
+    {
+        var activity = ReadControllerActivity(actorSeat);
+        var roles = _encounterRoleFlags.GetValueOrDefault(actorSeat);
+        var continuation = _encounterContinuations.GetValueOrDefault(actorSeat);
+        bool gatheringHeld = _gatherings.Any(
+            gathering => gathering.EncounterGroup is null && gathering.Includes(actorSeat));
+        int? activityRoom = actorSeat == _class.PlayerSeat ? _playerLocation().Room : _actors.TryGetLocation(actorSeat, out var location) ? location.Room : null;
+        var date = _promisedDateActivity;
+        bool dateParticipant = date is not null && (actorSeat == _class.PlayerSeat || actorSeat == date.Companion);
+        bool dateDeparture = dateParticipant && !date!.Returning;
+        int? datePartner = dateParticipant ? actorSeat == _class.PlayerSeat ? date!.Companion : _class.PlayerSeat : activity.PartnerSeat;
+
+        return activity with
+        {
+            AiState = dateDeparture ? (int)CampusAiState.Idle : activity.AiState,
+            ActionId = dateParticipant ? PromisedDateAction : activity.ActionId,
+            PartnerSeat = datePartner,
+            ControllerTargetSeat = dateParticipant ? datePartner : activity.ControllerTargetSeat,
+            CanBeContacted = dateParticipant ? false : activity.CanBeContacted,
+            ForcedEncounterAggressor = activity.ForcedEncounterAggressor || roles.Aggressor,
+            ForcedEncounterRecipient = activity.ForcedEncounterRecipient || roles.Reluctant,
+            PreserveActivity = activity.PreserveActivity || gatheringHeld || dateDeparture,
+            InteractionLocked = activity.InteractionLocked || _encounterReactionActors.Contains(actorSeat),
+            HasEncounterContinuation = continuation is not null,
+            ContinuationWinnerSeat = continuation?.WinnerSeat ?? NoActivitySeat,
+            ContinuationOtherSeat = continuation?.OtherSeat ?? NoActivitySeat,
+            RoomId = activityRoom,
+            IsLunchWithdrawn = _lunchWithdrawn.Contains(actorSeat),
+            ObservationPoseActive = _routines.TryGetValue(actorSeat, out var observationRoutine) &&
+                _publicFightObservations.TryGetValue(observationRoutine, out var observation) && observation.PoseActive,
+            IdlePosePhase = _idleGreetingPoses.TryGetValue(actorSeat, out var idlePose) ? idlePose.Phase : IdleGreetingPhase.None,
+            Startled = _greetingStartled.Contains(actorSeat),
+            IsReturningFromPromisedDate = dateParticipant && date!.Returning,
+            PromisedDateOutcome = dateParticipant ? date!.ActivityOutcomeTier : NoActivitySeat,
+        };
+    }
+
+    private CampusAiActivity ReadControllerActivity(int actorSeat)
+    {
+        if (IsThreeCharacterParticipant(actorSeat) && _threeCharacterEncounter is { } three)
+        {
+            int threePartner = actorSeat == three.RecipientSeat ? three.InitiatorSeat : three.RecipientSeat;
+
+            int? threePartnerSeat = threePartner;
+            int? threeControllerTargetSeat = threePartner;
+            int? threeEncounterMotion = _actors.NativeGesture(actorSeat);
+
+            return new(
+                AiState: (int)CampusAiState.Executing,
+                ActionId: ThreeCharacterEncounterAction,
+                PartnerSeat: threePartnerSeat,
+                ControllerTargetSeat: threeControllerTargetSeat,
+                GestureId: threeEncounterMotion,
+                IsEncounterActive: true,
+                CanBeContacted: false);
+        }
+
+        if (_activeEncounterInterruption is { } task &&
+            (actorSeat == task.ObserverSeat || actorSeat == task.TargetSeat || actorSeat == task.OtherSeat))
+        {
+            int interruptionPartner = actorSeat == task.TargetSeat ? task.ObserverSeat : task.TargetSeat;
+
+            int interruptionAction = task.ActionId;
+            int? interruptionPartnerSeat = interruptionPartner;
+            int? interruptionControllerTargetSeat = interruptionPartner;
+            int? interruptionMotion = _actors.NativeGesture(actorSeat);
+
+            return new(
+                AiState: (int)CampusAiState.Executing,
+                ActionId: interruptionAction,
+                PartnerSeat: interruptionPartnerSeat,
+                ControllerTargetSeat: interruptionControllerTargetSeat,
+                GestureId: interruptionMotion,
+                CanBeContacted: false);
+        }
+
+        if (_observedEncounter is { } encounter && _encounterParticipants.Contains(actorSeat))
+        {
+            int encounterPartner = actorSeat == encounter.InitiatorSeat ? encounter.RecipientSeat : encounter.InitiatorSeat;
+
+            int observedEncounterAction = encounter.ActionId;
+            int? observedEncounterPartnerSeat = encounterPartner;
+            int? observedEncounterTargetSeat = encounterPartner;
+            int? observedEncounterMotion = _actors.NativeGesture(actorSeat);
+            bool forcedEncounterAggressor = encounter.ActionId == (int)CampusAction.ForceEncounter && actorSeat == encounter.InitiatorSeat;
+            bool forcedEncounterRecipient = encounter.ActionId == (int)CampusAction.ForceEncounter && actorSeat == encounter.RecipientSeat;
+            bool hasGroupEncounterPairContext = encounter.GroupActionId == EncounterGroupAction;
+
+            return new(
+                AiState: (int)CampusAiState.Executing,
+                ActionId: observedEncounterAction,
+                PartnerSeat: observedEncounterPartnerSeat,
+                ControllerTargetSeat: observedEncounterTargetSeat,
+                GestureId: observedEncounterMotion,
+                ForcedEncounterAggressor: forcedEncounterAggressor,
+                ForcedEncounterRecipient: forcedEncounterRecipient,
+                IsEncounterActive: true,
+                CanBeContacted: false,
+                HasGroupEncounterPairContext: hasGroupEncounterPairContext);
+        }
+
+        foreach (var encounterState in _npcEncounters.Values)
+        {
+            var request = encounterState.Session.Request;
+            if (actorSeat != request.InitiatorSeat && actorSeat != request.RecipientSeat)
+            {
+                continue;
+            }
+
+            int npcPartner = actorSeat == request.InitiatorSeat ? request.RecipientSeat : request.InitiatorSeat;
+
+            int npcEncounterAction = request.ActionId;
+            int? npcEncounterPartnerSeat = npcPartner;
+            int? npcEncounterTargetSeat = npcPartner;
+            int? npcEncounterMotion = _actors.NativeGesture(actorSeat);
+            bool forcedEncounterAggressor = request.ActionId == (int)CampusAction.ForceEncounter && actorSeat == request.InitiatorSeat;
+            bool forcedEncounterRecipient = request.ActionId == (int)CampusAction.ForceEncounter && actorSeat == request.RecipientSeat;
+            bool hasGroupEncounterPairContext = request.GroupActionId == EncounterGroupAction;
+            bool activeEncounter = !encounterState.Ending;
+
+            return new(
+                AiState: (int)CampusAiState.Executing,
+                ActionId: npcEncounterAction,
+                PartnerSeat: npcEncounterPartnerSeat,
+                ControllerTargetSeat: npcEncounterTargetSeat,
+                GestureId: npcEncounterMotion,
+                ForcedEncounterAggressor: forcedEncounterAggressor,
+                ForcedEncounterRecipient: forcedEncounterRecipient,
+                IsEncounterActive: activeEncounter,
+                CanBeContacted: false,
+                HasGroupEncounterPairContext: hasGroupEncounterPairContext);
+        }
+
+        if (ReadEncounterGatheringActivity(actorSeat) is { } groupActivity)
+        {
+            return groupActivity;
+        }
+
+        if (_manualAiActivities.TryGetValue(actorSeat, out var manual))
+        {
+            return manual;
+        }
+
+        if (!_class.Roster.ContainsKey(actorSeat) || !TryTargetLocation(actorSeat, out var location))
+        {
+            return CampusAiActivity.Initial;
+        }
+
+        if (IsPublicContactIdlePending(actorSeat))
+        {
+            return new(AiState: (int)CampusAiState.Idle, ActionId: (int)CampusAction.None, CanBeContacted: false);
+        }
+
+        if (ContactForSeat(actorSeat) is { } contact)
+        {
+            bool receiver = actorSeat == contact.Recipient;
+            int contactPartner = receiver ? contact.Initiator.Seat : contact.Recipient;
+
+            int contactAiState = contact.ControllerStarting ? (int)CampusAiState.Executing : receiver ? contact.RecipientInitialized ? (int)CampusAiState.ContactRecipient : contact.RecipientPreviousAiState : (int)CampusAiState.ContactInitiator;
+            int contactAction = receiver && !contact.ControllerStarting ? contact.RecipientPreviousActionId : contact.Initiator.Plan.Action;
+            int? contactPartnerSeat = contactPartner;
+            int? contactControllerTargetSeat = contactPartner;
+            int? contactMotion = _actors.NativeGesture(actorSeat);
+
+            return new(
+                AiState: contactAiState,
+                ActionId: contactAction,
+                PartnerSeat: contactPartnerSeat,
+                ControllerTargetSeat: contactControllerTargetSeat,
+                GestureId: contactMotion,
+                CanBeContacted: false);
+        }
+        //439510 clears the operation;5775D0 enters idle0 with byte1F set.
+        //The retained recovery routine is a remake timer owner, not native talk7.
+        if (IsPublicSlapRecovering(actorSeat))
+        {
+            int? slapRecoveryMotion = _actors.NativeGesture(actorSeat);
+
+            return new(
+                AiState: (int)CampusAiState.Idle,
+                ActionId: (int)CampusAction.None,
+                GestureId: slapRecoveryMotion,
+                CanBeContacted: false);
+        }
+
+        if (_routines.TryGetValue(actorSeat, out var observation) && observation.ObservingFight)
+        {
+            int? observationPartnerSeat = observation.Plan.TargetSeat;
+            int? observationControllerTargetSeat = observation.Plan.TargetSeat;
+            int? observationMotion = _actors.NativeGesture(actorSeat);
+            CampusObservationMode observationMode = EncounterObservationMode(actorSeat);
+
+            return new(
+                AiState: (int)CampusAiState.TargetTracking,
+                ActionId: (int)CampusAction.None,
+                PartnerSeat: observationPartnerSeat,
+                ControllerTargetSeat: observationControllerTargetSeat,
+                GestureId: observationMotion,
+                CanBeContacted: false,
+                InteractionLocked: true,
+                ObservationMode: observationMode);
+        }
+
+        if (ActiveConversation(actorSeat) is { } conversation && conversation.Plan.TargetSeat is { } partner)
+        {
+            // Triple role3 keeps the original selected-partner pointer.
+            int linked = actorSeat == partner ? conversation.Seat : partner;
+
+            int conversationAction = conversation.Plan.Action;
+            int? conversationPartnerSeat = linked;
+            int? conversationControllerTargetSeat = linked;
+            int? conversationMotion = _actors.NativeGesture(actorSeat);
+
+            return new(
+                AiState: (int)CampusAiState.Executing,
+                ActionId: conversationAction,
+                PartnerSeat: conversationPartnerSeat,
+                ControllerTargetSeat: conversationControllerTargetSeat,
+                GestureId: conversationMotion,
+                CanBeContacted: false);
+        }
+        if (_routines.TryGetValue(actorSeat, out var routine))
+        {
+            if (routine.AutomaticPartingDeparture)
+            {
+                int? partingDepartureMotion = _actors.NativeGesture(actorSeat);
+
+                return new(
+                    AiState: (int)CampusAiState.RoomTravel,
+                    ActionId: (int)CampusAction.None,
+                    GestureId: partingDepartureMotion,
+                    CanBeContacted: false,
+                    PreserveActivity: true);
+            }
+            if (IsOrdinaryLink(routine) && routine.OrdinaryLink is { } link)
+            {
+                int linkedAiState = link.ActualTask;
+                int linkedAction = routine.Plan.Action;
+                int? linkedControllerTargetSeat = link.ControllerTarget;
+                int? stalkFromAfarTargetSeat = routine.Plan.Action == StalkFromAfarAction ? routine.Plan.TargetSeat : null;
+                int? linkedMotion = _actors.NativeGesture(actorSeat);
+                bool? linkedContactEligibility = location.Room is >= 0 and < PublicActivityRoomLimit &&
+                        !_manualInteractionSeats.Contains(actorSeat) && !_encounterParticipants.Contains(actorSeat);
+
+                return new(
+                    AiState: linkedAiState,
+                    ActionId: linkedAction,
+                    ControllerTargetSeat: linkedControllerTargetSeat,
+                    StalkFromAfarTargetSeat: stalkFromAfarTargetSeat,
+                    GestureId: linkedMotion,
+                    CanBeContacted: linkedContactEligibility);
+            }
+            // 439510/56FF40 keep Follow Me in state4 across its room legs.
+            int projectedAiState = routine.FollowingPlayer ? (int)CampusAiState.TargetTracking : UsesPublicContactPursuit(routine) &&
+                routine.Stage is RoutineStage.Door or RoutineStage.RoomEntry or RoutineStage.Approach or RoutineStage.PendingRoute ? (int)CampusAiState.ContactPursuit : routine.Stage switch
+                {
+                    RoutineStage.Local => (int)CampusAiState.LocalRoute,
+                    RoutineStage.Door or RoutineStage.RoomEntry => (int)CampusAiState.RoomTravel,
+                    RoutineStage.Approach => (int)CampusAiState.TargetTracking,
+                    RoutineStage.Acting => (int)CampusAiState.Executing,
+                    RoutineStage.Gathering or RoutineStage.PlayerPrompt or RoutineStage.Following or RoutineStage.Departing or RoutineStage.PendingRoute or
+                        RoutineStage.ContactWaiting or RoutineStage.LinkedFacing => (int)CampusAiState.Unknown,
+                    _ => (int)CampusAiState.Unknown,
+                };
+            //56E590/573E20 use physical mover1 and desired9999 for solo
+            //wandering, independently of task1/2. Both pass4E1DC0's gates.
+            bool contactableWander = routine.Plan is { Action: (int)CampusAction.None, TargetSeat: null, AboutSeat: null } &&
+                routine.Stage is RoutineStage.Local or RoutineStage.Door or RoutineStage.RoomEntry && routine.Gathering is null &&
+                !routine.TravelOnly && !routine.FollowingPlayer && !routine.ObservingFight &&
+                location.Room is >= 0 and < PublicActivityRoomLimit && !_encounterParticipants.Contains(actorSeat) &&
+                !_manualInteractionSeats.Contains(actorSeat);
+
+            int routineAiState = projectedAiState;
+            int routineAction = routine.Plan.Action;
+            int? routinePartnerSeat = routine.Plan.TargetSeat;
+            int? routineControllerTargetSeat = routine.Plan.TargetSeat;
+            int? routineMotion = _actors.NativeGesture(actorSeat);
+            bool? routineContactEligibility = routine.PublicReactionEscape ? false : contactableWander ? true : null;
+
+            return new(
+                AiState: routineAiState,
+                ActionId: routineAction,
+                PartnerSeat: routinePartnerSeat,
+                ControllerTargetSeat: routineControllerTargetSeat,
+                GestureId: routineMotion,
+                InteractionLocked: routine.PublicReactionEscape,
+                CanBeContacted: routineContactEligibility);
+        }
+        // 561160 initializes68 to-1. Its coupled scene-specific writers are not
+        // inferred from a conversation partner, outfit or generic reservation.
+        bool eligibleIdle = location.Room is >= 0 and < PublicActivityRoomLimit &&
+            !IsPublicSlapRecovering(actorSeat) && !_encounterParticipants.Contains(actorSeat) &&
+            !_manualInteractionSeats.Contains(actorSeat);
+
+        int? idleMotion = _actors.NativeGesture(actorSeat);
+
+        return new(
+            AiState: (int)CampusAiState.Idle,
+            ActionId: (int)CampusAction.None,
+            GestureId: idleMotion,
+            CanBeContacted: eligibleIdle);
+    }
+
+    internal void SetManualFightContext(
+        int initiatorSeat,
+        int recipientSeat,
+        int? initiatorMotion,
+        int? recipientMotion)
+    {
+        _manualAiActivities.Clear();
+        _manualAiActivities[initiatorSeat] = new(
+            AiState: (int)CampusAiState.Executing,
+            ActionId: (int)CampusAction.Fight,
+            PartnerSeat: recipientSeat,
+            ControllerTargetSeat: recipientSeat,
+            GestureId: initiatorMotion,
+            CanBeContacted: false);
+        _manualAiActivities[recipientSeat] = new(
+            AiState: (int)CampusAiState.Executing,
+            ActionId: (int)CampusAction.Fight,
+            PartnerSeat: initiatorSeat,
+            ControllerTargetSeat: initiatorSeat,
+            GestureId: recipientMotion,
+            CanBeContacted: false);
+    }
+
+    internal void SetManualConversationContext(
+        int player,
+        int partner,
+        int action,
+        int? otherSeat)
+    {
+        _manualAiActivities.Clear();
+        _manualAiActivities[player] = new(
+            AiState: (int)CampusAiState.Executing,
+            ActionId: action,
+            PartnerSeat: partner,
+            ControllerTargetSeat: partner,
+            CanBeContacted: false);
+        _manualAiActivities[partner] = new(
+            AiState: (int)CampusAiState.Executing,
+            ActionId: action,
+            PartnerSeat: player,
+            ControllerTargetSeat: player,
+            CanBeContacted: false);
+        if (otherSeat is { } thirdSeat)
+        {
+            _manualAiActivities[thirdSeat] = new(
+                AiState: (int)CampusAiState.Executing,
+                ActionId: action,
+                PartnerSeat: partner,
+                ControllerTargetSeat: partner,
+                CanBeContacted: false);
+        }
+    }
+
+    internal void SetManualDismissalContext(int player)
+    {
+        _manualAiActivities.Clear();
+        _manualAiActivities[player] = new(
+            AiState: (int)CampusAiState.RoomTravel,
+            ActionId: (int)CampusAction.None,
+            PreserveActivity: true,
+            CanBeContacted: false);
+    }
+
+    internal void ClearManualAiContext()
+    {
+        _manualAiActivities.Clear();
+    }
+
+    internal void DetachAiActivitySource()
+    {
+        FinalizePendingEncounters();
+        ManualPlayerMotion = null;
+        if (ReferenceEquals(_social.AiActivitySource?.Target, this))
+        {
+            _social.AiActivitySource = null;
+        }
+    }
+
+    private void StartGathering(Gathering gathering)
+    {
+        if (gathering.ActionId == EncounterGroupAction)
+        {
+            StartEncounterGathering(gathering);
+
+            return;
+        }
+
+        _gatherings.Add(gathering);
+        if (gathering.Group is { ActionId: >= NativeFirstGroupAction and <= NativeLastGroupAction } proposal && IsManualPlayer(proposal.Initiator))
+        {
+            BeginPlayerGroupProposal(gathering, proposal);
+        }
+
+        if (gathering.Group is { ActionId: NativeFriendIntroductionAction or (int)CampusAction.GatherAround } group)
+        {
+            if (HasManualPlayer(gathering) && !group.PlayerResponded)
+            {
+                global::CampusAutonomy.Gathering announcementGathering = gathering;
+                int announcementSpeakerSeat = group.Initiator;
+                int announcementRow = group.ActionId == NativeFriendIntroductionAction ? FriendIntroductionAnnouncementRow : NpcGatherAnnouncementRow;
+                PlayGroupSpeech(
+                    announcementGathering,
+                    announcementSpeakerSeat,
+                    announcementRow,
+                    group.SubjectSeat);
+            }
+
+            if (!IsNpcGather(gathering))
+            {
+                _social.BeginSocialGathering(
+                    group,
+                    Draw);
+            }
+
+            gathering.WaitingToGather = group.ActionId == (int)CampusAction.GatherAround;
+        }
+        var plan = new NpcPlan(gathering.ActionId, null, gathering.DestinationRoom);
+        foreach (int participantSeat in gathering.Seats)
+        {
+            if (IsManualPlayer(participantSeat))
+            {
+                continue;
+            }
+            // 59CCE0 assigns the group's action and destination before 575E10
+            // selects locomotion. Group travel must use that same gait rule.
+            int participantRoom = _actors.TryGetLocation(participantSeat, out var location) ? location.Room : gathering.DestinationRoom;
+            int movingParticipantSeat = participantSeat;
+            global::NpcPlan participantPlan = plan;
+            bool participantRuns = ShouldRun(participantSeat, participantRoom, plan);
+            var routine = new Routine(movingParticipantSeat, participantPlan, participantRuns)
+            {
+                Gathering = gathering
+            };
+            _routines[participantSeat] = routine;
+            if (gathering.WaitingToGather || gathering.WaitingForPlayerGroupProposal)
+            {
+                WaitAtDestination(routine);
+            }
+            else
+            {
+                PrepareGatheringLeg(routine, gathering);
+            }
+        }
+    }
+
+    private void PrepareGatheringLeg(Routine routine, Gathering gathering)
+    {
+        if (PrepareLeg(routine))
+        {
+            return;
+        }
+
+        if (IsNpcGather(gathering) || IsNpcOuting(gathering))
+        {
+            routine.Stage = RoutineStage.PendingRoute;
+            _actors.SetMotion(routine.Seat, false, actionId: routine.Plan.Action);
+
+            return;
+        }
+        gathering.Failed = true;
+        WaitAtDestination(routine);
+    }
+
+    private void CompleteGatherings()
+    {
+        foreach (var gathering in _gatherings.ToArray())
+        {
+            if (gathering.ActionId == EncounterGroupAction)
+            {
+                ContinueEncounterGathering(gathering);
+                continue;
+            }
+
+            int? activityOutcomeTier = null;
+            if (IsNpcOuting(gathering))
+            {
+                if (!ContinueNpcOuting(gathering))
+                {
+                    continue;
+                }
+            }
+            else if (IsNpcGather(gathering))
+            {
+                if (!ContinueNpcGather(gathering))
+                {
+                    continue;
+                }
+            }
+            else if (gathering.Group is { } group)
+            {
+                if (_clock < gathering.GroupSpeechUntil)
+                {
+                    continue;
+                }
+
+                if (gathering.WaitingForPlayerGroupProposal && !AdvancePlayerGroupProposal(gathering, group))
+                {
+                    continue;
+                }
+
+                bool playerGroupEnded = IsManualPlayer(group.Initiator) &&
+                    group.ActionId is >= NativeFirstGroupAction and <= NativeLastGroupAction && !gathering.PlayerGroupTravelDeadline.HasValue;
+                if (!playerGroupEnded && HasManualPlayer(gathering) &&
+                    !gathering.PlayerTravelExpired && !Arrived(_class.PlayerSeat))
+                {
+                    double deadline = gathering.PlayerGroupTravelDeadline ?? group.Deadline;
+                    if (group.ActionId is not (>= FirstPassiveGatheringAction and <= LastPassiveGatheringAction) || _clock < deadline)
+                    {
+                        continue;
+                    }
+
+                    gathering.PlayerTravelExpired = true;
+                    PlayerGroupTravelExpired?.Invoke();
+                }
+                if (gathering.WaitingToGather)
+                {
+                    // 5A5440 assigns the group room through 59CCE0 after the second voice line.
+                    if (BeginGroupReply(gathering, group))
+                    {
+                        continue;
+                    }
+
+                    gathering.WaitingToGather = false;
+                    foreach (int participant in gathering.Invitees)
+                    {
+                        if (_routines.TryGetValue(participant, out var invitee))
+                        {
+                            PrepareGatheringLeg(invitee, gathering);
+                        }
+                    }
+                }
+                if (!playerGroupEnded)
+                {
+                    if (!group.IsComplete(
+                        _clock,
+                        Arrived,
+                        gathering.PlayerGroupTravelDeadline))
+                    {
+                        continue;
+                    }
+
+                    if (WaitForPlayerEffort())
+                    {
+                        continue;
+                    }
+
+                    if (group.ActionId is GroupHaveLunchAction or GroupTakeRestAction && HasManualPlayer(gathering))
+                    {
+                        // 5A3D70 and 5A6350 wait two seconds before resolving the break.
+                        gathering.GroupResultAt ??= _clock + GroupBreakResultDelaySeconds;
+                        if (_clock < gathering.GroupResultAt)
+                        {
+                            continue;
+                        }
+                    }
+                    if (group.ActionId == NativeFriendIntroductionAction && BeginGroupReply(gathering, group))
+                    {
+                        continue;
+                    }
+
+                    if (group.ActionId == NativeFriendIntroductionAction)
+                    {
+                        _social.CompleteFriendIntroduction(
+                            group,
+                            Draw);
+                    }
+                    else if (group.ActionId <= LastPassiveGatheringAction)
+                    {
+                        activityOutcomeTier = _social.ApplyGroup(
+                            group.ActionId,
+                            group.Initiator,
+                            group.Participants,
+                            Draw,
+                            gathering.PlayerChoice,
+                            contactsApplied: group.PlayerResponded);
+                    }
+                }
+            }
+            else if (!gathering.Failed)
+            {
+                bool npcOnlyHomeStudy = gathering.ActionId is (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.LewdReward && !HasManualPlayer(gathering);
+                if (gathering.StudyStationPoses is null && !gathering.Seats.All(
+                    Arrived))
+                {
+                    continue;
+                }
+
+                if (npcOnlyHomeStudy && !CompleteNpcHomeStudy(gathering))
+                {
+                    continue;
+                }
+
+                if (WaitForPlayerEffort())
+                {
+                    continue;
+                }
+
+                if (npcOnlyHomeStudy && gathering.ActionId is (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.LewdReward)
+                {
+                    int partner = gathering.Invitees[0];
+                    var homeStudyEncounterRequest = new CampusEncounterRequest(
+                        gathering.ActionId,
+                        gathering.Initiator,
+                        partner,
+                        (int)CampusRoom.Station,
+                        CampusEncounterRoute.Invitation);
+                    var styles = OriginalEncounterCatalog.LoadStyles();
+                    _social.SimulateEncounter(
+                        homeStudyEncounterRequest,
+                        _class.CycleDay,
+                        styles,
+                        Draw);
+                }
+                else if ((npcOnlyHomeStudy || gathering.ActionId is not (>= (int)CampusAction.HaveFun and <= (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.LewdReward)) &&
+                    !(HasManualPlayer(gathering) && gathering.ActionId is >= (int)CampusAction.SkipClass and <= (int)CampusAction.SkipClassSurpriseEncounter))
+                {
+                    var social = _social;
+                    int completedAction = gathering.ActionId;
+                    int initiator = gathering.Initiator;
+                    int invitee = gathering.Invitees[0];
+                    activityOutcomeTier = social.ApplyPairedActivity(
+                        completedAction,
+                        initiator,
+                        invitee,
+                        Draw,
+                        gathering.PlayerChoice);
+                }
+            }
+            foreach (int participantSeat in gathering.Seats)
+            {
+                if (IsManualPlayer(participantSeat))
+                {
+                    continue;
+                }
+
+                var routine = _routines[participantSeat];
+                routine.Gathering = null;
+                if (routine.Stage == RoutineStage.Gathering)
+                {
+                    Finish(routine);
+                }
+                else
+                {
+                    // 59EB90 clears the completed group's action even for an
+                    // actor whose pending route continues after task release.
+                    routine.Plan = routine.Plan with
+                    {
+                        Action = (int)CampusAction.None,
+                        TargetSeat = null,
+                        AboutSeat = null
+                    };
+                    routine.MotionActionId = (int)CampusAction.None;
+                    global::CampusPopulation population = _actors;
+                    int movingParticipantSeat = participantSeat;
+                    bool continuesWalking = routine.Stage != RoutineStage.PendingRoute;
+                    bool continuesRunning = routine.Running;
+                    float scaledAnimationRate = routine.AnimationRate * MovementScaleFor(participantSeat);
+                    population.SetMotion(
+                        movingParticipantSeat,
+                        continuesWalking,
+                        continuesRunning,
+                        animationRate: scaledAnimationRate);
+                }
+            }
+            _gatherings.Remove(gathering);
+            if (HasManualPlayer(gathering))
+            {
+                if (PlayerActivityFinished is { } finished)
+                {
+                    int completedAction = gathering.ActionId;
+                    int initiator = gathering.Initiator;
+                    var invitees = gathering.Invitees;
+                    bool activityAccepted = gathering.Group?.ActionId switch
+                    {
+                        NativeFriendIntroductionAction or (int)CampusAction.GatherAround => gathering.Invitees.Count > 0,
+                        EncounterGroupAction => gathering.Group.Encounters.Count > 0,
+                        >= NativeFirstGroupAction and <= NativeLastGroupAction when IsManualPlayer(gathering.Initiator) => gathering.PlayerGroupTravelDeadline.HasValue,
+                        _ => gathering.Group is not null || !gathering.Failed,
+                    };
+                    finished(
+                        completedAction,
+                        initiator,
+                        invitees,
+                        activityAccepted,
+                        activityOutcomeTier);
+                }
+            }
+
+            if (gathering.Group is { ActionId: EncounterGroupAction, Encounters.Count: > 0 } encounterGroup)
+            {
+                EncountersReady?.Invoke(encounterGroup.Encounters);
+            }
+
+            bool Arrived(int participantSeat)
+            {
+                return IsManualPlayer(participantSeat)
+                ? _playerArrived(gathering.DestinationRoom)
+                : _actors.TryGetLocation(participantSeat, out var location) && location.Room == gathering.DestinationRoom &&
+                    (participantSeat != gathering.Initiator && !HasManualPlayer(gathering) ||
+                        _routines[participantSeat].Stage == RoutineStage.Gathering);
+            }
+
+            bool WaitForPlayerEffort()
+            {
+                if (!HasManualPlayer(gathering) || gathering.PlayerChoice.HasValue ||
+                    gathering.ActionId is not (>= (int)CampusAction.StudyTogether and <= (int)CampusAction.Massage or (int)CampusAction.RequestMassage or >= NativeFirstGroupAction and <= NativeLastGroupTrainingAction) || PlayerEffortRequested is null)
+                {
+                    return false;
+                }
+
+                if (!gathering.WaitingForChoice)
+                {
+                    gathering.WaitingForChoice = true;
+                    var requested = PlayerEffortRequested!;
+                    int effortAction = gathering.ActionId;
+                    int initiator = gathering.Initiator;
+                    int invitee = gathering.Invitees[0];
+                    requested.Invoke(effortAction, initiator, invitee);
+                }
+
+                return true;
+            }
+        }
+    }
+
+    private bool CompleteNpcHomeStudy(Gathering gathering)
+    {
+        int home = AutomaticMaleHomeRoom + _class.Roster[gathering.Initiator].Gender;
+        if (gathering.StudyStationPoses is null)
+        {
+            // 5AD0F0 visits the initiator's home and waits before returning to MP39.
+            gathering.StudyStationPoses = gathering.Seats.Select(
+                seat =>
+            {
+                _actors.TryGetLocation(seat, out var location);
+                _actors.Move(seat, home, location.Pose);
+
+                return (seat, location.Pose);
+            }).ToArray();
+            gathering.StudyUntil = _clock + (HomeStudyMinimumMilliseconds + Draw() % HomeStudyDelayChoices) / CampusMillisecondsPerSecond;
+
+            return false;
+        }
+        if (_clock < gathering.StudyUntil)
+        {
+            return false;
+        }
+
+        RestoreHomeStudyParticipants(gathering, home);
+
+        return true;
+    }
+
+    private void RestoreHomeStudyParticipants(Gathering gathering, int? returnFrom = null)
+    {
+        if (gathering.StudyStationPoses is not { } station)
+        {
+            return;
+        }
+
+        Transform3D? anchor = returnFrom is { } room && _rooms.TryStationAnchor(room, NpcOutingDepartureVariant, out var arrival) ? arrival : null;
+        foreach (var (seat, pose) in station)
+        {
+            global::CampusPopulation population = _actors;
+            int participantSeat = seat;
+            global::Godot.Transform3D returnPose = anchor ?? pose;
+            population.Move(participantSeat, (int)CampusRoom.Station, returnPose);
+        }
+
+        gathering.StudyStationPoses = null;
+    }
+
+    private void WaitAtDestination(Routine routine)
+    {
+        routine.Stage = RoutineStage.Gathering;
+        global::CampusPopulation population = _actors;
+        int waitingSeat = routine.Seat;
+        int waitingAction = routine.Plan.Action;
+        int waitingPartnerSeat = routine.Gathering?.Partner(routine.Seat) ?? NoActivitySeat;
+        CampusGesture? gesture = null;
+        if (routine.Gathering is { ActionId: (int)CampusAction.Massage or (int)CampusAction.RequestMassage } massage)
+        {
+            bool givesMassage = (routine.Seat == massage.Initiator) != (massage.ActionId == (int)CampusAction.RequestMassage);
+            gesture = givesMassage ? CampusGesture.MassageGive : CampusGesture.MassageReceive;
+        }
+        population.SetMotion(
+            waitingSeat,
+            false,
+            actionId: waitingAction,
+            partner: waitingPartnerSeat,
+            gesture: gesture);
+    }
+}
