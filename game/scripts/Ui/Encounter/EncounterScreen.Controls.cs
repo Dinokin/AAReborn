@@ -65,7 +65,7 @@ public partial class EncounterScreen
         TextureButton? drawer = null;
         TextureRect? drawerGlow = null;
         int openCategoryIndex = -1;
-        EncounterPositionId? selectedPosition = null;
+        EncounterStyle? selectedPosition = null;
         bool drawerOpen = false;
 
         for (int categoryIndex = 0; categoryIndex < icons.Length; categoryIndex++)
@@ -300,7 +300,7 @@ public partial class EncounterScreen
                             return;
                         }
 
-                        selectedPosition = style.Id;
+                        selectedPosition = style;
                         openCategoryIndex = -1;
                         drawerOpen = style.Category < (int)EncounterStyleCategory.CaressClimax;
                         bool isLoopingStyle = style.Category < (int)EncounterStyleCategory.CaressClimax;
@@ -324,7 +324,7 @@ public partial class EncounterScreen
                         1f,
                         DisabledControlAlpha);
                 }
-                else if (style.Id == selectedPosition)
+                else if (ReferenceEquals(style, selectedPosition))
                 {
                     var highlight = AddHighlight(positionButton, positionGlow);
                     if (highlight is not null)

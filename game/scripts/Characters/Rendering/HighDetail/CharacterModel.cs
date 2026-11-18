@@ -103,6 +103,13 @@ internal static partial class CharacterModel
         Action UpdateSkirt,
         Action<bool>? UpdatePose = null);
 
+    internal enum WardrobePreviewMode
+    {
+        ReadOnly,
+        Edit,
+        KeepEditPose
+    }
+
     internal readonly record struct EncounterOutfit(
         int BodyVariant,
         bool LiftSkirt,
@@ -121,7 +128,7 @@ internal static partial class CharacterModel
                 selected,
                 0,
                 false,
-                true,
+                WardrobePreviewMode.KeepEditPose,
                 null,
                 lighting: lighting).Model;
         }
@@ -229,7 +236,7 @@ internal static partial class CharacterModel
         CharacterCard selected,
         int useCase,
         bool outdoorShoes,
-        bool editingPose,
+        WardrobePreviewMode wardrobeMode,
         int? conversationClip,
         EncounterBinding? encounter = null,
         Action<Action<float, float, double>>? bindFaceAnimation = null,
@@ -245,6 +252,7 @@ internal static partial class CharacterModel
         WardrobeActions? wardrobeActions = null;
         Action<int, CharacterFaceExpression?>? changeConversationPose = null;
         var member = selected.Member;
+        var wardrobe = encounter is null && wardrobeMode != WardrobePreviewMode.ReadOnly ? member.Wardrobe : null;
         byte[] card = member.NativeCard ?? throw new InvalidDataException("Character card data is missing.");
         int cardFieldsOffset = RosterCard.PreviewLength(card);
         var appearance = card.AsSpan(cardFieldsOffset);
@@ -288,13 +296,13 @@ internal static partial class CharacterModel
         int personality = appearance[0x41d];
         int chest = appearance[CardChestOffset];
         int waist = appearance[CardWaistOffset];
-        int openingClip = male && member.Wardrobe is null ? 1 : PreviewClip(personality);
-        bool editable = member.Wardrobe is not null && poseBytes is not null;
+        int openingClip = male && wardrobe is null ? 1 : PreviewClip(personality);
+        bool editable = wardrobe is not null && poseBytes is not null;
         int editingClip = male ? 1 : editable ? PreviewClip(personality, editing: true) : openingClip;
         // Build the skeleton, colliders and joint frames in the same pose before physics starts.
         int initialClip = cardPose?.Clip ?? (dialoguePoses is not null && conversationClip is { } clip && CharacterPose.IsClipIndex(clip) ? clip
             : dialoguePoses is not null ? PreviewClip(personality, conversation: true)
-            : editingPose && editable ? WardrobePose.EditClip(male, openingClip, editingClip) : openingClip);
+            : wardrobeMode == WardrobePreviewMode.KeepEditPose && editable ? WardrobePose.EditClip(male, openingClip, editingClip) : openingClip);
         var rig = ReadPreviewRig(initialClip);
         var model = new Node3D
         {
@@ -486,7 +494,7 @@ internal static partial class CharacterModel
                 slot,
                 overrides,
                 outdoorShoes,
-                member.Wardrobe is not null)
+                wardrobe is not null)
             {
                 UseCase = (WardrobeSlot)useCase,
                 KeepHiddenMeshes = bindShape is not null
@@ -587,7 +595,6 @@ internal static partial class CharacterModel
                 CharacterBodyVisibility.InitializeBlood(bloodMeshes);
             }
 
-            var wardrobe = encounter is null ? member.Wardrobe : null;
             int recordOffset = useCase * WardrobeFile.RecordSize;
             var legSelection = new CharacterLegSelection(legs.Root, male);
             var legChoices = new Dictionary<(int Socks, int Shoes, bool Outdoor), (Appearance Colors, List<MeshInstance3D> Meshes)>();
@@ -2261,7 +2268,7 @@ internal static partial class CharacterModel
             shared,
             closedPose);
         skinRig?.AddFrames(rootFrame, frames);
-        var materials = new Dictionary<(int, bool, bool, byte, XxOutline?, bool, XxHairGloss?, bool, CardShadowMaterialKey?), Material>();
+        var materials = new Dictionary<(int, bool, bool, byte, XxOutline?, bool, XxHairGloss?, byte, CardShadowMaterialKey?), Material>();
         var visibility = editableMeshes is null ? new Dictionary<XxFrame, bool>() : CharacterMeshVisibility.Resolve(sourceModel, appearance.AppearanceSettings, appearance.UseCase);
         foreach (var frame in Frames(rootFrame))
         {
@@ -2360,7 +2367,7 @@ internal static partial class CharacterModel
                         receivesShadow);
                 }
                 var materialKey = (surface.MaterialIndex, frame.Toon, surface.TwoSided, surface.AlphaCutoff,
-                    outline, surface.Gloss, surface.SphericalGloss, (surface.Flags & 0x02) != 0, shadow);
+                    outline, surface.Gloss, surface.SphericalGloss, surface.Flags, shadow);
                 if (!materials.TryGetValue(materialKey, out var material))
                 {
                     var glossFrame = surface.SphericalGloss is { } gloss
@@ -2679,6 +2686,7 @@ internal static partial class CharacterModel
         {
             ['m', 'e', 'L' or 'R', >= '0' and <= LastIrisFrameSuffix] => true,
             ['m', 'e', 'h', 'i', 'L' or 'R', >= '0' and <= LastIrisFrameSuffix] => true,
+            ['m', 'e', 'r', 'e', 'f', 'L' or 'R', >= '0' and <= LastIrisFrameSuffix] => true,
             ['m', 'a', 'b', 'u', 't', 'a', >= '0' and <= LastFaceLayerFrameSuffix] => true,
             ['m', 'a', 't', 'u', 'g', 'e', 'U' or 'S', >= '0' and <= LastFaceLayerFrameSuffix] => true,
             ['m', 'a', 't', 'u', 'g', 'e', 'U', >= '0' and <= LastFaceLayerFrameSuffix, 't'] => true,

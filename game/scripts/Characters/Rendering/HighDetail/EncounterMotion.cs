@@ -1401,7 +1401,7 @@ internal sealed class EncounterMotion
                 card,
                 useCase,
                 outdoorShoes: false,
-                editingPose: false,
+                wardrobeMode: CharacterModel.WardrobePreviewMode.ReadOnly,
                 conversationClip: null,
                 encounter,
                 lighting: lighting,

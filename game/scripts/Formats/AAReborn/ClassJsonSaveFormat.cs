@@ -5,7 +5,8 @@ using System.Text.Unicode;
 
 internal static class ClassJsonSaveFormat
 {
-    private const int CurrentVersion = 1;
+    private const int ReversedActionHistoryVersion = 1;
+    private const int CurrentVersion = 2;
     private const int MaximumCycleDay = 42;
     private const int RelationshipAxes = 4;
 
@@ -28,11 +29,30 @@ internal static class ClassJsonSaveFormat
     internal static ClassSave? Read(ReadOnlySpan<byte> bytes, string id, long savedAt)
     {
         var document = JsonSerializer.Deserialize<SaveDocument>(bytes, Options);
-        if (document is not { Version: CurrentVersion, PlaytimeMs: >= 0, Class: { } classDetails } ||
+        if (document is not { Version: ReversedActionHistoryVersion or CurrentVersion, PlaytimeMs: >= 0, Class: { } classDetails } ||
             !ValidClass(classDetails) || ClassData.Normalize(classDetails) is not { } normalized)
             return null;
 
+        if (document.Version == ReversedActionHistoryVersion && normalized.Progress is { } progress)
+            RestoreActionDirections(progress);
+
         return new(id, savedAt, document.PlaytimeMs, normalized);
+    }
+
+    private static void RestoreActionDirections(ClassProgress progress)
+    {
+        foreach (Guid characterId in progress.Members.Keys.ToArray())
+        {
+            var member = progress.Members[characterId];
+            progress.Members[characterId] = member with
+            {
+                Memory = member.Memory with
+                {
+                    SentActions = member.Memory.ReceivedActions,
+                    ReceivedActions = member.Memory.SentActions
+                }
+            };
+        }
     }
 
     private static bool ValidClass(ClassData classDetails)
@@ -73,8 +93,15 @@ internal static class ClassJsonSaveFormat
             character.Wardrobe is { Length: not WardrobeFile.Size })
             return false;
 
-        RosterCard.ReadNative(character.NativeCard, character.CardFilename);
+        var native = RosterCard.ReadNative(character.NativeCard, character.CardFilename);
+        if (native.Member.Gender != character.Gender)
+            return false;
+
+        if (character.ImportedCardData is { } imported)
+            RosterCard.PreviewLength(imported);
+
         CharacterCardAssets.Validate(character.Appearance, character.EmbeddedAssets);
+        CharacterMeshVisibility.Validate(character.Appearance);
 
         return true;
     }
