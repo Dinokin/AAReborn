@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using Godot;
 using GodotFile = Godot.FileAccess;
 
@@ -76,6 +77,10 @@ public sealed record RosterMember(
         get; init;
     }
     internal CharacterLiquidState Liquid { get; } = new();
+    internal int AauStyleIndex
+    {
+        get; init;
+    }
     internal byte[]? ImportedCardData
     {
         get; init;
@@ -516,11 +521,58 @@ public partial class ClassSaves : Node
             byte[] bytes = file.GetBuffer(length);
             long savedAt = (long)GodotFile.GetModifiedTime(path);
 
-            return ClassSaveFile.Read(bytes, id, savedAt);
+            var record = ClassSaveFile.Read(bytes, id, savedAt);
+
+            return ReadAauStyles(record, path);
         }
         catch (InvalidDataException)
         {
             return null;
+        }
+    }
+
+    private static ClassSave ReadAauStyles(ClassSave save, string path)
+    {
+        string storagePath = Path.ChangeExtension(path, ".json");
+        try
+        {
+            var storage = new FileInfo(storagePath);
+            if (!storage.Exists || storage.Length > MaxSaveBytes)
+                return save;
+
+            // AAUnlimited writes character keys using the original name bytes.
+            string contents = File.ReadAllText(storagePath, Encoding.Latin1);
+            using var json = JsonDocument.Parse(contents);
+            var root = json.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                return save;
+
+            var roster = new Dictionary<int, RosterMember>(save.Data.Roster);
+            foreach (var entry in save.Data.Roster)
+            {
+                string key = RosterCard.AauStorageKey(entry.Value, entry.Key);
+                if (root.TryGetProperty(key, out var stored) && stored.ValueKind == JsonValueKind.Object &&
+                    stored.TryGetProperty("m_currCardStyle", out var style) && style.ValueKind == JsonValueKind.Number &&
+                    style.TryGetInt32(out int index) && index > 0)
+                {
+                    roster[entry.Key] = entry.Value with
+                    {
+                        AauStyleIndex = index
+                    };
+                }
+            }
+
+            return save with
+            {
+                Data = save.Data with
+                {
+                    Roster = roster
+                }
+            };
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return save;
         }
     }
 
@@ -603,7 +655,7 @@ public partial class ClassSaves : Node
 
         if (result == Error.Ok)
         {
-            _active = saved.Data;
+            _active = ReadAauStyles(saved, path).Data;
             Social.RebindSavedCards(_active);
             _savedId = id;
             CatalogChanged?.Invoke();

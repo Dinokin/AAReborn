@@ -138,9 +138,8 @@ public partial class CreatorScreen
             var card = visible[selection[0]];
             try
             {
-                var read = CreatorCardFile.ReadCard(card.Path);
-                string? editablePath = read.Original ? null : card.Path;
-                LoadDocument(read.Document, editablePath);
+                var document = CreatorCardFile.Read(card.Path);
+                LoadDocument(document, card.Path);
                 dialog.QueueFree();
             }
             catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
@@ -173,6 +172,7 @@ public partial class CreatorScreen
         try
         {
             var document = Document.Clone();
+            document.SelectAauStyle(0);
             var images = await CreatorCardRenderer.Render(
                 this,
                 document,

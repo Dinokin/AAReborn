@@ -22,7 +22,7 @@ internal static class CharacterFigure
         Vector3[]? Normals,
         Vector2[]? Uvs);
 
-    public static XxModel Apply(XxModel model, byte[]? carrier)
+    public static XxModel Apply(XxModel model, byte[]? carrier, CardModelOverrides? overrides = null)
     {
         if (carrier is null)
         {
@@ -54,7 +54,7 @@ internal static class CharacterFigure
             }
             if (section.Bones is not null)
             {
-                bindings[frame] = section.Bones;
+                bindings[frame] = overrides?.ApplyBoneTransforms(section.Bones, model.Name) ?? section.Bones;
             }
         }
 

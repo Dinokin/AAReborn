@@ -202,7 +202,8 @@ public partial class CreatorScreen
             CreatorCategory.Hair,
             CreatorCategory.Body,
             CreatorCategory.Clothing,
-            CreatorCategory.Personality
+            CreatorCategory.Personality,
+            CreatorCategory.Overrides
         })
         {
             string name = category.ToString();
@@ -311,6 +312,7 @@ public partial class CreatorScreen
         footer.OffsetLeft = FooterHorizontalPadding;
         footer.OffsetRight = -FooterHorizontalPadding;
         footer.AddThemeConstantOverride("separation", FooterControlSeparation);
+        BuildPreviewStylePicker(footer);
         var previewLabel = Text(footer, "Clothing", ChromeLabelFontSize);
         previewLabel.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         previewLabel.Modulate = Muted;
@@ -455,6 +457,7 @@ public partial class CreatorScreen
             CreatorCategory.Body => Document.Gender == 1 ? [CreatorSection.Figure, CreatorSection.Chest, CreatorSection.Skin, CreatorSection.Details] : [CreatorSection.Figure, CreatorSection.Skin, CreatorSection.Details],
             CreatorCategory.Clothing => [CreatorSection.Outfit, CreatorSection.Colors, CreatorSection.Meshes],
             CreatorCategory.Personality => [CreatorSection.Character, CreatorSection.Voice, CreatorSection.Traits, CreatorSection.Preferences],
+            CreatorCategory.Overrides => [CreatorSection.FileOverrides, CreatorSection.Styles],
             CreatorCategory.Identity => [CreatorSection.Profile],
             _ => [CreatorSection.Profile]
         };
@@ -468,7 +471,7 @@ public partial class CreatorScreen
         {
             var button = new Button
             {
-                Text = name.ToString(),
+                Text = name == CreatorSection.FileOverrides ? "File Overrides" : name.ToString(),
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 CustomMinimumSize = new(0, SectionTabHeight),
                 MouseDefaultCursorShape = CursorShape.PointingHand

@@ -1,10 +1,13 @@
 using System.Buffers.Binary;
+using System.Text;
 
 internal sealed record CharacterEmbeddedAsset(string Path, byte[] Bytes);
 
 internal sealed partial class CardModelOverrides
 {
     private const int FooterNativeOffset = 16;
+    private const int VersionTagBytes = 2 * sizeof(int);
+    internal sealed record AssetBlock(byte[] Chunk, byte[] Compressed);
     private sealed record AssetFooter(int BlobStart);
     private readonly HashSet<string> _assetReferences = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, byte[]> _attachedAssets = new(StringComparer.OrdinalIgnoreCase);
@@ -32,6 +35,105 @@ internal sealed partial class CardModelOverrides
 
         // AAU retains its raw metadata and native card bytes, truncating at the bulk-data offset.
         return card.AsSpan(0, footer.BlobStart).ToArray();
+    }
+
+    internal static ReadOnlySpan<byte> CompressedAssets(byte[] card, int preview)
+    {
+        var footer = ReadAssetFooter(card, preview);
+        if (footer is null)
+        {
+            return [];
+        }
+
+        int length = card.Length - FooterBytes - footer.BlobStart;
+
+        return card.AsSpan(footer.BlobStart, length);
+    }
+
+    internal static AssetBlock BuildAssetBlock(ReadOnlySpan<byte> aauChunk, IReadOnlyCollection<CharacterEmbeddedAsset> assets)
+    {
+        if (assets.Count == 0)
+        {
+            return new(aauChunk.ToArray(), []);
+        }
+        long decodedBytes = assets.Sum(
+            asset => (long)asset.Bytes.Length);
+        if (assets.Count > MaximumRows || decodedBytes > MaximumDecodedBytes)
+        {
+            throw new InvalidDataException("Embedded character assets are too large.");
+        }
+
+        byte[] existing = aauChunk.IsEmpty ? [] : aauChunk[TagPrefixBytes..^TagBytes].ToArray();
+        int styleStart = existing.Length == 0 ? 0 : EndOfBlobList(existing);
+        using var metadata = new MemoryStream();
+        using var blob = new MemoryStream();
+        using var writer = new BinaryWriter(metadata);
+        writer.Write(0);
+        writer.Write("aaUd"u8);
+        writer.Write("sreV"u8);
+        writer.Write(SupportedVersion);
+        writer.Write("bolB"u8);
+        writer.Write(assets.Count);
+        foreach (var asset in assets)
+        {
+            string path = NormalizeAssetPath(asset.Path);
+            int separator = path.LastIndexOf('/');
+            BlobKind kind = path[..separator].ToLowerInvariant() switch
+            {
+                "texture/eye" => BlobKind.Eye,
+                "texture/hilight" => BlobKind.Highlight,
+                _ => BlobKind.Override
+            };
+            string name = kind == BlobKind.Override ? path[("override/".Length)..] : path[(separator + 1)..];
+            name = name.Replace('/', '\\');
+            byte[] nameBytes = Encoding.Unicode.GetBytes(name);
+            writer.Write((int)kind);
+            writer.Write(name.Length);
+            writer.Write(nameBytes);
+            writer.Write(asset.Bytes.Length);
+            blob.Write(asset.Bytes);
+        }
+        writer.Write(existing.AsSpan(styleStart));
+
+        int payloadBytes = (int)metadata.Length - TagPrefixBytes;
+        var contents = metadata.GetBuffer().AsSpan(0, (int)metadata.Length);
+        BinaryPrimitives.WriteInt32BigEndian(contents, payloadBytes);
+        uint checksum = RosterCard.AppearanceChecksum(contents[TagBytes..]);
+        writer.Write(checksum);
+
+        byte[] compressed = Godot.GD.Compress(blob.ToArray(), Godot.FileAccess.CompressionMode.Zstd);
+        if (compressed.Length == 0)
+        {
+            throw new InvalidDataException("Could not compress embedded character assets.");
+        }
+
+        return new(metadata.ToArray(), compressed);
+    }
+
+    private static int EndOfBlobList(byte[] payload)
+    {
+        if (payload.Length < VersionTagBytes || !payload.AsSpan().StartsWith("sreV"u8) ||
+            BinaryPrimitives.ReadInt32LittleEndian(payload.AsSpan(TagBytes)) != SupportedVersion)
+        {
+            throw new InvalidDataException("The AAU metadata cannot be rewritten with embedded assets.");
+        }
+        if (!payload.AsSpan(VersionTagBytes).StartsWith("bolB"u8))
+        {
+            return VersionTagBytes;
+        }
+
+        using var stream = new MemoryStream(payload);
+        stream.Position = VersionTagBytes + TagBytes;
+        using var reader = new BinaryReader(stream);
+        int count = ReadCount(reader);
+        for (int i = 0; i < count; i++)
+        {
+            reader.ReadInt32();
+            ReadText(reader);
+            reader.ReadUInt32();
+        }
+
+        return (int)stream.Position;
     }
 
     internal IReadOnlyList<CharacterEmbeddedAsset> EmbeddedAssets()

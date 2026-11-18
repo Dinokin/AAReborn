@@ -195,6 +195,7 @@ public partial class CreatorScreen
 
         _properties.AddThemeConstantOverride("separation", PropertiesSeparation);
         BuildSections();
+        RefreshPreviewStyles();
         RefreshClothingStates();
         switch (_category)
         {
@@ -215,6 +216,9 @@ public partial class CreatorScreen
                 break;
             case CreatorCategory.Personality:
                 BuildPersonality();
+                break;
+            case CreatorCategory.Overrides:
+                BuildOverrides();
                 break;
         }
         RestorePropertyScroll();
@@ -244,7 +248,6 @@ public partial class CreatorScreen
         _properties.AddChild(description);
         description.TextChanged += () => Change(
             d => d.Description = description.Text.Length <= CreatorDescriptionMaximumCharacters ? description.Text : description.Text[..CreatorDescriptionMaximumCharacters]);
-        BuildAssetOverrides();
     }
 
     private void EditText(string label, string value, Action<CreatorDocument, string> changed)
@@ -295,6 +298,8 @@ public partial class CreatorScreen
             case CreatorSection.Traits:
             case CreatorSection.Preferences:
             case CreatorSection.Meshes:
+            case CreatorSection.FileOverrides:
+            case CreatorSection.Styles:
             default:
                 return;
         }
@@ -329,6 +334,8 @@ public partial class CreatorScreen
             case CreatorSection.Traits:
             case CreatorSection.Preferences:
             case CreatorSection.Meshes:
+            case CreatorSection.FileOverrides:
+            case CreatorSection.Styles:
             default:
                 BuildBodyFigure();
                 break;
@@ -363,6 +370,8 @@ public partial class CreatorScreen
             case CreatorSection.Colors:
             case CreatorSection.Traits:
             case CreatorSection.Meshes:
+            case CreatorSection.FileOverrides:
+            case CreatorSection.Styles:
             default:
                 BuildPersonalityTraits();
                 break;
