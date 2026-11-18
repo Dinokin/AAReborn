@@ -1,0 +1,274 @@
+using Godot;
+
+internal sealed partial class CampusAutonomy
+{
+
+    private bool PrepareLeg(Routine routine)
+    {
+        if (IsOrdinaryLink(routine))
+        {
+            return PrepareOrdinaryLink(routine);
+        }
+
+        if (!_actors.TryGetLocation(routine.Seat, out var location))
+        {
+            return false;
+        }
+
+        var plan = routine.Plan;
+        int destination = plan.Room;
+        bool leaving = !plan.TargetSeat.HasValue && plan.Room is AutomaticMaleHomeRoom or AutomaticFemaleHomeRoom;
+        if (leaving)
+        {
+            destination = (int)CampusRoom.Station;
+        }
+
+        Vector3 targetPoint = default;
+        if (plan.TargetSeat is { } targetSeat)
+        {
+            if (!TryTargetLocation(targetSeat, out var targetLocation))
+            {
+                return false;
+            }
+
+            destination = targetLocation.Room;
+            targetPoint = targetLocation.Pose.Origin;
+        }
+
+        var startPosition = location.Pose.Origin;
+        if (location.Room != destination)
+        {
+            var route = _rooms.GetRoute(location.Room, destination);
+            if (route.Count < 2)
+            {
+                return false;
+            }
+
+            routine.NextRoom = route[1];
+            var path = _rooms.PathToDoor(
+                location.Room,
+                startPosition,
+                routine.NextRoom);
+            routine.ExitFrame = path.ExitFrame;
+
+            return routine.ExitFrame is not null && QueueLeg(routine, RoutineStage.Door, path.Points);
+        }
+
+        if (plan.TargetSeat.HasValue)
+        {
+            float clearance = routine.FollowingPlayer ? FollowPathClearance : ConversationSpacing;
+            var points = ApproachPath(
+                location.Room,
+                startPosition,
+                targetPoint,
+                clearance);
+
+            return QueueLeg(routine, RoutineStage.Approach, points);
+        }
+
+        if (routine.TravelOnly)
+        {
+            Finish(routine);
+
+            return true;
+        }
+
+        if (leaving)
+        {
+            global::CampusAutonomy.Routine departingRoutine = routine;
+            global::System.Collections.Generic.IReadOnlyList<global::Godot.Vector3> stationExitPath = _rooms.PathToStationExit(startPosition, plan.Room, NpcOutingDepartureVariant);
+
+            return QueueLeg(departingRoutine, RoutineStage.Departing, stationExitPath);
+        }
+
+        if (routine.Gathering is not null)
+        {
+            WaitAtDestination(routine);
+
+            return true;
+        }
+        if (IsPairedActivity(plan.Action) || CampusGroupRules.Supports(plan.Action))
+        {
+            return false;
+        }
+
+        return PrepareLocalLeg(routine, location.Room, startPosition);
+    }
+
+    private Vector3[] ApproachPath(
+        int room,
+        Vector3 startPosition,
+        Vector3 targetPosition,
+        float clearance)
+    {
+        var points = _rooms.PathInRoom(room, startPosition, targetPosition).ToArray();
+        if (points.Length == 0)
+        {
+            return points;
+        }
+
+        var previousWaypoint = points.Length > 1 ? points[^2] : startPosition;
+        var endpoint = points[^1];
+        float lastSegmentLength = FlatDistance(previousWaypoint, endpoint);
+        if (lastSegmentLength > clearance)
+        {
+            float retainedFraction = 1 - clearance / lastSegmentLength;
+            points[^1] = previousWaypoint.Lerp(endpoint, retainedFraction);
+        }
+        else
+        {
+            points[^1] = previousWaypoint;
+        }
+
+        return points;
+    }
+
+    private bool PrepareLocalLeg(
+        Routine routine,
+        int room,
+        Vector3 startPosition,
+        Vector3? inward = null)
+    {
+        var anchors = _actors.WalkableAnchors(room);
+        if (anchors.Count == 0)
+        {
+            return false;
+        }
+
+        int firstAnchorIndex = Draw() % anchors.Count;
+        for (int anchorOffset = 0; anchorOffset < anchors.Count; anchorOffset++)
+        {
+            var goal = anchors[(firstAnchorIndex + anchorOffset) % anchors.Count].Origin;
+            if (FlatDistance(startPosition, goal) < MinimumLocalRouteDistance)
+            {
+                continue;
+            }
+
+            global::CampusRoomView roomView = _rooms;
+            int pathRoom = room;
+            global::Godot.Vector3 pathStart = inward ?? startPosition;
+            var path = roomView.PathInRoom(pathRoom, pathStart, goal);
+            if (inward is { } entryPoint && path.Count > 0)
+            {
+                path = new[]
+                {
+                    entryPoint
+                }.Concat(path).ToArray();
+            }
+
+            if (QueueLeg(routine, RoutineStage.Local, path))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool QueueLeg(Routine routine, RoutineStage nextStage, IReadOnlyList<Vector3> points)
+    {
+        if (points.Count == 0)
+        {
+            return false;
+        }
+        // 56E590/56F6C0 start the local movement deadline before 5754F0
+        // selects locomotion. Arrival can finish this state before the timeout.
+        if (nextStage == RoutineStage.Local || nextStage == RoutineStage.Departing && routine.Plan.Room == (int)CampusRoom.Station &&
+            routine.Gathering is { ActionId: >= (int)CampusAction.HaveFun and <= (int)CampusAction.GoToKaraoke or >= FirstGroupOutingAction and <= LastGroupOutingAction })
+        {
+            routine.LocalDeadline = _clock + LocalRouteMinimumSeconds + Draw() % LocalRouteDelayChoices / CampusMillisecondsPerSecond;
+        }
+        else
+        {
+            routine.LocalDeadline = 0;
+        }
+
+        routine.AnimationRate = AnimationRate(routine);
+        bool groupApproach = InitializeEncounterGroupApproachMotion(routine);
+        if (routine.ObservingFight)
+        {
+            InitializePublicFightObservationMotion(routine);
+        }
+        else if (UsesPublicContactPursuit(routine))
+        {
+            InitializePublicContactPursuit(routine);
+        }
+        else if (!groupApproach && nextStage == RoutineStage.Approach && routine.Stage != RoutineStage.Approach && !routine.FollowingPlayer)
+        {
+            // 56FF40 initializes both state4 timers AFTER5754F0 locomotion setup.
+            // A path refresh inside that state must retain the existing clocks.
+            routine.ApproachFollowMilliseconds = ApproachFollowMinimumMilliseconds + Draw() % ApproachFollowDelayChoices;
+            routine.ApproachWaitMilliseconds = ApproachWaitMinimumMilliseconds + Draw() % ApproachWaitDelayChoices;
+        }
+
+        return Queue(routine, nextStage, points);
+    }
+
+    private bool Queue(Routine routine, RoutineStage nextStage, IReadOnlyList<Vector3> points)
+    {
+        if (points.Count == 0)
+        {
+            return false;
+        }
+
+        routine.Stage = nextStage;
+        routine.MotionAdvanced = false;
+        foreach (var point in points)
+        {
+            routine.Points.Enqueue(point);
+        }
+
+        _actors.TryGetLocation(routine.Seat, out var location);
+        bool moving = points.Any(
+            point => FlatDistance(location.Pose.Origin, point) > MovementFacingTolerance);
+        SetMovementMotion(routine, moving);
+
+        return true;
+    }
+
+    private void SetMovementMotion(Routine routine, bool moving)
+    {
+        if (!moving && _actors.NativeGesture(routine.Seat) is not null)
+        {
+            return;
+        }
+
+        bool running = moving && routine.Running;
+        int partner = routine.Gathering?.Partner(routine.Seat) ?? NoActivitySeat;
+        float animationRate = routine.AnimationRate * MovementScaleFor(routine.Seat);
+        _actors.SetMotion(
+            routine.Seat,
+            moving,
+            running,
+            routine.MotionActionId,
+            partner,
+            animationRate: animationRate);
+    }
+
+    private void UpdateActionMotion(double delta)
+    {
+        UpdatePairedRoutines();
+
+        ContinueEncounterGroupApproaches();
+        CompleteGatherings();
+        // 55BA10 advances controller geometry in roster order before observation.
+        // Paired controllers have already advanced; movement handlers run later
+        // in shuffled order.
+        foreach (int actorSeat in _class.Roster.Keys)
+        {
+            AdvancePublicContactMotion(actorSeat);
+            if (_routines.TryGetValue(actorSeat, out var routine))
+            {
+                if (!IsManualRoutineHeld(routine))
+                {
+                    AdvanceMotion(routine, (float)delta * MovementScaleFor(actorSeat));
+                }
+                else if (!_manualInteractionSeats.Contains(actorSeat) && routine.Stage is RoutineStage.Door or RoutineStage.RoomEntry or RoutineStage.Approach or RoutineStage.Local or RoutineStage.Departing)
+                {
+                    SetMovementMotion(routine, false);
+                }
+            }
+        }
+        ObservePublicReactions();
+    }
+}

@@ -33,6 +33,7 @@ uniform bool has_card_shadow = false;
 uniform bool receive_card_shadow = false;
 uniform float card_shadow_blur;
 #include "res://game/shaders/character_lighting.gdshaderinc"
+#include "res://game/shaders/color_space.gdshaderinc"
 
 const vec3 KEY = vec3(-0.25479123, 0.64278764, 0.72243029);
 const vec3 FILL = vec3(0.0, 0.0, 1.0);
@@ -51,11 +52,6 @@ const float CHARACTER_TOON_DEFAULT_SHADOW_FACING = 0.6;
 const float CHARACTER_TOON_POSITIVE_SHADOW_SLOPE = 2.0;
 const float CHARACTER_TOON_SHADOW_FACING_CUTOFF = 0.5;
 const float CHARACTER_TOON_SHADOW_OPACITY = 50.0;
-const float CHARACTER_TOON_SRGB_LINEAR_SCALE = 12.92;
-const float CHARACTER_TOON_SRGB_POWER_OFFSET = 0.055;
-const float CHARACTER_TOON_SRGB_POWER_SCALE = 1.055;
-const float CHARACTER_TOON_SRGB_GAMMA = 2.4;
-const float CHARACTER_TOON_SRGB_DISPLAY_BREAKPOINT = 0.04045;
 varying vec2 toon_uv;
 varying vec3 vertex_diffuse;
 varying float shadow_facing;
@@ -234,12 +230,6 @@ void light() {
 		vec3 maximum_rgb = vec3(1.0);
 		vec3 rgb = clamp(lighting_rgb, minimum_rgb, maximum_rgb);
 		// The lit pass is accumulated in linear space, including in Compatibility mode.
-		vec3 low = rgb / CHARACTER_TOON_SRGB_LINEAR_SCALE;
-		vec3 corrected = (rgb + CHARACTER_TOON_SRGB_POWER_OFFSET) / CHARACTER_TOON_SRGB_POWER_SCALE;
-		vec3 exponent = vec3(CHARACTER_TOON_SRGB_GAMMA);
-		vec3 high = pow(corrected, exponent);
-		vec3 threshold = vec3(CHARACTER_TOON_SRGB_DISPLAY_BREAKPOINT);
-		vec3 selection = step(threshold, rgb);
-		DIFFUSE_LIGHT += mix(low, high, selection);
+		DIFFUSE_LIGHT += srgb_to_linear(rgb);
 	}
 }
