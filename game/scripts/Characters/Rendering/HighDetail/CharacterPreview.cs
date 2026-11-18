@@ -394,6 +394,7 @@ public partial class CharacterPreview : TextureRect
         _changeConversationPose = null;
         _animateFace = null;
         _setGazeTarget = null;
+        _updateCardGaze = null;
         _editorAnimation = null;
         _setEditorLookAtCamera = null;
         EditorPoses = [];
