@@ -384,7 +384,7 @@ internal sealed partial class CardModelOverrides
                     ReadExtraHair(reader, tag[3] - '0', selectedStyle);
                     break;
                 case "Slds":
-                    ReadSliders(reader, selectedStyle);
+                    ReadSliders(reader, currentStyle, selectedStyle, tagStart);
                     break;
                 case "OvrT":
                     ReadNamedFileRules(reader, currentStyle, selectedStyle, AauFileOverrideKind.TextureReplacement);

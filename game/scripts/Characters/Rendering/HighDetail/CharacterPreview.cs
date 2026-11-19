@@ -67,6 +67,7 @@ public partial class CharacterPreview : TextureRect
     };
     private Node3D? _model;
     private Action<byte[]>? _updatePalette;
+    private Action<AauSliderValue[]>? _updateAauSliders;
     private Action<CharacterAppearanceSettings?>? _updateAppearance;
     private Func<int, bool>? _changeUseCase;
     private Vector3 _focus;
@@ -330,6 +331,7 @@ public partial class CharacterPreview : TextureRect
                 _wardrobeActions = built.WardrobeActions;
                 _changeConversationPose = built.ChangeConversationPose;
                 _changeUseCase = built.ChangeUseCase;
+                _updateAauSliders = built.UpdateAauSliders;
                 _editorAnimation = built.EditorAnimation;
                 _setEditorLookAtCamera = built.SetEditorLookAtCamera;
                 _initialEditorClip = built.InitialEditorClip;
@@ -391,6 +393,7 @@ public partial class CharacterPreview : TextureRect
         _updateAppearance = null;
         _changeUseCase = null;
         _updateShape = null;
+        _updateAauSliders = null;
         _changeConversationPose = null;
         _animateFace = null;
         _setGazeTarget = null;
@@ -482,6 +485,11 @@ public partial class CharacterPreview : TextureRect
     {
         _updateShape?.Invoke(cardFields);
         RefreshEditorMeshes();
+    }
+
+    internal void UpdateAauSliders(AauSliderValue[] records)
+    {
+        _updateAauSliders?.Invoke(records);
     }
 
     internal void UpdateAppearance(CharacterAppearanceSettings? appearance)

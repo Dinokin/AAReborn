@@ -47,6 +47,10 @@ internal partial class CharacterPhysics : Node3D
     {
         get; set;
     }
+    internal bool UseRigScaleForWriteback
+    {
+        get; init;
+    }
 
     internal bool WritesBone(Skeleton3D rig, int bone)
     {
@@ -591,7 +595,7 @@ internal partial class CharacterPhysics : Node3D
         return response;
     }
 
-    private static void WriteBone(Body body)
+    private void WriteBone(Body body)
     {
         var skeleton = body.Rig.Skeleton;
         var currentBonePose = skeleton.GetBoneGlobalPose(body.Bone);
@@ -616,7 +620,15 @@ internal partial class CharacterPhysics : Node3D
             }
         }
         var pose = rigid * body.Definition.Local.AffineInverse();
-        var boneScale = AxisLengths(body.BoneRest.Basis);
+        var scaleBasis = body.BoneRest.Basis;
+        if (UseRigScaleForWriteback)
+        {
+            // Keep the slider's parent scale while physics supplies the bone's rotation.
+            scaleBasis = skeleton.GetBoneRest(body.Bone).Basis;
+            if (body.ParentBone >= 0)
+                scaleBasis = skeleton.GetBoneGlobalPose(body.ParentBone).Basis * scaleBasis;
+        }
+        var boneScale = AxisLengths(scaleBasis);
         pose.Basis *= Basis.FromScale(boneScale);
         if (!body.Definition.CopyTranslation)
         {

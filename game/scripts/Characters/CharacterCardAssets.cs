@@ -73,6 +73,7 @@ internal static class CharacterCardAssets
         var aauChunk = RosterCard.AauChunk(sourceCardBytes.AsSpan(0, sourcePreview));
         if (styleSave.UpdatedChunk is not null)
             aauChunk = styleSave.UpdatedChunk;
+        aauChunk = document.WriteAauSliderEdits(aauChunk);
         var blob = CardModelOverrides.CompressedAssets(sourceCardBytes, sourcePreview);
         bool unchangedBlob = document.EmbedCharacterAssets && !blob.IsEmpty && document.EmbeddedAssets.Length == 0 &&
             document.Appearance is null && document.EyeTextureFile is null && document.EyeHighlightFile is null && !document.AauAssetReferencesEdited;

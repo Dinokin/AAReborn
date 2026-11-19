@@ -4,12 +4,14 @@ public partial class CreatorScreen
 {
     private void Undo()
     {
+        _commitFocusedAauSliderAmount?.Invoke();
         _history.Undo();
         ReloadControls();
     }
 
     private void Redo()
     {
+        _commitFocusedAauSliderAmount?.Invoke();
         _history.Redo();
         ReloadControls();
     }
@@ -60,6 +62,7 @@ public partial class CreatorScreen
                         return bounds.HasPoint(mousePosition);
                     }))
                 {
+                    _commitFocusedAauSliderAmount?.Invoke();
                     _history.BeginGesture();
                 }
             }

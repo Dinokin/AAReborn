@@ -176,6 +176,7 @@ public partial class CreatorScreen
         CloseCreatorPopover(false);
         SavePropertyScroll();
         _history.EndGesture();
+        _commitFocusedAauSliderAmount = null;
         _continuousControls.Clear();
         _meshToggles.Clear();
         ClearCatalogThumbnails();
@@ -195,6 +196,7 @@ public partial class CreatorScreen
 
         _properties.AddThemeConstantOverride("separation", PropertiesSeparation);
         BuildSections();
+        _propertyScroll.FollowFocus = _category == CreatorCategory.Overrides && Section == CreatorSection.Sliders;
         RefreshPreviewStyles();
         RefreshClothingStates();
         switch (_category)
@@ -282,6 +284,7 @@ public partial class CreatorScreen
             case CreatorSection.Meshes:
             case CreatorSection.FileOverrides:
             case CreatorSection.Styles:
+            case CreatorSection.Sliders:
             default:
                 return;
         }
@@ -318,6 +321,7 @@ public partial class CreatorScreen
             case CreatorSection.Meshes:
             case CreatorSection.FileOverrides:
             case CreatorSection.Styles:
+            case CreatorSection.Sliders:
             default:
                 BuildBodyFigure();
                 break;
@@ -354,6 +358,7 @@ public partial class CreatorScreen
             case CreatorSection.Meshes:
             case CreatorSection.FileOverrides:
             case CreatorSection.Styles:
+            case CreatorSection.Sliders:
             default:
                 BuildPersonalityTraits();
                 break;

@@ -88,6 +88,11 @@ internal partial class CharacterConversationAnimation : Node
         _PhysicsProcess(0);
     }
 
+    internal void RefreshPose()
+    {
+        _PhysicsProcess(0);
+    }
+
     internal void RefreshAttachments(Node3D[] attachments, Transform3D headAdjustment)
     {
         _attachments = attachments;

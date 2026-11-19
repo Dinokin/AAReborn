@@ -15,11 +15,11 @@ internal sealed class CharacterRig(Node3D model, string name)
         return _indices.GetValueOrDefault(bone, NoBone);
     }
 
-    public void AddFrames(XxFrame root, IReadOnlyDictionary<string, Transform3D> world)
+    public void AddFrames(XxFrame root, IReadOnlyDictionary<string, Transform3D> world, Transform3D? origin = null)
     {
-        Register(root, NoBone);
+        Register(root, NoBone, origin ?? Transform3D.Identity);
 
-        void Register(XxFrame frame, int parentBoneIndex)
+        void Register(XxFrame frame, int parentBoneIndex, Transform3D parentFrame)
         {
             if (!world.TryGetValue(frame.Name, out var global))
             {
@@ -32,14 +32,16 @@ internal sealed class CharacterRig(Node3D model, string name)
                 boneIndex = Skeleton.GetBoneCount();
                 Skeleton.AddBone(frame.Name);
                 _indices.Add(frame.Name, boneIndex);
-                var local = parentBoneIndex >= 0 ? Skeleton.GetBoneGlobalRest(parentBoneIndex).AffineInverse() * global : global;
+                var parentInverse = parentBoneIndex >= 0 ? Skeleton.GetBoneGlobalRest(parentBoneIndex).AffineInverse() : Transform3D.Identity;
+                var local = parentBoneIndex >= 0 ? parentInverse * global : global;
                 Skeleton.SetBoneParent(boneIndex, parentBoneIndex);
                 Skeleton.SetBoneRest(boneIndex, local);
                 Skeleton.SetBonePose(boneIndex, local);
+                frame.LiveSliderTransform?.AddFrame(Skeleton, boneIndex, parentInverse * parentFrame);
             }
             foreach (var childFrame in frame.Children)
             {
-                Register(childFrame, boneIndex);
+                Register(childFrame, boneIndex, global);
             }
         }
     }
