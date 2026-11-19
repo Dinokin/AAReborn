@@ -112,7 +112,7 @@ public partial class CreatorScreen : Control
         var window = GetWindow();
         window.SizeChanged += Layout;
         TreeExiting += () => window.SizeChanged -= Layout;
-        TreeExiting += ClearCatalogThumbnails;
+        TreeExiting += ReleaseThumbnailResources;
         TreeExiting += () => CloseCreatorPopover(false);
         Layout();
         try
