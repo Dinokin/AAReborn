@@ -89,6 +89,15 @@ public partial class CreatorScreen
 
     }
 
+    private void ReleaseThumbnailResources()
+    {
+        _thumbnailWorker?.ReleaseCreatorResources();
+        _thumbnailWorker = null;
+        ClearCatalogThumbnails();
+        _thumbnailCache.ClearMemory();
+        _thumbnailChecksums.Clear();
+    }
+
     private void ScheduleCatalogThumbnails()
     {
         // Throttle to the next frame, not to the end of a scrollbar drag.

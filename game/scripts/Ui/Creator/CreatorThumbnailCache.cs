@@ -220,6 +220,12 @@ internal sealed class CreatorThumbnailCache
         return texture;
     }
 
+    internal void ClearMemory()
+    {
+        _memory.Clear();
+        _recent.Clear();
+    }
+
     private void Touch(string key)
     {
         _recent.Remove(key);

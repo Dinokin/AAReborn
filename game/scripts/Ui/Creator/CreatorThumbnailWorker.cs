@@ -49,6 +49,7 @@ internal sealed class CreatorThumbnailWorker
     private readonly string _installationPath;
     private readonly RenderingServer.ViewportMsaa _msaa;
     private int _revision;
+    private int _assetRevision;
     private int _catalogGeneration = NoCatalogGeneration;
     private QueuedRequest? _activeRenderRequest;
     private long _drawnFrames;
@@ -149,6 +150,15 @@ internal sealed class CreatorThumbnailWorker
         }
     }
 
+    internal void ReleaseCreatorResources()
+    {
+        lock (_sync)
+        {
+            _assetRevision++;
+            ReplaceRequests([]);
+        }
+    }
+
     private void FrameDrawn()
     {
         lock (_sync)
@@ -236,6 +246,7 @@ internal sealed class CreatorThumbnailWorker
     private void ReadCache()
     {
         Assets.ThumbnailAssetScope? assets = null;
+        int loadedAssetRevision = 0;
         var cache = new CreatorThumbnailCache();
         var checksums = new Dictionary<(string Kind, string Pack, string Member), string>();
         try
@@ -243,20 +254,27 @@ internal sealed class CreatorThumbnailWorker
             while (true)
             {
                 QueuedRequest[] requests;
+                int assetRevision;
                 lock (_sync)
                 {
-                    while (!_stopping && _requests.Count == 0)
-                    {
+                    while (!_stopping && _requests.Count == 0 && loadedAssetRevision == _assetRevision)
                         Monitor.Wait(_sync);
-                    }
 
                     if (_stopping)
                     {
                         return;
                     }
 
+                    assetRevision = _assetRevision;
                     requests = _requests.ToArray();
                     _requests.Clear();
+                }
+
+                if (loadedAssetRevision != assetRevision)
+                {
+                    assets?.Dispose();
+                    assets = null;
+                    loadedAssetRevision = assetRevision;
                 }
 
                 checksums.Clear();
@@ -351,37 +369,50 @@ internal sealed class CreatorThumbnailWorker
     {
         Assets.ThumbnailAssetScope? assets = null;
         CreatorThumbnailRenderer? renderer = null;
+        int loadedAssetRevision = 0;
         var cache = new CreatorThumbnailCache();
         try
         {
             while (true)
             {
-                QueuedRequest request;
+                QueuedRequest? request;
+                int assetRevision;
                 lock (_sync)
                 {
-                    while (!_stopping && _renderRequests.Count == 0)
-                    {
+                    while (!_stopping && _renderRequests.Count == 0 && loadedAssetRevision == _assetRevision)
                         Monitor.Wait(_sync);
-                    }
 
                     if (_stopping)
                     {
                         return;
                     }
 
-                    request = _renderRequests.Dequeue();
+                    assetRevision = _assetRevision;
+                    _renderRequests.TryDequeue(out request);
                     _activeRenderRequest = request;
                 }
+
+                if (loadedAssetRevision != assetRevision)
+                {
+                    renderer?.Dispose();
+                    renderer = null;
+                    assets?.Dispose();
+                    assets = null;
+                    loadedAssetRevision = assetRevision;
+                }
+
+                if (request is null)
+                    continue;
 
                 Image? image = null;
                 try
                 {
-                    assets ??= new Assets.ThumbnailAssetScope(_installationPath);
                     if (!IsCurrentRequest(request) || Fulfilled(request))
                     {
                         continue;
                     }
 
+                    assets ??= new Assets.ThumbnailAssetScope(_installationPath);
                     renderer ??= new CreatorThumbnailRenderer(
                         _msaa,
                         WaitForFrame);
