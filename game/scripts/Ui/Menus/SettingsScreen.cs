@@ -344,7 +344,7 @@ public partial class SettingsScreen : Control
         }
 
         _errorDialog.DialogText = "Settings are still active but could not be saved. Try Back again.";
-        _errorDialog.PopupCentered();
+        ModalDialogInput.PopupCentered(_errorDialog);
 
         return false;
     }

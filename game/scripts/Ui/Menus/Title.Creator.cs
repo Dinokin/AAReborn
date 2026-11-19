@@ -56,9 +56,7 @@ public partial class Title
                 {
                     Name = "CharacterCreator"
                 };
-                _creator.Closed += () => FadeTo(
-                    CloseCreator,
-                    _cancelSound);
+                _creator.Closed += () => FadeTo(CloseCreator, null);
                 AddChild(_creator);
             },
                 _confirmSound);
