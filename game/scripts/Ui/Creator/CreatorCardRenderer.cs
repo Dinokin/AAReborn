@@ -7,7 +7,6 @@ internal static class CreatorCardRenderer
 
     private const int MaximumOrientation = 4;
     private const int RainbowBackground = 5;
-    private const int RainbowChanceDenominator = 100;
     private const float InitialProgress = 2;
     private const float CoverProgressStart = 5;
     private const float RenderProgressRange = 40;
@@ -30,7 +29,6 @@ internal static class CreatorCardRenderer
     internal static async Task<Images> Render(
         Node owner,
         CreatorDocument document,
-        int? backgroundOverride = null,
         int useCase = 0,
         Action<float, string>? progress = null)
     {
@@ -44,15 +42,8 @@ internal static class CreatorCardRenderer
 
         int orientationValue = (int)document.Get("orientation");
         int orientation = Math.Clamp(orientationValue, 0, MaximumOrientation);
-        int background = backgroundOverride ?? (Random.Shared.Next(RainbowChanceDenominator) == 0 ? RainbowBackground : orientation);
-        if (background is < 0 or > RainbowBackground)
-        {
-            throw new ArgumentOutOfRangeException(nameof(backgroundOverride));
-        }
-
-        global::CreatorDocument renderDocument = document;
-        uint rainbowFlag = background == RainbowBackground ? 1u : 0u;
-        renderDocument.Set("rainbowCard", rainbowFlag);
+        // DEVIATION: original rolled a 1% Rainbow chance on save; now the Traits checkbox selects the Rainbow flag and cover. Reason: save the selected Rainbow state.
+        int background = document.Get("rainbowCard") != 0 ? RainbowBackground : orientation;
         global::RosterMember renderMember = document.ToMember();
         var selected = new CharacterCard(renderMember, "", 0);
         var preview = new CharacterPreview

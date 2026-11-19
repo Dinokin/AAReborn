@@ -1314,6 +1314,24 @@ public partial class CreatorScreen
 
     private void BuildPersonalityTraits()
     {
+        var rainbow = new CheckBox
+        {
+            Text = "Rainbow Card",
+            ButtonPressed = Document.Get("rainbowCard") != 0,
+            CustomMinimumSize = new(0, CreatorControlHeight)
+        };
+
+        void SetRainbow(bool enabled)
+        {
+            uint rainbowFlag = enabled ? 1u : 0u;
+            Change(document => document.Set("rainbowCard", rainbowFlag));
+        }
+
+        rainbow.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
+        rainbow.Toggled += SetRainbow;
+        _properties.AddChild(rainbow);
+        _properties.AddChild(new HSeparator());
+
         Hint("Choose any number of traits.");
         var grid = new GridContainer
         {

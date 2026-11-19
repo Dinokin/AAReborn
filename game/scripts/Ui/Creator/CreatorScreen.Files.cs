@@ -383,9 +383,6 @@ public partial class CreatorScreen
                     d.Id = document.Id;
                     d.Cover = document.Cover;
                     d.Portrait = document.Portrait;
-                    global::CreatorDocument savedDocument = d;
-                    uint rainbowFlag = document.Get("rainbowCard");
-                    savedDocument.Set("rainbowCard", rainbowFlag);
                 });
             _savePath = path;
             _history.MarkSaved();
