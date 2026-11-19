@@ -14,11 +14,9 @@ internal sealed partial class CampusAutonomy
     {
         const int proposalRow = 8;
         const int alternateMalePersonality = 27;
-        const string alternateMaleVoice = "s04";
         const string alternateMaleSuffix = "_k0_099_00_00";
         const string maleFallbackSuffix = "_k0_048_00_00";
-        if (CampusLowTalk.VoiceCode(member.Personality) is not { } voiceId ||
-            Assets.Instance.ReadMember("jg2p00_00_00", "jg2_05_00_000.lst") is not { } proposalTableBytes)
+        if (Assets.Instance.ReadMember("jg2p00_00_00", "jg2_05_00_000.lst") is not { } proposalTableBytes)
         {
             return null;
         }
@@ -30,13 +28,9 @@ internal sealed partial class CampusAutonomy
         }
 
         string suffix = "_" + rows[proposalRow][..^VoiceExtensionLength];
-        var voice = Assets.Instance.Voice(voiceId, suffix);
+        var voice = Assets.Instance.VoiceLine(member.Personality, suffix);
         if (voice is null && member.Gender == MaleProposalGender)
-        {
-            voice = member.Personality == alternateMalePersonality
-                ? Assets.Instance.Voice(alternateMaleVoice, alternateMaleSuffix)
-                : Assets.Instance.Voice(voiceId, maleFallbackSuffix);
-        }
+            voice = Assets.Instance.VoiceLine(member.Personality, member.Personality == alternateMalePersonality ? alternateMaleSuffix : maleFallbackSuffix);
 
         return voice;
     }

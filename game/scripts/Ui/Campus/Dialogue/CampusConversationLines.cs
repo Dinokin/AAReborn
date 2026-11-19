@@ -7,7 +7,6 @@ internal readonly record struct CampusConversationLine(
     int Clip,
     CharacterFaceExpression? Face = null)
 {
-    private const int WaveExtensionLength = 4;
     internal int CameraMode
     {
         get; init;
@@ -15,21 +14,7 @@ internal readonly record struct CampusConversationLine(
 
     internal AudioStream? LoadVoice(int personality)
     {
-        var personalityVoiceCode = CampusLowTalk.VoiceCode(personality);
-
-        if (personalityVoiceCode is null || File is null)
-        {
-            return null;
-        }
-        string prefix = personalityVoiceCode + "_";
-        if (!File.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || !File.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
-        {
-            return null;
-        }
-        var assets = Assets.Instance;
-        string suffix = File[personalityVoiceCode.Length..^WaveExtensionLength];
-
-        return assets.Voice(personalityVoiceCode, suffix);
+        return string.IsNullOrEmpty(File) ? null : Assets.Instance.VoiceMember(personality, File);
     }
 }
 
@@ -307,13 +292,8 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         int personality = details.Roster[speakerSeat].Personality;
         if (!_personalities.TryGetValue(personality, out var rows))
         {
-            global::System.Collections.Generic.Dictionary<int, string[][]> personalityDialogueCache = _personalities;
-            int personalityCacheKey = personality;
-            global::System.FormattableString dialogueFileTemplate = $"jg2_02_00_{personality:D3}.lst";
-            string personalityDialogueFile = FormattableString.Invariant(dialogueFileTemplate);
-            rows = Rows(personalityDialogueFile, "jg2p05_");
-            string[][] personalityDialogueRows = rows;
-            personalityDialogueCache.Add(personalityCacheKey, personalityDialogueRows);
+            rows = Rows(Assets.Instance.ReadPersonalityResource(personality, PersonalityResourceKind.Conversation));
+            _personalities.Add(personality, rows);
         }
 
         if ((uint)dialogueRowIndex >= rows.Length)
@@ -446,24 +426,21 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         return clip;
     }
 
-    private static string[][] Rows(string file, string? extraPacks = null)
+    private static string[][] Rows(string file)
     {
-        var dialogueTableBytes = Assets.Instance.ReadMember(Pack, file) ?? Assets.Instance.ReadRegisteredMember("jg2p00_", file) ??
-            (extraPacks is null ? null : Assets.Instance.ReadRegisteredMember(extraPacks, file));
+        return Rows(Assets.Instance.ReadMember(Pack, file) ?? Assets.Instance.ReadRegisteredMember("jg2p00_", file));
+    }
+
+    private static string[][] Rows(byte[]? dialogueTableBytes)
+    {
         if (dialogueTableBytes is null)
-        {
             return [];
-        }
 
         string text = ShiftJis.GetString(dialogueTableBytes);
         using var reader = new StringReader(text);
         var rows = new List<string[]>();
         while (reader.ReadLine() is { } tableLine)
-        {
-            global::System.Collections.Generic.List<string[]> parsedRows = rows;
-            string[] rowFields = tableLine.TrimEnd('\0').Split('\t');
-            parsedRows.Add(rowFields);
-        }
+            rows.Add(tableLine.TrimEnd('\0').Split('\t'));
 
         return rows.ToArray();
     }

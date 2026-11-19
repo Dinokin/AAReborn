@@ -5,7 +5,6 @@ internal sealed partial class CampusConversation
     private const int ThreeCharacterJoinAction = (int)CampusAction.JoinThreeCharacterEncounter;
     private const int NativeThreeCharacterControllerAction = (int)CampusAction.ThreeCharacterEncounter;
     private const int ThreeCharacterBackdropLayer = 1;
-    private const float EncounterVoiceVolumePercent = 100;
 
     private enum ThreeCharacterEncounterStep
     {
@@ -92,7 +91,7 @@ internal sealed partial class CampusConversation
             return;
         }
 
-        int personality = EncounterDialoguePersonality(speakerSeat);
+        int personality = _details.Roster[speakerSeat].Personality;
         var script = ReadEncounterPhaseScript(personality, scriptRow);
         if (script.Lines.Length == 0)
         {
@@ -126,45 +125,26 @@ internal sealed partial class CampusConversation
         DisplayLine(_lineIndex);
         _caption.Text = _encounterPhaseCaption;
         int speakerSeat = _encounterInterruptionSpeaker;
-        int personality = EncounterDialoguePersonality(speakerSeat);
-        string file = _lines[_lineIndex].File;
-        string? code = CampusLowTalk.VoiceCode(personality);
-        if (code is null || Assets.Instance.VoiceMember(code, personality, file) is not { } voice)
-        {
-            return;
-        }
-
         var member = _details.Roster[speakerSeat];
-        var card = member.NativeCard!;
-        int previewLength = RosterCard.PreviewLength(card);
-        var voiceData = card.AsSpan(previewLength);
-        float pitch = CharacterVoice.PitchScale(voiceData);
-        var settings = GameSettings.Instance;
-        if ((uint)personality >= GameSettings.Personalities.Length)
-        {
+        if (_lines[_lineIndex].LoadVoice(member.Personality) is not { } voice)
             return;
-        }
 
-        string personalityKey = GameSettings.Personalities[personality].ToLowerInvariant();
-        string volumeKey = personalityKey + "_volume";
-        float gain = settings.GetValue("sound", volumeKey).AsSingle() / EncounterVoiceVolumePercent;
-        float volume = settings.ChannelVolumeDb("voice", gain);
-        var voiceOwner = _voice;
-        string enabledKey = personalityKey + "_enabled";
-        voiceOwner.VolumeDb = settings.GetValue("sound", enabledKey).AsBool() ? volume : EncounterPhaseMutedVolumeDb;
-        _voice.Stream = voice;
-        _voice.PitchScale = pitch;
-        _voice.Play();
+        _remaining = 0;
+        PlayConversationVoice(voice, member, member.Personality);
         var preview = speakerSeat == _interruptedPartner ? _interruptionPreview! : _preview;
         preview.SetConversationVoice(_voice);
     }
 
-    private void TickEncounterInterruptionVoices()
+    private void TickEncounterInterruptionVoices(double delta)
     {
         if (_encounterInterruptionComplete || _voice.Playing)
         {
             return;
         }
+
+        _remaining -= delta;
+        if (_remaining > 0)
+            return;
 
         if (_lineIndex + 1 < _lines.Length)
         {

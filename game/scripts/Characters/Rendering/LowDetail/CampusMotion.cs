@@ -1,13 +1,10 @@
 using System.Buffers.Binary;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 using Godot;
 
 internal readonly record struct CampusAffectionGestures(CampusGesture Initiator, CampusGesture Recipient);
-
-internal readonly record struct CampusPersonalityMotion(int Standing, int Group);
-
-internal readonly record struct CampusPersonalityGait(int Standing, int GaitOffset);
 
 internal readonly record struct CampusControllerMotion(bool Walking, bool Running, float Rate);
 
@@ -68,7 +65,6 @@ internal enum CampusGesture
 internal static class CampusMotion
 {
     private const int TouchEncounterSelector = 15;
-    private const int ShiftJisCodePage = 932;
     private const int MaximumHeightDifference = 2;
     private const int MaleHeightOffset = 0x429;
     private const int FemaleHeightOffset = 0x42a;
@@ -167,16 +163,22 @@ internal static class CampusMotion
     internal const float ConversationDistance = 10;
     // 5565C0/556CD0: delta(ms) * (1/17) * 90 * 0.003 * gait table * actor rate.
     private const float TranslationPerSecond = 1000f * 0.05882353f * 90f * 0.003f;
-    private static readonly Dictionary<(int Gender, int Personality, int Height, bool Running), float> MovementCoefficients = [];
+    private static readonly ConditionalWeakTable<OriginalPersonalityCatalog, Dictionary<MovementCoefficientKey, float>> MovementCoefficients = new();
     private const int DefaultStanding = 59;
-    private const int LastMaleStandingSlot = 63;
-    private const int LastFemaleStandingSlot = 80;
+    private const int DefaultGaitOffset = 0;
+    private const int MaleRestrainedGaitOffset = 1;
+    private const int MaleHeavyGaitOffset = 2;
+    private const int MaleHeavyBodyVariant = 3;
     private const int PairedGestureStride = 2;
     private const int WalkBase = 1;
     private const int RunBase = 6;
+    private const int FirstMaleRunRow = RunBase - 1;
+    private const int LastMaleRunRow = FirstMaleRunRow + MaleHeavyGaitOffset;
+    private const int MaleRunRowShift = 2;
     private const float StandingPeriod = 3.6f;
     private const float StaticPosePeriod = 0.001f;
-    private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
+
+    private readonly record struct MovementCoefficientKey(bool Female, int Height, int Row);
 
     private readonly record struct Clip(
         int Slot,
@@ -189,7 +191,7 @@ internal static class CampusMotion
         {
             get
             {
-                return StartFrame > 0 && StartFrame == EndFrame;
+                return Duration >= 0 && StartFrame >= 0 && StartFrame == EndFrame && (StartFrame > 0 || Duration > 0);
             }
         }
 
@@ -197,7 +199,7 @@ internal static class CampusMotion
         {
             get
             {
-                return Duration > 0 && EndFrame > StartFrame;
+                return Duration > 0 && StartFrame >= 0 && EndFrame > StartFrame;
             }
         }
 
@@ -287,8 +289,7 @@ internal static class CampusMotion
     internal static AnimationLibrary Read(
         byte[] animationBytes,
         Skeleton3D rig,
-        bool female,
-        int personality,
+        RosterMember member,
         int height)
     {
         if (!CharacterPose.IsAnimationOnly(animationBytes))
@@ -296,12 +297,12 @@ internal static class CampusMotion
             throw new InvalidDataException("Unsupported campus avatar animation format.");
         }
 
-        var (standingSlot, gaitOffset) = ReadPersonalityMotion(personality, female, height);
-        var standing = ReadClip(animationBytes, standingSlot);
-        if (!standing.IsStanding)
-        {
+        var personality = Assets.Instance.Personalities.Find(member.Personality);
+        int gaitOffset = GaitOffset(personality?.GaitGroup ?? DefaultGaitOffset, member.Gender != 0, height);
+        int standingSlot = personality?.StandingClip ?? DefaultStanding;
+        var standing = CharacterPose.IsClipIndex(standingSlot) ? ReadClip(animationBytes, standingSlot, allowInvalid: true) : default;
+        if (!standing.IsStanding && !standing.HasMotion)
             standing = ReadClip(animationBytes, DefaultStanding);
-        }
 
         byte[] walkingAnimationBytes = animationBytes;
         int walkingClipSlot = WalkBase + gaitOffset;
@@ -311,14 +312,14 @@ internal static class CampusMotion
             walking = ReadClip(animationBytes, WalkBase);
         }
 
-        if (!standing.IsStanding || !walking.HasMotion)
+        if ((!standing.IsStanding && !standing.HasMotion) || !walking.HasMotion)
         {
             throw new InvalidDataException("Invalid campus idle or walk animation bounds.");
         }
 
         var clips = new List<(string Name, Clip Clip, Animation Animation)>
         {
-            ("idle", standing, MakeAnimation(standing, standing: true)),
+            ("idle", standing, MakeAnimation(standing, breathing: standing.IsStanding)),
             ("walk", walking, MakeAnimation(walking)),
         };
         byte[] runningAnimationBytes = animationBytes;
@@ -399,19 +400,11 @@ internal static class CampusMotion
                     position,
                     scale);
             }
-            foreach (var (_, clip, animation) in clips)
+            foreach (var (name, clip, animation) in clips)
             {
-                global::Godot.Animation targetAnimation = animation;
-                string boneName = bone;
-                global::CampusMotion.AnimationKeyframe[] boneKeys = keys;
-                global::CampusMotion.Clip animationClip = clip;
-                bool addBreathingMotion = clip.Slot == standing.Slot && clip.IsStanding && (bone is "LPA_N_spin" or "LPS_N_spin");
-                AddTrack(
-                    targetAnimation,
-                    boneName,
-                    boneKeys,
-                    animationClip,
-                    breathing: addBreathingMotion);
+                // DEVIATION: original applies the standing spine offset by clip slot; now only single-frame idles get the offset. Reason: animated personality idles supply authored spine motion.
+                bool breathing = name == "idle" && clip.IsStanding && (bone is "LPA_N_spin" or "LPS_N_spin");
+                AddTrack(animation, bone, keys, clip, breathing);
             }
         }
         if (clips[0].Animation.GetTrackCount() == 0)
@@ -428,12 +421,12 @@ internal static class CampusMotion
         return library;
     }
 
-    private static Animation MakeAnimation(Clip clip, bool standing = false)
+    private static Animation MakeAnimation(Clip clip, bool breathing = false)
     {
         var animation = new Animation
         {
-            Length = standing ? StandingPeriod : clip.IsStatic ? StaticPosePeriod : clip.Duration,
-            LoopMode = standing || clip.Loop ? Animation.LoopModeEnum.Linear : Animation.LoopModeEnum.None,
+            Length = breathing ? StandingPeriod : clip.IsStatic ? StaticPosePeriod : clip.Duration,
+            LoopMode = breathing || clip.Loop ? Animation.LoopModeEnum.Linear : Animation.LoopModeEnum.None,
         };
         animation.SetMeta("native_clip", clip.Slot);
 
@@ -442,12 +435,7 @@ internal static class CampusMotion
 
     internal static int PersonalityMotionGroup(int personality)
     {
-        return ReadPersonalityMotion(personality)?.Group ?? 0;
-    }
-
-    internal static CampusGesture StandingGesture(RosterMember member)
-    {
-        return (CampusGesture)(ReadPersonalityMotion(member.Personality)?.Standing ?? DefaultStanding);
+        return Assets.Instance.Personalities.Find(personality)?.GaitGroup ?? DefaultGaitOffset;
     }
 
     internal static float MovementSpeed(RosterMember member, bool running, float rate = 1)
@@ -465,43 +453,38 @@ internal static class CampusMotion
         var card = member.NativeCard!;
         int previewLength = RosterCard.PreviewLength(card);
         var cardFields = card.AsSpan(previewLength);
-        int height = cardFields[member.Gender == 0 ? MaleHeightOffset : FemaleHeightOffset];
-        var gaitCacheKey = (member.Gender, member.Personality, height, running);
-        if (!MovementCoefficients.TryGetValue(gaitCacheKey, out float speed))
+        bool female = member.Gender != 0;
+        int height = cardFields[female ? FemaleHeightOffset : MaleHeightOffset];
+        var assets = Assets.Instance;
+        var personalities = assets.Personalities;
+        int gait = GaitOffset(personalities.Find(member.Personality)?.GaitGroup ?? DefaultGaitOffset, female, height);
+        int movementRowIndex = (running ? RunBase : WalkBase) + gait - 1;
+        if (!female && movementRowIndex is >= FirstMaleRunRow and <= LastMaleRunRow)
+            movementRowIndex -= MaleRunRowShift;
+
+        var coefficients = MovementCoefficients.GetOrCreateValue(personalities);
+        var gaitCacheKey = new MovementCoefficientKey(female, height, movementRowIndex);
+        if (coefficients.TryGetValue(gaitCacheKey, out float speed))
+            return speed;
+
+        // 56C460 loads female then male tables; 56CAA0 selects the height column after the ID.
+        string name = female ? "jg2_00_00_00.lst" : "jg2_00_00_01.lst";
+        var movementTableBytes = assets.ReadMember("jg2p00_00_00", name);
+        if (movementTableBytes is null)
+            throw new InvalidDataException($"Missing campus movement table '{name}'.");
+
+        var rows = Encoding.ASCII.GetString(movementTableBytes).Split('\n');
+        float coefficient = 1;
+        if ((uint)movementRowIndex < rows.Length)
         {
-            bool female = member.Gender != 0;
-            var (_, gait) = ReadPersonalityMotion(member.Personality, female, height);
-            int movementRowIndex = (running ? RunBase : WalkBase) + gait - 1;
-            if (member.Gender == 0 && movementRowIndex is >= 5 and <= 7)
-            {
-                movementRowIndex -= 2;
-            }
-            // 56C460 loads female then male tables; 56CAA0 selects the height column after the ID.
-            string name = member.Gender == 0 ? "jg2_00_00_01.lst" : "jg2_00_00_00.lst";
-            var movementTableBytes = Assets.Instance.ReadMember("jg2p00_00_00", name);
-            if (movementTableBytes is null)
-            {
-                string message = $"Missing campus movement table '{name}'.";
-                throw new InvalidDataException(message);
-            }
-            var rows = Encoding.ASCII.GetString(movementTableBytes).Split('\n');
-            float coefficient = 1;
-            if ((uint)movementRowIndex < rows.Length)
-            {
-                var columns = rows[movementRowIndex].TrimEnd('\r', '\0').Split('\t');
-                if (height + 1 < columns.Length && float.TryParse(
-                    columns[height + 1],
-                    NumberStyles.Float,
-                    CultureInfo.InvariantCulture,
-                    out float parsedCoefficient))
-                {
-                    coefficient = parsedCoefficient;
-                }
-            }
-            MovementCoefficients[gaitCacheKey] = speed = coefficient;
+            var columns = rows[movementRowIndex].TrimEnd('\r', '\0').Split('\t');
+            if (height + 1 < columns.Length && float.TryParse(columns[height + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out float parsedCoefficient))
+                coefficient = parsedCoefficient;
         }
 
-        return speed;
+        coefficients[gaitCacheKey] = coefficient;
+
+        return coefficient;
     }
 
     internal static float PlayerAnimationRate(RosterMember member)
@@ -519,79 +502,16 @@ internal static class CampusMotion
         return rate;
     }
 
-    private static CampusPersonalityGait ReadPersonalityMotion(int personality, bool female, int height)
+    private static int GaitOffset(int group, bool female, int height)
     {
-        var (standing, gait) = ReadPersonalityMotion(personality) ?? new CampusPersonalityMotion(DefaultStanding, 0);
         // Native selectors 0x56CBF0 and 0x56CC50 give the explicit male gait priority over height.
-        if (!female && gait is not (1 or 2))
-        {
-            gait = height == 3 ? 2 : 0;
-        }
+        if (female || group is MaleRestrainedGaitOffset or MaleHeavyGaitOffset)
+            return group;
 
-        int maximumStanding = female ? LastFemaleStandingSlot : LastMaleStandingSlot;
-        int standingSlot = standing <= maximumStanding ? standing : DefaultStanding;
-
-        return new(standingSlot, gait);
+        return height == MaleHeavyBodyVariant ? MaleHeavyGaitOffset : DefaultGaitOffset;
     }
 
-    private static CampusPersonalityMotion? ReadPersonalityMotion(int personality)
-    {
-        var assets = Assets.Instance;
-        const string registry = "jg2p_00_00_00_00.lst";
-        // The registry copy at 0x534CAC / 0x534EBC supplies properties 2 and 9 for add-on personalities.
-        foreach (string pack in assets.MemberPacks("jg2p05_", registry))
-        {
-            var registryData = assets.ReadMember(pack, registry);
-            if (FindMotion(
-                registryData,
-                1,
-                14,
-                8) is { } motion)
-            {
-                return motion;
-            }
-        }
-
-        var personalityData = assets.ReadMember("jg2e00_00_00", "jg2e_00_01_00_00.lst");
-
-        return FindMotion(
-            personalityData,
-            0,
-            15,
-            3);
-
-        CampusPersonalityMotion? FindMotion(
-            byte[]? personalityTableBytes,
-            int idColumn,
-            int standColumn,
-            int gaitColumn)
-        {
-            if (personalityTableBytes is null)
-            {
-                return null;
-            }
-
-            string text = ShiftJis.GetString(personalityTableBytes);
-            using var rows = new StringReader(text);
-            while (rows.ReadLine() is { } tableRow)
-            {
-                var columns = tableRow.Split('\t');
-                if (columns.Length <= standColumn || !int.TryParse(columns[idColumn], out int personalityId) || personalityId != personality)
-                {
-                    continue;
-                }
-
-                int pose = int.TryParse(columns[standColumn], out int poseId) && poseId >= DefaultStanding ? poseId : DefaultStanding;
-                int gaitOffset = int.TryParse(columns[gaitColumn], out int gaitId) && gaitId is >= 0 and <= 4 ? gaitId : 0;
-
-                return new(pose, gaitOffset);
-            }
-
-            return null;
-        }
-    }
-
-    private static Clip ReadClip(byte[] animationBytes, int clipSlot)
+    private static Clip ReadClip(byte[] animationBytes, int clipSlot, bool allowInvalid = false)
     {
         int clipByteOffset = AnimationHeaderLength + clipSlot * CharacterPose.ClipSize;
         var clipBytes = animationBytes.AsSpan(clipByteOffset);
@@ -603,6 +523,9 @@ internal static class CampusMotion
         float endFrame = BinaryPrimitives.ReadSingleLittleEndian(endField);
         if (!float.IsFinite(duration) || !float.IsFinite(startFrame) || !float.IsFinite(endFrame))
         {
+            if (allowInvalid)
+                return default;
+
             throw new InvalidDataException("The campus animation has a non-finite clip boundary.");
         }
 

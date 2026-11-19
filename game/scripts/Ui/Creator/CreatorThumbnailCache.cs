@@ -8,7 +8,7 @@ internal sealed record CreatorThumbnailImage(Image Image, CreatorAssetDependency
 // A stable neutral recipe plus checksums of the actual effective assets used by its renderer.
 internal sealed class CreatorThumbnailCache
 {
-    private const string Recipe = "neutral-catalog-v9";
+    private const string Recipe = "neutral-catalog-v10";
     private const int MaximumMemoryEntries = 64;
     private const int NeutralHairPartCount = 4;
     private readonly Dictionary<string, (Texture2D Texture, CreatorAssetDependency[] Dependencies)> _memory = [];

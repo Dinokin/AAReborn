@@ -267,7 +267,7 @@ public partial class CreatorScreen : Control
     }
     private static readonly string[] PaletteFields = ["skinColor", "hairColor", "glassesColor", "eyebrowColor", "leftEyeColor", "rightEyeColor", "lipColor", "lipOpacity", "pubicShape", "pubicOpacity", "pubicColor", "nippleType", "nippleColor", "nippleOpacity", "tanType", "tanOpacity", "mosaic"];
     private static readonly HashSet<string> ShapeFields = ["headSize", "headLength", "waist", "chestSize", "areolaSize", "chestShape", "chestRoundness", "chestDirection", "chestHeight", "chestSpacing", "chestDepth", "chestSoftness", "eyeWidth", "eyeHeight", "eyePosition", "eyeSpacing", "eyeAngle", "irisWidth", "irisHeight", "irisPosition", "irisShape", "eyebrowAngle", "glasses", "eyelid", "upperLash", "lowerLash", "mole0", "mole1", "mole2", "mole3", "hair0", "hair1", "hair2", "hair3", "hairFlip0", "hairFlip1", "hairFlip2", "hairFlip3", "hairAdjust0", "hairAdjust1", "hairAdjust2", "hairAdjust3"];
-    private static readonly HashSet<string> NonVisualFields = ["personality", "sociability", "voicePitch", "fightingStyle", "rainbowCard"];
+    private static readonly HashSet<string> NonVisualFields = ["sociability", "voicePitch", "fightingStyle", "rainbowCard"];
 
     private bool TryRefreshMaterials()
     {

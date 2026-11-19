@@ -17,23 +17,19 @@ internal static partial class CreatorCatalog
         string Archive,
         string Model);
     private const int ShiftJisCodePage = 932;
-    private const int PersonalityGenderColumn = 4;
-    private const int PersonalityNameColumn = 2;
-    private const int RegistryIdColumn = 1;
-    private const int RegistryGenderColumn = 5;
-    private const int RegistryModelColumn = 6;
     private const int HairModelColumn = 2;
     private const int HairArchiveColumn = 1;
     private const int HairMinimumColumnCount = 4;
     private const int HairRegistryMinimumColumnCount = 10;
+    private const int RegistryIdColumn = 1;
     private const int HairRegistryArchiveColumn = 5;
+    private const int RegistryModelColumn = 6;
     private const int MaximumHairId = 255;
     private const int HairRowCount = 256;
     private static readonly Encoding Text = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
     private static Assets? _assetsOwner;
     private static readonly Dictionary<int, List<Hair>> HairCache = [];
     private static readonly Dictionary<int, List<Choice>> FaceCache = [];
-    private static readonly Dictionary<int, List<Choice>> PersonalityCache = [];
 
     internal static List<string> EyeTextures(bool highlight)
     {
@@ -54,7 +50,6 @@ internal static partial class CreatorCatalog
 
         _assetsOwner = Assets.Instance;
         HairCache.Clear();
-        PersonalityCache.Clear();
         FaceCache.Clear();
     }
 
@@ -110,50 +105,12 @@ internal static partial class CreatorCatalog
 
     internal static List<Choice> Personalities(int gender)
     {
-        CheckOwner();
-        if (PersonalityCache.TryGetValue(gender, out var cached))
-        {
-            return cached;
-        }
+        var choices = new List<Choice>();
+        foreach (var personality in Assets.Instance.Personalities.Entries)
+            if (personality.Gender == gender)
+                choices.Add(new(personality.Id, personality.DisplayName));
 
-        var personalityNames = new Dictionary<int, string>();
-        if (Assets.Instance.ReadMember("jg2e00_00_00", "jg2e_00_01_00_00.lst") is { } personalityTableBytes)
-        {
-            foreach (string line in Text.GetString(personalityTableBytes).Split('\n'))
-            {
-                var personalityColumns = line.TrimEnd('\r').Split('\t');
-                if (personalityColumns.Length > PersonalityGenderColumn && int.TryParse(personalityColumns[0], out int personalityId) && int.TryParse(personalityColumns[PersonalityGenderColumn], out int sex) && sex == gender)
-                {
-                    personalityNames[personalityId] = personalityId < GameSettings.Personalities.Length ? GameSettings.Personalities[personalityId] : personalityColumns[PersonalityNameColumn];
-                }
-            }
-        }
-
-        const string registry = "jg2p_00_00_00_00.lst";
-        foreach (string pack in Assets.Instance.MemberPacks("jg2p05_", registry))
-        {
-            if (Assets.Instance.ReadMember(pack, registry) is { } registryBytes)
-            {
-                foreach (string line in Text.GetString(registryBytes).Split('\n'))
-                {
-                    var registryColumns = line.TrimEnd('\r').Split('\t');
-                    if (registryColumns.Length > RegistryModelColumn && int.TryParse(registryColumns[RegistryIdColumn], out int registeredPersonalityId) && int.TryParse(registryColumns[RegistryGenderColumn], out int sex) && sex == gender &&
-                        (registryColumns[RegistryModelColumn].StartsWith("a", StringComparison.Ordinal) || registryColumns[RegistryModelColumn].StartsWith("s", StringComparison.Ordinal)))
-                    {
-                        global::System.Collections.Generic.Dictionary<int, string> registeredPersonalityNames = personalityNames;
-                        int registeredPersonalityKey = registeredPersonalityId;
-                        string registeredPersonalityName = registeredPersonalityId < GameSettings.Personalities.Length ? GameSettings.Personalities[registeredPersonalityId] : $"Personality {registeredPersonalityId}";
-                        registeredPersonalityNames.TryAdd(registeredPersonalityKey, registeredPersonalityName);
-                    }
-                }
-            }
-        }
-
-        return PersonalityCache[gender] = personalityNames.OrderBy(
-            personality => personality.Key)
-            .Select(
-                personality => new Choice(personality.Key, personality.Value))
-            .ToList();
+        return choices;
     }
 
     internal static List<Hair> Hairs(int hairKind)

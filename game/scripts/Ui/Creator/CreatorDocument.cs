@@ -45,6 +45,7 @@ internal sealed partial class CreatorDocument
     private const int SliderMaximum = 100;
     private const uint SliderDefault = 50;
     private const int ShiftJisCodePage = 932;
+    private const string PersonalityField = "personality";
     internal const int NativeTanChoiceCount = 6;
     public string Id
     {
@@ -96,6 +97,10 @@ internal sealed partial class CreatorDocument
         get;
         set;
     } = new(StringComparer.Ordinal);
+    internal int Personality
+    {
+        get => (int)Get(PersonalityField);
+    }
 
     internal sealed record Field(
         string Key,
@@ -116,10 +121,10 @@ internal sealed partial class CreatorDocument
     internal static readonly Field[] Fields =
     [
         new(
-            "personality",
+            PersonalityField,
             "Personality",
-            0x41d,
-            255),
+            RosterCard.NativePersonalityOffset,
+            int.MaxValue),
         new(
             "maleHeight",
             "Body type",

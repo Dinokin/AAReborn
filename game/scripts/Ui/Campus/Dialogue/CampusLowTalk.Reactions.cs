@@ -8,7 +8,7 @@ internal sealed partial class CampusLowTalk
 
     internal static AudioStream? EscapeVoice(int personality)
     {
-        if (VoiceCode(personality) is not { } voice ||
+        if (VoiceCode(personality) is null ||
             Assets.Instance.ReadMember("jg2p00_00_00", "jg2_05_00_000.lst") is not { } escapeTableData)
         {
             return null;
@@ -24,7 +24,7 @@ internal sealed partial class CampusLowTalk
         string stem = Path.GetFileNameWithoutExtension(file).ToLowerInvariant();
         string suffix = "_" + stem;
 
-        return Assets.Instance.Voice(voice, suffix);
+        return Assets.Instance.VoiceLine(personality, suffix);
     }
 
     //4419C0/441BB0 select each explicit role independently. Unlike Select,
@@ -39,7 +39,7 @@ internal sealed partial class CampusLowTalk
         ClassData details,
         CampusSocialState social)
     {
-        if (!details.Roster.TryGetValue(speaker, out var member) || VoiceCode(member.Personality) is not { } voice)
+        if (!details.Roster.TryGetValue(speaker, out var member) || VoiceCode(member.Personality) is null)
         {
             return null;
         }
@@ -86,7 +86,7 @@ internal sealed partial class CampusLowTalk
             {
                 string normalizedSuffix = suffix.ToLowerInvariant();
 
-                return new CampusSpeechLine(speaker, voice, normalizedSuffix);
+                return new CampusSpeechLine(speaker, member.Personality, normalizedSuffix);
             }
 
             return null;

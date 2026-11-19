@@ -374,19 +374,7 @@ internal sealed partial class CampusAutonomy
         routine.Stage = RoutineStage.LinkedFacing;
         routine.AnimationRate = 1;
         if (_actors.NativeGesture(routine.Seat) != (int)CampusGesture.CallGroup)
-        {
-            global::CampusPopulation standingPopulation = _actors;
-            int standingActorSeat = routine.Seat;
-            int standingPartnerSeat = routine.Plan.TargetSeat ?? NoActivitySeat;
-            var standingMember = _class.Roster[routine.Seat];
-            global::CampusGesture? standingGesture = CampusMotion.StandingGesture(standingMember);
-            standingPopulation.SetMotion(
-                standingActorSeat,
-                false,
-                actionId: StalkFromAfarAction,
-                partner: standingPartnerSeat,
-                gesture: standingGesture);
-        }
+            _actors.SetMotion(routine.Seat, false, actionId: StalkFromAfarAction, partner: routine.Plan.TargetSeat ?? NoActivitySeat);
     }
 
     private bool AdvanceOrdinaryLinkMotion(Routine routine, float delta)

@@ -18,8 +18,15 @@ public partial class CampusScreen : Control
     private const float ApproachTolerance = 0.01f;
     private const float RouteDirectionTolerance = 0.001f;
     private const float VolumePercentScale = 100f;
-    private const float MutedVolumeDb = -100;
     private const float ClassmateClearance = CampusMotion.ConversationDistance;
+    private sealed record NpcVoice(AudioStreamPlayer Player)
+    {
+        internal bool Background
+        {
+            get; set;
+        }
+    }
+
     private readonly Queue<int> _route = new();
     private readonly Queue<Vector3> _waypoints = new();
     private ClassData _details = null!;
@@ -31,7 +38,7 @@ public partial class CampusScreen : Control
     private CampusAutonomy? _autonomy;
     private CampusConversation? _conversation;
     private RosterScreen? _groupSubject;
-    private readonly Dictionary<int, AudioStreamPlayer> _npcVoices = [];
+    private readonly Dictionary<int, NpcVoice> _npcVoices = [];
     private readonly Node3D _actor = new()
     {
         Name = "Player"
@@ -74,6 +81,8 @@ public partial class CampusScreen : Control
     public override void _Ready()
     {
         GameSettings.Instance.ValueChanged += ApplyEncounterBackgroundSettings;
+        GameSettings.Instance.ValueChanged += ApplyVoiceSettings;
+        TreeExiting += DisconnectVoiceSettings;
         _room = new CampusRoomView
         {
             Name = "Room",
@@ -1476,54 +1485,64 @@ public partial class CampusScreen : Control
             return;
         }
 
-        // 4E1610 uses full voice gain; Listen applies to overheard conversations.
-        float gain = background ? settings.GetValue("additional", "background_voice_volume").AsSingle() / VolumePercentScale : 1;
-        if ((uint)speaker.Personality < GameSettings.Personalities.Length)
-        {
-            string personalityKey = GameSettings.Personalities[speaker.Personality].ToLowerInvariant();
-            string enabledKey = personalityKey + "_enabled";
-            if (!settings.GetValue("sound", enabledKey).AsBool())
-            {
-                return;
-            }
-
-            string volumeKey = personalityKey + "_volume";
-            gain *= settings.GetValue("sound", volumeKey).AsSingle() / VolumePercentScale;
-        }
-        float volume = settings.ChannelVolumeDb("voice", gain);
-        if (volume <= MutedVolumeDb)
-        {
-            return;
-        }
-
         if (!_npcVoices.TryGetValue(speakerSeat, out var voice))
         {
-            voice = new AudioStreamPlayer
+            var player = new AudioStreamPlayer
             {
                 Name = $"NpcVoice{speakerSeat:D2}"
             };
+            voice = new(player);
             _npcVoices.Add(speakerSeat, voice);
-            AddChild(voice);
+            AddChild(player);
         }
-        voice.VolumeDb = volume;
-        voice.Stream = stream;
-        voice.Play();
+
+        voice.Background = background;
+        voice.Player.VolumeDb = NpcVoiceVolume(speaker.Personality, background);
+        voice.Player.Stream = stream;
+        voice.Player.Play();
+    }
+
+    private static float NpcVoiceVolume(int personality, bool background)
+    {
+        var settings = GameSettings.Instance;
+        float gain = settings.PersonalityVoiceGain(personality);
+        // 4E1610 uses full voice gain; Listen applies to overheard conversations.
+        if (background)
+            gain *= settings.GetValue("additional", "background_voices_enabled").AsBool() ? settings.GetValue("additional", "background_voice_volume").AsSingle() / VolumePercentScale : 0f;
+
+        return settings.ChannelVolumeDb("voice", gain);
+    }
+
+    private void ApplyVoiceSettings(string group, string key)
+    {
+        if (group != "sound" && (group != "additional" || key is not ("background_voices_enabled" or "background_voice_volume")))
+            return;
+
+        foreach (var (seat, voice) in _npcVoices)
+        {
+            if (voice.Player.Playing && _details.Roster.TryGetValue(seat, out var speaker))
+                voice.Player.VolumeDb = NpcVoiceVolume(speaker.Personality, voice.Background);
+        }
+
+        if (group == "sound")
+            RefreshGroupVoiceVolume();
+    }
+
+    private void DisconnectVoiceSettings()
+    {
+        GameSettings.Instance.ValueChanged -= ApplyVoiceSettings;
     }
 
     private void StopNpcLine(int speakerSeat)
     {
         if (_npcVoices.TryGetValue(speakerSeat, out var voice))
-        {
-            voice.Stop();
-        }
+            voice.Player.Stop();
     }
 
     private void StopNpcVoice()
     {
         foreach (var voice in _npcVoices.Values)
-        {
-            voice.Stop();
-        }
+            voice.Player.Stop();
     }
 
     private void Advance(bool manual)

@@ -16,16 +16,8 @@ public partial class GameSettings : Node
     private const int MaximumPeriodMinutes = 60;
     private const int MaximumPregnancyChance = 2;
     private const int MaximumRelationshipRate = 10;
-    public static readonly string[] Personalities =
-    [
-        "Lively", "Delicate", "Cheerful", "Quiet", "Playful", "Frisky", "Kind", "Joyful",
-        "Ordinary", "Irritated", "Harsh", "Sweet", "Creepy", "Reserved", "Dignified", "Aloof",
-        "Smart", "Genuine", "Mature", "Lazy", "Manly", "Gentle", "Positive", "Otaku", "Savage",
-        "Cadet", "Caring", "Schemer", "Carefree", "Warm",
-    ];
-
-    internal const int BasePersonalityCount = 25;
-    internal static readonly string[] ExpansionVoiceIds = ["a21", "a22", "s04", "a23", "s05"];
+    internal const int MaximumNativePersonalityId = byte.MaxValue;
+    internal const int MaximumNativePersonalitySoundSlot = 127;
     internal static readonly string[] SoundChannels = ["bgm", "voice", "effects", "intimate_effects"];
     internal static readonly string[] RelationshipRates =
     [
@@ -157,11 +149,8 @@ public partial class GameSettings : Node
             AddSoundPair(channel, DefaultChannelVolumePercent);
         }
 
-        foreach (string personality in Personalities)
-        {
-            string personalityChannel = personality.ToLowerInvariant();
-            AddSoundPair(personalityChannel, MaximumVolumePercent);
-        }
+        foreach (string channel in Assets.Instance.Personalities.Entries.Select(personality => PersonalitySoundChannel(personality.Id)).Distinct())
+            AddSoundPair(channel, DefaultChannelVolumePercent);
 
         foreach (string rate in RelationshipRates)
         {
@@ -289,6 +278,24 @@ public partial class GameSettings : Node
         float volumeRatio = volume / MaximumVolumePercent;
 
         return Mathf.Lerp(MinimumChannelVolumeDb, 0f, volumeRatio);
+    }
+
+    public static string PersonalitySoundChannel(int personalityId)
+    {
+        return personalityId <= MaximumNativePersonalityId
+            ? FormattableString.Invariant($"Pcm{Math.Min(personalityId, MaximumNativePersonalitySoundSlot):D2}")
+            : FormattableString.Invariant($"Personality{personalityId}");
+    }
+
+    public float PersonalityVoiceGain(int personalityId)
+    {
+        string channel = PersonalitySoundChannel(personalityId);
+        if (GetValue("sound", channel + "_enabled") is { VariantType: Variant.Type.Bool } enabled && !enabled.AsBool())
+            return 0f;
+
+        Variant volume = GetValue("sound", channel + "_volume");
+
+        return volume.VariantType == Variant.Type.Nil ? (float)DefaultChannelVolumePercent / MaximumVolumePercent : volume.AsSingle() / MaximumVolumePercent;
     }
 
     public Error Save()

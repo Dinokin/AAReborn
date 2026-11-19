@@ -7,6 +7,8 @@ internal static class OriginalSettingsFormat
     private const int PercentScale = 100;
     private const int HundredthsOfDbPerPercent = 40;
     private const int ShiftJisCodePage = 932;
+    private const string ExtendedPersonalityVolumeSection = "AARebornPersonalityVolume";
+    private const string ExtendedPersonalityMuteSection = "AARebornPersonalityMute";
     internal sealed record EncodedSettings(string Contents, Encoding Encoding);
     private sealed record SettingsText(List<string> Lines, Encoding Encoding);
 
@@ -86,11 +88,11 @@ internal static class OriginalSettingsFormat
 
     private static readonly Field[] Fields = BuildFields();
     private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
-    internal static Dictionary<(string, string), Variant> Read(Stream? source)
+    internal static Dictionary<(string, string), Variant> Read(Stream? source, IEnumerable<int> personalityIds)
     {
         var settings = new Dictionary<(string, string), Variant>();
         var lines = ReadLines(source).Lines;
-        foreach (var field in Fields)
+        foreach (var field in Fields.Concat(ExtendedPersonalityFields(personalityIds)))
         {
             var (lineIndex, _) = Find(lines, field);
             if (lineIndex >= 0)
@@ -103,19 +105,33 @@ internal static class OriginalSettingsFormat
         return settings;
     }
 
-    internal static EncodedSettings Encode(Stream? source, HashSet<(string, string)> dirty, Func<string, string, Variant> getValue)
+    internal static EncodedSettings Encode(Stream? source, HashSet<(string, string)> dirty, Func<string, string, Variant> getValue, IEnumerable<int> personalityIds)
     {
         var text = ReadLines(source);
         var lines = text.Lines;
         bool newFile = lines.Count == 0;
         foreach (var field in Fields)
         {
-            if (!newFile && !dirty.Contains((field.Group, field.Key)))
-                continue;
+            if (newFile || dirty.Contains((field.Group, field.Key)))
+                WriteField(field);
+        }
+
+        foreach (var field in ExtendedPersonalityFields(personalityIds))
+        {
+            if (dirty.Contains((field.Group, field.Key)))
+                WriteField(field);
+        }
+
+        return new(string.Join("\r\n", lines) + "\r\n", text.Encoding);
+
+        void WriteField(Field field)
+        {
+            Variant setting = getValue(field.Group, field.Key);
+            if (setting.VariantType == Variant.Type.Nil)
+                return;
 
             var (lineIndex, sectionEndIndex) = Find(lines, field);
-            string encodedValue = field.Encode(getValue(field.Group, field.Key));
-            string line = $"{field.Name}={encodedValue}";
+            string line = $"{field.Name}={field.Encode(setting)}";
             if (lineIndex >= 0)
             {
                 lines[lineIndex] = line;
@@ -130,8 +146,21 @@ internal static class OriginalSettingsFormat
                 lines.Add(line);
             }
         }
+    }
 
-        return new(string.Join("\r\n", lines) + "\r\n", text.Encoding);
+    private static IEnumerable<Field> ExtendedPersonalityFields(IEnumerable<int> personalityIds)
+    {
+        // DEVIATION: original personality IDs end at 255; AAReborn stores independent sound settings for larger IDs. Reason: each extended ID owns its volume and mute.
+        foreach (int personalityId in personalityIds)
+        {
+            if (personalityId <= GameSettings.MaximumNativePersonalityId)
+                continue;
+
+            string channel = GameSettings.PersonalitySoundChannel(personalityId);
+            string name = personalityId.ToString(CultureInfo.InvariantCulture);
+            yield return new("sound", channel + "_volume", ExtendedPersonalityVolumeSection, name, Scale.Fraction);
+            yield return new("sound", channel + "_enabled", ExtendedPersonalityMuteSection, name, Scale.Muted);
+        }
     }
 
     private static SettingsText ReadLines(Stream? source)
@@ -244,12 +273,10 @@ internal static class OriginalSettingsFormat
         AddSound("voice", "Pcm", Scale.HundredthsOfDb);
         AddSound("effects", "DSe", Scale.HundredthsOfDb);
         AddSound("intimate_effects", "HSe", Scale.HundredthsOfDb);
-        for (int i = 0; i < GameSettings.Personalities.Length; i++)
+        for (int slot = 0; slot <= GameSettings.MaximumNativePersonalitySoundSlot; slot++)
         {
-            string personalityChannel = GameSettings.Personalities[i].ToLowerInvariant();
-            global::System.FormattableString personalityFieldNameFormat = $"Pcm{i:D2}";
-            string personalityFieldName = FormattableString.Invariant(personalityFieldNameFormat);
-            AddSound(personalityChannel, personalityFieldName, Scale.Fraction);
+            string channel = GameSettings.PersonalitySoundChannel(slot);
+            AddSound(channel, channel, Scale.Fraction);
         }
 
         Add(

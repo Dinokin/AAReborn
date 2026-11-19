@@ -1,7 +1,10 @@
+using System.Globalization;
 using System.Text;
+using System.Text.Json;
 
 public partial class Assets
 {
+    private const string CreatorPersonalityDependency = "personality";
     private CreatorDependencyCapture? _creatorCapture;
 
     internal sealed class CreatorDependencyCapture : IDisposable
@@ -51,6 +54,37 @@ public partial class Assets
     internal CreatorDependencyCapture CaptureCreatorDependencies()
     {
         return new(this);
+    }
+
+    internal OriginalPersonality? ReadCreatorPersonality(int id)
+    {
+        var personality = Personalities.Find(id);
+        _creatorCapture?.Record(CreatorPersonalityDependency, "", id.ToString(CultureInfo.InvariantCulture), CreatorPersonalityBytes(personality));
+
+        return personality;
+    }
+
+    private static byte[]? CreatorPersonalityBytes(OriginalPersonality? personality)
+    {
+        if (personality is null)
+            return null;
+
+        var face = personality.Face;
+
+        return JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            personality.PresentationPack,
+            personality.EditingPose,
+            personality.CardPose,
+            personality.StandingClip,
+            face.Brow,
+            face.Eyes,
+            face.EyeOpenness,
+            face.Mouth,
+            face.MouthOpenness,
+            face.MouthWidthMaximum,
+            face.MouthWidthMinimum,
+        });
     }
 
     private byte[]? TrackCreatorRead(
@@ -105,6 +139,9 @@ public partial class Assets
                 return ReadPatternDependency(dependency);
             case "loose":
                 return _installation?.ReadDataFile(dependency.Member);
+            case CreatorPersonalityDependency:
+                return int.TryParse(dependency.Member, NumberStyles.None, CultureInfo.InvariantCulture, out int personality)
+                    ? CreatorPersonalityBytes(Personalities.Find(personality)) : null;
             default:
                 return null;
         }

@@ -29,8 +29,6 @@ internal sealed partial class CampusConversation
     private const int TeacherDismissalMaximumLines = 3;
     private const int TeacherDismissalLineColumns = 18;
     private const int TeacherDismissalCodePage = 932;
-    private const int TeacherDismissalPersonalityOffset = 0x41d;
-    private const float EncounterPhaseMutedVolumeDb = -100;
     private const float EncounterFaceMaximum = 9;
     private const float EncounterMouthWidthMaximum = 1.2f;
     private const float EncounterMouthWidthMinimum = 0.8f;
@@ -63,7 +61,7 @@ internal sealed partial class CampusConversation
         _preview.Hide();
         _teacherDismissalIdentity = GameSession.Instance.RemovalIdentity(GameSession.TeacherSeat);
         _teacherDismissalTableSeat = SelectTeacherDismissalTableSeat(_details);
-        int personality = EncounterDialoguePersonality(_teacherDismissalTableSeat);
+        int personality = _details.Roster[_teacherDismissalTableSeat].Personality;
         var script = ReadEncounterPhaseScript(personality, NpcTeacherDismissalRow);
         var captions = script.Captions.Where(
             caption => caption is not ("" or "0" or "-1")).ToList();
@@ -104,6 +102,10 @@ internal sealed partial class CampusConversation
 
         if (!_teacherDismissalComplete && !_voice.Playing)
         {
+            _remaining -= delta;
+            if (_remaining > 0)
+                return true;
+
             if (_lineIndex + 1 < _lines.Length)
             {
                 _lineIndex++;
@@ -120,11 +122,7 @@ internal sealed partial class CampusConversation
 
     private EncounterPhaseScript ReadEncounterPhaseScript(int personality, int rowIndex)
     {
-        global::System.FormattableString dialogueTableFormat = $"jg2_02_00_{personality:D3}.lst";
-        string member = FormattableString.Invariant(dialogueTableFormat);
-        var table = Assets.Instance.ReadMember("jg2p00_00_00", member) ??
-            Assets.Instance.ReadRegisteredMember("jg2p00_", member) ??
-            Assets.Instance.ReadRegisteredMember("jg2p05_", member);
+        var table = Assets.Instance.ReadPersonalityResource(personality, PersonalityResourceKind.Conversation);
         var captions = new List<string>(TeacherDismissalMaximumLines);
         if (table is null)
         {
@@ -289,48 +287,15 @@ internal sealed partial class CampusConversation
         _voice.Stop();
         _speaker.Text = $"{_teacherDismissalIdentity.Family} {_teacherDismissalIdentity.Given}".Trim();
         _caption.Text = _teacherDismissalCaption;
-        var teacher = _details.Roster[GameSession.TeacherSeat];
-        var settings = GameSettings.Instance;
-        int personality = EncounterDialoguePersonality(GameSession.TeacherSeat);
-        if ((uint)personality >= GameSettings.Personalities.Length)
-        {
+        var line = _lines[_lineIndex];
+        _remaining = CaptionDuration(line.Caption);
+        if (Assets.Instance.VoiceMember(_teacherDismissalIdentity.Personality, line.File, _teacherDismissalIdentity.VoiceCode) is not { } voice)
             return;
-        }
 
-        string personalityKey = GameSettings.Personalities[personality].ToLowerInvariant();
-        string file = _lines[_lineIndex].File;
-        if (LoadTeacherDismissalVoice(file) is not { } voice)
-        {
-            return;
-        }
-
-        var card = teacher.NativeCard!;
-        int previewLength = RosterCard.PreviewLength(card);
-        var voiceData = card.AsSpan(previewLength);
-        float pitch = CharacterVoice.PitchScale(voiceData);
         // 45F520 keeps the archived resource ID; 4EF800/4ED9B0 still use live seat24 for pitch and gain.
-        string volumeKey = personalityKey + "_volume";
-        float gain = settings.GetValue("sound", volumeKey).AsSingle() / EncounterVoiceVolumePercent;
-        float volume = settings.ChannelVolumeDb("voice", gain);
-        var voiceOwner = _voice;
-        string enabledKey = personalityKey + "_enabled";
-        voiceOwner.VolumeDb = settings.GetValue("sound", enabledKey).AsBool() ? volume : EncounterPhaseMutedVolumeDb;
-        _voice.Stream = voice;
-        _voice.PitchScale = pitch;
-        _voice.Play();
-    }
-
-    private int EncounterDialoguePersonality(int speakerSeat)
-    {
-        var card = _details.Roster[speakerSeat].NativeCard!;
-        int personalityIndex = RosterCard.PreviewLength(card) + TeacherDismissalPersonalityOffset;
-
-        return card[personalityIndex];
-    }
-
-    private AudioStream? LoadTeacherDismissalVoice(string file)
-    {
-        return Assets.Instance.VoiceMember(_teacherDismissalIdentity.VoiceCode, _teacherDismissalIdentity.Personality, file);
+        var teacher = _details.Roster[GameSession.TeacherSeat];
+        _remaining = 0;
+        PlayConversationVoice(voice, teacher, teacher.Personality);
     }
 
     internal void AdvanceTeacherDismissal()

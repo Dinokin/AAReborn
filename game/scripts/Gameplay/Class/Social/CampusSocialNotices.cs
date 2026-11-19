@@ -53,7 +53,6 @@ internal sealed partial class CampusSocialState
         int secondParticipantSeat)
     {
         const int removedTeacherReason = (int)NoticeRemovalReason.TeacherDismissal;
-        const int personalityOffset = 0x41d;
         if (_playerSeat == GameSession.TeacherSeat || !IsEncounterTeacherDismissal(
             action,
             observer,
@@ -64,10 +63,9 @@ internal sealed partial class CampusSocialState
         }
 
         var teacher = _actors[GameSession.TeacherSeat];
-        int personalityIndex = RosterCard.PreviewLength(teacher.Card) + personalityOffset;
         PendingHomeroomNotices = PendingHomeroomNotices with
         {
-            DismissedTeacherPersonality = teacher.Card[personalityIndex],
+            DismissedTeacherPersonality = teacher.Personality,
             DismissedTeacherName = teacher.EncounterName,
         };
 

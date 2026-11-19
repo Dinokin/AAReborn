@@ -5,7 +5,6 @@ public partial class CampusScreen
     private const int GroupSpeakerFontSize = 22;
     private const int GroupCaptionFontSize = 23;
     private const int GroupLabelOutlineSize = 3;
-    private const float GroupVoicePercentScale = 100;
     private static readonly Rect2 GroupSpeakerLabelBounds = new(
         8,
         592,
@@ -17,6 +16,8 @@ public partial class CampusScreen
         984,
         84);
     private Control? _groupDialogue;
+    private AudioStreamPlayer? _groupVoice;
+    private int _groupVoicePersonality;
 
     private double PlayPlayerGroupCall()
     {
@@ -65,24 +66,17 @@ public partial class CampusScreen
         text.VerticalAlignment = VerticalAlignment.Top;
         text.AutowrapMode = TextServer.AutowrapMode.WordSmart;
 
-        if (voice is not null && (uint)member.Personality < GameSettings.Personalities.Length)
+        if (voice is not null)
         {
-            var settings = GameSettings.Instance;
-            string personalityKey = GameSettings.Personalities[member.Personality].ToLowerInvariant();
-            string enabledKey = personalityKey + "_enabled";
-            if (settings.GetValue("sound", enabledKey).AsBool())
+            _groupVoicePersonality = member.Personality;
+            _groupVoice = new AudioStreamPlayer
             {
-                string volumeKey = personalityKey + "_volume";
-                float gain = settings.GetValue("sound", volumeKey).AsSingle() / GroupVoicePercentScale;
-                var player = new AudioStreamPlayer
-                {
-                    Name = "GroupVoice",
-                    Stream = voice,
-                    VolumeDb = settings.ChannelVolumeDb("voice", gain),
-                };
-                panel.AddChild(player);
-                player.Play();
-            }
+                Name = "GroupVoice",
+                Stream = voice,
+            };
+            panel.AddChild(_groupVoice);
+            RefreshGroupVoiceVolume();
+            _groupVoice.Play();
         }
 
         void AddArt(string name, string file, Rect2 bounds)
@@ -123,6 +117,12 @@ public partial class CampusScreen
         }
     }
 
+    private void RefreshGroupVoiceVolume()
+    {
+        if (_groupVoice is not null)
+            _groupVoice.VolumeDb = NpcVoiceVolume(_groupVoicePersonality, background: false);
+    }
+
     private void ClearPlayerGroupLine()
     {
         if (_groupDialogue is not { } panel)
@@ -131,6 +131,7 @@ public partial class CampusScreen
         }
 
         _groupDialogue = null;
+        _groupVoice = null;
         RemoveChild(panel);
         panel.QueueFree();
     }
