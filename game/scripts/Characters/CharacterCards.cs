@@ -122,6 +122,11 @@ internal static class CharacterCards
             overrides ??= new CardModelOverrides();
             overrides.WithAppearance(appearance, selected.Member.Gender);
         }
+        if (selected.Member.EditedAauSliders is { } sliders)
+        {
+            overrides ??= new CardModelOverrides();
+            overrides.ApplySliderValues(sliders);
+        }
         overrides?.UseNativeEyeTextures(eyeTextureEdited, eyeHighlightEdited);
         if (selected.Member.EmbeddedAssets.Length > 0)
         {

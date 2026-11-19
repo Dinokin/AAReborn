@@ -9,6 +9,8 @@ public partial class CreatorScreen
     {
         if (Section == CreatorSection.Styles)
             BuildStyleManagement();
+        else if (Section == CreatorSection.Sliders)
+            BuildSliders();
         else
             BuildAssetOverrides();
     }

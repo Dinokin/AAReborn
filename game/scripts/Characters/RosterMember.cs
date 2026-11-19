@@ -21,6 +21,10 @@ public sealed record RosterMember(
     {
         get; init;
     }
+    internal AauSliderValue[]? EditedAauSliders
+    {
+        get; init;
+    }
     [JsonInclude]
     internal byte[]? ImportedCardData
     {

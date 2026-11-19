@@ -72,6 +72,8 @@ internal static partial class CharacterModel
     private const int OutfitSkirtFlagOffset = 0x4a;
     private const int EditingClipOffset = 4;
     private const string CreatorSourceFrameMetadata = "creator_source_frame";
+    private const string CreatorGlassesOffsetMetadata = "creator_glasses_offset";
+    private const string GlassesAnchorName = "AS00_N_megane";
     private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
 
     internal readonly record struct BuildResult(Node3D Model, WardrobeActions? WardrobeActions, Action<int, CharacterFaceExpression?>? ChangeConversationPose)
@@ -91,6 +93,10 @@ internal static partial class CharacterModel
             get; init;
         }
         internal Action<double>? UpdateCardGaze
+        {
+            get; init;
+        }
+        internal Action<AauSliderValue[]>? UpdateAauSliders
         {
             get; init;
         }
@@ -267,6 +273,12 @@ internal static partial class CharacterModel
         {
             overrides ??= new CardModelOverrides();
         }
+        bool liveSliders = bindShape is not null;
+        if (liveSliders)
+        {
+            overrides ??= new CardModelOverrides();
+            overrides.EnableLiveSliders();
+        }
         bool male = member.Gender == 0;
         string sex = male ? "S" : "A";
         string prefix = sex + "00";
@@ -352,7 +364,8 @@ internal static partial class CharacterModel
         {
             var physics = new CharacterPhysics
             {
-                Name = "CharacterPhysics"
+                Name = "CharacterPhysics",
+                UseRigScaleForWriteback = liveSliders
             };
             model.AddChild(physics);
 
@@ -532,7 +545,8 @@ internal static partial class CharacterModel
                 sharedBodyFrames,
                 skinRig: bodySkinRig,
                 hiddenMaterials: hiddenBodyMaterials,
-                editableMeshes: meshParts);
+                editableMeshes: meshParts,
+                skinRigidFrames: liveSliders);
 
             if (encounter is not null && male)
             {
@@ -606,7 +620,8 @@ internal static partial class CharacterModel
                     rig,
                     skinRig: bodyRig,
                     created: meshes,
-                    editableMeshes: meshParts);
+                    editableMeshes: meshParts,
+                    skinRigidFrames: liveSliders);
             }
 
             void SelectLegs(bool outdoor)
@@ -710,7 +725,8 @@ internal static partial class CharacterModel
                             rig,
                             skinRig: bodyRig,
                             created: meshes,
-                            editableMeshes: meshParts);
+                            editableMeshes: meshParts,
+                            skinRigidFrames: liveSliders);
                         if (meshes.Count > 0)
                         {
                             FormattableString skirtPhysicsName = $"A02_{slot:D2}_00_01.bps";
@@ -995,7 +1011,7 @@ internal static partial class CharacterModel
                 var hairRoot = Attachment(hair.Model, "AS00_N_kami");
                 var frames = Frames(hairRoot);
                 var hairPose = CharacterAppearanceMotion.AdjustHair(frames, hair.Motion, adjustment);
-                var hairRig = hair.Physics is null ? null : new CharacterRig(model, rigName);
+                var hairRig = hair.Physics is not null || liveSliders ? new CharacterRig(model, rigName) : null;
                 var hairMeshes = new List<MeshInstance3D>();
                 var hairVisibility = ModelVisibility(
                     hair.Model,
@@ -1009,7 +1025,8 @@ internal static partial class CharacterModel
                     hairVisibility,
                     pose: hairPose,
                     skinRig: hairRig,
-                    created: hairMeshes);
+                    created: hairMeshes,
+                    skinRigidFrames: liveSliders);
 
                 var targets = hairMeshes.ToDictionary(
                     mesh => mesh.GetMeta(CreatorSourceFrameMetadata).AsString());
@@ -1074,7 +1091,7 @@ internal static partial class CharacterModel
                     }
                 }
                 creatorGlasses.Clear();
-                if (slot == 0 || !faceRig.TryGetValue("AS00_N_megane", out var glassesAnchor))
+                if (slot == 0 || !faceRig.TryGetValue(GlassesAnchorName, out var glassesAnchor))
                 {
                     return;
                 }
@@ -1089,7 +1106,7 @@ internal static partial class CharacterModel
                     var glasses = ParseModelAsset(glassesName, glassesFile, overrides);
                     global::Godot.Node3D glassesMeshParent = model;
                     global::XxModel glassesModel = glasses;
-                    global::XxFrame glassesFrameRoot = Attachment(glasses, "AS00_N_megane");
+                    global::XxFrame glassesFrameRoot = Attachment(glasses, GlassesAnchorName);
                     var meshes = new List<MeshInstance3D>();
                     var glassesVisibility = ModelVisibility(
                         glasses,
@@ -1103,16 +1120,28 @@ internal static partial class CharacterModel
                         glassesVisibility,
                         created: meshes);
                     creatorGlasses.Add(slot, meshes);
-                    ShowGlasses(meshes);
-                }
-                void ShowGlasses(List<MeshInstance3D> meshes)
-                {
+                    var offset = UpdateGlassesOffset(meshes);
                     foreach (var mesh in meshes)
                     {
-                        mesh.Transform = delta;
+                        mesh.Transform = delta * offset;
                         mesh.Show();
                     }
                 }
+            }
+
+            Transform3D UpdateGlassesOffset(List<MeshInstance3D> meshes)
+            {
+                if (!liveSliders || faceRenderRig is null)
+                    return Transform3D.Identity;
+
+                int anchor = faceRenderRig.Find(GlassesAnchorName);
+                var offset = faceRenderRig.Skeleton.GetBoneGlobalRest(anchor) * faceRig[GlassesAnchorName].AffineInverse();
+                foreach (var mesh in meshes)
+                {
+                    mesh.SetMeta(CreatorGlassesOffsetMetadata, offset);
+                }
+
+                return offset;
             }
             if (!model.GetChildren().Any(
                 modelChild => modelChild is MeshInstance3D))
@@ -1365,6 +1394,7 @@ internal static partial class CharacterModel
                         editingClip)
                 };
             }
+            Action<AauSliderValue[]>? updateAauSliders = null;
             if (bindShape is not null)
             {
                 byte[] currentShape = appearance.ToArray();
@@ -1379,6 +1409,7 @@ internal static partial class CharacterModel
                         bodyMesh => bodyMesh.Name.ToString());
                 var headBase = head;
                 var creatorHeadDelta = Transform3D.Identity;
+                updateAauSliders = UpdateAauSliders;
                 bindShape(
                     updatedCardFields =>
                 {
@@ -1458,7 +1489,8 @@ internal static partial class CharacterModel
                             bodyTargets.ContainsKey,
                             rig,
                             skinRig: bodyRig,
-                            materialSources: bodyTargets);
+                            materialSources: bodyTargets,
+                            skinRigidFrames: liveSliders);
                         ReplaceCreatorMeshes(temporary, bodyTargets);
                         temporary.Free();
                     }
@@ -1609,6 +1641,26 @@ internal static partial class CharacterModel
                         editorAnimation.RefreshAttachments(attachments, creatorHeadDelta);
                     }
                 }
+
+                void UpdateAauSliders(AauSliderValue[] records)
+                {
+                    overrides!.UpdateLiveSliders(records);
+                    foreach (var meshes in creatorGlasses.Values)
+                        UpdateGlassesOffset(meshes);
+                    if (editorAnimation is not null)
+                    {
+                        editorAnimation.RefreshPose();
+                    }
+                    else
+                    {
+                        var attachments = model.GetChildren().Skip(headAttachmentStart).OfType<Node3D>().ToArray();
+                        int headBone = bodyRig.Find("a01_J_Neck_03");
+                        var delta = bodyRig.Skeleton.GetBoneGlobalPose(headBone) * rig["a01_J_Neck_03"].AffineInverse();
+                        MoveHead(attachments, delta * creatorHeadDelta, resetPoses: false);
+                    }
+
+                    colors.UpdateHairGlossProjections();
+                }
             }
             if (lighting is not null)
             {
@@ -1638,6 +1690,7 @@ internal static partial class CharacterModel
                 EditorAnimation = editorAnimation,
                 SetEditorLookAtCamera = editorAnimation is null || faceController is null ? null : faceController.SetEditorCameraTracking,
                 UpdateCardGaze = cardPose is null || faceController is null ? null : faceController.ApplyEyeGaze,
+                UpdateAauSliders = updateAauSliders,
                 InitialEditorClip = initialClip
             };
 
@@ -1810,7 +1863,9 @@ internal static partial class CharacterModel
             }
             else if (attachment is MeshInstance3D { Skin: null } or CharacterTongue)
             {
-                attachment.Transform = headDelta;
+                attachment.Transform = attachment.HasMeta(CreatorGlassesOffsetMetadata)
+                    ? headDelta * attachment.GetMeta(CreatorGlassesOffsetMetadata).AsTransform3D()
+                    : headDelta;
             }
         }
     }
@@ -2156,7 +2211,7 @@ internal static partial class CharacterModel
 
         void Register(XxFrame frame, Transform3D parentTransform, bool isRoot)
         {
-            var local = pose is not null && pose.TryGetValue(frame.Name, out var animated) ? animated : frame.Transform;
+            var local = pose is not null && pose.TryGetValue(frame.Name, out var animated) ? animated : frame.LiveSliderTransform?.Transform ?? frame.Transform;
             var transform = shared is not null && shared.TryGetValue(frame.Name, out var sharedFrameTransform)
                 ? sharedFrameTransform : isRoot && !frame.AauTransformParent ? parentTransform : parentTransform * local;
             frames.TryAdd(frame.Name, transform);
@@ -2218,7 +2273,7 @@ internal static partial class CharacterModel
             origin,
             shared,
             closedPose);
-        skinRig?.AddFrames(rootFrame, frames);
+        skinRig?.AddFrames(rootFrame, frames, origin);
         var materials = new Dictionary<(int, bool, bool, byte, XxOutline?, bool, XxHairGloss?, byte, CardShadowMaterialKey?), Material>();
         var visibility = editableMeshes is null ? new Dictionary<XxFrame, bool>() : CharacterMeshVisibility.Resolve(sourceModel, appearance.AppearanceSettings, appearance.UseCase);
         foreach (var frame in Frames(rootFrame))
@@ -2244,20 +2299,24 @@ internal static partial class CharacterModel
             Skin? skin = skinRig is not null && (frame.Bones.Length != 0 || faceAnimation is not null || skinRigidFrames) ? new Skin() : null;
             foreach (var bone in frame.Bones)
             {
+                var slider = bone.LiveSliderTransform;
+                var bind = slider is null ? bone.Bind : bone.Bind * slider.Transform;
                 if (frames.TryGetValue(bone.Name, out var transform) ||
                     (shared is not null && shared.TryGetValue(bone.Name, out transform)))
                 {
-                    bones[bone.VertexBoneIndex] = transform * bone.Bind;
+                    bones[bone.VertexBoneIndex] = transform * bind;
                     if (closedFrames is not null && closedFrames.TryGetValue(bone.Name, out var closedTransform) &&
                         closedTransform != transform)
                     {
-                        (closedBones ??= [])[bone.VertexBoneIndex] = closedTransform * bone.Bind;
+                        (closedBones ??= [])[bone.VertexBoneIndex] = closedTransform * bind;
                     }
                 }
                 if (skin is not null && skinRig!.Find(bone.Name) is var skeletonBoneIndex && skeletonBoneIndex >= 0)
                 {
-                    slots[bone.VertexBoneIndex] = skin.GetBindCount();
-                    skin.AddBind(skeletonBoneIndex, bone.Bind);
+                    int bindIndex = skin.GetBindCount();
+                    slots[bone.VertexBoneIndex] = bindIndex;
+                    skin.AddBind(skeletonBoneIndex, bind);
+                    slider?.AddBind(skin, bindIndex, bone.Bind);
                 }
             }
             if (skin?.GetBindCount() == 0 && faceAnimation is null && !skinRigidFrames)
@@ -2340,6 +2399,8 @@ internal static partial class CharacterModel
                             glossFrame);
                     }
                     materials.Add(materialKey, material);
+                    if (skinRig is not null && surface.SphericalGloss is { } spherical)
+                        appearance.BindHairGlossProjection(material, skinRig, spherical);
                 }
                 global::Godot.ArrayMesh targetMesh = mesh;
                 global::XxSurface sourceSurface = surface;

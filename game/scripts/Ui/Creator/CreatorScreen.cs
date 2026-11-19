@@ -32,7 +32,8 @@ internal enum CreatorSection
     Preferences = 16,
     Meshes = 17,
     FileOverrides = 18,
-    Styles = 19
+    Styles = 19,
+    Sliders = 20
 }
 
 public partial class CreatorScreen : Control
@@ -315,6 +316,8 @@ public partial class CreatorScreen : Control
         {
             return false;
         }
+        if (!ReferenceEquals(previous.EditedAauSliders, Document.EditedAauSliders) && Document.AauSliderValues() is { } sliders)
+            _preview.UpdateAauSliders(sliders);
         if (previous.Appearance != Document.Appearance)
         {
             _preview.UpdateAppearance(Document.Appearance);

@@ -42,6 +42,7 @@ internal static partial class CharacterModel
         private const byte SurfaceAdditiveBlend = 0x04;
         private const float MinimumGlossDeterminant = 0.00001f;
         private const float MinimumGlossPower = 0.001f;
+        private const string CreatorHairGlossMetadata = "creator_hair_gloss";
         private const float ChromaticSaturationThreshold = 0.0001f;
         private const float SaturatedGarmentThreshold = 0.8999f;
         private const float NeutralGarmentShade = 45;
@@ -83,6 +84,7 @@ internal static partial class CharacterModel
 = 5
         }
         private readonly record struct Pattern(ImageTexture Decal, ImageTexture? Ramp);
+        private readonly record struct HairGlossProjection(ulong Material, ulong Skeleton, int Bone, XxHairGloss Settings);
 
         private readonly Dictionary<string, ImageTexture?> _textures = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, (AssetFile? AssetSource, Color Tint, ImageTexture? Texture)> _garmentTextures =
@@ -119,6 +121,7 @@ internal static partial class CharacterModel
         private readonly Dictionary<int, (WardrobePatterns.Settings Style, Pattern? Texture)> _patterns = new();
         private ImageTexture? _hairGloss;
         private bool _hairGlossRead;
+        private readonly List<HairGlossProjection> _hairGlossProjections = [];
         public bool Lipstick
         {
             get;
@@ -1150,43 +1153,59 @@ internal static partial class CharacterModel
             }
 
             material.SetShaderParameter("gloss_map", gloss);
-            bool useSpherical = false;
-            XxHairGloss spherical = default;
-            if (hair && surface.SphericalGloss is { DotLimit: not 0 } candidate)
+            material.SetShaderParameter("gloss_mode", (int)ShaderGlossMode.Specular);
+            material.SetShaderParameter("gloss_color", Rgb(native.Specular));
+            material.SetShaderParameter("gloss_power", MathF.Max(native.Power, MinimumGlossPower));
+            material.SetShaderParameter("gloss_opacity", native.Color.A);
+            if (hair && surface.SphericalGloss is { DotLimit: not 0 } spherical)
             {
-                spherical = candidate;
-                float determinant = glossFrame.Basis.Determinant();
-                useSpherical = MathF.Abs(determinant) > MinimumGlossDeterminant;
+                SetHairGlossProjection(material, spherical, glossFrame);
+                if (_overrides?.HasLiveSliders == true)
+                    material.SetMeta(CreatorHairGlossMetadata, true);
             }
-            if (useSpherical)
+        }
+
+        internal void BindHairGlossProjection(Material material, CharacterRig rig, XxHairGloss settings)
+        {
+            if (!material.HasMeta(CreatorHairGlossMetadata))
+                return;
+
+            int bone = rig.Find(settings.ReferenceFrame);
+            if (bone >= 0)
+                _hairGlossProjections.Add(new(material.GetInstanceId(), rig.Skeleton.GetInstanceId(), bone, settings));
+        }
+
+        internal void UpdateHairGlossProjections()
+        {
+            for (int index = _hairGlossProjections.Count - 1; index >= 0; index--)
             {
-                // HairHighLight centers its projection on a named XX frame plus a local offset.
-                glossFrame = glossFrame.TranslatedLocal(spherical.LocalOffset);
-                material.SetShaderParameter("gloss_mode", (int)ShaderGlossMode.Reflection);
-                global::Godot.ShaderMaterial reflectionMaterial = material;
-                global::Godot.StringName glossReferenceParameter = "gloss_reference";
-                global::Godot.Variant inverseGlossFrame = glossFrame.AffineInverse();
-                reflectionMaterial.SetShaderParameter(glossReferenceParameter, inverseGlossFrame);
-                material.SetShaderParameter("gloss_center", glossFrame.Origin);
-                global::Godot.ShaderMaterial reflectionUpMaterial = material;
-                global::Godot.StringName glossUpParameter = "gloss_up";
-                global::Godot.Variant glossUpDirection = glossFrame.Basis.Y.Normalized();
-                reflectionUpMaterial.SetShaderParameter(glossUpParameter, glossUpDirection);
-                material.SetShaderParameter("gloss_dot_max", spherical.DotLimit);
+                var projection = _hairGlossProjections[index];
+                if (GodotObject.InstanceFromId(projection.Material) is not ShaderMaterial material ||
+                    GodotObject.InstanceFromId(projection.Skeleton) is not Skeleton3D skeleton)
+                {
+                    _hairGlossProjections.RemoveAt(index);
+                    continue;
+                }
+
+                SetHairGlossProjection(material, projection.Settings, skeleton.GetBoneGlobalPose(projection.Bone));
             }
-            else
+        }
+
+        private static void SetHairGlossProjection(ShaderMaterial material, XxHairGloss settings, Transform3D frame)
+        {
+            if (!(MathF.Abs(frame.Basis.Determinant()) > MinimumGlossDeterminant))
             {
                 material.SetShaderParameter("gloss_mode", (int)ShaderGlossMode.Specular);
-                global::Godot.ShaderMaterial specularColorMaterial = material;
-                global::Godot.StringName glossColorParameter = "gloss_color";
-                global::Godot.Variant specularRgb = Rgb(native.Specular);
-                specularColorMaterial.SetShaderParameter(glossColorParameter, specularRgb);
-                global::Godot.ShaderMaterial specularPowerMaterial = material;
-                global::Godot.StringName glossPowerParameter = "gloss_power";
-                global::Godot.Variant specularPower = MathF.Max(native.Power, MinimumGlossPower);
-                specularPowerMaterial.SetShaderParameter(glossPowerParameter, specularPower);
-                material.SetShaderParameter("gloss_opacity", native.Color.A);
+                return;
             }
+
+            // HairHighLight centers its projection on a named XX frame plus a local offset.
+            var projection = frame.TranslatedLocal(settings.LocalOffset);
+            material.SetShaderParameter("gloss_mode", (int)ShaderGlossMode.Reflection);
+            material.SetShaderParameter("gloss_reference", projection.AffineInverse());
+            material.SetShaderParameter("gloss_center", projection.Origin);
+            material.SetShaderParameter("gloss_up", projection.Basis.Y.Normalized());
+            material.SetShaderParameter("gloss_dot_max", settings.DotLimit);
         }
 
         private string? GarmentRamp(int channel)

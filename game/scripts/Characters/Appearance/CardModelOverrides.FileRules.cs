@@ -53,12 +53,7 @@ internal sealed partial class CardModelOverrides
         int chunkLength = metadata.Length + PngChunkOverheadBytes;
         int delta = chunkLength - original.Length;
         byte[] rewritten = new byte[card.Length + delta];
-        var chunk = rewritten.AsSpan(start, chunkLength);
-        BinaryPrimitives.WriteInt32BigEndian(chunk, metadata.Length);
-        "aaUd"u8.CopyTo(chunk[TagBytes..]);
-        metadata.CopyTo(chunk[TagPrefixBytes..]);
-        uint checksum = RosterCard.AppearanceChecksum(chunk[TagBytes..^TagBytes]);
-        BinaryPrimitives.WriteUInt32LittleEndian(chunk[^TagBytes..], checksum);
+        WriteMetadataChunk(rewritten.AsSpan(start, chunkLength), metadata);
         card.AsSpan(0, start).CopyTo(rewritten);
         card.AsSpan(after).CopyTo(rewritten.AsSpan(after + delta));
         if (ReadAssetFooter(card, preview) is not null)
@@ -69,6 +64,15 @@ internal sealed partial class CardModelOverrides
         }
 
         return rewritten;
+    }
+
+    private static void WriteMetadataChunk(Span<byte> chunk, ReadOnlySpan<byte> metadata)
+    {
+        BinaryPrimitives.WriteInt32BigEndian(chunk, metadata.Length);
+        "aaUd"u8.CopyTo(chunk[TagBytes..]);
+        metadata.CopyTo(chunk[TagPrefixBytes..]);
+        uint checksum = RosterCard.AppearanceChecksum(chunk[TagBytes..^TagBytes]);
+        BinaryPrimitives.WriteUInt32LittleEndian(chunk[^TagBytes..], checksum);
     }
 
     private static byte[] NewMetadata()

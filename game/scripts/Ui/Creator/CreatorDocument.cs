@@ -528,6 +528,7 @@ internal sealed partial class CreatorDocument
             _aauStyleEdits = _aauStyleEdits,
             _defaultAauStyleData = _defaultAauStyleData,
             _aauEyeEdits = _aauEyeEdits,
+            _aauSliderEdits = _aauSliderEdits,
             ImportedCard = ImportedCard,
             Cover = Cover,
             Portrait = Portrait,

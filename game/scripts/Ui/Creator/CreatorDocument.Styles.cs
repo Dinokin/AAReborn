@@ -56,6 +56,14 @@ internal sealed partial class CreatorDocument
             EyeTextureFile,
             EyeHighlightFile);
         _aauStyles = null;
+        if (_aauSliderEdits.TryGetValue(AauStyleIndex, out var sliders))
+        {
+            _aauSliderEdits = new(_aauSliderEdits)
+            {
+                [AauStyles().Count - 1] = sliders
+            };
+        }
+
         AauAssetReferencesEdited |= EyeTextureFile is not null || EyeHighlightFile is not null;
     }
 
@@ -74,6 +82,7 @@ internal sealed partial class CreatorDocument
         _aauStyles = null;
         _aauStyleEdits = RemoveStyleIndex(_aauStyleEdits, index);
         _aauEyeEdits = RemoveStyleIndex(_aauEyeEdits, index);
+        _aauSliderEdits = RemoveStyleIndex(_aauSliderEdits, index);
     }
 
     private static Dictionary<int, T> RemoveStyleIndex<T>(Dictionary<int, T> styles, int index)
@@ -185,6 +194,7 @@ internal sealed partial class CreatorDocument
         var defaultMember = member with
         {
             AauStyleIndex = DefaultAauStyle,
+            EditedAauSliders = _aauSliderEdits.GetValueOrDefault(DefaultAauStyle)?.Updated,
             EyeTextureEdited = defaultEyes?.Texture is not null,
             EyeHighlightEdited = defaultEyes?.Highlight is not null,
             Wardrobe = payload.Slice(WardrobeFile.Offset, WardrobeFile.Size).ToArray()
@@ -241,7 +251,7 @@ internal sealed partial class CreatorDocument
                 return false;
         }
 
-        return _aauEyeEdits.Count == other._aauEyeEdits.Count && _aauEyeEdits.All(
+        return HasSameAauSliderEdits(other) && _aauEyeEdits.Count == other._aauEyeEdits.Count && _aauEyeEdits.All(
             entry => other._aauEyeEdits.GetValueOrDefault(entry.Key) == entry.Value);
     }
 }

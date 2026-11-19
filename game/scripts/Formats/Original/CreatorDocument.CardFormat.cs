@@ -148,6 +148,7 @@ internal sealed partial class CreatorDocument
             NativeCard = stream.ToArray(),
             Wardrobe = Wardrobe.ToArray(),
             AauStyleIndex = AauStyleIndex,
+            EditedAauSliders = EditedAauSliders,
             Personality = (int)Get("personality"),
             EyeTextureEdited = EyeTextureFile is not null,
             EyeHighlightEdited = EyeHighlightFile is not null,

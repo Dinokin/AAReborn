@@ -671,6 +671,10 @@ internal sealed record XxFrame(
     {
         get; init;
     }
+    internal AauSliderTransform? LiveSliderTransform
+    {
+        get; init;
+    }
 }
 
 internal sealed record XxSurface(
@@ -734,6 +738,10 @@ internal readonly record struct XxVertex(
 
 internal readonly record struct XxBone(string Name, Transform3D Bind)
 {
+    internal AauSliderTransform? LiveSliderTransform
+    {
+        get; init;
+    }
     public int VertexBoneIndex
     {
         get; init;
