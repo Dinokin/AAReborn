@@ -127,7 +127,7 @@ public partial class CreatorScreen
         dialog.Confirmed += AddStyle;
         dialog.RegisterTextEnter(name);
         dialog.Canceled += dialog.QueueFree;
-        dialog.PopupCentered(AddStyleDialogSize);
+        ModalDialogInput.PopupCentered(dialog, AddStyleDialogSize);
         name.GrabFocus();
     }
 

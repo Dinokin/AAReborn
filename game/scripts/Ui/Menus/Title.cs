@@ -765,7 +765,7 @@ public partial class Title : Control
     {
         var dialog = GetNode<AcceptDialog>("SaveError");
         dialog.DialogText = message;
-        dialog.PopupCentered();
+        ModalDialogInput.PopupCentered(dialog);
     }
 
     private void OpenPrompt(PromptAction action, Texture2D? panel)

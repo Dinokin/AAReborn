@@ -440,20 +440,21 @@ public partial class CreatorScreen : Control
             action();
         };
         dialog.Canceled += dialog.QueueFree;
-        dialog.PopupCentered(UnsavedDialogSize);
+        ModalDialogInput.PopupCentered(dialog, UnsavedDialogSize);
     }
 
-    private void ShowError(string message)
+    private void ShowError(string message, Window? parentDialog = null)
     {
         var dialog = new AcceptDialog
         {
             Title = "Character Creator",
             DialogText = message
         };
-        AddChild(dialog);
+        Node parent = parentDialog is { Visible: true } ? parentDialog : this;
+        parent.AddChild(dialog);
         dialog.Confirmed += dialog.QueueFree;
         dialog.Canceled += dialog.QueueFree;
-        dialog.PopupCentered(CreatorErrorDialogSize);
+        ModalDialogInput.PopupCentered(dialog, CreatorErrorDialogSize);
     }
 
     public override void _UnhandledKeyInput(InputEvent input)

@@ -2,6 +2,20 @@ using Godot;
 
 public partial class CreatorScreen
 {
+    private enum CardGender
+    {
+        Male = 0,
+        Female = 1
+    }
+
+    private enum CardColumn
+    {
+        Personality,
+        Name,
+        Filename,
+        LastModified
+    }
+
     private const float SaveProgressMaximum = 100;
     private const float SaveOverlayOpacity = .35f;
     private const int SaveOverlayLayer = 100;
@@ -10,12 +24,19 @@ public partial class CreatorScreen
     private const int SaveContentSeparation = 12;
     private const int SaveTitleFontSize = 18;
     private const int SaveStageFontSize = 12;
+    private const int CardTabFrameZIndex = 1;
+    private const int CardTableFrameHorizontalPadding = 4;
+    private const int CardPortraitWidth = 48;
+    private const int CardPersonalityColumnWidth = 76;
+    private const int CardNameColumnMinimumWidth = 136;
+    private const int CardFilenameColumnWidth = 108;
+    private const int CardModifiedColumnWidth = 114;
+    private static readonly CardColumn[] CardColumns = Enum.GetValues<CardColumn>();
     private static readonly Vector2I NewCharacterDialogSize = new(200, 48);
-    private static readonly Vector2I LoadCharacterMinimumSize = new(660, 450);
-    private static readonly Vector2I LoadCharacterDialogSize = new(680, 470);
-    private static readonly Vector2 LoadCharacterContentSize = new(620, 390);
+    private static readonly Vector2I LoadCharacterMinimumSize = new(480, 450);
+    private static readonly Vector2I LoadCharacterDialogSize = new(492, 470);
+    private static readonly Vector2 LoadCharacterContentSize = new(448, 390);
     private static readonly Vector2 LoadCharacterSearchSize = new(0, 34);
-    private static readonly Vector2I LoadCharacterIconSize = new(48, 56);
     private static readonly Vector2 SaveProgressMinimumSize = new(380, 22);
 
     private void OpenNew()
@@ -23,7 +44,8 @@ public partial class CreatorScreen
         var dialog = new Window
         {
             Title = "New character",
-            Exclusive = true,
+            Visible = false,
+            Transient = true,
             Theme = Theme
         };
         AddChild(dialog);
@@ -45,7 +67,7 @@ public partial class CreatorScreen
             }
             catch (Exception e) when (e is IOException or InvalidDataException)
             {
-                ShowError(e.Message);
+                ShowError(e.Message, dialog);
             }
         }
 
@@ -69,7 +91,7 @@ public partial class CreatorScreen
         female.Pressed += () => Create(1);
 
         dialog.CloseRequested += dialog.QueueFree;
-        dialog.PopupCentered(NewCharacterDialogSize);
+        ModalDialogInput.PopupCentered(dialog, NewCharacterDialogSize);
     }
 
     private void OpenCards()
@@ -89,68 +111,211 @@ public partial class CreatorScreen
         dialog.AddChild(box);
         var search = new LineEdit
         {
-            PlaceholderText = "Search name or filename",
+            PlaceholderText = "Search all cards by name or filename",
             CustomMinimumSize = LoadCharacterSearchSize
         };
         box.AddChild(search);
-        var cardList = new ItemList
+
+        var cardBrowser = new VBoxContainer
         {
-            SizeFlagsVertical = SizeFlags.ExpandFill,
-            FixedIconSize = LoadCharacterIconSize,
-            SameColumnWidth = true
+            SizeFlagsVertical = SizeFlags.ExpandFill
         };
-        box.AddChild(cardList);
-        var cards = CharacterCards.Catalog();
-        var visible = new List<CharacterCard>();
+        cardBrowser.AddThemeConstantOverride("separation", -PanelBorderWidth);
+        box.AddChild(cardBrowser);
 
-        void Populate(string query)
+        var tableStyle = Box(Surface);
+        tableStyle.ContentMarginLeft = CardTableFrameHorizontalPadding;
+        tableStyle.ContentMarginRight = CardTableFrameHorizontalPadding;
+        var tabFrameStyle = (StyleBoxFlat)tableStyle.Duplicate();
+        tabFrameStyle.CornerRadiusBottomLeft = 0;
+        tabFrameStyle.CornerRadiusBottomRight = 0;
+        tabFrameStyle.BorderWidthBottom = 0;
+        tabFrameStyle.ContentMarginBottom = 0;
+        var tabFrame = new PanelContainer
         {
-            cardList.Clear();
-            visible.Clear();
-            dialog.GetOkButton().Disabled = true;
-            foreach (var card in cards)
-            {
-                string label = $"{card.Member.Family} {card.Member.Given} · {Path.GetFileName(card.Path)}".Trim();
-                if (!label.Contains(query, StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
+            SizeFlagsHorizontal = SizeFlags.ShrinkCenter,
+            ZIndex = CardTabFrameZIndex
+        };
+        tabFrame.AddThemeStyleboxOverride("panel", tabFrameStyle);
+        cardBrowser.AddChild(tabFrame);
 
-                visible.Add(card);
-                global::Godot.ItemList visibleCardList = cardList;
-                string cardLabel = label;
-                global::Godot.Texture2D? portraitIcon = CharacterCards.PortraitTexture(card.Member.Portrait);
-                visibleCardList.AddItem(cardLabel, portraitIcon);
+        var tabs = new TabBar
+        {
+            FocusMode = FocusModeEnum.All,
+            AccessibilityName = "Card gender",
+            TabAlignment = TabBar.AlignmentMode.Center,
+            ClipTabs = false
+        };
+        var selectedTab = Box(Colors.Transparent, Accent);
+        selectedTab.SetCornerRadiusAll(0);
+        selectedTab.SetBorderWidthAll(0);
+        selectedTab.BorderWidthBottom = PanelBorderWidth;
+        var idleTab = (StyleBoxFlat)selectedTab.Duplicate();
+        idleTab.BorderWidthBottom = 0;
+        tabs.AddThemeStyleboxOverride("tab_selected", selectedTab);
+        tabs.AddThemeStyleboxOverride("tab_unselected", idleTab);
+        tabs.AddThemeStyleboxOverride("tab_hovered", idleTab);
+        tabs.AddTab(nameof(CardGender.Male));
+        tabs.AddTab(nameof(CardGender.Female));
+        tabFrame.AddChild(tabs);
+
+        var cardList = CreateCardTable();
+        cardList.AddThemeStyleboxOverride("panel", tableStyle);
+        cardBrowser.AddChild(cardList);
+        var cards = CharacterCards.Catalog();
+        var personalities = Assets.Instance.Personalities;
+        var loadButton = dialog.GetOkButton();
+        CardColumn? sortColumn = null;
+        bool sortDescending = false;
+
+        void OrderRows(TreeItem root)
+        {
+            if (sortColumn is not { } column)
+                return;
+
+            static long ModifiedTime(TreeItem row)
+            {
+                return row.GetMetadata((int)CardColumn.LastModified).AsInt64();
+            }
+
+            var rows = root.GetChildren();
+            int columnIndex = (int)column;
+            var orderedRows = column == CardColumn.LastModified
+                ? rows.OrderBy(ModifiedTime)
+                : rows.OrderBy(row => row.GetText(columnIndex), StringComparer.CurrentCultureIgnoreCase);
+            var sortedRows = orderedRows.ThenBy(row => row.GetText((int)CardColumn.Filename), StringComparer.OrdinalIgnoreCase);
+
+            // Moving existing rows preserves selection and avoids decoding the portraits again.
+            foreach (var row in sortDescending ? sortedRows : sortedRows.Reverse())
+            {
+                var firstRow = root.GetFirstChild();
+                if (row != firstRow)
+                    row.MoveBefore(firstRow);
             }
         }
-        Populate("");
-        search.TextChanged += Populate;
-        cardList.ItemSelected += _ => dialog.GetOkButton().Disabled = false;
+
+        void SortByHeader(long columnIndex, long mouseButtonIndex)
+        {
+            if ((MouseButton)mouseButtonIndex != MouseButton.Left)
+                return;
+
+            var column = (CardColumn)columnIndex;
+            sortDescending = sortColumn == column ? !sortDescending : column == CardColumn.LastModified;
+            if (sortColumn is { } previousColumn)
+                cardList.SetColumnTitle((int)previousColumn, CardColumnTitle(previousColumn));
+
+            sortColumn = column;
+            cardList.SetColumnTitle((int)column, CardColumnTitle(column) + (sortDescending ? " ↓" : " ↑"));
+            OrderRows(cardList.GetRoot());
+        }
+
+        void Populate()
+        {
+            cardList.Clear();
+            var root = cardList.CreateItem();
+            loadButton.Disabled = true;
+            var gender = (CardGender)tabs.CurrentTab;
+            string query = search.Text;
+            foreach (var card in cards)
+            {
+                if (query.Length == 0 && (CardGender)card.Member.Gender != gender)
+                    continue;
+
+                string name = $"{card.Member.Family} {card.Member.Given}";
+                string filename = Path.GetFileName(card.Path);
+                if (!$"{name} · {filename}".Trim().Contains(query, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                long modifiedAt = (long)card.Modified;
+                var row = cardList.CreateItem(root);
+                row.SetMetadata((int)CardColumn.Filename, card.Path);
+                row.SetMetadata((int)CardColumn.LastModified, modifiedAt);
+                row.SetText((int)CardColumn.Personality, personalities.DisplayName(card.Member.Personality));
+                row.SetText((int)CardColumn.Name, name.Trim());
+                row.SetIcon((int)CardColumn.Name, CharacterCards.PortraitTexture(card.Member.Portrait));
+                row.SetIconMaxWidth((int)CardColumn.Name, CardPortraitWidth);
+                row.SetText((int)CardColumn.Filename, filename);
+                row.SetText((int)CardColumn.LastModified, modifiedAt == 0 ? "—" : DateTimeOffset.FromUnixTimeSeconds(modifiedAt).ToLocalTime().ToString("g"));
+
+                foreach (var column in CardColumns)
+                    row.SetTextOverrunBehavior((int)column, TextServer.OverrunBehavior.TrimEllipsis);
+            }
+
+            OrderRows(root);
+        }
+
+        void RefreshForTab(long _)
+        {
+            if (search.Text.Length == 0)
+                Populate();
+        }
+
+        Populate();
+        search.TextChanged += _ => Populate();
+        tabs.TabChanged += RefreshForTab;
+        cardList.ItemSelected += () => loadButton.Disabled = false;
+        cardList.ColumnTitleClicked += SortByHeader;
 
         void Load()
         {
-            var selection = cardList.GetSelectedItems();
-            if (selection.Length != 1)
-            {
+            if (cardList.GetSelected() is not { } selection)
                 return;
-            }
 
-            var card = visible[selection[0]];
+            string path = selection.GetMetadata((int)CardColumn.Filename).AsString();
             try
             {
-                var document = CreatorCardFile.Read(card.Path);
-                LoadDocument(document, card.Path);
+                var document = CreatorCardFile.Read(path);
+                LoadDocument(document, path);
                 dialog.QueueFree();
             }
             catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
             {
-                ShowError(e.Message);
+                ShowError(e.Message, dialog);
             }
         }
         dialog.Confirmed += Load;
-        cardList.ItemActivated += _ => Load();
+        cardList.ItemActivated += Load;
         dialog.Canceled += dialog.QueueFree;
-        dialog.PopupCentered(LoadCharacterDialogSize);
+        ModalDialogInput.PopupCentered(dialog, LoadCharacterDialogSize);
+    }
+
+    private static Tree CreateCardTable()
+    {
+        var table = new Tree
+        {
+            Columns = CardColumns.Length,
+            ColumnTitlesVisible = true,
+            HideRoot = true,
+            SelectMode = Tree.SelectModeEnum.Row,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            AccessibilityName = "Character cards",
+            AutoTooltip = true
+        };
+        table.SetColumnCustomMinimumWidth((int)CardColumn.Personality, CardPersonalityColumnWidth);
+        table.SetColumnCustomMinimumWidth((int)CardColumn.Name, CardNameColumnMinimumWidth);
+        table.SetColumnCustomMinimumWidth((int)CardColumn.Filename, CardFilenameColumnWidth);
+        table.SetColumnCustomMinimumWidth((int)CardColumn.LastModified, CardModifiedColumnWidth);
+        foreach (var column in CardColumns)
+        {
+            table.SetColumnTitle((int)column, CardColumnTitle(column));
+            table.SetColumnTitleAlignment((int)column, HorizontalAlignment.Left);
+            table.SetColumnClipContent((int)column, true);
+            table.SetColumnExpand((int)column, column == CardColumn.Name);
+        }
+
+        return table;
+    }
+
+    private static string CardColumnTitle(CardColumn column)
+    {
+        return column switch
+        {
+            CardColumn.Personality => "Personality",
+            CardColumn.Name => "Name",
+            CardColumn.Filename => "Filename",
+            CardColumn.LastModified => "Last Modified",
+            _ => throw new ArgumentOutOfRangeException(nameof(column))
+        };
     }
 
     private async void Save(bool asNew)
