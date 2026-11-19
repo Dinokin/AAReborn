@@ -282,7 +282,7 @@ internal static partial class CharacterModel
         bool male = member.Gender == 0;
         string sex = male ? "S" : "A";
         string prefix = sex + "00";
-        int height = appearance[male ? MaleCardHeightOffset : FemaleCardHeightOffset];
+        int height = appearance[male ? MaleBodyTypeOffset : NativeHeightOffset];
         int figure = appearance[CardFigureOffset];
         var appearanceState = new CharacterAppearanceState((WardrobeSlot)useCase, ClothingPreviewState.Dressed);
         var outfit = appearanceState.ReadOutfit(member);
@@ -311,7 +311,7 @@ internal static partial class CharacterModel
                 null,
                 overrides);
         }
-        int personality = appearance[0x41d];
+        var personality = Assets.Instance.ReadCreatorPersonality(member.Personality);
         int chest = appearance[CardChestOffset];
         int waist = appearance[CardWaistOffset];
         int openingClip = male && wardrobe is null ? 1 : PreviewClip(personality);
@@ -2052,126 +2052,28 @@ internal static partial class CharacterModel
             blendNormals: false);
     }
 
-    private static CharacterFaceExpression? ConversationRestingFace(int personality)
+    private static CharacterFaceExpression? ConversationRestingFace(OriginalPersonality? personality)
     {
-        // Personality selectors 5/6/7/8 feed brow, eyes, openness and mouth
-        // (5359A0 / 5372F0); 5343D0 maps the base and registered columns.
-        const string registry = "jg2p_00_00_00_00.lst";
-        foreach (string pack in Assets.Instance.MemberPacks("jg2p05_", registry))
-        {
-            var registeredTable = Assets.Instance.ReadMember(pack, registry);
-            if (Read(registeredTable, registered: true) is { } face)
-            {
-                return face;
-            }
-        }
-
-        byte[]? basePersonalityTableBytes = Assets.Instance.ReadMember("jg2e00_00_00", "jg2e_00_01_00_00.lst");
-
-        return Read(basePersonalityTableBytes, registered: false);
-
-        CharacterFaceExpression? Read(byte[]? personalityTableBytes, bool registered)
-        {
-            if (personalityTableBytes is null)
-            {
-                return null;
-            }
-
-            foreach (string personalityRow in ShiftJis.GetString(personalityTableBytes).Split('\n'))
-            {
-                var columns = personalityRow.TrimEnd('\r').Split('\t');
-                if (columns.Length < (registered ? 21 : 17) ||
-                    !int.TryParse(columns[registered ? 1 : 0], out int personalityId) || personalityId != personality)
-                {
-                    continue;
-                }
-
-                float ReadNumber(int columnIndex, float fallback)
-                {
-                    return float.TryParse(
-                        columns[columnIndex],
-                        System.Globalization.NumberStyles.Float,
-                        System.Globalization.CultureInfo.InvariantCulture,
-                        out float parsedNumber) && float.IsFinite(parsedNumber) ? parsedNumber : fallback;
-                }
-
-                int eyeColumn = registered ? 11 : 7;
-                int restingEyeExpressionIndex = (int)ReadNumber(eyeColumn, 0);
-                int eyeOpennessColumn = registered ? 12 : 8;
-                float restingEyeOpenness = ReadNumber(eyeOpennessColumn, 9);
-                int mouthColumn = registered ? 13 : 9;
-                int restingMouthExpressionIndex = (int)ReadNumber(mouthColumn, 0);
-                int mouthOpennessColumn = registered ? 16 : 10;
-                float restingMouthOpenness = ReadNumber(mouthOpennessColumn, 9);
-
-                int browColumn = registered ? 10 : 6;
-                int maximumColumn = registered ? 17 : 11;
-                int minimumColumn = registered ? 18 : 12;
-
-                return new(
-                    restingEyeExpressionIndex,
-                    restingEyeOpenness,
-                    restingMouthExpressionIndex,
-                    restingMouthOpenness,
-                    false)
-                {
-                    Brow = (int)ReadNumber(browColumn, 0),
-                    MouthWidthMaximum = ReadNumber(maximumColumn, DefaultMouthWidthMaximum),
-                    MouthWidthMinimum = ReadNumber(minimumColumn, DefaultMouthWidthMinimum),
-                };
-            }
-
+        if (personality?.Face is not { } face)
             return null;
-        }
+
+        return new(face.Eyes, face.EyeOpenness, face.Mouth, face.MouthOpenness, false)
+        {
+            Brow = face.Brow,
+            MouthWidthMaximum = face.MouthWidthMaximum ?? DefaultMouthWidthMaximum,
+            MouthWidthMinimum = face.MouthWidthMinimum ?? DefaultMouthWidthMinimum
+        };
     }
 
-    private static int PreviewClip(int personality, bool editing = false, bool conversation = false)
+    private static int PreviewClip(OriginalPersonality? personality, bool editing = false, bool conversation = false)
     {
-        var assets = Assets.Instance;
-        const string registry = "jg2p_00_00_00_00.lst";
         // The wardrobe opens on selector 4. Its general editing stance is selector 2 plus four.
+        // 449B70 -> 53A2C0(selector 9) uses the conversation idle in HAK.
         int editingClipOffset = editing ? EditingClipOffset : 0;
-        foreach (string pack in assets.MemberPacks("jg2p05_", registry))
-        {
-            var registeredTable = assets.ReadMember(pack, registry);
-            int clipColumn = conversation ? 14 : editing ? 8 : 9;
-            if (FindClip(registeredTable, 1, clipColumn) is { } registered)
-            {
-                return registered + editingClipOffset;
-            }
-        }
+        int? authoredClip = conversation ? personality?.StandingClip : editing ? personality?.EditingPose : personality?.CardPose;
+        int? selectedClip = authoredClip + editingClipOffset;
 
-        // 449B70 -> 53A2C0(selector 9) uses the conversation idle, not
-        // selector 4's wardrobe pose in the unrelated HAE animation file.
-        var stockTable = assets.ReadMember("jg2e00_00_00", "jg2e_00_01_00_00.lst");
-        int stockColumn = conversation ? 15 : editing ? 3 : 5;
-
-        return (FindClip(stockTable, 0, stockColumn)
-            ?? (conversation ? DefaultConversationClip : editing ? 0 : 1)) + editingClipOffset;
-
-        int? FindClip(byte[]? personalityTableBytes, int idColumn, int clipColumn)
-        {
-            if (personalityTableBytes is null)
-            {
-                return null;
-            }
-
-            foreach (var personalityRow in ShiftJis.GetString(personalityTableBytes).Split('\n'))
-            {
-                var columns = personalityRow.TrimEnd('\r').Split('\t');
-                if (columns.Length > clipColumn && int.TryParse(columns[idColumn], out int personalityId) && personalityId == personality &&
-                    int.TryParse(columns[clipColumn], out int clip))
-                {
-                    int selectedClip = clip + editingClipOffset;
-                    if (CharacterPose.IsClipIndex(selectedClip))
-                    {
-                        return clip;
-                    }
-                }
-            }
-
-            return null;
-        }
+        return selectedClip is { } clip && CharacterPose.IsClipIndex(clip) ? clip : (conversation ? DefaultConversationClip : editing ? 0 : 1) + editingClipOffset;
     }
 
     internal static void ApplyWaist(

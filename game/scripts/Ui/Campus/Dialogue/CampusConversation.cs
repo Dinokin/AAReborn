@@ -164,6 +164,7 @@ internal sealed partial class CampusConversation : Control
     {
         Name = "ConversationVoice"
     };
+    private int _voicePersonality;
     private readonly Control _categories = new()
     {
         Name = "Categories",
@@ -555,6 +556,9 @@ internal sealed partial class CampusConversation : Control
 
     public override void _Process(double delta)
     {
+        if (_voice.Playing)
+            RefreshConversationVoiceVolume();
+
         if (TickGameEnding(delta) || TickTeacherDismissal(delta) || TickManualIntervention(delta) || TickPublicSlap(delta) || TickEncounterInterruption(delta) || TickInterruption(delta) || AdvanceGust(delta) || TickIncoming(delta) || _phase == Phase.Choices || _remaining <= 0)
         {
             return;
@@ -1165,48 +1169,33 @@ internal sealed partial class CampusConversation : Control
             int listenerHeight = CameraHeight(secondListenerMember);
             interruptionPreview.SetConversationCamera(secondaryCameraMode, speakerHeight, listenerHeight);
         }
-        double captionDuration = line.Caption.Length * CaptionSecondsPerCharacter;
-        _remaining = Math.Clamp(captionDuration, MinimumCaptionDurationSeconds, MaximumCaptionDurationSeconds);
-        if (_encounterInterruption is not null)
-        {
+        _remaining = CaptionDuration(line.Caption);
+        if (_encounterInterruption is not null || line.LoadVoice(member.Personality) is not { } voice)
             return;
-        }
 
-        var settings = GameSettings.Instance;
-        if ((uint)member.Personality >= GameSettings.Personalities.Length)
-        {
-            return;
-        }
-
-        string personalityKey = GameSettings.Personalities[member.Personality].ToLowerInvariant();
-        string enabledKey = personalityKey + "_enabled";
-        if (!settings.GetValue("sound", enabledKey).AsBool() || line.LoadVoice(member.Personality) is not { } voice)
-        {
-            return;
-        }
-
-        var volumePlayer = _voice;
-        var volumeSettings = settings;
-        string volumeKey = personalityKey + "_volume";
-        float volume = settings.GetValue("sound", volumeKey).AsSingle() / EncounterVoiceVolumePercent;
-        volumePlayer.VolumeDb = volumeSettings.ChannelVolumeDb("voice", volume);
-        _voice.Stream = voice;
-        var pitchPlayer = _voice;
-        float pitch = 1;
-        if (member.NativeCard is { } card)
-        {
-            int previewLength = RosterCard.PreviewLength(card);
-            var voiceFields = card.AsSpan(previewLength);
-            pitch = CharacterVoice.PitchScale(voiceFields);
-        }
-        pitchPlayer.PitchScale = pitch;
-        _voice.Play();
+        PlayConversationVoice(voice, member, member.Personality);
         preview.SetConversationVoice(_voice);
-        double previousRemaining = _remaining;
-        double voiceLength = voice.GetLength();
-        float currentPitch = _voice.PitchScale;
-        double voiceDuration = voiceLength / currentPitch;
-        _remaining = Math.Max(previousRemaining, voiceDuration);
+        _remaining = Math.Max(_remaining, voice.GetLength() / _voice.PitchScale);
+    }
+
+    private void PlayConversationVoice(AudioStream voice, RosterMember member, int gainPersonality)
+    {
+        _voicePersonality = gainPersonality;
+        _voice.Stream = voice;
+        _voice.PitchScale = member.NativeCard is { } card ? CharacterVoice.PitchScale(card.AsSpan(RosterCard.PreviewLength(card))) : 1f;
+        RefreshConversationVoiceVolume();
+        _voice.Play();
+    }
+
+    private void RefreshConversationVoiceVolume()
+    {
+        var settings = GameSettings.Instance;
+        _voice.VolumeDb = settings.ChannelVolumeDb("voice", settings.PersonalityVoiceGain(_voicePersonality));
+    }
+
+    private static double CaptionDuration(string caption)
+    {
+        return Math.Clamp(caption.Length * CaptionSecondsPerCharacter, MinimumCaptionDurationSeconds, MaximumCaptionDurationSeconds);
     }
 
     // The explicit reveal pose belongs to the encounter presentation.

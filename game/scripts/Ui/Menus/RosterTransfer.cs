@@ -501,9 +501,7 @@ public partial class RosterTransfer : ClassMenuScreen
             }
 
             var card = _visibleCards[cardIndex];
-            var personality = Personality(card);
-            var name = CardName(card);
-            var text = personality.Length == 0 ? name : $"[{personality}] {name}";
+            string text = $"[{Personality(card)}] {CardName(card)}";
             rowButton.GetNode<Label>("Text").Text = text;
             rowButton.GetNode<TextureRect>("Selection").Visible = card == _selected;
             rowButton.AccessibilityName = text;
@@ -522,8 +520,7 @@ public partial class RosterTransfer : ClassMenuScreen
 
     private static string Personality(CharacterCard card)
     {
-        return card.Member.Personality >= 0 && card.Member.Personality < GameSettings.Personalities.Length
-            ? GameSettings.Personalities[card.Member.Personality] : "";
+        return Assets.Instance.Personalities.DisplayName(card.Member.Personality);
     }
 
     private void SelectCard(int rowIndex)

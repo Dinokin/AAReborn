@@ -54,8 +54,8 @@ internal sealed partial class CampusConversation
         _gustAdvanceRequested = false;
         _actionId = (int)CampusAction.GustOfWind;
         _social.MarkGustOccurred(_partner);
-        string prefix = CampusLowTalk.VoiceCode(_details.Roster[_partner].Personality)!;
-        var opening = new CampusConversationLine("", prefix + "_k0_110_00_00.wav", GustOpeningClip)
+        string? prefix = CampusLowTalk.VoiceCode(_details.Roster[_partner].Personality);
+        var opening = new CampusConversationLine("", prefix is null ? "" : prefix + "_k0_110_00_00.wav", GustOpeningClip)
         {
             CameraMode = 6
         };

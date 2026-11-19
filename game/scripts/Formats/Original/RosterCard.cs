@@ -13,7 +13,7 @@ public static partial class RosterCard
     private const int NativeGenderOffset = 0x14;
     private const int NativeFamilyNameOffset = 0x15;
     private const int NativeGivenNameOffset = 0x119;
-    private const int NativePersonalityOffset = 0x41d;
+    internal const int NativePersonalityOffset = 0x41d;
     private const int NativeClubOffset = 0x428;
     private const int NativePortraitLengthOffset = 0xbc3;
     private const int NativeLengthBytes = sizeof(uint);
@@ -67,7 +67,9 @@ public static partial class RosterCard
 
     internal static int CardPersonality(byte[] card)
     {
-        return card[PreviewLength(card) + NativePersonalityOffset];
+        int header = PreviewLength(card);
+
+        return ReadExtendedPersonality(ReadAppearance(card.AsSpan(0, header))) ?? card[header + NativePersonalityOffset];
     }
 
     internal static NativeCardRead ReadNative(ReadOnlySpan<byte> bytes, string filename)
@@ -163,7 +165,7 @@ public static partial class RosterCard
             Appearance = savedAppearance?.Settings,
             EyeTextureEdited = savedAppearance?.EyeTextureEdited == true,
             EyeHighlightEdited = savedAppearance?.EyeHighlightEdited == true,
-            Personality = nativeFields[NativePersonalityOffset],
+            Personality = ReadExtendedPersonality(savedAppearance) ?? nativeFields[NativePersonalityOffset],
         };
 
         return new NativeCardRead(member, consumedBytes);

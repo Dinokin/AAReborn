@@ -2,6 +2,9 @@ using System.Buffers.Binary;
 
 internal sealed partial class CreatorDocument
 {
+    private const byte MaleLegacyPersonality = 22;
+    private const byte FemaleLegacyPersonality = 11;
+
     internal static CreatorDocument Import(byte[] cardBytes, string name)
     {
         var member = RosterCard.ReadNative(cardBytes, name).Member;
@@ -33,7 +36,11 @@ internal sealed partial class CreatorDocument
         {
             var editedValues = document.Values;
             string fieldKey = field.Key;
-            if (field.Width == sizeof(uint))
+            if (fieldKey == PersonalityField)
+            {
+                editedValues[fieldKey] = (uint)member.Personality;
+            }
+            else if (field.Width == sizeof(uint))
             {
                 int fieldOffset = header + field.Offset;
                 var fieldBytes = cardBytes.AsSpan(fieldOffset);
@@ -81,8 +88,14 @@ internal sealed partial class CreatorDocument
             payload.AsSpan(ItemTextOffset, itemTextBytes).Fill(byte.MaxValue);
         }
         payload[NativeGenderOffset] = (byte)Gender;
+        int personality = Personality;
+        // DEVIATION: original stores one byte; AAReborn also stores extended IDs in arAp. Reason: larger IDs round-trip while AA2 receives a valid fallback.
+        payload[RosterCard.NativePersonalityOffset] = personality <= byte.MaxValue ? (byte)personality : Gender == 0 ? MaleLegacyPersonality : FemaleLegacyPersonality;
         foreach (var field in Fields)
         {
+            if (field.Key == PersonalityField)
+                continue;
+
             uint fieldValue = Get(field.Key);
             if (field.Width == sizeof(uint))
             {
@@ -149,7 +162,7 @@ internal sealed partial class CreatorDocument
             Wardrobe = Wardrobe.ToArray(),
             AauStyleIndex = AauStyleIndex,
             EditedAauSliders = EditedAauSliders,
-            Personality = (int)Get("personality"),
+            Personality = personality,
             EyeTextureEdited = EyeTextureFile is not null,
             EyeHighlightEdited = EyeHighlightFile is not null,
             Appearance = Appearance,

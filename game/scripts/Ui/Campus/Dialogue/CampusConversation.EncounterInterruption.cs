@@ -168,7 +168,7 @@ internal sealed partial class CampusConversation
         }
         else
         {
-            TickEncounterInterruptionVoices();
+            TickEncounterInterruptionVoices(delta);
         }
 
         return true;

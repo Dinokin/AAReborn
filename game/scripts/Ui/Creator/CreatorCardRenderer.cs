@@ -34,6 +34,14 @@ internal static class CreatorCardRenderer
         int useCase = 0,
         Action<float, string>? progress = null)
     {
+        // DEVIATION: original substituted a stock personality when its pack was missing; now the imported card keeps its ID and saved images. Reason: reinstalling the pack restores the authored personality.
+        if (Assets.Instance.Personalities.Find(document.Personality) is null && document.ImportedCard.Length > 0 && document.Cover.Length > 0 && document.Portrait.Length > 0)
+        {
+            progress?.Invoke(WritingProgress, "Writing card…");
+
+            return new(document.Cover, document.Portrait);
+        }
+
         int orientationValue = (int)document.Get("orientation");
         int orientation = Math.Clamp(orientationValue, 0, MaximumOrientation);
         int background = backgroundOverride ?? (Random.Shared.Next(RainbowChanceDenominator) == 0 ? RainbowBackground : orientation);
@@ -150,11 +158,9 @@ internal static class CreatorCardRenderer
             AddTexture(modelTexture, renderSize);
             if (!portrait)
             {
-                string personalityArt = $"sp_04_00_{document.Get("personality"):00}.tga";
-                var badge = RequiredArt(personalityArt);
-                global::Godot.Texture2D badgeTexture = badge;
-                global::Godot.Vector2 badgeSize = badge.GetSize();
-                AddTexture(badgeTexture, badgeSize);
+                if (Assets.Instance.PersonalityBadge(document.Personality, PersonalityResourceKind.CoverBadge) is { } badge)
+                    AddTexture(badge, badge.GetSize());
+
                 string frameArt = $"sp_04_02_{background:00}.tga";
                 AddArt(frameArt, renderSize);
                 var font = new SystemFont

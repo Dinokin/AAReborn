@@ -35,8 +35,8 @@ public partial class CampusScreen
         _details.Roster.Remove(removal.Seat);
         if (_npcVoices.Remove(removal.Seat, out var voice))
         {
-            voice.Stop();
-            voice.QueueFree();
+            voice.Player.Stop();
+            voice.Player.QueueFree();
         }
         if (_pursuitTargetSeat == removal.Seat)
         {

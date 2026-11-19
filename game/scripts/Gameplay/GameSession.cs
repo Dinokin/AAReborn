@@ -265,12 +265,11 @@ public partial class GameSession : Node
             return previous.Identity;
 
         var member = active.Roster[seat];
-        int personality = member.NativeCard is { } card ? RosterCard.CardPersonality(card) : member.Personality;
 
         return new(member.CharacterId, member.Family, member.Given)
         {
-            Personality = personality,
-            VoiceCode = OriginalPersonalityCatalog.ResourceCode(personality)
+            Personality = member.Personality,
+            VoiceCode = Assets.Instance.Personalities.Find(member.Personality)?.VoiceCode ?? ""
         };
     }
 

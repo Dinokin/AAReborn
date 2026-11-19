@@ -30,8 +30,6 @@ public partial class EncounterScreen
     private const int BreathingVoicePart = 0x40;
     private static readonly int[] VoiceOrientationWeights = [2, 0, 2, 1, 2, 2, 1, 2, 0, 2];
     private const int CreampiesVoicePreferenceMask = 1 << (int)CreatorPreference.Creampies;
-    private const float VoiceVolumePercentageDivisor = 100f;
-    private const float MutedVoiceVolumeDb = -100;
 
     private sealed class EncounterSpeaker(RosterMember member, bool initiator, AudioStreamPlayer player)
     {
@@ -87,10 +85,8 @@ public partial class EncounterScreen
         void Add(RosterMember member, bool isInitiator)
         {
             // 483160 dispatches these voice requests only for the female actor rig.
-            if (member.Gender != 1 || CampusLowTalk.VoiceCode(member.Personality) is null)
-            {
+            if (member.Gender != 1 || Assets.Instance.Personalities.Find(member.Personality) is null)
                 return;
-            }
 
             var player = new AudioStreamPlayer
             {
@@ -147,10 +143,8 @@ public partial class EncounterScreen
         // 4806D0 advances the phase before 49BAB0 starts queued speech.
         foreach (var speaker in _encounterSpeakers)
         {
-            if (!speaker.Player.Playing && speaker.Queued.TryPeek(out var queued) && PlayEncounterEntry(speaker, queued))
-            {
-                speaker.Queued.Dequeue();
-            }
+            if (!speaker.Player.Playing && speaker.Queued.TryDequeue(out var queued))
+                PlayEncounterEntry(speaker, queued);
         }
     }
 
@@ -327,10 +321,8 @@ public partial class EncounterScreen
         bool force = false,
         EncounterVoiceCondition eventFlags = EncounterVoiceCondition.None)
     {
-        if (_encounterVoices is null || CampusLowTalk.VoiceCode(speaker.Member.Personality) is not { } voice)
-        {
+        if (_encounterVoices is null)
             return false;
-        }
 
         var voiceContext = EncounterVoiceContext(speaker) with
         {
@@ -353,16 +345,9 @@ public partial class EncounterScreen
 
     private bool PlayEncounterEntry(EncounterSpeaker speaker, EncounterVoiceTable.Entry voiceEntry)
     {
-        if (CampusLowTalk.VoiceCode(speaker.Member.Personality) is not { } voice)
-        {
-            return false;
-        }
-
         string suffix = "_" + voiceEntry.Stem;
-        if (Assets.Instance.Voice(voice, suffix) is not { } stream)
-        {
+        if (Assets.Instance.VoiceLine(speaker.Member.Personality, suffix) is not { } stream)
             return false;
-        }
 
         if (voiceEntry.Loop)
         {
@@ -567,16 +552,6 @@ public partial class EncounterScreen
     private static void ApplyEncounterVoiceVolume(EncounterSpeaker speaker)
     {
         var settings = GameSettings.Instance;
-        string personalityKey = GameSettings.Personalities[speaker.Member.Personality].ToLowerInvariant();
-        var player = speaker.Player;
-        float volumeDb = MutedVoiceVolumeDb;
-        string enabledKey = personalityKey + "_enabled";
-        if (settings.GetValue("sound", enabledKey).AsBool())
-        {
-            string volumeKey = personalityKey + "_volume";
-            float volume = settings.GetValue("sound", volumeKey).AsSingle() / VoiceVolumePercentageDivisor;
-            volumeDb = settings.ChannelVolumeDb("voice", volume);
-        }
-        player.VolumeDb = volumeDb;
+        speaker.Player.VolumeDb = settings.ChannelVolumeDb("voice", settings.PersonalityVoiceGain(speaker.Member.Personality));
     }
 }

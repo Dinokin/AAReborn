@@ -43,6 +43,14 @@ public partial class Assets : Node
         }
     }
 
+    internal OriginalPersonalityCatalog Personalities
+    {
+        get
+        {
+            return _installation?.Personalities.Value ?? OriginalPersonalityCatalog.Empty;
+        }
+    }
+
     public string LastError
     {
         get;
@@ -132,23 +140,9 @@ public partial class Assets : Node
             });
     }
 
-    internal Texture2D? PersonalityBadge(int personality)
+    internal Texture2D? PersonalityBadge(int personality, PersonalityResourceKind kind = PersonalityResourceKind.RosterBadge)
     {
-        global::System.FormattableString badgeNameFormat = $"sp_09_03_{personality:D2}.tga";
-        var name = FormattableString.Invariant(badgeNameFormat);
-
-        global::System.Collections.Generic.Dictionary<string, global::Godot.Texture2D?> textureCache = _textures;
-        string badgeCacheKey = $"personality/{name}";
-
-        return GetAsset(
-            textureCache,
-            badgeCacheKey,
-            installation =>
-{
-    byte[]? badgeBytes = installation.Read(UiPack, name) ?? installation.ReadRegisteredMember("jg2p05_", name);
-
-    return DecodeTexture(badgeBytes, name);
-});
+        return Personalities.Resolve(personality, kind) is { } resource ? Texture(resource.Pack, resource.Member) : null;
     }
 
     internal Texture2D? CreatorCardArt(string name)
@@ -195,6 +189,11 @@ installation.ReadRegisteredMember("jg2p05_", name);
             pack,
             name,
             bytes);
+    }
+
+    internal byte[]? ReadPersonalityResource(int personality, PersonalityResourceKind kind)
+    {
+        return Personalities.Resolve(personality, kind) is { } resource ? ReadMember(resource.Pack, resource.Member) : null;
     }
 
     internal byte[]? ReadRegisteredMember(string packPrefix, string name)
@@ -291,14 +290,12 @@ installation.ReadRegisteredMember("jg2p05_", name);
 
     internal AudioStream? Karaoke(int personality)
     {
-        if ((uint)personality >= GameSettings.Personalities.Length || _installation is not { } installation)
-        {
+        if (_installation is not { } installation || Personalities.Find(personality) is not { } entry)
             return null;
-        }
 
         try
         {
-            return installation.ReadKaraoke(GameSettings.Personalities[personality]);
+            return installation.ReadKaraoke(entry.DisplayName);
         }
         catch (Exception error) when (IsAssetError(error))
         {
@@ -309,52 +306,48 @@ installation.ReadRegisteredMember("jg2p05_", name);
         }
     }
 
-    public AudioStream? Voice(string voiceCode, string suffix)
+    internal AudioStream? VoicePreview(int personality)
     {
-        var name = voiceCode + suffix + ".wav";
-
-        return GetAsset(
-            _sounds,
-            name,
-            installation =>
-        {
-            var packs = voiceCode switch
-            {
-                "a21" => (Audition: "01", Dialogue: "01"),
-                "a22" or "s04" => (Audition: "02", Dialogue: "01"),
-                "a23" or "s05" => (Audition: "03", Dialogue: "01"),
-                _ => (Audition: "00", Dialogue: "00"),
-            };
-            string pack = suffix.Length == 0 ? "jg2e05_00_" : "jg2p05_" + voiceCode + "_";
-            string preferred = suffix.Length == 0 ? packs.Audition : packs.Dialogue;
-            global::Assets.Installation preferredInstallation = installation;
-            string preferredVoicePack = pack + preferred;
-            var voiceBytes = preferredInstallation.Read(preferredVoicePack, name);
-            if (voiceBytes is null && preferred != "00")
-            {
-                global::Assets.Installation fallbackInstallation = installation;
-                string fallbackVoicePack = pack + "00";
-                voiceBytes = fallbackInstallation.Read(fallbackVoicePack, name);
-            }
-
-            return installation.Decode(voiceBytes, name);
-        });
+        return Personalities.Resolve(personality, PersonalityResourceKind.Audition) is { } preview
+            ? VoiceAsset(preview.Pack, preview.Member)
+            : null;
     }
 
-    internal AudioStream? VoiceMember(string voiceCode, int personality, string file)
+    internal AudioStream? VoiceMember(int personality, string file, string? archivedVoiceCode = null)
     {
-        string version = personality < GameSettings.BasePersonalityCount ? "00" : "01";
-        string pack = $"jg2p05_{voiceCode}_{version}";
-        string key = $"{pack}/{file}";
+        string? voiceCode = string.IsNullOrEmpty(archivedVoiceCode) ? Personalities.Find(personality)?.VoiceCode : archivedVoiceCode;
+        if (voiceCode is null || Path.GetExtension(file).ToLowerInvariant() is not (".wav" or ".ogg"))
+            return null;
 
+        return VoiceAsset(VoicePack(personality, voiceCode), file);
+    }
+
+    internal AudioStream? VoiceLine(int personality, string suffix)
+    {
+        return Personalities.Find(personality) is { } entry
+            ? VoiceAsset(VoicePack(personality, entry.VoiceCode), entry.VoiceCode + suffix + ".wav")
+            : null;
+    }
+
+    private static string VoicePack(int personality, string voiceCode)
+    {
+        string version = personality < OriginalPersonalityCatalog.BasePersonalityCount ? "00" : "01";
+
+        return $"jg2p05_{voiceCode}_{version}";
+    }
+
+    private AudioStream? VoiceAsset(string pack, string member)
+    {
         return GetAsset(
             _sounds,
-            key,
+            $"{pack}/{member}",
             installation =>
             {
-                var bytes = installation.Read(pack, file);
+                byte[]? bytes = installation.Read(pack, member);
+                if (bytes is null && member.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
+                    bytes = installation.Read(pack, Path.ChangeExtension(member, ".ogg"));
 
-                return installation.Decode(bytes, file);
+                return installation.Decode(bytes, member);
             });
     }
 
@@ -544,6 +537,10 @@ installation.ReadRegisteredMember("jg2p05_", name);
         private readonly string _dataDirectory;
         private readonly PpxAssetIndex _packed;
         private readonly PpAssetIndex _retail;
+        internal Lazy<OriginalPersonalityCatalog> Personalities
+        {
+            get;
+        }
 
         public Installation(string root)
         {
@@ -551,6 +548,7 @@ installation.ReadRegisteredMember("jg2p05_", name);
             _dataDirectory = Path.Combine(root, "data");
             _packed = new PpxAssetIndex(root);
             _retail = new PpAssetIndex(root);
+            Personalities = new(() => new OriginalPersonalityCatalog(MemberPacks, Read));
         }
 
         public byte[]? Read(string pack, string member)

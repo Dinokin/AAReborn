@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 public static partial class RosterCard
 {
@@ -19,6 +20,17 @@ public static partial class RosterCard
         {
             get; init;
         }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public JsonElement ExtendedPersonalityId
+        {
+            get; init;
+        }
+    }
+
+    private static int? ReadExtendedPersonality(SavedAppearance? appearance)
+    {
+        return appearance?.ExtendedPersonalityId is { ValueKind: JsonValueKind.Number } id &&
+            id.TryGetInt32(out int personality) && personality > byte.MaxValue ? personality : null;
     }
 
     private static SavedAppearance? ReadAppearance(ReadOnlySpan<byte> preview)
@@ -104,12 +116,14 @@ public static partial class RosterCard
             WriteFilename(writer, member.CardFilename);
         }
         bool hasEyeEdits = !aauChunk.IsEmpty && (member.EyeTextureEdited || member.EyeHighlightEdited);
-        if (member.Appearance is not null || hasEyeEdits)
+        bool hasExtendedPersonality = member.Personality > byte.MaxValue;
+        if (member.Appearance is not null || hasEyeEdits || hasExtendedPersonality)
         {
             var state = new SavedAppearance(member.Appearance)
             {
                 EyeTextureEdited = member.EyeTextureEdited,
-                EyeHighlightEdited = member.EyeHighlightEdited
+                EyeHighlightEdited = member.EyeHighlightEdited,
+                ExtendedPersonalityId = hasExtendedPersonality ? JsonSerializer.SerializeToElement(member.Personality) : default
             };
             byte[] appearancePayload = JsonSerializer.SerializeToUtf8Bytes(state);
             if (appearancePayload.Length > MaximumAppearanceBytes)

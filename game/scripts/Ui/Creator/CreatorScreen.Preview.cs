@@ -2,7 +2,6 @@ using Godot;
 
 public partial class CreatorScreen
 {
-    private const int VoiceVolumePercentageScale = 100;
     private const int DefaultEditorPoseId = CharacterPose.ClipCount;
     private const int PosePickerWidth = 150;
     private const int StylePickerWidth = 130;
@@ -221,30 +220,18 @@ public partial class CreatorScreen
     {
         _voicePreview.Stop();
         int personalityId = (int)Document.Get("personality");
-        if (CampusLowTalk.VoiceCode(personalityId) is not { } code || Assets.Instance.Voice(code, "") is not { } voice)
-        {
+        if (Assets.Instance.VoicePreview(personalityId) is not { } voice)
             return;
-        }
 
         var settings = GameSettings.Instance;
-        float volume = 1;
-        if (settings is not null && (uint)personalityId < GameSettings.Personalities.Length)
-        {
-            string personalityKey = GameSettings.Personalities[personalityId].ToLowerInvariant();
-            string enabledKey = personalityKey + "_enabled";
-            if (!settings.GetValue("sound", enabledKey).AsBool())
-            {
-                return;
-            }
+        float gain = settings?.PersonalityVoiceGain(personalityId) ?? 1f;
+        if (gain <= 0f)
+            return;
 
-            string volumeKey = personalityKey + "_volume";
-            volume = settings.GetValue("sound", volumeKey).AsSingle() / VoiceVolumePercentageScale;
-        }
         _voicePreview.Stream = voice;
-        var voicePreview = _voicePreview;
         int voicePitch = (int)Document.Get("voicePitch");
-        voicePreview.PitchScale = CharacterVoice.PitchScale(voicePitch);
-        _voicePreview.VolumeDb = settings?.ChannelVolumeDb("voice", volume) ?? 0;
+        _voicePreview.PitchScale = CharacterVoice.PitchScale(voicePitch);
+        _voicePreview.VolumeDb = settings?.ChannelVolumeDb("voice", gain) ?? 0;
         _voicePreview.Play();
     }
 }

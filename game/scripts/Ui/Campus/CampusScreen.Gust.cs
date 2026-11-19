@@ -10,7 +10,6 @@ public partial class CampusScreen
             actionId: (int)CampusAction.GustOfWind,
             partner: _details.PlayerSeat,
             gesture: reactionGesture);
-        var standing = CampusMotion.StandingGesture(_player);
-        _avatar?.PlayGesture(standing);
+        _avatar?.SetIdle();
     }
 }

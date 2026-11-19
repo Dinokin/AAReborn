@@ -1,16 +1,11 @@
 using System.Text;
 using Godot;
 
-internal readonly record struct CampusSpeechLine(int SpeakerSeat, string Voice, string Suffix)
+internal readonly record struct CampusSpeechLine(int SpeakerSeat, int Personality, string Suffix)
 {
     internal AudioStream? Load(int variant)
     {
-        global::Assets voiceAssets = Assets.Instance;
-        string personalityVoiceCode = Voice;
-        global::System.FormattableString variantSuffixTemplate = $"_{Suffix}{variant:D2}";
-        string variantVoiceSuffix = FormattableString.Invariant(variantSuffixTemplate);
-
-        return voiceAssets.Voice(personalityVoiceCode, variantVoiceSuffix);
+        return Assets.Instance.VoiceLine(Personality, FormattableString.Invariant($"_{Suffix}{variant:D2}"));
     }
 }
 
@@ -55,7 +50,6 @@ internal sealed partial class CampusLowTalk
     private const int UnpromptedEncounterRefusalRangeEndAction = 99;
     private const int LowTalkCodePage = 932;
     private const int LowTalkColumnCount = 6;
-    private const int FirstSecondaryVoicePersonality = 21;
     private const int WitnessedEncounterHistoryEvent = 7;
     private const int WitnessedSoloHistoryEvent = 8;
     private const int RecentWitnessMaximumClass = 1;
@@ -97,7 +91,7 @@ internal sealed partial class CampusLowTalk
             int speaker = answers ? outcome.RecipientSeat : outcome.InitiatorSeat;
             int listener = answers ? outcome.InitiatorSeat : outcome.RecipientSeat;
             if (!details.Roster.TryGetValue(speaker, out var member) ||
-                VoiceCode(member.Personality) is not { } voice ||
+                VoiceCode(member.Personality) is null ||
                 role == "Ans" && outcome.Response == (int)CampusResponse.Refused && !RetainsRepeatedRefusal(outcome.Action) &&
                 social.RecentAttempts(listener, speaker, outcome.Action) > RepeatedSpeechRefusalThreshold)
             {
@@ -147,7 +141,7 @@ internal sealed partial class CampusLowTalk
                         character => char.IsAsciiLetterOrDigit(character) || character == '_'))
                 {
                     string normalizedSuffix = suffix.ToLowerInvariant();
-                    yield return new(speaker, voice, normalizedSuffix);
+                    yield return new(speaker, member.Personality, normalizedSuffix);
                 }
 
                 break;
@@ -374,22 +368,6 @@ internal sealed partial class CampusLowTalk
 
     internal static string? VoiceCode(int personality)
     {
-        if (personality is >= 0 and < FirstSecondaryVoicePersonality)
-        {
-            global::System.FormattableString primaryVoiceCodeTemplate = $"a{personality:D2}";
-
-            return FormattableString.Invariant(primaryVoiceCodeTemplate);
-        }
-
-        if (personality is >= FirstSecondaryVoicePersonality and < GameSettings.BasePersonalityCount)
-        {
-            global::System.FormattableString secondaryVoiceCodeTemplate = $"s{personality - FirstSecondaryVoicePersonality:D2}";
-
-            return FormattableString.Invariant(secondaryVoiceCodeTemplate);
-        }
-
-        int expansion = personality - GameSettings.BasePersonalityCount;
-
-        return (uint)expansion < GameSettings.ExpansionVoiceIds.Length ? GameSettings.ExpansionVoiceIds[expansion] : null;
+        return Assets.Instance.Personalities.Find(personality)?.VoiceCode;
     }
 }

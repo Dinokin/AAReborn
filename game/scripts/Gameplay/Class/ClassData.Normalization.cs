@@ -64,6 +64,12 @@ public sealed partial record ClassData
             return null;
         }
 
+        if (member.Personality < 0)
+            member = member with
+            {
+                Personality = RosterCard.CardPersonality(member.NativeCard)
+            };
+
         var filename = member.CardFilename;
 
         return IsText(filename, MaximumCardFilenameCharacters) && filename.GetFile() == filename &&

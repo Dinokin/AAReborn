@@ -84,7 +84,10 @@ public partial class CampusAvatar : Node3D
     private CampusGesture? _gesture;
     private BoneAttachment3D _head = null!;
 
-    internal CharacterAppearanceState Appearance { get; private init; }
+    internal CharacterAppearanceState Appearance
+    {
+        get; private init;
+    }
 
     internal IReadOnlyList<CharacterMeshPart> MeshParts { get; private set; } = [];
 
@@ -370,18 +373,7 @@ public partial class CampusAvatar : Node3D
                 string message = $"Missing campus avatar animation '{motionName}'.";
                 throw new InvalidDataException(message);
             }
-            global::Godot.AnimationPlayer animationPlayer = avatar._motion;
-            global::Godot.StringName defaultLibraryName = "";
-            byte[] motionBytes = motion;
-            global::Godot.Skeleton3D motionSkeleton = rig;
-            bool femaleMotion = !male;
-            global::Godot.AnimationLibrary motionLibrary = CampusMotion.Read(
-                motionBytes,
-                motionSkeleton,
-                femaleMotion,
-                member.Personality,
-                height);
-            animationPlayer.AddAnimationLibrary(defaultLibraryName, motionLibrary);
+            avatar._motion.AddAnimationLibrary("", CampusMotion.Read(motion, rig, member, height));
 
             avatar.MeshParts = CharacterMeshVisibility.Capture(avatar.MeshParts, avatar);
 
@@ -478,6 +470,12 @@ public partial class CampusAvatar : Node3D
     {
         global::CampusAvatar.Gait requestedGait = running ? Gait.Run : Gait.Idle;
         SetGait(requestedGait);
+    }
+
+    internal void SetIdle()
+    {
+        SetGait(Gait.Idle);
+        ClearGesture();
     }
 
     internal CampusControllerMotion ControllerMotion

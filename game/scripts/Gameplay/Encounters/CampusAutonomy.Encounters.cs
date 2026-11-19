@@ -207,8 +207,7 @@ internal sealed partial class CampusAutonomy
             var stems = NpcEncounterVoiceStems[group];
             string stem = stems[Draw() % stems.Length];
             string suffix = "_" + stem;
-            if (CampusLowTalk.VoiceCode(member.Personality) is not { } voice ||
-                Assets.Instance.Voice(voice, suffix) is not { } stream ||
+            if (Assets.Instance.VoiceLine(member.Personality, suffix) is not { } stream ||
                 !_actors.TryGetLocation(speakerSeat, out var actor))
             {
                 continue;

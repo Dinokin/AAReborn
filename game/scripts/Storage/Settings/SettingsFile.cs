@@ -11,7 +11,7 @@ internal static class SettingsFile
         {
             using var source = OpenExisting(FilePath);
 
-            return OriginalSettingsFormat.Read(source);
+            return OriginalSettingsFormat.Read(source, Assets.Instance.Personalities.Entries.Select(personality => personality.Id));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -32,7 +32,7 @@ internal static class SettingsFile
 
             OriginalSettingsFormat.EncodedSettings encoded;
             using (var source = OpenExisting(path))
-                encoded = OriginalSettingsFormat.Encode(source, dirty, getValue);
+                encoded = OriginalSettingsFormat.Encode(source, dirty, getValue, Assets.Instance.Personalities.Entries.Select(personality => personality.Id));
 
             File.WriteAllText(pending, encoded.Contents, encoded.Encoding);
             File.Move(pending, path, true);

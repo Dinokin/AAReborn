@@ -9,16 +9,8 @@ internal sealed partial class CampusConversationLines
         int dialogueRowIndex,
         int? subject)
     {
-        if (personality < 0)
-        {
-            return null;
-        }
         // 59DEA0 selects the group speaker's one-line table. 59D960 substitutes the introduced classmate.
-        global::System.FormattableString groupDialogueFileTemplate = $"jg2_03_00_{personality:D3}.lst";
-        string groupDialogueFile = FormattableString.Invariant(groupDialogueFileTemplate);
-        string? expansionPackPrefix = personality >= GameSettings.BasePersonalityCount ? "jg2p00_00_" : null;
-        var rows = Rows(groupDialogueFile,
-            expansionPackPrefix);
+        var rows = Rows(Assets.Instance.ReadPersonalityResource(personality, PersonalityResourceKind.GroupConversation));
         if ((uint)dialogueRowIndex >= rows.Length || rows[dialogueRowIndex].Length < MinimumGroupLineFields || rows[dialogueRowIndex][1] is "" or "-1")
         {
             return null;

@@ -34,13 +34,17 @@ public partial class SettingsScreen : Control
     private const int BoyColorSliderLength = 88;
     private const int FirstBoyColorSliderArt = 9;
     private const int MainSoundRowY = 179;
-    private const int OriginalAVoiceCount = 21;
     private const int PersonalitySoundTop = 307;
     private const int SoundColumns = 4;
     private const int SoundRowStep = 40;
     private const int SoundColumnStep = 280;
-    private const int ExpansionSoundLeft = 96;
-    private const int ExpansionSoundTop = 288;
+    private const int PersonalitySoundLeft = 76;
+    private const int PersonalityNameWidth = 120;
+    private const int PersonalityNameFontSize = 16;
+    private const int PersonalityNameOutlineSize = 2;
+    private const int PersonalitySoundSliderLength = 88;
+    private const int PersonalitySoundTrackThickness = 2;
+    private const int NoPreviewPersonality = -1;
     private const int SoundRowLeft = 148;
     private const int SoundCheckboxTopOffset = 16;
     private const int SoundSliderLeftOffset = 55;
@@ -74,8 +78,10 @@ public partial class SettingsScreen : Control
     private const int NumberInputCaretWidth = 3;
     private const float NumberSelectionOpacity = .18f;
     private static readonly Vector2 BoyOpacitySliderStart = new(896, 431);
-    private static readonly Vector2 ExpansionCheckboxOffset = new(56, 0);
-    private static readonly Vector2 ExpansionSliderOffset = new(107, 19);
+    private static readonly Vector2 PersonalityCheckboxPosition = new(124, 4);
+    private static readonly Vector2 PersonalitySliderStart = new(172, SoundRowStep / 2);
+    private static readonly Vector2 PersonalityCheckboxFrameSize = new(16, 16);
+    private static readonly Rect2 ExpansionSoundBounds = new(PersonalitySoundLeft, 281, 1130, 272);
     private static readonly Vector2 BackgroundVoiceSliderStart = new(451, 210);
     private static readonly Vector2 PcSpeedNumberPosition = new(526, 447);
     private static readonly Vector2 NpcSpeedNumberPosition = new(526, 511);
@@ -147,9 +153,10 @@ public partial class SettingsScreen : Control
 
     private static readonly string[] PageArt =
     [
-        "sp_16_00_00.bmp", "sp_16_00_01.bmp", "sp_16_00_02.bmp",
+        "sp_16_00_00.bmp", "sp_16_01_00.bmp", "sp_16_00_02.bmp",
         "sp_16_03_00.bmp", "sp_16_04_00.bmp", "sp_16_04_01.bmp", "sp_16_01_00.bmp",
     ];
+    private static readonly string[] PreviewVoiceSuffixes = ["_k0_000_14_00", "_k0_001_00_00"];
 
     private static readonly string[] ControlArt =
     [
@@ -240,8 +247,11 @@ public partial class SettingsScreen : Control
     private SettingsPage _soundPage = SettingsPage.Sound;
     private Button _reset = null!;
     private AudioStreamPlayer _cue = null!;
+    private readonly record struct SoundRow(string Channel, string Label, int PersonalityId = NoPreviewPersonality);
+
     private AudioStreamPlayer _preview = null!;
     private string _previewKey = "";
+    private int _previewPersonalityId = NoPreviewPersonality;
     private bool _previewDragging;
     private bool _previewPending;
     private AcceptDialog _errorDialog = null!;
@@ -263,7 +273,7 @@ public partial class SettingsScreen : Control
         };
         AddChild(_preview);
 
-        foreach (string fileName in PageArt.Concat(ControlArt))
+        foreach (string fileName in PageArt.Concat(ControlArt).Distinct())
         {
             if (Assets.Instance.Texture(fileName) is not { } texture)
             {
@@ -419,73 +429,44 @@ public partial class SettingsScreen : Control
         string[] channelLabels = ["BGM", "Voice", "Sound", "H sound"];
         for (int channelIndex = 0; channelIndex < GameSettings.SoundChannels.Length; channelIndex++)
         {
-            string channelKey = GameSettings.SoundChannels[channelIndex];
-            AddSoundRow(
-                soundPage,
-                channelKey,
-                channelLabels[channelIndex],
-                channelIndex,
-                MainSoundRowY);
-            AddSoundRow(
-                expansionPage,
-                channelKey,
-                channelLabels[channelIndex],
-                channelIndex,
-                MainSoundRowY);
+            var sound = new SoundRow(GameSettings.SoundChannels[channelIndex], channelLabels[channelIndex]);
+            int checkboxX = SoundRowLeft + channelIndex * SoundColumnStep;
+            var checkboxPosition = new Vector2(checkboxX, MainSoundRowY - SoundCheckboxTopOffset);
+            var sliderStart = new Vector2(checkboxX + SoundSliderLeftOffset, MainSoundRowY);
+            AddSoundControls(soundPage, sound, checkboxPosition, sliderStart);
+            AddSoundControls(expansionPage, sound, checkboxPosition, sliderStart);
         }
 
-        for (int personalityIndex = 0; personalityIndex < GameSettings.BasePersonalityCount; personalityIndex++)
+        var personalities = Assets.Instance.Personalities;
+        for (int personalityId = 0; personalityId < OriginalPersonalityCatalog.BasePersonalityCount; personalityId++)
         {
-            string personality = GameSettings.Personalities[personalityIndex];
-            string personalityId = personalityIndex < OriginalAVoiceCount ? $"a{personalityIndex:D2}" : $"s{personalityIndex - OriginalAVoiceCount:D2}";
-            int rowY = PersonalitySoundTop + personalityIndex / SoundColumns * SoundRowStep;
-            global::Godot.Control personalityPage = soundPage;
-            string personalityKey = personality.ToLowerInvariant();
-            string personalityLabel = personality;
-            int soundColumn = personalityIndex % SoundColumns;
-            AddSoundRow(
-                personalityPage,
-                personalityKey,
-                personalityLabel,
-                soundColumn,
-                rowY,
-                personalityId);
+            var position = new Vector2(PersonalitySoundLeft + personalityId % SoundColumns * SoundColumnStep, PersonalitySoundTop - SoundRowStep / 2 + personalityId / SoundColumns * SoundRowStep);
+            AddPersonalitySoundRow(soundPage, personalityId, personalities.DisplayName(personalityId), position);
         }
 
-        for (int expansionIndex = 0; expansionIndex < GameSettings.ExpansionVoiceIds.Length; expansionIndex++)
+        var added = personalities.Entries.Where(personality => personality.Id >= OriginalPersonalityCatalog.BasePersonalityCount).ToArray();
+        var scroll = new ScrollContainer
         {
-            string personality = GameSettings.Personalities[GameSettings.BasePersonalityCount + expansionIndex];
-            string voiceId = GameSettings.ExpansionVoiceIds[expansionIndex];
-            global::System.FormattableString artNameFormat = $"sp_16_02_{expansionIndex + 1:D2}.tga";
-            string fileName = FormattableString.Invariant(artNameFormat);
-            var assets = Assets.Instance;
-            string voicePack = $"jg2p05_{voiceId}_01";
-            if (assets.Texture(voicePack, fileName) is not { } art)
-            {
-                continue;
-            }
+            Name = "AddedPersonalities",
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            FollowFocus = true,
+        };
+        Place(expansionPage, scroll, ExpansionSoundBounds);
 
-            // The native sprite includes the name, checkbox outline, and slider track.
-            float spriteX = ExpansionSoundLeft + expansionIndex % SoundColumns * SoundColumnStep;
-            float spriteY = ExpansionSoundTop + expansionIndex / SoundColumns * SoundRowStep;
-            var origin = new Vector2(spriteX, spriteY);
-            global::Godot.Control artPage = expansionPage;
-            global::Godot.Vector2 artPosition = origin;
-            global::Godot.Vector2 artSize = art.GetSize();
-            global::Godot.Rect2 artBounds = new Rect2(artPosition, artSize);
-            AddSprite(artPage, artBounds, art);
-            global::Godot.Control controlsPage = expansionPage;
-            string expansionKey = personality.ToLowerInvariant();
-            string expansionLabel = personality;
-            global::Godot.Vector2 checkboxPosition = origin + ExpansionCheckboxOffset;
-            global::Godot.Vector2 sliderStart = origin + ExpansionSliderOffset;
-            AddSoundControls(
-                controlsPage,
-                expansionKey,
-                expansionLabel,
-                checkboxPosition,
-                sliderStart,
-                voiceId);
+        int rowCount = (added.Length + SoundColumns - 1) / SoundColumns;
+        var rows = new Control
+        {
+            Name = "Rows",
+            CustomMinimumSize = new(0, rowCount * SoundRowStep),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        scroll.AddChild(rows);
+        for (int index = 0; index < added.Length; index++)
+        {
+            var personality = added[index];
+            var position = new Vector2(index % SoundColumns * SoundColumnStep, index / SoundColumns * SoundRowStep);
+            AddPersonalitySoundRow(rows, personality.Id, personality.DisplayName, position);
         }
 
         AddPageButton(
@@ -502,75 +483,101 @@ public partial class SettingsScreen : Control
             SettingsPage.Sound);
     }
 
-    private void AddSoundRow(
-        Control page,
-        string key,
-        string label,
-        int column,
-        int rowY,
-        string personalityId = "")
+    private void AddPersonalitySoundRow(Control page, int personalityId, string displayName, Vector2 position)
     {
-        int checkboxX = SoundRowLeft + column * SoundColumnStep;
-        global::Godot.Control soundPage = page;
-        string soundKey = key;
-        string soundLabel = label;
-        float checkboxLeft = checkboxX;
-        float checkboxTop = rowY - SoundCheckboxTopOffset;
-        global::Godot.Vector2 checkboxPosition = new Vector2(checkboxLeft, checkboxTop);
-        float sliderX = checkboxX + SoundSliderLeftOffset;
-        global::Godot.Vector2 sliderStart = new Vector2(sliderX, rowY);
-        AddSoundControls(
-            soundPage,
-            soundKey,
-            soundLabel,
-            checkboxPosition,
-            sliderStart,
-            personalityId);
+        var row = new Control
+        {
+            Name = $"Personality{personalityId}",
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        Place(page, row, new Rect2(position, new Vector2(SoundColumnStep, SoundRowStep)));
+        var label = new Label
+        {
+            Name = "DisplayName",
+            Text = displayName,
+            TooltipText = displayName,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+            MouseFilter = MouseFilterEnum.Pass,
+        };
+        label.AddThemeFontSizeOverride("font_size", PersonalityNameFontSize);
+        label.AddThemeConstantOverride("outline_size", PersonalityNameOutlineSize);
+        Place(row, label, new Rect2(0, 0, PersonalityNameWidth, SoundRowStep));
+
+        var checkboxFrame = new ReferenceRect
+        {
+            BorderColor = Colors.Azure,
+            BorderWidth = 1,
+            EditorOnly = false,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        var frameOffset = (SettingsCheckboxSize - PersonalityCheckboxFrameSize) / 2;
+        Place(row, checkboxFrame, new Rect2(PersonalityCheckboxPosition + frameOffset, PersonalityCheckboxFrameSize));
+        var track = new ColorRect
+        {
+            Color = Colors.Azure,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        float trackY = PersonalitySliderStart.Y - PersonalitySoundTrackThickness / 2f;
+        Place(row, track, new Rect2(PersonalitySliderStart.X, trackY, PersonalitySoundSliderLength, PersonalitySoundTrackThickness));
+
+        AddSoundControls(row, new(GameSettings.PersonalitySoundChannel(personalityId), displayName, personalityId), PersonalityCheckboxPosition, PersonalitySliderStart);
     }
 
-    private void AddSoundControls(
-        Control page,
-        string key,
-        string label,
-        Vector2 checkboxPosition,
-        Vector2 sliderStart,
-        string personalityId)
+    private void AddSoundControls(Control page, SoundRow sound, Vector2 checkboxPosition, Vector2 sliderStart)
     {
-        global::Godot.Control togglePage = page;
-        string enabledKey = key + "_enabled";
-        string enabledLabel = label + " enabled";
-        AddCheckbox(
-            togglePage,
-            "sound",
-            enabledKey,
-            enabledLabel,
-            checkboxPosition);
-        global::Godot.Control volumePage = page;
-        string volumeKey = key + "_volume";
-        string volumeLabel = label + " volume";
+        string enabledKey = sound.Channel + "_enabled";
+        var toggle = AddCheckbox(page, "sound", enabledKey, sound.Label + " enabled", checkboxPosition);
+        bool personality = sound.PersonalityId != NoPreviewPersonality;
         var slider = AddSlider(
-            volumePage,
+            page,
             "sound",
-            volumeKey,
-            volumeLabel,
+            sound.Channel + "_volume",
+            sound.Label + " volume",
             sliderStart,
-            SoundSliderLength,
+            personality ? PersonalitySoundSliderLength : SoundSliderLength,
             "sp_16_00_05.tga");
-        if (key is "effects" or "intimate_effects" || personalityId.Length > 0)
+        if (personality)
         {
-            slider.DragStarted += () =>
+            toggle.TooltipText = sound.Label;
+            slider.TooltipText = sound.Label;
+            bool available = _settings.GetValue("sound", enabledKey).VariantType != Variant.Type.Nil;
+            if (!available)
             {
-                _previewDragging = true;
-                QueuePreview(key, personalityId);
-            };
-            slider.DragEnded += _ => _previewDragging = false;
-            slider.ValueChanged += _ =>
+                toggle.Disabled = true;
+                slider.Editable = false;
+
+                return;
+            }
+
+            var focus = new StyleBoxFlat
             {
-                if (!_previewDragging && !(_previewKey == key && _preview.Playing))
-                {
-                    QueuePreview(key, personalityId);
-                }
+                DrawCenter = false,
+                BorderColor = Colors.Azure,
             };
+            focus.SetBorderWidthAll(1);
+            toggle.AddThemeStyleboxOverride("focus", focus);
+            slider.AddThemeStyleboxOverride("focus", focus);
+        }
+
+        if (!personality && sound.Channel is not ("effects" or "intimate_effects"))
+            return;
+
+        slider.DragStarted += BeginPreview;
+        slider.DragEnded += _ => _previewDragging = false;
+        slider.ValueChanged += PreviewIfIdle;
+
+        void BeginPreview()
+        {
+            _previewDragging = true;
+            QueuePreview(sound.Channel, sound.PersonalityId);
+        }
+
+        void PreviewIfIdle(double percent)
+        {
+            if (!_previewDragging && !(_previewKey == sound.Channel && _previewPersonalityId == sound.PersonalityId && _preview.Playing))
+                QueuePreview(sound.Channel, sound.PersonalityId);
         }
     }
 
@@ -820,7 +827,7 @@ public partial class SettingsScreen : Control
         }
     }
 
-    private void AddCheckbox(
+    private Button AddCheckbox(
         Control page,
         string group,
         string key,
@@ -850,6 +857,8 @@ public partial class SettingsScreen : Control
             string cueFileName = enabled ? "dse_00_00.wav" : "dse_00_12.wav";
             PlayCue(cueFileName);
         };
+
+        return button;
     }
 
     private HSlider AddSlider(
@@ -1085,7 +1094,7 @@ public partial class SettingsScreen : Control
         }
     }
 
-    private void QueuePreview(string channelKey, string personalityId)
+    private void QueuePreview(string channelKey, int personalityId)
     {
         if (!_previewPending)
         {
@@ -1094,7 +1103,7 @@ public partial class SettingsScreen : Control
         }
     }
 
-    private void PlayVolumePreview(string channelKey, string personalityId)
+    private void PlayVolumePreview(string channelKey, int personalityId)
     {
         _previewPending = false;
         if (PageGroups[(int)_pageIndex] != SettingsGroup.Sound || !IsVisibleInTree())
@@ -1104,23 +1113,21 @@ public partial class SettingsScreen : Control
 
         var assets = Assets.Instance;
         AudioStream? previewStream;
-        if (personalityId.Length > 0)
+        if (personalityId != NoPreviewPersonality)
         {
             var candidates = new List<AudioStream>();
-            foreach (string suffix in new[]
+            if (assets.VoicePreview(personalityId) is { } audition)
+                candidates.Add(audition);
+
+            foreach (string suffix in PreviewVoiceSuffixes)
             {
-                "",
-                "_k0_000_14_00",
-                "_k0_001_00_00"
-            })
-            {
-                if (assets.Voice(personalityId, suffix) is { } voice)
-                {
+                if (assets.VoiceLine(personalityId, suffix) is { } voice)
                     candidates.Add(voice);
-                }
             }
             if (candidates.Count == 0)
             {
+                StopPreview();
+
                 return;
             }
 
@@ -1147,34 +1154,24 @@ public partial class SettingsScreen : Control
         _preview.Stop();
         _preview.Stream = previewStream;
         _previewKey = channelKey;
+        _previewPersonalityId = personalityId;
         UpdatePreviewVolume();
         _preview.Play();
     }
 
     private void UpdatePreviewVolume()
     {
-        if (_previewKey is "effects" or "intimate_effects")
-        {
-            _preview.VolumeDb = _settings.ChannelVolumeDb(_previewKey);
-        }
+        if (_previewPersonalityId != NoPreviewPersonality)
+            _preview.VolumeDb = _settings.ChannelVolumeDb("voice", _settings.PersonalityVoiceGain(_previewPersonalityId));
         else if (_previewKey.Length > 0)
-        {
-            string volumeKey = _previewKey + "_volume";
-            float gain = _settings.GetValue("sound", volumeKey).AsSingle() / PercentageScale;
-            string enabledKey = _previewKey + "_enabled";
-            if (!_settings.GetValue("sound", enabledKey).AsBool())
-            {
-                gain = 0f;
-            }
-
-            _preview.VolumeDb = _settings.ChannelVolumeDb("voice", gain);
-        }
+            _preview.VolumeDb = _settings.ChannelVolumeDb(_previewKey);
     }
 
     private void StopPreview()
     {
         _preview.Stop();
         _previewKey = "";
+        _previewPersonalityId = NoPreviewPersonality;
         _previewDragging = false;
     }
 

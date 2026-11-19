@@ -1170,7 +1170,10 @@ internal sealed partial class CampusSocialState
         private readonly byte[] _traits;
         private readonly HashSet<int> _clearedContacts = new();
         internal bool HasSavedSocialState => _opinions is not null;
-        internal Guid CharacterId { get; }
+        internal Guid CharacterId
+        {
+            get;
+        }
 
         internal Actor(int seat, RosterMember member, MemberProgress? saved, Dictionary<Guid, int> seatsByCharacter)
         {
@@ -1178,6 +1181,7 @@ internal sealed partial class CampusSocialState
             CharacterId = member.CharacterId;
             Card = member.NativeCard!;
             Gender = member.Gender;
+            Personality = member.Personality;
             EncounterName = $"{member.Family} {member.Given}".Trim();
             Club = member.Club;
             int previewLength = RosterCard.PreviewLength(Card);
@@ -1209,6 +1213,10 @@ internal sealed partial class CampusSocialState
             get; set;
         }
         internal int Gender
+        {
+            get;
+        }
+        internal int Personality
         {
             get;
         }
