@@ -604,8 +604,8 @@ public partial class CampusAvatar : Node3D
 
     private static XxFrame FindFrame(XxModel model, string name)
     {
-        var frame = CharacterModel.Frames(model.Root).FirstOrDefault(
-            frame => frame.Name == name || (frame.AauTransformParent && frame.Children[0].Name == name));
+        // AA2Play attaches from the named source frame, below any AAU transform parent.
+        var frame = CharacterModel.Frames(model.Root).FirstOrDefault(frame => frame.Name == name);
         if (frame is null)
         {
             string message = $"Missing campus avatar attachment '{name}' in '{model.Name}'.";
@@ -792,18 +792,9 @@ public partial class CampusAvatar : Node3D
     {
         Node3D frameNode = frame.Surfaces.Length == 0 ? new Node3D() : Mesh(model, frame, palette);
         frameNode.Name = frame.Name;
-        frameNode.Transform = attachmentRoot && !frame.AauTransformParent ? Transform3D.Identity : frame.Transform;
+        frameNode.Transform = attachmentRoot ? Transform3D.Identity : frame.Transform;
         foreach (var childFrame in frame.Children)
-        {
-            global::Godot.Node3D parentNode = frameNode;
-            bool originalRoot = attachmentRoot && frame.AauTransformParent;
-            global::Godot.Node childNode = StaticBranch(
-                model,
-                childFrame,
-                palette,
-                originalRoot);
-            parentNode.AddChild(childNode);
-        }
+            frameNode.AddChild(StaticBranch(model, childFrame, palette));
 
         return frameNode;
     }

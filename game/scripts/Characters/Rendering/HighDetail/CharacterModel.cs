@@ -2113,7 +2113,7 @@ internal static partial class CharacterModel
         }
     }
 
-    private readonly record struct CardShadowMaterialKey(Color Color, float Facing, float Blur, bool Receiver);
+    private readonly record struct FilteredShadowMaterialKey(Color Color, float Facing, float Blur, bool Receiver);
 
     private static Func<string, bool> ModelVisibility(XxModel source, Func<string, bool> stock, Func<string, bool>? replacement = null)
     {
@@ -2164,7 +2164,7 @@ internal static partial class CharacterModel
             shared,
             closedPose);
         skinRig?.AddFrames(rootFrame, frames, origin);
-        var materials = new Dictionary<(int, bool, bool, byte, XxOutline?, bool, XxHairGloss?, byte, CardShadowMaterialKey?), Material>();
+        var materials = new Dictionary<(int, bool, bool, byte, XxOutline?, bool, XxHairGloss?, byte, bool, FilteredShadowMaterialKey?), Material>();
         var visibility = editableMeshes is null ? new Dictionary<XxFrame, bool>() : CharacterMeshVisibility.Resolve(sourceModel, appearance.AppearanceSettings, appearance.UseCase);
         foreach (var frame in Frames(rootFrame))
         {
@@ -2252,22 +2252,22 @@ internal static partial class CharacterModel
                 }
 
                 var outline = native.Color.A == 1 ? surface.Outline : null;
-                CardShadowMaterialKey? shadow = null;
-                if (surface.HasShadowOverride)
+                FilteredShadowMaterialKey? shadow = null;
+                if (surface.HasShadowOverride || IsFaceSkinMaterial(native.Name))
                 {
                     bool receivesShadow = frame.ShadowReceiver && surface.ShadowReceiver;
                     surface = surface with
                     {
                         ShadowReceiver = receivesShadow
                     };
-                    shadow = new CardShadowMaterialKey(
+                    shadow = new FilteredShadowMaterialKey(
                         surface.ShadowColor,
                         surface.ShadowFacing,
                         surface.ShadowBlur,
                         receivesShadow);
                 }
                 var materialKey = (surface.MaterialIndex, frame.Toon, surface.TwoSided, surface.AlphaCutoff,
-                    outline, surface.Gloss, surface.SphericalGloss, surface.Flags, shadow);
+                    outline, surface.Gloss, surface.SphericalGloss, surface.Flags, surface.HasShadowOverride, shadow);
                 if (!materials.TryGetValue(materialKey, out var material))
                 {
                     var glossFrame = surface.SphericalGloss is { } gloss
