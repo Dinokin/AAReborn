@@ -335,10 +335,10 @@ public partial class EncounterScreen : Control
 
         TickEncounterAudio(delta);
         TickEncounterEffects();
-        TickEncounterFaces(delta);
         TickPreferenceHearts(delta);
         if (_ending || _paused)
         {
+            TickEncounterFaces(delta);
             if (!_ending)
             {
                 TickEncounterQueuedAudio();
@@ -359,6 +359,7 @@ public partial class EncounterScreen : Control
             SampleEndingMotion(delta);
         }
 
+        TickEncounterFaces(delta);
         TickOutsideFinishEffect(delta);
         UpdateEndingSequence();
         TickEncounterQueuedAudio();

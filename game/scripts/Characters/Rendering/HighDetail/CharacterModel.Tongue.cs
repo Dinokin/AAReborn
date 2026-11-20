@@ -122,15 +122,16 @@ internal sealed partial class CharacterTongue : Node3D
 
     internal void Select(CharacterFaceExpression faceExpression)
     {
+        float mouth = _state.TimedMouthStart == faceExpression.TimedMouthStart ? _mouth : faceExpression.TimedMouthStart ?? 0;
         _state = faceExpression;
-        Apply(_mouth);
+        Apply(mouth);
     }
 
     internal void Apply(float mouth)
     {
         _mouth = mouth;
-        float openness = CharacterFaceAnimation.Coordinate(mouth, _state.MouthOpenness, _state.MouthMinimum);
-        float coordinate = _state.Mouth * ChannelSampleCount + openness;
+        float coordinate = _state.TimedMouthStart.HasValue ? mouth
+            : _state.Mouth * ChannelSampleCount + CharacterFaceAnimation.Coordinate(mouth, _state.MouthOpenness, _state.MouthMinimum);
         _animation.Sample(coordinate, _locals);
         for (int bone = 0; bone < _rig.GetBoneCount(); bone++)
         {

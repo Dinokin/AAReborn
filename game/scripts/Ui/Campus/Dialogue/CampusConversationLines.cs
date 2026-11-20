@@ -39,6 +39,7 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
     private const int NativeHeightOffset = 0x42a;
     private const int RepeatedRefusalReplyRow = 0x1bd;
     private const int RepeatedRefusalMinimumPriorAttempts = 3;
+    private const int PrivateDoorAcceptedRow = 0x148;
     private const int PrivateDoorRefusalRow = 0x1be;
     private const int ConditionColumnCount = 4;
     private const int FemaleEncounterEndingRow = 449;
@@ -186,11 +187,17 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
             outcome: encounterOutcome);
     }
 
-    // 565750 -> 56FBB0/570DA0 -> 457610: action 102, initiator marker 1,
-    // response 0 selects 460CF0's dedicated private-door refusal (not generic No).
-    internal CampusConversationLine[] SpecialDoorRefusal(int partner)
+    // 460CF0 selects the follower's reply using the PC initiator marker and the action-102 response.
+    internal CampusConversationLine[] SpecialDoorReply(int partner, CampusResponse response)
     {
-        return Read(partner, PrivateDoorRefusalRow, null);
+        int row = response switch
+        {
+            CampusResponse.Accepted => PrivateDoorAcceptedRow,
+            CampusResponse.Refused => PrivateDoorRefusalRow,
+            _ => throw new ArgumentOutOfRangeException(nameof(response)),
+        };
+
+        return Read(partner, row, null);
     }
 
     private CampusConversationLine[] Select(

@@ -3,6 +3,7 @@ using Godot;
 // Native morph samples are compiled once; playback changes only GPU blend weights.
 internal enum CharacterMorphMode
 {
+    TimedMouth = 1,
     Eyes = 3,
     AlternateEyes = 4,
     Mouth = 5,
@@ -20,6 +21,9 @@ internal enum CharacterMorphChannel
 internal sealed class CharacterFaceAnimation
 {
     internal const float OpennessCap = 8.99899959564209f;
+    internal const float TimedMouthCycleFrames = 40;
+    private const float FirstTimedMouthFrame = 200;
+    private const float SecondTimedMouthFrame = 250;
     private const int MorphChannelCount = 3;
     private const int ChannelSampleCount = 10;
     private const int ChannelBlendShapeCount = 20;
@@ -31,6 +35,11 @@ internal sealed class CharacterFaceAnimation
     private const int TransitionEndpointCount = 2;
     private const int MaximumBoneInfluences = 4;
     private const int BoneIndexBits = 8;
+    private enum TimedMouthExpression
+    {
+        FirstCycle = 20,
+        SecondCycle = 21
+    }
     internal readonly record struct EyeTransforms(Dictionary<int, Transform3D> Bones, Transform3D Frame);
     private sealed record MorphInterval(MorphKey First, MorphKey Last, float Blend);
     private sealed record BakedVertices(Vector3[] Positions, Vector3[] Normals);
@@ -75,13 +84,26 @@ internal sealed class CharacterFaceAnimation
                         Vertices = (XxVertex[])surface.Vertices.Clone()
                     }).ToArray(),
                 StringComparer.Ordinal);
-        _tracks = tracks;
+        var unusedMouthMode = expression.TimedMouthStart.HasValue ? CharacterMorphMode.Mouth : CharacterMorphMode.TimedMouth;
+        _tracks = tracks.Where(track => track.MorphMode != unusedMouthMode).ToList();
         _brows = brows.OrderBy(
             pair => pair.Key).ToArray();
         _browStyle = browStyle;
         _expression = expression;
         _eyeSamples = SampleTimes(expression.EyeOpenness, 0);
-        _mouthSamples = SampleTimes(expression.MouthOpenness, expression.MouthMinimum);
+        _mouthSamples = expression.TimedMouthStart is { } start
+            ? CompleteSampleTimes([start, start + TimedMouthCycleFrames / 2, start + TimedMouthCycleFrames])
+            : SampleTimes(expression.MouthOpenness, expression.MouthMinimum);
+    }
+
+    internal static float? TimedMouthStart(int expression)
+    {
+        return (TimedMouthExpression)expression switch
+        {
+            TimedMouthExpression.FirstCycle => FirstTimedMouthFrame,
+            TimedMouthExpression.SecondCycle => SecondTimedMouthFrame,
+            _ => null
+        };
     }
 
     private static float[] SampleTimes(float maximumOpenness, float minimumOpenness)
@@ -104,6 +126,11 @@ internal sealed class CharacterFaceAnimation
             }
         }
 
+        return CompleteSampleTimes(times);
+    }
+
+    private static float[] CompleteSampleTimes(SortedSet<float> times)
+    {
         var sampleOpennessValues = times.ToList();
         while (sampleOpennessValues.Count < ChannelSampleCount)
         {
@@ -276,7 +303,7 @@ internal sealed class CharacterFaceAnimation
         return morphMode switch
         {
             CharacterMorphMode.Eyes or CharacterMorphMode.AlternateEyes => CharacterMorphChannel.Eyes,
-            CharacterMorphMode.Mouth => CharacterMorphChannel.Mouth,
+            CharacterMorphMode.Mouth or CharacterMorphMode.TimedMouth => CharacterMorphChannel.Mouth,
             CharacterMorphMode.Brows => CharacterMorphChannel.Brows,
             _ => CharacterMorphChannel.None
         };
@@ -295,6 +322,9 @@ internal sealed class CharacterFaceAnimation
 
     private MorphInterval? TransitionKeys(MorphTrack track, float coordinate, bool usePreviousExpression)
     {
+        if (track.MorphMode == CharacterMorphMode.TimedMouth)
+            return Interval(track.Keys, null, coordinate);
+
         var channel = Channel(track.MorphMode);
         int currentExpressionIndex = ExpressionIndex(channel, false);
         float currentTime = currentExpressionIndex * ChannelSampleCount + coordinate;
@@ -384,7 +414,7 @@ internal sealed class CharacterFaceAnimation
                 {
                     float openness = (morphChannel == CharacterMorphChannel.Mouth ? _mouthSamples : _eyeSamples)[knot];
                     float coordinate = morphChannel == CharacterMorphChannel.Mouth
-                        ? Coordinate(openness, _expression.MouthOpenness, _expression.MouthMinimum)
+                        ? MouthCoordinate(openness)
                         : Coordinate(openness, _expression.EyeOpenness);
                     var vertices = (XxVertex[])sourceSurface.Vertices.Clone();
                     foreach (var track in _tracks.Where(
@@ -451,7 +481,7 @@ internal sealed class CharacterFaceAnimation
             track => track.Mesh == mesh))
         {
             var channel = Channel(track.MorphMode);
-            float coordinate = channel == CharacterMorphChannel.Mouth ? Coordinate(mouth, _expression.MouthOpenness, _expression.MouthMinimum)
+            float coordinate = channel == CharacterMorphChannel.Mouth ? MouthCoordinate(mouth)
                 : Coordinate(eyes, _expression.EyeOpenness);
             if (TransitionKeys(track, coordinate, false) is not { } interval ||
                 TransitionKeys(track, coordinate, true) is not { } previousInterval)
@@ -525,7 +555,9 @@ internal sealed class CharacterFaceAnimation
                 ? Coordinate(mouthOpenness, _expression.MouthOpenness, _expression.MouthMinimum)
                 : Coordinate(eyeOpenness, _expression.EyeOpenness);
             float time = expression * ChannelSampleCount + coordinate;
-            var interval = Interval(track.Keys, expression, time);
+            var interval = track.MorphMode == CharacterMorphMode.TimedMouth
+                ? Interval(track.Keys, null, mouthOpenness)
+                : Interval(track.Keys, expression, time);
             if (interval is null)
             {
                 // Match the static loader's neutral fallback for unsupported expression blocks.
@@ -559,16 +591,22 @@ internal sealed class CharacterFaceAnimation
         return vertices;
     }
 
+    private float MouthCoordinate(float mouth)
+    {
+        return _expression.TimedMouthStart.HasValue ? mouth : Coordinate(mouth, _expression.MouthOpenness, _expression.MouthMinimum);
+    }
+
     private static MorphInterval? Interval(
         SortedDictionary<int, MorphKey> keys,
-        int expression,
+        int? expression,
         float time)
     {
         MorphKey firstKey;
         MorphKey last;
         float blend = 0;
-        var block = keys.Where(
-            pair => pair.Key / ChannelSampleCount == expression).ToArray();
+        var block = expression is { } index
+            ? keys.Where(pair => pair.Key / ChannelSampleCount == index).ToArray()
+            : keys.ToArray();
         if (block.Length == 0)
         {
             return null;
@@ -602,7 +640,8 @@ internal sealed class CharacterFaceAnimation
         float mouthBlend = 1,
         float browBlend = 1)
     {
-        float eyes = Mathf.Clamp(eyeOpenness, 0, MaximumOpenness), mouth = Mathf.Clamp(mouthOpenness, 0, MaximumOpenness);
+        float eyes = Mathf.Clamp(eyeOpenness, 0, MaximumOpenness);
+        float mouth = Mathf.Clamp(mouthOpenness, _mouthSamples[0], _mouthSamples[^1]);
         bool eyeChanged = eyes != _lastEye, mouthChanged = mouth != _lastMouth;
         bool blendsChanged = eyeBlend != _lastEyeBlend || mouthBlend != _lastMouthBlend || browBlend != _lastBrowBlend;
         if (!eyeChanged && !mouthChanged && !blendsChanged)

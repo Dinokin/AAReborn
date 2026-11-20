@@ -16,6 +16,7 @@ internal partial class CharacterPhysics : Node3D
     private const float InertiaScale = 0.4f;
     private const float MinimumInertia = 0.001f;
     private const int BpsCollisionLayerCount = 16;
+    private const float BulletLimitErrorReduction = 0.2f;
 
     // Firmer accessory motion; only hair/clothing carriers opt in.
     private const float MotionStiffnessScale = 1.10f;
@@ -412,6 +413,9 @@ internal partial class CharacterPhysics : Node3D
         for (int axisIndex = 0; axisIndex < AxisCount; axisIndex++)
         {
             var axis = (Vector3.Axis)axisIndex;
+            // Godot uses LinearRestitution to correct positional limit error.
+            PhysicsServer3D.Generic6DofJointSetParam(rid, axis, Param.LinearRestitution, BulletLimitErrorReduction);
+            PhysicsServer3D.Generic6DofJointSetParam(rid, axis, Param.AngularErp, BulletLimitErrorReduction);
             PhysicsServer3D.Generic6DofJointSetParam(
                 rid,
                 axis,

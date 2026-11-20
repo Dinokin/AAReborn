@@ -6,15 +6,9 @@ public partial class CampusScreen
     private const int LastSpecialDoorRoom = 52;
     private const int SpecialDoorEncounterAction = 102;
 
-    private sealed class SpecialDoorTrip(int destination, int follower, CampusSocialOutcome outcome)
-    {
-        internal readonly int Destination = destination;
-        internal readonly int Follower = follower;
-        internal readonly CampusSocialOutcome Outcome = outcome;
-        internal CampusEncounterRequest? Request;
-    }
-
+    private sealed record SpecialDoorTrip(int Destination, int Follower, CampusSocialOutcome Outcome);
     private SpecialDoorTrip? _specialDoorTrip;
+    private CampusEncounterRequest? _specialDoorEncounter;
 
     private void WalkToSpecialDoor(int destination)
     {
@@ -55,7 +49,7 @@ public partial class CampusScreen
         if (outcome.Response != (int)CampusResponse.Accepted)
         {
             _autonomy.EndPlayerFollowing(follower);
-            OpenConversation(follower, initialReply: outcome);
+            OpenConversation(follower, initialReply: new(outcome));
 
             return;
         }
@@ -72,7 +66,7 @@ public partial class CampusScreen
 
     private void ArriveAtSpecialDoor()
     {
-        if (_specialDoorTrip is not { Request: null } trip)
+        if (_specialDoorTrip is not { } trip)
         {
             return;
         }
@@ -84,22 +78,27 @@ public partial class CampusScreen
 
             return;
         }
-        _avatar?.SetWalking(false);
         _autonomy.EndPlayerFollowing(trip.Follower);
-        StopNpcVoice();
+        StopWalking();
         ApplyConversationCost(trip.Outcome);
-        trip.Request = new(
+        var request = new CampusEncounterRequest(
             SpecialDoorEncounterAction,
             _details.PlayerSeat,
             trip.Follower,
             trip.Destination,
             CampusEncounterRoute.Invitation);
-        CampusEncounterRequest[] requests = [trip.Request];
-        RequestEncounters(requests);
+
+        // 574B80 opens the action-102 dialogue controller upon reaching the private room.
+        OpenConversation(trip.Follower, initialReply: new(trip.Outcome, request));
+    }
+
+    private void BeginSpecialDoorEncounter(CampusEncounterRequest request)
+    {
+        _playerActivity = true;
+        _specialDoorEncounter = request;
+        RequestEncounters([request]);
         if (EncountersRequested is null)
-        {
-            EncounterFinished(trip.Request);
-        }
+            EncounterFinished(request);
     }
 
     private void CancelSpecialDoor()
@@ -116,12 +115,11 @@ public partial class CampusScreen
 
     internal void EncounterFinished(CampusEncounterRequest request)
     {
-        if (_specialDoorTrip?.Request != request)
-        {
+        if (_specialDoorEncounter != request)
             return;
-        }
 
-        CancelSpecialDoor();
+        _specialDoorEncounter = null;
+        _playerActivity = false;
         RefreshHud();
     }
 }

@@ -77,7 +77,7 @@ internal static class OriginalEncounterCatalog
         throw new InvalidDataException(missingSectionMessage);
     }
 
-    private static IEnumerable<string[]> ReadRows(string member)
+    internal static IEnumerable<string[]> ReadRows(string member)
     {
         var tableBytes = Assets.Instance.ReadMember(Archive, member) ??
             throw new FileNotFoundException($"Original encounter table '{member}' is missing.", member);

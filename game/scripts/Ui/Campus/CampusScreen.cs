@@ -305,7 +305,7 @@ public partial class CampusScreen : Control
 
     public override void _UnhandledInput(InputEvent input)
     {
-        if (_specialDoorTrip is { Request: null } && input.IsActionPressed("menu_back"))
+        if (_specialDoorTrip is not null && input.IsActionPressed("menu_back"))
         {
             StopWalking();
             RefreshHud();
@@ -436,9 +436,11 @@ public partial class CampusScreen : Control
     {
         get
         {
-            return _arriving || (_crossing is not null && _waypoints.Count == 1);
+            return _arriving || _pursuitTargetSeat is null && IsFinalDoorwaySegment;
         }
     }
+
+    private bool IsFinalDoorwaySegment => _crossing is not null && _waypoints.Count == 1;
 
     private void UpdateClassmateRing()
     {
@@ -602,8 +604,8 @@ public partial class CampusScreen : Control
 
     private void RefreshPursuit(double delta)
     {
-        // Finish the selected doorway leg before routing toward a moving classmate again.
-        if (_pursuitTargetSeat is not { } seat || InDoorway ||
+        // Finish the last doorway segment before automatically rerouting. Manual input can replace it.
+        if (_pursuitTargetSeat is not { } seat || _arriving || IsFinalDoorwaySegment ||
             !_population.TryGetLocation(seat, out var targetLocation))
         {
             return;
@@ -735,7 +737,7 @@ public partial class CampusScreen : Control
         int partnerSeat,
         NpcPlan? incoming = null,
         bool? fightWon = null,
-        CampusSocialOutcome? initialReply = null,
+        CampusConversation.DoorReply? initialReply = null,
         bool publicSlap = false,
         int? encounterEndingResult = null,
         CampusSocialOutcome? homeContinuation = null,
@@ -816,6 +818,7 @@ public partial class CampusScreen : Control
             CanMeetInRoom = CanMeetInRoom,
             FightWon = fightWon,
             InitialReply = initialReply,
+            EntryBackdrop = initialReply?.Encounter is { } entryEncounter ? EncounterBackdrop(entryEncounter) : null,
             HomeContinuation = homeContinuation,
             EncounterEndingResult = encounterEndingResult,
             IsPromisedDate = isPromisedDate,
@@ -932,7 +935,11 @@ public partial class CampusScreen : Control
             return;
         }
 
-        if (conversation.Outcome is { } terminal && GameSession.Instance.Social.GetEncounterRequest(terminal, _currentRoom) is { } terminalEncounter)
+        if (conversation.InitialReply?.Encounter is { } doorEncounter)
+        {
+            BeginSpecialDoorEncounter(doorEncounter);
+        }
+        else if (conversation.Outcome is { } terminal && GameSession.Instance.Social.GetEncounterRequest(terminal, _currentRoom) is { } terminalEncounter)
         {
             CampusEncounterRequest[] requests = [terminalEncounter];
             RequestEncounters(requests);

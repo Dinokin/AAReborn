@@ -1,6 +1,8 @@
 using System.Text;
 using Godot;
 
+internal readonly record struct EncounterHighlightMotion(int Revision, bool Enabled);
+
 // Openness fields are the line's limits; blink/voice playback supplies the current 0..9 values.
 internal readonly record struct CharacterFaceExpression(
     int Eyes,
@@ -18,6 +20,10 @@ internal readonly record struct CharacterFaceExpression(
         get; init;
     }
     public float MouthMinimum
+    {
+        get; init;
+    }
+    internal float? TimedMouthStart
     {
         get; init;
     }
@@ -56,6 +62,10 @@ internal readonly record struct CharacterFaceExpression(
         get;
         init;
     } = true;
+    internal EncounterHighlightMotion? EncounterHighlights
+    {
+        get; init;
+    }
     internal int PreviousEyes
     {
         get;
@@ -490,7 +500,7 @@ internal static class CharacterAppearanceMotion
                 CharacterMorphMode.Brows => browStyle * BrowStyleKeySpan + 9,
                 _ => -1
             };
-            if (collect is not null && mode is CharacterMorphMode.Eyes or CharacterMorphMode.AlternateEyes or CharacterMorphMode.Mouth or CharacterMorphMode.Brows && sets.TryGetValue(indexSetName, out var collectedIndices))
+            if (collect is not null && mode is CharacterMorphMode.TimedMouth or CharacterMorphMode.Eyes or CharacterMorphMode.AlternateEyes or CharacterMorphMode.Mouth or CharacterMorphMode.Brows && sets.TryGetValue(indexSetName, out var collectedIndices))
             {
                 long cursor = reader.BaseStream.Position;
                 var samples = new SortedDictionary<int, CharacterFaceAnimation.MorphKey>();
