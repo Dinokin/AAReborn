@@ -164,6 +164,18 @@ internal sealed class EncounterMotion
             delta);
     }
 
+    internal void ShowMouthLiquid(bool initiator)
+    {
+        var role = initiator ? _initiator : _recipient;
+        role.ShowMouthLiquid();
+    }
+
+    internal void RememberOralFinishes(CampusEncounterSession session)
+    {
+        _initiator.RestoreMouthLiquidOnReload = session.Initiator.Oral != 0;
+        _recipient.RestoreMouthLiquidOnReload = session.Recipient.Oral != 0;
+    }
+
     internal static EncounterMotion Build(
         RosterMember initiator,
         RosterMember recipient,
@@ -896,6 +908,11 @@ internal sealed class EncounterMotion
             private set;
         }
 
+        internal bool RestoreMouthLiquidOnReload
+        {
+            get; set;
+        }
+
         internal void AnimateFace(
             CharacterFaceExpression expression,
             float eyes,
@@ -1164,6 +1181,8 @@ internal sealed class EncounterMotion
                 _visual = prepared.Visual;
                 _visual.Physics.UseUpperCollisionLayers = _useUpperCollisionLayers;
                 Model.AddChild(_visual.Model);
+                if (Member.Gender == 1 && RestoreMouthLiquidOnReload)
+                    ShowMouthLiquid();
             }
             CharacterBodyVisibility.SetBloodVisible(_visual.Model, _bloodVisible);
             CharacterModel.SetWornCondom(_visual.Model, _wornCondom);
@@ -1185,6 +1204,11 @@ internal sealed class EncounterMotion
         {
             _bloodVisible = true;
             CharacterBodyVisibility.SetBloodVisible(_visual.Model, true);
+        }
+
+        internal void ShowMouthLiquid()
+        {
+            CharacterModel.SetMouthLiquidVisible(_visual.Model, true);
         }
 
         internal void SetWornCondom(bool enabled)

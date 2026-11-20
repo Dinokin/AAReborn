@@ -478,7 +478,8 @@ internal static partial class CharacterModel
                 wardrobe is not null)
             {
                 UseCase = (WardrobeSlot)useCase,
-                KeepHiddenMeshes = bindShape is not null
+                KeepHiddenMeshes = bindShape is not null,
+                KeepMouthLiquid = !male && encounter is not null
             };
             colors.KeepLip = bindShape is not null || cardPose is not null;
             if (!male && (encounter is not null || preserveSkinLiquid))
@@ -866,6 +867,9 @@ internal static partial class CharacterModel
                 colors,
                 overrides,
                 initialTongueState);
+            if (colors.KeepMouthLiquid)
+                SetMouthLiquidVisible(model, false);
+
             CharacterConversationFace? faceController = null;
             if (faceRenderRig is not null && faceMeshes is not null)
             {
@@ -1718,12 +1722,22 @@ internal static partial class CharacterModel
 
                 return ModelVisibility(
                     source,
-                    name => (showEffects && CharacterFaceEffects.IsEffectFrame(name)) || FaceFrame(name, prefix, colors) ||
-                        (keepLayers && CreatorFaceLayer(name, prefix)),
+                    StockFaceVisible,
                     ReplacementFaceVisible);
+
+                bool StockFaceVisible(string name)
+                {
+                    if (name == MouthLiquidFrame)
+                        return colors.KeepMouthLiquid;
+
+                    return (showEffects && CharacterFaceEffects.IsEffectFrame(name)) || FaceFrame(name, prefix, colors) || (keepLayers && CreatorFaceLayer(name, prefix));
+                }
 
                 bool ReplacementFaceVisible(string name)
                 {
+                    if (name == MouthLiquidFrame)
+                        return colors.KeepMouthLiquid;
+
                     if (CharacterFaceEffects.IsEffectFrame(name))
                     {
                         return showEffects;
