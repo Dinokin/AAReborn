@@ -1,6 +1,6 @@
 # AAReborn
 
-AAReborn is a recreation of **Artificial Academy 2** in Godot and C#. Its goal is to reproduce AA2 in a new engine, make it more moddable, and get rid of issues present in the original game. It aims to maintain backward compatibility with all existing AA2 mods and characters; forward compatibility is not a goal.
+AAReborn is a recreation of **Artificial Academy 2** in Godot and C# using AI. Its goal is to reproduce AA2 in a new engine, make it more moddable, and get rid of issues present in the original game. It aims to maintain backward compatibility with all existing AA2 mods and characters; forward compatibility is not a goal.
 
 ## Current state
 
