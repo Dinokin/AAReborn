@@ -25,6 +25,7 @@ public partial class CampusRoomView : Control
     private const int HotspotHintColumn = 8;
     private const int HotspotHintValueCount = 2;
     private const int RoomRegistrationColumns = 5;
+    private const int SeatGroupRowOffset = 3;
     private const float VisibleFrameLeft = 0.10f;
     private const float VisibleFrameRight = 0.90f;
     private const float VisibleFrameTop = 0.20f;
@@ -69,8 +70,7 @@ public partial class CampusRoomView : Control
         Backdrop[] Backdrops,
         string Model,
         string Navigation,
-        string WanderGroup,
-        string ExitGroup,
+        CampusRoomAnchorGroups AnchorGroups,
         string RouteTable,
         string LocalRoutes,
         float[] Camera,
@@ -409,6 +409,11 @@ public partial class CampusRoomView : Control
         string anchorName = $"MP40_isu_GC_{chairIndex:00}";
 
         return navigation.TryAnchor(anchorName, out pose);
+    }
+
+    internal Transform3D? SeatPose(int roomId, int seat)
+    {
+        return Navigation(roomId)?.SeatPose(seat);
     }
 
     private CampusDoorPath PathToDoor(
@@ -772,6 +777,7 @@ public partial class CampusRoomView : Control
                 exitGroup = rows[end3DRowIndex + 1][0];
             }
 
+            string seatGroup = end3DRowIndex + SeatGroupRowOffset < rows.Length ? rows[end3DRowIndex + SeatGroupRowOffset][0] : "";
             int[] exits = doors
                 .Where(
                     door => !door.RequiresFollower)
@@ -782,8 +788,6 @@ public partial class CampusRoomView : Control
             global::CampusRoomView.Backdrop[] roomBackdrops = backdrops.ToArray();
             string modelMember = model;
             string navigationMember = navigation;
-            string wanderGroupName = wanderGroup;
-            string exitGroupName = exitGroup;
             string routeTableFile = registration[3];
             string localRoutesFile = registration[4];
             float[] cameraValues = camera;
@@ -792,8 +796,7 @@ public partial class CampusRoomView : Control
                 roomBackdrops,
                 modelMember,
                 navigationMember,
-                wanderGroupName,
-                exitGroupName,
+                new(wanderGroup, exitGroup, seatGroup),
                 routeTableFile,
                 localRoutesFile,
                 cameraValues,
@@ -1028,13 +1031,10 @@ public partial class CampusRoomView : Control
                 if (Assets.Instance.ReadMember(Artwork, room.Navigation) is { } navigationBytes)
                 {
                     global::XxModel navigationModel = Assets.Instance.ReadModel(navigationBytes);
-                    string wanderGroupName = room.WanderGroup;
-                    string exitGroupName = room.ExitGroup;
                     string[][] localRouteRows = ReadRows(room.LocalRoutes);
                     navigation = new CampusRoomNavigation(
                         navigationModel,
-                        wanderGroupName,
-                        exitGroupName,
+                        room.AnchorGroups,
                         localRouteRows);
                 }
             }

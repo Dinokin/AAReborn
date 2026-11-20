@@ -36,6 +36,8 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
     private const int HeightVariantClipStride = 3;
     private const int MaximumHeightVariant = 2;
     private const int NativeHeightOffset = 0x42a;
+    private const int RepeatedRefusalReplyRow = 0x1bd;
+    private const int RepeatedRefusalMinimumPriorAttempts = 3;
     private const int PrivateDoorRefusalRow = 0x1be;
     private const int ConditionColumnCount = 4;
     private const int FemaleEncounterEndingRow = 449;
@@ -160,6 +162,13 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         {
             return Read(partner, PardonReplyRow, subject);
         }
+
+        // 45B360 selects the reply before recording this attempt. 462D50 honors the 4E0EE0 exemptions.
+        if (responseCode == (int)CampusResponse.Refused &&
+            (CampusAction)actionId is not (CampusAction.Grumble or >= CampusAction.Insult and <= CampusAction.ForceEncounter or CampusAction.FollowMe or CampusAction.NeverMind or >= CampusAction.LewdReward and <= CampusAction.PublicSlap or CampusAction.UnpromptedKiss or >= CampusAction.AnnounceCheating and <= CampusAction.UnpromptedEncounter) &&
+            social.RecentAttempts(player, partner, actionId) >= RepeatedRefusalMinimumPriorAttempts)
+            return Read(partner, RepeatedRefusalReplyRow, subject);
+
         string replyRole = actionId == (int)CampusAction.NeverMind ? "受動" : responseCode == (int)CampusResponse.Accepted ? "Ｙｅｓ" : "Ｎｏ";
         bool studyIntent = actionId == (int)CampusAction.StudyAtHome && score < StudyIntentMaximumScore;
         var encounterOutcome = actionId == (int)CampusAction.InviteToEncounter && responseCode == (int)CampusResponse.Accepted ? outcome : null;

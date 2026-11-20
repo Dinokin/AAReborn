@@ -701,7 +701,7 @@ public partial class CampusScreen : Control
 
     private bool TrySelectClassmate(Vector2 position)
     {
-        if (!CanNavigate || _map.Visible || InDoorway || ClassmateAt(position) is not { } seat)
+        if (!CanNavigate || _map.Visible || InDoorway || ClassmateAt(position) is not { } seat || _autonomy?.IsLunchWithdrawn(seat) == true)
         {
             return false;
         }
@@ -1071,6 +1071,9 @@ public partial class CampusScreen : Control
             return;
         }
         _playerActivity = false;
+        if (initiator == _details.PlayerSeat && CampusGroupRules.SupportsPlayer(actionId))
+            _hud.Show();
+
         RefreshHud();
     }
 
@@ -1149,6 +1152,9 @@ public partial class CampusScreen : Control
         StopWalking();
         CueRequested?.Invoke(CampusCue.Confirm);
         _playerActivity = true;
+        if (actionId != (int)CampusAction.GroupBefriend)
+            _hud.Hide();
+
         autonomy.StartPlayerGroup(group);
         RefreshHud();
     }

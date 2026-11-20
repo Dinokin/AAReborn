@@ -64,7 +64,12 @@ internal sealed partial class CampusAutonomy
         routine.PublicPursuitElapsedMilliseconds += _publicContactFrameMilliseconds;
         if (routine.PublicPursuitElapsedMilliseconds < routine.PublicPursuitLimitMilliseconds)
         {
-            return false;
+            // 575700 checks the target's current room using the pursuing actor's gender.
+            bool roomBlocksPursuit = routine.Plan.TargetSeat is { } targetSeat && TryTargetLocation(targetSeat, out var target) &&
+                (target.Room is >= PublicActivityRoomLimit and <= LastFollowerTimeoutPausedRoom ||
+                    !IsManualPlayer(routine.Seat) && CampusIntrusionReactionRules.WrongGenderRoom(target.Room, _class.Roster[routine.Seat].Gender));
+            if (!roomBlocksPursuit)
+                return false;
         }
         //572A40 tests its deadline before physical contact;573960 cancels only
         //the pursuing actor. The recipient has not been taken over yet.

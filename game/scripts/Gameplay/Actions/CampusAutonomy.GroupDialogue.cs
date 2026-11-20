@@ -14,7 +14,7 @@ internal sealed partial class CampusAutonomy
     {
         const int proposalRow = 8;
         const int alternateMalePersonality = 27;
-        const string alternateMaleSuffix = "_k0_099_00_00";
+        const string alternateMaleFile = "s04_k0_099_00_00.wav";
         const string maleFallbackSuffix = "_k0_048_00_00";
         if (Assets.Instance.ReadMember("jg2p00_00_00", "jg2_05_00_000.lst") is not { } proposalTableBytes)
         {
@@ -29,10 +29,12 @@ internal sealed partial class CampusAutonomy
 
         string suffix = "_" + rows[proposalRow][..^VoiceExtensionLength];
         var voice = Assets.Instance.VoiceLine(member.Personality, suffix);
-        if (voice is null && member.Gender == MaleProposalGender)
-            voice = Assets.Instance.VoiceLine(member.Personality, member.Personality == alternateMalePersonality ? alternateMaleSuffix : maleFallbackSuffix);
+        if (voice is not null || member.Gender != MaleProposalGender)
+            return voice;
 
-        return voice;
+        return member.Personality == alternateMalePersonality
+            ? Assets.Instance.VoiceMember(member.Personality, alternateMaleFile)
+            : Assets.Instance.VoiceLine(member.Personality, maleFallbackSuffix);
     }
 
     private bool BeginGroupReply(Gathering gathering, CampusGroupTask group)
@@ -78,12 +80,17 @@ internal sealed partial class CampusAutonomy
         }
 
         var voice = line.LoadVoice(speaker.Personality);
-        double captionDuration = line.Caption.Length * CaptionSecondsPerCharacter;
-        var duration = Math.Clamp(captionDuration, MinimumCaptionDurationSeconds, MaximumCaptionDurationSeconds);
-        double startedAt = _clock;
-        double voiceDuration = voice?.GetLength() ?? 0;
-        gathering.GroupSpeechUntil = startedAt + Math.Max(duration, voiceDuration);
-        PlayerGroupLineStarted?.Invoke(speakerSeat, line.Caption, voice);
+        double duration = voice?.GetLength() ?? 0;
+        // 59DCD0 starts in-campus voice playback; the 59D960 introduction draws captions.
+        bool captioned = !IsManualPlayer(gathering.Initiator) || gathering.ActionId == (int)CampusAction.GroupBefriend;
+        if (captioned)
+        {
+            double captionDuration = Math.Clamp(line.Caption.Length * CaptionSecondsPerCharacter, MinimumCaptionDurationSeconds, MaximumCaptionDurationSeconds);
+            duration = Math.Max(duration, captionDuration);
+        }
+
+        gathering.GroupSpeechUntil = _clock + duration;
+        PlayerGroupLineStarted?.Invoke(speakerSeat, captioned ? line.Caption : null, voice);
 
         return true;
     }

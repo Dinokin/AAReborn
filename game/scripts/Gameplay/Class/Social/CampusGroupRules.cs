@@ -193,6 +193,8 @@ internal sealed class CampusGroupRules
                     details,
                     reachable,
                     includeManualPlayer))
+            .Where(
+                candidate => !social.AiActivity(candidate.Seat).IsLunchWithdrawn)
             .Select(
                 candidate => candidate.Seat)
             .ToHashSet();
