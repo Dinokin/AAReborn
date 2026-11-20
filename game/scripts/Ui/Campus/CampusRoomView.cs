@@ -48,6 +48,7 @@ public partial class CampusRoomView : Control
         Statue = 1,
         Clothes = 2,
         SpecialDoor = 5,
+        ClubChange = 6,
     }
     private const string StatueFrame = "MP_jizou_00";
     private static readonly Vector2I FrameSize = new(1280, 720);
@@ -60,7 +61,7 @@ public partial class CampusRoomView : Control
         string[] Anchors,
         Vector2? HintPosition,
         bool RequiresFollower = false);
-    private sealed record Statue(Rect2 Bounds, Vector2 HintPosition);
+    private sealed record Hotspot(Rect2 Bounds, Vector2 HintPosition, string Anchor);
     private sealed record Clothes(
         Rect2 Bounds,
         string Anchor,
@@ -76,8 +77,14 @@ public partial class CampusRoomView : Control
         float[] Camera,
         Door[] Doors,
         int[] Exits,
-        Statue? Statue,
-        Clothes? Clothes);
+        Hotspot? Statue,
+        Clothes? Clothes)
+    {
+        internal Hotspot? ClubChange
+        {
+            get; init;
+        }
+    }
 
     private Dictionary<int, Room>? _rooms;
     private CampusRoomRoutes? _routes;
@@ -112,7 +119,12 @@ public partial class CampusRoomView : Control
     internal event Action<Vector2>? FloorSelected;
     internal event Action? StatueSelected;
     internal event Action? ClothesSelected;
+    internal event Action? ClubChangeSelected;
     internal Func<bool>? CanChangeClothes
+    {
+        get; set;
+    }
+    internal Func<bool>? CanChangeClub
     {
         get; set;
     }
@@ -123,16 +135,21 @@ public partial class CampusRoomView : Control
 
     internal CampusAnchorPath PathToStatue(Vector3 start)
     {
+        return PathToHotspot(start, Rooms.GetValueOrDefault(_roomId)?.Statue);
+    }
+
+    internal CampusAnchorPath PathToClubDesk(Vector3 start)
+    {
+        return PathToHotspot(start, Rooms.GetValueOrDefault(_roomId)?.ClubChange);
+    }
+
+    private CampusAnchorPath PathToHotspot(Vector3 start, Hotspot? hotspot)
+    {
         var pose = Transform3D.Identity;
-        if (!Rooms.TryGetValue(_roomId, out var room) || room.Statue is null ||
-            Navigation(_roomId) is not { } navigation || !navigation.TryAnchor(StatueFrame, out pose))
-        {
+        if (hotspot is null || Navigation(_roomId) is not { } navigation || !navigation.TryAnchor(hotspot.Anchor, out pose))
             return new([], pose);
-        }
 
-        var points = navigation.PathTo(start, pose.Origin, StatueFrame);
-
-        return new(points, pose);
+        return new(navigation.PathTo(start, pose.Origin, hotspot.Anchor), pose);
     }
 
     internal CampusAnchorPath PathToClothes(Vector3 start)
@@ -595,6 +612,9 @@ public partial class CampusRoomView : Control
                 AddClothes(layers, clothes, hint);
             }
 
+            if (room.ClubChange is { } clubChange)
+                AddClubChange(layers, clubChange, hint);
+
             layers.AddChild(hint);
             _layers?.Hide();
             _layers?.QueueFree();
@@ -689,8 +709,9 @@ public partial class CampusRoomView : Control
 
             var carriers = rows[end2DRowIndex + 1];
             var doors = new List<Door>();
-            Statue? statue = null;
+            Hotspot? statue = null;
             Clothes? clothes = null;
+            Hotspot? clubChange = null;
             string hotspotTableFile = registration[1] + "_2D.lst";
             foreach (var hotspotRow in ReadRows(hotspotTableFile))
             {
@@ -724,6 +745,7 @@ public partial class CampusRoomView : Control
                     "1" => HotspotKind.Statue,
                     "2" => HotspotKind.Clothes,
                     "5" => HotspotKind.SpecialDoor,
+                    "6" => HotspotKind.ClubChange,
                     _ => null,
                 };
                 switch (kind)
@@ -735,7 +757,7 @@ public partial class CampusRoomView : Control
                         AddDoorRow(privateDestination, requiresFollower: true);
                         break;
                     case HotspotKind.Statue when hotspotRow[5].Equals(StatueFrame, StringComparison.OrdinalIgnoreCase) && hint is { } position:
-                        statue = new Statue(area, position);
+                        statue = new Hotspot(area, position, StatueFrame);
                         break;
                     case HotspotKind.Clothes when hint is { } clothesPosition && int.TryParse(hotspotRow[7], out int gender):
                         clothes = new Clothes(
@@ -744,10 +766,14 @@ public partial class CampusRoomView : Control
                             clothesPosition,
                             gender);
                         break;
+                    case HotspotKind.ClubChange when hint is { } clubPosition:
+                        clubChange = new(area, clubPosition, hotspotRow[5]);
+                        break;
                     case HotspotKind.Door:
                     case HotspotKind.SpecialDoor:
                     case HotspotKind.Statue:
                     case HotspotKind.Clothes:
+                    case HotspotKind.ClubChange:
                     case null:
                         break;
                 }
@@ -809,7 +835,10 @@ public partial class CampusRoomView : Control
                 roomDoors,
                 exits,
                 statue,
-                clothes);
+                clothes)
+            {
+                ClubChange = clubChange
+            };
             rooms.TryAdd(roomId, room);
         }
 
@@ -1213,7 +1242,7 @@ public partial class CampusRoomView : Control
         parent.AddChild(button);
     }
 
-    private void AddStatue(Control parent, Statue statue, TextureRect hint)
+    private void AddStatue(Control parent, Hotspot statue, TextureRect hint)
     {
         var button = new TextureButton
         {
@@ -1238,17 +1267,7 @@ public partial class CampusRoomView : Control
                 StatueSelected?.Invoke();
             }
         };
-        button.MouseEntered += () =>
-        {
-            hint.Texture = Assets.Instance.Texture("mpsp_01_00_00.tga");
-            hint.Position = statue.HintPosition;
-            if (hint.Texture is { } texture)
-            {
-                hint.Size = texture.GetSize() * HintScale;
-            }
-
-            hint.Visible = hint.Texture is not null;
-        };
+        button.MouseEntered += () => ShowHotspotHint(hint, "mpsp_01_00_00.tga", statue.HintPosition, HintScale);
         button.MouseExited += hint.Hide;
         parent.AddChild(button);
     }
@@ -1306,5 +1325,48 @@ public partial class CampusRoomView : Control
         parent.AddChild(button);
         _clothesButton = button;
         RefreshClothesControl();
+    }
+
+    private void AddClubChange(Control parent, Hotspot clubChange, TextureRect hint)
+    {
+        var button = new TextureButton
+        {
+            Name = "ChangeClub",
+            AccessibilityName = "Change club",
+            Position = clubChange.Bounds.Position,
+            Size = clubChange.Bounds.Size,
+            IgnoreTextureSize = true,
+            FocusMode = FocusModeEnum.None,
+            MouseDefaultCursorShape = CursorShape.PointingHand,
+        };
+        button.Pressed += OnPressed;
+        button.MouseEntered += OnMouseEntered;
+        button.MouseExited += hint.Hide;
+        parent.AddChild(button);
+
+        void OnPressed()
+        {
+            if (CanChangeClub?.Invoke() != true || ClassmatePressed?.Invoke(GetLocalMousePosition()) == true)
+                return;
+
+            hint.Hide();
+            ClubChangeSelected?.Invoke();
+        }
+
+        void OnMouseEntered()
+        {
+            if (CanChangeClub?.Invoke() == true)
+                ShowHotspotHint(hint, "mpsp_06_00_00.tga", clubChange.HintPosition);
+        }
+    }
+
+    private static void ShowHotspotHint(TextureRect hint, string file, Vector2 position, float scale = 1f)
+    {
+        hint.Texture = Assets.Instance.Texture(file);
+        hint.Position = position;
+        if (hint.Texture is { } texture)
+            hint.Size = texture.GetSize() * scale;
+
+        hint.Visible = hint.Texture is not null;
     }
 }

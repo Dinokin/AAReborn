@@ -97,6 +97,8 @@ public partial class CampusScreen : Control
         _room.StatueSelected += WalkToStatue;
         _room.ClothesSelected += WalkToClothes;
         _room.CanChangeClothes = CanChangeClothes;
+        _room.ClubChangeSelected += WalkToClubDesk;
+        _room.CanChangeClub = CanChangeClub;
         _room.ClassmatePressed = TrySelectClassmate;
 
         _population = new CampusPopulation
@@ -287,6 +289,14 @@ public partial class CampusScreen : Control
             return;
         }
 
+        if (_clubPicker is not null && (input.IsActionPressed("menu_back") || input.IsActionPressed("ui_cancel") && !Title.IsQuitShortcut(input)))
+        {
+            GetViewport().SetInputAsHandled();
+            _clubPicker.Back();
+
+            return;
+        }
+
         if (HandleRoomSelectionInput(input))
         {
             GetViewport().SetInputAsHandled();
@@ -347,6 +357,13 @@ public partial class CampusScreen : Control
         }
 
         SyncAutoPlayerControl();
+        if (_clubPicker is not null)
+        {
+            if (AutoPlayer)
+                CloseClubPicker();
+
+            return;
+        }
         if (ProcessClothes(delta))
         {
             return;
@@ -982,6 +999,8 @@ public partial class CampusScreen : Control
         if (GameSession.Instance.SetMember(seat, member))
         {
             _details.Roster[seat] = member;
+            if (seat == _details.PlayerSeat)
+                _player = member;
         }
     }
 
@@ -1270,6 +1289,7 @@ public partial class CampusScreen : Control
         FinishDismissal();
         CancelSpecialDoor();
         _clothesArrival = null;
+        _clubDeskArrival = null;
         _route.Clear();
         _waypoints.Clear();
         _crossing = null;
@@ -1321,6 +1341,12 @@ public partial class CampusScreen : Control
         if (_clothesArrival is { } clothes)
         {
             OpenClothesSelector(clothes);
+
+            return;
+        }
+        if (_clubDeskArrival is { } clubDesk)
+        {
+            OpenClubPicker(clubDesk);
 
             return;
         }

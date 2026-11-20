@@ -36,9 +36,6 @@ public partial class RosterTransfer : ClassMenuScreen
     private const int TransferRowHeight = 32;
     private const int TransferListLeft = 728;
     private const int TransferListWidth = 256;
-    private const int TransferClubTop = 240;
-    private const int TransferClubLeft = 496;
-    private const int TransferClubWidth = 288;
     private const int TransferLabelFontSize = 17;
     private const int SortArrowInset = 61;
     private static readonly Vector2 TransferScrollPosition = new(984, 192);
@@ -46,7 +43,6 @@ public partial class RosterTransfer : ClassMenuScreen
     private static readonly Vector2 TransferShowPosition = new(764, 520);
     private static readonly Vector2 TransferCancelPosition = new(844, 520);
     private static readonly Vector2 TransferDonePosition = new(924, 520);
-    private static readonly Vector2 TransferClubDonePosition = new(704, 504);
     private static readonly Vector2 TransferRoundButtonSize = new(48, 48);
     private static readonly Color TransferEmptyTextColor = new("#e6e3ff");
     private static readonly Color TransferLabelColor = new("#17233b");
@@ -110,26 +106,6 @@ public partial class RosterTransfer : ClassMenuScreen
         169,
         160,
         240);
-    private static readonly Rect2 TransferClubPanelBounds = new(
-        488,
-        192,
-        304,
-        368);
-    private static readonly Rect2 TransferClubIconBounds = new(
-        0,
-        0,
-        32,
-        32);
-    private static readonly Rect2 TransferClubSelectionBounds = new(
-        32,
-        0,
-        256,
-        32);
-    private static readonly Rect2 TransferClubTextBounds = new(
-        59,
-        0,
-        223,
-        32);
     private const int RowCount = 10;
     private static readonly Rect2 ListBounds = new(
         728,
@@ -145,13 +121,8 @@ public partial class RosterTransfer : ClassMenuScreen
         Name = "CardPicker",
         MouseFilter = MouseFilterEnum.Ignore
     };
-    private readonly Control _clubPicker = new()
-    {
-        Name = "ClubPicker",
-        MouseFilter = MouseFilterEnum.Ignore
-    };
+    private ClubPicker _clubPicker = null!;
     private readonly List<TextureButton> _rows = [];
-    private readonly List<TextureRect> _clubSelections = [];
     private TextureRect _tabArt = null!;
     private TextureRect _cover = null!;
     private CharacterPreview _preview = null!;
@@ -162,7 +133,6 @@ public partial class RosterTransfer : ClassMenuScreen
     private Label _empty = null!;
     private List<CharacterCard> _visibleCards = [];
     private CharacterCard? _selected;
-    private int _club;
     private int _gender = 1;
     private SortColumn _sortColumn;
     private bool _ascending = true;
@@ -181,10 +151,17 @@ public partial class RosterTransfer : ClassMenuScreen
         backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(backdrop);
         AddChild(_picker);
+        _clubPicker = new ClubPicker
+        {
+            Name = "ClubPicker",
+            Clubs = Clubs,
+            MouseFilter = MouseFilterEnum.Ignore,
+            Visible = false,
+        };
+        _clubPicker.SelectionChanged += () => SelectionChanged?.Invoke();
+        _clubPicker.Confirmed += Finish;
         AddChild(_clubPicker);
         BuildCardPicker();
-        BuildClubPicker();
-        _clubPicker.Hide();
         FilterCards();
     }
 
@@ -297,36 +274,6 @@ public partial class RosterTransfer : ClassMenuScreen
         AddRoundButton(_picker, "Cancel", TransferCancelPosition).Pressed += Back;
         _done = AddRoundButton(_picker, "Done", TransferDonePosition);
         _done.Pressed += ChooseClub;
-    }
-
-    private void BuildClubPicker()
-    {
-        AddArt(_clubPicker, TransferClubPanelBounds, "sp_11_02_00.tga");
-        for (var clubArrayIndex = 0; clubArrayIndex < Clubs.Count; clubArrayIndex++)
-        {
-            var clubIndex = clubArrayIndex;
-            var club = Clubs[clubArrayIndex];
-            global::Godot.Control clubRowsParent = _clubPicker;
-            string clubRowName = $"ClubRow{clubArrayIndex}";
-            float clubRowY = TransferClubTop + TransferRowHeight * clubArrayIndex;
-            global::Godot.Rect2 clubRowBounds = new Rect2(
-                TransferClubLeft,
-                clubRowY,
-                TransferClubWidth,
-                TransferRowHeight);
-            var clubRow = AddButton(clubRowsParent, clubRowName, clubRowBounds);
-            clubRow.AccessibilityName = club.Name;
-            global::Godot.Control clubIconParent = clubRow;
-            global::Godot.Rect2 clubIconBounds = TransferClubIconBounds;
-            string clubCategoryArt = $"sp_11_01_{club.Category:00}.tga";
-            AddArt(clubIconParent, clubIconBounds, clubCategoryArt);
-            var selection = AddArt(clubRow, TransferClubSelectionBounds, "sp_11_00_01.tga");
-            selection.Name = "Selection";
-            AddLabel(clubRow, TransferClubTextBounds).Text = club.Name;
-            clubRow.Pressed += () => SelectClub(clubIndex);
-            _clubSelections.Add(selection);
-        }
-        AddRoundButton(_clubPicker, "ClubDone", TransferClubDonePosition).Pressed += Finish;
     }
 
     private TextureRect AddArt(Control parent, Rect2 bounds, string? asset = null)
@@ -560,33 +507,16 @@ public partial class RosterTransfer : ClassMenuScreen
             return;
         }
 
-        UpdateClubSelection(0);
+        _clubPicker.SetSelection(0);
         _picker.Hide();
         _clubPicker.Show();
         Confirmed?.Invoke();
     }
 
-    private void SelectClub(int clubIndex)
-    {
-        UpdateClubSelection(clubIndex);
-        SelectionChanged?.Invoke();
-    }
-
-    private void UpdateClubSelection(int clubIndex)
-    {
-        _club = clubIndex;
-        for (var clubRowIndex = 0; clubRowIndex < _clubSelections.Count; clubRowIndex++)
-        {
-            _clubSelections[clubRowIndex].Visible = clubRowIndex == _club;
-        }
-    }
-
-    private void Finish()
+    private void Finish(int club)
     {
         if (_selected is not null)
-        {
-            Completed?.Invoke(_selected.Member, _club);
-        }
+            Completed?.Invoke(_selected.Member, club);
     }
 
     public override void Back()
