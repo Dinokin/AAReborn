@@ -518,24 +518,34 @@ internal sealed partial class CampusAutonomy
             // 59CCE0 assigns the group's action and destination before 575E10
             // selects locomotion. Group travel must use that same gait rule.
             int participantRoom = _actors.TryGetLocation(participantSeat, out var location) ? location.Room : gathering.DestinationRoom;
-            var participantPlan = gathering.ActionId == (int)CampusAction.GoHome && participantSeat != gathering.Initiator
+            // With and WithNonChat (5AA6C0, 5ACBF0) assign their traveling invitee to 59D010.
+            var participantPlan = gathering.Group is null && UsesPairedFollower(gathering.ActionId) && participantSeat != gathering.Initiator
                 ? plan with
                 {
                     TargetSeat = gathering.Initiator
                 } : plan;
-            bool participantRuns = ShouldRun(participantSeat, participantRoom, participantPlan);
+            bool startsAtStationExit = participantRoom == (int)CampusRoom.Station &&
+                (UsesNpcPairStationExit(gathering) || CampusGroupRules.IsOuting(gathering.ActionId) && !HasManualPlayer(gathering));
+            bool participantRuns = !startsAtStationExit && ShouldRun(participantSeat, participantRoom, participantPlan);
             var routine = new Routine(participantSeat, participantPlan, participantRuns)
             {
                 Gathering = gathering
             };
             _routines[participantSeat] = routine;
-            if (routine.FollowsHomeLeader)
+            if (routine.FollowsActivityLeader)
                 routine.Stage = RoutineStage.Following;
             else if (gathering.WaitingToGather || gathering.WaitingForPlayerGroupProposal)
                 WaitAtDestination(routine);
             else
                 PrepareGatheringLeg(routine, gathering);
         }
+    }
+
+    private static bool UsesPairedFollower(int actionId)
+    {
+        return actionId is >= (int)CampusAction.StudyTogether and <= (int)CampusAction.DoClubActivity or
+            >= (int)CampusAction.GoToClass and <= (int)CampusAction.StudyAtHomeWithEncounter or
+            >= (int)CampusAction.SkipClass and <= (int)CampusAction.SkipClassSurpriseEncounter or (int)CampusAction.LewdReward;
     }
 
     private void PrepareGatheringLeg(Routine routine, Gathering gathering)
@@ -595,6 +605,9 @@ internal sealed partial class CampusAutonomy
 
                 bool playerGroupEnded = IsManualPlayer(group.Initiator) &&
                     group.ActionId is >= NativeFirstGroupAction and <= NativeLastGroupAction && !gathering.PlayerGroupTravelDeadline.HasValue;
+                if (!playerGroupEnded && UsesGroupRoomPlacement(gathering))
+                    RegroupAtDestination(gathering);
+
                 if (!playerGroupEnded && HasManualPlayer(gathering) &&
                     !gathering.PlayerTravelExpired && !Arrived(_class.PlayerSeat))
                 {
@@ -674,7 +687,7 @@ internal sealed partial class CampusAutonomy
             else if (!gathering.Failed)
             {
                 bool npcOnlyHomeStudy = gathering.ActionId is (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.LewdReward && !HasManualPlayer(gathering);
-                if (gathering.StudyStationPoses is null && !gathering.Seats.All(
+                if (!npcOnlyHomeStudy && !gathering.Seats.All(
                     Arrived))
                 {
                     continue;
@@ -729,8 +742,9 @@ internal sealed partial class CampusAutonomy
                 }
 
                 var routine = _routines[participantSeat];
+                bool trackingGroupLeader = UsesGroupRoomPlacement(gathering) && routine.Plan.TargetSeat.HasValue;
                 routine.Gathering = null;
-                if (routine.Stage == RoutineStage.Gathering)
+                if (routine.Stage == RoutineStage.Gathering || trackingGroupLeader)
                 {
                     Finish(routine);
                 }
@@ -818,20 +832,44 @@ internal sealed partial class CampusAutonomy
         }
     }
 
+    private void RegroupAtDestination(Gathering gathering)
+    {
+        // 59D0E0 switches invitees to 59D010 once the leader is local to their destination.
+        if (!TryTargetLocation(gathering.Initiator, out var leader) || leader.Room != gathering.DestinationRoom ||
+            !IsManualPlayer(gathering.Initiator) && _routines[gathering.Initiator].Stage is not (RoutineStage.Local or RoutineStage.Gathering))
+            return;
+
+        foreach (int inviteeSeat in gathering.Invitees)
+        {
+            if (IsManualPlayer(inviteeSeat))
+                continue;
+
+            var invitee = _routines[inviteeSeat];
+            if (invitee.Plan.TargetSeat.HasValue || invitee.Stage is not (RoutineStage.Local or RoutineStage.Gathering) ||
+                gathering.Invitees.Count == 1 && invitee.Stage == RoutineStage.Local ||
+                !_actors.TryGetLocation(inviteeSeat, out var location) || location.Room != leader.Room)
+                continue;
+
+            invitee.Plan = invitee.Plan with
+            {
+                TargetSeat = gathering.Initiator
+            };
+            invitee.Stage = RoutineStage.Following;
+            invitee.Points.Clear();
+        }
+    }
+
     private bool CompleteNpcHomeStudy(Gathering gathering)
     {
         int home = AutomaticMaleHomeRoom + _class.Roster[gathering.Initiator].Gender;
         if (gathering.StudyStationPoses is null)
         {
-            // 5AD0F0 visits the initiator's home and waits before returning to MP39.
-            gathering.StudyStationPoses = gathering.Seats.Select(
-                seat =>
-            {
-                _actors.TryGetLocation(seat, out var location);
-                _actors.Move(seat, home, location.Pose);
+            // 5AD0F0 uses the leader's station exit before a temporary visit.
+            if (!NpcPairStationExitReady(gathering, NpcOutingStateFor(gathering), home))
+                return false;
 
-                return (seat, location.Pose);
-            }).ToArray();
+            _npcOutings.Remove(gathering);
+            gathering.StudyStationPoses = gathering.Seats.Select(TransferToHome).ToArray();
             gathering.StudyUntil = _clock + (HomeStudyMinimumMilliseconds + Draw() % HomeStudyDelayChoices) / CampusMillisecondsPerSecond;
 
             return false;
@@ -844,6 +882,11 @@ internal sealed partial class CampusAutonomy
         RestoreHomeStudyParticipants(gathering, home);
 
         return true;
+
+        StudyStationPose TransferToHome(int seat)
+        {
+            return new(seat, TransferNpcPairOutingSeat(seat, home));
+        }
     }
 
     private void RestoreHomeStudyParticipants(Gathering gathering, int? returnFrom = null)
@@ -853,7 +896,7 @@ internal sealed partial class CampusAutonomy
             return;
         }
 
-        Transform3D? anchor = returnFrom is { } room && _rooms.TryStationAnchor(room, NpcOutingDepartureVariant, out var arrival) ? arrival : null;
+        Transform3D? anchor = returnFrom is { } room && _rooms.TryStationAnchor(room, StationTransferVariant, out var arrival) ? arrival : null;
         foreach (var (seat, pose) in station)
         {
             global::CampusPopulation population = _actors;

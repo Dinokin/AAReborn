@@ -56,22 +56,23 @@ internal sealed partial class CampusAutonomy
             interruptionController => interruptionController.Outcome).Where(
                 outcome => outcome.ActionId == FirstNativeInterruptionAction))
         {
-            if (observer == outcome.Observer || observer == outcome.Selected || observer == outcome.OtherSeat)
-            {
-                continue;
-            }
+            ObserveContest(outcome.Observer, outcome.Selected, outcome.OtherSeat);
+        }
+        foreach (var (routine, roles) in _manualInterventions)
+        {
+            if (routine.Plan.Action == FirstNativeInterruptionAction)
+                ObserveContest(routine.Seat, roles.Selected, roles.OtherSeat);
+        }
+
+        void ObserveContest(int challenger, int selected, int other)
+        {
+            if (observer == challenger || observer == selected || observer == other)
+                return;
 
             foreach (int visible in perceived)
             {
-                if (visible == outcome.Observer || visible == outcome.Selected || visible == outcome.OtherSeat)
-                {
-                    global::CampusSocialState socialState = _social;
-                    int observerSeat = observer;
-                    int visibleParticipantSeat = visible;
-                    int witnessPartnerSeat = visible == outcome.Selected ? outcome.Observer : outcome.Selected;
-                    socialState.RecordConversationContestWitness(observerSeat, visibleParticipantSeat,
-                        witnessPartnerSeat);
-                }
+                if (visible == challenger || visible == selected || visible == other)
+                    _social.RecordConversationContestWitness(observer, visible, visible == selected ? challenger : selected);
             }
         }
     }

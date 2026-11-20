@@ -15,7 +15,7 @@ internal sealed partial class CampusAutonomy
         int selected,
         int otherSeat)
     {
-        if (actionId is not ((int)CampusAction.ConversationIntervention or (int)CampusAction.FightIntervention) || IsManualPlayer(observer) ||
+        if (actionId is not (>= FirstNativeInterruptionAction and <= (int)CampusAction.FightIntervention) || IsManualPlayer(observer) ||
             !(IsManualPlayer(selected) || IsManualPlayer(otherSeat)) || ManualInterventionPrompt is null ||
             !_social.CanBeginManualIntervention(
                 actionId,
@@ -60,6 +60,18 @@ internal sealed partial class CampusAutonomy
             partner: selected);
 
         return true;
+    }
+
+    internal void RetireConversationForContest(int partner)
+    {
+        _manualGreetingRoutines.Remove(partner, out var greeting);
+        if (_routines.TryGetValue(partner, out var routine) &&
+            (routine.Stage == RoutineStage.PlayerPrompt || greeting is { RetainDeparture: false } && greeting.Routine == routine))
+        {
+            RestoreNpcTouch(routine);
+            ForgetPublicAffection(routine);
+            _routines.Remove(partner);
+        }
     }
 
     internal void CompleteManualInterventionPrompt(int observer)

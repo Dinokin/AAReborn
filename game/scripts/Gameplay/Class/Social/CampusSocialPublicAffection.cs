@@ -36,21 +36,26 @@ internal sealed partial class CampusSocialState
 
         RecordPublicPairContact(initiator, recipient);
 
-        return ResolveConflict(
+        var outcome = ResolveConflict(
             action,
             initiator,
             recipient,
             draw: draw,
-            beforeOutcomeHistory: outcome =>
+            beforeOutcomeHistory: preHistoryOutcome =>
             {
-                beforeOutcomeHistory(outcome);
-                RecordPublicPairContact(initiator, recipient); //43DC30 before455760 histories.
+                beforeOutcomeHistory(preHistoryOutcome);
+                RecordConversationContact(initiator, recipient); // 43CC2F and 43CC54 follow the public contact history.
             },
             conversationRoom: conversationRoom,
             cycleDay: cycleDay,
             roomOccupants: roomOccupants,
             details: details,
             period: period);
+
+        if (outcome is not null)
+            RefreshEncounterOpinions(_actors[initiator], _actors[recipient]);
+
+        return outcome;
     }
 
     internal void RecordPublicAffectionWitness(

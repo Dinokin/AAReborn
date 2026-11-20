@@ -6,7 +6,7 @@ public partial class CampusScreen
 
     private bool OpenManualIntervention(int observer, NpcPlan plan)
     {
-        if (plan.Action is not ((int)CampusAction.ConversationIntervention or (int)CampusAction.FightIntervention) || plan.TargetSeat is not { } selected || plan.AboutSeat is not { } otherParticipantSeat ||
+        if (plan.Action is not (>= (int)CampusAction.ContestConversation and <= (int)CampusAction.FightIntervention) || plan.TargetSeat is not { } selected || plan.AboutSeat is not { } otherParticipantSeat ||
             _autonomy is null || _map.Visible || InDoorway || HasActiveEncounter ||
             !_population.TryGetLocation(observer, out var actor) || actor.Room != _currentRoom ||
             !GameSession.Instance.Social.CanBeginManualIntervention(
@@ -24,7 +24,7 @@ public partial class CampusScreen
             return false;
         }
 
-        bool hasInterruptibleConversation = plan.Action == (int)CampusAction.ConversationIntervention && _conversation is { ManualIntervention: null } currentConversation &&
+        bool hasInterruptibleConversation = plan.Action is (int)CampusAction.ContestConversation or (int)CampusAction.ConversationIntervention && _conversation is { ManualIntervention: null } currentConversation &&
             currentConversation.PartnerSeat == npc && currentConversation.SimulationOther is null && currentConversation.SimulationActionId != (int)CampusAction.PublicSlap;
         bool hasInterruptibleFight = plan.Action == (int)CampusAction.FightIntervention && _fight is { } fight && _fightStep < (int)ManualFightPhase.FadeIn && _fightPartnerWon is null &&
             (fight.InitiatorSeat == selected && fight.RecipientSeat == otherParticipantSeat || fight.InitiatorSeat == otherParticipantSeat && fight.RecipientSeat == selected);
@@ -44,6 +44,8 @@ public partial class CampusScreen
             _conversation = null;
             RemoveChild(previousConversation);
             previousConversation.QueueFree();
+            if (plan.Action == (int)CampusAction.ContestConversation)
+                _autonomy.RetireConversationForContest(npc);
         }
         if (_fight is { } stopped)
         {

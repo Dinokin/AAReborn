@@ -15,7 +15,7 @@ internal sealed partial class CampusAutonomy
 
     private bool IsApproachingManualIntervention(Routine routine)
     {
-        return routine.Plan.Action is >= (int)CampusAction.ConversationIntervention and <= LastNativeInterruptionAction &&
+        return routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction &&
             routine.Stage != RoutineStage.PlayerPrompt && routine.Plan.TargetSeat is { } selected && routine.Plan.AboutSeat is { } aboutSeat &&
             (IsManualPlayer(selected) || IsManualPlayer(aboutSeat));
     }
@@ -23,7 +23,7 @@ internal sealed partial class CampusAutonomy
     private bool IsManualRoutineHeld(Routine routine)
     {
         bool followsReservedPlayer = routine.FollowingPlayer && _doorFollower == routine.Seat ||
-            routine.FollowsHomeLeader && routine.Plan.TargetSeat == _class.PlayerSeat;
+            routine.FollowsActivityLeader && routine.Plan.TargetSeat == _class.PlayerSeat;
 
         return _manualInteractionSeats.Contains(routine.Seat) ||
         !IsApproachingManualIntervention(routine) && !IsOrdinaryLink(routine) &&

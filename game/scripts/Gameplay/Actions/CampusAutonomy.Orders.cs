@@ -56,7 +56,7 @@ internal sealed partial class CampusAutonomy
         return true;
     }
 
-    internal void WalkCompanionToStationExit(int companionSeat, int destination, int variant, bool followPlayer)
+    internal void WalkCompanionToStationExit(int companionSeat, int actionId, int destination, bool followPlayer)
     {
         if (!_actors.TryGetLocation(companionSeat, out var location) || location.Room != (int)CampusRoom.Station)
         {
@@ -65,7 +65,7 @@ internal sealed partial class CampusAutonomy
 
         if (followPlayer)
         {
-            var followPlan = new NpcPlan((int)CampusAction.GoHome, _class.PlayerSeat, (int)CampusRoom.Station);
+            var followPlan = new NpcPlan(actionId, _class.PlayerSeat, (int)CampusRoom.Station);
             _routines[companionSeat] = new Routine(companionSeat, followPlan, running: true)
             {
                 TravelOnly = true,
@@ -75,8 +75,8 @@ internal sealed partial class CampusAutonomy
             return;
         }
 
-        var path = _rooms.PathToStationExit(location.Pose.Origin, destination, variant);
-        var stationExitPlan = new NpcPlan((int)CampusAction.GoHome, null, (int)CampusRoom.Station);
+        var path = _rooms.PathToStationExit(location.Pose.Origin, destination, StationTransferVariant);
+        var stationExitPlan = new NpcPlan(actionId, null, (int)CampusRoom.Station);
         var routine = new Routine(companionSeat, stationExitPlan, running: false)
         {
             TravelOnly = true
@@ -128,7 +128,8 @@ internal sealed partial class CampusAutonomy
             return true;
 
         int leaderSeat = routine.Plan.TargetSeat!.Value;
-        if (routine.FollowsHomeLeader && routine.Gathering is { } gathering && follower.Room == routine.Plan.Room &&
+        if (routine.FollowsActivityLeader && routine.Gathering is { } gathering && follower.Room == routine.Plan.Room &&
+            !UsesNpcPairStationExit(gathering) &&
             routine.Stage is RoutineStage.Approach or RoutineStage.Following &&
             (IsManualPlayer(leaderSeat) ? _playerArrived(follower.Room) :
                 _routines.TryGetValue(leaderSeat, out var leaderRoutine) && leaderRoutine.Gathering == gathering && leaderRoutine.Stage == RoutineStage.Gathering))

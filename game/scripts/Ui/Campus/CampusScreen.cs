@@ -1047,11 +1047,11 @@ public partial class CampusScreen : Control
             var path = _room.PathToStationExit(_actor.Position, stationExitRoom, variant);
             if (path.Count != 0)
             {
-                bool followPlayer = actionId == (int)CampusAction.GoHome && initiator == _details.PlayerSeat;
+                bool followPlayer = initiator == _details.PlayerSeat && !CampusGroupRules.IsOuting(actionId);
                 foreach (int companion in participants.Prepend(initiator).Where(
                     seat => seat != _details.PlayerSeat))
                 {
-                    _autonomy?.WalkCompanionToStationExit(companion, stationExitRoom, variant, followPlayer);
+                    _autonomy?.WalkCompanionToStationExit(companion, actionId, stationExitRoom, followPlayer);
                 }
 
                 _stationDeparture = new(actionId, initiator, participants);

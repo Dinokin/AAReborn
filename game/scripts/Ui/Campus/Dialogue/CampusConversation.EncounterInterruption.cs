@@ -139,11 +139,16 @@ internal sealed partial class CampusConversation
             conversationClip: NoInterruptionClip,
             preserveSkinLiquid: preserveOtherLiquid);
         float leftModelOffset = -InterruptionModelOffset;
-        _preview.PlaceConversationModel(leftModelOffset, InterruptionModelYawDegrees);
-        float rightModelYaw = -InterruptionModelYawDegrees;
+        // 44C860 leaves both NPCs facing forward when the PC is approached.
+        float leftModelYaw = _actionId == (int)CampusAction.ContestConversation && _encounterInterruption.TargetSeat == _details.PlayerSeat ? 0 : InterruptionModelYawDegrees;
+        _preview.PlaceConversationModel(leftModelOffset, leftModelYaw);
+        float rightModelYaw = -leftModelYaw;
         _interruptionPreview.PlaceConversationModel(InterruptionModelOffset, rightModelYaw);
         _preview.SetConversationPartner(_interruptionPreview);
         _interruptionPreview.SetConversationPartner(_preview);
+        if (_actionId == (int)CampusAction.ContestConversation)
+            InitializeManualContestDecisionDelay();
+
         AdvanceEncounterInterruption();
 
         return true;
@@ -159,11 +164,17 @@ internal sealed partial class CampusConversation
         if (_encounterChoiceHandler is { } answer)
         {
             _encounterChoiceElapsed += delta;
-            if (_encounterChoiceElapsed >= InterruptionChoiceTimeoutSeconds)
+            bool timedOut = _encounterChoiceElapsed >= InterruptionChoiceTimeoutSeconds;
+            int? choice = timedOut ? _encounterChoiceDefault : _pendingManualContestChoice;
+            if (choice is { } selected)
             {
                 _encounterChoiceHandler = null;
+                _pendingManualContestChoice = null;
                 _interruptionChoices?.Hide();
-                answer(_encounterChoiceDefault);
+                if (!timedOut)
+                    CueRequested?.Invoke(CampusCue.Confirm);
+
+                answer(selected);
             }
         }
         else
@@ -184,6 +195,9 @@ internal sealed partial class CampusConversation
         int step = _encounterInterruptionStep++;
         switch (task.ActionId)
         {
+            case (int)CampusAction.ContestConversation:
+                AdvanceManualContest((EncounterContestStep)step);
+                break;
             case ThreeCharacterJoinAction:
                 AdvanceThreeCharacterEncounter(
                     step,
@@ -429,7 +443,9 @@ internal sealed partial class CampusConversation
         if (!fight || deaf)
         {
             string thirdChoiceName = deaf ? "Pardon" : "Neither";
-            int thirdChoiceAnswer = fight ? (int)EncounterFightChoice.Pardon : deaf ? (int)EncounterPartnerSelection.Pardon : (int)EncounterPartnerSelection.Neither;
+            // 46FD20 writes slot 2 for a click. Mode 3's Deaf timeout writes slot 3.
+            int thirdChoiceAnswer = fight ? (int)EncounterFightChoice.Pardon :
+                deaf && _actionId != (int)CampusAction.ContestConversation ? (int)EncounterPartnerSelection.Pardon : (int)EncounterPartnerSelection.Neither;
             int thirdChoiceArtIndex = deaf ? PardonInterruptionChoiceSpriteIndex : PartnerInterruptionChoiceSpriteIndex;
             Add(
                 thirdChoiceName,
@@ -451,10 +467,18 @@ internal sealed partial class CampusConversation
                 name,
                 group,
                 artIndex,
-                bounds).Pressed += () =>
+                bounds).Pressed += HandlePress;
+
+            void HandlePress()
             {
                 if (_encounterChoiceHandler is not { } handler)
                 {
+                    return;
+                }
+                if (_actionId == (int)CampusAction.ContestConversation)
+                {
+                    _pendingManualContestChoice ??= answer;
+
                     return;
                 }
 
@@ -462,7 +486,7 @@ internal sealed partial class CampusConversation
                 _interruptionChoices.Hide();
                 CueRequested?.Invoke(CampusCue.Confirm);
                 handler(answer);
-            };
+            }
         }
     }
 }

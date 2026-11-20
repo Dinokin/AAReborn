@@ -36,7 +36,7 @@ internal sealed partial class CampusSocialState
             //587C00 applies relationship/mood effects before43E600 selects
             //the voices.43DC30 then contacts the pairs before455760 tallies.
             beforeEffects?.Invoke(preHistoryOutcome);
-            RecordPublicPairContact(initiator, recipient); //43DC30→455610.
+            RecordConversationContact(initiator, recipient); // 43CC2F and 43CC54 refresh both contact opinions.
             if (subject is { } subjectSeat)
             {
                 //43DC30 also contacts the named subject with both speakers.
@@ -52,6 +52,9 @@ internal sealed partial class CampusSocialState
                 }
             }
         });
+
+        if (outcome is not null)
+            RefreshEncounterOpinions(_actors[initiator], _actors[recipient]);
 
         return outcome;
     }

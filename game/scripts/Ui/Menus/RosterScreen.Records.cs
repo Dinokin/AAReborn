@@ -262,26 +262,12 @@ public partial class RosterScreen
         }
         for (int ownerSeat = 0; ownerSeat < opinions.Length; ownerSeat++)
         {
-            if (opinions[ownerSeat] is not { } opinion)
-            {
-                continue;
-            }
+            if (opinions[ownerSeat] is { } opinion)
+                SetSeatStatusArt(ownerSeat, "Opinion", $"sp_09_04_{opinion:00}.tga", RosterOpinionBounds);
 
-            int opinionOwnerSeat = ownerSeat;
-            string opinionArt = $"sp_09_04_{opinion:00}.tga";
-            SetSeatStatusArt(
-                opinionOwnerSeat,
-                "Opinion",
-                opinionArt,
-                RosterOpinionBounds);
+            // The controlled seat can have a lover marker even though its opinion bubble is hidden.
             if (social.HasLover(ownerSeat, subject))
-            {
-                SetSeatStatusArt(
-                    ownerSeat,
-                    "Lover",
-                    "sp_09_02_03.tga",
-                    RosterLoverBounds);
-            }
+                SetSeatStatusArt(ownerSeat, "Lover", "sp_09_02_03.tga", RosterLoverBounds);
         }
     }
 

@@ -397,6 +397,9 @@ internal sealed partial class CampusSocialState
         recipient.RefreshContactHistory(initiatorSeat);
         recipient.RefreshGrievance(initiatorSeat);
         RefreshAcceptedAgreementOpinions(initiator, recipient, response);
+        // 43CDBB and 43CDE9 refresh encounter interest even when a reply has no relationship effects.
+        if (!manualPlayerPair)
+            RefreshEncounterOpinions(initiator, recipient);
 
         return outcome;
 
