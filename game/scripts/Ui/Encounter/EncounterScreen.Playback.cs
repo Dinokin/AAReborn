@@ -580,6 +580,7 @@ public partial class EncounterScreen
         if (previousEndingPhase == (int)EncounterEndingPhase.Climax && _elapsed >= _motion.Duration)
         {
             Session.CompleteClimax(style, _motion.InitiatorIsPrimary);
+            _motion.RememberOralFinishes(Session);
             EncounterEffectsClimaxCompleted();
         }
 
@@ -601,6 +602,9 @@ public partial class EncounterScreen
                     _endingSlots[endingSlotIndex],
                     swapRoles: _swapped,
                     fadeSeconds: fadeSeconds);
+                if (nextEndingPhase == (int)EncounterEndingPhase.Climax)
+                    ShowEncounterMouthLiquid(style);
+
                 _elapsed = 0;
                 if (nextEndingPhase == (int)EncounterEndingPhase.Recovery)
                 {
@@ -624,6 +628,26 @@ public partial class EncounterScreen
         }
 
         ReleaseEndingControls();
+    }
+
+    private void ShowEncounterMouthLiquid(EncounterStyle style)
+    {
+        string roles = style.Fields[VoiceRoleColumn];
+        ShowForParticipant(Session.Initiator, initiator: true);
+        ShowForParticipant(Session.Recipient, initiator: false);
+
+        void ShowForParticipant(CampusEncounterSession.Participant participant, bool initiator)
+        {
+            if (participant.Gender != 1)
+                return;
+
+            bool primary = initiator == _motion.InitiatorIsPrimary;
+            string mouthParts = style.Fields[primary ? PrimaryVoicePartsColumn : PartnerVoicePartsColumn];
+            string partnerParts = style.Fields[primary ? PartnerVoicePartsColumn : PrimaryVoicePartsColumn];
+            // 4966D0 checks both contact parts and the partner's climax role.
+            if (mouthParts.AsSpan().IndexOfAny('舐', '咥') >= 0 && partnerParts.Contains('チ') && (roles.Contains('両') || roles.Contains(primary ? '受' : '責')))
+                _motion.ShowMouthLiquid(initiator);
+        }
     }
 
     private bool TryOutsideFinish()

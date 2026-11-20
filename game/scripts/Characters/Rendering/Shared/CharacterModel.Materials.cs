@@ -45,6 +45,7 @@ internal static partial class CharacterModel
         private const float DefaultCutoutThreshold = 0.5f;
         private const byte SurfaceBlendMask = 0x1c;
         private const byte SurfaceAdditiveBlend = 0x04;
+        private const byte SurfaceAlphaBlend = 0x0c;
         private const float MinimumGlossDeterminant = 0.00001f;
         private const float MinimumGlossPower = 0.001f;
         private const string CreatorHairGlossMetadata = "creator_hair_gloss";
@@ -146,6 +147,10 @@ internal static partial class CharacterModel
             get; set;
         }
         internal bool KeepHiddenMeshes
+        {
+            get; init;
+        }
+        internal bool KeepMouthLiquid
         {
             get; init;
         }
@@ -692,15 +697,16 @@ internal static partial class CharacterModel
 
             using var image = texture?.GetImage();
             bool cutout = image?.DetectAlpha() is Image.AlphaMode.Blend or Image.AlphaMode.Bit;
+            bool alphaBlend = (surface.Flags & SurfaceBlendMask) == SurfaceAlphaBlend;
             float cutoff = surface.AlphaCutoff > 0 ? surface.AlphaCutoff / (float)byte.MaxValue : cutout ? DefaultCutoutThreshold : 0f;
             bool cardShadowReceiver = surface.HasShadowOverride && surface.ShadowReceiver;
-            bool additiveEyeLayer = part switch
+            bool additive = part switch
             {
                 "mehi" => true,
-                "meref" => (surface.Flags & SurfaceBlendMask) == SurfaceAdditiveBlend,
+                "meref" or "sitasiru" => (surface.Flags & SurfaceBlendMask) == SurfaceAdditiveBlend,
                 _ => false
             };
-            Material? reflection = part == "meref" && additiveEyeLayer ? IrisReflectionMaterial(native, surface, texture, textures) : null;
+            Material? reflection = part == "meref" && additive ? IrisReflectionMaterial(native, surface, texture, textures) : null;
             Material material = reflection ?? (toon && (layer.Palette is Palette.Skin or Palette.Hair || garment >= 0 || cardShadowReceiver)
                 ? ToonMaterial(
                     native,
@@ -727,10 +733,10 @@ internal static partial class CharacterModel
                         ? BaseMaterial3D.TextureFilterEnum.Linear : BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps,
                     ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
                     CullMode = surface.TwoSided ? BaseMaterial3D.CullModeEnum.Disabled : BaseMaterial3D.CullModeEnum.Front,
-                    BlendMode = additiveEyeLayer ? BaseMaterial3D.BlendModeEnum.Add : BaseMaterial3D.BlendModeEnum.Mix,
-                    DepthDrawMode = additiveEyeLayer ? BaseMaterial3D.DepthDrawModeEnum.Disabled : BaseMaterial3D.DepthDrawModeEnum.OpaqueOnly,
+                    BlendMode = additive ? BaseMaterial3D.BlendModeEnum.Add : BaseMaterial3D.BlendModeEnum.Mix,
+                    DepthDrawMode = additive ? BaseMaterial3D.DepthDrawModeEnum.Disabled : BaseMaterial3D.DepthDrawModeEnum.OpaqueOnly,
                     AlphaScissorThreshold = cutoff,
-                    Transparency = additiveEyeLayer || part == "kutibil" ? BaseMaterial3D.TransparencyEnum.Alpha
+                    Transparency = additive || alphaBlend || part == "kutibil" ? BaseMaterial3D.TransparencyEnum.Alpha
                         : cutout ? BaseMaterial3D.TransparencyEnum.AlphaScissor : BaseMaterial3D.TransparencyEnum.Disabled,
                 });
 

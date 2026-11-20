@@ -2,6 +2,18 @@ using Godot;
 
 internal static partial class CharacterModel
 {
+    private const string MouthLiquidFrame = "A00_O_kutisiru";
+    private const string TongueLiquidFrame = "A00_O_sitasiru";
+
+    internal static void SetMouthLiquidVisible(Node3D model, bool visible)
+    {
+        foreach (var mesh in Meshes(model))
+        {
+            if (mesh.Name.ToString() is MouthLiquidFrame or TongueLiquidFrame)
+                mesh.Visible = visible;
+        }
+    }
+
     private static CharacterTongue? BuildTongue(
         Node3D model,
         string prefix,
@@ -44,7 +56,8 @@ internal static partial class CharacterModel
         string meshName = prefix + "_O_sita";
         var visibility = ModelVisibility(
             tongueModel,
-            frame => frame == meshName);
+            StockTongueVisible,
+            ReplacementTongueVisible);
         AddMeshes(
             tongue,
             tongueModel,
@@ -65,6 +78,16 @@ internal static partial class CharacterModel
         tongue.Select(faceExpression);
 
         return tongue;
+
+        bool StockTongueVisible(string frame)
+        {
+            return frame == TongueLiquidFrame ? colors.KeepMouthLiquid : frame == meshName;
+        }
+
+        bool ReplacementTongueVisible(string frame)
+        {
+            return frame != TongueLiquidFrame || colors.KeepMouthLiquid;
+        }
     }
 }
 
