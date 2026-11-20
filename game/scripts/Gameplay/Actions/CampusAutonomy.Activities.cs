@@ -341,8 +341,8 @@ internal sealed partial class CampusAutonomy
                     GestureId: linkedMotion,
                     CanBeContacted: linkedContactEligibility);
             }
-            // 439510/56FF40 keep Follow Me in state4 across its room legs.
-            int projectedAiState = routine.FollowingPlayer ? (int)CampusAiState.TargetTracking : UsesPublicContactPursuit(routine) &&
+            // 439510 and 59D010 keep these followers in state4 across room legs.
+            int projectedAiState = routine.TracksLeader ? (int)CampusAiState.TargetTracking : UsesPublicContactPursuit(routine) &&
                 routine.Stage is RoutineStage.Door or RoutineStage.RoomEntry or RoutineStage.Approach or RoutineStage.PendingRoute ? (int)CampusAiState.ContactPursuit : routine.Stage switch
                 {
                     RoutineStage.Local => (int)CampusAiState.LocalRoute,
@@ -518,22 +518,23 @@ internal sealed partial class CampusAutonomy
             // 59CCE0 assigns the group's action and destination before 575E10
             // selects locomotion. Group travel must use that same gait rule.
             int participantRoom = _actors.TryGetLocation(participantSeat, out var location) ? location.Room : gathering.DestinationRoom;
-            int movingParticipantSeat = participantSeat;
-            global::NpcPlan participantPlan = plan;
-            bool participantRuns = ShouldRun(participantSeat, participantRoom, plan);
-            var routine = new Routine(movingParticipantSeat, participantPlan, participantRuns)
+            var participantPlan = gathering.ActionId == (int)CampusAction.GoHome && participantSeat != gathering.Initiator
+                ? plan with
+                {
+                    TargetSeat = gathering.Initiator
+                } : plan;
+            bool participantRuns = ShouldRun(participantSeat, participantRoom, participantPlan);
+            var routine = new Routine(participantSeat, participantPlan, participantRuns)
             {
                 Gathering = gathering
             };
             _routines[participantSeat] = routine;
-            if (gathering.WaitingToGather || gathering.WaitingForPlayerGroupProposal)
-            {
+            if (routine.FollowsHomeLeader)
+                routine.Stage = RoutineStage.Following;
+            else if (gathering.WaitingToGather || gathering.WaitingForPlayerGroupProposal)
                 WaitAtDestination(routine);
-            }
             else
-            {
                 PrepareGatheringLeg(routine, gathering);
-            }
         }
     }
 

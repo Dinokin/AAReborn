@@ -38,6 +38,9 @@ internal sealed partial class CampusAutonomy
         var startPosition = location.Pose.Origin;
         if (location.Room != destination)
         {
+            if (routine.FollowsHomeLeader && location.Room == (int)CampusRoom.Station && destination == plan.Room)
+                return QueueLeg(routine, RoutineStage.Departing, _rooms.PathToStationExit(startPosition, destination, NpcOutingDepartureVariant));
+
             var route = _rooms.GetRoute(location.Room, destination);
             if (route.Count < 2)
             {
@@ -56,7 +59,7 @@ internal sealed partial class CampusAutonomy
 
         if (plan.TargetSeat.HasValue)
         {
-            float clearance = routine.FollowingPlayer ? FollowPathClearance : ConversationSpacing;
+            float clearance = routine.TracksLeader ? FollowPathClearance : ConversationSpacing;
             var points = ApproachPath(
                 location.Room,
                 startPosition,
@@ -193,7 +196,7 @@ internal sealed partial class CampusAutonomy
         {
             InitializePublicContactPursuit(routine);
         }
-        else if (!groupApproach && nextStage == RoutineStage.Approach && routine.Stage != RoutineStage.Approach && !routine.FollowingPlayer)
+        else if (!groupApproach && nextStage == RoutineStage.Approach && routine.Stage != RoutineStage.Approach && !routine.TracksLeader)
         {
             // 56FF40 initializes both state4 timers AFTER5754F0 locomotion setup.
             // A path refresh inside that state must retain the existing clocks.

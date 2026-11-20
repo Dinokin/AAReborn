@@ -165,9 +165,12 @@ internal sealed partial class CampusAutonomy
         internal bool TravelOnly;
         internal bool AutomaticPartingDeparture;
         internal bool FollowingPlayer;
-        internal int LastPlayerRoom = NoRoutineRoom;
-        internal double LastFollowUpdate;
+        internal int LastFollowerRoom;
         internal double FollowElapsed;
+
+        internal bool FollowsHomeLeader => Plan.Action == (int)CampusAction.GoHome && Plan.TargetSeat.HasValue && (Gathering is not null || TravelOnly);
+
+        internal bool TracksLeader => FollowingPlayer || FollowsHomeLeader;
     }
 
     private readonly ClassData _class;
@@ -214,7 +217,7 @@ internal sealed partial class CampusAutonomy
     }
 
     internal event Action<int, int, AudioStream>? SpeechStarted;
-    internal event Action<int, int, AudioStream>? EscapeVoiceStarted;
+    internal event Action<int, int, AudioStream>? PublicVoiceStarted;
     internal event Action<int>? SpeechStopped;
     internal event Action<int, int, IReadOnlyList<int>, bool, int?>? PlayerActivityFinished;
     internal event Action<int, int, int>? PlayerEffortRequested;
@@ -623,7 +626,7 @@ internal sealed partial class CampusAutonomy
             return;
         }
 
-        if (routine.FollowingPlayer && UpdateFollower(routine))
+        if (routine.TracksLeader && UpdateFollower(routine))
         {
             return;
         }
@@ -684,7 +687,7 @@ internal sealed partial class CampusAutonomy
         }
         // 559330 checks contact with the moving target on every update.
         // A queued approach endpoint can already be behind the other actor.
-        if (routine.Stage == RoutineStage.Approach && !routine.FollowingPlayer && !routine.ObservingFight && routine.Plan.TargetSeat is { } approached &&
+        if (routine.Stage == RoutineStage.Approach && !routine.TracksLeader && !routine.ObservingFight && routine.Plan.TargetSeat is { } approached &&
             TryTargetLocation(approached, out var currentTarget) && HasReachedContactTarget(routine, location, currentTarget))
         {
             routine.Points.Clear();
@@ -775,7 +778,7 @@ internal sealed partial class CampusAutonomy
     private bool ContinueDoorMovement(Routine routine, CampusActorLocation location)
     {
         // 59D010 binds the invited NPC to the leader's movement controller.
-        if (routine.Gathering is { Group: null } pair && routine.Seat != pair.Initiator &&
+        if (!routine.FollowsHomeLeader && routine.Gathering is { Group: null } pair && routine.Seat != pair.Initiator &&
             _actors.TryGetLocation(pair.Initiator, out var leader) && leader.Room == location.Room)
         {
             _actors.SetMotion(
@@ -855,7 +858,7 @@ internal sealed partial class CampusAutonomy
 
             return true;
         }
-        if (routine.FollowingPlayer)
+        if (routine.TracksLeader)
         {
             routine.Stage = RoutineStage.Following;
 
@@ -876,7 +879,7 @@ internal sealed partial class CampusAutonomy
 
     private void AdvanceMotion(Routine routine, float delta)
     {
-        if (routine.FollowingPlayer)
+        if (routine.TracksLeader)
         {
             AdvanceFollowerMotion(routine);
 

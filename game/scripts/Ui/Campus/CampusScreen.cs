@@ -181,7 +181,7 @@ public partial class CampusScreen : Control
                     stream,
                     background: true);
             };
-            _autonomy.EscapeVoiceStarted += (seat, room, stream) =>
+            _autonomy.PublicVoiceStarted += (seat, room, stream) =>
             {
                 PlayNpcLine(
                     seat,
@@ -1047,10 +1047,11 @@ public partial class CampusScreen : Control
             var path = _room.PathToStationExit(_actor.Position, stationExitRoom, variant);
             if (path.Count != 0)
             {
+                bool followPlayer = actionId == (int)CampusAction.GoHome && initiator == _details.PlayerSeat;
                 foreach (int companion in participants.Prepend(initiator).Where(
                     seat => seat != _details.PlayerSeat))
                 {
-                    _autonomy?.WalkCompanionToStationExit(companion, stationExitRoom, variant);
+                    _autonomy?.WalkCompanionToStationExit(companion, stationExitRoom, variant, followPlayer);
                 }
 
                 _stationDeparture = new(actionId, initiator, participants);

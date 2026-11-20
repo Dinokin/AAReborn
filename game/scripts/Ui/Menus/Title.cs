@@ -22,6 +22,7 @@ public partial class Title : Control
     private const string TitleMusic = "Bgm11.ogg";
     private const string SundayBedroomMusic = "Bgm13.ogg";
     private const string WeekdayBedroomMusic = "Bgm11.ogg";
+    private const uint CampusDepartureMusicFadeMilliseconds = 300;
     private const string NewGameScene = "res://game/scenes/NewGameScreen.tscn";
     private const string ClubSetupScene = "res://game/scenes/ClubSetupScreen.tscn";
     private const string BedroomScene = "res://game/scenes/BedroomScreen.tscn";
@@ -488,17 +489,19 @@ public partial class Title : Control
     private void DepartForCampus()
     {
         var saves = GameSession.Instance;
-        if (!saves.CanLeaveBedroom)
-        {
+        if (!saves.CanLeaveBedroom || _fade.Visible)
             return;
-        }
 
+        // The native departure button starts the campus music fade before the room transition (0x447050).
+        RequestMusic(CampusMusicRules.DefaultTrack, CampusDepartureMusicFadeMilliseconds);
         FadeTo(
             () =>
         {
             var details = saves.ActiveDetails();
             if (_bedroom is null || details is null || !details.Roster.TryGetValue(details.PlayerSeat, out var player))
             {
+                PlayBedroomMusic();
+
                 return;
             }
 
@@ -537,6 +540,7 @@ public partial class Title : Control
             if (!_campus.RoomAvailable || !saves.TryLeaveBedroom(terminal))
             {
                 DiscardCampus();
+                PlayBedroomMusic();
                 ShowSaveError("The original campus data could not be loaded.");
 
                 return;

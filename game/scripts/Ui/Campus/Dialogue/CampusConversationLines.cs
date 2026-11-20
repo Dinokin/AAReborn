@@ -27,6 +27,7 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
     private const int ForcedOpeningRowOffset = 0x153;
     private const int AlternateSaturdayCycleDays = 14;
     private const int DialogueInitialLineCapacity = 3;
+    private const int MaximumExchangeCaptionLines = 3;
     private const float FaceCoordinateMaximum = 9;
     private const float MouthWidthMaximum = 1.2f;
     private const float MouthWidthMinimum = 0.8f;
@@ -67,6 +68,8 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
     private readonly string[][] _conditions = Rows("TalkCondition.lst");
     private readonly Dictionary<int, string[][]> _personalities = [];
     private CampusEncounterReplyFlags _openingEncounterFlags;
+
+    private readonly record struct ExchangeParticipants(int InitiatorSeat, int RecipientSeat);
 
     internal CampusConversationLine[] HomeContinuation(CampusSocialOutcome outcome)
     {
@@ -237,6 +240,13 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
                     outcome.ReplyFlags = EncounterFlags(dialogueRowIndex);
                 }
 
+                if (actionId == (int)CampusAction.ExchangeItems)
+                {
+                    var exchange = opening ? new ExchangeParticipants(speaker, listener) : new ExchangeParticipants(listener, speaker);
+
+                    return ReadDialogueRow(speaker, dialogueRowIndex, subject, exchange);
+                }
+
                 return Read(speaker, dialogueRowIndex, subject);
             }
         }
@@ -298,6 +308,11 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
 
     private CampusConversationLine[] Read(int speakerSeat, int dialogueRowIndex, int? subject)
     {
+        return ReadDialogueRow(speakerSeat, dialogueRowIndex, subject, null);
+    }
+
+    private CampusConversationLine[] ReadDialogueRow(int speakerSeat, int dialogueRowIndex, int? subject, ExchangeParticipants? exchange)
+    {
         int personality = details.Roster[speakerSeat].Personality;
         if (!_personalities.TryGetValue(personality, out var rows))
         {
@@ -311,6 +326,7 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         }
 
         var dialogueFields = rows[dialogueRowIndex];
+        string? exchangeCaption = exchange is { } participants ? ReadExchangeCaption(dialogueFields, participants) : null;
         var lines = new List<CampusConversationLine>(DialogueInitialLineCapacity);
         for (int lineFieldOffset = 0; lineFieldOffset + (int)CampusDialogueColumn.Clip < dialogueFields.Length; lineFieldOffset += LineColumns)
         {
@@ -321,13 +337,15 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
             }
 
             string caption = dialogueFields[lineFieldOffset + (int)CampusDialogueColumn.Caption];
-            if (caption is "" or "-1" && (lines.Count == 0 || !file.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)))
+            if (exchangeCaption is not null)
             {
-                continue;
+                caption = lines.Count == 0 ? exchangeCaption : "";
             }
-
-            if (caption is "" or "-1")
+            else if (caption is "" or "-1")
             {
+                if (lines.Count == 0 || !file.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
                 caption = lines[^1].Caption;
             }
             else if (subject is { } subjectSeat)
@@ -415,6 +433,47 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         }
 
         return lines.ToArray();
+    }
+
+    private string ReadExchangeCaption(string[] dialogueFields, ExchangeParticipants participants)
+    {
+        // 453010 attaches up to three caption fields to the first voice, even if later voice fields are zero.
+        var captions = new List<string>(MaximumExchangeCaptionLines);
+        for (int field = (int)CampusDialogueColumn.Caption; field < dialogueFields.Length && captions.Count < MaximumExchangeCaptionLines; field += LineColumns)
+        {
+            string caption = dialogueFields[field];
+            if (caption is "" or "-1")
+                break;
+
+            captions.Add(caption);
+        }
+
+        var names = social.ReadExchangeItemNames(participants.InitiatorSeat, participants.RecipientSeat);
+        // 454C90 replaces the first $ and then the first #, stopping when a marker is missing or starts its line.
+        if (ReplaceFirst('$', names.InitiatorItem))
+            ReplaceFirst('#', names.RecipientItem);
+
+        return string.Join('\n', captions);
+
+        bool ReplaceFirst(char marker, string itemName)
+        {
+            for (int line = 0; line < captions.Count; line++)
+            {
+                string caption = captions[line];
+                int markerIndex = caption.IndexOf(marker);
+                if (markerIndex < 0)
+                    continue;
+
+                if (markerIndex == 0)
+                    return false;
+
+                captions[line] = string.Concat(caption.AsSpan(0, markerIndex), itemName.AsSpan(), caption.AsSpan(markerIndex + 1));
+
+                return true;
+            }
+
+            return false;
+        }
     }
 
     private int ResolveClip(int clip)

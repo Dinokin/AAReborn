@@ -1,3 +1,5 @@
+internal readonly record struct CampusExchangeItemNames(string InitiatorItem, string RecipientItem);
+
 internal sealed partial class CampusSocialState
 {
     internal bool GustOccurred(int seat)
@@ -56,24 +58,43 @@ internal sealed partial class CampusSocialState
         }
     }
 
+    internal CampusExchangeItemNames ReadExchangeItemNames(int initiatorSeat, int recipientSeat)
+    {
+        var initiator = _actors[initiatorSeat];
+        var recipient = _actors[recipientSeat];
+        CreatorItem itemCategory = CampusConflictRules.ExchangeCategory(initiator, recipient, _relationships[(initiatorSeat, recipientSeat)]);
+
+        return new(initiator.ItemName(itemCategory), recipient.ItemName(itemCategory));
+    }
+
     internal sealed partial class Actor
     {
         internal bool GustOccurred
         {
             get; set;
         }
-        private const int SouvenirOffset = 0x74b;
-        private const int SouvenirBytes = 0x104;
         private bool _itemsChanged;
 
         internal void ExchangeItem(Actor exchangePartner, CreatorItem itemCategory)
         {
-            int ownOffset = RosterCard.PreviewLength(Card) + SouvenirOffset + (int)itemCategory * SouvenirBytes;
-            int otherOffset = RosterCard.PreviewLength(exchangePartner.Card) + SouvenirOffset + (int)itemCategory * SouvenirBytes;
-            byte[] own = Card.AsSpan(ownOffset, SouvenirBytes).ToArray();
-            exchangePartner.Card.AsSpan(otherOffset, SouvenirBytes).CopyTo(Card.AsSpan(ownOffset, SouvenirBytes));
-            own.CopyTo(exchangePartner.Card.AsSpan(otherOffset, SouvenirBytes));
+            var ownItem = ItemField(itemCategory);
+            var partnerItem = exchangePartner.ItemField(itemCategory);
+            byte[] previousOwnItem = ownItem.ToArray();
+            partnerItem.CopyTo(ownItem);
+            previousOwnItem.CopyTo(partnerItem);
             _itemsChanged = exchangePartner._itemsChanged = true;
+        }
+
+        internal string ItemName(CreatorItem itemCategory)
+        {
+            return ReadRecordText(ItemField(itemCategory), inverted: true);
+        }
+
+        private Span<byte> ItemField(CreatorItem itemCategory)
+        {
+            int offset = RosterCard.PreviewLength(Card) + CreatorPersonality.ItemOffset(itemCategory);
+
+            return Card.AsSpan(offset, CreatorPersonality.ItemBufferLength);
         }
     }
 }
