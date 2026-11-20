@@ -3,6 +3,8 @@ using Godot;
 
 internal readonly record struct CampusRoomFrame(XxFrame Frame, Transform3D Pose);
 
+internal readonly record struct CampusRoomAnchorGroups(string Wander, string Exit, string Seats);
+
 internal sealed class CampusRoomNavigation
 {
     private const float FloorProbeHeight = 35;
@@ -22,14 +24,14 @@ internal sealed class CampusRoomNavigation
     private readonly Triangle[] _forbidden;
     private readonly Edge[] _walls;
     private readonly Anchor[] _anchors;
+    private readonly Anchor[] _seats;
     private readonly Dictionary<string, Transform3D> _framePoses;
     private readonly int[][] _routes;
     private readonly int _wanderCount;
 
     internal CampusRoomNavigation(
         XxModel model,
-        string wanderGroup,
-        string exitGroup,
+        CampusRoomAnchorGroups groups,
         string[][] routes)
     {
         var frames = Frames(model.Root, Transform3D.Identity)
@@ -53,14 +55,20 @@ internal sealed class CampusRoomNavigation
             WallEdges).ToArray();
 
         // The native LO indices enumerate URO children first, then END children.
-        var wanderFrame = frames.GetValueOrDefault(wanderGroup);
+        var wanderFrame = frames.GetValueOrDefault(groups.Wander);
         var wander = ReadAnchors(wanderFrame).ToArray();
         _wanderCount = wander.Length;
         var arrivalAnchors = wander;
-        var exitFrame = frames.GetValueOrDefault(exitGroup);
+        var exitFrame = frames.GetValueOrDefault(groups.Exit);
         var exitAnchors = ReadAnchors(exitFrame);
         _anchors = arrivalAnchors.Concat(exitAnchors).ToArray();
+        _seats = ReadAnchors(frames.GetValueOrDefault(groups.Seats)).ToArray();
         _routes = ReadRoutes(routes, _anchors.Length);
+    }
+
+    internal Transform3D? SeatPose(int seat)
+    {
+        return (uint)seat < _seats.Length ? _seats[seat].Pose : null;
     }
 
     internal IEnumerable<Transform3D> WanderPoints

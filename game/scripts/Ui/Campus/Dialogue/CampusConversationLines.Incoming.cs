@@ -1,12 +1,6 @@
 internal sealed partial class CampusConversationLines
 {
     private const int PardonReplyRow = 0x1bb;
-    private const int RepeatedRefusalReplyRow = 0x1bd;
-    private const int RepeatedRefusalAttemptThreshold = 2;
-    private const int RewardRefusalRangeStartAction = 80;
-    private const int UnpromptedKissRefusalExclusionAction = 86;
-    private const int AnnounceCheatingRefusalRangeStartAction = 89;
-    private const int UnpromptedEncounterRefusalRangeEndAction = 99;
     private const int MinimumReactionFields = 4;
     private const int FemaleDialogueGender = 1;
     private const int MaleDialogueGender = 0;
@@ -30,15 +24,7 @@ internal sealed partial class CampusConversationLines
             return Read(speaker, PardonReplyRow, subject);
         }
 
-        int listener = details.PlayerSeat;
-        // 0x462d50 skips the normal rejection line after the third attempt, except for
-        // the action IDs excluded by 0x4e0ee0.
-        if (responseCode == (int)CampusResponse.Refused && actionId is not ((int)CampusAction.Grumble or >= (int)CampusAction.Insult and <= (int)CampusAction.ForceEncounter or (int)CampusAction.FollowMe or (int)CampusAction.NeverMind or >= RewardRefusalRangeStartAction and <= (int)CampusAction.PublicSlap or UnpromptedKissRefusalExclusionAction or >= AnnounceCheatingRefusalRangeStartAction and <= UnpromptedEncounterRefusalRangeEndAction) &&
-            social.RecentAttempts(speaker, listener, actionId) > RepeatedRefusalAttemptThreshold)
-        {
-            return Read(speaker, RepeatedRefusalReplyRow, subject);
-        }
-
+        // 460C90 disables the repeated-refusal override when selecting the NPC's follow-up.
         return SelectIncomingReaction(actionId, speaker, subject, responseCode);
     }
 

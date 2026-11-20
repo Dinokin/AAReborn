@@ -218,7 +218,7 @@ internal sealed partial class CampusAutonomy
     internal event Action<int>? SpeechStopped;
     internal event Action<int, int, IReadOnlyList<int>, bool, int?>? PlayerActivityFinished;
     internal event Action<int, int, int>? PlayerEffortRequested;
-    internal event Action<int, string, AudioStream?>? PlayerGroupLineStarted;
+    internal event Action<int, string?, AudioStream?>? PlayerGroupLineStarted;
     internal event Action<IReadOnlyList<CampusEncounterRequest>>? EncountersReady;
     internal Func<int, NpcPlan, bool>? PlayerPrompt
     {
@@ -227,9 +227,14 @@ internal sealed partial class CampusAutonomy
 
     internal bool CanStartPlayerActivity(int partner)
     {
-        return !ReadAiActivity(partner).HasGroupEncounterPairContext && !IsPublicSlapRecovering(partner) && ContactForSeat(partner) is null && !IsPublicContactIdlePending(partner) &&
+        return !IsLunchWithdrawn(partner) && !ReadAiActivity(partner).HasGroupEncounterPairContext && !IsPublicSlapRecovering(partner) && ContactForSeat(partner) is null && !IsPublicContactIdlePending(partner) &&
         !_gatherings.Any(
             gathering => gathering.Includes(partner) || gathering.Includes(_class.PlayerSeat));
+    }
+
+    internal bool IsLunchWithdrawn(int seat)
+    {
+        return _lunchWithdrawn.Contains(seat);
     }
 
     private Routine? ActiveConversation(int participantSeat)

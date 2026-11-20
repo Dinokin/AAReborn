@@ -41,14 +41,19 @@ public partial class CampusScreen
             return [];
         }
 
-        // 4EB0C0 retains the saved roster vector order, including busy NPCs.
-        return _details.Roster.Keys.Where(
-            seat => seat != _details.PlayerSeat && _population.TryGetLocation(seat, out var location) && location.Room == _currentRoom && _population.IsVisibleClassmate(seat)).ToArray();
+        // 4EB0C0 keeps the roster order and skips classmates asleep at their desks.
+        return _details.Roster.Keys.Where(IsRoomClassmate).ToArray();
+
+        bool IsRoomClassmate(int seat)
+        {
+            return seat != _details.PlayerSeat && _autonomy?.IsLunchWithdrawn(seat) != true &&
+                _population.TryGetLocation(seat, out var location) && location.Room == _currentRoom && _population.IsVisibleClassmate(seat);
+        }
     }
 
     private int? SelectedRoomClassmate()
     {
-        if (_selectedRoomSeat is { } seat && _population.TryGetLocation(seat, out var location) &&
+        if (_selectedRoomSeat is { } seat && _autonomy?.IsLunchWithdrawn(seat) != true && _population.TryGetLocation(seat, out var location) &&
             location.Room is not (>= (int)CampusRoom.Karaoke and <= LastPrivateRosterRoom))
         {
             return seat;

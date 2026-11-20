@@ -31,13 +31,27 @@ public partial class CampusScreen
         _avatar?.ClearGesture();
     }
 
-    private void ShowPlayerGroupLine(int speakerSeat, string caption, AudioStream? voice)
+    private void ShowPlayerGroupLine(int speakerSeat, string? caption, AudioStream? voice)
     {
         ClearPlayerGroupLine();
         if (!_details.Roster.TryGetValue(speakerSeat, out var member))
-        {
             return;
+
+        if (voice is not null)
+        {
+            _groupVoicePersonality = member.Personality;
+            _groupVoice = new AudioStreamPlayer
+            {
+                Name = "GroupVoice",
+                Stream = voice,
+            };
+            AddChild(_groupVoice);
+            RefreshGroupVoiceVolume();
+            _groupVoice.Play();
         }
+
+        if (caption is null)
+            return;
 
         var panel = new Control
         {
@@ -65,19 +79,6 @@ public partial class CampusScreen
             GroupCaptionFontSize);
         text.VerticalAlignment = VerticalAlignment.Top;
         text.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-
-        if (voice is not null)
-        {
-            _groupVoicePersonality = member.Personality;
-            _groupVoice = new AudioStreamPlayer
-            {
-                Name = "GroupVoice",
-                Stream = voice,
-            };
-            panel.AddChild(_groupVoice);
-            RefreshGroupVoiceVolume();
-            _groupVoice.Play();
-        }
 
         void AddArt(string name, string file, Rect2 bounds)
         {
@@ -125,13 +126,17 @@ public partial class CampusScreen
 
     private void ClearPlayerGroupLine()
     {
-        if (_groupDialogue is not { } panel)
+        if (_groupVoice is { } voice)
         {
-            return;
+            _groupVoice = null;
+            RemoveChild(voice);
+            voice.QueueFree();
         }
 
+        if (_groupDialogue is not { } panel)
+            return;
+
         _groupDialogue = null;
-        _groupVoice = null;
         RemoveChild(panel);
         panel.QueueFree();
     }
