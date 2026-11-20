@@ -13,8 +13,7 @@ internal sealed partial class CampusAutonomy
     private const int KaraokeVenueRoom = 40;
     private const int HaveFunVenueRoom = 41;
     private const int EatingVenueRoom = 42;
-    private const int NpcOutingDepartureVariant = 0;
-    private const int NpcOutingArrivalVariant = 1;
+    private const int StationTransferVariant = 0;
 
     private enum NpcOutingPhase
     {
@@ -36,6 +35,12 @@ internal sealed partial class CampusAutonomy
 
     private readonly Dictionary<Gathering, NpcOutingState> _npcOutings = [];
 
+    private bool UsesNpcPairStationExit(Gathering gathering)
+    {
+        return gathering.Group is null && !HasManualPlayer(gathering) &&
+            gathering.ActionId is >= (int)CampusAction.HaveFun and <= (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.LewdReward;
+    }
+
     private bool IsNpcOuting(Gathering gathering)
     {
         return !HasManualPlayer(gathering) &&
@@ -51,14 +56,7 @@ internal sealed partial class CampusAutonomy
 
             return true;
         }
-        if (!_npcOutings.TryGetValue(gathering, out var outingState))
-        {
-            global::System.Collections.Generic.Dictionary<global::CampusAutonomy.Gathering, global::CampusAutonomy.NpcOutingState> outingStates = _npcOutings;
-            global::CampusAutonomy.Gathering outingGathering = gathering;
-            outingState = new NpcOutingState(_clock);
-            global::CampusAutonomy.NpcOutingState newOutingState = outingState;
-            outingStates.Add(outingGathering, newOutingState);
-        }
+        var outingState = NpcOutingStateFor(gathering);
 
         if (gathering.ActionId == (int)CampusAction.GoHome)
         {
@@ -77,17 +75,34 @@ internal sealed partial class CampusAutonomy
             : ContinueNpcGroupOuting(gathering, outingState, venueRoom);
     }
 
-    private bool ContinueNpcPairOuting(Gathering gathering, NpcOutingState outingState, int venue)
+    private NpcOutingState NpcOutingStateFor(Gathering gathering)
+    {
+        if (!_npcOutings.TryGetValue(gathering, out var outingState))
+        {
+            outingState = new NpcOutingState(_clock);
+            _npcOutings.Add(gathering, outingState);
+        }
+
+        return outingState;
+    }
+
+    private bool NpcPairStationExitReady(Gathering gathering, NpcOutingState outingState, int venue)
     {
         // 5AD0F0 latches A.26 and returns before entering phase0, even on readiness.
-        if (!outingState.ReadinessLatched)
-        {
-            QueueNpcOutingStationLegs(gathering, outingState, venue);
-            outingState.ReadinessLatched = gathering.Seats.All(
-                seat => AtNpcOutingExit(seat, outingState));
+        if (outingState.ReadinessLatched)
+            return true;
 
+        QueueNpcOutingStationLegs(gathering, outingState, venue);
+        outingState.ReadinessLatched = AtNpcOutingExit(gathering.Initiator, outingState);
+
+        return false;
+    }
+
+    private bool ContinueNpcPairOuting(Gathering gathering, NpcOutingState outingState, int venue)
+    {
+        if (!NpcPairStationExitReady(gathering, outingState, venue))
             return false;
-        }
+
         switch (outingState.Phase)
         {
             case NpcOutingPhase.Initial:
@@ -115,9 +130,8 @@ internal sealed partial class CampusAutonomy
     private void InitializeNpcPairOuting(Gathering gathering, NpcOutingState outingState, int venue)
     {
         foreach (int participantSeat in gathering.Seats)
-        {
-            TransferNpcOutingSeat(participantSeat, (int)CampusRoom.Station, venue);
-        }
+            TransferNpcPairOutingSeat(participantSeat, venue);
+
         // Always consumed, including the daytime path that skips phase1.
         outingState.Until = _clock + (NpcOutingMinimumMilliseconds + Draw() % NpcPairOutingDelayChoices) / NpcOutingMillisecondsPerSecond;
         outingState.Phase = _period == CampusPeriod.Evening ? NpcOutingPhase.Transition : NpcOutingPhase.Activity;
@@ -186,13 +200,14 @@ internal sealed partial class CampusAutonomy
         foreach (int participantSeat in gathering.Seats)
         {
             if (outingState.StationLegs.Contains(participantSeat) || !_actors.TryGetLocation(participantSeat, out var location) || location.Room != (int)CampusRoom.Station ||
-                !_routines.TryGetValue(participantSeat, out var routine) || routine.Stage is not (RoutineStage.Gathering or RoutineStage.PendingRoute))
+                !_routines.TryGetValue(participantSeat, out var routine) || routine.FollowsActivityLeader ||
+                routine.Stage is not (RoutineStage.Gathering or RoutineStage.PendingRoute))
             {
                 continue;
             }
             // 4E13B0 first walks the matching MP39_TO_MPxx_00 anchor. Keeping the
             // plan at MP39 lets Stage.Departing signal readiness without teleporting.
-            var path = _rooms.PathToStationExit(location.Pose.Origin, venue, NpcOutingDepartureVariant);
+            var path = _rooms.PathToStationExit(location.Pose.Origin, venue, StationTransferVariant);
             routine.Points.Clear();
             if (QueueLeg(routine, RoutineStage.Departing, path))
             {
@@ -211,6 +226,17 @@ internal sealed partial class CampusAutonomy
         return outingState.StationLegs.Contains(participantSeat) &&
         _actors.TryGetLocation(participantSeat, out var location) && location.Room == (int)CampusRoom.Station &&
         _routines.TryGetValue(participantSeat, out var routine) && routine.Stage == RoutineStage.Gathering;
+    }
+
+    private Transform3D TransferNpcPairOutingSeat(int participantSeat, int venue)
+    {
+        _actors.TryGetLocation(participantSeat, out var location);
+        _actors.Move(participantSeat, venue, location.Pose);
+        var routine = _routines[participantSeat];
+        routine.Points.Clear();
+        WaitAtDestination(routine);
+
+        return location.Pose;
     }
 
     private void TransferNpcOutingSeat(int participantSeat, int from, int destination)
@@ -269,7 +295,7 @@ internal sealed partial class CampusAutonomy
                     Gathering = gathering
                 };
                 _routines[participantSeat] = routine;
-                if (routine.FollowsHomeLeader)
+                if (routine.FollowsActivityLeader)
                 {
                     routine.Stage = RoutineStage.Following;
                 }
@@ -303,7 +329,8 @@ internal sealed partial class CampusAutonomy
 
     private void ReturnNpcOuting(Gathering gathering, int venue)
     {
-        Transform3D? anchor = _rooms.TryStationAnchor(venue, NpcOutingArrivalVariant, out var arrival) ? arrival : null;
+        // 59F8A0 uses the exit's ordinal 0 for the whole group on return.
+        Transform3D? anchor = _rooms.TryStationAnchor(venue, StationTransferVariant, out var arrival) ? arrival : null;
         foreach (int returningSeat in gathering.Seats)
         {
             if (_actors.TryGetLocation(returningSeat, out var location) && location.Room == venue)

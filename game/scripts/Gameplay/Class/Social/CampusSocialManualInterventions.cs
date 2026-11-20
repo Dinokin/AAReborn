@@ -60,7 +60,7 @@ internal sealed partial class CampusSocialState
         int selected,
         int otherSeat)
     {
-        if (actionId is not ((int)CampusAction.ConversationIntervention or (int)CampusAction.FightIntervention) || observer == selected || observer == otherSeat || selected == otherSeat ||
+        if (actionId is not (>= (int)CampusAction.ContestConversation and <= (int)CampusAction.FightIntervention) || observer == selected || observer == otherSeat || selected == otherSeat ||
             observer == _playerSeat || selected != _playerSeat && otherSeat != _playerSeat ||
             CampusSocialRules.AdditionalFlag("pc_auto_mode") || !_actors.ContainsKey(observer) ||
             !_actors.ContainsKey(selected) || !_actors.ContainsKey(otherSeat))
@@ -77,10 +77,17 @@ internal sealed partial class CampusSocialState
                 LoadActivityRelationships() is not null && GetRules() is not null;
         }
         _ = CanResolveConversationInterruption(
-            (int)CampusAction.ConversationIntervention,
+            actionId,
             observer,
             selected,
             otherSeat);
+
+        if (actionId == (int)CampusAction.ContestConversation)
+        {
+            return _conversationContestResponse is not null && _conversationContestWeights is not null &&
+                _conversationContestRelations is not null && _conversationInterruptMoods is not null &&
+                _conversationInterruptTraits is not null && _conversationResponseMoods is not null && GetRules() is not null;
+        }
 
         return _conversationInterruptResponses is not null && _conversationInterruptRelations is not null &&
             _conversationInterruptMoods is not null && _conversationInterruptTraits is not null && GetRules() is not null;

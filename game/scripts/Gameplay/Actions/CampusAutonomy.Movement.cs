@@ -38,8 +38,8 @@ internal sealed partial class CampusAutonomy
         var startPosition = location.Pose.Origin;
         if (location.Room != destination)
         {
-            if (routine.FollowsHomeLeader && location.Room == (int)CampusRoom.Station && destination == plan.Room)
-                return QueueLeg(routine, RoutineStage.Departing, _rooms.PathToStationExit(startPosition, destination, NpcOutingDepartureVariant));
+            if (routine.FollowsActivityLeader && plan.Action == (int)CampusAction.GoHome && location.Room == (int)CampusRoom.Station && destination == plan.Room)
+                return QueueLeg(routine, RoutineStage.Departing, _rooms.PathToStationExit(startPosition, destination, StationTransferVariant));
 
             var route = _rooms.GetRoute(location.Room, destination);
             if (route.Count < 2)
@@ -79,13 +79,16 @@ internal sealed partial class CampusAutonomy
         if (leaving)
         {
             global::CampusAutonomy.Routine departingRoutine = routine;
-            global::System.Collections.Generic.IReadOnlyList<global::Godot.Vector3> stationExitPath = _rooms.PathToStationExit(startPosition, plan.Room, NpcOutingDepartureVariant);
+            global::System.Collections.Generic.IReadOnlyList<global::Godot.Vector3> stationExitPath = _rooms.PathToStationExit(startPosition, plan.Room, StationTransferVariant);
 
             return QueueLeg(departingRoutine, RoutineStage.Departing, stationExitPath);
         }
 
         if (routine.Gathering is not null)
         {
+            if (UsesGroupRoomPlacement(routine.Gathering) && PrepareLocalLeg(routine, location.Room, startPosition))
+                return true;
+
             WaitAtDestination(routine);
 
             return true;
@@ -96,6 +99,11 @@ internal sealed partial class CampusAutonomy
         }
 
         return PrepareLocalLeg(routine, location.Room, startPosition);
+    }
+
+    private static bool UsesGroupRoomPlacement(Gathering? gathering)
+    {
+        return gathering?.Group is { ActionId: >= (int)CampusAction.GroupStudyTogether and <= (int)CampusAction.GroupTakeRest };
     }
 
     private Vector3[] ApproachPath(
@@ -177,7 +185,7 @@ internal sealed partial class CampusAutonomy
         // 56E590/56F6C0 start the local movement deadline before 5754F0
         // selects locomotion. Arrival can finish this state before the timeout.
         if (nextStage == RoutineStage.Local || nextStage == RoutineStage.Departing && routine.Plan.Room == (int)CampusRoom.Station &&
-            routine.Gathering is { ActionId: >= (int)CampusAction.HaveFun and <= (int)CampusAction.GoToKaraoke or >= FirstGroupOutingAction and <= LastGroupOutingAction })
+            routine.Gathering is { } gathering && (UsesNpcPairStationExit(gathering) || CampusGroupRules.IsOuting(gathering.ActionId)))
         {
             routine.LocalDeadline = _clock + LocalRouteMinimumSeconds + Draw() % LocalRouteDelayChoices / CampusMillisecondsPerSecond;
         }

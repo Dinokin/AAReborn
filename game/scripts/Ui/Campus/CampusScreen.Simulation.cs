@@ -177,7 +177,12 @@ internal sealed partial class CampusConversation
             yield return _partner;
             if (_manualIntervention is { } intervention)
             {
-                yield return intervention.Selected == _details.PlayerSeat ? intervention.OtherSeat : intervention.Selected;
+                if (intervention.ActionId == (int)CampusAction.ContestConversation)
+                    yield return intervention.Observer;
+                else
+                    yield return intervention.Selected == _details.PlayerSeat ? intervention.OtherSeat : intervention.Selected;
+
+                yield break;
             }
 
             if (_interruptedPartner is { } interruptedPartnerSeat)

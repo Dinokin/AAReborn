@@ -29,6 +29,13 @@ internal sealed partial class CampusConversation
     {
         _manualIntervention = task;
         _actionId = task.ActionId;
+        if (task.ActionId == (int)CampusAction.ContestConversation)
+        {
+            _encounterInterruption = new(task.Observer, task.ActionId, task.Selected, task.OtherSeat);
+            // The original conversation partner stays in the first visible slot.
+            _partner = task.Selected == _details.PlayerSeat ? task.OtherSeat : task.Selected;
+            _interruptedPartner = task.Observer;
+        }
     }
 
     internal void StopForManualIntervention()
@@ -40,7 +47,7 @@ internal sealed partial class CampusConversation
 
     private bool StartManualIntervention()
     {
-        if (_manualIntervention is not { } task)
+        if (_manualIntervention is not { ActionId: not (int)CampusAction.ContestConversation } task)
         {
             return false;
         }
@@ -88,7 +95,7 @@ internal sealed partial class CampusConversation
 
     private bool TickManualIntervention(double delta)
     {
-        if (_manualIntervention is not { } task)
+        if (_manualIntervention is not { ActionId: not (int)CampusAction.ContestConversation } task)
         {
             return false;
         }
@@ -118,7 +125,7 @@ internal sealed partial class CampusConversation
 
     private void AdvanceManualIntervention()
     {
-        if (_manualIntervention is not { } task || task.Completed || task.Cancelled || _voice.Playing)
+        if (_manualIntervention is not { ActionId: not (int)CampusAction.ContestConversation } task || task.Completed || task.Cancelled || _voice.Playing)
         {
             return;
         }

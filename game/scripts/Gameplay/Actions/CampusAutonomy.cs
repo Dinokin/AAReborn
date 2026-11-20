@@ -89,6 +89,8 @@ internal sealed partial class CampusAutonomy
         LinkedFacing = 11,
     }
 
+    private sealed record StudyStationPose(int Seat, Transform3D Pose);
+
     private sealed record Gathering(
         int ActionId,
         int Initiator,
@@ -115,7 +117,7 @@ internal sealed partial class CampusAutonomy
         internal bool WaitingForPlayerGroupProposal;
         internal double? PlayerGroupTravelDeadline;
         internal double StudyUntil;
-        internal (int Seat, Transform3D Pose)[]? StudyStationPoses;
+        internal StudyStationPose[]? StudyStationPoses;
         internal EncounterGroupState? EncounterGroup;
 
         internal int Partner(int participantSeat)
@@ -168,9 +170,9 @@ internal sealed partial class CampusAutonomy
         internal int LastFollowerRoom;
         internal double FollowElapsed;
 
-        internal bool FollowsHomeLeader => Plan.Action == (int)CampusAction.GoHome && Plan.TargetSeat.HasValue && (Gathering is not null || TravelOnly);
+        internal bool FollowsActivityLeader => Plan.TargetSeat.HasValue && (Gathering is { Group: null } || UsesGroupRoomPlacement(Gathering) || TravelOnly);
 
-        internal bool TracksLeader => FollowingPlayer || FollowsHomeLeader;
+        internal bool TracksLeader => FollowingPlayer || FollowsActivityLeader;
     }
 
     private readonly ClassData _class;
@@ -744,6 +746,13 @@ internal sealed partial class CampusAutonomy
 
                 goto case RoutineStage.Local;
             case RoutineStage.Local:
+                if (UsesGroupRoomPlacement(routine.Gathering))
+                {
+                    WaitAtDestination(routine);
+
+                    return;
+                }
+
                 if (!routine.TravelOnly && BeginActivity(routine))
                 {
                     return;
@@ -777,18 +786,6 @@ internal sealed partial class CampusAutonomy
 
     private bool ContinueDoorMovement(Routine routine, CampusActorLocation location)
     {
-        // 59D010 binds the invited NPC to the leader's movement controller.
-        if (!routine.FollowsHomeLeader && routine.Gathering is { Group: null } pair && routine.Seat != pair.Initiator &&
-            _actors.TryGetLocation(pair.Initiator, out var leader) && leader.Room == location.Room)
-        {
-            _actors.SetMotion(
-                routine.Seat,
-                false,
-                actionId: routine.Plan.Action,
-                partner: pair.Initiator);
-
-            return true;
-        }
         if (_rooms.Crossing(location.Room, routine.NextRoom, routine.ExitFrame!) is { } crossing)
         {
             var spawn = crossing.Spawn;
@@ -798,12 +795,19 @@ internal sealed partial class CampusAutonomy
             {
                 routine.PublicReactionEscape = false;
             }
+            // 574F83 leaves state 4 tracking its target after the doorway crossing.
+            if (routine.TracksLeader)
+            {
+                routine.Stage = RoutineStage.Following;
+
+                return true;
+            }
             // 574B80 requests local1 immediately at the final room.
             // Include the authored doorway entry in that same local
             // route rather than delaying its timer behind another state.
             if (routine.NextRoom == routine.Plan.Room && routine.Plan.TargetSeat is null &&
-                !routine.TravelOnly && routine.Gathering is null &&
-                routine.Plan.Action is (int)CampusAction.None or PrepareForPeriodAction or >= SoloIntelligenceTrainingAction and <= SoloClubTrainingAction)
+                !routine.TravelOnly && (UsesGroupRoomPlacement(routine.Gathering) || routine.Gathering is null &&
+                    routine.Plan.Action is (int)CampusAction.None or PrepareForPeriodAction or >= SoloIntelligenceTrainingAction and <= SoloClubTrainingAction))
             {
                 if (PrepareLocalLeg(
                     routine,

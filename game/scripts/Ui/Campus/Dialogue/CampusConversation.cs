@@ -557,7 +557,9 @@ internal sealed partial class CampusConversation : Control
     public override void _Process(double delta)
     {
         if (_voice.Playing)
-            RefreshConversationVoiceVolume();
+            RefreshConversationVoiceVolume(_voice, _voicePersonality);
+        if (_manualContestChallengeVoice is { Playing: true } challengeVoice)
+            RefreshConversationVoiceVolume(challengeVoice, _details.Roster[_interruptedPartner!.Value].Personality);
 
         if (TickGameEnding(delta) || TickTeacherDismissal(delta) || TickManualIntervention(delta) || TickPublicSlap(delta) || TickEncounterInterruption(delta) || TickInterruption(delta) || AdvanceGust(delta) || TickIncoming(delta) || _phase == Phase.Choices || _remaining <= 0)
         {
@@ -1140,8 +1142,6 @@ internal sealed partial class CampusConversation : Control
     private void DisplayLine(int lineIndex)
     {
         _voice.Stop();
-        _preview.SetConversationVoice(null);
-        _interruptionPreview?.SetConversationVoice(null);
         int speakerSeat = _phase switch
         {
             Phase.ManualInterventionReply => _manualInterventionSpeaker,
@@ -1150,11 +1150,16 @@ internal sealed partial class CampusConversation : Control
             Phase.Greeting or Phase.Choices or Phase.Reply or Phase.IncomingQuestion or Phase.IncomingChoice or Phase.IncomingReply or Phase.DateGreeting or Phase.DateResult or Phase.InterruptionChoice or Phase.EncounterInterruptionChoice or Phase.PublicReactionReply => _partner,
             _ => _partner,
         };
+        if (speakerSeat == _interruptedPartner)
+            _manualContestChallengeVoice?.Stop();
+
+        _preview.SetConversationVoice(null);
+        _interruptionPreview?.SetConversationVoice(_manualContestChallengeVoice);
         var member = _details.Roster[speakerSeat];
         _speaker.Text = $"{member.Family} {member.Given}".Trim();
         var line = lineIndex < _lines.Length ? _lines[lineIndex] : new CampusConversationLine("…", "", NoInterruptionClip);
         _caption.Text = line.Caption;
-        var preview = _manualIntervention is { } intervention ? speakerSeat == intervention.Observer ? _preview : _interruptionPreview! :
+        var preview = _manualIntervention is { ActionId: not (int)CampusAction.ContestConversation } intervention ? speakerSeat == intervention.Observer ? _preview : _interruptionPreview! :
             speakerSeat == _interruptedPartner ? _interruptionPreview! : _preview;
         global::CharacterPreview speakerPreview = preview;
         int presentationClip = PresentationClip(line.Clip);
@@ -1185,19 +1190,22 @@ internal sealed partial class CampusConversation : Control
         _remaining = Math.Max(_remaining, voice.GetLength() / _voice.PitchScale);
     }
 
-    private void PlayConversationVoice(AudioStream voice, RosterMember member, int gainPersonality)
+    private void PlayConversationVoice(AudioStream voice, RosterMember member, int gainPersonality, AudioStreamPlayer? player = null)
     {
-        _voicePersonality = gainPersonality;
-        _voice.Stream = voice;
-        _voice.PitchScale = member.NativeCard is { } card ? CharacterVoice.PitchScale(card.AsSpan(RosterCard.PreviewLength(card))) : 1f;
-        RefreshConversationVoiceVolume();
-        _voice.Play();
+        player ??= _voice;
+        if (player == _voice)
+            _voicePersonality = gainPersonality;
+
+        player.Stream = voice;
+        player.PitchScale = member.NativeCard is { } card ? CharacterVoice.PitchScale(card.AsSpan(RosterCard.PreviewLength(card))) : 1f;
+        RefreshConversationVoiceVolume(player, gainPersonality);
+        player.Play();
     }
 
-    private void RefreshConversationVoiceVolume()
+    private static void RefreshConversationVoiceVolume(AudioStreamPlayer player, int personality)
     {
         var settings = GameSettings.Instance;
-        _voice.VolumeDb = settings.ChannelVolumeDb("voice", settings.PersonalityVoiceGain(_voicePersonality));
+        player.VolumeDb = settings.ChannelVolumeDb("voice", settings.PersonalityVoiceGain(personality));
     }
 
     private static double CaptionDuration(string caption)

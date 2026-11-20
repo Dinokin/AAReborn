@@ -28,7 +28,7 @@ internal sealed partial class CampusAutonomy
         NpcReactionChoice choice,
         HashSet<int> busy)
     {
-        if (choice is { OtherSeat: { } manualOther, Action: (int)CampusAction.ConversationIntervention or (int)CampusAction.FightIntervention } &&
+        if (choice is { OtherSeat: { } manualOther, Action: >= FirstNativeInterruptionAction and <= (int)CampusAction.FightIntervention } &&
             IsManualInterventionPair(
                 choice.Action.Value,
                 observerSeat,

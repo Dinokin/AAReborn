@@ -82,7 +82,7 @@ internal sealed partial class CampusConversation
         say(additional, additionalOutroRow);
     }
 
-    private void SayEncounterInterruptionPhase(int speakerSeat, int scriptRow, int? contestWinner = null)
+    private void SayEncounterInterruptionPhase(int speakerSeat, int scriptRow, int? contestWinner = null, bool contestChallenge = false)
     {
         if (speakerSeat == _details.PlayerSeat)
         {
@@ -108,6 +108,9 @@ internal sealed partial class CampusConversation
                 _encounterInterruption!.TargetSeat,
                 script.Lines);
         }
+        if (contestChallenge)
+            SetContestGaze(script.Lines);
+
         var captions = script.Captions.TakeWhile(
             caption => caption is not ("" or "-1"));
         _encounterPhaseCaption = string.Join('\n', captions);
@@ -159,6 +162,9 @@ internal sealed partial class CampusConversation
 
     private void AdvanceEncounterInterruptionMessage()
     {
+        if (_waitingForManualContestDecision && _remaining > 0)
+            return;
+
         _voice.Stop();
         AdvanceEncounterInterruption();
     }

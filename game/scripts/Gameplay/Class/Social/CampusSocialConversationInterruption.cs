@@ -88,9 +88,6 @@ internal sealed partial class CampusSocialState
         const int pardonMoodRow = 4;
         const int contestOtherOpinionOffset = 0x45;
         const int contestWinnerOpinionOffset = 0x46;
-        const int contestParticipantHistoryType = 23;
-        const int contestedActorHistoryType = 24;
-        const int contestResultCounter = 2;
         const int relationshipWidth = 4;
         Actor[] roles = [_actors[observer], _actors[selected], _actors[otherSeat]];
         var rules = _rules!;
@@ -191,6 +188,9 @@ internal sealed partial class CampusSocialState
                         selected,
                         otherSeat,
                         draw);
+                    if (contestResult == (int)CampusConversationContestResult.Unresolved)
+                        contestResult = (int)CampusConversationContestResult.Pardon;
+
                     break;
                 case CampusResponse.Refused:
                     contestResult = -1;
@@ -266,32 +266,7 @@ internal sealed partial class CampusSocialState
                 3,
                 (int)EncounterInterruptionRole.Other,
                 (int)EncounterInterruptionRole.Target);
-            //456530 writes role-specific23/24 tuples and result values.
-            var contestedActor = roles[(int)EncounterInterruptionRole.Other];
-            int winningSeatOrNone = winner ?? -1;
-            contestedActor.RecordEvent(
-                contestedActorHistoryType,
-                winningSeatOrNone,
-                selected,
-                observer);
-            var selectedActor = roles[(int)EncounterInterruptionRole.Target];
-            int selectedContestOutcome = winner == observer ? 0 : winner == selected ? 1 : -1;
-            selectedActor.RecordEvent(
-                contestParticipantHistoryType,
-                selectedContestOutcome,
-                otherSeat,
-                selected);
-            var observerActor = roles[(int)EncounterInterruptionRole.Observer];
-            int observerContestOutcome = winner == selected ? 0 : winner == observer ? 1 : -1;
-            observerActor.RecordEvent(
-                contestParticipantHistoryType,
-                observerContestOutcome,
-                otherSeat,
-                observer);
-            if (winner is { } victor)
-            {
-                _actors[victor].Status.IncrementFixedCounter(contestResultCounter); //status1E4
-            }
+            RecordConversationContestDecision(observer, selected, otherSeat, winner);
         }
         if (actionId == (int)CampusAction.ContestConversation)
         {
@@ -550,7 +525,6 @@ internal sealed partial class CampusSocialState
     {
         const int ignoreRequestHistoryType = 65;
         const int maximumHistoryClassExclusive = 3;
-        const int priorityOutcomeResult = 3;
         const int unresolvedLeaderColumn = 3;
         var contestedActor = _actors[otherSeat];
         bool neutralA = IsNeutral(otherSeat, observer), neutralB = IsNeutral(otherSeat, selected);
@@ -615,7 +589,7 @@ internal sealed partial class CampusSocialState
 
         if (scores[ContestPriorityScoreColumn] == top)
         {
-            return priorityOutcomeResult;
+            return (int)CampusConversationContestResult.Unresolved;
         }
 
         var leaders = Enumerable.Range(0, ContestOrdinaryOutcomeCount)

@@ -255,6 +255,11 @@ internal sealed partial class CampusConversation
 
             return;
         }
+        SetContestGaze(lines);
+    }
+
+    private static void SetContestGaze(CampusConversationLine[] lines)
+    {
         if (lines[0].Face is { } face)
         {
             lines[0] = lines[0] with
