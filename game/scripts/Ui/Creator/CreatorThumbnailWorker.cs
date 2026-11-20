@@ -16,6 +16,10 @@ internal sealed record CreatorThumbnailRequest(
     {
         get; init;
     }
+    internal CharacterEmbeddedAsset? EmbeddedTexture
+    {
+        get; init;
+    }
 
     internal bool GenerateIfMissing { get; init; } = true;
     internal ulong ButtonInstanceId

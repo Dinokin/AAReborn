@@ -521,8 +521,6 @@ internal sealed partial class CreatorDocument
             LoverItem = LoverItem,
             FriendItem = FriendItem,
             SexualItem = SexualItem,
-            EyeTextureFile = EyeTextureFile,
-            EyeHighlightFile = EyeHighlightFile,
             Appearance = Appearance,
             EmbedCharacterAssets = EmbedCharacterAssets,
             EmbeddedAssets = EmbeddedAssets,

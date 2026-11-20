@@ -220,7 +220,7 @@ public partial class CreatorScreen : Control
 
     private void RefreshPreview(bool reset)
     {
-        if (!reset && TryRefreshMaterials())
+        if (!reset && TryRefreshPreview())
         {
             return;
         }
@@ -245,7 +245,6 @@ public partial class CreatorScreen : Control
             shouldResetCamera,
             outdoorShoes: showOutdoorShoes,
             previewOutfit: previewOutfit);
-        RefreshEditorPoses();
         _renderedDocument = Document.Clone();
         _renderedUseCase = _useCase;
         _renderedOutdoorShoes = _outdoorShoes;
@@ -266,10 +265,11 @@ public partial class CreatorScreen : Control
         }
     }
     private static readonly string[] PaletteFields = ["skinColor", "hairColor", "glassesColor", "eyebrowColor", "leftEyeColor", "rightEyeColor", "lipColor", "lipOpacity", "pubicShape", "pubicOpacity", "pubicColor", "nippleType", "nippleColor", "nippleOpacity", "tanType", "tanOpacity", "mosaic"];
-    private static readonly HashSet<string> ShapeFields = ["headSize", "headLength", "waist", "chestSize", "areolaSize", "chestShape", "chestRoundness", "chestDirection", "chestHeight", "chestSpacing", "chestDepth", "chestSoftness", "eyeWidth", "eyeHeight", "eyePosition", "eyeSpacing", "eyeAngle", "irisWidth", "irisHeight", "irisPosition", "irisShape", "eyebrowAngle", "glasses", "eyelid", "upperLash", "lowerLash", "mole0", "mole1", "mole2", "mole3", "hair0", "hair1", "hair2", "hair3", "hairFlip0", "hairFlip1", "hairFlip2", "hairFlip3", "hairAdjust0", "hairAdjust1", "hairAdjust2", "hairAdjust3"];
-    private static readonly HashSet<string> NonVisualFields = ["sociability", "voicePitch", "fightingStyle", "rainbowCard"];
+    private static readonly HashSet<string> ShapeFields = ["headSize", "headLength", "waist", "chestSize", "areolaSize", "chestShape", "chestRoundness", "chestDirection", "chestHeight", "chestSpacing", "chestDepth", "chestSoftness", "eyeWidth", "eyeHeight", "eyePosition", "eyeSpacing", "eyeAngle", "irisWidth", "irisHeight", "irisPosition", "irisShape", "eyebrow", "eyebrowAngle", "glasses", "eyelid", "upperLash", "lowerLash", "mole0", "mole1", "mole2", "mole3", "hair0", "hair1", "hair2", "hair3", "hairFlip0", "hairFlip1", "hairFlip2", "hairFlip3", "hairAdjust0", "hairAdjust1", "hairAdjust2", "hairAdjust3"];
+    private static readonly string[] EyeTextureFields = ["eyeTexture", "eyeHighlight"];
+    private static readonly HashSet<string> NonVisualFields = ["personality", "sociability", "voicePitch", "fightingStyle", "rainbowCard"];
 
-    private bool TryRefreshMaterials()
+    private bool TryRefreshPreview()
     {
 
         if (_renderedDocument is not { } previous || _previewMember is null || !_preview.PreviewAvailable ||
@@ -280,16 +280,14 @@ public partial class CreatorScreen : Control
             return false;
         }
 
-        if (previous.EyeTextureFile != Document.EyeTextureFile || previous.EyeHighlightFile != Document.EyeHighlightFile ||
-            previous.Appearance?.SkinTable != Document.Appearance?.SkinTable || previous.Appearance?.BodyStyle != Document.Appearance?.BodyStyle ||
-            !ReferenceEquals(previous.Appearance?.FileOverrides, Document.Appearance?.FileOverrides))
+        if (!ReferenceEquals(previous.Appearance?.FileOverrides, Document.Appearance?.FileOverrides))
         {
             return false;
         }
 
         foreach (var field in CreatorDocument.Fields)
         {
-            if (!PaletteFields.Contains(field.Key) && !ShapeFields.Contains(field.Key) && !NonVisualFields.Contains(field.Key) && field.Offset < PreviewPaletteLength &&
+            if (!PaletteFields.Contains(field.Key) && !ShapeFields.Contains(field.Key) && !EyeTextureFields.Contains(field.Key) && !NonVisualFields.Contains(field.Key) && field.Offset < PreviewPaletteLength &&
                 previous.Get(field.Key) != Document.Get(field.Key))
             {
                 return false;
@@ -327,9 +325,14 @@ public partial class CreatorScreen : Control
             key => previous.Get(key) != Document.Get(key));
         bool shapeChanged = ShapeFields.Any(
             key => previous.Get(key) != Document.Get(key));
-        if (paletteChanged || shapeChanged)
+        bool eyeTexturesChanged = previous.SelectedEyeEdits != Document.SelectedEyeEdits ||
+            EyeTextureFields.Any(key => previous.Get(key) != Document.Get(key));
+        if (paletteChanged || shapeChanged || eyeTexturesChanged)
         {
-            var native = Document.ToMember().NativeCard!;
+            var updated = Document.ToMember();
+            if (eyeTexturesChanged)
+                _preview.UpdateEyeTextures(updated);
+            var native = updated.NativeCard!;
             int headerLength = RosterCard.PreviewLength(native);
             byte[] nativeCardFields = native.AsSpan(headerLength).ToArray();
             if (paletteChanged)

@@ -33,6 +33,7 @@ internal sealed partial class CardModelOverrides
     private const int TagPrefixBytes = 8;
     private const int SupportedVersion = 3;
     private const int MaximumRows = 65536;
+    private const int ColorChannelBits = 8;
     private const float OutlineRateScale = 0.5f;
     private enum BlobKind
     {
@@ -134,21 +135,7 @@ internal sealed partial class CardModelOverrides
 
     public AssetFile? FindTexture(string name)
     {
-        var edited = ReadEditedOverride(null, name);
-        if (edited is not null)
-        {
-            return edited;
-        }
-        if (Appearance?.BodyStyle is { } style && IsBodyTexture(name))
-        {
-            if (style.Length == 0)
-            {
-                return null;
-            }
-            return ReadBodyStyle(style, name);
-        }
-
-        return FindNamedRule(_textures, name);
+        return ReadEditedOverride(null, name) ?? FindNamedRule(_textures, name);
     }
 
     internal AssetFile? FindObject(string name)
@@ -184,7 +171,7 @@ internal sealed partial class CardModelOverrides
 
     internal string EyeTextureName(ExternalTextureKind kind)
     {
-        return kind switch
+        return _editedEyeTextures?.Texture(kind) ?? kind switch
         {
             ExternalTextureKind.LeftEye => _leftEye,
             ExternalTextureKind.RightEye => _rightEye,
@@ -208,23 +195,9 @@ internal sealed partial class CardModelOverrides
 
         string folder = kind == ExternalTextureKind.Highlight ? "hilight" : "eye";
         string path = $"texture/{folder}/{name}";
-        byte[]? bytes = ReadLooseAsset(path);
+        byte[]? bytes = ReadLooseAsset(path) ?? CharacterExternalTextures.ReadPackedIris(path);
 
         return bytes is null ? null : new AssetFile(name, bytes);
-    }
-
-    internal void UseNativeEyeTextures(bool texture, bool highlight)
-    {
-        if (texture)
-        {
-            _leftEye = "";
-            _rightEye = "";
-        }
-
-        if (highlight)
-        {
-            _eyeHighlight = "";
-        }
     }
 
     public XxOutline? Outline(
@@ -330,6 +303,7 @@ internal sealed partial class CardModelOverrides
                     break;
                 case "EtLN":
                     string leftEye = ReadText(reader);
+                    _eyeTextureBlocks.Add(new(currentStyle, ExternalTextureKind.LeftEye, tagStart, (int)stream.Position));
                     ReferenceAsset(BlobKind.Eye, leftEye);
                     if (selectedStyle)
                     {
@@ -338,6 +312,7 @@ internal sealed partial class CardModelOverrides
                     break;
                 case "EtRN":
                     string rightEye = ReadText(reader);
+                    _eyeTextureBlocks.Add(new(currentStyle, ExternalTextureKind.RightEye, tagStart, (int)stream.Position));
                     ReferenceAsset(BlobKind.Eye, rightEye);
                     if (selectedStyle)
                     {
@@ -346,6 +321,7 @@ internal sealed partial class CardModelOverrides
                     break;
                 case "EhXN":
                     string eyeHighlight = ReadText(reader);
+                    _eyeTextureBlocks.Add(new(currentStyle, ExternalTextureKind.Highlight, tagStart, (int)stream.Position));
                     ReferenceAsset(BlobKind.Highlight, eyeHighlight);
                     if (selectedStyle)
                     {
@@ -367,10 +343,10 @@ internal sealed partial class CardModelOverrides
                     ReadOutlineColor(reader, selectedStyle);
                     break;
                 case "TnCl":
-                    uint tanColor = reader.ReadUInt32();
+                    uint colorRef = reader.ReadUInt32();
                     if (selectedStyle)
                     {
-                        _tanColor = tanColor;
+                        _tanColor = BinaryPrimitives.ReverseEndianness(colorRef) >> ColorChannelBits;
                         _hasTanColor = true;
                     }
                     break;

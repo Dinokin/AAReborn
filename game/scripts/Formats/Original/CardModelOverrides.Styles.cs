@@ -141,9 +141,7 @@ internal sealed partial class CardModelOverrides
         byte[] card,
         int sourceIndex,
         string name,
-        ReadOnlySpan<byte> native,
-        string? eyeTexture,
-        string? eyeHighlight)
+        ReadOnlySpan<byte> native)
     {
         int preview = RosterCard.PreviewLength(card);
         var original = RosterCard.AauChunk(card.AsSpan(0, preview));
@@ -184,18 +182,6 @@ internal sealed partial class CardModelOverrides
         if (style.Data is null)
             WriteStyleData(writer, data);
 
-        if (eyeTexture is not null)
-        {
-            writer.Write("NLtE"u8);
-            WriteAauText(writer, eyeTexture);
-            writer.Write("NRtE"u8);
-            WriteAauText(writer, eyeTexture);
-        }
-        if (eyeHighlight is not null)
-        {
-            writer.Write("NXhE"u8);
-            WriteAauText(writer, eyeHighlight);
-        }
         writer.Write(metadata[insert..]);
 
         return ReplaceMetadata(card, preview, stream.GetBuffer().AsSpan(0, (int)stream.Length));

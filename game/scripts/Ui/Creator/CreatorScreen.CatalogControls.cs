@@ -72,73 +72,80 @@ public partial class CreatorScreen
         };
     }
 
+    private void CatalogIrisFields()
+    {
+        string left = Document.GetEyeTextureFile(ExternalTextureKind.LeftEye);
+        string right = Document.GetEyeTextureFile(ExternalTextureKind.RightEye);
+        var choices = Enumerable.Range(0, CharacterExternalTextures.StockIrisCount)
+            .Select(slot => new CreatorCatalog.Choice(slot, $"Iris texture {slot + 1}")).ToList();
+        var embedded = Document.EmbeddedIrisTextures().ToDictionary(asset => Path.GetFileName(asset.Path), StringComparer.OrdinalIgnoreCase);
+        var files = CreatorCatalog.EyeTextures(highlight: false)
+            .Concat(embedded.Keys)
+            .Concat([left, right])
+            .Where(file => !CharacterExternalTextures.MatchesStockIris(file, embedded.GetValueOrDefault(file)?.Bytes));
+        AddTextureChoices(choices, files, embedded);
+        AddIrisField("eyeTexture", "Left iris texture", ExternalTextureKind.LeftEye, left);
+        AddIrisField(CreatorCatalog.RightIrisField, "Right iris texture", ExternalTextureKind.RightEye, right.Length > 0 ? right : left);
+
+        void AddIrisField(string key, string label, ExternalTextureKind kind, string current)
+        {
+            int selected = current.Length == 0 ? (int)Document.Get("eyeTexture")
+                : choices.FindIndex(choice => string.Equals(choice.FileName, current, StringComparison.OrdinalIgnoreCase));
+            if (selected < 0)
+                selected = CharacterExternalTextures.StockIrisIndex(current);
+
+            void SelectIris(int choiceId)
+            {
+                string filename = choices[choiceId].FileName ?? CharacterExternalTextures.StockIrisFile(Document.Gender, choiceId);
+                Change(document => document.SetIrisTexture(kind, filename));
+            }
+
+            CatalogChoices(label, key, choices, selected, SelectIris);
+        }
+    }
+
     private void CatalogField(string key, int nativeChoiceCount)
     {
-        bool eyeTexture = key is "eyeTexture" or "eyeHighlight";
-        var field = CreatorDocument.Fields.First(
-            f => f.Key == key);
-        string fieldLabel = field.Label;
-        string catalogField = key;
-        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> catalogChoices = Enumerable.Range(0, nativeChoiceCount)
-                .Select(
-                    nativeChoiceId =>
-                    {
-                        int choiceId = nativeChoiceId;
-                        string choiceLabel = $"{field.Label} {nativeChoiceId + 1}";
-
-                        return new CreatorCatalog.Choice(choiceId, choiceLabel);
-                    })
-                .ToList();
-        int selectedChoiceId = (int)Document.Get(key);
+        string label = CreatorDocument.Fields.First(field => field.Key == key).Label;
+        var choices = Enumerable.Range(0, nativeChoiceCount)
+            .Select(slot => new CreatorCatalog.Choice(slot, $"{label} {slot + 1}")).ToList();
+        int selected = (int)Document.Get(key);
         bool highlight = key == "eyeHighlight";
-        if (eyeTexture)
+        if (highlight)
         {
-            string currentTextureFile = Document.GetEyeTextureFile(highlight);
-            var files = CreatorCatalog.EyeTextures(highlight);
-            if (currentTextureFile.Length > 0 && !files.Contains(currentTextureFile, StringComparer.OrdinalIgnoreCase))
-            {
-                files.Add(currentTextureFile);
-            }
-
-            foreach (string file in files)
-            {
-                int fileChoiceId = catalogChoices.Count;
-                var choice = new CreatorCatalog.Choice(fileChoiceId, file)
-                {
-                    FileName = file
-                };
-                catalogChoices.Add(choice);
-                if (file.Equals(currentTextureFile, StringComparison.OrdinalIgnoreCase))
-                {
-                    selectedChoiceId = fileChoiceId;
-                }
-            }
+            string current = Document.GetEyeTextureFile(ExternalTextureKind.Highlight);
+            AddTextureChoices(choices, CreatorCatalog.EyeTextures(highlight: true).Append(current));
+            if (current.Length > 0)
+                selected = choices.FindIndex(choice => string.Equals(choice.FileName, current, StringComparison.OrdinalIgnoreCase));
         }
 
-        CatalogChoices(
-            fieldLabel,
-            catalogField,
-            catalogChoices,
-            selectedChoiceId,
-            choiceId => Change(
-                d =>
-                {
-                    var choice = catalogChoices.First(
-                        option => option.Id == choiceId);
-                    if (choice.FileName is { } filename)
-                    {
-                        d.SetEyeTextureFile(highlight, filename);
-                    }
-                    else
-                    {
-                        uint nativeChoiceValue = (uint)choiceId;
-                        d.Set(key, nativeChoiceValue);
-                        if (eyeTexture)
-                        {
-                            d.SetEyeTextureFile(highlight, "");
-                        }
-                    }
-                }));
+        void SelectChoice(int choiceId)
+        {
+            var choice = choices[choiceId];
+            void ApplyChoice(CreatorDocument document)
+            {
+                if (choice.FileName is null)
+                    document.Set(key, (uint)choiceId);
+                if (highlight)
+                    document.SetEyeTextureFile(ExternalTextureKind.Highlight, choice.FileName ?? "");
+            }
+
+            Change(ApplyChoice);
+        }
+
+        CatalogChoices(label, key, choices, selected, SelectChoice);
+    }
+
+    private static void AddTextureChoices(List<CreatorCatalog.Choice> choices, IEnumerable<string> files, IReadOnlyDictionary<string, CharacterEmbeddedAsset>? embedded = null)
+    {
+        foreach (string file in files.Where(file => file.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))
+        {
+            choices.Add(new CreatorCatalog.Choice(choices.Count, file)
+            {
+                FileName = file,
+                EmbeddedTexture = embedded?.GetValueOrDefault(file)
+            });
+        }
     }
 
     private void CatalogChoices(
@@ -248,15 +255,10 @@ public partial class CreatorScreen
         }
 
         button.Text = "…";
-        RegisterCatalogThumbnail(
-            button,
-            catalogField,
-            choice.Id,
-            Document.Gender,
-            scroll,
-            _useCase,
-            choice.FileName,
-            patternSlot);
+        RegisterCatalogThumbnail(new(button, catalogField, choice, Document.Gender, scroll, _useCase)
+        {
+            PatternSlot = patternSlot
+        });
     }
 
     private static bool CatalogHasThumbnail(string catalogField, CreatorCatalog.Choice choice)

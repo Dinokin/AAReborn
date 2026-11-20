@@ -413,6 +413,13 @@ public partial class Title : Control
         global::NewGameScreen newGameScreen = screen;
         global::System.Collections.Generic.IReadOnlyList<global::Club> clubDetails = _clubSetup.ClubDetails();
         var draft = newGameScreen.CreateClass(clubDetails);
+        if (ClassSaveFile.HeaderNameError(draft) is { } error)
+        {
+            ShowSaveError(error);
+
+            return;
+        }
+
         DiscardClubSetup();
         screen.QueueFree();
         _classScreen = null;

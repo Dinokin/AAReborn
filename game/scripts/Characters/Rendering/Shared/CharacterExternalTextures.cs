@@ -9,6 +9,9 @@ internal enum ExternalTextureKind
 
 internal sealed record CharacterExternalTextures(AssetFile? LeftEye, AssetFile? RightEye, AssetFile? Highlight)
 {
+    internal const int StockIrisCount = 7;
+    internal const string IrisDirectory = "texture/eye";
+    private const string StockIrisArchive = "jg2e03_00_00";
     private const int EyeEnabledOffset = 0x454;
     private const int HighlightEnabledOffset = 0x455;
     private const int EyeNameOffset = 0x456;
@@ -16,6 +19,44 @@ internal sealed record CharacterExternalTextures(AssetFile? LeftEye, AssetFile? 
     private const int NameBytes = 260;
     private const int ShiftJisCodePage = 932;
     private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
+
+    internal static string StockIrisFile(int gender, int slot)
+    {
+        char prefix = gender == 0 ? 'S' : 'A';
+
+        return $"{prefix}00_12_00_00_{slot:D2}.bmp";
+    }
+
+    internal static int StockIrisIndex(string name)
+    {
+        for (int slot = 0; slot < StockIrisCount; slot++)
+        {
+            if (name.Equals(StockIrisFile(0, slot), StringComparison.OrdinalIgnoreCase) ||
+                name.Equals(StockIrisFile(1, slot), StringComparison.OrdinalIgnoreCase))
+                return slot;
+        }
+
+        return -1;
+    }
+
+    internal static bool MatchesStockIris(string name, byte[]? embedded)
+    {
+        if (StockIrisIndex(name) < 0)
+            return false;
+
+        byte[]? external = embedded ?? Assets.Instance?.ReadDataFile($"{IrisDirectory}/{name}");
+
+        return external is null || external.AsSpan().SequenceEqual(Assets.Instance?.ReadMember(StockIrisArchive, name));
+    }
+
+    internal static byte[]? ReadPackedIris(string path)
+    {
+        if (!path.StartsWith(IrisDirectory + "/", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        string name = path[(IrisDirectory.Length + 1)..];
+        return StockIrisIndex(name) < 0 ? null : Assets.Instance?.ReadMember(StockIrisArchive, name);
+    }
 
     internal static CharacterExternalTextures Read(ReadOnlySpan<byte> card, CardModelOverrides? overrides)
     {

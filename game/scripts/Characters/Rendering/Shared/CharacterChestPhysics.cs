@@ -262,6 +262,52 @@ internal partial class CharacterChestPhysics : Node
         UpdateSides(0);
     }
 
+    internal void KeepSpringMotion(CharacterChestPhysics previous)
+    {
+        if (_perChain != previous._perChain)
+            return;
+
+        for (int side = 0; side < _sides.Length; side++)
+        {
+            if (_sides[side].Length != previous._sides[side].Length)
+                return;
+
+            for (int index = 0; index < _sides[side].Length; index++)
+            {
+                var chain = _sides[side][index];
+                var source = previous._sides[side][index];
+                if (_skeleton.GetBoneName(chain.Bone) != previous._skeleton.GetBoneName(source.Bone) ||
+                    chain.AnchorRest != source.AnchorRest || chain.OutputRest != source.OutputRest || chain.TipDepth != source.TipDepth ||
+                    chain.Group != (source.Group with
+                    {
+                        Parameters = chain.Group.Parameters
+                    }) ||
+                    !chain.Group.Parameters.AsSpan().SequenceEqual(source.Group.Parameters))
+                    return;
+            }
+        }
+
+        _time = previous._time;
+        for (int side = 0; side < _sides.Length; side++)
+        {
+            for (int index = 0; index < _sides[side].Length; index++)
+            {
+                var chain = _sides[side][index];
+                var source = previous._sides[side][index];
+                chain.Displacement = source.Displacement;
+                chain.Velocity = source.Velocity;
+                if (source.History.Count == 0)
+                    continue;
+
+                // Rebase the world-space samples so model replacement cannot act like sudden movement.
+                var shift = ReadAnchor(chain).Origin - source.History[^1].Origin;
+                foreach (var (time, origin) in source.History)
+                    chain.History.Add((time, origin + shift));
+            }
+        }
+        ApplyPose();
+    }
+
     public override void _PhysicsProcess(double delta)
     {
         delta = Math.Min(delta, MaximumStepSeconds);
@@ -339,10 +385,7 @@ internal partial class CharacterChestPhysics : Node
     private void Advance(Chain chain, float delta)
     {
         var springParameters = chain.Group.Parameters;
-        var local = AnchorLocal(chain, springParameters);
-        int anchorParentBoneIndex = chain.AnchorRest.HasValue ? chain.AnchorParent : _skeleton.GetBoneParent(chain.Bone);
-        var anchor = anchorParentBoneIndex < 0 ? _skeleton.GlobalTransform * local :
-            _skeleton.GlobalTransform * _skeleton.GetBoneGlobalPose(anchorParentBoneIndex) * local;
+        var anchor = ReadAnchor(chain);
         float mass = springParameters[31] * MassScale;
         if (mass <= 0 || !anchor.IsFinite() || Mathf.IsZeroApprox(anchor.Basis.Determinant()))
         {
@@ -369,6 +412,15 @@ internal partial class CharacterChestPhysics : Node
         var minimumDisplacement = Vector(springParameters, 3);
         var maximumDisplacement = Vector(springParameters, 0);
         chain.Displacement = displacement.Clamp(minimumDisplacement, maximumDisplacement);
+    }
+
+    private Transform3D ReadAnchor(Chain chain)
+    {
+        var local = AnchorLocal(chain, chain.Group.Parameters);
+        int parent = chain.AnchorRest.HasValue ? chain.AnchorParent : _skeleton.GetBoneParent(chain.Bone);
+
+        return parent < 0 ? _skeleton.GlobalTransform * local :
+            _skeleton.GlobalTransform * _skeleton.GetBoneGlobalPose(parent) * local;
     }
 
     private Vector3 PastOrigin(Chain chain, Vector3 currentWorldOrigin)

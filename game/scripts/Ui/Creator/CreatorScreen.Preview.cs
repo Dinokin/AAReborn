@@ -2,10 +2,7 @@ using Godot;
 
 public partial class CreatorScreen
 {
-    private const int DefaultEditorPoseId = CharacterPose.ClipCount;
-    private const int PosePickerWidth = 150;
     private const int StylePickerWidth = 130;
-    private OptionButton _posePicker = null!;
     private OptionButton _stylePicker = null!;
 
     private void BuildPreviewStylePicker(HBoxContainer footer)
@@ -53,25 +50,6 @@ public partial class CreatorScreen
 
     private void BuildPreviewMotionControls(HBoxContainer footer)
     {
-        var label = Text(footer, "Pose", ChromeLabelFontSize);
-        label.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        label.Modulate = Muted;
-        _posePicker = new OptionButton
-        {
-            CustomMinimumSize = new(PosePickerWidth, CreatorControlHeight),
-            SizeFlagsVertical = SizeFlags.ShrinkCenter,
-            FitToLongestItem = false,
-            AccessibilityName = "Preview pose and animation",
-            TooltipText = "Preview pose and animation"
-        };
-        _posePicker.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
-        footer.AddChild(_posePicker);
-        _posePicker.ItemSelected += itemIndex =>
-        {
-            int poseId = _posePicker.GetItemId((int)itemIndex);
-            int? clip = poseId == DefaultEditorPoseId ? null : poseId;
-            _preview.SetEditorPose(clip);
-        };
         AddPreviewToggle(
             footer,
             "Breathing",
@@ -82,7 +60,6 @@ public partial class CreatorScreen
             "Look at camera",
             false,
             _preview.SetEditorLookAtCamera);
-        RefreshEditorPoses();
     }
 
     private static void AddPreviewToggle(
@@ -102,30 +79,6 @@ public partial class CreatorScreen
         toggle.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
         footer.AddChild(toggle);
         toggle.Toggled += changed.Invoke;
-    }
-
-    private void RefreshEditorPoses()
-    {
-        var poses = _preview.EditorPoses;
-        bool changed = _posePicker.ItemCount != poses.Count + 1;
-        for (int poseIndex = 0; !changed && poseIndex < poses.Count; poseIndex++)
-        {
-            changed = _posePicker.GetItemId(poseIndex + 1) != poses[poseIndex].Clip || _posePicker.GetItemText(poseIndex + 1) != poses[poseIndex].Name;
-        }
-        if (changed)
-        {
-            _posePicker.Clear();
-            _posePicker.AddItem("Default", DefaultEditorPoseId);
-            foreach (var pose in poses)
-            {
-                _posePicker.AddItem(pose.Name, pose.Clip);
-            }
-        }
-        _posePicker.Disabled = poses.Count == 0;
-        int selectedPoseId = _preview.EditorPoseClip ?? DefaultEditorPoseId;
-        int selected = _posePicker.GetItemIndex(selectedPoseId);
-        _posePicker.Select(Math.Max(0, selected));
-
     }
 
     // Preview state is deliberately separate from the saved outfit choice.

@@ -7,61 +7,6 @@ internal sealed partial class CampusSocialStatus
     private const int EncounterPartnerCodePage = 932;
     private static readonly Encoding EncounterPartnerEncoding = CodePagesEncodingProvider.Instance.GetEncoding(EncounterPartnerCodePage)!;
 
-    internal static bool ValidSnapshot(MemoryProgress saved)
-    {
-        return saved is
-        {
-            OutgoingDates: not null,
-            IncomingDates: not null,
-            SentActions: not null,
-            ReceivedActions: not null,
-            Agreements.Length: 2,
-            RoomRequests.Length: 4,
-            OutstandingInvitations: not null,
-            FixedCounters.Length: <= MemoryFixedCounterCount,
-            ActivityWords.Length: <= GameSession.SeatCount * 2,
-            EncounterPartners.Length: <= PartnerCount,
-            EncounterCounters: not null,
-            History: not null
-        } && saved.SentActions.All(ValidAction) && saved.ReceivedActions.All(ValidAction) &&
-            saved.Agreements.All(ValidAgreementList) && saved.RoomRequests.All(ValidRequestList) &&
-            saved.OutstandingInvitations.All(seat => seat is >= 0 and < GameSession.SeatCount) &&
-            saved.EncounterCounters.All(ValidEncounterCounter) &&
-            saved.EncounterCounters.Select(OriginalEncounterCounterIds.ToOffset).Distinct().Count() == saved.EncounterCounters.Length &&
-            saved.History.All(ValidHistoryList);
-    }
-
-    private static bool ValidEncounterCounter(EncounterCounterProgress? counter)
-    {
-        return counter is not null && Enum.IsDefined(counter.Kind) &&
-            (counter.Kind >= EncounterCounterKind.IntelligenceAssessment ? counter.CounterpartSeat is null : counter.CounterpartSeat is >= 0 and < GameSession.SeatCount);
-    }
-
-    private static bool ValidAction(ActionProgress? action)
-    {
-        return action is not null && (uint)action.CounterpartSeat < GameSession.SeatCount;
-    }
-
-    private static bool ValidAgreementList(AgreementProgress[]? agreements)
-    {
-        return agreements is not null && agreements.All(agreement => agreement is not null);
-    }
-
-    private static bool ValidRequestList(RoomRequestProgress[]? requests)
-    {
-        return requests is not null && requests.All(request => request is not null);
-    }
-
-    private static bool ValidHistoryList(KeyValuePair<int, HistoryProgress[]> history)
-    {
-        return (uint)history.Key < MaxClass.Length && history.Value is not null && history.Value.All(ValidHistory);
-    }
-
-    private static bool ValidHistory(HistoryProgress? entry)
-    {
-        return entry is { Seats: not null } && entry.Seats.All(seat => seat is >= byte.MinValue and <= byte.MaxValue);
-    }
-
     internal CampusSocialStatus(MemoryProgress? saved)
     {
         if (saved is null)
@@ -92,7 +37,6 @@ internal sealed partial class CampusSocialStatus
             }
         }
 
-        _outstandingInvitations.AddRange(saved.OutstandingInvitations);
         saved.FixedCounters.CopyTo(_fixedCounters, 0);
         for (int index = 0; index < saved.ActivityWords.Length; index++)
             BinaryPrimitives.WriteInt32LittleEndian(_activityFlags.AsSpan(index * sizeof(int)), saved.ActivityWords[index]);
@@ -135,7 +79,6 @@ internal sealed partial class CampusSocialStatus
             ReceivedActions = CaptureActions(_actions[0]),
             Agreements = _agreements.Select(CaptureAgreements).ToArray(),
             RoomRequests = _roomRequests.Select(CaptureRequests).ToArray(),
-            OutstandingInvitations = _outstandingInvitations.ToArray(),
             FixedCounters = (int[])_fixedCounters.Clone(),
             ActivityWords = activity,
             EncounterCounters = _encounterWords.Select(entry => OriginalEncounterCounterIds.FromOffset(entry.Key, entry.Value)).ToArray(),
@@ -190,7 +133,7 @@ internal sealed partial class CampusSocialStatus
 
     private static CampusSocialEvent RestoreEvent(int historyType, HistoryProgress entry)
     {
-        return new(entry.Payload, entry.AgeClass, Array.ConvertAll(entry.Seats, seat => (byte)seat), (byte)historyType);
+        return new(entry.Payload, entry.AgeClass, Array.ConvertAll(entry.Seats, seat => (byte)seat), entry.NativeKind ?? (byte)historyType);
     }
 
     private static HistoryProgress[] CaptureEvents(KeyValuePair<int, List<CampusSocialEvent>> history)
@@ -200,6 +143,6 @@ internal sealed partial class CampusSocialStatus
 
     private static HistoryProgress CaptureEvent(CampusSocialEvent entry)
     {
-        return new(entry.Payload, entry.Class, Array.ConvertAll(entry.Seats, seat => (int)seat));
+        return new(entry.Payload, entry.Class, Array.ConvertAll(entry.Seats, seat => (int)seat), entry.HistoryType);
     }
 }

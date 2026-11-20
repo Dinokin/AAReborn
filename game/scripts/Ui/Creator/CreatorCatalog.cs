@@ -9,6 +9,10 @@ internal static partial class CreatorCatalog
             get;
             init;
         }
+        internal CharacterEmbeddedAsset? EmbeddedTexture
+        {
+            get; init;
+        }
     }
 
     internal sealed record Hair(
@@ -31,9 +35,22 @@ internal static partial class CreatorCatalog
     private static readonly Dictionary<int, List<Hair>> HairCache = [];
     private static readonly Dictionary<int, List<Choice>> FaceCache = [];
 
+    internal const string RightIrisField = "rightIrisTexture";
+
+    internal static ExternalTextureKind? EyeTextureKind(string field)
+    {
+        return field switch
+        {
+            "eyeTexture" => ExternalTextureKind.LeftEye,
+            RightIrisField => ExternalTextureKind.RightEye,
+            "eyeHighlight" => ExternalTextureKind.Highlight,
+            _ => null
+        };
+    }
+
     internal static List<string> EyeTextures(bool highlight)
     {
-        string directory = highlight ? "texture/hilight" : "texture/eye";
+        string directory = highlight ? "texture/hilight" : CharacterExternalTextures.IrisDirectory;
 
         return Assets.Instance.DataFileNames(directory)
             .Where(

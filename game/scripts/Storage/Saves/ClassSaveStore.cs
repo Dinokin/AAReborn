@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using Godot;
 using File = System.IO.File;
@@ -5,10 +6,8 @@ using GodotFile = Godot.FileAccess;
 
 internal static class ClassSaveStore
 {
-    // JSON expands the cards to base64 and also stores structured class progress.
     private const int MaxSaveBytes = 256 * 1024 * 1024;
-    private const int DocumentPrefixBytes = 64;
-    private const string Extension = ".json";
+    private const string Extension = ".sav";
     private static string Folder => Path.Combine(Assets.DataDirectory, "save", "class");
 
     internal static bool HasSaves()
@@ -18,7 +17,7 @@ internal static class ClassSaveStore
 
         using var folder = DirAccess.Open(Folder);
 
-        return folder is null || folder.GetFiles().Any(file => IsSaveFile(file) && !folder.IsLink(file) && !IsAauSidecarPath(Path.Combine(Folder, file)));
+        return folder is null || folder.GetFiles().Any(file => IsSaveFile(file) && !folder.IsLink(file));
     }
 
     internal static ClassCatalog Catalog()
@@ -39,13 +38,9 @@ internal static class ClassSaveStore
 
             string path = Path.Combine(Folder, file);
             if (ReadPath(path, file.GetBaseName()) is { } record)
-            {
                 records.Add(record);
-            }
-            else if (!IsAauSidecarPath(path))
-            {
+            else
                 unreadable++;
-            }
         }
 
         return new(records, unreadable);
@@ -61,12 +56,7 @@ internal static class ClassSaveStore
         return File.Exists(SavePath(id));
     }
 
-    internal static bool IsAauSidecar(string id)
-    {
-        return IsAauSidecarPath(SavePath(id));
-    }
-
-    internal static Error Write(string id, byte[] snapshot)
+    internal static Error Write(string id, byte[] snapshot, bool overwrite)
     {
         if (!ValidName(id) || snapshot.Length > MaxSaveBytes)
             return Error.InvalidData;
@@ -77,7 +67,7 @@ internal static class ClassSaveStore
         {
             Directory.CreateDirectory(Folder);
             File.WriteAllBytes(pending, snapshot);
-            File.Move(pending, path, overwrite: true);
+            File.Move(pending, path, overwrite);
 
             return Error.Ok;
         }
@@ -87,7 +77,7 @@ internal static class ClassSaveStore
         }
         catch (IOException)
         {
-            return Error.FileCantWrite;
+            return !overwrite && File.Exists(path) ? Error.AlreadyExists : Error.FileCantWrite;
         }
         finally
         {
@@ -118,43 +108,53 @@ internal static class ClassSaveStore
             byte[] bytes = File.ReadAllBytes(path);
             long savedAt = new DateTimeOffset(file.LastWriteTimeUtc).ToUnixTimeSeconds();
 
-            return ClassJsonSaveFormat.Read(bytes, id, savedAt);
+            return ReadAauStyles(ClassSaveFile.Read(bytes, id, savedAt), path);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidDataException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
         {
             return null;
         }
     }
 
-    private static bool IsAauSidecarPath(string path)
+    private static ClassSave ReadAauStyles(ClassSave save, string path)
     {
         try
         {
-            var file = new FileInfo(path);
+            var file = new FileInfo(Path.ChangeExtension(path, ".json"));
             if (!file.Exists || file.Length > MaxSaveBytes || (file.Attributes & FileAttributes.ReparsePoint) != 0)
-                return false;
+                return save;
 
-            using var stream = file.OpenRead();
-            Span<byte> prefix = stackalloc byte[DocumentPrefixBytes];
-            int prefixLength = stream.ReadAtLeast(prefix, prefix.Length, throwOnEndOfStream: false);
-            ReadOnlySpan<byte> header = prefix[..prefixLength];
-            if (header.StartsWith("\uFEFF"u8))
-                header = header["\uFEFF"u8.Length..];
+            // AA2U uses the original encoded name bytes in its character keys.
+            using var document = JsonDocument.Parse(File.ReadAllText(file.FullName, Encoding.Latin1));
+            if (document.RootElement is not { ValueKind: JsonValueKind.Object } root)
+                return save;
 
-            var reader = new Utf8JsonReader(header, isFinalBlock: false, state: default);
-            // The game's own saves put version first, so the menu can recognize them without reading the cards.
-            if (reader.Read() && reader.TokenType == JsonTokenType.StartObject && reader.Read() && reader.TokenType == JsonTokenType.PropertyName && reader.ValueTextEquals("version"u8))
-                return false;
+            var roster = new Dictionary<int, RosterMember>(save.SavedClass.Roster);
+            foreach (var (seat, member) in save.SavedClass.Roster)
+            {
+                string key = RosterCard.AauStorageKey(member, seat);
+                if (root.TryGetProperty(key, out var stored) && stored.ValueKind == JsonValueKind.Object &&
+                    stored.TryGetProperty("m_currCardStyle", out var style) && style.ValueKind == JsonValueKind.Number &&
+                    style.TryGetInt32(out int index) && index > 0)
+                {
+                    roster[seat] = member with
+                    {
+                        AauStyleIndex = index
+                    };
+                }
+            }
 
-            stream.Position = 0;
-            using var document = JsonDocument.Parse(stream);
-            return document.RootElement is { ValueKind: JsonValueKind.Object } root &&
-                root.TryGetProperty("class_name", out var name) && name.ValueKind == JsonValueKind.String &&
-                !root.TryGetProperty("version", out _) && !root.TryGetProperty("class", out _);
+            return save with
+            {
+                SavedClass = save.SavedClass with
+                {
+                    Roster = roster
+                }
+            };
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
-            return false;
+            return save;
         }
     }
 

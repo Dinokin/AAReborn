@@ -70,6 +70,10 @@ internal static partial class CharacterModel
         private const int PaletteLookupLimit = 16;
         private const int TanSlotOffset = 0x445;
         private const int TanOpacityOffset = 0x446;
+        private const int IrisTextureOffset = 0x452;
+        private const int HighlightTextureOffset = 0x453;
+        private const int LeftEyeColorOffset = 0x664;
+        private const int RightEyeColorOffset = 0x668;
         private const uint DefaultTanColor = 0xff8c4b2a;
         private const float TanShadowRed = 140 / 255f;
         private const float TanShadowGreen = 47 / 255f;
@@ -108,15 +112,15 @@ internal static partial class CharacterModel
         private readonly CharacterSkinTextures _skinTextures;
         private byte _tanSlot;
         private float _tanOpacity;
-        private readonly int _iris;
-        private readonly int _highlight;
+        private int _iris;
+        private int _highlight;
         private readonly int _slot;
         private readonly int _sock;
         private readonly int _shoe;
         private WardrobePatterns.Settings _skirt;
         private WardrobePatterns.Settings _underwear;
         private readonly CardModelOverrides? _overrides;
-        private readonly CharacterExternalTextures _externalTextures;
+        private CharacterExternalTextures _externalTextures;
         private readonly bool _outdoorShoes;
         private readonly Dictionary<int, (WardrobePatterns.Settings Style, Pattern? Texture)> _patterns = new();
         private ImageTexture? _hairGloss;
@@ -240,8 +244,8 @@ internal static partial class CharacterModel
             _shoe = outfit[outdoorShoes ? 7 : 6];
             _skirt = WardrobePatterns.Read(outfit, skirt: true);
             _underwear = WardrobePatterns.Read(outfit, skirt: false);
-            _iris = card[0x452];
-            _highlight = card[0x453];
+            _iris = card[IrisTextureOffset];
+            _highlight = card[HighlightTextureOffset];
             _skin = ReadColor(card, 0x438);
             FormattableString bodyHairName = $"{_prefix}_02_00_00_{card[0x43c]:D2}.tga";
             _bodyHairTexture = FormattableString.Invariant(bodyHairName);
@@ -297,7 +301,43 @@ internal static partial class CharacterModel
             }
         }
 
-        internal static readonly int[] PaletteOffsets = [0x438, 0x686, 0x676, 0x660, 0x664, 0x668];
+        internal void RefreshEyeTextures(ReadOnlySpan<byte> cardFields)
+        {
+            var external = CharacterExternalTextures.Read(cardFields, _overrides);
+            bool irisChanged = _iris != cardFields[IrisTextureOffset];
+            bool highlightChanged = _highlight != cardFields[HighlightTextureOffset];
+            bool leftChanged = EyeLayerChanged(_externalTextures.LeftEye, external.LeftEye, irisChanged);
+            bool rightChanged = EyeLayerChanged(_externalTextures.RightEye, external.RightEye, irisChanged);
+            highlightChanged = EyeLayerChanged(_externalTextures.Highlight, external.Highlight, highlightChanged);
+            _iris = cardFields[IrisTextureOffset];
+            _highlight = cardFields[HighlightTextureOffset];
+            _externalTextures = external;
+            if (leftChanged)
+                RefreshPaletteChannel(LeftEyeColorOffset);
+            if (rightChanged)
+                RefreshPaletteChannel(RightEyeColorOffset);
+            if (highlightChanged)
+                RefreshPaletteChannel(HighlightTextureOffset);
+        }
+
+        private static bool EyeLayerChanged(AssetFile? previous, AssetFile? current, bool stockChanged)
+        {
+            if (previous is null && current is null)
+                return stockChanged;
+
+            return previous is null || current is null || previous.Name != current.Name || !previous.Bytes.AsSpan().SequenceEqual(current.Bytes);
+        }
+
+        private void RefreshPaletteChannel(int offset)
+        {
+            if (_paletteUpdates.TryGetValue(offset, out var updates))
+            {
+                foreach (var update in updates)
+                    update();
+            }
+        }
+
+        internal static readonly int[] PaletteOffsets = [0x438, 0x686, 0x676, 0x660, LeftEyeColorOffset, RightEyeColorOffset];
         private readonly Dictionary<int, List<Action>> _paletteUpdates = [];
         private readonly Dictionary<Material, List<Action>> _paletteMaterialUpdates = [];
 
@@ -775,8 +815,9 @@ internal static partial class CharacterModel
                     "kami" => 0x686,
                     "megane_00" => 0x676,
                     "mayu" => 0x660,
-                    "meL" => 0x664,
-                    "meR" => 0x668,
+                    "meL" => LeftEyeColorOffset,
+                    "meR" => RightEyeColorOffset,
+                    "mehi" => HighlightTextureOffset,
                     _ => -1
                 };
                 if (colorOffset >= 0)

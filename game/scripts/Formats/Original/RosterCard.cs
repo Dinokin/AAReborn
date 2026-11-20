@@ -69,7 +69,7 @@ public static partial class RosterCard
     {
         int header = PreviewLength(card);
 
-        return ReadExtendedPersonality(ReadAppearance(card.AsSpan(0, header))) ?? card[header + NativePersonalityOffset];
+        return ReadAppearance(card.AsSpan(0, header))?.ExtendedPersonalityId ?? card[header + NativePersonalityOffset];
     }
 
     internal static NativeCardRead ReadNative(ReadOnlySpan<byte> bytes, string filename)
@@ -163,12 +163,63 @@ public static partial class RosterCard
             NativeCard = bytes[..consumedBytes].ToArray(),
             ImportedCardData = imported,
             Appearance = savedAppearance?.Settings,
-            EyeTextureEdited = savedAppearance?.EyeTextureEdited == true,
-            EyeHighlightEdited = savedAppearance?.EyeHighlightEdited == true,
-            Personality = ReadExtendedPersonality(savedAppearance) ?? nativeFields[NativePersonalityOffset],
+            Personality = savedAppearance?.ExtendedPersonalityId ?? nativeFields[NativePersonalityOffset],
         };
 
         return new NativeCardRead(member, consumedBytes);
+    }
+
+    internal static void WriteNative(BinaryWriter writer, RosterMember member)
+    {
+        byte[] card = member.NativeCard ?? throw new InvalidDataException("A roster member has no native card.");
+        int previewLength = PreviewLength(card);
+        var preview = card.AsSpan(0, previewLength);
+        var aauChunk = AauChunk(preview);
+        if (member.ImportedCardData is { Length: > 0 } source)
+        {
+            var importedChunk = AauChunk(source.AsSpan(0, PreviewLength(source)));
+            if (!importedChunk.IsEmpty)
+                aauChunk = importedChunk;
+        }
+
+        WriteAppearancePreview(writer, member, preview, aauChunk);
+        var native = card.AsSpan(previewLength);
+        writer.Write(native[..NativeClubOffset]);
+        writer.Write((byte)member.Club);
+        int afterClub = NativeClubOffset + sizeof(byte);
+        if (member.Wardrobe is { } wardrobe)
+        {
+            writer.Write(native[afterClub..WardrobeFile.Offset]);
+            writer.Write(wardrobe);
+            afterClub = WardrobeFile.Offset + WardrobeFile.Size;
+        }
+
+        writer.Write(native[afterClub..]);
+    }
+
+    internal static string AauStorageKey(RosterMember member, int seat)
+    {
+        byte[] card = member.NativeCard!;
+        var native = card.AsSpan(PreviewLength(card));
+        string family = ReadStorageName(native[NativeFamilyNameOffset..]);
+        string given = ReadStorageName(native[NativeGivenNameOffset..]);
+
+        return FormattableString.Invariant($"{seat} {family} {given}");
+    }
+
+    private static string ReadStorageName(ReadOnlySpan<byte> field)
+    {
+        Span<byte> name = stackalloc byte[NativeNameBytes];
+        int length = 0;
+        foreach (byte encoded in field[..NativeNameBytes])
+        {
+            if (encoded == byte.MaxValue)
+                break;
+
+            name[length++] = (byte)(encoded ^ byte.MaxValue);
+        }
+
+        return Encoding.Latin1.GetString(name[..length]);
     }
 
     private static ReadOnlySpan<byte> FilenameTag

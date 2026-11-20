@@ -19,12 +19,13 @@ public partial class CreatorScreen
     private sealed record CatalogThumbnail(
         Button Button,
         string CatalogField,
-        int ChoiceId,
+        CreatorCatalog.Choice Choice,
         int Gender,
         ScrollContainer Scroll,
-        int UseCase,
-        string? FileName)
+        int UseCase)
     {
+        private string? _cacheKey;
+
         internal int PatternSlot
         {
             get; init;
@@ -37,7 +38,7 @@ public partial class CreatorScreen
                 return CatalogField switch
                 {
                     "outfit" => (int)CatalogThumbnailKind.Outfit,
-                    "irisShape" or "eyeTexture" or "eyeHighlight" => (int)CatalogThumbnailKind.Eye,
+                    "irisShape" or "eyeTexture" or CreatorCatalog.RightIrisField or "eyeHighlight" => (int)CatalogThumbnailKind.Eye,
                     "eyebrow" => (int)CatalogThumbnailKind.Eyebrow,
                     _ => ReadHairKind(CatalogField)
                 };
@@ -60,12 +61,18 @@ public partial class CreatorScreen
         {
             get
             {
-                return CreatorThumbnailCache.Key(
+                if (_cacheKey is not null)
+                    return _cacheKey;
+
+                string? fileIdentity = Choice.EmbeddedTexture is { } embedded
+                    ? $"{Choice.FileName}/{CreatorAssetDependency.Hash(embedded.Bytes)}" : Choice.FileName;
+
+                return _cacheKey = CreatorThumbnailCache.Key(
                     CatalogField,
-                    ChoiceId,
+                    Choice.Id,
                     Gender,
                     UseCase,
-                    FileName,
+                    fileIdentity,
                     PatternSlot);
             }
         }
@@ -107,27 +114,10 @@ public partial class CreatorScreen
         }
     }
 
-    private void RegisterCatalogThumbnail(
-        Button button,
-        string catalogField,
-        int choiceId,
-        int gender,
-        ScrollContainer scroll,
-        int useCase = 0,
-        string? fileName = null,
-        int patternSlot = 0)
+    private void RegisterCatalogThumbnail(CatalogThumbnail registration)
     {
-        var registration = new CatalogThumbnail(
-            button,
-            catalogField,
-            choiceId,
-            gender,
-            scroll,
-            useCase,
-            fileName)
-        {
-            PatternSlot = patternSlot
-        };
+        var button = registration.Button;
+        var scroll = registration.Scroll;
         _catalogThumbnails.Add(registration);
         if (_thumbnailButtons.Add(button))
         {
@@ -246,15 +236,16 @@ public partial class CreatorScreen
             var request = new CreatorThumbnailRequest(
                 thumbnail.CacheKey,
                 thumbnail.CatalogField,
-                thumbnail.ChoiceId,
+                thumbnail.Choice.Id,
                 thumbnail.Gender,
                 thumbnail.UseCase,
-                thumbnail.FileName,
+                thumbnail.Choice.FileName,
                 thumbnail.RenderKind,
                 _thumbnailGeneration,
                 renderSize)
             {
                 PatternSlot = thumbnail.PatternSlot,
+                EmbeddedTexture = thumbnail.Choice.EmbeddedTexture,
                 GenerateIfMissing = generateIfMissing,
                 ButtonInstanceId = buttonInstanceId
             };
@@ -302,9 +293,7 @@ public partial class CreatorScreen
         _thumbnailCache.Remember(request.CacheKey, texture, thumbnailResult.Dependencies);
         foreach (var thumbnail in _catalogThumbnails)
         {
-            if (thumbnail.CatalogField == request.CatalogField && thumbnail.ChoiceId == request.ChoiceId && thumbnail.Gender == request.Gender &&
-                thumbnail.FileName == request.FileName && thumbnail.PatternSlot == request.PatternSlot &&
-                ThumbnailAlive(thumbnail))
+            if (thumbnail.CacheKey == request.CacheKey && ThumbnailAlive(thumbnail))
             {
                 thumbnail.Button.Icon = texture;
                 thumbnail.Button.Text = "";

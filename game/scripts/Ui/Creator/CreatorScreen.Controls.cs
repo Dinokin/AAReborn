@@ -5,7 +5,6 @@ public partial class CreatorScreen
 {
     private const int GroupTitleFontSize = 12;
     private const int IrisShapeChoiceCount = 4;
-    private const int EyeTextureChoiceCount = 7;
     private const int EyeHighlightChoiceCount = 7;
     private const int EyebrowChoiceCount = 20;
     private const int GlassesChoiceCount = 5;
@@ -87,7 +86,7 @@ public partial class CreatorScreen
             FieldSlider(key);
         }
         CatalogField("irisShape", IrisShapeChoiceCount);
-        CatalogField("eyeTexture", EyeTextureChoiceCount);
+        CatalogIrisFields();
         CatalogField("eyeHighlight", EyeHighlightChoiceCount);
         ColorField("leftEyeColor");
         ColorField("rightEyeColor");
@@ -1329,6 +1328,7 @@ public partial class CreatorScreen
 
         rainbow.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
         rainbow.Toggled += SetRainbow;
+        _properties.AddChild(new HSeparator());
         _properties.AddChild(rainbow);
         _properties.AddChild(new HSeparator());
 

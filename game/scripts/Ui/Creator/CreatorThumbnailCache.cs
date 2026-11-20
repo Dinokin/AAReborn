@@ -46,6 +46,7 @@ internal sealed class CreatorThumbnailCache
         string? fileName = null,
         int patternSlot = 0)
     {
+        catalogField = ThumbnailField(catalogField);
         string identity = fileName is null ? choiceId.ToString(System.Globalization.CultureInfo.InvariantCulture) : $"file/{fileName}";
         string variant = catalogField switch
         {
@@ -56,6 +57,11 @@ internal sealed class CreatorThumbnailCache
         string recipeIdentity = $"{Recipe}/{catalogField}/{identity}/{gender}" + variant;
 
         return Hash(recipeIdentity);
+    }
+
+    private static string ThumbnailField(string catalogField)
+    {
+        return catalogField == CreatorCatalog.RightIrisField ? "eyeTexture" : catalogField;
     }
 
     internal static bool IsPattern(string catalogField)
@@ -246,6 +252,7 @@ internal sealed class CreatorThumbnailCache
         int useCase = 0,
         string? fileName = null)
     {
+        catalogField = ThumbnailField(catalogField);
         var document = CreatorDocument.New(gender);
         for (int part = 0; part < NeutralHairPartCount; part++)
         {
@@ -269,10 +276,12 @@ internal sealed class CreatorThumbnailCache
                 WardrobeFile.ResetPalette(wardrobeRecord, palette);
             }
         }
-        else if (fileName is not null)
+        else if (CreatorCatalog.EyeTextureKind(catalogField) is { } eyeKind)
         {
-            bool highlight = catalogField == "eyeHighlight";
-            document.SetEyeTextureFile(highlight, fileName);
+            if (fileName is null)
+                document.Set(catalogField, (uint)choiceId);
+            else
+                document.SetEyeTextureFile(eyeKind, fileName);
         }
         else
         {

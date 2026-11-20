@@ -1,19 +1,16 @@
 using System.Buffers.Binary;
 using System.Globalization;
-using System.Text.RegularExpressions;
 
 internal sealed record ArchiveMember(string Pack, string Member);
 
 internal sealed partial class CardModelOverrides
 {
-    private const string SkinTableArchive = "jg2e00_00_00";
     private const string SkinTextureArchive = "jg2e03_00_00";
     private const int PngSignatureBytes = 8;
     private const int PngChunkHeaderBytes = 8;
     private const int PngChunkOverheadBytes = 12;
     private const int TanComponentCount = 5;
     private sealed record Redirect(string Archive, string Member, string TargetArchive, string TargetMember);
-    private static readonly Regex BodyTextureName = new("^[as]00(?:-(?:1k|2k|hp|v))?_(?:00_00_|10_00_)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly byte[] EmptyTan = Convert.FromHexString("424D7E000000000000007A0000006C0000000100000001000000010018000000000004000000130B0000130B00000000000000000000424752730000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000");
     private readonly List<Redirect> _redirects = [];
     private string _tan = "";
@@ -24,10 +21,10 @@ internal sealed partial class CardModelOverrides
     {
         get; private set;
     }
-    internal string CustomTan => Appearance?.Tan ?? _tan;
-    internal uint? CustomTanColor => Appearance?.TanColor ?? (_hasTanColor ? _tanColor : null);
+    internal string CustomTan => _tan;
+    internal uint? CustomTanColor => _hasTanColor ? _tanColor : null;
 
-    internal CardModelOverrides WithAppearance(CharacterAppearanceSettings? appearance, int gender)
+    internal CardModelOverrides WithAppearance(CharacterAppearanceSettings? appearance)
     {
         Appearance = appearance;
 
@@ -37,13 +34,6 @@ internal sealed partial class CardModelOverrides
     internal ArchiveMember ResolveArchive(string pack, string member)
     {
         string archive = ArchiveName(pack);
-        if (SelectedTable(archive, member) is { } table)
-        {
-            string selected = table.Length == 0 || table.IndexOfAny(['/', '\\']) >= 0 ? member : table;
-
-            return new ArchiveMember(archive, selected);
-        }
-
         Redirect? wildcard = null;
         foreach (var redirect in _redirects)
         {
@@ -75,19 +65,6 @@ internal sealed partial class CardModelOverrides
             };
         }
         var resolved = ResolveArchive(pack, member);
-        if (SelectedTable(ArchiveName(pack), member) is { } table)
-        {
-            if (table.IndexOfAny(['/', '\\']) >= 0)
-            {
-                byte[]? replacement = ReadOverride(table);
-
-                return replacement is null ? null : new AssetFile(table, replacement);
-            }
-            byte[]? selected = Assets.Instance.ReadMember(resolved.Pack, resolved.Member);
-
-            return selected is null ? null : new AssetFile(resolved.Member, selected);
-        }
-
         if (resolved.Pack.Equals(SkinTextureArchive, StringComparison.OrdinalIgnoreCase) && CustomTan.Length > 0 && TryTanComponent(resolved.Member) is { } component)
         {
             return ReadTan(component);
@@ -177,78 +154,9 @@ internal sealed partial class CardModelOverrides
         return int.TryParse(parts[4], NumberStyles.None, CultureInfo.InvariantCulture, out int component) && component >= 0 && component < TanComponentCount ? component : null;
     }
 
-    private static bool IsBodyTexture(string name)
-    {
-        return BodyTextureName.IsMatch(Path.GetFileName(name.Replace('\\', '/')));
-    }
-
-    private AssetFile? ReadBodyStyle(string style, string name)
-    {
-        string directory = $"meshes/body/{style}";
-        string path = $"{directory}/{name}";
-        byte[]? bytes = ReadOverride(path);
-        if (bytes is not null)
-        {
-            return new AssetFile(path, bytes);
-        }
-
-        string relative = "override/" + directory;
-        string textureMatchKey = BodyTextureKey(name);
-        string prefix = relative + "/";
-        var embedded = _attachedAssets.Keys.Concat(_blobs.Values.Select(
-            blob => blob.Path)).Where(
-            path => path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).Select(
-            path => Path.GetFileName(path));
-        var names = Assets.Instance.DataFileNames(relative).Concat(embedded).Distinct(StringComparer.OrdinalIgnoreCase);
-        foreach (string candidate in names.OrderByDescending(
-            candidate => candidate.Contains("-2K", StringComparison.OrdinalIgnoreCase)))
-        {
-            if (!BodyTextureKey(candidate).Equals(textureMatchKey, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-            string replacement = $"{directory}/{candidate}";
-            bytes = ReadOverride(replacement);
-            if (bytes is not null)
-            {
-                return new AssetFile(replacement, bytes);
-            }
-        }
-
-        return null;
-    }
-
-    private static string BodyTextureKey(string name)
-    {
-        string stem = Path.GetFileNameWithoutExtension(name);
-        var options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
-        string normalized = Regex.Replace(
-            stem,
-            "^([as]00)-(?:1k|2k|hp|v)",
-            "$1",
-            options);
-
-        return Regex.Replace(
-            normalized,
-            "_2x2$",
-            "",
-            options);
-    }
-
     private static bool IsTexture(string name)
     {
         return Path.GetExtension(name).ToLowerInvariant() is ".bmp" or ".tga" or ".png" or ".dds";
-    }
-
-    private string? SelectedTable(string pack, string member)
-    {
-        if (pack.Equals(SkinTableArchive, StringComparison.OrdinalIgnoreCase) &&
-            (member.Equals("jg2p_00_00_00_02.lst", StringComparison.OrdinalIgnoreCase) || member.Equals("jg2p_00_01_00_02.lst", StringComparison.OrdinalIgnoreCase)))
-        {
-            return Appearance?.SkinTable;
-        }
-
-        return null;
     }
 
     private static string ArchiveName(string archive)

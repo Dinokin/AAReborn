@@ -140,7 +140,6 @@ internal sealed class CreatorHistory
 
         return a.Id == b.Id && a.Family == b.Family && a.Given == b.Given && a.Description == b.Description && a.Gender == b.Gender &&
         a.AauStyleIndex == b.AauStyleIndex && a.HasSameAauStyleEdits(b) &&
-        a.EyeTextureFile == b.EyeTextureFile && a.EyeHighlightFile == b.EyeHighlightFile &&
         a.Appearance == b.Appearance &&
         a.EmbedCharacterAssets == b.EmbedCharacterAssets && ReferenceEquals(a.EmbeddedAssets, b.EmbeddedAssets) &&
         a.ImportedCard.AsSpan().SequenceEqual(b.ImportedCard) && a.Cover.AsSpan().SequenceEqual(b.Cover) &&

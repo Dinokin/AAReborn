@@ -42,7 +42,7 @@ internal sealed partial class CampusSocialState
                 byte[] opinion = OpinionEntry(target) ?? CreateInitialOpinion(target);
                 opinions.Add(identity, Array.ConvertAll(opinion[sizeof(int)..], flag => (int)flag));
                 var lover = ReadLoverProgress(target);
-                if (lover.IsLover || lover.DayWord != 0)
+                if (lover.Flag != 0 || lover.DayWord != 0)
                     lovers.Add(identity, lover);
             }
 
@@ -57,15 +57,15 @@ internal sealed partial class CampusSocialState
         private LoverProgress ReadLoverProgress(int target)
         {
             if (_romanceLovers.TryGetValue(target, out var lover))
-                return new(lover.Lover, lover.LoverDayWord);
+                return new(lover.Lover ? (byte)1 : (byte)0, lover.LoverDayWord);
 
             if (_lovers is null || _clearedContacts.Contains(target))
-                return new(false, 0);
+                return new(0, 0);
 
             int offset = target * ConflictLoverRecordSize;
             int day = BinaryPrimitives.ReadInt32LittleEndian(_lovers.AsSpan(offset + ConflictLoverDayOffset));
 
-            return new(_lovers[offset] != 0, day);
+            return new(_lovers[offset], day);
         }
 
         private static byte[] RestoreLovers(Dictionary<Guid, LoverProgress> saved, Dictionary<Guid, int> seatsByCharacter)
@@ -77,7 +77,7 @@ internal sealed partial class CampusSocialState
                     continue;
 
                 int offset = seat * ConflictLoverRecordSize;
-                restored[offset] = lover.IsLover ? (byte)1 : (byte)0;
+                restored[offset] = lover.Flag;
                 BinaryPrimitives.WriteInt32LittleEndian(restored.AsSpan(offset + ConflictLoverDayOffset), lover.DayWord);
             }
 

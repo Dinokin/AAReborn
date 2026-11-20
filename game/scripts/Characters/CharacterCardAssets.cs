@@ -74,9 +74,10 @@ internal static class CharacterCardAssets
         if (styleSave.UpdatedChunk is not null)
             aauChunk = styleSave.UpdatedChunk;
         aauChunk = document.WriteAauSliderEdits(aauChunk);
+        aauChunk = document.WriteAauEyeEdits(aauChunk);
         var blob = CardModelOverrides.CompressedAssets(sourceCardBytes, sourcePreview);
         bool unchangedBlob = document.EmbedCharacterAssets && !blob.IsEmpty && document.EmbeddedAssets.Length == 0 &&
-            document.Appearance is null && document.EyeTextureFile is null && document.EyeHighlightFile is null && !document.AauAssetReferencesEdited;
+            document.Appearance is null && !document.HasAauEyeEdits && !document.AauAssetReferencesEdited;
         if (!unchangedBlob)
         {
             var overrides = CardModelOverrides.Read(sourceCardBytes, sourcePreview);
@@ -90,14 +91,15 @@ internal static class CharacterCardAssets
             var assets = overrides.EmbeddedAssets().ToDictionary(
                 asset => asset.Path,
                 StringComparer.OrdinalIgnoreCase);
+            var references = document.HasAauEyeEdits ? CardModelOverrides.ReadReferencedAssetPaths(aauChunk) : originalReferences;
             if (document.EmbedCharacterAssets)
             {
                 int originalAssetCount = assets.Count;
-                foreach (string path in ReferencedPaths(document, overrides))
+                foreach (string path in ReferencedPaths(document, references))
                 {
                     if (!assets.ContainsKey(path))
                     {
-                        byte[]? asset = ReadAsset(directory, path);
+                        byte[]? asset = ReadAsset(directory, path) ?? CharacterExternalTextures.ReadPackedIris(path);
                         if (asset is not null)
                         {
                             assets.Add(path, new(path, asset));
@@ -117,6 +119,11 @@ internal static class CharacterCardAssets
             }
             else
             {
+                foreach (string path in references)
+                {
+                    if (!assets.ContainsKey(path) && CharacterExternalTextures.ReadPackedIris(path) is { } texture)
+                        assets.Add(path, new(path, texture));
+                }
                 CharacterEmbeddedAsset[] looseAssets = assets.Values.ToArray();
                 InstallFiles(directory, looseAssets);
                 blob = [];
@@ -193,10 +200,10 @@ internal static class CharacterCardAssets
         }
     }
 
-    private static IEnumerable<string> ReferencedPaths(CreatorDocument document, CardModelOverrides overrides)
+    private static IEnumerable<string> ReferencedPaths(CreatorDocument document, IReadOnlyList<string> references)
     {
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string path in overrides.ReferencedAssetPaths())
+        foreach (string path in references)
         {
             string effective = EffectiveTexturePath(path, document.Appearance);
             paths.Add(effective);
@@ -204,26 +211,6 @@ internal static class CharacterCardAssets
         foreach (var rule in document.Appearance?.FileOverrides ?? [])
         {
             paths.Add("override/" + rule.OutputPath.Replace('\\', '/'));
-        }
-        if (document.Appearance?.SkinTable is { Length: > 0 } skin && skin.IndexOfAny(['/', '\\']) >= 0)
-        {
-            paths.Add("override/" + skin.Replace('\\', '/'));
-        }
-        if (document.Appearance?.BodyStyle is { Length: > 0 } body)
-        {
-            string relative = $"override/meshes/body/{body}";
-            foreach (string name in Assets.Instance.DataFileNames(relative))
-            {
-                paths.Add(relative + "/" + name);
-            }
-        }
-        if (document.Appearance?.Tan is { Length: > 0 } tan)
-        {
-            string relative = $"override/tan/{tan}";
-            foreach (string name in Assets.Instance.DataFileNames(relative))
-            {
-                paths.Add(relative + "/" + name);
-            }
         }
         var member = document.ToMember();
         int preview = RosterCard.PreviewLength(member.NativeCard!);

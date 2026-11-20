@@ -1,5 +1,3 @@
-using System.Text.Json.Serialization;
-
 public sealed record Club(string Name, int Category);
 internal readonly record struct SelectedPlayerIdentity(int Seat, Guid CharacterId);
 
@@ -14,22 +12,20 @@ public sealed partial record ClassData(
         get;
         init;
     } = new();
-    [JsonInclude]
-    internal ClassProgress? Progress { get; init; }
-    [JsonInclude]
+    internal ClassProgress? Progress
+    {
+        get; init;
+    }
     internal Dictionary<int, RemovedClassMember> RemovedMembers { get; init; } = [];
-    [JsonInclude]
     internal int CycleDay
     {
         get;
         init;
     } = 1;
-    [JsonInclude]
     internal DayOfWeek Weekday
     {
         get; init;
     }
-    [JsonInclude]
     internal SelectedPlayerIdentity? SelectedPlayer
     {
         get; init;
