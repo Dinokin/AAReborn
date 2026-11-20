@@ -281,7 +281,13 @@ public partial class CampusRoomView : Control
 
     internal IReadOnlyList<Vector3> PathToClassmate(Vector3 start, Vector3 destination)
     {
-        return PathInRoom(_roomId, start, destination);
+        return PathToClassmate(_roomId, start, destination);
+    }
+
+    internal IReadOnlyList<Vector3> PathToClassmate(int roomId, Vector3 start, Vector3 destination)
+    {
+        // 554BC0/5559E0 route to the live model position, including poses along authored exits through NO_jimen.
+        return Navigation(roomId)?.PathTo(start, destination, actorGoal: true) ?? [];
     }
 
     internal IReadOnlyList<Vector3> PathInRoom(int roomId, Vector3 start, Vector3 destination)

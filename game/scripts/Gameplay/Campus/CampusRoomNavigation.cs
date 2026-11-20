@@ -152,12 +152,12 @@ internal sealed class CampusRoomNavigation
         return false;
     }
 
-    internal IReadOnlyList<Vector3> PathTo(Vector3 startRoomPosition, Vector3 goal, string? anchorName = null)
+    internal IReadOnlyList<Vector3> PathTo(Vector3 startRoomPosition, Vector3 goal, string? anchorName = null, bool actorGoal = false)
     {
         int destination = Array.FindIndex(
             _anchors,
             anchor => anchorName is null ? anchor.Pose.Origin.IsEqualApprox(goal) : string.Equals(anchor.Name, anchorName, StringComparison.OrdinalIgnoreCase));
-        if (destination < 0 && anchorName is null)
+        if (destination < 0 && anchorName is null && !actorGoal)
         {
             if (!TryFloorHeight(goal, out float height))
             {

@@ -592,37 +592,12 @@ public partial class CampusScreen : Control
         }
 
         _hud.ShowNotice("");
-        // Keep the path's corners and stop short on the final unobstructed leg.
-        for (int waypointIndex = 0; waypointIndex < path.Count - 1; waypointIndex++)
-        {
-            _waypoints.Enqueue(path[waypointIndex]);
-        }
-
-        var lastSegmentStart = path.Count > 1 ? path[^2] : _actor.Position;
-        global::Godot.Vector3 segmentStartArgument = lastSegmentStart;
-        global::Godot.Vector3 segmentEndArgument = path[^1];
-        float distance = HorizontalDistance(segmentStartArgument, segmentEndArgument);
-        if (distance > ClassmateClearance)
-        {
-            global::System.Collections.Generic.Queue<global::Godot.Vector3> approachWaypoints = _waypoints;
-            var segmentStart = lastSegmentStart;
-            var segmentEnd = path[^1];
-            float approachWeight = 1 - ClassmateClearance / distance;
-            global::Godot.Vector3 stopPoint = segmentStart.Lerp(segmentEnd, approachWeight);
-            approachWaypoints.Enqueue(stopPoint);
-        }
-
         _approachingClassmate = true;
         _approachGoal = targetPosition;
-        if (_avatar is { } avatar)
-        {
-            bool running = _waypoints.Count > 0;
-            avatar.SetRunning(running);
-        }
-        if (_waypoints.Count == 0)
-        {
+        if (_actor.Position.DistanceTo(targetPosition) <= ClassmateClearance)
             FinishApproach(targetPosition);
-        }
+        else
+            SetWaypoints(path);
     }
 
     private void RefreshPursuit(double delta)
@@ -663,7 +638,7 @@ public partial class CampusScreen : Control
     private void FinishApproach(Vector3 targetPosition)
     {
         int? targetSeat = _pursuitTargetSeat;
-        if (targetSeat.HasValue && HorizontalDistance(_actor.Position, targetPosition) > ClassmateClearance + ApproachTolerance)
+        if (targetSeat.HasValue && _actor.Position.DistanceTo(targetPosition) > ClassmateClearance + ApproachTolerance)
         {
             ApproachClassmate(targetPosition);
 
@@ -679,6 +654,7 @@ public partial class CampusScreen : Control
 
         _pursuitTargetSeat = null;
         _approachingClassmate = false;
+        _waypoints.Clear();
         _avatar?.SetWalking(false);
         if (targetSeat is { } partner)
         {
@@ -691,12 +667,32 @@ public partial class CampusScreen : Control
         }
     }
 
-    private static float HorizontalDistance(Vector3 start, Vector3 end)
+    private bool TryFinishPursuitOnStep(Vector3 stepEnd)
     {
-        float horizontalOffset = end.X - start.X;
-        float depthOffset = end.Z - start.Z;
+        if (!_approachingClassmate || _pursuitTargetSeat is not { } seat ||
+            !_population.TryGetLocation(seat, out var target) || target.Room != _currentRoom)
+            return false;
 
-        return new Vector2(horizontalOffset, depthOffset).Length();
+        // 559330 measures contact against the live target instead of the sampled route goal.
+        var step = stepEnd - _actor.Position;
+        var toTarget = target.Pose.Origin - _actor.Position;
+        float projection = toTarget.Dot(step);
+        if (projection <= 0)
+            return false;
+
+        float stepLengthSquared = step.LengthSquared();
+        float discriminant = projection * projection - stepLengthSquared * (toTarget.LengthSquared() - ClassmateClearance * ClassmateClearance);
+        if (discriminant < 0)
+            return false;
+
+        float fraction = (projection - Mathf.Sqrt(discriminant)) / stepLengthSquared;
+        if (fraction > 1)
+            return false;
+
+        _actor.Position = _actor.Position.Lerp(stepEnd, Mathf.Max(0, fraction));
+        FinishApproach(target.Pose.Origin);
+
+        return true;
     }
 
     private bool TrySelectClassmate(Vector2 position)
@@ -1293,21 +1289,22 @@ public partial class CampusScreen : Control
                 actor.Rotation = new Vector3(0, yaw, 0);
             }
 
-            if (distance < horizontalDistance)
+            bool reachedWaypoint = distance >= horizontalDistance;
+            var nextPosition = waypoint;
+            if (!reachedWaypoint)
             {
-                var currentPosition = _actor.Position;
-                float routeWeight = distance / horizontalDistance;
-                var nextPosition = currentPosition.Lerp(waypoint, routeWeight);
+                nextPosition = _actor.Position.Lerp(waypoint, distance / horizontalDistance);
                 if (_room.TryFloorHeight(nextPosition, out float height))
-                {
                     nextPosition.Y = height;
-                }
-
-                _actor.Position = nextPosition;
-
-                return;
             }
-            _actor.Position = waypoint;
+
+            if (TryFinishPursuitOnStep(nextPosition))
+                return;
+
+            _actor.Position = nextPosition;
+            if (!reachedWaypoint)
+                return;
+
             distance -= horizontalDistance;
             _waypoints.Dequeue();
         }

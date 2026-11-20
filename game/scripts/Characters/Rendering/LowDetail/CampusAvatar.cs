@@ -353,16 +353,7 @@ public partial class CampusAvatar : Node3D
                 }
             }
 
-            FormattableString motionFile;
-            if (male)
-            {
-                motionFile = $"LS00_00_{bodyVariantIndex:D2}_00.xa";
-            }
-            else
-            {
-                motionFile = $"LA00_00_00_{bodyVariantIndex:D2}.xa";
-            }
-            string motionName = FormattableString.Invariant(motionFile);
+            string motionName = MotionAssetName(male, bodyVariantIndex);
             var motion = CharacterModel.ReadModelBytes(
                 PlayPack,
                 motionName,
@@ -500,6 +491,24 @@ public partial class CampusAvatar : Node3D
         string name = CampusMotion.GestureName(gesture);
 
         return _motion.HasAnimation(name) ? _motion.GetAnimation(name).Length : 0;
+    }
+
+    internal static double ReadGestureDuration(RosterMember member, CampusGesture gesture)
+    {
+        if (member.NativeCard is not { } card)
+            return 0;
+
+        var appearance = card.AsSpan(RosterCard.PreviewLength(card));
+        bool male = member.Gender == 0;
+        string motionName = MotionAssetName(male, appearance[male ? MaleHeightOffset : FemaleFigureOffset]);
+        var overrides = CharacterCards.ModelOverrides(CharacterCards.PreviewMember(member));
+
+        return CampusMotion.ReadGestureDuration(CharacterModel.ReadModelBytes(PlayPack, motionName, null, overrides), gesture);
+    }
+
+    private static string MotionAssetName(bool male, int bodyVariant)
+    {
+        return male ? FormattableString.Invariant($"LS00_00_{bodyVariant:D2}_00.xa") : FormattableString.Invariant($"LA00_00_00_{bodyVariant:D2}.xa");
     }
 
     internal void PlayGesture(CampusGesture gesture)

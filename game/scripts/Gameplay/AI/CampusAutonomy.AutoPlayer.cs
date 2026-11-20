@@ -68,7 +68,7 @@ internal sealed partial class CampusAutonomy
                 _ready.TryAdd(player, _clock);
             }
         }
-        else
+        else if (_actors.HasAutoPlayer)
         {
             _actors.SetAutoPlayer(false, location.Room, location.Pose);
         }

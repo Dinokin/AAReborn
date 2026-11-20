@@ -422,17 +422,20 @@ internal sealed partial class CampusAutonomy
         int? otherSeat)
     {
         _manualAiActivities.Clear();
+        // 553550 reads the reciprocal low-detail motion during the manual reply.
         _manualAiActivities[player] = new(
             AiState: (int)CampusAiState.Executing,
             ActionId: action,
             PartnerSeat: partner,
             ControllerTargetSeat: partner,
+            GestureId: _actors.NativePairedGesture(player, partner, action),
             CanBeContacted: false);
         _manualAiActivities[partner] = new(
             AiState: (int)CampusAiState.Executing,
             ActionId: action,
             PartnerSeat: player,
             ControllerTargetSeat: player,
+            GestureId: _actors.NativePairedGesture(partner, player, action),
             CanBeContacted: false);
         if (otherSeat is { } thirdSeat)
         {
