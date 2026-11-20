@@ -23,6 +23,7 @@ internal sealed class CharacterConversationFace
     private readonly CharacterFaceEffects _effects;
     private readonly MeshInstance3D[] _meshes;
     private readonly EyeHighlightShimmer _highlight = new();
+    private float _highlightOffset;
     private readonly CharacterMouthVariation _mouth = new();
     private readonly CharacterConversationGaze.MillisecondDelta _mouthMilliseconds = new();
     private CharacterFaceExpression _expressionState = new(
@@ -72,10 +73,13 @@ internal sealed class CharacterConversationFace
                 TearMode = _expressionState.TearMode
             };
         }
-        else
+        else if (expressionState.EncounterHighlights is null)
         {
             _highlight.Restart(); // 50C0E0 restarts at25ms, retaining the alternating phase.
         }
+
+        if (expressionState.EncounterHighlights is { } motion && motion != _expressionState.EncounterHighlights)
+            _highlight.Restart();
 
         _expressionState = expressionState;
         if (_gaze is not null && _routing is not null)
@@ -230,7 +234,12 @@ internal sealed class CharacterConversationFace
             _expressionState.MouthWidthMaximum, _expressionState.MouthWidthMinimum);
         float width = mouth >= MinimumMouthWidthOpenness ? sampledWidth : 1;
         ApplyTongueWidth?.Invoke(width);
-        float shimmer = CharacterFaceEffects.HighlightShimmer(_expressionState.TearMode) ? _highlight.Update(delta) : 0;
+        var encounterHighlights = _expressionState.EncounterHighlights;
+        bool highlightShimmer = encounterHighlights?.Enabled ?? CharacterFaceEffects.HighlightShimmer(_expressionState.TearMode);
+        if (highlightShimmer)
+            _highlightOffset = _highlight.Update(delta);
+
+        float shimmer = highlightShimmer || encounterHighlights.HasValue ? _highlightOffset : 0;
         for (int bone = 0; bone < _rig.GetBoneCount(); bone++)
         {
             string name = _rig.GetBoneName(bone);
@@ -254,11 +263,7 @@ internal sealed class CharacterConversationFace
             else if (IsNumbered(name, "_O_mehiL") || IsNumbered(name, "_O_mehiR"))
             {
                 var pose = _rig.GetBoneRest(bone);
-                if (CharacterFaceEffects.HighlightShimmer(_expressionState.TearMode))
-                {
-                    pose.Origin.X += shimmer;
-                }
-
+                pose.Origin.X += shimmer;
                 _rig.SetBonePose(bone, pose);
             }
         }

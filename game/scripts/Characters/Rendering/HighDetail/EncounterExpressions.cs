@@ -44,6 +44,8 @@ internal sealed class EncounterExpressions
     private const int TableCodePage = 932;
     private const int StateColumnCount = 12;
     private const int VoiceColumnCount = 10;
+    private const int TimedMouthColumn = 3;
+    private const int IrisScaleColumn = 8;
     private const float MaximumOpenness = 9;
     private static readonly string[] States = ["-", "導入", "挿入", "行為", "イキソウ", "イカセソウ", "イク", "中出しされ", "口出しされ", "クールダウン", "外出し待機", "外出しヒット"];
     private static readonly string[] Actions = ["-", "キス", "舐め", "咥え", "愛撫"];
@@ -132,12 +134,13 @@ internal sealed class EncounterExpressions
         int brow = int.Parse(faceRow[firstFaceColumn], CultureInfo.InvariantCulture);
         int eyes = int.Parse(faceRow[firstFaceColumn + 1], CultureInfo.InvariantCulture);
         int mouth = int.Parse(faceRow[firstFaceColumn + 2], CultureInfo.InvariantCulture);
-        bool narrow = faceRow[firstFaceColumn + 3] == "1";
+        bool timedMouth = faceRow[firstFaceColumn + TimedMouthColumn] == "1";
         float minimumMouthOpenness = float.Parse(faceRow[firstFaceColumn + 4], CultureInfo.InvariantCulture);
         float maximumMouthOpenness = float.Parse(faceRow[firstFaceColumn + 5], CultureInfo.InvariantCulture);
         float minimumWidth = float.Parse(faceRow[firstFaceColumn + 6], CultureInfo.InvariantCulture);
         float maximumWidth = float.Parse(faceRow[firstFaceColumn + 7], CultureInfo.InvariantCulture);
-        bool highlights = faceRow[firstFaceColumn + 8] == "1";
+        // 0x48C482 and 0x48CA45 pass the doubled low byte to the iris scale setter.
+        bool narrowEyes = int.TryParse(faceRow[firstFaceColumn + IrisScaleColumn], NumberStyles.Integer, CultureInfo.InvariantCulture, out int irisScale) && unchecked((byte)(irisScale << 1)) != 0;
 
         return new(
             eyes,
@@ -147,11 +150,11 @@ internal sealed class EncounterExpressions
             false)
         {
             Brow = brow,
-            NarrowEyes = narrow,
+            NarrowEyes = narrowEyes,
+            TimedMouthStart = timedMouth ? CharacterFaceAnimation.TimedMouthStart(mouth) : null,
             MouthMinimum = minimumMouthOpenness,
             MouthWidthMinimum = minimumWidth,
             MouthWidthMaximum = maximumWidth,
-            EyeHighlights = highlights,
         };
     }
 }

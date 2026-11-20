@@ -1108,10 +1108,9 @@ internal sealed class EncounterMotion
                 ActionBoundary = main.Slot == _loopSequence.VoiceSlot || following.Main.Slot == _loopSequence.VoiceSlot;
                 SoundBoundary = following.Main.Slot == _loopSequence.Initial.Slot;
                 SlapBoundary = following.Main.Slot == _loopSequence.VoiceSlot;
-                // 6010F0 -> 600FF0 starts the configured successor at its own
-                // boundary and resets the repeat counter; elapsed overshoot is discarded.
+                // 6010F0 -> 600FF0 changes the clip on the existing model and preserves its physics bodies.
                 global::EncounterMotion.Prepared successorPreparedMotion = Prepare(following, Outfit);
-                Commit(successorPreparedMotion);
+                Commit(successorPreparedMotion, resetPhysics: false);
                 _loopElapsed = 0;
             }
         }
@@ -1161,9 +1160,10 @@ internal sealed class EncounterMotion
             }
         }
 
-        internal void Commit(Prepared prepared, float fadeSeconds = 0)
+        internal void Commit(Prepared prepared, float fadeSeconds = 0, bool resetPhysics = true)
         {
-            if (_visual != prepared.Visual)
+            bool replacingVisual = _visual != prepared.Visual;
+            if (replacingVisual)
             {
                 // A full body Spawn reloads XL. Skirt/footwear controls only
                 // update parts in AA2; our technical rebuild must retain lights.
@@ -1192,9 +1192,7 @@ internal sealed class EncounterMotion
                 prepared.Tracks,
                 prepared.FirstVariationTracks,
                 prepared.SecondVariationTracks,
-                outgoing,
-                _elapsed,
-                fadeSeconds);
+                new(outgoing, _elapsed, fadeSeconds, replacingVisual || resetPhysics));
             Model.SetMeta("native_encounter_member", _motions.Main.Member);
             Model.SetMeta("native_encounter_slot", _motions.Main.Slot);
             Model.SetMeta("native_encounter_body_variant", Outfit.BodyVariant);
@@ -1339,6 +1337,7 @@ internal sealed class EncounterMotion
             var timing = primaryTiming?._motions ?? _motions;
             float frame = timing.Main.Frame(elapsed);
             global::EncounterMotion.Visual visual = _visual;
+            visual.RelativeMotionFrame = frame - _motions.Main.MouthMotionOrigin;
             float mainFrame = frame;
             float firstVariationFrame = variationFrame ?? Relative(timing.FirstVariation);
             float secondVariationFrame = variationFrame ?? Relative(timing.SecondVariation);
@@ -1380,6 +1379,8 @@ internal sealed class EncounterMotion
             get;
         } = [];
     }
+
+    private readonly record struct TrackTransition(Motion? Outgoing, double Elapsed, float FadeSeconds, bool ResetPhysics);
 
     private sealed record MotionSet(
         Motion Main,
@@ -1432,7 +1433,8 @@ internal sealed class EncounterMotion
             var encounter = new CharacterModel.EncounterBinding(
                 pose,
                 BindRig,
-                outfit);
+                outfit,
+                () => RelativeMotionFrame);
             var built = CharacterModel.Build(
                 card,
                 useCase,
@@ -1495,6 +1497,11 @@ internal sealed class EncounterMotion
             get;
         }
 
+        internal float RelativeMotionFrame
+        {
+            get; set;
+        }
+
         internal void AnimateFace(
             CharacterFaceExpression expression,
             float eyes,
@@ -1542,14 +1549,12 @@ internal sealed class EncounterMotion
             BoundTrack[] tracks,
             BoundTrack[] firstVariationTracks,
             BoundTrack[] secondVariationTracks,
-            Motion? outgoing,
-            double elapsed,
-            float fadeSeconds)
+            TrackTransition transition)
         {
-            _fadingTracks = fadeSeconds > 0 ? _tracks : [];
-            _fadingMotion = fadeSeconds > 0 ? outgoing : null;
-            _fadingFrame = outgoing?.Frame(elapsed) ?? 0;
-            _fadeSeconds = fadeSeconds;
+            _fadingTracks = transition.FadeSeconds > 0 ? _tracks : [];
+            _fadingMotion = transition.FadeSeconds > 0 ? transition.Outgoing : null;
+            _fadingFrame = transition.Outgoing?.Frame(transition.Elapsed) ?? 0;
+            _fadeSeconds = transition.FadeSeconds;
             ResetTracks(_tracks);
             ResetTracks(_firstVariationTracks);
             ResetTracks(_secondVariationTracks);
@@ -1557,7 +1562,7 @@ internal sealed class EncounterMotion
             _tracks = tracks;
             _firstVariationTracks = firstVariationTracks;
             _secondVariationTracks = secondVariationTracks;
-            _rebuildPhysics = true;
+            _rebuildPhysics |= transition.ResetPhysics;
 
             void ResetTracks(BoundTrack[] previousTracks)
             {
@@ -1672,6 +1677,11 @@ internal sealed class EncounterMotion
         private const int ReverseFlagOffset = 87;
         private const int MaximumTrackCount = 8192;
         private const int KeyPaddingSize = 8;
+
+        internal float MouthMotionOrigin
+        {
+            get; init;
+        }
 
         internal float InitialFrame
         {
@@ -1816,6 +1826,10 @@ internal sealed class EncounterMotion
 
             var motionTracks = tracks.ToArray();
 
+            // 0x50D100 uses the first clip's start frame for each 1/2, 3/4, ... pair.
+            int mouthOriginSlot = slot > 0 && (slot & 1) == 0 ? slot - 1 : slot;
+            float mouthOrigin = BinaryPrimitives.ReadSingleLittleEndian(motionBytes.AsSpan(HeaderSize + mouthOriginSlot * CharacterPose.ClipSize + StartFrameOffset));
+
             string motionMemberName = member;
             int clipSlot = slot;
             float durationSeconds = duration;
@@ -1833,7 +1847,10 @@ internal sealed class EncounterMotion
                 repeatCycles,
                 isReversed,
                 motionTracks,
-                nextSlot);
+                nextSlot)
+            {
+                MouthMotionOrigin = mouthOrigin
+            };
         }
 
         private static TransformKeyframe ReadKey(BinaryReader reader, int frame)

@@ -132,7 +132,7 @@ internal static partial class CharacterModel
         int? Shoes = null);
 
     internal sealed record EncounterBinding(IReadOnlyDictionary<string, Transform3D> Pose,
-        Action<Skeleton3D, Node3D[], Transform3D> Bind, EncounterOutfit Outfit);
+        Action<Skeleton3D, Node3D[], Transform3D> Bind, EncounterOutfit Outfit, Func<float> RelativeMotionFrame);
 
     internal static Node3D BuildThumbnail(CharacterCard selected, int thumbnailKind, CharacterLightingBinding? lighting)
     {
@@ -1259,6 +1259,8 @@ internal static partial class CharacterModel
                     (eyes, mouth, delta) =>
                 {
                     faceClock += Math.Max(0, delta) * MillisecondsPerSecond;
+                    float mouthSample = activeFace?.TimedMouthStart is { } timedMouthStart && encounter is { } faceMotion
+                        ? timedMouthStart + faceMotion.RelativeMotionFrame() % CharacterFaceAnimation.TimedMouthCycleFrames : mouth;
                     var controller = faceController;
                     if (controller is not null)
                     {
@@ -1267,14 +1269,14 @@ internal static partial class CharacterModel
                         float browProgress = browTransition.Sample(faceClock).Progress;
                         controller.Apply(
                             eyes,
-                            mouth,
+                            mouthSample,
                             delta,
                             activeFaceAnimation,
                             eyeProgress,
                             mouthProgress,
                             browProgress);
                     }
-                    tongue?.Apply(mouth);
+                    tongue?.Apply(mouthSample);
                 });
                 var variants = new Dictionary<CharacterFaceExpression,
                     (Dictionary<StringName, Mesh> Meshes, CharacterFaceAnimation? Animation)>();
@@ -1310,6 +1312,7 @@ internal static partial class CharacterModel
                     {
                         Brow = expression.Brow,
                         MouthMinimum = expression.MouthMinimum,
+                        TimedMouthStart = expression.TimedMouthStart,
                         PreviousEyes = eyeTransition.Sample(faceClock).PreviousExpressionIndex,
                         PreviousMouth = mouthTransition.Sample(faceClock).PreviousExpressionIndex,
                         PreviousBrow = browTransition.Sample(faceClock).PreviousExpressionIndex,

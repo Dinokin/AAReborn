@@ -5,6 +5,7 @@ internal sealed partial class CampusConversation : Control
     private const double CaptionSecondsPerCharacter = 0.045;
     private const double MinimumCaptionDurationSeconds = 0.8;
     private const double MaximumCaptionDurationSeconds = 4;
+    private const double SpecialDoorReplyAutoAdvanceSeconds = 10;
 
     private const int ConversationWidth = 1280;
     private const int ConversationHeight = 720;
@@ -22,7 +23,6 @@ internal sealed partial class CampusConversation : Control
     private const int ActionButtonStride = 32;
     private const int ActionButtonWidth = 136;
     private const int ActionButtonHeight = 24;
-    private const int SpecialDoorEncounterAction = 102;
     private const int DefaultConversationOccupants = 2;
     private const int MaximumChanceScore = 999;
     private const int ChanceFrameBaseWidth = 56;
@@ -274,7 +274,13 @@ internal sealed partial class CampusConversation : Control
     {
         get; init;
     }
-    internal CampusSocialOutcome? InitialReply
+    internal sealed record DoorReply(CampusSocialOutcome Outcome, CampusEncounterRequest? Encounter = null);
+
+    internal DoorReply? InitialReply
+    {
+        get; init;
+    }
+    internal Control? EntryBackdrop
     {
         get; init;
     }
@@ -308,6 +314,9 @@ internal sealed partial class CampusConversation : Control
     {
         MouseFilter = MouseFilterEnum.Stop;
         _shade.Shader = GD.Load<Shader>("res://game/shaders/class_button_dim.gdshader");
+        if (EntryBackdrop is not null)
+            AddChild(EntryBackdrop);
+
         var backdrop = new ColorRect
         {
             Size = ConversationSize,
@@ -440,25 +449,13 @@ internal sealed partial class CampusConversation : Control
             return;
         }
 
-        if (InitialReply is { } resolved)
+        if (InitialReply is { } reply)
         {
-            _outcome = resolved;
-            _actionId = resolved.Action;
-            var initialReplyLines = resolved is { Action: SpecialDoorEncounterAction, Response: (int)CampusResponse.Refused } ? _dialogue.SpecialDoorRefusal(_partner)
-                : _dialogue.Reply(
-                    resolved.Action,
-                    _partner,
-                    _details.PlayerSeat,
-                    null,
-                    resolved.Response,
-                    score: resolved.Score,
-                    outcome: resolved);
-            global::CharacterPreview initialReplyPreview = _preview;
-            var resolvedMember = _details.Roster[_partner];
-            global::CharacterCard initialReplyCard = CharacterCards.PreviewMember(resolvedMember);
-            int? initialReplyClip = initialReplyLines.FirstOrDefault().Clip;
-            initialReplyPreview.Display(initialReplyCard, conversationClip: initialReplyClip);
-            BeginLines(Phase.Reply, initialReplyLines);
+            _outcome = reply.Outcome;
+            _actionId = reply.Outcome.Action;
+            var lines = _dialogue.SpecialDoorReply(_partner, (CampusResponse)reply.Outcome.Response);
+            _preview.Display(CharacterCards.PreviewMember(_details.Roster[_partner]), conversationClip: lines.FirstOrDefault().Clip);
+            BeginLines(Phase.Reply, lines);
 
             return;
         }
@@ -561,18 +558,19 @@ internal sealed partial class CampusConversation : Control
         if (_manualContestChallengeVoice is { Playing: true } challengeVoice)
             RefreshConversationVoiceVolume(challengeVoice, _details.Roster[_interruptedPartner!.Value].Personality);
 
-        if (TickGameEnding(delta) || TickTeacherDismissal(delta) || TickManualIntervention(delta) || TickPublicSlap(delta) || TickEncounterInterruption(delta) || TickInterruption(delta) || AdvanceGust(delta) || TickIncoming(delta) || _phase == Phase.Choices || _remaining <= 0)
+        bool enteringPrivateRoom = InitialReply?.Encounter is not null;
+        if (TickGameEnding(delta) || TickTeacherDismissal(delta) || TickManualIntervention(delta) || TickPublicSlap(delta) || TickEncounterInterruption(delta) || TickInterruption(delta) || AdvanceGust(delta) || TickIncoming(delta) || _phase == Phase.Choices || _remaining <= 0 && !enteringPrivateRoom)
         {
             return;
         }
 
         _remaining -= delta;
-        if (_remaining > 0)
+        if (_remaining > 0 || enteringPrivateRoom && _voice.Playing)
         {
             return;
         }
 
-        if (_phase != Phase.Reply || _lineIndex + 1 < _lines.Length)
+        if (_phase != Phase.Reply || _lineIndex + 1 < _lines.Length || enteringPrivateRoom)
         {
             AdvanceLine();
         }
@@ -655,7 +653,11 @@ internal sealed partial class CampusConversation : Control
 
         if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
         {
-            if (_phase is not (Phase.Choices or Phase.IncomingChoice or Phase.DateResult or Phase.InterruptionChoice or Phase.EncounterInterruptionChoice or Phase.GustChoice))
+            if (InitialReply?.Encounter is not null)
+            {
+                Closed?.Invoke();
+            }
+            else if (_phase is not (Phase.Choices or Phase.IncomingChoice or Phase.DateResult or Phase.InterruptionChoice or Phase.EncounterInterruptionChoice or Phase.GustChoice))
             {
                 AdvanceLine();
             }
@@ -1182,6 +1184,10 @@ internal sealed partial class CampusConversation : Control
             interruptionPreview.SetConversationCamera(secondaryCameraMode, speakerHeight, listenerHeight);
         }
         _remaining = CaptionDuration(line.Caption);
+        // 459D40 requires a ten-second hold and no active voice for automatic handoff.
+        if (InitialReply?.Encounter is not null && lineIndex + 1 >= _lines.Length)
+            _remaining = Math.Max(_remaining, SpecialDoorReplyAutoAdvanceSeconds);
+
         if (_encounterInterruption is not null || line.LoadVoice(member.Personality) is not { } voice)
             return;
 

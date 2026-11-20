@@ -127,9 +127,10 @@ public partial class EncounterScreen
                 bool playedPreferencePair = preferred && _speed > EncounterVoiceTable.MinimumMediumSpeed && _speed <= EncounterVoiceTable.MaximumMediumSpeed && speaker.Current?.Kind != (int)EncounterVoiceKind.Preference &&
                     PlayEncounterPreference(speaker);
                 if (!playedPreferencePair)
-                {
                     PlayEncounterVoice(speaker, (int)EncounterVoiceKind.Action);
-                }
+
+                // 0x495805 refreshes the eyes after dispatching the request, even when no voice starts.
+                RefreshEncounterActionEyeOpenness(speaker);
             }
             if (!speaker.Player.Playing)
             {
@@ -219,6 +220,7 @@ public partial class EncounterScreen
             if (slow || changedSpeed)
             {
                 PlayEncounterVoice(speaker, (int)EncounterVoiceKind.Action, force: !slow && changedSpeed);
+                RefreshEncounterActionEyeOpenness(speaker);
             }
         }
     }
