@@ -28,10 +28,9 @@ internal sealed partial class CampusConversation
     private bool TryArmGust(Func<int> draw)
     {
         int roll = draw() % GustDrawRange;
-        bool outside = RoomId is 0 or 1 or 2 or 3 or 22 or 24 or 25 or 27 or 28 or 29 or 30 or 36 or 37 or 39;
         var member = _details.Roster[_partner];
         int outfitSlot = _social.SchoolDay?.Outfit(_partner) ?? (int)WardrobeSlot.Uniform;
-        if (roll >= GustChance || _actionId is < (int)CampusAction.Encourage or > (int)CampusAction.GoToKaraoke || !outside || member.Gender == 0 || _social.GustOccurred(_partner) || !WardrobeFile.HasSkirt(member, outfitSlot))
+        if (roll >= GustChance || _actionId is < (int)CampusAction.Encourage or > (int)CampusAction.GoToKaraoke || !IsOutdoorWindRoom || member.Gender == 0 || _social.GustOccurred(_partner) || !WardrobeFile.HasSkirt(member, outfitSlot))
         {
             return false;
         }

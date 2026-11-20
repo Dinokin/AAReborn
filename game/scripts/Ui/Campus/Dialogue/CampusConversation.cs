@@ -24,6 +24,7 @@ internal sealed partial class CampusConversation : Control
     private const int ActionButtonWidth = 136;
     private const int ActionButtonHeight = 24;
     private const int DefaultConversationOccupants = 2;
+    private const int UnspecifiedRoom = -1;
     private const int MaximumChanceScore = 999;
     private const int ChanceFrameBaseWidth = 56;
     private const int ChanceDigitWidth = 32;
@@ -244,7 +245,7 @@ internal sealed partial class CampusConversation : Control
     internal int RoomId
     {
         get; init;
-    }
+    } = UnspecifiedRoom;
     internal int RoomOccupants
     {
         get;
@@ -312,6 +313,7 @@ internal sealed partial class CampusConversation : Control
 
     public override void _Ready()
     {
+        InitializeWind();
         MouseFilter = MouseFilterEnum.Stop;
         _shade.Shader = GD.Load<Shader>("res://game/shaders/class_button_dim.gdshader");
         if (EntryBackdrop is not null)
@@ -553,6 +555,9 @@ internal sealed partial class CampusConversation : Control
 
     public override void _Process(double delta)
     {
+        if (AmbientWindActive)
+            UpdateWind(delta);
+
         if (_voice.Playing)
             RefreshConversationVoiceVolume(_voice, _voicePersonality);
         if (_manualContestChallengeVoice is { Playing: true } challengeVoice)

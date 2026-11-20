@@ -6,4 +6,9 @@ internal static class CampusRandom
     {
         return Random.Shared.Next(DrawRange);
     }
+
+    internal static float DrawUnit()
+    {
+        return Draw() * (1f / (DrawRange - 1));
+    }
 }

@@ -611,6 +611,12 @@ public partial class CharacterPreview : TextureRect
         _voiceMouth = voice?.Stream is { } stream ? new VoiceMouth(stream) : null;
     }
 
+    internal void ApplyConversationWind(Vector3 direction, float strength)
+    {
+        if (_conversation && IsVisibleInTree())
+            _model?.GetNode<CharacterPhysics>("CharacterPhysics").ApplyWind(direction, strength);
+    }
+
     internal void PlaceConversationModel(float modelOffsetX, float yawDegrees)
     {
         if (_model is not { } model)
