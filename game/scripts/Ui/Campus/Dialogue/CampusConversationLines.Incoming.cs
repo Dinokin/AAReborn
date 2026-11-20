@@ -54,7 +54,9 @@ internal sealed partial class CampusConversationLines
             if (conditionRecord[2].Split(',').All(
                 condition => Matches(condition) == true))
             {
-                return Read(speaker, dialogueRowIndex, subject);
+                return actionId == (int)CampusAction.ExchangeItems
+                    ? ReadDialogueRow(speaker, dialogueRowIndex, subject, new(speaker, listener))
+                    : Read(speaker, dialogueRowIndex, subject);
             }
         }
 

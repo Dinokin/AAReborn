@@ -262,16 +262,18 @@ internal sealed partial class CampusAutonomy
             outingState.HomeDeparted = true;
             foreach (int participantSeat in gathering.Seats)
             {
-                var homeTravelPlan = new NpcPlan((int)CampusAction.GoHome, null, home);
-                int travelerSeat = participantSeat;
-                global::NpcPlan travelerPlan = homeTravelPlan;
-                bool travelerRunning = ShouldRun(participantSeat, (int)CampusRoom.Station, homeTravelPlan);
-                var routine = new Routine(travelerSeat, travelerPlan, travelerRunning)
+                int? leader = participantSeat == gathering.Initiator ? null : gathering.Initiator;
+                var homeTravelPlan = new NpcPlan((int)CampusAction.GoHome, leader, home);
+                var routine = new Routine(participantSeat, homeTravelPlan, running: true)
                 {
                     Gathering = gathering
                 };
                 _routines[participantSeat] = routine;
-                if (!PrepareLeg(routine))
+                if (routine.FollowsHomeLeader)
+                {
+                    routine.Stage = RoutineStage.Following;
+                }
+                else if (!PrepareLeg(routine))
                 {
                     // 573E20 retains the home destination when geometry is unavailable.
                     routine.Stage = RoutineStage.PendingRoute;

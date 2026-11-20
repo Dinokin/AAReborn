@@ -6,17 +6,26 @@ internal sealed partial class CampusLowTalk
     private const int AnyReactionResponse = -1;
     private const int FemaleSpeechGender = 1;
 
-    internal static AudioStream? EscapeVoice(int personality)
+    internal enum PublicVoiceCue
+    {
+        Escape = 0,
+        FollowTimeout = 3,
+    }
+
+    internal static AudioStream? PublicVoice(int personality, PublicVoiceCue cue)
     {
         if (VoiceCode(personality) is null ||
-            Assets.Instance.ReadMember("jg2p00_00_00", "jg2_05_00_000.lst") is not { } escapeTableData)
+            Assets.Instance.ReadMember("jg2p00_00_00", "jg2_05_00_000.lst") is not { } voiceTableData)
         {
             return null;
         }
 
         var encoding = CodePagesEncodingProvider.Instance.GetEncoding(LowTalkCodePage)!;
-        string text = encoding.GetString(escapeTableData);
+        string text = encoding.GetString(voiceTableData);
         using var reader = new StringReader(text);
+        for (int row = 0; row < (int)cue; row++)
+            reader.ReadLine();
+
         string? file = reader.ReadLine()?.TrimEnd('\0');
         if (file is null || !file.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
             return null;

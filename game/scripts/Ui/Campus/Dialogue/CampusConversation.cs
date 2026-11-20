@@ -702,6 +702,7 @@ internal sealed partial class CampusConversation : Control
 
         _category = (ConversationCategory)categoryIndex;
         CategorySelection(categoryIndex).Show();
+        int romanceRow = 0;
         for (int actionIndex = 0; actionIndex < Actions[categoryIndex].Length; actionIndex++)
         {
             int actionId = (int)ActionIds[categoryIndex][actionIndex];
@@ -711,7 +712,13 @@ internal sealed partial class CampusConversation : Control
             }
 
             bool available = ActionAvailable(actionId);
-            int displayRow = categoryIndex == (int)ConversationCategory.Invitations ? InvitationRows[actionIndex] : actionIndex;
+            // 470630 lays out the visible romance choices consecutively.
+            int displayRow = _category switch
+            {
+                ConversationCategory.Invitations => InvitationRows[actionIndex],
+                ConversationCategory.Romance => romanceRow++,
+                _ => actionIndex,
+            };
             global::Godot.Control actionPanel = _actions;
             string actionButtonName = $"Action{actionId}";
             string actionLabel = Actions[categoryIndex][actionIndex];

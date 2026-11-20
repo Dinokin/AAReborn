@@ -35,11 +35,11 @@ internal sealed partial class CampusAutonomy
             }
             // 56FF40 starts the two native chasing timers. Action 49 uses the first.
             var followerPlan = new NpcPlan((int)CampusAction.FollowMe, player, location.Room);
-            var follower = new Routine(recipientSeat, followerPlan, running: false)
+            var follower = new Routine(recipientSeat, followerPlan, running: true)
             {
                 FollowingPlayer = true,
                 Stage = RoutineStage.Following,
-                LastFollowUpdate = _clock,
+                LastFollowerRoom = location.Room,
                 Until = (ApproachFollowMinimumMilliseconds + Draw() % ApproachFollowDelayChoices) / CampusMillisecondsPerSecond,
             };
             _ = Draw();
@@ -56,10 +56,22 @@ internal sealed partial class CampusAutonomy
         return true;
     }
 
-    internal void WalkCompanionToStationExit(int companionSeat, int destination, int variant)
+    internal void WalkCompanionToStationExit(int companionSeat, int destination, int variant, bool followPlayer)
     {
         if (!_actors.TryGetLocation(companionSeat, out var location) || location.Room != (int)CampusRoom.Station)
         {
+            return;
+        }
+
+        if (followPlayer)
+        {
+            var followPlan = new NpcPlan((int)CampusAction.GoHome, _class.PlayerSeat, (int)CampusRoom.Station);
+            _routines[companionSeat] = new Routine(companionSeat, followPlan, running: true)
+            {
+                TravelOnly = true,
+                Stage = RoutineStage.Following,
+            };
+
             return;
         }
 
@@ -107,53 +119,75 @@ internal sealed partial class CampusAutonomy
     {
         if (!_actors.TryGetLocation(routine.Seat, out var follower))
         {
-            Finish(routine);
+            EndMovement(routine);
 
             return true;
         }
-        var player = _playerLocation();
-        if (routine.LastPlayerRoom != player.Room)
+
+        if (routine.FollowingPlayer && UpdatePlayerFollowTimeout(routine, follower.Room))
+            return true;
+
+        int leaderSeat = routine.Plan.TargetSeat!.Value;
+        if (routine.FollowsHomeLeader && routine.Gathering is { } gathering && follower.Room == routine.Plan.Room &&
+            routine.Stage is RoutineStage.Approach or RoutineStage.Following &&
+            (IsManualPlayer(leaderSeat) ? _playerArrived(follower.Room) :
+                _routines.TryGetValue(leaderSeat, out var leaderRoutine) && leaderRoutine.Gathering == gathering && leaderRoutine.Stage == RoutineStage.Gathering))
         {
-            routine.LastPlayerRoom = player.Room;
+            routine.Points.Clear();
+            WaitAtDestination(routine);
+
+            return true;
+        }
+
+        if (routine.Stage != RoutineStage.Following)
+            return false;
+
+        if (TryTargetLocation(leaderSeat, out var leader) &&
+            (follower.Room != leader.Room || FlatDistance(follower.Pose.Origin, leader.Pose.Origin) > FollowMaximumMatchingDistance))
+            PrepareLeg(routine);
+
+        return true;
+    }
+
+    private bool UpdatePlayerFollowTimeout(Routine routine, int followerRoom)
+    {
+        if (!IsManualPlayer(_class.PlayerSeat) || _doorFollower == routine.Seat)
+            return false;
+
+        // 570170 tracks the follower's room and adds only the active controller frame.
+        if (routine.LastFollowerRoom != followerRoom)
+        {
+            routine.LastFollowerRoom = followerRoom;
             routine.FollowElapsed = 0;
         }
-        else if (_doorFollower != routine.Seat && follower.Room == player.Room && player.Room is < PublicActivityRoomLimit or > LastFollowerTimeoutPausedRoom)
+        else if (followerRoom is < PublicActivityRoomLimit or > LastFollowerTimeoutPausedRoom)
         {
-            routine.FollowElapsed += _clock - routine.LastFollowUpdate;
+            routine.FollowElapsed += _publicContactFrameMilliseconds / CampusMillisecondsPerSecond;
         }
 
-        routine.LastFollowUpdate = _clock;
-        if (routine.FollowElapsed >= routine.Until)
-        {
-            _social.RecordFollowTimeout(routine.Seat, _class.PlayerSeat);
-            Finish(routine);
+        if (routine.FollowElapsed < routine.Until)
+            return false;
 
-            return true;
-        }
-        if (routine.Stage == RoutineStage.Following)
-        {
-            if (follower.Room != player.Room || FlatDistance(follower.Pose.Origin, player.Pose.Origin) > FollowMaximumMatchingDistance)
-            {
-                PrepareLeg(routine);
-            }
+        if (followerRoom == _playerLocation().Room && CampusLowTalk.PublicVoice(_class.Roster[routine.Seat].Personality, CampusLowTalk.PublicVoiceCue.FollowTimeout) is { } voice)
+            PublicVoiceStarted?.Invoke(routine.Seat, followerRoom, voice);
 
-            return true;
-        }
+        _social.RecordFollowTimeout(routine.Seat, _class.PlayerSeat);
+        Finish(routine);
 
-        return false;
+        return true;
     }
 
     private void AdvanceFollowerMotion(Routine routine)
     {
-        if (routine.Stage is not (RoutineStage.Door or RoutineStage.RoomEntry or RoutineStage.Approach or RoutineStage.Following) ||
-            !_actors.TryGetLocation(routine.Seat, out var follower))
+        if (routine.Stage is not (RoutineStage.Door or RoutineStage.RoomEntry or RoutineStage.Approach or RoutineStage.Following or RoutineStage.Departing) ||
+            !_actors.TryGetLocation(routine.Seat, out var follower) ||
+            routine.Plan.TargetSeat is not { } leaderSeat || !TryTargetLocation(leaderSeat, out var leader))
         {
             return;
         }
 
-        var player = _playerLocation();
-        bool sameRoom = follower.Room == player.Room;
-        float distance = sameRoom ? follower.Pose.Origin.DistanceTo(player.Pose.Origin) : float.PositiveInfinity;
+        bool sameRoom = follower.Room == leader.Room;
+        float distance = sameRoom ? follower.Pose.Origin.DistanceTo(leader.Pose.Origin) : float.PositiveInfinity;
         if (sameRoom && distance < FollowContactDistance)
         {
             // Reverse-door spawns can remain inside NO_jimen until the authored entry finishes.
@@ -172,7 +206,8 @@ internal sealed partial class CampusAutonomy
             _actors.SetMotion(
                 routine.Seat,
                 false,
-                partner: _class.PlayerSeat,
+                actionId: routine.MotionActionId,
+                partner: leaderSeat,
                 animationRate: animationRate);
 
             return;
@@ -189,22 +224,22 @@ internal sealed partial class CampusAutonomy
         float speed;
         if (sameRoom && distance is >= FollowContactDistance and <= FollowMaximumMatchingDistance)
         {
-            var motion = IsManualPlayer(_class.PlayerSeat) && ManualPlayerMotion is { } manualMotion
-                ? manualMotion() : _actors.ControllerMotion(_class.PlayerSeat);
+            var motion = IsManualPlayer(leaderSeat) && ManualPlayerMotion is { } manualMotion
+                ? manualMotion() : _actors.ControllerMotion(leaderSeat);
             routine.Running = motion.Running;
             routine.AnimationRate = motion.Rate;
-            var leader = _class.Roster[_class.PlayerSeat];
-            speed = motion.Walking ? CampusMotion.MovementSpeed(leader, motion.Running, motion.Rate) : 0;
+            speed = motion.Walking ? CampusMotion.MovementSpeed(_class.Roster[leaderSeat], motion.Running, motion.Rate) : 0;
             _actors.SetMotion(
                 routine.Seat,
                 motion.Walking,
                 motion.Running,
-                partner: _class.PlayerSeat,
+                actionId: routine.MotionActionId,
+                partner: leaderSeat,
                 animationRate: motion.Rate);
         }
         else
         {
-            routine.Running = sameRoom;
+            routine.Running = true;
             routine.AnimationRate = AnimationRate(routine);
             var member = _class.Roster[routine.Seat];
             speed = CampusMotion.MovementSpeed(member, routine.Running, FollowerCatchupMovementRate);
@@ -213,7 +248,8 @@ internal sealed partial class CampusAutonomy
                 routine.Seat,
                 true,
                 routine.Running,
-                partner: _class.PlayerSeat,
+                actionId: routine.MotionActionId,
+                partner: leaderSeat,
                 animationRate: animationRate);
         }
 

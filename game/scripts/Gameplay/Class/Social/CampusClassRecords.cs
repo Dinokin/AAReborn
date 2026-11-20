@@ -102,7 +102,7 @@ internal sealed partial class CampusSocialState
             {
                 int itemOffset = RecordItemsOffset + index * RecordItemBytes;
                 var itemData = cardFields.Slice(itemOffset, RecordItemBytes);
-                item = ReadRecordText(itemData, inverted: true);
+                item = ReadRecordText(itemData, inverted: true).Trim();
             }
             targetItems[itemIndex] = item;
             var targetPartners = partners;
@@ -131,7 +131,7 @@ internal sealed partial class CampusSocialState
         if (cardFields.Length >= RecordNotesEnd)
         {
             var noteData = cardFields.Slice(RecordNotesOffset, RecordNotesBytes);
-            recordNotes = ReadRecordText(noteData, inverted: true);
+            recordNotes = ReadRecordText(noteData, inverted: true).Trim();
         }
 
         return new IndividualRecord(
@@ -216,7 +216,7 @@ internal sealed partial class CampusSocialState
 
         var text = decoded[..decodedByteCount];
 
-        return RecordText.GetString(text).Trim();
+        return RecordText.GetString(text);
     }
 }
 
