@@ -13,6 +13,7 @@ internal sealed partial class CampusSocialRules
     private const int OrdinaryResponseColumns = 5;
     private const int InvitationRows = 87;
     private const int InvitationColumns = 13;
+    private const int RecipientVisitedClassroomFactorRow = 83;
     private const int DeafResponseRows = 66;
     private const int RelationshipRows = 186;
     private const int AboutRelationshipRows = 139;
@@ -210,8 +211,7 @@ internal sealed partial class CampusSocialRules
         DayOfWeek weekday = DayOfWeek.Monday,
         int cycleDay = 1,
         int priorAttempts = 0,
-        int recipientOutfit = 0,
-        bool recipientOutfitReady = true,
+        CampusSchoolDay? schoolDay = null,
         bool highestLove = false)
     {
         // Response families 589290, 589500 and 589A70 share the same first 27 rows.
@@ -501,7 +501,7 @@ internal sealed partial class CampusSocialRules
                 score *= ResponseFactor(44);
             }
 
-            if (!recipientOutfitReady)
+            if (schoolDay?.Ready(recipient.Seat) == false)
             {
                 score *= ResponseFactor(46);
             }
@@ -565,7 +565,8 @@ internal sealed partial class CampusSocialRules
                 score *= ResponseFactor(74);
             }
 
-            if (recipientOutfit == 0)
+            int recipientOutfit = schoolDay?.Outfit(recipient.Seat) ?? (int)WardrobeSlot.Uniform;
+            if (recipientOutfit == (int)WardrobeSlot.Uniform)
             {
                 score *= ResponseFactor(75);
             }
@@ -594,7 +595,7 @@ internal sealed partial class CampusSocialRules
                 score *= ResponseFactor(79);
             }
 
-            if (recipientOutfit != 0)
+            if (recipientOutfit != (int)WardrobeSlot.Uniform)
             {
                 score *= ResponseFactor(80);
             }
@@ -604,14 +605,17 @@ internal sealed partial class CampusSocialRules
                 score *= ResponseFactor(81);
             }
 
-            if (action is (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter)
-            {
-                bool sameGender = initiator.Gender == recipient.Gender;
-                if (recipient.Orientation == (sameGender ? 0 : 4))
-                {
-                    score *= ResponseFactor(82);
-                }
+            bool isHomeStudy = action is (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter;
+            bool sameGender = initiator.Gender == recipient.Gender;
+            if (isHomeStudy && recipient.Orientation == (sameGender ? 0 : 4))
+                score *= ResponseFactor(82);
 
+            // 58A820 reads the recipient's classroom visit, independent of the visible backpack.
+            if (period == CampusPeriod.BeforeClass && schoolDay?.HasVisitedClassroom(recipient.Seat) == true)
+                score *= ResponseFactor(RecipientVisitedClassroomFactorRow);
+
+            if (isHomeStudy)
+            {
                 if (sameGender && recipient.Orientation == 1)
                 {
                     score *= ResponseFactor(84);

@@ -206,7 +206,7 @@ internal sealed partial class CampusAutonomy
         _social.AiActivitySource = ReadAiActivity;
         _planner = new NpcPlanner(
             Draw,
-            _visitedClassroom.Contains,
+            actors.SchoolDay.HasVisitedClassroom,
             actors.SchoolDay,
             () => PublicSlapPrompt is not null);
         Reset();

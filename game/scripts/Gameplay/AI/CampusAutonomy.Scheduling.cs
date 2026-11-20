@@ -2,7 +2,6 @@ internal sealed partial class CampusAutonomy
 {
     private readonly NpcPlanner _planner;
     private readonly Dictionary<int, double> _ready = [];
-    private readonly HashSet<int> _visitedClassroom = [];
     private readonly Func<int>? _sharedDraw;
 
     internal void Update(
@@ -13,18 +12,17 @@ internal sealed partial class CampusAutonomy
     {
         bool autoPlayerEnabled = CampusSocialRules.AdditionalFlag("pc_auto_mode");
         SyncAutoPlayer(autoPlayerEnabled);
-        if (_actors.SchoolDay.Period != period)
+        var schoolDay = _actors.SchoolDay;
+        if (schoolDay.Period != period)
         {
             _actors.SetPeriod(period);
         }
         InitializeLunchWithdrawal(period);
         // 55BA10 latches classroom entry until the daily reset in 519FD0.
-        foreach (int actorSeat in _actors.Seats)
+        foreach (int actorSeat in _class.Roster.Keys)
         {
-            if (_actors.TryGetLocation(actorSeat, out var location) && location.Room == (int)CampusRoom.Classroom)
-            {
-                _visitedClassroom.Add(actorSeat);
-            }
+            if (TryTargetLocation(actorSeat, out var location) && location.Room == (int)CampusRoom.Classroom)
+                schoolDay.RecordClassroomVisit(actorSeat);
         }
 
         if (!CampusSchedule.IsFreeTime(period) || delta <= 0)

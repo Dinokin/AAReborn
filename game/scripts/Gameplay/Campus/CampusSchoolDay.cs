@@ -12,6 +12,7 @@ internal sealed class CampusSchoolDay(ClassData details)
         internal int Outfit;
         internal bool Ready;
         internal bool Bag;
+        internal bool VisitedClassroom;
         internal int Room = -1;
         internal ClothingPreviewState Clothing = ClothingPreviewState.Dressed;
     }
@@ -61,6 +62,16 @@ internal sealed class CampusSchoolDay(ClassData details)
     internal bool CarryingBag(int actorSeat)
     {
         return _students.GetValueOrDefault(actorSeat)?.Bag == true;
+    }
+
+    internal bool HasVisitedClassroom(int actorSeat)
+    {
+        return _students.GetValueOrDefault(actorSeat)?.VisitedClassroom == true;
+    }
+
+    internal void RecordClassroomVisit(int actorSeat)
+    {
+        _students[actorSeat].VisitedClassroom = true;
     }
 
     internal void Remove(int actorSeat)
