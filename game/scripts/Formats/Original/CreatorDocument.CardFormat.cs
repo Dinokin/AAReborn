@@ -24,14 +24,6 @@ internal sealed partial class CreatorDocument
         int descriptionOffset = header + NativeDescriptionOffset;
         var description = cardBytes.AsSpan(descriptionOffset, DescriptionBufferBytes);
         document.Description = ReadText(description);
-        if (member.EyeTextureEdited)
-        {
-            document.EyeTextureFile = ReadNativeEyeTexture(cardBytes, header, false);
-        }
-        if (member.EyeHighlightEdited)
-        {
-            document.EyeHighlightFile = ReadNativeEyeTexture(cardBytes, header, true);
-        }
         foreach (var field in Fields)
         {
             var editedValues = document.Values;
@@ -163,8 +155,7 @@ internal sealed partial class CreatorDocument
             AauStyleIndex = AauStyleIndex,
             EditedAauSliders = EditedAauSliders,
             Personality = personality,
-            EyeTextureEdited = EyeTextureFile is not null,
-            EyeHighlightEdited = EyeHighlightFile is not null,
+            EditedAauEyes = SelectedEyeEdits,
             Appearance = Appearance,
             EmbeddedAssets = EmbeddedAssets,
             ImportedCardData = ImportedCard.Length > 0 &&

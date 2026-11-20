@@ -38,6 +38,7 @@ internal static partial class CharacterModel
     private const int CardWaistOffset = 0x42e;
     private const int CardChestOffset = 0x42f;
     private const int CardBodyDetailSizeOffset = 0x430;
+    private const int CardChestShapeOffset = 0x431;
     private const int CardChestPresetOffset = 0x437;
     private const int CardFaceSlotOffset = 0x448;
     private const int ChestFieldBytes = 8;
@@ -71,6 +72,8 @@ internal static partial class CharacterModel
     private const int CardMoleCount = 4;
     private const int OutfitSkirtFlagOffset = 0x4a;
     private const int EditingClipOffset = 4;
+    private const int MaleCreatorStandingClip = 1;
+    private const int FemaleCreatorDignifiedStandingClip = 7;
     private const string CreatorSourceFrameMetadata = "creator_source_frame";
     private const string CreatorGlassesOffsetMetadata = "creator_glasses_offset";
     private const string GlassesAnchorName = "AS00_N_megane";
@@ -83,7 +86,6 @@ internal static partial class CharacterModel
         {
             get; init;
         }
-        internal IReadOnlyList<CharacterEditorPose> EditorPoses { get; init; } = [];
         internal CharacterConversationAnimation? EditorAnimation
         {
             get; init;
@@ -100,7 +102,7 @@ internal static partial class CharacterModel
         {
             get; init;
         }
-        internal int InitialEditorClip
+        internal Action<RosterMember>? UpdateEyeTextures
         {
             get; init;
         }
@@ -320,6 +322,7 @@ internal static partial class CharacterModel
         // Build the skeleton, colliders and joint frames in the same pose before physics starts.
         int initialClip = cardPose?.Clip ?? (dialoguePoses is not null && conversationClip is { } clip && CharacterPose.IsClipIndex(clip) ? clip
             : dialoguePoses is not null ? PreviewClip(personality, conversation: true)
+            : liveSliders ? (male ? MaleCreatorStandingClip : FemaleCreatorDignifiedStandingClip)
             : wardrobeMode == WardrobePreviewMode.KeepEditPose && editable ? WardrobePose.EditClip(male, openingClip, editingClip) : openingClip);
         var rig = ReadPreviewRig(initialClip);
         var model = new Node3D
@@ -408,6 +411,7 @@ internal static partial class CharacterModel
             global::System.FormattableString legsNameFormat = $"{sex}01_00_{height:D2}_00.xx";
             string legsModelName = FormattableString.Invariant(legsNameFormat);
             var legs = ReadModel(Maker, legsModelName, overrides: overrides);
+            CharacterChestPhysics? chestPhysics = null;
             if (!male && figure < FigureCount)
             {
                 FormattableString bodyPhysicsName = $"A00_00_{figure:D2}_00.bps";
@@ -424,7 +428,7 @@ internal static partial class CharacterModel
 
                 var fit = new CharacterChestFit(rest, figure, clothed, appearance.Slice(CardChestOffset, ChestFieldBytes));
                 byte[]? chestPresetBytes = ReadModelBytes(Maker, FormattableString.Invariant(chestPresetName), null, overrides);
-                var chestPhysics = CharacterChestPhysics.Create(bodyRig.Skeleton, chestPresetBytes, figure, chest, clothed, fit);
+                chestPhysics = CharacterChestPhysics.Create(bodyRig.Skeleton, chestPresetBytes, figure, chest, clothed, fit);
                 if (chestPhysics is not null)
                     model.AddChild(chestPhysics);
 
@@ -776,22 +780,8 @@ internal static partial class CharacterModel
             bindAppearance?.Invoke(
                 appearanceSettings =>
             {
-                string previousTan = overrides!.CustomTan;
-                uint? previousTanColor = overrides.CustomTanColor;
-                var previousVisibility = overrides.Appearance?.MeshVisibility ?? [];
-                overrides!.WithAppearance(appearanceSettings, member.Gender);
-                if (previousTan != overrides.CustomTan || previousTanColor != overrides.CustomTanColor)
-                {
-                    colors.RefreshSkin();
-                    foreach (var choice in legChoices.Values)
-                    {
-                        choice.Colors.RefreshSkin();
-                    }
-                    foreach (var shadows in model.GetChildren().OfType<CharacterShadows>())
-                    {
-                        shadows.RefreshAppearance();
-                    }
-                }
+                var previousVisibility = overrides!.Appearance?.MeshVisibility ?? [];
+                overrides.WithAppearance(appearanceSettings);
                 var currentVisibility = appearanceSettings?.MeshVisibility ?? [];
                 if (!previousVisibility.SequenceEqual(currentVisibility))
                 {
@@ -1425,7 +1415,9 @@ internal static partial class CharacterModel
                     bool faceLayersChanged = Changed(CardIrisShapeOffset) || Changed(CardEyelidOffset, CardLashSelectionCount) || Changed(CardMoleOffset, CardMoleCount);
                     bool glassesChanged = Changed(CardGlassesOffset);
                     bool headChanged = Changed(CardHeadWidthOffset, 2);
-                    bool bodyChanged = Changed(CardWaistOffset, 2) || Changed(0x431, 7);
+                    bool chestSizeChanged = Changed(CardChestOffset);
+                    bool chestFitChanged = !male && (chestSizeChanged || Changed(CardChestShapeOffset, CardChestPresetOffset - CardChestShapeOffset + 1));
+                    bool waistChanged = Changed(CardWaistOffset);
                     bool hairChanged = Changed(HairLengthOffset, HairPartCount);
                     bool hairPartsChanged = Changed(HairSlotOffset, HairPartCount) || Changed(HairFlipOffset, HairPartCount);
                     if (faceLayersChanged)
@@ -1448,7 +1440,7 @@ internal static partial class CharacterModel
                     {
                         RebuildEditorFace(updatedCardFields);
                     }
-                    if (!male && (Changed(CardChestOffset) || Changed(CardBodyDetailSizeOffset)))
+                    if (!male && (chestSizeChanged || Changed(CardBodyDetailSizeOffset)))
                     {
                         var updated = ParseModelAsset(bodyName, body, overrides);
                         if (figure < FigureCount)
@@ -1494,7 +1486,8 @@ internal static partial class CharacterModel
                         ReplaceCreatorMeshes(temporary, bodyTargets);
                         temporary.Free();
                     }
-                    if (headChanged || bodyChanged || hairChanged || hairPartsChanged)
+                    bool rigChanged = headChanged || waistChanged || chestSizeChanged || hairChanged || hairPartsChanged;
+                    if (rigChanged)
                     {
                         chest = updatedCardFields[CardChestOffset];
                         waist = updatedCardFields[CardWaistOffset];
@@ -1510,7 +1503,7 @@ internal static partial class CharacterModel
                         physics.RebuildForPose(
                             () =>
                         {
-                            if (bodyChanged)
+                            if (waistChanged || chestSizeChanged)
                             {
                                 global::Godot.Skeleton3D updatedBodySkeleton = bodyRig.Skeleton;
                                 int previewClipIndex = model.GetMeta("preview_clip").AsInt32();
@@ -1549,47 +1542,35 @@ internal static partial class CharacterModel
                             }
                             RefreshEditorAttachments();
                         });
-                        if (!male && bodyChanged && figure < FigureCount)
-                        {
-                            foreach (var old in model.GetChildren()
-                                .OfType<CharacterChestPhysics>()
-                                .ToArray())
-                            {
-                                model.RemoveChild(old);
-                                old.QueueFree();
-                            }
-                            var rest = Frames(skeleton.Root).GroupBy(
-                                skeletonFrame => skeletonFrame.Name).ToDictionary(
-                                    frameGroup => frameGroup.Key,
-                                    frameGroup => frameGroup.First().Transform);
-                            bool clothed = previewOutfit is not { BodyVariant: 0 } && slot != 5;
-                            var chestFields = updatedCardFields.AsSpan(CardChestOffset, ChestFieldBytes);
-                            var fit = new CharacterChestFit(
-                                rest,
-                                figure,
-                                clothed,
-                                chestFields);
-                            global::Godot.Skeleton3D updatedChestSkeleton = bodyRig.Skeleton;
-                            string updatedChestPresetName = $"A00_00_00_{updatedCardFields[CardChestPresetOffset]:D2}.tty";
-                            byte[]? updatedChestPresetBytes = ReadModelBytes(
-                                Maker,
-                                updatedChestPresetName,
-                                null,
-                                overrides);
-                            var replacement = CharacterChestPhysics.Create(
-                                updatedChestSkeleton,
-                                updatedChestPresetBytes,
-                                figure,
-                                chest,
-                                clothed,
-                                fit);
-                            if (replacement is not null)
-                            {
-                                model.AddChild(replacement);
-                            }
-                        }
                     }
-                    RefreshEditorAttachments();
+                    else if (faceChanged || glassesChanged)
+                    {
+                        RefreshEditorAttachments();
+                    }
+                    if (chestFitChanged && figure < FigureCount)
+                    {
+                        if (chestPhysics is not null)
+                        {
+                            model.RemoveChild(chestPhysics);
+                            chestPhysics.QueueFree();
+                        }
+                        var rest = Frames(skeleton.Root).GroupBy(
+                            skeletonFrame => skeletonFrame.Name).ToDictionary(
+                                frameGroup => frameGroup.Key,
+                                frameGroup => frameGroup.First().Transform);
+                        bool clothed = previewOutfit is not { BodyVariant: 0 } && slot != NakedFemaleOutfitSlot;
+                        var chestFields = updatedCardFields.AsSpan(CardChestOffset, ChestFieldBytes);
+                        var fit = new CharacterChestFit(rest, figure, clothed, chestFields);
+                        string presetName = $"A00_00_00_{updatedCardFields[CardChestPresetOffset]:D2}.tty";
+                        byte[]? preset = ReadModelBytes(Maker, presetName, null, overrides);
+                        chestPhysics = CharacterChestPhysics.Create(bodyRig.Skeleton, preset, figure, chest, clothed, fit);
+                        if (chestPhysics is not null)
+                            model.AddChild(chestPhysics);
+                    }
+                    // The preview refresh reapplies the authored rig before the next physics tick.
+                    if (rigChanged || faceChanged || glassesChanged || chestFitChanged)
+                        chestPhysics?.ApplyPose();
+
                     currentShape = updatedCardFields.ToArray();
                 });
 
@@ -1650,6 +1631,7 @@ internal static partial class CharacterModel
                     if (editorAnimation is not null)
                     {
                         editorAnimation.RefreshPose();
+                        chestPhysics?.ApplyPose();
                     }
                     else
                     {
@@ -1686,13 +1668,19 @@ internal static partial class CharacterModel
             {
                 MeshParts = CharacterMeshVisibility.Capture(meshParts, model),
                 ChangeUseCase = bindShape is null || wardrobe is null ? null : ChangeUseCase,
-                EditorPoses = editorAnimation is null ? [] : CharacterEditorPose.Read(poseBytes!),
                 EditorAnimation = editorAnimation,
                 SetEditorLookAtCamera = editorAnimation is null || faceController is null ? null : faceController.SetEditorCameraTracking,
                 UpdateCardGaze = cardPose is null || faceController is null ? null : faceController.ApplyEyeGaze,
                 UpdateAauSliders = updateAauSliders,
-                InitialEditorClip = initialClip
+                UpdateEyeTextures = bindShape is null ? null : UpdateEyeTextures
             };
+
+            void UpdateEyeTextures(RosterMember updated)
+            {
+                byte[] native = updated.NativeCard!;
+                overrides!.ApplyEyeEdits(updated.EditedAauEyes);
+                colors.RefreshEyeTextures(native.AsSpan(RosterCard.PreviewLength(native)));
+            }
 
             bool ChangeUseCase(int requestedUseCase)
             {

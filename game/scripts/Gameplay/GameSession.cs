@@ -84,6 +84,7 @@ public partial class GameSession : Node
         {
             Clubs = details.Clubs.ToArray(),
             Roster = new(),
+            NativeState = null,
             Progress = null,
             RemovedMembers = [],
             SelectedPlayer = null
@@ -230,7 +231,6 @@ public partial class GameSession : Node
         if (!_active.RemovedMembers.ContainsKey(removal.Seat))
         {
             var removed = _active.Roster[removal.Seat];
-            // DEVIATION: original removal records truncate names to fixed byte fields; now JSON retains the full name. Reason: retain the editable character identity.
             _active.RemovedMembers.Add(removal.Seat, new(RemovalIdentity(removal.Seat), removal.Reason, removed.Club, removed.Portrait));
         }
 

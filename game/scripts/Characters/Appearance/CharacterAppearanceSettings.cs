@@ -4,22 +4,6 @@ public sealed record CharacterAppearanceSettings
     {
         get; init;
     }
-    public string? SkinTable
-    {
-        get; init;
-    }
-    public string? BodyStyle
-    {
-        get; init;
-    }
-    public string? Tan
-    {
-        get; init;
-    }
-    public uint? TanColor
-    {
-        get; init;
-    }
     public CharacterMeshVisibilityOverride[]? MeshVisibility
     {
         get; init;

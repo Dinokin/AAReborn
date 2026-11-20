@@ -12,7 +12,10 @@ internal sealed record MoodProgress(int[] Current, int[] Baseline);
 internal sealed record RelationProgress(int[] PendingPoints, int[] Tokens, int[] Counts, int[] Levels)
 {
     public int[] TiedAxes { get; init; } = [];
-    public int MaxCount { get; init; }
+    public int MaxCount
+    {
+        get; init;
+    }
 }
 
 internal sealed record MemoryProgress
@@ -23,7 +26,6 @@ internal sealed record MemoryProgress
     public ActionProgress[] ReceivedActions { get; init; } = [];
     public AgreementProgress[][] Agreements { get; init; } = [[], []];
     public RoomRequestProgress[][] RoomRequests { get; init; } = [[], [], [], []];
-    public int[] OutstandingInvitations { get; init; } = [];
     public int[] FixedCounters { get; init; } = [];
     public int[] ActivityWords { get; init; } = [];
     public EncounterCounterProgress[] EncounterCounters { get; init; } = [];
@@ -35,17 +37,29 @@ internal sealed record ActionProgress(int CounterpartSeat, CampusAction Action, 
 internal sealed record AgreementProgress(int CounterpartSeat, int AssessmentKind, int EarnedFlag);
 internal sealed record RoomRequestProgress(byte FulfillmentState, int CounterpartSeat, int AboutSeat)
 {
-    public int ActionGroupIndex { get; init; }
-    public int MeetingRoom { get; init; }
-    public CampusAction Action { get; init; }
+    public int ActionGroupIndex
+    {
+        get; init;
+    }
+    public int MeetingRoom
+    {
+        get; init;
+    }
+    public CampusAction Action
+    {
+        get; init;
+    }
 }
 
-internal sealed record HistoryProgress(int Payload, sbyte AgeClass, int[] Seats);
-internal sealed record LoverProgress(bool IsLover, int DayWord);
+internal sealed record HistoryProgress(int Payload, sbyte AgeClass, int[] Seats, byte? NativeKind = null);
+internal sealed record LoverProgress(byte Flag, int DayWord);
 
 internal sealed record RemovedMemberIdentity(Guid CharacterId, string Family, string Given)
 {
-    public int Personality { get; init; }
+    public int Personality
+    {
+        get; init;
+    }
     public string VoiceCode { get; init; } = "";
 }
 

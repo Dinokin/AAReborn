@@ -29,6 +29,9 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
             request.Gender,
             request.UseCase,
             request.FileName);
+        if (request.EmbeddedTexture is { } embedded)
+            document.EmbeddedAssets = [embedded];
+
         var member = document.ToMember();
         var card = new CharacterCard(member, "", 0);
         var lighting = CharacterLightingState.Load(0);

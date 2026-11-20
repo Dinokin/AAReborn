@@ -107,8 +107,6 @@ internal static class CharacterCards
 
     internal static CardModelOverrides? ModelOverrides(CharacterCard selected)
     {
-        bool eyeTextureEdited = selected.Member.EyeTextureEdited;
-        bool eyeHighlightEdited = selected.Member.EyeHighlightEdited;
         CharacterAppearanceSettings? appearance = selected.Member.Appearance;
         byte[]? overrideCardBytes = selected.Member.ImportedCardData ?? selected.Member.NativeCard;
         CardModelOverrides? overrides = null;
@@ -120,14 +118,18 @@ internal static class CharacterCards
         if (appearance is not null)
         {
             overrides ??= new CardModelOverrides();
-            overrides.WithAppearance(appearance, selected.Member.Gender);
+            overrides.WithAppearance(appearance);
         }
         if (selected.Member.EditedAauSliders is { } sliders)
         {
             overrides ??= new CardModelOverrides();
             overrides.ApplySliderValues(sliders);
         }
-        overrides?.UseNativeEyeTextures(eyeTextureEdited, eyeHighlightEdited);
+        if (selected.Member.EditedAauEyes is { } eyeEdits)
+        {
+            overrides ??= new CardModelOverrides();
+            overrides.ApplyEyeEdits(eyeEdits);
+        }
         if (selected.Member.EmbeddedAssets.Length > 0)
         {
             overrides ??= new CardModelOverrides();

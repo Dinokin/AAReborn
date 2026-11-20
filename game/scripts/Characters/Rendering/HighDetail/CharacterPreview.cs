@@ -86,15 +86,10 @@ public partial class CharacterPreview : TextureRect
     private bool _conversation;
     private CharacterConversationAnimation? _editorAnimation;
     private Action<bool>? _setEditorLookAtCamera;
-    private int _initialEditorClip;
-    private int? _editorPoseClip;
     private bool _editorBreathing = true;
     private bool _editorLookAtCamera;
     private float _editorEyeOpenness = CharacterFaceAnimation.OpennessCap;
     private uint _dirtyOutfitParts;
-
-    internal IReadOnlyList<CharacterEditorPose> EditorPoses { get; private set; } = [];
-    internal int? EditorPoseClip => _editorPoseClip;
 
     private IReadOnlyList<CharacterMeshPart> _meshParts = [];
 
@@ -170,19 +165,11 @@ public partial class CharacterPreview : TextureRect
         _viewport.Size = new(width, height);
     }
 
-    internal void SetEditorPose(int? clip)
-    {
-        _editorPoseClip = clip is { } selected && EditorPoses.Any(
-            pose => pose.Clip == selected) ? selected : null;
-        int targetClipIndex = _editorPoseClip ?? _initialEditorClip;
-        _editorAnimation?.SelectClip(targetClipIndex);
-        _animateFace?.Invoke(_editorEyeOpenness, 0, 0);
-    }
-
     internal void SetEditorBreathing(bool enabled)
     {
         _editorBreathing = enabled;
         _editorAnimation?.SetBreathing(enabled);
+        _model?.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics")?.ApplyPose();
     }
 
     internal void SetEditorLookAtCamera(bool enabled)
@@ -272,12 +259,13 @@ public partial class CharacterPreview : TextureRect
         CharacterModel.EncounterOutfit? previewOutfit = null,
         bool preserveSkinLiquid = false)
     {
+        var previousAnimation = EditorInput && !resetCamera ? _editorAnimation : null;
+        var previousChest = EditorInput && !resetCamera ? _model?.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics") : null;
         if (resetCamera)
         {
             _conversationResetCamera = null;
             if (EditorInput)
             {
-                _editorPoseClip = null;
                 _editorEyeOpenness = CharacterFaceAnimation.OpennessCap;
             }
         }
@@ -332,16 +320,20 @@ public partial class CharacterPreview : TextureRect
                 _changeConversationPose = built.ChangeConversationPose;
                 _changeUseCase = built.ChangeUseCase;
                 _updateAauSliders = built.UpdateAauSliders;
+                _updateEyeTextures = built.UpdateEyeTextures;
                 _editorAnimation = built.EditorAnimation;
                 _setEditorLookAtCamera = built.SetEditorLookAtCamera;
-                _initialEditorClip = built.InitialEditorClip;
-                EditorPoses = built.EditorPoses;
             }
             _viewport.AddChild(_model);
             if (EditorInput)
             {
-                SetEditorPose(_editorPoseClip);
+                if (previousAnimation is not null)
+                    _editorAnimation?.KeepBreathingPhase(previousAnimation);
+
                 SetEditorBreathing(_editorBreathing);
+                if (previousChest is not null)
+                    _model.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics")?.KeepSpringMotion(previousChest);
+
                 SetEditorLookAtCamera(_editorLookAtCamera);
                 _animateFace?.Invoke(_editorEyeOpenness, 0, 0);
             }
@@ -394,13 +386,13 @@ public partial class CharacterPreview : TextureRect
         _changeUseCase = null;
         _updateShape = null;
         _updateAauSliders = null;
+        _updateEyeTextures = null;
         _changeConversationPose = null;
         _animateFace = null;
         _setGazeTarget = null;
         _updateCardGaze = null;
         _editorAnimation = null;
         _setEditorLookAtCamera = null;
-        EditorPoses = [];
         _nativeBlink = new();
         SetConversationVoice(null);
     }
@@ -480,6 +472,7 @@ public partial class CharacterPreview : TextureRect
         }
     }
     private Action<byte[]>? _updateShape;
+    private Action<RosterMember>? _updateEyeTextures;
 
     internal void UpdateShape(byte[] cardFields)
     {
@@ -490,6 +483,11 @@ public partial class CharacterPreview : TextureRect
     internal void UpdateAauSliders(AauSliderValue[] records)
     {
         _updateAauSliders?.Invoke(records);
+    }
+
+    internal void UpdateEyeTextures(RosterMember member)
+    {
+        _updateEyeTextures?.Invoke(member);
     }
 
     internal void UpdateAppearance(CharacterAppearanceSettings? appearance)

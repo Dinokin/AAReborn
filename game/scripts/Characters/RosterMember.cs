@@ -1,5 +1,3 @@
-using System.Text.Json.Serialization;
-
 public sealed record RosterMember(
     string Family,
     string Given,
@@ -10,13 +8,11 @@ public sealed record RosterMember(
 {
     private const int UnassignedPersonality = -1;
     public Guid CharacterId { get; init; } = Guid.NewGuid();
-    [JsonInclude]
     internal byte[]? NativeCard
     {
         get; init;
     }
     internal CharacterLiquidState Liquid { get; } = new();
-    [JsonInclude]
     internal int AauStyleIndex
     {
         get; init;
@@ -25,37 +21,26 @@ public sealed record RosterMember(
     {
         get; init;
     }
-    [JsonInclude]
     internal byte[]? ImportedCardData
     {
         get; init;
     }
-    [JsonInclude]
     internal CharacterEmbeddedAsset[] EmbeddedAssets
     {
         get; init;
     } = [];
-    [JsonInclude]
     internal CharacterAppearanceSettings? Appearance
     {
         get; init;
     }
-    [JsonInclude]
-    internal bool EyeTextureEdited
+    internal AauEyeEdits? EditedAauEyes
     {
         get; init;
     }
-    [JsonInclude]
-    internal bool EyeHighlightEdited
-    {
-        get; init;
-    }
-    [JsonInclude]
     internal byte[]? Wardrobe
     {
         get; init;
     }
-    [JsonInclude]
     internal int Personality
     {
         get;

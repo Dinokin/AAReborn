@@ -1,36 +1,25 @@
 using System.Buffers.Binary;
-using System.Text.Json;
-using System.Text.Json.Serialization;
+using System.Text;
 
 public static partial class RosterCard
 {
     private const int CardFooterBytes = 20;
     private const int CardFooterMarkerBytes = 8;
     private const int MaximumAppearanceBytes = 64 * 1024 * 1024;
+    private const int MaximumAppearanceRows = 65_536;
+    private const int AppearanceVersion = 1;
     private const int ChecksumTableEntries = 256;
     private const int ChecksumByteMask = ChecksumTableEntries - 1;
     private static readonly uint[] AppearanceChecksumTable = BuildAppearanceChecksumTable();
-    private sealed record SavedAppearance(CharacterAppearanceSettings? Settings)
-    {
-        public bool EyeTextureEdited
-        {
-            get; init;
-        }
-        public bool EyeHighlightEdited
-        {
-            get; init;
-        }
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-        public JsonElement ExtendedPersonalityId
-        {
-            get; init;
-        }
-    }
+    private static readonly Encoding AppearanceEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+    private sealed record SavedAppearance(CharacterAppearanceSettings? Settings, int? ExtendedPersonalityId);
 
-    private static int? ReadExtendedPersonality(SavedAppearance? appearance)
+    private enum AppearanceRecord : uint
     {
-        return appearance?.ExtendedPersonalityId is { ValueKind: JsonValueKind.Number } id &&
-            id.TryGetInt32(out int personality) && personality > byte.MaxValue ? personality : null;
+        Version = 0x73726556,
+        FileOverrides = 0x7372764F,
+        MeshVisibility = 0x7369564D,
+        ExtendedPersonality = 0x73726550
     }
 
     private static SavedAppearance? ReadAppearance(ReadOnlySpan<byte> preview)
@@ -43,23 +32,18 @@ public static partial class RosterCard
             if (preview.Slice(typeOffset, PngChunkTypeBytes).SequenceEqual("arAp"u8))
             {
                 if (chunkPayloadBytes > MaximumAppearanceBytes)
-                {
                     throw new InvalidDataException("Character appearance data is too large.");
-                }
+
                 var chunk = preview.Slice(typeOffset, PngChunkTypeBytes + chunkPayloadBytes);
                 uint checksum = BinaryPrimitives.ReadUInt32BigEndian(preview[(payloadOffset + chunkPayloadBytes)..]);
                 if (AppearanceChecksum(chunk) != checksum)
-                {
                     throw new InvalidDataException("Character appearance checksum failed.");
-                }
+
                 try
                 {
-                    var state = JsonSerializer.Deserialize<SavedAppearance>(preview.Slice(payloadOffset, chunkPayloadBytes)) ?? throw new InvalidDataException("Character appearance data is empty.");
-                    CharacterMeshVisibility.Validate(state.Settings);
-                    CharacterCardAssets.Validate(state.Settings, []);
-                    return state;
+                    return ReadAppearancePayload(preview.Slice(payloadOffset, chunkPayloadBytes));
                 }
-                catch (JsonException error)
+                catch (Exception error) when (error is EndOfStreamException or FormatException or DecoderFallbackException)
                 {
                     throw new InvalidDataException("Invalid character appearance data.", error);
                 }
@@ -68,6 +52,83 @@ public static partial class RosterCard
         }
 
         return null;
+    }
+
+    private static SavedAppearance ReadAppearancePayload(ReadOnlySpan<byte> payload)
+    {
+        using var stream = new MemoryStream(payload.ToArray(), writable: false);
+        using var reader = new BinaryReader(stream, AppearanceEncoding);
+        if ((AppearanceRecord)reader.ReadUInt32() != AppearanceRecord.Version || reader.ReadInt32() != AppearanceVersion)
+            throw new InvalidDataException("Unsupported character appearance version.");
+
+        CharacterFileOverride[]? fileOverrides = null;
+        CharacterMeshVisibilityOverride[]? meshVisibility = null;
+        int? extendedPersonality = null;
+        while (stream.Position < stream.Length)
+        {
+            switch ((AppearanceRecord)reader.ReadUInt32())
+            {
+                case AppearanceRecord.FileOverrides:
+                    fileOverrides = ReadFileOverrides(reader);
+                    break;
+                case AppearanceRecord.MeshVisibility:
+                    meshVisibility = ReadMeshVisibility(reader);
+                    break;
+                case AppearanceRecord.ExtendedPersonality:
+                    int personality = reader.ReadInt32();
+                    if (personality <= byte.MaxValue)
+                        throw new InvalidDataException("Invalid extended personality.");
+                    extendedPersonality = personality;
+                    break;
+                case AppearanceRecord.Version:
+                default:
+                    throw new InvalidDataException("Invalid character appearance record.");
+            }
+        }
+
+        CharacterAppearanceSettings? settings = fileOverrides is null && meshVisibility is null
+            ? null
+            : new()
+            {
+                FileOverrides = fileOverrides,
+                MeshVisibility = meshVisibility
+            };
+        CharacterMeshVisibility.Validate(settings);
+        CharacterCardAssets.Validate(settings, []);
+
+        return new(settings, extendedPersonality);
+    }
+
+    private static int ReadAppearanceCount(BinaryReader reader)
+    {
+        int count = reader.ReadInt32();
+        if (count is < 0 or > MaximumAppearanceRows)
+            throw new InvalidDataException("Invalid character appearance record count.");
+
+        return count;
+    }
+
+    private static CharacterFileOverride[] ReadFileOverrides(BinaryReader reader)
+    {
+        var rules = new CharacterFileOverride[ReadAppearanceCount(reader)];
+        for (int index = 0; index < rules.Length; index++)
+            rules[index] = new(reader.ReadString(), reader.ReadString());
+
+        return rules;
+    }
+
+    private static CharacterMeshVisibilityOverride[] ReadMeshVisibility(BinaryReader reader)
+    {
+        var rules = new CharacterMeshVisibilityOverride[ReadAppearanceCount(reader)];
+        for (int index = 0; index < rules.Length; index++)
+        {
+            rules[index] = new(reader.ReadString(), reader.ReadString(), reader.ReadBoolean())
+            {
+                UseCase = (WardrobeSlot)reader.ReadByte()
+            };
+        }
+
+        return rules;
     }
 
     internal static ReadOnlySpan<byte> AauChunk(ReadOnlySpan<byte> preview)
@@ -115,35 +176,67 @@ public static partial class RosterCard
         {
             WriteFilename(writer, member.CardFilename);
         }
-        bool hasEyeEdits = !aauChunk.IsEmpty && (member.EyeTextureEdited || member.EyeHighlightEdited);
-        bool hasExtendedPersonality = member.Personality > byte.MaxValue;
-        if (member.Appearance is not null || hasEyeEdits || hasExtendedPersonality)
-        {
-            var state = new SavedAppearance(member.Appearance)
-            {
-                EyeTextureEdited = member.EyeTextureEdited,
-                EyeHighlightEdited = member.EyeHighlightEdited,
-                ExtendedPersonalityId = hasExtendedPersonality ? JsonSerializer.SerializeToElement(member.Personality) : default
-            };
-            byte[] appearancePayload = JsonSerializer.SerializeToUtf8Bytes(state);
-            if (appearancePayload.Length > MaximumAppearanceBytes)
-            {
-                throw new InvalidDataException("Character appearance data is too large.");
-            }
-            WriteAppearanceChunk(writer, appearancePayload);
-        }
+        if (member.Appearance is { FileOverrides: not null } or { MeshVisibility: not null } || member.Personality > byte.MaxValue)
+            WriteAppearance(writer, member);
+
         writer.Write(aauChunk);
         writer.Write(preview[endChunkOffset..]);
     }
 
-    private static void WriteAppearanceChunk(BinaryWriter writer, byte[] payload)
+    private static void WriteAppearance(BinaryWriter writer, RosterMember member)
+    {
+        using var stream = new MemoryStream();
+        using var payload = new BinaryWriter(stream, AppearanceEncoding);
+        payload.Write((uint)AppearanceRecord.Version);
+        payload.Write(AppearanceVersion);
+        if (member.Appearance?.FileOverrides is { } fileOverrides)
+        {
+            WriteAppearanceHeader(payload, AppearanceRecord.FileOverrides, fileOverrides.Length);
+            foreach (var rule in fileOverrides)
+            {
+                payload.Write(rule.InputPath);
+                payload.Write(rule.OutputPath);
+            }
+        }
+        if (member.Appearance?.MeshVisibility is { } meshVisibility)
+        {
+            WriteAppearanceHeader(payload, AppearanceRecord.MeshVisibility, meshVisibility.Length);
+            foreach (var rule in meshVisibility)
+            {
+                payload.Write(rule.Model);
+                payload.Write(rule.Frame);
+                payload.Write(rule.Visible);
+                payload.Write((byte)rule.UseCase);
+            }
+        }
+        if (member.Personality > byte.MaxValue)
+        {
+            payload.Write((uint)AppearanceRecord.ExtendedPersonality);
+            payload.Write(member.Personality);
+        }
+        if (stream.Length > MaximumAppearanceBytes)
+            throw new InvalidDataException("Character appearance data is too large.");
+
+        WriteAppearanceChunk(writer, stream.GetBuffer().AsSpan(0, (int)stream.Length));
+    }
+
+    private static void WriteAppearanceHeader(BinaryWriter writer, AppearanceRecord record, int count)
+    {
+        if (count > MaximumAppearanceRows)
+            throw new InvalidDataException("Too many character appearance records.");
+
+        writer.Write((uint)record);
+        writer.Write(count);
+    }
+
+    private static void WriteAppearanceChunk(BinaryWriter writer, ReadOnlySpan<byte> payload)
     {
         Span<byte> word = stackalloc byte[sizeof(uint)];
         BinaryPrimitives.WriteInt32BigEndian(word, payload.Length);
         writer.Write(word);
         var chunk = new byte[PngChunkTypeBytes + payload.Length];
         "arAp"u8.CopyTo(chunk);
-        payload.CopyTo(chunk, PngChunkTypeBytes);
+        payload.CopyTo(chunk.AsSpan(PngChunkTypeBytes));
         writer.Write(chunk);
         uint checksum = AppearanceChecksum(chunk);
         BinaryPrimitives.WriteUInt32BigEndian(word, checksum);

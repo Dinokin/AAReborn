@@ -1,10 +1,8 @@
-using System.Text.Json;
+using System.Text;
 using Godot;
 
 public partial class GameSession
 {
-    private const string CollidingSaveSuffix = " (AAReborn)";
-
     public bool HasSaves()
     {
         return ClassSaveStore.HasSaves();
@@ -29,36 +27,41 @@ public partial class GameSession
         if (!ClassSaveStore.ValidName(id))
             return Error.InvalidData;
 
-        while (ClassSaveStore.Exists(id))
+        if (ClassSaveStore.Exists(id))
         {
-            if (ReadSave(id) is not null)
-            {
-                if (_savedId != id && !replace)
-                    return Error.AlreadyExists;
-
-                break;
-            }
-
-            if (!ClassSaveStore.IsAauSidecar(id))
+            if (ReadSave(id) is null)
                 return Error.FileCorrupt;
-
-            id += CollidingSaveSuffix;
+            if (_savedId != id && !replace)
+                return Error.AlreadyExists;
         }
 
         byte[] snapshot;
         try
         {
             classToSave = CaptureClass(classToSave);
-            snapshot = ClassJsonSaveFormat.Encode(classToSave, (long)_elapsedMs);
+            snapshot = ClassSaveFile.Write(classToSave, (long)_elapsedMs);
+            var native = ClassSaveFile.Read(snapshot, id, 0).SavedClass.NativeState!;
+            foreach (var (seat, member) in classToSave.Roster)
+            {
+                native.Members[seat] = native.Members[seat] with
+                {
+                    Member = member
+                };
+            }
+
+            classToSave = classToSave with
+            {
+                NativeState = native
+            };
         }
-        catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or EncoderFallbackException)
         {
             GD.PushWarning($"Could not encode class save. {error.Message}");
 
             return Error.InvalidData;
         }
 
-        var result = ClassSaveStore.Write(id, snapshot);
+        var result = ClassSaveStore.Write(id, snapshot, _savedId == id || replace);
         if (result == Error.Ok)
         {
             _active = classToSave;

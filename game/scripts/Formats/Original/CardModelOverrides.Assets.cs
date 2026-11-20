@@ -136,23 +136,30 @@ internal sealed partial class CardModelOverrides
         return (int)stream.Position;
     }
 
-    internal IReadOnlyList<CharacterEmbeddedAsset> EmbeddedAssets()
+    internal IReadOnlyList<CharacterEmbeddedAsset> EmbeddedAssets(string? folder = null)
     {
         if (_hasInlineAssets)
         {
             throw new InvalidDataException("Legacy inline character assets are not supported for extraction.");
         }
         var embeddedAssets = new List<CharacterEmbeddedAsset>();
+        string? prefix = folder is null ? null : folder + "/";
         if (_decoded.Length > 0)
         {
             foreach (var blob in _blobs.Values)
             {
+                if (prefix is not null && !blob.Path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
                 byte[] bytes = _decoded.AsSpan(blob.DecodedOffset, blob.Length).ToArray();
                 embeddedAssets.Add(new(blob.Path, bytes));
             }
         }
         foreach (var asset in _attachedAssets)
         {
+            if (prefix is not null && !asset.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                continue;
+
             embeddedAssets.RemoveAll(
                 current => current.Path.Equals(asset.Key, StringComparison.OrdinalIgnoreCase));
             embeddedAssets.Add(new(asset.Key, asset.Value));

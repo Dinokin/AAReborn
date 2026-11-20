@@ -492,7 +492,6 @@ internal sealed partial class CampusSocialStatus
 
     private readonly Dictionary<int, List<CampusSocialEvent>> _events = new();
     private readonly List<SeatActions>[] _actions = [new(), new()];
-    private readonly List<int> _outstandingInvitations = new();
     private readonly List<int> _outgoingDates = new();
     private readonly List<int> _incomingDates = new();
     private readonly List<RoomRequest>[] _roomRequests = [new(), new(), new(), new()];
@@ -661,8 +660,11 @@ internal sealed partial class CampusSocialStatus
 
     internal IEnumerable<int> OtherInvitations(int excludingSeat)
     {
-        return _outstandingInvitations.Where(
-            seat => seat != excludingSeat);
+        foreach (var request in _roomRequests[(int)RoomRequestVector.ActiveSent].Concat(_roomRequests[(int)RoomRequestVector.ActiveReceived]))
+        {
+            if (request.FulfillmentState == 0 && request.CounterpartSeat != excludingSeat)
+                yield return request.CounterpartSeat;
+        }
     }
 
     internal IEnumerable<CampusSocialEvent> Events(int eventType)
@@ -837,8 +839,6 @@ internal sealed partial class CampusSocialStatus
     internal void ClearContact(int seat)
     {
         RemoveDate(seat);
-        _outstandingInvitations.RemoveAll(
-            invitedSeat => invitedSeat == seat);
         foreach (var entries in _actions)
         {
             entries.RemoveAll(
@@ -862,6 +862,9 @@ internal sealed partial class CampusSocialStatus
             for (int index = entries.Count - 1; index >= 0; index--)
             {
                 var entry = entries[index];
+                if (entry.HistoryType >= HistoryPolicies.Length)
+                    continue;
+
                 byte[] remaining = entry.Seats.Where(
                     participantSeat => participantSeat != seat).ToArray();
                 var policy = HistoryPolicies[entry.HistoryType];

@@ -7,7 +7,6 @@ internal sealed partial class CreatorDocument
     private Dictionary<int, byte[]> _aauStyleEdits = [];
     private byte[]? _defaultAauStyleData;
     private Dictionary<int, AauEyeEdits> _aauEyeEdits = [];
-    private sealed record AauEyeEdits(string? Texture, string? Highlight);
     internal sealed record AauCardSave(RosterMember Member, byte[]? UpdatedChunk = null);
 
     internal int AauStyleIndex
@@ -48,13 +47,7 @@ internal sealed partial class CreatorDocument
         byte[] native = member.NativeCard!;
         int preview = RosterCard.PreviewLength(native);
         var payload = native.AsSpan(preview);
-        ImportedCard = CardModelOverrides.CopyStyle(
-            ImportedCard,
-            AauStyleIndex,
-            name,
-            payload,
-            EyeTextureFile,
-            EyeHighlightFile);
+        ImportedCard = CardModelOverrides.CopyStyle(ImportedCard, AauStyleIndex, name, payload);
         _aauStyles = null;
         if (_aauSliderEdits.TryGetValue(AauStyleIndex, out var sliders))
         {
@@ -64,7 +57,13 @@ internal sealed partial class CreatorDocument
             };
         }
 
-        AauAssetReferencesEdited |= EyeTextureFile is not null || EyeHighlightFile is not null;
+        if (SelectedEyeEdits is { } eyeEdits)
+        {
+            _aauEyeEdits = new(_aauEyeEdits)
+            {
+                [AauStyles().Count - 1] = eyeEdits
+            };
+        }
     }
 
     internal void RemoveAauStyle(int index)
@@ -126,9 +125,6 @@ internal sealed partial class CreatorDocument
         if (AauStyleIndex == DefaultAauStyle)
             _defaultAauStyleData = CardModelOverrides.CaptureStyle(payload, AauStyles()[DefaultAauStyle].Data!);
 
-        var eyeEdits = new Dictionary<int, AauEyeEdits>(_aauEyeEdits);
-        eyeEdits[AauStyleIndex] = new(EyeTextureFile, EyeHighlightFile);
-        _aauEyeEdits = eyeEdits;
         byte[] selected = index == DefaultAauStyle ? _defaultAauStyleData! : styleEdits.GetValueOrDefault(index) ?? AauStyles()[index].Data!;
         CardModelOverrides.ApplyStyle(selected, payload);
         foreach (var field in Fields)
@@ -141,9 +137,6 @@ internal sealed partial class CreatorDocument
         }
 
         Wardrobe = payload.Slice(WardrobeFile.Offset, WardrobeFile.Size).ToArray();
-        var selectedEyes = _aauEyeEdits.GetValueOrDefault(index);
-        EyeTextureFile = selectedEyes?.Texture;
-        EyeHighlightFile = selectedEyes?.Highlight;
         _aauStyleEdits = styleEdits;
         AauStyleIndex = index;
     }
@@ -190,13 +183,11 @@ internal sealed partial class CreatorDocument
             original.Slice(offset, NameBufferBytes).CopyTo(payload[offset..]);
         }
 
-        var defaultEyes = _aauEyeEdits.GetValueOrDefault(DefaultAauStyle);
         var defaultMember = member with
         {
             AauStyleIndex = DefaultAauStyle,
             EditedAauSliders = _aauSliderEdits.GetValueOrDefault(DefaultAauStyle)?.Updated,
-            EyeTextureEdited = defaultEyes?.Texture is not null,
-            EyeHighlightEdited = defaultEyes?.Highlight is not null,
+            EditedAauEyes = _aauEyeEdits.GetValueOrDefault(DefaultAauStyle),
             Wardrobe = payload.Slice(WardrobeFile.Offset, WardrobeFile.Size).ToArray()
         };
 
