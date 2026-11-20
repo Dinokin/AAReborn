@@ -1017,10 +1017,10 @@ public partial class Title : Control
         if (input is InputEventMouse)
         {
             _mouseNavigation = true;
-            if (input is InputEventMouseMotion && GetViewport().GuiGetFocusOwner() is TextureButton button && _menu.IsAncestorOf(button))
-            {
+
+            // A focus exit cancels Godot's pending button press.
+            if (input is InputEventMouseMotion motion && !motion.ButtonMask.HasFlag(MouseButtonMask.Left) && GetViewport().GuiGetFocusOwner() is TextureButton button && _menu.IsAncestorOf(button))
                 button.ReleaseFocus();
-            }
         }
         else if (input is InputEventKey or InputEventJoypadButton or InputEventJoypadMotion)
         {
