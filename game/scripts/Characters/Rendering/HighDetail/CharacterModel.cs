@@ -736,7 +736,7 @@ internal static partial class CharacterModel
                         {
                             FormattableString skirtPhysicsName = $"A02_{slot:D2}_00_01.bps";
                             var carrier = ReadPhysics(skirtArchive, FormattableString.Invariant(skirtPhysicsName), "jg2p01_", overrides);
-                            physics.AddAccessoryCarrier(bodyRig, carrier, ignoresLiquidProjectiles: true);
+                            physics.AddAccessoryCarrier(bodyRig, carrier, ignoresLiquidProjectiles: true, floorGravity: true);
 
                             if (wardrobe is not null)
                             {
@@ -1066,7 +1066,7 @@ internal static partial class CharacterModel
                     mesh.Show();
                 }
                 if (part.Rig is not null)
-                    physics.AddAccessoryCarrier(part.Rig, part.Physics, ignoresLiquidProjectiles: male || hairPartIndex == FrontHairPartIndex);
+                    physics.AddAccessoryCarrier(part.Rig, part.Physics, ignoresLiquidProjectiles: male || hairPartIndex == FrontHairPartIndex, floorGravity: false);
 
                 return part;
             }
