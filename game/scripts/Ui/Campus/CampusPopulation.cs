@@ -230,7 +230,9 @@ public partial class CampusPopulation : Node3D
 
     internal double GestureDuration(int actorSeat, CampusGesture gesture)
     {
-        return (actorSeat == _details.PlayerSeat ? _autoPlayerAvatar : _avatars.GetValueOrDefault(actorSeat))?.GestureDuration(gesture) ?? 0;
+        var avatar = actorSeat == _details.PlayerSeat ? _autoPlayerAvatar : _avatars.GetValueOrDefault(actorSeat);
+
+        return avatar?.GestureDuration(gesture) ?? CampusAvatar.ReadGestureDuration(_details.Roster[actorSeat], gesture);
     }
 
     private void SyncAvatar(int actorSeat)

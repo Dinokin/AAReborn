@@ -421,11 +421,26 @@ internal static class CampusMotion
         return library;
     }
 
+    internal static float ReadGestureDuration(byte[]? animationBytes, CampusGesture gesture)
+    {
+        if (animationBytes is null || !CharacterPose.IsAnimationOnly(animationBytes))
+            return 0;
+
+        var clip = ReadClip(animationBytes, (int)gesture, allowInvalid: true);
+
+        return GestureDuration(clip);
+    }
+
+    private static float GestureDuration(Clip clip)
+    {
+        return clip.IsStatic ? StaticPosePeriod : clip.HasMotion ? clip.Duration : 0;
+    }
+
     private static Animation MakeAnimation(Clip clip, bool breathing = false)
     {
         var animation = new Animation
         {
-            Length = breathing ? StandingPeriod : clip.IsStatic ? StaticPosePeriod : clip.Duration,
+            Length = breathing ? StandingPeriod : GestureDuration(clip),
             LoopMode = breathing || clip.Loop ? Animation.LoopModeEnum.Linear : Animation.LoopModeEnum.None,
         };
         animation.SetMeta("native_clip", clip.Slot);

@@ -112,7 +112,7 @@ internal sealed partial class CampusAutonomy
         Vector3 targetPosition,
         float clearance)
     {
-        var points = _rooms.PathInRoom(room, startPosition, targetPosition).ToArray();
+        var points = _rooms.PathToClassmate(room, startPosition, targetPosition).ToArray();
         if (points.Length == 0)
         {
             return points;

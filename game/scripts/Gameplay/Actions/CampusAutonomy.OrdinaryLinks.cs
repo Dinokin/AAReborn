@@ -106,26 +106,12 @@ internal sealed partial class CampusAutonomy
 
                     return true;
                 }
-                var path = _rooms.PathInRoom(actor.Room, actor.Pose.Origin, recipient.Pose.Origin).ToArray();
+                var path = ApproachPath(actor.Room, actor.Pose.Origin, recipient.Pose.Origin, OrdinaryLinkPathClearance);
                 if (path.Length == 0)
                 {
                     return false;
                 }
 
-                var penultimateWaypoint = path.Length > 1 ? path[^2] : actor.Pose.Origin;
-                global::Godot.Vector3 segmentStart = penultimateWaypoint;
-                global::Godot.Vector3 segmentEnd = path[^1];
-                float last = FlatDistance(segmentStart, segmentEnd);
-                if (last > OrdinaryLinkPathClearance)
-                {
-                    var endpoint = path[^1];
-                    float retainedFraction = 1 - OrdinaryLinkPathClearance / last;
-                    path[^1] = penultimateWaypoint.Lerp(endpoint, retainedFraction);
-                }
-                else
-                {
-                    path[^1] = penultimateWaypoint;
-                }
                 routine.AnimationRate = AnimationRate(routine);
 
                 return Queue(routine, RoutineStage.Approach, path);

@@ -313,6 +313,12 @@ public partial class CampusScreen
         _population.Move(partner, _currentRoom, _actor.Transform);
         _avatar?.PlayGesture(playerGesture);
         _population.SetMotion(
+            _details.PlayerSeat,
+            false,
+            actionId: actionId,
+            partner: partner,
+            gesture: playerGesture);
+        _population.SetMotion(
             partner,
             false,
             actionId: actionId,
@@ -326,6 +332,7 @@ public partial class CampusScreen
         _actor.Transform = pose.PlayerPose;
         _population.Move(pose.Partner, _currentRoom, pose.PartnerPose);
         _avatar?.ClearGesture();
+        _population.SetMotion(_details.PlayerSeat, false);
         _population.SetMotion(pose.Partner, false);
     }
 
