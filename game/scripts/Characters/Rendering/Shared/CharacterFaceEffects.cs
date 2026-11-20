@@ -75,6 +75,9 @@ internal sealed class CharacterFaceEffects
         global::Godot.Variant initialOpacity = tears ? native.Color.A : 0f;
         opacityMaterial.SetShaderParameter(opacityParameter, initialOpacity);
         material.SetShaderParameter("two_sided", surface.TwoSided);
+        if (native.Name.EndsWith("_M_hoho", StringComparison.Ordinal))
+            material.SetShaderParameter("coplanar_blush", true);
+
         global::Godot.ShaderMaterial cutoutMaterial = material;
         global::Godot.StringName alphaCutoffParameter = "alpha_cutoff";
         global::Godot.Variant alphaCutoff = surface.AlphaCutoff / AlphaByteScale;

@@ -30,8 +30,8 @@ uniform float gloss_opacity;
 uniform vec4 native_shadow_tint;
 uniform float native_shadow_facing;
 uniform bool has_card_shadow = false;
-uniform bool receive_card_shadow = false;
-uniform float card_shadow_blur;
+uniform bool receive_filtered_shadow = false;
+uniform float filtered_shadow_radius;
 #include "res://game/shaders/character_lighting.gdshaderinc"
 #include "res://game/shaders/color_space.gdshaderinc"
 
@@ -72,7 +72,7 @@ void vertex() {
 	shadow_surface_normal = n;
 	shadow_world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	shadow_neck_weight = 0.0;
-	if (use_character_contact_shadow && !receive_card_shadow) {
+	if (use_character_contact_shadow && !receive_filtered_shadow) {
 		for (int i = 0; i < CHARACTER_TOON_BONE_INFLUENCES; i++) {
 			if (BONE_WEIGHTS[i] > 0.0) {
 				shadow_neck_weight += character_shadow_neck(BONE_INDICES[i]) * BONE_WEIGHTS[i];
@@ -197,16 +197,16 @@ void light() {
 			facing_shadow = shadow_facing >= CHARACTER_TOON_SHADOW_FACING_CUTOFF ? 0.0 : native_shadow_facing
 				- (shadow_facing > 0.0 ? CHARACTER_TOON_POSITIVE_SHADOW_SLOPE * shadow_facing : shadow_facing);
 		}
-		bool card_shadow_map = use_character_contact_shadow && receive_card_shadow;
-		float occlusion = card_shadow_map ? 0.0 : 1.0 - ATTENUATION;
+		bool filtered_shadow_map = use_character_contact_shadow && receive_filtered_shadow;
+		float occlusion = filtered_shadow_map ? 0.0 : 1.0 - ATTENUATION;
 		if (use_character_contact_shadow) {
 			float contact = character_contact_shadow(
 				shadow_world_position,
 				shadow_surface_normal,
 				FRAGCOORD.xy,
 				shadow_neck_weight,
-				card_shadow_map,
-				card_shadow_blur);
+				filtered_shadow_map,
+				filtered_shadow_radius);
 			occlusion = max(occlusion, contact);
 		}
 		float maximum_shadow = max(occlusion, facing_shadow);
@@ -214,7 +214,7 @@ void light() {
 		if (native_lighting) {
 			shadow *= 1.0 - shadow_suppression;
 		}
-		if ((native_lighting && !native_shadow_enabled) || (has_card_shadow && !receive_card_shadow)) {
+		if ((native_lighting && !native_shadow_enabled) || (has_card_shadow && !receive_filtered_shadow)) {
 			shadow = 0.0;
 		}
 		vec3 shaded;

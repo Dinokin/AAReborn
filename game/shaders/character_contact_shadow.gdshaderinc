@@ -60,7 +60,7 @@ float character_shadow_tap(
 	float depth,
 	vec2 slope,
 	float neck_receiver,
-	bool card_shadow_map) {
+	bool filtered_shadow_map) {
 	vec2 minimum_uv = vec2(0.0);
 	vec2 maximum_uv = vec2(1.0);
 	bvec2 below_minimum = lessThan(uv, minimum_uv);
@@ -68,7 +68,7 @@ float character_shadow_tap(
 	if (any(below_minimum) || any(at_or_above_maximum)) {
 		return 0.0;
 	}
-	if (card_shadow_map) {
+	if (filtered_shadow_map) {
 		vec2 packed_depth = texture(character_shadow_map, uv).rg;
 		float blocker = packed_depth.r + packed_depth.g / CONTACT_SHADOW_DEPTH_PACK_SCALE;
 		return blocker < CONTACT_SHADOW_CLEAR_DEPTH && blocker < depth ? 1.0 : 0.0;
@@ -113,8 +113,8 @@ float character_contact_shadow(
 	vec3 surface_normal,
 	vec2 pixel,
 	float neck_weight,
-	bool card_shadow_map,
-	float card_shadow_blur) {
+	bool filtered_shadow_map,
+	float filtered_shadow_radius) {
 	float neck_receiver = smoothstep(CONTACT_SHADOW_NECK_WEIGHT_START, CONTACT_SHADOW_NECK_WEIGHT_END, neck_weight);
 	vec3 relative = world_position - vec3(0.0, 15.0, 0.0);
 	float horizontal = dot(relative, character_shadow_right);
@@ -137,7 +137,7 @@ float character_contact_shadow(
 	vec2 minimum_slope = vec2(-CONTACT_SHADOW_MAXIMUM_SLOPE);
 	vec2 maximum_slope = vec2(CONTACT_SHADOW_MAXIMUM_SLOPE);
 	slope = clamp(slope, minimum_slope, maximum_slope);
-	float radius = card_shadow_map ? card_shadow_blur : CONTACT_SHADOW_SAMPLE_RADIUS;
+	float radius = filtered_shadow_map ? filtered_shadow_radius : CONTACT_SHADOW_SAMPLE_RADIUS;
 	float occlusion = 0.0;
 	for (int i = 0; i < CONTACT_SHADOW_KERNEL_ITERATIONS; i++) {
 		vec2 jitter_uv = pixel / CONTACT_SHADOW_JITTER_PIXEL_PERIOD;
@@ -151,7 +151,7 @@ float character_contact_shadow(
 			depth,
 			slope,
 			neck_receiver,
-			card_shadow_map);
+			filtered_shadow_map);
 		vec2 second_uv = uv + offset.zw * radius;
 		occlusion += character_shadow_tap(
 			second_uv,
@@ -159,7 +159,7 @@ float character_contact_shadow(
 			depth,
 			slope,
 			neck_receiver,
-			card_shadow_map);
+			filtered_shadow_map);
 		if (i == CONTACT_SHADOW_EARLY_ITERATION && (occlusion == 0.0 || occlusion == CONTACT_SHADOW_EARLY_TAPS)) {
 			return occlusion / CONTACT_SHADOW_EARLY_TAPS;
 		}

@@ -5,6 +5,11 @@ using Godot;
 
 internal static partial class CharacterModel
 {
+    private static bool IsFaceSkinMaterial(string name)
+    {
+        return name.EndsWith("_M_kao", StringComparison.Ordinal);
+    }
+
     internal static void ComposeLowSkin(Image image, Color skin, float tanStrength)
     {
         Appearance.ComposeLowSkin(image, skin, tanStrength);
@@ -1101,11 +1106,12 @@ internal static partial class CharacterModel
                 surface.ShadowColor.A);
             material.SetShaderParameter("native_shadow_tint", shadowTint);
             material.SetShaderParameter("native_shadow_facing", surface.ShadowFacing);
-            if (surface.HasShadowOverride)
+            material.SetShaderParameter("has_card_shadow", surface.HasShadowOverride);
+            // The native face pass filters the depth map using the submesh's authored radius.
+            if (surface.HasShadowOverride || IsFaceSkinMaterial(native.Name))
             {
-                material.SetShaderParameter("has_card_shadow", true);
-                material.SetShaderParameter("receive_card_shadow", surface.ShadowReceiver);
-                material.SetShaderParameter("card_shadow_blur", surface.ShadowBlur);
+                material.SetShaderParameter("receive_filtered_shadow", surface.ShadowReceiver);
+                material.SetShaderParameter("filtered_shadow_radius", surface.ShadowBlur);
             }
             if (applyGloss)
             {

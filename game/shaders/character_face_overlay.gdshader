@@ -9,8 +9,15 @@ uniform vec3 diffuse = vec3(1.0);
 uniform float opacity : hint_range(0.0, 1.0) = 0.0;
 uniform bool two_sided = false;
 uniform float alpha_cutoff = 0.0;
+uniform bool coplanar_blush = false;
 
 #include "res://game/shaders/display_overlay.gdshaderinc"
+
+const float BLUSH_DEPTH_CLIP_SCALE = 0.999998;
+
+void vertex() {
+	Z_CLIP_SCALE = coplanar_blush ? BLUSH_DEPTH_CLIP_SCALE : 1.0;
+}
 
 void fragment() {
 	vec4 pixel = texture(decal, UV);

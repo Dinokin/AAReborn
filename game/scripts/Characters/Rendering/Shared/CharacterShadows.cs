@@ -190,12 +190,16 @@ internal sealed partial class CharacterShadows : Node
                 if (ToonMaterial(mesh, surface) is not { } sourceMaterial)
                     continue;
 
-                bool cardReceiver = sourceMaterial.GetShaderParameter("receive_card_shadow").AsBool();
+                bool filteredReceiver = sourceMaterial.GetShaderParameter("receive_filtered_shadow").AsBool();
                 bool torso = rig is not null && IsTorsoSkin(sourceMaterial);
                 if (!torso)
                 {
-                    if (shadowsEnabled && cardReceiver)
+                    if (shadowsEnabled && filteredReceiver)
+                    {
+                        // Keep the shadow binding when a conversation swaps the face mesh to an expression variant.
+                        mesh.SetSurfaceOverrideMaterial(surface, sourceMaterial);
                         receivers.TryAdd(sourceMaterial, null);
+                    }
 
                     continue;
                 }
@@ -217,10 +221,10 @@ internal sealed partial class CharacterShadows : Node
                 _appearanceCopies.Add(appearanceCopy);
                 if (shadowsEnabled)
                 {
-                    if (!cardReceiver)
+                    if (!filteredReceiver)
                         joints ??= CreateNeckJoints(skin!, rig!);
 
-                    receivers.Add(material, cardReceiver ? null : joints);
+                    receivers.Add(material, filteredReceiver ? null : joints);
                 }
             }
         }
