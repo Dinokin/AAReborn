@@ -42,7 +42,6 @@ internal sealed partial class CampusAutonomy
                 perceivedSeat => perceivedSeat != removedSeat).ToArray();
         }
         _publicContactIdle.Remove(removedSeat);
-        _visitedClassroom.Remove(removedSeat);
         _encounterObservationTime.Remove(removedSeat);
         _encounterParticipantElapsed.Remove(removedSeat);
         _encounterRoleFlags.Remove(removedSeat);

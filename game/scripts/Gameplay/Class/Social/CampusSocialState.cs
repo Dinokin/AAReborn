@@ -293,8 +293,6 @@ internal sealed partial class CampusSocialState
         var weekday = details?.Weekday ?? DayOfWeek.Monday;
         int cycleDay = details?.CycleDay ?? 1;
         int priorAttemptCount = (int)Math.Min(int.MaxValue, prior.Total);
-        int recipientOutfit = SchoolDay?.Outfit(recipientSeat) ?? 0;
-        bool recipientOutfitReady = SchoolDay?.Ready(recipientSeat) ?? true;
         bool recipientHighestVirtueLovesInitiatorMost = action is (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter && recipient.Virtue == 4 && IsHighestLove(recipientSeat, initiatorSeat);
         int score = rules.Score(
             action,
@@ -313,8 +311,7 @@ internal sealed partial class CampusSocialState
             weekday,
             cycleDay,
             priorAttemptCount,
-            recipientOutfit,
-            recipientOutfitReady,
+            SchoolDay,
             recipientHighestVirtueLovesInitiatorMost);
         // 0x5889e0 preserves zero chances and uses the normal guaranteed score for Grumble.
         if (score != 0 && initiator.IsPlayer && CampusSocialRules.AdditionalFlag("always_accept_pc_action"))
