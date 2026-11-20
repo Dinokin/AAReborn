@@ -8,6 +8,7 @@ internal enum PersonalityResourceKind
     GroupConversation,
     CoverBadge,
     RosterBadge,
+    SoundRow,
 }
 
 internal sealed record PersonalityResource(string Pack, string Member);
@@ -31,6 +32,10 @@ internal sealed record PersonalityFace(int Brow, int Eyes, float EyeOpenness, in
 internal sealed record OriginalPersonality(int Id, int Gender, string VoiceCode, string DisplayName)
 {
     internal string? PresentationPack
+    {
+        get; init;
+    }
+    internal int? SoundBitmapSlot
     {
         get; init;
     }
@@ -125,6 +130,10 @@ internal sealed class OriginalPersonalityCatalog
             PersonalityResourceKind.RosterBadge => personality.PresentationPack is { } pack
                 ? new(pack, FormattableString.Invariant($"sp_09_03_{id:D2}.tga"))
                 : _stockRosterBadges.GetValueOrDefault(id),
+            // Play 4CDC60 uses a one-based index for the added personality's Sound graphic.
+            PersonalityResourceKind.SoundRow => personality.PresentationPack is { } soundPack
+                ? new(soundPack, FormattableString.Invariant($"sp_16_02_{id - BasePersonalityCount + 1:D2}.tga"))
+                : null,
             _ => throw new ArgumentOutOfRangeException(nameof(kind)),
         };
     }
@@ -172,6 +181,7 @@ internal sealed class OriginalPersonalityCatalog
             _definitions.TryAdd(id, new(id, gender, columns[voiceColumn], columns[nameColumn])
             {
                 PresentationPack = pack,
+                SoundBitmapSlot = registered ? null : id,
                 EditingPose = editingPose,
                 CardPose = ReadIntegerPrefix(columns[cardPoseColumn]),
                 StandingClip = ReadIntegerPrefix(columns[standingColumn]),

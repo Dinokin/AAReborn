@@ -7,8 +7,10 @@ internal static class OriginalSettingsFormat
     private const int PercentScale = 100;
     private const int HundredthsOfDbPerPercent = 40;
     private const int ShiftJisCodePage = 932;
-    private const string ExtendedPersonalityVolumeSection = "AARebornPersonalityVolume";
-    private const string ExtendedPersonalityMuteSection = "AARebornPersonalityMute";
+    private const int MaximumLegacyPersonalityId = byte.MaxValue;
+    private const int MaximumLegacyPersonalitySoundSlot = 127;
+    private const string PersonalityVolumeSection = "AARebornPersonalityVolume";
+    private const string PersonalityMuteSection = "AARebornPersonalityMute";
     internal sealed record EncodedSettings(string Contents, Encoding Encoding);
     private sealed record SettingsText(List<string> Lines, Encoding Encoding);
 
@@ -92,17 +94,37 @@ internal static class OriginalSettingsFormat
     {
         var settings = new Dictionary<(string, string), Variant>();
         var lines = ReadLines(source).Lines;
-        foreach (var field in Fields.Concat(ExtendedPersonalityFields(personalityIds)))
+        foreach (var field in Fields)
+            ReadField(field);
+
+        foreach (int personalityId in personalityIds)
         {
-            var (lineIndex, _) = Find(lines, field);
-            if (lineIndex >= 0)
+            foreach (var field in PersonalityFields(personalityId))
             {
-                string text = lines[lineIndex][(lines[lineIndex].IndexOf('=') + 1)..].Trim();
-                settings[(field.Group, field.Key)] = field.Decode(text);
+                if (!ReadField(field) && personalityId <= MaximumLegacyPersonalityId)
+                {
+                    ReadField(field with
+                    {
+                        Section = field.Scale == Scale.Muted ? "Mute" : "Volume",
+                        Name = FormattableString.Invariant($"Pcm{Math.Min(personalityId, MaximumLegacyPersonalitySoundSlot):D2}"),
+                    });
+                }
             }
         }
 
         return settings;
+
+        bool ReadField(Field field)
+        {
+            int lineIndex = Find(lines, field).LineIndex;
+            if (lineIndex < 0)
+                return false;
+
+            string text = lines[lineIndex][(lines[lineIndex].IndexOf('=') + 1)..].Trim();
+            settings[(field.Group, field.Key)] = field.Decode(text);
+
+            return true;
+        }
     }
 
     internal static EncodedSettings Encode(Stream? source, HashSet<(string, string)> dirty, Func<string, string, Variant> getValue, IEnumerable<int> personalityIds)
@@ -116,7 +138,8 @@ internal static class OriginalSettingsFormat
                 WriteField(field);
         }
 
-        foreach (var field in ExtendedPersonalityFields(personalityIds))
+        // DEVIATION: original personality settings can share a Pcm slot; AAReborn imports those values and writes by full ID. Reason: an edit must affect only that personality.
+        foreach (var field in personalityIds.SelectMany(PersonalityFields))
         {
             if (dirty.Contains((field.Group, field.Key)))
                 WriteField(field);
@@ -148,19 +171,12 @@ internal static class OriginalSettingsFormat
         }
     }
 
-    private static IEnumerable<Field> ExtendedPersonalityFields(IEnumerable<int> personalityIds)
+    private static IEnumerable<Field> PersonalityFields(int personalityId)
     {
-        // DEVIATION: original personality IDs end at 255; AAReborn stores independent sound settings for larger IDs. Reason: each extended ID owns its volume and mute.
-        foreach (int personalityId in personalityIds)
-        {
-            if (personalityId <= GameSettings.MaximumNativePersonalityId)
-                continue;
-
-            string channel = GameSettings.PersonalitySoundChannel(personalityId);
-            string name = personalityId.ToString(CultureInfo.InvariantCulture);
-            yield return new("sound", channel + "_volume", ExtendedPersonalityVolumeSection, name, Scale.Fraction);
-            yield return new("sound", channel + "_enabled", ExtendedPersonalityMuteSection, name, Scale.Muted);
-        }
+        string channel = GameSettings.PersonalitySoundChannel(personalityId);
+        string name = personalityId.ToString(CultureInfo.InvariantCulture);
+        yield return new("sound", channel + "_volume", PersonalityVolumeSection, name, Scale.Fraction);
+        yield return new("sound", channel + "_enabled", PersonalityMuteSection, name, Scale.Muted);
     }
 
     private static SettingsText ReadLines(Stream? source)
@@ -273,12 +289,6 @@ internal static class OriginalSettingsFormat
         AddSound("voice", "Pcm", Scale.HundredthsOfDb);
         AddSound("effects", "DSe", Scale.HundredthsOfDb);
         AddSound("intimate_effects", "HSe", Scale.HundredthsOfDb);
-        for (int slot = 0; slot <= GameSettings.MaximumNativePersonalitySoundSlot; slot++)
-        {
-            string channel = GameSettings.PersonalitySoundChannel(slot);
-            AddSound(channel, channel, Scale.Fraction);
-        }
-
         Add(
             "additional",
             "Volume",

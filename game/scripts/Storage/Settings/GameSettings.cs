@@ -16,8 +16,6 @@ public partial class GameSettings : Node
     private const int MaximumPeriodMinutes = 60;
     private const int MaximumPregnancyChance = 2;
     private const int MaximumRelationshipRate = 10;
-    internal const int MaximumNativePersonalityId = byte.MaxValue;
-    internal const int MaximumNativePersonalitySoundSlot = 127;
     internal static readonly string[] SoundChannels = ["bgm", "voice", "effects", "intimate_effects"];
     internal static readonly string[] RelationshipRates =
     [
@@ -149,8 +147,8 @@ public partial class GameSettings : Node
             AddSoundPair(channel, DefaultChannelVolumePercent);
         }
 
-        foreach (string channel in Assets.Instance.Personalities.Entries.Select(personality => PersonalitySoundChannel(personality.Id)).Distinct())
-            AddSoundPair(channel, DefaultChannelVolumePercent);
+        foreach (var personality in Assets.Instance.Personalities.Entries)
+            AddSoundPair(PersonalitySoundChannel(personality.Id), DefaultChannelVolumePercent);
 
         foreach (string rate in RelationshipRates)
         {
@@ -282,9 +280,7 @@ public partial class GameSettings : Node
 
     public static string PersonalitySoundChannel(int personalityId)
     {
-        return personalityId <= MaximumNativePersonalityId
-            ? FormattableString.Invariant($"Pcm{Math.Min(personalityId, MaximumNativePersonalitySoundSlot):D2}")
-            : FormattableString.Invariant($"Personality{personalityId}");
+        return FormattableString.Invariant($"Personality{personalityId}");
     }
 
     public float PersonalityVoiceGain(int personalityId)
