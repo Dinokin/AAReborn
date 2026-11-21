@@ -3,7 +3,6 @@ using Godot;
 public partial class CampusScreen
 {
     private const int GroupSpeakerFontSize = 22;
-    private const int GroupCaptionFontSize = 23;
     private const int GroupLabelOutlineSize = 3;
     private static readonly Rect2 GroupSpeakerLabelBounds = new(
         8,
@@ -76,9 +75,10 @@ public partial class CampusScreen
             "Caption",
             caption,
             GroupCaptionBounds,
-            GroupCaptionFontSize);
+            CampusConversation.CaptionFontSize);
         text.VerticalAlignment = VerticalAlignment.Top;
         text.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        text.AddThemeConstantOverride("line_spacing", CampusConversation.CaptionLineSpacing);
 
         void AddArt(string name, string file, Rect2 bounds)
         {

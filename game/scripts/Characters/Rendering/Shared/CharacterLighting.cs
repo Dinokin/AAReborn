@@ -60,7 +60,7 @@ internal sealed partial class CharacterLighting : Node
         {
             for (int surfaceIndex = 0; surfaceIndex < mesh.Mesh.GetSurfaceCount(); surfaceIndex++)
             {
-                if (mesh.GetActiveMaterial(surfaceIndex) is ShaderMaterial material &&
+                if (EncounterSimpleBody.OrdinaryMaterial(mesh, surfaceIndex) is ShaderMaterial material &&
                     UsesCharacterLightingShader(material) &&
                     !_materials.Contains(material))
                 {

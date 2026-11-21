@@ -80,6 +80,8 @@ internal static partial class CharacterModel
     private const string CreatorSourceFrameMetadata = "creator_source_frame";
     private const string CreatorGlassesOffsetMetadata = "creator_glasses_offset";
     private const string GlassesAnchorName = "AS00_N_megane";
+    private const string WornCondomFrame = "S00_O_gomu00";
+    private const string WornCondomMetadata = "native_worn_condom";
     private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
 
     internal readonly record struct BuildResult(Node3D Model, WardrobeActions? WardrobeActions, Action<int, CharacterFaceExpression?>? ChangeConversationPose)
@@ -555,7 +557,7 @@ internal static partial class CharacterModel
                     slot,
                     bodyVariant,
                     encounter is not null),
-                name => IsBodyFrameEnabled(name) && name != accessoryFrame && (encounter is not null || name != "S00_O_gomu00"));
+                name => IsBodyFrameEnabled(name) && name != accessoryFrame && (encounter is not null || name != WornCondomFrame));
             var bodyMeshes = preparedMaleConversation ? new List<MeshInstance3D>() : null;
             global::System.Collections.Generic.IReadOnlyDictionary<string, global::Godot.Transform3D> sharedBodyFrames = rig;
             global::CharacterRig bodySkinRig = bodyRig;
@@ -2262,8 +2264,13 @@ internal static partial class CharacterModel
         skinRig?.AddFrames(rootFrame, frames, origin);
         var materials = new Dictionary<(int, bool, bool, byte, XxOutline?, bool, XxHairGloss?, byte, bool, FilteredShadowMaterialKey?), Material>();
         var visibility = editableMeshes is null ? new Dictionary<XxFrame, bool>() : CharacterMeshVisibility.Resolve(sourceModel, appearance.AppearanceSettings, appearance.UseCase);
+        HashSet<XxFrame>? genitalAccessoryFrames = null;
         foreach (var frame in Frames(rootFrame))
         {
+            // 50D2F0 toggles the accessory subtree from row 2 and looks up S00_O_dan01 separately.
+            if (frame.Name is "S00_null_dan" or "A00_null_dan")
+                (genitalAccessoryFrames ??= new(ReferenceEqualityComparer.Instance)).UnionWith(Frames(frame));
+
             bool? editedVisibility = visibility.TryGetValue(frame, out bool requested) ? requested : null;
             bool original = visible(frame.Name);
             bool selected = editedVisibility ?? original;
@@ -2414,14 +2421,10 @@ internal static partial class CharacterModel
                     Name = frame.Name,
                     Mesh = mesh
                 };
-                if (frame.Name.Length > FramePartNameOffset)
+                if (genitalAccessoryFrames?.Contains(frame) == true || frame.Name is "S00_O_dan01" or WornCondomFrame)
                 {
-                    var framePart = frame.Name.AsSpan(FramePartNameOffset);
-                    if (IsNudeDetailFrame(framePart, true) || IsNudeDetailFrame(framePart, false))
-                    {
-                        instance.SetMeta(CharacterDisplaySettings.BodyDetailMetadata, true);
-                        instance.Visible = GameSettings.Instance?.GetValue("system", "show_body_detail").AsBool() ?? true;
-                    }
+                    instance.SetMeta(CharacterDisplaySettings.GenitalAccessoryMetadata, true);
+                    instance.Visible = GenitalAccessoryVisible(instance, GameSettings.Instance?.GetValue("system", "show_body_detail").AsBool() ?? true);
                 }
                 if (skin is not null)
                 {
@@ -2439,8 +2442,8 @@ internal static partial class CharacterModel
                     CharacterMeshVisibility.Tag(instance, editablePart);
                     if (retainHidden)
                     {
-                        bool bodyDetail = instance.GetMeta(CharacterDisplaySettings.BodyDetailMetadata, false).AsBool();
-                        bool showDetail = !bodyDetail || (GameSettings.Instance?.GetValue("system", "show_body_detail").AsBool() ?? true);
+                        bool genitalAccessory = instance.GetMeta(CharacterDisplaySettings.GenitalAccessoryMetadata, false).AsBool();
+                        bool showDetail = !genitalAccessory || GenitalAccessoryVisible(instance, GameSettings.Instance?.GetValue("system", "show_body_detail").AsBool() ?? true);
                         bool originallyVisible = original && originalSurface && showDetail;
                         appearance.RegisterMeshVisibility(
                             instance,
@@ -2500,7 +2503,7 @@ internal static partial class CharacterModel
         int bodyVariant,
         bool encounter)
     {
-        if (encounter && male && name == "S00_O_gomu00")
+        if (encounter && male && name == WornCondomFrame)
         {
             return true;
         }
@@ -2536,11 +2539,17 @@ internal static partial class CharacterModel
     {
         foreach (var mesh in model.GetChildren().OfType<MeshInstance3D>())
         {
-            if (mesh.Name == "S00_O_gomu00")
+            if (mesh.Name == WornCondomFrame)
             {
-                mesh.Visible = enabled && CharacterMeshVisibility.Visible(mesh, true);
+                mesh.SetMeta(WornCondomMetadata, enabled);
+                mesh.Visible = GenitalAccessoryVisible(mesh, GameSettings.Instance?.GetValue("system", "show_body_detail").AsBool() ?? true);
             }
         }
+    }
+
+    internal static bool GenitalAccessoryVisible(MeshInstance3D mesh, bool show)
+    {
+        return (mesh.Name != WornCondomFrame || mesh.GetMeta(WornCondomMetadata, false).AsBool()) && CharacterMeshVisibility.Visible(mesh, show);
     }
 
     private static bool BodyFrame(

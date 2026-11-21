@@ -157,8 +157,17 @@ public partial class CampusScreen
     {
         ClearPlayerGroupLine();
         ClearPlayerGroupCall();
+        if (_currentRoom == destination)
+            return true;
 
-        return _currentRoom == destination || QueueRoomRoute(destination);
+        if (!QueueRoomRoute(destination))
+            return false;
+
+        _activityTravelDestination = destination;
+        _hud.Show();
+        RefreshHud();
+
+        return true;
     }
 
     private void ShowIncomingGroupChoices()

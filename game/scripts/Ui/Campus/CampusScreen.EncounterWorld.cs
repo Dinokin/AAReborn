@@ -274,15 +274,8 @@ public partial class CampusScreen
             _timeInPeriod += delta;
         }
 
-        var settings = GameSettings.Instance;
-        float npcSpeed = settings.GetValue("additional", "npc_speed_enabled").AsBool()
-            ? settings.GetValue("additional", "npc_speed").AsSingle() : 1f;
         UpdateCampusMusic(delta);
-        _autonomy?.Update(
-            delta,
-            _period,
-            npcSpeed,
-            _currentRoom);
+        TickPopulation(delta);
         RefreshEncounterBackground();
     }
 }

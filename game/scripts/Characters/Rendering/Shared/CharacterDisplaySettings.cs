@@ -2,7 +2,7 @@ using Godot;
 
 internal sealed partial class CharacterDisplaySettings : Node
 {
-    internal const string BodyDetailMetadata = "body_detail";
+    internal const string GenitalAccessoryMetadata = "genital_accessory";
 
     public override void _Ready()
     {
@@ -30,17 +30,17 @@ internal sealed partial class CharacterDisplaySettings : Node
 
         var settings = GameSettings.Instance;
         bool outlines = settings.GetValue("system", "show_outlines").AsBool();
-        bool bodyDetail = settings.GetValue("system", "show_body_detail").AsBool();
+        bool showGenitalAccessory = settings.GetValue("system", "show_body_detail").AsBool();
         foreach (var mesh in CharacterModel.Meshes(GetParent()))
         {
-            if (mesh.GetMeta(BodyDetailMetadata, false).AsBool())
+            if (mesh.GetMeta(GenitalAccessoryMetadata, false).AsBool())
             {
-                mesh.Visible = CharacterMeshVisibility.Visible(mesh, bodyDetail);
+                mesh.Visible = CharacterModel.GenitalAccessoryVisible(mesh, showGenitalAccessory);
             }
 
             for (int surface = 0; surface < mesh.Mesh.GetSurfaceCount(); surface++)
             {
-                if (mesh.GetActiveMaterial(surface)?.NextPass is ShaderMaterial pass &&
+                if (EncounterSimpleBody.OrdinaryMaterial(mesh, surface)?.NextPass is ShaderMaterial pass &&
                     pass.Shader.ResourcePath is "res://game/shaders/character_outline.gdshader" or "res://game/shaders/character_torso_outline.gdshader")
                 {
                     pass.SetShaderParameter("outline_enabled", outlines);

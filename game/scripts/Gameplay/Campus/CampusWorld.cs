@@ -54,7 +54,7 @@ internal sealed class CampusWorld(ClassData details, Func<int, IReadOnlyList<Tra
         return _motions.GetValueOrDefault(seat, new(false, false));
     }
 
-    internal void Place(IEnumerable<(int Seat, int Room)> assignments, int playerRoomId, Vector3 playerPosition)
+    internal void Place(IEnumerable<(int Seat, int Room)> assignments, int playerRoomId, Vector3 playerPosition, Func<int>? draw = null)
     {
         var requestedPlacements = assignments.ToArray();
         var moving = requestedPlacements.Select(
@@ -97,28 +97,39 @@ internal sealed class CampusWorld(ClassData details, Func<int, IReadOnlyList<Tra
                 occupied.Add(placementRoomId, used);
             }
 
-            // Prefer the visible, well-spaced anchors. In a crowded room use the farthest free point.
-            var best = anchors[0];
-            float bestSpace = -1;
-            foreach (var anchor in anchors)
-            {
-                float space = used.Count == 0 ? float.PositiveInfinity : used.Min(
-                    point => point.DistanceSquaredTo(anchor.Origin));
-                if (space <= bestSpace)
-                {
-                    continue;
-                }
-
-                best = anchor;
-                bestSpace = space;
-                if (space >= Spacing * Spacing)
-                {
-                    break;
-                }
-            }
-            used.Add(best.Origin);
-            Enter(seat, new(placementRoomId, best));
+            var spawn = SelectSpawn(anchors, used, draw);
+            used.Add(spawn.Origin);
+            Enter(seat, new(placementRoomId, spawn));
         }
+    }
+
+    private static Transform3D SelectSpawn(IReadOnlyList<Transform3D> anchors, List<Vector3> occupied, Func<int>? draw)
+    {
+        if (draw is not null)
+        {
+            // 505F70 removes occupied points and 5064E0 shuffles the remainder before choosing the first.
+            // DEVIATION: original tracks authored point IDs; now compares walkable poses. Reason: the campus world stores positions and rooms.
+            var candidates = anchors.Where(anchor => !occupied.Contains(anchor.Origin)).ToArray();
+            CampusSocialState.Shuffle(candidates, draw);
+            if (candidates.Length > 0)
+                return candidates[0];
+        }
+
+        var best = anchors[0];
+        float bestSpace = -1;
+        foreach (var anchor in anchors)
+        {
+            float space = occupied.Count == 0 ? float.PositiveInfinity : occupied.Min(point => point.DistanceSquaredTo(anchor.Origin));
+            if (space <= bestSpace)
+                continue;
+
+            best = anchor;
+            bestSpace = space;
+            if (space >= Spacing * Spacing)
+                break;
+        }
+
+        return best;
     }
 
     internal IReadOnlyList<Transform3D> Anchors(int roomId)

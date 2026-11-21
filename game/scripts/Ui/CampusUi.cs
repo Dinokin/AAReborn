@@ -24,9 +24,9 @@ internal sealed class CampusUi
         _restoreMapFocus = true;
     }
 
-    internal void Refresh(CampusHud hud, CampusControlAvailability controls, CampusPeriod period, bool dismissed)
+    internal void Refresh(CampusHud hud, CampusControlAvailability controls, CampusPeriod period, bool forcedTravel)
     {
-        hud.Refresh(period, controls.CanUseNavigationButtons, controls.CanAdvance, dismissed);
+        hud.Refresh(period, controls.CanUseNavigationButtons, controls.CanAdvance, forcedTravel);
         if (_restoreMapFocus && controls.CanUseNavigationButtons)
         {
             _restoreMapFocus = false;

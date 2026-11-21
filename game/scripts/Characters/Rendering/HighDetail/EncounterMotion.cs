@@ -4,7 +4,7 @@ using Godot;
 
 internal sealed class EncounterMotion
 {
-    private enum MaleDisplayMode
+    private enum BodyRoleDisplayMode
     {
         Dressed = 0,
         Bare = 1,
@@ -54,7 +54,7 @@ internal sealed class EncounterMotion
     private const int SecondaryPartsColumn = 4;
     private const char VaginalPart = '膣';
     private const int UnderwearControlExcludedStyle = 5;
-    private const int MaleDisplayModeCount = (int)MaleDisplayMode.Hidden + 1;
+    private const int BodyRoleDisplayModeCount = (int)BodyRoleDisplayMode.Hidden + 1;
     private const int FootwearModeCount = (int)FootwearMode.RestoreSocks + 1;
     private const int OuterwearModeCount = (int)OuterwearMode.SecondUnderwear + 1;
     private const int FilenameMinimumColumns = 3;
@@ -63,8 +63,6 @@ internal sealed class EncounterMotion
     private const int SocksRecordOffset = 5;
     private const int IndoorShoesRecordOffset = 6;
     private const int UnderwearRecordOffset = 0x49;
-    private const float DefaultMaleOpacityPercentage = 80f;
-    private const float OpacityPercentageScale = 100f;
     private const int FaceOnlyClip = -1;
 
     private const string Archive = "jg2p09_02_00";
@@ -79,7 +77,7 @@ internal sealed class EncounterMotion
     private Role _primary;
     private Role _feminineRole;
     private bool _rolesSwapped;
-    private int _maleDisplayMode = (int)MaleDisplayMode.Dressed;
+    private BodyRoleDisplayMode _bodyRoleDisplayMode;
     private EncounterStyle? _style;
     private bool _protection;
     private bool _outsideFinish;
@@ -102,6 +100,9 @@ internal sealed class EncounterMotion
             return _initiator.Model;
         }
     }
+
+    // 0x483310 selects role 0 even when both participants use female models.
+    private Role BodyRole => _feminineRole == _initiator ? _recipient : _initiator;
 
     internal Node3D Recipient
     {
@@ -238,12 +239,7 @@ internal sealed class EncounterMotion
                 secondaryIntroOutfit,
                 secondaryLighting);
             var encounter = new EncounterMotion(primaryRole, secondaryRole, initiatorPrimary);
-            if (GameSettings.Instance?.GetValue("system", "boy_transparency_enabled").AsBool() == true)
-            {
-                encounter._maleDisplayMode = (int)MaleDisplayMode.Translucent;
-            }
-
-            encounter.ApplyMaleDisplay();
+            encounter.ApplyDisplaySettings(true);
 
             return encounter;
         }
@@ -341,6 +337,7 @@ internal sealed class EncounterMotion
         _rolesSwapped = swapRoles;
         _style = style;
         _outsideFinish = false;
+        ApplyBodyRoleDisplay();
         ApplyProtection();
 
         MotionSet ReadPosition(string member, MotionSet? primaryTiming = null)
@@ -460,6 +457,7 @@ internal sealed class EncounterMotion
             secondary,
             motions,
             secondary.Outfit);
+        ApplyBodyRoleDisplay();
     }
 
     private void SetPairMotion(
@@ -491,7 +489,6 @@ internal sealed class EncounterMotion
         primary.ResetLoopSequence(primaryMotion.Sequence);
         secondary.ResetLoopSequence(secondaryMotion.Sequence);
         _primary = primary;
-        ApplyMaleDisplay();
         Sample(0);
     }
 
@@ -530,33 +527,27 @@ internal sealed class EncounterMotion
 
         if (wardrobeControl == EncounterWardrobeControl.MaleDisplay)
         {
-            var male = _initiator.Member.Gender == 0 ? _initiator : _recipient;
-            if (male.Member.Gender != 0)
-            {
-                return;
-            }
-
-            int nextDisplayMode = (_maleDisplayMode + 1) % MaleDisplayModeCount;
-            bool keepsBodyVariant = male.Outfit.BodyVariant == (nextDisplayMode == (int)MaleDisplayMode.Dressed ? (int)BodyVariant.Dressed : (int)BodyVariant.Naked);
+            var bodyRole = BodyRole;
+            var nextDisplayMode = (BodyRoleDisplayMode)(((int)_bodyRoleDisplayMode + 1) % BodyRoleDisplayModeCount);
+            int nextBodyVariant = nextDisplayMode == BodyRoleDisplayMode.Dressed ? (int)BodyVariant.Dressed : (int)BodyVariant.Naked;
+            bool keepsBodyVariant = bodyRole.Outfit.BodyVariant == nextBodyVariant;
             // 0x47EB50 cycles dressed, bare, translucent and hidden.
-            if (nextDisplayMode != (int)MaleDisplayMode.Hidden)
+            if (nextDisplayMode != BodyRoleDisplayMode.Hidden)
             {
-                var displayOutfit = male.Outfit with
+                var displayOutfit = bodyRole.Outfit with
                 {
-                    BodyVariant = nextDisplayMode == (int)MaleDisplayMode.Dressed ? (int)BodyVariant.Dressed : (int)BodyVariant.Naked,
-                    Socks = nextDisplayMode == (int)MaleDisplayMode.Dressed ? null : 0,
-                    Shoes = nextDisplayMode == (int)MaleDisplayMode.Dressed ? null : 0,
+                    BodyVariant = nextBodyVariant,
+                    Socks = nextDisplayMode == BodyRoleDisplayMode.Dressed ? null : 0,
+                    Shoes = nextDisplayMode == BodyRoleDisplayMode.Dressed ? null : 0,
                 };
-                male.ChangeOutfit(displayOutfit);
+                bodyRole.ChangeOutfit(displayOutfit);
             }
 
-            if (nextDisplayMode != (int)MaleDisplayMode.Hidden && keepsBodyVariant)
-            {
-                male.ResetLighting();
-            }
+            if (nextDisplayMode != BodyRoleDisplayMode.Hidden && keepsBodyVariant)
+                bodyRole.ResetLighting();
 
-            _maleDisplayMode = nextDisplayMode;
-            ApplyMaleDisplay();
+            _bodyRoleDisplayMode = nextDisplayMode;
+            ApplyBodyRoleDisplay();
 
             return;
         }
@@ -671,21 +662,16 @@ internal sealed class EncounterMotion
     internal void ApplyDisplaySettings(bool resetMode)
     {
         if (resetMode)
-        {
-            _maleDisplayMode = GameSettings.Instance.GetValue("system", "boy_transparency_enabled").AsBool()
-                ? (int)MaleDisplayMode.Translucent : (int)MaleDisplayMode.Dressed;
-        }
+            _bodyRoleDisplayMode = GameSettings.Instance?.GetValue("system", "boy_transparency_enabled").AsBool() == true ? BodyRoleDisplayMode.Translucent : BodyRoleDisplayMode.Dressed;
 
-        ApplyMaleDisplay();
+        ApplyBodyRoleDisplay();
     }
 
-    private void ApplyMaleDisplay()
+    private void ApplyBodyRoleDisplay()
     {
-        var male = _initiator.Member.Gender == 0 ? _initiator : _recipient;
-        if (male.Member.Gender == 0)
-        {
-            male.ApplyDisplay(_maleDisplayMode);
-        }
+        _feminineRole.ApplyDisplay(true, null);
+        Color? color = _bodyRoleDisplayMode == BodyRoleDisplayMode.Translucent ? GameSettings.BoyTransparencyColor() : null;
+        BodyRole.ApplyDisplay(_bodyRoleDisplayMode != BodyRoleDisplayMode.Hidden, color);
     }
 
     internal void SetProtection(bool enabled)
@@ -1305,16 +1291,10 @@ internal sealed class EncounterMotion
             _outerwearMode = nextOuterwearMode;
         }
 
-        internal void ApplyDisplay(int displayMode)
+        internal void ApplyDisplay(bool visible, Color? color)
         {
-            _visual.Model.Visible = displayMode != (int)MaleDisplayMode.Hidden;
-            float meshTransparency = displayMode == (int)MaleDisplayMode.Translucent
-                ? 1f - (GameSettings.Instance?.GetValue("system", "boy_opacity").AsSingle() ?? DefaultMaleOpacityPercentage) / OpacityPercentageScale
-                : 0f;
-            foreach (var mesh in _visual.Model.GetChildren().OfType<MeshInstance3D>())
-            {
-                mesh.Transparency = meshTransparency;
-            }
+            _visual.Model.Visible = visible;
+            EncounterSimpleBody.Apply(_visual.Model, color);
         }
 
         internal void SampleMatching(Role primary)

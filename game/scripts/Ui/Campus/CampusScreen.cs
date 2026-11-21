@@ -57,6 +57,8 @@ public partial class CampusScreen : Control
     private bool _arriving;
     private bool _goingHome;
     private bool _playerActivity;
+    private int? _activityTravelDestination;
+    private bool _travelAdvanceRequested;
     private StationDeparture? _stationDeparture;
 
     internal event Action? HomeRequested;
@@ -431,7 +433,7 @@ public partial class CampusScreen : Control
 
         UpdateClassmateRing();
 
-        if (periodExpired || _dismissalAdvanceRequested)
+        if (periodExpired || _travelAdvanceRequested)
         {
             Advance(false);
         }
@@ -441,12 +443,22 @@ public partial class CampusScreen : Control
 
     private bool CanNavigate => ReadControlAvailability().CanNavigate;
 
+    private bool ForcedTravel
+    {
+        get
+        {
+            return _dismissalDestination is not null || _activityTravelDestination is not null || _stationDeparture is not null ||
+                _pursuitTargetSeat is { } leader && _autonomy?.IsLeadingManualPlayer(leader) == true;
+        }
+    }
+
     private CampusControlAvailability ReadControlAvailability()
     {
         bool ready = RoomAvailable && CampusSchedule.IsFreeTime(_period) && !_goingHome;
-        bool manual = !AutoPlayer && _dismissalDestination is null && _autonomy?.IsPlayerSlapRecovering != true;
+        bool forcedTravel = ForcedTravel;
+        bool manual = !AutoPlayer && !forcedTravel && _autonomy?.IsPlayerSlapRecovering != true;
         var locks = CampusControlLock.None;
-        if (_encounterTerminalActive || _periodTransition is not null || HasActiveEncounter || _conversation is not null || _groupSubject is not null || _playerActivity)
+        if (_encounterTerminalActive || _periodTransition is not null || HasActiveEncounter || _conversation is not null || _groupSubject is not null || _playerActivity && !forcedTravel)
             locks |= CampusControlLock.Event;
 
         if (_map?.Visible == true)
@@ -590,7 +602,11 @@ public partial class CampusScreen : Control
 
         _pursuitTargetSeat = seat;
         _pursuitRefresh = PursuitRefreshSeconds;
-        if (!npcLeads)
+        if (npcLeads)
+        {
+            RefreshHud();
+        }
+        else
         {
             _selectedRoomSeat = seat;
             ShowTarget(seat);
@@ -1090,6 +1106,9 @@ public partial class CampusScreen : Control
             _skipClassOutcome = outcome;
         }
         _playerActivity = true;
+        if (destinationRoom != _currentRoom)
+            _activityTravelDestination = destinationRoom;
+
         autonomy.StartPlayerActivity(outcome, destinationRoom);
     }
 
@@ -1117,7 +1136,7 @@ public partial class CampusScreen : Control
         int? activityOutcome)
     {
         ClearPlayerGroupLine();
-        if (actionId == (int)CampusAction.FollowMe)
+        if (actionId == (int)CampusAction.FollowMe || !success && _activityTravelDestination is not null)
             StopWalking();
 
         if (success && actionId == SpecialDoorEncounterAction)
@@ -1161,6 +1180,8 @@ public partial class CampusScreen : Control
 
                 _stationDeparture = new(actionId, initiator, participants);
                 SetWaypoints(path);
+                _hud.Show();
+                RefreshHud();
 
                 return;
             }
@@ -1372,8 +1393,15 @@ public partial class CampusScreen : Control
 
     private void StopWalking()
     {
+        bool wasForced = ForcedTravel;
         FinishDismissal();
         CancelSpecialDoor();
+        _activityTravelDestination = null;
+        if (_stationDeparture is not null)
+        {
+            _stationDeparture = null;
+            _playerActivity = false;
+        }
         _incomingSpecialDoorDestination = null;
         _clothesArrival = null;
         _clubDeskArrival = null;
@@ -1387,6 +1415,8 @@ public partial class CampusScreen : Control
         _arriving = false;
         _hud.SetTarget("");
         _avatar?.SetWalking(false);
+        if (wasForced)
+            RefreshHud();
     }
 
     private void FollowRoute(float distance)
@@ -1447,6 +1477,7 @@ public partial class CampusScreen : Control
         {
             _stationDeparture = null;
             _avatar?.SetWalking(false);
+            RefreshHud();
             if (departure.ActionId == (int)CampusAction.GoHome)
             {
                 _playerActivity = false;
@@ -1537,6 +1568,12 @@ public partial class CampusScreen : Control
         {
             _avatar?.SetWalking(false);
         }
+
+        if (_activityTravelDestination == _currentRoom && _route.Count == 0 && _waypoints.Count == 0)
+        {
+            _activityTravelDestination = null;
+            RefreshHud();
+        }
     }
 
     private bool ShowRoom(int roomId, bool? evening = null, string? crossing = null)
@@ -1577,7 +1614,7 @@ public partial class CampusScreen : Control
             // GetOut completes on room entry, before the arrival path finishes (5A8670).
             FinishDismissal();
         }
-        else if (_dismissalDestination is not null)
+        if (ForcedTravel)
         {
             _room.SetHotspotsVisible(false);
         }
@@ -1675,7 +1712,8 @@ public partial class CampusScreen : Control
 
     private void Advance(bool manual)
     {
-        if (_encounterTerminalActive || _terminalRequestPending || _periodTransition is not null || _goingHome || _map.Visible || _conversation is not null || _groupSubject is not null || _playerActivity ||
+        bool forcedTravel = ForcedTravel;
+        if (_encounterTerminalActive || _terminalRequestPending || _periodTransition is not null || HasActiveEncounter || _goingHome || _map.Visible || _conversation is not null || _groupSubject is not null || _playerActivity && !forcedTravel ||
             (manual && !CampusSchedule.IsFreeTime(_period)))
         {
             return;
@@ -1690,16 +1728,16 @@ public partial class CampusScreen : Control
         if (TryBeginCalendarEnding())
             return;
 
-        // 566490 requests expiry; 447E50 holds the transition until GetOut finishes.
-        if (_dismissalDestination is not null)
+        // 566490 requests expiry; 447E50 holds the transition while the controller is occupied.
+        if (forcedTravel)
         {
-            _dismissalAdvanceRequested |= manual;
+            _travelAdvanceRequested |= manual;
 
             return;
         }
 
-        bool manualAdvance = manual || _dismissalAdvanceRequested;
-        _dismissalAdvanceRequested = false;
+        bool manualAdvance = manual || _travelAdvanceRequested;
+        _travelAdvanceRequested = false;
         BeginPeriodTransition(manualAdvance);
     }
 
@@ -1802,9 +1840,9 @@ public partial class CampusScreen : Control
     private void RefreshHud()
     {
         SetMeta("period", (int)_period);
-        bool dismissed = _dismissalDestination is not null;
-        _controls.Refresh(_hud, ReadControlAvailability(), _period, dismissed);
-        _room.SetHotspotsVisible(!dismissed);
+        bool forcedTravel = ForcedTravel;
+        _controls.Refresh(_hud, ReadControlAvailability(), _period, forcedTravel);
+        _room.SetHotspotsVisible(!forcedTravel);
         _room.RefreshClothesControl();
     }
 }

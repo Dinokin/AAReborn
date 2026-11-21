@@ -9,7 +9,6 @@ internal partial class CharacterPhysics : Node3D
     private const float MinimumBodyMass = 0.01f;
     private const float MaximumBodyMass = 1000;
     private const float StandardGravity = 9.8f;
-    private const float MaximumDamping = 0.999999f;
     private const int AxisCount = 3;
     private const int NoBone = -1;
     private const int SupportedJointType = 0;
@@ -251,7 +250,7 @@ internal partial class CharacterPhysics : Node3D
             if (body.RigidBody.Freeze)
             {
                 var bone = body.Rig.Skeleton.GetBoneGlobalPose(body.Bone);
-                var kinematicBodyTransform = (bone * body.Definition.Local).Orthonormalized();
+                var kinematicBodyTransform = RigidTransform(bone, body.Definition.Local);
                 if (!body.RigidBody.Transform.IsEqualApprox(kinematicBodyTransform))
                 {
                     body.RigidBody.Transform = kinematicBodyTransform;
@@ -305,7 +304,7 @@ internal partial class CharacterPhysics : Node3D
             return null;
         }
 
-        var initial = (pose * bodyDefinition.Local).Orthonormalized();
+        var initial = RigidTransform(pose, bodyDefinition.Local);
         int collisionLayerOffset = UseUpperCollisionLayers ? BpsCollisionLayerCount : 0;
         var rigidBody = new RigidBody3D
         {
@@ -379,6 +378,14 @@ internal partial class CharacterPhysics : Node3D
         _bodies.Add(boundBody);
 
         return boundBody;
+    }
+
+    private static Transform3D RigidTransform(Transform3D bone, Transform3D local)
+    {
+        // AA2 normalizes the bone axes before applying the BPS offset (0x476C00).
+        var normalizedBone = new Transform3D(new Basis(bone.Basis.X.Normalized(), bone.Basis.Y.Normalized(), bone.Basis.Z.Normalized()), bone.Origin);
+
+        return (normalizedBone * local).Orthonormalized();
     }
 
     private static Shape3D? CreateShape(BpsShape shape, float radius, Vector3 shapeDimensions)
@@ -573,12 +580,13 @@ internal partial class CharacterPhysics : Node3D
         return fixedA ? b : fixedB ? a : a * b / (a + b);
     }
 
-    // BPS damping stores the fraction of velocity lost over one second in Bullet.
     private static float DampingRate(float damping)
     {
-        float retainedVelocity = 1 - Mathf.Clamp(damping, 0, MaximumDamping);
+        // AA2 multiplies velocity by (1 - damping)^step (0x65E850). Godot applies a linear loss per tick.
+        int ticksPerSecond = Engine.PhysicsTicksPerSecond;
+        float velocityRetention = Mathf.Pow(1 - Mathf.Clamp(damping, 0, 1), 1f / ticksPerSecond);
 
-        return -Mathf.Log(retainedVelocity);
+        return (1 - velocityRetention) * ticksPerSecond;
     }
 
     private static Vector3 Response(

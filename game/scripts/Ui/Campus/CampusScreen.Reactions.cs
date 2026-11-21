@@ -2,7 +2,6 @@ public partial class CampusScreen
 {
     private const int PublicNavigationRoomCount = 40;
     private int? _dismissalDestination;
-    private bool _dismissalAdvanceRequested;
 
     private bool HandleIncomingReaction(CampusSocialOutcome outcome)
     {

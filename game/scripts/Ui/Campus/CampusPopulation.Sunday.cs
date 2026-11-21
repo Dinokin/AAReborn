@@ -95,7 +95,7 @@ public partial class CampusPopulation
                 _morningArrivals[seat] = (ArrivalMinimumMilliseconds + draw() % ArrivalDelayChoices) / ArrivalMillisecondsPerSecond;
             }
         }
-        _world.Place(present, playerRoomId, playerPosition);
+        _world.Place(present, playerRoomId, playerPosition, draw);
     }
 
     private bool SundayWantsToArrive(

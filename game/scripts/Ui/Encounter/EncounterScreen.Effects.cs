@@ -54,6 +54,7 @@ public partial class EncounterScreen
         _liquidShotIndex = 0;
         _liquidTime = 0;
         _outsideFinishEffectActive = true;
+        RefreshPreferenceHearts();
         EncounterAudioOutsideFinish();
         ReleaseEndingControls();
     }
