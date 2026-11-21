@@ -9,6 +9,13 @@ internal enum BpsShape
     Box = 2
 }
 
+internal enum BpsMotionState : byte
+{
+    Default = 0,
+    Kinematic = 1,
+    Revision = 2
+}
+
 internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
 {
     private const int MaximumRecords = 2048;
@@ -19,6 +26,7 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
     private const int JointBytes = 132;
     private const int JointAttachmentBytes = 29;
     private const int BodyRevisionBytes = 62;
+    private const int BodyMotionStateOffset = 12;
     private const int BodyFactorBytes = 25;
     private const int BodyReservedBytes = 13;
     private const int AttachmentReservedBytes = 8;
@@ -154,7 +162,7 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
                 bodies[i] = bodies[i] with
                 {
                     AngularFactor = Vector(revisionFields, 0),
-                    Revision = revisionFields[12] == 2,
+                    MotionState = (BpsMotionState)revisionFields[BodyMotionStateOffset],
                     // AA2's 0x62b8ce call puts the first triplet in the lower slots.
                     RevisionLower = RevisionAngles(revisionFields, 14),
                     RevisionUpper = RevisionAngles(revisionFields, 26),
@@ -297,10 +305,12 @@ internal sealed record BpsBody(
     {
         get; init;
     }
-    public bool Revision
+    public BpsMotionState MotionState
     {
         get; init;
     }
+    public bool Revision => MotionState == BpsMotionState.Revision;
+
     public Vector3 RevisionLower
     {
         get; init;

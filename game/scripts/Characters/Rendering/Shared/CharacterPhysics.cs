@@ -250,10 +250,10 @@ internal partial class CharacterPhysics : Node3D
             if (body.RigidBody.Freeze)
             {
                 var bone = body.Rig.Skeleton.GetBoneGlobalPose(body.Bone);
-                var kinematicBodyTransform = RigidTransform(bone, body.Definition.Local);
-                if (!body.RigidBody.Transform.IsEqualApprox(kinematicBodyTransform))
+                var boundTransform = RigidTransform(bone, body.Definition.Local);
+                if (!body.RigidBody.Transform.IsEqualApprox(boundTransform))
                 {
-                    body.RigidBody.Transform = kinematicBodyTransform;
+                    body.RigidBody.Transform = boundTransform;
                 }
             }
             else if (body.Definition.LocalGravity && !body.RigidBody.Sleeping)
@@ -306,12 +306,14 @@ internal partial class CharacterPhysics : Node3D
 
         var initial = RigidTransform(pose, bodyDefinition.Local);
         int collisionLayerOffset = UseUpperCollisionLayers ? BpsCollisionLayerCount : 0;
+        // AA2 moves both types with their bone, but only mode 1 contributes kinematic contact velocity (0x62B929).
+        bool kinematic = bodyDefinition.MotionState == BpsMotionState.Kinematic;
         var rigidBody = new RigidBody3D
         {
             Name = $"BpsBody{_bodies.Count}",
             Transform = initial,
-            Freeze = bodyDefinition.Mass <= 0,
-            FreezeMode = RigidBody3D.FreezeModeEnum.Kinematic,
+            Freeze = bodyDefinition.Mass <= 0 || kinematic,
+            FreezeMode = kinematic ? RigidBody3D.FreezeModeEnum.Kinematic : RigidBody3D.FreezeModeEnum.Static,
             Mass = Mathf.Clamp(bodyDefinition.Mass, MinimumBodyMass, MaximumBodyMass),
             GravityScale = bodyDefinition.LocalGravity ? 0 : -bodyDefinition.Gravity / StandardGravity,
             LinearDampMode = RigidBody3D.DampMode.Replace,
