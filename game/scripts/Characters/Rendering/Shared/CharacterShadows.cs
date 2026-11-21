@@ -197,7 +197,7 @@ internal sealed partial class CharacterShadows : Node
                     if (shadowsEnabled && filteredReceiver)
                     {
                         // Keep the shadow binding when a conversation swaps the face mesh to an expression variant.
-                        mesh.SetSurfaceOverrideMaterial(surface, sourceMaterial);
+                        EncounterSimpleBody.SetOrdinaryMaterial(mesh, surface, sourceMaterial);
                         receivers.TryAdd(sourceMaterial, null);
                     }
 
@@ -216,7 +216,7 @@ internal sealed partial class CharacterShadows : Node
                     depthOutline.Shader = GD.Load<Shader>("res://game/shaders/character_torso_outline.gdshader");
                     material.NextPass = depthOutline;
                 }
-                mesh.SetSurfaceOverrideMaterial(surface, material);
+                EncounterSimpleBody.SetOrdinaryMaterial(mesh, surface, material);
                 var appearanceCopy = (sourceMaterial, material);
                 _appearanceCopies.Add(appearanceCopy);
                 if (shadowsEnabled)
@@ -305,7 +305,8 @@ internal sealed partial class CharacterShadows : Node
         {
             for (int surface = 0; surface < mesh.Mesh.GetSurfaceCount(); surface++)
             {
-                activeMaterials.Add(mesh.GetActiveMaterial(surface));
+                if (EncounterSimpleBody.OrdinaryMaterial(mesh, surface) is { } material)
+                    activeMaterials.Add(material);
             }
         }
         foreach (var depthMaterialKey in _depthMaterials.Keys.ToArray())
@@ -424,7 +425,7 @@ internal sealed partial class CharacterShadows : Node
 
     private static ShaderMaterial? ToonMaterial(MeshInstance3D mesh, int surface)
     {
-        return mesh.GetActiveMaterial(surface) is ShaderMaterial material &&
+        return EncounterSimpleBody.OrdinaryMaterial(mesh, surface) is ShaderMaterial material &&
         material.Shader.ResourcePath == CharacterShader ? material : null;
     }
 

@@ -12,7 +12,9 @@ internal sealed partial class CampusConversation : Control
     private const int ConversationBandHeight = 96;
     private const int CaptionBandTop = 624;
     private const int SpeakerFontSize = 22;
-    private const int CaptionFontSize = 23;
+    // DEVIATION: original spaces dialogue on a fixed 28 px grid; now the Godot label uses 21 px type with tighter spacing. Reason: fit three lines inside the caption band.
+    internal const int CaptionFontSize = 21;
+    internal const int CaptionLineSpacing = -2;
     private const int ConversationDayLighting = 3;
     private const int ConversationEveningLighting = 4;
     private const int CategoryButtonLeft = 1224;
@@ -389,6 +391,7 @@ internal sealed partial class CampusConversation : Control
             CaptionFontSize);
         _caption.VerticalAlignment = VerticalAlignment.Top;
         _caption.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _caption.AddThemeConstantOverride("line_spacing", CaptionLineSpacing);
         _chance = new Control
         {
             Name = "SuccessChance",

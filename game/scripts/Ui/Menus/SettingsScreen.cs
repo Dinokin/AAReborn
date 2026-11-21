@@ -197,7 +197,7 @@ public partial class SettingsScreen : Control
         ("show_focus_point", "Show focus point", 848, 171),
         ("show_current_character", "Show current character", 320, 347),
         ("show_partner", "Show partner", 320, 411),
-        ("show_body_detail", "Show body detail", 320, 475),
+        ("show_body_detail", "Show penis", 320, 475),
         ("show_background_characters", "Show background character", 584, 347),
         ("show_3d_objects", "Show 3D objects", 584, 411),
         ("click_to_move_focus", "Click to move focus point", 584, 475),
@@ -405,13 +405,15 @@ public partial class SettingsScreen : Control
 
         void UpdatePreview()
         {
-            float red = _settings.GetValue("system", "boy_red").AsSingle() / PercentageScale;
-            float green = _settings.GetValue("system", "boy_green").AsSingle() / PercentageScale;
-            float blue = _settings.GetValue("system", "boy_blue").AsSingle() / PercentageScale;
-            color.Modulate = new Color(red, green, blue);
-            Color tint = opacity.Modulate;
-            tint.A = _settings.GetValue("system", "boy_opacity").AsSingle() / PercentageScale;
-            opacity.Modulate = tint;
+            Color tint = GameSettings.BoyTransparencyColor();
+            color.Modulate = tint with
+            {
+                A = 1f
+            };
+            opacity.Modulate = opacity.Modulate with
+            {
+                A = tint.A
+            };
         }
 
         foreach (string key in new[]

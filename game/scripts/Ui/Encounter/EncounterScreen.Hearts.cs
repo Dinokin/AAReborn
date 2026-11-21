@@ -57,27 +57,22 @@ public partial class EncounterScreen
 
             return;
         }
-        var matches = Session.CurrentPreferenceMatches(style);
-        int matchCount = matches.Initiator + matches.Recipient;
-        var cycle = new List<bool>(matchCount);
-        // Native 47FC70 starts with the second participant, then alternates
-        // while each participant still has unmatched preference tickets.
-        int maximumMatches = Math.Max(matches.Initiator, matches.Recipient);
+        var matches = Session.CurrentPreferenceMatches(style, OutsideFinishEffectActive ? EncounterClimaxMode.Outside : null);
+        bool initiatorFirst = _motion.InitiatorIsPrimary;
+        int firstMatches = initiatorFirst ? matches.Initiator : matches.Recipient;
+        int secondMatches = initiatorFirst ? matches.Recipient : matches.Initiator;
+        bool firstIsPlayer = (initiatorFirst ? _request.InitiatorSeat : _request.RecipientSeat) == _playerSeat;
+        bool secondIsPlayer = (initiatorFirst ? _request.RecipientSeat : _request.InitiatorSeat) == _playerSeat;
+        var cycle = new List<bool>(firstMatches + secondMatches);
+        // 47FC70 alternates match tickets starting at the second participant in the current animation.
+        int maximumMatches = Math.Max(firstMatches, secondMatches);
         for (int matchIndex = 0; matchIndex < maximumMatches; matchIndex++)
         {
-            if (matchIndex < matches.Recipient)
-            {
-                global::System.Collections.Generic.List<bool> recipientCycle = cycle;
-                bool recipientIsPlayer = _request.RecipientSeat == _playerSeat;
-                recipientCycle.Add(recipientIsPlayer);
-            }
+            if (matchIndex < secondMatches)
+                cycle.Add(secondIsPlayer);
 
-            if (matchIndex < matches.Initiator)
-            {
-                global::System.Collections.Generic.List<bool> initiatorCycle = cycle;
-                bool initiatorIsPlayer = _request.InitiatorSeat == _playerSeat;
-                initiatorCycle.Add(initiatorIsPlayer);
-            }
+            if (matchIndex < firstMatches)
+                cycle.Add(firstIsPlayer);
         }
         _preferenceHeartCycle = cycle.ToArray();
     }

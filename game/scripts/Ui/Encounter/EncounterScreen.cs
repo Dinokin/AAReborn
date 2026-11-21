@@ -312,6 +312,9 @@ public partial class EncounterScreen : Control
                 _motion.ApplyDisplaySettings(true);
                 break;
             case "boy_opacity":
+            case "boy_red":
+            case "boy_green":
+            case "boy_blue":
                 _motion.ApplyDisplaySettings(false);
                 break;
             case "show_outlines":
@@ -322,9 +325,6 @@ public partial class EncounterScreen : Control
             case "show_background_characters":
             case "click_to_move_focus":
             case "auto_reset_camera":
-            case "boy_red":
-            case "boy_green":
-            case "boy_blue":
                 break;
             default:
                 throw new InvalidOperationException($"Unknown system setting '{settingKey}'.");

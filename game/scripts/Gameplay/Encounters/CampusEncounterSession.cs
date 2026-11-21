@@ -375,6 +375,10 @@ internal sealed class CampusEncounterSession
         int firstPart = ParsePartMask(style.Fields[PrimaryPartsColumn]);
         int secondPart = ParsePartMask(style.Fields[SecondaryPartsColumn]);
         int effectiveClimaxMode = climaxMode != 0 ? climaxMode : StyleClimaxMode(style);
+        // 497130 scores the outside finish after switching the current preference mask.
+        if (effectiveClimaxMode == (int)EncounterClimaxMode.Outside && StyleClimaxMode(style) != (int)EncounterClimaxMode.Outside)
+            RecordPreferenceMatches(primaryParticipant, secondaryParticipant, EffectivePreferenceMask(style, EncounterClimaxMode.Outside));
+
         RecordClimax(
             style,
             primaryParticipant,
@@ -411,34 +415,11 @@ internal sealed class CampusEncounterSession
         primaryParticipant.FirstAnalExperience |= !primaryParticipant.AnalExperience && (firstPart & contactPartMask & (int)EncounterPart.Anal) != 0;
         secondaryParticipant.FirstAnalExperience |= !secondaryParticipant.AnalExperience && (secondPart & contactPartMask & (int)EncounterPart.Anal) != 0;
 
-        // 0x4791F0 augments the original position preference bits with climax destination and protection.
-        int stylePreferenceMask = StylePreferenceMask(style);
         bool isClimaxStyle = styleCategory is >= (int)EncounterStyleCategory.CaressClimax and <= (int)EncounterStyleCategory.AnalClimax;
         _pendingClimax = isClimaxStyle && !complete ? style.Id : null;
         int effectiveClimaxMode = isClimaxStyle ? climaxMode != 0 ? climaxMode : StyleClimaxMode(style) : 0;
-        if (effectiveClimaxMode == (int)EncounterClimaxMode.Internal)
-        {
-            stylePreferenceMask |= firstPart == (int)EncounterPart.Oral || secondPart == (int)EncounterPart.Oral ? SwallowingPreferenceMask : CreampiesPreferenceMask;
-        }
-
-        if (effectiveClimaxMode == (int)EncounterClimaxMode.Outside)
-        {
-            stylePreferenceMask |= BukkakePreferenceMask;
-        }
-
-        if (Condom || PairMode == (int)EncounterPairMode.Female)
-        {
-            stylePreferenceMask &= ~UnprotectedPreferenceMask;
-        }
-
-        int firstMatch = primaryParticipant.Preferences & stylePreferenceMask;
-        int secondMatch = secondaryParticipant.Preferences & stylePreferenceMask;
-        primaryParticipant.MatchedPreferences |= firstMatch;
-        secondaryParticipant.MatchedPreferences |= secondMatch;
-        if ((firstMatch & secondMatch) != 0)
-        {
-            _matchedPreferences++;
-        }
+        int stylePreferenceMask = EffectivePreferenceMask(style, (EncounterClimaxMode)effectiveClimaxMode);
+        RecordPreferenceMatches(primaryParticipant, secondaryParticipant, stylePreferenceMask);
 
         if ((stylePreferenceMask & KissingPreferenceMask) != 0)
         {
@@ -467,6 +448,16 @@ internal sealed class CampusEncounterSession
         {
             _protectionCounted = false;
         }
+    }
+
+    private void RecordPreferenceMatches(Participant primary, Participant secondary, int stylePreferenceMask)
+    {
+        int primaryMatch = primary.Preferences & stylePreferenceMask;
+        int secondaryMatch = secondary.Preferences & stylePreferenceMask;
+        primary.MatchedPreferences |= primaryMatch;
+        secondary.MatchedPreferences |= secondaryMatch;
+        if ((primaryMatch & secondaryMatch) != 0)
+            _matchedPreferences++;
     }
 
     private void RecordClimax(
@@ -681,35 +672,42 @@ internal sealed class CampusEncounterSession
 
     internal readonly record struct PreferenceMatches(int Initiator, int Recipient, bool Shared);
 
-    internal PreferenceMatches CurrentPreferenceMatches(EncounterStyle style)
+    internal PreferenceMatches CurrentPreferenceMatches(EncounterStyle style, EncounterClimaxMode? climaxMode = null)
     {
-        int stylePreferenceMask = StylePreferenceMask(style);
-        int climaxModeCode = style.Category >= (int)EncounterStyleCategory.CaressClimax ? StyleClimaxMode(style) : 0;
-        if (climaxModeCode == (int)EncounterClimaxMode.Internal)
-        {
-            stylePreferenceMask |= ParsePartMask(style.Fields[PrimaryPartsColumn]) == (int)EncounterPart.Oral || ParsePartMask(style.Fields[SecondaryPartsColumn]) == (int)EncounterPart.Oral ? SwallowingPreferenceMask : CreampiesPreferenceMask;
-        }
-
-        if (climaxModeCode == (int)EncounterClimaxMode.Outside)
-        {
-            stylePreferenceMask |= BukkakePreferenceMask;
-        }
-
-        if (Condom || PairMode == (int)EncounterPairMode.Female)
-        {
-            stylePreferenceMask &= ~UnprotectedPreferenceMask;
-        }
-
+        var effectiveClimaxMode = climaxMode ?? (style.Category >= (int)EncounterStyleCategory.CaressClimax ? (EncounterClimaxMode)StyleClimaxMode(style) : EncounterClimaxMode.None);
+        int stylePreferenceMask = EffectivePreferenceMask(style, effectiveClimaxMode);
         uint initiatorMatchBits = (uint)(Initiator.Preferences & stylePreferenceMask);
         uint recipientMatchBits = (uint)(Recipient.Preferences & stylePreferenceMask);
 
-        // 479060 retains current matches separately from the accumulated result
-        // history. UI feedback must not record the selected style a second time.
         int initiatorMatches = BitOperations.PopCount(initiatorMatchBits);
         int recipientMatches = BitOperations.PopCount(recipientMatchBits);
         bool shared = (initiatorMatchBits & recipientMatchBits) != 0;
 
         return new(initiatorMatches, recipientMatches, shared);
+    }
+
+    private int EffectivePreferenceMask(EncounterStyle style, EncounterClimaxMode climaxMode)
+    {
+        // 4791F0 augments the authored bits with the finish and protection state.
+        int stylePreferenceMask = StylePreferenceMask(style);
+        switch (climaxMode)
+        {
+            case EncounterClimaxMode.None:
+                break;
+            case EncounterClimaxMode.Internal:
+                stylePreferenceMask |= ParsePartMask(style.Fields[PrimaryPartsColumn]) == (int)EncounterPart.Oral || ParsePartMask(style.Fields[SecondaryPartsColumn]) == (int)EncounterPart.Oral ? SwallowingPreferenceMask : CreampiesPreferenceMask;
+                break;
+            case EncounterClimaxMode.Outside:
+                stylePreferenceMask |= BukkakePreferenceMask;
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(climaxMode));
+        }
+
+        if (Condom || PairMode == (int)EncounterPairMode.Female)
+            stylePreferenceMask &= ~UnprotectedPreferenceMask;
+
+        return stylePreferenceMask;
     }
 
     private static int StyleClimaxMode(EncounterStyle style)

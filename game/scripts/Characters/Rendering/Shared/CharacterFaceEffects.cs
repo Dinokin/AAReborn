@@ -132,9 +132,10 @@ internal sealed class CharacterFaceEffects
 
             for (int surface = 0; surface < mesh.Mesh.GetSurfaceCount(); surface++)
             {
-                if (mesh.GetActiveMaterial(surface) is ShaderMaterial material)
+                if (EncounterSimpleBody.OrdinaryMaterial(mesh, surface) is ShaderMaterial material)
                 {
                     material.SetShaderParameter("opacity", opacity);
+                    EncounterSimpleBody.SetSurfaceOpacity(mesh, surface, opacity);
                 }
             }
         }

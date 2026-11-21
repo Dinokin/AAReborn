@@ -25,6 +25,7 @@ public partial class CampusPopulation
     private const int MorningLoveAxis = 0;
     private const int MorningStrongLoveLevel = 0;
     private const int PopulationPublicRoomCount = 40;
+    private const int StationHomeAnchorCount = 2;
 
     private readonly Dictionary<int, double> _morningArrivals = [];
 
@@ -34,6 +35,7 @@ public partial class CampusPopulation
         int playerRoomId,
         Vector3 playerPosition)
     {
+        _arrivalDraw = draw;
         _morningArrivals.Clear();
         var placements = new List<(int Seat, int Room)>();
         foreach (var (seat, member) in Classmates())
@@ -91,7 +93,8 @@ public partial class CampusPopulation
                 placements.Add((seat, arrivalRoomId));
             }
         }
-        _world.Place(placements, playerRoomId, playerPosition);
+        // DEVIATION: original places each actor after rolling their arrival; now rolls arrivals first. Reason: exclude every actor being repositioned from occupancy.
+        _world.Place(placements, playerRoomId, playerPosition, draw);
     }
 
     internal void TickMorning(
@@ -126,17 +129,24 @@ public partial class CampusPopulation
                 _morningArrivals[pendingArrivalSeat] = (ArrivalMinimumMilliseconds + draw() % ArrivalDelayChoices) / ArrivalMillisecondsPerSecond;
                 continue;
             }
-            // 55E800 enters station 39 through the gender-specific home anchor.
-            var layout = _layout;
             int homeRoomId = (int)CampusRoom.MaleHome + _details.Roster[pendingArrivalSeat].Gender;
-            if (!layout.TryStationAnchor(homeRoomId, 0, out var pose))
-            {
+            if (MorningStationAnchor(homeRoomId) is not { } pose)
                 continue;
-            }
 
             _morningArrivals.Remove(pendingArrivalSeat);
             Move(pendingArrivalSeat, (int)CampusRoom.Station, pose);
             SetMotion(pendingArrivalSeat, false);
         }
+    }
+
+    private Transform3D? MorningStationAnchor(int homeRoomId)
+    {
+        // 55E800 selects among the gender-specific entrances using 5028B0's shuffle.
+        var first = _layout.DoorExitAnchor((int)CampusRoom.Station, homeRoomId, 0);
+        var second = _layout.DoorExitAnchor((int)CampusRoom.Station, homeRoomId, StationHomeAnchorCount - 1);
+        if (first is null || second is null)
+            return first ?? second;
+
+        return (_arrivalDraw ?? CampusSocialState.Draw)() % StationHomeAnchorCount == 0 ? second : first;
     }
 }

@@ -133,6 +133,13 @@ public partial class CampusScreen
         }
 
         RefreshSimulationReservations();
+        TickPopulation(delta);
+        UpdatePublicSlapPose();
+        MirrorAutoPlayer();
+    }
+
+    private void TickPopulation(double delta)
+    {
         var settings = GameSettings.Instance;
         float npcSpeed = settings.GetValue("additional", "npc_speed_enabled").AsBool()
             ? settings.GetValue("additional", "npc_speed").AsSingle() : 1f;
@@ -146,8 +153,6 @@ public partial class CampusScreen
             _period,
             npcSpeed,
             _currentRoom);
-        UpdatePublicSlapPose();
-        MirrorAutoPlayer();
     }
 }
 

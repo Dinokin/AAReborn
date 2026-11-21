@@ -190,6 +190,16 @@ public partial class GameSettings : Node
         }
     }
 
+    internal static Color BoyTransparencyColor()
+    {
+        var settings = Instance;
+        return new Color(
+            (settings?.GetValue("system", "boy_red").AsSingle() ?? DefaultRedPercent) / MaximumVolumePercent,
+            (settings?.GetValue("system", "boy_green").AsSingle() ?? MaximumVolumePercent) / MaximumVolumePercent,
+            (settings?.GetValue("system", "boy_blue").AsSingle() ?? MaximumVolumePercent) / MaximumVolumePercent,
+            (settings?.GetValue("system", "boy_opacity").AsSingle() ?? DefaultBoyOpacityPercent) / MaximumVolumePercent);
+    }
+
     public bool SetValue(string group, string key, Variant requestedSetting)
     {
         if (!_schema.TryGetValue(group, out var groupSchema) || !groupSchema.TryGetValue(key, out Setting setting))

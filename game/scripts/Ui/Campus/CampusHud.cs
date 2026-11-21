@@ -49,8 +49,10 @@ public partial class CampusHud : ClassMenuScreen
     private TextureButton _commands = null!;
     private Control _commandList = null!;
     private readonly List<TextureButton> _commandChoices = [];
+    private TextureRect _targetBackground = null!;
     private Label _targetName = null!;
     private string _selectedTargetName = "";
+    private TextureRect _weekday = null!;
     private Label _notice = null!;
 
     internal event Action? MapRequested;
@@ -71,14 +73,14 @@ public partial class CampusHud : ClassMenuScreen
         MouseFilter = MouseFilterEnum.Ignore;
         PrepareButtonArt();
 
-        global::Godot.Node targetBackground = new TextureRect
+        _targetBackground = new TextureRect
         {
             Name = "TargetBackground",
             Texture = Texture("sp_06_01_01.tga"),
             Size = TargetBackgroundSize,
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        AddChild(targetBackground);
+        AddChild(_targetBackground);
         _targetName = new Label
         {
             Name = "TargetName",
@@ -92,7 +94,7 @@ public partial class CampusHud : ClassMenuScreen
         AddChild(_targetName);
 
         string weekdayArt = $"sp_06_02_{(int)_day:00}.tga";
-        global::Godot.Node weekdayImage = new TextureRect
+        _weekday = new TextureRect
         {
             Name = "Weekday",
             AccessibilityName = _day.ToString(),
@@ -101,7 +103,7 @@ public partial class CampusHud : ClassMenuScreen
             Size = WeekdaySize,
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        AddChild(weekdayImage);
+        AddChild(_weekday);
 
         // These slots and their original hit bounds are defined by AA2Play 0x561480.
         _commands = AddButton(
@@ -182,7 +184,7 @@ public partial class CampusHud : ClassMenuScreen
         CampusPeriod period,
         bool interactive,
         bool? canAdvance = null,
-        bool dismissed = false)
+        bool forcedTravel = false)
     {
         bool freeTime = CampusSchedule.IsFreeTime(period);
         if (!interactive || _period != period)
@@ -192,10 +194,15 @@ public partial class CampusHud : ClassMenuScreen
 
         _period = period;
         bool autoPlayerEnabled = CampusSocialRules.AdditionalFlag("pc_auto_mode");
+        bool showNameBar = autoPlayerEnabled || !forcedTravel;
+        _targetBackground.Visible = showNameBar;
+        _targetName.Visible = showNameBar;
         _targetName.Text = autoPlayerEnabled ? "PC AUTO MODE" : _selectedTargetName;
-        _commands.Visible = freeTime && !dismissed;
-        _mapButton.Visible = freeTime && !dismissed;
-        _roster.Visible = freeTime && !dismissed;
+        // 43A310 sets the weekday X to 0 during forced manual travel. 564D50 draws only the advance button.
+        _weekday.Position = showNameBar ? WeekdayPosition : Vector2.Zero;
+        _commands.Visible = freeTime && !forcedTravel;
+        _mapButton.Visible = freeTime && !forcedTravel;
+        _roster.Visible = freeTime && !forcedTravel;
         _advance.Visible = freeTime;
 
         var (asset, advanceLabel) = (period, _day) switch
