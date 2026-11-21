@@ -16,11 +16,12 @@ internal sealed partial class CampusAutonomy
             return PrepareLeg(routine);
         }
 
+        if (!_social.CanResolveNpcRomance(routine.Plan.Action, routine.Seat, targetSeat, _class, actor.Room))
+            return false;
+
         if (IsManualPlayer(targetSeat))
         {
-            //The existing manual41 stream remains screen-owned. Other incoming
-            //romance operations require their separate native continuation audit.
-            if (routine.Plan.Action != (int)CampusAction.Confess || PlayerPrompt?.Invoke(routine.Seat, routine.Plan) != true)
+            if (PlayerPrompt?.Invoke(routine.Seat, routine.Plan) != true)
             {
                 return false;
             }
@@ -34,13 +35,7 @@ internal sealed partial class CampusAutonomy
 
             return true;
         }
-        if (!_social.CanResolveNpcRomance(
-            routine.Plan.Action,
-            routine.Seat,
-            targetSeat,
-            _class,
-            actor.Room) ||
-            !TryDetachContactTarget(targetSeat))
+        if (!TryDetachContactTarget(targetSeat))
         {
             return false;
         }

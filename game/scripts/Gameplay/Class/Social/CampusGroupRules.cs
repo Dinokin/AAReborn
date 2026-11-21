@@ -88,7 +88,6 @@ internal sealed class CampusGroupRules
         bool includeManualPlayer = false)
     {
         return (Supports(action) || IsManualPlayer(initiatorSeat, details) && SupportsPlayer(action)) &&
-        !(IsOuting(action) && !IsManualPlayer(initiatorSeat, details) && IsManualPlayer(candidate.Seat, details)) &&
         initiatorSeat != candidate.Seat && (!IsManualPlayer(candidate.Seat, details) || includeManualPlayer) &&
         (action == (int)CampusAction.GatherAround && !IsManualPlayer(initiatorSeat, details)
             ? reachable?.Invoke(initiatorRoom, candidate.Room) == true

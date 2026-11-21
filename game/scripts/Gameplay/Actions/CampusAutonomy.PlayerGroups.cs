@@ -119,10 +119,22 @@ internal sealed partial class CampusAutonomy
         double motionDuration = PlayerGroupCall?.Invoke() ?? 0;
         if (group.Participants.Count > 0)
         {
-            var currentGathering = gathering;
-            double previousUntil = gathering.GroupSpeechUntil;
-            double motionUntil = _clock + motionDuration;
-            currentGathering.GroupSpeechUntil = Math.Max(previousUntil, motionUntil);
+            gathering.PlayerGroupCallUntil = _clock + motionDuration;
+            gathering.GroupSpeechUntil = Math.Max(gathering.GroupSpeechUntil, gathering.PlayerGroupCallUntil.Value);
+        }
+    }
+
+    private void BeginPlayerGroupListening(Gathering gathering, CampusGroupTask group)
+    {
+        // 59FAF0 links the stationary invitees to the caller when the call gesture finishes.
+        gathering.PlayerGroupCallUntil = null;
+        if (!TryTargetLocation(group.Initiator, out var caller))
+            return;
+
+        foreach (int seat in group.Participants)
+        {
+            if (_routines.TryGetValue(seat, out var attendee) && _actors.TryGetLocation(seat, out var location) && location.Room == caller.Room)
+                attendee.GroupProposalTurn = BeginLookOnlyTurn(seat, location.Pose, caller.Pose.Origin);
         }
     }
 
@@ -135,6 +147,12 @@ internal sealed partial class CampusAutonomy
         }
 
         gathering.WaitingForPlayerGroupProposal = false;
+        foreach (int participant in group.Participants)
+        {
+            if (_routines.TryGetValue(participant, out var attendee))
+                attendee.GroupProposalTurn = null;
+        }
+
         if (group.Participants.Count == 0 || MovePlayerForGroup?.Invoke(group.DestinationRoom) != true)
         {
             return true;

@@ -491,7 +491,8 @@ public partial class CampusScreen : Control
 
         _map.Open(
             _currentRoom,
-            destination => _room.GetRoute(_currentRoom, destination).Count > 0);
+            destination => _room.GetRoute(_currentRoom, destination).Count > 0,
+            room => GameSession.Instance.Social.HasRoomReservation(_details.PlayerSeat, room));
         if (_map.Visible)
         {
             StopNpcVoice();
@@ -526,6 +527,8 @@ public partial class CampusScreen : Control
             CueRequested?.Invoke(CampusCue.Confirm);
             RefreshHud();
         }
+
+        _autonomy?.CheckFollowerDestination(destination);
     }
 
     private bool QueueRoomRoute(int destination)
@@ -842,6 +845,7 @@ public partial class CampusScreen : Control
             DateInitiatorSeat = isPromisedDate ? dateInitiatorSeat ?? (manualPromisedDate ? _details.PlayerSeat : partnerSeat) : null,
             DateReturnOutcomeTier = dateReturnOutcome,
             GreetingContext = greetingContext,
+            PartnerAppearance = _population.SchoolDay.Appearance(partnerSeat),
         };
         _conversation.Configure(_details, social, partnerSeat);
         if (publicSlap)
@@ -850,7 +854,7 @@ public partial class CampusScreen : Control
         }
         else if (!isPromisedDate && incoming is { } proposal)
         {
-            _conversation.ConfigureIncoming(proposal.Action, partnerSeat, proposal.AboutSeat);
+            _conversation.ConfigureIncoming(proposal, partnerSeat);
         }
         else if (interruptedPartner is { } interruptedPartnerSeat)
         {
@@ -860,7 +864,7 @@ public partial class CampusScreen : Control
 
         _conversation.ThreeCharacterEncounterStarted += BeginThreeCharacterEncounter;
         _conversation.Closed += CloseConversation;
-        _conversation.ActionResolved += ApplyConversationCost;
+        _conversation.ActionResolved += ApplyConversationAction;
         _conversation.ReplyStarted += StartPairedGesture;
         _conversation.CueRequested += RequestCue;
         _conversation.GreetingStartledConsumed += () => _autonomy!.ConsumeGreetingStartled(partnerSeat);
@@ -899,7 +903,10 @@ public partial class CampusScreen : Control
         }
         else if (!conversation.DepartingDate && !CloseManualIntervention(conversation) && !ClosePublicSlap(conversation) && !CloseManualFight(conversation))
         {
-            _autonomy?.ReleasePlayerPrompt(conversation.PartnerSeat);
+            if (conversation.Outcome is { Action: (int)CampusAction.Fight, Response: (int)CampusResponse.Accepted } && conversation.Outcome.RecipientSeat == _details.PlayerSeat)
+                _autonomy?.RetireManualConversation(conversation.PartnerSeat);
+            else
+                _autonomy?.ReleasePlayerPrompt(conversation.PartnerSeat);
         }
 
         if (conversation.GreetingContext is not null)
@@ -967,8 +974,9 @@ public partial class CampusScreen : Control
                 switch (acceptedOutcome.Action)
                 {
                     case (int)CampusAction.RecruitToClub:
-                        int club = _details.Roster[acceptedOutcome.InitiatorSeat].Club;
-                        ChangeClub(acceptedOutcome.RecipientSeat, club);
+                        if (acceptedOutcome.InitiatorSeat == _details.PlayerSeat)
+                            ChangeClub(acceptedOutcome.RecipientSeat, _details.Roster[acceptedOutcome.InitiatorSeat].Club);
+
                         break;
                     case (int)CampusAction.Fight:
                         StartFight(acceptedOutcome);
@@ -988,6 +996,14 @@ public partial class CampusScreen : Control
         }
         RefreshSimulationReservations();
         RefreshHud();
+    }
+
+    private void ApplyConversationAction(CampusSocialOutcome outcome)
+    {
+        ApplyConversationCost(outcome);
+        // 458D70 updates the manual recipient's club before the reply effects.
+        if (outcome is { Action: (int)CampusAction.RecruitToClub, Response: (int)CampusResponse.Accepted } && outcome.RecipientSeat == _details.PlayerSeat)
+            ChangeClub(outcome.RecipientSeat, _details.Roster[outcome.InitiatorSeat].Club);
     }
 
     private void ChangeClub(int seat, int club)
@@ -1082,6 +1098,9 @@ public partial class CampusScreen : Control
                 return;
             }
         }
+        if (!success && CampusGroupRules.IsOuting(actionId))
+            StopWalking();
+
         if (success && activityOutcome is { } score && ShowActivityResult(actionId, initiator, score))
         {
             return;
@@ -1584,7 +1603,7 @@ public partial class CampusScreen : Control
 
     private void Advance(bool manual)
     {
-        if (_periodTransition is not null || _goingHome || _map.Visible || _conversation is not null || _groupSubject is not null || _playerActivity ||
+        if (_encounterTerminalActive || _terminalRequestPending || _periodTransition is not null || _goingHome || _map.Visible || _conversation is not null || _groupSubject is not null || _playerActivity ||
             (manual && !CampusSchedule.IsFreeTime(_period)))
         {
             return;
@@ -1594,6 +1613,10 @@ public partial class CampusScreen : Control
         {
             CueRequested?.Invoke(CampusCue.Open);
         }
+
+        // 447D90 evaluates terminal events before the ordinary period request.
+        if (TryBeginCalendarEnding())
+            return;
 
         // 566490 requests expiry; 447E50 holds the transition until GetOut finishes.
         if (_dismissalDestination is not null)
@@ -1613,7 +1636,7 @@ public partial class CampusScreen : Control
         StopWalking();
         StopNpcVoice();
         ClearPlayerGroupLine();
-        var nextPeriod = NextRequestedPeriod();
+        var nextPeriod = _events.PreparedPeriod ?? NextRequestedPeriod();
         if (!_events.Prepared)
         {
             PreparePeriodState(nextPeriod);

@@ -43,6 +43,9 @@ internal static partial class CharacterModel
     private const int CardFaceSlotOffset = 0x448;
     private const int ChestFieldBytes = 8;
     private const int MaximumSkirtLength = 2;
+    private const int FirstSkirtLiftConversationClip = 45;
+    private const int LastSkirtLiftConversationClip = 47;
+    private const int ShowThatConversationClip = 50;
     private const int LastMaleStockOutfit = 3;
     private const int LastFemaleStockOutfit = 7;
     private const int NakedFemaleOutfitSlot = 5;
@@ -108,7 +111,13 @@ internal static partial class CharacterModel
         }
 
     }
-    internal readonly record struct HairPart(XxModel Model, byte[]? Motion, BpsModel? Physics);
+    internal readonly record struct HairPart(XxModel Model, byte[]? Motion, BpsModel? Physics)
+    {
+        internal byte[]? Kys
+        {
+            get; init;
+        }
+    }
     private sealed record FaceBuild(Dictionary<string, Transform3D> Rig, CharacterFaceAnimation? Animation, Transform3D? ClosedBrow);
 
     internal sealed record WardrobeActions(
@@ -261,7 +270,8 @@ internal static partial class CharacterModel
         Action<Action<byte[]>>? bindShape = null,
         CardRenderPose? cardPose = null,
         bool preserveSkinLiquid = false,
-        Action<Action<CharacterAppearanceSettings?>>? bindAppearance = null)
+        Action<Action<CharacterAppearanceSettings?>>? bindAppearance = null,
+        ClothingPreviewState conversationClothing = ClothingPreviewState.Dressed)
     {
         WardrobeActions? wardrobeActions = null;
         Action<int, CharacterFaceExpression?>? changeConversationPose = null;
@@ -494,16 +504,25 @@ internal static partial class CharacterModel
             // Native draw traversal (60CA00) likewise uses visibility flags, not a name whitelist.
             // The native male initializer also hides the table's accessory subtree.
             // A mod may add meshes below it that are not in the stock name whitelist.
+            bool preparedMaleConversation = male && encounter is null && conversationClip.HasValue && wardrobe is null &&
+                originalOutfitSlot != 3 && bodyVariant != 0 && conversationClothing != ClothingPreviewState.Naked;
+            var conversationAccessoryFrames = preparedMaleConversation ? new HashSet<string>(StringComparer.Ordinal) : null;
             HashSet<string> hiddenPreviewFrames;
             if (encounter is null)
             {
                 bool hideAccessory = !male || (slot != 3 && bodyVariant != 0);
-                hiddenPreviewFrames = CharacterBodyVisibility.HiddenPreviewFrames(bodyModel.Root, male, hideAccessory: hideAccessory);
+                hiddenPreviewFrames = CharacterBodyVisibility.HiddenPreviewFrames(bodyModel.Root, male, hideAccessory: hideAccessory, conversationAccessoryFrames);
             }
             else
             {
                 hiddenPreviewFrames = [];
             }
+            // 50EFD0 binds row 2 to cache slot 5. 50D2F0 also unhides
+            // S00_O_dan01 directly when applying conversation clip 50.
+            const string conversationAccessoryOverlayName = "S00_O_dan01";
+            var conversationAccessoryOverlay = preparedMaleConversation
+                ? Frames(bodyModel.Root).FirstOrDefault(frame => frame.Name == conversationAccessoryOverlayName)
+                : null;
             // Stock selections override authored visibility; custom body meshes retain it.
             if (slot > (male ? LastMaleStockOutfit : LastFemaleStockOutfit))
             {
@@ -537,6 +556,7 @@ internal static partial class CharacterModel
                     bodyVariant,
                     encounter is not null),
                 name => IsBodyFrameEnabled(name) && name != accessoryFrame && (encounter is not null || name != "S00_O_gomu00"));
+            var bodyMeshes = preparedMaleConversation ? new List<MeshInstance3D>() : null;
             global::System.Collections.Generic.IReadOnlyDictionary<string, global::Godot.Transform3D> sharedBodyFrames = rig;
             global::CharacterRig bodySkinRig = bodyRig;
             global::System.Collections.Generic.IReadOnlySet<string>? hiddenBodyMaterials = encounter is null ? CharacterBodyVisibility.TransparentPreviewMaterials(male) : null;
@@ -546,12 +566,43 @@ internal static partial class CharacterModel
                 bodyFrameRoot,
                 bodyOriginTransform,
                 bodyAppearance,
-                isBodyFrameVisible,
+                name => IsConversationAccessory(name) || isBodyFrameVisible(name),
                 sharedBodyFrames,
                 skinRig: bodySkinRig,
+                created: bodyMeshes,
                 hiddenMaterials: hiddenBodyMaterials,
                 editableMeshes: meshParts,
                 skinRigidFrames: liveSliders);
+            var conversationAccessoryMeshes = bodyMeshes?.Where(
+                mesh => IsConversationAccessory(mesh.GetMeta(CreatorSourceFrameMetadata).AsString())).ToArray();
+            if (conversationAccessoryMeshes is { Length: > 0 })
+            {
+                if (conversationAccessoryOverlay is { } overlay && !conversationAccessoryFrames!.Contains(overlay.Name))
+                {
+                    foreach (var mesh in conversationAccessoryMeshes.Where(
+                        mesh => mesh.GetMeta(CreatorSourceFrameMetadata).AsString() == overlay.Name))
+                        mesh.Visible = CharacterMeshVisibility.Visible(mesh, !overlay.Hidden);
+                }
+                SelectConversationAccessory(initialClip);
+            }
+
+            bool IsConversationAccessory(string name)
+            {
+                return conversationAccessoryFrames?.Contains(name) == true || conversationAccessoryOverlay?.Name == name;
+            }
+
+            void SelectConversationAccessory(int clip)
+            {
+                if (conversationAccessoryMeshes is null)
+                    return;
+
+                bool visible = clip == ShowThatConversationClip;
+                foreach (var mesh in conversationAccessoryMeshes)
+                {
+                    if (visible || conversationAccessoryFrames!.Contains(mesh.GetMeta(CreatorSourceFrameMetadata).AsString()))
+                        mesh.Visible = CharacterMeshVisibility.Visible(mesh, visible);
+                }
+            }
 
             if (encounter is not null && male)
             {
@@ -691,6 +742,7 @@ internal static partial class CharacterModel
             }
 
             Action selectSkirt = static () => { };
+            Action? selectConversationSkirt = null;
             model.SetMeta("encounter_skirt_available", false);
             if (!male && bodyVariant != 0 &&
                 (slot is 0 or 3 || slot >= 4 && outfit[OutfitSkirtFlagOffset] != 0))
@@ -718,7 +770,13 @@ internal static partial class CharacterModel
                             skirt,
                             name => selectedBranch.Contains(name),
                             name => !controlled.Contains(name) || selectedBranch.Contains(name));
-                        var buildVisibility = wardrobe is null ? skirtVisibility : ModelVisibility(skirt, controlled.Contains);
+                        bool conversationSkirt = wardrobe is null && conversationClip.HasValue && encounter is null && branches[MaximumSkirtLength].Count > 0;
+                        var buildVisibility = skirtVisibility;
+                        if (wardrobe is not null)
+                            buildVisibility = ModelVisibility(skirt, controlled.Contains);
+                        else if (conversationSkirt)
+                            buildVisibility = ModelVisibility(skirt, ConversationSkirtFrame);
+
                         var meshes = new List<MeshInstance3D>();
                         AddMeshes(
                             model,
@@ -740,18 +798,34 @@ internal static partial class CharacterModel
 
                             if (wardrobe is not null)
                             {
-                                selectSkirt = () =>
-                                {
-                                    selectedBranch = branches[Math.Min(wardrobe[recordOffset + 4], (byte)MaximumSkirtLength)];
-                                    foreach (var mesh in meshes)
-                                    {
-                                        string meshName = mesh.GetMeta(CreatorSourceFrameMetadata).AsString();
-                                        bool original = skirtVisibility(meshName);
-                                        colors.SetOriginalMeshVisibility(mesh, original);
-                                        mesh.Visible = CharacterMeshVisibility.Visible(mesh, original);
-                                    }
-                                };
+                                selectSkirt = SelectWardrobeSkirt;
                                 selectSkirt();
+                            }
+                            else if (conversationSkirt)
+                            {
+                                SelectSkirtBranch(skirtLengthIndex);
+                                selectConversationSkirt = () => SelectSkirtBranch(MaximumSkirtLength);
+                            }
+                        }
+
+                        bool ConversationSkirtFrame(string name)
+                        {
+                            return selectedBranch.Contains(name) || branches[MaximumSkirtLength].Contains(name);
+                        }
+
+                        void SelectWardrobeSkirt()
+                        {
+                            SelectSkirtBranch(Math.Min(wardrobe![recordOffset + 4], (byte)MaximumSkirtLength));
+                        }
+
+                        void SelectSkirtBranch(int branch)
+                        {
+                            selectedBranch = branches[branch];
+                            foreach (var mesh in meshes)
+                            {
+                                bool original = skirtVisibility(mesh.GetMeta(CreatorSourceFrameMetadata).AsString());
+                                colors.SetOriginalMeshVisibility(mesh, original);
+                                mesh.Visible = CharacterMeshVisibility.Visible(mesh, original);
                             }
                         }
                     }
@@ -1286,7 +1360,12 @@ internal static partial class CharacterModel
                     if (CharacterPose.IsClipIndex(clip))
                     {
                         bodyAnimation?.SelectClip(clip);
+                        SelectConversationAccessory(clip);
                     }
+
+                    // 472290 selects A00_null_Su_n on these poses when a skirt is attached.
+                    if (clip is >= FirstSkirtLiftConversationClip and <= LastSkirtLiftConversationClip or ShowThatConversationClip)
+                        selectConversationSkirt?.Invoke();
 
                     if (faceExpression is not { } expression)
                     {

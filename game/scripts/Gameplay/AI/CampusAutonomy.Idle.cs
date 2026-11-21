@@ -17,7 +17,9 @@ internal sealed partial class CampusAutonomy
     {
         internal int LastSuccessfulPoseRoom = NoRoutineRoom;
         internal IdleGreetingPhase Phase = IdleGreetingPhase.None;
+        internal double Started;
         internal double Until;
+        internal double ReactionMilliseconds;
     }
     private readonly Dictionary<int, IdleGreetingPose> _idleGreetingPoses = [];
 
@@ -103,6 +105,7 @@ internal sealed partial class CampusAutonomy
         if (pose.Phase != IdleGreetingPhase.None)
         {
             pose.LastSuccessfulPoseRoom = location.Room;
+            pose.Started = _clock;
             pose.Until = _clock + duration / CampusMillisecondsPerSecond;
         }
 

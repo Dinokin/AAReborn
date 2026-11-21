@@ -121,11 +121,9 @@ internal sealed partial class CampusSocialState
             }
         }
 
-        const int nativeRandomUnitBits = 0x38000100;
         bool fallback = filteredCount == 0;
         float randomTotal = fallback ? 1 : filteredTotal;
-        float randomUnit = BitConverter.Int32BitsToSingle(nativeRandomUnitBits);
-        float roll = draw() * randomUnit * randomTotal;
+        float roll = CampusRandom.ToUnit(draw()) * randomTotal;
         if (fallback)
         {
             return (int)EncounterContinuationOperation.Ignore;
@@ -133,22 +131,7 @@ internal sealed partial class CampusSocialState
 
         EncounterContinuationOperation[] operations =
         [EncounterContinuationOperation.Watch, EncounterContinuationOperation.React, EncounterContinuationOperation.Escape];
-        float intervalEnd = 0;
-        for (int operationColumn = 0; operationColumn < weights.Length; operationColumn++)
-        {
-            if (weights[operationColumn] == 0)
-            {
-                continue;
-            }
 
-            float intervalStart = intervalEnd;
-            intervalEnd += weights[operationColumn];
-            if (intervalStart <= roll && roll <= intervalEnd)
-            {
-                return (int)operations[operationColumn];
-            }
-        }
-
-        return (int)EncounterContinuationOperation.None;
+        return (int)(CampusAiMath.FindWeightedIndex(weights, roll) is { } selectedColumn ? operations[selectedColumn] : EncounterContinuationOperation.None);
     }
 }

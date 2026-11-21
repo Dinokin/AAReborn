@@ -39,13 +39,13 @@ public partial class CampusScreen
         {
             StopPairedGesture();
             previousConversation.Closed -= CloseConversation;
-            previousConversation.ActionResolved -= ApplyConversationCost;
+            previousConversation.ActionResolved -= ApplyConversationAction;
             previousConversation.StopForManualIntervention();
             _conversation = null;
             RemoveChild(previousConversation);
             previousConversation.QueueFree();
             if (plan.Action == (int)CampusAction.ContestConversation)
-                _autonomy.RetireConversationForContest(npc);
+                _autonomy.RetireManualConversation(npc);
         }
         if (_fight is { } stopped)
         {

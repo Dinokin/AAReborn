@@ -31,6 +31,11 @@ internal sealed partial class CampusSocialState
         }
     }
 
+    internal CampusDeferredCommand? ActiveMeetingCommand(int initiator, int recipient)
+    {
+        return _actors[initiator].Status.ActiveMeetingCommand(recipient);
+    }
+
     internal void CompletePublicMeetingContact(
         int initiator,
         int recipient,

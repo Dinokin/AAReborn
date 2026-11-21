@@ -7,6 +7,7 @@ internal enum NpcReactionCategory
     Conversation = 5,
     Affection = 6,
     WrongRoom = 7,
+    IdleObservation = 8,
     EncounterContinuation = 2,
 }
 
@@ -34,4 +35,5 @@ internal enum NpcReactionToken
     JoinThreeCharacter = 19,
     AlternatePartner = 20,
     EncounterGroup = 21,
+    ExtendIdleObservation = 22,
 }

@@ -230,39 +230,7 @@ internal sealed partial class CampusAutonomy
             originalSecondSeat
         })
         {
-            if (!_actors.TryGetLocation(participantSeat, out var actor) || actor.Room is < 0 or >= PublicActivityRoomLimit)
-            {
-                continue;
-            }
-
-            var nearby = _class.Roster.Keys.Where(
-                nearbySeat => nearbySeat != participantSeat && TryTargetLocation(nearbySeat, out var location) && location.Room == actor.Room).ToArray();
-            var perceived = nearby.Where(
-                perceivedSeat => TryTargetLocation(perceivedSeat, out var location) && CanObserveEncounter(actor.Pose, location.Pose)).ToArray();
-            if (perceived.Length <= MinimumParticipantReactionWitnesses)
-            {
-                continue;
-            }
-
-            double accumulated = _encounterParticipantElapsed.GetValueOrDefault(participantSeat) + _publicContactFrameMilliseconds;
-            double elapsed = Math.Min(ParticipantReactionDelayMilliseconds, accumulated);
-            _encounterParticipantElapsed[participantSeat] = elapsed;
-            if (elapsed < ParticipantReactionDelayMilliseconds)
-            {
-                continue;
-            }
-
-            var selected = _social.SelectEncounterParticipantReaction(
-                participantSeat,
-                request,
-                perceived,
-                nearby,
-                Draw);
-            if (selected.HasValue)
-            {
-                _encounterParticipantElapsed[participantSeat] = 0;
-                reaction = selected;
-            }
+            reaction = SelectEncounterParticipantReaction(participantSeat, request, _publicContactFrameMilliseconds) ?? reaction;
         }
 
         switch (reaction)
@@ -283,6 +251,51 @@ internal sealed partial class CampusAutonomy
             default:
                 throw new InvalidOperationException("Unknown native encounter reaction.");
         }
+    }
+
+    private CampusEncounterReaction? SelectEncounterParticipantReaction(int participant, CampusEncounterRequest request, double milliseconds)
+    {
+        var perception = ReadPublicPerception(participant);
+        if (perception.PerceivedSeats.Length <= MinimumParticipantReactionWitnesses)
+            return null;
+
+        double accumulated = _encounterParticipantElapsed.GetValueOrDefault(participant) + milliseconds;
+        double elapsed = Math.Min(ParticipantReactionDelayMilliseconds, accumulated);
+        _encounterParticipantElapsed[participant] = elapsed;
+        if (elapsed < ParticipantReactionDelayMilliseconds)
+            return null;
+
+        var reaction = _social.SelectEncounterParticipantReaction(participant, request, perception.PerceivedSeats, perception.OtherRoomSeats, Draw);
+        if (reaction.HasValue)
+            _encounterParticipantElapsed[participant] = 0;
+
+        return reaction;
+    }
+
+    internal bool PublicReactionStopsEncounter(CampusEncounterSession session, double delta)
+    {
+        var request = session.Request;
+        int partner = request.InitiatorSeat == _class.PlayerSeat ? request.RecipientSeat : request.InitiatorSeat;
+        if (SelectEncounterParticipantReaction(partner, request, delta * EncounterMillisecondsPerSecond) is not { } reaction)
+            return false;
+
+        bool stopped = reaction is CampusEncounterReaction.Stop or CampusEncounterReaction.StopAlternate;
+        session.RecordPublicReaction(stopped, (partner == request.InitiatorSeat) == session.InitiatorIsFirst);
+        if (reaction == CampusEncounterReaction.StopAlternate)
+            session.RetreatingCompanionSeat = partner;
+
+        return stopped;
+    }
+
+    internal void BeginEncounterCompanionRetreat(int companionSeat)
+    {
+        // 439510 consumes the stop flag from 4831C0 and reads MP_tousou for campus rooms.
+        if (!_actors.TryGetLocation(companionSeat, out var location) || location.Room is < 0 or >= PublicActivityRoomLimit)
+            return;
+
+        int destination = _rooms.DismissalRoom(location.Room);
+        if (destination is >= 0 and < PublicActivityRoomLimit && destination != location.Room)
+            QueueEscapeTravel(companionSeat, destination);
     }
 
     private void CompleteNpcEncounter(Routine routine, NpcEncounterState encounter)

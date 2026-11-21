@@ -386,7 +386,7 @@ internal sealed partial class CampusSocialState
                 RecordFriendIntroduction(group, subject);
             }
         }
-        else if (group.ActionId == (int)CampusAction.GatherAround || group.PlayerResponded && group.ActionId is >= (int)CampusAction.GroupStudyTogether and <= (int)CampusAction.GroupTakeRest)
+        else if (group.ActionId == (int)CampusAction.GatherAround || group.PlayerResponded && group.ActionId is >= (int)CampusAction.GroupStudyTogether and <= (int)CampusAction.GroupGoToKaraoke)
         {
             // 5A5440 calls 5A0BC0 and 5A0C10 before the accepted group moves.
             var attendees = GroupAttendees(group.Initiator, group.Participants);
@@ -581,7 +581,8 @@ internal sealed partial class CampusSocialState
             initiatorSeat,
             participants,
             effectiveDraw,
-            absencePeriod: absencePeriod);
+            absencePeriod: absencePeriod,
+            contactsApplied: initiatorSeat != _playerSeat);
     }
 
     internal int? ApplyPairedActivity(
@@ -688,13 +689,14 @@ internal sealed partial class CampusSocialState
             {
                 int[] absenceSeats = [initiatorSeat, partnerSeat];
                 RecordOutingAbsence(actor, period, absenceSeats);
+                SchoolDay?.MarkOutingAbsence(actor.Seat);
             }
         }
 
         return outcomeTier;
     }
 
-    private static bool IsCampusTime(ClassData details, CampusPeriod period)
+    internal static bool IsCampusTime(ClassData details, CampusPeriod period)
     {
         return details.Weekday != DayOfWeek.Sunday &&
         period is CampusPeriod.BeforeClass or CampusPeriod.Lunch or CampusPeriod.BeforeClubs &&
@@ -816,6 +818,7 @@ internal sealed partial class CampusSocialState
             foreach (var actor in group)
             {
                 RecordOutingAbsence(actor, skipped, seats);
+                SchoolDay?.MarkOutingAbsence(actor.Seat);
             }
         }
 

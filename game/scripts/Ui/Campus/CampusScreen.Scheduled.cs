@@ -24,6 +24,8 @@ public partial class CampusScreen
     private ulong _periodBellStarted;
     private bool _periodBellCoversTransition;
 
+    private bool OffersScheduledEffort => CampusEvents.OffersEffort(_period) && !_population.SchoolDay.IsAbsentFromOuting(_details.PlayerSeat);
+
     private static bool AutoPlayer
     {
         get
@@ -132,7 +134,7 @@ public partial class CampusScreen
             {
                 PreparePeriodState(nextPeriod);
                 ApplyPeriodRoom(nextPeriod);
-                _events.MarkPrepared();
+                _events.MarkPrepared(nextPeriod);
                 UpdatePeriodBell(0);
             }
         }
@@ -149,7 +151,7 @@ public partial class CampusScreen
             bool hasScheduledPresentation = !CampusSchedule.IsFreeTime(_period);
             SetScheduledPresentation(hasScheduledPresentation);
             _events.BeginReveal();
-            if (CampusEvents.OffersEffort(_period))
+            if (OffersScheduledEffort)
             {
                 ShowScheduledEffort();
                 // TriSelect is live while the outer view reveals (45DD90 /
@@ -166,7 +168,8 @@ public partial class CampusScreen
 
     private bool ProcessScheduledReveal(ColorRect fade, double delta)
     {
-        _events.Reveal(delta, _periodBellCoversTransition ? _periodBellRemaining : null);
+        double revealDelta = _periodBellCoversTransition ? delta / Engine.TimeScale : delta;
+        _events.Reveal(revealDelta, _periodBellCoversTransition ? _periodBellRemaining : null);
 
         TickScheduledEffort(delta);
         // 448000 -> 4495F0 uses a separate 800 ms reveal, not the paired-activity fade.
@@ -186,7 +189,7 @@ public partial class CampusScreen
             {
                 EndPeriodTransition();
             }
-            else if (CampusEvents.OffersEffort(_period) && !_events.HasEffortChoice)
+            else if (OffersScheduledEffort && !_events.HasEffortChoice)
             {
                 _events.AwaitEffort();
             }
@@ -247,7 +250,7 @@ public partial class CampusScreen
 
     private void TickScheduledEffort(double delta)
     {
-        if (!CampusEvents.OffersEffort(_period) || _events.HasEffortChoice)
+        if (!OffersScheduledEffort || _events.HasEffortChoice)
         {
             return;
         }
@@ -395,7 +398,7 @@ public partial class CampusScreen
         }
         // Godot clamps frame delta after a loading stall. Keep an independent
         // monotonic clock from Play(), so that stall stays inside the chime.
-        _periodBellElapsed += delta;
+        _periodBellElapsed += delta / Engine.TimeScale;
         double wallElapsed = (Time.GetTicksUsec() - _periodBellStarted) / MicrosecondsPerSecond;
         double bellDuration = _periodBellDuration;
         double bellElapsed = Math.Max(_periodBellElapsed, wallElapsed);
@@ -403,17 +406,19 @@ public partial class CampusScreen
         _periodBellRemaining = Math.Max(0, remaining);
     }
 
-    internal void ContinuePeriodBell(Node continuationOwner)
+    internal bool ContinuePeriodBell(Node continuationOwner)
     {
         if (_periodBell is not { } bell)
         {
-            return;
+            return false;
         }
 
         _periodBell = null;
         _periodBellRemaining = 0;
         bell.Reparent(continuationOwner);
         bell.Finished += bell.QueueFree;
+
+        return true;
     }
 
     private void EndPeriodTransition()

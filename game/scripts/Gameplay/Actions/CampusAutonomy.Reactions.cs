@@ -317,9 +317,25 @@ internal sealed partial class CampusAutonomy
         int destination = _rooms.DismissalRoom(currentRoom);
         if (destination is < 0 or >= PublicActivityRoomLimit)
         {
+            _encounterReactionActors.Remove(escapingSeat);
             return BlockPublicReaction(choice, "original escape destination unavailable");
         }
 
+        QueueEscapeTravel(escapingSeat, destination);
+        busy.Add(escapingSeat);
+        int personality = _class.Roster[escapingSeat].Personality;
+        // 592D80 requests background voice row0 through 4E1610 when escape starts.
+        if (choice.Category != (int)NpcReactionCategory.EncounterContinuation &&
+            currentRoom == _playerLocation().Room && CampusLowTalk.PublicVoice(personality, CampusLowTalk.PublicVoiceCue.Escape) is { } voice)
+        {
+            PublicVoiceStarted?.Invoke(escapingSeat, currentRoom, voice);
+        }
+
+        return true;
+    }
+
+    private void QueueEscapeTravel(int escapingSeat, int destination)
+    {
         var escapePlan = new NpcPlan((int)CampusAction.None, null, destination);
         var routine = new Routine(escapingSeat, escapePlan, running: true)
         {
@@ -339,16 +355,6 @@ internal sealed partial class CampusAutonomy
             _actors.SetMotion(escapingSeat, false);
         }
         _routines[escapingSeat] = routine;
-        busy.Add(escapingSeat);
-        int personality = _class.Roster[escapingSeat].Personality;
-        // 592D80 requests background voice row0 through 4E1610 when escape starts.
-        if (choice.Category != (int)NpcReactionCategory.EncounterContinuation &&
-            currentRoom == _playerLocation().Room && CampusLowTalk.PublicVoice(personality, CampusLowTalk.PublicVoiceCue.Escape) is { } voice)
-        {
-            PublicVoiceStarted?.Invoke(escapingSeat, currentRoom, voice);
-        }
-
-        return true;
     }
 
     private bool BlockPublicReaction(NpcReactionChoice choice, string reason)
@@ -412,6 +418,7 @@ internal sealed partial class CampusAutonomy
                 Adjacent);
         if (gatherTask is null)
         {
+            _encounterReactionActors.Remove(observerSeat);
             return BlockPublicReaction(choice, "native GatherAround task unavailable");
         }
 

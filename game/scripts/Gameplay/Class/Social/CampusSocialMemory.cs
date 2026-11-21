@@ -778,6 +778,34 @@ internal sealed partial class CampusSocialStatus
 
     }
 
+    internal CampusDeferredCommand? ActiveMeetingCommand(int seat)
+    {
+        int index = FindActiveOutgoingMeeting(seat);
+        if (index < 0)
+            return null;
+
+        var requests = _roomRequests[(int)RoomRequestVector.ActiveSent];
+        var request = requests[index];
+        if (request.SavedAction == (int)CampusAction.None)
+        {
+            request = request with
+            {
+                SavedAction = (int)CampusAction.NeverMind,
+                AboutSeat = -1
+            };
+            requests[index] = request;
+            Changed = true;
+        }
+
+        return new(request.SavedAction, request.AboutSeat >= 0 ? request.AboutSeat : null, request.ActionGroupIndex);
+    }
+
+    private int FindActiveOutgoingMeeting(int seat)
+    {
+        return _roomRequests[(int)RoomRequestVector.ActiveSent].FindIndex(
+            request => request.FulfillmentState == 0 && request.CounterpartSeat == seat);
+    }
+
     internal bool FulfillActiveMeeting(int seat, int room, bool sent)
     {
         int vector = (int)RoomRequestVector.ActiveReceived;

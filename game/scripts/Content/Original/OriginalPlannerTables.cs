@@ -18,7 +18,7 @@ internal static class OriginalPlannerTables
         return bytes is null ? [] : OriginalTableFormat.ReadPlannerFactors(bytes);
     }
 
-    internal static Dictionary<int, OriginalActionColumns> ReadActionColumns(Func<int, bool> isOrdinary)
+    internal static Dictionary<int, OriginalActionColumns> ReadActionColumns(Func<int, bool> isOrdinary, bool preferLast = false)
     {
         var rows = Read("05_08");
         var columns = new Dictionary<int, OriginalActionColumns>();
@@ -54,7 +54,10 @@ internal static class OriginalPlannerTables
                 recipientFactorColumn,
                 topicFactorColumn,
                 selfTopicFactorColumn);
-            columns.TryAdd(actionId, columnMapping);
+            if (preferLast)
+                columns[actionId] = columnMapping;
+            else
+                columns.TryAdd(actionId, columnMapping);
         }
 
         return columns;

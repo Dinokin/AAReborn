@@ -177,7 +177,10 @@ internal static partial class CharacterModel
             {
                 global::XxModel lowDetailHairModel = ParseModelAsset(name, hair, overrides);
 
-                return new HairPart(lowDetailHairModel, null, null);
+                return new HairPart(lowDetailHairModel, null, null)
+                {
+                    Kys = ReadModelBytes(pack, Path.ChangeExtension(name, ".kys"), null, overrides),
+                };
             }
 
             string motionName = motionTemplate.Replace("%s", "", StringComparison.Ordinal).Replace("%02d", flipSuffix, StringComparison.Ordinal);

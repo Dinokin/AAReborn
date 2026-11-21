@@ -62,7 +62,7 @@ internal sealed partial class CampusAutonomy
         return true;
     }
 
-    internal void RetireConversationForContest(int partner)
+    internal void RetireManualConversation(int partner)
     {
         _manualGreetingRoutines.Remove(partner, out var greeting);
         if (_routines.TryGetValue(partner, out var routine) &&

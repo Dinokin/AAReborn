@@ -11,6 +11,13 @@ internal sealed partial class CampusConversation
     private int _defaultIncomingAnswer;
     private double _incomingElapsed;
 
+    internal void ConfigureIncoming(NpcPlan proposal, int initiator)
+    {
+        ConfigureIncoming(proposal.Action, initiator, proposal.AboutSeat);
+        _meetingRoomId = proposal.OrderRoom;
+        _displacedCommand = proposal.DisplacedCommand;
+    }
+
     internal void ConfigureIncoming(int actionId, int initiator, int? subject)
     {
         _incoming = true;
@@ -26,7 +33,7 @@ internal sealed partial class CampusConversation
             return false;
         }
 
-        _social.RecordConversationContact(_partner, _details.PlayerSeat);
+        InitializeConversationContact(_partner, _details.PlayerSeat);
         if (CampusSocialState.IsForcedConversation(_actionId))
         {
             _social.BeginManualForcedConversation(_actionId, _partner, _details.PlayerSeat);
@@ -40,21 +47,7 @@ internal sealed partial class CampusConversation
             _partner,
             _details.PlayerSeat,
             _subject);
-        global::CharacterPreview openingPreview = _preview;
-        var partnerMember = _details.Roster[_partner];
-        global::CharacterCard initiatorCard = CharacterCards.PreviewMember(partnerMember);
-        int? openingClip;
-        if (question.Length > 0)
-        {
-            int questionClip = question[0].Clip;
-            openingClip = PresentationClip(questionClip);
-        }
-        else
-        {
-            openingClip = NoInterruptionClip;
-        }
-        openingPreview.Display(initiatorCard,
-            conversationClip: openingClip);
+        DisplayOrdinaryPartner();
         BeginLines(Phase.IncomingQuestion, question);
 
         return true;
@@ -197,48 +190,15 @@ internal sealed partial class CampusConversation
 
     private bool TickIncoming(double delta)
     {
-        if (_phase == Phase.IncomingChoice)
-        {
-            _incomingElapsed += delta;
-            // 0x458d70 resolves an expired prompt before processing a choice from the same frame.
-            if (_incomingElapsed >= IncomingTimeout)
-            {
-                ResolveIncoming(_defaultIncomingAnswer);
-            }
-            else if (_pendingIncomingAnswer is { } response)
-            {
-                ResolveIncoming(response);
-            }
-
-            return true;
-        }
-        if (_phase != Phase.IncomingReply)
-        {
+        if (_phase != Phase.IncomingChoice)
             return false;
-        }
 
-        if (_remaining > 0)
-        {
-            _remaining -= delta;
-            if (_remaining > 0)
-            {
-                return true;
-            }
-
-            if (_lineIndex + 1 < _lines.Length)
-            {
-                AdvanceLine();
-
-                return true;
-            }
-            delta = -_remaining;
-            _remaining = 0;
-        }
         _incomingElapsed += delta;
+        // 0x458d70 resolves an expired prompt before processing a choice from the same frame.
         if (_incomingElapsed >= IncomingTimeout)
-        {
-            AdvanceIncoming();
-        }
+            ResolveIncoming(_defaultIncomingAnswer);
+        else if (_pendingIncomingAnswer is { } response)
+            ResolveIncoming(response);
 
         return true;
     }
@@ -267,6 +227,7 @@ internal sealed partial class CampusConversation
 
     private CampusSocialOutcome? ResolveIncomingOutcome(int response)
     {
-        return _conversationActions.ResolveIncoming(new((CampusAction)_actionId, _partner, _details.PlayerSeat, _subject), ActionContext(), (CampusResponse)response);
+        return _conversationActions.ResolveIncoming(new((CampusAction)_actionId, _partner, _details.PlayerSeat, _subject), ActionContext(), (CampusResponse)response,
+            outcome => ActionResolved?.Invoke(outcome));
     }
 }

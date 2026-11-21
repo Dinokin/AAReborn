@@ -34,7 +34,6 @@ internal sealed class NpcReactionPlanner
     private const double PairReactionDelayMilliseconds = 30000;
     private const int NoRememberedPartner = -1;
     private const int FallbackReactionWeight = 1;
-    private static readonly float ReactionRandomUnitScale = BitConverter.Int32BitsToSingle(0x38000100);
     private readonly Dictionary<(int Actor, int Category), double> _elapsed = [];
     private readonly Dictionary<(int Actor, int TargetSeat), int> _remembered = [];
     private readonly Dictionary<(int Actor, int TargetSeat), int> _rememberedPartners = [];
@@ -157,7 +156,7 @@ internal sealed class NpcReactionPlanner
                 total += choice.Weight;
             }
 
-            float selectionThreshold = draw() * ReactionRandomUnitScale * total; // 6315D0 draws even for an empty filtered vector.
+            float selectionThreshold = CampusRandom.ToUnit(draw()) * total; // 6315D0 draws even for an empty filtered vector.
             float intervalEnd = 0;
             int selectedOperationToken = (int)NpcReactionToken.None;
             foreach (var choice in choices)
@@ -284,7 +283,7 @@ internal sealed class NpcReactionPlanner
                 total += choice.Weight;
             }
 
-            float selectionThreshold = draw() * ReactionRandomUnitScale * total;
+            float selectionThreshold = CampusRandom.ToUnit(draw()) * total;
             float intervalEnd = 0;
             int selectedOperationToken = (int)NpcReactionToken.None;
             foreach (var choice in choices)

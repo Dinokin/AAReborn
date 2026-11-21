@@ -30,9 +30,15 @@ public partial class CampusScreen
             return;
         }
 
+        _details.Roster.Remove(removal.Seat);
         _autonomy?.ForgetRemovedClassmate(removal.Seat);
         _population.RemoveClassmate(removal.Seat);
-        _details.Roster.Remove(removal.Seat);
+        if (_stationDeparture is { } departure && departure.Initiator == removal.Seat && CampusGroupRules.IsOuting(departure.ActionId))
+        {
+            _stationDeparture = null;
+            FinishPlayerActivity(departure.ActionId, departure.Initiator, departure.Participants, false, null);
+        }
+
         if (_npcVoices.Remove(removal.Seat, out var voice))
         {
             voice.Player.Stop();

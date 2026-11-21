@@ -38,6 +38,7 @@ public partial class CampusMap : Control
     private sealed record RoomTile(TextureButton Button, ColorRect Shade, Sprite Sprite);
 
     private readonly Dictionary<int, RoomTile> _rooms = [];
+    private readonly Dictionary<int, TextureRect> _meetingMarkers = [];
     private TextureRect? _focusBackground;
     private TextureRect? _roomName;
     private TextureRect? _focusGlow;
@@ -54,7 +55,7 @@ public partial class CampusMap : Control
         Close();
     }
 
-    internal void Open(int currentRoomId, Func<int, bool> canNavigate, bool allowCurrent = false)
+    internal void Open(int currentRoomId, Func<int, bool> canNavigate, Func<int, bool> hasMeeting, bool allowCurrent = false)
     {
         if (!_built)
         {
@@ -71,6 +72,9 @@ public partial class CampusMap : Control
             tile.Button.AccessibilityName = isCurrentRoom ? $"{tile.Sprite.Label} (current location)" : tile.Sprite.Label;
             tile.Shade.Visible = unavailable;
         }
+
+        foreach (var (room, marker) in _meetingMarkers)
+            marker.Visible = hasMeeting(room);
 
         if (_marker is not null)
         {
@@ -231,6 +235,18 @@ public partial class CampusMap : Control
             _marker = AddArt("CurrentRoom", now.Bounds);
             _marker.Texture = Assets.Instance.Texture(now.File);
             _marker.PivotOffset = now.Bounds.Size * MarkerPivotFraction;
+        }
+
+        // 4B9B20 shows the authored COMEHERE sprite for each active reservation room.
+        foreach (int room in _rooms.Keys)
+        {
+            string markerName = $"COMEHERE_{room:D2}";
+            if (!sprites.TryGetValue(markerName, out var sprite))
+                continue;
+
+            var marker = AddArt(markerName, sprite.Bounds);
+            marker.Texture = Assets.Instance.Texture(sprite.File);
+            _meetingMarkers.Add(room, marker);
         }
     }
 

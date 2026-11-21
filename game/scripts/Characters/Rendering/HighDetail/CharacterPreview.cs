@@ -257,7 +257,8 @@ public partial class CharacterPreview : TextureRect
         int? conversationClip = null,
         int? catalogThumbnailKind = null,
         CharacterModel.EncounterOutfit? previewOutfit = null,
-        bool preserveSkinLiquid = false)
+        bool preserveSkinLiquid = false,
+        ClothingPreviewState conversationClothing = ClothingPreviewState.Dressed)
     {
         var previousAnimation = EditorInput && !resetCamera ? _editorAnimation : null;
         var previousChest = EditorInput && !resetCamera ? _model?.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics") : null;
@@ -313,7 +314,8 @@ public partial class CharacterPreview : TextureRect
                     previewOutfit: encounterOutfit,
                     bindShape: bindShapeUpdater,
                     bindAppearance: EditorInput ? update => _updateAppearance = update : null,
-                    preserveSkinLiquid: preserveSkinLiquid);
+                    preserveSkinLiquid: preserveSkinLiquid,
+                    conversationClothing: conversationClothing);
                 _model = built.Model;
                 MeshParts = built.MeshParts;
                 _wardrobeActions = built.WardrobeActions;

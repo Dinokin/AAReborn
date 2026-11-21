@@ -3,6 +3,11 @@ using Godot;
 
 public partial class EncounterScreen : Control
 {
+    internal Func<double, bool>? PublicReactionStopsEncounter
+    {
+        get; set;
+    }
+
     private static readonly Vector2I FrameSize = new(1280, 720);
     private const int EndButtonInset = 10;
     private const int CameraFloatCount = 8;
@@ -347,6 +352,13 @@ public partial class EncounterScreen : Control
             return;
         }
 
+        if (!_finishing && PublicReactionStopsEncounter?.Invoke(delta) == true)
+        {
+            RequestEnd();
+
+            return;
+        }
+
         UpdateEndingPlaybackSpeed(delta);
         _elapsed += delta * _speed;
         if (!OutsideFinishEffectActive && _style is { Category: < (int)EncounterStyleCategory.CaressClimax })
@@ -582,17 +594,17 @@ public partial class EncounterScreen : Control
             Position = new Vector2(EndButtonInset, buttonY),
         };
         AddChild(_endButton);
-        _endButton.Pressed += () =>
-        {
-            if (_ending || _finishing)
-            {
-                return;
-            }
+        _endButton.Pressed += RequestEnd;
+    }
 
-            _ending = true;
-            StopEncounterAudio();
-            _endButton.Disabled = true;
-            EndRequested?.Invoke();
-        };
+    private void RequestEnd()
+    {
+        if (_ending || _finishing)
+            return;
+
+        _ending = true;
+        StopEncounterAudio();
+        _endButton.Disabled = true;
+        EndRequested?.Invoke();
     }
 }

@@ -197,10 +197,8 @@ internal sealed partial class CampusAutonomy
             observationController.PoseActive = true;
             const float minimumRate = .7f;
             const int rateRangeBits = 0x3f000001;
-            const int randomUnitBits = 0x38000100;
             float range = BitConverter.Int32BitsToSingle(rateRangeBits);
-            float unit = BitConverter.Int32BitsToSingle(randomUnitBits);
-            float rate = Draw() * unit * range + minimumRate;
+            float rate = CampusRandom.ToUnit(Draw()) * range + minimumRate;
             _actors.SetMotion(
                 routine.Seat,
                 false,

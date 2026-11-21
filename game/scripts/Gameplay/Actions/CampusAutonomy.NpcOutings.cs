@@ -255,6 +255,19 @@ internal sealed partial class CampusAutonomy
             ReturnNpcOuting(gathering, venue);
         }
 
+        if (gathering.Group is { PlayerResponded: true } group)
+        {
+            _social.ApplyGroup(
+                group.ActionId,
+                group.Initiator,
+                group.Participants,
+                Draw,
+                absencePeriod: CampusSocialState.IsCampusTime(_class, _period) ? _period : null,
+                contactsApplied: true);
+
+            return;
+        }
+
         _social.ApplyNpcOuting(
             gathering.ActionId,
             gathering.Initiator,

@@ -98,7 +98,9 @@ internal sealed partial class CampusSocialState
         bool hasEncounterWitness = false,
         Action<CampusSocialOutcome>? beforeOutcomeHistory = null,
         ClassData? details = null,
-        CampusPeriod period = CampusPeriod.Home)
+        CampusPeriod period = CampusPeriod.Home,
+        CampusDeferredCommand? displacedCommand = null,
+        int? ordinaryFollowRoom = null)
     {
         if (!CanResolveConflict(
             action,
@@ -112,6 +114,10 @@ internal sealed partial class CampusSocialState
         draw ??= Draw;
         var asker = _actors[initiator];
         var responder = _actors[recipient];
+        bool followerCrossing = action == (int)CampusAction.FollowMe && initiatorDestination.HasValue;
+        if (followerCrossing && !responder.HasOpinion(initiator))
+            return null;
+
         var towardAsker = _relationships[(recipient, initiator)];
         var towardResponder = _relationships[(initiator, recipient)];
         var conversationKey = (initiator, recipient, action);
@@ -133,9 +139,9 @@ internal sealed partial class CampusSocialState
             responder,
             towardAsker,
             prior,
-            initiatorDestination,
+            ordinaryFollowRoom ?? initiatorDestination,
             pendingMeeting,
-            destinationUnoccupied,
+            ordinaryFollowRoom.HasValue || destinationUnoccupied,
             priorForcedAcceptance,
             highestLove,
             recipientHasOtherLover,
@@ -164,7 +170,7 @@ internal sealed partial class CampusSocialState
             if (responseScore > 0 && roll <= responseScore)
             {
                 response = (int)CampusResponse.Accepted;
-                if (responseScore < GuaranteedResponseChance && responder.HasTrait(PardonTraitIndex))
+                if (!followerCrossing && responseScore < GuaranteedResponseChance && responder.HasTrait(PardonTraitIndex))
                 {
                     int ignoreDraw = draw();
                     if (rules.Ignores(action, ignoreDraw))
@@ -232,6 +238,10 @@ internal sealed partial class CampusSocialState
             //455760 histories. NPC low-talk selection uses this same phase.
             beforeEffects?.Invoke(outcome);
         }
+
+        // 587EA0 applies the response effects without recording a new conversation.
+        if (followerCrossing)
+            return outcome;
 
         beforeOutcomeHistory?.Invoke(outcome);
         if (!playerResponse.HasValue)
@@ -331,13 +341,14 @@ internal sealed partial class CampusSocialState
 
             if (response == (int)CampusResponse.Accepted && action == (int)CampusAction.MeetLater && meetingRoom is { } room)
             {
-                int savedAction = MeetingSavedAction(asker, playerResponse);
+                int savedAction = displacedCommand?.Action ?? MeetingSavedAction(asker, playerResponse);
                 asker.Status.RecordMeeting(
                     recipient,
                     room,
                     sent: true,
-                    actionGroupIndex,
-                    savedAction: savedAction);
+                    displacedCommand?.Group ?? actionGroupIndex,
+                    savedAction: savedAction,
+                    aboutSeat: displacedCommand?.AboutSeat ?? -1);
                 responder.Status.RecordMeeting(initiator, room, sent: false);
             }
 

@@ -312,6 +312,17 @@ internal sealed partial class CampusAutonomy
         }
         if (_routines.TryGetValue(actorSeat, out var routine))
         {
+            if (routine.GroupProposalTurn is not null)
+            {
+                return new(
+                    AiState: (int)CampusAiState.LookOnly,
+                    ActionId: routine.Plan.Action,
+                    ControllerTargetSeat: routine.Gathering!.Initiator,
+                    GestureId: _actors.NativeGesture(actorSeat),
+                    CanBeContacted: false,
+                    PreserveActivity: true);
+            }
+
             if (routine.AutomaticPartingDeparture)
             {
                 int? partingDepartureMotion = _actors.NativeGesture(actorSeat);
@@ -596,6 +607,9 @@ internal sealed partial class CampusAutonomy
             }
             else if (gathering.Group is { } group)
             {
+                if (gathering.PlayerGroupCallUntil is { } callUntil && _clock >= callUntil)
+                    BeginPlayerGroupListening(gathering, group);
+
                 if (_clock < gathering.GroupSpeechUntil)
                 {
                     continue;

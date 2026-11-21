@@ -19,7 +19,6 @@ internal sealed partial class CampusAutonomy
     private const float EncounterFallbackWeight = 1;
     private const int StopEncounterAction = 67;
     private const int NativeIntroMotionSelector = 16;
-    private static readonly float EncounterRandomUnit = BitConverter.Int32BitsToSingle(0x38000100);
     private readonly HashSet<int> _encounterParticipants = [];
     private readonly Dictionary<int, double> _encounterObservationTime = [];
     private CampusEncounterRequest? _observedEncounter;
@@ -391,27 +390,11 @@ internal sealed partial class CampusAutonomy
             total = EncounterFallbackWeight;
         }
 
-        float roll = Draw() * EncounterRandomUnit * total;
+        float roll = CampusRandom.ToUnit(Draw()) * total;
         int reactionToken = fallback ? (int)NpcReactionToken.Remember : (int)NpcReactionToken.None;
-        if (!fallback)
-        {
-            float intervalEnd = 0;
-            for (int operationColumn = 0; operationColumn < weights.Length; operationColumn++)
-            {
-                if (weights[operationColumn] == 0)
-                {
-                    continue;
-                }
+        if (!fallback && CampusAiMath.FindWeightedIndex(weights, roll) is { } selectedColumn)
+            reactionToken = reactionTokensByColumn[selectedColumn];
 
-                float intervalStart = intervalEnd;
-                intervalEnd += weights[operationColumn];
-                if (intervalStart <= roll && roll <= intervalEnd)
-                {
-                    reactionToken = reactionTokensByColumn[operationColumn];
-                    break;
-                }
-            }
-        }
         int reactionTargetSeat;
         if (reactionToken == (int)NpcReactionToken.JoinThreeCharacter)
         {
@@ -473,24 +456,30 @@ internal sealed partial class CampusAutonomy
             reactionTargetSeat,
             originalOtherSeat,
             continuation: false);
-        CompleteEncounterReaction(observer, reactionToken);
+        _encounterContinuations.Remove(observer);
+        bool accepted;
         switch ((NpcReactionToken)reactionToken)
         {
             case NpcReactionToken.Remember:
-                return RememberEncounterObservation();
+                accepted = RememberEncounterObservation();
+                break;
             case NpcReactionToken.Escape:
-                return EscapeEncounterObservation();
+                accepted = EscapeEncounterObservation();
+                break;
             case NpcReactionToken.Observe:
             case NpcReactionToken.ObserveAlternate:
             case NpcReactionToken.Gather:
             case NpcReactionToken.OutgoingSummons:
             case NpcReactionToken.IncomingSummons:
-                return DispatchEncounterObservationTask();
+                accepted = DispatchEncounterObservationTask();
+                break;
             case NpcReactionToken.EncounterGroup:
-                return BeginEncounterObserverGroup();
+                accepted = BeginEncounterObserverGroup();
+                break;
             case NpcReactionToken.None:
             case NpcReactionToken.NoneAlternate:
-                return AcceptEmptyEncounterObservation();
+                accepted = AcceptEmptyEncounterObservation();
+                break;
             case NpcReactionToken.ContestEncounter:
             case NpcReactionToken.StopEncounter:
             case NpcReactionToken.FightIntervention:
@@ -504,8 +493,13 @@ internal sealed partial class CampusAutonomy
             case NpcReactionToken.JoinThreeCharacter:
             case NpcReactionToken.AlternatePartner:
             default:
-                return BeginEncounterObserverRoutine();
+                accepted = BeginEncounterObserverRoutine();
+                break;
         }
+
+        ReleaseUnusedEncounterReaction(observer, reactionToken, accepted);
+
+        return accepted;
 
         bool RememberEncounterObservation()
         {
@@ -574,7 +568,7 @@ internal sealed partial class CampusAutonomy
                 observerActionId,
                 reactionTargetSeat,
                 actor.Room,
-                originalOtherSeat);
+                reactionToken == (int)NpcReactionToken.AlternatePartner ? null : originalOtherSeat);
             int observerSeat = observer;
             global::NpcPlan observerPlan = plan;
             bool observerRunning = ShouldRun(observer, actor.Room, plan);

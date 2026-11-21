@@ -47,6 +47,7 @@ public partial class CampusAvatar : Node3D
     private const int ShoeGroupCount = 7;
     private const int AlternateShoeGroup = 20;
     private const int MaximumBodyDetail = 5;
+    private const int SecondaryMotionProcessPriority = 1;
 
     private enum FootwearMode
     {
@@ -70,6 +71,8 @@ public partial class CampusAvatar : Node3D
     private readonly List<(Node3D MeshRoot, int VisibilityMask)> _footwearMeshes = [];
     private readonly Dictionary<CampusRing, Node3D> _rings = [];
     private readonly List<Node3D> _bagMeshes = [];
+    private readonly List<CampusHairPhysics> _hairPhysics = [];
+    private double _hairTimeRemainder;
     private bool _carryingBag;
     private int _roomId = -1;
     private int _gender;
@@ -316,7 +319,7 @@ public partial class CampusAvatar : Node3D
                     hairSlot,
                     hairFlip,
                     overrides,
-                    lowDetail: true) is not { Model: var hair })
+                    lowDetail: true) is not { Model: var hair } hairPart)
                 {
                     continue;
                 }
@@ -329,6 +332,9 @@ public partial class CampusAvatar : Node3D
                     true);
                 part.Name = $"Hair{hairKindIndex}";
                 head.AddChild(part);
+                // The female navigation update calls KYS after the body and head are posed.
+                if (!male && hairPart.Kys is { } descriptor && CampusHairPhysics.Bind(part, descriptor) is { } physics)
+                    avatar._hairPhysics.Add(physics);
             }
             if (appearance[GlassesOffset] > 0 && faceNode.FindChild("LP_N_megane", owned: false) is Node3D mount)
             {
@@ -390,6 +396,20 @@ public partial class CampusAvatar : Node3D
     {
         PlayMotion();
         _motion.Advance(0);
+        foreach (var physics in _hairPhysics)
+            physics.Initialize();
+
+        ProcessPriority = SecondaryMotionProcessPriority;
+        SetProcess(_hairPhysics.Count != 0);
+    }
+
+    public override void _Process(double delta)
+    {
+        _hairTimeRemainder += delta * 1000;
+        uint milliseconds = (uint)_hairTimeRemainder;
+        _hairTimeRemainder -= milliseconds;
+        foreach (var physics in _hairPhysics)
+            physics.Step(milliseconds);
     }
 
     internal float PickDistance(Vector3 origin, Vector3 direction)

@@ -17,23 +17,40 @@ internal sealed class CampusEvents
     private const double ManualResultSeconds = 5;
     private const double AutomaticEffortSeconds = 1;
     private const int TeacherRemovedAnnouncementRow = 81;
+    private const int OutingAbsenceResultRow = 213;
 
     private int _lifetime;
     private double _phaseElapsed;
     private int? _effort;
     private bool _resultCommitted;
 
-    internal CampusEventPhase Phase { get; private set; }
-    internal double TransitionElapsed { get; private set; }
-    internal bool ManualAdvance { get; private set; }
-    internal bool Prepared { get; private set; }
-    internal bool DayAdvanced { get; private set; }
+    internal CampusEventPhase Phase
+    {
+        get; private set;
+    }
+    internal double TransitionElapsed
+    {
+        get; private set;
+    }
+    internal bool ManualAdvance
+    {
+        get; private set;
+    }
+    internal CampusPeriod? PreparedPeriod
+    {
+        get; private set;
+    }
+    internal bool Prepared => PreparedPeriod.HasValue;
+    internal bool DayAdvanced
+    {
+        get; private set;
+    }
     internal bool HasEffortChoice => _effort.HasValue;
 
     internal void BeginPeriod(bool manual)
     {
         ManualAdvance = manual;
-        Prepared = false;
+        PreparedPeriod = null;
         TransitionElapsed = 0;
         Phase = CampusEventPhase.FadingOut;
         _resultCommitted = false;
@@ -44,9 +61,9 @@ internal sealed class CampusEvents
         TransitionElapsed += delta;
     }
 
-    internal void MarkPrepared()
+    internal void MarkPrepared(CampusPeriod period)
     {
-        Prepared = true;
+        PreparedPeriod = period;
     }
 
     internal void BeginReveal()
@@ -116,17 +133,23 @@ internal sealed class CampusEvents
                 var selection = session.Social.SelectHomeroomAnnouncement(details.Weekday, details.CycleDay, CampusSocialState.Draw, newcomerSeat);
                 if ((selection.Row == TeacherRemovedAnnouncementRow || selection.AdditionalRows.Contains(TeacherRemovedAnnouncementRow)) &&
                     session.RemovedMemberName(GameSession.TeacherSeat) is { } removedTeacher)
-                    selection = selection with { ReplacementName = removedTeacher };
+                    selection = selection with
+                    {
+                        ReplacementName = removedTeacher
+                    };
 
                 return new(selection, null, null);
             case CampusPeriod.Exam:
                 return session.Social.ApplyAssessment(details.CycleDay) is { } assessment ? new(null, assessment.ResultRow, assessment.SoundSlot) : null;
             default:
                 int choice = _effort ?? (int)CampusEffortChoice.WorkNormally;
+                var absentSeats = session.Social.SchoolDay?.TakeOutingAbsences();
+                if (session.Social.ApplyScheduledActivity(period, choice, absentSeats) is not { } activity)
+                    return null;
 
-                return session.Social.ApplyScheduledActivity(period, choice) is { } activity
-                    ? new(null, activity.ResultRow, activity.PlayerOutcome >= 0 ? activity.PlayerOutcome + ActivityResultEffectBaseSlot : null)
-                    : null;
+                int resultRow = absentSeats?.Contains(details.PlayerSeat) == true ? OutingAbsenceResultRow : activity.ResultRow;
+
+                return new(null, resultRow, activity.PlayerOutcome >= 0 ? activity.PlayerOutcome + ActivityResultEffectBaseSlot : null);
         }
     }
 

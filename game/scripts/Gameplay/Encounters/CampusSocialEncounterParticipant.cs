@@ -39,7 +39,6 @@ internal sealed partial class CampusSocialState
         const int groupActionRow = 133;
         const int groupEncounterAction = 117;
         const int crowdSize = 3;
-        const int nativeRandomUnitBits = 0x38000100;
         const int relationshipEffectRows = 25;
         const int relationshipEffectColumns = 4;
         const int moodEffectRows = 28;
@@ -110,25 +109,8 @@ internal sealed partial class CampusSocialState
             return null;
         }
 
-        float randomUnit = BitConverter.Int32BitsToSingle(nativeRandomUnitBits);
-        float roll = draw() * randomUnit * total;
-        float intervalEnd = 0;
-        var selected = CampusEncounterReaction.Continue;
-        for (int reactionColumn = 0; reactionColumn < weights.Length; reactionColumn++)
-        {
-            if (weights[reactionColumn] == 0)
-            {
-                continue;
-            }
-
-            float intervalStart = intervalEnd;
-            intervalEnd += weights[reactionColumn];
-            if (intervalStart <= roll && roll <= intervalEnd)
-            {
-                selected = (CampusEncounterReaction)reactionColumn;
-                break;
-            }
-        }
+        float roll = CampusRandom.ToUnit(draw()) * total;
+        var selected = CampusAiMath.FindWeightedIndex(weights, roll) is { } selectedColumn ? (CampusEncounterReaction)selectedColumn : CampusEncounterReaction.Continue;
 
         if (!_loadedReactionEffects)
         {

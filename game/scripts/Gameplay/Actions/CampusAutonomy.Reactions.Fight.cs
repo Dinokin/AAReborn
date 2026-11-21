@@ -217,9 +217,9 @@ internal sealed partial class CampusAutonomy
             {
                 TargetSeat = selectedTargetSeat
             };
-            if (IsManualPlayer(selectedTargetSeat) || !_social.CanResolvePublicFight(observer, selectedTargetSeat))
+            if (!_social.CanResolveConflict((int)CampusAction.Fight, observer, selectedTargetSeat))
             {
-                return BlockPublicReaction(choice, "native manual-PC fight34 or Ignore888 stream");
+                return BlockPublicReaction(choice, "fight contact unavailable");
             }
 
             var fightPlan = new NpcPlan((int)CampusAction.Fight, selectedTargetSeat, observerRoom);

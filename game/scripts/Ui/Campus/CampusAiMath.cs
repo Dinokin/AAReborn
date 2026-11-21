@@ -1,25 +1,38 @@
 internal static class CampusAiMath
 {
+    private const float MinimumWeightThreshold = 0.01f;
+    private const int MinimumPositiveWeight = 1;
+    private const float HalfWeight = 0.5f;
+
     internal static int RoundWeight(float weight)
     {
-        const float minimumPositiveWeight = 0.01f;
-        const float unitWeight = 1f;
-        const float halfWeight = 0.5f;
+        return RoundsUpToMinimumWeight(weight) ? MinimumPositiveWeight : (int)(weight + MathF.CopySign(HalfWeight, weight));
+    }
 
-        if (weight >= minimumPositiveWeight && weight <= unitWeight)
+    internal static int RoundWeight(double weight)
+    {
+        return RoundsUpToMinimumWeight(weight) ? MinimumPositiveWeight : (int)(weight + Math.CopySign(HalfWeight, weight));
+    }
+
+    private static bool RoundsUpToMinimumWeight(double weight)
+    {
+        return weight is >= MinimumWeightThreshold and <= MinimumPositiveWeight;
+    }
+
+    internal static int? FindWeightedIndex(ReadOnlySpan<int> weights, float threshold)
+    {
+        float intervalEnd = 0;
+        for (int index = 0; index < weights.Length; index++)
         {
-            return 1;
+            if (weights[index] == 0)
+                continue;
+
+            float intervalStart = intervalEnd;
+            intervalEnd += weights[index];
+            if (threshold >= intervalStart && threshold <= intervalEnd)
+                return index;
         }
 
-        float adjustment = -halfWeight;
-
-        if (weight > 0)
-        {
-            adjustment = halfWeight;
-        }
-
-        float roundedValue = weight + adjustment;
-
-        return (int)roundedValue;
+        return null;
     }
 }
