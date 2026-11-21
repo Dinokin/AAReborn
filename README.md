@@ -16,15 +16,7 @@ We used AI tools for a substantial share of the research into how AA2 works and 
 
 AAReborn loads the original archives and assets from your AA2 `data` folder. For the default setup, place that folder next to the AAReborn executable and launch the game.
 
-If you keep your AA2 installation elsewhere, create a `config.json` next to the executable and set `dataPath` to point to its `data` folder.
-
-```json
-{
-  "dataPath": "C:/Games/AA2/data"
-}
-```
-
-Relative paths are resolved from the folder containing `config.json`. You can get the original game from the [AA2 download page](https://tsukiyo.me/AAA/AA2MiniPPX.xml).
+You can get the original game [here](https://tsukiyo.me/AAA/AA2MiniPPX.xml).
 
 ## Get involved
 
