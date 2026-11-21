@@ -86,6 +86,7 @@ public partial class GameSettings : Node
             ["boy_blue"] = new(MaximumVolumePercent, 0, MaximumVolumePercent),
         },
         ["sound"] = new(),
+        [ExtendedSaveOptions.Group] = new(),
         ["additional"] = new()
         {
             ["background_voices_enabled"] = new(false),
@@ -155,6 +156,9 @@ public partial class GameSettings : Node
             _schema["additional"][rate + "_enabled"] = new(false);
             _schema["additional"][rate] = new(1, 0, MaximumRelationshipRate);
         }
+
+        foreach (var period in ExtendedSaveOptions.AutosavePeriods)
+            _schema[ExtendedSaveOptions.Group][ExtendedSaveOptions.AutosavePeriodSetting(period)] = new(true);
 
         LoadSettings();
         Instance = this;

@@ -26,7 +26,7 @@ public partial class Title
         {
             string tableLoadWarning = $"Could not load the original encounter tables. {error.Message}";
             GD.PushWarning(tableLoadWarning);
-            campus.ShowEncounterNotice("This encounter scene is unavailable.");
+            campus.ShowNotice("This encounter scene is unavailable.");
             foreach (var request in requests)
             {
                 campus.EncounterFinished(request);
@@ -117,7 +117,7 @@ public partial class Title
                 string encounterLoadWarning = $"Could not load the original encounter data. {error.Message}";
                 GD.PushWarning(encounterLoadWarning);
                 campus.EndEncounterWorld(request);
-                campus.ShowEncounterNotice("This encounter scene is unavailable.");
+                campus.ShowNotice("This encounter scene is unavailable.");
                 campus.EncounterFinished(request);
 
                 return;

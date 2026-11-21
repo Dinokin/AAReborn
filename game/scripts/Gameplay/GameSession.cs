@@ -99,7 +99,7 @@ public partial class GameSession : Node
     {
         _active = CharacterCardAssets.InstallClass(record.SavedClass, Assets.DataDirectory);
         Social.Load(_active);
-        _phase = ClassPhase.Night;
+        _phase = record.Resume is { Period: not CampusPeriod.Home } ? ClassPhase.Morning : ClassPhase.Night;
         _savedId = record.Id;
         _elapsedMs = record.PlaytimeMs;
     }
@@ -135,7 +135,7 @@ public partial class GameSession : Node
         return true;
     }
 
-    internal bool TryLeaveBedroom(bool terminal = false)
+    internal bool TryLeaveBedroom(bool skipPeriodSettlement = false)
     {
         if (!CanLeaveBedroom)
         {
@@ -143,7 +143,7 @@ public partial class GameSession : Node
         }
 
         _phase = ClassPhase.Campus;
-        if (terminal)
+        if (skipPeriodSettlement)
         {
             return true;
         }

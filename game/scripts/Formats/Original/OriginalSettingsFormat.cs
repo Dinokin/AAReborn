@@ -11,6 +11,7 @@ internal static class OriginalSettingsFormat
     private const int MaximumLegacyPersonalitySoundSlot = 127;
     private const string PersonalityVolumeSection = "AARebornPersonalityVolume";
     private const string PersonalityMuteSection = "AARebornPersonalityMute";
+    private const string ExtendedSaveSection = "AARebornExtendedSave";
     internal sealed record EncodedSettings(string Contents, Encoding Encoding);
     private sealed record SettingsText(List<string> Lines, Encoding Encoding);
 
@@ -368,6 +369,12 @@ internal static class OriginalSettingsFormat
                 "AddSystem",
                 Scale.Integer,
                 rateField);
+        }
+
+        foreach (var period in ExtendedSaveOptions.AutosavePeriods)
+        {
+            fields.Add(new(ExtendedSaveOptions.Group, ExtendedSaveOptions.AutosavePeriodSetting(period), ExtendedSaveSection,
+                FormattableString.Invariant($"Period{(int)period}"), Scale.Boolean));
         }
 
         return fields.ToArray();

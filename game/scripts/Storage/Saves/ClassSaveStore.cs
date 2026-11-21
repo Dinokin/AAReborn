@@ -48,7 +48,18 @@ internal static class ClassSaveStore
 
     internal static ClassSave? Read(string id)
     {
-        return ValidName(id) ? ReadPath(SavePath(id), id) : null;
+        if (!ValidName(id))
+            return null;
+
+        string path = SavePath(id);
+        var save = ReadPath(path, id);
+        if (save is { Resume: null, SavedClass.Roster.Count: > 0 } && AauSavePeriods.Read(Assets.DataDirectory, Path.GetFileName(path)) is { } period)
+            return save with
+            {
+                Resume = new(period)
+            };
+
+        return save;
     }
 
     internal static bool Exists(string id)

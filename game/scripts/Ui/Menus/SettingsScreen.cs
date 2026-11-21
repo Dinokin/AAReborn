@@ -12,6 +12,7 @@ public partial class SettingsScreen : Control
         AdditionalTwo = 4,
         AdditionalThree = 5,
         SoundExpansion = 6,
+        ExtendedSave = 7,
     }
 
     public event Action<bool>? Closed;
@@ -154,14 +155,13 @@ public partial class SettingsScreen : Control
         365,
         120,
         40);
-    private const int AdditionalPageCount = 3;
     private const int NumberFontSize = 20;
     private const float PercentageScale = 100f;
 
     private static readonly string[] PageArt =
     [
         "sp_16_00_00.bmp", "sp_16_01_00.bmp", "sp_16_00_02.bmp",
-        "sp_16_03_00.bmp", "sp_16_04_00.bmp", "sp_16_04_01.bmp", "sp_16_01_00.bmp",
+        "sp_16_03_00.bmp", "sp_16_04_00.bmp", "sp_16_04_01.bmp", "sp_16_01_00.bmp", "sp_16_03_00.bmp",
     ];
     private static readonly string[] PreviewVoiceSuffixes = ["_k0_000_14_00", "_k0_001_00_00"];
 
@@ -178,7 +178,7 @@ public partial class SettingsScreen : Control
     ];
 
     private static readonly string[] PageNames =
-        ["System", "Sound", "Shortcuts", "AdditionalOne", "AdditionalTwo", "AdditionalThree", "SoundExpansion"];
+        ["System", "Sound", "Shortcuts", "AdditionalOne", "AdditionalTwo", "AdditionalThree", "SoundExpansion", "ExtendedSave"];
     private static readonly SettingsGroup[] PageGroups =
     [
         SettingsGroup.System,
@@ -188,6 +188,7 @@ public partial class SettingsScreen : Control
         SettingsGroup.Additional,
         SettingsGroup.Additional,
         SettingsGroup.Sound,
+        SettingsGroup.Additional,
     ];
 
     private static readonly (string Key, string Label, int X, int Y)[] SystemToggles =
@@ -760,11 +761,13 @@ public partial class SettingsScreen : Control
                 rateNumberPosition);
         }
 
-        for (int pageIndex = (int)SettingsPage.AdditionalOne; pageIndex <= (int)SettingsPage.AdditionalThree; pageIndex++)
+        BuildExtendedSave(_pages[(int)SettingsPage.ExtendedSave]);
+        SettingsPage[] additionalPages = [SettingsPage.AdditionalOne, SettingsPage.AdditionalTwo, SettingsPage.AdditionalThree, SettingsPage.ExtendedSave];
+        for (int pageIndex = 0; pageIndex < additionalPages.Length; pageIndex++)
         {
-            global::Godot.Control additionalPage = _pages[pageIndex];
+            global::Godot.Control additionalPage = _pages[(int)additionalPages[pageIndex]];
             global::Godot.Rect2 pageSwitchBounds = AdditionalPageSwitchBounds;
-            var nextPage = (SettingsPage)((int)SettingsPage.AdditionalOne + (pageIndex - (int)SettingsPage.Shortcuts) % AdditionalPageCount);
+            var nextPage = additionalPages[(pageIndex + 1) % additionalPages.Length];
             var pageButton = AddPageButton(
                 additionalPage,
                 pageSwitchBounds,
@@ -1085,6 +1088,7 @@ public partial class SettingsScreen : Control
             SettingsPage.AdditionalTwo => tab,
             SettingsPage.AdditionalThree => tab,
             SettingsPage.SoundExpansion => tab,
+            SettingsPage.ExtendedSave => tab,
             _ => tab
         };
         Navigate(page);
