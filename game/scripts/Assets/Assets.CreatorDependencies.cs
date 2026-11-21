@@ -27,21 +27,13 @@ public partial class Assets
             }
         }
 
-        internal void Record(
-            string kind,
-            string pack,
-            string member,
-            byte[]? bytes)
+        internal void Record(string kind, string pack, string member, byte[]? bytes)
         {
             var query = (kind, pack, member);
             if (!_reads.ContainsKey(query))
             {
                 string hash = CreatorAssetDependency.Hash(bytes);
-                _reads[query] = new(
-                    kind,
-                    pack,
-                    member,
-                    hash);
+                _reads[query] = new(kind, pack, member, hash);
             }
         }
 
@@ -87,17 +79,9 @@ public partial class Assets
         });
     }
 
-    private byte[]? TrackCreatorRead(
-        string kind,
-        string pack,
-        string member,
-        byte[]? bytes)
+    private byte[]? TrackCreatorRead(string kind, string pack, string member, byte[]? bytes)
     {
-        _creatorCapture?.Record(
-            kind,
-            pack,
-            member,
-            bytes);
+        _creatorCapture?.Record(kind, pack, member, bytes);
 
         return bytes;
     }
@@ -110,17 +94,13 @@ public partial class Assets
         }
 
         var matchedPacks = packs.ToArray();
-        global::Assets.CreatorDependencyCapture dependencyCapture = _creatorCapture;
+        CreatorDependencyCapture dependencyCapture = _creatorCapture;
         string packPrefix = prefix;
         string memberName = member;
-        global::System.Text.Encoding utf8Encoding = Encoding.UTF8;
+        Encoding utf8Encoding = Encoding.UTF8;
         string packListing = string.Join("\n", matchedPacks);
         byte[] packListingBytes = utf8Encoding.GetBytes(packListing);
-        dependencyCapture.Record(
-            "packs",
-            packPrefix,
-            memberName,
-            packListingBytes);
+        dependencyCapture.Record("packs", packPrefix, memberName, packListingBytes);
 
         return matchedPacks;
     }

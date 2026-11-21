@@ -30,17 +30,7 @@ internal sealed class EncounterPreferenceVoices
     private const int FemalePairColumn = 8;
     private const int StemColumn = 9;
     private const int MinimumColumnCount = 10;
-    internal sealed record Entry(
-        string Key,
-        int VoiceId,
-        string[] Links,
-        int RestrictedVocabulary,
-        int Expression,
-        int SelfParts,
-        int PartnerParts,
-        int FirstExperience,
-        int FemalePair,
-        string Stem)
+    internal sealed record Entry(string Key, int VoiceId, string[] Links, int RestrictedVocabulary, int Expression, int SelfParts, int PartnerParts, int FirstExperience, int FemalePair, string Stem)
     {
         // 497E80 creates a non-looping type-12 record with native priority B (4).
         internal EncounterVoiceTable.Entry Voice
@@ -67,13 +57,7 @@ internal sealed class EncounterPreferenceVoices
         }
     }
 
-    internal sealed record Context(
-        int SelfParts,
-        int PartnerParts,
-        int Compatibility,
-        bool Expression,
-        bool FirstExperience,
-        bool FemalePair);
+    internal sealed record Context(int SelfParts, int PartnerParts, int Compatibility, bool Expression, bool FirstExperience, bool FemalePair);
 
     internal readonly record struct VoicePair(Entry First, Entry Second);
 
@@ -85,65 +69,53 @@ internal sealed class EncounterPreferenceVoices
         var text = CodePagesEncodingProvider.Instance.GetEncoding(TableCodePage)!.GetString(tableBytes);
         _entries = text.Split('\n', StringSplitOptions.RemoveEmptyEntries)
             .Skip(1)
-            .Select(
-                line => line.TrimEnd('\r').Split('\t', StringSplitOptions.TrimEntries))
-            .Where(
-                preferenceRow => preferenceRow.Length >= MinimumColumnCount && int.TryParse(preferenceRow[VoiceIdColumn], out _))
-            .Select(
-                preferenceRow =>
-                {
-                    string entryKey = preferenceRow[KeyColumn];
-                    int voiceId = int.Parse(preferenceRow[VoiceIdColumn]);
-                    string[] linkedKeys = preferenceRow[LinksColumn] == "-" ? [] : preferenceRow[LinksColumn].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                    int vocabularyRequirement = ParseRequirementValue(preferenceRow[VocabularyColumn]);
-                    int expressionRequirement = ParseRequirementValue(preferenceRow[ExpressionColumn]);
-                    int selfPartMask = preferenceRow[SelfPartsColumn] == "-" ? -1 : EncounterVoiceTable.Parts(preferenceRow[SelfPartsColumn]);
-                    int partnerPartMask = preferenceRow[PartnerPartsColumn] == "-" ? -1 : EncounterVoiceTable.Parts(preferenceRow[PartnerPartsColumn]);
-                    int firstExperienceRequirement = ParseRequirementValue(preferenceRow[FirstExperienceColumn]);
-                    int femalePairRequirement = ParseRequirementValue(preferenceRow[FemalePairColumn]);
+            .Select(line => line.TrimEnd('\r').Split('\t', StringSplitOptions.TrimEntries))
+            .Where(preferenceRow => preferenceRow.Length >= MinimumColumnCount && int.TryParse(preferenceRow[VoiceIdColumn], out _))
+            .Select(preferenceRow =>
+            {
+                string entryKey = preferenceRow[KeyColumn];
+                int voiceId = int.Parse(preferenceRow[VoiceIdColumn]);
+                string[] linkedKeys = preferenceRow[LinksColumn] == "-" ? [] : preferenceRow[LinksColumn].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                int vocabularyRequirement = ParseRequirementValue(preferenceRow[VocabularyColumn]);
+                int expressionRequirement = ParseRequirementValue(preferenceRow[ExpressionColumn]);
+                int selfPartMask = preferenceRow[SelfPartsColumn] == "-" ? -1 : EncounterVoiceTable.Parts(preferenceRow[SelfPartsColumn]);
+                int partnerPartMask = preferenceRow[PartnerPartsColumn] == "-" ? -1 : EncounterVoiceTable.Parts(preferenceRow[PartnerPartsColumn]);
+                int firstExperienceRequirement = ParseRequirementValue(preferenceRow[FirstExperienceColumn]);
+                int femalePairRequirement = ParseRequirementValue(preferenceRow[FemalePairColumn]);
 
-                    return new Entry(
-                        entryKey,
-                        voiceId,
-                        linkedKeys,
-                        vocabularyRequirement,
-                        expressionRequirement,
-                        selfPartMask,
-                        partnerPartMask,
-                        firstExperienceRequirement,
-                        femalePairRequirement,
-                        preferenceRow[StemColumn]);
-                })
+                return new Entry(
+                    entryKey,
+                    voiceId,
+                    linkedKeys,
+                    vocabularyRequirement,
+                    expressionRequirement,
+                    selfPartMask,
+                    partnerPartMask,
+                    firstExperienceRequirement,
+                    femalePairRequirement,
+                    preferenceRow[StemColumn]);
+            })
             .ToArray();
-        _byKey = _entries.ToDictionary(
-            preferenceEntry => preferenceEntry.Key,
-            StringComparer.OrdinalIgnoreCase);
+        _byKey = _entries.ToDictionary(preferenceEntry => preferenceEntry.Key, StringComparer.OrdinalIgnoreCase);
     }
 
     // 498E20 selects an eligible A entry, then one of its eligible linked B entries.
     // The owner queues the two records only if both are present (49AE40).
     internal VoicePair? Select(Context context, Func<int> draw)
     {
-        var firstCandidates = _entries.Where(
-            candidateEntry => candidateEntry.Key.StartsWith('A') && Matches(candidateEntry, context)).ToArray();
+        var firstCandidates = _entries.Where(candidateEntry => candidateEntry.Key.StartsWith('A') && Matches(candidateEntry, context)).ToArray();
         if (firstCandidates.Length == 0)
-        {
             return null;
-        }
 
         var firstEntry = firstCandidates[(int)((uint)draw() % (uint)firstCandidates.Length)];
-        var linked = firstEntry.Links.Where(
-            _byKey.ContainsKey)
-            .Select(
-                linkedKey => _byKey[linkedKey])
-            .Where(
-                linkedEntry => Matches(linkedEntry, context))
+        var linked = firstEntry.Links
+            .Where(_byKey.ContainsKey)
+            .Select(linkedKey => _byKey[linkedKey])
+            .Where(linkedEntry => Matches(linkedEntry, context))
             .ToArray();
 
         if (linked.Length == 0)
-        {
             return null;
-        }
 
         var secondEntry = linked[(int)((uint)draw() % (uint)linked.Length)];
 

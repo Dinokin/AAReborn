@@ -6,7 +6,10 @@ internal readonly record struct CampusActorMotion(bool Walking, bool Running)
 {
     internal int Action { get; init; } = (int)CampusAction.None;
     internal int Partner { get; init; } = -1;
-    internal CampusGesture? Gesture { get; init; }
+    internal CampusGesture? Gesture
+    {
+        get; init;
+    }
     internal float Rate { get; init; } = 1f;
 }
 

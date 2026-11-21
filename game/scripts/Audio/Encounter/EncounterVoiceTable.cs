@@ -107,46 +107,18 @@ internal sealed class EncounterVoiceTable
         [EncounterVoiceCondition.OutsideSexualOrientation] = "非性愛対象",
         [EncounterVoiceCondition.FemalePair] = "女同士",
     };
-    internal sealed record Entry(
-        int Id,
-        string Stem,
-        int Kind,
-        bool Loop,
-        int PartMask,
-        int Priority,
-        bool EqualPriorityInterrupt,
-        int Kiss,
-        int PublicSpace,
-        int Preference,
-        int Expression,
-        int Unwilling,
-        int Speed,
-        bool Once,
-        string[] Conditions)
+    internal sealed record Entry(int Id, string Stem, int Kind, bool Loop, int PartMask, int Priority, bool EqualPriorityInterrupt, int Kiss,
+        int PublicSpace, int Preference, int Expression, int Unwilling, int Speed, bool Once, string[] Conditions)
     {
         internal int SourceRecord { get; init; } = -1;
 
-        internal EncounterVoiceCondition? NativeConditions
-        {
-            get; init;
-        }
+        internal EncounterVoiceCondition? NativeConditions { get; init; }
     }
 
-    internal sealed record Context(
-        int PartMask,
-        int Speed,
-        bool Kiss,
-        bool? PublicSpace,
-        bool? Preference,
-        bool Expression,
-        bool? Unwilling,
-        IReadOnlyDictionary<string, bool> Conditions,
-        EncounterVoiceCondition EventFlags = EncounterVoiceCondition.None);
+    internal sealed record Context(int PartMask, int Speed, bool Kiss, bool? PublicSpace, bool? Preference, bool Expression, bool? Unwilling,
+        IReadOnlyDictionary<string, bool> Conditions, EncounterVoiceCondition EventFlags = EncounterVoiceCondition.None);
 
-    internal IReadOnlyList<Entry> Entries
-    {
-        get;
-    }
+    internal IReadOnlyList<Entry> Entries { get; }
 
     internal EncounterVoiceTable(byte[] voiceTableBytes)
     {
@@ -160,28 +132,17 @@ internal sealed class EncounterVoiceTable
         {
             var rowFields = line.Split('\t', StringSplitOptions.TrimEntries);
             if (rowFields.Length < MinimumColumnCount || !int.TryParse(rowFields[1], out int voiceRowId) || rowFields[2] is "" or "-")
-            {
                 continue;
-            }
 
             var kinds = Enumerable.Range(0, Kinds.Length)
-                .Where(
-                    voiceKindIndex => rowFields[0].Contains(Kinds[voiceKindIndex], StringComparison.Ordinal))
+                .Where(voiceKindIndex => rowFields[0].Contains(Kinds[voiceKindIndex], StringComparison.Ordinal))
                 .ToArray();
             if (kinds.Length == 0)
-            {
                 continue;
-            }
 
-            int variants = int.TryParse(
-                rowFields[3],
-                NumberStyles.Integer,
-                CultureInfo.InvariantCulture,
-                out int parsedVariantCount) ? parsedVariantCount : 0;
+            int variants = int.TryParse(rowFields[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedVariantCount) ? parsedVariantCount : 0;
             if (variants is < 0 or > MaximumVariants)
-            {
                 throw new InvalidDataException("Original voice variant count is invalid.");
-            }
 
             EncounterVoiceCondition? nativeConditions = null;
             if (rowFields[14] != "-")
@@ -190,9 +151,7 @@ internal sealed class EncounterVoiceTable
                 foreach (var condition in ConditionNames)
                 {
                     if (rowFields[14].Contains(condition.Value, StringComparison.Ordinal))
-                    {
                         nativeConditions |= condition.Key;
-                    }
                 }
             }
 
@@ -200,7 +159,7 @@ internal sealed class EncounterVoiceTable
             {
                 for (int variantIndex = 0; variantIndex < Math.Max(1, variants); variantIndex++)
                 {
-                    global::System.Collections.Generic.List<global::EncounterVoiceTable.Entry> expandedVoiceEntries = expandedEntries;
+                    List<Entry> expandedVoiceEntries = expandedEntries;
                     int entryVoiceRowId = voiceRowId;
                     string variantVoiceStem;
                     if (variants == 0)
@@ -236,22 +195,8 @@ internal sealed class EncounterVoiceTable
                     };
                     bool playOnce = rowFields[13] == "1";
                     string[] conditionNames = rowFields[14] == "-" ? [] : rowFields[14].Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-                    global::EncounterVoiceTable.Entry expandedVoiceEntry = new(
-                        entryVoiceRowId,
-                        variantVoiceStem,
-                        entryVoiceKindCode,
-                        loopVoice,
-                        allowedPartMask,
-                        priorityRank,
-                        allowEqualPriorityInterrupt,
-                        kissRequirement,
-                        publicSpaceRequirement,
-                        preferenceRequirement,
-                        expressionRequirement,
-                        unwillingRequirement,
-                        requiredSpeedClass,
-                        playOnce,
-                        conditionNames)
+                    Entry expandedVoiceEntry = new(entryVoiceRowId, variantVoiceStem, entryVoiceKindCode, loopVoice, allowedPartMask, priorityRank, allowEqualPriorityInterrupt,
+                        kissRequirement, publicSpaceRequirement, preferenceRequirement, expressionRequirement, unwillingRequirement, requiredSpeedClass, playOnce, conditionNames)
                     {
                         SourceRecord = sourceRecord + variantIndex,
                         NativeConditions = nativeConditions,
@@ -264,30 +209,17 @@ internal sealed class EncounterVoiceTable
         Entries = expandedEntries;
     }
 
-    internal Entry? Select(
-        int voiceKindCode,
-        Context context,
-        ISet<int> played,
-        Entry? previousVoiceEntry,
-        Func<int> draw)
+    internal Entry? Select(int voiceKindCode, Context context, ISet<int> played, Entry? previousVoiceEntry, Func<int> draw)
     {
-        var matches = Entries.Where(
-            candidateEntry => candidateEntry.Kind == voiceKindCode && GetTier(candidateEntry, context, played) != SelectionTier.Ineligible).ToArray();
+        var matches = Entries.Where(candidateEntry => candidateEntry.Kind == voiceKindCode && GetTier(candidateEntry, context, played) != SelectionTier.Ineligible).ToArray();
         if (matches.Length == 0)
-        {
             return null;
-        }
 
-        var tier = matches.Max(
-            candidateEntry => GetTier(candidateEntry, context, played));
-        matches = matches.Where(
-            candidateEntry => GetTier(candidateEntry, context, played) == tier).ToArray();
+        var tier = matches.Max(candidateEntry => GetTier(candidateEntry, context, played));
+        matches = matches.Where(candidateEntry => GetTier(candidateEntry, context, played) == tier).ToArray();
         // 49AE40 avoids the current expanded record if another candidate is available.
         if (matches.Length > 1 && previousVoiceEntry is { SourceRecord: >= 0 })
-        {
-            matches = matches.Where(
-                candidateEntry => candidateEntry.SourceRecord != previousVoiceEntry.SourceRecord).ToArray();
-        }
+            matches = matches.Where(candidateEntry => candidateEntry.SourceRecord != previousVoiceEntry.SourceRecord).ToArray();
 
         return matches[(int)((uint)draw() % (uint)matches.Length)];
     }
@@ -300,15 +232,11 @@ internal sealed class EncounterVoiceTable
         Match(entry.Unwilling, context.Unwilling) && (entry.Speed == (int)EncounterVoiceSpeed.Any || entry.Speed == context.Speed) &&
         (!entry.Once || !played.Contains(entry.SourceRecord));
         if (!matchesOrdinaryRequirements)
-        {
             return SelectionTier.Ineligible;
-        }
 
         var baseTier = entry.Once ? SelectionTier.Once : SelectionTier.Ordinary;
         if (entry.NativeConditions is not { } required)
-        {
             return baseTier;
-        }
 
         // Native event flags are sign-extended from a word before mask overlap.
         int signExtendedEventFlags = unchecked((short)context.EventFlags);
@@ -320,14 +248,10 @@ internal sealed class EncounterVoiceTable
         foreach (var condition in ConditionNames)
         {
             if ((required & condition.Key) == EncounterVoiceCondition.None || condition.Key == EncounterVoiceCondition.SimultaneousClimax)
-            {
                 continue;
-            }
 
             if (condition.Key == EncounterVoiceCondition.ExpressionEvent || !context.Conditions.TryGetValue(condition.Value, out bool conditionSatisfied) || !conditionSatisfied)
-            {
                 return SelectionTier.Ineligible;
-            }
         }
 
         // 49BA94 compares signed SI; bit 0x20 and high flags never accumulate.
@@ -343,9 +267,7 @@ internal sealed class EncounterVoiceTable
         for (int bit = 0; bit < order.Length; bit++)
         {
             if (text.Contains(order[bit]))
-            {
                 partMask |= 1 << bit;
-            }
         }
 
         return partMask;
