@@ -4,6 +4,7 @@ public partial class Title
 {
     private const string EncounterMusic = "Bgm09.ogg";
     private const double EncounterRevealSeconds = 0.8;
+    private const double IncomingSpecialDoorFadeSeconds = 0.6;
     private const double EncounterInterruptionFadeSeconds = 0.5;
     private const double EncounterInterruptionRevealSeconds = 0.8;
 
@@ -215,9 +216,12 @@ public partial class Title
         }
         else
         {
+            // DEVIATION: original 5ABE90 reveals the transferred pair in the private campus room before the encounter; now the same fade reveals the private backdrop in the encounter view. Reason: the private rooms are loaded by the shared encounter controller.
+            bool incomingSpecialDoor = request.ActionId == (int)CampusAction.SpecialDoorEncounter && request.RecipientSeat == playerSeat;
             FadeTo(
                 LoadEncounter,
-                null);
+                null,
+                duration: incomingSpecialDoor ? IncomingSpecialDoorFadeSeconds : FadeSeconds);
         }
     }
 

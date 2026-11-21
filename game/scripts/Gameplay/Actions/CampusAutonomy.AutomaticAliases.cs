@@ -152,6 +152,9 @@ internal sealed partial class CampusAutonomy
     {
         ForgetPublicAffection(routine);
 
+        if (routine.Plan.Action == PromisedDateAction && StartPairedActivity(routine))
+            return;
+
         if (routine.Plan.Action != GoodbyeKissAction || routine.Plan.TargetSeat is not { } recipient)
         {
             Finish(routine);

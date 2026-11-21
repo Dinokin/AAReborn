@@ -125,6 +125,9 @@ internal sealed class CampusSchoolDay(ClassData details)
         }
 
         Period = period;
+        bool sundayEvening = period == CampusPeriod.Evening && details.Weekday == DayOfWeek.Sunday;
+        bool examEvening = period == CampusPeriod.Evening && details.Weekday == DayOfWeek.Saturday &&
+            details.CycleDay % ExamIntervalDays == 0;
         foreach (var (seat, student) in _students)
         {
             bool manualPlayer = seat == details.PlayerSeat && !CampusSocialRules.AdditionalFlag("pc_auto_mode");
@@ -142,21 +145,15 @@ internal sealed class CampusSchoolDay(ClassData details)
             {
                 student.Outfit = (int)WardrobeSlot.Club;
             }
-            // 55DAA0/55E4C0: exam-evening returnees already have their uniform and bag.
-            bool examEvening = period == CampusPeriod.Evening && details.Weekday == DayOfWeek.Saturday &&
-                details.CycleDay % ExamIntervalDays == 0;
-            if (examEvening)
-            {
+            // 55DAA0 restores outfit slot zero before the Sunday attendance reroll.
+            if (sundayEvening || examEvening)
                 student.Outfit = (int)WardrobeSlot.Uniform;
-            }
-            if (period != CampusPeriod.Evening || details.Weekday == DayOfWeek.Sunday)
-            {
+
+            if (period != CampusPeriod.Evening || sundayEvening)
                 student.Bag = false;
-            }
             else if (examEvening)
-            {
                 student.Bag = seat != GameSession.TeacherSeat;
-            }
+
             student.Ready = ExpectedOutfit(seat) is not { } expected || student.Outfit == expected;
         }
     }

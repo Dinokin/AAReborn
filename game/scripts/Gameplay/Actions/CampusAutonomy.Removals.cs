@@ -5,12 +5,15 @@ internal sealed partial class CampusAutonomy
         foreach (var gathering in _gatherings.Where(
             task => task.Includes(removedSeat)).ToArray())
         {
-            if ((gathering.ActionId == EncounterGroupAction || CampusGroupRules.IsOuting(gathering.ActionId)) && HasManualPlayer(gathering))
+            if ((gathering.ActionId is EncounterGroupAction or (int)CampusAction.SpecialDoorEncounter or (int)CampusAction.FollowMe || CampusGroupRules.IsOuting(gathering.ActionId)) && HasManualPlayer(gathering))
             {
                 CancelPlayerActivity();
 
                 continue;
             }
+
+            if (gathering.ActionId == (int)CampusAction.SpecialDoorEncounter)
+                RestoreTemporaryVisitParticipants(gathering);
 
             foreach (var routine in _routines.Values.Where(
                 gatheringRoutine => gatheringRoutine.Gathering == gathering).ToArray())
@@ -29,6 +32,7 @@ internal sealed partial class CampusAutonomy
         }
 
         _ready.Remove(removedSeat);
+        ClearSpecialDoorPartner(removedSeat);
         _greetingStartled.Remove(removedSeat);
         if (_promisedDateActivity?.Companion == removedSeat || _class.PlayerSeat == removedSeat)
         {

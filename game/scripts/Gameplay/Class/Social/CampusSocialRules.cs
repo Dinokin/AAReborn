@@ -733,7 +733,21 @@ internal sealed partial class CampusSocialRules
 
     internal bool Ignores(int action, int draw)
     {
-        int ignoreWeight = (int)_deaf[action][0];
+        const int contestRow = 52;
+        const int firstRequestRow = 53;
+        const int specialDoorRow = 65;
+        int row = (CampusAction)action switch
+        {
+            >= CampusAction.Encourage and <= CampusAction.MeetLater => action,
+            CampusAction.ContestConversation => contestRow,
+            >= CampusAction.RequestMassage and <= CampusAction.LewdReward => firstRequestRow + action - (int)CampusAction.RequestMassage,
+            CampusAction.SpecialDoorEncounter => specialDoorRow,
+            _ => -1
+        };
+        if (row < 0)
+            return false;
+
+        int ignoreWeight = (int)_deaf[row][0];
 
         // 6315D0 includes the upper bound of the first candidate's interval.
         return draw * (1f / NativeRandomMaximum) * ProbabilityPercent > ProbabilityPercent - ignoreWeight && ignoreWeight > 0;

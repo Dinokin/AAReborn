@@ -228,6 +228,8 @@ internal sealed partial class CampusConversation : Control
         }
     }
 
+    internal CampusDeferredCommand? DisplacedCommand => _displacedCommand;
+
     internal int PartnerSeat
     {
         get

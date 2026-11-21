@@ -4,11 +4,18 @@ internal sealed partial class CampusAutonomy
 {
     private const int LastFollowerTimeoutPausedRoom = 60;
     private const float FollowerCatchupMovementRate = 10;
+    private const int ResumedFollowCommandGroup = 11;
+
+    internal bool IsLeadingManualPlayer(int seat)
+    {
+        return _routines.TryGetValue(seat, out var routine) && routine.Gathering?.ActionId == (int)CampusAction.FollowMe;
+    }
 
     internal bool ExecutePlayerOrder(CampusSocialOutcome outcome)
     {
         int player = _class.PlayerSeat;
-        if (outcome.Action is not ((int)CampusAction.FollowMe or (int)CampusAction.GoAway or (int)CampusAction.MeetLater))
+        if (outcome.Action is not ((int)CampusAction.FollowMe or (int)CampusAction.GoAway or (int)CampusAction.MeetLater) ||
+            outcome.Action == (int)CampusAction.FollowMe && outcome.InitiatorSeat != player)
         {
             return false;
         }
@@ -19,7 +26,7 @@ internal sealed partial class CampusAutonomy
             return true;
         }
 
-        int recipientSeat = outcome.InitiatorSeat == player ? outcome.RecipientSeat : outcome.InitiatorSeat;
+        int recipientSeat = outcome.RecipientSeat;
         if (!CanStartPlayerActivity(recipientSeat) || !_actors.TryGetLocation(recipientSeat, out var location))
         {
             return true;
@@ -111,6 +118,19 @@ internal sealed partial class CampusAutonomy
                 Stage = RoutineStage.Following
             };
         }
+    }
+
+    private void ResumeFollowCommand(Gathering gathering, CampusDeferredCommand command)
+    {
+        if (command.AboutSeat is { } subject && !_class.Roster.ContainsKey(subject))
+            return;
+
+        // 5ABA70 restores the action and subject with group 11 after the pair arrives.
+        var plan = new NpcPlan(command.Action, _class.PlayerSeat, gathering.DestinationRoom, command.AboutSeat)
+        {
+            OrdinaryGroup = ResumedFollowCommandGroup,
+        };
+        StartPlanRoutine(gathering.Initiator, gathering.DestinationRoom, plan);
     }
 
     internal void CheckFollowerDestination(int destination)

@@ -37,7 +37,7 @@ internal sealed partial class CampusAutonomy
             _commandDeferrals[routine.Seat] = deferrals;
     }
 
-    private int? SelectFollowResponseRoom(int actor, int currentRoom)
+    internal int? SelectFollowResponseRoom(int actor, int currentRoom)
     {
         bool allowPrivate = _social.HasTrait(actor, FollowRoomGenderExemptionTrait);
         int gender = _class.Roster[actor].Gender;

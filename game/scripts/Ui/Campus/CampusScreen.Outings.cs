@@ -12,6 +12,7 @@ public partial class CampusScreen
     private const int OutingResultFontSize = 23;
     private const int OutingResultOutlineSize = 3;
     private const int PromisedDateResultSoundOffset = 8;
+    private const int SundayDateStationAnchorCount = 2;
     private static readonly Vector2 OutingResultPosition = new(280, 630);
     private static readonly Vector2 OutingResultSize = new(984, 72);
 
@@ -71,6 +72,29 @@ public partial class CampusScreen
         _promisedDateOutcomeTier = null;
         _autonomy!.BeginPromisedDateDeparture(companion);
         BeginOuting(dateDeparture);
+    }
+
+    private void PresentAutomaticDateReturn(int companion, Func<int?> resolve, Action release)
+    {
+        BeginActivityPresentation(showDialogueChrome: false);
+        _activityCovered = ReturnAtBlack;
+        _releasePresentedActivity = release;
+
+        void ReturnAtBlack()
+        {
+            if (resolve() is not null)
+            {
+                // 55E800 places each marked returnee at one of their home-exit anchors.
+                _population.MarkSundayDateReturn(_details.PlayerSeat, CampusSocialState.Draw() % SundayDateStationAnchorCount);
+                _population.MarkSundayDateReturn(companion, CampusSocialState.Draw() % SundayDateStationAnchorCount);
+                PreparePeriodState(CampusPeriod.Evening, retainAutomaticDate: true);
+                ApplyPeriodRoom(CampusPeriod.Evening);
+                _period = CampusPeriod.Evening;
+                ResetPeriodClock();
+            }
+
+            RevealActivity();
+        }
     }
 
     private void ProcessPromisedDate(StationDeparture outing)

@@ -14,11 +14,18 @@ public partial class CampusPopulation
     private CampusSocialState? _arrivalSocial;
     private Func<int>? _arrivalDraw;
     private int _arrivalPlayerRoom = (int)CampusRoom.Station;
-    private readonly HashSet<int> _sundayReturnees = [];
+    private readonly Dictionary<int, int> _sundayReturnees = [];
 
-    internal void MarkSundayDateReturn(int companion)
+    internal void MarkSundayDateReturn(int seat, int stationVariant = 0)
     {
-        _sundayReturnees.Add(companion);
+        _sundayReturnees[seat] = stationVariant;
+    }
+
+    internal Transform3D? SundayDateStationPose(int seat)
+    {
+        int home = (int)CampusRoom.MaleHome + _details.Roster[seat].Gender;
+
+        return _layout.DoorExitAnchor((int)CampusRoom.Station, home, _sundayReturnees.GetValueOrDefault(seat));
     }
 
     internal bool HasSundayDateReturn
@@ -42,19 +49,10 @@ public partial class CampusPopulation
             playerPosition,
             returning: true);
         // 55E4C0 uses the home-exit station anchor for marked returnees.
-        foreach (int returningSeat in _sundayReturnees)
+        foreach (int returningSeat in _sundayReturnees.Keys)
         {
-            if (!_world.Locations.ContainsKey(returningSeat))
-            {
-                continue;
-            }
-
-            var layout = _layout;
-            int homeRoomId = (int)CampusRoom.MaleHome + _details.Roster[returningSeat].Gender;
-            if (layout.TryStationAnchor(homeRoomId, 0, out var pose))
-            {
+            if (_world.Locations.ContainsKey(returningSeat) && SundayDateStationPose(returningSeat) is { } pose)
                 Move(returningSeat, (int)CampusRoom.Station, pose);
-            }
         }
         // This set records pending placement only, not the native task's lifetime.
         _sundayReturnees.Clear();
@@ -75,7 +73,7 @@ public partial class CampusPopulation
         foreach (var (seat, member) in Classmates())
         {
             // 55DAA0's initial call disables the relationship/date fallback.
-            bool arrives = returning && _sundayReturnees.Contains(seat);
+            bool arrives = returning && _sundayReturnees.ContainsKey(seat);
             if (!arrives)
             {
                 CampusPeriod arrivalPeriod = returning ? CampusPeriod.Evening : CampusPeriod.BeforeClass;

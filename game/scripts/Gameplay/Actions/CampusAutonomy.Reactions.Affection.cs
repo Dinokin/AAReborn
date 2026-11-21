@@ -63,6 +63,29 @@ internal sealed partial class CampusAutonomy
         };
     }
 
+    private void ObserveMassageWitnesses(int observer, IReadOnlyCollection<int> perceived)
+    {
+        if (ReadAiActivity(observer) is { AiState: (int)CampusAiState.Executing } or { IsEncounterActive: true })
+            return;
+
+        // 553BD0 writes each perceived orientation of the reciprocal state-7 pair.
+        foreach (int visible in perceived)
+        {
+            var activity = ReadAiActivity(visible);
+            if (!IsExecutingMassage(activity) || activity.PartnerSeat is not { } partner || partner == observer)
+                continue;
+
+            var partnerActivity = ReadAiActivity(partner);
+            if (IsExecutingMassage(partnerActivity) && partnerActivity.PartnerSeat == visible)
+                _social.RecordMassageWitness(observer, visible, partner);
+        }
+
+        static bool IsExecutingMassage(CampusAiActivity activity)
+        {
+            return activity is { AiState: (int)CampusAiState.Executing, ActionId: (int)CampusAction.Massage or (int)CampusAction.RequestMassage };
+        }
+    }
+
     private NpcReactionChoice? PlanAffectionReaction(int observerSeat, double delta)
     {
         int category = (int)NpcReactionCategory.Affection;

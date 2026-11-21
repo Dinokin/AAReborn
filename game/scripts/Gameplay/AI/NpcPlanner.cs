@@ -531,6 +531,10 @@ internal sealed partial class NpcPlanner(
             return null;
         }
 
+        // 517DD0 clears the selected recipient for action 117, which builds a local proposal.
+        if (actionId == (int)CampusAction.GroupEncounter)
+            return new NpcPlan(actionId, null, actorRoom);
+
         if (groupAction && actionId != PlannerGroupBefriendAction)
         {
             int destination = CampusGroupRules.Destination(actionId, actorSeat, details);
@@ -652,7 +656,7 @@ internal sealed partial class NpcPlanner(
         {
             return actionId switch
             {
-                (int)CampusAction.ResumeMeeting => true,
+                (int)CampusAction.ResumeMeeting or (int)CampusAction.SpecialDoorEncounter => true,
                 PlannerStalkAction or PlannerStalkFromAfarAction => true, //579A30 emits one-sided movement tasks, with no social response.
                 (int)CampusAction.Insult => social.CanResolveConflict(actionId, actorSeat, candidate.Seat) && !social.HasFightIgnoreHistory(candidate.Seat, actorSeat),
                 (int)CampusAction.AskToIgnore or (int)CampusAction.AskToWear => (candidate.Seat != details.PlayerSeat || Setting("pc_auto_mode")) &&
@@ -701,7 +705,8 @@ internal sealed partial class NpcPlanner(
 
             if (CampusGroupRules.Supports(candidateActionId))
             {
-                return !Setting("disable_everyone_actions");
+                return !Setting("disable_everyone_actions") &&
+                    (candidateActionId != (int)CampusAction.GroupEncounter || !Setting("disable_intimate_actions"));
             }
 
             if (CampusSocialState.IsEncounterConversation(candidateActionId))
@@ -721,10 +726,15 @@ internal sealed partial class NpcPlanner(
                     return !Setting("disable_club_invitations");
                 case (int)CampusAction.AskToBeLovers:
                     return !Setting("disable_ask_to_be_lover");
-                case (int)CampusAction.BreakUp:
+                case (int)CampusAction.BreakUp or (int)CampusAction.ForcedBreakUp or (int)CampusAction.AnnounceCheating:
                     return !Setting("disable_breakup");
-                case >= (int)CampusAction.Caress and <= (int)CampusAction.Kiss:
+                case >= (int)CampusAction.Caress and <= (int)CampusAction.Kiss or (int)CampusAction.RequestKiss or (int)CampusAction.RequestHug:
                     return !Setting("disable_close_contact");
+                case (int)CampusAction.GoHome:
+                    return !Setting("prevent_npc_going_home");
+                case (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.SkipClassWithEncounter or (int)CampusAction.SkipClassSurpriseEncounter or
+                    (int)CampusAction.LewdReward or (int)CampusAction.UnpromptedEncounter or (int)CampusAction.SpecialDoorEncounter:
+                    return !Setting("disable_sexual_acts_outside_scenes");
                 case PlannerGoodMorningKissAction or PlannerGoodbyeKissAction or PlannerUnpromptedKissAction:
                     bool closeContactEnabled = !Setting("disable_close_contact");
                     bool departureEnabled = candidateActionId != PlannerGoodbyeKissAction || !Setting("prevent_npc_going_home");
@@ -1467,7 +1477,7 @@ internal sealed partial class NpcPlanner(
     private static bool IsOrdinary(int actionId)
     {
         return CampusSocialState.IsEncounterConversation(actionId) ||
-        actionId is >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.Insult or (int)CampusAction.Fight or (int)CampusAction.AskToIgnore or (int)CampusAction.AskToWear or >= (int)CampusAction.RecruitToClub and <= (int)CampusAction.Kiss or >= PlannerFirstGroupAction and <= PlannerGroupBefriendAction or PlannerTogetherForeverAction or PlannerMurderAction or PlannerPregnancyRevealAction or (int)CampusAction.PublicSlap or PlannerGoodMorningKissAction or PlannerGoodbyeKissAction or PlannerUnpromptedKissAction or PlannerStopFollowingAction or (int)CampusAction.ResumeMeeting or PlannerStalkAction or PlannerStalkFromAfarAction || CampusSocialState.IsRequestConversation(actionId) || CampusSocialState.IsForcedConversation(actionId);
+        actionId is >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.Insult or (int)CampusAction.Fight or (int)CampusAction.AskToIgnore or (int)CampusAction.AskToWear or >= (int)CampusAction.RecruitToClub and <= (int)CampusAction.Kiss or >= PlannerFirstGroupAction and <= PlannerGroupBefriendAction or PlannerTogetherForeverAction or PlannerMurderAction or PlannerPregnancyRevealAction or (int)CampusAction.PublicSlap or PlannerGoodMorningKissAction or PlannerGoodbyeKissAction or PlannerUnpromptedKissAction or PlannerStopFollowingAction or (int)CampusAction.ResumeMeeting or PlannerStalkAction or PlannerStalkFromAfarAction or (int)CampusAction.SpecialDoorEncounter or (int)CampusAction.GroupEncounter || CampusSocialState.IsRequestConversation(actionId) || CampusSocialState.IsForcedConversation(actionId);
     }
 
 }

@@ -4,11 +4,12 @@ public partial class CampusScreen
 {
     private const int FirstSpecialDoorRoom = 45;
     private const int LastSpecialDoorRoom = 52;
-    private const int SpecialDoorEncounterAction = 102;
+    private const int SpecialDoorEncounterAction = (int)CampusAction.SpecialDoorEncounter;
 
     private sealed record SpecialDoorTrip(int Destination, int Follower, CampusSocialOutcome Outcome);
     private SpecialDoorTrip? _specialDoorTrip;
     private CampusEncounterRequest? _specialDoorEncounter;
+    private int? _incomingSpecialDoorDestination;
 
     private void WalkToSpecialDoor(int destination)
     {
@@ -99,6 +100,24 @@ public partial class CampusScreen
         RequestEncounters([request]);
         if (EncountersRequested is null)
             EncounterFinished(request);
+    }
+
+    private bool WalkToIncomingSpecialDoor(int destination)
+    {
+        _incomingSpecialDoorDestination = null;
+        var path = _room.PathToSpecialDoor(_currentRoom, _actor.Position, destination);
+        if (path.Count == 0)
+        {
+            StopWalking();
+            _autonomy?.CancelPlayerActivity();
+            _hud.ShowNotice("There is no walkable route to that doorway.");
+
+            return false;
+        }
+
+        SetWaypoints(path);
+
+        return true;
     }
 
     private void CancelSpecialDoor()

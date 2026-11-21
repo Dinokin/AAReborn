@@ -38,7 +38,7 @@ internal sealed partial class CampusAutonomy
         var startPosition = location.Pose.Origin;
         if (location.Room != destination)
         {
-            if (routine.FollowsActivityLeader && plan.Action == (int)CampusAction.GoHome && location.Room == (int)CampusRoom.Station && destination == plan.Room)
+            if (routine.FollowsActivityLeader && plan.Action is (int)CampusAction.GoHome or PromisedDateAction && location.Room == (int)CampusRoom.Station && destination == plan.Room)
                 return QueueLeg(routine, RoutineStage.Departing, _rooms.PathToStationExit(startPosition, destination, StationTransferVariant));
 
             var route = _rooms.GetRoute(location.Room, destination);
@@ -84,9 +84,16 @@ internal sealed partial class CampusAutonomy
             return QueueLeg(departingRoutine, RoutineStage.Departing, stationExitPath);
         }
 
-        if (routine.Gathering is not null)
+        if (routine.Gathering is { } gathering)
         {
-            if (UsesGroupRoomPlacement(routine.Gathering) && PrepareLocalLeg(routine, location.Room, startPosition))
+            if (gathering.ManualSpecialDoorTrip)
+            {
+                // 4E1590 sends the initiator to the private exit after reaching the public staging room.
+                int privateRoom = (int)CampusSpecialDoorRules.PrivateRoom((CampusRoom)location.Room);
+
+                return QueueLeg(routine, RoutineStage.Departing, _rooms.PathToSpecialDoor(location.Room, startPosition, privateRoom));
+            }
+            if (UsesGroupRoomPlacement(gathering) && PrepareLocalLeg(routine, location.Room, startPosition))
                 return true;
 
             WaitAtDestination(routine);

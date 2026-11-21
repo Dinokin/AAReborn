@@ -107,6 +107,7 @@ internal sealed partial class CampusAutonomy
             ActionId = dateParticipant ? PromisedDateAction : activity.ActionId,
             PartnerSeat = datePartner,
             ControllerTargetSeat = dateParticipant ? datePartner : activity.ControllerTargetSeat,
+            LinkedPartnerSeat = _specialDoorPartners.GetValueOrDefault(actorSeat, activity.LinkedPartnerSeat),
             CanBeContacted = dateParticipant ? false : activity.CanBeContacted,
             ForcedEncounterAggressor = activity.ForcedEncounterAggressor || roles.Aggressor,
             ForcedEncounterRecipient = activity.ForcedEncounterRecipient || roles.Reluctant,
@@ -525,7 +526,7 @@ internal sealed partial class CampusAutonomy
         var plan = new NpcPlan(gathering.ActionId, null, gathering.DestinationRoom);
         foreach (int participantSeat in gathering.Seats)
         {
-            if (IsManualPlayer(participantSeat))
+            if (participantSeat == _class.PlayerSeat && HasManualPlayer(gathering))
             {
                 continue;
             }
@@ -559,7 +560,7 @@ internal sealed partial class CampusAutonomy
     {
         return actionId is >= (int)CampusAction.StudyTogether and <= (int)CampusAction.DoClubActivity or
             >= (int)CampusAction.GoToClass and <= (int)CampusAction.StudyAtHomeWithEncounter or
-            >= (int)CampusAction.SkipClass and <= (int)CampusAction.SkipClassSurpriseEncounter or (int)CampusAction.LewdReward;
+            >= (int)CampusAction.SkipClass and <= (int)CampusAction.SkipClassSurpriseEncounter or (int)CampusAction.LewdReward or (int)CampusAction.SpecialDoorEncounter or PromisedDateAction;
     }
 
     private void PrepareGatheringLeg(Routine routine, Gathering gathering)
@@ -584,6 +585,9 @@ internal sealed partial class CampusAutonomy
     {
         foreach (var gathering in _gatherings.ToArray())
         {
+            if (gathering.PresentingResult)
+                continue;
+
             if (gathering.ActionId == EncounterGroupAction)
             {
                 ContinueEncounterGathering(gathering);
@@ -604,6 +608,13 @@ internal sealed partial class CampusAutonomy
                 {
                     continue;
                 }
+            }
+            else if (gathering.ActionId == (int)CampusAction.SpecialDoorEncounter && !gathering.Failed)
+            {
+                if (gathering.VisitReturnPoses is null && !gathering.Seats.All(Arrived))
+                    continue;
+                if (!HasManualPlayer(gathering) && !CompleteNpcSpecialDoor(gathering))
+                    continue;
             }
             else if (gathering.Group is { } group)
             {
@@ -720,7 +731,28 @@ internal sealed partial class CampusAutonomy
                     continue;
                 }
 
-                if (npcOnlyHomeStudy && gathering.ActionId is (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.LewdReward)
+                if (HasManualPlayer(gathering) && PlayerActivityResultRequested is { } presentResult &&
+                    gathering.ActionId is >= (int)CampusAction.ChatDailyLife and <= (int)CampusAction.ChatLewdTopics or (int)CampusAction.HaveLunch or (int)CampusAction.TakeRest)
+                {
+                    // 5AACC0 waits for full black before the result and holds the pair until the reveal ends.
+                    gathering.PresentingResult = true;
+                    presentResult(gathering.ActionId, gathering.Initiator, ResolvePresentedResult, ReleasePresentedResult);
+                    continue;
+                }
+
+                if (gathering.ActionId == PromisedDateAction)
+                {
+                    // 5AD600 uses the covered station return only when the pair includes Auto-PC.
+                    if (AutoPlayerActive && gathering.Includes(_class.PlayerSeat) && AutomaticDateReturnRequested is { } returnDate)
+                    {
+                        gathering.PresentingResult = true;
+                        returnDate(gathering.Partner(_class.PlayerSeat), ResolveDateResult, ReleasePresentedResult);
+                        continue;
+                    }
+
+                    activityOutcomeTier = ResolveDateResult();
+                }
+                else if (npcOnlyHomeStudy && gathering.ActionId is (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.LewdReward)
                 {
                     int partner = gathering.Invitees[0];
                     var homeStudyEncounterRequest = new CampusEncounterRequest(
@@ -736,7 +768,7 @@ internal sealed partial class CampusAutonomy
                         styles,
                         Draw);
                 }
-                else if ((npcOnlyHomeStudy || gathering.ActionId is not (>= (int)CampusAction.HaveFun and <= (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.LewdReward)) &&
+                else if (gathering.ActionId != (int)CampusAction.FollowMe && (npcOnlyHomeStudy || gathering.ActionId is not (>= (int)CampusAction.HaveFun and <= (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.LewdReward)) &&
                     !(HasManualPlayer(gathering) && gathering.ActionId is >= (int)CampusAction.SkipClass and <= (int)CampusAction.SkipClassSurpriseEncounter))
                 {
                     var social = _social;
@@ -751,44 +783,7 @@ internal sealed partial class CampusAutonomy
                         gathering.PlayerChoice);
                 }
             }
-            foreach (int participantSeat in gathering.Seats)
-            {
-                if (IsManualPlayer(participantSeat))
-                {
-                    continue;
-                }
-
-                var routine = _routines[participantSeat];
-                bool trackingGroupLeader = UsesGroupRoomPlacement(gathering) && routine.Plan.TargetSeat.HasValue;
-                routine.Gathering = null;
-                if (routine.Stage == RoutineStage.Gathering || trackingGroupLeader)
-                {
-                    Finish(routine);
-                }
-                else
-                {
-                    // 59EB90 clears the completed group's action even for an
-                    // actor whose pending route continues after task release.
-                    routine.Plan = routine.Plan with
-                    {
-                        Action = (int)CampusAction.None,
-                        TargetSeat = null,
-                        AboutSeat = null
-                    };
-                    routine.MotionActionId = (int)CampusAction.None;
-                    global::CampusPopulation population = _actors;
-                    int movingParticipantSeat = participantSeat;
-                    bool continuesWalking = routine.Stage != RoutineStage.PendingRoute;
-                    bool continuesRunning = routine.Running;
-                    float scaledAnimationRate = routine.AnimationRate * MovementScaleFor(participantSeat);
-                    population.SetMotion(
-                        movingParticipantSeat,
-                        continuesWalking,
-                        continuesRunning,
-                        animationRate: scaledAnimationRate);
-                }
-            }
-            _gatherings.Remove(gathering);
+            ReleaseGathering(gathering);
             if (HasManualPlayer(gathering))
             {
                 if (PlayerActivityFinished is { } finished)
@@ -810,6 +805,8 @@ internal sealed partial class CampusAutonomy
                         activityAccepted,
                         activityOutcomeTier);
                 }
+                if (!gathering.Failed && gathering.DeferredFollowCommand is { } command)
+                    ResumeFollowCommand(gathering, command);
             }
 
             if (gathering.Group is { ActionId: EncounterGroupAction, Encounters.Count: > 0 } encounterGroup)
@@ -817,9 +814,29 @@ internal sealed partial class CampusAutonomy
                 EncountersReady?.Invoke(encounterGroup.Encounters);
             }
 
+            int? ResolvePresentedResult()
+            {
+                return _gatherings.Contains(gathering)
+                    ? _social.ApplyPairedActivity(gathering.ActionId, gathering.Initiator, gathering.Invitees[0], Draw)
+                    : null;
+            }
+
+            int? ResolveDateResult()
+            {
+                return _gatherings.Contains(gathering)
+                    ? _social.CompletePromisedDate(gathering.Initiator, gathering.Invitees[0], null, Draw)
+                    : null;
+            }
+
+            void ReleasePresentedResult()
+            {
+                if (_gatherings.Contains(gathering))
+                    ReleaseGathering(gathering);
+            }
+
             bool Arrived(int participantSeat)
             {
-                return IsManualPlayer(participantSeat)
+                return participantSeat == _class.PlayerSeat && HasManualPlayer(gathering)
                 ? _playerArrived(gathering.DestinationRoom)
                 : _actors.TryGetLocation(participantSeat, out var location) && location.Room == gathering.DestinationRoom &&
                     (participantSeat != gathering.Initiator && !HasManualPlayer(gathering) ||
@@ -847,6 +864,41 @@ internal sealed partial class CampusAutonomy
                 return true;
             }
         }
+    }
+
+    private void ReleaseGathering(Gathering gathering)
+    {
+        foreach (int participantSeat in gathering.Seats)
+        {
+            if (participantSeat == _class.PlayerSeat && HasManualPlayer(gathering))
+                continue;
+
+            var routine = _routines[participantSeat];
+            bool trackingGroupLeader = UsesGroupRoomPlacement(gathering) && routine.Plan.TargetSeat.HasValue;
+            routine.Gathering = null;
+            if (routine.Stage == RoutineStage.Gathering || trackingGroupLeader)
+            {
+                Finish(routine);
+            }
+            else
+            {
+                // 59EB90 clears the action even when a participant keeps walking.
+                routine.Plan = routine.Plan with
+                {
+                    Action = (int)CampusAction.None,
+                    TargetSeat = null,
+                    AboutSeat = null
+                };
+                routine.MotionActionId = (int)CampusAction.None;
+                _actors.SetMotion(
+                    participantSeat,
+                    routine.Stage != RoutineStage.PendingRoute,
+                    routine.Running,
+                    animationRate: routine.AnimationRate * MovementScaleFor(participantSeat));
+            }
+        }
+
+        _gatherings.Remove(gathering);
     }
 
     private void RegroupAtDestination(Gathering gathering)
@@ -879,50 +931,81 @@ internal sealed partial class CampusAutonomy
     private bool CompleteNpcHomeStudy(Gathering gathering)
     {
         int home = AutomaticMaleHomeRoom + _class.Roster[gathering.Initiator].Gender;
-        if (gathering.StudyStationPoses is null)
+        if (gathering.VisitReturnPoses is null)
         {
             // 5AD0F0 uses the leader's station exit before a temporary visit.
             if (!NpcPairStationExitReady(gathering, NpcOutingStateFor(gathering), home))
                 return false;
 
             _npcOutings.Remove(gathering);
-            gathering.StudyStationPoses = gathering.Seats.Select(TransferToHome).ToArray();
-            gathering.StudyUntil = _clock + (HomeStudyMinimumMilliseconds + Draw() % HomeStudyDelayChoices) / CampusMillisecondsPerSecond;
+            StartTemporaryVisit(gathering, home);
 
             return false;
         }
-        if (_clock < gathering.StudyUntil)
+        if (_clock < gathering.VisitUntil)
         {
             return false;
         }
 
-        RestoreHomeStudyParticipants(gathering, home);
+        RestoreTemporaryVisitParticipants(gathering, _rooms.DoorExitAnchor((int)CampusRoom.Station, home, StationTransferVariant));
 
         return true;
+    }
 
-        StudyStationPose TransferToHome(int seat)
+    private void StartTemporaryVisit(Gathering gathering, int destination)
+    {
+        gathering.VisitReturnPoses = gathering.Seats.Select(TransferParticipant).ToArray();
+        gathering.VisitUntil = _clock + (TemporaryVisitMinimumMilliseconds + Draw() % TemporaryVisitDelayChoices) / CampusMillisecondsPerSecond;
+
+        TemporaryVisitPose TransferParticipant(int seat)
         {
-            return new(seat, TransferNpcPairOutingSeat(seat, home));
+            return new(seat, TransferNpcPairOutingSeat(seat, destination));
         }
     }
 
-    private void RestoreHomeStudyParticipants(Gathering gathering, int? returnFrom = null)
+    private void RestoreTemporaryVisitParticipants(Gathering gathering, Transform3D? anchor = null)
     {
-        if (gathering.StudyStationPoses is not { } station)
-        {
+        if (gathering.VisitReturnPoses is not { } returnPoses)
             return;
-        }
 
-        Transform3D? anchor = returnFrom is { } room && _rooms.TryStationAnchor(room, StationTransferVariant, out var arrival) ? arrival : null;
-        foreach (var (seat, pose) in station)
+        foreach (var (seat, pose) in returnPoses)
         {
-            global::CampusPopulation population = _actors;
-            int participantSeat = seat;
-            global::Godot.Transform3D returnPose = anchor ?? pose;
-            population.Move(participantSeat, (int)CampusRoom.Station, returnPose);
+            if (_class.Roster.ContainsKey(seat))
+                _actors.Move(seat, gathering.DestinationRoom, anchor ?? pose);
         }
 
-        gathering.StudyStationPoses = null;
+        gathering.VisitReturnPoses = null;
+    }
+
+    private bool CompleteNpcSpecialDoor(Gathering gathering)
+    {
+        int privateRoom = (int)CampusSpecialDoorRules.PrivateRoom((CampusRoom)gathering.DestinationRoom);
+        if (gathering.VisitReturnPoses is null)
+        {
+            StartTemporaryVisit(gathering, privateRoom);
+
+            return false;
+        }
+        if (_clock < gathering.VisitUntil)
+            return false;
+
+        // 5AD0F0 places both actors at the public room's exit anchor before offscreen resolution.
+        RestoreTemporaryVisitParticipants(gathering, _rooms.DoorExitAnchor(gathering.DestinationRoom, privateRoom, 0));
+        int recipient = gathering.Invitees[0];
+        var request = new CampusEncounterRequest(gathering.ActionId, gathering.Initiator, recipient, gathering.DestinationRoom, CampusEncounterRoute.Invitation);
+        _social.SimulateEncounter(request, _class.CycleDay, OriginalEncounterCatalog.LoadStyles(), Draw);
+        ClearSpecialDoorPartner(gathering.Initiator);
+        ClearSpecialDoorPartner(recipient);
+        _specialDoorPartners[gathering.Initiator] = recipient;
+        _specialDoorPartners[recipient] = gathering.Initiator;
+
+        return true;
+    }
+
+    private void ClearSpecialDoorPartner(int seat)
+    {
+        if (_specialDoorPartners.Remove(seat, out int partner))
+            _specialDoorPartners.Remove(partner);
     }
 
     private void WaitAtDestination(Routine routine)
