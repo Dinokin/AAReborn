@@ -115,11 +115,7 @@ public partial class CampusScreen : Control
         _hud.Configure(_details.Weekday, _details.Roster.Count);
         _hud.MapRequested += OpenMap;
         _hud.AdvanceRequested += () => Advance(true);
-        _hud.RosterRequested += () =>
-        {
-            StopNpcVoice();
-            RosterRequested?.Invoke();
-        };
+        _hud.RosterRequested += RequestHudRoster;
         _hud.CommandsRequested += () => CueRequested?.Invoke(CampusCue.Open);
         _hud.CommandSelected += StartPlayerGroup;
         AddChild(_hud);
@@ -277,6 +273,17 @@ public partial class CampusScreen : Control
     internal void RestoreRosterFocus()
     {
         _hud.RestoreRosterFocus();
+    }
+
+    private void RequestHudRoster()
+    {
+        StopNpcVoice();
+
+        // DEVIATION: original campus roster button opened the regular roster; now holding right mouse opens the statue roster. Reason: enable AAU's portable Jizou shortcut.
+        if (Input.IsMouseButtonPressed(MouseButton.Right))
+            StatueRequested?.Invoke();
+        else
+            RosterRequested?.Invoke();
     }
 
     public override void _Input(InputEvent input)
