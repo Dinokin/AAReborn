@@ -50,6 +50,7 @@ public partial class CampusHud : ClassMenuScreen
     private Control _commandList = null!;
     private readonly List<TextureButton> _commandChoices = [];
     private Label _targetName = null!;
+    private string _selectedTargetName = "";
     private Label _notice = null!;
 
     internal event Action? MapRequested;
@@ -190,6 +191,8 @@ public partial class CampusHud : ClassMenuScreen
         }
 
         _period = period;
+        bool autoPlayerEnabled = CampusSocialRules.AdditionalFlag("pc_auto_mode");
+        _targetName.Text = autoPlayerEnabled ? "PC AUTO MODE" : _selectedTargetName;
         _commands.Visible = freeTime && !dismissed;
         _mapButton.Visible = freeTime && !dismissed;
         _roster.Visible = freeTime && !dismissed;
@@ -228,7 +231,9 @@ public partial class CampusHud : ClassMenuScreen
 
     internal void SetTarget(string name)
     {
-        _targetName.Text = name;
+        _selectedTargetName = name;
+        if (!CampusSocialRules.AdditionalFlag("pc_auto_mode"))
+            _targetName.Text = name;
     }
 
     internal void RestoreMapFocus()

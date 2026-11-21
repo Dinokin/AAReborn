@@ -1042,7 +1042,7 @@ public partial class Title : Control
             _mouseNavigation = false;
         }
 
-        if (_fade.Visible || HandleGlobalShortcut(input) || (input.IsActionPressed("menu_back") && _roster?.HandlesCameraButton(input) != true && BackWithMouse()))
+        if (HandleAutoPlayerShortcut(input) || _fade.Visible || HandleGlobalShortcut(input) || (input.IsActionPressed("menu_back") && _roster?.HandlesCameraButton(input) != true && BackWithMouse()))
         {
             GetViewport().SetInputAsHandled();
         }
