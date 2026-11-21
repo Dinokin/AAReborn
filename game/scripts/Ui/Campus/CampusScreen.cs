@@ -172,7 +172,7 @@ public partial class CampusScreen : Control
                 _room,
                 GameSession.Instance.Social,
                 () => new CampusActorLocation(_currentRoom, _actor.Transform),
-                room => _currentRoom == room && _route.Count == 0 && _waypoints.Count == 0,
+                room => _currentRoom == room && _route.Count == 0 && _waypoints.Count == 0 && _incomingSpecialDoorDestination is null,
                 CampusSocialState.Draw);
             _autonomy.ManualPlayerMotion = () => _avatar?.ControllerMotion ?? new CampusControllerMotion(false, false, 1f);
             _autonomy.SpeechStarted += (seat, room, stream) =>
@@ -201,6 +201,8 @@ public partial class CampusScreen : Control
             _autonomy.EncounterTerminalAllowed = CanCommitEncounterTerminal;
             _autonomy.PlayerEffortRequested += StartEffortPrompt;
             _autonomy.PlayerActivityFinished += FinishPlayerActivity;
+            _autonomy.PlayerActivityResultRequested += PresentPlayerActivityResult;
+            _autonomy.AutomaticDateReturnRequested += PresentAutomaticDateReturn;
             _autonomy.PlayerEncounterGroupFall = StartPlayerEncounterGroupFall;
             _autonomy.PlayerEncounterGroupCost = SpendPlayerEncounterGroupCost;
             _autonomy.StartPlayerGroupEncounterApproach = StartPlayerGroupEncounterApproach;
@@ -555,13 +557,19 @@ public partial class CampusScreen : Control
             return;
         }
 
+        bool npcLeads = _autonomy?.IsLeadingManualPlayer(seat) == true;
         if (targetLocation.Room != _currentRoom && _room.GetRoute(_currentRoom, targetLocation.Room).Count < MinimumRoomRoutePoints)
         {
+            if (npcLeads)
+                _autonomy!.CancelPlayerActivity();
+
             _hud.ShowNotice("There is no walkable route to that classmate.");
 
             return;
         }
-        _autonomy?.TakeManualPlayerControl();
+        if (!npcLeads)
+            _autonomy?.TakeManualPlayerControl();
+
         if (targetLocation.Room == _currentRoom)
         {
             StopWalking();
@@ -574,9 +582,12 @@ public partial class CampusScreen : Control
         }
 
         _pursuitTargetSeat = seat;
-        _selectedRoomSeat = seat;
         _pursuitRefresh = PursuitRefreshSeconds;
-        ShowTarget(seat);
+        if (!npcLeads)
+        {
+            _selectedRoomSeat = seat;
+            ShowTarget(seat);
+        }
         if (targetLocation.Room == _currentRoom)
         {
             ApproachClassmate(targetLocation.Pose.Origin);
@@ -607,7 +618,11 @@ public partial class CampusScreen : Control
                 return;
             }
 
-            StopWalking();
+            if (_pursuitTargetSeat is { } blockedSeat && _autonomy?.IsLeadingManualPlayer(blockedSeat) == true)
+                _autonomy.CancelPlayerActivity();
+            else
+                StopWalking();
+
             _hud.ShowNotice("There is no walkable route to that classmate.");
 
             return;
@@ -674,10 +689,13 @@ public partial class CampusScreen : Control
             actor.Rotation = new Vector3(0, yaw, 0);
         }
 
-        _pursuitTargetSeat = null;
-        _approachingClassmate = false;
         _waypoints.Clear();
         _avatar?.SetWalking(false);
+        if (targetSeat is { } leader && _autonomy?.IsLeadingManualPlayer(leader) == true)
+            return;
+
+        _pursuitTargetSeat = null;
+        _approachingClassmate = false;
         if (targetSeat is { } partner)
         {
             if (CompletePlayerGroupEncounterApproach(partner))
@@ -981,6 +999,9 @@ public partial class CampusScreen : Control
                     case (int)CampusAction.Fight:
                         StartFight(acceptedOutcome);
                         break;
+                    case (int)CampusAction.FollowMe when acceptedOutcome.RecipientSeat == _details.PlayerSeat:
+                        StartFollowingNpc(acceptedOutcome, conversation.DisplacedCommand);
+                        break;
                     case >= (int)CampusAction.Caress and <= (int)CampusAction.Touch:
                     case (int)CampusAction.RequestKiss:
                     case (int)CampusAction.RequestHug:
@@ -1022,7 +1043,7 @@ public partial class CampusScreen : Control
 
     private void StartPlayerActivity(CampusSocialOutcome outcome)
     {
-        if (_autonomy is not { } autonomy)
+        if (_autonomy is not { } autonomy || outcome.Action == SpecialDoorEncounterAction && AutoPlayer)
         {
             return;
         }
@@ -1040,8 +1061,20 @@ public partial class CampusScreen : Control
             return;
         }
 
-        _playerActivity = true;
-        if (outcome.Action is (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.LewdReward)
+        if (outcome.Action == SpecialDoorEncounterAction)
+        {
+            // DEVIATION: original assigns the player a follow task behind the NPC; now both walk their activity routes to the same exit. Reason: manual campus movement uses the screen's waypoint controller.
+            int privateRoom = (int)CampusSpecialDoorRules.PrivateRoom((CampusRoom)destinationRoom);
+            if (destinationRoom != _currentRoom)
+            {
+                _incomingSpecialDoorDestination = privateRoom;
+            }
+            else if (!WalkToIncomingSpecialDoor(privateRoom))
+            {
+                return;
+            }
+        }
+        else if (outcome.Action is (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.LewdReward)
         {
             _homeActivityOutcome = outcome;
         }
@@ -1049,7 +1082,24 @@ public partial class CampusScreen : Control
         {
             _skipClassOutcome = outcome;
         }
+        _playerActivity = true;
         autonomy.StartPlayerActivity(outcome, destinationRoom);
+    }
+
+    private void StartFollowingNpc(CampusSocialOutcome outcome, CampusDeferredCommand? displacedCommand)
+    {
+        if (_autonomy is not { } autonomy || AutoPlayer || !autonomy.CanStartPlayerActivity(outcome.InitiatorSeat) ||
+            autonomy.SelectFollowResponseRoom(outcome.InitiatorSeat, _currentRoom) is not { } destination)
+        {
+            return;
+        }
+
+        // Automatic tasks must release the player before the guided trip reserves them.
+        autonomy.TakeManualPlayerControl();
+        _playerActivity = true;
+        autonomy.StartPlayerActivity(outcome, destination, displacedCommand);
+        // DEVIATION: original uses the paired follow task for the player; now the player follows the NPC through the campus pursuit path. Reason: manual movement uses the screen's waypoint controller.
+        StartPursuit(outcome.InitiatorSeat);
     }
 
     private void FinishPlayerActivity(
@@ -1060,6 +1110,16 @@ public partial class CampusScreen : Control
         int? activityOutcome)
     {
         ClearPlayerGroupLine();
+        if (actionId == (int)CampusAction.FollowMe)
+            StopWalking();
+
+        if (success && actionId == SpecialDoorEncounterAction)
+        {
+            int privateRoom = (int)CampusSpecialDoorRules.PrivateRoom((CampusRoom)_currentRoom);
+            BeginSpecialDoorEncounter(new(actionId, initiator, _details.PlayerSeat, privateRoom, CampusEncounterRoute.Invitation));
+
+            return;
+        }
         if (success && actionId is >= (int)CampusAction.SkipClass and <= (int)CampusAction.SkipClassSurpriseEncounter)
         {
             BeginSkipClassActivity(_skipClassOutcome!);
@@ -1098,7 +1158,7 @@ public partial class CampusScreen : Control
                 return;
             }
         }
-        if (!success && CampusGroupRules.IsOuting(actionId))
+        if (!success && (actionId == SpecialDoorEncounterAction || CampusGroupRules.IsOuting(actionId)))
             StopWalking();
 
         if (success && activityOutcome is { } score && ShowActivityResult(actionId, initiator, score))
@@ -1307,6 +1367,7 @@ public partial class CampusScreen : Control
     {
         FinishDismissal();
         CancelSpecialDoor();
+        _incomingSpecialDoorDestination = null;
         _clothesArrival = null;
         _clubDeskArrival = null;
         _route.Clear();
@@ -1455,6 +1516,10 @@ public partial class CampusScreen : Control
         else if (_route.Count > 0)
         {
             StartNextLeg();
+        }
+        else if (_incomingSpecialDoorDestination is { } privateRoom)
+        {
+            WalkToIncomingSpecialDoor(privateRoom);
         }
         else if (arrived)
         {
@@ -1663,13 +1728,13 @@ public partial class CampusScreen : Control
         RefreshHud();
     }
 
-    private void PreparePeriodState(CampusPeriod nextPeriod)
+    private void PreparePeriodState(CampusPeriod nextPeriod, bool retainAutomaticDate = false)
     {
         int[] loadedSeats = _details.Roster.Keys.ToArray();
         GameSession.Instance.Social.SettlePeriod(nextPeriod, _details.Weekday, loadedSeats);
         _periodNewcomerSeat = nextPeriod is CampusPeriod.BeforeClass or CampusPeriod.Home
             ? -1 : GameSession.Instance.Social.SelectNewcomer(CampusSocialState.Draw);
-        _autonomy?.Reset();
+        _autonomy?.Reset(retainAutomaticDate);
     }
 
     private void ApplyPeriodRoom(CampusPeriod nextPeriod)
@@ -1690,15 +1755,8 @@ public partial class CampusScreen : Control
 
                 return;
             }
-            if (_population.HasSundayDateReturn)
-            {
-                var station = _room;
-                int homeRoom = (int)CampusRoom.MaleHome + _player.Gender;
-                if (station.TryStationAnchor(homeRoom, 0, out var stationPose))
-                {
-                    _actor.Transform = stationPose;
-                }
-            }
+            if (_population.HasSundayDateReturn && _population.SundayDateStationPose(_details.PlayerSeat) is { } stationPose)
+                _actor.Transform = stationPose;
 
             _population.BeginSundayEvening(
                 GameSession.Instance.Social,

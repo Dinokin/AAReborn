@@ -1,4 +1,4 @@
-// Confirmed 2DMap and home-controller IDs. Other private room IDs remain integers.
+// Confirmed 2DMap and activity-controller IDs.
 internal enum CampusRoom
 {
     MaleLockerRoom = 4,
@@ -43,5 +43,13 @@ internal enum CampusRoom
     Cafeteria = 38,
     MaleHome = 43,
     FemaleHome = 44,
+    MaleShowerPrivateRoom = 45,
+    FemaleShowerPrivateRoom = 46,
+    MaleRestroomPrivateRoom = 47,
+    FemaleRestroomPrivateRoom = 48,
+    GuidanceRoomPrivateRoom = 49,
+    GymnasiumPrivateRoom = 50,
+    StationPrivateRoom = 51,
+    AthleticFieldPrivateRoom = 52,
     Karaoke = 40,
 }

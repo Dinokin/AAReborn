@@ -3,6 +3,7 @@ internal sealed partial class CampusSocialState
     private const int PublicHugWitnessHistory = 10;
     private const int PublicKissWitnessHistory = 9;
     private const int PublicTouchWitnessHistory = 11;
+    internal const int MassageWitnessHistoryType = 12;
     private const int KissHistory = 4;
 
     internal void RecordManualKiss(int initiator, int recipient)
@@ -79,5 +80,10 @@ internal sealed partial class CampusSocialState
                 visible,
                 partner);
         }
+    }
+
+    internal void RecordMassageWitness(int observer, int visible, int partner)
+    {
+        _actors[observer].RecordEvent(MassageWitnessHistoryType, 0, visible, partner);
     }
 }

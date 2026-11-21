@@ -77,6 +77,8 @@ internal sealed class CampusConversationActions(CampusSocialState social)
         int action = (int)request.Action;
         switch (request.Action)
         {
+            case CampusAction.SpecialDoorEncounter:
+                return social.ResolveSpecialDoor(request, context, draw, beforeEffects);
             case CampusAction.Confess:
                 return social.ResolveRomance(action, request.InitiatorSeat, request.RecipientSeat, context.Class, context.Room, draw: draw, beforeEffects: beforeEffects);
             case CampusAction.FollowMe:

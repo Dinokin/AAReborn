@@ -17,9 +17,24 @@ public partial class CampusScreen
     private Control? _activityChrome;
     private double _activityFadeElapsed;
     private bool _activityRevealing;
+    private Action? _activityCovered;
     private Action? _activityRevealFinished;
+    private Action? _releasePresentedActivity;
 
-    private void BeginActivityPresentation()
+    private void PresentPlayerActivityResult(int action, int initiator, Func<int?> resolve, Action release)
+    {
+        BeginActivityPresentation();
+        _activityCovered = ResolveResult;
+        _releasePresentedActivity = release;
+
+        void ResolveResult()
+        {
+            if (resolve() is not { } score || !ShowActivityResult(action, initiator, score))
+                RevealActivity();
+        }
+    }
+
+    private void BeginActivityPresentation(bool showDialogueChrome = true)
     {
         if (_activityPresentation is not null)
         {
@@ -39,6 +54,9 @@ public partial class CampusScreen
         };
         AddChild(_activityPresentation);
         _activityPresentation.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        if (!showDialogueChrome)
+            return;
+
         _activityChrome = new Control
         {
             Name = "DialogueChrome",
@@ -79,6 +97,7 @@ public partial class CampusScreen
         // 59D790 reverses the fade only after the result/message gates finish.
         _activityRevealing = true;
         _activityFadeElapsed = 0;
+        _activityCovered = null;
         _activityRevealFinished = finished;
         _activityChrome?.Hide();
     }
@@ -107,7 +126,10 @@ public partial class CampusScreen
 
         if (!_activityRevealing)
         {
-            _activityChrome!.Show();
+            _activityChrome?.Show();
+            var covered = _activityCovered;
+            _activityCovered = null;
+            covered?.Invoke();
 
             return true;
         }
@@ -117,7 +139,10 @@ public partial class CampusScreen
         _activityPresentation = null;
         _activityChrome = null;
         var finished = _activityRevealFinished;
+        var release = _releasePresentedActivity;
         _activityRevealFinished = null;
+        _releasePresentedActivity = null;
+        release?.Invoke();
         if (finished is not null)
         {
             finished();

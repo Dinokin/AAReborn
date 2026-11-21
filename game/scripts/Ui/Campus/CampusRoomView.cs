@@ -394,6 +394,11 @@ public partial class CampusRoomView : Control
             special: true).Points;
     }
 
+    internal IReadOnlyList<Vector3> PathToSpecialDoor(int origin, Vector3 start, int destination)
+    {
+        return PathToDoor(origin, start, destination, null, special: true).Points;
+    }
+
     internal IReadOnlyList<Vector3> PathToStationExit(Vector3 start, int destination, int variant)
     {
         // 4E13B0 selects the appropriate TO anchor in MP39 for the activity's destination.
@@ -410,15 +415,17 @@ public partial class CampusRoomView : Control
 
     internal bool TryStationAnchor(int destination, int variant, out Transform3D anchor)
     {
-        anchor = default;
+        var result = DoorExitAnchor((int)CampusRoom.Station, destination, variant);
+        anchor = result.GetValueOrDefault();
 
-        if (Navigation((int)CampusRoom.Station) is not { } navigation)
+        return result.HasValue;
+    }
 
-            return false;
+    internal Transform3D? DoorExitAnchor(int room, int destination, int variant)
+    {
+        string anchorName = $"MP{room:00}_TO_MP{destination:00}_{variant:00}";
 
-        string anchorName = $"MP39_TO_MP{destination:00}_{variant:00}";
-
-        return navigation.TryAnchor(anchorName, out anchor);
+        return Navigation(room) is { } navigation && navigation.TryAnchor(anchorName, out var anchor) ? anchor : null;
     }
 
     internal bool TryKaraokeSeat(int chairIndex, out Transform3D pose)

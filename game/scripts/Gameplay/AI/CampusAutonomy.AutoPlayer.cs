@@ -44,13 +44,17 @@ internal sealed partial class CampusAutonomy
 
     private bool HasManualPlayer(Gathering gathering)
     {
-        return !AutoPlayerActive && gathering.Includes(_class.PlayerSeat);
+        return gathering.Includes(_class.PlayerSeat) &&
+            (gathering.ActionId == (int)CampusAction.SpecialDoorEncounter ? gathering.ManualSpecialDoorTrip : !AutoPlayerActive);
     }
 
     // 55BA10 dispatches the auto PC through 56E430/56E210 in the same shuffled
     // roster pass as everybody else. There is no separate player planner.
     internal void SyncAutoPlayer(bool enabled)
     {
+        if (enabled && !AutoPlayerActive && _gatherings.Any(gathering => gathering.ManualSpecialDoorTrip || gathering.ActionId == (int)CampusAction.FollowMe))
+            CancelPlayerActivity();
+
         AutoPlayerActive = enabled && _class.Roster.ContainsKey(_class.PlayerSeat);
         int player = _class.PlayerSeat;
         bool inFlight = _routines.Values.Any(

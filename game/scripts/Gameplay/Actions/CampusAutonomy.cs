@@ -16,8 +16,9 @@ internal sealed partial class CampusAutonomy
     private const float FollowMaximumMatchingDistance = 13;
     private const double LocalRouteMinimumSeconds = 25;
     private const int LocalRouteDelayChoices = 5001;
-    private const int HomeStudyMinimumMilliseconds = 10000;
-    private const int HomeStudyDelayChoices = 50001;
+    private const int TemporaryVisitMinimumMilliseconds = 10000;
+    private const int TemporaryVisitDelayChoices = 50001;
+    private readonly Dictionary<int, int> _specialDoorPartners = [];
     private const int NoRoutineRoom = -1;
     private const int NativeFirstGroupAction = 53;
     private const int NativeLastGroupAction = 60;
@@ -89,7 +90,7 @@ internal sealed partial class CampusAutonomy
         LinkedFacing = 11,
     }
 
-    private sealed record StudyStationPose(int Seat, Transform3D Pose);
+    private sealed record TemporaryVisitPose(int Seat, Transform3D Pose);
 
     private sealed record Gathering(
         int ActionId,
@@ -107,7 +108,10 @@ internal sealed partial class CampusAutonomy
         }
 
         internal bool Failed;
+        internal bool ManualSpecialDoorTrip;
+        internal CampusDeferredCommand? DeferredFollowCommand;
         internal bool WaitingForChoice;
+        internal bool PresentingResult;
         internal int? PlayerChoice;
         internal double GroupSpeechUntil;
         internal bool GroupReplyStarted;
@@ -118,8 +122,8 @@ internal sealed partial class CampusAutonomy
         internal double? PlayerGroupCallUntil;
         internal int? GroupReplySeat;
         internal double? PlayerGroupTravelDeadline;
-        internal double StudyUntil;
-        internal StudyStationPose[]? StudyStationPoses;
+        internal double VisitUntil;
+        internal TemporaryVisitPose[]? VisitReturnPoses;
         internal EncounterGroupState? EncounterGroup;
 
         internal int Partner(int participantSeat)
@@ -225,6 +229,8 @@ internal sealed partial class CampusAutonomy
     internal event Action<int, int, AudioStream>? PublicVoiceStarted;
     internal event Action<int>? SpeechStopped;
     internal event Action<int, int, IReadOnlyList<int>, bool, int?>? PlayerActivityFinished;
+    internal event Action<int, int, Func<int?>, Action>? PlayerActivityResultRequested;
+    internal event Action<int, Func<int?>, Action>? AutomaticDateReturnRequested;
     internal event Action<int, int, int>? PlayerEffortRequested;
     internal event Action<int, string?, AudioStream?>? PlayerGroupLineStarted;
     internal event Action<IReadOnlyList<CampusEncounterRequest>>? EncountersReady;
@@ -308,7 +314,7 @@ internal sealed partial class CampusAutonomy
         }
     }
 
-    internal void StartPlayerActivity(CampusSocialOutcome outcome, int destination)
+    internal void StartPlayerActivity(CampusSocialOutcome outcome, int destination, CampusDeferredCommand? deferredFollowCommand = null)
     {
         int player = _class.PlayerSeat;
         int partner = outcome.InitiatorSeat == player ? outcome.RecipientSeat : outcome.InitiatorSeat;
@@ -319,7 +325,11 @@ internal sealed partial class CampusAutonomy
             outcome.InitiatorSeat,
             destination,
             invitees,
-            null);
+            null)
+        {
+            ManualSpecialDoorTrip = outcome.Action == (int)CampusAction.SpecialDoorEncounter,
+            DeferredFollowCommand = deferredFollowCommand,
+        };
         StartGathering(gathering);
     }
 
@@ -374,13 +384,16 @@ internal sealed partial class CampusAutonomy
             (int)CampusAction.TakeRest => (int)CampusRoom.Courtyard,
             (int)CampusAction.GoHome => (int)CampusRoom.Station,
             >= (int)CampusAction.HaveFun and <= (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.LewdReward => (int)CampusRoom.Station,
+            (int)CampusAction.SpecialDoorEncounter => (int)CampusSpecialDoorRules.StagingRoom((CampusRoom)currentRoom, initiator, _class.Roster[initiator].Gender),
+            PromisedDateAction => AutomaticMaleHomeRoom + _class.Roster[initiator].Gender,
             >= (int)CampusAction.SkipClass and <= (int)CampusAction.SkipClassSurpriseEncounter => NoRoutineRoom,
             _ => NoRoutineRoom,
         };
     }
 
-    internal void Reset()
+    internal void Reset(bool retainAutomaticDate = false)
     {
+        var returningDate = retainAutomaticDate ? _gatherings.Find(gathering => gathering is { ActionId: PromisedDateAction, PresentingResult: true }) : null;
         _specialAttackPending = false;
         _manualAiActivities.Clear();
         _manualGreetingRoutines.Clear();
@@ -392,23 +405,27 @@ internal sealed partial class CampusAutonomy
         ResetEncounterGroupApproaches();
         _encounterReactionActors.Clear();
         ReleaseDoorFollower();
+        _specialDoorPartners.Clear();
         foreach (var gathering in _gatherings)
         {
-            RestoreHomeStudyParticipants(gathering);
+            RestoreTemporaryVisitParticipants(gathering);
         }
 
-        foreach (var routine in _routines.Values)
+        foreach (var routine in _routines.Values.ToArray())
         {
+            if (returningDate is not null && routine.Gathering == returningDate)
+                continue;
+
             CancelNpcEncounter(routine);
             RestoreNpcTouch(routine);
+            _routines.Remove(routine.Seat);
         }
 
-        _routines.Clear();
         _commandDeferrals.Clear();
         _publicContacts.Clear();
         _publicContactIdle.Clear();
         _publicContactFrameMilliseconds = 0;
-        _gatherings.Clear();
+        _gatherings.RemoveAll(gathering => gathering != returningDate);
         _npcOutings.Clear();
         _npcGathers.Clear();
         _planner.ResetRetries();
@@ -417,6 +434,9 @@ internal sealed partial class CampusAutonomy
         _idleSecondaryMilliseconds.Clear();
         foreach (int actorSeat in _actors.Seats)
         {
+            if (returningDate?.Includes(actorSeat) == true)
+                continue;
+
             _actors.SetMotion(actorSeat, false);
             _ready[actorSeat] = _clock + IdleDelay(actorSeat);
         }
@@ -520,6 +540,18 @@ internal sealed partial class CampusAutonomy
 
             return false;
         }
+        var routine = StartPlanRoutine(actorSeat, actorRoom, plan);
+        busy.Add(actorSeat);
+        if (!IsOrdinaryLink(routine) && plan.TargetSeat is { } targetSeat)
+        {
+            busy.Add(targetSeat);
+        }
+
+        return false;
+    }
+
+    private Routine StartPlanRoutine(int actorSeat, int actorRoom, NpcPlan plan)
+    {
         var routine = new Routine(actorSeat, plan, ShouldRun(actorSeat, actorRoom, plan));
         if (!PrepareLeg(routine))
         {
@@ -529,13 +561,8 @@ internal sealed partial class CampusAutonomy
             _actors.SetMotion(actorSeat, false, actionId: plan.Action);
         }
         _routines[actorSeat] = routine;
-        busy.Add(actorSeat);
-        if (!IsOrdinaryLink(routine) && plan.TargetSeat is { } targetSeat)
-        {
-            busy.Add(targetSeat);
-        }
 
-        return false;
+        return routine;
     }
 
     private static bool IsPairedControllerRoutine(Routine routine)
@@ -1087,7 +1114,7 @@ internal sealed partial class CampusAutonomy
 
     private static bool IsPairedActivity(int action)
     {
-        return action is >= (int)CampusAction.ChatDailyLife and <= (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.RequestMassage or >= (int)CampusAction.SkipClass and <= (int)CampusAction.SkipClassSurpriseEncounter or (int)CampusAction.LewdReward;
+        return action is >= (int)CampusAction.ChatDailyLife and <= (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.RequestMassage or >= (int)CampusAction.SkipClass and <= (int)CampusAction.SkipClassSurpriseEncounter or (int)CampusAction.LewdReward or (int)CampusAction.SpecialDoorEncounter or PromisedDateAction;
     }
 
     private bool TryTargetLocation(int targetSeat, out CampusActorLocation location)

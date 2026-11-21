@@ -2,7 +2,7 @@ internal static class CampusSpecialDoorRules
 {
     private const int ResponseTableRows = 76;
     private const int DefaultNeutralLevel = 2;
-    private const int DefaultAmbienceCategory = 6;
+    internal const int DefaultAmbienceCategory = 6;
     private const int DefaultOccupants = 2;
     private const int DefaultOrientation = 2;
     private const float MinimumRoundedScore = 0.01f;
@@ -14,6 +14,42 @@ internal static class CampusSpecialDoorRules
     private const int HighCompatibilityMaximum = 999;
     private static readonly int[] MoodRows = [14, 15, 16, 18, 17, 19, 20, 21, 22];
     private static readonly int[] AmbienceCategoryRows = [6, 7, 8, 9, 12, 11, 13, 10];
+
+    internal static CampusRoom StagingRoom(CampusRoom room, int initiator, int gender)
+    {
+        // 5A0AF0 chooses a public staging room from the initiator's contact room.
+        if (initiator == GameSession.TeacherSeat)
+            return room is CampusRoom.CampusRoute or CampusRoom.Station ? CampusRoom.Station : CampusRoom.GuidanceRoomFront;
+
+        return room switch
+        {
+            CampusRoom.BackStreet or CampusRoom.CafeteriaFront or CampusRoom.AthleticField or CampusRoom.BallSportsFacility or CampusRoom.Cafeteria => CampusRoom.AthleticField,
+            CampusRoom.GymnasiumFront or CampusRoom.Pool or CampusRoom.MartialArtsHall or CampusRoom.Gymnasium or CampusRoom.MartialArtsHallBack or CampusRoom.MartialArtsHallFront => CampusRoom.Gymnasium,
+            CampusRoom.CampusRoute or CampusRoom.Station => CampusRoom.Station,
+            CampusRoom.MaleLockerRoom or CampusRoom.MaleShower => CampusRoom.MaleShower,
+            CampusRoom.FemaleLockerRoom or CampusRoom.FemaleShower => CampusRoom.FemaleShower,
+            CampusRoom.OldBuildingFirstFloor or CampusRoom.OldBuildingSecondFloor or CampusRoom.OldBuildingThirdFloor or CampusRoom.Courtyard or CampusRoom.ThirdFloorWalkway or CampusRoom.ArtRoom or CampusRoom.MultipurposeRoom or CampusRoom.JapaneseStyleRoom =>
+                gender == 0 ? CampusRoom.MaleShower : CampusRoom.FemaleShower,
+            CampusRoom.MaleRestroom or CampusRoom.FemaleRestroom => room,
+            _ => gender == 0 ? CampusRoom.MaleRestroom : CampusRoom.FemaleRestroom
+        };
+    }
+
+    internal static CampusRoom PrivateRoom(CampusRoom stagingRoom)
+    {
+        return stagingRoom switch
+        {
+            CampusRoom.MaleShower => CampusRoom.MaleShowerPrivateRoom,
+            CampusRoom.FemaleShower => CampusRoom.FemaleShowerPrivateRoom,
+            CampusRoom.MaleRestroom => CampusRoom.MaleRestroomPrivateRoom,
+            CampusRoom.FemaleRestroom => CampusRoom.FemaleRestroomPrivateRoom,
+            CampusRoom.GuidanceRoomFront => CampusRoom.GuidanceRoomPrivateRoom,
+            CampusRoom.Gymnasium => CampusRoom.GymnasiumPrivateRoom,
+            CampusRoom.Station => CampusRoom.StationPrivateRoom,
+            CampusRoom.AthleticField => CampusRoom.AthleticFieldPrivateRoom,
+            _ => CampusRoom.Station
+        };
+    }
 
     internal sealed record DoorResponseContext
     {

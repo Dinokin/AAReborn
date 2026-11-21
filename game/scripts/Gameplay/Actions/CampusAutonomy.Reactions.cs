@@ -115,6 +115,7 @@ internal sealed partial class CampusAutonomy
             ObserveConversationReactions(observer, perceived);
             ObserveFightReactions(observer, perceived);
             ObserveAffectionReactions(observer, perceived);
+            ObserveMassageWitnesses(observer, perceived);
             bool misplaced = CampusIntrusionReactionRules.WrongGenderRoom(actor.Room, member.Gender);
             int[] intruders = !misplaced ? perceived.Where(
                 intruderSeat =>

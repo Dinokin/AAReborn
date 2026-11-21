@@ -141,7 +141,7 @@ internal sealed partial class CampusSocialState
     private static bool CanApproachPlayer(int action)
     {
         return !CampusSocialRules.AdditionalFlag("disable_npc_to_pc_action") &&
-        action is >= (int)CampusAction.Encourage and <= (int)CampusAction.GoHome or (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter;
+        action is >= (int)CampusAction.Encourage and <= (int)CampusAction.GoHome or (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.SpecialDoorEncounter;
     }
 
     internal CampusSocialOutcome? ResolveIncomingConversation(
@@ -160,7 +160,14 @@ internal sealed partial class CampusSocialState
                 seat)
             : subject is null;
 
-        return response is >= (int)CampusResponse.Refused and <= (int)CampusResponse.Pardon && validSubject && CanAttempt(action, initiator, _playerSeat)
+        if (response is not (>= (int)CampusResponse.Refused and <= (int)CampusResponse.Pardon) || !validSubject)
+            return null;
+
+        bool canAttempt = action == (int)CampusAction.SpecialDoorEncounter
+            ? initiator != _playerSeat && CanApproachPlayer(action) && _actors.ContainsKey(initiator) && _actors.ContainsKey(_playerSeat) && GetRules() is not null
+            : CanAttempt(action, initiator, _playerSeat);
+
+        return canAttempt
             ? ResolvePair(
                 action,
                 initiator,
@@ -294,7 +301,8 @@ internal sealed partial class CampusSocialState
         int cycleDay = details?.CycleDay ?? 1;
         int priorAttemptCount = (int)Math.Min(int.MaxValue, prior.Total);
         bool recipientHighestVirtueLovesInitiatorMost = action is (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter && recipient.Virtue == 4 && IsHighestLove(recipientSeat, initiatorSeat);
-        int score = rules.Score(
+        bool specialDoor = action == (int)CampusAction.SpecialDoorEncounter;
+        int score = specialDoor ? 0 : rules.Score(
             action,
             initiator,
             recipient,
@@ -429,6 +437,8 @@ internal sealed partial class CampusSocialState
         int RelationshipRow()
         {
             bool repeated = RepeatedRefusal();
+            if (specialDoor && response == (int)CampusResponse.Refused && !repeated)
+                return SpecialDoorRelationshipRow;
 
             return CampusSocialRules.EffectRow(
                 action,
@@ -482,7 +492,7 @@ internal sealed partial class CampusSocialState
             bool repeated = RepeatedRefusal();
             if (repeated)
             {
-                recipient.RecordEvent(69, 0, initiatorSeat);
+                recipient.RecordEvent(RepeatedRefusalHistoryType, 0, initiatorSeat);
             }
 
             int effectRow;
@@ -493,6 +503,10 @@ internal sealed partial class CampusSocialState
             else if (repeated)
             {
                 effectRow = RepeatedMoodRow;
+            }
+            else if (specialDoor && response == (int)CampusResponse.Refused)
+            {
+                effectRow = SpecialDoorMoodRow;
             }
             else
             {
@@ -552,7 +566,7 @@ internal sealed partial class CampusSocialState
 
             if (response == (int)CampusResponse.Pardon)
             {
-                recipient.RecordEvent(71, 1, initiatorSeat);
+                recipient.RecordEvent(PardonHistoryType, 1, initiatorSeat);
             }
 
             if (subject is not null)

@@ -1225,7 +1225,7 @@ internal sealed partial class NpcPlanner
             recipientCandidate.Room == CampusSchedule.ClubRoomId(actorSeat, details);
 
         AddCoefficientRowIf(coefficientRows, 186, recipientInChangingOrActorClubRoom);
-        bool hasRecentWitnessedMassageWithCandidateAndStronglyLovedOther = social.History(actorSeat, 12).Any(
+        bool hasRecentWitnessedMassageWithCandidateAndStronglyLovedOther = social.History(actorSeat, CampusSocialState.MassageWitnessHistoryType).Any(
             historyEvent =>
             historyEvent.Class < OrdinaryHistoryDayClass && historyEvent.Seats.Length >= 2 &&
             (historyEvent.Seats[0] == recipient && social.RelationshipLevel(actorSeat, historyEvent.Seats[1], 0) == 0 ||
