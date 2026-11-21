@@ -53,7 +53,7 @@ internal sealed partial class CampusAutonomy
 
     private bool BeginPublicFight(Routine routine)
     {
-        if (routine.Plan.TargetSeat is not { } recipientSeat || IsManualPlayer(recipientSeat) ||
+        if (routine.Plan.TargetSeat is not { } recipientSeat ||
             !_actors.TryGetLocation(routine.Seat, out var actor) || !TryTargetLocation(recipientSeat, out var partner) ||
             HasConversationPartner(routine.Seat) || HasConversationPartner(recipientSeat))
         {
@@ -64,9 +64,24 @@ internal sealed partial class CampusAutonomy
         {
             return PrepareLeg(routine);
         }
+        if (!_social.CanResolveConflict((int)CampusAction.Fight, routine.Seat, recipientSeat))
+            return false;
+
+        if (IsManualPlayer(recipientSeat))
+        {
+            // 570DA0 takes a manual recipient through stream 1 and its Fight/Avoid prompt.
+            if (PlayerPrompt?.Invoke(routine.Seat, routine.Plan) != true)
+                return false;
+
+            routine.Stage = RoutineStage.PlayerPrompt;
+            _actors.SetMotion(routine.Seat, false, actionId: routine.Plan.Action, partner: recipientSeat);
+
+            return true;
+        }
+
         //572A40 takes over an eligible solo physical1 recipient at contact,
         //before response selection; refusal/Pardon also own the resulting pair.
-        if (!_social.CanResolvePublicFight(routine.Seat, recipientSeat) || !TryDetachContactTarget(recipientSeat))
+        if (!TryDetachContactTarget(recipientSeat))
         {
             return false;
         }
@@ -98,7 +113,7 @@ internal sealed partial class CampusAutonomy
 
         routine.Stage = RoutineStage.Acting;
         routine.Accepted = outcome.Conversation.Response == (int)CampusResponse.Accepted;
-        routine.RefusalGesture = outcome.Conversation.Response == (int)CampusResponse.Refused;
+        routine.RefusalGesture = outcome.Conversation is { Action: (int)CampusAction.Fight, Response: (int)CampusResponse.Refused };
         global::CampusPopulation initiatorPopulation = _actors;
         int initiatorFacingSeat = routine.Seat;
         int initiatorRoom = actor.Room;
@@ -258,7 +273,7 @@ internal sealed partial class CampusAutonomy
                 }
                 //6010F0 multiplies clip frame advance by model+1C390. The
                 //43F200 style2 writer uses0.9f + rand*38000100h*2.1f.
-                float rate = style == ExoticFightStyle ? Draw() * EncounterRandomUnit * PublicFightAnimationRateRange + PublicFightMinimumAnimationRate : 1;
+                float rate = style == ExoticFightStyle ? CampusRandom.ToUnit(Draw()) * PublicFightAnimationRateRange + PublicFightMinimumAnimationRate : 1;
                 int movingParticipantSeat = participantSeat;
                 int opponentSeat = participantIndex == 0 ? recipientSeat : routine.Seat;
                 FightMotion(

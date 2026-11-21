@@ -5,7 +5,7 @@ internal sealed partial class CampusAutonomy
         foreach (var gathering in _gatherings.Where(
             task => task.Includes(removedSeat)).ToArray())
         {
-            if (gathering.ActionId == EncounterGroupAction && HasManualPlayer(gathering))
+            if ((gathering.ActionId == EncounterGroupAction || CampusGroupRules.IsOuting(gathering.ActionId)) && HasManualPlayer(gathering))
             {
                 CancelPlayerActivity();
 
@@ -19,6 +19,7 @@ internal sealed partial class CampusAutonomy
             }
 
             _gatherings.Remove(gathering);
+            _npcOutings.Remove(gathering);
         }
         foreach (var routine in _routines.Values.Where(
             affectedRoutine => affectedRoutine.Seat == removedSeat ||
@@ -35,6 +36,7 @@ internal sealed partial class CampusAutonomy
         }
         _manualGreetingRoutines.Remove(removedSeat);
         _idleGreetingPoses.Remove(removedSeat);
+        _commandDeferrals.Remove(removedSeat);
         _aggregatePerceivedSeats.Remove(removedSeat);
         foreach (int observer in _aggregatePerceivedSeats.Keys.ToArray())
         {

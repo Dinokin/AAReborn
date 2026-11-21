@@ -106,6 +106,10 @@ internal sealed class CampusEncounterSession
     {
         get;
     }
+    internal int? RetreatingCompanionSeat
+    {
+        get; set;
+    }
 
     // 4408A0 keeps the PC first; 440640 orders an NPC mixed pair male first.
     internal static bool InitiatorComesFirst(CampusSocialState.Actor initiator, CampusSocialState.Actor recipient)

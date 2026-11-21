@@ -28,8 +28,9 @@ internal sealed partial class CampusAutonomy
         var continuationChoice = new NpcReactionChoice(
             (int)NpcReactionCategory.EncounterContinuation,
             reactionToken,
-            continuation.OtherSeat);
-        if (reactionToken is (int)NpcReactionToken.Observe or (int)NpcReactionToken.ObserveAlternate && !TryTargetLocation(continuation.OtherSeat, out _))
+            continuation.OtherSeat,
+            NoActivitySeat);
+        if (reactionToken is (int)NpcReactionToken.Observe or (int)NpcReactionToken.ObserveAlternate or (int)NpcReactionToken.Remember && !TryTargetLocation(continuation.OtherSeat, out _))
         {
             return false;
         }
@@ -52,7 +53,11 @@ internal sealed partial class CampusAutonomy
         switch ((NpcReactionToken)reactionToken)
         {
             case NpcReactionToken.None:
+                accepted = true;
+                break;
             case NpcReactionToken.Remember:
+                // 593780 clears the paired pointer before 592D80 stores the selected seat.
+                _publicReactions.CompletePairChoice(observer, continuationChoice);
                 accepted = true;
                 break;
             case NpcReactionToken.Escape:
@@ -91,19 +96,17 @@ internal sealed partial class CampusAutonomy
 
                 throw new InvalidOperationException("Unknown native encounter continuation operation.");
         }
-        if (!accepted)
-        {
-            return false;
-        }
+        ReleaseUnusedEncounterReaction(observer, reactionToken, accepted);
+        if (accepted)
+            _encounterContinuations.Remove(observer);
 
-        CompleteEncounterReaction(observer, reactionToken);
-
-        return true;
+        return accepted;
     }
 
-    private void CompleteEncounterReaction(int observer, int reactionToken)
+    private void ReleaseUnusedEncounterReaction(int observer, int token, bool accepted)
     {
-        _encounterContinuations.Remove(observer);
+        if (!accepted || token is (int)NpcReactionToken.None or (int)NpcReactionToken.NoneAlternate)
+            _encounterReactionActors.Remove(observer);
     }
 
     private void PrepareEncounterReaction(int observer, int reactionToken)

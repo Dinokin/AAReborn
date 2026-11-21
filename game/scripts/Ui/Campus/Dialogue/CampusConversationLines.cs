@@ -12,6 +12,11 @@ internal readonly record struct CampusConversationLine(
         get; init;
     }
 
+    internal string? SharedCaption
+    {
+        get; init;
+    }
+
     internal AudioStream? LoadVoice(int personality)
     {
         return string.IsNullOrEmpty(File) ? null : Assets.Instance.VoiceMember(personality, File);
@@ -27,7 +32,7 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
     private const int ForcedOpeningRowOffset = 0x153;
     private const int AlternateSaturdayCycleDays = 14;
     private const int DialogueInitialLineCapacity = 3;
-    private const int MaximumExchangeCaptionLines = 3;
+    private const int MaximumCaptionLines = 3;
     private const float FaceCoordinateMaximum = 9;
     private const float MouthWidthMaximum = 1.2f;
     private const float MouthWidthMinimum = 0.8f;
@@ -334,6 +339,11 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
 
         var dialogueFields = rows[dialogueRowIndex];
         string? exchangeCaption = exchange is { } participants ? ReadExchangeCaption(dialogueFields, participants) : null;
+        string? sharedCaption = exchange is null ? string.Join('\n', ReadCaptions(dialogueFields)) : null;
+        string? subjectName = subject is { } subjectSeat ? details.Roster[subjectSeat].Family : null;
+        if (sharedCaption is not null && subjectName is not null)
+            sharedCaption = sharedCaption.Replace("@", subjectName, StringComparison.Ordinal);
+
         var lines = new List<CampusConversationLine>(DialogueInitialLineCapacity);
         for (int lineFieldOffset = 0; lineFieldOffset + (int)CampusDialogueColumn.Clip < dialogueFields.Length; lineFieldOffset += LineColumns)
         {
@@ -350,14 +360,11 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
             }
             else if (caption is "" or "-1")
             {
-                if (lines.Count == 0 || !file.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                caption = lines[^1].Caption;
+                caption = lines.Count == 0 ? "" : lines[^1].Caption;
             }
-            else if (subject is { } subjectSeat)
+            else if (subjectName is not null)
             {
-                caption = caption.Replace("@", details.Roster[subjectSeat].Family, StringComparison.Ordinal);
+                caption = caption.Replace("@", subjectName, StringComparison.Ordinal);
             }
             // 453010 reads tokens using one-based counts; these are zero-based columns.
             // 472290 applies eye maximum7, mouth maximum10 and mouth minimum11.
@@ -373,7 +380,8 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
                 resolvedClipId,
                 face)
             {
-                CameraMode = ReadIntegerColumn(CampusDialogueColumn.Camera)
+                CameraMode = ReadIntegerColumn(CampusDialogueColumn.Camera),
+                SharedCaption = sharedCaption,
             };
             conversationLines.Add(conversationLine);
 
@@ -442,11 +450,11 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         return lines.ToArray();
     }
 
-    private string ReadExchangeCaption(string[] dialogueFields, ExchangeParticipants participants)
+    private static List<string> ReadCaptions(string[] dialogueFields)
     {
         // 453010 attaches up to three caption fields to the first voice, even if later voice fields are zero.
-        var captions = new List<string>(MaximumExchangeCaptionLines);
-        for (int field = (int)CampusDialogueColumn.Caption; field < dialogueFields.Length && captions.Count < MaximumExchangeCaptionLines; field += LineColumns)
+        var captions = new List<string>(MaximumCaptionLines);
+        for (int field = (int)CampusDialogueColumn.Caption; field < dialogueFields.Length && captions.Count < MaximumCaptionLines; field += LineColumns)
         {
             string caption = dialogueFields[field];
             if (caption is "" or "-1")
@@ -455,6 +463,12 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
             captions.Add(caption);
         }
 
+        return captions;
+    }
+
+    private string ReadExchangeCaption(string[] dialogueFields, ExchangeParticipants participants)
+    {
+        var captions = ReadCaptions(dialogueFields);
         var names = social.ReadExchangeItemNames(participants.InitiatorSeat, participants.RecipientSeat);
         // 454C90 replaces the first $ and then the first #, stopping when a marker is missing or starts its line.
         if (ReplaceFirst('$', names.InitiatorItem))

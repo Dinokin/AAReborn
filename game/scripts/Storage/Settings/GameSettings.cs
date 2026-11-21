@@ -159,6 +159,7 @@ public partial class GameSettings : Node
         LoadSettings();
         Instance = this;
         ApplyCursorMode();
+        ApplyWorldSpeed();
     }
 
     public override void _ExitTree()
@@ -175,6 +176,7 @@ public partial class GameSettings : Node
             GD.PushWarning(settingsSaveFailureMessage);
         }
 
+        Engine.TimeScale = 1;
         Instance = null!;
     }
 
@@ -209,9 +211,17 @@ public partial class GameSettings : Node
             }
             var dirtyKey = (group, key);
             _dirty.Add(dirtyKey);
-            if (group == "additional" && key == "cursor_unlocked")
+            switch ((group, key))
             {
-                ApplyCursorMode();
+                case ("additional", "cursor_unlocked"):
+                    ApplyCursorMode();
+                    break;
+                case ("additional", "global_speed_enabled"):
+                case ("additional", "global_speed"):
+                    ApplyWorldSpeed();
+                    break;
+                default:
+                    break;
             }
             ValueChanged?.Invoke(group, key);
         }
@@ -261,6 +271,13 @@ public partial class GameSettings : Node
     {
         Input.MouseMode = GetValue("additional", "cursor_unlocked").AsBool()
             ? Input.MouseModeEnum.Visible : Input.MouseModeEnum.Confined;
+    }
+
+    private void ApplyWorldSpeed()
+    {
+        // 416A80 / 4D79E0 select the scaled engine clock used by 615230.
+        Engine.TimeScale = GetValue("additional", "global_speed_enabled").AsBool()
+            ? GetValue("additional", "global_speed").AsDouble() : 1;
     }
 
     public float ChannelVolumeDb(string channel, float gain = 1f)

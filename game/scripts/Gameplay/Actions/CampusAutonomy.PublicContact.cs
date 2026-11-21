@@ -87,10 +87,10 @@ internal sealed partial class CampusAutonomy
         }
 
         if (!UsesPublicContactPursuit(routine) || routine.Plan.TargetSeat is not { } targetSeat ||
-            IsManualPlayer(targetSeat) || routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction)
+            routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction ||
+            IsManualPlayer(targetSeat) && !routine.Plan.OrdinaryGroup.HasValue)
         {
-            //572A40→572610 reuses an existing pair for a triple. Manual PC
-            //contact retains the screen-owned prompt path.
+            //572A40→572610 reuses an existing pair for a triple.
             return BeginActivity(routine);
         }
 
@@ -102,6 +102,13 @@ internal sealed partial class CampusAutonomy
         if (!HasReachedContactTarget(routine, actor, recipient))
         {
             return PrepareLeg(routine);
+        }
+
+        if (IsManualPlayer(targetSeat))
+        {
+            CheckOrdinaryContact(routine, actor.Room);
+
+            return BeginActivity(routine);
         }
 
         var previousRecipientActivity = ReadAiActivity(targetSeat);
@@ -119,6 +126,7 @@ internal sealed partial class CampusAutonomy
             return true;
         }
 
+        CheckOrdinaryContact(routine, actor.Room);
         var contact = new PublicContact(routine, targetSeat, previousRecipientActivity)
         {
             PendingMover = previousMover

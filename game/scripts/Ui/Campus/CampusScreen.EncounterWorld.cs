@@ -94,6 +94,11 @@ public partial class CampusScreen
         _periodStamina = Math.Clamp(remainingStamina, -1, MaximumPeriodStamina);
     }
 
+    internal bool PublicReactionStopsEncounter(CampusEncounterSession session, double delta)
+    {
+        return _worldEncounter == session.Request && _autonomy?.PublicReactionStopsEncounter(session, delta) == true;
+    }
+
     internal void UpdateEncounterIntro(bool initiatorIsPrimary)
     {
         if (_worldEncounter is { } request)
@@ -234,9 +239,18 @@ public partial class CampusScreen
         _homeEncounterReturn = request.EncounterRoom is (int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome ? request : null;
         int partner = request.InitiatorSeat == _details.PlayerSeat ? request.RecipientSeat : request.InitiatorSeat;
         var participant = partner == request.InitiatorSeat ? session.Initiator : session.Recipient;
-        if (participant.EndingResultCode is { } endingResult)
+        bool showsEnding = participant.EndingResultCode is { } endingResult && OpenConversation(partner, encounterEndingResult: endingResult);
+        if (session.RetreatingCompanionSeat is not { } retreatingCompanion)
+            return;
+
+        if (showsEnding)
+            _conversation!.Closed += Retreat;
+        else
+            Retreat();
+
+        void Retreat()
         {
-            OpenConversation(partner, encounterEndingResult: endingResult);
+            _autonomy?.BeginEncounterCompanionRetreat(retreatingCompanion);
         }
     }
 

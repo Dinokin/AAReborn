@@ -26,11 +26,14 @@ internal sealed partial class CampusAutonomy
         }
 
         // 5A0840 removes a declining observer from the task but leaves the other participants.
+        if (!_class.Roster.ContainsKey(invitation.Initiator))
+            return false;
+
         int player = _class.PlayerSeat;
         bool playerJoined = responseCode == (int)CampusResponse.Accepted && MovePlayerForGroup?.Invoke(invitation.DestinationRoom) == true;
-        var participants = playerJoined ? invitation.Participants : invitation.Participants.Where(
-            seat => seat != player).ToArray();
-        if (participants.Count == 0)
+        var participants = invitation.Participants.Where(
+            seat => _class.Roster.ContainsKey(seat) && (playerJoined || seat != player)).ToArray();
+        if (participants.Length == 0)
         {
             _ready[invitation.Initiator] = _clock + IdleDelay(invitation.Initiator);
 
@@ -43,8 +46,8 @@ internal sealed partial class CampusAutonomy
             PlayerResponded = true,
             Deadline = _clock + IncomingGroupDeadlineSeconds
         };
-        // The passive training and break handlers commit group contact before sending the actors to the room.
-        if (group.ActionId is >= FirstPassiveGatheringAction and <= LastPassiveGatheringAction)
+        // The passive handlers commit group contact before releasing the actors for travel.
+        if (group.ActionId is >= FirstPassiveGatheringAction and <= (int)CampusAction.GroupGoToKaraoke)
         {
             _social.BeginSocialGathering(
                 group,

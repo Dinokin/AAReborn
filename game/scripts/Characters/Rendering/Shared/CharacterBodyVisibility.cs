@@ -94,7 +94,7 @@ internal static class CharacterBodyVisibility
         return names;
     }
 
-    internal static HashSet<string> HiddenPreviewFrames(XxFrame root, bool male, bool hideAccessory = true)
+    internal static HashSet<string> HiddenPreviewFrames(XxFrame root, bool male, bool hideAccessory = true, HashSet<string>? accessoryFrames = null)
     {
         var hidden = new HashSet<string>(StringComparer.Ordinal);
         string table = male ? "jg2p_00_00_00_00.lst" : "jg2p_00_01_00_00.lst";
@@ -120,7 +120,7 @@ internal static class CharacterBodyVisibility
                 case PreviewFrameRow.Accessory:
                     if (hideAccessory)
                     {
-                        Hide(columns[1]);
+                        Hide(columns[1], accessoryFrames);
                     }
                     break;
                 case PreviewFrameRow.FemaleOverlay:
@@ -147,7 +147,7 @@ internal static class CharacterBodyVisibility
             }
         }
 
-        void Hide(string name)
+        void Hide(string name, HashSet<string>? branchNames = null)
         {
             if (CharacterModel.Frames(root).FirstOrDefault(
                 candidateFrame => candidateFrame.Name == name) is { } frame)
@@ -155,6 +155,7 @@ internal static class CharacterBodyVisibility
                 foreach (var descendantFrame in CharacterModel.Frames(frame))
                 {
                     hidden.Add(descendantFrame.Name);
+                    branchNames?.Add(descendantFrame.Name);
                 }
             }
         }

@@ -46,11 +46,12 @@ internal static class CampusSchedule
     }
 
     // The original day counter rolls over every 42 days. Every second Saturday has an exam.
-    internal static CampusPeriod NextPeriod(CampusPeriod period, DayOfWeek weekday, int day)
+    internal static CampusPeriod NextPeriod(CampusPeriod period, DayOfWeek weekday, int day, bool playerAbsent = false)
     {
         return (period, weekday) switch
         {
             (CampusPeriod.BeforeClass, DayOfWeek.Sunday) => CampusPeriod.Evening,
+            (CampusPeriod.BeforeClass, >= DayOfWeek.Monday and <= DayOfWeek.Friday) when playerAbsent => CampusPeriod.MorningLessons,
             (CampusPeriod.Homeroom, DayOfWeek.Saturday) when day % ExamIntervalDays == 0 => CampusPeriod.Exam,
             (CampusPeriod.Lunch, DayOfWeek.Saturday) => CampusPeriod.ClubActivity,
             (CampusPeriod.Exam, _) => CampusPeriod.Evening,

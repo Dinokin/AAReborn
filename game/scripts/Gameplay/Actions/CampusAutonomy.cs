@@ -115,6 +115,8 @@ internal sealed partial class CampusAutonomy
         internal bool PlayerTravelExpired;
         internal double? GroupResultAt;
         internal bool WaitingForPlayerGroupProposal;
+        internal double? PlayerGroupCallUntil;
+        internal int? GroupReplySeat;
         internal double? PlayerGroupTravelDeadline;
         internal double StudyUntil;
         internal StudyStationPose[]? StudyStationPoses;
@@ -138,6 +140,7 @@ internal sealed partial class CampusAutonomy
         internal NpcPlan Plan = plan;
         internal bool Running = running;
         internal OrdinaryLinkState? OrdinaryLink;
+        internal LookOnlyTurn? GroupProposalTurn;
         internal float AnimationRate = 1;
         internal bool MotionAdvanced;
         internal bool MotionPending;
@@ -401,6 +404,7 @@ internal sealed partial class CampusAutonomy
         }
 
         _routines.Clear();
+        _commandDeferrals.Clear();
         _publicContacts.Clear();
         _publicContactIdle.Clear();
         _publicContactFrameMilliseconds = 0;
@@ -643,7 +647,7 @@ internal sealed partial class CampusAutonomy
 
                     return;
                 }
-                bool continuing = routine.Accepted && StartPairedActivity(routine);
+                bool continuing = routine.Accepted && (StartNpcFollowAgreement(routine) || StartPairedActivity(routine));
                 if (routine.Accepted && routine.Plan.Action is (int)CampusAction.LewdPromise or (int)CampusAction.LewdReward && routine.Plan.TargetSeat is { } promisePartner)
                 {
                     _social.CompleteNpcPromiseConversation(
@@ -1022,6 +1026,8 @@ internal sealed partial class CampusAutonomy
 
         switch (routine.Plan.Action)
         {
+            case NeverMindConversationAction when routine.Plan.TargetSeat is { } target && IsManualPlayer(target):
+                return BeginOrdinaryActivity(routine);
             case NeverMindConversationAction:
                 return BeginPublicNeverMindConversation(routine);
             case (int)CampusAction.Fight:
@@ -1183,12 +1189,16 @@ internal sealed partial class CampusAutonomy
             routine.Stage is RoutineStage.Acting or RoutineStage.PlayerPrompt;
         RestoreNpcTouch(routine);
         _routines.Remove(routine.Seat);
-        _actors.SetMotion(routine.Seat, false);
-        _ready[routine.Seat] = _clock + IdleDelay(routine.Seat, suppressTurn: suppressIdleTurn);
+        if (_class.Roster.ContainsKey(routine.Seat))
+        {
+            _actors.SetMotion(routine.Seat, false);
+            _ready[routine.Seat] = _clock + IdleDelay(routine.Seat, suppressTurn: suppressIdleTurn);
+        }
+
         if (!routine.FollowingPlayer && !routine.ObservingFight &&
             routine.Stage is RoutineStage.Acting or RoutineStage.PlayerPrompt && routine.Plan.TargetSeat is { } partnerSeat)
         {
-            if (!IsManualPlayer(partnerSeat))
+            if (!IsManualPlayer(partnerSeat) && _class.Roster.ContainsKey(partnerSeat))
             {
                 _actors.SetMotion(partnerSeat, false);
                 _ready[partnerSeat] = _clock + IdleDelay(partnerSeat, suppressTurn: suppressIdleTurn);

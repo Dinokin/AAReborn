@@ -550,14 +550,18 @@ public partial class Title : Control
             _bedroom.ProcessMode = ProcessModeEnum.Disabled;
             _campus.RefreshMusic();
         },
-            _confirmSound);
+            _confirmSound,
+            duration: CampusEvents.PreparationSeconds,
+            revealDuration: CampusEvents.RevealSeconds);
     }
 
     private void ReturnFromCampusTransition()
     {
         // Campus has already reached full black; reveal the bedroom directly.
         var tween = BeginFade(Colors.Black, 1);
-        _campus?.ContinuePeriodBell(this);
+        if (_campus?.ContinuePeriodBell(this) == true)
+            tween.SetIgnoreTimeScale(true);
+
         ReturnFromCampus();
         Reveal(tween, CampusScreen.PeriodRevealSeconds);
     }

@@ -13,12 +13,13 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        if (outcome.InitiatorSeat != player || outcome.Action == (int)CampusAction.MeetLater)
+        if (outcome.Action == (int)CampusAction.MeetLater ||
+            outcome.Action == (int)CampusAction.GoAway && outcome.InitiatorSeat != player)
         {
             return true;
         }
 
-        int recipientSeat = outcome.RecipientSeat;
+        int recipientSeat = outcome.InitiatorSeat == player ? outcome.RecipientSeat : outcome.InitiatorSeat;
         if (!CanStartPlayerActivity(recipientSeat) || !_actors.TryGetLocation(recipientSeat, out var location))
         {
             return true;
@@ -87,6 +88,48 @@ internal sealed partial class CampusAutonomy
         }
     }
 
+    private bool StartNpcFollowAgreement(Routine routine)
+    {
+        if (routine.Plan.Action != (int)CampusAction.FollowMe || routine.Plan.TargetSeat is not { } partner ||
+            !TryTargetLocation(partner, out var partnerLocation))
+            return false;
+
+        // 439510 assigns reciprocal state 4. 570170 runs pursuit only for
+        // the side whose linked target is the manual player.
+        StartTracking(routine.Seat, partner, partnerLocation.Room);
+        StartTracking(partner, routine.Seat, partnerLocation.Room);
+
+        return true;
+
+        void StartTracking(int actor, int target, int room)
+        {
+            _ = Draw();
+            _ = Draw();
+            _routines[actor] = new Routine(actor, new NpcPlan((int)CampusAction.FollowMe, target, room), running: false)
+            {
+                TravelOnly = true,
+                Stage = RoutineStage.Following
+            };
+        }
+    }
+
+    internal void CheckFollowerDestination(int destination)
+    {
+        if (PlayerFollower is not { } seat || !CampusIntrusionReactionRules.WrongGenderRoom(destination, _class.Roster[seat].Gender))
+            return;
+
+        // 4BA310 and 565750 evaluate the follower after accepting the player's route.
+        var outcome = _social.ResolveConflict((int)CampusAction.FollowMe, _class.PlayerSeat, seat, draw: Draw,
+            initiatorDestination: destination, destinationUnoccupied: RoomOccupants(destination) == 0);
+        if (outcome?.Response == (int)CampusResponse.Accepted)
+            return;
+
+        EndPlayerFollowing(seat);
+        if (_actors.TryGetLocation(seat, out var follower) && follower.Room == _playerLocation().Room &&
+            CampusLowTalk.PublicVoice(_class.Roster[seat].Personality, CampusLowTalk.PublicVoiceCue.FollowTimeout) is { } refusal)
+            PublicVoiceStarted?.Invoke(seat, follower.Room, refusal);
+    }
+
     private bool StartTravel(int travelerSeat, int travelActionId, int destination)
     {
         var plan = new NpcPlan(travelActionId, null, destination);
@@ -128,6 +171,14 @@ internal sealed partial class CampusAutonomy
             return true;
 
         int leaderSeat = routine.Plan.TargetSeat!.Value;
+        if (routine.Plan.Action == (int)CampusAction.FollowMe && !routine.FollowingPlayer)
+        {
+            if (!TryTargetLocation(leaderSeat, out _))
+                Finish(routine);
+
+            return true;
+        }
+
         if (routine.FollowsActivityLeader && routine.Gathering is { } gathering && follower.Room == routine.Plan.Room &&
             !UsesNpcPairStationExit(gathering) &&
             routine.Stage is RoutineStage.Approach or RoutineStage.Following &&

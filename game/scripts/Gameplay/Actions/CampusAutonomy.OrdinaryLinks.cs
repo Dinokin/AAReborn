@@ -31,11 +31,13 @@ internal sealed partial class CampusAutonomy
         internal bool Initialized;
         internal bool PendingInitialization;
         internal double FacingMilliseconds;
-        internal Quaternion TurnFrom;
-        internal Quaternion TurnTo;
-        internal float TurnProgress;
-        internal float TurnRate;
+        internal LookOnlyTurn? Turn;
         internal Vector3? EntryWaypoint;
+    }
+
+    private sealed record LookOnlyTurn(Quaternion From, Quaternion To, float Rate)
+    {
+        internal float Progress;
     }
 
     private static bool IsOrdinaryLink(Routine routine)
@@ -350,17 +352,28 @@ internal sealed partial class CampusAutonomy
         facingState.Task = (int)OrdinaryLinkTask.Facing;
         facingState.ControllerTarget = routine.Plan.TargetSeat;
         facingState.FacingMilliseconds = 0;
-        facingState.TurnProgress = 0;
-        facingState.TurnFrom = actor.Basis.GetRotationQuaternion();
-        facingState.TurnTo = Face(actor, targetOrigin).Basis.GetRotationQuaternion();
-        var turningMember = _class.Roster[routine.Seat];
-        facingState.TurnRate = CampusMotion.TurningRate(turningMember, 1);
+        facingState.Turn = BeginLookOnlyTurn(routine.Seat, actor, targetOrigin);
         routine.Points.Clear();
         routine.MotionPending = false;
         routine.Stage = RoutineStage.LinkedFacing;
         routine.AnimationRate = 1;
         if (_actors.NativeGesture(routine.Seat) != (int)CampusGesture.CallGroup)
             _actors.SetMotion(routine.Seat, false, actionId: StalkFromAfarAction, partner: routine.Plan.TargetSeat ?? NoActivitySeat);
+    }
+
+    private LookOnlyTurn BeginLookOnlyTurn(int seat, Transform3D actor, Vector3 targetOrigin)
+    {
+        return new(actor.Basis.GetRotationQuaternion(), Face(actor, targetOrigin).Basis.GetRotationQuaternion(), CampusMotion.TurningRate(_class.Roster[seat], 1));
+    }
+
+    private void AdvanceLookOnlyTurn(LookOnlyTurn turn, int seat, CampusActorLocation actor)
+    {
+        int clampedFrameMilliseconds = (int)Math.Clamp(_publicContactFrameMilliseconds, PublicContactMinimumFrameMilliseconds, PublicContactMaximumFrameMilliseconds);
+        float rate = turn.Rate * PublicContactTurnRateScale;
+        float turnProgress = clampedFrameMilliseconds * (1f / PublicContactMinimumFrameMilliseconds) * rate + turn.Progress;
+        turn.Progress = Math.Clamp(turnProgress, 0, 1);
+        var basis = new Basis(turn.From.Slerp(turn.To, turn.Progress));
+        _actors.Move(seat, actor.Room, new Transform3D(basis, actor.Pose.Origin));
     }
 
     private bool AdvanceOrdinaryLinkMotion(Routine routine, float delta)
@@ -377,17 +390,7 @@ internal sealed partial class CampusAutonomy
 
         if (linkState.Task == (int)OrdinaryLinkTask.Facing)
         {
-            int clampedFrameMilliseconds = (int)Math.Clamp(_publicContactFrameMilliseconds, PublicContactMinimumFrameMilliseconds, PublicContactMaximumFrameMilliseconds);
-            float rate = linkState.TurnRate * PublicContactTurnRateScale;
-            float turnProgress = clampedFrameMilliseconds * (1f / PublicContactMinimumFrameMilliseconds) * rate + linkState.TurnProgress;
-            linkState.TurnProgress = Math.Clamp(turnProgress, 0, 1);
-            global::CampusPopulation turningPopulation = _actors;
-            int turningActorSeat = routine.Seat;
-            int turningRoom = actor.Room;
-            global::Godot.Quaternion turnRotation = linkState.TurnFrom.Slerp(linkState.TurnTo, linkState.TurnProgress);
-            global::Godot.Basis turnBasis = new Basis(turnRotation);
-            global::Godot.Transform3D turnPose = new Transform3D(turnBasis, actor.Pose.Origin);
-            turningPopulation.Move(turningActorSeat, turningRoom, turnPose);
+            AdvanceLookOnlyTurn(linkState.Turn!, routine.Seat, actor);
 
             return true;
         }

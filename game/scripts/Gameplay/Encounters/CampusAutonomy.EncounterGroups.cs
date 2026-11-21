@@ -30,6 +30,7 @@ internal sealed partial class CampusAutonomy
         internal EncounterGroupPhase Phase;
         internal IReadOnlyList<CampusEncounterRequest> Encounters = task.Encounters;
         internal int? ReplySeat;
+        internal LookOnlyTurn? LeaderTurn;
         internal double FacingUntil;
         internal bool Holding;
     }
@@ -300,6 +301,13 @@ internal sealed partial class CampusAutonomy
                 Draw);
             groupState.ReplySeat = replies[0];
         }
+        // 5A9E90 starts state 8 on the leader with 59FD00's selected invitee.
+        if (groupState.Route == EncounterGroupRoute.NonChat && groupState.ReplySeat is { } inviteeSeat &&
+            TryTargetLocation(gathering.Initiator, out var leader) && TryTargetLocation(inviteeSeat, out var invitee))
+        {
+            groupState.LeaderTurn = BeginLookOnlyTurn(gathering.Initiator, leader.Pose, invitee.Pose.Origin);
+        }
+
         groupState.Holding = true;
         foreach (int attendeeSeat in groupState.Task.Participants)
         {
@@ -316,6 +324,9 @@ internal sealed partial class CampusAutonomy
 
     private void ContinueEncounterGroupProposal(Gathering gathering, EncounterGroupState groupState)
     {
+        if (groupState.LeaderTurn is { Progress: < 1 } turn && TryTargetLocation(gathering.Initiator, out var leader))
+            AdvanceLookOnlyTurn(turn, gathering.Initiator, leader);
+
         if (groupState.Route == EncounterGroupRoute.PlayerParticipant)
         {
             if (_clock >= groupState.FacingUntil)
@@ -388,12 +399,13 @@ internal sealed partial class CampusAutonomy
                 continue;
             }
 
-            int? currentGesture = _actors.NativeGesture(actorSeat);
+            bool lookingAtInvitee = actorSeat == gathering.Initiator && groupState.LeaderTurn is not null;
 
             return new CampusAiActivity(
-                AiState: (int)CampusAiState.Idle,
+                AiState: (int)(lookingAtInvitee ? CampusAiState.LookOnly : CampusAiState.Idle),
                 ActionId: EncounterGroupAction,
-                GestureId: currentGesture,
+                ControllerTargetSeat: lookingAtInvitee ? groupState.ReplySeat : null,
+                GestureId: _actors.NativeGesture(actorSeat),
                 CanBeContacted: false,
                 PreserveActivity: groupState.Holding);
         }

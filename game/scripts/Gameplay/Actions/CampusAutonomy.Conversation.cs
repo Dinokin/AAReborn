@@ -84,7 +84,7 @@ internal sealed partial class CampusAutonomy
             {
                 return false;
             }
-            if (plan.Action is >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHome || CampusSocialState.IsEncounterConversation(plan.Action))
+            if (plan.Action is >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHome or (int)CampusAction.FollowMe or (int)CampusAction.MeetLater || CampusSocialState.IsEncounterConversation(plan.Action))
             {
                 _social.CompletePublicMeetingContact(
                     routine.Seat,
@@ -93,7 +93,12 @@ internal sealed partial class CampusAutonomy
                     Draw);
             }
             var conversation = new CampusConversationRequest((CampusAction)plan.Action, routine.Seat, targetSeat, plan.AboutSeat);
-            var context = new CampusConversationContext(_class, _period, actor.Room, RoomOccupants(actor.Room));
+            var context = new CampusConversationContext(_class, _period, actor.Room, RoomOccupants(actor.Room))
+            {
+                MeetingRoom = plan.OrderRoom,
+                FollowRoom = plan.Action == (int)CampusAction.FollowMe ? SelectFollowResponseRoom(routine.Seat, actor.Room) : null,
+                DisplacedCommand = plan.DisplacedCommand
+            };
             var outcome = _conversations.ResolveNpc(conversation, context, Draw, QueueSpeech);
             if (CampusSocialState.IsEncounterConversation(plan.Action))
                 routine.EncounterOutcome = outcome;

@@ -96,7 +96,13 @@ internal sealed partial class CampusAutonomy
                 planningState.ControllerTarget = null; //517C80 clears158 before priority/ordinary planning.
             }
 
-            if (TryPlanPublicReaction(actorSeat, delta, busy))
+            var idleReaction = SelectIdleObservationReaction(actorSeat, location.Room, busy);
+            if (idleReaction.HasValue)
+                _publicReactionPromptOpened = false;
+            bool reacted = idleReaction is { } idleToken
+                ? DispatchIdleObservationReaction(actorSeat, location.Room, idleToken, busy)
+                : TryPlanPublicReaction(actorSeat, delta, busy);
+            if (reacted)
             {
                 InitializePendingOrdinaryLink(actorSeat);
                 if (_publicReactionPromptOpened)

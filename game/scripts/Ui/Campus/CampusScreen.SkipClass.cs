@@ -143,6 +143,6 @@ public partial class CampusScreen
 
     private CampusPeriod NextRequestedPeriod()
     {
-        return _skipClassNextPeriod ?? CampusSchedule.NextPeriod(_period, _details.Weekday, _details.CycleDay);
+        return _skipClassNextPeriod ?? CampusSchedule.NextPeriod(_period, _details.Weekday, _details.CycleDay, _population.SchoolDay.IsAbsentFromOuting(_details.PlayerSeat));
     }
 }

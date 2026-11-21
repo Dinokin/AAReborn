@@ -272,7 +272,10 @@ internal sealed partial class CampusAutonomy
             {
                 if (!IsManualRoutineHeld(routine))
                 {
-                    AdvanceMotion(routine, (float)delta * MovementScaleFor(actorSeat));
+                    if (routine.GroupProposalTurn is { Progress: < 1 } turn && _actors.TryGetLocation(actorSeat, out var attendee))
+                        AdvanceLookOnlyTurn(turn, actorSeat, attendee);
+                    else
+                        AdvanceMotion(routine, (float)delta * MovementScaleFor(actorSeat));
                 }
                 else if (!_manualInteractionSeats.Contains(actorSeat) && routine.Stage is RoutineStage.Door or RoutineStage.RoomEntry or RoutineStage.Approach or RoutineStage.Local or RoutineStage.Departing)
                 {

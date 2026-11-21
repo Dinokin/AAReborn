@@ -133,6 +133,7 @@ public partial class Title
                 campus.ApplyEncounterStyleCost(style, session);
             };
             screen.ThreeCharacterEncounterStarted += campus.BeginThreeCharacterEncounter;
+            screen.PublicReactionStopsEncounter = delta => !_fade.Visible && campus.PublicReactionStopsEncounter(session, delta);
             bool closing = false;
             campus.EncounterInterruptionRequested += PresentInterruption;
 

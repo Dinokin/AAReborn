@@ -5,11 +5,7 @@ internal sealed partial class CampusSocialState
     private const int FightMinimumDurationSeconds = 10;
     private const int FightDurationChoices = 51;
     private const int FightMillisecondsPerSecond = 1000;
-
-    internal bool CanResolvePublicFight(int initiator, int recipient)
-    {
-        return CanResolveConflict((int)CampusAction.Fight, initiator, recipient) && !HasFightIgnoreHistory(recipient, initiator);
-    }
+    private const int IgnoredContactEffectRow = -1;
 
     internal CampusPublicFightOutcome? ResolvePublicFight(
         int initiator,
@@ -20,12 +16,20 @@ internal sealed partial class CampusSocialState
         int roomOccupants,
         bool witnessedFight = false)
     {
-        if (!CanResolvePublicFight(initiator, recipient))
+        if (!CanResolveConflict((int)CampusAction.Fight, initiator, recipient))
         {
             return null;
         }
 
-        Contact(); //43C610 prelude455610.
+        RecordPublicPairContact(initiator, recipient); //43C610 prelude455610.
+        if (HasFightIgnoreHistory(recipient, initiator))
+        {
+            // 43C610 uses the recipient-only stream and bypasses 43DC30's response history.
+            var ignored = new CampusSocialOutcome((int)CampusAction.IgnoredContact, initiator, recipient, (int)CampusResponse.Refused, 0, IgnoredContactEffectRow);
+
+            return new(ignored, null, 0);
+        }
+
         var conversationOutcome = ResolveConflict(
             (int)CampusAction.Fight,
             initiator,
@@ -53,17 +57,9 @@ internal sealed partial class CampusSocialState
                 ? initiator : recipient;
             duration = (draw() % FightDurationChoices + FightMinimumDurationSeconds) * FightMillisecondsPerSecond;
         }
-        Contact();
+        RecordPublicPairContact(initiator, recipient);
 
         return new(conversationOutcome, winner, duration);
-
-        void Contact()
-        {
-            _actors[initiator].RecordEvent(0, 1, recipient);
-            _actors[recipient].RecordEvent(0, 1, initiator);
-            _actors[initiator].RecordEvent(1, 1, recipient);
-            _actors[recipient].RecordEvent(1, 1, initiator);
-        }
     }
 
     internal void CancelPublicFight(CampusSocialOutcome outcome)

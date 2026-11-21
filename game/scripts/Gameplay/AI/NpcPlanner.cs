@@ -4,7 +4,23 @@ internal readonly record struct NpcPlan(
     int Action,
     int? TargetSeat,
     int Room,
-    int? AboutSeat = null);
+    int? AboutSeat = null)
+{
+    internal int? OrdinaryGroup
+    {
+        get; init;
+    }
+    internal int? OrderRoom
+    {
+        get; init;
+    }
+    internal CampusDeferredCommand? DisplacedCommand
+    {
+        get; init;
+    }
+}
+
+internal readonly record struct CampusDeferredCommand(int Action, int? AboutSeat, int Group);
 
 internal sealed partial class NpcPlanner(
     Func<int> draw,
@@ -40,7 +56,6 @@ internal sealed partial class NpcPlanner(
     private const int PlannerPhysicalClubCategoryCount = 5;
     private const int PlannerLastPhysicalClubCategory = 4;
     private const int PlannerLastClubCategory = 7;
-    private const int PlannerNativeDrawUnitBits = 0x38000100;
     private const float PlannerAcceptanceScale = 100;
 
     private enum PassiveTrainingDestination
@@ -57,8 +72,6 @@ internal sealed partial class NpcPlanner(
         Train = 2,
         GoHome = 3,
     }
-
-    private static readonly float NativeDrawUnit = BitConverter.Int32BitsToSingle(PlannerNativeDrawUnitBits);
 
     private readonly float[][] _branch = OriginalPlannerTables.Read("03_00");
     private readonly float[][] _passive = OriginalPlannerTables.Read("04_00");
@@ -166,6 +179,8 @@ internal sealed partial class NpcPlanner(
                     social);
                 // 579E1D ages selection history before checking whether the targeted attempt succeeded.
                 social.AgeSelectionHistory(actorSeat);
+                if (selected is { Action: (int)CampusAction.ResumeMeeting } meeting)
+                    selected = RestoreMeetingCommand(meeting, targets, selectedTargets);
             }
             else
             {
@@ -192,6 +207,59 @@ internal sealed partial class NpcPlanner(
         _pendingRetries[actorSeat] = retry;
 
         return null;
+
+        NpcPlan? RestoreMeetingCommand(NpcPlan meeting, NpcCandidate[] recipients, IReadOnlyList<NpcCandidate> subjects)
+        {
+            int recipient = meeting.TargetSeat!.Value;
+            if (social.ActiveMeetingCommand(actorSeat, recipient) is not { } saved)
+                return null;
+
+            // 57AAA0 rejects individual active factors, without another draw.
+            bool canResume = CanResume();
+
+            return meeting with
+            {
+                Action = canResume ? saved.Action : (int)CampusAction.NeverMind,
+                AboutSeat = canResume ? saved.AboutSeat : null,
+                OrdinaryGroup = saved.Group
+            };
+
+            bool CanResume()
+            {
+                if (!_restorationColumns.TryGetValue(saved.Action, out var columns))
+                    return false;
+
+                var coefficientRows = new SortedSet<int>();
+                EmitActionFlags(coefficientRows, saved.Action, actorSeat, actorRoom, period, moodAxis, details, recipients, subjects, social);
+                if (!Allows(_actionFactors, columns.ActionFactorColumn, coefficientRows) ||
+                    !AllowsTarget(new NpcCandidate(recipient, meeting.Room), columns.Recipient, null))
+                    return false;
+
+                if (saved.AboutSeat is not { } about)
+                    return true;
+                if (columns.About is not { } aboutColumn)
+                    return false;
+                if (about == actorSeat)
+                    return AllowsTarget(new(actorSeat, actorRoom), aboutColumn, recipient);
+
+                return subjects.Any(candidate => candidate.Seat == about && AllowsTarget(candidate, aboutColumn, recipient));
+            }
+
+            bool AllowsTarget(NpcCandidate candidate, int column, int? conversationRecipient)
+            {
+                if (!MaySelectOrdinaryCandidate(actorSeat, candidate.Seat, details))
+                    return false;
+
+                var coefficientRows = new SortedSet<int>();
+                EmitRecipientFlags(coefficientRows, saved.Action, column, actorSeat, candidate, conversationRecipient, period, moodAxis, details, social);
+                const int aloneWithLovedTargetRow = 230;
+                const int sameRoomLoveThreshold = 29;
+                bool aloneWithTarget = actorRoom == candidate.Room && subjects.Count(other => other.Seat != actorSeat && other.Room == actorRoom) == 1;
+                AddCoefficientRowIf(coefficientRows, aloneWithLovedTargetRow, aloneWithTarget && social.RelationshipCount(actorSeat, candidate.Seat, 0) > sameRoomLoveThreshold);
+
+                return Allows(_targetFactors, column, coefficientRows);
+            }
+        }
 
     }
 
@@ -553,7 +621,10 @@ internal sealed partial class NpcPlanner(
             selectedActionId,
             selectedTargetSeat,
             selectedTargetRoom,
-            about);
+            about)
+        {
+            OrdinaryGroup = group
+        };
 
         bool CanSelectAbout(int chosen)
         {
@@ -581,18 +652,18 @@ internal sealed partial class NpcPlanner(
         {
             return actionId switch
             {
+                (int)CampusAction.ResumeMeeting => true,
                 PlannerStalkAction or PlannerStalkFromAfarAction => true, //579A30 emits one-sided movement tasks, with no social response.
                 (int)CampusAction.Insult => social.CanResolveConflict(actionId, actorSeat, candidate.Seat) && !social.HasFightIgnoreHistory(candidate.Seat, actorSeat),
                 (int)CampusAction.AskToIgnore or (int)CampusAction.AskToWear => (candidate.Seat != details.PlayerSeat || Setting("pc_auto_mode")) &&
                     social.CanPlanPublicCommand(actionId, actorSeat, candidate.Seat),
-                (int)CampusAction.Fight => (candidate.Seat != details.PlayerSeat || Setting("pc_auto_mode")) && social.CanResolvePublicFight(actorSeat, candidate.Seat),
-                (int)CampusAction.RecruitToClub or (int)CampusAction.InviteOnDate or (int)CampusAction.AskToBeLovers or (int)CampusAction.BreakUp => (candidate.Seat != details.PlayerSeat || Setting("pc_auto_mode")) &&
-                    social.CanResolveNpcRomance(
-                        actionId,
-                        actorSeat,
-                        candidate.Seat,
-                        details,
-                        candidate.Room),
+                (int)CampusAction.Fight => social.CanResolveConflict(actionId, actorSeat, candidate.Seat),
+                (int)CampusAction.RecruitToClub or (int)CampusAction.InviteOnDate or (int)CampusAction.AskToBeLovers or (int)CampusAction.BreakUp => social.CanResolveNpcRomance(
+                    actionId,
+                    actorSeat,
+                    candidate.Seat,
+                    details,
+                    candidate.Room),
                 >= (int)CampusAction.Caress and <= (int)CampusAction.Kiss =>
                     social.CanResolvePublicAffection(actionId, actorSeat, candidate.Seat),
                 (int)CampusAction.AskAboutSexWithSomeone or (int)CampusAction.ReportSeeingDate or (int)CampusAction.ReportSeeingSex => social.CanPlanConcernReport(actionId, actorSeat, candidate.Seat),
@@ -676,7 +747,7 @@ internal sealed partial class NpcPlanner(
                     return false;
                 case PlannerPregnancyRevealAction:
                     return CanPlanPregnancyReveal(actorSeat, targets, social);
-                case (int)CampusAction.InviteOnDate or (int)CampusAction.Confess or PlannerStopFollowingAction or PlannerStalkAction or PlannerStalkFromAfarAction:
+                case (int)CampusAction.InviteOnDate or (int)CampusAction.Confess or (int)CampusAction.ResumeMeeting or PlannerStopFollowingAction or PlannerStalkAction or PlannerStalkFromAfarAction:
                     return true;
                 case var forced when CampusSocialState.IsForcedConversation(forced):
                 case var requested when CampusSocialState.IsRequestConversation(requested):
@@ -1303,7 +1374,7 @@ internal sealed partial class NpcPlanner(
     private bool Accepted(float selectedIntervalWidth)
     {
         // 57A3E0/579A30 draw before rejecting a selected zero-width interval.
-        float roll = draw() * NativeDrawUnit * PlannerAcceptanceScale;
+        float roll = CampusRandom.ToUnit(draw()) * PlannerAcceptanceScale;
 
         // 57A940..57A958 rejects zero, then rejects only width < roll.
         // Its unordered comparison is distinct from a positive-width gate.
@@ -1349,7 +1420,7 @@ internal sealed partial class NpcPlanner(
             total += choice.Weight;
         }
 
-        float drawThreshold = draw() * NativeDrawUnit * total;
+        float drawThreshold = CampusRandom.ToUnit(draw()) * total;
         float intervalEnd = 0;
         int selected = fallback;
         foreach (var choice in choices)
@@ -1396,7 +1467,7 @@ internal sealed partial class NpcPlanner(
     private static bool IsOrdinary(int actionId)
     {
         return CampusSocialState.IsEncounterConversation(actionId) ||
-        actionId is >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.Insult or (int)CampusAction.Fight or (int)CampusAction.AskToIgnore or (int)CampusAction.AskToWear or >= (int)CampusAction.RecruitToClub and <= (int)CampusAction.Kiss or >= PlannerFirstGroupAction and <= PlannerGroupBefriendAction or PlannerTogetherForeverAction or PlannerMurderAction or PlannerPregnancyRevealAction or (int)CampusAction.PublicSlap or PlannerGoodMorningKissAction or PlannerGoodbyeKissAction or PlannerUnpromptedKissAction or PlannerStopFollowingAction or PlannerStalkAction or PlannerStalkFromAfarAction || CampusSocialState.IsRequestConversation(actionId) || CampusSocialState.IsForcedConversation(actionId);
+        actionId is >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.Insult or (int)CampusAction.Fight or (int)CampusAction.AskToIgnore or (int)CampusAction.AskToWear or >= (int)CampusAction.RecruitToClub and <= (int)CampusAction.Kiss or >= PlannerFirstGroupAction and <= PlannerGroupBefriendAction or PlannerTogetherForeverAction or PlannerMurderAction or PlannerPregnancyRevealAction or (int)CampusAction.PublicSlap or PlannerGoodMorningKissAction or PlannerGoodbyeKissAction or PlannerUnpromptedKissAction or PlannerStopFollowingAction or (int)CampusAction.ResumeMeeting or PlannerStalkAction or PlannerStalkFromAfarAction || CampusSocialState.IsRequestConversation(actionId) || CampusSocialState.IsForcedConversation(actionId);
     }
 
 }

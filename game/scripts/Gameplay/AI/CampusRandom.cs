@@ -9,6 +9,11 @@ internal static class CampusRandom
 
     internal static float DrawUnit()
     {
-        return Draw() * (1f / (DrawRange - 1));
+        return ToUnit(Draw());
+    }
+
+    internal static float ToUnit(int draw)
+    {
+        return draw * (1f / (DrawRange - 1));
     }
 }

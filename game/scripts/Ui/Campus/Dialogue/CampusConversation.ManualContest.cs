@@ -202,7 +202,7 @@ internal sealed partial class CampusConversation
 
         SetContestGaze(script.Lines);
         var line = script.Lines[0];
-        _interruptionPreview!.SetConversationPose(PresentationClip(line.Clip), line.Face);
+        _interruptionPreview!.SetConversationPose(line.Clip, line.Face);
         if (line.LoadVoice(member.Personality) is not { } voice)
             return;
 

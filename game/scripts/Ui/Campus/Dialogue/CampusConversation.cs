@@ -5,7 +5,7 @@ internal sealed partial class CampusConversation : Control
     private const double CaptionSecondsPerCharacter = 0.045;
     private const double MinimumCaptionDurationSeconds = 0.8;
     private const double MaximumCaptionDurationSeconds = 4;
-    private const double SpecialDoorReplyAutoAdvanceSeconds = 10;
+    private const double ReplyAutoAdvanceSeconds = 10;
 
     private const int ConversationWidth = 1280;
     private const int ConversationHeight = 720;
@@ -35,7 +35,6 @@ internal sealed partial class CampusConversation : Control
     private const int ChanceDigitFallbackFontSize = 27;
     private const int ChancePercentWidth = 24;
     private const int ChancePercentFontSize = 19;
-    private const int RevealPresentationClip = 50;
     private const int ConversationHeightOffset = 0x42a;
     private const int FallbackConversationHeight = 1;
     private const int ConversationLabelOutlineSize = 3;
@@ -200,6 +199,9 @@ internal sealed partial class CampusConversation : Control
     private int _actionId;
     private int? _subject;
     private int? _meetingRoomId;
+    private CampusDeferredCommand? _displacedCommand;
+    private double _replyElapsed;
+    internal CharacterAppearanceState PartnerAppearance { get; init; } = CharacterAppearanceState.Uniform;
     private int _dateOutcomeTier;
     private CampusSocialOutcome? _outcome;
     private bool _greetingFinished;
@@ -456,7 +458,7 @@ internal sealed partial class CampusConversation : Control
             _outcome = reply.Outcome;
             _actionId = reply.Outcome.Action;
             var lines = _dialogue.SpecialDoorReply(_partner, (CampusResponse)reply.Outcome.Response);
-            _preview.Display(CharacterCards.PreviewMember(_details.Roster[_partner]), conversationClip: lines.FirstOrDefault().Clip);
+            DisplayOrdinaryPartner();
             BeginLines(Phase.Reply, lines);
 
             return;
@@ -515,13 +517,15 @@ internal sealed partial class CampusConversation : Control
             return;
         }
         var greeting = BeginOrdinaryGreeting();
-        global::CharacterPreview greetingPreview = _preview;
-        var greetingMember = _details.Roster[_partner];
-        global::CharacterCard greetingCard = CharacterCards.PreviewMember(greetingMember);
-        int? greetingClip = greeting.FirstOrDefault().Clip;
-        greetingPreview.Display(greetingCard,
-            conversationClip: greetingClip);
+        DisplayOrdinaryPartner();
         BeginLines(Phase.Greeting, greeting);
+    }
+
+    private void DisplayOrdinaryPartner()
+    {
+        var card = CharacterCards.PreviewMember(_details.Roster[_partner]);
+        _preview.Display(card, useCase: (int)PartnerAppearance.Outfit,
+            conversationClip: NoInterruptionClip, conversationClothing: PartnerAppearance.Clothing);
     }
 
     private CampusConversationLine[] BeginOrdinaryGreeting()
@@ -563,22 +567,46 @@ internal sealed partial class CampusConversation : Control
         if (_manualContestChallengeVoice is { Playing: true } challengeVoice)
             RefreshConversationVoiceVolume(challengeVoice, _details.Roster[_interruptedPartner!.Value].Personality);
 
-        bool enteringPrivateRoom = InitialReply?.Encounter is not null;
-        if (TickGameEnding(delta) || TickTeacherDismissal(delta) || TickManualIntervention(delta) || TickPublicSlap(delta) || TickEncounterInterruption(delta) || TickInterruption(delta) || AdvanceGust(delta) || TickIncoming(delta) || _phase == Phase.Choices || _remaining <= 0 && !enteringPrivateRoom)
+        if (TickGameEnding(delta) || TickTeacherDismissal(delta) || TickManualIntervention(delta) || TickPublicSlap(delta) || TickEncounterInterruption(delta) || TickInterruption(delta) ||
+            AdvanceGust(delta) || TickIncoming(delta) || TickNativeDialoguePlayback(delta) || _phase == Phase.Choices || _remaining <= 0)
         {
             return;
         }
 
         _remaining -= delta;
-        if (_remaining > 0 || enteringPrivateRoom && _voice.Playing)
+        if (_remaining > 0)
         {
             return;
         }
 
-        if (_phase != Phase.Reply || _lineIndex + 1 < _lines.Length || enteringPrivateRoom)
+        if (_phase != Phase.Reply || _lineIndex + 1 < _lines.Length)
         {
             AdvanceLine();
         }
+    }
+
+    private bool UsesNativeDialoguePlayback()
+    {
+        return _phase is Phase.Greeting or Phase.IncomingQuestion or Phase.IncomingReply ||
+            _phase == Phase.Reply && (InitialReply is not null || _outcome is not null && HomeContinuation is null);
+    }
+
+    private bool TickNativeDialoguePlayback(double delta)
+    {
+        if (!UsesNativeDialoguePlayback())
+            return false;
+
+        bool moreVoices = _lineIndex + 1 < _lines.Length;
+        bool result = _phase is Phase.Reply or Phase.IncomingReply;
+        // 45BC80 clocks the ordinary result throughout. 459590 and 459D40
+        // start their clocks once the final voice record has been attempted.
+        if (result && (!moreVoices || _phase == Phase.Reply && InitialReply is null))
+            _replyElapsed += delta;
+
+        if (!_voice.Playing && (moreVoices || !result || _replyElapsed >= ReplyAutoAdvanceSeconds))
+            AdvanceLine();
+
+        return true;
     }
 
     public override void _Input(InputEvent input)
@@ -825,6 +853,7 @@ internal sealed partial class CampusConversation : Control
             meetingMap.Open(
                 RoomId,
                 canMeet,
+                room => _social.HasRoomReservation(_details.PlayerSeat, room),
                 allowCurrent: true);
             meetingMap.RoomSelected += room =>
             {
@@ -1036,7 +1065,8 @@ internal sealed partial class CampusConversation : Control
     {
         return new(_details, Period, RoomId, RoomOccupants)
         {
-            MeetingRoom = _meetingRoomId
+            MeetingRoom = _meetingRoomId,
+            DisplacedCommand = _displacedCommand
         };
     }
 
@@ -1062,6 +1092,7 @@ internal sealed partial class CampusConversation : Control
         _phase = phase;
         _lineIndex = 0;
         _lines = lines;
+        _replyElapsed = 0;
         _categories.Hide();
         _actions.Hide();
         if (phase is Phase.Reply or Phase.IncomingReply && _outcome is { } outcome)
@@ -1165,12 +1196,31 @@ internal sealed partial class CampusConversation : Control
         var member = _details.Roster[speakerSeat];
         _speaker.Text = $"{member.Family} {member.Given}".Trim();
         var line = lineIndex < _lines.Length ? _lines[lineIndex] : new CampusConversationLine("…", "", NoInterruptionClip);
-        _caption.Text = line.Caption;
+        string caption = line.SharedCaption ?? line.Caption;
+        if (_actionId == (int)CampusAction.MeetLater && _meetingRoomId is { } meetingRoom)
+        {
+            int marker = caption.IndexOf('*');
+            if (marker > 0 && caption[marker - 1] != '\n')
+            {
+                string roomName = System.Text.RegularExpressions.Regex.Replace(((CampusRoom)meetingRoom).ToString(), "(?<=[a-z])(?=[A-Z])", " ");
+                caption = string.Concat(caption.AsSpan(0, marker), roomName, caption.AsSpan(marker + 1));
+            }
+        }
+        _caption.Text = caption;
+        var voice = _encounterInterruption is null ? line.LoadVoice(member.Personality) : null;
+        bool nativePlayback = UsesNativeDialoguePlayback();
+        if (nativePlayback && voice is null)
+        {
+            // 4720F0 acquires a voice slot before changing the pose or camera.
+            // 44D000 still advances the record cursor on a failed load.
+            _remaining = 0;
+
+            return;
+        }
+
         var preview = _manualIntervention is { ActionId: not (int)CampusAction.ContestConversation } intervention ? speakerSeat == intervention.Observer ? _preview : _interruptionPreview! :
             speakerSeat == _interruptedPartner ? _interruptionPreview! : _preview;
-        global::CharacterPreview speakerPreview = preview;
-        int presentationClip = PresentationClip(line.Clip);
-        speakerPreview.SetConversationPose(presentationClip, line.Face);
+        preview.SetConversationPose(line.Clip, line.Face);
         int listener = speakerSeat == _details.PlayerSeat ? _partner : _details.PlayerSeat;
         // The native conversation has one camera for both participants. These
         // separate viewports must receive the same shot, including the listener.
@@ -1189,11 +1239,7 @@ internal sealed partial class CampusConversation : Control
             interruptionPreview.SetConversationCamera(secondaryCameraMode, speakerHeight, listenerHeight);
         }
         _remaining = CaptionDuration(line.Caption);
-        // 459D40 requires a ten-second hold and no active voice for automatic handoff.
-        if (InitialReply?.Encounter is not null && lineIndex + 1 >= _lines.Length)
-            _remaining = Math.Max(_remaining, SpecialDoorReplyAutoAdvanceSeconds);
-
-        if (_encounterInterruption is not null || line.LoadVoice(member.Personality) is not { } voice)
+        if (voice is null)
             return;
 
         PlayConversationVoice(voice, member, member.Personality);
@@ -1222,12 +1268,6 @@ internal sealed partial class CampusConversation : Control
     private static double CaptionDuration(string caption)
     {
         return Math.Clamp(caption.Length * CaptionSecondsPerCharacter, MinimumCaptionDurationSeconds, MaximumCaptionDurationSeconds);
-    }
-
-    // The explicit reveal pose belongs to the encounter presentation.
-    private int PresentationClip(int clip)
-    {
-        return _actionId == (int)CampusAction.AskToShow && clip == RevealPresentationClip ? NoInterruptionClip : clip;
     }
 
     private static int CameraHeight(RosterMember member)

@@ -62,7 +62,7 @@ internal sealed partial class CampusSocialState
             draw,
             beforeEffects,
             playerResponseOverride,
-            nativeNpc: false);
+            nativeNpc: playerResponseOverride.HasValue);
     }
 
     private CampusSocialOutcome? ResolveRomanceCore(

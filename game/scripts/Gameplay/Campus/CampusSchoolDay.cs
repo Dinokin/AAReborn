@@ -13,6 +13,7 @@ internal sealed class CampusSchoolDay(ClassData details)
         internal bool Ready;
         internal bool Bag;
         internal bool VisitedClassroom;
+        internal bool OutingAbsent;
         internal int Room = -1;
         internal ClothingPreviewState Clothing = ClothingPreviewState.Dressed;
     }
@@ -72,6 +73,31 @@ internal sealed class CampusSchoolDay(ClassData details)
     internal void RecordClassroomVisit(int actorSeat)
     {
         _students[actorSeat].VisitedClassroom = true;
+    }
+
+    internal void MarkOutingAbsence(int actorSeat)
+    {
+        _students[actorSeat].OutingAbsent = true;
+    }
+
+    internal bool IsAbsentFromOuting(int actorSeat)
+    {
+        return _students[actorSeat].OutingAbsent;
+    }
+
+    internal IReadOnlySet<int> TakeOutingAbsences()
+    {
+        var absentSeats = new HashSet<int>();
+        foreach (var (seat, student) in _students)
+        {
+            if (!student.OutingAbsent)
+                continue;
+
+            absentSeats.Add(seat);
+            student.OutingAbsent = false;
+        }
+
+        return absentSeats;
     }
 
     internal void Remove(int actorSeat)
