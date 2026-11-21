@@ -1,14 +1,22 @@
 # AAReborn
 
-AAReborn is a recreation of **Artificial Academy 2** in Godot and C# using AI. Its goal is to reproduce AA2 in a new engine, make it more moddable, and get rid of issues present in the original game. It aims to maintain backward compatibility with all existing AA2 mods and characters; forward compatibility is not a goal.
+AAReborn is a recreation of **Artificial Academy 2** in Godot and C#. We're working to make the full original game playable using its original assets. We want the daily routines, interactions, and little surprises to feel like AA2, while fixing bugs, making modding easier, and supporting the characters and mods players already use.
 
-## Current state
+We're open to anything, from tiny quality-of-life changes to new mechanics or ideas that take the game somewhere unexpected. Pitch an idea in an issue or send a pull request with something you've built. Early experiments are welcome too. Perhaps we can build a community AA3.
 
-AAReborn is in an early stage. It is working, but full of bugs. AI, AA2 Unlimited support, and proper modding support are among the major pieces still need work. Existing behavior and presentation also need to be compared with the original.
+## Where things stand
 
-## Running the project
+You can already run AAReborn and try parts of the game. It's early days, so expect bugs and unfinished features. Character AI, AA2 Unlimited compatibility, and mod support are still in progress.
 
-AAReborn requires the original game's `data` folder. Place it beside the AAReborn executable, or create a `config.json` beside the executable and set `dataPath` to that folder. When `config.json` is absent, AAReborn uses the `data` folder beside the executable. Relative paths in `config.json` are resolved from the folder containing it. For example:
+## A note on AI
+
+We used AI tools for a substantial share of the research into how AA2 works and the code behind AAReborn.
+
+## Getting started
+
+AAReborn loads the original archives and assets from your AA2 `data` folder. For the default setup, place that folder next to the AAReborn executable and launch the game.
+
+If you keep your AA2 installation elsewhere, create a `config.json` next to the executable and set `dataPath` to point to its `data` folder.
 
 ```json
 {
@@ -16,16 +24,16 @@ AAReborn requires the original game's `data` folder. Place it beside the AARebor
 }
 ```
 
-AAReborn reads assets from the original archives and files at runtime; the original game data is not included here.
+Relative paths are resolved from the folder containing `config.json`. You can get the original game from the [AA2 download page](https://tsukiyo.me/AAA/AA2MiniPPX.xml).
 
-You can obtain AA2 [HERE](https://tsukiyo.me/AAA/AA2MiniPPX.xml)
+## Get involved
 
-## Help wanted
+Anyone can help, whether you've played AA2 for years or just tried your first build.
 
-This project needs help to become a complete game. You do not need to be a programmer to contribute. In particular, help with any of the following would be welcome:
+- **Playtest a build** with different characters, situations, or settings. Tell us about crashes, broken controls, or anything that feels off.
+- **Compare with the original** and flag missing features or differences in interactions, timing, visuals, animations, or sound.
+- **Help with research or code** by investigating a game format or behavior, implementing a missing feature, or fixing a bug.
 
-- **Testing:** Try the existing features with different characters, situations, and settings. Report crashes, broken controls, visual or audio problems, and anything that feels wrong.
-- **Comparing with the original:** Find missing features, incorrect or inconsistent behavior, and differences in interactions, animations, timing, visuals, or sound. Please distinguish what you observed from what you suspect.
-- **Development and research:** Help investigate original game behavior and data, implement missing systems, fix bugs, and improve performance and compatibility.
+When you open an issue for a bug, tell us how to reproduce it, what you expected, what happened, and what game or mod setup you used. If you tried the same thing in the original AA2, tell us what you observed there. Screenshots and short recordings help us see what you saw.
 
-Please report problems by opening an issue in the project's repository. Describe what you expected and what happened, the steps to reproduce it, and relevant game or mod setup. Screenshots or short recordings can help. If you can reproduce a difference in the original game, describe the conditions there too. Contributions and pull requests are welcome.
+## A spiritual AA3

@@ -2,10 +2,7 @@ using Godot;
 
 internal sealed record AssetFile(string Name, byte[] Bytes)
 {
-    internal bool IsReplacement
-    {
-        get; init;
-    }
+    internal bool IsReplacement { get; init; }
 }
 
 public partial class Assets
@@ -19,11 +16,7 @@ public partial class Assets
     {
         var bytes = _installation?.ReadDataFile(relative);
 
-        return TrackCreatorRead(
-            "loose",
-            "",
-            relative,
-            bytes);
+        return TrackCreatorRead("loose", "", relative, bytes);
     }
 
     internal byte[]? ReadGlobalTexture(string name)
@@ -39,9 +32,7 @@ public partial class Assets
         foreach (string name in model.Textures.Keys.ToArray())
         {
             if (ReadGlobalTexture(name) is { } replacement)
-            {
                 model.Textures[name] = replacement;
-            }
         }
 
         return model;
@@ -53,13 +44,10 @@ public partial class Assets
         {
             string? directory = ResolveLoosePath(_dataDirectory, relative);
             if (directory is null || !Directory.Exists(directory))
-            {
                 return [];
-            }
 
             return Directory.EnumerateFiles(directory)
-                .Select(
-                    path => Path.GetFileName(path))
+                .Select(path => Path.GetFileName(path))
                 .Order(StringComparer.OrdinalIgnoreCase)
                 .ToArray();
         }
@@ -76,16 +64,12 @@ public partial class Assets
             string normalized = relative.Replace('\\', '/');
             string[] parts = normalized.Split('/');
             foreach (string part in parts)
-            {
                 if (!IsLeaf(part) || part.IndexOfAny(['\0', '*', '?', '"', '<', '>', '|']) >= 0)
-                {
                     return null;
-                }
-            }
 
             string relativePath = Path.Combine(parts);
             string combined = Path.Combine(root, relativePath);
-            if (System.IO.File.Exists(combined) || Directory.Exists(combined))
+            if (File.Exists(combined) || Directory.Exists(combined))
             {
                 return combined;
             }
@@ -105,12 +89,9 @@ public partial class Assets
 
                 string? match = Directory.EnumerateFileSystemEntries(resolvedPath)
                     .Order(StringComparer.Ordinal)
-                    .FirstOrDefault(
-                        entry => Path.GetFileName(entry).Equals(part, StringComparison.OrdinalIgnoreCase));
+                    .FirstOrDefault(entry => Path.GetFileName(entry).Equals(part, StringComparison.OrdinalIgnoreCase));
                 if (match is null)
-                {
                     return null;
-                }
 
                 resolvedPath = match;
             }
@@ -123,11 +104,8 @@ public partial class Assets
             string? directory = ResolveLoosePath(_dataDirectory, "sets");
 
             return directory is null ? [] : Directory.EnumerateDirectories(directory)
-                .Where(
-                    path => Path.GetFileName(path).StartsWith('!'))
-                .OrderBy(
-                    path => Path.GetFileName(path),
-                    StringComparer.OrdinalIgnoreCase);
+                .Where(path => Path.GetFileName(path).StartsWith('!'))
+                .OrderBy(path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase);
         }
 
         private IEnumerable<string> LooseMemberPacks(string prefix, string name)
@@ -139,9 +117,7 @@ public partial class Assets
                 {
                     string pack = Path.GetFileName(directory);
                     if (pack.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && ResolveLoosePath(directory, name) is { } member && System.IO.File.Exists(member))
-                    {
                         yield return pack;
-                    }
                 }
             }
         }

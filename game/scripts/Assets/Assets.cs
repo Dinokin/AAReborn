@@ -51,11 +51,7 @@ public partial class Assets : Node
         }
     }
 
-    public string LastError
-    {
-        get;
-        private set;
-    } = "";
+    public string LastError { get; private set; } = "";
 
     private readonly Dictionary<string, Texture2D?> _textures = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, AudioStream?> _sounds = new(StringComparer.OrdinalIgnoreCase);
@@ -111,9 +107,7 @@ public partial class Assets : Node
         _textures.Clear();
         _sounds.Clear();
         if (Instance == this)
-        {
             Instance = null!;
-        }
 
         _instanceLease?.Dispose();
         _instanceLease = null;
@@ -126,12 +120,10 @@ public partial class Assets : Node
 
     internal Texture2D? Texture(string pack, string name)
     {
-        global::System.Collections.Generic.Dictionary<string, global::Godot.Texture2D?> textureCache = _textures;
+        Dictionary<string, Texture2D?> textureCache = _textures;
         string textureCacheKey = $"{pack}/{name}";
 
-        return GetAsset(
-            textureCache,
-            textureCacheKey,
+        return GetAsset(textureCache, textureCacheKey, 
             installation =>
             {
                 byte[]? textureBytes = installation.Read(pack, name);
@@ -147,19 +139,16 @@ public partial class Assets : Node
 
     internal Texture2D? CreatorCardArt(string name)
     {
-        global::System.Collections.Generic.Dictionary<string, global::Godot.Texture2D?> textureCache = _textures;
+        Dictionary<string, Texture2D?> textureCache = _textures;
         string cardArtCacheKey = $"creator-card/{name}";
 
-        return GetAsset(
-            textureCache,
-            cardArtCacheKey,
+        return GetAsset(textureCache, cardArtCacheKey,
             installation =>
-{
-    byte[]? cardArtBytes = installation.Read("jg2e06_00_00", name) ??
-installation.ReadRegisteredMember("jg2p05_", name);
+            {
+                byte[]? cardArtBytes = installation.Read("jg2e06_00_00", name) ?? installation.ReadRegisteredMember("jg2p05_", name);
 
-    return DecodeTexture(cardArtBytes, name);
-});
+                return DecodeTexture(cardArtBytes, name);
+            });
     }
 
     internal byte[]? ReadFaceNames()
@@ -184,11 +173,7 @@ installation.ReadRegisteredMember("jg2p05_", name);
     {
         var bytes = _installation?.Read(pack, name);
 
-        return TrackCreatorRead(
-            "member",
-            pack,
-            name,
-            bytes);
+        return TrackCreatorRead("member", pack, name, bytes);
     }
 
     internal byte[]? ReadPersonalityResource(int personality, PersonalityResourceKind kind)
@@ -200,18 +185,14 @@ installation.ReadRegisteredMember("jg2p05_", name);
     {
         var bytes = _installation?.ReadRegisteredMember(packPrefix, name);
 
-        return TrackCreatorRead(
-            "registered",
-            packPrefix,
-            name,
-            bytes);
+        return TrackCreatorRead("registered", packPrefix, name, bytes);
     }
 
     internal IEnumerable<string> MemberPacks(string packPrefix, string name)
     {
         string archivePrefix = packPrefix;
         string memberName = name;
-        global::System.Collections.Generic.IEnumerable<string> matchingPacks = _installation?.MemberPacks(packPrefix, name) ?? [];
+        IEnumerable<string> matchingPacks = _installation?.MemberPacks(packPrefix, name) ?? [];
 
         return TrackCreatorPacks(archivePrefix, memberName, matchingPacks);
     }
@@ -222,11 +203,7 @@ installation.ReadRegisteredMember("jg2p05_", name);
         string patternDependencyName = $"{pattern}{(skirt ? 's' : 'u')}";
         var bytes = _installation?.ReadClothingPattern(slot, pattern, skirt);
 
-        return TrackCreatorRead(
-            "pattern",
-            patternStyleKey,
-            patternDependencyName,
-            bytes);
+        return TrackCreatorRead("pattern", patternStyleKey, patternDependencyName, bytes);
     }
 
     internal IReadOnlyList<int> ClothingPatternIds(int slot, bool skirt)
@@ -246,12 +223,9 @@ installation.ReadRegisteredMember("jg2p05_", name);
 
     public AudioStream? Sound(string name)
     {
-        return GetAsset(
-            _sounds,
-            name,
-            installation =>
+        return GetAsset(_sounds, name, installation =>
             {
-                global::Assets.Installation soundInstallation = installation;
+                Installation soundInstallation = installation;
                 byte[]? soundBytes = installation.Read(AudioPack, name) ?? installation.ReadRegisteredMember("jg2p07_", name);
 
                 return soundInstallation.Decode(soundBytes, name);
@@ -263,9 +237,7 @@ installation.ReadRegisteredMember("jg2p05_", name);
         bool custom = GameSettings.Instance?.GetValue("additional", "custom_bgm_enabled").AsBool() ?? false;
         string key = $"music/{custom}/{name}";
 
-        return GetAsset(
-            _sounds,
-            key,
+        return GetAsset(_sounds, key,
             installation =>
             {
                 if (custom && installation.ReadCustomMusic(name) is { } replacement)
@@ -308,9 +280,7 @@ installation.ReadRegisteredMember("jg2p05_", name);
 
     internal AudioStream? VoicePreview(int personality)
     {
-        return Personalities.Resolve(personality, PersonalityResourceKind.Audition) is { } preview
-            ? VoiceAsset(preview.Pack, preview.Member)
-            : null;
+        return Personalities.Resolve(personality, PersonalityResourceKind.Audition) is { } preview ? VoiceAsset(preview.Pack, preview.Member) : null;
     }
 
     internal AudioStream? VoiceMember(int personality, string file, string? archivedVoiceCode = null)
@@ -324,9 +294,7 @@ installation.ReadRegisteredMember("jg2p05_", name);
 
     internal AudioStream? VoiceLine(int personality, string suffix)
     {
-        return Personalities.Find(personality) is { } entry
-            ? VoiceAsset(VoicePack(personality, entry.VoiceCode), entry.VoiceCode + suffix + ".wav")
-            : null;
+        return Personalities.Find(personality) is { } entry ? VoiceAsset(VoicePack(personality, entry.VoiceCode), entry.VoiceCode + suffix + ".wav") : null;
     }
 
     private static string VoicePack(int personality, string voiceCode)
@@ -339,8 +307,7 @@ installation.ReadRegisteredMember("jg2p05_", name);
     private AudioStream? VoiceAsset(string pack, string member)
     {
         return GetAsset(
-            _sounds,
-            $"{pack}/{member}",
+            _sounds, $"{pack}/{member}",
             installation =>
             {
                 byte[]? bytes = installation.Read(pack, member);
@@ -408,9 +375,7 @@ installation.ReadRegisteredMember("jg2p05_", name);
         Installation? candidate = null;
         try
         {
-            if (!Directory.Exists(dataDirectory) || !Directory.EnumerateFiles(dataDirectory)
-                    .Any(
-                        file => Path.GetExtension(file).ToLowerInvariant() is ".pp" or ".ppx"))
+            if (!Directory.Exists(dataDirectory) || !Directory.EnumerateFiles(dataDirectory).Any(file => Path.GetExtension(file).ToLowerInvariant() is ".pp" or ".ppx")) 
             {
                 LastError = $"The configured AA2 data folder is missing or contains no .pp/.ppx archives:\n{dataDirectory}";
 
@@ -421,7 +386,7 @@ installation.ReadRegisteredMember("jg2p05_", name);
             candidate = new Installation(root);
             byte[]? titleBackgroundBytes = candidate.Read(UiPack, "sp_14_00_00.bmp");
             var background = DecodeTexture(titleBackgroundBytes, "sp_14_00_00.bmp");
-            global::Assets.Installation candidateInstallation = candidate;
+            Installation candidateInstallation = candidate;
             byte[]? menuCueBytes = candidate.Read(AudioPack, "dse_00_00.wav");
             var cue = candidateInstallation.Decode(menuCueBytes, "dse_00_00.wav");
             if (background is null || cue is null)
@@ -433,7 +398,7 @@ installation.ReadRegisteredMember("jg2p05_", name);
 
             _installation = candidate;
             candidate = null;
-            global::System.Collections.Generic.Dictionary<string, global::Godot.Texture2D?> textureCache = _textures;
+            Dictionary<string, global::Godot.Texture2D?> textureCache = _textures;
             string backgroundCacheKey = $"{UiPack}/{background.ResourceName}";
             textureCache.Add(backgroundCacheKey, background);
             _sounds.Add(cue.ResourceName, cue);
@@ -449,8 +414,7 @@ installation.ReadRegisteredMember("jg2p05_", name);
         }
     }
 
-    private T? GetAsset<T>(Dictionary<string, T?> cache, string name, Func<Installation, T?> load)
-        where T : Resource
+    private T? GetAsset<T>(Dictionary<string, T?> cache, string name, Func<Installation, T?> load) where T : Resource
     {
         if (_installation is null)
         {
@@ -478,8 +442,7 @@ installation.ReadRegisteredMember("jg2p05_", name);
 
     private static bool IsAssetError(Exception error)
     {
-        return error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException
-            or NotSupportedException;
+        return error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException;
     }
 
     private static Texture2D? DecodeTexture(byte[]? bytes, string name)
@@ -610,7 +573,7 @@ installation.ReadRegisteredMember("jg2p05_", name);
         private string ClothingPatternDirectory(int slot, bool skirt)
         {
             string dataDirectory = _dataDirectory;
-            global::System.FormattableString patternDirectoryFormat = $"{(skirt ? "skirt" : "sitagi")}{slot:D2}";
+            FormattableString patternDirectoryFormat = $"{(skirt ? "skirt" : "sitagi")}{slot:D2}";
             string patternDirectoryName = FormattableString.Invariant(patternDirectoryFormat);
 
             string relative = $"texture/{patternDirectoryName}";
@@ -642,8 +605,7 @@ installation.ReadRegisteredMember("jg2p05_", name);
 
                 if (!OperatingSystem.IsWindows() && Directory.Exists(directory))
                 {
-                    var match = Directory.EnumerateFiles(directory).FirstOrDefault(
-                        file => Path.GetFileName(file).Equals(name, StringComparison.OrdinalIgnoreCase));
+                    var match = Directory.EnumerateFiles(directory).FirstOrDefault(file => Path.GetFileName(file).Equals(name, StringComparison.OrdinalIgnoreCase));
                     if (match is not null)
                     {
                         return ReadLoose(match);
