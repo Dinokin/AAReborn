@@ -8,7 +8,6 @@ internal sealed partial class CampusAutonomy
     private const double NpcOutingMillisecondsPerSecond = 1000.0;
     private const double NpcGroupDepartureTimeoutSeconds = 30;
     private const int FirstGroupOutingAction = 58;
-    private const int GroupGoEatAction = 59;
     private const int LastGroupOutingAction = 60;
     private const int KaraokeVenueRoom = 40;
     private const int HaveFunVenueRoom = 41;
@@ -37,8 +36,51 @@ internal sealed partial class CampusAutonomy
 
     private bool UsesNpcPairStationExit(Gathering gathering)
     {
-        return gathering.Group is null && !HasManualPlayer(gathering) &&
-            gathering.ActionId is >= (int)CampusAction.HaveFun and <= (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.LewdReward;
+        if (gathering.Group is not null || HasManualPlayer(gathering) && !gathering.ManualPlayerFollowsInitiator)
+            return false;
+
+        return gathering.ActionId switch
+        {
+            (int)CampusAction.GoHome => gathering.ManualPlayerFollowsInitiator,
+            >= (int)CampusAction.HaveFun and <= (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.LewdReward => true,
+            _ => false,
+        };
+    }
+
+    private bool ContinueManualPairStationExit(Gathering gathering)
+    {
+        // 5A0530 first checks both station room IDs. The other paired outings latch only the initiator's exit readiness.
+        if (gathering.ActionId == (int)CampusAction.GoHome && !gathering.Seats.All(IsAtStation))
+            return false;
+
+        var outingState = NpcOutingStateFor(gathering);
+        if (gathering.ActionId == (int)CampusAction.GoHome && !outingState.HomeDeparted)
+        {
+            _social.ApplyPairedActivity(gathering.ActionId, gathering.Initiator, _class.PlayerSeat, Draw);
+            outingState.HomeDeparted = true;
+        }
+
+        int exitRoom = PairStationExitRoom(gathering.ActionId, gathering.Initiator);
+        if (!NpcPairStationExitReady(gathering, outingState, exitRoom))
+            return false;
+
+        _npcOutings.Remove(gathering);
+
+        return true;
+
+        bool IsAtStation(int seat)
+        {
+            return _actors.TryGetLocation(seat, out var location) && location.Room == (int)CampusRoom.Station;
+        }
+    }
+
+    internal int PairStationExitRoom(int actionId, int initiator)
+    {
+        return actionId switch
+        {
+            >= (int)CampusAction.HaveFun and <= (int)CampusAction.GoToKaraoke => OutingVenueRoom(actionId),
+            _ => AutomaticMaleHomeRoom + _class.Roster[initiator].Gender,
+        };
     }
 
     private bool IsNpcOuting(Gathering gathering)
@@ -63,16 +105,22 @@ internal sealed partial class CampusAutonomy
             return ContinueNpcHome(gathering, outingState);
         }
 
-        int venueRoom = gathering.ActionId switch
-        {
-            (int)CampusAction.HaveFun or FirstGroupOutingAction => HaveFunVenueRoom,
-            (int)CampusAction.GoEat or GroupGoEatAction => EatingVenueRoom,
-            _ => KaraokeVenueRoom
-        };
+        int venueRoom = OutingVenueRoom(gathering.ActionId);
 
         return gathering.Group is null
             ? ContinueNpcPairOuting(gathering, outingState, venueRoom)
             : ContinueNpcGroupOuting(gathering, outingState, venueRoom);
+    }
+
+    internal static int OutingVenueRoom(int actionId)
+    {
+        return (CampusAction)actionId switch
+        {
+            CampusAction.HaveFun or CampusAction.GroupHaveFun => HaveFunVenueRoom,
+            CampusAction.GoEat or CampusAction.GroupGoEat => EatingVenueRoom,
+            CampusAction.GoToKaraoke or CampusAction.GroupGoToKaraoke => KaraokeVenueRoom,
+            _ => throw new ArgumentOutOfRangeException(nameof(actionId)),
+        };
     }
 
     private NpcOutingState NpcOutingStateFor(Gathering gathering)
@@ -193,6 +241,41 @@ internal sealed partial class CampusAutonomy
         outingState.Phase = _period == CampusPeriod.Evening ? NpcOutingPhase.Activity : NpcOutingPhase.Complete;
 
         return false;
+    }
+
+    private bool ContinueManualGroupOutingDeparture(Gathering gathering, CampusGroupTask group)
+    {
+        int venue = OutingVenueRoom(group.ActionId);
+        var outingState = NpcOutingStateFor(gathering);
+        if (IsManualPlayer(group.Initiator))
+            RegroupAtDestination(gathering);
+
+        QueueNpcOutingStationLegs(gathering, outingState, venue);
+        if (!IsManualPlayer(group.Initiator))
+        {
+            // 5A08E0 moves NPCs off campus as each completes their exit while the manual invitee is still walking.
+            foreach (int seat in gathering.Seats)
+            {
+                if (AtNpcOutingExit(seat, outingState))
+                    TransferNpcOutingSeat(seat, (int)CampusRoom.Station, venue);
+            }
+        }
+
+        // The PC-actor variants use the caller's exit-ready flag. The passive
+        // variants use the manual invitee's flag. Both time the entire trip.
+        double deadline = gathering.PlayerGroupTravelDeadline ?? group.Deadline;
+        if (ContinuePlayerGroupStationExit?.Invoke(venue) != true && _clock < deadline)
+            return false;
+
+        foreach (int seat in gathering.Seats)
+        {
+            if (_routines.TryGetValue(seat, out var routine))
+                WaitAtDestination(routine);
+        }
+
+        _npcOutings.Remove(gathering);
+
+        return true;
     }
 
     private void QueueNpcOutingStationLegs(Gathering gathering, NpcOutingState outingState, int venue)

@@ -38,9 +38,11 @@ public partial class CampusScreen
     private double _incomingGroupTime;
     private int? _incomingGroupResponse;
 
-    private bool CanOpenIncomingGroup(int roomId)
+    private bool CanOpenIncomingGroup(int actionId, int roomId)
     {
-        return roomId == _currentRoom && CanNavigate && !_map.Visible &&
+        bool relevantRoom = actionId == (int)CampusAction.GatherAround ? _room.GetExits(roomId).Contains(_currentRoom) : roomId == _currentRoom;
+
+        return relevantRoom && CanNavigate && !_map.Visible &&
         !InDoorway && _pursuitTargetSeat is null && (_waypoints.Count == 0 ||
             !GameSettings.Instance.GetValue("additional", "disable_npc_to_pc_interruption").AsBool());
     }

@@ -109,6 +109,14 @@ internal sealed partial class CampusAutonomy
             }
 
             routine.Accepted = outcome.Response == (int)CampusResponse.Accepted;
+            if (plan.Action == (int)CampusAction.FollowMe)
+            {
+                routine.Plan = plan with
+                {
+                    OrderRoom = context.FollowRoom
+                };
+            }
+
             routine.RefusalGesture = outcome.Response == (int)CampusResponse.Refused && CampusMotion.HasRefusal(plan.Action);
             global::CampusPopulation initiatorPopulation = _actors;
             int initiatorFacingSeat = routine.Seat;

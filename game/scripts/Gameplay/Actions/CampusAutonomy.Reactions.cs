@@ -383,7 +383,7 @@ internal sealed partial class CampusAutonomy
                 ? new NpcCandidate(candidateSeat, location.Room) : new NpcCandidate(candidateSeat, UnknownPublicReactionRoom))
             .ToArray();
         int player = _class.PlayerSeat;
-        bool canAskPlayer = OpenIncomingGroup is not null && CanAskPlayerToJoinGroup?.Invoke(gatheringRoom) == true &&
+        bool canAskPlayer = OpenIncomingGroup is not null && CanAskPlayerToJoinGroup?.Invoke((int)CampusAction.GatherAround, gatheringRoom) == true &&
             !CampusSocialRules.AdditionalFlag("pc_auto_mode") &&
             !CampusSocialRules.AdditionalFlag("disable_npc_to_pc_action");
 

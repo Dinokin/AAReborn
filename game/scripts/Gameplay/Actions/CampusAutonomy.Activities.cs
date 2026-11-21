@@ -526,7 +526,7 @@ internal sealed partial class CampusAutonomy
         var plan = new NpcPlan(gathering.ActionId, null, gathering.DestinationRoom);
         foreach (int participantSeat in gathering.Seats)
         {
-            if (participantSeat == _class.PlayerSeat && HasManualPlayer(gathering))
+            if (UsesManualRoute(gathering, participantSeat))
             {
                 continue;
             }
@@ -540,7 +540,7 @@ internal sealed partial class CampusAutonomy
                     TargetSeat = gathering.Initiator
                 } : plan;
             bool startsAtStationExit = participantRoom == (int)CampusRoom.Station &&
-                (UsesNpcPairStationExit(gathering) || CampusGroupRules.IsOuting(gathering.ActionId) && !HasManualPlayer(gathering));
+                (UsesNpcPairStationExit(gathering) || CampusGroupRules.IsOuting(gathering.ActionId));
             bool participantRuns = !startsAtStationExit && ShouldRun(participantSeat, participantRoom, participantPlan);
             var routine = new Routine(participantSeat, participantPlan, participantRuns)
             {
@@ -560,7 +560,19 @@ internal sealed partial class CampusAutonomy
     {
         return actionId is >= (int)CampusAction.StudyTogether and <= (int)CampusAction.DoClubActivity or
             >= (int)CampusAction.GoToClass and <= (int)CampusAction.StudyAtHomeWithEncounter or
-            >= (int)CampusAction.SkipClass and <= (int)CampusAction.SkipClassSurpriseEncounter or (int)CampusAction.LewdReward or (int)CampusAction.SpecialDoorEncounter or PromisedDateAction;
+            >= (int)CampusAction.SkipClass and <= (int)CampusAction.SkipClassSurpriseEncounter or
+            (int)CampusAction.FollowMe or (int)CampusAction.LewdReward or (int)CampusAction.SpecialDoorEncounter or PromisedDateAction;
+    }
+
+    internal bool ManualPlayerFollowsInvitation(CampusSocialOutcome outcome)
+    {
+        // 5AA8AE falls through from dialogue setup to 59CCE0 and 59D010; a manual promised date uses its own fade.
+        return IsManualPlayer(outcome.RecipientSeat) && outcome.Action != PromisedDateAction && UsesPairedFollower(outcome.Action);
+    }
+
+    private bool UsesManualRoute(Gathering gathering, int participantSeat)
+    {
+        return participantSeat == _class.PlayerSeat && HasManualPlayer(gathering) && !gathering.ManualPlayerFollowsInitiator;
     }
 
     private void PrepareGatheringLeg(Routine routine, Gathering gathering)
@@ -611,9 +623,15 @@ internal sealed partial class CampusAutonomy
             }
             else if (gathering.ActionId == (int)CampusAction.SpecialDoorEncounter && !gathering.Failed)
             {
-                if (gathering.VisitReturnPoses is null && !gathering.Seats.All(Arrived))
+                // 5ABE90 and 5AD0F0 latch the initiator's completed special exit.
+                if (gathering.VisitReturnPoses is null && !Arrived(gathering.Initiator))
                     continue;
                 if (!HasManualPlayer(gathering) && !CompleteNpcSpecialDoor(gathering))
+                    continue;
+            }
+            else if (gathering.ManualPlayerFollowsInitiator && UsesNpcPairStationExit(gathering) && !gathering.Failed)
+            {
+                if (!ContinueManualPairStationExit(gathering))
                     continue;
             }
             else if (gathering.Group is { } group)
@@ -633,20 +651,23 @@ internal sealed partial class CampusAutonomy
 
                 bool playerGroupEnded = IsManualPlayer(group.Initiator) &&
                     group.ActionId is >= NativeFirstGroupAction and <= NativeLastGroupAction && !gathering.PlayerGroupTravelDeadline.HasValue;
-                if (!playerGroupEnded && UsesGroupRoomPlacement(gathering))
-                    RegroupAtDestination(gathering);
+                if (!playerGroupEnded && CampusGroupRules.IsOuting(group.ActionId) && !ContinueManualGroupOutingDeparture(gathering, group))
+                    continue;
 
-                if (!playerGroupEnded && HasManualPlayer(gathering) &&
-                    !gathering.PlayerTravelExpired && !Arrived(_class.PlayerSeat))
+                if (!playerGroupEnded && UsesGroupRoomPlacement(gathering))
                 {
-                    double deadline = gathering.PlayerGroupTravelDeadline ?? group.Deadline;
-                    if (group.ActionId is not (>= FirstPassiveGatheringAction and <= LastPassiveGatheringAction) || _clock < deadline)
+                    if (!group.IsComplete(_clock, Arrived, gathering.PlayerGroupTravelDeadline))
                     {
+                        RegroupAtDestination(gathering);
+
                         continue;
                     }
 
-                    gathering.PlayerTravelExpired = true;
-                    PlayerGroupTravelExpired?.Invoke();
+                    if (HasManualPlayer(gathering) && !gathering.PlayerTravelExpired && !Arrived(_class.PlayerSeat))
+                    {
+                        gathering.PlayerTravelExpired = true;
+                        PlayerGroupTravelExpired?.Invoke();
+                    }
                 }
                 if (gathering.WaitingToGather)
                 {
@@ -665,16 +686,9 @@ internal sealed partial class CampusAutonomy
                         }
                     }
                 }
+                // Gather Around releases the invitation when routes are assigned; introduction stays local.
                 if (!playerGroupEnded)
                 {
-                    if (!group.IsComplete(
-                        _clock,
-                        Arrived,
-                        gathering.PlayerGroupTravelDeadline))
-                    {
-                        continue;
-                    }
-
                     if (WaitForPlayerEffort())
                     {
                         continue;
@@ -725,6 +739,9 @@ internal sealed partial class CampusAutonomy
                 {
                     continue;
                 }
+
+                if (gathering.ActionId == (int)CampusAction.FollowMe && !ContinueFollowRoomWalk(gathering))
+                    continue;
 
                 if (WaitForPlayerEffort())
                 {
@@ -805,9 +822,9 @@ internal sealed partial class CampusAutonomy
                         activityAccepted,
                         activityOutcomeTier);
                 }
-                if (!gathering.Failed && gathering.DeferredFollowCommand is { } command)
-                    ResumeFollowCommand(gathering, command);
             }
+            if (!gathering.Failed && gathering.DeferredFollowCommand is { } command)
+                ResumeFollowCommand(gathering, command);
 
             if (gathering.Group is { ActionId: EncounterGroupAction, Encounters.Count: > 0 } encounterGroup)
             {
@@ -836,9 +853,14 @@ internal sealed partial class CampusAutonomy
 
             bool Arrived(int participantSeat)
             {
-                return participantSeat == _class.PlayerSeat && HasManualPlayer(gathering)
-                ? _playerArrived(gathering.DestinationRoom)
-                : _actors.TryGetLocation(participantSeat, out var location) && location.Room == gathering.DestinationRoom &&
+                // DEVIATION: original 59D2C0 checks the room and the initiator's activity byte at 0x1E; now it checks the room. Reason: campus routines do not track that byte.
+                if (UsesGroupRoomPlacement(gathering))
+                    return TryTargetLocation(participantSeat, out var participant) && participant.Room == gathering.DestinationRoom;
+
+                if (UsesManualRoute(gathering, participantSeat))
+                    return _playerArrived(gathering.DestinationRoom);
+
+                return _actors.TryGetLocation(participantSeat, out var location) && location.Room == gathering.DestinationRoom &&
                     (participantSeat != gathering.Initiator && !HasManualPlayer(gathering) ||
                         _routines[participantSeat].Stage == RoutineStage.Gathering);
             }
@@ -870,13 +892,13 @@ internal sealed partial class CampusAutonomy
     {
         foreach (int participantSeat in gathering.Seats)
         {
-            if (participantSeat == _class.PlayerSeat && HasManualPlayer(gathering))
+            if (UsesManualRoute(gathering, participantSeat))
                 continue;
 
             var routine = _routines[participantSeat];
             bool trackingGroupLeader = UsesGroupRoomPlacement(gathering) && routine.Plan.TargetSeat.HasValue;
             routine.Gathering = null;
-            if (routine.Stage == RoutineStage.Gathering || trackingGroupLeader)
+            if (routine.Stage == RoutineStage.Gathering || trackingGroupLeader || participantSeat == _class.PlayerSeat && gathering.ManualPlayerFollowsInitiator)
             {
                 Finish(routine);
             }
@@ -910,13 +932,26 @@ internal sealed partial class CampusAutonomy
 
         foreach (int inviteeSeat in gathering.Invitees)
         {
-            if (IsManualPlayer(inviteeSeat))
+            if (!TryTargetLocation(inviteeSeat, out var location) || location.Room != leader.Room)
                 continue;
 
+            if (IsManualPlayer(inviteeSeat))
+            {
+                if (!gathering.ManualPlayerFollowsInitiator)
+                {
+                    RegisterManualFollower(gathering);
+                    _routines[inviteeSeat] = new Routine(inviteeSeat, new(gathering.ActionId, gathering.Initiator, gathering.DestinationRoom), running: false)
+                    {
+                        Gathering = gathering,
+                        Stage = RoutineStage.Following
+                    };
+                }
+
+                continue;
+            }
+
             var invitee = _routines[inviteeSeat];
-            if (invitee.Plan.TargetSeat.HasValue || invitee.Stage is not (RoutineStage.Local or RoutineStage.Gathering) ||
-                gathering.Invitees.Count == 1 && invitee.Stage == RoutineStage.Local ||
-                !_actors.TryGetLocation(inviteeSeat, out var location) || location.Room != leader.Room)
+            if (invitee.Plan.TargetSeat.HasValue || invitee.Stage is not (RoutineStage.Local or RoutineStage.Gathering or RoutineStage.Departing))
                 continue;
 
             invitee.Plan = invitee.Plan with

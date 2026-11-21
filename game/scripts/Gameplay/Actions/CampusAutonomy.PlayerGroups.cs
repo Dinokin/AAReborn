@@ -36,7 +36,7 @@ internal sealed partial class CampusAutonomy
             Draw,
             _clock,
             aboutSeat,
-            (from, to) => _rooms.GetRoute(from, to).Count > 0);
+            HasDirectExit);
         if (group is { ActionId: EncounterGroupAction, Participants.Count: > 0 })
         {
             group = group with
@@ -46,6 +46,11 @@ internal sealed partial class CampusAutonomy
         }
 
         return group;
+
+        bool HasDirectExit(int origin, int destination)
+        {
+            return _rooms.GetExits(origin).Contains(destination);
+        }
     }
 
     private IReadOnlyList<CampusEncounterRequest> SelectPlayerGroupPairs(CampusGroupTask group, int proposalRoom)

@@ -86,7 +86,7 @@ internal sealed partial class CampusAutonomy
 
         if (routine.Gathering is { } gathering)
         {
-            if (gathering.ManualSpecialDoorTrip)
+            if (gathering.ActionId == (int)CampusAction.SpecialDoorEncounter)
             {
                 // 4E1590 sends the initiator to the private exit after reaching the public staging room.
                 int privateRoom = (int)CampusSpecialDoorRules.PrivateRoom((CampusRoom)location.Room);

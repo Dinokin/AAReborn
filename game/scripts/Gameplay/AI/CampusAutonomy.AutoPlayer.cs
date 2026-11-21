@@ -16,6 +16,14 @@ internal sealed partial class CampusAutonomy
         }
     }
 
+    internal bool ManualPlayerFollowingActivity
+    {
+        get
+        {
+            return _routines.TryGetValue(_class.PlayerSeat, out var routine) && routine.Gathering is { ManualPlayerFollowsInitiator: true };
+        }
+    }
+
     internal bool AutoPlayerFinishedDay
     {
         get
@@ -52,7 +60,7 @@ internal sealed partial class CampusAutonomy
     // roster pass as everybody else. There is no separate player planner.
     internal void SyncAutoPlayer(bool enabled)
     {
-        if (enabled && !AutoPlayerActive && _gatherings.Any(gathering => gathering.ManualSpecialDoorTrip || gathering.ActionId == (int)CampusAction.FollowMe))
+        if (enabled && !AutoPlayerActive && _gatherings.Any(gathering => gathering.ManualPlayerFollowsInitiator || gathering.ManualSpecialDoorTrip || gathering.ActionId == (int)CampusAction.FollowMe))
             CancelPlayerActivity();
 
         AutoPlayerActive = enabled && _class.Roster.ContainsKey(_class.PlayerSeat);

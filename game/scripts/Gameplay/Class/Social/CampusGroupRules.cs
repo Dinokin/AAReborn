@@ -89,9 +89,9 @@ internal sealed class CampusGroupRules
     {
         return (Supports(action) || IsManualPlayer(initiatorSeat, details) && SupportsPlayer(action)) &&
         initiatorSeat != candidate.Seat && (!IsManualPlayer(candidate.Seat, details) || includeManualPlayer) &&
-        (action == (int)CampusAction.GatherAround && !IsManualPlayer(initiatorSeat, details)
+        (action == (int)CampusAction.GatherAround
             ? reachable?.Invoke(initiatorRoom, candidate.Room) == true
-            : candidate.Room == initiatorRoom || action == (int)CampusAction.GatherAround && reachable?.Invoke(initiatorRoom, candidate.Room) == true) &&
+            : candidate.Room == initiatorRoom) &&
         candidate.Room is >= 0 and < PublicRoomCount &&
         details.Roster.TryGetValue(initiatorSeat, out var initiator) &&
         details.Roster.TryGetValue(candidate.Seat, out var participant) &&
@@ -181,7 +181,7 @@ internal sealed class CampusGroupRules
             return null;
         }
 
-        // 5A8F50 excludes the person being introduced and checks the room graph for Gather Around.
+        // 5A8F50 excludes the person being introduced. 5A91B0 checks direct room exits for Gather Around.
         var eligible = available.Where(
             candidate => candidate.Seat != subjectSeat &&
                 CanInvite(
