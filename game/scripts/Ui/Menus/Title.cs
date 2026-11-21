@@ -564,6 +564,11 @@ public partial class Title : Control
         _submenuButton = null;
         _bedroom.Hide();
         _bedroom.ProcessMode = ProcessModeEnum.Disabled;
+
+        // DEVIATION: original starts this track during bedroom departure; now campus resumes start it during loading. Reason: direct loads skip departure.
+        if (resume is not null)
+            RequestMusic(CampusMusicRules.DefaultTrack, fadeMilliseconds: 0);
+
         _campus.RefreshMusic();
         if (!terminal && resume is null)
             SaveOnPeriodChange(CampusPeriod.BeforeClass);
