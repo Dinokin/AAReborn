@@ -20,6 +20,17 @@ public partial class Title
         return input is InputEventKey key && GameCameraShortcuts.Code(key) == Key.Escape && !key.CtrlPressed && !key.AltPressed && !key.MetaPressed;
     }
 
+    private bool HandleAutoPlayerShortcut(InputEvent input)
+    {
+        // DEVIATION: AAU toggles on any Z release; require plain Z outside text fields to preserve typing and undo.
+        if (input is not InputEventKey { Keycode: Key.Z, Pressed: false, CtrlPressed: false, AltPressed: false, MetaPressed: false, ShiftPressed: false } || GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit)
+            return false;
+
+        const string AutoPlayerKey = "pc_auto_mode";
+
+        return GameSettings.Instance.SetValue("additional", AutoPlayerKey, !CampusSocialRules.AdditionalFlag(AutoPlayerKey));
+    }
+
     private bool HandleGlobalShortcut(InputEvent input)
     {
         if (input is not InputEventKey { Pressed: true, Echo: false } key || key.CtrlPressed || key.AltPressed || key.MetaPressed)
