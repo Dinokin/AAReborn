@@ -64,19 +64,46 @@ public partial class CampusScreen
             _periodBellStarted = Time.GetTicksUsec();
         }
         _events.BeginPeriod(manual);
+        ShowPeriodTransition().MouseFilter = MouseFilterEnum.Stop;
+        RefreshHud();
+    }
+
+    private ColorRect ShowPeriodTransition()
+    {
         _periodTransition ??= new ColorRect
         {
             Name = "PeriodTransition",
             Color = Colors.Transparent,
-            MouseFilter = MouseFilterEnum.Stop,
         };
         if (_periodTransition.GetParent() is null)
         {
             AddChild(_periodTransition);
             _periodTransition.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         }
-        _periodTransition.MouseFilter = MouseFilterEnum.Stop;
-        RefreshHud();
+
+        return _periodTransition;
+    }
+
+    private void ResumeScheduledPeriod(bool resultShown)
+    {
+        // Selecting the period's newcomer puts that seat first in the saved list.
+        _periodNewcomerSeat = GameSession.Instance.Social.NewcomerSeats.FirstOrDefault(-1);
+        _events.BeginPeriod(manual: false);
+        SetScheduledPresentation(true);
+        ShowPeriodTransition().MouseFilter = MouseFilterEnum.Ignore;
+        if (resultShown)
+        {
+            ShowScheduledMessage(["Period complete. Click to continue."]);
+        }
+        else if (OffersScheduledEffort)
+        {
+            _events.AwaitEffort();
+            ShowScheduledEffort();
+        }
+        else
+        {
+            ShowScheduledResult();
+        }
     }
 
     private bool ProcessScheduledPeriod(double delta)

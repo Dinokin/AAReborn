@@ -45,6 +45,9 @@ internal static partial class ClassSaveFile
     private const int MaximumCycleDay = 42;
     private const int MaximumClassNumber = 9;
     private const int ShiftJisCodePage = 932;
+    private const byte ResumeVersion = 1;
+    private const byte MorningBedroom = 0;
+    private static ReadOnlySpan<byte> ResumeTag => "arSv"u8;
 
     private const int RelationshipPrefixBytes = 16;
     private const int RelationshipFixedBytes = 32;
@@ -132,8 +135,7 @@ internal static partial class ClassSaveFile
             freeSeats[index] = reader.Seat();
 
         int player = reader.Seat();
-        if (reader.Position != bytes.Length)
-            throw new InvalidDataException("Unexpected bytes at the end of the class save.");
+        var resume = ReadResume(ref reader);
 
         var native = new NativeClassState(header, members, removedBytes, freeSeats, player);
         var classDetails = new ClassData(university, year, classNumber, clubs)
@@ -150,7 +152,31 @@ internal static partial class ClassSaveFile
         return new(id, savedAt, playtime, classDetails with
         {
             Progress = NativeClassProgress.Read(classDetails, native)
-        });
+        })
+        {
+            Resume = resume
+        };
+    }
+
+    private static ClassSaveResume? ReadResume(ref SaveReader reader)
+    {
+        if (reader.Remaining == 0)
+            return null;
+
+        if (!reader.Take(ResumeTag.Length).SequenceEqual(ResumeTag) || reader.Byte() != ResumeVersion)
+            throw new InvalidDataException("Unsupported class save extension.");
+
+        byte periodId = reader.Byte();
+        var period = (CampusPeriod)periodId;
+        byte resultShown = reader.Byte();
+        if (reader.Remaining != 0 || resultShown > 1 ||
+            (periodId != MorningBedroom && !Enum.IsDefined(period)) ||
+            (resultShown != 0 && (periodId == MorningBedroom || period == CampusPeriod.Home || CampusSchedule.IsFreeTime(period))))
+        {
+            throw new InvalidDataException("Invalid class save resume point.");
+        }
+
+        return new(periodId == MorningBedroom ? null : period, resultShown != 0);
     }
 
     private static NativeMemberState ReadMemberState(ref SaveReader reader, int version, RosterMember member)
@@ -237,7 +263,7 @@ internal static partial class ClassSaveFile
         return new(actionsStart, actionsEnd, fixedStart, historyStart, historyCount);
     }
 
-    internal static byte[] Write(ClassData classDetails, long playtimeMs)
+    internal static byte[] Write(ClassData classDetails, long playtimeMs, ClassSaveResume? resume = null)
     {
         var native = classDetails.NativeState;
         byte[] header = HeaderForWrite(classDetails);
@@ -284,6 +310,12 @@ internal static partial class ClassSaveFile
             writer.Write(seat);
 
         writer.Write(!rosterChanged && classDetails.SelectedPlayer is null ? native!.PlayerSeat : classDetails.PlayerSeat);
+        // DEVIATION: AAU stores the period in savedconfig.lua; AAReborn stores it in a versioned trailer. Reason: the class file owns its resume point even when saved at night.
+        resume ??= new(CampusPeriod.Home);
+        writer.Write(ResumeTag);
+        writer.Write(ResumeVersion);
+        writer.Write(resume.Period is { } period ? (byte)period : MorningBedroom);
+        writer.Write(resume.ScheduledResultShown);
 
         return stream.ToArray();
     }

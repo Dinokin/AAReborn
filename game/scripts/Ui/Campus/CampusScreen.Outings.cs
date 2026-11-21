@@ -89,8 +89,7 @@ public partial class CampusScreen
                 _population.MarkSundayDateReturn(companion, CampusSocialState.Draw() % SundayDateStationAnchorCount);
                 PreparePeriodState(CampusPeriod.Evening, retainAutomaticDate: true);
                 ApplyPeriodRoom(CampusPeriod.Evening);
-                _period = CampusPeriod.Evening;
-                ResetPeriodClock();
+                StartPeriod(CampusPeriod.Evening);
             }
 
             RevealActivity();
@@ -125,8 +124,7 @@ public partial class CampusScreen
         _population.MarkSundayDateReturn(companion);
         PreparePeriodState(CampusPeriod.Evening);
         ApplyPeriodRoom(CampusPeriod.Evening);
-        _period = CampusPeriod.Evening;
-        ResetPeriodClock();
+        StartPeriod(CampusPeriod.Evening);
         ShowDateReturn(companion);
         _autonomy!.ResumePromisedDateReturn(companion, storedDateOutcomeTier);
         _outing = null;

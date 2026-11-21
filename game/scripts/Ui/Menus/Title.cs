@@ -69,7 +69,10 @@ public partial class Title : Control
         _exitPrompt = GetNode<Control>("ExitPrompt");
         _music = GetNode<AudioStreamPlayer>("Music");
         _clickSound = GetNode<AudioStreamPlayer>("ClickSound");
-        _fade = GetNode<ColorRect>("TransitionLayer/Fade");
+        var transitionLayer = GetNode<CanvasLayer>("TransitionLayer");
+        _fade = transitionLayer.GetNode<ColorRect>("Fade");
+        transitionLayer.AddChild(_notifications);
+        transitionLayer.MoveChild(_notifications, _fade.GetIndex());
 
         var background = Texture("sp_14_00_00.bmp");
         _quitPanel = Texture("sp_02_00_00.tga");
@@ -467,10 +470,13 @@ public partial class Title : Control
         _bedroom?.QueueFree();
         _submenuButton = null;
         OpenBedroom();
+        if (GameSession.Instance.IsMorning && saveRecord.Resume is { Period: not null } resume)
+            OpenCampus(resume);
     }
 
     private void OpenBedroom()
     {
+        _notifications.Clear();
         _bedroom = Instantiate<BedroomScreen>(BedroomScene);
         _bedroom.ActionRequested += OnSubmenuAction;
         _bedroom.Closed += () => FadeTo(
@@ -495,64 +501,72 @@ public partial class Title : Control
         // The native departure button starts the campus music fade before the room transition (0x447050).
         RequestMusic(CampusMusicRules.DefaultTrack, CampusDepartureMusicFadeMilliseconds);
         FadeTo(
-            () =>
-        {
-            var details = saves.ActiveDetails();
-            if (_bedroom is null || details is null || !details.Roster.TryGetValue(details.PlayerSeat, out var player))
-            {
-                PlayBedroomMusic();
-
-                return;
-            }
-
-            _campus = Instantiate<CampusScreen>(CampusScene);
-            int? pregnancyExpulsion = saves.Social.PregnancyExpulsionSubject();
-            _campus.Configure(details, player, pregnancyExpulsion);
-            _campus.HomeRequested += ReturnFromCampusTransition;
-            _campus.CueRequested += cue =>
-            {
-                var sound = cue switch
-                {
-                    CampusCue.Open => _listSound,
-                    CampusCue.Confirm => _confirmSound,
-                    CampusCue.Back => _cancelSound,
-                    _ => _cancelSound,
-                };
-                PlayClick(sound);
-            };
-            _campus.RosterRequested += () => FadeTo(
-                OpenRoster,
-                _listSound,
-                Colors.Black,
-                ConfigFadeSeconds);
-            _campus.StatueRequested += () => FadeTo(
-                () => OpenRoster(statue: true),
-                _listSound,
-                Colors.Black,
-                ConfigFadeSeconds);
-            _campus.EncountersRequested += OpenEncounter;
-            _campus.EncounterInterruptionResolved += ContinueCampusEncounterInterruption;
-            _campus.EncounterTerminalFinished += FinishEncounterTerminal;
-            _campus.ReadMusicPlayback = MusicPlayback;
-            _campus.MusicRequested += RequestCampusMusic;
-            AddChild(_campus);
-            bool terminal = pregnancyExpulsion is not null;
-            if (!_campus.RoomAvailable || !saves.TryLeaveBedroom(terminal))
-            {
-                DiscardCampus();
-                PlayBedroomMusic();
-                ShowSaveError("The original campus data could not be loaded.");
-
-                return;
-            }
-            _submenuButton = null;
-            _bedroom.Hide();
-            _bedroom.ProcessMode = ProcessModeEnum.Disabled;
-            _campus.RefreshMusic();
-        },
+            () => OpenCampus(),
             _confirmSound,
             duration: CampusEvents.PreparationSeconds,
             revealDuration: CampusEvents.RevealSeconds);
+    }
+
+    private void OpenCampus(ClassSaveResume? resume = null)
+    {
+        var saves = GameSession.Instance;
+        var details = saves.ActiveDetails();
+        if (_bedroom is null || details is null || !details.Roster.TryGetValue(details.PlayerSeat, out var player))
+        {
+            PlayBedroomMusic();
+
+            return;
+        }
+
+        _campus = Instantiate<CampusScreen>(CampusScene);
+        int? pregnancyExpulsion = resume is null ? saves.Social.PregnancyExpulsionSubject() : null;
+        _campus.Configure(details, player, pregnancyExpulsion, resume);
+        _campus.HomeRequested += ReturnFromCampusTransition;
+        _campus.PeriodStarted += SaveOnPeriodChange;
+        _campus.NoticeRequested += _notifications.ShowNotice;
+        _campus.CueRequested += cue =>
+        {
+            var sound = cue switch
+            {
+                CampusCue.Open => _listSound,
+                CampusCue.Confirm => _confirmSound,
+                CampusCue.Back => _cancelSound,
+                _ => _cancelSound,
+            };
+            PlayClick(sound);
+        };
+        _campus.RosterRequested += () => FadeTo(
+            OpenRoster,
+            _listSound,
+            Colors.Black,
+            ConfigFadeSeconds);
+        _campus.StatueRequested += () => FadeTo(
+            () => OpenRoster(statue: true),
+            _listSound,
+            Colors.Black,
+            ConfigFadeSeconds);
+        _campus.EncountersRequested += OpenEncounter;
+        _campus.EncounterInterruptionResolved += ContinueCampusEncounterInterruption;
+        _campus.EncounterTerminalFinished += FinishEncounterTerminal;
+        _campus.ReadMusicPlayback = MusicPlayback;
+        _campus.MusicRequested += RequestCampusMusic;
+        AddChild(_campus);
+        bool terminal = pregnancyExpulsion is not null;
+        if (!_campus.RoomAvailable || !saves.TryLeaveBedroom(terminal || resume is not null))
+        {
+            DiscardCampus();
+            PlayBedroomMusic();
+            ShowSaveError("The original campus data could not be loaded.");
+
+            return;
+        }
+
+        _submenuButton = null;
+        _bedroom.Hide();
+        _bedroom.ProcessMode = ProcessModeEnum.Disabled;
+        _campus.RefreshMusic();
+        if (!terminal && resume is null)
+            SaveOnPeriodChange(CampusPeriod.BeforeClass);
     }
 
     private void ReturnFromCampusTransition()
@@ -563,6 +577,7 @@ public partial class Title : Control
             tween.SetIgnoreTimeScale(true);
 
         ReturnFromCampus();
+        SaveOnPeriodChange(CampusPeriod.Home);
         Reveal(tween, CampusScreen.PeriodRevealSeconds);
     }
 
@@ -621,6 +636,7 @@ public partial class Title : Control
         _bedroom?.QueueFree();
         _bedroom = null;
         GameSession.Instance.EndClass();
+        _notifications.Clear();
         _submenuButton = null;
         _menu.ProcessMode = ProcessModeEnum.Inherit;
         RestoreFocus();
@@ -681,7 +697,7 @@ public partial class Title : Control
                 LoadFromSubmenu(fromBedroom);
                 break;
             case MenuAction.Save:
-                SaveBedroom();
+                SaveClass();
                 break;
             case MenuAction.Sleep:
                 Sleep();
@@ -734,31 +750,6 @@ public partial class Title : Control
         {
             var prompt = action == MenuAction.Title ? PromptAction.Title : PromptAction.Quit;
             OpenPrompt(prompt, panel);
-        }
-    }
-
-    private void SaveBedroom(bool replace = false)
-    {
-        var saveError = GameSession.Instance.SaveActive(replace);
-        if (saveError == Error.AlreadyExists)
-        {
-            PlayClick(_confirmSound);
-            global::Godot.Texture2D? overwritePanel = Texture("sp_02_00_02.tga");
-            OpenPrompt(PromptAction.OverwriteSave, overwritePanel);
-
-            return;
-        }
-
-        _submenuButton = null;
-        if (saveError == Error.Ok)
-        {
-            PlayClick(_confirmSound);
-            _bedroom?.ShowSaved();
-        }
-        else
-        {
-            string saveErrorMessage = $"Could not save this class. {ErrorDescription(saveError)}.";
-            ShowSaveError(saveErrorMessage);
         }
     }
 
@@ -947,7 +938,7 @@ public partial class Title : Control
         {
             case PromptAction.OverwriteSave:
                 DismissPrompt();
-                SaveBedroom(true);
+                SaveClass(confirmed: true);
 
                 return true;
             case PromptAction.DeleteSave:
@@ -1042,7 +1033,7 @@ public partial class Title : Control
             _mouseNavigation = false;
         }
 
-        if (HandleAutoPlayerShortcut(input) || _fade.Visible || HandleGlobalShortcut(input) || (input.IsActionPressed("menu_back") && _roster?.HandlesCameraButton(input) != true && BackWithMouse()))
+        if (HandleAutoPlayerShortcut(input) || _fade.Visible || HandleQuicksave(input) || HandleGlobalShortcut(input) || (input.IsActionPressed("menu_back") && _roster?.HandlesCameraButton(input) != true && BackWithMouse()))
         {
             GetViewport().SetInputAsHandled();
         }

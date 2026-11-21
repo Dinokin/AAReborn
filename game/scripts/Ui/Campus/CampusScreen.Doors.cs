@@ -41,7 +41,7 @@ public partial class CampusScreen
             occupantCount);
         if (outcome is null)
         {
-            _hud.ShowNotice("This location is unavailable.");
+            ShowNotice("This location is unavailable.");
 
             return;
         }
@@ -110,7 +110,7 @@ public partial class CampusScreen
         {
             StopWalking();
             _autonomy?.CancelPlayerActivity();
-            _hud.ShowNotice("There is no walkable route to that doorway.");
+            ShowNotice("There is no walkable route to that doorway.");
 
             return false;
         }

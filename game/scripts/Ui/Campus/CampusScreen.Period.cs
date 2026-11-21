@@ -67,6 +67,24 @@ public partial class CampusScreen
         _periodStamina = PeriodCapacity;
     }
 
+    // DEVIATION: AAU can save during period changes; AAReborn accepts quicksave after the new period is committed. Reason: keep the saved period and settled progress together.
+    internal bool CanQuicksave => RoomAvailable && !_goingHome && !_encounterTerminalActive && !_terminalRequestPending &&
+        (_periodTransition is null || _events.Phase != CampusEventPhase.FadingOut);
+
+    internal ClassSaveResume ReadSaveResume()
+    {
+        return new(_period, _periodTransition is not null && _events.Phase == CampusEventPhase.Result);
+    }
+
+    private void StartPeriod(CampusPeriod period)
+    {
+        bool changed = _period != period;
+        _period = period;
+        ResetPeriodClock();
+        if (changed)
+            PeriodStarted?.Invoke(period);
+    }
+
     private bool TickPeriodClock(double delta)
     {
         if (!CampusSchedule.IsFreeTime(_period))

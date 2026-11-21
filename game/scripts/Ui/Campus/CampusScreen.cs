@@ -45,6 +45,7 @@ public partial class CampusScreen : Control
     };
     private CampusAvatar? _avatar;
     private CampusPeriod _period = CampusPeriod.BeforeClass;
+    private bool _resumeScheduledResult;
     private int _currentRoom = (int)CampusRoom.Station;
     private string? _crossing;
     private Transform3D? _statueArrival;
@@ -62,6 +63,8 @@ public partial class CampusScreen : Control
     private StationDeparture? _stationDeparture;
 
     internal event Action? HomeRequested;
+    internal event Action<CampusPeriod>? PeriodStarted;
+    internal event Action<string>? NoticeRequested;
     internal event Action? RosterRequested;
     internal event Action? StatueRequested;
     internal event Action<CampusCue>? CueRequested;
@@ -72,11 +75,13 @@ public partial class CampusScreen : Control
         get; private set;
     }
 
-    internal void Configure(ClassData details, RosterMember player, int? pregnancyExpulsion = null)
+    internal void Configure(ClassData details, RosterMember player, int? pregnancyExpulsion = null, ClassSaveResume? resume = null)
     {
         _details = details;
         _player = player;
         _initialPregnancyExpulsion = pregnancyExpulsion;
+        _period = resume?.Period ?? CampusPeriod.BeforeClass;
+        _resumeScheduledResult = resume?.ScheduledResultShown == true;
         ResetPeriodClock();
     }
 
@@ -146,7 +151,7 @@ public partial class CampusScreen : Control
                 _room,
                 _currentRoom,
                 _actor.Position);
-            if (_initialPregnancyExpulsion is null && _details.Weekday != DayOfWeek.Sunday)
+            if (_initialPregnancyExpulsion is null && _period == CampusPeriod.BeforeClass && _details.Weekday != DayOfWeek.Sunday)
             {
                 _population.BeginMorning(
                     GameSession.Instance.Social,
@@ -154,7 +159,7 @@ public partial class CampusScreen : Control
                     _currentRoom,
                     _actor.Position);
             }
-            else if (_initialPregnancyExpulsion is null)
+            else if (_initialPregnancyExpulsion is null && _period == CampusPeriod.BeforeClass)
             {
                 _population.BeginSunday(
                     GameSession.Instance.Social,
@@ -230,7 +235,14 @@ public partial class CampusScreen : Control
             {
                 string playerModelWarning = $"Could not load the campus player model. {error.Message}";
                 GD.PushWarning(playerModelWarning);
-                _hud.ShowNotice("The selected player's campus model could not be loaded.");
+                ShowNotice("The selected player's campus model could not be loaded.");
+            }
+
+            if (_period != CampusPeriod.BeforeClass)
+            {
+                ApplyPeriodRoom(_period);
+                if (!CampusSchedule.IsFreeTime(_period))
+                    ResumeScheduledPeriod(_resumeScheduledResult);
             }
         }
         else
@@ -582,7 +594,7 @@ public partial class CampusScreen : Control
             if (npcLeads)
                 _autonomy!.CancelPlayerActivity();
 
-            _hud.ShowNotice("There is no walkable route to that classmate.");
+            ShowNotice("There is no walkable route to that classmate.");
 
             return;
         }
@@ -595,7 +607,7 @@ public partial class CampusScreen : Control
         }
         else if (!QueueRoomRoute(targetLocation.Room))
         {
-            _hud.ShowNotice("There is no walkable route to that classmate.");
+            ShowNotice("There is no walkable route to that classmate.");
 
             return;
         }
@@ -632,7 +644,6 @@ public partial class CampusScreen : Control
         {
             if (_pursuitTargetSeat is { } seat && _autonomy?.IsChangingRooms(seat) == true)
             {
-                _hud.ShowNotice("");
                 _waypoints.Clear();
                 _approachingClassmate = true;
                 _approachGoal = targetPosition;
@@ -646,12 +657,11 @@ public partial class CampusScreen : Control
             else
                 StopWalking();
 
-            _hud.ShowNotice("There is no walkable route to that classmate.");
+            ShowNotice("There is no walkable route to that classmate.");
 
             return;
         }
 
-        _hud.ShowNotice("");
         _approachingClassmate = true;
         _approachGoal = targetPosition;
         if (_actor.Position.DistanceTo(targetPosition) <= ClassmateClearance)
@@ -817,7 +827,7 @@ public partial class CampusScreen : Control
             interruptedPartner = _autonomy.InterruptiblePartner(partnerSeat, _currentRoom);
             if (interruptedPartner is null)
             {
-                _hud.ShowNotice("That classmate is busy.");
+                ShowNotice("That classmate is busy.");
 
                 return false;
             }
@@ -1275,7 +1285,7 @@ public partial class CampusScreen : Control
             _period,
             subject) is not { } group)
         {
-            _hud.ShowNotice("No one agreed to join.");
+            ShowNotice("No one agreed to join.");
 
             return;
         }
@@ -1298,13 +1308,13 @@ public partial class CampusScreen : Control
         else if (encounters.Any(
             pair => pair.InitiatorSeat == _details.PlayerSeat || pair.RecipientSeat == _details.PlayerSeat))
         {
-            _hud.ShowNotice("This encounter scene is unavailable.");
+            ShowNotice("This encounter scene is unavailable.");
         }
     }
 
-    internal void ShowEncounterNotice(string message)
+    internal void ShowNotice(string message)
     {
-        _hud.ShowNotice(message);
+        NoticeRequested?.Invoke(message);
     }
 
     internal Control EncounterBackdrop(CampusEncounterRequest request)
@@ -1367,11 +1377,10 @@ public partial class CampusScreen : Control
         {
             StopWalking();
             _autonomy?.CancelPlayerActivity();
-            _hud.ShowNotice("There is no walkable route to that doorway.");
+            ShowNotice("There is no walkable route to that doorway.");
 
             return false;
         }
-        _hud.ShowNotice("");
         SetWaypoints(path.Points);
 
         return true;
@@ -1510,7 +1519,7 @@ public partial class CampusScreen : Control
             {
                 StopWalking();
                 _autonomy?.CancelPlayerActivity();
-                _hud.ShowNotice("The original room artwork could not be loaded.");
+                ShowNotice("The original room artwork could not be loaded.");
 
                 return;
             }
@@ -1761,15 +1770,13 @@ public partial class CampusScreen : Control
             return;
         }
 
-        _hud.ShowNotice("");
         if (!_events.Prepared)
         {
             ApplyPeriodRoom(nextPeriod);
         }
 
-        _period = nextPeriod;
         _skipClassNextPeriod = null;
-        ResetPeriodClock();
+        StartPeriod(nextPeriod);
         RefreshHud();
     }
 
@@ -1796,7 +1803,7 @@ public partial class CampusScreen : Control
             // bypass that lottery; the manual player always returns to station.
             if (!ShowRoom((int)CampusRoom.Station, evening: true))
             {
-                _hud.ShowNotice("The original station could not be loaded.");
+                ShowNotice("The original station could not be loaded.");
 
                 return;
             }
@@ -1818,7 +1825,7 @@ public partial class CampusScreen : Control
         {
             if (!ShowRoom(activityRoom))
             {
-                _hud.ShowNotice("The original activity room could not be loaded.");
+                ShowNotice("The original activity room could not be loaded.");
             }
         }
         else if (nextPeriod == CampusPeriod.Evening)

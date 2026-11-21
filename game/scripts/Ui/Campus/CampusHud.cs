@@ -10,7 +10,6 @@ public partial class CampusHud : ClassMenuScreen
     private const int MapButtonY = 64;
     private const int RosterButtonY = 120;
     private const int AdvanceButtonY = 664;
-    private const int NoticeOutlineSize = 5;
     private const int CommandListX = 1080;
     private const int CommandListTop = 8;
     private const int CommandRowHeight = 32;
@@ -21,9 +20,7 @@ public partial class CampusHud : ClassMenuScreen
     private static readonly Vector2 WeekdayPosition = new(320, 0);
     private static readonly Vector2 WeekdaySize = new(32, 32);
     private static readonly Vector2 CommandSize = new(136, 24);
-    private static readonly Vector2 NoticePosition = new(8, 40);
     private static readonly Vector2 ToolbarButtonSize = new(48, 48);
-    private static readonly Color NoticeOutlineColor = new(0.06f, 0.10f, 0.22f);
 
     private enum AdvanceButtonArt
     {
@@ -53,7 +50,6 @@ public partial class CampusHud : ClassMenuScreen
     private Label _targetName = null!;
     private string _selectedTargetName = "";
     private TextureRect _weekday = null!;
-    private Label _notice = null!;
 
     internal event Action? MapRequested;
     internal event Action? AdvanceRequested;
@@ -169,15 +165,6 @@ public partial class CampusHud : ClassMenuScreen
             };
         }
 
-        _notice = new Label
-        {
-            Name = "Notice",
-            Position = NoticePosition,
-            MouseFilter = MouseFilterEnum.Ignore
-        };
-        _notice.AddThemeColorOverride("font_outline_color", NoticeOutlineColor);
-        _notice.AddThemeConstantOverride("outline_size", NoticeOutlineSize);
-        AddChild(_notice);
     }
 
     internal void Refresh(
@@ -229,11 +216,6 @@ public partial class CampusHud : ClassMenuScreen
         global::Godot.TextureButton advanceButton = _advance;
         bool advanceEnabled = canAdvance ?? interactive;
         SetEnabled(advanceButton, advanceEnabled);
-    }
-
-    internal void ShowNotice(string notice)
-    {
-        _notice.Text = notice;
     }
 
     internal void SetTarget(string name)

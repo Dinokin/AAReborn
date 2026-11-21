@@ -112,7 +112,7 @@ public partial class Title
                     string tableLoadWarning = $"Could not load the original encounter tables. {error.Message}";
                     GD.PushWarning(tableLoadWarning);
                     campus.Show();
-                    campus.ShowEncounterNotice("This encounter scene is unavailable.");
+                    campus.ShowNotice("This encounter scene is unavailable.");
                     campus.RefreshMusic();
 
                     return;

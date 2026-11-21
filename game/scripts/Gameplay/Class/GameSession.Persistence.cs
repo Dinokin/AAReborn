@@ -20,6 +20,11 @@ public partial class GameSession
 
     public Error SaveActive(bool replace = false)
     {
+        return SaveActive(replace, null);
+    }
+
+    internal Error SaveActive(bool replace, ClassSaveResume? campusResume)
+    {
         if (_active is null || ClassData.Normalize(_active) is not { } classToSave)
             return Error.InvalidData;
 
@@ -39,7 +44,9 @@ public partial class GameSession
         try
         {
             classToSave = CaptureClass(classToSave);
-            snapshot = ClassSaveFile.Write(classToSave, (long)_elapsedMs);
+            // DEVIATION: AAU skips its morning bedroom period on restore; AAReborn restores it. Reason: resume the saved morning without another sleep and date change.
+            var resume = campusResume ?? (_phase == ClassPhase.Morning ? new ClassSaveResume(null) : null);
+            snapshot = ClassSaveFile.Write(classToSave, (long)_elapsedMs, resume);
             var native = ClassSaveFile.Read(snapshot, id, 0).SavedClass.NativeState!;
             foreach (var (seat, member) in classToSave.Roster)
             {
