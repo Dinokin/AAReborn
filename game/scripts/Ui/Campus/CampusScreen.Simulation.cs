@@ -39,7 +39,7 @@ public partial class CampusScreen
                 yield return participantSeat;
             }
         }
-        if (_playerActivity || _dismissalDestination is not null)
+        if (_playerActivity && _autonomy?.ManualPlayerFollowingActivity != true || _dismissalDestination is not null)
         {
             yield return _details.PlayerSeat;
         }
@@ -134,6 +134,9 @@ public partial class CampusScreen
 
         RefreshSimulationReservations();
         TickPopulation(delta);
+        if (_activityTravelDestination is not null && _autonomy?.ManualPlayerFollowingActivity == true)
+            StopWalking();
+
         UpdatePublicSlapPose();
         MirrorAutoPlayer();
     }

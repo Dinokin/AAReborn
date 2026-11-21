@@ -5,7 +5,8 @@ internal sealed partial class CampusAutonomy
         foreach (var gathering in _gatherings.Where(
             task => task.Includes(removedSeat)).ToArray())
         {
-            if ((gathering.ActionId is EncounterGroupAction or (int)CampusAction.SpecialDoorEncounter or (int)CampusAction.FollowMe || CampusGroupRules.IsOuting(gathering.ActionId)) && HasManualPlayer(gathering))
+            if (gathering.ManualPlayerFollowsInitiator ||
+                (gathering.ActionId is EncounterGroupAction or (int)CampusAction.SpecialDoorEncounter or (int)CampusAction.FollowMe || CampusGroupRules.IsOuting(gathering.ActionId)) && HasManualPlayer(gathering))
             {
                 CancelPlayerActivity();
 

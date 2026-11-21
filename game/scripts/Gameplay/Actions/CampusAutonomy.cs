@@ -108,8 +108,10 @@ internal sealed partial class CampusAutonomy
         }
 
         internal bool Failed;
+        internal bool ManualPlayerFollowsInitiator;
         internal bool ManualSpecialDoorTrip;
         internal CampusDeferredCommand? DeferredFollowCommand;
+        internal bool FollowRoomWalkStarted;
         internal bool WaitingForChoice;
         internal bool PresentingResult;
         internal int? PlayerChoice;
@@ -177,7 +179,8 @@ internal sealed partial class CampusAutonomy
         internal int LastFollowerRoom;
         internal double FollowElapsed;
 
-        internal bool FollowsActivityLeader => Plan.TargetSeat.HasValue && (Gathering is { Group: null } || UsesGroupRoomPlacement(Gathering) || TravelOnly);
+        internal bool FollowsActivityLeader => Plan.TargetSeat.HasValue &&
+            (Gathering is { Group: null } || UsesGroupRoomPlacement(Gathering) || Gathering is { } gathering && CampusGroupRules.IsOuting(gathering.ActionId) || TravelOnly);
 
         internal bool TracksLeader => FollowingPlayer || FollowsActivityLeader;
     }
@@ -330,7 +333,17 @@ internal sealed partial class CampusAutonomy
             ManualSpecialDoorTrip = outcome.Action == (int)CampusAction.SpecialDoorEncounter,
             DeferredFollowCommand = deferredFollowCommand,
         };
+        if (ManualPlayerFollowsInvitation(outcome))
+            RegisterManualFollower(gathering);
+
         StartGathering(gathering);
+    }
+
+    private void RegisterManualFollower(Gathering gathering)
+    {
+        var location = _playerLocation();
+        _actors.SetAutoPlayer(true, location.Room, location.Pose);
+        gathering.ManualPlayerFollowsInitiator = true;
     }
 
     internal void ChooseEffort(int choice)
@@ -361,6 +374,7 @@ internal sealed partial class CampusAutonomy
         }
 
         _gatherings.Remove(gathering);
+        _npcOutings.Remove(gathering);
         PlayerActivityFinished?.Invoke(
             gathering.ActionId,
             gathering.Initiator,
@@ -487,7 +501,7 @@ internal sealed partial class CampusAutonomy
         if (CampusGroupRules.Supports(plan.Action))
         {
             int player = _class.PlayerSeat;
-            bool canAskPlayer = OpenIncomingGroup is not null && CanAskPlayerToJoinGroup?.Invoke(actorRoom) == true &&
+            bool canAskPlayer = OpenIncomingGroup is not null && CanAskPlayerToJoinGroup?.Invoke(plan.Action, actorRoom) == true &&
                 !CampusSocialRules.AdditionalFlag("pc_auto_mode") &&
                 !CampusSocialRules.AdditionalFlag("disable_npc_to_pc_action");
             var task = canAskPlayer
@@ -777,7 +791,7 @@ internal sealed partial class CampusAutonomy
 
                 goto case RoutineStage.Local;
             case RoutineStage.Local:
-                if (UsesGroupRoomPlacement(routine.Gathering))
+                if (UsesGroupRoomPlacement(routine.Gathering) || routine.Gathering is { ActionId: (int)CampusAction.FollowMe })
                 {
                     WaitAtDestination(routine);
 
@@ -1119,7 +1133,7 @@ internal sealed partial class CampusAutonomy
 
     private bool TryTargetLocation(int targetSeat, out CampusActorLocation location)
     {
-        if (!IsManualPlayer(targetSeat))
+        if (!IsManualPlayer(targetSeat) || ManualPlayerFollowingActivity)
         {
             return _actors.TryGetLocation(targetSeat, out location);
         }

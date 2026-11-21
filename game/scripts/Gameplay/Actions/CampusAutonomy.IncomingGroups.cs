@@ -4,7 +4,7 @@ internal sealed partial class CampusAutonomy
     private const int FirstPassiveGatheringAction = 53;
     private const int LastPassiveGatheringAction = 57;
 
-    internal Func<int, bool>? CanAskPlayerToJoinGroup
+    internal Func<int, int, bool>? CanAskPlayerToJoinGroup
     {
         get; set;
     }
@@ -13,6 +13,10 @@ internal sealed partial class CampusAutonomy
         get; set;
     }
     internal Func<int, bool>? MovePlayerForGroup
+    {
+        get; set;
+    }
+    internal Func<int, bool>? ContinuePlayerGroupStationExit
     {
         get; set;
     }

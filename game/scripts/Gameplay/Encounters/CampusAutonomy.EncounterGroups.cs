@@ -47,7 +47,7 @@ internal sealed partial class CampusAutonomy
 
     private bool BeginEncounterGroup(int observer, int proposalRoom, HashSet<int> busy)
     {
-        bool canAskPlayer = OpenIncomingGroup is not null && CanAskPlayerToJoinGroup?.Invoke(proposalRoom) == true &&
+        bool canAskPlayer = OpenIncomingGroup is not null && CanAskPlayerToJoinGroup?.Invoke(EncounterGroupAction, proposalRoom) == true &&
             !CampusSocialRules.AdditionalFlag("pc_auto_mode") &&
             !CampusSocialRules.AdditionalFlag("disable_npc_to_pc_action");
         var available = new List<NpcCandidate>();

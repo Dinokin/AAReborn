@@ -6,6 +6,7 @@ public partial class CampusScreen
     private const double OutingResultHoldSeconds = 2;
     private const double KaraokeOutroSeconds = 2;
     private const int MaximumKaraokeCompanions = 5;
+    private const int GroupOutingStationExitVariant = 0;
     private const int GroupOutingResultBaseRow = 182;
     private const int PairOutingResultBaseRow = 150;
     private const int OutingTextCodePage = 932;
@@ -26,10 +27,11 @@ public partial class CampusScreen
     }
 
     private StationDeparture? _outing;
+    private bool _walkingGroupOutingExit;
     private OutingPhase _outingPhase;
     private double _outingRemaining;
     private Control? _outingResult;
-    private Transform3D _stationPlayerPose;
+    private Transform3D? _stationPlayerPose;
     private readonly Dictionary<int, Transform3D> _stationCompanionPoses = [];
     private CampusSocialOutcome? _homeActivityOutcome;
     private CampusEncounterRequest? _homeEncounterReturn;
@@ -62,6 +64,53 @@ public partial class CampusScreen
         _outingPhase = OutingPhase.Departing;
         _outingRemaining = 0;
         BeginActivityPresentation();
+    }
+
+    private bool ContinuePlayerGroupStationExit(int venue)
+    {
+        if (_currentRoom != (int)CampusRoom.Station || _route.Count != 0 || _waypoints.Count != 0)
+            return false;
+        if (_walkingGroupOutingExit)
+            return true;
+
+        var path = _room.PathToStationExit(_actor.Position, venue, GroupOutingStationExitVariant);
+        if (path.Count != 0)
+        {
+            _walkingGroupOutingExit = true;
+            SetWaypoints(path);
+            RefreshHud();
+        }
+
+        return false;
+    }
+
+    private void BeginCompletedGroupOuting(int actionId, int initiator, IReadOnlyList<int> participants)
+    {
+        StopWalking();
+        BeginOuting(new(actionId, initiator, participants));
+        _activityCovered = PlaceGroupAtStation;
+
+        void PlaceGroupAtStation()
+        {
+            // 59EF20 moves the outing party to the station under the fade
+            // even when the travel timer wins while someone is still elsewhere.
+            bool playerOutsideStation = _currentRoom != (int)CampusRoom.Station;
+            if (playerOutsideStation && !ShowRoom((int)CampusRoom.Station))
+                return;
+
+            int venue = CampusAutonomy.OutingVenueRoom(actionId);
+            var arrival = _room.TryStationAnchor(venue, GroupOutingStationExitVariant, out var anchor) ? anchor : _room.SpawnTransform;
+            if (playerOutsideStation)
+                _actor.Transform = arrival;
+
+            foreach (int seat in participants.Prepend(initiator))
+            {
+                if (seat != _details.PlayerSeat && _population.TryGetLocation(seat, out var location) && location.Room != (int)CampusRoom.Station)
+                    _population.Move(seat, (int)CampusRoom.Station, arrival);
+            }
+
+            ShowClassmates();
+        }
     }
 
     private void BeginPromisedDateDeparture(int companion, int initiator)
@@ -328,7 +377,7 @@ public partial class CampusScreen
             return false;
         }
 
-        _stationPlayerPose = _actor.Transform;
+        _stationPlayerPose = _currentRoom == (int)CampusRoom.Station ? _actor.Transform : null;
         _stationCompanionPoses.Clear();
         foreach (int companion in outing.Participants.Prepend(outing.Initiator).Where(
             seat => seat != _details.PlayerSeat))
@@ -397,7 +446,11 @@ public partial class CampusScreen
             return;
         }
 
-        _actor.Transform = _stationPlayerPose;
+        if (_stationPlayerPose is { } stationPlayerPose)
+            _actor.Transform = stationPlayerPose;
+        else if (_room.TryStationAnchor((int)CampusRoom.Karaoke, GroupOutingStationExitVariant, out var anchor))
+            _actor.Transform = anchor;
+
         _avatar?.ClearGesture();
         foreach (var (companion, pose) in _stationCompanionPoses)
         {

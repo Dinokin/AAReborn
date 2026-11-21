@@ -6,11 +6,6 @@ internal sealed partial class CampusAutonomy
     private const float FollowerCatchupMovementRate = 10;
     private const int ResumedFollowCommandGroup = 11;
 
-    internal bool IsLeadingManualPlayer(int seat)
-    {
-        return _routines.TryGetValue(seat, out var routine) && routine.Gathering?.ActionId == (int)CampusAction.FollowMe;
-    }
-
     internal bool ExecutePlayerOrder(CampusSocialOutcome outcome)
     {
         int player = _class.PlayerSeat;
@@ -64,35 +59,19 @@ internal sealed partial class CampusAutonomy
         return true;
     }
 
-    internal void WalkCompanionToStationExit(int companionSeat, int actionId, int destination, bool followPlayer)
+    internal void FollowPlayerToStationExit(int companionSeat, int actionId)
     {
         if (!_actors.TryGetLocation(companionSeat, out var location) || location.Room != (int)CampusRoom.Station)
         {
             return;
         }
 
-        if (followPlayer)
+        var plan = new NpcPlan(actionId, _class.PlayerSeat, (int)CampusRoom.Station);
+        _routines[companionSeat] = new Routine(companionSeat, plan, running: true)
         {
-            var followPlan = new NpcPlan(actionId, _class.PlayerSeat, (int)CampusRoom.Station);
-            _routines[companionSeat] = new Routine(companionSeat, followPlan, running: true)
-            {
-                TravelOnly = true,
-                Stage = RoutineStage.Following,
-            };
-
-            return;
-        }
-
-        var path = _rooms.PathToStationExit(location.Pose.Origin, destination, StationTransferVariant);
-        var stationExitPlan = new NpcPlan(actionId, null, (int)CampusRoom.Station);
-        var routine = new Routine(companionSeat, stationExitPlan, running: false)
-        {
-            TravelOnly = true
+            TravelOnly = true,
+            Stage = RoutineStage.Following,
         };
-        if (Queue(routine, RoutineStage.Local, path))
-        {
-            _routines[companionSeat] = routine;
-        }
     }
 
     private bool StartNpcFollowAgreement(Routine routine)
@@ -101,8 +80,18 @@ internal sealed partial class CampusAutonomy
             !TryTargetLocation(partner, out var partnerLocation))
             return false;
 
-        // 439510 assigns reciprocal state 4. 570170 runs pursuit only for
-        // the side whose linked target is the manual player.
+        // 5ACBF0 uses the initiator's planned room when the accepted offer creates a trip.
+        if (routine.Plan.OrderRoom is { } destination)
+        {
+            StartGathering(new Gathering(routine.Plan.Action, routine.Seat, destination, [partner], null)
+            {
+                DeferredFollowCommand = routine.Plan.DisplacedCommand
+            });
+
+            return true;
+        }
+
+        // 439510 leaves reciprocal follow links when there is no assigned trip.
         StartTracking(routine.Seat, partner, partnerLocation.Room);
         StartTracking(partner, routine.Seat, partnerLocation.Room);
 
@@ -120,13 +109,29 @@ internal sealed partial class CampusAutonomy
         }
     }
 
+    private bool ContinueFollowRoomWalk(Gathering gathering)
+    {
+        if (gathering.FollowRoomWalkStarted)
+            return true;
+
+        // 5ABA70/5ACFD0 wait for the initiator's local movement after both actors enter the room.
+        gathering.FollowRoomWalkStarted = true;
+        var leader = _routines[gathering.Initiator];
+        if (!_actors.TryGetLocation(leader.Seat, out var location) || !PrepareLocalLeg(leader, location.Room, location.Pose.Origin))
+            return true;
+
+        _routines[gathering.Invitees[0]].Stage = RoutineStage.Following;
+
+        return false;
+    }
+
     private void ResumeFollowCommand(Gathering gathering, CampusDeferredCommand command)
     {
         if (command.AboutSeat is { } subject && !_class.Roster.ContainsKey(subject))
             return;
 
         // 5ABA70 restores the action and subject with group 11 after the pair arrives.
-        var plan = new NpcPlan(command.Action, _class.PlayerSeat, gathering.DestinationRoom, command.AboutSeat)
+        var plan = new NpcPlan(command.Action, gathering.Invitees[0], gathering.DestinationRoom, command.AboutSeat)
         {
             OrdinaryGroup = ResumedFollowCommandGroup,
         };
@@ -191,7 +196,7 @@ internal sealed partial class CampusAutonomy
             return true;
 
         int leaderSeat = routine.Plan.TargetSeat!.Value;
-        if (routine.Plan.Action == (int)CampusAction.FollowMe && !routine.FollowingPlayer)
+        if (routine.Plan.Action == (int)CampusAction.FollowMe && routine.Gathering is null && !routine.FollowingPlayer)
         {
             if (!TryTargetLocation(leaderSeat, out _))
                 Finish(routine);
