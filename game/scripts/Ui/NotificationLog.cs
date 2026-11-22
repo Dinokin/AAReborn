@@ -1,32 +1,63 @@
 using Godot;
 
-internal sealed partial class NotificationLog : VBoxContainer
+internal sealed partial class NotificationLog : Control
 {
-    private const int MaximumVisibleNotices = 3;
-    private const int NoticeFontSize = 14;
-    private const int NoticeSpacing = 3;
-    private const float NoticeWidth = 500;
-    private const float NoticeHorizontalPadding = 6;
-    private const float NoticeVerticalPadding = 2;
-    private const double NoticeDuration = 4.5;
-    private const double NoticeFadeDuration = 0.35;
-    private static readonly Vector2 NoticePosition = new(8, 40);
+    private const int MaximumVisibleNotices = 5;
+    // GDI resolves AA2U's 24 px font cell at weight 800 to Arial Bold with a 20 px em.
+    private const int FontSize = 20;
+    private const int FontWeight = 700;
+    private const int LineHeight = 29;
+    private const int OutlineSize = 8; // A 2 px stroke in Godot's quarter-pixel outline units.
+    private const ulong NoticeDurationMilliseconds = 8000;
+    private const float HorizontalAnchor = 0.02f;
+    private const float VerticalAnchor = 0.75f;
 
-    private readonly StyleBoxFlat _backdrop = new()
-    {
-        BgColor = new(0.035f, 0.05f, 0.12f, 0.82f),
-        ContentMarginLeft = NoticeHorizontalPadding,
-        ContentMarginRight = NoticeHorizontalPadding,
-        ContentMarginTop = NoticeVerticalPadding,
-        ContentMarginBottom = NoticeVerticalPadding,
-    };
+    private readonly LabelSettings _regularText;
+    private readonly LabelSettings _importantText;
+    private ulong _oldestNoticeStartedAt;
 
     internal NotificationLog()
     {
         Name = "Notifications";
-        Position = NoticePosition;
         MouseFilter = MouseFilterEnum.Ignore;
-        AddThemeConstantOverride("separation", NoticeSpacing);
+
+        var font = new SystemFont
+        {
+            FontNames = ["Arial", "Liberation Sans", "Arimo"],
+            FontWeight = FontWeight,
+        };
+        _regularText = CreateTextStyle(font, new Color("ffbe64"));
+        _importantText = CreateTextStyle(font, new Color("ff4619"));
+    }
+
+    public override void _Ready()
+    {
+        SetAnchorAndOffset(Side.Right, HorizontalAnchor, 0);
+        SetAnchorAndOffset(Side.Left, HorizontalAnchor, 0);
+        SetAnchorAndOffset(Side.Bottom, VerticalAnchor, 0);
+        SetAnchorAndOffset(Side.Top, VerticalAnchor, 0);
+        GetViewport().SizeChanged += UpdateScale;
+        UpdateScale();
+        SetProcess(false);
+    }
+
+    public override void _ExitTree()
+    {
+        GetViewport().SizeChanged -= UpdateScale;
+    }
+
+    public override void _Process(double delta)
+    {
+        ulong now = Time.GetTicksMsec();
+        if (now - _oldestNoticeStartedAt <= NoticeDurationMilliseconds)
+            return;
+
+        RemoveNotice(GetChild(0));
+        _oldestNoticeStartedAt = now;
+        if (GetChildCount() == 0)
+            SetProcess(false);
+
+        ArrangeNotices();
     }
 
     internal void ShowNotice(string message)
@@ -36,39 +67,53 @@ internal sealed partial class NotificationLog : VBoxContainer
 
     internal void ShowNotice(string message, bool important)
     {
-        if (GetChildCount() >= MaximumVisibleNotices)
+        if (GetChildCount() == 0)
+        {
+            _oldestNoticeStartedAt = Time.GetTicksMsec();
+            SetProcess(true);
+        }
+        if (GetChildCount() == MaximumVisibleNotices)
             RemoveNotice(GetChild(0));
 
-        float textWidth = Mathf.Ceil(GetThemeFont("font").GetStringSize(message, fontSize: NoticeFontSize).X);
         var notice = new Label
         {
             Text = message,
-            AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            CustomMinimumSize = new(Mathf.Min(NoticeWidth, textWidth + NoticeHorizontalPadding * 2), 0),
-            SizeFlagsHorizontal = SizeFlags.ShrinkBegin,
+            LabelSettings = important ? _importantText : _regularText,
             MouseFilter = MouseFilterEnum.Ignore,
             AccessibilityLive = important ? AccessibilityServer.AccessibilityLiveMode.Assertive : AccessibilityServer.AccessibilityLiveMode.Polite,
         };
-        notice.AddThemeFontSizeOverride("font_size", NoticeFontSize);
-        notice.AddThemeColorOverride("font_color", important ? Colors.OrangeRed : Colors.White);
-        notice.AddThemeStyleboxOverride("normal", _backdrop);
         AddChild(notice);
-
-        var lifetime = notice.CreateTween().SetIgnoreTimeScale(true);
-        lifetime.TweenInterval(NoticeDuration);
-        lifetime.TweenProperty(notice, "modulate:a", 0.0, NoticeFadeDuration);
-        lifetime.TweenCallback(Callable.From(notice.QueueFree));
+        ArrangeNotices();
     }
 
-    internal void Clear()
+    private void UpdateScale()
     {
-        foreach (var notice in GetChildren())
-            RemoveNotice(notice);
+        // AA2U sizes its text in render pixels.
+        Scale = Vector2.One / GetViewport().GetStretchTransform().Scale;
+    }
+
+    private void ArrangeNotices()
+    {
+        int noticeCount = GetChildCount();
+        for (int index = 0; index < noticeCount; index++)
+            GetChild<Label>(index).Position = new(0, (index + 1 - noticeCount) * LineHeight);
     }
 
     private void RemoveNotice(Node notice)
     {
         RemoveChild(notice);
         notice.QueueFree();
+    }
+
+    private static LabelSettings CreateTextStyle(Font font, Color color)
+    {
+        return new()
+        {
+            Font = font,
+            FontSize = FontSize,
+            FontColor = color,
+            OutlineColor = Colors.Black,
+            OutlineSize = OutlineSize,
+        };
     }
 }
