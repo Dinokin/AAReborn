@@ -2,7 +2,15 @@ using Godot;
 
 public partial class Title
 {
+    private enum SaveTrigger
+    {
+        BedroomButton,
+        Quicksave,
+        Autosave,
+    }
+
     private readonly NotificationLog _notifications = new();
+    private SaveTrigger _overwriteSaveTrigger;
 
     private bool HandleQuicksave(InputEvent input)
     {
@@ -13,7 +21,7 @@ public partial class Title
             return false;
         }
 
-        SaveClass();
+        SaveClass(SaveTrigger.Quicksave);
 
         return true;
     }
@@ -21,21 +29,22 @@ public partial class Title
     private void SaveOnPeriodChange(CampusPeriod period)
     {
         if (ExtendedSaveOptions.ShouldAutosave(period))
-            SaveClass(automatic: true);
+            SaveClass(SaveTrigger.Autosave);
     }
 
-    private void SaveClass(bool automatic = false, bool confirmed = false)
+    private void SaveClass(SaveTrigger trigger, bool confirmed = false)
     {
         var saveError = GameSession.Instance.SaveActive(confirmed, _campus?.ReadSaveResume());
-        if (saveError == Error.AlreadyExists && !automatic)
+        if (saveError == Error.AlreadyExists && trigger != SaveTrigger.Autosave)
         {
+            _overwriteSaveTrigger = trigger;
             PlayClick(_confirmSound);
             OpenPrompt(PromptAction.OverwriteSave, Texture("sp_02_00_02.tga"));
 
             return;
         }
 
-        if (!automatic)
+        if (trigger != SaveTrigger.Autosave)
             _submenuButton = null;
 
         if (saveError != Error.Ok)
@@ -44,6 +53,14 @@ public partial class Title
                 ? "This class name is already in use. Save manually to confirm replacing the existing save."
                 : $"Could not save this class. {ErrorDescription(saveError)}.";
             ShowSaveError(message);
+
+            return;
+        }
+
+        if (trigger == SaveTrigger.BedroomButton)
+        {
+            PlayClick(_confirmSound);
+            _bedroom?.ShowSaved();
 
             return;
         }

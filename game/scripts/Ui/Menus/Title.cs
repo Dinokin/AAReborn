@@ -707,7 +707,7 @@ public partial class Title : Control
                 LoadFromSubmenu(fromBedroom);
                 break;
             case MenuAction.Save:
-                SaveClass();
+                SaveClass(SaveTrigger.BedroomButton);
                 break;
             case MenuAction.Sleep:
                 Sleep();
@@ -948,7 +948,7 @@ public partial class Title : Control
         {
             case PromptAction.OverwriteSave:
                 DismissPrompt();
-                SaveClass(confirmed: true);
+                SaveClass(_overwriteSaveTrigger, confirmed: true);
 
                 return true;
             case PromptAction.DeleteSave:
