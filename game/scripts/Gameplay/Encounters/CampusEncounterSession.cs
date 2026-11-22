@@ -42,6 +42,9 @@ internal sealed class CampusEncounterSession
     private const int BukkakePreferenceMask = 1 << (int)CreatorPreference.Bukkake;
     private const int UnprotectedPreferenceMask = (1 << (int)CreatorPreference.NoCondom) | CreampiesPreferenceMask;
     private const int MinimumSimulationCost = 30;
+    internal const int AcceptingForcedRouteFlag = 0x2;
+    internal const int UnwillingForcedRouteFlag = 0x4;
+    internal const int PlayerReceivingRouteShift = 2;
     internal const int ReversedOriginalOrderFlag = 0x80000;
     private const int MaximumCompatibility = 999;
     private const int MaximumInitialEnergy = 999;

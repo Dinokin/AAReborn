@@ -3,8 +3,6 @@ using System.Buffers.Binary;
 internal sealed partial class CampusSocialState
 {
     private const int EncounterRestartFlag = 1;
-    private const int EncounterForcedByLovedOneFlag = 2;
-    private const int EncounterForcedFlag = 4;
     private const int EncounterSavedAgreementFlag = 0x800;
     private const int EncounterHomeStudyFlag = 0x2000;
     private const int EncounterPlayerInvitedHomeFlag = 0x20000;
@@ -73,8 +71,8 @@ internal sealed partial class CampusSocialState
 
         int routeFlags = routeFlagsOverride ?? (request.Route switch
         {
-            CampusEncounterRoute.ForcedByLovedOne => EncounterForcedByLovedOneFlag,
-            CampusEncounterRoute.Forced => EncounterForcedFlag,
+            CampusEncounterRoute.ForcedByLovedOne => CampusEncounterSession.AcceptingForcedRouteFlag,
+            CampusEncounterRoute.Forced => CampusEncounterSession.UnwillingForcedRouteFlag,
             CampusEncounterRoute.SavedAgreement => EncounterSavedAgreementFlag,
             CampusEncounterRoute.Invitation => 0,
             CampusEncounterRoute.HomeStudy => EncounterHomeStudyFlag | (initiator.IsPlayer ? EncounterPlayerInvitedHomeFlag : EncounterPartnerInvitedHomeFlag),
@@ -84,6 +82,10 @@ internal sealed partial class CampusSocialState
         });
         if (routeFlagsOverride is null)
         {
+            // 0x459590 sets the receiving flags for the PC and reverses the scene order on incoming forced encounters.
+            if (recipient.IsPlayer && request.Route is CampusEncounterRoute.Forced or CampusEncounterRoute.ForcedByLovedOne && !CampusSocialRules.AdditionalFlag("pc_auto_mode"))
+                routeFlags = (routeFlags << CampusEncounterSession.PlayerReceivingRouteShift) | CampusEncounterSession.ReversedOriginalOrderFlag;
+
             routeFlags |= (int)request.ReplyFlags;
         }
 
