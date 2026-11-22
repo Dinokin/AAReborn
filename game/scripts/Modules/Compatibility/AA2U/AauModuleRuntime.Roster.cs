@@ -1,4 +1,13 @@
-internal sealed record AauCardExpulsion(int Target, int Action);
+internal sealed record AauCardExpulsion(int Target, int Action, CampusSpecialAttackRequest? Attack = null);
+
+internal sealed partial record AauTriggerEvent
+{
+    internal AauCardExpulsion? Expulsion
+    {
+        get;
+        init;
+    }
+}
 
 internal sealed partial class AauModuleRuntime
 {

@@ -1,4 +1,11 @@
-internal sealed record CampusSpecialRemoval(int Seat, int Reason);
+internal sealed record CampusSpecialRemoval(int Seat, int Reason)
+{
+    internal CampusSpecialAttackRequest? Attack
+    {
+        get;
+        init;
+    }
+}
 
 internal sealed partial class CampusSocialState
 {

@@ -221,11 +221,21 @@ internal sealed partial class AauModuleRuntime
             {
                 AauEventId.EncounterPositionChanged => runtime._encounterActorSlots?.SeatAt(index) ?? MissingSeat,
                 AauEventId.HighDetailDespawning => runtime._encounterActorSlots?.SeatAt(index)
-                    ?? (index == 0 ? runtime._playerConversationState?.Actor ?? MissingSeat : MissingSeat),
+                    ?? PlayerConversationActor(runtime._playerConversationState),
                 AauEventId.PlayerResponse or AauEventId.PlayerAfterResponse or AauEventId.PlayerConversationState or AauEventId.PlayerConversationLine
-                    => index == 0 ? triggerEvent.PlayerConversation?.Actor ?? MissingSeat : MissingSeat,
+                    => PlayerConversationActor(triggerEvent.PlayerConversation),
                 _ => MissingSeat
             };
+
+            int PlayerConversationActor(AauPlayerConversation? conversation)
+            {
+                return index switch
+                {
+                    0 => conversation?.Actor ?? MissingSeat,
+                    1 => conversation?.OtherActor ?? MissingSeat,
+                    _ => MissingSeat
+                };
+            }
         }
 
         private int OriginalPlayerResponse()

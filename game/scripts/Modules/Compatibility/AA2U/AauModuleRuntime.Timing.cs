@@ -116,12 +116,18 @@ internal sealed partial class AauModuleRuntime
 
     internal void EnterTimingRoom(int seat, int room)
     {
+        if (SetTimingRoom(seat, room) && room != UnplacedRoom)
+            Dispatch(new(AauEventId.CardChangedRoom, seat));
+    }
+
+    internal bool SetTimingRoom(int seat, int room)
+    {
         if (!_cards.TryGetValue(seat, out var card) || card.TimingRoom == room)
-            return;
+            return false;
 
         card.TimingRoom = room;
-        if (room != UnplacedRoom)
-            Dispatch(new(AauEventId.CardChangedRoom, seat));
+
+        return true;
     }
 
     private void ChangeTimingPeriod(ClassData details, int period)

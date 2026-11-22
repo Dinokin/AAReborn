@@ -82,6 +82,7 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
+        BeginAauConversation(routine, outcome.Action, targetSeat);
         routine.Stage = RoutineStage.Acting;
         routine.Accepted = outcome.Response == (int)CampusResponse.Accepted;
         global::CampusPopulation initiatorPopulation = _actors;

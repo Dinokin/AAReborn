@@ -34,6 +34,12 @@ internal sealed class CampusWorld(ClassData details, Func<int, IReadOnlyList<Tra
         _locations[seat] = location;
     }
 
+    internal void PlaceAtHome(int seat, CampusActorLocation location)
+    {
+        _locations[seat] = location;
+        SchoolDay.PlaceAtHome(seat, location.Room);
+    }
+
     internal void TryAdd(int seat, CampusActorLocation location)
     {
         _locations.TryAdd(seat, location);
@@ -58,6 +64,23 @@ internal sealed class CampusWorld(ClassData details, Func<int, IReadOnlyList<Tra
     }
 
     internal void Place(IEnumerable<(int Seat, int Room)> assignments, int playerRoomId, Vector3 playerPosition, Func<int>? draw = null)
+    {
+        foreach (var placement in FindPlacements(assignments, playerRoomId, playerPosition, draw))
+            Enter(placement.Seat, placement.Location);
+    }
+
+    internal void Stage(IEnumerable<(int Seat, int Room)> assignments, int playerRoomId, Vector3 playerPosition)
+    {
+        foreach (var placement in FindPlacements(assignments, playerRoomId, playerPosition, null))
+        {
+            _locations[placement.Seat] = placement.Location;
+            SchoolDay.UpdateRoom(placement.Seat, placement.Location.Room);
+        }
+    }
+
+    private sealed record Placement(int Seat, CampusActorLocation Location);
+
+    private IEnumerable<Placement> FindPlacements(IEnumerable<(int Seat, int Room)> assignments, int playerRoomId, Vector3 playerPosition, Func<int>? draw)
     {
         var requestedPlacements = assignments.ToArray();
         var moving = requestedPlacements.Select(
@@ -102,7 +125,7 @@ internal sealed class CampusWorld(ClassData details, Func<int, IReadOnlyList<Tra
 
             var spawn = SelectSpawn(anchors, used, draw);
             used.Add(spawn.Origin);
-            Enter(seat, new(placementRoomId, spawn));
+            yield return new(seat, new(placementRoomId, spawn));
         }
     }
 

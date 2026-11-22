@@ -429,6 +429,7 @@ public partial class RosterScreen : ClassMenuScreen
         {
             Name = "Wardrobe",
             Member = member,
+            GameplayAppearance = GameSession.Instance.Modules?.ModelAppearance(seat, member),
             ProcessMode = ProcessModeEnum.Always
         };
         _wardrobe.SelectionChanged += () => CardSelected?.Invoke();

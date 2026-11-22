@@ -32,6 +32,8 @@ internal sealed partial class CampusConversation
                 _details.PlayerSeat,
                 CampusSocialState.Draw,
                 subject: _subject);
+            if (_actionId == (int)CampusAction.ForcedBreakUp)
+                _aauOrdinaryConversation = _outcome;
         }
         else if (_incoming && _outcome is { Response: (int)CampusResponse.Accepted } outcome)
         {

@@ -138,10 +138,11 @@ public partial class CampusScreen
 
     private void CompleteManualFightStep(CampusSocialOutcome fight, int player, int partner)
     {
-        if (GameSession.Instance.Social.CompleteFight(fight) is not { } winner)
-        {
+        var social = GameSession.Instance.Social;
+        int? winner = social.CompleteFight(fight);
+        social.Modules?.EndConversation(fight.InitiatorSeat, fight.RecipientSeat, fight.Action, CampusSocialState.Draw);
+        if (!winner.HasValue)
             return;
-        }
 
         _fightPartnerWon = winner == partner;
         if (winner == player)

@@ -91,7 +91,7 @@ public partial class CampusPopulation
             else
             {
                 int homeRoomId = (int)CampusRoom.MaleHome + member.Gender;
-                _world.PlaceTemporarily(seat, new(homeRoomId, Transform3D.Identity));
+                _world.PlaceAtHome(seat, new(homeRoomId, Transform3D.Identity));
                 _morningArrivals[seat] = (ArrivalMinimumMilliseconds + draw() % ArrivalDelayChoices) / ArrivalMillisecondsPerSecond;
             }
         }

@@ -96,6 +96,9 @@ internal sealed partial class CampusAutonomy
                 routine.Speech.Enqueue(line);
             }
 
+            if (outcome.Action == (int)CampusAction.ForcedBreakUp)
+                BeginAauConversation(routine, outcome.Action, targetSeat);
+
             _publicAffections[routine] = new(outcome, _clock)
             {
                 GestureProcessed = true,

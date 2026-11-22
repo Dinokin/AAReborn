@@ -1,4 +1,18 @@
-internal sealed record CampusSpecialAttackRequest(CampusAction Action, int Initiator, int Recipient);
+internal sealed record CampusSpecialAttackRequest(CampusAction Action, int Initiator, int Recipient)
+{
+    internal CampusAiActivity? RecipientActivity
+    {
+        get; init;
+    }
+
+    internal CampusAiActivity? ActivityFor(int seat)
+    {
+        if (seat == Initiator)
+            return new CampusAiActivity(ActionId: (int)Action, ControllerTargetSeat: Recipient);
+
+        return seat == Recipient ? RecipientActivity : null;
+    }
+}
 
 internal sealed record CampusSpecialAttackResolution(bool ReturnToTitle, CampusSpecialRemoval? Removal);
 
@@ -19,10 +33,10 @@ internal sealed partial class CampusSocialState
             _actors.ContainsKey(initiator) && _actors.ContainsKey(recipient);
     }
 
-    internal CampusSpecialRemoval[] CompleteSpecialAttack(int actionId, int initiator, int recipient)
+    internal CampusSpecialRemoval[] CompleteSpecialAttack(CampusSpecialAttackRequest attack)
     {
-        if (actionId is not ((int)CampusAction.TogetherForever or (int)CampusAction.Murder) || initiator == recipient ||
-            !_actors.TryGetValue(initiator, out var initiatorActor) || !_actors.TryGetValue(recipient, out var recipientActor))
+        if (attack.Action is not (CampusAction.TogetherForever or CampusAction.Murder) || attack.Initiator == attack.Recipient ||
+            !_actors.TryGetValue(attack.Initiator, out var initiatorActor) || !_actors.TryGetValue(attack.Recipient, out var recipientActor))
         {
             return [];
         }
@@ -31,20 +45,24 @@ internal sealed partial class CampusSocialState
         bool secondExempt = recipientActor.HasTrait(SpecialAttackLuckyTrait) && !initiatorActor.HasTrait(SpecialAttackLuckyTrait);
         PendingHomeroomNotices = PendingHomeroomNotices with
         {
-            InjurySeatA = secondExempt ? PendingHomeroomNotices.InjurySeatA : recipient,
-            InjurySeatB = firstExempt ? PendingHomeroomNotices.InjurySeatB : initiator,
+            InjurySeatA = secondExempt ? PendingHomeroomNotices.InjurySeatA : attack.Recipient,
+            InjurySeatB = firstExempt ? PendingHomeroomNotices.InjurySeatB : attack.Initiator,
         };
         var removals = new List<CampusSpecialRemoval>();
         if (!firstExempt)
         {
-            var initiatorRemoval = new CampusSpecialRemoval(initiator, (int)NoticeRemovalReason.Initiator);
-            removals.Add(initiatorRemoval);
+            removals.Add(new(attack.Initiator, (int)NoticeRemovalReason.Initiator)
+            {
+                Attack = attack
+            });
         }
 
         if (!secondExempt)
         {
-            var recipientRemoval = new CampusSpecialRemoval(recipient, (int)NoticeRemovalReason.Recipient);
-            removals.Add(recipientRemoval);
+            removals.Add(new(attack.Recipient, (int)NoticeRemovalReason.Recipient)
+            {
+                Attack = attack
+            });
         }
 
         return removals.ToArray();
@@ -83,7 +101,10 @@ internal sealed partial class CampusSocialState
         {
             InjurySeatB = counterpartSeat
         };
-        var counterpartRemoval = new CampusSpecialRemoval(counterpartSeat, (int)NoticeRemovalReason.Initiator);
+        var counterpartRemoval = new CampusSpecialRemoval(counterpartSeat, (int)NoticeRemovalReason.Initiator)
+        {
+            Attack = request
+        };
 
         return new(false, counterpartRemoval);
     }

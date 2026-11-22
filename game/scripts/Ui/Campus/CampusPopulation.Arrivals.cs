@@ -75,10 +75,8 @@ public partial class CampusPopulation
                 MorningArrivalKind.Absent or MorningArrivalKind.Late => (int)CampusRoom.MaleHome + member.Gender,
                 _ => (int)CampusRoom.MaleHome + member.Gender
             };
-            global::CampusSchoolDay schoolDay = SchoolDay;
-            int startingActorSeat = seat;
             int startingOutfitIndex = arrivalKind == MorningArrivalKind.Club && seat != GameSession.TeacherSeat ? (int)WardrobeSlot.Club : (int)WardrobeSlot.Uniform;
-            schoolDay.InitializeActorState(startingActorSeat, startingOutfitIndex, arrivalRoomId);
+            SchoolDay.InitializeActorState(seat, startingOutfitIndex, -1);
             if (arrivalKind == MorningArrivalKind.Late)
             {
                 _morningArrivals[seat] = (LateArrivalMinimumMilliseconds + draw() % LateArrivalDelayChoices) / ArrivalMillisecondsPerSecond;
@@ -86,7 +84,7 @@ public partial class CampusPopulation
 
             if (arrivalRoomId >= PopulationPublicRoomCount)
             {
-                _world.PlaceTemporarily(seat, new(arrivalRoomId, Transform3D.Identity));
+                _world.PlaceAtHome(seat, new(arrivalRoomId, Transform3D.Identity));
             }
             else
             {

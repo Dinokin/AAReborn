@@ -105,9 +105,9 @@ internal static partial class AauModuleFormat
         {
             Initialized = ReadFlag(reader)
         };
-        // DEVIATION: original reads incompatible scalar union members; now rejects mismatched globals. Reason: their operands cannot be evaluated with the declared type.
-        if (global.Default.Type != AauValueType.Invalid && global.Default.Type != global.Type ||
-            global.Current.Type != AauValueType.Invalid && global.Current.Type != global.Type)
+        // DEVIATION: original retains incompatible scalar types; now rejects mismatched globals outside numeric storage. Reason: strings and Booleans cannot share the numeric payload.
+        if (global.Default.Type != AauValueType.Invalid && !AauValue.CanInterpretAs(global.Default.Type, global.Type) ||
+            global.Current.Type != AauValueType.Invalid && !AauValue.CanInterpretAs(global.Current.Type, global.Type))
             throw new InvalidDataException($"AA2U global '{global.Name}' has a scalar outside its declared type {global.Type}.");
 
         return global;

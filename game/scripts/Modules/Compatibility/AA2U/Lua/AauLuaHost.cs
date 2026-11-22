@@ -35,7 +35,8 @@ internal sealed class AauLuaHost : IDisposable
     {
         Cancelled = 0,
         Walk = 2,
-        Action = 3
+        Action = 3,
+        Observation = 4
     }
 
     private readonly AauLuaVm _vm;
@@ -193,10 +194,10 @@ internal sealed class AauLuaHost : IDisposable
         return _vm.Call("__aar_dispatch", AauValueType.Integer, new("load_card"), new(seat), new(true)).Integer;
     }
 
-    internal AauNpcIntent? Movement(int seat, AauNpcIntent intent)
+    internal AauNpcIntent? Movement(int seat, AauNpcIntent intent, bool observing = false)
     {
         const int missing = -1;
-        var mode = intent.Action == (int)CampusAction.None ? MovementMode.Walk : MovementMode.Action;
+        var mode = observing ? MovementMode.Observation : intent.Action == (int)CampusAction.None ? MovementMode.Walk : MovementMode.Action;
         var response = _vm.Call("__aar_move", AauValueType.String, new(seat), new((int)mode), new(intent.Action), new(intent.Room ?? missing),
             new(intent.TargetSeat ?? missing), new(intent.AboutSeat ?? missing));
         if (response.String.Length != sizeof(int) * 5)
@@ -207,11 +208,17 @@ internal sealed class AauLuaHost : IDisposable
         int room = BinaryPrimitives.ReadInt32LittleEndian(fields[8..]);
         int target = BinaryPrimitives.ReadInt32LittleEndian(fields[12..]);
         int subject = BinaryPrimitives.ReadInt32LittleEndian(fields[16..]);
-        return (MovementMode)BinaryPrimitives.ReadInt32LittleEndian(fields) switch
+        var requestedMode = (MovementMode)BinaryPrimitives.ReadInt32LittleEndian(fields);
+        // DEVIATION: original lets Lua change the movement type; now retains observations on incompatible type changes. Reason: their controller follows a live target.
+        if (observing && requestedMode is MovementMode.Walk or MovementMode.Action)
+            return intent;
+
+        return requestedMode switch
         {
             MovementMode.Cancelled => null,
             MovementMode.Walk => new((int)CampusAction.None, Room: room),
             MovementMode.Action => new(action, target == missing ? null : target, subject == missing ? null : subject, room),
+            MovementMode.Observation when observing => new(action, target == missing ? null : target, subject == missing ? null : subject, room),
             _ => intent
         };
     }

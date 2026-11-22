@@ -2,7 +2,8 @@ internal enum AauProgramStatusKind
 {
     Ready,
     Unsupported,
-    Invalid
+    Invalid,
+    PartiallyReady
 }
 
 internal sealed record AauProgramStatus(string Name, bool Attached, AauProgramStatusKind Kind, string? Reason);
@@ -41,6 +42,9 @@ internal sealed partial class AauModuleRuntime(string dataDirectory, AauClassSto
 
     internal void AddMember(int seat, RosterMember member, bool transferred)
     {
+        if (transferred)
+            Storage.SetClass("LastCardFileName", new(member.CardFilename));
+
         var source = CardModelOverrides.ReadPrograms(member.ImportedCardData ?? member.NativeCard!);
         var effective = AauModuleLibrary.Resolve(source, dataDirectory);
         var names = RosterCard.AauNames(member);
@@ -82,10 +86,13 @@ internal sealed partial class AauModuleRuntime(string dataDirectory, AauClassSto
 
         try
         {
-            if (expulsion is not null)
+            if (expulsion is { } removal)
             {
-                _lua?.Emit("card_expelled", new(seat), new(expulsion.Target), new(expulsion.Action));
-                Dispatch(new(AauEventId.CardExpelled, seat));
+                _lua?.Emit("card_expelled", new(seat), new(removal.Target), new(removal.Action));
+                Dispatch(new(AauEventId.CardExpelled, seat)
+                {
+                    Expulsion = removal
+                });
                 recordExpulsion?.Invoke();
             }
 
@@ -126,6 +133,34 @@ internal sealed partial class AauModuleRuntime(string dataDirectory, AauClassSto
         return _subscribers.TryGetValue(id, out var subscribers) && subscribers.Count > 0;
     }
 
+    internal AauNpcResponse? DispatchNpcResponse(CampusConversationRequest request, int response, int chance, Func<int> draw)
+    {
+        if (!HasSubscribers(AauEventId.NpcResponse) && !HasSubscribers(AauEventId.NpcAfterResponse))
+            return null;
+
+        var reply = new AauNpcResponse(request.InitiatorSeat, (int)request.Action, response, chance);
+        Dispatch(new(AauEventId.NpcResponse, request.RecipientSeat)
+        {
+            Reply = reply,
+            Draw = draw
+        });
+        reply.Commit();
+
+        return reply;
+    }
+
+    internal void DispatchNpcAfterResponse(int recipientSeat, AauNpcResponse? reply, Func<int> draw)
+    {
+        if (reply is null)
+            return;
+
+        Dispatch(new(AauEventId.NpcAfterResponse, recipientSeat)
+        {
+            Reply = reply,
+            Draw = draw
+        });
+    }
+
     internal void EndConversation(int initiator, int recipient, int action, Func<int> draw)
     {
         EndConversationParticipant(initiator, recipient, action, draw);
@@ -158,14 +193,43 @@ internal sealed partial class AauModuleRuntime(string dataDirectory, AauClassSto
             try
             {
                 subscription.Trigger.Execute(subscription.Card.Globals, new(invocation.Action, invocation.Expression));
-                if (invocation.CalledLua)
-                    subscription.Card.Programs[subscription.StatusIndex] = new(subscription.ProgramName, subscription.Attached, AauProgramStatusKind.Ready, invocation.LuaProblem);
+                var status = subscription.Card.Programs[subscription.StatusIndex];
+                if (invocation.CalledLua && status.Kind == AauProgramStatusKind.Ready)
+                    subscription.Card.Programs[subscription.StatusIndex] = status with
+                    {
+                        Reason = invocation.LuaProblem
+                    };
             }
             catch (Exception error) when (error is InvalidDataException or ArithmeticException)
             {
                 subscription.Faulted = true;
-                subscription.Card.Programs[subscription.StatusIndex] = new(subscription.ProgramName, subscription.Attached, AauProgramStatusKind.Invalid, error.Message);
+                RecordTriggerFault(subscription, error.Message);
             }
+        }
+    }
+
+    private void RecordTriggerFault(Subscription subscription, string message)
+    {
+        var status = subscription.Card.Programs[subscription.StatusIndex];
+        var kind = _subscribers.Values.Any(ContainsActiveTrigger) ? AauProgramStatusKind.PartiallyReady : AauProgramStatusKind.Invalid;
+        string reason = $"{subscription.Trigger.Name}: {message}";
+        if (!string.IsNullOrEmpty(status.Reason) && status.Kind == AauProgramStatusKind.PartiallyReady)
+            reason = status.Reason + "\n" + reason;
+
+        subscription.Card.Programs[subscription.StatusIndex] = status with
+        {
+            Kind = kind,
+            Reason = reason
+        };
+
+        bool ContainsActiveTrigger(List<Subscription> subscribers)
+        {
+            return subscribers.Any(IsActiveTrigger);
+        }
+
+        bool IsActiveTrigger(Subscription candidate)
+        {
+            return candidate.Card == subscription.Card && candidate.StatusIndex == subscription.StatusIndex && !candidate.Faulted;
         }
     }
 
@@ -182,22 +246,30 @@ internal sealed partial class AauModuleRuntime(string dataDirectory, AauClassSto
         }
 
         int statusIndex = card.Programs.Count;
-        card.Programs.Add(new(name, attached, AauProgramStatusKind.Ready, null));
+        List<string> failures = [];
+        int activeTriggers = 0;
         foreach (var trigger in triggers)
         {
             try
             {
                 var bound = AauTriggerLanguage.Bind(trigger, card.Program.Globals);
-                var subscription = new Subscription(card, bound, name, statusIndex) { Attached = attached };
+                var subscription = new Subscription(card, bound, statusIndex);
                 RegisterModelEffects(trigger.Actions);
                 foreach (var entry in trigger.Events)
                     Subscribe((AauEventId)entry.Id, subscription);
+
+                activeTriggers++;
             }
             catch (InvalidDataException error)
             {
-                card.Programs[statusIndex] = new(name, attached, AauProgramStatusKind.Invalid, error.Message);
+                failures.Add($"{trigger.Name}: {error.Message}");
             }
         }
+
+        if (failures.Count == 0)
+            card.Programs.Add(new(name, attached, AauProgramStatusKind.Ready, null));
+        else
+            card.Programs.Add(new(name, attached, activeTriggers == 0 ? AauProgramStatusKind.Invalid : AauProgramStatusKind.PartiallyReady, string.Join('\n', failures)));
     }
 
     private void Subscribe(AauEventId id, Subscription subscription)
@@ -232,12 +304,8 @@ internal sealed partial class AauModuleRuntime(string dataDirectory, AauClassSto
         }
     }
 
-    private sealed record Subscription(CardState Card, AauBoundTrigger Trigger, string ProgramName, int StatusIndex)
+    private sealed record Subscription(CardState Card, AauBoundTrigger Trigger, int StatusIndex)
     {
-        internal bool Attached
-        {
-            get; init;
-        }
         internal bool Faulted
         {
             get; set;

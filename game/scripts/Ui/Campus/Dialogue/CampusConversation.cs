@@ -218,6 +218,10 @@ internal sealed partial class CampusConversation : Control
             return;
 
         _aauOrdinaryConversation = null;
+        // Accepted fights end after the fight result has been recorded.
+        if (conversation is { Action: (int)CampusAction.Fight, Response: (int)CampusResponse.Accepted })
+            return;
+
         _social.Modules?.EndConversation(conversation.InitiatorSeat, conversation.RecipientSeat, conversation.Action, CampusSocialState.Draw);
     }
 

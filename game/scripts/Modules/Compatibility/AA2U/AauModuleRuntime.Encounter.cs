@@ -94,11 +94,17 @@ internal sealed partial class AauModuleRuntime
 
     internal void EndEncounter(bool usesRouteAi, bool started)
     {
+        var endingRoles = _encounterRoles;
         _encounterRoles = null;
         _encounterActorSlots = null;
         _encounterSwapQueued = false;
         if (started)
-            Dispatch(new(AauEventId.EncounterEnded, PlayerSeat()));
+        {
+            Dispatch(new(AauEventId.EncounterEnded, PlayerSeat())
+            {
+                EncounterRoles = endingRoles
+            });
+        }
 
         _encounterSession = null;
         if (EncounterAiOptions.MasterEnabled && (usesRouteAi || EncounterAiRequested))

@@ -25,6 +25,12 @@ internal readonly record struct AauValue(AauValueType Type, object? Literal)
     internal bool Boolean => (bool)Literal!;
     internal float Float => (float)Literal!;
     internal string String => (string)Literal!;
+
+    internal static bool CanInterpretAs(AauValueType stored, AauValueType expected)
+    {
+        return stored == expected ||
+            (stored is AauValueType.Integer or AauValueType.Float) && (expected is AauValueType.Integer or AauValueType.Float);
+    }
 }
 
 internal abstract record AauExpression(AauValueType Type, int Id);

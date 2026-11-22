@@ -314,6 +314,11 @@ public partial class GameSession : Node
         }
 
         bool removedPlayer = removal.Seat == active.PlayerSeat;
+        if (removal.Attack is { } attack && attack.ActivityFor(removal.Seat) is { } attackActivity)
+        {
+            int target = attackActivity.ControllerTargetSeat is { } seat && active.Roster.ContainsKey(seat) ? seat : -1;
+            expulsion = new(target, attackActivity.ActionId, attack);
+        }
 
         if (Modules is { } modules)
             modules.RemoveMember(removal.Seat, expulsion ?? new(-1, (int)CampusAction.None), RecordExpulsion);

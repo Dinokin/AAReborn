@@ -578,7 +578,15 @@ internal sealed partial class CampusAutonomy
 
     private bool? ExecuteQueuedAauPlan(PlanExecution execution)
     {
-        if (_social.Modules?.TakeQueuedNpcIntent(execution.Actor.Seat) is not { } intent || ResolveAauIntent(intent, execution) is not { } plan)
+        if (_social.Modules is not { } modules)
+            return null;
+
+        int seat = execution.Actor.Seat;
+        // DEVIATION: original clears a forced action when selecting it; now waits for the target's recovery routine to release it. Reason: recovery temporarily blocks contact.
+        if (modules.QueuedNpcIntentTarget(seat) is { } target && _publicSlapRecovery.TryGetValue(target, out var recovery) && _routines.GetValueOrDefault(target) == recovery.Routine)
+            return false;
+
+        if (modules.TakeQueuedNpcIntent(seat) is not { } intent || ResolveAauIntent(intent, execution) is not { } plan)
             return null;
 
         return ExecuteNpcPlan(plan, execution, queuedByAau: true);
@@ -590,7 +598,7 @@ internal sealed partial class CampusAutonomy
         int previousRoom = _social.Modules?.NpcDestination(seat) ?? _routines.GetValueOrDefault(seat)?.Plan.Room ?? NoRoutineRoom;
         var resolved = PublishAauIntent(seat, plan, previousRoom, queuedByAau);
 
-        return resolved.HasValue && CommitNpcPlan(resolved.Value, execution);
+        return resolved is { } resolvedPlan && resolvedPlan.TargetSeat != seat && CommitNpcPlan(resolvedPlan, execution);
     }
 
     private NpcPlan? ResolveAauIntent(AauNpcIntent intent, PlanExecution execution)
@@ -598,6 +606,10 @@ internal sealed partial class CampusAutonomy
         var actor = execution.Actor;
         if (intent.TargetSeat is { } target)
         {
+            // DEVIATION: original publishes a forced self-target intent before movement; now also declines self-contact after publication. Reason: the contact controller needs two actors.
+            if (target == actor.Seat)
+                return new(intent.Action, target, actor.Room, intent.AboutSeat);
+
             if (!execution.Candidates.Any(candidate => candidate.Seat == target) || !IsAvailableOrdinaryTarget(target, execution.ReservedSeats) ||
                 !TryTargetLocation(target, out var location) || !CanStartAauTalk(intent, actor, new(target, location.Room)))
                 return null;
@@ -658,7 +670,9 @@ internal sealed partial class CampusAutonomy
         if (!_routines.TryGetValue(seat, out var reaction) || reaction == previousRoutine)
             return;
 
-        var resolved = PublishAauIntent(seat, reaction.Plan, previousRoutine?.Plan.Room ?? NoRoutineRoom, queuedByAau: false);
+        var resolved = reaction.ObservingFight && _social.Modules is { } modules
+            ? ResolveLuaMovement(modules, seat, reaction.Plan, observing: true)
+            : PublishAauIntent(seat, reaction.Plan, previousRoutine?.Plan.Room ?? NoRoutineRoom, queuedByAau: false);
         if (resolved is not { } plan)
             Finish(reaction);
         else
@@ -680,27 +694,9 @@ internal sealed partial class CampusAutonomy
                 OrderRoom = topic
             };
 
-        var initial = new AauNpcIntent(plan.Action, plan.TargetSeat, plan.AboutSeat, plan.Room);
-        if (modules.ApplyLuaMovement(seat, initial) is not { } proposed)
+        if (ResolveLuaMovement(modules, seat, plan, observing: false) is not { } adjusted)
             return null;
-        if (proposed != initial)
-        {
-            int destination = proposed.Room ?? plan.Room;
-            if (proposed.TargetSeat is { } target && target != plan.TargetSeat)
-            {
-                if (target == seat || !TryTargetLocation(target, out var targetLocation))
-                    return null;
-
-                destination = targetLocation.Room;
-            }
-            plan = plan with
-            {
-                Action = proposed.Action,
-                TargetSeat = proposed.TargetSeat,
-                AboutSeat = proposed.AboutSeat,
-                Room = destination
-            };
-        }
+        plan = adjusted;
 
         var id = plan.TargetSeat is null ? (plan.Action == (int)CampusAction.None ? AauEventId.NpcMovesToRoom : AauEventId.NpcSoloIntent) :
             plan.AboutSeat is null ? AauEventId.NpcTalkIntent : AauEventId.NpcTalkAboutIntent;
@@ -730,6 +726,32 @@ internal sealed partial class CampusAutonomy
             Room = plan.TargetSeat is null ? changes.Destination ?? plan.Room : plan.Room,
             ModuleDestination = changes.Destination,
             OrderRoom = plan.Action == (int)CampusAction.MeetLater ? changes.TopicRoom ?? plan.OrderRoom : plan.OrderRoom
+        };
+    }
+
+    private NpcPlan? ResolveLuaMovement(AauModuleRuntime modules, int seat, NpcPlan plan, bool observing)
+    {
+        var initial = new AauNpcIntent(plan.Action, plan.TargetSeat, plan.AboutSeat, plan.Room);
+        if (modules.ApplyLuaMovement(seat, initial, observing) is not { } proposed)
+            return null;
+        if (proposed == initial)
+            return plan;
+
+        int destination = proposed.Room ?? plan.Room;
+        if (proposed.TargetSeat is { } target && target != plan.TargetSeat)
+        {
+            if (target == seat || !TryTargetLocation(target, out var targetLocation))
+                return null;
+
+            destination = targetLocation.Room;
+        }
+
+        return plan with
+        {
+            Action = proposed.Action,
+            TargetSeat = proposed.TargetSeat,
+            AboutSeat = proposed.AboutSeat,
+            Room = destination
         };
     }
 

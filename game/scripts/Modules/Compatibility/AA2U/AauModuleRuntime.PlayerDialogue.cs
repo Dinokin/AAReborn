@@ -89,6 +89,10 @@ internal sealed record AauPlayerConversation(int Action, int Actor, int? Subject
         get; init;
     }
     internal AauPlayerChoice PlayerChoice { get; init; } = AauPlayerChoice.Unspecified;
+    internal int? OtherActor
+    {
+        get; init;
+    }
     internal int NpcResponse
     {
         get; init;
@@ -170,6 +174,7 @@ internal sealed partial class AauModuleRuntime
             return;
 
         _playerConversationState = null;
+        _playerConversationPhase = AauPlayerConversationPhase.Ended;
         Dispatch(new(AauEventId.PlayerConversationState, player)
         {
             PlayerConversation = conversation with

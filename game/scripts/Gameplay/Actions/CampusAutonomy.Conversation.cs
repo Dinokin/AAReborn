@@ -2,6 +2,12 @@ using Godot;
 
 internal sealed partial class CampusAutonomy
 {
+    private void BeginAauConversation(Routine routine, int action, int recipient)
+    {
+        if (_social.Modules?.HasSubscribers(AauEventId.ConversationEnded) == true)
+            routine.ActiveAauConversation = new(action, recipient);
+    }
+
     private void EndOrdinaryAauConversation(Routine routine)
     {
         if (routine.ActiveAauConversation is not { TargetSeat: { } recipient } conversation)
@@ -120,8 +126,7 @@ internal sealed partial class CampusAutonomy
                 return false;
             }
 
-            if (_social.Modules?.HasSubscribers(AauEventId.ConversationEnded) == true)
-                routine.ActiveAauConversation = new(plan.Action, targetSeat);
+            BeginAauConversation(routine, plan.Action, targetSeat);
 
             routine.Accepted = outcome.Response == (int)CampusResponse.Accepted;
             if (plan.Action == (int)CampusAction.FollowMe)

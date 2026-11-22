@@ -181,6 +181,15 @@ internal sealed partial class CampusSocialState
             }
         }
 
+        // 587EA0 sets the internal answer action to Follow Me, leaving the initiator's activity action intact.
+        var replyAction = (CampusAction)(followerCrossing ? AiActivity(initiator).ActionId : action);
+        var reply = playerResponse.HasValue ? null : Modules?.DispatchNpcResponse(new(replyAction, initiator, recipient, subject), response, responseScore, draw);
+        if (reply is not null)
+        {
+            response = reply.EffectiveResponse;
+            responseScore = reply.EffectiveChance;
+        }
+
         if (playerResponse.HasValue)
         {
             RecordOutcome();
@@ -232,6 +241,9 @@ internal sealed partial class CampusSocialState
             Mood(responder, RecipientMoodBlock);
         }
 
+        if (followerCrossing)
+            Modules?.DispatchNpcAfterResponse(recipient, reply, draw);
+
         if (!playerResponse.HasValue)
         {
             //45B360 selects the sender's reply after587C00 effects and before
@@ -279,6 +291,8 @@ internal sealed partial class CampusSocialState
         {
             _pendingEncounters.Add(outcome);
         }
+
+        Modules?.DispatchNpcAfterResponse(recipient, reply, draw);
 
         return outcome;
 

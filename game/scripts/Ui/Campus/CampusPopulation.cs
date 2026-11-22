@@ -57,6 +57,9 @@ public partial class CampusPopulation : Node3D
         _details = details;
         _layout = layout;
         _world = new CampusWorld(details, layout.ClassmateSpawns);
+        if (GameSession.Instance is { } session)
+            session.Social.SchoolDay = SchoolDay;
+
         foreach (int actorSeat in details.Roster.Keys)
         {
             SchoolDay.InitializeActorState(actorSeat, 0, actorSeat == details.PlayerSeat ? playerRoomId : -1);
@@ -65,7 +68,16 @@ public partial class CampusPopulation : Node3D
         var initialPlacements = Classmates().Select(
             (classmateEntry, placementOrdinal) =>
             (classmateEntry.Key, classmateEntry.Key == GameSession.TeacherSeat ? (int)CampusRoom.StaffRoom : InitialPlacementRooms[placementOrdinal % InitialPlacementRooms.Length]));
-        _world.Place(initialPlacements, playerRoomId, playerPosition);
+        _world.Stage(initialPlacements, playerRoomId, playerPosition);
+    }
+
+    internal void SyncInitialTimingRooms()
+    {
+        if (GameSession.Instance?.Modules is not { } modules)
+            return;
+
+        foreach (var (seat, location) in _world.Locations)
+            modules.SetTimingRoom(seat, location.Room);
     }
 
     public override void _ExitTree()

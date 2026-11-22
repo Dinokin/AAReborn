@@ -349,16 +349,9 @@ internal sealed partial class CampusSocialState
             _ = draw();
         }
 
-        AauNpcResponse? reply = null;
-        if (!playerResponse.HasValue && Modules is { } modules && (modules.HasSubscribers(AauEventId.NpcResponse) || modules.HasSubscribers(AauEventId.NpcAfterResponse)))
+        var reply = playerResponse.HasValue ? null : Modules?.DispatchNpcResponse(new((CampusAction)action, initiatorSeat, recipientSeat, aboutSeat), response, score, draw);
+        if (reply is not null)
         {
-            reply = new AauNpcResponse(initiatorSeat, action, response, score);
-            modules.Dispatch(new(AauEventId.NpcResponse, recipientSeat)
-            {
-                Reply = reply,
-                Draw = draw
-            });
-            reply.Commit();
             response = reply.EffectiveResponse;
             score = reply.EffectiveChance;
         }
@@ -427,12 +420,7 @@ internal sealed partial class CampusSocialState
         if (!manualPlayerPair)
             RefreshEncounterOpinions(initiator, recipient);
 
-        if (reply is not null)
-            Modules?.Dispatch(new(AauEventId.NpcAfterResponse, recipientSeat)
-            {
-                Reply = reply,
-                Draw = draw
-            });
+        Modules?.DispatchNpcAfterResponse(recipientSeat, reply, draw);
 
         return outcome;
 
