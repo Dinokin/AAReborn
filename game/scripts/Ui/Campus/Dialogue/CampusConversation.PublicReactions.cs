@@ -37,9 +37,8 @@ internal sealed partial class CampusConversation
         }
         //460CF0:83+153h selects the original one-shot row422. It has no menu.
         var lines = _dialogue.Interruption(_partner, PublicSlapReplyRow);
-        global::CharacterPreview slapReplyPreview = _preview;
-        var partnerMember = _details.Roster[_partner];
-        global::CharacterCard slapInitiatorCard = CharacterCards.PreviewMember(partnerMember);
+        CharacterPreview slapReplyPreview = _preview;
+        CharacterCard slapInitiatorCard = GameplayCard(slapReplyPreview, _partner);
         int? slapReplyClip = lines.FirstOrDefault().Clip;
         slapReplyPreview.Display(slapInitiatorCard,
             conversationClip: slapReplyClip);

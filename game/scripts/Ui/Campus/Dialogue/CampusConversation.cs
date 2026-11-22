@@ -206,9 +206,21 @@ internal sealed partial class CampusConversation : Control
     internal CharacterAppearanceState PartnerAppearance { get; init; } = CharacterAppearanceState.Uniform;
     private int _dateOutcomeTier;
     private CampusSocialOutcome? _outcome;
+    private CampusSocialOutcome? _aauOrdinaryConversation;
     private bool _greetingFinished;
 
     internal event Action? Closed;
+
+    internal void EndOrdinaryAauConversation()
+    {
+        EndAauPlayerDialogue();
+        if (_aauOrdinaryConversation is not { } conversation)
+            return;
+
+        _aauOrdinaryConversation = null;
+        _social.Modules?.EndConversation(conversation.InitiatorSeat, conversation.RecipientSeat, conversation.Action, CampusSocialState.Draw);
+    }
+
     internal event Action<CampusSocialOutcome>? ActionResolved;
     internal event Action<CampusSocialOutcome>? ReplyStarted;
     internal event Action<CampusCue>? CueRequested;
@@ -450,7 +462,7 @@ internal sealed partial class CampusConversation : Control
             _incoming = home.InitiatorSeat != _details.PlayerSeat;
             _social.RecordConversationContact(home.InitiatorSeat, home.RecipientSeat);
             var lines = _dialogue.HomeContinuation(home);
-            var selected = CharacterCards.PreviewMember(_details.Roster[_partner]);
+            var selected = GameplayCard(_preview, _partner);
             int? clip = lines.FirstOrDefault().Clip;
             _preview.Display(selected, conversationClip: clip);
             BeginLines(Phase.Reply, lines);
@@ -471,8 +483,7 @@ internal sealed partial class CampusConversation : Control
         if (EncounterEndingResult is { } encounterResult)
         {
             var lines = _dialogue.EncounterEnding(_partner, encounterResult);
-            var partnerMember = _details.Roster[_partner];
-            var selected = CharacterCards.PreviewMember(partnerMember);
+            var selected = GameplayCard(_preview, _partner);
             int? clip = lines.FirstOrDefault().Clip;
             _preview.Display(selected, conversationClip: clip);
             BeginLines(Phase.Reply, lines);
@@ -483,8 +494,7 @@ internal sealed partial class CampusConversation : Control
         {
             var lines = _dialogue.FightResult(_partner, won);
             global::CharacterPreview fightResultPreview = _preview;
-            var fightMember = _details.Roster[_partner];
-            global::CharacterCard fightResultCard = CharacterCards.PreviewMember(fightMember);
+            global::CharacterCard fightResultCard = GameplayCard(fightResultPreview, _partner);
             int? fightResultClip = lines.FirstOrDefault().Clip;
             fightResultPreview.Display(fightResultCard, conversationClip: fightResultClip);
             BeginLines(Phase.Reply, lines);
@@ -498,7 +508,7 @@ internal sealed partial class CampusConversation : Control
             {
                 CompletedDate = true;
                 _dateOutcomeTier = dateOutcomeTier;
-                var returnedMember = CharacterCards.PreviewMember(_details.Roster[_partner]);
+                var returnedMember = GameplayCard(_preview, _partner);
                 var returnedLines = _dialogue.DateResult(_partner, dateOutcomeTier);
                 int? returnedClip = returnedLines.FirstOrDefault().Clip;
                 _preview.Display(returnedMember, conversationClip: returnedClip);
@@ -513,8 +523,7 @@ internal sealed partial class CampusConversation : Control
             bool initiatedGreeting = DateInitiatorSeat == _partner;
             var lines = _dialogue.DateGreeting(_partner, initiatedGreeting);
             global::CharacterPreview dateGreetingPreview = _preview;
-            var dateMember = _details.Roster[_partner];
-            global::CharacterCard dateGreetingCard = CharacterCards.PreviewMember(dateMember);
+            global::CharacterCard dateGreetingCard = GameplayCard(dateGreetingPreview, _partner);
             int? dateGreetingClip = lines.FirstOrDefault().Clip;
             dateGreetingPreview.Display(dateGreetingCard, conversationClip: dateGreetingClip);
             BeginLines(Phase.DateGreeting, lines);
@@ -526,9 +535,17 @@ internal sealed partial class CampusConversation : Control
         BeginLines(Phase.Greeting, greeting);
     }
 
+    private CharacterCard GameplayCard(CharacterPreview preview, int seat)
+    {
+        var member = _details.Roster[seat];
+        preview.BindGameplayAppearance(_social.Modules?.ModelAppearance(seat, member));
+
+        return CharacterCards.PreviewMember(member);
+    }
+
     private void DisplayOrdinaryPartner()
     {
-        var card = CharacterCards.PreviewMember(_details.Roster[_partner]);
+        var card = GameplayCard(_preview, _partner);
         _preview.Display(card, useCase: (int)PartnerAppearance.Outfit,
             conversationClip: NoInterruptionClip, conversationClothing: PartnerAppearance.Clothing);
     }
@@ -902,6 +919,7 @@ internal sealed partial class CampusConversation : Control
     {
         _actionId = actionId;
         _subject = subject;
+        PublishAauPlayerDialogue(AauPlayerConversationPhase.PlayerProposal, _lineIndex);
         CueRequested?.Invoke(CampusCue.Confirm);
         CampusConversationLine[]? reply = null;
         _outcome = ResolvePlayerAction(
@@ -916,6 +934,7 @@ internal sealed partial class CampusConversation : Control
                 outcome: resolved));
         if (_outcome is { } resolvedOutcome)
         {
+            _aauOrdinaryConversation = resolvedOutcome;
             ActionResolved?.Invoke(resolvedOutcome);
             ShowChance(resolvedOutcome.Score);
         }
@@ -1042,6 +1061,7 @@ internal sealed partial class CampusConversation : Control
     {
         _voice.Stop();
         _phase = Phase.Choices;
+        PublishAauPlayerDialogue(AauPlayerConversationPhase.Choice, _lineIndex);
         _categories.Show();
         _actions.Show();
     }
@@ -1184,6 +1204,7 @@ internal sealed partial class CampusConversation : Control
 
     private void DisplayLine(int lineIndex)
     {
+        PublishAauPlayerLine(lineIndex);
         _voice.Stop();
         int speakerSeat = _phase switch
         {

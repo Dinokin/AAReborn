@@ -31,6 +31,11 @@ internal sealed partial class NotificationLog : VBoxContainer
 
     internal void ShowNotice(string message)
     {
+        ShowNotice(message, important: false);
+    }
+
+    internal void ShowNotice(string message, bool important)
+    {
         if (GetChildCount() >= MaximumVisibleNotices)
             RemoveNotice(GetChild(0));
 
@@ -42,10 +47,10 @@ internal sealed partial class NotificationLog : VBoxContainer
             CustomMinimumSize = new(Mathf.Min(NoticeWidth, textWidth + NoticeHorizontalPadding * 2), 0),
             SizeFlagsHorizontal = SizeFlags.ShrinkBegin,
             MouseFilter = MouseFilterEnum.Ignore,
-            AccessibilityLive = AccessibilityServer.AccessibilityLiveMode.Polite,
+            AccessibilityLive = important ? AccessibilityServer.AccessibilityLiveMode.Assertive : AccessibilityServer.AccessibilityLiveMode.Polite,
         };
         notice.AddThemeFontSizeOverride("font_size", NoticeFontSize);
-        notice.AddThemeColorOverride("font_color", Colors.White);
+        notice.AddThemeColorOverride("font_color", important ? Colors.OrangeRed : Colors.White);
         notice.AddThemeStyleboxOverride("normal", _backdrop);
         AddChild(notice);
 

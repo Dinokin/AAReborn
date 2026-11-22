@@ -126,6 +126,7 @@ public partial class Title : Control
         AddCreatorLauncher();
         _menu.Show();
         GameSession.Instance.CatalogChanged += RefreshTitleLoad;
+        GameSession.Instance.AauNotification += _notifications.ShowNotice;
         GameSettings.Instance.ValueChanged += ApplySoundSettings;
         _subscribed = true;
         RefreshTitleLoad();
@@ -141,6 +142,7 @@ public partial class Title : Control
         if (_subscribed)
         {
             GameSession.Instance.CatalogChanged -= RefreshTitleLoad;
+            GameSession.Instance.AauNotification -= _notifications.ShowNotice;
             GameSettings.Instance.ValueChanged -= ApplySoundSettings;
         }
         if (_cursor is not null)
@@ -276,6 +278,9 @@ public partial class Title : Control
 
     private void OpenRoster(bool statue)
     {
+        if (GameSession.Instance is { } session)
+            session.Modules?.BeforeLuaRoster(_campus is not null, session.IsMorning);
+
         SetMenuActive(false);
         _rosterOrigin = _submenuButton;
         _submenuButton = null;
@@ -1025,6 +1030,13 @@ public partial class Title : Control
 
     public override void _Input(InputEvent input)
     {
+        if (input is InputEventKey key && GameSession.Instance.Modules is { } modules)
+        {
+            // Godot text controls and the integrated Creator take the place of separate native keyboard targets.
+            bool gameWindow = _creator is null && GetWindow().HasFocus() && GetViewport().GuiGetFocusOwner() is not (LineEdit or TextEdit);
+            modules.DispatchKey(key, gameWindow);
+        }
+
         if (input is InputEventMouse)
         {
             _mouseNavigation = true;

@@ -11,5 +11,6 @@ internal enum ClothingPreviewState
     Naked = 0,
     Dressed = 1,
     PartlyUndressed = 2,
-    Underwear = 3
+    Underwear = 3,
+    ReducedUnderwear = 4
 }

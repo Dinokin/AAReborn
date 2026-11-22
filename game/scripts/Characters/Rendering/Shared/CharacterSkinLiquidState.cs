@@ -10,7 +10,11 @@ internal sealed class CharacterSkinLiquidState
 
     internal void SetHitCount(CharacterLiquidRegion region, int hits)
     {
-        byte tier = (byte)(hits / HitsPerTier);
+        SetTier(region, (byte)(hits / HitsPerTier));
+    }
+
+    internal void SetTier(CharacterLiquidRegion region, byte tier)
+    {
         int regionIndex = (int)region;
         if (_tiers[regionIndex] == tier)
         {

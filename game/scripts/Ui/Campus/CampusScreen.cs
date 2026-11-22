@@ -85,6 +85,10 @@ public partial class CampusScreen : Control
 
     public override void _Ready()
     {
+        var session = GameSession.Instance;
+        session.AauMemberRemoved += QueueModuleMemberRemoval;
+        session.AauPlayerChanged += QueueModulePlayerSwitch;
+        TreeExiting += DisconnectModuleRoster;
         GameSettings.Instance.ValueChanged += ApplyEncounterBackgroundSettings;
         GameSettings.Instance.ValueChanged += ApplyVoiceSettings;
         TreeExiting += DisconnectVoiceSettings;
@@ -144,6 +148,9 @@ public partial class CampusScreen : Control
         RoomAvailable = ShowRoom((int)CampusRoom.Station);
         if (RoomAvailable)
         {
+            if (_initialPregnancyExpulsion is null)
+                GameSession.Instance.Modules?.ChangeTimingPeriod(_details, _period);
+
             _population.Configure(
                 _details,
                 _room,
@@ -251,6 +258,39 @@ public partial class CampusScreen : Control
 
         SyncAutoPlayerControl();
         RefreshHud();
+        if (GameSession.Instance.Modules is { } modules)
+        {
+            var moduleSocial = GameSession.Instance.Social;
+            modules.ConnectPlayerTarget(ReadModulePlayerTarget, SetModulePlayerTarget);
+            modules.ConnectWorldConversation(ReadModulePlayerDestination, SetModuleConversationGust);
+            moduleSocial.AauRosterMemberChanged += UpdateModuleMember;
+            TreeExiting += DisconnectModulePlayerTarget;
+
+            void DisconnectModulePlayerTarget()
+            {
+                modules.DisconnectPlayerTarget(SetModulePlayerTarget);
+                modules.DisconnectWorldConversation(ReadModulePlayerDestination);
+                moduleSocial.AauRosterMemberChanged -= UpdateModuleMember;
+            }
+        }
+
+        void DisconnectModuleRoster()
+        {
+            session.AauMemberRemoved -= QueueModuleMemberRemoval;
+            session.AauPlayerChanged -= QueueModulePlayerSwitch;
+        }
+    }
+
+    private void UpdateModuleMember(int seat, RosterMember member)
+    {
+        if (_details.Roster.GetValueOrDefault(seat)?.CharacterId != member.CharacterId)
+            return;
+
+        _details.Roster[seat] = member;
+        if (seat == _details.PlayerSeat)
+            _player = member;
+        if (seat == _selectedRoomSeat)
+            ShowTarget(seat);
     }
 
     internal CampusRosterStatus ReadRosterStatus(int seat)
@@ -378,6 +418,7 @@ public partial class CampusScreen : Control
             return;
         }
 
+        SwitchModulePlayerWhenIdle();
         SyncAutoPlayerControl();
         if (_clubPicker is not null)
         {
@@ -406,6 +447,9 @@ public partial class CampusScreen : Control
         {
             return;
         }
+
+        if (TryLaunchModuleEncounter())
+            return;
 
         bool periodExpired = TickPeriodClock(delta);
         TickCampusSimulation(delta);
@@ -608,8 +652,7 @@ public partial class CampusScreen : Control
 
         _pursuitTargetSeat = seat;
         _pursuitRefresh = PursuitRefreshSeconds;
-        _selectedRoomSeat = seat;
-        ShowTarget(seat);
+        SelectRoomClassmate(seat);
         if (targetLocation.Room == _currentRoom)
         {
             ApproachClassmate(targetLocation.Pose.Origin);
@@ -917,6 +960,7 @@ public partial class CampusScreen : Control
         }
 
         StopPairedGesture();
+        conversation.EndOrdinaryAauConversation();
         _conversation = null;
         if (conversation.InterruptedEncounter is { } cancelledEncounter && conversation.EncounterResult is null)
         {
@@ -1741,6 +1785,7 @@ public partial class CampusScreen : Control
 
         if (nextPeriod == CampusPeriod.Home)
         {
+            GameSession.Instance.Modules?.ChangeTimingPeriod(_details, nextPeriod);
             _goingHome = true;
             RefreshHud();
             HomeRequested?.Invoke();
@@ -1769,6 +1814,7 @@ public partial class CampusScreen : Control
 
     private void ApplyPeriodRoom(CampusPeriod nextPeriod)
     {
+        GameSession.Instance.Modules?.ChangeTimingPeriod(_details, nextPeriod);
         _population.SetPeriod(nextPeriod);
         if (_avatar is { } avatar)
         {

@@ -15,7 +15,18 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="game/scripts/**/*.cs" />
+    <EmbeddedResource Include="game/scripts/Modules/Compatibility/AA2U/Lua/bootstrap.lua" LogicalName="AAReborn.AauLuaBootstrap" />
+    <EmbeddedResource Include="game/scripts/Modules/Compatibility/AA2U/Lua/triggers_supplemental.lua" LogicalName="AAReborn.AauLuaSupplemental" />
     <PackageReference Include="Concentus" Version="2.2.2" />
     <None Include="licenses/Concentus-LICENSE.txt" CopyToPublishDirectory="PreserveNewest" Link="Concentus-LICENSE.txt" />
+    <None Include="licenses/Lua-LICENSE.txt" CopyToPublishDirectory="PreserveNewest" Link="Lua-LICENSE.txt" />
+  </ItemGroup>
+  <PropertyGroup>
+    <AauLuaRuntimeIdentifier Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</AauLuaRuntimeIdentifier>
+    <AauLuaRuntimeIdentifier Condition="'$(AauLuaRuntimeIdentifier)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</AauLuaRuntimeIdentifier>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Condition="'$(AauLuaRuntimeIdentifier)' == 'win-x64'" Include="native/lua/runtimes/win-x64/native/lua55.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Link="lua55.dll" />
+    <None Condition="'$(AauLuaRuntimeIdentifier)' == 'linux-x64'" Include="native/lua/runtimes/linux-x64/native/liblua55.so" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Link="liblua55.so" />
   </ItemGroup>
 </Project>

@@ -14,6 +14,12 @@ public partial class Title
         if (_campus is not { } campus || (!campus.Visible && !campus.HasActiveEncounter) ||
             !campus.CanProcess() || saves.ActiveDetails() is not { } details)
         {
+            foreach (var request in requests)
+            {
+                if (request.AauScripted)
+                    saves.Modules?.RejectScriptedEncounter();
+            }
+
             return;
         }
 
@@ -29,7 +35,7 @@ public partial class Title
             campus.ShowNotice("This encounter scene is unavailable.");
             foreach (var request in requests)
             {
-                campus.EncounterFinished(request);
+                RejectEncounter(campus, request);
             }
 
             return;
@@ -41,22 +47,28 @@ public partial class Title
             if (!details.Roster.TryGetValue(request.InitiatorSeat, out var initiator) ||
                 !details.Roster.TryGetValue(request.RecipientSeat, out var recipient))
             {
-                campus.EncounterFinished(request);
+                RejectEncounter(campus, request);
                 continue;
             }
             var mode = CampusEncounterLaunch.SelectMode(request, details, CampusSocialRules.AdditionalFlag("pc_auto_mode"), skip);
             if (mode == CampusEncounterMode.Npc)
             {
-                campus.BeginNpcEncounter(request, styles);
-                campus.EncounterFinished(request);
+                if (campus.BeginNpcEncounter(request, styles))
+                    campus.EncounterFinished(request);
+                else
+                    RejectEncounter(campus, request);
             }
             else if (mode == CampusEncounterMode.Skipped)
             {
                 var session = saves.Social.SimulateEncounterSession(request, details.CycleDay, styles);
-                campus.EncounterFinished(request);
                 if (session is not null)
                 {
+                    campus.EncounterFinished(request);
                     campus.ShowEncounterEnding(session);
+                }
+                else
+                {
+                    RejectEncounter(campus, request);
                 }
             }
             else if (!campus.HasActiveEncounter && !_fade.Visible && saves.Social.BeginEncounter(request, details.CycleDay) is { } session)
@@ -73,9 +85,17 @@ public partial class Title
             }
             else
             {
-                campus.EncounterFinished(request);
+                RejectEncounter(campus, request);
             }
         }
+    }
+
+    private static void RejectEncounter(CampusScreen campus, CampusEncounterRequest request)
+    {
+        if (request.AauScripted)
+            GameSession.Instance.Modules?.RejectScriptedEncounter();
+
+        campus.EncounterFinished(request);
     }
 
     private void ShowEncounter(
@@ -90,6 +110,9 @@ public partial class Title
     {
         if (!campus.BeginEncounterWorld(request))
         {
+            if (request.AauScripted)
+                RejectEncounter(campus, request);
+
             return;
         }
 
@@ -119,7 +142,7 @@ public partial class Title
                 GD.PushWarning(encounterLoadWarning);
                 campus.EndEncounterWorld(request);
                 campus.ShowNotice("This encounter scene is unavailable.");
-                campus.EncounterFinished(request);
+                RejectEncounter(campus, request);
 
                 return;
             }

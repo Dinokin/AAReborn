@@ -284,6 +284,7 @@ public partial class CreatorScreen
             case CreatorSection.FileOverrides:
             case CreatorSection.Styles:
             case CreatorSection.Sliders:
+            case CreatorSection.Modules:
             default:
                 return;
         }
@@ -321,6 +322,7 @@ public partial class CreatorScreen
             case CreatorSection.FileOverrides:
             case CreatorSection.Styles:
             case CreatorSection.Sliders:
+            case CreatorSection.Modules:
             default:
                 BuildBodyFigure();
                 break;
@@ -358,6 +360,7 @@ public partial class CreatorScreen
             case CreatorSection.FileOverrides:
             case CreatorSection.Styles:
             case CreatorSection.Sliders:
+            case CreatorSection.Modules:
             default:
                 BuildPersonalityTraits();
                 break;

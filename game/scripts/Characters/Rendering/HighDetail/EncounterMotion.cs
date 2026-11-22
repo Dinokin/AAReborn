@@ -4,6 +4,8 @@ using Godot;
 
 internal sealed class EncounterMotion
 {
+    internal sealed record ParticipantModel(RosterMember Member, CharacterLightingBinding? Lighting, AauModuleRuntime.AppearanceActor? Appearance);
+
     private enum BodyRoleDisplayMode
     {
         Dressed = 0,
@@ -114,7 +116,7 @@ internal sealed class EncounterMotion
 
     internal int IntroMotionSlot
     {
-        get;
+        get; private set;
     }
     internal double Duration
     {
@@ -178,66 +180,26 @@ internal sealed class EncounterMotion
     }
 
     internal static EncounterMotion Build(
-        RosterMember initiator,
-        RosterMember recipient,
+        ParticipantModel initiator,
+        ParticipantModel recipient,
         CampusEncounterRoute route = CampusEncounterRoute.Invitation,
-        int useCase = 0,
-        CharacterLightingBinding? initiatorLighting = null,
-        CharacterLightingBinding? recipientLighting = null)
+        int useCase = 0)
     {
-        if (initiator.Gender is not (0 or 1) || recipient.Gender is not (0 or 1) ||
-            initiator.Gender == 0 && recipient.Gender == 0)
+        if (initiator.Member.Gender is not (0 or 1) || recipient.Member.Gender is not (0 or 1) ||
+            initiator.Member.Gender == 0 && recipient.Member.Gender == 0)
         {
             throw new InvalidDataException("The original detailed encounter requires a female participant.");
         }
 
         // The original selector orders mixed pairs with the female character in the U role (0x48DEE0).
-        bool initiatorPrimary = recipient.Gender == 1;
+        bool initiatorPrimary = recipient.Member.Gender == 1;
         var primary = initiatorPrimary ? initiator : recipient;
         var secondary = initiatorPrimary ? recipient : initiator;
-        var (stem, heightMask) = ReadFilename("【導入】");
-        int initiatingGender = initiator.Gender;
-        global::RosterMember introSecondaryMember = secondary;
-        bool isFemalePair = primary.Gender == secondary.Gender;
-        var intro = SelectIntro(
-            initiatingGender,
-            introSecondaryMember,
-            isFemalePair,
-            route);
-        // Native intro loader 0x4815B0 orders the two digits by animation role.
-        int primaryHeight = (heightMask & PrimaryRoleFlag) == 0 ? DefaultMotionHeight : Height(primary);
-        int secondaryHeight = (heightMask & SecondaryRoleFlag) == 0 ? DefaultMotionHeight : Height(secondary);
-        global::System.FormattableString introMotionNameFormat = $"{stem}{primaryHeight}{secondaryHeight}.xa";
-        var suffix = FormattableString.Invariant(introMotionNameFormat);
-        string primaryMotionMember = "S" + suffix;
-        var primaryMotion = Motion.Read(Archive, primaryMotionMember, intro.Slot);
-        string secondaryMotionMember = "U" + suffix;
-        var secondaryMotion = Motion.Read(Archive, secondaryMotionMember, intro.Slot);
-        global::RosterMember primaryMember = primary;
-        int primaryWardrobeUseCase = useCase;
-        global::EncounterMotion.Motion primaryIntroMotion = primaryMotion;
-        global::CharacterModel.EncounterOutfit primaryIntroOutfit = new(BodyVariant: (int)BodyVariant.Dressed, LiftSkirt: intro.LiftSkirt);
-        global::CharacterLightingBinding? primaryLighting = initiatorPrimary ? initiatorLighting : recipientLighting;
-        var primaryRole = new Role(
-            primaryMember,
-            primaryWardrobeUseCase,
-            primaryIntroMotion,
-            primaryIntroOutfit,
-            primaryLighting);
+        var intro = LoadIntro(primary.Member, secondary.Member, initiator.Member.Gender, route);
+        var primaryRole = new Role(primary, useCase, intro.PrimaryMotion, intro.PrimaryOutfit);
         try
         {
-            global::RosterMember secondaryMember = secondary;
-            int secondaryWardrobeUseCase = useCase;
-            global::EncounterMotion.Motion secondaryIntroMotion = secondaryMotion;
-            int secondaryBodyVariant = intro.HalfDress ? (int)BodyVariant.ReducedDressed : (int)BodyVariant.Dressed;
-            global::CharacterModel.EncounterOutfit secondaryIntroOutfit = new(BodyVariant: secondaryBodyVariant, LiftSkirt: intro.LiftSkirt);
-            global::CharacterLightingBinding? secondaryLighting = initiatorPrimary ? recipientLighting : initiatorLighting;
-            var secondaryRole = new Role(
-                secondaryMember,
-                secondaryWardrobeUseCase,
-                secondaryIntroMotion,
-                secondaryIntroOutfit,
-                secondaryLighting);
+            var secondaryRole = new Role(secondary, useCase, intro.SecondaryMotion, intro.SecondaryOutfit);
             var encounter = new EncounterMotion(primaryRole, secondaryRole, initiatorPrimary);
             encounter.ApplyDisplaySettings(true);
 
@@ -245,30 +207,88 @@ internal sealed class EncounterMotion
         }
         catch
         {
+            primaryRole.Despawn();
             primaryRole.Model.Free();
             throw;
         }
     }
 
+    internal void DespawnModels()
+    {
+        _initiator.Despawn();
+        _recipient.Despawn();
+    }
+
+    private static IntroPlayback LoadIntro(RosterMember primary, RosterMember secondary, int initiatorGender, CampusEncounterRoute route)
+    {
+        var (stem, heightMask) = ReadFilename("【導入】");
+        var intro = SelectIntro(initiatorGender, secondary, primary.Gender == secondary.Gender, route);
+        // 0x4815B0 orders the height digits by the animation roles.
+        int primaryHeight = (heightMask & PrimaryRoleFlag) == 0 ? DefaultMotionHeight : Height(primary);
+        int secondaryHeight = (heightMask & SecondaryRoleFlag) == 0 ? DefaultMotionHeight : Height(secondary);
+        string suffix = FormattableString.Invariant($"{stem}{primaryHeight}{secondaryHeight}.xa");
+
+        return new(Motion.Read(Archive, "S" + suffix, intro.Slot), Motion.Read(Archive, "U" + suffix, intro.Slot),
+            new(BodyVariant: (int)BodyVariant.Dressed, LiftSkirt: intro.LiftSkirt),
+            new(BodyVariant: (int)(intro.HalfDress ? BodyVariant.ReducedDressed : BodyVariant.Dressed), LiftSkirt: intro.LiftSkirt));
+    }
+
+    internal void SwapIntro(CampusEncounterRoute route)
+    {
+        var other = Opposite(_primary);
+        // The swap restarts the intro selector, which restores the mixed pair's physical order at 0x48DF25.
+        var primary = _primary.Member.Gender != other.Member.Gender ? _primary : other;
+        var secondary = Opposite(primary);
+        var intro = LoadIntro(primary.Member, secondary.Member, _initiator.Member.Gender, route);
+        SetPairMotion(primary, new(intro.PrimaryMotion), intro.PrimaryOutfit, secondary, new(intro.SecondaryMotion), intro.SecondaryOutfit);
+        IntroMotionSlot = primary.Slot;
+        CompleteRoleSwap();
+    }
+
+    internal void SwapDuringTerminal()
+    {
+        // The branch at 0x47EF31 reloads playback only for intro and ordinary modes.
+        _primary = Opposite(_primary);
+        CompleteRoleSwap();
+    }
+
+    private void CompleteRoleSwap()
+    {
+        _rolesSwapped = !_rolesSwapped;
+        if (_initiator.Member.Gender == _recipient.Member.Gender)
+            _feminineRole = Opposite(_feminineRole);
+
+        ApplyBodyRoleDisplay();
+        ApplyProtection();
+    }
+
+    private Role Opposite(Role role)
+    {
+        return role == _initiator ? _recipient : _initiator;
+    }
+
     internal bool PreviewInitiatorIsPrimary(EncounterStyle style, bool swapRoles)
     {
-        var primary = _primary;
-        var feminine = _feminineRole;
-        if (swapRoles != _rolesSwapped)
-        {
-            primary = primary == _initiator ? _recipient : _initiator;
-            if (_initiator.Member.Gender == _recipient.Member.Gender)
-            {
-                feminine = feminine == _initiator ? _recipient : _initiator;
-            }
-        }
-        if (style.ForcedPrimaryGender is { } gender && (primary == feminine) != (gender == 1))
-        {
-            primary = primary == _initiator ? _recipient : _initiator;
-        }
-
-        return primary == _initiator;
+        return SelectPositionRoles(style, swapRoles).Primary == _initiator;
     }
+
+    private PositionRoles SelectPositionRoles(EncounterStyle style, bool swapRoles)
+    {
+        bool swap = swapRoles != _rolesSwapped;
+        bool mixed = _initiator.Member.Gender != _recipient.Member.Gender;
+        var primary = swap ? Opposite(_primary) : _primary;
+        var feminine = swap && !mixed ? Opposite(_feminineRole) : _feminineRole;
+        // The swap exchanges the native role codes independently of the models' gender.
+        var roleOne = swapRoles && mixed ? Opposite(feminine) : feminine;
+        if (style.ForcedPrimaryGender is { } role && (primary == roleOne) != (role == 1))
+            primary = Opposite(primary);
+
+        return new(primary, Opposite(primary), feminine);
+    }
+
+    private readonly record struct PositionRoles(Role Primary, Role Secondary, Role Feminine);
+
+    private sealed record IntroPlayback(Motion PrimaryMotion, Motion SecondaryMotion, CharacterModel.EncounterOutfit PrimaryOutfit, CharacterModel.EncounterOutfit SecondaryOutfit);
 
     internal void StartPosition(
         EncounterStyle style,
@@ -278,22 +298,9 @@ internal sealed class EncounterMotion
         bool initiatorExperienced = true,
         bool recipientExperienced = true)
     {
-        var primary = _primary;
-        var secondary = primary == _initiator ? _recipient : _initiator;
-        var feminine = _feminineRole;
-        if (swapRoles != _rolesSwapped)
-        {
-            (primary, secondary) = (secondary, primary);
-            if (primary.Member.Gender == secondary.Member.Gender)
-            {
-                feminine = feminine == _initiator ? _recipient : _initiator;
-            }
-        }
-        // Style priority uses the native 0/1 role assignment. Both characters can be female.
-        if (style.ForcedPrimaryGender is { } gender && (primary == feminine) != (gender == 1))
-        {
-            (primary, secondary) = (secondary, primary);
-        }
+        var roles = SelectPositionRoles(style, swapRoles);
+        var primary = roles.Primary;
+        var secondary = roles.Secondary;
 
         var actSlots = OriginalEncounterCatalog.LoadMotionSlots("【行為】");
         int motionSlot = slot ?? actSlots[0];
@@ -333,7 +340,7 @@ internal sealed class EncounterMotion
             }
         }
 
-        _feminineRole = feminine;
+        _feminineRole = roles.Feminine;
         _rolesSwapped = swapRoles;
         _style = style;
         _outsideFinish = false;
@@ -859,10 +866,13 @@ internal sealed class EncounterMotion
 
     private sealed class Role
     {
+        private readonly AauModuleRuntime.AppearanceActor? _gameplayAppearance;
+        private bool _gameplayModelLoaded;
         private readonly int _useCase;
         private readonly CharacterLightingBinding? _lighting;
         private Visual _visual = null!;
         private MotionSet _motions = null!;
+        private ClothingPreviewState? _pendingModuleClothing;
         private double _elapsed;
         private float _firstWeight;
         private float _secondWeight;
@@ -913,15 +923,15 @@ internal sealed class EncounterMotion
         }
 
         internal Role(
-            RosterMember member,
+            ParticipantModel participant,
             int useCase,
             Motion motion,
-            CharacterModel.EncounterOutfit outfit,
-            CharacterLightingBinding? lighting)
+            CharacterModel.EncounterOutfit outfit)
         {
-            Member = member;
+            Member = participant.Member;
             _useCase = useCase;
-            _lighting = lighting;
+            _lighting = participant.Lighting;
+            _gameplayAppearance = participant.Appearance;
             Model = new Node3D
             {
                 Name = "EncounterParticipant"
@@ -934,9 +944,20 @@ internal sealed class EncounterMotion
             }
             catch
             {
+                Despawn();
                 Model.Free();
                 throw;
             }
+        }
+
+        internal void Despawn()
+        {
+            if (!_gameplayModelLoaded)
+                return;
+
+            _gameplayModelLoaded = false;
+            _gameplayAppearance?.Despawning();
+            _gameplayAppearance?.ReleaseModel(_visual.Model);
         }
 
         internal RosterMember Member
@@ -1110,11 +1131,32 @@ internal sealed class EncounterMotion
             // Rebuilding clothing midway through a chained cycle must retain
             // the position's original fitting anchor, rather than refitting the
             // body against whichever half happens to be active at that instant.
-            global::RosterMember visualMember = Member;
+            var visualMember = Member;
+            if (_gameplayAppearance is { } appearance)
+            {
+                if (RequiresNativeModelLoad(outfit))
+                {
+                    if (appearance.Initializing() is { } clothing)
+                        outfit = outfit with
+                        {
+                            BodyVariant = (int)clothing
+                        };
+                    visualMember = appearance.BuildMember(Member);
+                }
+                else
+                {
+                    visualMember = _visual.Member;
+                }
+            }
+
             int visualWardrobeUseCase = _useCase;
             global::EncounterMotion.Motion fittingReferenceMotion = motions.Sequence?.Initial ?? motions.Main;
+            var card = CharacterCards.PreviewMember(visualMember) with
+            {
+                PreserveModuleSkirtBranches = _gameplayAppearance?.RequiresModelSkirtBranches == true
+            };
             var visual = new Visual(
-                visualMember,
+                card,
                 visualWardrobeUseCase,
                 fittingReferenceMotion,
                 outfit,
@@ -1146,14 +1188,20 @@ internal sealed class EncounterMotion
             }
         }
 
+        private bool RequiresNativeModelLoad(CharacterModel.EncounterOutfit outfit)
+        {
+            return _visual is null || _visual.Outfit.BodyVariant != outfit.BodyVariant;
+        }
+
         internal void Commit(Prepared prepared, float fadeSeconds = 0, bool resetPhysics = true)
         {
             bool replacingVisual = _visual != prepared.Visual;
+            bool nativeLoad = replacingVisual && RequiresNativeModelLoad(prepared.Visual.Outfit);
             if (replacingVisual)
             {
                 // A full body Spawn reloads XL. Skirt/footwear controls only
                 // update parts in AA2; our technical rebuild must retain lights.
-                if (_visual is null || _visual.Outfit.BodyVariant != prepared.Visual.Outfit.BodyVariant)
+                if (nativeLoad)
                 {
                     ResetLighting();
                     _bloodVisible = false;
@@ -1161,12 +1209,14 @@ internal sealed class EncounterMotion
 
                 if (_visual is { } prior)
                 {
+                    _gameplayAppearance?.ReleaseModel(prior.Model);
                     Model.RemoveChild(prior.Model);
                     prior.Model.Free();
                 }
                 _visual = prepared.Visual;
                 _visual.Physics.UseUpperCollisionLayers = _useUpperCollisionLayers;
                 Model.AddChild(_visual.Model);
+                _gameplayAppearance?.AttachModel(_visual.Model, _useCase, new(QueueModuleClothing, _visual.SelectModuleSkirt));
                 if (Member.Gender == 1 && RestoreMouthLiquidOnReload)
                     ShowMouthLiquid();
             }
@@ -1182,12 +1232,42 @@ internal sealed class EncounterMotion
             Model.SetMeta("native_encounter_member", _motions.Main.Member);
             Model.SetMeta("native_encounter_slot", _motions.Main.Slot);
             Model.SetMeta("native_encounter_body_variant", Outfit.BodyVariant);
+            if (nativeLoad && _gameplayAppearance is { } appearance)
+            {
+                bool initial = !_gameplayModelLoaded;
+                _gameplayModelLoaded = true;
+                appearance.Loaded(initial);
+            }
         }
 
         internal void ShowBlood()
         {
             _bloodVisible = true;
             CharacterBodyVisibility.SetBloodVisible(_visual.Model, true);
+        }
+
+        private void QueueModuleClothing(ClothingPreviewState clothing)
+        {
+            if (_pendingModuleClothing is null)
+                Callable.From(ApplyModuleClothing).CallDeferred();
+
+            _pendingModuleClothing = clothing;
+        }
+
+        private void ApplyModuleClothing()
+        {
+            if (_pendingModuleClothing is not { } clothing)
+                return;
+
+            _pendingModuleClothing = null;
+            if (!_gameplayModelLoaded || _visual.Outfit.BodyVariant == (int)clothing)
+                return;
+
+            var outfit = _visual.Outfit with
+            {
+                BodyVariant = (int)clothing
+            };
+            Commit(Prepare(_motions, outfit));
         }
 
         internal void ShowMouthLiquid()
@@ -1397,19 +1477,24 @@ internal sealed class EncounterMotion
         private int _neck;
         private Transform3D _neckInverse;
 
+        internal Action<int>? SelectModuleSkirt
+        {
+            get;
+        }
+
         internal Visual(
-            RosterMember member,
+            CharacterCard card,
             int useCase,
             Motion motion,
             CharacterModel.EncounterOutfit outfit,
             CharacterLightingBinding? lighting)
         {
+            Member = card.Member;
             Outfit = outfit;
             var pose = motion.Tracks.ToDictionary(
                 track => track.Name,
                 track => track.At(motion.InitialFrame),
                 StringComparer.Ordinal);
-            var card = CharacterCards.PreviewMember(member);
             var encounter = new CharacterModel.EncounterBinding(
                 pose,
                 BindRig,
@@ -1425,6 +1510,7 @@ internal sealed class EncounterMotion
                 lighting: lighting,
                 bindFaceAnimation: BindFace);
             Model = built.Model;
+            SelectModuleSkirt = built.SelectModuleSkirt;
             Physics = Model.GetNode<CharacterPhysics>("CharacterPhysics");
             _chestPhysics = Model.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics");
             _changeFace = built.ChangeConversationPose;
@@ -1445,7 +1531,7 @@ internal sealed class EncounterMotion
                     .Select(
                         rig.GetBonePose)
                     .ToArray();
-                if (member.Gender != 1)
+                if (Member.Gender != 1)
                 {
                     return;
                 }
@@ -1465,6 +1551,11 @@ internal sealed class EncounterMotion
                     }
                 }
             }
+        }
+
+        internal RosterMember Member
+        {
+            get;
         }
 
         internal Node3D Model

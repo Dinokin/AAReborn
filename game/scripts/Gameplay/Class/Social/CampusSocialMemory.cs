@@ -131,6 +131,23 @@ internal sealed class CampusSocialRelation
             .ToArray();
     }
 
+    internal int TotalPoints(AauRelationshipAxis axis)
+    {
+        return unchecked(_pending[(int)axis] + Counts[(int)axis] * Threshold);
+    }
+
+    internal void ReplacePoints(ReadOnlySpan<int> points, Func<int> draw, Action? loveToken = null)
+    {
+        _tokens.Clear();
+        Array.Clear(_pending);
+        Array.Clear(Counts);
+        Array.Fill(Levels, 2);
+        _maxCount = 0;
+        _tiedAxes = [];
+        Changed = true;
+        Apply(points, draw, loveToken);
+    }
+
     internal RelationProgress Snapshot()
     {
         return new((int[])_pending.Clone(), _tokens.ToArray(), (int[])Counts.Clone(), (int[])Levels.Clone())
@@ -211,6 +228,72 @@ internal sealed class CampusSocialMood
     {
         return _currentTokens.Count(
             token => token == axis);
+    }
+
+    internal void AddAauMood(int mood, int strength, Func<int> draw)
+    {
+        if ((uint)mood >= MoodAxisCount)
+            return;
+
+        int count = Math.Clamp(strength, 0, _currentTokens.Count);
+        if (count == 0)
+            return;
+
+        _currentTokens.RemoveRange(0, count);
+        _currentTokens.AddRange(Enumerable.Repeat(mood, count));
+        UpdateAauMoodMode(draw);
+    }
+
+    internal void ReplaceAauMood(int from, int to, int strength, Func<int> draw)
+    {
+        if ((uint)from >= MoodAxisCount || (uint)to >= MoodAxisCount || from == to)
+            return;
+
+        int remaining = strength;
+        for (int index = _currentTokens.Count - 1; index >= 0 && remaining > 0; index--)
+        {
+            if (_currentTokens[index] != from)
+                continue;
+
+            _currentTokens[index] = to;
+            remaining--;
+        }
+
+        if (remaining != strength)
+            UpdateAauMoodMode(draw);
+    }
+
+    internal int AauMoodStrength(int mood)
+    {
+        int axis = mood % MoodAxisCount;
+        if (axis < 0)
+            return 0;
+
+        // AA2U counts the first three current slots twice, because its twelve iterations use index modulo nine.
+        return CurrentCount(axis) + _currentTokens.Take(BaselineTokenCount).Count(token => token == axis);
+    }
+
+    internal int AauStrongestMood()
+    {
+        int strongest = 0;
+        int strength = AauMoodStrength(strongest);
+        for (int mood = 1; mood < MoodAxisCount; mood++)
+        {
+            int candidate = AauMoodStrength(mood);
+            if (candidate <= strength)
+                continue;
+
+            strongest = mood;
+            strength = candidate;
+        }
+
+        return strongest;
+    }
+
+    private void UpdateAauMoodMode(Func<int> draw)
+    {
+        Changed = true;
+        Mode = SelectMode(_currentTokens.Concat(_baseline), draw);
     }
 
     internal float CurrentAverage(IReadOnlyList<int> weights)

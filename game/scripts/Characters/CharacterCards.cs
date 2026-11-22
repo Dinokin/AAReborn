@@ -1,7 +1,17 @@
 using Godot;
 using FileAccess = Godot.FileAccess;
 
-internal sealed record CharacterCard(RosterMember Member, string Path, ulong Modified);
+internal sealed record CharacterCard(RosterMember Member, string Path, ulong Modified)
+{
+    internal bool PreserveModuleDecalLayers
+    {
+        get; init;
+    }
+    internal bool PreserveModuleSkirtBranches
+    {
+        get; init;
+    }
+}
 
 internal static class CharacterCards
 {
@@ -76,6 +86,28 @@ internal static class CharacterCards
         {
             return null;
         }
+    }
+
+    internal static CharacterCard? FindTransferCard(string dataDirectory, bool female, string filename)
+    {
+        if (filename.Length == 0 || filename is "." or ".." || filename.IndexOfAny(['/', '\\', ':', '\0']) >= 0)
+            return null;
+
+        string directory = female ? "Female" : "Male";
+        string saveDirectory = Path.Combine(dataDirectory, "save");
+        using var save = DirAccess.Open(saveDirectory);
+        if (save is null || save.IsLink(directory))
+            return null;
+
+        string path = Path.Combine(saveDirectory, directory);
+        using var folder = DirAccess.Open(path);
+        if (folder is null)
+            return null;
+
+        string? found = folder.FileExists(filename) ? filename
+            : folder.GetFiles().FirstOrDefault(name => name.Equals(filename, StringComparison.OrdinalIgnoreCase));
+
+        return found is not null && !folder.IsLink(found) ? Read(Path.Combine(path, found)) : null;
     }
 
     internal static CharacterCard PreviewMember(RosterMember member)

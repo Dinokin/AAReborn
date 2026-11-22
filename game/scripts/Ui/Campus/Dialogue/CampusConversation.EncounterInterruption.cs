@@ -123,16 +123,14 @@ internal sealed partial class CampusConversation
 
         _categories.Hide();
         _actions.Hide();
-        global::CharacterPreview partnerPreview = _preview;
-        var partnerMember = _details.Roster[_partner];
-        global::CharacterCard partnerCard = CharacterCards.PreviewMember(partnerMember);
+        CharacterPreview partnerPreview = _preview;
+        CharacterCard partnerCard = GameplayCard(partnerPreview, _partner);
         bool preservePartnerLiquid = _actionId == (int)CampusAction.ContestEncounter && _partner != _encounterInterruption.ObserverSeat;
         partnerPreview.Display(
             partnerCard,
             conversationClip: NoInterruptionClip,
             preserveSkinLiquid: preservePartnerLiquid);
-        global::RosterMember otherParticipantMember = _details.Roster[_interruptedPartner!.Value];
-        var interruptionMember = CharacterCards.PreviewMember(otherParticipantMember);
+        var interruptionMember = GameplayCard(_interruptionPreview!, _interruptedPartner!.Value);
         bool preserveOtherLiquid = _actionId == (int)CampusAction.ContestEncounter && _interruptedPartner != _encounterInterruption.ObserverSeat;
         _interruptionPreview!.Display(
             interruptionMember,

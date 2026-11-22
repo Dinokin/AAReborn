@@ -57,6 +57,7 @@ internal sealed class CampusEncounterSession
     private int _styleCount;
     private int _matchedPreferences;
     private bool _finalized;
+    private bool _aftermathResolved;
     private EncounterPositionId? _pendingClimax;
     private int _simulationEnergy;
 
@@ -165,7 +166,7 @@ internal sealed class CampusEncounterSession
     }
     internal int RouteFlags
     {
-        get;
+        get; set;
     }
     internal int ContactPartMask
     {
@@ -237,6 +238,16 @@ internal sealed class CampusEncounterSession
         }
 
         _finalized = true;
+
+        return true;
+    }
+
+    internal bool TryResolveAftermath()
+    {
+        if (_aftermathResolved)
+            return false;
+
+        _aftermathResolved = true;
 
         return true;
     }
@@ -786,15 +797,15 @@ internal sealed class CampusEncounterSession
         } = actor.Gender;
         internal int Preferences
         {
-            get;
+            get; set;
         } = actor.EncounterPreferences;
         internal bool Experienced
         {
-            get;
+            get; set;
         } = actor.HasEncounterExperience;
         internal bool AnalExperience
         {
-            get;
+            get; set;
         } = actor.HasAnalExperience;
         internal int MatchedPreferences
         {

@@ -23,9 +23,11 @@ internal sealed partial class CardModelOverrides
 
     private readonly record struct StyleField(int StyleOffset, int NativeOffset, int Length);
 
+    private static readonly StyleField BodyStyle = new(1, RosterCard.NativeHeightOffset, 20);
+
     private static readonly StyleField[] StyleFields =
     [
-        new(1, 0x42a, 20),
+        BodyStyle,
         new(23, 0x43e, 24),
         new(567, 0x664, 8),
         new(575, 0x660, 4),
@@ -74,6 +76,11 @@ internal sealed partial class CardModelOverrides
         }
 
         return false;
+    }
+
+    internal static int StyleBodyByte(ReadOnlySpan<byte> style, int nativeOffset)
+    {
+        return style[BodyStyle.StyleOffset + nativeOffset - BodyStyle.NativeOffset];
     }
 
     internal static void ApplyStyle(ReadOnlySpan<byte> style, Span<byte> native)

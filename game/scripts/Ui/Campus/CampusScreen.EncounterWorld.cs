@@ -83,15 +83,15 @@ public partial class CampusScreen
         const float compatibilityCostReduction = 0.25f;
         const int exemptRouteFlags = 0x6000;
         const int paidRouteFlag = 0x8000;
-        if (TimedPeriod || _periodStamina <= 0 || (session.RouteFlags & exemptRouteFlags) != 0 && (session.RouteFlags & paidRouteFlag) == 0)
+        if (TimedPeriod || PeriodStamina <= 0 || (session.RouteFlags & exemptRouteFlags) != 0 && (session.RouteFlags & paidRouteFlag) == 0)
         {
             return;
         }
 
         // 478E00 charges each position entry; 511380 suppresses this in timed mode.
         int cost = (int)(style.StaminaCost * (1 - session.CompatibilityBand * compatibilityCostReduction));
-        int remainingStamina = _periodStamina - cost;
-        _periodStamina = Math.Clamp(remainingStamina, -1, MaximumPeriodStamina);
+        int remainingStamina = PeriodStamina - cost;
+        PeriodStamina = Math.Clamp(remainingStamina, -1, MaximumPeriodStamina);
     }
 
     internal bool PublicReactionStopsEncounter(CampusEncounterSession session, double delta)
@@ -269,9 +269,11 @@ public partial class CampusScreen
         // stamina drain, however, requires PC.F79 == 0 and is not run here.
         // The timed period keeps elapsed time, with its transition deferred
         // until control returns to the normal campus controller.
+        ApplyModulePeriodTimer();
         if (TimedPeriod)
         {
             _timeInPeriod += delta;
+            GameSession.Instance.Modules?.SetTimingPeriodElapsed(_period, _timeInPeriod);
         }
 
         UpdateCampusMusic(delta);

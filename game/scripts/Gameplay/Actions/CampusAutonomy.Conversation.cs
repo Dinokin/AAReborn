@@ -2,6 +2,14 @@ using Godot;
 
 internal sealed partial class CampusAutonomy
 {
+    private void EndOrdinaryAauConversation(Routine routine)
+    {
+        if (routine.ActiveAauConversation is not { TargetSeat: { } recipient } conversation)
+            return;
+
+        routine.ActiveAauConversation = null;
+        _social.Modules?.EndConversation(routine.Seat, recipient, conversation.Action, Draw);
+    }
 
     private bool BeginOrdinaryActivity(Routine routine)
     {
@@ -72,6 +80,8 @@ internal sealed partial class CampusAutonomy
                 }
 
                 routine.Stage = RoutineStage.PlayerPrompt;
+                _social.Modules?.BeginNpcContact(routine.Seat);
+                _social.Modules?.BeginNpcContact(targetSeat);
                 _actors.SetMotion(
                     routine.Seat,
                     false,
@@ -84,6 +94,8 @@ internal sealed partial class CampusAutonomy
             {
                 return false;
             }
+            _social.Modules?.BeginNpcContact(routine.Seat);
+            _social.Modules?.BeginNpcContact(targetSeat);
             if (plan.Action is >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHome or (int)CampusAction.FollowMe or (int)CampusAction.MeetLater || CampusSocialState.IsEncounterConversation(plan.Action))
             {
                 _social.CompletePublicMeetingContact(
@@ -108,6 +120,9 @@ internal sealed partial class CampusAutonomy
                 return false;
             }
 
+            if (_social.Modules?.HasSubscribers(AauEventId.ConversationEnded) == true)
+                routine.ActiveAauConversation = new(plan.Action, targetSeat);
+
             routine.Accepted = outcome.Response == (int)CampusResponse.Accepted;
             if (plan.Action == (int)CampusAction.FollowMe)
             {
@@ -118,15 +133,15 @@ internal sealed partial class CampusAutonomy
             }
 
             routine.RefusalGesture = outcome.Response == (int)CampusResponse.Refused && CampusMotion.HasRefusal(plan.Action);
-            global::CampusPopulation initiatorPopulation = _actors;
+            CampusPopulation initiatorPopulation = _actors;
             int initiatorFacingSeat = routine.Seat;
             int initiatorRoom = actor.Room;
-            global::Godot.Transform3D initiatorFacingPose = Face(actor.Pose, partner.Pose.Origin);
+            Godot.Transform3D initiatorFacingPose = Face(actor.Pose, partner.Pose.Origin);
             initiatorPopulation.Move(initiatorFacingSeat, initiatorRoom, initiatorFacingPose);
-            global::CampusPopulation recipientPopulation = _actors;
+            CampusPopulation recipientPopulation = _actors;
             int recipientFacingSeat = targetSeat;
             int recipientRoom = partner.Room;
-            global::Godot.Transform3D recipientFacingPose = Face(partner.Pose, actor.Pose.Origin);
+            Transform3D recipientFacingPose = Face(partner.Pose, actor.Pose.Origin);
             recipientPopulation.Move(recipientFacingSeat, recipientRoom, recipientFacingPose);
             _actors.SetMotion(
                 targetSeat,
@@ -135,7 +150,7 @@ internal sealed partial class CampusAutonomy
                 partner: routine.Seat);
         }
         routine.Stage = RoutineStage.Acting;
-        global::CampusPopulation population = _actors;
+        CampusPopulation population = _actors;
         int actingSeat = routine.Seat;
         int actingAction = plan.Action;
         int actingPartnerSeat = plan.TargetSeat ?? NoActivitySeat;

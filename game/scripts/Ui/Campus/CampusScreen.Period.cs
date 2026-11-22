@@ -15,8 +15,16 @@ public partial class CampusScreen
     private const int GroupCommandCostOffset = 48;
 
     private int[]? _commandCosts;
-    private int _periodStamina;
     private double _periodIdleElapsed;
+
+    private int PeriodStamina
+    {
+        get => GameSession.Instance.Social.Stamina(_details.PlayerSeat);
+        set
+        {
+            GameSession.Instance.Social.SetStamina(_details.PlayerSeat, value);
+        }
+    }
 
     internal bool CountsPlaytime
     {
@@ -53,7 +61,7 @@ public partial class CampusScreen
 
             double remaining = TimedPeriod
                 ? 1 - _timeInPeriod / (PeriodSecondsPerMinute * GameSettings.Instance.GetValue("additional", "period_minutes").AsDouble())
-                : PeriodCapacity > 0 ? (double)_periodStamina / PeriodCapacity : 0;
+                : PeriodCapacity > 0 ? (double)PeriodStamina / PeriodCapacity : 0;
 
             // 4E6F90/4E70A0 convert remaining capacity/time into integer HSV degrees, blue to red.
             return (int)(MaximumCursorHue * Math.Clamp(remaining, 0, 1));
@@ -64,7 +72,8 @@ public partial class CampusScreen
     {
         _timeInPeriod = 0;
         _periodIdleElapsed = 0;
-        _periodStamina = PeriodCapacity;
+        PeriodStamina = PeriodCapacity;
+        GameSession.Instance.Modules?.SetTimingPeriodElapsed(_period, _timeInPeriod);
     }
 
     // DEVIATION: AAU can save during period changes; AAReborn accepts quicksave after the new period is committed. Reason: keep the saved period and settled progress together.
@@ -82,7 +91,10 @@ public partial class CampusScreen
         _period = period;
         ResetPeriodClock();
         if (changed)
+        {
+            GameSession.Instance.Modules?.ChangeTimingPeriod(_details, period);
             PeriodStarted?.Invoke(period);
+        }
     }
 
     private bool TickPeriodClock(double delta)
@@ -92,11 +104,14 @@ public partial class CampusScreen
             return false;
         }
 
+        ApplyModulePeriodTimer();
+        double deadline = PeriodSecondsPerMinute * GameSettings.Instance.GetValue("additional", "period_minutes").AsDouble();
         if (TimedPeriod)
         {
             _timeInPeriod += delta;
+            GameSession.Instance.Modules?.SetTimingPeriodElapsed(_period, _timeInPeriod);
 
-            return _timeInPeriod >= PeriodSecondsPerMinute * GameSettings.Instance.GetValue("additional", "period_minutes").AsDouble();
+            return _timeInPeriod >= deadline;
         }
 
         if (_autonomy?.ReadAiActivity(_details.PlayerSeat).IsEncounterActive == true)
@@ -108,15 +123,21 @@ public partial class CampusScreen
         _periodIdleElapsed += delta;
         if (_periodIdleElapsed >= PeriodSecondsPerMinute)
         {
-            int previousStamina = _periodStamina;
+            int previousStamina = PeriodStamina;
             int idleCost = (int)(PeriodCapacity * PeriodIdleStaminaFraction);
             int remainingStamina = previousStamina - idleCost;
-            _periodStamina = Math.Clamp(remainingStamina, -1, MaximumPeriodStamina);
+            PeriodStamina = Math.Clamp(remainingStamina, -1, MaximumPeriodStamina);
             _periodIdleElapsed = 0;
         }
 
         // 4F1340 expires an untimed period only after stamina becomes negative.
-        return _periodStamina < 0;
+        return PeriodStamina < 0 || _timeInPeriod > 0 && _timeInPeriod >= deadline;
+    }
+
+    private void ApplyModulePeriodTimer()
+    {
+        if (GameSession.Instance.Modules?.ConsumePeriodTimer(_period) is { } seconds)
+            _timeInPeriod = seconds;
     }
 
     private void ApplyConversationCost(CampusSocialOutcome? outcome)
@@ -137,9 +158,9 @@ public partial class CampusScreen
         };
         if ((uint)costRow < _commandCosts.Length)
         {
-            int previousStamina = _periodStamina;
+            int previousStamina = PeriodStamina;
             int remainingStamina = previousStamina - _commandCosts[costRow];
-            _periodStamina = Math.Clamp(remainingStamina, -1, MaximumPeriodStamina);
+            PeriodStamina = Math.Clamp(remainingStamina, -1, MaximumPeriodStamina);
         }
     }
 

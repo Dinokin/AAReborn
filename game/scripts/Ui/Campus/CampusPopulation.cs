@@ -6,6 +6,7 @@ public partial class CampusPopulation : Node3D
     private static readonly int[] InitialPlacementRooms = [(int)CampusRoom.CampusRoute, (int)CampusRoom.BuildingEntrance, (int)CampusRoom.ClassroomFront, (int)CampusRoom.Classroom, (int)CampusRoom.CafeteriaFront, (int)CampusRoom.AthleticField];
 
     private CampusWorld _world = null!;
+    private AauModuleRuntime? _appearanceModules;
     private readonly Dictionary<int, CampusAvatar?> _avatars = [];
     private ClassData _details = null!;
     private CampusRoomView _layout = null!;
@@ -23,6 +24,7 @@ public partial class CampusPopulation : Node3D
 
     internal CampusSchoolDay SchoolDay => _world.SchoolDay;
     internal CampusSchoolDay? ConfiguredSchoolDay => _world?.SchoolDay;
+    internal event Action? PlayerStyleChanged;
 
     internal void RemoveClassmate(int actorSeat)
     {
@@ -45,6 +47,13 @@ public partial class CampusPopulation : Node3D
         int playerRoomId,
         Vector3 playerPosition)
     {
+        if (_appearanceModules is not null)
+            _appearanceModules.LowDetailAppearanceChanged -= RefreshAauStyle;
+
+        _appearanceModules = GameSession.Instance?.Modules;
+        if (_appearanceModules is not null)
+            _appearanceModules.LowDetailAppearanceChanged += RefreshAauStyle;
+
         _details = details;
         _layout = layout;
         _world = new CampusWorld(details, layout.ClassmateSpawns);
@@ -57,6 +66,33 @@ public partial class CampusPopulation : Node3D
             (classmateEntry, placementOrdinal) =>
             (classmateEntry.Key, classmateEntry.Key == GameSession.TeacherSeat ? (int)CampusRoom.StaffRoom : InitialPlacementRooms[placementOrdinal % InitialPlacementRooms.Length]));
         _world.Place(initialPlacements, playerRoomId, playerPosition);
+    }
+
+    public override void _ExitTree()
+    {
+        if (_appearanceModules is not null)
+            _appearanceModules.LowDetailAppearanceChanged -= RefreshAauStyle;
+    }
+
+    internal RosterMember LowDetailMember(int actorSeat, RosterMember member)
+    {
+        return _appearanceModules?.ApplyLowDetailStyle(actorSeat, member) ?? member;
+    }
+
+    private void RefreshAauStyle(int actorSeat)
+    {
+        if (actorSeat == _details.PlayerSeat)
+        {
+            PlayerStyleChanged?.Invoke();
+
+            return;
+        }
+
+        if (_avatars.Remove(actorSeat, out var avatar))
+            avatar?.QueueFree();
+
+        if (_world.Locations.ContainsKey(actorSeat))
+            SyncAvatar(actorSeat);
     }
 
     internal bool TryGetLocation(int actorSeat, out CampusActorLocation location)
@@ -293,7 +329,7 @@ public partial class CampusPopulation : Node3D
     {
         try
         {
-            var avatar = CampusAvatar.Build(_details.Roster[actorSeat], SchoolDay.Appearance(actorSeat), controlled: false);
+            var avatar = CampusAvatar.Build(LowDetailMember(actorSeat, _details.Roster[actorSeat]), SchoolDay.Appearance(actorSeat), controlled: false);
             avatar.Name = $"Classmate{actorSeat}";
             avatar.SetMeta("seat", actorSeat);
 

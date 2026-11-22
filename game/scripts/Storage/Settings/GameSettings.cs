@@ -139,6 +139,7 @@ public partial class GameSettings : Node
     };
 
     private readonly Dictionary<string, GodotDictionary> _values = new();
+    private bool? _classAutoPlayer;
     private readonly HashSet<(string Group, string Key)> _dirty = [];
 
     public override void _Ready()
@@ -193,10 +194,26 @@ public partial class GameSettings : Node
     {
         lock (_values)
         {
+            if ((group, key) is ("additional", "pc_auto_mode") && _classAutoPlayer is { } enabled)
+                return enabled;
+
+            if ((group, key) is ("additional", "disable_npc_to_pc_interruption") && GameSession.Instance?.Modules?.SuppressScriptedEncounterInterruption == true)
+                return true;
+
             return _values.TryGetValue(group, out var values) && values.TryGetValue(key, out Variant storedSetting)
                 ? storedSetting
                 : default;
         }
+    }
+
+    internal void SetClassAutoPlayer(bool? enabled)
+    {
+        bool previous = GetValue("additional", "pc_auto_mode").AsBool();
+        lock (_values)
+            _classAutoPlayer = enabled;
+
+        if (previous != GetValue("additional", "pc_auto_mode").AsBool())
+            ValueChanged?.Invoke("additional", "pc_auto_mode");
     }
 
     internal static Color BoyTransparencyColor()
@@ -222,6 +239,15 @@ public partial class GameSettings : Node
             return false;
         }
 
+        bool changed = false;
+        if ((group, key) is ("additional", "pc_auto_mode"))
+        {
+            lock (_values)
+            {
+                changed = _classAutoPlayer is { } previous && previous != normalized.AsBool();
+                _classAutoPlayer = null;
+            }
+        }
         if (!_values[group][key].Equals(normalized))
         {
             lock (_values)
@@ -242,8 +268,11 @@ public partial class GameSettings : Node
                 default:
                     break;
             }
-            ValueChanged?.Invoke(group, key);
+            changed = true;
         }
+
+        if (changed)
+            ValueChanged?.Invoke(group, key);
 
         return true;
     }

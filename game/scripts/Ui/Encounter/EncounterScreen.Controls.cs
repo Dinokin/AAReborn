@@ -65,7 +65,6 @@ public partial class EncounterScreen
         TextureButton? drawer = null;
         TextureRect? drawerGlow = null;
         int openCategoryIndex = -1;
-        EncounterStyle? selectedPosition = null;
         bool drawerOpen = false;
 
         for (int categoryIndex = 0; categoryIndex < icons.Length; categoryIndex++)
@@ -110,10 +109,7 @@ public partial class EncounterScreen
             () =>
             {
                 if (!_ending && !_encounterControlsLocked && TrySwapRoles())
-                {
                     SelectCueRequested?.Invoke();
-                    Refresh();
-                }
             });
         if (swap is not null)
         {
@@ -206,7 +202,15 @@ public partial class EncounterScreen
         }
 
         _refreshEncounterControls = Refresh;
+        PositionChanged += RefreshCommittedPosition;
         Refresh();
+
+        void RefreshCommittedPosition(EncounterStyle position, bool initiatorIsPrimary)
+        {
+            openCategoryIndex = -1;
+            drawerOpen = position.Category < (int)EncounterStyleCategory.CaressClimax;
+            SetEncounterControlPhase(looping: drawerOpen, locked: !drawerOpen);
+        }
 
         void Refresh()
         {
@@ -224,6 +228,7 @@ public partial class EncounterScreen
                 button.Visible = !_encounterControlsLocked && categoryIndex < categoryLimit &&
                     categoryRows[categoryIndex].Any(
                         Session.CanSelectPosition);
+                SetEncounterButtonEnabled(button, !UsesEncounterAi);
                 if (button.Visible)
                 {
                     float categoryX = FrameSize.X - CategoryInset;
@@ -234,10 +239,23 @@ public partial class EncounterScreen
             if (swap is not null)
             {
                 swap.Visible = _encounterControlsLoop && !_encounterControlsLocked;
+                SetEncounterButtonEnabled(swap, !UsesEncounterAi);
             }
+
+            if (terminal is not null)
+                SetEncounterButtonEnabled(terminal, !UsesEncounterAi);
 
             RefreshWardrobe();
             RefreshPositions();
+        }
+
+        void SelectPosition(EncounterStyle candidate)
+        {
+            if (!CanChangePosition(candidate))
+                return;
+
+            SelectCueRequested?.Invoke();
+            ChangePosition(candidate, _swapped, recordStyle: true);
         }
 
         void RefreshPositions()
@@ -287,26 +305,7 @@ public partial class EncounterScreen
                     positionLabel,
                     positionTextureMember,
                     PositionControlSize,
-                    () =>
-                    {
-                        if (!CanChangePosition(style))
-                        {
-                            return;
-                        }
-
-                        SelectCueRequested?.Invoke();
-                        if (!TryPosition(style))
-                        {
-                            return;
-                        }
-
-                        selectedPosition = style;
-                        openCategoryIndex = -1;
-                        drawerOpen = style.Category < (int)EncounterStyleCategory.CaressClimax;
-                        bool isLoopingStyle = style.Category < (int)EncounterStyleCategory.CaressClimax;
-                        bool locksControls = style.Category >= (int)EncounterStyleCategory.CaressClimax;
-                        SetEncounterControlPhase(looping: isLoopingStyle, locked: locksControls);
-                    });
+                    () => SelectPosition(style));
                 if (positionButton is null)
                 {
                     continue;
@@ -315,16 +314,11 @@ public partial class EncounterScreen
                 float positionX = FrameSize.X - PositionLeft;
                 float positionY = top + positionIndex * (PositionHeight + PositionGap);
                 positionButton.Position = new Vector2(positionX, positionY);
-                positionButton.Disabled = Session.UsesEncounterAi || !Session.CanSelectPosition(style);
+                SetEncounterButtonEnabled(positionButton, !UsesEncounterAi && Session.CanSelectPosition(style));
                 if (positionButton.Disabled)
-                {
-                    positionButton.Modulate = new Color(
-                        1f,
-                        1f,
-                        1f,
-                        DisabledControlAlpha);
-                }
-                else if (ReferenceEquals(style, selectedPosition))
+                    continue;
+
+                if (ReferenceEquals(style, _style))
                 {
                     var highlight = AddHighlight(positionButton, positionGlow);
                     if (highlight is not null)
@@ -346,13 +340,7 @@ public partial class EncounterScreen
                 return;
             }
 
-            drawer.Disabled = Session.UsesEncounterAi || !_encounterControlsLoop || _encounterControlsLocked;
-            float drawerAlpha = drawer.Disabled ? DisabledControlAlpha : 1f;
-            drawer.Modulate = new Color(
-                1f,
-                1f,
-                1f,
-                drawerAlpha);
+            SetEncounterButtonEnabled(drawer, !UsesEncounterAi && _encounterControlsLoop && !_encounterControlsLocked);
             drawer.TextureNormal = drawerOpen ? closeDrawer : openDrawer;
             drawer.TextureDisabled = drawer.TextureNormal;
             drawer.AccessibilityName = drawerOpen ? "Hide wardrobe controls" : "Show wardrobe controls";
@@ -373,13 +361,7 @@ public partial class EncounterScreen
                 var command = (EncounterWardrobeControl)wardrobeIndex;
                 var wardrobeControlState = _motion.WardrobeState(command);
                 button.Visible = wardrobeControlState.Visible;
-                button.Disabled = Session.UsesEncounterAi || !wardrobeControlState.Enabled;
-                float buttonAlpha = button.Disabled ? DisabledControlAlpha : 1f;
-                button.Modulate = new Color(
-                    1f,
-                    1f,
-                    1f,
-                    buttonAlpha);
+                SetEncounterButtonEnabled(button, !UsesEncounterAi && wardrobeControlState.Enabled);
                 if (button.Visible)
                 {
                     float wardrobeX = FrameSize.X - WardrobeRightInset - WardrobeButtonStep * shown++;
@@ -438,10 +420,8 @@ public partial class EncounterScreen
             StretchMode = TextureButton.StretchModeEnum.Scale,
             TextureNormal = art,
             TextureDisabled = art,
-            Disabled = Session.UsesEncounterAi,
-            FocusMode = Session.UsesEncounterAi ? FocusModeEnum.None : FocusModeEnum.All,
-            Modulate = new Color(1, 1, 1, Session.UsesEncounterAi ? DisabledControlAlpha : 1),
         };
+        SetEncounterButtonEnabled(button, !UsesEncounterAi);
         button.Pressed += HandlePlayerPress;
         parentControl.AddChild(button);
 
@@ -449,9 +429,16 @@ public partial class EncounterScreen
 
         void HandlePlayerPress()
         {
-            if (!Session.UsesEncounterAi)
+            if (!UsesEncounterAi)
                 pressed();
         }
+    }
+
+    private static void SetEncounterButtonEnabled(TextureButton button, bool enabled)
+    {
+        button.Disabled = !enabled;
+        button.FocusMode = enabled ? FocusModeEnum.All : FocusModeEnum.None;
+        button.Modulate = new Color(1, 1, 1, enabled ? 1 : DisabledControlAlpha);
     }
 
     private static TextureRect? AddHighlight(TextureButton highlightButton, Texture2D? art, bool additive = true)

@@ -419,7 +419,6 @@ internal sealed partial class CampusAutonomy
         }
 
         var outcome = conversationController.Outcome;
-        _routines.Remove(routine.Seat);
         routine.Speech.Clear();
         foreach (int participantSeat in new[]
         {
@@ -428,6 +427,9 @@ internal sealed partial class CampusAutonomy
             outcome.OtherSeat
         })
         {
+            // 438D10 passes the opposite actor for the first two slots and no partner for the third.
+            int partner = participantSeat == outcome.Observer ? outcome.Selected : participantSeat == outcome.Selected ? outcome.Observer : NoActivitySeat;
+            _social.Modules?.EndConversationParticipant(participantSeat, partner, outcome.ActionId, Draw);
             if (outcome.ActionId != (int)CampusAction.ContestEncounter)
             {
                 _encounterRoleFlags.Remove(participantSeat);
@@ -437,6 +439,7 @@ internal sealed partial class CampusAutonomy
             _actors.SetMotion(participantSeat, false);
             _ready[participantSeat] = _clock + IdleDelay(participantSeat, suppressTurn: true);
         }
+        _routines.Remove(routine.Seat);
 
         return true;
     }

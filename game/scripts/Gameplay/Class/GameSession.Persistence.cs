@@ -46,7 +46,7 @@ public partial class GameSession
             classToSave = CaptureClass(classToSave);
             // DEVIATION: AAU skips its morning bedroom period on restore; AAReborn restores it. Reason: resume the saved morning without another sleep and date change.
             var resume = campusResume ?? (_phase == ClassPhase.Morning ? new ClassSaveResume(null) : null);
-            snapshot = ClassSaveFile.Write(classToSave, (long)_elapsedMs, resume);
+            snapshot = ClassSaveFile.Write(classToSave, (long)_elapsedMs, resume, Modules!.Storage.CaptureStyles(classToSave.Roster));
             var native = ClassSaveFile.Read(snapshot, id, 0).SavedClass.NativeState!;
             foreach (var (seat, member) in classToSave.Roster)
             {
@@ -100,7 +100,7 @@ public partial class GameSession
         var selected = classToSave.Roster.GetValueOrDefault(classToSave.PlayerSeat);
         var members = new Dictionary<int, RosterMember>();
         foreach (var (seat, member) in classToSave.Roster)
-            members.Add(seat, Social.WithUpdatedCard(seat, member));
+            members.Add(seat, Modules!.CaptureCard(seat, Social.WithUpdatedCard(seat, member)));
 
         return classToSave with
         {
