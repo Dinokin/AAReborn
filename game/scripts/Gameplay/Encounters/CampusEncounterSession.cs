@@ -179,6 +179,10 @@ internal sealed class CampusEncounterSession
     {
         get; private set;
     }
+    internal bool UsesEncounterAi
+    {
+        get; set;
+    }
     internal bool HasStyle
     {
         get

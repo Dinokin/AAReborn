@@ -61,6 +61,7 @@ public partial class Title
             }
             else if (!campus.HasActiveEncounter && !_fade.Visible && saves.Social.BeginEncounter(request, details.CycleDay) is { } session)
             {
+                session.UsesEncounterAi = CampusEncounterLaunch.UseEncounterAi(request, details.PlayerSeat);
                 ShowEncounter(
                     campus,
                     request,

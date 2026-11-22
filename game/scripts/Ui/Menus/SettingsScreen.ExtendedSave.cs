@@ -7,17 +7,20 @@ public partial class SettingsScreen
     private const int SaveSettingsTitleFontSize = 28;
     private const int SaveSettingsFontSize = 20;
     private const int SavePeriodsTop = 212;
-    private const int SaveLabelLeft = 389;
-    private const int SaveCheckboxLeft = 851;
+    private const int SaveLabelLeft = 110;
+    private const int EncounterAiLabelLeft = 664;
+    private const int SaveCheckboxOffset = 462;
     private const int SaveDividerOffset = 34;
     private const int SavePanelBorder = 10;
     private const int SaveFocusWidth = 2;
     private const int SaveLabelOutline = 2;
     private const int SaveLabelTopOffset = 2;
     private const float SaveHeadingEmbolden = 0.45f;
+    private const float SaveDisabledAlpha = 0.55f;
     private static readonly Rect2 SaveHeadingBackground = new(566, 98, 462, 40);
     private static readonly Rect2 SaveHeadingCover = new(97, 98, 462, 40);
     private static readonly Rect2 SaveHeadingBounds = new(110, 101, 400, 40);
+    private static readonly Rect2 EncounterAiHeadingBounds = new(EncounterAiLabelLeft, 101, 360, 40);
     private static readonly Rect2 SavePanelArt = new(63, 265, 1155, 343);
     private static readonly Rect2 SavePeriodsBounds = new(63, 140, 1155, 468);
     private static readonly Rect2 SaveDividerSource = new(107, 225, 502, 3);
@@ -40,6 +43,7 @@ public partial class SettingsScreen
             VariationEmbolden = SaveHeadingEmbolden,
         };
         AddSaveLabel(page, "AUTOSAVE PERIODS", SaveHeadingBounds, SaveSettingsTitleFontSize).AddThemeFontOverride("font", headingFont);
+        AddSaveLabel(page, "ENCOUNTER AI", EncounterAiHeadingBounds, SaveSettingsTitleFontSize).AddThemeFontOverride("font", headingFont);
 
         var focusStyle = new StyleBoxFlat { DrawCenter = false, BorderColor = SaveFocusColor };
         focusStyle.SetBorderWidthAll(SaveFocusWidth);
@@ -50,13 +54,34 @@ public partial class SettingsScreen
         {
             var period = ExtendedSaveOptions.AutosavePeriods[index];
             int top = SavePeriodsTop + index * AdditionalToggleRowStep;
-            string label = period.ToString().Capitalize();
-            AddSaveLabel(page, label, new Rect2(new Vector2(SaveLabelLeft, top + SaveLabelTopOffset), SaveLabelSize), SaveSettingsFontSize);
-            var button = AddCheckbox(page, ExtendedSaveOptions.Group, ExtendedSaveOptions.AutosavePeriodSetting(period), label, new(SaveCheckboxLeft, top));
+            AddOption(ExtendedSaveOptions.Group, ExtendedSaveOptions.AutosavePeriodSetting(period), period.ToString().Capitalize(), new(SaveLabelLeft, top));
+        }
+
+        var master = AddOption(EncounterAiOptions.Group, EncounterAiOptions.MasterKey, "H AI", new(EncounterAiLabelLeft, SavePeriodsTop));
+        var evilLovers = AddOption(EncounterAiOptions.Group, EncounterAiOptions.EvilLoversKey, "Evil Lovers H-AI", new(EncounterAiLabelLeft, SavePeriodsTop + AdditionalToggleRowStep));
+        Bind(EncounterAiOptions.Group, EncounterAiOptions.MasterKey, UpdateEvilLoversAvailability);
+
+        Button AddOption(string group, string key, string label, Vector2 position)
+        {
+            AddSaveLabel(page, label, new Rect2(position + new Vector2(0, SaveLabelTopOffset), SaveLabelSize), SaveSettingsFontSize);
+            var button = AddCheckbox(page, group, key, label, position + new Vector2(SaveCheckboxOffset, 0));
             var box = AddSprite(button, SaveCheckboxOutline, checkboxFrame);
             button.MoveChild(box, 0);
             button.AddThemeStyleboxOverride("focus", focusStyle);
-            AddSprite(page, new Rect2(new Vector2(SaveLabelLeft, top + SaveDividerOffset), SaveDividerSource.Size), divider);
+            AddSprite(page, new Rect2(position + new Vector2(0, SaveDividerOffset), SaveDividerSource.Size), divider);
+
+            return button;
+        }
+
+        void UpdateEvilLoversAvailability()
+        {
+            bool enabled = _settings.GetValue(EncounterAiOptions.Group, EncounterAiOptions.MasterKey).AsBool();
+            if (!enabled && evilLovers.HasFocus())
+                master.GrabFocus();
+
+            evilLovers.Disabled = !enabled;
+            evilLovers.FocusMode = enabled ? FocusModeEnum.All : FocusModeEnum.None;
+            evilLovers.Modulate = enabled ? Colors.White : new Color(1, 1, 1, SaveDisabledAlpha);
         }
     }
 

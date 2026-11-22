@@ -315,7 +315,7 @@ public partial class EncounterScreen
                 float positionX = FrameSize.X - PositionLeft;
                 float positionY = top + positionIndex * (PositionHeight + PositionGap);
                 positionButton.Position = new Vector2(positionX, positionY);
-                positionButton.Disabled = !Session.CanSelectPosition(style);
+                positionButton.Disabled = Session.UsesEncounterAi || !Session.CanSelectPosition(style);
                 if (positionButton.Disabled)
                 {
                     positionButton.Modulate = new Color(
@@ -346,7 +346,7 @@ public partial class EncounterScreen
                 return;
             }
 
-            drawer.Disabled = !_encounterControlsLoop || _encounterControlsLocked;
+            drawer.Disabled = Session.UsesEncounterAi || !_encounterControlsLoop || _encounterControlsLocked;
             float drawerAlpha = drawer.Disabled ? DisabledControlAlpha : 1f;
             drawer.Modulate = new Color(
                 1f,
@@ -373,7 +373,7 @@ public partial class EncounterScreen
                 var command = (EncounterWardrobeControl)wardrobeIndex;
                 var wardrobeControlState = _motion.WardrobeState(command);
                 button.Visible = wardrobeControlState.Visible;
-                button.Disabled = !wardrobeControlState.Enabled;
+                button.Disabled = Session.UsesEncounterAi || !wardrobeControlState.Enabled;
                 float buttonAlpha = button.Disabled ? DisabledControlAlpha : 1f;
                 button.Modulate = new Color(
                     1f,
@@ -416,7 +416,7 @@ public partial class EncounterScreen
         return layer;
     }
 
-    private static TextureButton? AddEncounterButton(
+    private TextureButton? AddEncounterButton(
         Control parentControl,
         string name,
         string label,
@@ -438,11 +438,20 @@ public partial class EncounterScreen
             StretchMode = TextureButton.StretchModeEnum.Scale,
             TextureNormal = art,
             TextureDisabled = art,
+            Disabled = Session.UsesEncounterAi,
+            FocusMode = Session.UsesEncounterAi ? FocusModeEnum.None : FocusModeEnum.All,
+            Modulate = new Color(1, 1, 1, Session.UsesEncounterAi ? DisabledControlAlpha : 1),
         };
-        button.Pressed += pressed;
+        button.Pressed += HandlePlayerPress;
         parentControl.AddChild(button);
 
         return button;
+
+        void HandlePlayerPress()
+        {
+            if (!Session.UsesEncounterAi)
+                pressed();
+        }
     }
 
     private static TextureRect? AddHighlight(TextureButton highlightButton, Texture2D? art, bool additive = true)

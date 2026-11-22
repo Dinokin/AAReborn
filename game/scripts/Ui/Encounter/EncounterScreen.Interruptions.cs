@@ -13,6 +13,7 @@ public partial class EncounterScreen
         }
 
         _encounterInterruptionPending = true;
+        _encounterAi = null;
         StopEncounterAudio();
         _endButton.Disabled = true;
         GameSession.Instance.Social.RecordInterruptedEncounterExit(_request, Session);

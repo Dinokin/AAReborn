@@ -61,4 +61,17 @@ internal static class CampusEncounterLaunch
 
         return CampusEncounterMode.Interactive;
     }
+
+    internal static bool UseEncounterAi(CampusEncounterRequest request, int playerSeat)
+    {
+        if (request.RecipientSeat != playerSeat || !EncounterAiOptions.MasterEnabled)
+            return false;
+
+        return (CampusAction)request.ActionId switch
+        {
+            CampusAction.ForceEncounter => true,
+            CampusAction.UnpromptedEncounter => GameSettings.Instance.GetValue(EncounterAiOptions.Group, EncounterAiOptions.EvilLoversKey).AsBool(),
+            _ => false
+        };
+    }
 }

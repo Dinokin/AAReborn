@@ -109,6 +109,7 @@ public partial class EncounterScreen : Control
         screen.InitializeEncounterFeedback(initiator, recipient);
         screen.InitializePreferenceHearts();
         screen.RotateLighting();
+        screen.StartEncounterAi(styles);
 
         return screen;
     }
@@ -375,6 +376,8 @@ public partial class EncounterScreen : Control
         TickOutsideFinishEffect(delta);
         UpdateEndingSequence();
         TickEncounterQueuedAudio();
+        if (_encounterAi is not null)
+            TickEncounterAi(Time.GetTicksMsec() / AiMillisecondsPerSecond);
     }
 
     private bool TryPosition(EncounterStyle style)
@@ -416,6 +419,7 @@ public partial class EncounterScreen : Control
         if (recordStyle && Session.TryRefuseStyle(style, initiatorPrimary))
         {
             _ending = true;
+            _encounterAi = null;
             StopEncounterAudio();
             _endButton.Disabled = true;
             EndRequested?.Invoke();
@@ -591,10 +595,20 @@ public partial class EncounterScreen : Control
             Name = "End",
             AccessibilityName = "End",
             TextureNormal = art,
+            TextureDisabled = art,
             Position = new Vector2(EndButtonInset, buttonY),
+            Disabled = Session.UsesEncounterAi,
+            FocusMode = Session.UsesEncounterAi ? FocusModeEnum.None : FocusModeEnum.All,
+            Modulate = new Color(1, 1, 1, Session.UsesEncounterAi ? DisabledControlAlpha : 1),
         };
         AddChild(_endButton);
-        _endButton.Pressed += RequestEnd;
+        _endButton.Pressed += EndFromPlayer;
+
+        void EndFromPlayer()
+        {
+            if (!Session.UsesEncounterAi)
+                RequestEnd();
+        }
     }
 
     private void RequestEnd()
@@ -603,6 +617,7 @@ public partial class EncounterScreen : Control
             return;
 
         _ending = true;
+        _encounterAi = null;
         StopEncounterAudio();
         _endButton.Disabled = true;
         EndRequested?.Invoke();
