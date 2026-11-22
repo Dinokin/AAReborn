@@ -27,5 +27,3 @@ Anyone can help, whether you've played AA2 for years or just tried your first bu
 - **Help with research or code** by investigating a game format or behavior, implementing a missing feature, or fixing a bug.
 
 When you open an issue for a bug, tell us how to reproduce it, what you expected, what happened, and what game or mod setup you used. If you tried the same thing in the original AA2, tell us what you observed there. Screenshots and short recordings help us see what you saw.
-
-## A spiritual AA3
