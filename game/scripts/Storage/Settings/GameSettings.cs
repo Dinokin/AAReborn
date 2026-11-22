@@ -87,6 +87,11 @@ public partial class GameSettings : Node
         },
         ["sound"] = new(),
         [ExtendedSaveOptions.Group] = new(),
+        [EncounterAiOptions.Group] = new()
+        {
+            [EncounterAiOptions.MasterKey] = new(true),
+            [EncounterAiOptions.EvilLoversKey] = new(true),
+        },
         ["additional"] = new()
         {
             ["background_voices_enabled"] = new(false),

@@ -5,6 +5,7 @@ internal sealed partial class CampusConversation
     private const double IncomingTimeout = 10;
     private const int NormalIncomingChoiceSpriteIndex = 0;
     private const int IncomingChoiceFallbackFontSize = 25;
+    private const int ExploitableTraitIndex = 35;
     private Control? _incomingChoices;
     private bool _incoming;
     private int? _pendingIncomingAnswer;
@@ -205,6 +206,9 @@ internal sealed partial class CampusConversation
 
     private void ResolveIncoming(int response)
     {
+        if (_actionId == (int)CampusAction.ForceEncounter && EncounterAiOptions.MasterEnabled && _social.HasTrait(_details.PlayerSeat, ExploitableTraitIndex))
+            response = (int)CampusResponse.Accepted;
+
         _incomingChoices!.Hide();
         _incomingElapsed = 0;
         CueRequested?.Invoke(CampusCue.Confirm);

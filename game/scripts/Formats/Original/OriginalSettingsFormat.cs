@@ -12,6 +12,7 @@ internal static class OriginalSettingsFormat
     private const string PersonalityVolumeSection = "AARebornPersonalityVolume";
     private const string PersonalityMuteSection = "AARebornPersonalityMute";
     private const string ExtendedSaveSection = "AARebornExtendedSave";
+    private const string EncounterAiSection = "AARebornEncounterAI";
     internal sealed record EncodedSettings(string Contents, Encoding Encoding);
     private sealed record SettingsText(List<string> Lines, Encoding Encoding);
 
@@ -376,6 +377,13 @@ internal static class OriginalSettingsFormat
             fields.Add(new(ExtendedSaveOptions.Group, ExtendedSaveOptions.AutosavePeriodSetting(period), ExtendedSaveSection,
                 FormattableString.Invariant($"Period{(int)period}"), Scale.Boolean));
         }
+
+        Add(
+            EncounterAiOptions.Group,
+            EncounterAiSection,
+            Scale.Boolean,
+            (EncounterAiOptions.MasterKey, "HAI"),
+            (EncounterAiOptions.EvilLoversKey, "EvilLoversHAI"));
 
         return fields.ToArray();
     }
