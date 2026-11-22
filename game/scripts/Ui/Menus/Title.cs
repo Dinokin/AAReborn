@@ -481,7 +481,6 @@ public partial class Title : Control
 
     private void OpenBedroom()
     {
-        _notifications.Clear();
         _bedroom = Instantiate<BedroomScreen>(BedroomScene);
         _bedroom.ActionRequested += OnSubmenuAction;
         _bedroom.Closed += () => FadeTo(
@@ -646,7 +645,6 @@ public partial class Title : Control
         _bedroom?.QueueFree();
         _bedroom = null;
         GameSession.Instance.EndClass();
-        _notifications.Clear();
         _submenuButton = null;
         _menu.ProcessMode = ProcessModeEnum.Inherit;
         RestoreFocus();
