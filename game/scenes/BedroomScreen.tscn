@@ -10,6 +10,9 @@ anchor_bottom = 1.0
 accessibility_name = "Bedroom"
 script = ExtResource("1")
 CloseOnEscape = false
+AccessoryArt = Dictionary[NodePath, String]({
+NodePath("Saved"): "sp_07_03_00.tga"
+})
 
 [node name="Background" type="TextureRect" parent="."]
 offset_right = 1280.0
@@ -53,6 +56,19 @@ offset_bottom = 712.0
 disabled = true
 ignore_texture_size = true
 stretch_mode = 0
+
+[node name="Saved" type="TextureRect" parent="."]
+visible = false
+offset_left = 496.0
+offset_top = 248.0
+offset_right = 784.0
+offset_bottom = 344.0
+mouse_filter = 2
+accessibility_name = "Saved"
+
+[node name="SavedTimer" type="Timer" parent="."]
+wait_time = 0.5
+one_shot = true
 
 [node name="MissingAssets" type="Label" parent="."]
 visible = false

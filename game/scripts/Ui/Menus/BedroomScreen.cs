@@ -1,4 +1,5 @@
 using Godot;
+using Timer = Godot.Timer;
 
 public partial class BedroomScreen : ClassMenuScreen
 {
@@ -56,6 +57,7 @@ public partial class BedroomScreen : ClassMenuScreen
         depart.Pressed += () => ActionRequested?.Invoke(MenuAction.Depart, depart);
         StyleButton(depart, "sp_03_00_10.bmp", "sp_03_00_09.bmp");
         RefreshHud();
+        GetNode<Timer>("SavedTimer").Timeout += GetNode<TextureRect>("Saved").Hide;
     }
 
     private void RefreshHud()
@@ -86,6 +88,12 @@ public partial class BedroomScreen : ClassMenuScreen
             depart.TextureNormal = Texture(departArt);
             depart.AccessibilityName = sunday ? "Go out" : "Go to campus";
         }
+    }
+
+    public void ShowSaved()
+    {
+        GetNode<TextureRect>("Saved").Show();
+        GetNode<Timer>("SavedTimer").Start();
     }
 
     private void AddFooterButton(MenuAction action, string asset, int x)
