@@ -42,9 +42,6 @@ public partial class EncounterScreen
     private EncounterEyeOpenness _eyeOpenness = null!;
     private int _highlightRevision;
 
-    private bool EncounterInitiatorIsOriginalFirst =>
-        (_request.InitiatorSeat == _playerSeat) == ((Session.RouteFlags & CampusEncounterSession.ReversedOriginalOrderFlag) == 0);
-
     private void InitializeEncounterFeedback(RosterMember initiator, RosterMember recipient)
     {
         _eyeOpenness = new();
@@ -80,9 +77,8 @@ public partial class EncounterScreen
                 conditions |= EncounterExpressionCondition.Compatibility;
             if (Session.Lovers)
                 conditions |= EncounterExpressionCondition.Lover;
-            bool originalFirst = face.Initiator == EncounterInitiatorIsOriginalFirst;
-            int unwillingFlag = originalFirst ? FirstOriginalUnwillingFlag : SecondOriginalUnwillingFlag;
-            if ((Session.RouteFlags & unwillingFlag) != 0)
+            int receivingRoute = EncounterReceivingRouteFlags(face.Initiator);
+            if ((receivingRoute & CampusEncounterSession.UnwillingForcedRouteFlag) != 0)
                 conditions |= EncounterExpressionCondition.Unwilling;
             if (speaker?.Expression == true)
                 conditions |= EncounterExpressionCondition.Expression;
@@ -118,7 +114,7 @@ public partial class EncounterScreen
                 };
             }
             face.State = face.Expressions.SelectState(selectedState, action, conditions) ?? face.State;
-            bool receiving = IsReceivingEncounterRoute(originalFirst);
+            bool receiving = receivingRoute != 0;
             bool contactPain = (conditions & EncounterExpressionCondition.Pain) != 0;
             bool specialExpression = (conditions & EncounterExpressionCondition.Expression) != 0;
             var mood = FaceMood(self.Actor.Seat);
@@ -133,16 +129,9 @@ public partial class EncounterScreen
         }
     }
 
-    private bool IsReceivingEncounterRoute(bool originalFirst)
-    {
-        int routeShift = originalFirst ? 0 : OriginalRouteSlotShift;
-
-        return (Session.RouteFlags & (OriginalReceivingRouteMask << routeShift)) != 0;
-    }
-
     private bool EncounterEyeHighlightsVisible(bool initiator)
     {
-        // 0x492391 uses the original slot's receiving flags and the first ranked relationship axis.
+        // 0x492391 checks the first ranked relationship axis for a receiving participant.
         int ownerSeat = initiator ? _request.InitiatorSeat : _request.RecipientSeat;
         int partnerSeat = initiator ? _request.RecipientSeat : _request.InitiatorSeat;
         var leadingAxis = (HostileRelationshipAxis?)GameSession.Instance.Social.LeadingRelationshipAxis(ownerSeat, partnerSeat);
@@ -190,7 +179,6 @@ public partial class EncounterScreen
                 EncounterEndingPhase.Recovery => EncounterEyeTiming.Recovery,
                 _ => throw new InvalidOperationException("Unknown encounter ending phase.")
             };
-        bool originalFirst = face.Initiator == EncounterInitiatorIsOriginalFirst;
         int seat = face.Initiator ? _request.InitiatorSeat : _request.RecipientSeat;
         var condition = FaceMood(seat) switch
         {
@@ -201,9 +189,9 @@ public partial class EncounterScreen
         // 0x490310 lets later predicates override mood and prior predicates.
         if (contactPain)
             condition = EncounterEyeCondition.Pain;
-        if (IsReceivingEncounterRoute(!originalFirst))
+        if (EncounterReceivingRouteFlags(!face.Initiator) != 0)
             condition = EncounterEyeCondition.PartnerReceiving;
-        if (IsReceivingEncounterRoute(originalFirst))
+        if (EncounterReceivingRouteFlags(face.Initiator) != 0)
             condition = EncounterEyeCondition.Receiving;
         if (specialExpression)
             condition = EncounterEyeCondition.PreferredExpression;

@@ -19,11 +19,7 @@ public partial class EncounterScreen
     private const int MinimumPreferenceVoicePriority = 4;
     private const int HighVoiceCompatibilityBand = 3;
     private const int RiskyVoiceCyclePhase = 2;
-    private const int FirstOriginalUnwillingFlag = 1 << 2;
-    private const int SecondOriginalUnwillingFlag = 1 << 4;
-    private const int OriginalReceivingRouteMask = 0x6;
-    private const int OriginalAcceptedRouteFlag = 0x2;
-    private const int OriginalRouteSlotShift = 2;
+    private const int ReceivingRouteMask = CampusEncounterSession.AcceptingForcedRouteFlag | CampusEncounterSession.UnwillingForcedRouteFlag;
     private const int VaginalVoicePart = 0x1;
     private const int AnalVoicePart = 0x2;
     private const int PenileVoicePart = 0x80;
@@ -393,7 +389,7 @@ public partial class EncounterScreen
     private bool PlayEncounterPreference(EncounterSpeaker speaker)
     {
         if (_preferenceVoices is null || _encounterVoices is null || _style is not { } style ||
-            (OriginalSpeakerRouteFlags(speaker) & OriginalReceivingRouteMask) != 0 ||
+            EncounterReceivingRouteFlags(speaker.Initiator) != 0 ||
             speaker.Player.Playing && speaker.Current is { Priority: >= MinimumPreferenceVoicePriority })
         {
             return false;
@@ -445,8 +441,7 @@ public partial class EncounterScreen
         bool primary = speaker.Initiator == _motion.InitiatorIsPrimary;
         var self = speaker.Initiator ? Session.Initiator : Session.Recipient;
         var partner = speaker.Initiator ? Session.Recipient : Session.Initiator;
-        int selfRoute = OriginalSpeakerRouteFlags(speaker);
-        int partnerRoute = Session.RouteFlags >> (EncounterSpeakerIsOriginalFirst(speaker) ? OriginalRouteSlotShift : 0);
+        int selfRoute = EncounterReceivingRouteFlags(speaker.Initiator);
         bool sameGender = self.Gender == partner.Gender;
         int orientationIndex = self.Actor.Orientation * 2 + (sameGender ? 1 : 0);
         int partnerSeat = speaker.Initiator ? _request.RecipientSeat : _request.InitiatorSeat;
@@ -464,9 +459,9 @@ public partial class EncounterScreen
             ["中出し好き"] = Session.PairMode == (int)EncounterPairMode.Mixed && (self.Preferences & CreampiesVoicePreferenceMask) != 0,
             ["自分連続絶頂"] = self.Climaxes + self.SharedClimaxes > 0,
             ["相手連続絶頂"] = partner.Climaxes + partner.SharedClimaxes > 0,
-            ["やられる"] = (selfRoute & OriginalReceivingRouteMask) != 0,
-            ["やられ許容"] = (selfRoute & OriginalAcceptedRouteFlag) != 0,
-            ["やってる"] = (partnerRoute & OriginalReceivingRouteMask) != 0,
+            ["やられる"] = selfRoute != 0,
+            ["やられ許容"] = (selfRoute & CampusEncounterSession.AcceptingForcedRouteFlag) != 0,
+            ["やってる"] = EncounterReceivingRouteFlags(!speaker.Initiator) != 0,
             ["貞操Lv2以下"] = self.Actor.Virtue <= 1,
             ["貞操Lv3以上"] = self.Actor.Virtue >= 2,
             ["非性愛対象"] = VoiceOrientationWeights[orientationIndex] <= 1,
@@ -480,11 +475,7 @@ public partial class EncounterScreen
             voiceConditions["女主導"] = style.ForcedPrimaryGender == 1 && primary && self.Gender == 1;
             voiceConditions["同時絶頂"] = style.Fields[VoiceRoleColumn].Contains('両');
         }
-        // 479700/478B00 copy the route flags into controller+60. 49B590 uses
-        // bits 2/4 for the original participant slots, independent of role swaps.
-        bool initiatorFirst = (_request.InitiatorSeat == _playerSeat) == ((Session.RouteFlags & CampusEncounterSession.ReversedOriginalOrderFlag) == 0);
-        int unwillingFlag = speaker.Initiator == initiatorFirst ? FirstOriginalUnwillingFlag : SecondOriginalUnwillingFlag;
-        bool unwilling = (Session.RouteFlags & unwillingFlag) != 0;
+        bool unwilling = (selfRoute & CampusEncounterSession.UnwillingForcedRouteFlag) != 0;
         bool? preference = _style is { } currentStyle && Session.CurrentPreferenceMatches(currentStyle) is var matches
             ? (speaker.Initiator ? matches.Initiator : matches.Recipient) > 0 : null;
 
@@ -507,16 +498,13 @@ public partial class EncounterScreen
             voiceConditions);
     }
 
-    private bool EncounterSpeakerIsOriginalFirst(EncounterSpeaker speaker)
+    private int EncounterReceivingRouteFlags(bool initiator)
     {
-        bool initiatorFirst = (_request.InitiatorSeat == _playerSeat) == ((Session.RouteFlags & CampusEncounterSession.ReversedOriginalOrderFlag) == 0);
+        // 0x47A170 passes the PC marker to 0x491760 regardless of scene order.
+        int seat = initiator ? _request.InitiatorSeat : _request.RecipientSeat;
+        int routeShift = seat == _playerSeat ? CampusEncounterSession.PlayerReceivingRouteShift : 0;
 
-        return speaker.Initiator == initiatorFirst;
-    }
-
-    private int OriginalSpeakerRouteFlags(EncounterSpeaker speaker)
-    {
-        return Session.RouteFlags >> (EncounterSpeakerIsOriginalFirst(speaker) ? 0 : OriginalRouteSlotShift);
+        return (Session.RouteFlags >> routeShift) & ReceivingRouteMask;
     }
 
     private int EncounterInitialContact(EncounterSpeaker speaker)
