@@ -241,8 +241,6 @@ internal sealed class CampusHairPhysics
                 bone.Displacement = ((bone.Position - past) * damping).LimitLength(MaximumDisplacement);
                 bone.PreviousPosition = bone.Position;
             }
-
-            bones[^1].Frame.GlobalPosition = bones[^1].Position;
         }
     }
 
@@ -256,6 +254,7 @@ internal sealed class CampusHairPhysics
 
     private static void WriteFrames(Bone[] bones)
     {
+        // Native 0x5B89B0 writes only the terminal's cached world position. Its children retain their authored attachment.
         for (int index = 0; index + 1 < bones.Length; index++)
         {
             var bone = bones[index];
