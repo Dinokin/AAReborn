@@ -18,6 +18,10 @@ public partial class EncounterScreen : Control
     private const float BackgroundDimOpacity = 0.6f;
     private const int BackgroundCanvasLayer = -1;
     private EncounterMotion _motion = null!;
+    private AauModuleRuntime? _modules;
+    private bool _moduleEncounterStarted;
+    private bool _moduleEncounterEnded;
+    private IReadOnlyList<EncounterStyle> _styles = [];
     private CampusEncounterRequest _request = null!;
     private int _playerSeat;
     private Node3D? _male;
@@ -59,6 +63,7 @@ public partial class EncounterScreen : Control
         Texture2D endButtonTexture;
         GameCameraPose camera;
         EncounterLighting lightingState;
+        var modules = GameSession.Instance?.Modules;
         try
         {
             initiator.Liquid.Skin.Clear();
@@ -68,13 +73,14 @@ public partial class EncounterScreen : Control
             // Native original slot zero is the context player, unless flag 0x80000
             // reverses the initial ordering. Role swaps do not change this identity.
             bool initiatorFirst = (request.InitiatorSeat == playerSeat) == ((session.RouteFlags & CampusEncounterSession.ReversedOriginalOrderFlag) == 0);
+            modules?.SetEncounterActorSlots(initiatorFirst
+                ? new(request.InitiatorSeat, request.RecipientSeat)
+                : new(request.RecipientSeat, request.InitiatorSeat));
             lightingState = new EncounterLighting(period, initiatorFirst);
             motion = EncounterMotion.Build(
-                initiator,
-                recipient,
-                request.Route,
-                initiatorLighting: lightingState.InitiatorBinding,
-                recipientLighting: lightingState.RecipientBinding);
+                new(initiator, lightingState.InitiatorBinding, modules?.ModelAppearance(request.InitiatorSeat, initiator)),
+                new(recipient, lightingState.RecipientBinding, modules?.ModelAppearance(request.RecipientSeat, recipient)),
+                request.Route);
             motion.SetProtection(session.Condom);
             FormattableString cameraName = $"cam_intro_{motion.IntroMotionSlot:00}.icf";
             string member = FormattableString.Invariant(cameraName);
@@ -82,6 +88,8 @@ public partial class EncounterScreen : Control
         }
         catch
         {
+            modules?.SetEncounterActorSlots(null);
+            motion?.DespawnModels();
             motion?.Initiator.Free();
             motion?.Recipient.Free();
             backdrop.Free();
@@ -92,6 +100,8 @@ public partial class EncounterScreen : Control
         {
             Name = "EncounterScreen",
             _motion = motion,
+            _modules = modules,
+            _styles = styles,
             _request = request,
             _playerSeat = playerSeat,
             Session = session,
@@ -109,7 +119,7 @@ public partial class EncounterScreen : Control
         screen.InitializeEncounterFeedback(initiator, recipient);
         screen.InitializePreferenceHearts();
         screen.RotateLighting();
-        screen.StartEncounterAi(styles);
+        screen.SynchronizeEncounterAi();
 
         return screen;
     }
@@ -339,6 +349,7 @@ public partial class EncounterScreen : Control
             return;
         }
 
+        SynchronizeEncounterAi();
         TickEncounterAudio(delta);
         TickEncounterEffects();
         TickPreferenceHearts(delta);
@@ -360,6 +371,13 @@ public partial class EncounterScreen : Control
             return;
         }
 
+        if (_modules?.ConsumeEncounterSwap() == true)
+        {
+            TrySwapRoles();
+            if (_ending)
+                return;
+        }
+
         UpdateEndingPlaybackSpeed(delta);
         _elapsed += delta * _speed;
         if (!OutsideFinishEffectActive && _style is { Category: < (int)EncounterStyleCategory.CaressClimax })
@@ -376,55 +394,89 @@ public partial class EncounterScreen : Control
         TickOutsideFinishEffect(delta);
         UpdateEndingSequence();
         TickEncounterQueuedAudio();
-        if (_encounterAi is not null)
-            TickEncounterAi(Time.GetTicksMsec() / AiMillisecondsPerSecond);
-    }
+        if (!_ending && !_moduleEncounterStarted && _modules is { } modules)
+        {
+            _moduleEncounterStarted = true;
+            modules.StartEncounter(CurrentModuleRoles(), Session);
+            SynchronizeEncounterAi();
+        }
 
-    private bool TryPosition(EncounterStyle style)
-    {
-        return ChangePosition(style, _swapped, true);
+        if (_appliedInputMode != EncounterInputMode.Manual)
+            TickEncounterAi(Time.GetTicksMsec() / AiMillisecondsPerSecond);
     }
 
     private bool TrySwapRoles()
     {
-        if (_style is not { } style)
-        {
-            return false;
-        }
+        if (_style is { Category: < (int)EncounterStyleCategory.CaressClimax } style)
+            return ChangePosition(style, !_swapped, recordStyle: false);
 
-        bool swapped = !_swapped;
-        if (!ChangePosition(style, swapped, false))
+        try
+        {
+            if (_style is null)
+            {
+                _motion.SwapIntro(_request.Route);
+                _elapsed = 0;
+                if (LoadCamera(FormattableString.Invariant($"cam_intro_{_motion.IntroMotionSlot:00}.icf")) is { } camera)
+                {
+                    _resetCamera = camera;
+                    if (GameSettings.Instance.GetValue("system", "auto_reset_camera").AsBool())
+                        ApplyCamera(camera);
+                }
+                RefreshProp();
+            }
+            else
+            {
+                _motion.SwapDuringTerminal();
+            }
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
         {
             return false;
         }
 
         _swapped = !_swapped;
+        _modules?.UpdateEncounterRoles(CurrentModuleRoles());
+        ApplyBodyVisibility();
+        RefreshPreferenceHearts();
 
         return true;
     }
 
     private bool CanChangePosition(EncounterStyle style)
     {
-        return !_ending && !_finishing && !_encounterControlsLocked && !_encounterInterruptionPending && Session.CanSelectPosition(style);
+        return PositionControlsAvailable() && Session.CanSelectPosition(style);
+    }
+
+    private bool PositionControlsAvailable()
+    {
+        return !_ending && !_finishing && !_encounterControlsLocked && !_encounterInterruptionPending;
     }
 
     private bool ChangePosition(EncounterStyle style, bool swapped, bool recordStyle)
     {
-        if (!CanChangePosition(style))
+        if (!PositionControlsAvailable() || recordStyle && !Session.CanSelectPosition(style))
         {
             return false;
         }
 
         bool initiatorPrimary = _motion.PreviewInitiatorIsPrimary(style, swapped);
-        if (recordStyle && Session.TryRefuseStyle(style, initiatorPrimary))
+        if (Session.TryRefuseStyle(style, initiatorPrimary))
         {
-            _ending = true;
-            _encounterAi = null;
-            StopEncounterAudio();
-            _endButton.Disabled = true;
-            EndRequested?.Invoke();
+            RequestEnd();
 
             return false;
+        }
+
+        // Both button paths reach 0x48197F after checking refusal. The swap button updates the native role pointers first.
+        if (_modules is { } modules)
+        {
+            var roles = CurrentModuleRoles();
+            if (swapped != _swapped)
+            {
+                roles = new(roles.Passive, roles.Active);
+                modules.UpdateEncounterRoles(roles);
+            }
+            style = modules.ResolveEncounterPosition(style, _styles, Session.PairMode, roles);
         }
 
         var previousStyle = _style;
@@ -447,12 +499,15 @@ public partial class EncounterScreen : Control
         }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
         {
+            _modules?.UpdateEncounterRoles(CurrentModuleRoles());
             string message = $"Could not load encounter position '{style.Stem}'. {error.Message}";
             GD.PushWarning(message);
 
             return false;
         }
 
+        _swapped = swapped;
+        _modules?.UpdateEncounterRoles(CurrentModuleRoles());
         CancelOutsideFinishEffect();
         if (previousStyle is { Category: >= (int)EncounterStyleCategory.CaressClimax } && _endingPhase == (int)EncounterEndingPhase.Completion)
         {
@@ -484,7 +539,7 @@ public partial class EncounterScreen : Control
         }
         string? prop = EncounterProps.ForStyle(_request.EncounterRoom, style.Fields[StylePropColumn]);
         SetProp(prop);
-        if (recordStyle)
+        if (recordStyle || !ReferenceEquals(previousStyle, style))
         {
             bool completeImmediately = style.Category < (int)EncounterStyleCategory.CaressClimax;
             Session.RecordStyle(style, _motion.InitiatorIsPrimary, complete: completeImmediately);
@@ -597,18 +652,27 @@ public partial class EncounterScreen : Control
             TextureNormal = art,
             TextureDisabled = art,
             Position = new Vector2(EndButtonInset, buttonY),
-            Disabled = Session.UsesEncounterAi,
-            FocusMode = Session.UsesEncounterAi ? FocusModeEnum.None : FocusModeEnum.All,
-            Modulate = new Color(1, 1, 1, Session.UsesEncounterAi ? DisabledControlAlpha : 1),
         };
         AddChild(_endButton);
         _endButton.Pressed += EndFromPlayer;
+        RefreshPlayerEndButton();
 
         void EndFromPlayer()
         {
-            if (!Session.UsesEncounterAi)
+            if (!PlayerExitDisabled())
                 RequestEnd();
         }
+    }
+
+    private bool PlayerExitDisabled()
+    {
+        return _ending || _finishing || _encounterInterruptionPending || _encounterInterruptionOverlay is not null
+            || CurrentEncounterInputMode() == EncounterInputMode.AiExitLocked;
+    }
+
+    private void RefreshPlayerEndButton()
+    {
+        SetEncounterButtonEnabled(_endButton, !PlayerExitDisabled());
     }
 
     private void RequestEnd()
@@ -620,6 +684,26 @@ public partial class EncounterScreen : Control
         _encounterAi = null;
         StopEncounterAudio();
         _endButton.Disabled = true;
+        if (_moduleEncounterStarted)
+            GameSession.Instance.Social.RecordEncounterEndSnapshot(Session);
+
+        EndModuleEncounter();
         EndRequested?.Invoke();
+    }
+
+    private AauEncounterRoles CurrentModuleRoles()
+    {
+        return _motion.InitiatorIsPrimary
+            ? new(_request.InitiatorSeat, _request.RecipientSeat)
+            : new(_request.RecipientSeat, _request.InitiatorSeat);
+    }
+
+    private void EndModuleEncounter()
+    {
+        if (_moduleEncounterEnded)
+            return;
+
+        _moduleEncounterEnded = true;
+        _modules?.EndEncounter(Session.UsesEncounterAi, _moduleEncounterStarted);
     }
 }

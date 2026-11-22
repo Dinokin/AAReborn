@@ -7,12 +7,21 @@ public partial class CreatorScreen
 
     private void BuildOverrides()
     {
-        if (Section == CreatorSection.Styles)
-            BuildStyleManagement();
-        else if (Section == CreatorSection.Sliders)
-            BuildSliders();
-        else
-            BuildAssetOverrides();
+        switch (Section)
+        {
+            case CreatorSection.Styles:
+                BuildStyleManagement();
+                break;
+            case CreatorSection.Sliders:
+                BuildSliders();
+                break;
+            case CreatorSection.Modules:
+                BuildModules();
+                break;
+            default:
+                BuildAssetOverrides();
+                break;
+        }
     }
 
     private void BuildStyleManagement()

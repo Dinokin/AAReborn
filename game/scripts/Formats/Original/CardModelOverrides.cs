@@ -238,7 +238,7 @@ internal sealed partial class CardModelOverrides
         return ReadLooseAsset(path);
     }
 
-    private int ReadTags(BinaryReader reader, int styleIndex)
+    private int ReadTags(BinaryReader reader, int styleIndex, AauCardPrograms? programs = null)
     {
         var stream = reader.BaseStream;
         int decodedSize = 0;
@@ -257,7 +257,7 @@ internal sealed partial class CardModelOverrides
             {
                 case "Vers":
                     _assetVersion = reader.ReadInt32();
-                    if (_assetVersion != SupportedVersion)
+                    if (_assetVersion != SupportedVersion && (programs is null || _assetVersion != LegacyProgramVersion))
                     {
                         return 0;
                     }
@@ -393,6 +393,16 @@ internal sealed partial class CardModelOverrides
                     _hasInlineAssets |= fileBytes > 0;
                     Skip(reader, fileBytes);
                     break;
+                case "TrGv":
+                case "Trgs":
+                case "TrMd":
+                case "TrAt":
+                    if (programs is null || _assetVersion is not (LegacyProgramVersion or SupportedVersion))
+                        return decodedSize;
+
+                    ReadProgramTag(reader, tag, programs);
+                    continue;
+
                 case "File":
                     SkipFiles(reader);
                     break;

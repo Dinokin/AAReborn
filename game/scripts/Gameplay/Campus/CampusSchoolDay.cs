@@ -54,6 +54,21 @@ internal sealed class CampusSchoolDay(ClassData details)
         _students[actorSeat].Clothing = clothing;
     }
 
+    internal ClothingPreviewState? ReadModuleClothing(int actorSeat)
+    {
+        return _students.GetValueOrDefault(actorSeat)?.Clothing;
+    }
+
+    internal bool SetModuleClothing(int actorSeat, ClothingPreviewState clothing)
+    {
+        if (!_students.TryGetValue(actorSeat, out var student))
+            return false;
+
+        student.Clothing = clothing;
+
+        return true;
+    }
+
     internal void RestoreRoomClothing(int actorSeat)
     {
         var student = _students[actorSeat];
@@ -172,6 +187,8 @@ internal sealed class CampusSchoolDay(ClassData details)
         {
             _students[actorSeat].Bag = false;
         }
+
+        GameSession.Instance?.Modules?.EnterTimingRoom(actorSeat, roomId);
     }
 
     internal bool Prepare(int actorSeat, int roomId)

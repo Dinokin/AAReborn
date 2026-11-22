@@ -839,9 +839,24 @@ internal sealed class CampusConflictRules
 
     internal static int FightStyle(Actor actor)
     {
+        int style = NativeFightStyle(actor);
+
+        return style < FightStyleCount ? style : 0;
+    }
+
+    internal static int NativeFightStyle(Actor actor)
+    {
         int styleCardIndex = RosterCard.PreviewLength(actor.Card) + FightStyleCardOffset;
 
-        return actor.Card[styleCardIndex] is < FightStyleCount ? actor.Card[styleCardIndex] : 0;
+        return actor.Card[styleCardIndex];
+    }
+
+    internal static void SetFightStyle(Actor actor, int style)
+    {
+        byte[] card = (byte[])actor.Card.Clone();
+        card[RosterCard.PreviewLength(card) + FightStyleCardOffset] = unchecked((byte)(style % FightStyleCount));
+        actor.Card = card;
+        actor.AauCardChanged = true;
     }
 
     // The original applies different private-room modifiers by recipient gender (0x445220).

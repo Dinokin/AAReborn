@@ -25,31 +25,63 @@ public partial class CampusScreen
 
     private void ApplySpecialRemoval(CampusSpecialRemoval removal)
     {
-        if (!GameSession.Instance.CompleteSpecialRemoval(removal))
+        var activity = _autonomy?.ReadAiActivity(removal.Seat);
+        int target = activity?.ControllerTargetSeat is { } seat && _details.Roster.ContainsKey(seat) ? seat : -1;
+        var expulsion = new AauCardExpulsion(target, activity?.ActionId ?? (int)CampusAction.None);
+        if (!GameSession.Instance.CompleteSpecialRemoval(removal, expulsion))
         {
             return;
         }
 
-        _details.Roster.Remove(removal.Seat);
-        _autonomy?.ForgetRemovedClassmate(removal.Seat);
-        _population.RemoveClassmate(removal.Seat);
-        if (_stationDeparture is { } departure && departure.Initiator == removal.Seat && CampusGroupRules.IsOuting(departure.ActionId))
+        RemoveCampusMember(removal.Seat);
+    }
+
+    private void QueueModuleMemberRemoval(int seat, Guid character, bool playerRemoved)
+    {
+        Callable.From(Complete).CallDeferred();
+
+        void Complete()
+        {
+            if (!IsInsideTree() || _details.Roster.GetValueOrDefault(seat)?.CharacterId != character)
+                return;
+
+            if (!playerRemoved)
+            {
+                RemoveCampusMember(seat);
+                return;
+            }
+
+            if (!_goingHome)
+            {
+                // DEVIATION: original clears the live player pointer; now closes the campus view. Reason: its movement controller requires a player.
+                _goingHome = true;
+                HomeRequested?.Invoke();
+            }
+        }
+    }
+
+    private void RemoveCampusMember(int seat)
+    {
+        _details.Roster.Remove(seat);
+        _autonomy?.ForgetRemovedClassmate(seat);
+        _population.RemoveClassmate(seat);
+        if (_stationDeparture is { } departure && departure.Initiator == seat && CampusGroupRules.IsOuting(departure.ActionId))
         {
             _stationDeparture = null;
             FinishPlayerActivity(departure.ActionId, departure.Initiator, departure.Participants, false, null);
         }
 
-        if (_npcVoices.Remove(removal.Seat, out var voice))
+        if (_npcVoices.Remove(seat, out var voice))
         {
             voice.Player.Stop();
             voice.Player.QueueFree();
         }
-        if (_pursuitTargetSeat == removal.Seat)
+        if (_pursuitTargetSeat == seat)
         {
             StopWalking();
         }
 
-        if (_queuedPursuitSeat == removal.Seat)
+        if (_queuedPursuitSeat == seat)
         {
             _queuedPursuitSeat = null;
         }

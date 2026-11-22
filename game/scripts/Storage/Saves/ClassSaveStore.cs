@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Godot;
 using File = System.IO.File;
 using GodotFile = Godot.FileAccess;
@@ -51,15 +52,7 @@ internal static class ClassSaveStore
         if (!ValidName(id))
             return null;
 
-        string path = SavePath(id);
-        var save = ReadPath(path, id);
-        if (save is { Resume: null, SavedClass.Roster.Count: > 0 } && AauSavePeriods.Read(Assets.DataDirectory, Path.GetFileName(path)) is { } period)
-            return save with
-            {
-                Resume = new(period)
-            };
-
-        return save;
+        return ReadPath(SavePath(id), id);
     }
 
     internal static bool Exists(string id)
@@ -119,7 +112,10 @@ internal static class ClassSaveStore
             byte[] bytes = File.ReadAllBytes(path);
             long savedAt = new DateTimeOffset(file.LastWriteTimeUtc).ToUnixTimeSeconds();
 
-            return ReadAauStyles(ClassSaveFile.Read(bytes, id, savedAt), path);
+            var save = ClassSaveFile.Read(bytes, id, savedAt);
+            var storage = save.Owner == ClassSaveOwner.Original ? ReadAauSidecar(path) : save.ModuleStorage;
+
+            return storage is null ? save : RestoreModuleStorage(save, storage);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
         {
@@ -127,46 +123,49 @@ internal static class ClassSaveStore
         }
     }
 
-    private static ClassSave ReadAauStyles(ClassSave save, string path)
+    private static JsonObject? ReadAauSidecar(string path)
     {
         try
         {
             var file = new FileInfo(Path.ChangeExtension(path, ".json"));
             if (!file.Exists || file.Length > MaxSaveBytes || (file.Attributes & FileAttributes.ReparsePoint) != 0)
-                return save;
+                return null;
 
-            // AA2U uses the original encoded name bytes in its character keys.
-            using var document = JsonDocument.Parse(File.ReadAllText(file.FullName, Encoding.Latin1));
-            if (document.RootElement is not { ValueKind: JsonValueKind.Object } root)
-                return save;
+            // AAU serializes the original narrow name and storage bytes without converting them to UTF-8.
+            using var json = JsonDocument.Parse(Encoding.Latin1.GetString(File.ReadAllBytes(file.FullName)));
 
-            var roster = new Dictionary<int, RosterMember>(save.SavedClass.Roster);
-            foreach (var (seat, member) in save.SavedClass.Roster)
-            {
-                string key = RosterCard.AauStorageKey(member, seat);
-                if (root.TryGetProperty(key, out var stored) && stored.ValueKind == JsonValueKind.Object &&
-                    stored.TryGetProperty("m_currCardStyle", out var style) && style.ValueKind == JsonValueKind.Number &&
-                    style.TryGetInt32(out int index) && index > 0)
-                {
-                    roster[seat] = member with
-                    {
-                        AauStyleIndex = index
-                    };
-                }
-            }
-
-            return save with
-            {
-                SavedClass = save.SavedClass with
-                {
-                    Roster = roster
-                }
-            };
+            return AauClassStorage.ReadObject(json.RootElement);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
         {
-            return save;
+            return null;
         }
+    }
+
+    private static ClassSave RestoreModuleStorage(ClassSave save, JsonObject storage)
+    {
+        var roster = new Dictionary<int, RosterMember>(save.SavedClass.Roster);
+        foreach (var (seat, member) in save.SavedClass.Roster)
+        {
+            string key = RosterCard.AauStorageKey(member, seat);
+            if (storage[key] is JsonObject card && card[AauClassStorage.StyleKey] is JsonValue style &&
+                AauClassStorage.Number(style) is double number && number > 0 && number <= int.MaxValue)
+            {
+                roster[seat] = member with
+                {
+                    AauStyleIndex = (int)number
+                };
+            }
+        }
+
+        return save with
+        {
+            SavedClass = save.SavedClass with
+            {
+                Roster = roster
+            },
+            ModuleStorage = storage
+        };
     }
 
     private static string SavePath(string id)

@@ -20,7 +20,12 @@ internal static class OriginalEncounterCounterIds
     internal static int ToOffset(EncounterCounterProgress counter)
     {
         return counter.CounterpartSeat is { } seat
-            ? FirstCounterOffset + ((int)counter.Kind * GameSession.SeatCount + seat) * sizeof(int)
+            ? PairOffset(counter.Kind, seat)
             : FirstScalarOffset + (counter.Kind - EncounterCounterKind.IntelligenceAssessment) * sizeof(int);
+    }
+
+    internal static int PairOffset(EncounterCounterKind kind, int seat)
+    {
+        return FirstCounterOffset + ((int)kind * GameSession.SeatCount + seat) * sizeof(int);
     }
 }

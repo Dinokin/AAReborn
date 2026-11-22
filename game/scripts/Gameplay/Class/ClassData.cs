@@ -28,7 +28,7 @@ public sealed partial record ClassData(
     }
     internal SelectedPlayerIdentity? SelectedPlayer
     {
-        get; init;
+        get; set;
     }
 
     internal int PlayerSeat

@@ -189,7 +189,7 @@ public partial class EncounterScreen
     {
         get
         {
-            return !Session.UsesEncounterAi && !_finishing && _style is { Category: < (int)EncounterStyleCategory.CaressClimax };
+            return !UsesEncounterAi && !_finishing && _style is { Category: < (int)EncounterStyleCategory.CaressClimax };
         }
     }
 
@@ -714,7 +714,7 @@ public partial class EncounterScreen
         SetEncounterTerminalChoice(
             null);
         _finishing = false;
-        _endButton.Disabled = Session.UsesEncounterAi;
+        RefreshPlayerEndButton();
         SetEncounterControlPhase(looping: true);
     }
 }

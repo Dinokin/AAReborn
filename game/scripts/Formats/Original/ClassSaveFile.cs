@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 internal sealed record NativeClassState(byte[] Header, Dictionary<int, NativeMemberState> Members, byte[] Removed, int[] FreeSeats, int PlayerSeat);
 
@@ -45,7 +47,13 @@ internal static partial class ClassSaveFile
     private const int MaximumCycleDay = 42;
     private const int MaximumClassNumber = 9;
     private const int ShiftJisCodePage = 932;
-    private const byte ResumeVersion = 1;
+    private enum ResumeVersion : byte
+    {
+        ResumeOnly = 1,
+        ModuleStorage = 2
+    }
+
+    private sealed record SaveTrailer(ClassSaveResume Resume, JsonObject? ModuleStorage);
     private const byte MorningBedroom = 0;
     private static ReadOnlySpan<byte> ResumeTag => "arSv"u8;
 
@@ -135,7 +143,7 @@ internal static partial class ClassSaveFile
             freeSeats[index] = reader.Seat();
 
         int player = reader.Seat();
-        var resume = ReadResume(ref reader);
+        var trailer = ReadTrailer(ref reader);
 
         var native = new NativeClassState(header, members, removedBytes, freeSeats, player);
         var classDetails = new ClassData(university, year, classNumber, clubs)
@@ -154,29 +162,60 @@ internal static partial class ClassSaveFile
             Progress = NativeClassProgress.Read(classDetails, native)
         })
         {
-            Resume = resume
+            Resume = trailer?.Resume,
+            Owner = trailer is null ? ClassSaveOwner.Original : ClassSaveOwner.AAReborn,
+            ModuleStorage = trailer?.ModuleStorage
         };
     }
 
-    private static ClassSaveResume? ReadResume(ref SaveReader reader)
+    private static SaveTrailer? ReadTrailer(ref SaveReader reader)
     {
         if (reader.Remaining == 0)
             return null;
 
-        if (!reader.Take(ResumeTag.Length).SequenceEqual(ResumeTag) || reader.Byte() != ResumeVersion)
+        if (!reader.Take(ResumeTag.Length).SequenceEqual(ResumeTag))
             throw new InvalidDataException("Unsupported class save extension.");
 
+        var version = (ResumeVersion)reader.Byte();
         byte periodId = reader.Byte();
         var period = (CampusPeriod)periodId;
         byte resultShown = reader.Byte();
-        if (reader.Remaining != 0 || resultShown > 1 ||
+        if (resultShown > 1 ||
             (periodId != MorningBedroom && !Enum.IsDefined(period)) ||
             (resultShown != 0 && (periodId == MorningBedroom || period == CampusPeriod.Home || CampusSchedule.IsFreeTime(period))))
         {
             throw new InvalidDataException("Invalid class save resume point.");
         }
 
-        return new(periodId == MorningBedroom ? null : period, resultShown != 0);
+        var storage = version switch
+        {
+            ResumeVersion.ResumeOnly => null,
+            ResumeVersion.ModuleStorage => ReadModuleStorage(ref reader),
+            _ => throw new InvalidDataException("Unsupported class save extension.")
+        };
+        if (reader.Remaining != 0)
+            throw new InvalidDataException("Trailing data in class save extension.");
+
+        return new(new(periodId == MorningBedroom ? null : period, resultShown != 0), storage);
+    }
+
+    private static JsonObject ReadModuleStorage(ref SaveReader reader)
+    {
+        int length = reader.Int32();
+        if (length <= 0 || length != reader.Remaining)
+            throw new InvalidDataException("Invalid embedded module storage length.");
+
+        try
+        {
+            using var json = JsonDocument.Parse(reader.Take(length).ToArray());
+
+            return AauClassStorage.ReadObject(json.RootElement)
+                ?? throw new InvalidDataException("Expected a class module storage object.");
+        }
+        catch (Exception error) when (error is JsonException or InvalidOperationException)
+        {
+            throw new InvalidDataException("Invalid embedded module storage.", error);
+        }
     }
 
     private static NativeMemberState ReadMemberState(ref SaveReader reader, int version, RosterMember member)
@@ -263,7 +302,7 @@ internal static partial class ClassSaveFile
         return new(actionsStart, actionsEnd, fixedStart, historyStart, historyCount);
     }
 
-    internal static byte[] Write(ClassData classDetails, long playtimeMs, ClassSaveResume? resume = null)
+    internal static byte[] Write(ClassData classDetails, long playtimeMs, ClassSaveResume? resume = null, JsonObject? moduleStorage = null)
     {
         var native = classDetails.NativeState;
         byte[] header = HeaderForWrite(classDetails);
@@ -310,12 +349,19 @@ internal static partial class ClassSaveFile
             writer.Write(seat);
 
         writer.Write(!rosterChanged && classDetails.SelectedPlayer is null ? native!.PlayerSeat : classDetails.PlayerSeat);
-        // DEVIATION: AAU stores the period in savedconfig.lua; AAReborn stores it in a versioned trailer. Reason: the class file owns its resume point even when saved at night.
+        // DEVIATION: AAU remembers the period in its external settings; AAReborn stores it in a versioned trailer. Reason: the class file owns its resume point even when saved at night.
         resume ??= new(CampusPeriod.Home);
         writer.Write(ResumeTag);
-        writer.Write(ResumeVersion);
+        writer.Write((byte)(moduleStorage is null ? ResumeVersion.ResumeOnly : ResumeVersion.ModuleStorage));
         writer.Write(resume.Period is { } period ? (byte)period : MorningBedroom);
         writer.Write(resume.ScheduledResultShown);
+        if (moduleStorage is not null)
+        {
+            // DEVIATION: original saves AA2U storage to a sidecar; AAReborn bundles it here. Reason: the class save is portable and replaces the slot as a single file.
+            byte[] storageBytes = JsonSerializer.SerializeToUtf8Bytes(moduleStorage);
+            writer.Write(storageBytes.Length);
+            writer.Write(storageBytes);
+        }
 
         return stream.ToArray();
     }

@@ -42,6 +42,10 @@ internal sealed partial class CampusSocialState
     private bool _loadedRules;
     private int _playerSeat = -1;
     private IReadOnlyList<Club> _clubs = [];
+    internal AauModuleRuntime? Modules
+    {
+        get; set;
+    }
     internal CampusSchoolDay? SchoolDay
     {
         get; set;
@@ -345,6 +349,20 @@ internal sealed partial class CampusSocialState
             _ = draw();
         }
 
+        AauNpcResponse? reply = null;
+        if (!playerResponse.HasValue && Modules is { } modules && (modules.HasSubscribers(AauEventId.NpcResponse) || modules.HasSubscribers(AauEventId.NpcAfterResponse)))
+        {
+            reply = new AauNpcResponse(initiatorSeat, action, response, score);
+            modules.Dispatch(new(AauEventId.NpcResponse, recipientSeat)
+            {
+                Reply = reply,
+                Draw = draw
+            });
+            reply.Commit();
+            response = reply.EffectiveResponse;
+            score = reply.EffectiveChance;
+        }
+
         int completedAction = action;
         bool manualPlayerPair = !CampusSocialRules.AdditionalFlag("pc_auto_mode") && (initiator.IsPlayer || recipient.IsPlayer);
         if (manualPlayerPair && action is (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter)
@@ -408,6 +426,13 @@ internal sealed partial class CampusSocialState
         // 43CDBB and 43CDE9 refresh encounter interest even when a reply has no relationship effects.
         if (!manualPlayerPair)
             RefreshEncounterOpinions(initiator, recipient);
+
+        if (reply is not null)
+            Modules?.Dispatch(new(AauEventId.NpcAfterResponse, recipientSeat)
+            {
+                Reply = reply,
+                Draw = draw
+            });
 
         return outcome;
 
@@ -669,13 +694,18 @@ internal sealed partial class CampusSocialState
 
     internal int StaminaCapacity(int seat)
     {
-        if (!_actors.TryGetValue(seat, out var actor))
+        return _actors.GetValueOrDefault(seat)?.StaminaCapacity() ?? 0;
+    }
 
-            return 0;
+    internal int Stamina(int seat)
+    {
+        return _actors.GetValueOrDefault(seat)?.Stamina ?? 0;
+    }
 
-        int average = (actor.AbilityValues[0] + actor.AbilityValues[1]) / 2;
-
-        return Math.Max(0, average);
+    internal void SetStamina(int seat, int stamina)
+    {
+        if (_actors.TryGetValue(seat, out var actor))
+            actor.Stamina = stamina;
     }
 
     internal bool HasTrait(int seat, int nativeIndex)
@@ -976,6 +1006,7 @@ internal sealed partial class CampusSocialState
 
     internal void SyncRoster(ClassData? classData, bool newcomers = false)
     {
+        _moduleRoster = classData?.Roster;
         _playerSeat = classData?.PlayerSeat ?? -1;
         _clubs = classData?.Clubs ?? [];
         if (classData is null)
@@ -1066,6 +1097,7 @@ internal sealed partial class CampusSocialState
 
     internal void RebindSavedCards(ClassData classData)
     {
+        _moduleRoster = classData.Roster;
         foreach (var (seat, actor) in _actors)
         {
             actor.Card = classData.Roster[seat].NativeCard!;
@@ -1076,7 +1108,7 @@ internal sealed partial class CampusSocialState
 
     internal RosterMember WithUpdatedCard(int seat, RosterMember member)
     {
-        return _actors.TryGetValue(seat, out var actor) && (actor.Trained || actor.EncounterCardChanged)
+        return _actors.TryGetValue(seat, out var actor) && (actor.Trained || actor.EncounterCardChanged || actor.AauCardChanged)
             ? actor.WithUpdatedCard(member) : member;
     }
 
@@ -1111,10 +1143,16 @@ internal sealed partial class CampusSocialState
             _loadedRules = true;
             _rules = CampusSocialRules.Load(
                 _read,
-                RefreshRelationshipOpinions);
+                RefreshRelationshipOpinions,
+                GetModules);
         }
 
         return _rules;
+    }
+
+    private AauModuleRuntime? GetModules()
+    {
+        return Modules;
     }
 
     internal static int Draw()
@@ -1203,6 +1241,8 @@ internal sealed partial class CampusSocialState
             // 0x537E80 writes these fields individually, omitting the in-memory padding bytes.
             Grades = [cardFields[ActorIntelligenceGradeOffset], cardFields[ActorStrengthGradeOffset], cardFields[ActorClubGradeOffset]];
             AbilityValues = [ReadInt(cardFields, ActorIntelligenceValueOffset), ReadInt(cardFields, ActorStrengthValueOffset), ReadInt(cardFields, ActorClubValueOffset)];
+            Stamina = Math.Min(LoadStaminaLimit, StaminaCapacity());
+            _abilityTiers = [cardFields[ActorIntelligenceTierOffset], cardFields[ActorStrengthTierOffset]];
             Sociability = cardFields[ActorSociabilityOffset];
             Virtue = cardFields[ActorVirtueOffset];
             Orientation = cardFields[ActorOrientationOffset];
@@ -1232,7 +1272,7 @@ internal sealed partial class CampusSocialState
         }
         internal int Personality
         {
-            get;
+            get; private set;
         }
         internal int Club
         {
@@ -1240,15 +1280,15 @@ internal sealed partial class CampusSocialState
         }
         internal int Orientation
         {
-            get;
+            get; private set;
         }
         internal int Sociability
         {
-            get;
+            get; private set;
         }
         internal int Virtue
         {
-            get;
+            get; private set;
         }
         internal int[] Grades
         {
@@ -1294,6 +1334,8 @@ internal sealed partial class CampusSocialState
                 int abilityGrade = AbilityValues[abilityIndex] / ActorGradeWidth - 1;
                 Grades[abilityIndex] = Math.Max(0, abilityGrade);
             }
+            _abilityTiers[(int)AauAbility.Intelligence] = AbilityTier(AbilityValues[(int)AauAbility.Intelligence]);
+            _abilityTiers[(int)AauAbility.Strength] = AbilityTier(AbilityValues[(int)AauAbility.Strength]);
 
             Trained = true;
         }
@@ -1303,13 +1345,13 @@ internal sealed partial class CampusSocialState
             var updated = (byte[])Card.Clone();
             int previewLength = RosterCard.PreviewLength(updated);
             var cardFields = updated.AsSpan(previewLength);
-            if (Trained)
+            if (Trained || AauCardChanged)
             {
-                cardFields[ActorIntelligenceTierOffset] = Tier(AbilityValues[0]);
+                cardFields[ActorIntelligenceTierOffset] = (byte)_abilityTiers[(int)AauAbility.Intelligence];
                 cardFields[ActorIntelligenceGradeOffset] = (byte)Grades[0];
                 var intelligenceValueField = cardFields[ActorIntelligenceValueOffset..];
                 BinaryPrimitives.WriteInt32LittleEndian(intelligenceValueField, AbilityValues[0]);
-                cardFields[ActorStrengthTierOffset] = Tier(AbilityValues[1]);
+                cardFields[ActorStrengthTierOffset] = (byte)_abilityTiers[(int)AauAbility.Strength];
                 cardFields[ActorStrengthGradeOffset] = (byte)Grades[1];
                 var strengthValueField = cardFields[ActorStrengthValueOffset..];
                 BinaryPrimitives.WriteInt32LittleEndian(strengthValueField, AbilityValues[1]);
@@ -1323,19 +1365,19 @@ internal sealed partial class CampusSocialState
             {
                 NativeCard = updated
             };
+        }
 
-            static byte Tier(int abilityValue)
+        private static byte AbilityTier(int abilityValue)
+        {
+            return abilityValue switch
             {
-                return abilityValue switch
-                {
-                    <= ActorTierZeroMaximum => 0,
-                    <= ActorTierOneMaximum => 1,
-                    <= ActorTierTwoMaximum => 2,
-                    <= ActorTierThreeMaximum => 3,
-                    <= ActorTierFourMaximum => 4,
-                    _ => 5
-                };
-            }
+                <= ActorTierZeroMaximum => 0,
+                <= ActorTierOneMaximum => 1,
+                <= ActorTierTwoMaximum => 2,
+                <= ActorTierThreeMaximum => 3,
+                <= ActorTierFourMaximum => 4,
+                _ => 5
+            };
         }
 
         internal bool HasTrait(int traitIndex)
@@ -1510,6 +1552,8 @@ internal sealed partial class CampusSocialState
         {
             _clearedContacts.Add(targetSeat);
             _changedOpinions[targetSeat] = CreateInitialOpinion(targetSeat);
+            foreach (var opinion in _aauTransientOpinions.Keys.Where(opinion => opinion.Target == targetSeat).ToArray())
+                _aauTransientOpinions.Remove(opinion);
             _ordinarySavedRelationshipSlots.Remove(targetSeat);
             SetRomanceLover(targetSeat, false);
             SetCompatibility(targetSeat, 0);

@@ -85,10 +85,12 @@ internal sealed partial class CampusSocialRules
     private readonly float[][] _trainingMood;
     private readonly float[][] _traits;
     private readonly Action<Actor, Actor> _refreshRelationshipOpinions;
+    private readonly Func<AauModuleRuntime?> _getModules;
 
-    private CampusSocialRules(Func<string, string, byte[]?> read, Action<Actor, Actor> refreshRelationshipOpinions)
+    private CampusSocialRules(Func<string, string, byte[]?> read, Action<Actor, Actor> refreshRelationshipOpinions, Func<AauModuleRuntime?> getModules)
     {
         _refreshRelationshipOpinions = refreshRelationshipOpinions;
+        _getModules = getModules;
         _reassurance = ReadTable(
             read,
             "jg2_01_00_00.lst",
@@ -177,13 +179,14 @@ internal sealed partial class CampusSocialRules
         return action is >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHomeWithEncounter;
     }
 
-    internal static CampusSocialRules? Load(Func<string, string, byte[]?> read, Action<Actor, Actor> refreshRelationshipOpinions)
+    internal static CampusSocialRules? Load(Func<string, string, byte[]?> read, Action<Actor, Actor> refreshRelationshipOpinions, Func<AauModuleRuntime?> getModules)
     {
         try
         {
             return new(
                 read,
-                refreshRelationshipOpinions);
+                refreshRelationshipOpinions,
+                getModules);
         }
         catch (Exception error) when (error is IOException or InvalidDataException)
         {
@@ -1165,7 +1168,18 @@ internal sealed partial class CampusSocialRules
             }
         }
 
-        ReadOnlySpan<int> transformedPoints = [love, like, dislike, hate];
+        Span<int> transformedPoints = [love, like, dislike, hate];
+        if (_getModules() is { } modules && modules.HasSubscribers(AauEventId.RelationshipPointsChanged))
+        {
+            var change = new AauRelationshipChange(relationshipTarget.Seat, transformedPoints.ToArray());
+            modules.Dispatch(new(AauEventId.RelationshipPointsChanged, relationshipOwner.Seat)
+            {
+                Relationship = change,
+                Draw = draw
+            });
+            change.Points.CopyTo(transformedPoints);
+        }
+
         relation.Apply(
             transformedPoints,
             draw,

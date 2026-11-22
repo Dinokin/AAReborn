@@ -25,8 +25,7 @@ internal sealed partial class CampusConversation
 
         int endingDialogueRow = actionId + GameEndingDialogueRowOffset;
         var lines = _dialogue.Interruption(_partner, endingDialogueRow);
-        var member = _details.Roster[_partner];
-        var card = CharacterCards.PreviewMember(member);
+        var card = GameplayCard(_preview, _partner);
         int? clip = lines.Length == 0 ? NoInterruptionClip : lines[0].Clip;
         _preview.Display(card, conversationClip: clip);
         BeginLines(Phase.Reply, lines);

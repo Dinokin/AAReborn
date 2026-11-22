@@ -90,6 +90,27 @@ internal sealed partial class CampusSocialState
             return ReadRecordText(ItemField(itemCategory), inverted: true);
         }
 
+        internal string AauItemName(CreatorItem item)
+        {
+            return AauClassStorage.Widen(RosterCard.ReadStorageName(ItemField(item)));
+        }
+
+        internal void SetAauItem(CreatorItem item, string text)
+        {
+            Card = (byte[])Card.Clone();
+            var field = ItemField(item);
+            string narrow = AauClassStorage.Narrow(text);
+            // DEVIATION: original copies without checking the field length; now bounds the copy to the item field.
+            int length = 0;
+            while (length < field.Length - 1 && length < narrow.Length && narrow[length] != '\0')
+            {
+                field[length] = (byte)(narrow[length] ^ byte.MaxValue);
+                length++;
+            }
+            field[length] = byte.MaxValue;
+            AauCardChanged = true;
+        }
+
         private Span<byte> ItemField(CreatorItem itemCategory)
         {
             int offset = RosterCard.PreviewLength(Card) + CreatorPersonality.ItemOffset(itemCategory);
@@ -103,6 +124,12 @@ internal sealed partial class CampusSocialStatus
 {
     private const int AgreementExamInterval = 14;
     private const int AgreementAssessmentKindCount = 3;
+
+    internal bool HasAauOutgoingPromise(int counterpart)
+    {
+        // AA2U's promise expression checks that the assessment kind is zero.
+        return _agreements[1].Any(entry => entry.CounterpartSeat == counterpart && entry.AssessmentKind == 0);
+    }
 
     internal void RecordEncounterAgreement(int counterpartSeat, bool outgoing, int cycleDay, CampusPeriod period)
     {

@@ -80,6 +80,7 @@ internal sealed partial class CampusConversation
 
         _voice.Stop();
         _phase = Phase.IncomingChoice;
+        PublishAauPlayerDialogue(AauPlayerConversationPhase.Choice, _lineIndex);
         // 458210 -> 4582D1, category1 slot5 when the NPC finishes its question.
         if (Assets.Instance.Sound("dse_00_05.wav") is { } cue)
         {
@@ -206,13 +207,22 @@ internal sealed partial class CampusConversation
 
     private void ResolveIncoming(int response)
     {
-        if (_actionId == (int)CampusAction.ForceEncounter && EncounterAiOptions.MasterEnabled && _social.HasTrait(_details.PlayerSeat, ExploitableTraitIndex))
+        if (_social.Modules is { } modules)
+        {
+            var answer = modules.ResolvePlayerResponse(new((CampusAction)_actionId, _partner, _details.PlayerSeat, _subject), (CampusResponse)response, AutoAcceptIncoming);
+            response = (int)answer.Response;
+            _aauPlayerChoice = answer.NativeChoice;
+        }
+        else if (AutoAcceptIncoming())
+        {
             response = (int)CampusResponse.Accepted;
+        }
 
         _incomingChoices!.Hide();
         _incomingElapsed = 0;
         CueRequested?.Invoke(CampusCue.Confirm);
         _outcome = ResolveIncomingOutcome(response);
+        _aauOrdinaryConversation = _outcome;
         if (_actionId == (int)CampusAction.Fight && _outcome?.Response == (int)CampusResponse.Accepted)
         {
             // 0x458d70 switches to the fight controller on acceptance.
@@ -227,6 +237,11 @@ internal sealed partial class CampusConversation
             response,
             outcome: _outcome);
         BeginLines(Phase.IncomingReply, replyLines);
+    }
+
+    private bool AutoAcceptIncoming()
+    {
+        return _actionId == (int)CampusAction.ForceEncounter && EncounterAiOptions.MasterEnabled && _social.HasTrait(_details.PlayerSeat, ExploitableTraitIndex);
     }
 
     private CampusSocialOutcome? ResolveIncomingOutcome(int response)

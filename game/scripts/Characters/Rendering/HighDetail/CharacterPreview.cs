@@ -66,6 +66,10 @@ public partial class CharacterPreview : TextureRect
         MouseFilter = MouseFilterEnum.Ignore,
     };
     private Node3D? _model;
+    private AauModuleRuntime.AppearanceActor? _gameplayAppearance;
+    private AauModuleRuntime.AppearanceActor? _loadedGameplayAppearance;
+    private ModulePreview? _modulePreview;
+    private ClothingPreviewState? _pendingModuleClothing;
     private Action<byte[]>? _updatePalette;
     private Action<AauSliderValue[]>? _updateAauSliders;
     private Action<CharacterAppearanceSettings?>? _updateAppearance;
@@ -231,6 +235,7 @@ public partial class CharacterPreview : TextureRect
 
     public override void _ExitTree()
     {
+        DespawnGameplayModel();
         if (GameSettings.Instance is { } settings)
         {
             settings.ValueChanged -= ApplyDisplaySettings;
@@ -247,6 +252,23 @@ public partial class CharacterPreview : TextureRect
         {
             CameraCenterMarker?.Hide();
         }
+    }
+
+    internal void BindGameplayAppearance(AauModuleRuntime.AppearanceActor? appearance)
+    {
+        if (_gameplayAppearance != appearance)
+            _pendingModuleClothing = null;
+
+        _gameplayAppearance = appearance;
+    }
+
+    private void DespawnGameplayModel()
+    {
+        var appearance = _loadedGameplayAppearance;
+        _loadedGameplayAppearance = null;
+        appearance?.Despawning();
+        if (_model is { } model)
+            appearance?.ReleaseModel(model);
     }
 
     internal void Display(
@@ -270,14 +292,38 @@ public partial class CharacterPreview : TextureRect
                 _editorEyeOpenness = CharacterFaceAnimation.OpennessCap;
             }
         }
+        if (_loadedGameplayAppearance != _gameplayAppearance)
+            DespawnGameplayModel();
+
+        bool initialGameplayModel = _loadedGameplayAppearance is null;
         ClearModel();
         _conversation = conversationClip.HasValue;
         _dirtyOutfitParts = 0;
         SetProcess(false);
         _unavailable.Hide();
         CameraCenterMarker?.Hide();
+        Action<int>? selectModuleSkirt = null;
         try
         {
+            if (_gameplayAppearance is { } appearance)
+            {
+                if ((appearance.Initializing() ?? appearance.CurrentModuleClothing()) is { } clothing)
+                {
+                    conversationClothing = clothing;
+                    previewOutfit = (previewOutfit ?? new((int)clothing, false)) with
+                    {
+                        BodyVariant = (int)clothing
+                    };
+                }
+                _modulePreview = new(selected, useCase, outdoorShoes, conversationClip, previewOutfit, preserveSkinLiquid, conversationClothing);
+                selected = selected with
+                {
+                    Member = appearance.BuildMember(selected.Member),
+                    PreserveModuleDecalLayers = appearance.RequiresModelDecalLayers,
+                    PreserveModuleSkirtBranches = appearance.RequiresModelSkirtBranches
+                };
+            }
+
             var lighting = PrepareLighting(resetCamera);
             if (catalogThumbnailKind is { } selectedCatalogThumbnailKind)
             {
@@ -325,6 +371,7 @@ public partial class CharacterPreview : TextureRect
                 _updateEyeTextures = built.UpdateEyeTextures;
                 _editorAnimation = built.EditorAnimation;
                 _setEditorLookAtCamera = built.SetEditorLookAtCamera;
+                selectModuleSkirt = built.SelectModuleSkirt;
             }
             _viewport.AddChild(_model);
             if (EditorInput)
@@ -359,9 +406,13 @@ public partial class CharacterPreview : TextureRect
             _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible;
             MouseFilter = _conversation ? MouseFilterEnum.Ignore : MouseFilterEnum.Stop;
             Texture = _viewport.GetTexture();
+            _loadedGameplayAppearance = _gameplayAppearance;
+            _loadedGameplayAppearance?.AttachModel(_model, useCase, new(QueueModuleClothing, selectModuleSkirt));
+            _loadedGameplayAppearance?.Loaded(initialGameplayModel);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException)
         {
+            DespawnGameplayModel();
             string previewFailureMessage = $"Could not preview '{selected.Member.CardFilename}'. {error.Message}";
             GD.PushWarning(previewFailureMessage);
             _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
@@ -376,6 +427,7 @@ public partial class CharacterPreview : TextureRect
     {
         if (_model is not null)
         {
+            _loadedGameplayAppearance?.ReleaseModel(_model);
             _viewport.RemoveChild(_model);
             _model.QueueFree();
             _model = null;

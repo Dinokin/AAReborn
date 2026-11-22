@@ -29,6 +29,8 @@ public partial class EncounterScreen
 
     public override void _ExitTree()
     {
+        EndModuleEncounter();
+        _motion.DespawnModels();
         GameSettings.Instance.ValueChanged -= ApplyLiveSettings;
         // 483F70 unloads the actor rigs through 514810, which clears their hit effects.
         _liquidMember.Liquid.Clear();

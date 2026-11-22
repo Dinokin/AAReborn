@@ -16,6 +16,7 @@ internal sealed partial class CampusConversation
     private double _gustElapsed;
     private double _gustStageElapsed;
     private bool _gustAdvanceRequested;
+    private bool? _moduleGust;
     private AudioStreamPlayer? _gustEffect;
     private Control? _gustChoices;
 
@@ -25,9 +26,22 @@ internal sealed partial class CampusConversation
     }
     internal event Action<int>? GustReactionRequested;
 
+    internal void SetModuleGust(bool enabled)
+    {
+        if (_phase is Phase.GustOpening or Phase.GustQuestion or Phase.GustChoice or Phase.GustReply)
+            return;
+
+        _moduleGust = enabled;
+        _gustDelay = enabled ? 0d : null;
+        _gustElapsed = 0;
+    }
+
     private bool TryArmGust(Func<int> draw)
     {
         int roll = draw() % GustDrawRange;
+        if (_moduleGust is { } forced)
+            return forced;
+
         var member = _details.Roster[_partner];
         int outfitSlot = _social.SchoolDay?.Outfit(_partner) ?? (int)WardrobeSlot.Uniform;
         if (roll >= GustChance || _actionId is < (int)CampusAction.Encourage or > (int)CampusAction.GoToKaraoke || !IsOutdoorWindRoom || member.Gender == 0 || _social.GustOccurred(_partner) || !WardrobeFile.HasSkirt(member, outfitSlot))
@@ -49,6 +63,7 @@ internal sealed partial class CampusConversation
         }
 
         _gustDelay = null;
+        _moduleGust = null;
         _gustStageElapsed = 0;
         _gustAdvanceRequested = false;
         _actionId = (int)CampusAction.GustOfWind;
@@ -75,7 +90,7 @@ internal sealed partial class CampusConversation
 
     private bool AdvanceGust(double delta)
     {
-        if (_gustDelay.HasValue && _phase == Phase.IncomingQuestion)
+        if (_gustDelay.HasValue && (_phase == Phase.IncomingQuestion || _moduleGust == true && _phase == Phase.Reply))
         {
             _gustElapsed += delta;
             if (_remaining <= 0 && TryStartGust())

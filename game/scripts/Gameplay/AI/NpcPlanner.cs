@@ -14,6 +14,10 @@ internal readonly record struct NpcPlan(
     {
         get; init;
     }
+    internal int? ModuleDestination
+    {
+        get; init;
+    }
     internal CampusDeferredCommand? DisplacedCommand
     {
         get; init;

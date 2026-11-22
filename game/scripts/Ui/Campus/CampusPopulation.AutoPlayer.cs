@@ -45,4 +45,16 @@ public partial class CampusPopulation
             avatar.ApplyMotion(_world.Motion(_details.PlayerSeat));
         }
     }
+
+    internal CampusActorLocation TransferPlayerControl(int previous, int next, CampusActorLocation previousLocation)
+    {
+        var nextLocation = _world.Locations.GetValueOrDefault(next, previousLocation);
+        _world.PlaceTemporarily(previous, previousLocation);
+        _world.SetMotion(previous, new(false, false));
+        _world.Remove(next);
+        if (_avatars.Remove(next, out var nextAvatar))
+            nextAvatar?.QueueFree();
+
+        return nextLocation;
+    }
 }

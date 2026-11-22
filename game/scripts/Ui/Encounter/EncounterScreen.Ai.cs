@@ -2,17 +2,49 @@ using Godot;
 
 public partial class EncounterScreen
 {
+    private enum EncounterInputMode
+    {
+        Manual,
+        Ai,
+        AiExitLocked
+    }
+
     private const double AiMillisecondsPerSecond = 1000;
     private const int EncounterAiViolentTraitIndex = 18;
     private EncounterAiSequence? _encounterAi;
     private bool _aiWardrobePending;
     private bool _aiAdjustedOutfit;
     private bool _aiAdjustedUnderwear;
+    private EncounterInputMode _appliedInputMode;
 
-    private void StartEncounterAi(IReadOnlyList<EncounterStyle> styles)
+    private bool UsesEncounterAi => CurrentEncounterInputMode() != EncounterInputMode.Manual;
+
+    private EncounterInputMode CurrentEncounterInputMode()
     {
-        if (Session.UsesEncounterAi)
-            _encounterAi = new(styles, new Random(), Time.GetTicksMsec() / AiMillisecondsPerSecond);
+        if (!EncounterAiOptions.MasterEnabled || (!Session.UsesEncounterAi && _modules?.EncounterAiRequested != true))
+            return EncounterInputMode.Manual;
+
+        return _modules?.EncounterExitLocked == false ? EncounterInputMode.Ai : EncounterInputMode.AiExitLocked;
+    }
+
+    private void SynchronizeEncounterAi()
+    {
+        if (_ending)
+            return;
+
+        var mode = CurrentEncounterInputMode();
+        if (_appliedInputMode == mode)
+            return;
+
+        if (mode != EncounterInputMode.Manual)
+        {
+            _encounterAi ??= new(_styles, new Random(), Time.GetTicksMsec() / AiMillisecondsPerSecond);
+            _paused = false;
+        }
+
+        _appliedInputMode = mode;
+        RefreshPlayerEndButton();
+        _refreshEncounterControls?.Invoke();
     }
 
     private void TickEncounterAi(double now)
@@ -37,11 +69,8 @@ public partial class EncounterScreen
             if (previous == EncounterAiStage.Finish && ai.FinishRepeats == 1)
                 _aiAdjustedOutfit |= TryWardrobe(EncounterWardrobeControl.Outfit);
 
-            if (ai.ChoosePosition(Session.CanSelectPosition) is { } style && TryPosition(style))
-            {
-                bool looping = style.Category < (int)EncounterStyleCategory.CaressClimax;
-                SetEncounterControlPhase(looping, locked: !looping);
-            }
+            if (ai.ChoosePosition(Session.CanSelectPosition) is { } style)
+                ChangePosition(style, _swapped, recordStyle: true);
 
             if (_encounterAi is not null && ai.Stage is (EncounterAiStage.Opening or EncounterAiStage.Main))
             {

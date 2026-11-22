@@ -68,6 +68,9 @@ internal sealed partial class CampusSocialState
         var recipient = actors.Recipient;
         var woman = initiator.Gender == 1 ? initiator : recipient;
         int risk = initiator.Gender != recipient.Gender ? woman.CycleRisk(cycleDay) : -1;
+        if (initiator.IsPlayer || recipient.IsPlayer)
+            routeFlagsOverride ??= Modules?.TakeEncounterRoute();
+
         int routeFlags = routeFlagsOverride ?? (request.Route switch
         {
             CampusEncounterRoute.ForcedByLovedOne => EncounterForcedByLovedOneFlag,
@@ -94,11 +97,8 @@ internal sealed partial class CampusSocialState
         bool initiatorFirst = CampusEncounterSession.InitiatorComesFirst(initiator, recipient);
         var firstParticipant = initiatorFirst ? initiator : recipient;
         var secondParticipant = initiatorFirst ? recipient : initiator;
-        bool protection = initiator.Gender != recipient.Gender && UseProtection(
-            firstParticipant,
-            secondParticipant,
-            risk,
-            routeFlags);
+        bool protection = initiator.Gender != recipient.Gender && (Modules is { EncounterProtectionOverride: true } modules
+            ? modules.EncounterProtection : UseProtection(firstParticipant, secondParticipant, risk, routeFlags));
 
         return new CampusEncounterSession(
             request,
@@ -252,18 +252,30 @@ internal sealed partial class CampusSocialState
             applyAftermath: false);
     }
 
+    internal void RecordEncounterEndSnapshot(CampusEncounterSession session)
+    {
+        if (EncounterActors(session.Request) is { } actors && session.TryFinalize())
+            ApplyEncounterEndSnapshot(actors, session);
+    }
+
     private void FinalizeEncounter(
         CampusEncounterRequest request,
         CampusEncounterSession? session,
         Func<int>? draw,
         bool applyAftermath)
     {
-        if (EncounterActors(request) is not { } actors ||
-            session is not null && (session.Request != request || !session.TryFinalize()))
-        {
+        if (EncounterActors(request) is not { } actors || session is not null && session.Request != request)
             return;
-        }
 
+        if (session is null || session.TryFinalize())
+            ApplyEncounterEndSnapshot(actors, session);
+
+        if (session is not null && session.TryResolveAftermath() && applyAftermath)
+            ApplyEncounterAftermath(actors.Initiator, actors.Recipient, session, draw ?? Draw);
+    }
+
+    private void ApplyEncounterEndSnapshot(EncounterActorPair actors, CampusEncounterSession? session)
+    {
         var initiator = actors.Initiator;
         var recipient = actors.Recipient;
         // 0x490CE0 writes each directional snapshot, including event 74 on an untouched intro.
@@ -289,18 +301,6 @@ internal sealed partial class CampusSocialState
         var secondCompatibilityActor = initiatorFirst ? recipient : initiator;
         int compatibilityDelta = session?.CompatibilityDelta ?? 0;
         ApplyCompatibility(firstCompatibilityActor, secondCompatibilityActor, compatibilityDelta);
-        if (session is not null && applyAftermath)
-        {
-            global::CampusSocialState.Actor aftermathInitiator = initiator;
-            global::CampusSocialState.Actor aftermathRecipient = recipient;
-            global::CampusEncounterSession aftermathSession = session;
-            global::System.Func<int> aftermathDraw = draw ?? Draw;
-            ApplyEncounterAftermath(
-                aftermathInitiator,
-                aftermathRecipient,
-                aftermathSession,
-                aftermathDraw);
-        }
     }
 
     private static void ApplySnapshot(
@@ -504,7 +504,7 @@ internal sealed partial class CampusSocialState
         internal int _encounterExperience;
         internal string EncounterName
         {
-            get;
+            get; set;
         }
         internal ReadOnlySpan<byte> EncounterCardFields
         {

@@ -13,12 +13,16 @@ public static partial class RosterCard
     private const int NativeGenderOffset = 0x14;
     private const int NativeFamilyNameOffset = 0x15;
     private const int NativeGivenNameOffset = 0x119;
+    private const int NativeDescriptionOffset = 0x21d;
     internal const int NativePersonalityOffset = 0x41d;
-    private const int NativeClubOffset = 0x428;
+    internal const int NativeClubOffset = 0x428;
+    internal const int NativeHeightOffset = 0x42a;
+    internal const int NativeFigureOffset = 0x42b;
+    internal const int NativeChestSizeOffset = 0x42f;
     private const int NativePortraitLengthOffset = 0xbc3;
     private const int NativeLengthBytes = sizeof(uint);
     internal const int MaximumPortraitDimension = 512;
-    private const int MaximumClub = 7;
+    internal const int MaximumClub = 7;
     private const int ShiftJisCodePage = 932;
     private const int PngSignatureBytes = 8;
     private const int PngChunkOverheadBytes = 12;
@@ -185,7 +189,8 @@ public static partial class RosterCard
         WriteAppearancePreview(writer, member, preview, aauChunk);
         var native = card.AsSpan(previewLength);
         writer.Write(native[..NativeClubOffset]);
-        writer.Write((byte)member.Club);
+        byte storedClub = native[NativeClubOffset];
+        writer.Write(Math.Min((int)storedClub, MaximumClub) == member.Club ? storedClub : (byte)member.Club);
         int afterClub = NativeClubOffset + sizeof(byte);
         if (member.Wardrobe is { } wardrobe)
         {
@@ -199,15 +204,54 @@ public static partial class RosterCard
 
     internal static string AauStorageKey(RosterMember member, int seat)
     {
-        byte[] card = member.NativeCard!;
-        var native = card.AsSpan(PreviewLength(card));
-        string family = ReadStorageName(native[NativeFamilyNameOffset..]);
-        string given = ReadStorageName(native[NativeGivenNameOffset..]);
-
-        return FormattableString.Invariant($"{seat} {family} {given}");
+        return AauNames(member).StorageKey(seat);
     }
 
-    private static string ReadStorageName(ReadOnlySpan<byte> field)
+    internal static AauCardNames AauNames(RosterMember member)
+    {
+        return AauNames(member.NativeCard!);
+    }
+
+    internal static AauCardNames AauNames(byte[] card)
+    {
+        var native = card.AsSpan(PreviewLength(card));
+
+        return new(ReadStorageName(native[NativeFamilyNameOffset..]), ReadStorageName(native[NativeGivenNameOffset..]));
+    }
+
+    internal static string AauDescription(byte[] card)
+    {
+        return ReadStorageName(card.AsSpan(PreviewLength(card) + NativeDescriptionOffset));
+    }
+
+    internal static byte[] WriteAauText(byte[] card, AauCardText field, string text)
+    {
+        int offset = field switch
+        {
+            AauCardText.Family => NativeFamilyNameOffset,
+            AauCardText.Given => NativeGivenNameOffset,
+            AauCardText.Description => NativeDescriptionOffset,
+            _ => throw new ArgumentOutOfRangeException(nameof(field))
+        };
+        byte[] updated = (byte[])card.Clone();
+        var destination = updated.AsSpan(PreviewLength(updated) + offset, NativeNameBytes);
+        int terminator = text.IndexOf('\0');
+        Span<byte> encoded = stackalloc byte[NativeNameBytes - 1];
+        // DEVIATION: original uses the process locale for wide input; now uses the native card encoding. Reason: authored names must round trip on Windows and Linux.
+        ShiftJis.GetEncoder().Convert(text.AsSpan(0, terminator < 0 ? text.Length : terminator), encoded, true, out _, out int written, out _);
+        for (int index = 0; index < written; index++)
+            destination[index] = (byte)(encoded[index] ^ byte.MaxValue);
+        destination[written] = byte.MaxValue;
+
+        return updated;
+    }
+
+    internal static string AauDisplayName(string narrow)
+    {
+        return ShiftJis.GetString(Encoding.Latin1.GetBytes(narrow));
+    }
+
+    internal static string ReadStorageName(ReadOnlySpan<byte> field)
     {
         Span<byte> name = stackalloc byte[NativeNameBytes];
         int length = 0;

@@ -17,6 +17,7 @@ public partial class EncounterScreen
         StopEncounterAudio();
         _endButton.Disabled = true;
         GameSession.Instance.Social.RecordInterruptedEncounterExit(_request, Session);
+        EndModuleEncounter();
         ShowInterruptionBackdrop();
         GetNode<CanvasItem>("Models").Hide();
         _preferenceHeartLayer?.Hide();
@@ -43,6 +44,7 @@ public partial class EncounterScreen
         // 4806D0 -> 4839D0 saves both snapshots and compatibility before the
         // three-person dialogue; 43B7B0 skips ordinary two-person aftermath.
         GameSession.Instance.Social.RecordInterruptedEncounterExit(_request, Session);
+        EndModuleEncounter();
         ShowInterruptionBackdrop();
         GetNodeOrNull<CanvasItem>("Models")?.Hide();
         _background.GetNode<CanvasItem>("BackgroundTopBar").Hide();

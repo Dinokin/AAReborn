@@ -84,8 +84,28 @@ public partial class CampusScreen
             _roomSelectionIndex = 0;
         }
 
-        _selectedRoomSeat = candidates[_roomSelectionIndex];
-        ShowTarget(_selectedRoomSeat.Value);
+        SelectRoomClassmate(candidates[_roomSelectionIndex]);
+        UpdateClassmateRing();
+    }
+
+    private void SelectRoomClassmate(int seat)
+    {
+        _selectedRoomSeat = seat;
+        ShowTarget(seat);
+    }
+
+    private int ReadModulePlayerTarget()
+    {
+        return _conversation?.PlayerTargetSeat ?? _selectedRoomSeat ?? -1;
+    }
+
+    private void SetModulePlayerTarget(int seat)
+    {
+        if (!_details.Roster.ContainsKey(seat))
+            return;
+
+        _conversation?.SetPlayerTarget(seat);
+        SelectRoomClassmate(seat);
         UpdateClassmateRing();
     }
 }

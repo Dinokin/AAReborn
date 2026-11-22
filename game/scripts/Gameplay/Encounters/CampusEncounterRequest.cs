@@ -39,7 +39,13 @@ internal sealed record CampusEncounterRequest(
     int EncounterRoom,
     CampusEncounterRoute Route,
     int? GroupActionId = null,
-    CampusEncounterReplyFlags ReplyFlags = CampusEncounterReplyFlags.None);
+    CampusEncounterReplyFlags ReplyFlags = CampusEncounterReplyFlags.None)
+{
+    internal bool AauScripted
+    {
+        get; init;
+    }
+}
 
 internal enum CampusEncounterMode
 {
@@ -52,7 +58,7 @@ internal static class CampusEncounterLaunch
 {
     internal static CampusEncounterMode SelectMode(CampusEncounterRequest request, ClassData details, bool autoPlayer, bool skip)
     {
-        if (autoPlayer || request.InitiatorSeat != details.PlayerSeat && request.RecipientSeat != details.PlayerSeat)
+        if (!request.AauScripted && (autoPlayer || request.InitiatorSeat != details.PlayerSeat && request.RecipientSeat != details.PlayerSeat))
             return CampusEncounterMode.Npc;
 
         // 0x47A170 also runs the simulation when both participants use the male rig.

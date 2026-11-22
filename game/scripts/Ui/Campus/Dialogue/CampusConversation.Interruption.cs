@@ -75,12 +75,10 @@ internal sealed partial class CampusConversation
 
         _categories.Hide();
         _actions.Hide();
-        global::CharacterPreview partnerPreview = _preview;
-        var partnerMember = _details.Roster[_partner];
-        global::CharacterCard partnerCard = CharacterCards.PreviewMember(partnerMember);
+        CharacterPreview partnerPreview = _preview;
+        CharacterCard partnerCard = GameplayCard(partnerPreview, _partner);
         partnerPreview.Display(partnerCard, conversationClip: NoInterruptionClip);
-        var otherMember = _details.Roster[otherParticipantSeat];
-        var interruptionMember = CharacterCards.PreviewMember(otherMember);
+        var interruptionMember = GameplayCard(_interruptionPreview!, otherParticipantSeat);
         _interruptionPreview!.Display(interruptionMember, conversationClip: NoInterruptionClip);
         // 0x449810 spaces the two models at +/-3.5 units and 0x45BF50 turns them inward by 30 degrees.
         float leftModelOffset = -InterruptionModelOffset;

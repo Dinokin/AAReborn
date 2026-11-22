@@ -99,20 +99,21 @@ internal sealed partial class CampusAutonomy
         var date = _promisedDateActivity;
         bool dateParticipant = date is not null && (actorSeat == _class.PlayerSeat || actorSeat == date.Companion);
         bool dateDeparture = dateParticipant && !date!.Returning;
+        bool moduleLocked = _social.Modules?.IsNpcInteractionLocked(actorSeat) == true;
         int? datePartner = dateParticipant ? actorSeat == _class.PlayerSeat ? date!.Companion : _class.PlayerSeat : activity.PartnerSeat;
 
         return activity with
         {
-            AiState = dateDeparture ? (int)CampusAiState.Idle : activity.AiState,
+            AiState = _social.Modules?.NpcStatusOverride(actorSeat) ?? (dateDeparture ? (int)CampusAiState.Idle : activity.AiState),
             ActionId = dateParticipant ? PromisedDateAction : activity.ActionId,
             PartnerSeat = datePartner,
             ControllerTargetSeat = dateParticipant ? datePartner : activity.ControllerTargetSeat,
             LinkedPartnerSeat = _specialDoorPartners.GetValueOrDefault(actorSeat, activity.LinkedPartnerSeat),
-            CanBeContacted = dateParticipant ? false : activity.CanBeContacted,
+            CanBeContacted = dateParticipant || moduleLocked ? false : activity.CanBeContacted,
             ForcedEncounterAggressor = activity.ForcedEncounterAggressor || roles.Aggressor,
             ForcedEncounterRecipient = activity.ForcedEncounterRecipient || roles.Reluctant,
             PreserveActivity = activity.PreserveActivity || gatheringHeld || dateDeparture,
-            InteractionLocked = activity.InteractionLocked || _encounterReactionActors.Contains(actorSeat),
+            InteractionLocked = activity.InteractionLocked || moduleLocked || _encounterReactionActors.Contains(actorSeat),
             HasEncounterContinuation = continuation is not null,
             ContinuationWinnerSeat = continuation?.WinnerSeat ?? NoActivitySeat,
             ContinuationOtherSeat = continuation?.OtherSeat ?? NoActivitySeat,
