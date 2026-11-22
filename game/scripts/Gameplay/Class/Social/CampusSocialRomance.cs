@@ -128,6 +128,13 @@ internal sealed partial class CampusSocialState
 
         var rules = GetRules()!;
         int response = playerResponseOverride ?? RollResponse();
+        var reply = playerResponseOverride.HasValue ? null : Modules?.DispatchNpcResponse(new((CampusAction)actionId, initiator, recipient, null), response, score, draw);
+        if (reply is not null)
+        {
+            response = reply.EffectiveResponse;
+            score = reply.EffectiveChance;
+        }
+
         if (playerResponseOverride.HasValue)
         {
             RecordOutcome();
@@ -177,6 +184,8 @@ internal sealed partial class CampusSocialState
             Mood(asker, InitiatorMoodBlock);
             Mood(responder, RecipientMoodBlock);
         }
+
+        Modules?.DispatchNpcAfterResponse(recipient, reply, draw);
 
         if (!playerResponseOverride.HasValue)
         {

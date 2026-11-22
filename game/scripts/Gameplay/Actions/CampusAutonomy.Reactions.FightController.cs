@@ -111,6 +111,9 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
+        if (outcome.Conversation.Action == (int)CampusAction.Fight && social.Modules?.HasSubscribers(AauEventId.ConversationEnded) == true)
+            routine.ActiveAauConversation = new((int)CampusAction.Fight, recipient);
+
         routine.Stage = RoutineStage.Acting;
         routine.Accepted = outcome.Conversation.Response == (int)CampusResponse.Accepted;
         routine.RefusalGesture = outcome.Conversation is { Action: (int)CampusAction.Fight, Response: (int)CampusResponse.Refused };
@@ -388,6 +391,7 @@ internal sealed partial class CampusAutonomy
     {
         var fightController = _publicFights[routine];
         _publicFights.Remove(routine);
+        EndOrdinaryAauConversation(routine);
         _routines.Remove(routine.Seat);
         routine.Speech.Clear();
         foreach (int participantSeat in new[]

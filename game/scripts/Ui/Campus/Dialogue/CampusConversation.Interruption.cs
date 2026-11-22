@@ -34,6 +34,7 @@ internal sealed partial class CampusConversation
     private Control? _interruptionChoices;
     private int? _interruptedPartner;
     private int _interruptionSpeaker;
+    private AauPlayerConversationPhase _interruptionDialoguePhase;
     private bool? _pendingContest;
     private double _interruptionElapsed;
     private bool _pendingJoinEncounter;
@@ -88,6 +89,11 @@ internal sealed partial class CampusConversation
         _preview.SetConversationPartner(_interruptionPreview);
         _interruptionPreview.SetConversationPartner(_preview);
         _phase = Phase.InterruptionChoice;
+        if (_interruptedEncounter is null)
+        {
+            _actionId = (int)CampusAction.EndInterruptedConversation;
+            PublishAauPlayerDialogue(AauPlayerConversationPhase.Opening, 0);
+        }
         _interruptionChoices = new Control
         {
             Name = "InterruptionChoices",
@@ -161,6 +167,8 @@ internal sealed partial class CampusConversation
         CueRequested?.Invoke(CampusCue.Confirm);
         int otherParticipantSeat = _interruptedPartner!.Value;
         ResolvedInterruptionPartner = otherParticipantSeat;
+        _actionId = (int)(contest ? CampusAction.ContestConversation : CampusAction.ConversationIntervention);
+        _aauPlayerChoice = contest ? AauPlayerChoice.Yes : AauPlayerChoice.No;
         if (contest)
         {
             foreach (var reply in _social.InterruptionContest(_details.PlayerSeat, _partner, otherParticipantSeat))
@@ -211,6 +219,7 @@ internal sealed partial class CampusConversation
     {
         while (_interruptionReplies.TryDequeue(out var reply))
         {
+            _interruptionDialoguePhase++;
             var lines = _dialogue.Interruption(reply.SpeakerSeat, reply.DialogueRow);
             if (lines.Length == 0)
             {

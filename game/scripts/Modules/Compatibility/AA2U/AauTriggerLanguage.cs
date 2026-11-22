@@ -1,7 +1,9 @@
 internal sealed record AauInvocationCallbacks(Action<int, AauValue[]> Action, Func<AauValueType, int, AauValue[], AauValue> Expression);
 
-internal sealed class AauBoundTrigger(Action<AauValue[], AauInvocationCallbacks> execute)
+internal sealed class AauBoundTrigger(string name, Action<AauValue[], AauInvocationCallbacks> execute)
 {
+    internal string Name { get; } = name;
+
     internal void Execute(AauValue[] globals, AauInvocationCallbacks callbacks)
     {
         execute(globals, callbacks);
@@ -92,7 +94,7 @@ internal static partial class AauTriggerLanguage
         for (int index = 0; index < instructions.Length; index++)
             instructions[index] = BindInstruction(lowered[index], variables);
 
-        return new(Execute);
+        return new(trigger.Name, Execute);
 
         void Execute(AauValue[] currentGlobals, AauInvocationCallbacks callbacks)
         {
@@ -135,11 +137,14 @@ internal static partial class AauTriggerLanguage
                 if (!variables.TryGetValue(reference.Name, out Variable? variable))
                     throw new InvalidDataException($"Undefined AA2U variable '{reference.Name}'.");
 
-                // DEVIATION: original binds the first name without checking the declaration type; now rejects a mismatch. Reason: AA2U reads the wrong union member on such operands.
-                if (variable.Type != definition.ResultType)
+                // DEVIATION: original binds names regardless of type; now admits numeric aliases only. Reason: their union payload has a defined 32-bit representation.
+                if (!AauValue.CanInterpretAs(variable.Type, definition.ResultType))
                     throw new InvalidDataException($"AA2U variable '{reference.Name}' is {variable.Type}, but its expression returns {definition.ResultType}.");
 
-                return variable;
+                return variable with
+                {
+                    Type = definition.ResultType
+                };
             case AauNamedConstantExpression named:
                 AauValue constant = AauOperationCatalog.NamedConstant(definition.ResultType, named.ConstantId)
                     ?? throw new InvalidDataException($"Unknown AA2U named constant {definition.ResultType}/{named.ConstantId}.");

@@ -84,9 +84,9 @@ internal sealed partial class AauModuleRuntime
         return actor.CompatibilityWith(target);
     }
 
-    internal AauNpcIntent? ApplyLuaMovement(int seat, AauNpcIntent intent)
+    internal AauNpcIntent? ApplyLuaMovement(int seat, AauNpcIntent intent, bool observing)
     {
-        return _lua is { } host ? host.Movement(seat, intent) : intent;
+        return _lua is { } host ? host.Movement(seat, intent, observing) : intent;
     }
 
     internal void BeforeLuaRoster(bool onCampus, bool selectingPlayer)

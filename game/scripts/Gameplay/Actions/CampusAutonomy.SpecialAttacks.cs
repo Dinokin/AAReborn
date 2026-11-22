@@ -17,8 +17,10 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        var attackAction = (CampusAction)plan.Action;
-        var request = new CampusSpecialAttackRequest(attackAction, routine.Seat, targetSeat);
+        var request = new CampusSpecialAttackRequest((CampusAction)plan.Action, routine.Seat, targetSeat)
+        {
+            RecipientActivity = ReadAiActivity(targetSeat)
+        };
         if (IsManualPlayer(targetSeat))
         {
             if (PlayerSpecialAttackRequested?.Invoke(request) != true)
@@ -38,7 +40,7 @@ internal sealed partial class CampusAutonomy
         }
 
         _specialAttackPending = true;
-        var removals = _social.CompleteSpecialAttack(plan.Action, routine.Seat, targetSeat);
+        var removals = _social.CompleteSpecialAttack(request);
         Finish(routine);
         if (NpcSpecialAttackCompleted is { } completed)
         {

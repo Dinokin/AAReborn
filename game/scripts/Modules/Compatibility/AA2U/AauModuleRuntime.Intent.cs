@@ -165,17 +165,28 @@ internal sealed partial class AauModuleRuntime
         }
     }
 
+    internal int? QueuedNpcIntentTarget(int seat)
+    {
+        if (_cards.GetValueOrDefault(seat)?.QueuedIntent is not { } pending || !QueuedIntentTargetsMatch(pending))
+            return null;
+
+        return pending.Intent.TargetSeat;
+    }
+
     internal AauNpcIntent? TakeQueuedNpcIntent(int seat)
     {
         if (!_cards.TryGetValue(seat, out var card) || card.QueuedIntent is not { } pending)
             return null;
 
         card.QueuedIntent = null;
-        if (pending.Intent.TargetSeat is { } target && !ReferenceEquals(_cards.GetValueOrDefault(target), pending.Target) ||
-            pending.Intent.AboutSeat is { } about && !ReferenceEquals(_cards.GetValueOrDefault(about), pending.About))
-            return null;
 
-        return pending.Intent;
+        return QueuedIntentTargetsMatch(pending) ? pending.Intent : null;
+    }
+
+    private bool QueuedIntentTargetsMatch(QueuedNpcIntent pending)
+    {
+        return (pending.Intent.TargetSeat is not { } target || ReferenceEquals(_cards.GetValueOrDefault(target), pending.Target)) &&
+            (pending.Intent.AboutSeat is not { } about || ReferenceEquals(_cards.GetValueOrDefault(about), pending.About));
     }
 
     private void QueueNpcIntent(int seat, AauNpcIntent intent)
@@ -350,9 +361,7 @@ internal sealed partial class AauModuleRuntime
                 IntentIntegerExpression.IdleActivity => (uint)arguments[0].Integer >= GameSession.SeatCount ? MissingSeat
                     : runtime._cards.TryGetValue(arguments[0].Integer, out var idleActor) ? idleActor.NpcIdleActivity ?? MissingSeat : 0,
                 IntentIntegerExpression.Target => NpcTarget(arguments[0].Integer),
-                IntentIntegerExpression.CurrentConversation when runtime._cards.ContainsKey(arguments[0].Integer) =>
-                    runtime.NpcActivity?.ReadAiActivity(arguments[0].Integer).ActionId ?? MissingAction,
-                IntentIntegerExpression.CurrentConversation => MissingAction,
+                IntentIntegerExpression.CurrentConversation => NpcCurrentConversation(arguments[0].Integer),
                 IntentIntegerExpression.TopicRoom => runtime.NpcTopicRoom(arguments[0].Integer) ?? runtime.NpcActivity?.ModuleTopicRoom(arguments[0].Integer) ?? MissingSeat,
                 IntentIntegerExpression.FightingStance => runtime.CardActor(arguments[0].Integer) is { } fighter ? CampusConflictRules.NativeFightStyle(fighter) : MissingSeat,
                 IntentIntegerExpression.LocationTarget when runtime._cards.ContainsKey(arguments[0].Integer) => runtime.NpcActivity?.ModuleLocationTarget(arguments[0].Integer) ?? MissingSeat,
@@ -369,10 +378,25 @@ internal sealed partial class AauModuleRuntime
 
         private int NpcTarget(int seat)
         {
-            if (!runtime._cards.ContainsKey(seat) || runtime.NpcActivity?.ModuleNpcTarget(seat) is not { } target)
+            if (!runtime._cards.ContainsKey(seat))
                 return MissingSeat;
 
-            return runtime._cards.ContainsKey(target) ? target : MissingSeat;
+            int? target = triggerEvent.Expulsion?.Attack?.ActivityFor(seat) is { } attackActivity
+                ? attackActivity.ControllerTargetSeat
+                : (seat == triggerEvent.Seat ? triggerEvent.Expulsion?.Target : null) ?? runtime.NpcActivity?.ModuleNpcTarget(seat);
+
+            return target is { } targetSeat && runtime._cards.ContainsKey(targetSeat) ? targetSeat : MissingSeat;
+        }
+
+        private int NpcCurrentConversation(int seat)
+        {
+            if (!runtime._cards.ContainsKey(seat))
+                return MissingAction;
+
+            return triggerEvent.Expulsion?.Attack?.ActivityFor(seat)?.ActionId
+                ?? (seat == triggerEvent.Seat ? triggerEvent.Expulsion?.Action : null)
+                ?? runtime.NpcActivity?.ReadAiActivity(seat).ActionId
+                ?? MissingAction;
         }
 
         private static bool CheckAction(IntentBooleanExpression expression, CampusAction action)

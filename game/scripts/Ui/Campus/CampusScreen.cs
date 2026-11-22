@@ -245,11 +245,11 @@ public partial class CampusScreen : Control
             }
 
             if (_period != CampusPeriod.BeforeClass)
-            {
                 ApplyPeriodRoom(_period);
-                if (!CampusSchedule.IsFreeTime(_period))
-                    ResumeScheduledPeriod(_resumeScheduledResult);
-            }
+
+            _population.SyncInitialTimingRooms();
+            if (_period != CampusPeriod.BeforeClass && !CampusSchedule.IsFreeTime(_period))
+                ResumeScheduledPeriod(_resumeScheduledResult);
         }
         else
         {
@@ -1785,7 +1785,6 @@ public partial class CampusScreen : Control
 
         if (nextPeriod == CampusPeriod.Home)
         {
-            GameSession.Instance.Modules?.ChangeTimingPeriod(_details, nextPeriod);
             _goingHome = true;
             RefreshHud();
             HomeRequested?.Invoke();
@@ -1805,6 +1804,8 @@ public partial class CampusScreen : Control
 
     private void PreparePeriodState(CampusPeriod nextPeriod, bool retainAutomaticDate = false)
     {
+        // 448000 advances the clock before calling settlement at 55EF10.
+        GameSession.Instance.Modules?.ChangeTimingPeriod(_details, nextPeriod);
         int[] loadedSeats = _details.Roster.Keys.ToArray();
         GameSession.Instance.Social.SettlePeriod(nextPeriod, _details.Weekday, loadedSeats);
         _periodNewcomerSeat = nextPeriod is CampusPeriod.BeforeClass or CampusPeriod.Home
@@ -1814,7 +1815,6 @@ public partial class CampusScreen : Control
 
     private void ApplyPeriodRoom(CampusPeriod nextPeriod)
     {
-        GameSession.Instance.Modules?.ChangeTimingPeriod(_details, nextPeriod);
         _population.SetPeriod(nextPeriod);
         if (_avatar is { } avatar)
         {

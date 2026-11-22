@@ -175,6 +175,18 @@ internal sealed class CampusSchoolDay(ClassData details)
 
     internal void EnterRoom(int actorSeat, int roomId)
     {
+        UpdateRoom(actorSeat, roomId);
+        GameSession.Instance?.Modules?.EnterTimingRoom(actorSeat, roomId);
+    }
+
+    internal void PlaceAtHome(int actorSeat, int roomId)
+    {
+        UpdateRoom(actorSeat, roomId);
+        GameSession.Instance?.Modules?.SetTimingRoom(actorSeat, roomId);
+    }
+
+    internal void UpdateRoom(int actorSeat, int roomId)
+    {
         var student = _students[actorSeat];
         if (student.Room != roomId)
         {
@@ -187,8 +199,6 @@ internal sealed class CampusSchoolDay(ClassData details)
         {
             _students[actorSeat].Bag = false;
         }
-
-        GameSession.Instance?.Modules?.EnterTimingRoom(actorSeat, roomId);
     }
 
     internal bool Prepare(int actorSeat, int roomId)

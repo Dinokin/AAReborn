@@ -20,6 +20,9 @@ internal sealed partial class CampusConversation
             case Phase.PublicReactionReply:
                 PublishAauPlayerDialogue(AauPlayerConversationPhase.Opening, line);
                 break;
+            case Phase.InterruptionReply:
+                PublishAauPlayerDialogue(_interruptionDialoguePhase, line);
+                break;
             case Phase.IncomingReply:
                 PublishAauPlayerDialogue(AauPlayerConversationPhase.IncomingReply, line);
                 break;
@@ -47,6 +50,7 @@ internal sealed partial class CampusConversation
         {
             Phase = phase,
             Line = line,
+            OtherActor = _phase is Phase.InterruptionChoice or Phase.InterruptionReply ? _interruptedPartner : null,
             PlayerChoice = _aauPlayerChoice,
             NpcResponse = npcResponse
         });

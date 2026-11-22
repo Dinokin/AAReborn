@@ -112,7 +112,12 @@ internal static partial class AauTriggerLanguage
                 if (argument.Type == AauValueType.Invalid)
                     return null;
 
-                arguments[index] = argument;
+                arguments[index] = operands[index].Type switch
+                {
+                    AauValueType.Integer when argument.Type == AauValueType.Float => new(BitConverter.SingleToInt32Bits(argument.Float)),
+                    AauValueType.Float when argument.Type == AauValueType.Integer => new(BitConverter.Int32BitsToSingle(argument.Integer)),
+                    _ => argument
+                };
             }
 
             return arguments;

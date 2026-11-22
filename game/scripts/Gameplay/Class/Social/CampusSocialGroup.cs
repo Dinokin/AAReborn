@@ -79,7 +79,6 @@ internal sealed partial class CampusSocialState
         int recipientOutfit = 0,
         int initiatorDestination = -1)
     {
-        bool outing = CampusGroupRules.IsOuting(action);
         var relationshipKey = (participantSeat, initiatorSeat);
         bool autoPlayer = CampusSocialRules.AdditionalFlag("pc_auto_mode");
         if (!CampusGroupRules.SupportsPlayer(action) || initiatorSeat == participantSeat ||
@@ -118,6 +117,13 @@ internal sealed partial class CampusSocialState
             if (responseRules.Ignores(action, ignoreDraw))
                 response = (int)CampusResponse.Pardon;
         }
+
+        var reply = Modules?.DispatchNpcResponse(new((CampusAction)action, initiatorSeat, participantSeat, null), response, score, draw);
+        if (reply is not null)
+            response = reply.EffectiveResponse;
+
+        Modules?.DispatchNpcAfterResponse(participantSeat, reply, draw);
+
         // 59FA70 records the recipient-side answer and keeps only an acceptance.
         recipient.Status.RecordAction(
             initiatorSeat,
