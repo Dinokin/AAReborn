@@ -32,10 +32,7 @@ public partial class CampusScreen
 
     private void ApplySpecialRemoval(CampusSpecialRemoval removal)
     {
-        var activity = _autonomy?.ReadAiActivity(removal.Seat);
-        int target = activity?.ControllerTargetSeat is { } seat && _details.Roster.ContainsKey(seat) ? seat : -1;
-        var expulsion = new AauCardExpulsion(target, activity?.ActionId ?? (int)CampusAction.None);
-        if (!GameSession.Instance.CompleteSpecialRemoval(removal, expulsion))
+        if (!GameSession.Instance.CompleteCampusSpecialRemoval(removal, _details, _autonomy))
         {
             return;
         }
@@ -69,12 +66,9 @@ public partial class CampusScreen
 
     private void RemoveCampusMember(int seat)
     {
-        _details.Roster.Remove(seat);
-        _autonomy?.ForgetRemovedClassmate(seat);
-        _world.SchoolDay.Remove(seat);
-        _world.Remove(seat);
+        var removal = GameSession.RemoveLiveCampusMember(_world, _autonomy, _activities, seat);
         _population.RemoveClassmate(seat);
-        if (_activities.CancelOutingDeparture(seat) is { } departure)
+        if (removal.Departure is { } departure)
         {
             FinishPlayerActivity(departure.ActionId, departure.Initiator, departure.Participants, false, null);
         }
@@ -84,12 +78,10 @@ public partial class CampusScreen
             voice.Player.Stop();
             voice.Player.QueueFree();
         }
-        if (Travel.PursuitSeat == seat)
+        if (removal.StopPursuit)
         {
             StopWalking();
         }
-
-        Travel.ClearQueuedPursuit(seat);
 
         _hud.Configure(_details.Weekday, _details.Roster.Count);
         RefreshHud();

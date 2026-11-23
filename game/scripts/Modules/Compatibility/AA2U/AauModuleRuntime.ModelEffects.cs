@@ -1,4 +1,3 @@
-using Godot;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering;
 using AAReborn.Characters.Rendering.Shared;
@@ -14,7 +13,13 @@ internal sealed class AauClothingLoad
     }
 }
 
-internal readonly record struct AauModelControls(Action<ClothingPreviewState>? ReloadClothing, Action<int>? SelectSkirt);
+internal sealed record AauModelControls(Action<ClothingPreviewState>? ReloadClothing, Action<int>? SelectSkirt,
+    Action<CharacterModuleEffect, bool> SetEffect, Func<CharacterModuleEffect, bool> ReadEffect)
+{
+    internal required Func<int> ReadSkirt { get; init; }
+}
+
+internal sealed record AauRenderedModel(ulong Identity, int Outfit, AauModelControls Controls);
 
 internal sealed partial record AauTriggerEvent
 {
@@ -54,34 +59,24 @@ internal sealed partial class AauModuleRuntime
 
     internal sealed partial class AppearanceActor
     {
-        private Node3D? _moduleModel;
-        private int _moduleOutfit;
+        private AauRenderedModel? _renderedModel;
         private ClothingPreviewState? _moduleClothing;
-        private Action<ClothingPreviewState>? _reloadClothing;
-        private Action<int>? _selectSkirt;
 
         internal bool RequiresModelDecalLayers => runtime._requiresModelDecalLayers;
         internal bool RequiresModelSkirtBranches => runtime._requiresModelSkirtBranches;
 
-        internal void AttachModel(Node3D model, int outfit, AauModelControls controls)
+        internal void AttachModel(AauRenderedModel model)
         {
             if (!_attached)
                 return;
 
-            _moduleModel = model;
-            _moduleOutfit = outfit;
-            _reloadClothing = controls.ReloadClothing;
-            _selectSkirt = controls.SelectSkirt;
+            _renderedModel = model;
         }
 
-        internal void ReleaseModel(Node3D model)
+        internal void ReleaseModel(ulong identity)
         {
-            if (_moduleModel == model)
-            {
-                _moduleModel = null;
-                _reloadClothing = null;
-                _selectSkirt = null;
-            }
+            if (_renderedModel?.Identity == identity)
+                _renderedModel = null;
         }
 
         internal ClothingPreviewState? CurrentModuleClothing()
@@ -95,39 +90,38 @@ internal sealed partial class AauModuleRuntime
             if (runtime.Social?.SchoolDay?.SetModuleClothing(seat, clothing) == true)
                 runtime.LowDetailAppearanceChanged?.Invoke(seat);
 
-            _reloadClothing?.Invoke(clothing);
+            _renderedModel?.Controls.ReloadClothing?.Invoke(clothing);
         }
 
         internal int CurrentOutfit()
         {
-            return _moduleModel is not null ? _moduleOutfit : runtime.Social?.SchoolDay?.Outfit(seat) ?? (int)WardrobeSlot.Uniform;
+            return _renderedModel?.Outfit ?? runtime.Social?.SchoolDay?.Outfit(seat) ?? (int)WardrobeSlot.Uniform;
         }
 
         internal void SetModelEffect(CharacterModuleEffect effect, bool visible)
         {
-            if (_moduleModel is { } model)
-                CharacterModel.SetModuleEffect(model, effect, visible);
+            _renderedModel?.Controls.SetEffect(effect, visible);
         }
 
         internal bool ModelEffect(CharacterModuleEffect effect)
         {
-            return _moduleModel is { } model && CharacterModel.ReadModuleEffect(model, effect);
+            return _renderedModel?.Controls.ReadEffect(effect) ?? false;
         }
 
         internal void SetModelSkirt(int branch)
         {
-            _selectSkirt?.Invoke(branch);
+            _renderedModel?.Controls.SelectSkirt?.Invoke(branch);
         }
 
         internal int ModelSkirt()
         {
-            return _moduleModel is { } model ? CharacterModel.ModuleSkirtState(model) : -1;
+            return _renderedModel?.Controls.ReadSkirt() ?? -1;
         }
 
         internal void SetModelDecals(int region, int strength)
         {
             byte tier = unchecked((byte)strength);
-            if (_moduleModel is not null && (uint)region <= (int)CharacterLiquidRegion.Head && tier <= 3)
+            if (_renderedModel is not null && (uint)region <= (int)CharacterLiquidRegion.Head && tier <= 3)
                 registeredMember.Liquid.Skin.SetTier((CharacterLiquidRegion)region, tier);
         }
 

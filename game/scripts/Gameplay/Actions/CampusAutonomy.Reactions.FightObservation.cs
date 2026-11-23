@@ -109,13 +109,13 @@ internal sealed partial class CampusAutonomy
         {
             return true;
         }
-        if (distance > CampusMotion.ConversationDistance)
+        if (distance > CampusPlayerTravel.ConversationDistance)
         {
             return false;
         }
 
         var observerPosition = actor.Pose.Origin;
-        var finish = observerPosition + actor.Pose.Basis.Z.Normalized() * CampusMotion.ConversationDistance;
+        var finish = observerPosition + actor.Pose.Basis.Z.Normalized() * CampusPlayerTravel.ConversationDistance;
 
         return _world.Routes.CrossesWall(partner.Room, observerPosition, finish);
     }
@@ -188,7 +188,10 @@ internal sealed partial class CampusAutonomy
                 //554BC0 retains chasing4 when its path preparation fails.
                 //Do not enter an old Door handler with stale NextRoom data.
                 routine.Stage = RoutineStage.PendingRoute;
-                _world.SetMotion(routine.Seat, new(false) { Partner = observedSeat });
+                _world.SetMotion(routine.Seat, new(false)
+                {
+                    Partner = observedSeat
+                });
 
                 return true;
             }
@@ -214,7 +217,10 @@ internal sealed partial class CampusAutonomy
         }
         else if (passiveObservationActive)
         {
-            _world.SetMotion(routine.Seat, new(false) { Partner = observedSeat });
+            _world.SetMotion(routine.Seat, new(false)
+            {
+                Partner = observedSeat
+            });
         }
 
         if (!react && !passiveObservationActive ||

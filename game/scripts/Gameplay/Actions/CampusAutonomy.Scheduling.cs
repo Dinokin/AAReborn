@@ -15,7 +15,7 @@ internal sealed partial class CampusAutonomy
         float movementScale,
         int playerRoom)
     {
-        bool autoPlayerEnabled = CampusSocialRules.AdditionalFlag("pc_auto_mode");
+        bool autoPlayerEnabled = GameSession.EffectiveAutoPlayer;
         SyncAutoPlayer(autoPlayerEnabled);
         var schoolDay = _world.SchoolDay;
         if (schoolDay.Period != period)

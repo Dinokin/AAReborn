@@ -509,4 +509,32 @@ internal sealed partial class AauCardMetadata
     internal IReadOnlyCollection<string> AssetReferences => _assetReferences;
     internal bool HasInlineAssets => _hasInlineAssets;
     internal AauSliderValue[] SliderRecords => _sliderRecords;
+
+    internal static void ValidateCardAssets(CharacterAppearanceSettings? appearance, CharacterEmbeddedAsset[] assets)
+    {
+        foreach (var rule in appearance?.FileOverrides ?? [])
+        {
+            if (rule is null || string.IsNullOrWhiteSpace(rule.InputPath) || string.IsNullOrWhiteSpace(rule.OutputPath) || rule.InputPath.Length > MaximumTextCharacters || rule.OutputPath.Length > MaximumTextCharacters)
+            {
+                throw new InvalidDataException("Each file override needs an input path and an output path.");
+            }
+            string input = rule.InputPath.Replace('\\', '/');
+            string[] parts = input.Split('/');
+            if (parts.Length > 2 || parts.Any(
+                part => part.Length == 0 || part is "." or ".." || part.Any(char.IsControl) || part.IndexOfAny(['\0', ':', '*', '?', '"', '<', '>', '|']) >= 0))
+            {
+                throw new InvalidDataException("Override input must be an archive/member path or a texture name.");
+            }
+            string outputAssetPath = "override/" + rule.OutputPath;
+            NormalizeAssetPath(outputAssetPath);
+        }
+        foreach (var asset in assets)
+        {
+            if (asset is null || asset.Bytes is null || string.IsNullOrEmpty(asset.Path))
+            {
+                throw new InvalidDataException("Invalid embedded character asset.");
+            }
+            NormalizeAssetPath(asset.Path);
+        }
+    }
 }

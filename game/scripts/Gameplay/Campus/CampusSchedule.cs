@@ -24,7 +24,7 @@ internal sealed record CampusSundayArrival(ClassData Details, CampusPeriod Perio
 
 internal static class CampusSchedule
 {
-    private const int ExamIntervalDays = 14;
+    internal const int ExamIntervalDays = 14;
     private const int ClubCategoryCount = 8;
     private const int SundayArrivalLotteryTickets = 100;
     private const int SundayLoveAxis = 0;
@@ -179,7 +179,7 @@ internal static class CampusSchedule
         {
             (CampusPeriod.BeforeClass, DayOfWeek.Sunday) => CampusPeriod.Evening,
             (CampusPeriod.BeforeClass, >= DayOfWeek.Monday and <= DayOfWeek.Friday) when playerAbsent => CampusPeriod.MorningLessons,
-            (CampusPeriod.Homeroom, DayOfWeek.Saturday) when day % ExamIntervalDays == 0 => CampusPeriod.Exam,
+            (CampusPeriod.Homeroom, DayOfWeek.Saturday) when IsExamDay(weekday, day) => CampusPeriod.Exam,
             (CampusPeriod.Lunch, DayOfWeek.Saturday) => CampusPeriod.ClubActivity,
             (CampusPeriod.Exam, _) => CampusPeriod.Evening,
             (CampusPeriod.BeforeClass or CampusPeriod.Homeroom or CampusPeriod.MorningLessons or CampusPeriod.Lunch or
@@ -187,6 +187,11 @@ internal static class CampusSchedule
                 DayOfWeek.Sunday or DayOfWeek.Monday or DayOfWeek.Tuesday or DayOfWeek.Wednesday or DayOfWeek.Thursday or DayOfWeek.Friday or DayOfWeek.Saturday) => period + 1,
             _ => period + 1,
         };
+    }
+
+    internal static bool IsExamDay(DayOfWeek weekday, int cycleDay)
+    {
+        return weekday == DayOfWeek.Saturday && cycleDay % ExamIntervalDays == 0;
     }
 
     internal static int? ActivityRoomId(CampusPeriod period, ClassData details, RosterMember player)

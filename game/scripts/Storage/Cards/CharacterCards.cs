@@ -1,33 +1,26 @@
 using Godot;
 using FileAccess = Godot.FileAccess;
 using AAReborn.AssetLoading;
+using AAReborn.Characters;
 using AAReborn.Formats.Original.Cards;
-using AAReborn.Storage.Cards;
 
-namespace AAReborn.Characters;
+namespace AAReborn.Storage.Cards;
 
-internal sealed record CharacterCard(RosterMember Member, string Path, ulong Modified)
-{
-    internal bool PreserveModuleDecalLayers
-    {
-        get; init;
-    }
-    internal bool PreserveModuleSkirtBranches
-    {
-        get; init;
-    }
-}
+internal sealed record CharacterCard(RosterMember Member, string Path, ulong Modified);
 
 internal static class CharacterCards
 {
-    private const int MaximumCoverDimension = 1024;
-
     private static string SaveDirectory
     {
         get
         {
             return Path.Combine(Assets.DataDirectory, "save");
         }
+    }
+
+    internal static string SaveDirectoryForGender(int gender)
+    {
+        return Path.Combine(SaveDirectory, gender == 0 ? "Male" : "Female");
     }
 
     internal static List<CharacterCard> Catalog()
@@ -113,61 +106,5 @@ internal static class CharacterCards
             : folder.GetFiles().FirstOrDefault(name => name.Equals(filename, StringComparison.OrdinalIgnoreCase));
 
         return found is not null && !folder.IsLink(found) ? Read(Path.Combine(path, found)) : null;
-    }
-
-    internal static CharacterCard PreviewMember(RosterMember member)
-    {
-        string filename = member.CardFilename;
-        if (filename.Length == 0 || filename.IndexOfAny(['/', '\\', ':', '\0']) >= 0)
-        {
-            return new(member, "", 0);
-        }
-
-        string directory = member.Gender == 0 ? "Male" : "Female";
-        using var save = DirAccess.Open(SaveDirectory);
-        if (save is null || save.IsLink(directory))
-        {
-            return new(member, "", 0);
-        }
-
-        var path = Path.Combine(SaveDirectory, directory);
-        using var folder = DirAccess.Open(path);
-        if (folder is null || folder.IsLink(filename))
-        {
-            return new(member, "", 0);
-        }
-
-        string cardPath = Path.Combine(path, filename);
-
-        return new(member, cardPath, 0);
-    }
-
-    internal static Texture2D? CoverTexture(RosterMember member)
-    {
-        return member.NativeCard is { } bytes ? PngTexture(bytes, MaximumCoverDimension) : null;
-    }
-
-    internal static Texture2D? PortraitTexture(string encoded)
-    {
-        if (encoded.Length == 0)
-        {
-            return null;
-        }
-
-        byte[] portraitBytes = Marshalls.Base64ToRaw(encoded);
-
-        return PngTexture(portraitBytes, RosterCard.MaximumPortraitDimension);
-    }
-
-    private static Texture2D? PngTexture(byte[] bytes, int maxDimension)
-    {
-        if (!RosterCard.IsBoundedPng(bytes, maxDimension))
-        {
-            return null;
-        }
-
-        using var image = new Image();
-
-        return image.LoadPngFromBuffer(bytes) == Error.Ok ? ImageTexture.CreateFromImage(image) : null;
     }
 }

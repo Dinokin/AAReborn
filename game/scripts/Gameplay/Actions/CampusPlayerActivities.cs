@@ -10,16 +10,42 @@ internal readonly record struct CampusOutingResult(int Tier, bool Group);
 
 internal sealed class CampusPlayerActivities(CampusSocialState social)
 {
+    internal const double EffortChoiceTimeoutSeconds = 10;
+    private double _effortElapsed;
+
+    internal void BeginEffortPrompt()
+    {
+        _effortElapsed = 0;
+    }
+
+    internal CampusEffortChoice? TickEffortPrompt(double delta)
+    {
+        _effortElapsed += delta;
+
+        return _effortElapsed >= EffortChoiceTimeoutSeconds ? CampusEffortChoice.WorkNormally : null;
+    }
     private Action<int>? _effort;
     private CampusSocialOutcome? _homeActivity;
     private CampusSocialOutcome? _skipClass;
     private CampusEncounterRequest? _homeEncounter;
     private SelectedPlayerIdentity? _queuedPlayer;
 
-    internal StationDeparture? Departure { get; private set; }
-    internal StationDeparture? Outing { get; private set; }
-    internal int? PromisedDateOutcome { get; private set; }
-    internal CampusGroupInvitation? IncomingGroup { get; private set; }
+    internal StationDeparture? Departure
+    {
+        get; private set;
+    }
+    internal StationDeparture? Outing
+    {
+        get; private set;
+    }
+    internal int? PromisedDateOutcome
+    {
+        get; private set;
+    }
+    internal CampusGroupInvitation? IncomingGroup
+    {
+        get; private set;
+    }
 
     internal void OpenGroupInvitation(CampusGroupTask group)
     {

@@ -10,10 +10,7 @@ internal sealed partial class CampusSocialState
     private const int EncounterAftermathMoodBlock = 9;
     private const int EncounterAftermathRelationshipBlock = 4;
     private const int MaleEncounterResultOffset = 49;
-    private const int EncounterPartnerActivityWordOffset = 0x26c;
     private const int EncounterPartnerActivityWordThreshold = 3;
-    private const int EncounterStyleSlotsOffset = 0x6c9;
-    private const int EncounterStyleSlots = 16;
     private const int NoEncounterTicketPriority = -1;
     private float[][]? _encounterMoods;
     private float[][]? _encounterRelationships;
@@ -160,8 +157,7 @@ internal sealed partial class CampusSocialState
         int partnerClimaxes = partner.Climaxes + partner.SharedClimaxes;
         bool experiencedFirst = self.FirstExperience;
         bool selfTeacher = resultOwner.Seat == GameSession.TeacherSeat, otherTeacher = partnerActor.Seat == GameSession.TeacherSeat;
-        int encounterCountOffset = EncounterPartnerActivityWordOffset + partnerActor.Seat * sizeof(int);
-        bool partnerActivityWordAboveThree = (uint)resultOwner.Status.EncounterWord(encounterCountOffset) > EncounterPartnerActivityWordThreshold;
+        bool partnerActivityWordAboveThree = (uint)resultOwner.Status.ActivityWord(CampusActivityWord.ActivePeriods, partnerActor.Seat) > EncounterPartnerActivityWordThreshold;
 
         if (resultOwner.Gender == 0)
         {
@@ -365,7 +361,7 @@ internal sealed partial class CampusSocialState
             3,
             4,
             ownerHadAnalFinish);
-        bool noKissWithStyleSlotEight = !self.Kissed && resultOwner.EncounterCardFields.Slice(EncounterStyleSlotsOffset, EncounterStyleSlots).Contains((byte)8);
+        bool noKissWithStyleSlotEight = !self.Kissed && resultOwner.HasEncounterPreferenceValue(8);
         Offer(
             28,
             4,

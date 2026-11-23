@@ -6,7 +6,6 @@ using AAReborn.Characters.Creator.Rendering;
 using AAReborn.Characters.Rendering;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Formats.Original;
-using AAReborn.Formats.Original.Cards;
 using AAReborn.Ui.Wardrobe;
 
 namespace AAReborn.Ui.Creator;
@@ -50,7 +49,6 @@ internal enum CreatorSection
 
 public partial class CreatorScreen : Control
 {
-    private const int PreviewPaletteLength = 0x68a;
     private const int PreviewSkirtPart = 4;
     private const int PreviewUnderwearPart = 6;
     private const int DefaultTextFontSize = 12;
@@ -237,7 +235,7 @@ public partial class CreatorScreen : Control
         RefreshClothingStates();
         _previewMember = Document.ToMember();
         global::AAReborn.Characters.Rendering.HighDetail.CharacterPreview characterPreview = _preview;
-        global::AAReborn.Characters.CharacterCard previewCard = new(_previewMember, "", 0);
+        global::AAReborn.Characters.Rendering.CharacterRenderCard previewCard = new(_previewMember);
         int previewUseCase = _useCase;
         bool shouldResetCamera = reset;
         bool showOutdoorShoes = _outdoorShoes;
@@ -267,35 +265,12 @@ public partial class CreatorScreen : Control
             _preview.FrameCreator();
         }
     }
-    private static readonly string[] PaletteFields = ["skinColor", "hairColor", "glassesColor", "eyebrowColor", "leftEyeColor", "rightEyeColor", "lipColor", "lipOpacity", "pubicShape", "pubicOpacity", "pubicColor", "nippleType", "nippleColor", "nippleOpacity", "tanType", "tanOpacity", "mosaic"];
-    private static readonly HashSet<string> ShapeFields = ["headSize", "headLength", "waist", "chestSize", "areolaSize", "chestShape", "chestRoundness", "chestDirection", "chestHeight", "chestSpacing", "chestDepth", "chestSoftness", "eyeWidth", "eyeHeight", "eyePosition", "eyeSpacing", "eyeAngle", "irisWidth", "irisHeight", "irisPosition", "irisShape", "eyebrow", "eyebrowAngle", "glasses", "eyelid", "upperLash", "lowerLash", "mole0", "mole1", "mole2", "mole3", "hair0", "hair1", "hair2", "hair3", "hairFlip0", "hairFlip1", "hairFlip2", "hairFlip3", "hairAdjust0", "hairAdjust1", "hairAdjust2", "hairAdjust3"];
-    private static readonly string[] EyeTextureFields = ["eyeTexture", "eyeHighlight"];
-    private static readonly HashSet<string> NonVisualFields = ["personality", "sociability", "voicePitch", "fightingStyle", "rainbowCard"];
-
     private bool TryRefreshPreview()
     {
 
         if (_renderedDocument is not { } previous || _previewMember is null || !_preview.PreviewAvailable ||
-            previous.Gender != Document.Gender || _renderedClothingState != _clothingState ||
-            previous.AauStyleIndex != Document.AauStyleIndex ||
-            !previous.HasSameImportedAppearance(Document))
-        {
+            _renderedClothingState != _clothingState || Document.PreviewChangesFrom(previous) is not { } changes)
             return false;
-        }
-
-        if (!ReferenceEquals(previous.Appearance?.FileOverrides, Document.Appearance?.FileOverrides))
-        {
-            return false;
-        }
-
-        foreach (var field in CreatorDocument.Fields)
-        {
-            if (!PaletteFields.Contains(field.Key) && !ShapeFields.Contains(field.Key) && !EyeTextureFields.Contains(field.Key) && !NonVisualFields.Contains(field.Key) && field.Offset < PreviewPaletteLength &&
-                previous.Get(field.Key) != Document.Get(field.Key))
-            {
-                return false;
-            }
-        }
 
         var previousOutfit = previous.Wardrobe[_renderedUseCase];
         var currentOutfit = Document.Wardrobe[_useCase];
@@ -316,29 +291,9 @@ public partial class CreatorScreen : Control
             _preview.UpdateAppearance(Document.Appearance);
             RefreshMeshToggles();
         }
-        bool paletteChanged = PaletteFields.Any(
-            key => previous.Get(key) != Document.Get(key));
-        bool shapeChanged = ShapeFields.Any(
-            key => previous.Get(key) != Document.Get(key));
-        bool eyeTexturesChanged = previous.SelectedEyeEdits != Document.SelectedEyeEdits ||
-            EyeTextureFields.Any(key => previous.Get(key) != Document.Get(key));
-        if (paletteChanged || shapeChanged || eyeTexturesChanged)
-        {
-            var updated = Document.ToMember();
-            if (eyeTexturesChanged)
-                _preview.UpdateEyeTextures(updated);
-            var native = updated.NativeCard!;
-            int headerLength = RosterCard.PreviewLength(native);
-            byte[] nativeCardFields = native.AsSpan(headerLength).ToArray();
-            if (paletteChanged)
-            {
-                _preview.UpdatePalette(nativeCardFields);
-            }
-            if (shapeChanged)
-            {
-                _preview.UpdateShape(nativeCardFields);
-            }
-        }
+        if (changes.Palette || changes.Shape || changes.EyeTextures)
+            _preview.ApplyCreatorPreviewChanges(Document.ToMember(), changes);
+
         if (useCaseChanged)
         {
             if (_renderedOutdoorShoes != _outdoorShoes)

@@ -6,6 +6,18 @@ internal static class WardrobePatterns
 {
     internal readonly record struct Choice(int Id, string Label);
 
+    internal static WardrobeOutfit MatchAvailablePatterns(WardrobeOutfit outfit)
+    {
+        foreach (bool skirt in new[] { true, false })
+        {
+            var pattern = outfit.Pattern(skirt);
+            if (pattern.Id != 0 && !Assets.Instance.ClothingPatternIds(outfit.Style, skirt).Contains(pattern.Id))
+                outfit = outfit.WithPattern(skirt, pattern with { Id = 0 });
+        }
+
+        return outfit;
+    }
+
     internal static IReadOnlyList<Choice> List(int style, bool skirt)
     {
         var choices = new List<Choice>

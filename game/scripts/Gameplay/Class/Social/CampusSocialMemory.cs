@@ -479,18 +479,13 @@ internal sealed partial class CampusSocialStatus
         ActiveReceived = 3,
     }
 
-    private const int MemoryActivityFlagStride = sizeof(int) * 2;
+    private const int ActivityWordRows = 2;
     private const int MemoryFixedCounterCount = 5;
     private const int MemoryRomanceCounterOffset = 3;
     private const uint MemoryCounterMaximum = 9999u;
-    private const int MemoryPairEncounterOffset = 0x334;
-    private const int MemoryPairContactOffset = 0x2d0;
-    private const int MemoryPairFlagOffset = 0x71c;
     private const int ClubAssessmentKind = 2;
     private const int MemoryRosterHistoryLimit = 24;
     private const int MemoryRolloverAge = 3;
-    private const int RemovalFirstSeatRow = 0x26c;
-    private const int RemovalSeatRowCount = 17;
     // AA2Play history policy records at 0x720DE0, ordered by event type.
     private static readonly int[] MaxClass =
     [5, 2, 2, 2, 5, 5, 5, 4, 2, 2, 2, 2, 2, 2, 2, 2, 2, 5, 2, 5, 4, 5, 3, 5, 5, 5, 5, 2, 2, 0, 5, 1, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 5, 5, 2, 2, 2, 1, 1, 2, 2, 1, 0, 1, 3, 1, 4, 4, 4, 4, 4, 4, 2, 5, 1, 1, 1, 2, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1];
@@ -584,7 +579,7 @@ internal sealed partial class CampusSocialStatus
     private readonly List<int> _outgoingDates = new();
     private readonly List<int> _incomingDates = new();
     private readonly List<RoomRequest>[] _roomRequests = [new(), new(), new(), new()];
-    private readonly byte[] _activityFlags = new byte[GameSession.SeatCount * MemoryActivityFlagStride];
+    private readonly int[] _activityWords = new int[GameSession.SeatCount * ActivityWordRows];
     private readonly List<Agreement>[] _agreements = [new(), new()];
     private readonly int[] _fixedCounters = new int[MemoryFixedCounterCount];
 
@@ -662,28 +657,17 @@ internal sealed partial class CampusSocialStatus
 
     internal int PairEncounterCount(int seat)
     {
-        return PairWord(MemoryPairEncounterOffset, seat);
+        return (uint)seat < GameSession.SeatCount ? EncounterCounter(EncounterCounterKind.PairEncounters, seat) : 0;
     }
 
     internal int PairContactCount(int seat)
     {
-        return PairWord(MemoryPairContactOffset, seat);
+        return (uint)seat < GameSession.SeatCount ? ActivityWord(CampusActivityWord.Contacts, seat) : 0;
     }
 
     internal bool PairEncounterFlag(int seat)
     {
-        return PairWord(MemoryPairFlagOffset, seat) != 0;
-    }
-
-    private int PairWord(int rowOffset, int seat)
-    {
-        if ((uint)seat >= GameSession.SeatCount)
-
-            return 0;
-
-        int fieldOffset = rowOffset + seat * sizeof(int);
-
-        return EncounterWord(fieldOffset);
+        return (uint)seat < GameSession.SeatCount && EncounterCounter(EncounterCounterKind.OwnerRouteFlags, seat) != 0;
     }
 
     internal int FixedCounter(int index)
@@ -763,13 +747,7 @@ internal sealed partial class CampusSocialStatus
 
     internal bool HasSeatFlag(int seat)
     {
-        if ((uint)seat >= GameSession.SeatCount)
-
-            return false;
-
-        int flagOffset = GameSession.SeatCount * sizeof(int) + seat * sizeof(int);
-
-        return ReadFlag(flagOffset) != 0;
+        return (uint)seat < GameSession.SeatCount && ActivityWord(CampusActivityWord.Contacts, seat) != 0;
     }
 
     internal bool HasMeetings
@@ -969,11 +947,10 @@ internal sealed partial class CampusSocialStatus
         {
             requests.RemoveAll(entry => entry.CounterpartSeat == seat || entry.AboutSeat == seat);
         }
-        for (int row = 0; row < RemovalSeatRowCount; row++)
-        {
-            int seatWordOffset = RemovalFirstSeatRow + (row * GameSession.SeatCount + seat) * sizeof(int);
-            SetEncounterWord(seatWordOffset, 0);
-        }
+        SetActivityWord(CampusActivityWord.ActivePeriods, seat, 0);
+        SetActivityWord(CampusActivityWord.Contacts, seat, 0);
+        for (int row = (int)EncounterCounterKind.PairEncounters; row <= (int)EncounterCounterKind.AnalRefusals; row++)
+            SetEncounterCounter((EncounterCounterKind)row, 0, seat);
         foreach (var entries in _events.Values)
         {
             for (int index = entries.Count - 1; index >= 0; index--)
@@ -1201,29 +1178,17 @@ internal sealed partial class CampusSocialStatus
 
         for (int seat = 0; seat < GameSession.SeatCount; seat++)
         {
-            int counterOffset = seat * sizeof(int);
-            int flagOffset = GameSession.SeatCount * sizeof(int) + counterOffset;
-            int previousCount = ReadFlag(counterOffset);
-            int activityFlag = ReadFlag(flagOffset);
+            int previousCount = ActivityWord(CampusActivityWord.ActivePeriods, seat);
+            int activityFlag = ActivityWord(CampusActivityWord.Contacts, seat);
             if (previousCount == 0 && activityFlag == 0)
             {
                 continue;
             }
 
-            var previousField = _activityFlags.AsSpan(counterOffset);
             int agedValue = activityFlag == 0 ? 0 : previousCount + 1;
-            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(previousField, agedValue);
-            var flagField = _activityFlags.AsSpan(flagOffset);
-            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(flagField, 0);
-            Changed = true;
+            SetActivityWord(CampusActivityWord.ActivePeriods, seat, agedValue);
+            SetActivityWord(CampusActivityWord.Contacts, seat, 0);
         }
-    }
-
-    private int ReadFlag(int offset)
-    {
-        var flagBytes = _activityFlags.AsSpan(offset);
-
-        return System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(flagBytes);
     }
 
     private sealed record SeatActions(int CounterpartSeat, List<StoredAction> Actions);

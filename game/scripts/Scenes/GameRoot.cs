@@ -385,7 +385,7 @@ public partial class GameRoot : Control
         global::AAReborn.Ui.Menus.NewGameScreen newGameScreen = screen;
         global::System.Collections.Generic.IReadOnlyList<global::AAReborn.Gameplay.Class.Club> clubDetails = _clubSetup.ClubDetails();
         var draft = newGameScreen.CreateClass(clubDetails);
-        if (ClassSaveFile.ValidateHeaderNames(draft) is { } error)
+        if (GameSession.ValidateNewClass(draft) is { } error)
         {
             ShowSaveError(error.Field switch
             {

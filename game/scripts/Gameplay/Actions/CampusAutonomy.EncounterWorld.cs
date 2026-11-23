@@ -3,6 +3,7 @@ using Godot;
 using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 
@@ -126,6 +127,42 @@ internal sealed partial class CampusAutonomy
     {
         return _encounterParticipants.Contains(participantSeat) || IsThreeCharacterParticipant(participantSeat) || _npcEncounters.Values.Any(
             encounter => encounter.Session.Request.InitiatorSeat == participantSeat || encounter.Session.Request.RecipientSeat == participantSeat);
+    }
+
+    private sealed record RenderedEncounterPose(CampusActorLocation Player, SelectedPlayerIdentity PlayerIdentity, CampusActorLocation Partner, SelectedPlayerIdentity PartnerIdentity);
+
+    private RenderedEncounterPose? _renderedEncounterPose;
+
+    internal void StageRenderedEncounter(CampusEncounterRequest request)
+    {
+        ReserveEncounter(request.InitiatorSeat, request.RecipientSeat);
+        int playerSeat = _class.PlayerSeat;
+        int partner = request.InitiatorSeat == playerSeat ? request.RecipientSeat : request.InitiatorSeat;
+        var player = _world.PlayerLocation;
+        if (_world.Location(partner) is not { } location || location.Room != player.Room)
+            return;
+
+        const float midpointWeight = 0.5f;
+        _renderedEncounterPose = new(player, new(playerSeat, _class.Roster[playerSeat].CharacterId), location, new(partner, _class.Roster[partner].CharacterId));
+        var facing = request.RecipientSeat == playerSeat ? player.Pose.Basis : location.Pose.Basis;
+        var midpoint = player.Pose.Origin.Lerp(location.Pose.Origin, midpointWeight);
+        var pose = new Transform3D(facing, midpoint);
+        _world.SetPlayerPose(pose);
+        _world.Move(partner, player.Room, pose);
+    }
+
+    internal void RestoreRenderedEncounterPose()
+    {
+        if (_renderedEncounterPose is not { } original)
+            return;
+
+        _renderedEncounterPose = null;
+        if (_class.PlayerSeat == original.PlayerIdentity.Seat && _class.Roster.GetValueOrDefault(original.PlayerIdentity.Seat)?.CharacterId == original.PlayerIdentity.CharacterId)
+            _world.SetPlayerPose(original.Player.Pose);
+
+        int partner = original.PartnerIdentity.Seat;
+        if (_class.Roster.GetValueOrDefault(partner)?.CharacterId == original.PartnerIdentity.CharacterId && _world.Location(partner) is not null)
+            _world.Move(partner, original.Partner.Room, original.Partner.Pose);
     }
 
     internal void ReserveEncounter(int firstReservedSeat, int secondReservedSeat)
@@ -568,7 +605,7 @@ internal sealed partial class CampusAutonomy
     private bool EncounterPairOperationEnabled(int observer, int reactionToken, CampusEncounterRequest request)
     {
         bool playerPair = request.InitiatorSeat == _class.PlayerSeat || request.RecipientSeat == _class.PlayerSeat;
-        bool autoPlayer = observer == _class.PlayerSeat && CampusSocialRules.AdditionalFlag("pc_auto_mode");
+        bool autoPlayer = observer == _class.PlayerSeat && GameSession.EffectiveAutoPlayer;
         if (reactionToken is (int)NpcReactionToken.ContestEncounter or (int)NpcReactionToken.StopEncounter or (int)NpcReactionToken.JoinThreeCharacter && !CampusIntrusionReactionRules.InteractionEnabled(
             NativeContactAndInterruptionMode,
             playerPair,

@@ -79,13 +79,10 @@ internal sealed partial class CampusSocialState
     {
         internal void RecordEncounterConcern(int observedLoverSeat)
         {
-            const int concernTimerOffset = 0x55;
-            const int concernDays = 2;
             if (!Opinion(observedLoverSeat, ObservedLoverConcernOpinion))
             {
                 SetOpinion(observedLoverSeat, ObservedLoverConcernOpinion, true);
-                var timer = EditOpinion(observedLoverSeat).AsSpan(concernTimerOffset);
-                System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(timer, concernDays);
+                ResetConcernDays(observedLoverSeat);
             }
 
             RefreshRomanticConcern(observedLoverSeat);

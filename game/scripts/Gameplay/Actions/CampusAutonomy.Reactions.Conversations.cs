@@ -117,7 +117,7 @@ internal sealed partial class CampusAutonomy
             // 5942C0 calls595BC0 with CL=2 (both contact and interruption). Pair membership determines
             // PC versus NPC settings even before594D20 chooses one target.
             bool playerPair = pair.FirstSeat == _class.PlayerSeat || pair.SecondSeat == _class.PlayerSeat;
-            bool automaticPlayer = actor == _class.PlayerSeat && AdditionalSettingEnabled("pc_auto_mode");
+            bool automaticPlayer = actor == _class.PlayerSeat && GameSession.EffectiveAutoPlayer;
             if (!CampusIntrusionReactionRules.InteractionEnabled(
                 NativeContactAndInterruptionMode,
                 playerPair,

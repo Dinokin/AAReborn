@@ -118,7 +118,7 @@ internal sealed partial class AauModuleRuntime
         }
     }
 
-    private CampusAutonomy? NpcActivity => social?.AiActivitySource?.Target as CampusAutonomy;
+    private CampusAutonomy? NpcActivity => social?.ActiveAutonomy;
 
     internal int NpcDestination(int seat)
     {

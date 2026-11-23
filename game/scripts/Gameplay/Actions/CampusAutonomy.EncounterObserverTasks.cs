@@ -65,7 +65,7 @@ internal sealed partial class CampusAutonomy
     {
         const int strongestLoveLevel = 0;
         bool useParticipantsOutgoingLove = choice.Token == (int)NpcReactionToken.OutgoingSummons;
-        bool autoPlayer = CampusSocialRules.AdditionalFlag("pc_auto_mode");
+        bool autoPlayer = GameSession.EffectiveAutoPlayer;
         var candidates = new List<int>();
         if (useParticipantsOutgoingLove)
         {

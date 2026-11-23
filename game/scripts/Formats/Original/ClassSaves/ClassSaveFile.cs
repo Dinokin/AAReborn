@@ -21,6 +21,7 @@ internal enum ClassHeaderNameField
 internal sealed record InvalidClassHeaderName(ClassHeaderNameField Field, string Name);
 
 internal sealed record NativeClassState(byte[] Header, Dictionary<int, NativeMemberState> Members, byte[] Removed, int[] FreeSeats, int PlayerSeat);
+internal sealed record EncodedClassSave(byte[] Bytes, NativeClassState NativeState);
 
 internal readonly record struct NativeStatusLayout(int ActionsStart, int ActionsEnd, int FixedStart, int HistoryStart, int HistoryTypeCount)
 {
@@ -316,6 +317,14 @@ internal static partial class ClassSaveFile
         }
 
         return new(actionsStart, actionsEnd, fixedStart, historyStart, historyCount);
+    }
+
+    internal static EncodedClassSave Encode(ClassData classDetails, long playtimeMs, ClassSaveResume? resume, JsonObject moduleStorage)
+    {
+        byte[] bytes = Write(classDetails, playtimeMs, resume, moduleStorage);
+        var native = Read(bytes, "", 0).SavedClass.NativeState!;
+
+        return new(bytes, native);
     }
 
     internal static byte[] Write(ClassData classDetails, long playtimeMs, ClassSaveResume? resume = null, JsonObject? moduleStorage = null)

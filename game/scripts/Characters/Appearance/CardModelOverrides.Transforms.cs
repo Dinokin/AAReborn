@@ -121,16 +121,19 @@ internal sealed partial class CardModelOverrides
             // Animation tracks still bind to the original child beneath the adjustment.
             string parentName = "artf_" + frame.Name;
 
-            return new XxFrame(
+            var transformed = new XxFrame(
                 parentName,
                 frameModifiers.GetValueOrDefault(frame.Name, Transform3D.Identity),
                 [],
                 [],
                 [result])
             {
-                AauTransformParent = true,
-                LiveSliderTransform = liveSlider
+                AauTransformParent = true
             };
+            if (liveSlider is not null)
+                AauSliderTransform.BindFrame(transformed, liveSlider);
+
+            return transformed;
         }
     }
 
@@ -153,15 +156,16 @@ internal sealed partial class CardModelOverrides
         if (bones.Length == 0 || (modifiers.Count == 0 && sliders is not { Count: > 0 }))
             return bones;
 
-        return Array.ConvertAll(bones, TransformBind);
+        var transformed = Array.ConvertAll(bones, TransformBind);
+        if (sliders is { Count: > 0 })
+            AauSliderTransform.BindBones(transformed, sliders);
+
+        return transformed;
 
         XxBone TransformBind(XxBone bone)
         {
-            if (sliders?.GetValueOrDefault(bone.Name) is { } slider)
-                return bone with
-                {
-                    LiveSliderTransform = slider
-                };
+            if (sliders?.ContainsKey(bone.Name) == true)
+                return bone;
 
             // Godot stores the transpose of the native row-vector matrix.
             return modifiers.TryGetValue(bone.Name, out var modifier) ? bone with

@@ -3,6 +3,7 @@ using System.Text;
 using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Gameplay.Campus;
+using AAReborn.Formats.Original.Models;
 
 namespace AAReborn.Content.Original;
 
@@ -92,7 +93,7 @@ internal sealed class OriginalCampusRooms
     {
         get
         {
-            return _routes ??= new(room => Rooms.GetValueOrDefault(room)?.Routes, Navigation, ReadRows);
+            return _routes ??= new(room => Rooms.GetValueOrDefault(room)?.Routes, Navigation, ReadRoomRoutes, ReadDismissalRooms);
         }
     }
 
@@ -333,6 +334,44 @@ internal sealed class OriginalCampusRooms
             .ToArray();
     }
 
+    private static Dictionary<int, int> ReadDismissalRooms()
+    {
+        // 4EAD00 builds the room-indexed GetOut vector used by 5A85D0.
+        var rooms = new Dictionary<int, int>();
+        foreach (var row in ReadRows("MP_tousou.lst"))
+            if (row.Length >= 2 && CampusRoomId.TryRead(row[0], out int source) && CampusRoomId.TryRead(row[1], out int destination))
+                rooms[source] = destination;
+
+        return rooms;
+    }
+
+    private static IEnumerable<CampusRoomRouteRow> ReadRoomRoutes(string file)
+    {
+        foreach (var row in ReadRows(file))
+        {
+            if (!CampusRoomId.TryRead(row[0], out int destination))
+                continue;
+
+            var steps = new List<int>();
+            foreach (string cell in row.Skip(1))
+            {
+                if (cell.Length == 0)
+                    continue;
+
+                if (!CampusRoomId.TryRead(cell, out int step))
+                {
+                    steps.Clear();
+                    break;
+                }
+
+                steps.Add(step);
+            }
+
+            if (steps.Count >= 2)
+                yield return new(destination, steps.ToArray());
+        }
+    }
+
     private static float[]? ReadNumbers(string[] row, int firstColumn, int valueCount)
     {
         if (row.Length < firstColumn + valueCount)
@@ -386,6 +425,128 @@ internal sealed class OriginalCampusRooms
 
         var navigationModel = Assets.Instance.ReadModel(navigationBytes);
 
-        return new(navigationModel, room.AnchorGroups, ReadRows(room.LocalRoutes));
+        return new(ReadNavigationLayout(navigationModel, room.AnchorGroups, ReadRows(room.LocalRoutes)));
+    }
+
+    private const int TriangleVertexCount = 3;
+    private const string RouteTerminator = "-9999";
+    private readonly record struct CampusRoomFrame(XxFrame Frame, Transform3D Pose);
+
+    private static CampusRoomNavigationData ReadNavigationLayout(XxModel model, CampusRoomAnchorGroups groups, string[][] rows)
+    {
+        var frames = new Dictionary<string, CampusRoomFrame>(StringComparer.OrdinalIgnoreCase);
+        foreach (var frame in Frames(model.Root, Transform3D.Identity))
+            frames.TryAdd(frame.Frame.Name, frame);
+
+        var poses = frames.ToDictionary(pair => pair.Key, pair => pair.Value.Pose, StringComparer.OrdinalIgnoreCase);
+        var floor = Triangles(frames.GetValueOrDefault("jimen").Frame).ToArray();
+        var forbidden = Triangles(frames.GetValueOrDefault("NO_jimen").Frame).ToArray();
+        var walls = Triangles(frames.GetValueOrDefault("kabe").Frame).ToArray();
+        // The native LO indices enumerate URO children first, then END children.
+        var wander = ReadAnchors(frames.GetValueOrDefault(groups.Wander)).ToArray();
+        var exits = ReadAnchors(frames.GetValueOrDefault(groups.Exit)).ToArray();
+
+        return new(poses, floor, forbidden, walls)
+        {
+            Wander = wander,
+            Exits = exits,
+            Seats = ReadAnchors(frames.GetValueOrDefault(groups.Seats)).ToArray(),
+            Routes = ReadRoutes(rows, wander.Length + exits.Length)
+        };
+    }
+
+    private static IEnumerable<CampusRoomTriangle> Triangles(XxFrame? frame)
+    {
+        // The native collider reads untransformed vertex coordinates from the first submesh.
+        if (frame?.Surfaces.FirstOrDefault() is not { } surface)
+        {
+            yield break;
+        }
+
+        for (int indexBufferOffset = 0; indexBufferOffset < surface.Indices.Length; indexBufferOffset += TriangleVertexCount)
+        {
+            var firstVertexPosition = surface.Vertices[surface.Indices[indexBufferOffset]].Position;
+            var secondVertexPosition = surface.Vertices[surface.Indices[indexBufferOffset + 1]].Position;
+            var thirdVertexPosition = surface.Vertices[surface.Indices[indexBufferOffset + 2]].Position;
+            yield return new CampusRoomTriangle(firstVertexPosition, secondVertexPosition, thirdVertexPosition);
+        }
+    }
+
+    private static IEnumerable<CampusRoomAnchor> ReadAnchors(CampusRoomFrame group)
+    {
+        return group.Frame is null ? [] : group.Frame.Children.Select(
+            frame =>
+            {
+                string name = frame.Name;
+                var pose = group.Pose * frame.Transform;
+
+                return new CampusRoomAnchor(name, pose);
+            });
+    }
+
+    private static IEnumerable<CampusRoomFrame> Frames(XxFrame frame, Transform3D parentModelTransform)
+    {
+        var pose = parentModelTransform * frame.Transform;
+        yield return new(frame, pose);
+        foreach (var childFrame in frame.Children)
+        {
+            foreach (var descendantFramePose in Frames(childFrame, pose))
+            {
+                yield return descendantFramePose;
+            }
+        }
+    }
+
+    private static int[][] ReadRoutes(string[][] rows, int anchorCount)
+    {
+        if (anchorCount == 0 || (long)anchorCount * anchorCount != rows.Length)
+        {
+            return [];
+        }
+
+        var routes = new int[rows.Length][];
+        for (int routeRowIndex = 0; routeRowIndex < rows.Length; routeRowIndex++)
+        {
+            var routeTableRow = rows[routeRowIndex];
+            int sourceAnchorIndex = routeRowIndex / anchorCount;
+            int destination = routeRowIndex % anchorCount;
+            routes[routeRowIndex] = [];
+            if (sourceAnchorIndex == destination || !ReadIndex(routeTableRow[0], anchorCount, out int leading) || leading != destination)
+            {
+                continue;
+            }
+
+            int pathCapacity = routeTableRow.Length - 1;
+            var path = new List<int>(pathCapacity);
+            foreach (var cell in routeTableRow.Skip(1))
+            {
+                if (cell.Length == 0 || cell == RouteTerminator)
+                {
+                    break;
+                }
+
+                if (!ReadIndex(cell, anchorCount, out int pathAnchorIndex))
+                {
+                    path.Clear();
+                    break;
+                }
+                path.Add(pathAnchorIndex);
+            }
+            if (path.Count >= 2 && path[0] == sourceAnchorIndex && path[^1] == destination)
+            {
+                routes[routeRowIndex] = path.ToArray();
+            }
+        }
+
+        return routes;
+    }
+
+    private static bool ReadIndex(string text, int anchorCount, out int anchorIndex)
+    {
+        return int.TryParse(
+            text,
+            NumberStyles.Integer,
+            CultureInfo.InvariantCulture,
+            out anchorIndex) && (uint)anchorIndex < anchorCount;
     }
 }

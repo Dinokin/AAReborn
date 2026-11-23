@@ -69,6 +69,8 @@ internal readonly record struct CampusAiActivity(
 
 internal sealed partial class CampusSocialState
 {
+    internal CampusAutonomy? ActiveAutonomy { get; set; }
+
     internal Func<int, CampusAiActivity>? AiActivitySource
     {
         get; set;

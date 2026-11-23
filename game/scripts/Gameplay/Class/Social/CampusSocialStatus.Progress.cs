@@ -1,6 +1,4 @@
-using System.Buffers.Binary;
 using System.Text;
-using AAReborn.Content.Original;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Encounters;
 
@@ -51,15 +49,14 @@ internal sealed partial class CampusSocialStatus
             _fixedCounters[(int)MemberStatusCounter.Rejections] = fixedCounters.Rejections;
         }
 
-        for (int index = 0; index < saved.ActivityWords.Length; index++)
-            BinaryPrimitives.WriteInt32LittleEndian(_activityFlags.AsSpan(index * sizeof(int)), saved.ActivityWords[index]);
+        saved.ActivityWords.CopyTo(_activityWords, 0);
 
         // Encounter results compare reloaded names using the original packed name field.
         for (int index = 0; index < saved.EncounterPartners.Length; index++)
             _encounterPartners[index] = RestoreEncounterPartnerName(saved.EncounterPartners[index]);
 
         foreach (var counter in saved.EncounterCounters)
-            _encounterWords.Add(OriginalEncounterCounterIds.ToOffset(counter), counter.Count);
+            _encounterCounters.Add(new(counter.Kind, counter.CounterpartSeat), counter.Count);
 
         foreach (var (historyType, entries) in saved.History)
             _events.Add(historyType, entries.Select(entry => RestoreEvent(historyType, entry)).ToList());
@@ -80,10 +77,6 @@ internal sealed partial class CampusSocialStatus
 
     internal MemoryProgress Snapshot()
     {
-        int[] activity = new int[_activityFlags.Length / sizeof(int)];
-        for (int index = 0; index < activity.Length; index++)
-            activity[index] = ReadFlag(index * sizeof(int));
-
         return new()
         {
             OutgoingDates = _outgoingDates.ToArray(),
@@ -100,8 +93,8 @@ internal sealed partial class CampusSocialStatus
                 PartnerCount = Counter(MemberStatusCounter.PartnerCount),
                 Rejections = Counter(MemberStatusCounter.Rejections)
             },
-            ActivityWords = activity,
-            EncounterCounters = _encounterWords.Select(entry => OriginalEncounterCounterIds.FromOffset(entry.Key, entry.Value)).ToArray(),
+            ActivityWords = (int[])_activityWords.Clone(),
+            EncounterCounters = _encounterCounters.Select(entry => new EncounterCounterProgress(entry.Key.Kind, entry.Key.Seat, entry.Value)).ToArray(),
             EncounterPartners = (string?[])_encounterPartners.Clone(),
             History = _events.ToDictionary(entry => entry.Key, CaptureEvents)
         };

@@ -22,8 +22,6 @@ internal enum CampusRing
 public partial class CampusAvatar : Node3D
 {
     private const string PlayPack = "jg2p01_00_00";
-    private const int MaleHeightOffset = 0x429;
-    private const int FemaleHeightOffset = 0x42a;
     private const int FemaleFigureOffset = 0x42b;
     private const int BodyDetailOffset = 0x445;
     private const int MaleFaceOffset = 0x448;
@@ -214,7 +212,7 @@ public partial class CampusAvatar : Node3D
         bool male = member.Gender == 0;
         string meshPrefix = male ? "LS00" : "LA00";
         string rigPrefix = male ? "LPS" : "LPA";
-        int height = appearance[male ? MaleHeightOffset : FemaleHeightOffset];
+        int height = RosterCard.ReadCampusBodyVariantField(appearance, !male);
         int bodyVariantIndex = male ? height : appearance[FemaleFigureOffset];
         var outfit = state.ReadOutfit(member);
         var clothingState = state.Clothing;
@@ -620,22 +618,9 @@ public partial class CampusAvatar : Node3D
         SetGait(requestedGait);
     }
 
-    internal void SetIdle()
+    internal bool HasGesture(CampusGesture gesture)
     {
-        SetGait(Gait.Idle);
-        ClearGesture();
-    }
-
-    internal CampusControllerMotion ControllerMotion
-    {
-        get
-        {
-            bool walking = _gesture is null && _gait != Gait.Idle;
-            bool running = _gesture is null && _gait == Gait.Run;
-            float rate = (float)_motion.SpeedScale;
-
-            return new(walking, running, rate);
-        }
+        return _motion.HasAnimation(CampusMotion.GestureName(gesture));
     }
 
     internal void SetAnimationRate(float rate)
@@ -657,7 +642,8 @@ public partial class CampusAvatar : Node3D
 
         var appearance = card.AsSpan(RosterCard.PreviewLength(card));
         bool male = member.Gender == 0;
-        string motionName = MotionAssetName(male, appearance[male ? MaleHeightOffset : FemaleFigureOffset]);
+        int motionVariant = male ? RosterCard.ReadCampusBodyVariantField(appearance, female: false) : appearance[FemaleFigureOffset];
+        string motionName = MotionAssetName(male, motionVariant);
         var overrides = CardModelOverrides.FromMember(member);
 
         return CampusMotion.ReadGestureDuration(CharacterModel.ReadModelBytes(PlayPack, motionName, null, overrides), gesture);
@@ -674,8 +660,7 @@ public partial class CampusAvatar : Node3D
 
             return;
 
-        string name = CampusMotion.GestureName(gesture);
-        if (!_motion.HasAnimation(name))
+        if (!HasGesture(gesture))
         {
             return;
         }

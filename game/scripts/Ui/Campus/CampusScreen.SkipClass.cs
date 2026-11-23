@@ -36,7 +36,6 @@ public partial class CampusScreen
 
     private SkipClassActivity? _skipClassActivity;
     private CampusEncounterRequest? _skipClassEncounter;
-    private Vector3? _skipClassPlayerPosition;
 
     private void BeginSkipClassActivity(CampusSocialOutcome outcome)
     {
@@ -131,7 +130,7 @@ public partial class CampusScreen
         _periodClock.SkipClass();
         int partner = outcome.InitiatorSeat == _details.PlayerSeat ? outcome.RecipientSeat : outcome.InitiatorSeat;
         _autonomy!.PreserveSkipClassPose(partner);
-        _skipClassPlayerPosition = _actor.Position;
+        _world.PreservePlayerPositionForPeriod();
         if (outcome.Action == (int)CampusAction.SkipClassSurpriseEncounter)
         {
             _skipClassEncounter = new(

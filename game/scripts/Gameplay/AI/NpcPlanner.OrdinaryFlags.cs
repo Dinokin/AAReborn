@@ -648,10 +648,10 @@ internal sealed partial class NpcPlanner
             Multiply(255, isNotArousedMoodAxis);
         }
 
-        bool isAutonomousPlayer = actorSeat == details.PlayerSeat && Setting("pc_auto_mode");
+        bool isAutonomousPlayer = actorSeat == details.PlayerSeat && GameSession.EffectiveAutoPlayer;
 
         Multiply(257, isAutonomousPlayer);
-        bool isAutonomousPlayerDuringCampusTime = actorSeat == details.PlayerSeat && Setting("pc_auto_mode") && OrdinaryCampusTime(period, details);
+        bool isAutonomousPlayerDuringCampusTime = actorSeat == details.PlayerSeat && GameSession.EffectiveAutoPlayer && OrdinaryCampusTime(period, details);
 
         Multiply(258, isAutonomousPlayerDuringCampusTime);
         bool hasMoreThanFourEncounterPartners = Enumerable.Range(0, GameSession.SeatCount).Count(

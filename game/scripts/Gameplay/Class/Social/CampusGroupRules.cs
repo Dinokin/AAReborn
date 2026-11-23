@@ -48,7 +48,7 @@ internal sealed class CampusGroupRules
     private static bool IsManualPlayer(int seat, ClassData details)
     {
         return seat == details.PlayerSeat &&
-        !CampusSocialRules.AdditionalFlag("pc_auto_mode");
+        !GameSession.EffectiveAutoPlayer;
     }
 
     internal static bool Supports(int action)

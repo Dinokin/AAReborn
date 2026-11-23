@@ -1,3 +1,4 @@
+using AAReborn.Storage.Cards;
 using System.Text;
 using Godot;
 using AAReborn.AssetLoading;
@@ -90,12 +91,21 @@ public partial class GameSession : Node
 
     public override void _ExitTree()
     {
+        if (GameSettings.Instance is { } settings)
+            settings.AutoPlayerPreferenceWritten -= ClearAutoPlayerOverride;
+
         _luaHost?.Dispose();
         _luaHost = null;
         if (Instance == this)
         {
             Instance = null!;
         }
+    }
+
+    public override void _Ready()
+    {
+        if (GameSettings.Instance is { } settings)
+            settings.AutoPlayerPreferenceWritten += ClearAutoPlayerOverride;
     }
 
     public override void _Process(double delta)
@@ -105,7 +115,9 @@ public partial class GameSession : Node
 
     public void BeginClass(ClassData details)
     {
-        GameSettings.Instance?.SetClassAutoPlayer(null);
+        ResetCampusCheckpoint();
+        ClearScriptedEncounter();
+        SetClassAutoPlayer(null);
         PrepareLuaClass();
         _active = details with
         {
@@ -128,9 +140,15 @@ public partial class GameSession : Node
 
     public void ResumeClass(ClassSave record)
     {
-        GameSettings.Instance?.SetClassAutoPlayer(null);
+        ClearScriptedEncounter();
+        SetClassAutoPlayer(null);
         PrepareLuaClass();
-        _active = CharacterCardAssets.InstallClass(record.SavedClass, Assets.DataDirectory);
+        var loaded = CharacterCardAssets.InstallClass(AauClassStorage.RestoreStyles(record).SavedClass, Assets.DataDirectory);
+        ResetCampusCheckpoint();
+        if (record.Resume is { Period: not null and not CampusPeriod.Home } campusResume)
+            _loadedCampusResume = campusResume;
+
+        _active = loaded;
         Social.Load(_active);
         Social.Modules = CreateModuleRuntime(new(record.ModuleStorage));
         Social.Modules.InitializeTiming(_active, record.Resume?.Period ?? CampusPeriod.Home);
@@ -156,13 +174,15 @@ public partial class GameSession : Node
 
     public void EndClass()
     {
+        ResetCampusCheckpoint();
+        ClearScriptedEncounter();
         _luaHost?.Detach();
         Social.Modules = null;
         _active = null;
         Social.Load(null);
         _phase = ClassPhase.Night;
         _savedId = "";
-        GameSettings.Instance?.SetClassAutoPlayer(null);
+        SetClassAutoPlayer(null);
     }
 
     private void PrepareLuaClass()
@@ -211,6 +231,7 @@ public partial class GameSession : Node
         }
 
         _phase = ClassPhase.Campus;
+        _loadedCampusResume = null;
         if (skipPeriodSettlement)
         {
             return true;
@@ -228,6 +249,7 @@ public partial class GameSession : Node
         if (_phase == ClassPhase.Campus)
         {
             _phase = ClassPhase.Night;
+            ResetCampusCheckpoint();
         }
     }
 
@@ -322,7 +344,7 @@ public partial class GameSession : Node
     internal bool CompleteSpecialRemoval(CampusSpecialRemoval removal, AauCardExpulsion? expulsion = null)
     {
         if (_active is not { } active || removal.Reason is < 0 or > MaximumRemovalReason ||
-            removal.Seat == active.PlayerSeat && !CampusSocialRules.AdditionalFlag("pc_auto_mode") ||
+            removal.Seat == active.PlayerSeat && !GameSession.EffectiveAutoPlayer ||
             !active.Roster.ContainsKey(removal.Seat) || Modules?.IsRemovingMember(removal.Seat) == true)
         {
             return false;

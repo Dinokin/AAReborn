@@ -1,5 +1,4 @@
-using System.Text;
-using AAReborn.AssetLoading;
+using AAReborn.Content.Original;
 using AAReborn.Characters;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
@@ -9,7 +8,6 @@ namespace AAReborn.Gameplay.Actions.Dialogue;
 
 internal sealed partial class CampusLowTalk
 {
-    private const int AnyReactionResponse = -1;
     private const int FemaleSpeechGender = 1;
 
     internal enum PublicVoiceCue
@@ -18,22 +16,9 @@ internal sealed partial class CampusLowTalk
         FollowTimeout = 3,
     }
 
-    internal static CharacterVoiceClip? PublicVoice(int personality, PublicVoiceCue cue)
+    internal CharacterVoiceClip? PublicVoice(int personality, PublicVoiceCue cue)
     {
-        if (VoiceCode(personality) is null ||
-            ReadVoiceCueTable() is not { } voiceTableData)
-        {
-            return null;
-        }
-
-        var encoding = CodePagesEncodingProvider.Instance.GetEncoding(LowTalkCodePage)!;
-        string text = encoding.GetString(voiceTableData);
-        using var reader = new StringReader(text);
-        for (int row = 0; row < (int)cue; row++)
-            reader.ReadLine();
-
-        string? file = reader.ReadLine()?.TrimEnd('\0');
-        if (file is null || !file.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
+        if (VoiceCode(personality) is null || OriginalConversationTables.ReadPublicVoiceFile((int)cue, _readMember) is not { } file)
             return null;
 
         string stem = Path.GetFileNameWithoutExtension(file).ToLowerInvariant();
@@ -42,7 +27,7 @@ internal sealed partial class CampusLowTalk
         return new(personality, new(suffix, CharacterVoiceSource.Suffix));
     }
 
-    internal static CharacterVoiceClip? EncounterGroupProposalVoice(RosterMember member)
+    internal CharacterVoiceClip? EncounterGroupProposalVoice(RosterMember member)
     {
         const int proposalRow = 8;
         const int MaleProposalGender = 0;
@@ -50,28 +35,15 @@ internal sealed partial class CampusLowTalk
         const int alternateMalePersonality = 27;
         const string alternateMaleFile = "s04_k0_099_00_00.wav";
         const string maleFallbackSuffix = "_k0_048_00_00";
-        if (ReadVoiceCueTable() is not { } proposalTableBytes)
-        {
+        if (OriginalConversationTables.ReadEncounterProposalFile(proposalRow, _readMember) is not { } file)
             return null;
-        }
 
-        var rows = Encoding.ASCII.GetString(proposalTableBytes).Split('\n', StringSplitOptions.TrimEntries);
-        if (rows.Length <= proposalRow || !rows[proposalRow].EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
-        {
-            return null;
-        }
-
-        string suffix = "_" + rows[proposalRow][..^VoiceExtensionLength];
+        string suffix = "_" + file[..^VoiceExtensionLength];
         CharacterVoiceAddress? fallback = member.Gender != MaleProposalGender ? null : member.Personality == alternateMalePersonality
             ? new(alternateMaleFile, CharacterVoiceSource.Member)
             : new(maleFallbackSuffix, CharacterVoiceSource.Suffix);
 
         return new(member.Personality, new(suffix, CharacterVoiceSource.Suffix), fallback);
-    }
-
-    private static byte[]? ReadVoiceCueTable()
-    {
-        return Assets.Instance.ReadMember("jg2p00_00_00", "jg2_05_00_000.lst");
     }
 
     //4419C0/441BB0 select each explicit role independently. Unlike Select,
@@ -93,7 +65,7 @@ internal sealed partial class CampusLowTalk
 
         foreach (var reactionRow in _rows[actionId])
         {
-            if (reactionRow.Role != phase || reactionRow.Response != AnyReactionResponse && reactionRow.Response != response)
+            if (reactionRow.Role != phase || reactionRow.Response != OriginalConversationTables.AnyReactionResponse && reactionRow.Response != response)
             {
                 continue;
             }

@@ -1,8 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
 using Godot;
-using AAReborn.Characters.Appearance;
-using AAReborn.Characters.Rendering.HighDetail;
 
 namespace AAReborn.Formats.Original.Models;
 
@@ -17,9 +15,12 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
     {
         get; init;
     }
+    private const int ObjectOverrideFormat = 8;
+    internal bool SupportsObjectOverrides { get; private init; }
+
     private const int MaximumBytes = 128 * 1024 * 1024;
 
-    public static XxModel Read(byte[] bytes, CardModelOverrides? overrides = null, string modelName = "")
+    internal static XxModel DecodeNative(byte[] bytes, string modelName)
     {
         ArgumentNullException.ThrowIfNull(bytes);
         if (bytes.Length > MaximumBytes)
@@ -27,13 +28,23 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
             throw new InvalidDataException("The AA2 model exceeds the supported size.");
         }
 
-        return new Reader(bytes).ReadModel(overrides, modelName);
+        return new Reader(bytes).ReadModel(modelName);
+    }
+
+    internal static XxFrame DecodeReplacementFrame(byte[] bytes, string name)
+    {
+        return Reader.ReadReplacementFrame(bytes, name);
+    }
+
+    internal void ValidateMaterialIndices()
+    {
+        Reader.ValidateMaterialIndices(Root, Materials.Length);
     }
 
     private sealed class Reader(byte[] bytes)
     {
         private const int MaximumFrameDepth = 128;
-        private const int ObjectOverrideFormat = 8;
+
         private const int MaximumNameBytes = 4096;
         private const int ShiftJisCodePage = 932;
         private const int HeaderBytes = 26;
@@ -65,7 +76,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
             }
         }
 
-        public XxModel ReadModel(CardModelOverrides? overrides, string modelName)
+        public XxModel ReadModel(string modelName)
         {
             var header = Take(HeaderBytes);
             _format = BinaryPrimitives.ReadInt32LittleEndian(header);
@@ -110,48 +121,21 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                 throw new InvalidDataException("Unexpected data after the AA2 model footer.");
             }
 
-            if (_format == ObjectOverrideFormat && overrides is { HasObjectOverrides: true })
+            return new(root, materials, textures)
             {
-                root = ApplyObjectOverrides(root, overrides);
-            }
-            ValidateMaterialIndices(root, materials.Length);
-            root = overrides?.ApplyTransforms(root, modelName) ?? root;
-            var model = new XxModel(root, materials, textures)
-            {
-                Name = modelName
+                Name = modelName,
+                SupportsObjectOverrides = _format == ObjectOverrideFormat
             };
-
-            return overrides?.ApplySubmeshRules(model) ?? model;
         }
 
-        private static XxFrame ApplyObjectOverrides(XxFrame frame, CardModelOverrides overrides)
+        internal static XxFrame ReadReplacementFrame(byte[] bytes, string name)
         {
-            if (overrides.FindObject(frame.Name) is { } replacement)
-            {
-                var reader = new Reader(replacement.Bytes)
-                {
-                    _format = ObjectOverrideFormat
-                };
-                var parsed = reader.ReadFrame(1);
-                if (reader._offset != replacement.Bytes.Length)
-                {
-                    throw new InvalidDataException($"Unexpected data after AA2U object '{replacement.Name}'.");
-                }
+            var reader = new Reader(bytes) { _format = ObjectOverrideFormat };
+            var frame = reader.ReadFrame(1);
+            if (reader._offset != bytes.Length)
+                throw new InvalidDataException($"Unexpected data after AA2U object '{name}'.");
 
-                return MarkObjectReplacement(parsed);
-            }
-            if (frame.Children.Length == 0)
-            {
-                return frame;
-            }
-
-            var children = frame.Children.Select(
-                child => ApplyObjectOverrides(child, overrides)).ToArray();
-
-            return frame with
-            {
-                Children = children
-            };
+            return MarkObjectReplacement(frame);
         }
 
         private static XxFrame MarkObjectReplacement(XxFrame frame)
@@ -517,7 +501,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                 alpha);
         }
 
-        private static void ValidateMaterialIndices(XxFrame frame, int materialCount)
+        internal static void ValidateMaterialIndices(XxFrame frame, int materialCount)
         {
             foreach (var surface in frame.Surfaces)
             {
@@ -675,10 +659,6 @@ internal sealed record XxFrame(
     {
         get; init;
     }
-    internal AauSliderTransform? LiveSliderTransform
-    {
-        get; init;
-    }
 }
 
 internal sealed record XxSurface(
@@ -742,10 +722,6 @@ internal readonly record struct XxVertex(
 
 internal readonly record struct XxBone(string Name, Transform3D Bind)
 {
-    internal AauSliderTransform? LiveSliderTransform
-    {
-        get; init;
-    }
     public int VertexBoneIndex
     {
         get; init;

@@ -92,7 +92,7 @@ internal sealed partial class CampusConversation
     {
         var table = Assets.Instance.ReadPersonalityResource(personality, PersonalityResourceKind.Conversation);
 
-        return OriginalEncounterDialogue.ReadScript(table, rowIndex, () => _details.Roster[_details.PlayerSeat]);
+        return CampusConversationLines.ReadEncounterPhaseScript(table, rowIndex, _details);
     }
 
     private void ReplaceTeacherDismissalName(List<string> captions)

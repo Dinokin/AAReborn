@@ -8,7 +8,6 @@ namespace AAReborn.Gameplay.Campus;
 // Transient world state, separate from the persistent card and wardrobe records.
 internal sealed class CampusSchoolDay(ClassData details)
 {
-    private const int ExamIntervalDays = 14;
     private const int FinalCycleDay = 42;
     private const int MalePrivateShower = 45;
     private const int FemalePrivateShower = 46;
@@ -153,11 +152,10 @@ internal sealed class CampusSchoolDay(ClassData details)
 
         Period = period;
         bool sundayEvening = period == CampusPeriod.Evening && details.Weekday == DayOfWeek.Sunday;
-        bool examEvening = period == CampusPeriod.Evening && details.Weekday == DayOfWeek.Saturday &&
-            details.CycleDay % ExamIntervalDays == 0;
+        bool examEvening = period == CampusPeriod.Evening && CampusSchedule.IsExamDay(details.Weekday, details.CycleDay);
         foreach (var (seat, student) in _students)
         {
-            bool manualPlayer = seat == details.PlayerSeat && !CampusSocialRules.AdditionalFlag("pc_auto_mode");
+            bool manualPlayer = seat == details.PlayerSeat && !GameSession.EffectiveAutoPlayer;
             // The manual player's wardrobe remains owned by the player controller.
             if (!manualPlayer && period is CampusPeriod.Homeroom or CampusPeriod.MorningLessons or CampusPeriod.Exam)
             {
@@ -263,7 +261,7 @@ internal sealed class CampusSchoolDay(ClassData details)
     internal int? ExpectedOutfit(int actorSeat)
     {
         if (actorSeat == GameSession.TeacherSeat || details.Weekday == DayOfWeek.Sunday ||
-            details.Weekday == DayOfWeek.Saturday && details.CycleDay % ExamIntervalDays == 0 &&
+            CampusSchedule.IsExamDay(details.Weekday, details.CycleDay) &&
             (Period == CampusPeriod.Evening || Period == CampusPeriod.BeforeClass && details.CycleDay == FinalCycleDay))
         {
             return null;

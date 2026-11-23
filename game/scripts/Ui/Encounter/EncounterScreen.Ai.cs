@@ -6,13 +6,6 @@ namespace AAReborn.Ui.Encounter;
 
 public partial class EncounterScreen
 {
-    private enum EncounterInputMode
-    {
-        Manual,
-        Ai,
-        AiExitLocked
-    }
-
     private const double AiMillisecondsPerSecond = 1000;
     private EncounterAiSequence? _encounterAi;
     private EncounterInputMode _appliedInputMode;
@@ -21,15 +14,12 @@ public partial class EncounterScreen
 
     private EncounterInputMode CurrentEncounterInputMode()
     {
-        if (!EncounterAiOptions.MasterEnabled || (!Session.UsesEncounterAi && _modules?.EncounterAiRequested != true))
-            return EncounterInputMode.Manual;
-
-        return _modules?.EncounterExitLocked == false ? EncounterInputMode.Ai : EncounterInputMode.AiExitLocked;
+        return Session.InputMode(_modules);
     }
 
     private void SynchronizeEncounterAi()
     {
-        if (_ending)
+        if (Session.Ending)
             return;
 
         var mode = CurrentEncounterInputMode();
@@ -50,10 +40,10 @@ public partial class EncounterScreen
     private void TickEncounterAi(double now)
     {
         // DEVIATION: original queues buttons and sets speed during finishing; now commands wait and playback keeps its scripted speed while locked. Reason: preserve the ending animation and its effects.
-        if (_encounterAi is not { } ai || _ending || _finishing || OutsideFinishEffectActive)
+        if (_encounterAi is not { } ai || Session.Ending || Session.Finishing || OutsideFinishEffectActive)
             return;
 
-        ai.ApplyPendingWardrobe(_finishing, TryWardrobe);
+        ai.ApplyPendingWardrobe(Session.Finishing, TryWardrobe);
 
         var previous = ai.Stage;
         if (ai.Advance(now))
@@ -68,13 +58,13 @@ public partial class EncounterScreen
             ai.ApplyTransitionWardrobe(previous, TryWardrobe);
 
             if (ai.ChoosePosition(Session.CanSelectPosition) is { } style)
-                ChangePosition(style, _swapped, recordStyle: true);
+                ChangePosition(style, Session.RequestedRoleSwap, recordStyle: true);
 
             if (_encounterAi is not null)
-                ai.ScheduleStageWardrobe(_finishing, TryWardrobe);
+                ai.ScheduleStageWardrobe(Session.Finishing, TryWardrobe);
         }
 
-        if (_encounterAi is not null && !_finishing)
+        if (_encounterAi is not null && !Session.Finishing)
             _speed = ai.PlaybackSpeed(now, _speed, Session.HasViolentInitiator);
     }
 }

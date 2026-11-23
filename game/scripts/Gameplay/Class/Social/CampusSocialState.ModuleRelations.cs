@@ -15,11 +15,13 @@ internal sealed partial class CampusSocialState
             if (_aauTransientOpinions.TryGetValue((target, field), out byte transient))
                 return transient;
 
-            if (field is ActorOpinionOmittedOffset or > ActorOpinionLastOffset)
+            if (field is OpinionProgress.OmittedFlag or > OpinionProgress.LastFlag)
                 return 0;
 
-            int serialized = field < ActorOpinionOmittedOffset ? field : field - 1;
-            return (OpinionEntry(target) ?? CreateInitialOpinion(target))[serialized];
+            if (field < OpinionProgress.FirstFlag)
+                return unchecked((byte)(target >> (field * 8)));
+
+            return (OpinionEntry(target) ?? OpinionProgress.Initial()).Fields[field];
         }
 
         internal void SetAauOpinion(int target, int field, int scalar)
@@ -29,19 +31,18 @@ internal sealed partial class CampusSocialState
                 return;
 
             byte flag = unchecked((byte)scalar);
-            if (field is < ActorOpinionFirstOffset or ActorOpinionOmittedOffset or > ActorOpinionLastOffset)
+            if (field is < OpinionProgress.FirstFlag or OpinionProgress.OmittedFlag or > OpinionProgress.LastFlag)
             {
                 _aauTransientOpinions[(target, field)] = flag;
                 return;
             }
 
-            int serialized = field < ActorOpinionOmittedOffset ? field : field - 1;
-            EditOpinion(target)[serialized] = flag;
+            EditOpinion(target).Fields[field] = flag;
         }
 
         internal void SetAauLover(int target, bool enabled)
         {
-            _romanceLovers[target] = (enabled, ReadLoverProgress(target).DayWord);
+            _lovers[target] = new(enabled ? (byte)1 : (byte)0, ReadLoverProgress(target).DayWord);
         }
     }
 }

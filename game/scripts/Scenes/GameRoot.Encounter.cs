@@ -90,6 +90,7 @@ public partial class GameRoot
         var request = presentation.Request;
         var actors = presentation.Actors;
         var styles = presentation.Styles;
+        var saves = GameSession.Instance;
         if (!campus.BeginEncounterWorld(request))
         {
             if (request.AauScripted)
@@ -100,6 +101,14 @@ public partial class GameRoot
 
         void LoadEncounter()
         {
+            if (!saves.Social.IsCurrentEncounter(session))
+            {
+                campus.EndEncounterWorld(request);
+                RejectEncounter(campus, request);
+
+                return;
+            }
+
             EncounterScreen screen;
             try
             {
@@ -132,6 +141,9 @@ public partial class GameRoot
             screen.SelectCueRequested += () => PlayClick(_listSound);
             screen.PositionChanged += (style, initiatorIsPrimary) =>
             {
+                if (!saves.Social.IsCurrentEncounter(session))
+                    return;
+
                 campus.UpdateEncounterStyle(style, initiatorIsPrimary);
                 campus.ApplyEncounterStyleCost(style, session);
             };
@@ -142,7 +154,8 @@ public partial class GameRoot
 
             void PresentInterruption(CampusEncounterInterruption interruption)
             {
-                if (closing || _fade.Visible || !screen.PrepareForInterruption())
+                var observer = saves.Social.AauActor(interruption.ObserverSeat);
+                if (closing || _fade.Visible || observer is null || !saves.CanPresentRenderedInterruption(session, observer) || !screen.PrepareForInterruption())
                 {
                     campus.CompleteEncounterInterruption();
 
@@ -153,7 +166,15 @@ public partial class GameRoot
                 FadeTo(
                     () =>
                 {
-                    var activeDetails = GameSession.Instance.ActiveDetails()!;
+                    if (!saves.CanPresentRenderedInterruption(session, observer) || saves.ActiveDetails() is not { } activeDetails)
+                    {
+                        closing = true;
+                        campus.EncounterInterruptionRequested -= PresentInterruption;
+                        CloseScreen();
+
+                        return;
+                    }
+
                     var encounterPeriod = campus.EncounterPeriod;
                     if (!screen.PresentInterruption(
                         interruption,
@@ -168,12 +189,7 @@ public partial class GameRoot
 
                             closing = true;
                             campus.EncounterInterruptionRequested -= PresentInterruption;
-                            FinishEncounterInterruption(
-                                campus,
-                                screen,
-                                request,
-                                interruptionResult,
-                                styles);
+                            FinishEncounterInterruption(campus, screen, new(interruptionResult, observer, presentation));
                         }))
                     {
                         campus.CompleteEncounterInterruption();
@@ -195,13 +211,8 @@ public partial class GameRoot
                 FadeTo(
                     () =>
                 {
-                    GameSession.Instance.Social.RecordEncounterExit(request, screen.Session);
-                    screen.Hide();
-                    screen.QueueFree();
-                    campus.EndEncounterWorld(request);
-                    campus.Show();
-                    campus.EncounterFinished(request);
-                    campus.RefreshMusic();
+                    saves.CommitRenderedEncounterExit(screen.Session);
+                    CloseScreen();
                     campus.ShowEncounterEnding(screen.Session);
                 },
                     _cancelSound,
@@ -211,6 +222,16 @@ public partial class GameRoot
             screen.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
             campus.EnableEncounterInterruptions(
                 () => !_fade.Visible);
+
+            void CloseScreen()
+            {
+                screen.Hide();
+                screen.QueueFree();
+                campus.EndEncounterWorld(request);
+                campus.Show();
+                campus.EncounterFinished(request);
+                campus.RefreshMusic();
+            }
         }
         if (coveredByFade)
         {

@@ -447,23 +447,7 @@ public partial class WardrobeScreen
 
                 return;
             }
-            foreach (bool skirt in new[]
-            {
-                true,
-                false
-            })
-            {
-                var pattern = presetOutfit.Pattern(skirt);
-                if (pattern.Id != 0 && !Assets.Instance.ClothingPatternIds(style, skirt).Contains(pattern.Id))
-                {
-                    var plain = pattern with
-                    {
-                        Id = 0
-                    };
-                    presetOutfit = presetOutfit.WithPattern(skirt, plain);
-                }
-            }
-            CurrentOutfit = presetOutfit;
+            CurrentOutfit = WardrobePatterns.MatchAvailablePatterns(presetOutfit);
             _page = styleIndex / StylesPerPage;
             _part = _patternPart = WardrobePart.None;
             close();

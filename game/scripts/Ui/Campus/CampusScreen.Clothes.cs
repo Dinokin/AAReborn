@@ -24,7 +24,7 @@ public partial class CampusScreen
             return;
         }
 
-        var path = _room.PathToClothes(_actor.Position);
+        var path = _room.PathToClothes(PlayerPosition);
         if (path.Points.Count == 0)
         {
             return;
@@ -45,8 +45,8 @@ public partial class CampusScreen
         }
 
         float yaw = Mathf.Atan2(pose.Basis.Z.X, pose.Basis.Z.Z);
-        _actor.Rotation = new Vector3(0, yaw, 0);
-        _avatar?.SetWalking(false);
+        FacePlayer(yaw);
+        SetPlayerRunning(false);
         StopNpcVoice();
         _playerActivity = true;
         PauseRoomActors(true);

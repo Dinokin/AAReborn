@@ -1,12 +1,18 @@
-using System.Globalization;
 using Godot;
-using AAReborn.Formats.Original.Models;
 
 namespace AAReborn.Gameplay.Campus;
 
-internal readonly record struct CampusRoomFrame(XxFrame Frame, Transform3D Pose);
-
 internal readonly record struct CampusRoomAnchorGroups(string Wander, string Exit, string Seats);
+
+internal readonly record struct CampusRoomTriangle(Vector3 A, Vector3 B, Vector3 C);
+internal readonly record struct CampusRoomAnchor(string Name, Transform3D Pose);
+internal sealed record CampusRoomNavigationData(Dictionary<string, Transform3D> FramePoses, CampusRoomTriangle[] Floor, CampusRoomTriangle[] Forbidden, CampusRoomTriangle[] Walls)
+{
+    internal required CampusRoomAnchor[] Wander { get; init; }
+    internal required CampusRoomAnchor[] Exits { get; init; }
+    internal required CampusRoomAnchor[] Seats { get; init; }
+    internal required int[][] Routes { get; init; }
+}
 
 internal sealed class CampusRoomNavigation
 {
@@ -16,57 +22,28 @@ internal sealed class CampusRoomNavigation
     private const float ForbiddenHeightTolerance = 0.005f;
     private const float BarycentricMinimum = -1e-5f;
     private const float BarycentricMaximumSum = 1.00001f;
-    private const int TriangleVertexCount = 3;
-    private const string RouteTerminator = "-9999";
 
-    private readonly record struct Triangle(Vector3 A, Vector3 B, Vector3 C);
     private readonly record struct Edge(Vector2 A, Vector2 B);
-    private readonly record struct Anchor(string Name, Transform3D Pose);
 
-    private readonly Triangle[] _floor;
-    private readonly Triangle[] _forbidden;
+    private readonly CampusRoomTriangle[] _floor;
+    private readonly CampusRoomTriangle[] _forbidden;
     private readonly Edge[] _walls;
-    private readonly Anchor[] _anchors;
-    private readonly Anchor[] _seats;
+    private readonly CampusRoomAnchor[] _anchors;
+    private readonly CampusRoomAnchor[] _seats;
     private readonly Dictionary<string, Transform3D> _framePoses;
     private readonly int[][] _routes;
     private readonly int _wanderCount;
 
-    internal CampusRoomNavigation(
-        XxModel model,
-        CampusRoomAnchorGroups groups,
-        string[][] routes)
+    internal CampusRoomNavigation(CampusRoomNavigationData layout)
     {
-        var frames = Frames(model.Root, Transform3D.Identity)
-            .GroupBy(
-                frame => frame.Frame.Name,
-                StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(
-                group => group.Key,
-                group => group.First(),
-                StringComparer.OrdinalIgnoreCase);
-        _framePoses = frames.ToDictionary(
-            pair => pair.Key,
-            pair => pair.Value.Pose,
-            StringComparer.OrdinalIgnoreCase);
-        var floorFrame = frames.GetValueOrDefault("jimen").Frame;
-        _floor = Triangles(floorFrame).ToArray();
-        var forbiddenFrame = frames.GetValueOrDefault("NO_jimen").Frame;
-        _forbidden = Triangles(forbiddenFrame).ToArray();
-        var wallFrame = frames.GetValueOrDefault("kabe").Frame;
-        _walls = Triangles(wallFrame).SelectMany(
-            WallEdges).ToArray();
-
-        // The native LO indices enumerate URO children first, then END children.
-        var wanderFrame = frames.GetValueOrDefault(groups.Wander);
-        var wander = ReadAnchors(wanderFrame).ToArray();
-        _wanderCount = wander.Length;
-        var arrivalAnchors = wander;
-        var exitFrame = frames.GetValueOrDefault(groups.Exit);
-        var exitAnchors = ReadAnchors(exitFrame);
-        _anchors = arrivalAnchors.Concat(exitAnchors).ToArray();
-        _seats = ReadAnchors(frames.GetValueOrDefault(groups.Seats)).ToArray();
-        _routes = ReadRoutes(routes, _anchors.Length);
+        _framePoses = layout.FramePoses;
+        _floor = layout.Floor;
+        _forbidden = layout.Forbidden;
+        _walls = layout.Walls.SelectMany(WallEdges).ToArray();
+        _wanderCount = layout.Wander.Length;
+        _anchors = layout.Wander.Concat(layout.Exits).ToArray();
+        _seats = layout.Seats;
+        _routes = layout.Routes;
     }
 
     internal Transform3D? SeatPose(int seat)
@@ -281,7 +258,7 @@ internal sealed class CampusRoomNavigation
             anchorIndex => _anchors[anchorIndex].Pose.Origin.DistanceSquaredTo(position));
     }
 
-    private static bool TryHeight(Triangle triangle, Vector3 position, out float height)
+    private static bool TryHeight(CampusRoomTriangle triangle, Vector3 position, out float height)
     {
         var firstVertexXZ = Plane(triangle.A);
         var ab = Plane(triangle.B) - firstVertexXZ;
@@ -331,7 +308,7 @@ internal sealed class CampusRoomNavigation
         return new(point.X, point.Z);
     }
 
-    private static IEnumerable<Edge> WallEdges(Triangle triangle)
+    private static IEnumerable<Edge> WallEdges(CampusRoomTriangle triangle)
     {
         // Native 0x506940 picks the first horizontal edge in AB, AC, BC order.
         if (HasFlatHeight(triangle.A, triangle.B))
@@ -359,100 +336,5 @@ internal sealed class CampusRoomNavigation
         float difference = firstPoint.Y - secondPoint.Y;
 
         return Mathf.Abs(difference) <= FlatEdgeTolerance;
-    }
-
-    private static IEnumerable<Triangle> Triangles(XxFrame? frame)
-    {
-        // The native collider reads untransformed vertex coordinates from the first submesh.
-        if (frame?.Surfaces.FirstOrDefault() is not { } surface)
-        {
-            yield break;
-        }
-
-        for (int indexBufferOffset = 0; indexBufferOffset < surface.Indices.Length; indexBufferOffset += TriangleVertexCount)
-        {
-            var firstVertexPosition = surface.Vertices[surface.Indices[indexBufferOffset]].Position;
-            var secondVertexPosition = surface.Vertices[surface.Indices[indexBufferOffset + 1]].Position;
-            var thirdVertexPosition = surface.Vertices[surface.Indices[indexBufferOffset + 2]].Position;
-            yield return new Triangle(firstVertexPosition, secondVertexPosition, thirdVertexPosition);
-        }
-    }
-
-    private static IEnumerable<Anchor> ReadAnchors(CampusRoomFrame group)
-    {
-        return group.Frame is null ? [] : group.Frame.Children.Select(
-            frame =>
-            {
-                string name = frame.Name;
-                var pose = group.Pose * frame.Transform;
-
-                return new Anchor(name, pose);
-            });
-    }
-
-    private static IEnumerable<CampusRoomFrame> Frames(XxFrame frame, Transform3D parentModelTransform)
-    {
-        var pose = parentModelTransform * frame.Transform;
-        yield return new(frame, pose);
-        foreach (var childFrame in frame.Children)
-        {
-            foreach (var descendantFramePose in Frames(childFrame, pose))
-            {
-                yield return descendantFramePose;
-            }
-        }
-    }
-
-    private static int[][] ReadRoutes(string[][] rows, int anchorCount)
-    {
-        if (anchorCount == 0 || (long)anchorCount * anchorCount != rows.Length)
-        {
-            return [];
-        }
-
-        var routes = new int[rows.Length][];
-        for (int routeRowIndex = 0; routeRowIndex < rows.Length; routeRowIndex++)
-        {
-            var routeTableRow = rows[routeRowIndex];
-            int sourceAnchorIndex = routeRowIndex / anchorCount;
-            int destination = routeRowIndex % anchorCount;
-            routes[routeRowIndex] = [];
-            if (sourceAnchorIndex == destination || !ReadIndex(routeTableRow[0], anchorCount, out int leading) || leading != destination)
-            {
-                continue;
-            }
-
-            int pathCapacity = routeTableRow.Length - 1;
-            var path = new List<int>(pathCapacity);
-            foreach (var cell in routeTableRow.Skip(1))
-            {
-                if (cell.Length == 0 || cell == RouteTerminator)
-                {
-                    break;
-                }
-
-                if (!ReadIndex(cell, anchorCount, out int pathAnchorIndex))
-                {
-                    path.Clear();
-                    break;
-                }
-                path.Add(pathAnchorIndex);
-            }
-            if (path.Count >= 2 && path[0] == sourceAnchorIndex && path[^1] == destination)
-            {
-                routes[routeRowIndex] = path.ToArray();
-            }
-        }
-
-        return routes;
-    }
-
-    private static bool ReadIndex(string text, int anchorCount, out int anchorIndex)
-    {
-        return int.TryParse(
-            text,
-            NumberStyles.Integer,
-            CultureInfo.InvariantCulture,
-            out anchorIndex) && (uint)anchorIndex < anchorCount;
     }
 }

@@ -98,13 +98,13 @@ public partial class EncounterScreen
         foreach (var speaker in _encounterSpeakers)
         {
             ApplyEncounterVoiceVolume(speaker);
-            if (_ending)
+            if (Session.Ending)
             {
                 speaker.Player.Stop();
                 continue;
             }
             if (!OutsideFinishEffectActive && _style is { Category: >= (int)EncounterStyleCategory.CaressClimax } &&
-                _endingPhase < VoiceRecoveryStartPhase)
+                (int)Session.EndingPhase < VoiceRecoveryStartPhase)
             {
                 continue;
             }
@@ -253,7 +253,7 @@ public partial class EncounterScreen
         var matches = Session.CurrentPreferenceMatches(style);
         foreach (var speaker in _encounterSpeakers)
         {
-            bool primary = speaker.Initiator == _motion.InitiatorIsPrimary;
+            bool primary = speaker.Initiator == Session.PlaybackRoles.InitiatorPrimary;
             bool self = both || (primary ? roles.Contains('責') : roles.Contains('受'));
             bool preferred = (speaker.Initiator ? matches.Initiator : matches.Recipient) > 0;
             bool expressionRole = hasResultRole && self && preferred;
@@ -394,7 +394,7 @@ public partial class EncounterScreen
             return false;
         }
 
-        bool primary = speaker.Initiator == _motion.InitiatorIsPrimary;
+        bool primary = speaker.Initiator == Session.PlaybackRoles.InitiatorPrimary;
         var self = speaker.Initiator ? Session.Initiator : Session.Recipient;
         var partner = speaker.Initiator ? Session.Recipient : Session.Initiator;
         int selfPartMask = EncounterVoiceTable.PartMask(style, primary, self.Gender);
@@ -435,7 +435,7 @@ public partial class EncounterScreen
 
     private EncounterVoiceTable.Context EncounterVoiceContext(EncounterSpeaker speaker)
     {
-        var playback = new EncounterVoiceTable.PlaybackState(_style, _motion.InitiatorIsPrimary, _speed, _playerSeat)
+        var playback = new EncounterVoiceTable.PlaybackState(_style, Session.PlaybackRoles.InitiatorPrimary, _speed, _playerSeat)
         {
             OutsideFinishEffectActive = OutsideFinishEffectActive
         };

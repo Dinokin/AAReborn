@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Text;
 using Godot;
 
@@ -9,12 +10,37 @@ internal static class CharacterPose
     private const int TrackCountFieldsBytes = 2 * sizeof(int);
     private const int AnimationHeaderBytes = 10;
     private const int MinimumAnimationBytes = AnimationHeaderBytes + sizeof(int);
-    private const int ClipStartOffset = 72;
-    private const int ClipUseEndOffset = 0x57;
     private const int MaximumTrackCount = 8192;
-    private const int KeyReservedBytes = 8;
+    private const int ClipDurationOffset = 0x40;
+    private const int ClipStartOffset = 0x48;
+    private const int ClipEndOffset = 0x4c;
+    private const int ClipLoopOffset = 0x50;
+    private const int ClipLoopLimitOffset = 0x51;
+    private const int ClipSuccessorFlagOffset = 0x52;
+    private const int ClipSuccessorOffset = 0x53;
+    private const int ClipReverseOffset = 0x57;
+    private const int ClipFadeOffset = 0x58;
+    private const int ClipEasingOffset = 0x5c;
+    private const int KeyFirstFieldOffset = sizeof(int);
+    private const int VectorBytes = 3 * sizeof(float);
+    private const int KeySecondFieldOffset = KeyFirstFieldOffset + VectorBytes;
+    private const int KeyThirdFieldOffset = KeySecondFieldOffset + VectorBytes;
+    private const int KeyFourthFieldOffset = KeyThirdFieldOffset + VectorBytes;
 
     internal readonly record struct TrackHeader(string Name, int KeyCount, int TransformEncoding);
+    internal readonly record struct ClipFields(float Duration, float StartFrame, float EndFrame)
+    {
+        internal byte LoopFlag { get; init; }
+        internal byte LoopLimit { get; init; }
+        internal bool HasSuccessor { get; init; }
+        internal int Successor { get; init; }
+        internal bool Reverse { get; init; }
+        internal uint FadeMilliseconds { get; init; }
+        internal byte Easing { get; init; }
+    }
+    internal readonly record struct QuaternionKey(int Frame, Quaternion Rotation, Vector3 Position, Vector3 Scale);
+    internal readonly record struct EulerKey(Vector3 Position, Vector3 Rotation, Vector3 Scale, Vector3 Pivot);
+
     internal const int ClipSize = 108;
     internal const int ClipCount = 1024;
     internal const int KeySize = 52;
@@ -22,6 +48,32 @@ internal static class CharacterPose
     internal static bool IsClipIndex(int clip)
     {
         return clip is >= 0 and < ClipCount;
+    }
+
+    internal static ClipFields ReadClip(ReadOnlySpan<byte> animation, int slot)
+    {
+        var clip = animation.Slice(AnimationHeaderBytes + slot * ClipSize, ClipSize);
+
+        return new(Float(clip, ClipDurationOffset), Float(clip, ClipStartOffset), Float(clip, ClipEndOffset))
+        {
+            LoopFlag = clip[ClipLoopOffset],
+            LoopLimit = clip[ClipLoopLimitOffset],
+            HasSuccessor = clip[ClipSuccessorFlagOffset] == 1,
+            Successor = BinaryPrimitives.ReadInt32LittleEndian(clip[ClipSuccessorOffset..]),
+            Reverse = clip[ClipReverseOffset] == 1,
+            FadeMilliseconds = BinaryPrimitives.ReadUInt32LittleEndian(clip[ClipFadeOffset..]),
+            Easing = clip[ClipEasingOffset]
+        };
+    }
+
+    internal static int ReadTrackCount(BinaryReader reader, int minimum, string failure)
+    {
+        reader.BaseStream.Position = AnimationHeaderBytes + ClipCount * ClipSize;
+        int count = reader.ReadInt32();
+        if (count < minimum || count > MaximumTrackCount)
+            throw new InvalidDataException(failure);
+
+        return count;
     }
 
     public static Dictionary<string, Transform3D>? Read(byte[] animationBytes, int clip)
@@ -34,26 +86,15 @@ internal static class CharacterPose
 
         using var stream = new MemoryStream(animationBytes, writable: false);
         using var reader = new BinaryReader(stream);
-        int clipOffset = AnimationHeaderBytes + clip * ClipSize;
-        stream.Position = clipOffset + ClipStartOffset;
-        float sampleFrame = reader.ReadSingle();
-        float endFrame = reader.ReadSingle();
-        if (animationBytes[clipOffset + ClipUseEndOffset] == 1)
-        {
-            sampleFrame = endFrame;
-        }
+        var fields = ReadClip(animationBytes, clip);
+        float sampleFrame = fields.Reverse ? fields.EndFrame : fields.StartFrame;
 
         if (!float.IsFinite(sampleFrame) || sampleFrame < 0)
         {
             return null;
         }
 
-        stream.Position = AnimationHeaderBytes + ClipCount * ClipSize;
-        int trackCount = reader.ReadInt32();
-        if (trackCount is < 0 or > MaximumTrackCount)
-        {
-            throw new InvalidDataException("Invalid character pose track count.");
-        }
+        int trackCount = ReadTrackCount(reader, 0, "Invalid character pose track count.");
 
         var boneTransforms = new Dictionary<string, Transform3D>(StringComparer.Ordinal);
         for (int trackIndex = 0; trackIndex < trackCount; trackIndex++)
@@ -64,22 +105,10 @@ internal static class CharacterPose
             Transform3D previousTransform = Transform3D.Identity;
             for (int keyIndex = 0; keyIndex < keys; keyIndex++)
             {
-                int frameIndex = reader.ReadInt32();
-                float rotationX = reader.ReadSingle();
-                float rotationY = reader.ReadSingle();
-                float rotationZ = reader.ReadSingle();
-                float rotationW = reader.ReadSingle();
-                var rotation = new Quaternion(
-                    rotationX,
-                    rotationY,
-                    rotationZ,
-                    rotationW);
-                stream.Position += KeyReservedBytes;
-                var position = ReadVector(reader);
-                var scale = ReadVector(reader);
-                var normalizedRotation = rotation.Normalized();
-                global::Godot.Basis keyframeBasis = new Basis(normalizedRotation) * Basis.FromScale(scale);
-                var transform = new Transform3D(keyframeBasis, position);
+                var key = ReadQuaternionKey(reader);
+                int frameIndex = key.Frame;
+                var keyframeBasis = new Basis(key.Rotation.Normalized()) * Basis.FromScale(key.Scale);
+                var transform = new Transform3D(keyframeBasis, key.Position);
                 if (frameIndex >= sampleFrame)
                 {
                     if (previousIndex >= 0 && frameIndex > previousIndex)
@@ -137,12 +166,44 @@ internal static class CharacterPose
         return new TrackHeader(name, keys, transformEncoding);
     }
 
-    internal static Vector3 ReadVector(BinaryReader reader)
+    internal static QuaternionKey ReadQuaternionKey(BinaryReader reader)
     {
-        float vectorX = reader.ReadSingle();
-        float vectorY = reader.ReadSingle();
-        float vectorZ = reader.ReadSingle();
+        Span<byte> bytes = stackalloc byte[KeySize];
+        reader.BaseStream.ReadExactly(bytes);
 
-        return new(vectorX, vectorY, vectorZ);
+        return ReadQuaternionKey(bytes);
+    }
+
+    internal static QuaternionKey ReadQuaternionKey(ReadOnlySpan<byte> bytes)
+    {
+        var rotation = new Quaternion(Float(bytes, KeyFirstFieldOffset), Float(bytes, KeyFirstFieldOffset + sizeof(float)),
+            Float(bytes, KeyFirstFieldOffset + 2 * sizeof(float)), Float(bytes, KeyFirstFieldOffset + 3 * sizeof(float)));
+
+        return new(ReadKeyFrame(bytes), rotation, Vector(bytes, KeyThirdFieldOffset), Vector(bytes, KeyFourthFieldOffset));
+    }
+
+    internal static Basis ReadBasisKey(ReadOnlySpan<byte> bytes)
+    {
+        return new(Vector(bytes, KeyFirstFieldOffset), Vector(bytes, KeySecondFieldOffset), Vector(bytes, KeyThirdFieldOffset));
+    }
+
+    internal static EulerKey ReadEulerKey(ReadOnlySpan<byte> bytes)
+    {
+        return new(Vector(bytes, KeyFirstFieldOffset), Vector(bytes, KeySecondFieldOffset), Vector(bytes, KeyThirdFieldOffset), Vector(bytes, KeyFourthFieldOffset));
+    }
+
+    internal static int ReadKeyFrame(ReadOnlySpan<byte> bytes)
+    {
+        return BinaryPrimitives.ReadInt32LittleEndian(bytes);
+    }
+
+    private static Vector3 Vector(ReadOnlySpan<byte> bytes, int offset)
+    {
+        return new(Float(bytes, offset), Float(bytes, offset + sizeof(float)), Float(bytes, offset + 2 * sizeof(float)));
+    }
+
+    private static float Float(ReadOnlySpan<byte> bytes, int offset)
+    {
+        return BinaryPrimitives.ReadSingleLittleEndian(bytes[offset..]);
     }
 }

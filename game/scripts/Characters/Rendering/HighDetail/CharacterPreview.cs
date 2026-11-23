@@ -2,9 +2,11 @@ using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Audio;
 using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Creator;
 using AAReborn.Characters.Creator.Rendering;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Original;
+using AAReborn.Formats.Original.Cards;
 using AAReborn.Modules.Compatibility.AA2U;
 using AAReborn.Rendering;
 using AAReborn.Settings;
@@ -69,6 +71,7 @@ public partial class CharacterPreview : TextureRect
     private Node3D? _model;
     private AauModuleRuntime.AppearanceActor? _gameplayAppearance;
     private AauModuleRuntime.AppearanceActor? _loadedGameplayAppearance;
+    private AauRenderedModel? _gameplayModelBinding;
     private ModulePreview? _modulePreview;
     private ClothingPreviewState? _pendingModuleClothing;
     private Action<byte[]>? _updatePalette;
@@ -267,13 +270,12 @@ public partial class CharacterPreview : TextureRect
     {
         var appearance = _loadedGameplayAppearance;
         _loadedGameplayAppearance = null;
-        appearance?.Despawning();
-        if (_model is { } model)
-            appearance?.ReleaseModel(model);
+        appearance?.Despawning(_gameplayModelBinding);
+        _gameplayModelBinding = null;
     }
 
     internal void Display(
-        CharacterCard selected,
+        CharacterRenderCard selected,
         int useCase = 0,
         bool resetCamera = true,
         bool outdoorShoes = false,
@@ -332,7 +334,7 @@ public partial class CharacterPreview : TextureRect
             }
             else
             {
-                global::AAReborn.Characters.CharacterCard selectedCard = selected;
+                global::AAReborn.Characters.Rendering.CharacterRenderCard selectedCard = selected;
                 int modelUseCase = useCase;
                 bool useOutdoorShoes = outdoorShoes;
                 var wardrobeMode = (EditorInput || WardrobeEditor, resetCamera) switch
@@ -408,8 +410,12 @@ public partial class CharacterPreview : TextureRect
             MouseFilter = _conversation ? MouseFilterEnum.Ignore : MouseFilterEnum.Stop;
             Texture = _viewport.GetTexture();
             _loadedGameplayAppearance = _gameplayAppearance;
-            _loadedGameplayAppearance?.AttachModel(_model, useCase, new(QueueModuleClothing, selectModuleSkirt));
-            _loadedGameplayAppearance?.Loaded(initialGameplayModel);
+            if (_loadedGameplayAppearance is { } boundAppearance)
+            {
+                _gameplayModelBinding = CharacterModel.ReadModuleBinding(_model, useCase, QueueModuleClothing, selectModuleSkirt);
+                boundAppearance.AttachModel(_gameplayModelBinding);
+                boundAppearance.Loaded(initialGameplayModel);
+            }
         }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException)
         {
@@ -428,10 +434,11 @@ public partial class CharacterPreview : TextureRect
     {
         if (_model is not null)
         {
-            _loadedGameplayAppearance?.ReleaseModel(_model);
+            _loadedGameplayAppearance?.ReleaseModel(_model.GetInstanceId());
             _viewport.RemoveChild(_model);
             _model.QueueFree();
             _model = null;
+            _gameplayModelBinding = null;
         }
         _blinkMeshes = [];
         MeshParts = [];
@@ -474,7 +481,23 @@ public partial class CharacterPreview : TextureRect
     private Action<byte[]>? _updateShape;
     private Action<RosterMember>? _updateEyeTextures;
 
-    internal void UpdateShape(byte[] cardFields)
+    internal void ApplyCreatorPreviewChanges(RosterMember member, CreatorPreviewChanges changes)
+    {
+        if (changes.EyeTextures)
+            UpdateEyeTextures(member);
+
+        if (!changes.Palette && !changes.Shape)
+            return;
+
+        byte[] fields = RosterCard.NativeFields(member.NativeCard!).ToArray();
+        if (changes.Palette)
+            UpdatePalette(fields);
+
+        if (changes.Shape)
+            UpdateShape(fields);
+    }
+
+    private void UpdateShape(byte[] cardFields)
     {
         _updateShape?.Invoke(cardFields);
         RefreshEditorMeshes();
@@ -525,7 +548,7 @@ public partial class CharacterPreview : TextureRect
         }
     }
 
-    internal void UpdatePalette(byte[] cardFields)
+    private void UpdatePalette(byte[] cardFields)
     {
         _updatePalette?.Invoke(cardFields);
     }

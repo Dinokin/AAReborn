@@ -1,7 +1,9 @@
+using AAReborn.Storage.Cards;
 using System.Text;
 using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
+using AAReborn.Formats.Original.ClassSaves;
 using AAReborn.Gameplay.Class;
 using AAReborn.Storage.Saves;
 
@@ -26,7 +28,7 @@ public partial class GameSession
 
     public Error SaveActive(bool replace = false)
     {
-        return SaveActive(replace, null);
+        return SaveActive(replace, CampusResume);
     }
 
     internal Error SaveActive(bool replace, ClassSaveResume? campusResume)
@@ -35,24 +37,18 @@ public partial class GameSession
             return Error.InvalidData;
 
         string id = ActiveId();
-        if (!ClassSaveStore.ValidName(id))
-            return Error.InvalidData;
+        bool overwrite = _savedId == id || replace;
+        var preflight = ClassSaveStore.Preflight(id, overwrite);
+        if (preflight != Error.Ok)
+            return preflight;
 
-        if (ClassSaveStore.Exists(id))
-        {
-            if (ReadSave(id) is null)
-                return Error.FileCorrupt;
-            if (_savedId != id && !replace)
-                return Error.AlreadyExists;
-        }
-
-        ClassSaveStore.EncodedClassSave snapshot;
+        EncodedClassSave snapshot;
         try
         {
             classToSave = CaptureClass(classToSave);
             // DEVIATION: AAU skips its morning bedroom period on restore; AAReborn restores it. Reason: resume the saved morning without another sleep and date change.
             var resume = campusResume ?? (_phase == ClassPhase.Morning ? new ClassSaveResume(null) : null);
-            snapshot = ClassSaveStore.Encode(classToSave, (long)_elapsedMs, resume, Modules!.Storage.CaptureStyles(classToSave.Roster));
+            snapshot = ClassSaveFile.Encode(classToSave, (long)_elapsedMs, resume, Modules!.Storage.CaptureStyles(classToSave.Roster));
         }
         catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or EncoderFallbackException)
         {
@@ -61,10 +57,13 @@ public partial class GameSession
             return Error.InvalidData;
         }
 
-        var result = ClassSaveStore.Write(id, snapshot.Bytes, _savedId == id || replace);
+        var result = ClassSaveStore.Write(id, snapshot.Bytes, overwrite);
         if (result == Error.Ok)
         {
-            _active = snapshot.ClassDetails;
+            foreach (var (seat, member) in classToSave.Roster)
+                snapshot.NativeState.Members[seat] = snapshot.NativeState.Members[seat] with { Member = member };
+
+            _active = classToSave with { NativeState = snapshot.NativeState };
             Social.RebindSavedCards(_active);
             _savedId = id;
             CatalogChanged?.Invoke();

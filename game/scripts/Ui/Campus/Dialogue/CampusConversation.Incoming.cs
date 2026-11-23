@@ -93,7 +93,6 @@ internal sealed partial class CampusConversation
 
         _session.ResetIncomingTimer();
         bool deaf = _session.CanPardon;
-        _session.DefaultIncomingAnswer = deaf ? (int)CampusResponse.Pardon : (int)CampusResponse.Refused;
         _incomingChoices = new Control
         {
             Name = "IncomingChoices",
@@ -158,12 +157,12 @@ internal sealed partial class CampusConversation
         int artIndex,
         Rect2 bounds)
     {
-        global::AAReborn.AssetLoading.Assets normalTextureAssets = Assets.Instance;
-        global::System.FormattableString normalTextureFormat = $"sp_05_{artGroup:D2}_{artIndex:D2}.tga";
+        Assets normalTextureAssets = Assets.Instance;
+        FormattableString normalTextureFormat = $"sp_05_{artGroup:D2}_{artIndex:D2}.tga";
         string normalTextureFile = FormattableString.Invariant(normalTextureFormat);
         var normal = normalTextureAssets.Texture(normalTextureFile);
-        global::AAReborn.AssetLoading.Assets highlightTextureAssets = Assets.Instance;
-        global::System.FormattableString highlightTextureFormat = $"sp_05_{artGroup:D2}_{artIndex + 1:D2}.tga";
+        Assets highlightTextureAssets = Assets.Instance;
+        FormattableString highlightTextureFormat = $"sp_05_{artGroup:D2}_{artIndex + 1:D2}.tga";
         string highlightTextureFile = FormattableString.Invariant(highlightTextureFormat);
         var highlight = highlightTextureAssets.Texture(highlightTextureFile);
         var button = new TextureButton

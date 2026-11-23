@@ -1,5 +1,3 @@
-using System.Buffers.Binary;
-
 namespace AAReborn.Gameplay.Class.Social;
 
 internal sealed partial class CampusSocialState
@@ -25,24 +23,17 @@ internal sealed partial class CampusSocialState
 
     internal sealed partial class Actor
     {
-        private const int OpinionRecordSize = 89;
-        internal const int OpinionPayloadSize = OpinionRecordSize - sizeof(int);
-        private const int InitialOpinionFlag = 1;
-        private const int FirstInitialOpinionFlagOffset = 12;
-        private const int SecondInitialOpinionFlagOffset = 13;
-        private const int InitialOpinionLevel = 2;
-
         internal MemberProgress Snapshot(Dictionary<Guid, RelationProgress> relationships, Dictionary<int, Guid> rosterSeats)
         {
-            var opinions = new Dictionary<Guid, byte[]>();
+            var opinions = new Dictionary<Guid, OpinionProgress>();
             var lovers = new Dictionary<Guid, LoverProgress>();
             foreach (var (target, identity) in rosterSeats)
             {
                 if (target == Seat)
                     continue;
 
-                byte[] opinion = OpinionEntry(target) ?? CreateInitialOpinion(target);
-                opinions.Add(identity, opinion[sizeof(int)..]);
+                var opinion = OpinionEntry(target);
+                opinions.Add(identity, opinion is null ? OpinionProgress.Initial() : opinion with { Fields = (byte[])opinion.Fields.Clone() });
                 var lover = ReadLoverProgress(target);
                 if (lover.Flag != 0 || lover.DayWord != 0)
                     lovers.Add(identity, lover);
@@ -58,60 +49,17 @@ internal sealed partial class CampusSocialState
 
         private LoverProgress ReadLoverProgress(int target)
         {
-            if (_romanceLovers.TryGetValue(target, out var lover))
-                return new(lover.Lover ? (byte)1 : (byte)0, lover.LoverDayWord);
-
-            if (_lovers is null || _clearedContacts.Contains(target))
-                return new(0, 0);
-
-            int offset = target * ConflictLoverRecordSize;
-            int day = BinaryPrimitives.ReadInt32LittleEndian(_lovers.AsSpan(offset + ConflictLoverDayOffset));
-
-            return new(_lovers[offset], day);
+            return _lovers.GetValueOrDefault(target);
         }
 
-        private static byte[] RestoreLovers(Dictionary<Guid, LoverProgress> saved, Dictionary<Guid, int> seatsByCharacter)
+        private static Dictionary<int, OpinionProgress> RestoreOpinions(Dictionary<Guid, OpinionProgress> saved, Dictionary<Guid, int> seatsByCharacter)
         {
-            byte[] restored = new byte[GameSession.SeatCount * ConflictLoverRecordSize];
-            foreach (var (identity, lover) in saved)
-            {
-                if (!seatsByCharacter.TryGetValue(identity, out int seat))
-                    continue;
-
-                int offset = seat * ConflictLoverRecordSize;
-                restored[offset] = lover.Flag;
-                BinaryPrimitives.WriteInt32LittleEndian(restored.AsSpan(offset + ConflictLoverDayOffset), lover.DayWord);
-            }
-
-            return restored;
-        }
-
-        private static Dictionary<int, byte[]> RestoreOpinions(Dictionary<Guid, byte[]> saved, Dictionary<Guid, int> seatsByCharacter)
-        {
-            var restored = new Dictionary<int, byte[]>();
+            var restored = new Dictionary<int, OpinionProgress>();
             foreach (var (identity, opinion) in saved)
-            {
-                if (!seatsByCharacter.TryGetValue(identity, out int seat))
-                    continue;
-
-                byte[] record = new byte[OpinionRecordSize];
-                BinaryPrimitives.WriteInt32LittleEndian(record, seat);
-                opinion.CopyTo(record, sizeof(int));
-                restored.Add(seat, record);
-            }
+                if (seatsByCharacter.TryGetValue(identity, out int seat))
+                    restored.Add(seat, opinion);
 
             return restored;
-        }
-
-        private static byte[] CreateInitialOpinion(int target)
-        {
-            var opinion = new byte[OpinionRecordSize];
-            BinaryPrimitives.WriteInt32LittleEndian(opinion, target);
-            opinion[FirstInitialOpinionFlagOffset] = InitialOpinionFlag;
-            opinion[SecondInitialOpinionFlagOffset] = InitialOpinionFlag;
-            opinion[OpinionRecordSize - sizeof(int)] = InitialOpinionLevel;
-
-            return opinion;
         }
     }
 }

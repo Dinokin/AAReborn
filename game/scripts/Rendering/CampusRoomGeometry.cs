@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using Godot;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Formats.Original.Textures;
@@ -14,9 +13,6 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive,
     private const int BlendModeMask = 7;
     private const int AlphaBlendMode = 3;
     private const int DisableAlphaDepthWriteFlag = 0x80;
-    private const int BitmapMinimumHeaderLength = 54;
-    private const int BitmapDibHeaderOffset = 14;
-    private const int BitmapInfoHeaderLength = 40;
     private readonly Dictionary<(int, bool, bool, bool), Material> _materials = [];
     private readonly Dictionary<string, CampusRoomTexture> _textures = new(StringComparer.OrdinalIgnoreCase);
 
@@ -142,16 +138,9 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive,
         }
 
         string extension = CharacterTextureFormat.Extension(name, textureBytes);
-        if (extension == ".bmp" && textureBytes.Length >= BitmapMinimumHeaderLength && textureBytes[0] == 0 && textureBytes[1] == 0)
-        {
-            var dibHeader = textureBytes.AsSpan(BitmapDibHeaderOffset);
-            if (BinaryPrimitives.ReadUInt32LittleEndian(dibHeader) == BitmapInfoHeaderLength)
-            {
-                textureBytes = (byte[])textureBytes.Clone();
-                textureBytes[0] = (byte)'B';
-                textureBytes[1] = (byte)'M';
-            }
-        }
+        if (extension == ".bmp")
+            textureBytes = CharacterBitmap.RestoreSignature(textureBytes, requiresInfoHeader: true);
+
         using var image = new Image();
         var decodeResult = CharacterTextureFormat.Load(image, extension, textureBytes);
         if (decodeResult != Error.Ok)

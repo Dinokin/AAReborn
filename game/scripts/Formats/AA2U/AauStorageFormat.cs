@@ -4,6 +4,14 @@ using System.Text.Json.Nodes;
 
 namespace AAReborn.Formats.AA2U;
 
+internal sealed record AauCardNames(string Family, string Given)
+{
+    internal string StorageKey(int seat)
+    {
+        return FormattableString.Invariant($"{seat} {Family} {Given}");
+    }
+}
+
 internal static class AauStorageFormat
 {
     internal const string StyleKey = "m_currCardStyle";

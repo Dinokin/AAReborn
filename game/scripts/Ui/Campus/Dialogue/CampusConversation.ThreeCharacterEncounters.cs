@@ -12,7 +12,6 @@ namespace AAReborn.Ui.Campus.Dialogue;
 internal sealed partial class CampusConversation
 {
     private const int ThreeCharacterJoinAction = (int)CampusAction.JoinThreeCharacterEncounter;
-    private const int NativeThreeCharacterControllerAction = (int)CampusAction.ThreeCharacterEncounter;
     private const int ThreeCharacterBackdropLayer = 1;
 
     private enum ThreeCharacterEncounterStep
@@ -67,16 +66,7 @@ internal sealed partial class CampusConversation
         Action<int, int> say,
         int additionalOutroRow)
     {
-        int initiatorSeat = _details.PlayerSeat;
-        int recipientSeat = _encounterInterruption!.TargetSeat;
-        var encounter = new CampusThreeCharacterEncounter(
-            initiatorSeat,
-            recipientSeat,
-            additional,
-            RoomId);
-        ThreeCharacterEncounterStarted?.Invoke(encounter);
-        _social.CompleteThreeCharacterEncounter(encounter);
-        _session.Action = NativeThreeCharacterControllerAction;
+        _session.BeginThreeCharacterEncounter(_encounterInterruption!.TargetSeat, additional, RoomId, ThreeCharacterEncounterStarted);
         var backdrop = new ColorRect
         {
             Name = "ThreeCharacterBackdrop",

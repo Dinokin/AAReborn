@@ -3,6 +3,7 @@ using System.Text;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Formats.AA2U;
 
 namespace AAReborn.Formats.Original.Cards;
 
@@ -97,7 +98,7 @@ public static partial class RosterCard
                 MeshVisibility = meshVisibility
             };
         CharacterMeshVisibility.Validate(settings);
-        CharacterCardAssets.Validate(settings, []);
+        AauCardMetadata.ValidateCardAssets(settings, []);
 
         return new(settings, extendedPersonality);
     }

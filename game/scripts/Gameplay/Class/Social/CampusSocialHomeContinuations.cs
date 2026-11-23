@@ -20,7 +20,7 @@ internal sealed partial class CampusSocialState
         bool useHomeEncounterVariant = incoming
             ? outcome.Action == (int)CampusAction.StudyAtHomeWithEncounter
             : outcome.Score >= HomeEncounterGuaranteedScore;
-        useHomeEncounterVariant &= AmbienceCategorySource?.Invoke() == HomeEncounterAmbienceCategory;
+        useHomeEncounterVariant &= Ambience?.Category == HomeEncounterAmbienceCategory;
         int homeStudyActionId = useHomeEncounterVariant ? (int)CampusAction.StudyAtHomeWithEncounter : (int)CampusAction.StudyAtHome;
 
         return outcome with

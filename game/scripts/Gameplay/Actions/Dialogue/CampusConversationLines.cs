@@ -1,7 +1,7 @@
-using System.Text;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
+using AAReborn.Formats.Original;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
@@ -57,12 +57,9 @@ internal readonly record struct CampusConversationLine(
 
 internal sealed partial class CampusConversationLines(ClassData details, CampusSocialState social, CampusPeriod period)
 {
-    private const string Pack = "jg2p00_00_00";
     private const int LineColumns = 18;
-    private const int DialogueCodePage = 932;
     private const int StudyIntentMaximumScore = 100;
     private const int ForcedOpeningRowOffset = 0x153;
-    private const int AlternateSaturdayCycleDays = 14;
     private const int DialogueInitialLineCapacity = 3;
     private const int MaximumCaptionLines = 3;
     private const float FaceCoordinateMaximum = 9;
@@ -77,17 +74,8 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
     private const int RepeatedRefusalMinimumPriorAttempts = 3;
     private const int PrivateDoorAcceptedRow = 0x148;
     private const int PrivateDoorRefusalRow = 0x1be;
-    private const int ConditionColumnCount = 4;
     private const int FemaleEncounterEndingRow = 449;
     private const int MaleEncounterEndingRow = 499;
-
-    private enum ConditionColumn
-    {
-        Action = 0,
-        Role = 1,
-        Conditions = 2,
-        Row = 3,
-    }
 
     private enum EncounterReplyRow
     {
@@ -101,8 +89,7 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         Lover = 302,
         RepeatedRefusal = 303,
     }
-    private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(DialogueCodePage)!;
-    private readonly string[][] _conditions = Rows("TalkCondition.lst");
+    private readonly OriginalDialogueCondition[] _conditions = OriginalConversationTables.ReadConditions(Assets.Instance.ReadMember, Assets.Instance.ReadRegisteredMember).ToArray();
     private readonly Dictionary<int, string[][]> _personalities = [];
     private CampusEncounterReplyFlags _openingEncounterFlags;
 
@@ -248,22 +235,11 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
     {
         foreach (var conditionRecord in _conditions)
         {
-            if (conditionRecord.Length < ConditionColumnCount)
-            {
+            if (conditionRecord.Action != actionId || conditionRecord.Role != role)
                 continue;
-            }
-            string actionField = conditionRecord[(int)ConditionColumn.Action];
-            if (!int.TryParse(actionField, out int conditionActionId) || conditionActionId != actionId || conditionRecord[(int)ConditionColumn.Role] != role)
-            {
-                continue;
-            }
-            string dialogueRowField = conditionRecord[(int)ConditionColumn.Row];
-            if (!int.TryParse(dialogueRowField, out int dialogueRowIndex))
-            {
-                continue;
-            }
-            var conditionTokens = conditionRecord[(int)ConditionColumn.Conditions].Split(',');
-            if (conditionTokens.All(
+
+            int dialogueRowIndex = conditionRecord.Row;
+            if (conditionRecord.Conditions.All(
                 condition =>
                 Matches(
                     actionId,
@@ -330,7 +306,7 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
             "帰宅前" => period == CampusPeriod.Evening,
             "サボりになる" => period is CampusPeriod.BeforeClass or CampusPeriod.Lunch or CampusPeriod.BeforeClubs &&
                 details.Weekday != DayOfWeek.Sunday &&
-                !(period == CampusPeriod.BeforeClass && details.Weekday == DayOfWeek.Saturday && details.CycleDay % AlternateSaturdayCycleDays == 0),
+                !(period == CampusPeriod.BeforeClass && CampusSchedule.IsExamDay(details.Weekday, details.CycleDay)),
             "Y返答済み" => social.HadAcceptedAction(listener, speaker, actionId),
             // 45B360 records the listener's intent before the accepted Study at Home reply.
             "勉強のつもり" when actionId == (int)CampusAction.StudyAtHome => studyIntent,
@@ -530,9 +506,33 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
 
     private int ResolveClip(int clip)
     {
+        return ResolveHeightClip(clip, ReadPlayerCard);
+
+        byte[]? ReadPlayerCard()
+        {
+            return details.Roster[details.PlayerSeat].NativeCard;
+        }
+    }
+
+    internal static EncounterPhaseScript ReadEncounterPhaseScript(byte[]? table, int rowIndex, ClassData details)
+    {
+        var script = OriginalEncounterDialogue.ReadScript(table, rowIndex);
+        for (int index = 0; index < script.Lines.Length; index++)
+            script.Lines[index] = script.Lines[index] with { Clip = ResolveHeightClip(script.Lines[index].Clip, ReadPlayerCard) };
+
+        return script;
+
+        byte[]? ReadPlayerCard()
+        {
+            return details.Roster[details.PlayerSeat].NativeCard;
+        }
+    }
+
+    private static int ResolveHeightClip(int clip, Func<byte[]?> readPlayerCard)
+    {
         // 455490 chooses height variants for the ten three-clip groups at the start of the list.
         if (clip is >= FirstHeightVariantClip and <= LastHeightVariantClip && (clip - FirstHeightVariantClip) % HeightVariantClipStride == 0 &&
-            details.Roster[details.PlayerSeat].NativeCard is { } card)
+            readPlayerCard() is { } card)
         {
             return clip + Math.Min(MaximumHeightVariant, RosterCard.ReadStoredCampusHeight(card));
         }
@@ -542,20 +542,11 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
 
     private static string[][] Rows(string file)
     {
-        return Rows(Assets.Instance.ReadMember(Pack, file) ?? Assets.Instance.ReadRegisteredMember("jg2p00_", file));
+        return OriginalConversationTables.ReadSharedRows(file, Assets.Instance.ReadMember, Assets.Instance.ReadRegisteredMember);
     }
 
-    private static string[][] Rows(byte[]? dialogueTableBytes)
+    private static string[][] Rows(byte[]? bytes)
     {
-        if (dialogueTableBytes is null)
-            return [];
-
-        string text = ShiftJis.GetString(dialogueTableBytes);
-        using var reader = new StringReader(text);
-        var rows = new List<string[]>();
-        while (reader.ReadLine() is { } tableLine)
-            rows.Add(tableLine.TrimEnd('\0').Split('\t'));
-
-        return rows.ToArray();
+        return OriginalTableFormat.ReadDialogueRows(bytes).ToArray();
     }
 }

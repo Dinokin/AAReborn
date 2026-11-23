@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Text;
 using Godot;
 using AAReborn.Characters;
+using AAReborn.Formats.AA2U;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Modules.Compatibility.AA2U;
 
@@ -90,7 +91,12 @@ public static partial class RosterCard
 
     internal static int ReadCampusBodyVariant(ReadOnlySpan<byte> card, bool female)
     {
-        return card[PreviewLength(card)..][female ? NativeHeightOffset : NativeMaleBodyVariantOffset];
+        return ReadCampusBodyVariantField(NativeFields(card), female);
+    }
+
+    internal static int ReadCampusBodyVariantField(ReadOnlySpan<byte> fields, bool female)
+    {
+        return fields[female ? NativeHeightOffset : NativeMaleBodyVariantOffset];
     }
 
     internal static int ReadStoredCampusHeight(ReadOnlySpan<byte> card)
@@ -100,12 +106,24 @@ public static partial class RosterCard
 
     internal static int ReadCampusHeightCategory(byte[]? card)
     {
-        if (card is null)
-            return DefaultCampusHeightCategory;
+        return card is null ? DefaultCampusHeightCategory : ReadOptionalCampusHeight(card) ?? DefaultCampusHeightCategory;
+    }
 
+    internal static int? ReadOptionalCampusHeight(ReadOnlySpan<byte> card)
+    {
         int heightFieldOffset = PreviewLength(card) + NativeHeightOffset;
 
-        return (uint)heightFieldOffset < card.Length ? card[heightFieldOffset] : DefaultCampusHeightCategory;
+        return (uint)heightFieldOffset < card.Length ? card[heightFieldOffset] : null;
+    }
+
+    internal static int ReadCampusChestSize(ReadOnlySpan<byte> card)
+    {
+        return NativeFields(card)[NativeChestSizeOffset];
+    }
+
+    internal static int ReadCampusFigureField(ReadOnlySpan<byte> fields)
+    {
+        return fields[NativeFigureOffset];
     }
 
     internal static CampusPlayerMotionTraits ReadCampusPlayerMotionTraits(ReadOnlySpan<byte> card)

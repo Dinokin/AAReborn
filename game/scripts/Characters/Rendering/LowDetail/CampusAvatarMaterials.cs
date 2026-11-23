@@ -27,7 +27,6 @@ internal sealed class CampusAvatarMaterials : IDisposable
     private const int BlendModeMask = 7;
     private const int AlphaBlendMode = 3;
     private const byte AlphaTestFlag = 0x40;
-    private const int BitmapMinimumHeaderLength = 54;
     private const int TanOpacityOffset = 0x446;
     private const int LowSkinColumns = 3;
     private const int ArmSkinColumn = 1;
@@ -313,13 +312,9 @@ internal sealed class CampusAvatarMaterials : IDisposable
     {
         var image = new Image();
         string extension = CharacterTextureFormat.Extension(name, textureBytes);
-        if (extension == ".bmp" && textureBytes.Length >= BitmapMinimumHeaderLength &&
-            textureBytes[0] == 0 && textureBytes[1] == 0)
-        {
-            textureBytes = (byte[])textureBytes.Clone();
-            textureBytes[0] = (byte)'B';
-            textureBytes[1] = (byte)'M';
-        }
+        if (extension == ".bmp")
+            textureBytes = CharacterBitmap.RestoreSignature(textureBytes);
+
         var status = CharacterTextureFormat.Load(image, extension, textureBytes);
         if (status == Error.Ok)
         {

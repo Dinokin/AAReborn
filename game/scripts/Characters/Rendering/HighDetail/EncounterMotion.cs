@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Text;
 using Godot;
 using AAReborn.AssetLoading;
@@ -17,6 +16,8 @@ namespace AAReborn.Characters.Rendering.HighDetail;
 internal sealed class EncounterMotion
 {
     internal sealed record ParticipantModel(RosterMember Member, CharacterLightingBinding? Lighting, AauModuleRuntime.AppearanceActor? Appearance);
+    internal readonly record struct IntroSetup(EncounterPlaybackRoles Roles, CampusEncounterRoute Route, int UseCase = 0);
+    internal readonly record struct PositionPlayback(EncounterPlaybackRoles Roles, float FadeSeconds = 0, bool InitiatorExperienced = true, bool RecipientExperienced = true);
 
     private enum BodyRoleDisplayMode
     {
@@ -77,7 +78,6 @@ internal sealed class EncounterMotion
     private const string Archive = "jg2p09_02_00";
     private const string Tables = "jg2p09_00_00";
     private const string Neck = "a01_J_Neck_03";
-    private const int HeightCardOffset = 0x42a;
     private const int MaximumHeight = 2;
     private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(TableCodePage)!;
 
@@ -85,7 +85,6 @@ internal sealed class EncounterMotion
     private readonly Role _recipient;
     private Role _primary;
     private Role _feminineRole;
-    private bool _rolesSwapped;
     private BodyRoleDisplayMode _bodyRoleDisplayMode;
     private EncounterStyle? _style;
     private bool _protection;
@@ -140,14 +139,6 @@ internal sealed class EncounterMotion
         }
     }
 
-    internal bool InitiatorIsPrimary
-    {
-        get
-        {
-            return _primary == _initiator;
-        }
-    }
-
     internal bool PrimaryActionBoundary
     {
         get
@@ -180,17 +171,16 @@ internal sealed class EncounterMotion
         role.ShowMouthLiquid();
     }
 
-    internal void RememberOralFinishes(CampusEncounterSession session)
+    internal void RememberOralFinishes(bool initiatorHasMouthLiquid, bool recipientHasMouthLiquid)
     {
-        _initiator.RestoreMouthLiquidOnReload = session.Initiator.Oral != 0;
-        _recipient.RestoreMouthLiquidOnReload = session.Recipient.Oral != 0;
+        _initiator.RestoreMouthLiquidOnReload = initiatorHasMouthLiquid;
+        _recipient.RestoreMouthLiquidOnReload = recipientHasMouthLiquid;
     }
 
     internal static EncounterMotion Build(
         ParticipantModel initiator,
         ParticipantModel recipient,
-        CampusEncounterRoute route = CampusEncounterRoute.Invitation,
-        int useCase = 0)
+        IntroSetup setup)
     {
         if (initiator.Member.Gender is not (0 or 1) || recipient.Member.Gender is not (0 or 1) ||
             initiator.Member.Gender == 0 && recipient.Member.Gender == 0)
@@ -198,15 +188,14 @@ internal sealed class EncounterMotion
             throw new InvalidDataException("The original detailed encounter requires a female participant.");
         }
 
-        // The original selector orders mixed pairs with the female character in the U role (0x48DEE0).
-        bool initiatorPrimary = recipient.Member.Gender == 1;
+        bool initiatorPrimary = setup.Roles.InitiatorPrimary;
         var primary = initiatorPrimary ? initiator : recipient;
         var secondary = initiatorPrimary ? recipient : initiator;
-        var intro = LoadIntro(primary.Member, secondary.Member, initiator.Member.Gender, route);
-        var primaryRole = new Role(primary, useCase, intro.PrimaryMotion, intro.PrimaryOutfit);
+        var intro = LoadIntro(primary.Member, secondary.Member, initiator.Member.Gender, setup.Route);
+        var primaryRole = new Role(primary, setup.UseCase, intro.PrimaryMotion, intro.PrimaryOutfit);
         try
         {
-            var secondaryRole = new Role(secondary, useCase, intro.SecondaryMotion, intro.SecondaryOutfit);
+            var secondaryRole = new Role(secondary, setup.UseCase, intro.SecondaryMotion, intro.SecondaryOutfit);
             var encounter = new EncounterMotion(primaryRole, secondaryRole, initiatorPrimary);
             encounter.ApplyDisplaySettings(true);
 
@@ -240,30 +229,26 @@ internal sealed class EncounterMotion
             new(BodyVariant: (int)(intro.HalfDress ? BodyVariant.ReducedDressed : BodyVariant.Dressed), LiftSkirt: intro.LiftSkirt));
     }
 
-    internal void SwapIntro(CampusEncounterRoute route)
+    internal void SwapIntro(CampusEncounterRoute route, EncounterPlaybackRoles roles)
     {
-        var other = Opposite(_primary);
-        // The swap restarts the intro selector, which restores the mixed pair's physical order at 0x48DF25.
-        var primary = _primary.Member.Gender != other.Member.Gender ? _primary : other;
+        var primary = roles.InitiatorPrimary ? _initiator : _recipient;
         var secondary = Opposite(primary);
         var intro = LoadIntro(primary.Member, secondary.Member, _initiator.Member.Gender, route);
         SetPairMotion(primary, new(intro.PrimaryMotion), intro.PrimaryOutfit, secondary, new(intro.SecondaryMotion), intro.SecondaryOutfit);
         IntroMotionSlot = primary.Slot;
-        CompleteRoleSwap();
+        CompleteRoleSwap(roles);
     }
 
-    internal void SwapDuringTerminal()
+    internal void SwapDuringTerminal(EncounterPlaybackRoles roles)
     {
         // The branch at 0x47EF31 reloads playback only for intro and ordinary modes.
-        _primary = Opposite(_primary);
-        CompleteRoleSwap();
+        _primary = roles.InitiatorPrimary ? _initiator : _recipient;
+        CompleteRoleSwap(roles);
     }
 
-    private void CompleteRoleSwap()
+    private void CompleteRoleSwap(EncounterPlaybackRoles roles)
     {
-        _rolesSwapped = !_rolesSwapped;
-        if (_initiator.Member.Gender == _recipient.Member.Gender)
-            _feminineRole = Opposite(_feminineRole);
+        _feminineRole = roles.InitiatorFeminine ? _initiator : _recipient;
 
         ApplyBodyRoleDisplay();
         ApplyProtection();
@@ -274,40 +259,15 @@ internal sealed class EncounterMotion
         return role == _initiator ? _recipient : _initiator;
     }
 
-    internal bool PreviewInitiatorIsPrimary(EncounterStyle style, bool swapRoles)
-    {
-        return SelectPositionRoles(style, swapRoles).Primary == _initiator;
-    }
-
-    private PositionRoles SelectPositionRoles(EncounterStyle style, bool swapRoles)
-    {
-        bool swap = swapRoles != _rolesSwapped;
-        bool mixed = _initiator.Member.Gender != _recipient.Member.Gender;
-        var primary = swap ? Opposite(_primary) : _primary;
-        var feminine = swap && !mixed ? Opposite(_feminineRole) : _feminineRole;
-        // The swap exchanges the native role codes independently of the models' gender.
-        var roleOne = swapRoles && mixed ? Opposite(feminine) : feminine;
-        if (style.ForcedPrimaryGender is { } role && (primary == roleOne) != (role == 1))
-            primary = Opposite(primary);
-
-        return new(primary, Opposite(primary), feminine);
-    }
-
-    private readonly record struct PositionRoles(Role Primary, Role Secondary, Role Feminine);
-
     private sealed record IntroPlayback(Motion PrimaryMotion, Motion SecondaryMotion, CharacterModel.EncounterOutfit PrimaryOutfit, CharacterModel.EncounterOutfit SecondaryOutfit);
 
     internal void StartPosition(
         EncounterStyle style,
-        int? slot = null,
-        bool swapRoles = false,
-        float fadeSeconds = 0,
-        bool initiatorExperienced = true,
-        bool recipientExperienced = true)
+        int? slot,
+        PositionPlayback playback)
     {
-        var roles = SelectPositionRoles(style, swapRoles);
-        var primary = roles.Primary;
-        var secondary = roles.Secondary;
+        var primary = playback.Roles.InitiatorPrimary ? _initiator : _recipient;
+        var secondary = Opposite(primary);
 
         var actSlots = OriginalEncounterCatalog.LoadMotionSlots("【行為】", Assets.Instance.ReadMember);
         int motionSlot = slot ?? actSlots[0];
@@ -332,11 +292,11 @@ internal sealed class EncounterMotion
             preparedSecondaryRole,
             secondaryMotionSet,
             secondaryPositionOutfit,
-            fadeSeconds);
+            playback.FadeSeconds);
         if (style.Category is (int)EncounterStyleCategory.Vaginal or (int)EncounterStyleCategory.VaginalClimax)
         {
-            bool primaryExperienced = primary == _initiator ? initiatorExperienced : recipientExperienced;
-            bool secondaryExperienced = secondary == _initiator ? initiatorExperienced : recipientExperienced;
+            bool primaryExperienced = primary == _initiator ? playback.InitiatorExperienced : playback.RecipientExperienced;
+            bool secondaryExperienced = secondary == _initiator ? playback.InitiatorExperienced : playback.RecipientExperienced;
             if (primary.Member.Gender == 1 && !primaryExperienced && style.Parts(primary: true).Contains(VaginalPart))
             {
                 primary.ShowBlood();
@@ -347,8 +307,7 @@ internal sealed class EncounterMotion
             }
         }
 
-        _feminineRole = roles.Feminine;
-        _rolesSwapped = swapRoles;
+        _feminineRole = playback.Roles.InitiatorFeminine ? _initiator : _recipient;
         _style = style;
         _outsideFinish = false;
         ApplyBodyRoleDisplay();
@@ -782,13 +741,12 @@ internal sealed class EncounterMotion
             throw new InvalidDataException("Encounter character card data is missing.");
         }
 
-        int heightByteOffset = RosterCard.PreviewLength(card) + HeightCardOffset;
-        if ((uint)heightByteOffset >= card.Length || card[heightByteOffset] > MaximumHeight)
+        if (RosterCard.ReadOptionalCampusHeight(card) is not { } height || height > MaximumHeight)
         {
             throw new InvalidDataException("Encounter character height has no original intro animation.");
         }
 
-        return card[heightByteOffset];
+        return height;
     }
 
     private readonly record struct MotionFilename(string Stem, int HeightRoleMask);
@@ -875,6 +833,7 @@ internal sealed class EncounterMotion
     {
         private readonly AauModuleRuntime.AppearanceActor? _gameplayAppearance;
         private bool _gameplayModelLoaded;
+        private AauRenderedModel? _gameplayModelBinding;
         private readonly int _useCase;
         private readonly CharacterLightingBinding? _lighting;
         private Visual _visual = null!;
@@ -963,8 +922,8 @@ internal sealed class EncounterMotion
                 return;
 
             _gameplayModelLoaded = false;
-            _gameplayAppearance?.Despawning();
-            _gameplayAppearance?.ReleaseModel(_visual.Model);
+            _gameplayAppearance?.Despawning(_gameplayModelBinding);
+            _gameplayModelBinding = null;
         }
 
         internal RosterMember Member
@@ -1156,7 +1115,7 @@ internal sealed class EncounterMotion
 
             int visualWardrobeUseCase = _useCase;
             global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.Motion fittingReferenceMotion = motions.Sequence?.Initial ?? motions.Main;
-            var card = CharacterCards.PreviewMember(visualMember) with
+            var card = new CharacterRenderCard(visualMember) with
             {
                 PreserveModuleSkirtBranches = _gameplayAppearance?.RequiresModelSkirtBranches == true
             };
@@ -1214,14 +1173,18 @@ internal sealed class EncounterMotion
 
                 if (_visual is { } prior)
                 {
-                    _gameplayAppearance?.ReleaseModel(prior.Model);
+                    _gameplayAppearance?.ReleaseModel(prior.Model.GetInstanceId());
                     Model.RemoveChild(prior.Model);
                     prior.Model.Free();
                 }
                 _visual = prepared.Visual;
                 _visual.Physics.UseUpperCollisionLayers = _useUpperCollisionLayers;
                 Model.AddChild(_visual.Model);
-                _gameplayAppearance?.AttachModel(_visual.Model, _useCase, new(QueueModuleClothing, _visual.SelectModuleSkirt));
+                if (_gameplayAppearance is { } boundAppearance)
+                {
+                    _gameplayModelBinding = CharacterModel.ReadModuleBinding(_visual.Model, _useCase, QueueModuleClothing, _visual.SelectModuleSkirt);
+                    boundAppearance.AttachModel(_gameplayModelBinding);
+                }
                 if (Member.Gender == 1 && RestoreMouthLiquidOnReload)
                     ShowMouthLiquid();
             }
@@ -1491,7 +1454,7 @@ internal sealed class EncounterMotion
         }
 
         internal Visual(
-            CharacterCard card,
+            CharacterRenderCard card,
             int useCase,
             Motion motion,
             CharacterModel.EncounterOutfit outfit,
@@ -1745,17 +1708,6 @@ internal sealed class EncounterMotion
         Track[] Tracks,
         int? NextSlot = null)
     {
-        private const int HeaderSize = 10;
-        private const int DurationOffset = 64;
-        private const int StartFrameOffset = 72;
-        private const int EndFrameOffset = 76;
-        private const int CycleFlagOffset = 80;
-        private const int CycleCountOffset = 81;
-        private const int SuccessorFlagOffset = 82;
-        private const int SuccessorSlotOffset = 83;
-        private const int ReverseFlagOffset = 87;
-        private const int MaximumTrackCount = 8192;
-        private const int KeyPaddingSize = 8;
 
         internal float MouthMotionOrigin
         {
@@ -1800,14 +1752,8 @@ internal sealed class EncounterMotion
 
         internal static Motion? ReadVariation(byte[] motionBytes, string member, int slot)
         {
-            int clipByteOffset = HeaderSize + slot * CharacterPose.ClipSize;
-            var clip = motionBytes.AsSpan(clipByteOffset, CharacterPose.ClipSize);
-            var durationBytes = clip[DurationOffset..];
-            float duration = BinaryPrimitives.ReadSingleLittleEndian(durationBytes);
-            var startBytes = clip[StartFrameOffset..];
-            float startFrame = BinaryPrimitives.ReadSingleLittleEndian(startBytes);
-            var endBytes = clip[EndFrameOffset..];
-            float endFrame = BinaryPrimitives.ReadSingleLittleEndian(endBytes);
+            var clip = CharacterPose.ReadClip(motionBytes, slot);
+            var (duration, startFrame, endFrame) = clip;
 
             return duration == 0 && startFrame == 0 && endFrame == 0 ? null : Read(motionBytes, member, slot);
         }
@@ -1820,14 +1766,8 @@ internal sealed class EncounterMotion
                 throw new InvalidDataException(unsupportedFormatMessage);
             }
 
-            int clipByteOffset = HeaderSize + slot * CharacterPose.ClipSize;
-            var clip = motionBytes.AsSpan(clipByteOffset, CharacterPose.ClipSize);
-            var durationBytes = clip[DurationOffset..];
-            float duration = BinaryPrimitives.ReadSingleLittleEndian(durationBytes);
-            var startBytes = clip[StartFrameOffset..];
-            float startFrame = BinaryPrimitives.ReadSingleLittleEndian(startBytes);
-            var endBytes = clip[EndFrameOffset..];
-            float endFrame = BinaryPrimitives.ReadSingleLittleEndian(endBytes);
+            var clip = CharacterPose.ReadClip(motionBytes, slot);
+            var (duration, startFrame, endFrame) = clip;
             if (!float.IsFinite(duration) || !float.IsFinite(startFrame) || !float.IsFinite(endFrame) ||
                 duration < 0 || startFrame < 0 || endFrame < startFrame)
             {
@@ -1835,14 +1775,8 @@ internal sealed class EncounterMotion
                 throw new InvalidDataException(invalidWindowMessage);
             }
 
-            int cycleCount = clip[CycleCountOffset];
-            int cycles = clip[CycleFlagOffset] != 1 ? 1 : clip[SuccessorFlagOffset] == 1 ? Math.Max(1, cycleCount) : 0;
-            int? nextSlot = null;
-            if (clip[SuccessorFlagOffset] == 1)
-            {
-                var successorBytes = clip[SuccessorSlotOffset..ReverseFlagOffset];
-                nextSlot = BinaryPrimitives.ReadInt32LittleEndian(successorBytes);
-            }
+            int cycles = clip.LoopFlag != 1 ? 1 : clip.HasSuccessor ? Math.Max(1, (int)clip.LoopLimit) : 0;
+            int? nextSlot = clip.HasSuccessor ? clip.Successor : null;
             if (nextSlot is { } successor && !CharacterPose.IsClipIndex(successor))
             {
                 string invalidSuccessorMessage = $"Original encounter animation '{member}' has an invalid successor clip.";
@@ -1851,13 +1785,7 @@ internal sealed class EncounterMotion
 
             using var stream = new MemoryStream(motionBytes, writable: false);
             using var reader = new BinaryReader(stream);
-            stream.Position = HeaderSize + CharacterPose.ClipCount * CharacterPose.ClipSize;
-            int trackCount = reader.ReadInt32();
-            if (trackCount is < 1 or > MaximumTrackCount)
-            {
-                string invalidTrackCountMessage = $"Original encounter animation '{member}' has an invalid track count.";
-                throw new InvalidDataException(invalidTrackCountMessage);
-            }
+            int trackCount = CharacterPose.ReadTrackCount(reader, 1, $"Original encounter animation '{member}' has an invalid track count.");
 
             var tracks = new List<Track>(trackCount);
             float sampleStart = sampleWindow?.StartFrame ?? startFrame;
@@ -1870,8 +1798,9 @@ internal sealed class EncounterMotion
                 TransformKeyframe? before = null;
                 for (int keyIndex = 0; keyIndex < keys; keyIndex++)
                 {
-                    int frame = reader.ReadInt32();
-                    var keyframe = ReadKey(reader, frame);
+                    var key = CharacterPose.ReadQuaternionKey(reader);
+                    int frame = key.Frame;
+                    var keyframe = new TransformKeyframe(frame, key.Rotation.Normalized(), key.Position, key.Scale);
                     if (frame < sampleStart)
                     {
                         before = keyframe;
@@ -1907,7 +1836,7 @@ internal sealed class EncounterMotion
 
             // 0x50D100 uses the first clip's start frame for each 1/2, 3/4, ... pair.
             int mouthOriginSlot = slot > 0 && (slot & 1) == 0 ? slot - 1 : slot;
-            float mouthOrigin = BinaryPrimitives.ReadSingleLittleEndian(motionBytes.AsSpan(HeaderSize + mouthOriginSlot * CharacterPose.ClipSize + StartFrameOffset));
+            float mouthOrigin = CharacterPose.ReadClip(motionBytes, mouthOriginSlot).StartFrame;
 
             string motionMemberName = member;
             int clipSlot = slot;
@@ -1915,7 +1844,7 @@ internal sealed class EncounterMotion
             float clipStartFrame = startFrame;
             float clipEndFrame = endFrame;
             int repeatCycles = cycles;
-            bool isReversed = clip[ReverseFlagOffset] == 1;
+            bool isReversed = clip.Reverse;
 
             return new Motion(
                 motionMemberName,
@@ -1932,28 +1861,6 @@ internal sealed class EncounterMotion
             };
         }
 
-        private static TransformKeyframe ReadKey(BinaryReader reader, int frame)
-        {
-            float rotationX = reader.ReadSingle();
-            float rotationY = reader.ReadSingle();
-            float rotationZ = reader.ReadSingle();
-            float rotationW = reader.ReadSingle();
-            var rotation = new Quaternion(
-                rotationX,
-                rotationY,
-                rotationZ,
-                rotationW);
-            reader.BaseStream.Position += KeyPaddingSize;
-            var normalizedRotation = rotation.Normalized();
-            var position = CharacterPose.ReadVector(reader);
-            var scale = CharacterPose.ReadVector(reader);
-
-            return new TransformKeyframe(
-                frame,
-                normalizedRotation,
-                position,
-                scale);
-        }
     }
 
     private sealed record Track(string Name, TransformKeyframe[] Keys)

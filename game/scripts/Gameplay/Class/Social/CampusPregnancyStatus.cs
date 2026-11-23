@@ -3,8 +3,6 @@ namespace AAReborn.Gameplay.Class.Social;
 internal sealed partial class CampusSocialStatus
 {
     private const int PregnancyHistoryType = 46;
-    private const int PregnancyRiskCountOffset = 0x780;
-    private const int PregnancyRiskFlagOffset = 0x7e4;
     private const int PregnancyCertainCount = 20;
     private const int PregnancyUnflaggedMinimum = 10;
     private const int PregnancyFlaggedMinimum = 2;
@@ -21,11 +19,8 @@ internal sealed partial class CampusSocialStatus
         var candidates = new List<PregnancyCandidate>();
         for (int partnerSeat = 0; partnerSeat < GameSession.SeatCount; partnerSeat++)
         {
-            int partnerOffset = partnerSeat * sizeof(int);
-            int countOffset = PregnancyRiskCountOffset + partnerOffset;
-            int flagOffset = PregnancyRiskFlagOffset + partnerOffset;
-            int riskyInternalFinishCount = EncounterWord(countOffset);
-            bool flagged = EncounterWord(flagOffset) != 0;
+            int riskyInternalFinishCount = EncounterCounter(EncounterCounterKind.RiskyInternalFinishes, partnerSeat);
+            bool flagged = EncounterCounter(EncounterCounterKind.OtherRouteFlags, partnerSeat) != 0;
             if (riskyInternalFinishCount >= PregnancyCertainCount)
             {
                 candidates.Add(new(partnerSeat, false));
@@ -46,11 +41,8 @@ internal sealed partial class CampusSocialStatus
 
         for (int partnerSeat = 0; partnerSeat < GameSession.SeatCount; partnerSeat++)
         {
-            int partnerOffset = partnerSeat * sizeof(int);
-            int countOffset = PregnancyRiskCountOffset + partnerOffset;
-            int flagOffset = PregnancyRiskFlagOffset + partnerOffset;
-            SetEncounterWord(countOffset, 0);
-            SetEncounterWord(flagOffset, 0);
+            SetEncounterCounter(EncounterCounterKind.RiskyInternalFinishes, 0, partnerSeat);
+            SetEncounterCounter(EncounterCounterKind.OtherRouteFlags, 0, partnerSeat);
         }
     }
 }

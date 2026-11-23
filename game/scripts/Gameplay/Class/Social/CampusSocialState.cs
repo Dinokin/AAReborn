@@ -73,8 +73,8 @@ internal sealed partial class CampusSocialState
 
     internal bool CanAttempt(int action, int initiatorSeat, int recipientSeat)
     {
-        return (initiatorSeat != _playerSeat || CampusSocialRules.AdditionalFlag("pc_auto_mode")) &&
-        (recipientSeat != _playerSeat || CampusSocialRules.AdditionalFlag("pc_auto_mode") || CanApproachPlayer(action)) &&
+        return (initiatorSeat != _playerSeat || GameSession.EffectiveAutoPlayer) &&
+        (recipientSeat != _playerSeat || GameSession.EffectiveAutoPlayer || CanApproachPlayer(action)) &&
         CanConverse(action, initiatorSeat, recipientSeat);
     }
 
@@ -367,7 +367,7 @@ internal sealed partial class CampusSocialState
         }
 
         int completedAction = action;
-        bool manualPlayerPair = !CampusSocialRules.AdditionalFlag("pc_auto_mode") && (initiator.IsPlayer || recipient.IsPlayer);
+        bool manualPlayerPair = !GameSession.EffectiveAutoPlayer && (initiator.IsPlayer || recipient.IsPlayer);
         if (manualPlayerPair && action is (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter)
         {
             var homeStudy = new CampusSocialOutcome(
@@ -614,7 +614,7 @@ internal sealed partial class CampusSocialState
                     initiatorSeat,
                     recipientSeat,
                     subject.Seat);
-                bool manualPlayerAnswer = recipient.IsPlayer && !CampusSocialRules.AdditionalFlag("pc_auto_mode");
+                bool manualPlayerAnswer = recipient.IsPlayer && !GameSession.EffectiveAutoPlayer;
                 if (action == (int)CampusAction.AskAboutLove && response == (int)CampusResponse.Accepted && !aboutIsInitiator && initiator.HasLover(recipientSeat) && (manualPlayerAnswer || recipientTowardSubject?.Levels[0] == 0))
                 {
                     initiator.RecordRomanticConcern(recipientSeat);
@@ -976,7 +976,7 @@ internal sealed partial class CampusSocialState
     internal int? CompleteTraining(int seat, int action, Func<int> draw)
     {
         if (action is < FirstSoloTrainingAction or > LastSoloTrainingAction || seat == GameSession.TeacherSeat ||
-            seat == _playerSeat && !CampusSocialRules.AdditionalFlag("pc_auto_mode") ||
+            seat == _playerSeat && !GameSession.EffectiveAutoPlayer ||
             !_actors.TryGetValue(seat, out var actor) || GetRules() is not { } rules)
         {
             return null;
@@ -999,6 +999,8 @@ internal sealed partial class CampusSocialState
         _highestPopularityTier = UnknownPopularityTier;
         _mostPopularSeats.Clear();
         AiActivitySource = null;
+        ActiveAutonomy = null;
+        Ambience = null;
         SchoolDay = null;
         ClearSpecialNotices();
         _actors.Clear();
@@ -1167,19 +1169,6 @@ internal sealed partial class CampusSocialState
 
     internal sealed partial class Actor
     {
-        private const int ActorIntelligenceTierOffset = 0x68a;
-        private const int ActorIntelligenceGradeOffset = 0x68b;
-        private const int ActorIntelligenceValueOffset = 0x68c;
-        private const int ActorStrengthTierOffset = 0x690;
-        private const int ActorStrengthGradeOffset = 0x691;
-        private const int ActorStrengthValueOffset = 0x692;
-        private const int ActorClubGradeOffset = 0x696;
-        private const int ActorClubValueOffset = 0x697;
-        private const int ActorSociabilityOffset = 0x69b;
-        private const int ActorVirtueOffset = 0x69d;
-        private const int ActorOrientationOffset = 0x69e;
-        private const int ActorTraitsOffset = 0x6a2;
-        private const int ActorTraitCount = 39;
         private const int ActorValueMinimum = 100;
         private const int ActorValueMaximum = 999;
         private const int ActorTierZeroMaximum = 200;
@@ -1192,16 +1181,11 @@ internal sealed partial class CampusSocialState
         private const int ActorClubWeightSum = 5;
         private const int ActorStrengthWeightedCategoryLimit = 5;
         private const int ActorIntelligenceWeightedCategoryLimit = 7;
-        private const int ActorOpinionFirstOffset = 4;
-        private const int ActorOpinionLastOffset = 0x55;
-        private const int ActorOpinionOmittedOffset = 0x4f;
         private const int ActorApologyFlagsOffset = 0x45;
         private const int ActorApologyFlagCount = 10;
         private const int ActorGrievanceFlagThreshold = 3;
         private const int ActorConcernFlagsOffset = 0x50;
         private const int ActorConcernFlagCount = 6;
-        private const int ActorConcernCounterOffset = 0x55;
-        private const int ActorConcernInitialCounter = 2;
         private const int ActorUnfamiliarOpinionOffset = 0x0d;
         private const int ActorStrongDislikeOpinionOffset = 0x0e;
         private const int ActorModerateDislikeOpinionOffset = 0x0f;
@@ -1212,9 +1196,9 @@ internal sealed partial class CampusSocialState
         private const int ActorModerateLoveOpinionOffset = 0x1c;
         private const int ActorModerateLikeOpinionOffset = 0x22;
         private const int ActorModerateHateOpinionOffset = 0x2f;
-        private readonly Dictionary<int, byte[]>? _opinions;
-        private readonly byte[]? _lovers;
-        private readonly Dictionary<int, byte[]> _changedOpinions = new();
+        private readonly Dictionary<int, OpinionProgress>? _opinions;
+        private readonly Dictionary<int, OpinionProgress> _changedOpinions = [];
+        private readonly Dictionary<int, LoverProgress> _lovers = [];
         private readonly byte[] _traits;
         private readonly HashSet<int> _clearedContacts = new();
         internal bool HasSavedSocialState => _opinions is not null;
@@ -1232,20 +1216,25 @@ internal sealed partial class CampusSocialState
             Personality = member.Personality;
             EncounterName = $"{member.Family} {member.Given}".Trim();
             Club = member.Club;
-            int previewLength = RosterCard.PreviewLength(Card);
-            var cardFields = Card.AsSpan(previewLength);
             // 0x537E80 writes these fields individually, omitting the in-memory padding bytes.
-            Grades = [cardFields[ActorIntelligenceGradeOffset], cardFields[ActorStrengthGradeOffset], cardFields[ActorClubGradeOffset]];
-            AbilityValues = [ReadInt(cardFields, ActorIntelligenceValueOffset), ReadInt(cardFields, ActorStrengthValueOffset), ReadInt(cardFields, ActorClubValueOffset)];
+            var abilities = RosterCard.ReadCampusAbilities(Card);
+            Grades = abilities.Grades;
+            AbilityValues = abilities.Values;
             Stamina = Math.Min(LoadStaminaLimit, StaminaCapacity());
-            _abilityTiers = [cardFields[ActorIntelligenceTierOffset], cardFields[ActorStrengthTierOffset]];
-            Sociability = cardFields[ActorSociabilityOffset];
-            Virtue = cardFields[ActorVirtueOffset];
-            Orientation = cardFields[ActorOrientationOffset];
-            _traits = cardFields.Slice(ActorTraitsOffset, ActorTraitCount).ToArray();
+            _abilityTiers = abilities.Tiers;
+            var traits = RosterCard.ReadCampusTraits(Card);
+            Sociability = traits.Sociability;
+            Virtue = traits.Virtue;
+            Orientation = traits.Orientation;
+            _traits = traits.Traits;
             Mood = new CampusSocialMood(this, saved?.Mood);
-            _opinions = saved is null ? null : RestoreOpinions(saved.Opinions, seatsByCharacter);
-            _lovers = saved is null ? null : RestoreLovers(saved.Lovers, seatsByCharacter);
+            if (saved is not null)
+            {
+                _opinions = RestoreOpinions(saved.Opinions, seatsByCharacter);
+                foreach (var (identity, lover) in saved.Lovers)
+                    if (seatsByCharacter.TryGetValue(identity, out int partner))
+                        _lovers.Add(partner, lover);
+            }
             Status = new CampusSocialStatus(saved?.Memory);
             InitializeOrdinaryRelationshipSlots(saved, seatsByCharacter);
         }
@@ -1342,19 +1331,8 @@ internal sealed partial class CampusSocialState
             int previewLength = RosterCard.PreviewLength(updated);
             var cardFields = updated.AsSpan(previewLength);
             if (Trained || AauCardChanged)
-            {
-                cardFields[ActorIntelligenceTierOffset] = (byte)_abilityTiers[(int)AauAbility.Intelligence];
-                cardFields[ActorIntelligenceGradeOffset] = (byte)Grades[0];
-                var intelligenceValueField = cardFields[ActorIntelligenceValueOffset..];
-                BinaryPrimitives.WriteInt32LittleEndian(intelligenceValueField, AbilityValues[0]);
-                cardFields[ActorStrengthTierOffset] = (byte)_abilityTiers[(int)AauAbility.Strength];
-                cardFields[ActorStrengthGradeOffset] = (byte)Grades[1];
-                var strengthValueField = cardFields[ActorStrengthValueOffset..];
-                BinaryPrimitives.WriteInt32LittleEndian(strengthValueField, AbilityValues[1]);
-                cardFields[ActorClubGradeOffset] = (byte)Grades[2];
-                var clubValueField = cardFields[ActorClubValueOffset..];
-                BinaryPrimitives.WriteInt32LittleEndian(clubValueField, AbilityValues[2]);
-            }
+                RosterCard.WriteCampusAbilities(cardFields, _abilityTiers, Grades, AbilityValues);
+
             WriteEncounterCardFields(cardFields);
 
             return member with
@@ -1383,29 +1361,23 @@ internal sealed partial class CampusSocialState
 
         internal bool HasLover(int targetSeat)
         {
-            return (uint)targetSeat < GameSession.SeatCount &&
-            (_romanceLovers.TryGetValue(targetSeat, out var loverEntry) ? loverEntry.Lover :
-                _lovers is not null && !_clearedContacts.Contains(targetSeat) && _lovers[targetSeat * ConflictLoverRecordSize] != 0);
+            return (uint)targetSeat < GameSession.SeatCount && ReadLoverProgress(targetSeat).Flag != 0;
         }
 
         internal bool Opinion(int targetSeat, int opinionFieldOffset)
         {
-            if (opinionFieldOffset is < ActorOpinionFirstOffset or > ActorOpinionLastOffset or ActorOpinionOmittedOffset)
+            if (opinionFieldOffset is < OpinionProgress.FirstFlag or > OpinionProgress.LastFlag or OpinionProgress.OmittedFlag)
             {
                 return false;
             }
 
-            if (OpinionEntry(targetSeat) is { } opinionBytes)
-            {
-                int serializedOpinionIndex = opinionFieldOffset < ActorOpinionOmittedOffset ? opinionFieldOffset : opinionFieldOffset - 1;
-
-                return opinionBytes[serializedOpinionIndex] != 0;
-            }
+            if (OpinionEntry(targetSeat) is { } opinion)
+                return opinion.Fields[opinionFieldOffset] != 0;
 
             return HasOpinion(targetSeat) && opinionFieldOffset is 0x0c or 0x0d;
         }
 
-        private byte[]? OpinionEntry(int targetSeat)
+        private OpinionProgress? OpinionEntry(int targetSeat)
         {
             return _changedOpinions.GetValueOrDefault(targetSeat) ??
             (_clearedContacts.Contains(targetSeat) ? null : _opinions?.GetValueOrDefault(targetSeat));
@@ -1419,8 +1391,8 @@ internal sealed partial class CampusSocialState
             }
 
             var changed = EditOpinion(targetSeat);
-            changed.AsSpan(ActorApologyFlagsOffset, ActorApologyFlagCount).Clear();
-            changed[6] = 0;
+            changed.Fields.AsSpan(ActorApologyFlagsOffset, ActorApologyFlagCount).Clear();
+            changed.Fields[6] = 0;
         }
 
         internal void RefreshRelationOpinion(int targetSeat, CampusSocialRelation relation)
@@ -1509,9 +1481,7 @@ internal sealed partial class CampusSocialState
             if (!Opinion(targetSeat, 0x51))
             {
                 SetOpinion(targetSeat, 0x51, true);
-                var opinion = EditOpinion(targetSeat);
-                var counterField = opinion.AsSpan(ActorConcernCounterOffset);
-                BinaryPrimitives.WriteInt32LittleEndian(counterField, ActorConcernInitialCounter);
+                ResetConcernDays(targetSeat);
             }
             RefreshRomanticConcern(targetSeat);
         }
@@ -1519,20 +1489,19 @@ internal sealed partial class CampusSocialState
         internal void SetOpinion(int targetSeat, int opinionFieldOffset, bool enabled)
         {
             var existing = OpinionEntry(targetSeat);
-            int serializedOpinionIndex = opinionFieldOffset < ActorOpinionOmittedOffset ? opinionFieldOffset : opinionFieldOffset - 1;
-            byte previousFlag = existing is null ? opinionFieldOffset is 0x0c or 0x0d ? (byte)1 : (byte)0 : existing[serializedOpinionIndex];
+            byte previousFlag = existing is null ? opinionFieldOffset is 0x0c or 0x0d ? (byte)1 : (byte)0 : existing.Fields[opinionFieldOffset];
             byte nextFlag = enabled ? (byte)1 : (byte)0;
             if (previousFlag != nextFlag)
             {
-                EditOpinion(targetSeat)[serializedOpinionIndex] = nextFlag;
+                EditOpinion(targetSeat).Fields[opinionFieldOffset] = nextFlag;
             }
         }
 
-        private byte[] EditOpinion(int targetSeat)
+        private OpinionProgress EditOpinion(int targetSeat)
         {
             if (!_changedOpinions.TryGetValue(targetSeat, out var changed))
             {
-                changed = OpinionEntry(targetSeat) is { } opinionBytes ? (byte[])opinionBytes.Clone() : CreateInitialOpinion(targetSeat);
+                changed = OpinionEntry(targetSeat) is { } opinion ? opinion with { Fields = (byte[])opinion.Fields.Clone() } : OpinionProgress.Initial();
                 _changedOpinions.Add(targetSeat, changed);
             }
 
@@ -1547,7 +1516,7 @@ internal sealed partial class CampusSocialState
         internal void ClearContact(int targetSeat)
         {
             _clearedContacts.Add(targetSeat);
-            _changedOpinions[targetSeat] = CreateInitialOpinion(targetSeat);
+            _changedOpinions[targetSeat] = OpinionProgress.Initial();
             foreach (var opinion in _aauTransientOpinions.Keys.Where(opinion => opinion.Target == targetSeat).ToArray())
                 _aauTransientOpinions.Remove(opinion);
             _ordinarySavedRelationshipSlots.Remove(targetSeat);
@@ -1576,11 +1545,5 @@ internal sealed partial class CampusSocialState
                 (maxClass is null || historyEvent.Class <= maxClass) && historyEvent.Matches(firstSeat, secondSeat, thirdSeat));
         }
 
-        private static int ReadInt(ReadOnlySpan<byte> bytes, int offset)
-        {
-            var intField = bytes[offset..];
-
-            return BinaryPrimitives.ReadInt32LittleEndian(intField);
-        }
     }
 }

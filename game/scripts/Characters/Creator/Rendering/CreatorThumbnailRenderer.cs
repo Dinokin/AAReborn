@@ -43,7 +43,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
             document.EmbeddedAssets = [embedded];
 
         var member = document.ToMember();
-        var card = new CharacterCard(member, "", 0);
+        var card = new CharacterRenderCard(member);
         var lighting = CharacterLightingState.Load(0);
         var binding = new CharacterLightingBinding(lighting, lighting);
         var kind = request.RenderKind;
@@ -107,7 +107,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         }
     }
 
-    internal static Node3D BuildCatalogModel(CharacterCard card, CatalogThumbnailKind kind, CharacterLightingBinding? lighting)
+    internal static Node3D BuildCatalogModel(CharacterRenderCard card, CatalogThumbnailKind kind, CharacterLightingBinding? lighting)
     {
         if (kind == CatalogThumbnailKind.Outfit)
             return CharacterModel.Build(card, (int)WardrobeSlot.Uniform, false, CharacterModel.WardrobePreviewMode.KeepEditPose, null, lighting: lighting).Model;

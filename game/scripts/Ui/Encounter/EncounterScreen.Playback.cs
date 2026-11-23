@@ -10,14 +10,6 @@ namespace AAReborn.Ui.Encounter;
 
 public partial class EncounterScreen
 {
-    private enum EncounterEndingPhase
-    {
-        Initial = 0,
-        Climax = 1,
-        Completion = 2,
-        Recovery = 3,
-    }
-
     private const int ClimaxSlotIndex = 1;
     private const int CompletionSlotIndex = 2;
     private const int RecoverySlotIndex = 5;
@@ -34,8 +26,6 @@ public partial class EncounterScreen
     private const float MaximumCameraDolly = 200f;
     private float _speed = StandardPlaybackSpeed;
     private bool _paused;
-    private bool _finishing;
-    private int _endingPhase;
     private int[] _endingSlots = [];
     private readonly LoopAxis[] _variation = [new(), new()];
     private float _speedImpulse;
@@ -59,7 +49,7 @@ public partial class EncounterScreen
             return;
         }
 
-        if (_ending || !IsVisibleInTree())
+        if (Session.Ending || !IsVisibleInTree())
         {
             return;
         }
@@ -105,7 +95,7 @@ public partial class EncounterScreen
             return;
         }
 
-        if (_ending || inputEvent is not InputEventKey { Pressed: true } keyEvent || GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit)
+        if (Session.Ending || inputEvent is not InputEventKey { Pressed: true } keyEvent || GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit)
         {
             return;
         }
@@ -141,7 +131,7 @@ public partial class EncounterScreen
             return;
         }
 
-        if (_ending)
+        if (Session.Ending)
         {
             return;
         }
@@ -166,7 +156,7 @@ public partial class EncounterScreen
 
     private bool HandlePlaybackMouse(InputEvent inputEvent)
     {
-        if (_ending || !CanAdjustPlayback || inputEvent is not InputEventMouseButton { Pressed: true } mouse)
+        if (Session.Ending || !CanAdjustPlayback || inputEvent is not InputEventMouseButton { Pressed: true } mouse)
         {
             return false;
         }
@@ -194,7 +184,7 @@ public partial class EncounterScreen
     {
         get
         {
-            return !UsesEncounterAi && !_finishing && _style is { Category: < (int)EncounterStyleCategory.CaressClimax };
+            return !UsesEncounterAi && !Session.Finishing && _style is { Category: < (int)EncounterStyleCategory.CaressClimax };
         }
     }
 
@@ -369,7 +359,7 @@ public partial class EncounterScreen
 
     private void UpdateEndingPlaybackSpeed(double delta)
     {
-        if (_style is not { Category: >= (int)EncounterStyleCategory.CaressClimax } || _endingPhase != (int)EncounterEndingPhase.Completion || OutsideFinishEffectActive)
+        if (_style is not { Category: >= (int)EncounterStyleCategory.CaressClimax } || Session.EndingPhase != EncounterEndingPhase.Completion || OutsideFinishEffectActive)
         {
             return;
         }
@@ -406,7 +396,7 @@ public partial class EncounterScreen
             return;
         }
 
-        switch ((EncounterEndingPhase)_endingPhase)
+        switch (Session.EndingPhase)
         {
             case EncounterEndingPhase.Initial:
             case EncounterEndingPhase.Climax:
@@ -485,10 +475,8 @@ public partial class EncounterScreen
 
     private void BeginEndingSequence(int[] slots)
     {
-        bool offerOutsideFinish = Session.BeginRenderedEnding(_style!, _motion.InitiatorIsPrimary);
+        bool offerOutsideFinish = Session.BeginRenderedEnding(_style!, Session.PlaybackRoles.InitiatorPrimary);
         _endingSlots = slots;
-        _endingPhase = (int)EncounterEndingPhase.Initial;
-        _finishing = true;
         _paused = false;
         // 495D60 uses 4x for the pre-climax clip until its dialogue ends.
         _speed = InitialEndingPlaybackSpeed;
@@ -505,55 +493,14 @@ public partial class EncounterScreen
             return;
         }
 
-        bool voicesFinished = EncounterVoicesFinished();
-        int nextEndingPhase;
-        switch ((EncounterEndingPhase)_endingPhase)
-        {
-            case EncounterEndingPhase.Initial:
-                if (!voicesFinished)
-                {
-                    return;
-                }
+        var advance = Session.ObserveEndingPlayback(style, EncounterVoicesFinished(), _elapsed >= _motion.Duration);
+        if (advance is null)
+            return;
 
-                nextEndingPhase = (int)EncounterEndingPhase.Climax;
-                break;
-            case EncounterEndingPhase.Climax:
-                if (voicesFinished)
-                {
-                    nextEndingPhase = (int)EncounterEndingPhase.Recovery;
-                }
-                else if (_elapsed >= _motion.Duration)
-                {
-                    nextEndingPhase = (int)EncounterEndingPhase.Completion;
-                }
-                else
-                {
-                    return;
-                }
-
-                break;
-            case EncounterEndingPhase.Completion:
-                if (!voicesFinished)
-                {
-                    return;
-                }
-
-                nextEndingPhase = (int)EncounterEndingPhase.Recovery;
-                break;
-            case EncounterEndingPhase.Recovery:
-                return;
-            default:
-                throw new InvalidOperationException("Unknown encounter ending phase.");
-        }
-
-        // 496190 waits for voices; 4967D0 starts the completion clip at the
-        // animation endpoint and enters recovery when the climax voices end.
-        int previousEndingPhase = _endingPhase;
-        if (previousEndingPhase == (int)EncounterEndingPhase.Completion)
-            Session.CompleteRenderedRecovery(style, _motion.InitiatorIsPrimary);
-        _endingPhase = nextEndingPhase;
-        EncounterAudioPhaseChanged(nextEndingPhase);
-        if (nextEndingPhase == (int)EncounterEndingPhase.Climax)
+        var previousEndingPhase = advance.Previous;
+        var nextEndingPhase = advance.Current;
+        EncounterAudioPhaseChanged((int)nextEndingPhase);
+        if (nextEndingPhase == EncounterEndingPhase.Climax)
         {
             _speed = StandardPlaybackSpeed;
             ResetLoopVariation();
@@ -565,14 +512,14 @@ public partial class EncounterScreen
                 return;
             }
         }
-        if (previousEndingPhase == (int)EncounterEndingPhase.Climax && _elapsed >= _motion.Duration)
+        if (previousEndingPhase == EncounterEndingPhase.Climax && _elapsed >= _motion.Duration)
         {
-            Session.CompleteClimax(style, _motion.InitiatorIsPrimary);
-            _motion.RememberOralFinishes(Session);
+            Session.CompleteClimax(style, Session.PlaybackRoles.InitiatorPrimary);
+            _motion.RememberOralFinishes(Session.Initiator.Oral != 0, Session.Recipient.Oral != 0);
             EncounterEffectsClimaxCompleted();
         }
 
-        int endingSlotIndex = (EncounterEndingPhase)nextEndingPhase switch
+        int endingSlotIndex = nextEndingPhase switch
         {
             EncounterEndingPhase.Initial => -1,
             EncounterEndingPhase.Climax => ClimaxSlotIndex,
@@ -584,23 +531,24 @@ public partial class EncounterScreen
         {
             try
             {
-                float fadeSeconds = nextEndingPhase == (int)EncounterEndingPhase.Climax ? ClimaxTransitionSeconds : 0;
+                float fadeSeconds = nextEndingPhase == EncounterEndingPhase.Climax ? ClimaxTransitionSeconds : 0;
+                var roles = Session.PlanPositionRoles(style, Session.RequestedRoleSwap);
                 _motion.StartPosition(
                     style,
                     _endingSlots[endingSlotIndex],
-                    swapRoles: _swapped,
-                    fadeSeconds: fadeSeconds);
-                if (nextEndingPhase == (int)EncounterEndingPhase.Climax)
+                    new(roles, fadeSeconds));
+                Session.PlaybackRoles = roles;
+                if (nextEndingPhase == EncounterEndingPhase.Climax)
                     ShowEncounterMouthLiquid(style);
 
                 _elapsed = 0;
-                if (nextEndingPhase == (int)EncounterEndingPhase.Recovery)
+                if (nextEndingPhase == EncounterEndingPhase.Recovery)
                 {
                     _speed = StandardPlaybackSpeed;
                     ResetLoopVariation();
                     ReleaseEndingControls();
                 }
-                else if (nextEndingPhase == (int)EncounterEndingPhase.Completion)
+                else if (nextEndingPhase == EncounterEndingPhase.Completion)
                 {
                     // 4967D0 -> 497A90 enables position changes before speech ends.
                     ReleaseEndingControls();
@@ -629,7 +577,7 @@ public partial class EncounterScreen
             if (participant.Gender != 1)
                 return;
 
-            bool primary = initiator == _motion.InitiatorIsPrimary;
+            bool primary = initiator == Session.PlaybackRoles.InitiatorPrimary;
             string mouthParts = style.Parts(primary);
             string partnerParts = style.Parts(!primary);
             // 4966D0 checks both contact parts and the partner's climax role.
@@ -645,7 +593,7 @@ public partial class EncounterScreen
             return false;
         }
 
-        bool initiatorWasPrimary = _motion.InitiatorIsPrimary;
+        bool initiatorWasPrimary = Session.PlaybackRoles.InitiatorPrimary;
         try
         {
             int[] slots = OriginalEncounterCatalog.LoadMotionSlots("【ブッカケ】", Assets.Instance.ReadMember);
@@ -701,7 +649,7 @@ public partial class EncounterScreen
     {
         SetEncounterTerminalChoice(
             null);
-        _finishing = false;
+        Session.Finishing = false;
         RefreshPlayerEndButton();
         SetEncounterControlPhase(looping: true);
     }

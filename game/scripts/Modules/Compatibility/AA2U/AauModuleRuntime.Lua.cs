@@ -7,14 +7,6 @@ using AAReborn.Modules.Compatibility.AA2U.Lua;
 
 namespace AAReborn.Modules.Compatibility.AA2U;
 
-internal sealed record AauCardNames(string Family, string Given)
-{
-    internal string StorageKey(int seat)
-    {
-        return FormattableString.Invariant($"{seat} {Family} {Given}");
-    }
-}
-
 internal readonly record struct AauLuaActivity(int Action, int Status, int Target, int Room);
 
 internal sealed partial class AauModuleRuntime
@@ -75,11 +67,10 @@ internal sealed partial class AauModuleRuntime
         if ((uint)target >= ClassData.SeatCount || CardActor(seat) is not { } actor)
             return null;
 
-        int offset = OriginalEncounterCounterIds.PairOffset(kind, target);
         if (replacement is { } write)
-            actor.Status.SetEncounterWord(offset, write);
+            actor.Status.SetEncounterCounter(kind, write, target);
 
-        return actor.Status.EncounterWord(offset);
+        return actor.Status.EncounterCounter(kind, target);
     }
 
     internal int? LuaCompatibility(int seat, int target, int? replacement)

@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using AAReborn.Characters;
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.Cards;
+using AAReborn.Storage.Saves;
 
 namespace AAReborn.Modules.Compatibility.AA2U;
 
@@ -35,6 +36,26 @@ internal sealed class AauClassStorage
         }
 
         return snapshot._root;
+    }
+
+    internal static ClassSave RestoreStyles(ClassSave save)
+    {
+        if (save.ModuleStorage is not { } storage)
+            return save;
+
+        var members = save.SavedClass.Roster;
+        Dictionary<int, RosterMember>? restored = null;
+        foreach (var (seat, member) in members)
+        {
+            string key = RosterCard.AauStorageKey(member, seat);
+            if (AauStorageFormat.ReadStyle(storage, key) is not { } style || style == member.AauStyleIndex)
+                continue;
+
+            restored ??= new(members);
+            restored[seat] = member with { AauStyleIndex = style };
+        }
+
+        return restored is null ? save : save with { SavedClass = save.SavedClass with { Roster = restored } };
     }
 
     internal AauValue ReadClass(string key, AauValue fallback)

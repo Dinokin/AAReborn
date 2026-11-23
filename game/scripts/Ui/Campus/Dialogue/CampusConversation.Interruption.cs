@@ -1,3 +1,4 @@
+using AAReborn.Characters.Rendering;
 using Godot;
 using AAReborn.Characters;
 using AAReborn.Characters.Rendering.HighDetail;
@@ -75,7 +76,7 @@ internal sealed partial class CampusConversation
         _categories.Hide();
         _actions.Hide();
         CharacterPreview partnerPreview = _preview;
-        CharacterCard partnerCard = GameplayCard(partnerPreview, _session.Partner);
+        CharacterRenderCard partnerCard = GameplayCard(partnerPreview, _session.Partner);
         partnerPreview.Display(partnerCard, conversationClip: NoInterruptionClip);
         var interruptionMember = GameplayCard(_interruptionPreview!, otherParticipantSeat);
         _interruptionPreview!.Display(interruptionMember, conversationClip: NoInterruptionClip);

@@ -214,9 +214,9 @@ internal sealed partial class AauModuleRuntime
 
             return expression switch
             {
-                CharacterInteger.Personality => actor.AauByte(RosterCard.NativePersonalityOffset),
-                CharacterInteger.VoicePitch => actor.AauByte(RosterCard.NativeVoicePitchOffset),
-                CharacterInteger.Club => actor.AauByte(RosterCard.NativeClubOffset),
+                CharacterInteger.Personality => actor.ReadAauField(AauCharacterField.Personality),
+                CharacterInteger.VoicePitch => actor.ReadAauField(AauCharacterField.Pitch),
+                CharacterInteger.Club => actor.ReadAauField(AauCharacterField.Club),
                 CharacterInteger.ClubValue => actor.AbilityValues[(int)AauAbility.Club],
                 CharacterInteger.ClubRank => actor.Grades[(int)AauAbility.Club],
                 CharacterInteger.Intelligence => actor.AauAbilityTier(AauAbility.Intelligence),

@@ -1,9 +1,40 @@
 using AAReborn.Content.Original;
 using System.Numerics;
 using AAReborn.Characters.Personalities;
+using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
+using AAReborn.Modules.Compatibility.AA2U;
+using AAReborn.Settings;
 
 namespace AAReborn.Gameplay.Encounters;
+
+internal enum EncounterEndingPhase
+{
+    Initial = 0,
+    Climax = 1,
+    Completion = 2,
+    Recovery = 3
+}
+
+internal enum EncounterPositionResult
+{
+    Blocked,
+    Refused,
+    Unavailable,
+    Changed
+}
+
+internal enum EncounterInputMode
+{
+    Manual,
+    Ai,
+    AiExitLocked
+}
+
+internal sealed record EncounterPositionCommand(EncounterStyle Style, EncounterStyle? Previous, bool SwapRoles, bool RecordStyle);
+internal sealed record EncounterPositionPlayback(Func<EncounterStyle, EncounterPlaybackRoles, Exception?> LoadMotion, Action ReleaseOutsideFinish,
+    Action<EncounterStyle> Present, Action<EncounterStyle, Exception> ReportLoadFailure);
+internal sealed record EncounterEndingAdvance(EncounterEndingPhase Previous, EncounterEndingPhase Current);
 
 internal enum EncounterClimaxMode
 {
@@ -13,6 +44,7 @@ internal enum EncounterClimaxMode
 }
 
 internal readonly record struct EncounterPreviousPosition(EncounterStyle? Style, bool InitiatorIsPrimary, int ClimaxRoleMask);
+internal readonly record struct EncounterPlaybackRoles(bool InitiatorPrimary, bool InitiatorFeminine, bool Swapped);
 internal readonly record struct CampusEncounterEnding(int Partner, int? Result);
 
 internal sealed class CampusEncounterSession
@@ -39,8 +71,6 @@ internal sealed class CampusEncounterSession
     private const int AnyStyleCompatibilityBonus = 25;
     private const int SecondStyleIndex = 2;
     private const int RefusalExcludedRouteFlags = 0x1e;
-    private const int VaginalRefusalCounterOffset = 0x848;
-    private const int AnalRefusalCounterOffset = 0x8ac;
     private const int KissingPreferenceMask = 1 << (int)CreatorPreference.Kissing;
     private const int SwallowingPreferenceMask = 1 << (int)CreatorPreference.Swallowing;
     private const int CreampiesPreferenceMask = 1 << (int)CreatorPreference.Creampies;
@@ -87,6 +117,8 @@ internal sealed class CampusEncounterSession
         _compatibility = firstOrderedActor.CompatibilityWith(secondOrderedActor.Seat);
         _reversedCompatibility = secondOrderedActor.CompatibilityWith(firstOrderedActor.Seat);
         PairMode = initiator.Gender != recipient.Gender ? (int)EncounterPairMode.Mixed : initiator.Gender == 1 ? (int)EncounterPairMode.Female : (int)EncounterPairMode.Male;
+        // 48DEE0 chooses the mixed-pair playback order independently of the saved actor order.
+        PlaybackRoles = new(recipient.Gender == 1, recipient.Gender != 1, false);
         int averageEnergy = (firstOrderedActor.AbilityValues[0] + firstOrderedActor.AbilityValues[1]) / 2;
         InitialEnergy = Math.Clamp(averageEnergy, 0, MaximumInitialEnergy);
         _simulationEnergy = InitialEnergy;
@@ -94,6 +126,113 @@ internal sealed class CampusEncounterSession
         CycleRisk = cycleRisk;
         RouteFlags = routeFlags;
         Lovers = firstOrderedActor.HasLover(secondOrderedActor.Seat);
+    }
+
+    internal EncounterPlaybackRoles PlaybackRoles { get; set; }
+    internal bool RequestedRoleSwap { get; set; }
+    internal bool ModuleStarted { get; set; }
+    internal bool ModuleEnded { get; set; }
+    internal bool InterruptionStarted { get; set; }
+    internal bool InterruptionPending { get; set; }
+    internal bool ControlsLocked { get; set; }
+    internal bool ControlsLooping { get; set; }
+    internal bool Ending { get; set; }
+    internal bool Finishing { get; set; }
+    internal EncounterEndingPhase EndingPhase { get; private set; }
+    internal AauEncounterRoles ModuleRoles => PlaybackRoles.InitiatorPrimary
+        ? new(Request.InitiatorSeat, Request.RecipientSeat)
+        : new(Request.RecipientSeat, Request.InitiatorSeat);
+
+    internal bool CanChangeRenderedPosition()
+    {
+        return !Ending && !Finishing && !ControlsLocked && !InterruptionPending;
+    }
+
+    internal EncounterInputMode InputMode(AauModuleRuntime? modules)
+    {
+        if (!EncounterAiOptions.MasterEnabled || (!UsesEncounterAi && modules?.EncounterAiRequested != true))
+            return EncounterInputMode.Manual;
+
+        return modules?.EncounterExitLocked == false ? EncounterInputMode.Ai : EncounterInputMode.AiExitLocked;
+    }
+
+    internal bool CanApplyWardrobe(bool visible, bool enabled)
+    {
+        return !Ending && !Finishing && visible && enabled;
+    }
+
+    internal bool TryRequestEnd()
+    {
+        if (Ending || Finishing)
+            return false;
+
+        Ending = true;
+
+        return true;
+    }
+
+    internal EncounterPositionResult ChangeRenderedPosition(EncounterPositionCommand command, EncounterPositionPlayback playback, AauModuleRuntime? modules, IReadOnlyList<EncounterStyle> choices)
+    {
+        var style = command.Style;
+        if (!CanChangeRenderedPosition() || command.RecordStyle && !CanSelectPosition(style))
+            return EncounterPositionResult.Blocked;
+
+        if (TryRefuseStyle(style, PlanPositionRoles(style, command.SwapRoles).InitiatorPrimary))
+            return EncounterPositionResult.Refused;
+
+        // Both button paths reach 0x48197F after refusal. The swap updates the native role pointers before selecting the position.
+        if (modules is not null)
+        {
+            var roles = ModuleRoles;
+            if (command.SwapRoles != RequestedRoleSwap)
+            {
+                roles = new(roles.Passive, roles.Active);
+                modules.UpdateEncounterRoles(roles);
+            }
+
+            style = modules.ResolveEncounterPosition(style, choices, PairMode, roles);
+        }
+
+        var previous = CapturePreviousPosition(command.Previous, PlaybackRoles.InitiatorPrimary);
+        var playbackRoles = PlanPositionRoles(style, command.SwapRoles);
+        if (playback.LoadMotion(style, playbackRoles) is { } failure)
+        {
+            modules?.UpdateEncounterRoles(ModuleRoles);
+            playback.ReportLoadFailure(style, failure);
+
+            return EncounterPositionResult.Unavailable;
+        }
+
+        PlaybackRoles = playbackRoles;
+        RequestedRoleSwap = command.SwapRoles;
+        modules?.UpdateEncounterRoles(ModuleRoles);
+        playback.ReleaseOutsideFinish();
+        PositionMotionReady(previous, style, EndingPhase == EncounterEndingPhase.Completion);
+        playback.Present(style);
+        CommitRenderedPosition(style, command.Previous, playbackRoles.InitiatorPrimary, command.RecordStyle);
+
+        return EncounterPositionResult.Changed;
+    }
+
+    internal EncounterPlaybackRoles PlanPositionRoles(EncounterStyle style, bool swapped)
+    {
+        bool mixed = PairMode == (int)EncounterPairMode.Mixed;
+        bool changesRoles = swapped != PlaybackRoles.Swapped;
+        bool primary = PlaybackRoles.InitiatorPrimary ^ changesRoles;
+        bool feminine = PlaybackRoles.InitiatorFeminine ^ (changesRoles && !mixed);
+        // The swap exchanges the native role codes independently of the models' gender.
+        bool roleOne = feminine ^ (swapped && mixed);
+        if (style.ForcedPrimaryGender is { } role && (primary == roleOne) != (role == 1))
+            primary = !primary;
+
+        return new(primary, feminine, swapped);
+    }
+
+    internal EncounterPlaybackRoles PlanRoleSwap(bool intro)
+    {
+        bool mixed = PairMode == (int)EncounterPairMode.Mixed;
+
+        return new(PlaybackRoles.InitiatorPrimary ^ (!intro || !mixed), PlaybackRoles.InitiatorFeminine ^ !mixed, !PlaybackRoles.Swapped);
     }
 
     internal CampusEncounterRequest Request
@@ -124,7 +263,7 @@ internal sealed class CampusEncounterSession
     // 4408A0 keeps the PC first; 440640 orders an NPC mixed pair male first.
     internal static bool InitiatorComesFirst(CampusSocialState.Actor initiator, CampusSocialState.Actor recipient)
     {
-        if (CampusSocialRules.AdditionalFlag("pc_auto_mode"))
+        if (GameSession.EffectiveAutoPlayer)
         {
             return initiator.Gender == 0 || recipient.Gender == 1;
         }
@@ -138,15 +277,20 @@ internal sealed class CampusEncounterSession
         {
             int compatibility = UsesReversedCompatibilityOrder ? _reversedCompatibility : _compatibility;
 
-            return compatibility switch
-            {
-                <= CompatibilityBandZeroMaximum => 0,
-                <= CompatibilityBandOneMaximum => 1,
-                <= CompatibilityBandTwoMaximum => 2,
-                <= CompatibilityBandThreeMaximum => HighCompatibilityBand,
-                _ => 4
-            };
+            return BandForCompatibility(compatibility);
         }
+    }
+
+    internal static int BandForCompatibility(int compatibility)
+    {
+        return compatibility switch
+        {
+            <= CompatibilityBandZeroMaximum => 0,
+            <= CompatibilityBandOneMaximum => 1,
+            <= CompatibilityBandTwoMaximum => 2,
+            <= CompatibilityBandThreeMaximum => HighCompatibilityBand,
+            _ => 4
+        };
     }
 
     internal bool UsesReversedCompatibilityOrder
@@ -317,7 +461,7 @@ internal sealed class CampusEncounterSession
             return false;
         }
 
-        int counterOffset;
+        EncounterCounterKind refusal;
         switch ((EncounterStyleCategory)style.Category)
         {
             case EncounterStyleCategory.Vaginal:
@@ -326,7 +470,7 @@ internal sealed class CampusEncounterSession
                 {
                     return false;
                 }
-                counterOffset = VaginalRefusalCounterOffset;
+                refusal = EncounterCounterKind.VaginalRefusals;
                 break;
             case EncounterStyleCategory.Anal:
             case EncounterStyleCategory.AnalClimax:
@@ -334,7 +478,7 @@ internal sealed class CampusEncounterSession
                 {
                     return false;
                 }
-                counterOffset = AnalRefusalCounterOffset;
+                refusal = EncounterCounterKind.AnalRefusals;
                 break;
             case EncounterStyleCategory.Caress:
             case EncounterStyleCategory.Oral:
@@ -346,13 +490,12 @@ internal sealed class CampusEncounterSession
                 throw new InvalidOperationException();
         }
 
-        int refusalCounterOffset = counterOffset + partner.Actor.Seat * sizeof(int);
-        if (self.Actor.Status.EncounterWord(refusalCounterOffset) != 0)
+        if (self.Actor.Status.EncounterCounter(refusal, partner.Actor.Seat) != 0)
         {
             return false;
         }
 
-        self.Actor.Status.IncrementEncounterWord(refusalCounterOffset, 1);
+        self.Actor.Status.AddEncounterCounter(refusal, 1, partner.Actor.Seat);
         self.FirstContactRefused = true;
 
         return true;
@@ -381,8 +524,33 @@ internal sealed class CampusEncounterSession
     internal bool BeginRenderedEnding(EncounterStyle style, bool initiatorIsPrimary)
     {
         EnterPreClimax(style, initiatorIsPrimary, ClimaxRoleMask(style, initiatorIsPrimary));
+        EndingPhase = EncounterEndingPhase.Initial;
+        Finishing = true;
 
         return PairMode == (int)EncounterPairMode.Mixed && style.Ending == EncounterEndingOption.InternalOrOutside;
+    }
+
+    internal EncounterEndingAdvance? ObserveEndingPlayback(EncounterStyle style, bool voicesFinished, bool motionFinished)
+    {
+        var previous = EndingPhase;
+        EncounterEndingPhase? next = previous switch
+        {
+            EncounterEndingPhase.Initial when voicesFinished => EncounterEndingPhase.Climax,
+            EncounterEndingPhase.Climax when voicesFinished => EncounterEndingPhase.Recovery,
+            EncounterEndingPhase.Climax when motionFinished => EncounterEndingPhase.Completion,
+            EncounterEndingPhase.Completion when voicesFinished => EncounterEndingPhase.Recovery,
+            EncounterEndingPhase.Initial or EncounterEndingPhase.Climax or EncounterEndingPhase.Completion or EncounterEndingPhase.Recovery => null,
+            _ => throw new InvalidOperationException("Unknown encounter ending phase.")
+        };
+        if (next is not { } current)
+            return null;
+
+        if (previous == EncounterEndingPhase.Completion)
+            CompleteRenderedRecovery(style, PlaybackRoles.InitiatorPrimary);
+
+        EndingPhase = current;
+
+        return new(previous, current);
     }
 
     internal bool UsesAutomaticOutsideFinish(EncounterStyle style)

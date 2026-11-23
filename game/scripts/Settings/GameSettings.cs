@@ -2,7 +2,6 @@ using Godot;
 using GodotDictionary = Godot.Collections.Dictionary;
 using AAReborn.AssetLoading;
 using AAReborn.Content.Original;
-using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Storage.Settings;
 
@@ -23,7 +22,9 @@ public partial class GameSettings : Node
     private const int MaximumPeriodMinutes = 60;
     private const int MaximumPregnancyChance = 2;
     private const int MaximumRelationshipRate = 10;
+    internal const string AutoPlayerKey = "pc_auto_mode";
     internal static readonly string[] SoundChannels = ["bgm", "voice", "effects", "intimate_effects"];
+    private static bool _startupEnabled;
     internal static readonly string[] RelationshipRates =
     [
         "pc_to_npc_love", "pc_to_npc_hate", "npc_to_pc_love", "npc_to_pc_hate",
@@ -36,6 +37,9 @@ public partial class GameSettings : Node
         private set;
     } = null!;
     public event Action<string, string>? ValueChanged;
+    internal event Action<bool>? AutoPlayerPreferenceWritten;
+
+    internal static bool StoredAutoPlayer => Instance?.GetValue("additional", AutoPlayerKey).AsBool() == true;
 
     internal static float? CampusPlayerSpeedMultiplier()
     {
@@ -111,7 +115,7 @@ public partial class GameSettings : Node
             ["background_voice_volume"] = new(DefaultBackgroundVoiceVolumePercent, 0, MaximumVolumePercent),
             ["custom_bgm_enabled"] = new(false),
             ["cursor_unlocked"] = new(false),
-            ["pc_auto_mode"] = new(false),
+            [AutoPlayerKey] = new(false),
             ["pc_speed_enabled"] = new(false),
             ["pc_speed"] = new(1.0, SettingPrecision, MaximumSpeed),
             ["npc_speed_enabled"] = new(false),
@@ -152,12 +156,16 @@ public partial class GameSettings : Node
     };
 
     private readonly Dictionary<string, GodotDictionary> _values = new();
-    private bool? _classAutoPlayer;
     private readonly HashSet<(string Group, string Key)> _dirty = [];
+
+    internal static void ConfigureStartup(bool enabled)
+    {
+        _startupEnabled = enabled;
+    }
 
     public override void _Ready()
     {
-        if (!Assets.Instance.IsPrimaryInstance)
+        if (!_startupEnabled)
         {
             return;
         }
@@ -207,26 +215,10 @@ public partial class GameSettings : Node
     {
         lock (_values)
         {
-            if ((group, key) is ("additional", "pc_auto_mode") && _classAutoPlayer is { } enabled)
-                return enabled;
-
-            if ((group, key) is ("additional", "disable_npc_to_pc_interruption") && GameSession.Instance?.Modules?.SuppressScriptedEncounterInterruption == true)
-                return true;
-
             return _values.TryGetValue(group, out var values) && values.TryGetValue(key, out Variant storedSetting)
                 ? storedSetting
                 : default;
         }
-    }
-
-    internal void SetClassAutoPlayer(bool? enabled)
-    {
-        bool previous = GetValue("additional", "pc_auto_mode").AsBool();
-        lock (_values)
-            _classAutoPlayer = enabled;
-
-        if (previous != GetValue("additional", "pc_auto_mode").AsBool())
-            ValueChanged?.Invoke("additional", "pc_auto_mode");
     }
 
     internal static Color BoyTransparencyColor()
@@ -252,16 +244,9 @@ public partial class GameSettings : Node
             return false;
         }
 
-        bool changed = false;
-        if ((group, key) is ("additional", "pc_auto_mode"))
-        {
-            lock (_values)
-            {
-                changed = _classAutoPlayer is { } previous && previous != normalized.AsBool();
-                _classAutoPlayer = null;
-            }
-        }
-        if (!_values[group][key].Equals(normalized))
+        Variant previous = _values[group][key];
+        bool changed = !previous.Equals(normalized);
+        if (changed)
         {
             lock (_values)
             {
@@ -281,8 +266,10 @@ public partial class GameSettings : Node
                 default:
                     break;
             }
-            changed = true;
         }
+
+        if ((group, key) is ("additional", AutoPlayerKey))
+            AutoPlayerPreferenceWritten?.Invoke(previous.AsBool());
 
         if (changed)
             ValueChanged?.Invoke(group, key);
@@ -379,6 +366,7 @@ public partial class GameSettings : Node
             return Error.Ok;
         }
 
+        // DEVIATION: the old save used effective options; now writes stored preferences. Reason: class-only overrides expire with the class.
         var result = SettingsFile.Write(_dirty, GetValue, Assets.Instance.Personalities.Entries.Select(personality => personality.Id));
         if (result == Error.Ok)
         {

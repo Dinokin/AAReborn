@@ -1,3 +1,4 @@
+using AAReborn.Characters.Rendering;
 using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Rendering.HighDetail;
@@ -50,7 +51,7 @@ internal static class CreatorCardRenderer
         // DEVIATION: original rolled a 1% Rainbow chance on save; now the Traits checkbox selects the Rainbow flag and cover. Reason: save the selected Rainbow state.
         int background = document.Get("rainbowCard") != 0 ? RainbowBackground : orientation;
         global::AAReborn.Characters.RosterMember renderMember = document.ToMember();
-        var selected = new CharacterCard(renderMember, "", 0);
+        var selected = new CharacterRenderCard(renderMember);
         var preview = new CharacterPreview
         {
             Name = "CardRenderModel",

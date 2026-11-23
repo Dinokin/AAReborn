@@ -1,3 +1,4 @@
+using AAReborn.Characters.Rendering;
 using Godot;
 using AAReborn.Characters;
 using AAReborn.Characters.Rendering.HighDetail;
@@ -28,7 +29,6 @@ internal sealed partial class CampusConversation
     private const int EncounterContestPardonResultRow = 529;
     private const int FirstEncounterChoice = 0;
     private const int SecondEncounterChoice = 1;
-    private const int DeafInterruptionTrait = CampusConversationSession.DeafInterruptionTrait;
     private const int EncounterLoveAxis = 0;
     private const int EncounterLikeAxis = 1;
     private const int StrongestEncounterRelationshipLevel = 0;
@@ -47,13 +47,6 @@ internal sealed partial class CampusConversation
         Complete = 6,
     }
 
-    private enum EncounterFightChoice
-    {
-        Fight = 0,
-        Avoid = 1,
-        Pardon = 2,
-    }
-
     private CampusEncounterInterruption? _encounterInterruption;
     private Action<CampusEncounterInterruptionResult>? _encounterInterruptionFinished;
     private int _encounterInterruptionStep;
@@ -62,8 +55,6 @@ internal sealed partial class CampusConversation
     private EncounterPartnerSelection _encounterInterruptionChoice = EncounterPartnerSelection.Unmade;
     private int? _encounterInterruptionWinner;
     private Action<int>? _encounterChoiceHandler;
-    private double _encounterChoiceElapsed;
-    private int _encounterChoiceDefault;
     private bool _encounterInterruptionComplete;
     internal event Action<CampusThreeCharacterEncounter>? ThreeCharacterEncounterStarted;
     internal CampusEncounterInterruptionResult? EncounterResult
@@ -90,7 +81,7 @@ internal sealed partial class CampusConversation
         _categories.Hide();
         _actions.Hide();
         CharacterPreview partnerPreview = _preview;
-        CharacterCard partnerCard = GameplayCard(partnerPreview, _session.Partner);
+        CharacterRenderCard partnerCard = GameplayCard(partnerPreview, _session.Partner);
         bool preservePartnerLiquid = _session.Action == (int)CampusAction.ContestEncounter && _session.Partner != _encounterInterruption.ObserverSeat;
         partnerPreview.Display(
             partnerCard,
@@ -127,18 +118,14 @@ internal sealed partial class CampusConversation
 
         if (_encounterChoiceHandler is { } answer)
         {
-            _encounterChoiceElapsed += delta;
-            bool timedOut = _encounterChoiceElapsed >= InterruptionChoiceTimeoutSeconds;
-            int? choice = timedOut ? _encounterChoiceDefault : _pendingManualContestChoice;
-            if (choice is { } selected)
+            if (_session.TickContestChoice(delta) is { } selection)
             {
                 _encounterChoiceHandler = null;
-                _pendingManualContestChoice = null;
                 _interruptionChoices?.Hide();
-                if (!timedOut)
+                if (!selection.TimedOut)
                     CueRequested?.Invoke(CampusCue.Confirm);
 
-                answer(selected);
+                answer(selection.Choice);
             }
         }
         else
@@ -347,9 +334,8 @@ internal sealed partial class CampusConversation
         _phase = Phase.EncounterInterruptionChoice;
         _caption.Text = "";
         _encounterChoiceHandler = answered;
-        _encounterChoiceElapsed = 0;
-        bool deaf = _social.HasTrait(_details.PlayerSeat, DeafInterruptionTrait);
-        _encounterChoiceDefault = fight ? deaf ? (int)EncounterFightChoice.Pardon : (int)EncounterFightChoice.Avoid : deaf ? (int)EncounterPartnerSelection.Pardon : (int)EncounterPartnerSelection.Neither;
+        _session.BeginContestChoice(fight);
+        bool deaf = _session.CanPardon;
         _interruptionChoices?.QueueFree();
         _interruptionChoices = new Control
         {
@@ -376,9 +362,7 @@ internal sealed partial class CampusConversation
         if (!fight || deaf)
         {
             string thirdChoiceName = deaf ? "Pardon" : "Neither";
-            // 46FD20 writes slot 2 for a click. Mode 3's Deaf timeout writes slot 3.
-            int thirdChoiceAnswer = fight ? (int)EncounterFightChoice.Pardon :
-                deaf && _session.Action != (int)CampusAction.ContestConversation ? (int)EncounterPartnerSelection.Pardon : (int)EncounterPartnerSelection.Neither;
+            int thirdChoiceAnswer = _session.ThirdContestChoice(fight);
             int thirdChoiceArtIndex = deaf ? PardonInterruptionChoiceSpriteIndex : PartnerInterruptionChoiceSpriteIndex;
             Add(
                 thirdChoiceName,
@@ -410,7 +394,7 @@ internal sealed partial class CampusConversation
                 }
                 if (_session.Action == (int)CampusAction.ContestConversation)
                 {
-                    _pendingManualContestChoice ??= answer;
+                    _session.QueueContestChoice(answer);
 
                     return;
                 }

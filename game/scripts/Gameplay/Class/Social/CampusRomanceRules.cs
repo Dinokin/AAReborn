@@ -54,7 +54,7 @@ internal sealed class CampusRomanceRules(float[][] response)
         bool neutral = love == 2 && like == 2;
         bool sameGender = recipient.Gender == initiator.Gender;
         bool recipientLovesInitiator = recipient.HasLover(initiator.Seat);
-        bool auto = !initiator.IsPlayer || CampusSocialRules.AdditionalFlag("pc_auto_mode");
+        bool auto = !initiator.IsPlayer || GameSession.EffectiveAutoPlayer;
         int relationshipBaseRow = love == 0 ? 0 : like == 0 ? 1 : love == 1 || like == 1 ? 2 :
             relation.Levels[2] != 2 ? 3 : relation.Levels[3] != 2 ? 4 : 5;
         float score = (int)response[relationshipBaseRow][actionColumn] * response[13][actionColumn];

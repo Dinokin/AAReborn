@@ -575,7 +575,7 @@ internal sealed partial class NpcPlanner
         }
 
         Multiply(347, listenerOrientationRejectsCandidateGender);
-        bool isAutonomousPlayerActor = actorSeat == details.PlayerSeat && Setting("pc_auto_mode");
+        bool isAutonomousPlayerActor = actorSeat == details.PlayerSeat && GameSession.EffectiveAutoPlayer;
 
         Multiply(348, isAutonomousPlayerActor);
         bool selfAffectionAndCandidateHateMatrixCondition = social.HasStrongSelfAffectionAndRecipientHate(actorSeat, recipient);

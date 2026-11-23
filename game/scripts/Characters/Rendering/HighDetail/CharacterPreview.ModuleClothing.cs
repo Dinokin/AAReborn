@@ -5,7 +5,7 @@ namespace AAReborn.Characters.Rendering.HighDetail;
 
 public partial class CharacterPreview
 {
-    private sealed record ModulePreview(CharacterCard Card, int Outfit, bool OutdoorShoes, int? Clip,
+    private sealed record ModulePreview(CharacterRenderCard Card, int Outfit, bool OutdoorShoes, int? Clip,
         CharacterModel.EncounterOutfit? Body, bool PreserveDecals, ClothingPreviewState Clothing);
 
     private void QueueModuleClothing(ClothingPreviewState clothing)

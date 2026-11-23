@@ -67,7 +67,7 @@ internal sealed partial class CampusSocialState
             return null;
         }
 
-        bool autoPlayer = CampusSocialRules.AdditionalFlag("pc_auto_mode");
+        bool autoPlayer = GameSession.EffectiveAutoPlayer;
         if (beforeNpcTally is not null)
             RecordPublicPairContact(initiator, follower);
 
@@ -82,7 +82,7 @@ internal sealed partial class CampusSocialState
             DislikeLevel = relation.Levels[2],
             Hate = relation.Levels[3],
             LoveCount = relation.Counts[0],
-            AmbienceCategory = AmbienceCategorySource?.Invoke() ?? CampusSpecialDoorRules.DefaultAmbienceCategory,
+            AmbienceCategory = Ambience?.Category ?? CampusSpecialDoorRules.DefaultAmbienceCategory,
             RecipientMoodAxis = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? 6 : recipient.Mood.Mode,
             Refusals = (int)Math.Min(int.MaxValue, prior.Refusals),
             Attempts = (int)Math.Min(int.MaxValue, prior.Total),

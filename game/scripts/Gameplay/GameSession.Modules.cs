@@ -1,31 +1,49 @@
+using AAReborn.Storage.Cards;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Gameplay.Class;
 using AAReborn.Modules.Compatibility.AA2U;
+using AAReborn.Settings;
 
 namespace AAReborn.Gameplay;
 
 public partial class GameSession
 {
+    private bool? _classAutoPlayer;
+
+    internal static bool EffectiveAutoPlayer => Instance?._classAutoPlayer ?? GameSettings.StoredAutoPlayer;
+    internal event Action? EffectiveAutoPlayerChanged;
     internal event Action<int, Guid, bool>? AauMemberRemoved;
     internal event Action<SelectedPlayerIdentity>? AauPlayerChanged;
     internal event Action<string, bool>? AauNotification;
+
+    internal void SetClassAutoPlayer(bool? enabled)
+    {
+        bool wasEnabled = EffectiveAutoPlayer;
+        _classAutoPlayer = enabled;
+        if (wasEnabled != EffectiveAutoPlayer)
+            EffectiveAutoPlayerChanged?.Invoke();
+    }
+
+    private void ClearAutoPlayerOverride(bool previousPreference)
+    {
+        bool wasEnabled = _classAutoPlayer ?? previousPreference;
+        _classAutoPlayer = null;
+        if (wasEnabled != EffectiveAutoPlayer)
+            EffectiveAutoPlayerChanged?.Invoke();
+    }
 
     private AauModuleRuntime CreateModuleRuntime(AauClassStorage storage)
     {
         return new(Assets.DataDirectory, storage, Social, new()
         {
-            SelectedPlayer = ModuleSelectedPlayer,
             SwitchPlayer = SwitchModulePlayer,
             AddMember = AddModuleMember,
             RemoveMember = RemoveModuleMember,
-            Notify = ShowModuleNotification
+            Notify = ShowModuleNotification,
+            StartEncounter = RequestScriptedEncounter,
+            RestoreEncounterPlayer = RestoreScriptedPlayer
         });
-    }
-
-    private SelectedPlayerIdentity? ModuleSelectedPlayer()
-    {
-        return ActiveDetails()?.SelectedPlayer;
     }
 
     internal void SwitchModulePlayer(int seat)
@@ -39,11 +57,11 @@ public partial class GameSession
         AauNotification?.Invoke(message, important);
     }
 
-    internal void AddModuleMember(int seat, CharacterCard? card)
+    internal void AddModuleMember(int seat, RosterMember? member)
     {
         // DEVIATION: original accepts a second character at the same seat; now requires an empty seat. Reason: AAReborn uses the seat as its live character key.
-        if (card is not null && _active is { } active && !active.Roster.ContainsKey(seat))
-            SetMember(seat, card.Member);
+        if (member is not null && _active is { } active && !active.Roster.ContainsKey(seat))
+            SetMember(seat, member);
     }
 
     internal void RemoveModuleMember(int seat)

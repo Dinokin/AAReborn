@@ -1,7 +1,5 @@
-using System.Text;
-using AAReborn.Characters;
 using AAReborn.Characters.Rendering.Shared;
-using AAReborn.Formats.Original.Cards;
+using AAReborn.Formats.Original;
 using AAReborn.Gameplay.Actions.Dialogue;
 
 namespace AAReborn.Content.Original;
@@ -12,42 +10,17 @@ internal static class OriginalEncounterDialogue
 {
     private const int MaximumLines = 3;
     private const int LineColumns = 18;
-    private const int CodePage = 932;
     private const float EncounterFaceMaximum = 9;
     private const float EncounterMouthWidthMaximum = 1.2f;
     private const float EncounterMouthWidthMinimum = 0.8f;
     private const float EncounterBlushScale = 0.1f;
-    private const int EncounterFirstHeightClip = 1;
-    private const int EncounterLastHeightClip = 28;
-    private const int EncounterHeightClipStride = 3;
-    private const int EncounterMaximumHeightVariant = 2;
     private const int NoInterruptionClip = -1;
 
-    internal static EncounterPhaseScript ReadScript(byte[]? table, int rowIndex, Func<RosterMember> readPlayer)
+    internal static EncounterPhaseScript ReadScript(byte[]? table, int rowIndex)
     {
         var captions = new List<string>(MaximumLines);
-        if (table is null)
-        {
+        if (OriginalTableFormat.ReadDialogueRows(table).Skip(rowIndex).FirstOrDefault() is not { } columns)
             return new([], captions);
-        }
-
-        var encoding = CodePagesEncodingProvider.Instance.GetEncoding(CodePage)!;
-        string text = encoding.GetString(table);
-        using var reader = new StringReader(text);
-        for (int skippedRowCount = 0; skippedRowCount < rowIndex; skippedRowCount++)
-        {
-            if (reader.ReadLine() is null)
-            {
-                return new([], captions);
-            }
-        }
-
-        if (reader.ReadLine() is not { } scriptRowText)
-        {
-            return new([], captions);
-        }
-
-        var columns = scriptRowText.TrimEnd('\0').Split('\t');
         for (int captionIndex = 0; captionIndex < MaximumLines; captionIndex++)
         {
             int captionColumn = captionIndex * LineColumns + (int)CampusDialogueColumn.Caption;
@@ -66,7 +39,7 @@ internal static class OriginalEncounterDialogue
                 break;
             }
 
-            var line = ReadLine(columns, voiceColumn, readPlayer);
+            var line = ReadLine(columns, voiceColumn);
             lines.Add(line);
         }
 
@@ -75,7 +48,7 @@ internal static class OriginalEncounterDialogue
         return new(voices, captions);
     }
 
-    private static CampusConversationLine ReadLine(string[] columns, int lineStartColumn, Func<RosterMember> readPlayer)
+    private static CampusConversationLine ReadLine(string[] columns, int lineStartColumn)
     {
         int ReadInteger(CampusDialogueColumn column, int fallback = 0)
         {
@@ -138,11 +111,6 @@ internal static class OriginalEncounterDialogue
         }
 
         int clip = ReadInteger(CampusDialogueColumn.Clip, NoInterruptionClip);
-        if (clip is >= EncounterFirstHeightClip and <= EncounterLastHeightClip && (clip - EncounterFirstHeightClip) % EncounterHeightClipStride == 0)
-        {
-            int height = RosterCard.ReadStoredCampusHeight(readPlayer().NativeCard!);
-            clip += Math.Min(EncounterMaximumHeightVariant, height);
-        }
 
         string caption = lineStartColumn + (int)CampusDialogueColumn.Caption < columns.Length ? columns[lineStartColumn + (int)CampusDialogueColumn.Caption] : "";
         string file = columns[lineStartColumn];

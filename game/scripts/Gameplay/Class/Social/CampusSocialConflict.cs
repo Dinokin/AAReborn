@@ -134,7 +134,7 @@ internal sealed partial class CampusSocialState
         var prior = _recent.GetValueOrDefault(conversationKey);
         bool priorForcedAcceptance = responder.Status.ActionHistory(initiator, (int)CampusAction.ForceEncounter, sent: false).Acceptances > 0;
         bool isRequestAction = action is >= (int)CampusAction.RequestMassage and <= (int)CampusAction.LewdReward;
-        bool manualReply = playerResponse.HasValue || asker.IsPlayer && !CampusSocialRules.AdditionalFlag("pc_auto_mode");
+        bool manualReply = playerResponse.HasValue || asker.IsPlayer && !GameSession.EffectiveAutoPlayer;
         bool usesAffectionFamily = isRequestAction || action is >= (int)CampusAction.Caress and <= (int)CampusAction.InviteToEncounter;
         bool highestLove = usesAffectionFamily && IsHighestLove(recipient, initiator);
         bool initiatorHasLover = asker.HasLover(recipient) || HasOtherLover(initiator, recipient);
@@ -542,7 +542,7 @@ internal sealed partial class CampusSocialState
 
         // 0x45BC80 finalizes the accepted conversation and consumes a matching prior agreement.
         var route = CampusEncounterRoute.Invitation;
-        bool manualPair = (initiator.IsPlayer || recipient.IsPlayer) && !CampusSocialRules.AdditionalFlag("pc_auto_mode");
+        bool manualPair = (initiator.IsPlayer || recipient.IsPlayer) && !GameSession.EffectiveAutoPlayer;
         bool outgoingManualInvitation = manualPair && initiator.IsPlayer && outcome.Action == (int)CampusAction.InviteToEncounter;
         if (outcome.Action == (int)CampusAction.ForceEncounter)
         {
@@ -662,20 +662,13 @@ internal sealed partial class CampusSocialState
     internal sealed partial class Actor
     {
         private const int EncounterExperienceMask = 1;
-        private const int EncounterExperienceCardOffset = 0x69f;
-        private const int EncounterPreferenceCardOffset = 0x6d1;
-        private const int ConflictEncounterCompatibilityOffset = 0x6e7;
-        private const int CycleRiskCardOffset = 0x6d9;
-        private const int CycleRiskDayCount = 14;
         private const int NoCycleRiskTrait = 36;
-        private const int ConflictLoverRecordSize = 5;
-        private const int ConflictLoverDayOffset = 1;
         private const int MaximumLoverDays = 16;
         internal bool HasEncounterExperience
         {
             get
             {
-                return (_encounterExperience & EncounterExperienceMask) != 0 || EncounterCardFields[EncounterExperienceCardOffset] != 0;
+                return (_encounterExperience & EncounterExperienceMask) != 0 || RosterCard.ReadEncounterExperience(Card, anal: false);
             }
         }
 
@@ -683,7 +676,7 @@ internal sealed partial class CampusSocialState
         {
             get
             {
-                return Card[RosterCard.PreviewLength(Card) + EncounterPreferenceCardOffset] != 0;
+                return RosterCard.ReadEncounterTypePreference(Card);
             }
         }
 
@@ -697,10 +690,7 @@ internal sealed partial class CampusSocialState
 
                 return changed;
 
-            int compatibilityOffset = ConflictEncounterCompatibilityOffset + counterpartSeat * sizeof(int);
-            var compatibilityBytes = EncounterCardFields[compatibilityOffset..];
-
-            return BinaryPrimitives.ReadInt32LittleEndian(compatibilityBytes);
+            return RosterCard.ReadCompatibility(Card, counterpartSeat);
         }
 
         internal int CycleRisk(int cycleDay)
@@ -710,14 +700,12 @@ internal sealed partial class CampusSocialState
                 return GameSettings.Instance!.GetValue("additional", "pregnancy_chance").AsInt32();
             }
 
-            return HasTrait(NoCycleRiskTrait) ? 0 : Card[RosterCard.PreviewLength(Card) + CycleRiskCardOffset + (Math.Max(1, cycleDay) - 1) % CycleRiskDayCount];
+            return HasTrait(NoCycleRiskTrait) ? 0 : RosterCard.ReadCycleRisk(Card, (Math.Max(1, cycleDay) - 1) % RosterCard.CycleRiskDayCount);
         }
 
         internal int DaysLovers(int loverSeat)
         {
-            return (uint)loverSeat >= GameSession.SeatCount ? 0 :
-                _romanceLovers.TryGetValue(loverSeat, out var loverRecord) ? (byte)loverRecord.LoverDayWord :
-                _clearedContacts.Contains(loverSeat) ? 0 : _lovers?[loverSeat * ConflictLoverRecordSize + ConflictLoverDayOffset] ?? 0;
+            return (uint)loverSeat < GameSession.SeatCount ? unchecked((byte)ReadLoverProgress(loverSeat).DayWord) : 0;
         }
 
         internal void AdvanceLoverDays()
@@ -729,20 +717,10 @@ internal sealed partial class CampusSocialState
                     continue;
                 }
 
-                int raw;
-                if (_romanceLovers.TryGetValue(loverSeat, out var loverRecord))
-                {
-                    raw = loverRecord.LoverDayWord;
-                }
-                else
-                {
-                    int loverDayWordOffset = loverSeat * ConflictLoverRecordSize + ConflictLoverDayOffset;
-                    var loverDayBytes = _lovers!.AsSpan(loverDayWordOffset);
-                    raw = BinaryPrimitives.ReadInt32LittleEndian(loverDayBytes);
-                }
+                int raw = ReadLoverProgress(loverSeat).DayWord;
                 int incrementedDayCount = (raw & 0xff) + 1;
                 int days = Math.Min(MaximumLoverDays, incrementedDayCount);
-                _romanceLovers[loverSeat] = (true, (raw & ~0xff) | days);
+                _lovers[loverSeat] = new(1, (raw & ~0xff) | days);
             }
         }
     }

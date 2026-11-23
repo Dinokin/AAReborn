@@ -21,19 +21,13 @@ internal sealed partial class CampusConversation
     private const int ManualContestObserverWonRow = 347;
     private const int ManualContestNeitherResultRow = 348;
     private const int ManualContestUnresolvedResultRow = 349;
-    private const int ManualContestDecisionMinimumMilliseconds = 1000;
-    private const int ManualContestDecisionDelayChoices = 1001;
-    private const double ManualContestMillisecondsPerSecond = 1000;
     private double _manualContestDecisionDelay;
     private bool _waitingForManualContestDecision;
-    private int? _pendingManualContestChoice;
-    private CampusConversationContestResult _manualContestResult;
     private AudioStreamPlayer? _manualContestChallengeVoice;
 
     private void InitializeManualContestDecisionDelay()
     {
-        // 44FB60 seeds this once per conversation for the NPC decision at 44D210.
-        _manualContestDecisionDelay = (ManualContestDecisionMinimumMilliseconds + CampusSocialState.Draw() % ManualContestDecisionDelayChoices) / ManualContestMillisecondsPerSecond;
+        _manualContestDecisionDelay = CampusConversationSession.DrawManualContestDecisionDelay();
     }
 
     private void AdvanceManualContest(EncounterContestStep step)
@@ -66,7 +60,7 @@ internal sealed partial class CampusConversation
             case EncounterContestStep.Complete:
                 _encounterInterruptionComplete = true;
                 _voice.Stop();
-                if (_social.CompleteManualContest(task, _manualContestResult, CampusSocialState.Draw))
+                if (_session.CompleteManualContest())
                     Closed?.Invoke();
 
                 break;
@@ -82,7 +76,7 @@ internal sealed partial class CampusConversation
 
                 return;
             }
-            var response = _social.ResolveManualContestChallenge(task, CampusSocialState.Draw);
+            var response = _session.ResolveManualContestChallenge();
             int reply = response switch
             {
                 CampusResponse.Accepted => ManualContestAcceptedRow,
@@ -91,31 +85,15 @@ internal sealed partial class CampusConversation
                 _ => throw new ArgumentOutOfRangeException(nameof(response)),
             };
             if (response == CampusResponse.Refused)
-            {
-                _manualContestResult = CampusConversationContestResult.ChallengeAvoided;
                 _encounterInterruptionStep = (int)EncounterContestStep.Complete;
-            }
             SayEncounterInterruptionPhase(task.Selected, reply);
         }
 
         void AnswerChallenge(int answer)
         {
-            switch ((EncounterFightChoice)answer)
-            {
-                case EncounterFightChoice.Fight:
-                    break;
-                case EncounterFightChoice.Avoid:
-                    _manualContestResult = CampusConversationContestResult.ChallengeAvoided;
-                    _encounterInterruptionStep = (int)EncounterContestStep.Complete;
-                    break;
-                case EncounterFightChoice.Pardon:
-                    // In the challenge phase, 44DAB0 applies result 2 for Pardon.
-                    _manualContestResult = CampusConversationContestResult.Neither;
-                    _encounterInterruptionStep = (int)EncounterContestStep.Complete;
-                    break;
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(answer));
-            }
+            if (_session.SetManualContestChallengeAnswer((EncounterFightChoice)answer))
+                _encounterInterruptionStep = (int)EncounterContestStep.Complete;
+
             AdvanceEncounterInterruption();
         }
 
@@ -138,8 +116,8 @@ internal sealed partial class CampusConversation
                 return;
             }
             _waitingForManualContestDecision = false;
-            _manualContestResult = _social.SelectManualContestResult(task, CampusSocialState.Draw);
-            int decisionRow = _manualContestResult switch
+            _encounterInterruptionWinner = _session.DecideManualContest(null);
+            int decisionRow = _session.ManualContestResult switch
             {
                 CampusConversationContestResult.Observer or CampusConversationContestResult.ApproachedParticipant => ManualContestChosenRow,
                 CampusConversationContestResult.Neither => ManualContestNeitherRow,
@@ -147,34 +125,13 @@ internal sealed partial class CampusConversation
                 CampusConversationContestResult.Unresolved => ManualContestUnresolvedRow,
                 _ => throw new InvalidOperationException(),
             };
-            RecordDecision();
             SayEncounterInterruptionPhase(task.OtherSeat, decisionRow, _encounterInterruptionWinner);
         }
 
         void ChooseNpc(int answer)
         {
-            _manualContestResult = (EncounterPartnerSelection)answer switch
-            {
-                EncounterPartnerSelection.ApproachedParticipant => CampusConversationContestResult.ApproachedParticipant,
-                EncounterPartnerSelection.Observer => CampusConversationContestResult.Observer,
-                EncounterPartnerSelection.Neither => CampusConversationContestResult.Neither,
-                EncounterPartnerSelection.Pardon => CampusConversationContestResult.Pardon,
-                _ => throw new ArgumentOutOfRangeException(nameof(answer)),
-            };
-            RecordDecision();
+            _encounterInterruptionWinner = _session.DecideManualContest((EncounterPartnerSelection)answer);
             AdvanceEncounterInterruption();
-        }
-
-        void RecordDecision()
-        {
-            _encounterInterruptionWinner = _manualContestResult switch
-            {
-                CampusConversationContestResult.ApproachedParticipant => task.Selected,
-                CampusConversationContestResult.Observer => task.Observer,
-                CampusConversationContestResult.Neither or CampusConversationContestResult.Pardon or CampusConversationContestResult.Unresolved => null,
-                _ => throw new InvalidOperationException(),
-            };
-            _social.RecordManualContestDecision(task, _encounterInterruptionWinner);
         }
 
         void ReadResult(int speaker)
@@ -187,7 +144,7 @@ internal sealed partial class CampusConversation
                 else
                     _interruptionPreview!.TurnConversationModel(task.OtherSeat == _details.PlayerSeat ? InterruptionModelYawDegrees : -InterruptionModelYawDegrees);
             }
-            int reactionRow = _manualContestResult switch
+            int reactionRow = _session.ManualContestResult switch
             {
                 CampusConversationContestResult.ApproachedParticipant => ManualContestApproachedWonRow,
                 CampusConversationContestResult.Observer => ManualContestObserverWonRow,

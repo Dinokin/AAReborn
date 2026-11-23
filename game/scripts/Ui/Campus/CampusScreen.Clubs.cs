@@ -19,7 +19,7 @@ public partial class CampusScreen
         if (!CanChangeClub())
             return;
 
-        var path = _room.PathToClubDesk(_actor.Position);
+        var path = _room.PathToClubDesk(PlayerPosition);
         if (path.Points.Count == 0)
             return;
 
@@ -32,12 +32,12 @@ public partial class CampusScreen
     private void OpenClubPicker(Transform3D desk)
     {
         _clubDeskArrival = null;
-        _avatar?.SetWalking(false);
+        SetPlayerRunning(false);
         if (!CanChangeClub())
             return;
 
         float yaw = Mathf.Atan2(desk.Basis.Z.X, desk.Basis.Z.Z);
-        _actor.Rotation = new Vector3(0, yaw, 0);
+        FacePlayer(yaw);
         StopNpcVoice();
         _playerActivity = true;
         PauseRoomActors(true);

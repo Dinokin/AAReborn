@@ -41,7 +41,7 @@ public partial class GameRoot
 
     private void SaveClass(SaveTrigger trigger, bool confirmed = false)
     {
-        var saveError = GameSession.Instance.SaveActive(confirmed, _campus?.ReadSaveResume());
+        var saveError = GameSession.Instance.SaveActive(confirmed);
         if (saveError == Error.AlreadyExists && trigger != SaveTrigger.Autosave)
         {
             _overwriteSaveTrigger = trigger;

@@ -719,7 +719,6 @@ internal sealed partial class CampusSocialState
 
     internal sealed partial class Actor
     {
-        private readonly Dictionary<int, (bool Lover, int LoverDayWord)> _romanceLovers = new();
 
         internal IEnumerable<int> DatePartners
         {
@@ -743,21 +742,7 @@ internal sealed partial class CampusSocialState
 
         internal void SetRomanceLover(int loverSeat, bool lover)
         {
-            int loverDayWord = 0;
-            if (lover)
-            {
-                if (_romanceLovers.TryGetValue(loverSeat, out var existingLoverRecord))
-                {
-                    loverDayWord = existingLoverRecord.LoverDayWord;
-                }
-                else if (!_clearedContacts.Contains(loverSeat) && _lovers is not null)
-                {
-                    int loverDayWordOffset = loverSeat * ConflictLoverRecordSize + ConflictLoverDayOffset;
-                    var loverDayWordBytes = _lovers.AsSpan(loverDayWordOffset, sizeof(int));
-                    loverDayWord = BinaryPrimitives.ReadInt32LittleEndian(loverDayWordBytes);
-                }
-            }
-            _romanceLovers[loverSeat] = (lover, loverDayWord);
+            _lovers[loverSeat] = lover ? new(1, ReadLoverProgress(loverSeat).DayWord) : default;
         }
 
 

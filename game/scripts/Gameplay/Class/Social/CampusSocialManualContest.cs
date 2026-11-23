@@ -67,8 +67,14 @@ internal sealed partial class CampusSocialState
             return false;
 
         task.Completed = true;
+        ApplyConversationContestEffects([_actors[task.Observer], _actors[task.Selected], _actors[task.OtherSeat]], result, draw);
+
+        return true;
+    }
+
+    private void ApplyConversationContestEffects(Actor[] roles, CampusConversationContestResult result, Func<int> draw)
+    {
         const int relationshipWidth = 4;
-        Actor[] roles = [_actors[task.Observer], _actors[task.Selected], _actors[task.OtherSeat]];
         // 44DC90/44DAB0 apply mood before the relationship blocks.
         ApplyMood(ManualInterventionRole.Observer, ManualInterventionRole.Selected, ManualInterventionRole.Other);
         ApplyMood(ManualInterventionRole.Selected, ManualInterventionRole.Observer, ManualInterventionRole.Other);
@@ -79,8 +85,6 @@ internal sealed partial class CampusSocialState
         ApplyRelationship(5, ManualInterventionRole.Selected, ManualInterventionRole.Observer);
         ApplyRelationship(2, ManualInterventionRole.Other, ManualInterventionRole.Observer);
         ApplyRelationship(3, ManualInterventionRole.Other, ManualInterventionRole.Selected);
-
-        return true;
 
         void ApplyMood(ManualInterventionRole owner, ManualInterventionRole firstSource, ManualInterventionRole secondSource)
         {
@@ -107,7 +111,11 @@ internal sealed partial class CampusSocialState
         void ApplyRelationship(int block, ManualInterventionRole owner, ManualInterventionRole recipient)
         {
             int row = (int)result + 1;
-            var points = _conversationContestRelations![row].Skip(block * relationshipWidth).Take(relationshipWidth).Select(
+            var table = _conversationContestRelations!;
+            if ((uint)row >= table.Length)
+                return;
+
+            var points = table[row].Skip(block * relationshipWidth).Take(relationshipWidth).Select(
                 point => (int)point).ToArray();
             if (points.Sum() != 0)
             {

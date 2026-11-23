@@ -101,7 +101,7 @@ internal sealed partial class CampusSocialState
         }
 
         bool includesPlayer = initiator == _playerSeat || recipient == _playerSeat;
-        bool autoPlayer = CampusSocialRules.AdditionalFlag("pc_auto_mode");
+        bool autoPlayer = GameSession.EffectiveAutoPlayer;
         if (includesPlayer && !autoPlayer)
         {
             return false;

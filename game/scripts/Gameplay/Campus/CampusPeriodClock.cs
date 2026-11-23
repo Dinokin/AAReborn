@@ -18,12 +18,20 @@ internal sealed class CampusPeriodClock(CampusSocialState social, ClassData deta
     private CampusPeriod? _skipDestination;
     private int[]? _commandCosts;
 
-    internal CampusPeriod Period { get; private set; }
+    internal CampusPeriod Period
+    {
+        get; private set;
+    }
+    internal bool ScheduledResultShown
+    {
+        get; set;
+    }
 
     internal void Reset(CampusPeriod period)
     {
         int playerSeat = details.PlayerSeat;
         Period = period;
+        ScheduledResultShown = false;
         _elapsed = 0;
         _idleElapsed = 0;
         social.SetStamina(playerSeat, social.StaminaCapacity(playerSeat));

@@ -29,7 +29,6 @@ public partial class CampusScreen
     private const int FightEffectSlot = 6;
     private const float PairedGestureMidpointWeight = 0.5f;
     private const int FirstEffortArtIndex = 10;
-    private const double EffortChoiceTimeoutSeconds = 10;
     private const double ActivityResultHoldSeconds = 2;
 
     private static readonly (string Label, Rect2 Bounds)[] EffortChoices =
@@ -52,7 +51,6 @@ public partial class CampusScreen
     ];
 
     private Control? _effortPrompt;
-    private double _effortElapsed;
     private (int Partner, Transform3D PlayerPose, Transform3D PartnerPose)? _gesturePose;
     private CampusManualFight? _manualFight;
     private CampusManualFight? ActiveFight => _manualFight is { InProgress: true } fight ? fight : null;
@@ -140,7 +138,7 @@ public partial class CampusScreen
         }
         else
         {
-            _avatar?.PlayGesture(CampusGesture.FightFall);
+            PlayPlayerGesture(CampusGesture.FightFall);
         }
 
         _fightRemaining = FightFadeDuration;
@@ -179,7 +177,7 @@ public partial class CampusScreen
         }
         else
         {
-            _avatar?.PlayGesture(CampusGesture.FightFall);
+            PlayPlayerGesture(CampusGesture.FightFall);
             _playerSlapPose = true;
         }
 
@@ -193,7 +191,7 @@ public partial class CampusScreen
         var social = GameSession.Instance.Social;
         var playerGesture = CampusMotion.FightStance(social.FightStyle(player));
         var partnerGesture = CampusMotion.FightStance(social.FightStyle(partner));
-        _avatar?.PlayGesture(playerGesture);
+        PlayPlayerGesture(playerGesture);
         _world.SetMotion(partner, new(false)
         {
             Action = (int)CampusAction.Fight,
@@ -281,17 +279,17 @@ public partial class CampusScreen
     {
         //56DAD0 uses one midpoint;44 takes the initiator's facing, the other
         //paired gestures take the recipient's facing.
-        _gesturePose = (partner, _actor.Transform, partnerPose);
-        var origin = _actor.Position.Lerp(partnerPose.Origin, PairedGestureMidpointWeight);
+        _gesturePose = (partner, PlayerTransform, partnerPose);
+        var origin = PlayerPosition.Lerp(partnerPose.Origin, PairedGestureMidpointWeight);
         var actor = _actor;
         int affectionActionId = actionId;
-        var initiatorFacing = playerInitiated ? _actor.Basis : partnerPose.Basis;
-        var recipientFacing = playerInitiated ? partnerPose.Basis : _actor.Basis;
+        var initiatorFacing = playerInitiated ? PlayerTransform.Basis : partnerPose.Basis;
+        var recipientFacing = playerInitiated ? partnerPose.Basis : PlayerTransform.Basis;
         bool refused = playerGesture is CampusGesture.RefusalFirst or CampusGesture.RefusalSecond;
-        var facing = refused ? recipientFacing : CampusMotion.AffectionFacing(affectionActionId, initiatorFacing, recipientFacing);
+        var facing = refused ? recipientFacing : CampusWorld.AffectionFacing(affectionActionId, initiatorFacing, recipientFacing);
         actor.Transform = new Transform3D(facing, origin);
-        _world.Move(partner, _currentRoom, _actor.Transform);
-        _avatar?.PlayGesture(playerGesture);
+        _world.Move(partner, _currentRoom, PlayerTransform);
+        PlayPlayerGesture(playerGesture);
         _world.SetMotion(_details.PlayerSeat, new(false)
         {
             Action = actionId,
@@ -309,7 +307,7 @@ public partial class CampusScreen
     private void RestorePairedGesture((int Partner, Transform3D PlayerPose, Transform3D PartnerPose) pose)
     {
         _gesturePose = null;
-        _actor.Transform = pose.PlayerPose;
+        PlayerTransform = pose.PlayerPose;
         _world.Move(pose.Partner, _currentRoom, pose.PartnerPose);
         _avatar?.ClearGesture();
         _world.SetMotion(_details.PlayerSeat, new(false));
@@ -340,7 +338,7 @@ public partial class CampusScreen
         _activities.RequestEffort(applyEffort);
         // Native AD0 is initialized to AD4: the readiness wait is already
         // satisfied here. The fade, not a second 2/4-second delay, gates UI.
-        _effortElapsed = 0;
+        _activities.BeginEffortPrompt();
         if (actionId is (int)CampusAction.Massage or (int)CampusAction.RequestMassage)
         {
             bool playerInitiates = initiator == _details.PlayerSeat;
@@ -417,13 +415,9 @@ public partial class CampusScreen
         {
             prompt.Show();
         }
-        else
+        else if (_activities.TickEffortPrompt(delta) is { } choice)
         {
-            _effortElapsed += delta;
-            if (_effortElapsed >= EffortChoiceTimeoutSeconds)
-            {
-                ChooseEffort((int)CampusEffortChoice.WorkNormally);
-            }
+            ChooseEffort((int)choice);
         }
 
         return true;
@@ -463,7 +457,7 @@ public partial class CampusScreen
         _activityPresentation!.AddChild(panel);
         panel.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddActivityResultText(panel, resultTextRow);
-        _activityResultCue = outcomeTier + CampusEvents.ActivityResultEffectBaseSlot;
+        _activityResultCue = OriginalActivityResults.ResultEffect(outcomeTier);
 
         return true;
     }

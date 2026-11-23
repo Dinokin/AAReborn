@@ -4,6 +4,7 @@ using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
+using AAReborn.Modules.Compatibility.AA2U;
 
 namespace AAReborn.Gameplay;
 
@@ -14,13 +15,87 @@ internal sealed record CampusEncounterContinuation(CampusEncounterRequest Reques
 
 public partial class GameSession
 {
+    private const int ScriptedEncounterStamina = 100;
+    private const int ScriptedEncounterElapsedSeconds = 1;
+    private SelectedPlayerIdentity? _scriptedReturnPlayer;
+    private SelectedPlayerIdentity? _scriptedPartner;
+
+    internal bool SuppressScriptedEncounterInterruption => _scriptedReturnPlayer.HasValue;
+
+    private void RequestScriptedEncounter(int playerSeat, SelectedPlayerIdentity partner)
+    {
+        if (_active?.SelectedPlayer is not { } original || Social.AauActor(playerSeat) is not { } actor)
+            return;
+
+        SwitchModulePlayer(playerSeat);
+        if (Modules?.HasScriptedEncounterPlayer(playerSeat) != true)
+            return;
+
+        _scriptedReturnPlayer ??= original;
+        _scriptedPartner = partner;
+        actor.Stamina = unchecked(actor.Stamina + ScriptedEncounterStamina);
+        Modules.SetModulePeriodTimer(ScriptedEncounterElapsedSeconds);
+    }
+
+    internal CampusEncounterRequest? TakeScriptedEncounter(int playerSeat, int room)
+    {
+        if (_scriptedPartner is not { } partner || Modules?.HasScriptedEncounterPlayer(playerSeat) != true)
+            return null;
+
+        _scriptedPartner = null;
+        if (partner.Seat == playerSeat || !HasScriptedEncounterIdentity(partner))
+        {
+            RejectScriptedEncounter();
+
+            return null;
+        }
+
+        var route = Modules.ScriptedEncounterRoute();
+        var action = route == CampusEncounterRoute.Forced ? CampusAction.ForceEncounter : CampusAction.InviteToEncounter;
+
+        return new((int)action, playerSeat, partner.Seat, room, route) { AauScripted = true };
+    }
+
+    private void RejectScriptedEncounter()
+    {
+        Modules?.TakeEncounterRoute();
+        RestoreScriptedPlayer();
+    }
+
+    private void RestoreScriptedPlayer()
+    {
+        if (_scriptedReturnPlayer is not { } original)
+            return;
+
+        _scriptedReturnPlayer = null;
+        if (Modules?.SetScriptedPlayerIdle() is { } seat)
+            Social.ActiveAutonomy?.CancelModuleNpcAction(seat);
+
+        // DEVIATION: original restores a native action target pointer; now restores the selected card through the campus controller. Reason: its scheduler owns active actions.
+        if (HasScriptedEncounterIdentity(original))
+            SwitchModulePlayer(original.Seat);
+    }
+
+    private bool HasScriptedEncounterIdentity(SelectedPlayerIdentity identity)
+    {
+        return _active?.Roster.GetValueOrDefault(identity.Seat)?.CharacterId == identity.CharacterId &&
+            Modules?.HasScriptedEncounterCard(identity) == true;
+    }
+
+    private void ClearScriptedEncounter()
+    {
+        _scriptedReturnPlayer = null;
+        _scriptedPartner = null;
+    }
+
     internal CampusEncounterLaunchResult LaunchCampusEncounter(CampusEncounterRequest request, CampusEncounterLaunchContext context, CampusAutonomy? autonomy)
     {
         var details = context.Details;
         if (details.Roster.TryGetValue(request.InitiatorSeat, out var initiator) &&
-            details.Roster.TryGetValue(request.RecipientSeat, out var recipient))
+            details.Roster.TryGetValue(request.RecipientSeat, out var recipient) &&
+            HasEncounterIdentities(request, initiator.CharacterId, recipient.CharacterId))
         {
-            switch (CampusEncounterLaunch.SelectMode(request, details, CampusSocialRules.AdditionalFlag("pc_auto_mode"), context.Skip))
+            switch (CampusEncounterLaunch.SelectMode(request, details, GameSession.EffectiveAutoPlayer, context.Skip))
             {
                 case CampusEncounterMode.Npc:
                     if (autonomy?.BeginNpcEncounter(request, context.Styles) == true)
@@ -48,10 +123,75 @@ public partial class GameSession
         return new(null);
     }
 
+    private bool HasEncounterIdentities(CampusEncounterRequest request, Guid initiator, Guid recipient)
+    {
+        return _active is { } active && active.Roster.GetValueOrDefault(request.InitiatorSeat)?.CharacterId == initiator &&
+            active.Roster.GetValueOrDefault(request.RecipientSeat)?.CharacterId == recipient;
+    }
+
     internal void RejectCampusEncounter(CampusEncounterRequest request)
     {
         if (request.AauScripted)
-            Modules?.RejectScriptedEncounter();
+            RejectScriptedEncounter();
+    }
+
+    internal bool StartRenderedEncounter(CampusEncounterSession session, AauModuleRuntime? modules)
+    {
+        if (session.ModuleStarted || modules is null)
+            return false;
+
+        session.ModuleStarted = true;
+        modules.StartEncounter(session.ModuleRoles, session);
+
+        return true;
+    }
+
+    internal void EndRenderedEncounter(CampusEncounterSession session, AauModuleRuntime? modules)
+    {
+        if (session.ModuleStarted)
+            Social.RecordEncounterEndSnapshot(session);
+
+        DetachRenderedEncounter(session, modules);
+    }
+
+    internal void DetachRenderedEncounter(CampusEncounterSession session, AauModuleRuntime? modules)
+    {
+        if (session.ModuleEnded)
+            return;
+
+        session.ModuleEnded = true;
+        modules?.EndEncounter(session.UsesEncounterAi, session.ModuleStarted);
+    }
+
+    internal void InterruptRenderedEncounter(CampusEncounterSession session, AauModuleRuntime? modules)
+    {
+        if (session.InterruptionStarted)
+            return;
+
+        session.InterruptionStarted = true;
+        // 4806D0 -> 4839D0 saves snapshots before the interruption dialogue; 43B7B0 skips ordinary pair aftermath.
+        Social.RecordInterruptedEncounterExit(session.Request, session);
+        DetachRenderedEncounter(session, modules);
+    }
+
+    internal void CommitRenderedEncounterExit(CampusEncounterSession session)
+    {
+        Social.RecordEncounterExit(session.Request, session);
+    }
+
+    internal bool CanPresentRenderedInterruption(CampusEncounterSession session, CampusSocialState.Actor? observer)
+    {
+        return observer is not null && ReferenceEquals(Social.AauActor(observer.Seat), observer) && Social.IsCurrentEncounter(session);
+    }
+
+    internal bool CompleteRenderedEncounterInterruption(CampusEncounterSession session, CampusEncounterInterruptionResult result, CampusSocialState.Actor? observer)
+    {
+        if (!CanPresentRenderedInterruption(session, observer))
+            return false;
+
+        Social.ApplyEncounterInterruption(result, session.Request);
+
+        return true;
     }
 
     internal CampusEncounterContinuation? PlanEncounterContinuation(CampusEncounterRequest previous, CampusEncounterInterruptionResult result)
@@ -77,9 +217,12 @@ public partial class GameSession
     {
         var request = continuation.Request;
         var actors = continuation.Actors;
+        if (!HasEncounterIdentities(request, actors.Initiator.CharacterId, actors.Recipient.CharacterId))
+            return null;
+
         int day = continuation.Details.CycleDay;
         bool playerPair = request.InitiatorSeat == actors.PlayerSeat || request.RecipientSeat == actors.PlayerSeat;
-        if (!playerPair || CampusSocialRules.AdditionalFlag("pc_auto_mode"))
+        if (!playerPair || GameSession.EffectiveAutoPlayer)
         {
             autonomy?.BeginNpcEncounter(request, styles);
 

@@ -1,5 +1,4 @@
 using Godot;
-using AAReborn.AssetLoading;
 using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.AI;
@@ -481,14 +480,18 @@ internal sealed partial class CampusAutonomy
         _manualAiActivities.Clear();
     }
 
-    internal void DetachAiActivitySource()
+    internal void DetachCampusSources()
     {
         FinalizePendingEncounters();
-        ManualPlayerMotion = null;
-        if (ReferenceEquals(_social.AiActivitySource?.Target, this))
+        if (_social.ActiveAutonomy == this)
         {
+            _social.ActiveAutonomy = null;
             _social.AiActivitySource = null;
+            _world.DetachSchoolDay(_social);
         }
+
+        if (_callbacks.Ambience is { } ambience)
+            _social.DetachAmbience(ambience);
     }
 
     private void StartGathering(Gathering gathering)
@@ -591,7 +594,10 @@ internal sealed partial class CampusAutonomy
         if (IsNpcGather(gathering) || IsNpcOuting(gathering))
         {
             routine.Stage = RoutineStage.PendingRoute;
-            _world.SetMotion(routine.Seat, new(false) { Action = routine.Plan.Action });
+            _world.SetMotion(routine.Seat, new(false)
+            {
+                Action = routine.Plan.Action
+            });
 
             return;
         }
@@ -784,7 +790,7 @@ internal sealed partial class CampusAutonomy
                         partner,
                         (int)CampusRoom.Station,
                         CampusEncounterRoute.Invitation);
-                    var styles = OriginalEncounterCatalog.LoadStyles(Assets.Instance.ReadMember);
+                    var styles = OriginalEncounterCatalog.LoadStyles(_callbacks.ReadMember);
                     _social.SimulateEncounter(
                         homeStudyEncounterRequest,
                         _class.CycleDay,
@@ -918,7 +924,10 @@ internal sealed partial class CampusAutonomy
                     AboutSeat = null
                 };
                 routine.MotionActionId = (int)CampusAction.None;
-                _world.SetMotion(participantSeat, new(routine.Stage != RoutineStage.PendingRoute, routine.Running) { Rate = routine.AnimationRate * MovementScaleFor(participantSeat) });
+                _world.SetMotion(participantSeat, new(routine.Stage != RoutineStage.PendingRoute, routine.Running)
+                {
+                    Rate = routine.AnimationRate * MovementScaleFor(participantSeat)
+                });
             }
         }
 
@@ -1030,7 +1039,7 @@ internal sealed partial class CampusAutonomy
         RestoreTemporaryVisitParticipants(gathering, _world.Routes.DoorExitAnchor(gathering.DestinationRoom, privateRoom, 0));
         int recipient = gathering.Invitees[0];
         var request = new CampusEncounterRequest(gathering.ActionId, gathering.Initiator, recipient, gathering.DestinationRoom, CampusEncounterRoute.Invitation);
-        _social.SimulateEncounter(request, _class.CycleDay, OriginalEncounterCatalog.LoadStyles(Assets.Instance.ReadMember), Draw);
+        _social.SimulateEncounter(request, _class.CycleDay, OriginalEncounterCatalog.LoadStyles(_callbacks.ReadMember), Draw);
         ClearSpecialDoorPartner(gathering.Initiator);
         ClearSpecialDoorPartner(recipient);
         _specialDoorPartners[gathering.Initiator] = recipient;

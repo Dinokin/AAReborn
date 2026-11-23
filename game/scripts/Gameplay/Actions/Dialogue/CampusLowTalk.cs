@@ -1,5 +1,5 @@
-using System.Text;
 using AAReborn.AssetLoading;
+using AAReborn.Content.Original;
 using AAReborn.Characters;
 using AAReborn.Characters.Personalities;
 using AAReborn.Formats.Original.Cards;
@@ -47,43 +47,28 @@ internal sealed partial class CampusLowTalk
     private const int SafeSpeechCyclePhase = 1;
     private const int DangerousSpeechCyclePhase = 2;
     private const int MaleSpeechGender = 0;
-    private const int ChestSizeCardOffset = 0x42f;
     private const int LargeChestMinimumExclusive = 66;
     private const int SmallChestMaximum = 33;
     private const int RepeatedSpeechRefusalThreshold = 2;
-    private const int AlternateSpeechSaturdayCycleDays = 14;
     private const int FirstInterruptionRefusalAction = (int)CampusAction.ContestConversation;
     private const int RewardRefusalRangeStartAction = 80;
     private const int UnpromptedKissRefusalExemptionAction = 86;
     private const int AnnounceCheatingRefusalRangeStartAction = 89;
     private const int UnpromptedEncounterRefusalRangeEndAction = 99;
-    private const int LowTalkCodePage = 932;
-    private const int LowTalkColumnCount = 6;
     private const int WitnessedEncounterHistoryEvent = 7;
     private const int WitnessedSoloHistoryEvent = 8;
     private const int RecentWitnessMaximumClass = 1;
     private const int AloneOtherActorCount = 1;
     private const int MissingSpeechMap = -1;
 
-    private enum LowTalkColumn
-    {
-        Action = 0,
-        Role = 1,
-        Response = 2,
-        Conditions = 3,
-        Female = 4,
-        Male = 5,
-    }
-    private readonly record struct Row(
-        string Role,
-        int Response,
-        string[] Conditions,
-        string Female,
-        string Male);
+    private readonly ILookup<int, OriginalLowTalkRow> _rows;
+    private readonly Func<string, string, byte[]?> _readMember;
 
-    private readonly ILookup<int, Row> _rows = ReadRows().ToLookup(
-        actionRow => actionRow.ActionId,
-        actionRow => actionRow.Row);
+    internal CampusLowTalk(Func<string, string, byte[]?> readMember)
+    {
+        _readMember = readMember;
+        _rows = OriginalConversationTables.ReadLowTalk(readMember).ToLookup(row => row.Action);
+    }
 
     internal IEnumerable<CampusSpeechLine> Select(CampusSocialOutcome outcome, ClassData details, CampusSocialState social)
     {
@@ -109,7 +94,7 @@ internal sealed partial class CampusLowTalk
 
             foreach (var conditionRow in rows)
             {
-                if (conditionRow.Role != role || conditionRow.Response != AnyReactionResponse && conditionRow.Response != outcome.Response)
+                if (conditionRow.Role != role || conditionRow.Response != OriginalConversationTables.AnyReactionResponse && conditionRow.Response != outcome.Response)
                 {
                     continue;
                 }
@@ -308,17 +293,14 @@ internal sealed partial class CampusLowTalk
 
         int ChestSize()
         {
-            var card = details.Roster[speaker].NativeCard!;
-            int nativePayloadOffset = RosterCard.PreviewLength(card);
-
-            return card[nativePayloadOffset + ChestSizeCardOffset];
+            return RosterCard.ReadCampusChestSize(details.Roster[speaker].NativeCard!);
         }
 
         bool CampusTime(CampusPeriod period)
         {
             return details.Weekday != DayOfWeek.Sunday &&
                     (period is CampusPeriod.Lunch or CampusPeriod.BeforeClubs || period == CampusPeriod.BeforeClass &&
-                        !(details.Weekday == DayOfWeek.Saturday && details.CycleDay % AlternateSpeechSaturdayCycleDays == 0));
+                        !CampusSchedule.IsExamDay(details.Weekday, details.CycleDay));
         }
     }
 
@@ -327,52 +309,6 @@ internal sealed partial class CampusLowTalk
     {
         return actionId is >= FirstInterruptionRefusalAction and <= (int)CampusAction.ContestEncounter or (int)CampusAction.Grumble or
         >= (int)CampusAction.Insult and <= (int)CampusAction.ForceEncounter or (int)CampusAction.FollowMe or (int)CampusAction.NeverMind or >= RewardRefusalRangeStartAction and <= (int)CampusAction.PublicSlap or UnpromptedKissRefusalExemptionAction or >= AnnounceCheatingRefusalRangeStartAction and <= UnpromptedEncounterRefusalRangeEndAction;
-    }
-
-    private readonly record struct ActionRow(int ActionId, Row Row);
-
-    private static IEnumerable<ActionRow> ReadRows()
-    {
-        if (Assets.Instance.ReadMember("jg2p00_00_00", "LowTalk.lst") is not { } lowTalkTableBytes)
-        {
-            yield break;
-        }
-
-        var encoding = CodePagesEncodingProvider.Instance.GetEncoding(LowTalkCodePage)!;
-        string text = encoding.GetString(lowTalkTableBytes);
-        using var reader = new StringReader(text);
-        while (reader.ReadLine() is { } line)
-        {
-            var columns = line.TrimEnd('\0').Split('\t');
-            if (columns.Length < LowTalkColumnCount)
-            {
-                continue;
-            }
-
-            string actionField = columns[(int)LowTalkColumn.Action];
-            if (!int.TryParse(actionField, out int actionId))
-            {
-                continue;
-            }
-            int responseCode = AnyReactionResponse;
-            string responseField = columns[(int)LowTalkColumn.Response];
-            if (responseField != "-" && !int.TryParse(responseField, out responseCode))
-            {
-                continue;
-            }
-
-            var conditionTokens = columns[(int)LowTalkColumn.Conditions].Split(',');
-            string speechRole = columns[(int)LowTalkColumn.Role];
-            string femaleVoiceSuffix = columns[(int)LowTalkColumn.Female];
-            string maleVoiceSuffix = columns[(int)LowTalkColumn.Male];
-            var conditionRow = new Row(
-                speechRole,
-                responseCode,
-                conditionTokens,
-                femaleVoiceSuffix,
-                maleVoiceSuffix);
-            yield return new(actionId, conditionRow);
-        }
     }
 
     internal static string? VoiceCode(int personality)

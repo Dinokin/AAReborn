@@ -441,8 +441,7 @@ internal sealed partial class CampusSocialState
             if (writeSource)
             {
                 SetOpinion(targetSeat, nativeConcernOffset, true);
-                var counter = EditOpinion(targetSeat).AsSpan(ActorConcernCounterOffset);
-                BinaryPrimitives.WriteInt32LittleEndian(counter, ActorConcernInitialCounter);
+                ResetConcernDays(targetSeat);
             }
             RefreshRomanticConcern(targetSeat);
         }
@@ -463,8 +462,7 @@ internal sealed partial class CampusSocialState
             if (!Opinion(targetSeat, nativeConcernOffset))
             {
                 SetOpinion(targetSeat, nativeConcernOffset, true);
-                var counter = EditOpinion(targetSeat).AsSpan(ActorConcernCounterOffset);
-                BinaryPrimitives.WriteInt32LittleEndian(counter, ActorConcernInitialCounter);
+                ResetConcernDays(targetSeat);
             }
             RefreshRomanticConcern(targetSeat);
         }
@@ -494,8 +492,7 @@ internal sealed partial class CampusSocialState
             {
                 SetOpinion(targetSeat, nativeConcernOffset, false);
             }
-            var counter = EditOpinion(targetSeat).AsSpan(ActorConcernCounterOffset);
-            BinaryPrimitives.WriteInt32LittleEndian(counter, ActorConcernInitialCounter);
+            ResetConcernDays(targetSeat);
             RefreshRomanticConcern(targetSeat);
         }
 
@@ -506,13 +503,17 @@ internal sealed partial class CampusSocialState
                 return;
             }
 
-            var counter = EditOpinion(targetSeat).AsSpan(ActorConcernCounterOffset);
-            int remaining = unchecked(BinaryPrimitives.ReadInt32LittleEndian(counter) - 1);
-            BinaryPrimitives.WriteInt32LittleEndian(counter, remaining);
-            if (remaining == 0)
+            var opinion = EditOpinion(targetSeat);
+            opinion.ConcernDays = unchecked(opinion.ConcernDays - 1);
+            if (opinion.ConcernDays == 0)
             {
                 ClearRomanticConcerns(targetSeat);
             }
+        }
+
+        private void ResetConcernDays(int targetSeat)
+        {
+            EditOpinion(targetSeat).ConcernDays = OpinionProgress.InitialConcernDays;
         }
     }
 }

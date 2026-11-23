@@ -74,7 +74,7 @@ public partial class EncounterScreen
         _highlightRevision++;
         foreach (var face in _encounterFaces)
         {
-            bool primary = face.Initiator == _motion.InitiatorIsPrimary;
+            bool primary = face.Initiator == Session.PlaybackRoles.InitiatorPrimary;
             var self = face.Initiator ? Session.Initiator : Session.Recipient;
             var speaker = _encounterSpeakers.FirstOrDefault(
                 candidateSpeaker => candidateSpeaker.Initiator == face.Initiator);
@@ -114,7 +114,7 @@ public partial class EncounterScreen
             {
                 string roles = ending.ClimaxRoles;
                 bool selfClimax = roles.Contains('両') || (primary ? roles.Contains('責') : roles.Contains('受'));
-                selectedState = (EncounterEndingPhase)_endingPhase switch
+                selectedState = Session.EndingPhase switch
                 {
                     EncounterEndingPhase.Initial => selfClimax ? EncounterExpressionState.SelfBefore : EncounterExpressionState.PartnerBefore,
                     EncounterEndingPhase.Climax => selfClimax ? EncounterExpressionState.Climax : action == EncounterExpressionAction.Oral ? EncounterExpressionState.Oral : EncounterExpressionState.Internal,
@@ -171,7 +171,7 @@ public partial class EncounterScreen
         if (state is EncounterExpressionState.OutsideWait or EncounterExpressionState.OutsideHit)
             return;
 
-        bool primary = face.Initiator == _motion.InitiatorIsPrimary;
+        bool primary = face.Initiator == Session.PlaybackRoles.InitiatorPrimary;
         if (_style is not { } style)
         {
             face.EyeOpenness = _eyeOpenness.IntroLimit(_motion.IntroMotionSlot, primary) ?? face.EyeOpenness;
@@ -181,7 +181,7 @@ public partial class EncounterScreen
 
         var timing = style.Category < (int)EncounterStyleCategory.CaressClimax
             ? (EncounterEyeTiming)EncounterVoiceTable.SpeedClass(_speed)
-            : (EncounterEndingPhase)_endingPhase switch
+            : Session.EndingPhase switch
             {
                 EncounterEndingPhase.Initial => EncounterEyeTiming.BeforeClimax,
                 EncounterEndingPhase.Climax => EncounterEyeTiming.Climax,
@@ -216,7 +216,7 @@ public partial class EncounterScreen
 
         var face = _encounterFaces.First(candidate => candidate.Initiator == speaker.Initiator);
         var self = face.Initiator ? Session.Initiator : Session.Recipient;
-        bool primary = face.Initiator == _motion.InitiatorIsPrimary;
+        bool primary = face.Initiator == Session.PlaybackRoles.InitiatorPrimary;
         RefreshEncounterEyeOpenness(face, EncounterExpressionState.Action, EncounterContactPain(style, primary, self), speaker.Expression);
     }
 
@@ -325,7 +325,7 @@ public partial class EncounterScreen
         if (!primaryContact && !secondaryContact)
             return null;
 
-        bool initiator = _motion.InitiatorIsPrimary == primaryContact;
+        bool initiator = Session.PlaybackRoles.InitiatorPrimary == primaryContact;
 
         return initiator ? Session.Initiator : Session.Recipient;
     }
@@ -380,7 +380,7 @@ public partial class EncounterScreen
                 continue;
 
             string roles = style.ClimaxRoles;
-            bool primary = speaker.Initiator == _motion.InitiatorIsPrimary;
+            bool primary = speaker.Initiator == Session.PlaybackRoles.InitiatorPrimary;
             bool climax = roles.Contains('両') || (primary ? roles.Contains('責') : roles.Contains('受'));
             if (climax)
                 PlayEncounterEffect(PreferredClimaxEffectSlot);

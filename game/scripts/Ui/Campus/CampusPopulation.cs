@@ -253,7 +253,7 @@ public partial class CampusPopulation : Node3D
     {
         if (actorSeat == _details.PlayerSeat && _autoPlayerAvatar is { } playerAvatar)
         {
-            playerAvatar.ApplyMotion(_world.Motion(actorSeat));
+            ApplyPlayerMotion(playerAvatar);
         }
 
         if (_avatars.GetValueOrDefault(actorSeat) is { } avatar && avatar.GetParent() is not null)

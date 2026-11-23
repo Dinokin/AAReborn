@@ -38,15 +38,23 @@ internal sealed partial class CampusSocialState
     private float[][]? _pairResponses;
     private bool _loadedPairResponses;
 
-    internal Func<int>? AmbienceCategorySource
+    internal CampusMusicTiming? Ambience { get; private set; }
+
+    internal void AttachAmbience(CampusMusicTiming ambience)
     {
-        get; set;
+        Ambience = ambience;
+    }
+
+    internal void DetachAmbience(CampusMusicTiming ambience)
+    {
+        if (ReferenceEquals(Ambience, ambience))
+            Ambience = null;
     }
 
     internal int ResponseAmbienceFactorRow()
     {
         const int neutralAmbience = 6;
-        int ambienceCategory = AmbienceCategorySource?.Invoke() ?? neutralAmbience;
+        int ambienceCategory = Ambience?.Category ?? neutralAmbience;
 
         return ambienceCategory switch
         {
@@ -149,7 +157,7 @@ internal sealed partial class CampusSocialState
         CampusRandom.Shuffle(
             members,
             draw);
-        bool manualPlayer = !CampusSocialRules.AdditionalFlag("pc_auto_mode");
+        bool manualPlayer = !GameSession.EffectiveAutoPlayer;
         var candidates = new List<GroupEncounterCandidate>();
         foreach (int candidateInitiatorSeat in members)
         {
@@ -292,7 +300,7 @@ internal sealed partial class CampusSocialState
             score *= ResponseFactor(refusalRow);
         }
 
-        bool repeatedManualPlayerAttempt = history.Total >= GroupPairRepeatThreshold && initiator.IsPlayer && !CampusSocialRules.AdditionalFlag("pc_auto_mode");
+        bool repeatedManualPlayerAttempt = history.Total >= GroupPairRepeatThreshold && initiator.IsPlayer && !GameSession.EffectiveAutoPlayer;
 
         Apply(26, repeatedManualPlayerAttempt);
 

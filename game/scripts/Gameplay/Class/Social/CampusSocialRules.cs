@@ -248,7 +248,7 @@ internal sealed partial class CampusSocialRules
             common = commonBeforeRefusals * refusalFactor;
         }
 
-        bool autoPc = AdditionalFlag("pc_auto_mode");
+        bool autoPc = GameSession.EffectiveAutoPlayer;
         // 5891D0 is shared by every ordinary response family: its fourth-attempt row
         // depends on total attempts (including accepted/ignored), only for the manual PC.
         if (priorAttempts >= ManualAttemptFactorThreshold && initiator.IsPlayer && !autoPc)
@@ -851,7 +851,7 @@ internal sealed partial class CampusSocialRules
         }
 
         bool manualPlayerSelfQuestion = action == (int)CampusAction.AskAboutLove && aboutIsInitiator &&
-            (initiatorOwns ? relationshipTarget.IsPlayer : relationshipOwner.IsPlayer) && !AdditionalFlag("pc_auto_mode");
+            (initiatorOwns ? relationshipTarget.IsPlayer : relationshipOwner.IsPlayer) && !GameSession.EffectiveAutoPlayer;
         if (manualPlayerSelfQuestion)
         {
             relationshipEffectRow += ManualPlayerAboutRelationshipOffset;
@@ -948,7 +948,7 @@ internal sealed partial class CampusSocialRules
         }
 
         bool manualPlayerSelfQuestion = action == (int)CampusAction.AskAboutLove && aboutIsInitiator &&
-            (initiatorOwns ? sourceActor.IsPlayer : moodOwner.IsPlayer) && !AdditionalFlag("pc_auto_mode");
+            (initiatorOwns ? sourceActor.IsPlayer : moodOwner.IsPlayer) && !GameSession.EffectiveAutoPlayer;
         if (manualPlayerSelfQuestion)
         {
             moodEffectRow += ManualPlayerAboutMoodOffset;
@@ -1129,7 +1129,7 @@ internal sealed partial class CampusSocialRules
         };
         if (backlog && relation.TokenCount < BacklogTokenMinimum)
         {
-            int scale = !relationshipOwner.IsPlayer && !relationshipTarget.IsPlayer || AdditionalFlag("pc_auto_mode") ? AutomaticBacklogScale : ManualBacklogScale;
+            int scale = !relationshipOwner.IsPlayer && !relationshipTarget.IsPlayer || GameSession.EffectiveAutoPlayer ? AutomaticBacklogScale : ManualBacklogScale;
             if (!positiveRate.HasValue)
             {
                 love *= scale;

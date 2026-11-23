@@ -8,7 +8,7 @@ internal sealed record ClassProgress(bool InitialDay, int[] NewcomerSeats, Dicti
 internal sealed record MemberProgress(MoodProgress Mood, MemoryProgress Memory)
 {
     public Dictionary<Guid, RelationProgress> Relationships { get; init; } = [];
-    public Dictionary<Guid, byte[]> Opinions { get; init; } = [];
+    public Dictionary<Guid, OpinionProgress> Opinions { get; init; } = [];
     public Dictionary<Guid, LoverProgress> Lovers { get; init; } = [];
 }
 
@@ -110,7 +110,26 @@ internal sealed record RoomRequestProgress(byte FulfillmentState, int Counterpar
 }
 
 internal sealed record HistoryProgress(int Payload, sbyte AgeClass, int[] Seats, byte? NativeKind = null);
-internal sealed record LoverProgress(byte Flag, int DayWord);
+internal readonly record struct LoverProgress(byte Flag, int DayWord);
+
+internal sealed record OpinionProgress(byte[] Fields)
+{
+    internal const int FirstFlag = 4;
+    internal const int OmittedFlag = 0x4f;
+    internal const int LastFlag = 0x55;
+    internal const int InitialConcernDays = 2;
+
+    internal int ConcernDays { get; set; }
+
+    internal static OpinionProgress Initial()
+    {
+        var flags = new byte[LastFlag + 1];
+        flags[0x0c] = 1;
+        flags[0x0d] = 1;
+
+        return new(flags) { ConcernDays = InitialConcernDays };
+    }
+}
 
 internal sealed record RemovedMemberIdentity(Guid CharacterId, string Family, string Given)
 {

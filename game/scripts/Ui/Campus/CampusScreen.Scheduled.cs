@@ -41,7 +41,7 @@ public partial class CampusScreen
     {
         get
         {
-            return CampusSocialRules.AdditionalFlag("pc_auto_mode");
+            return GameSession.EffectiveAutoPlayer;
         }
     }
 
@@ -165,19 +165,32 @@ public partial class CampusScreen
             alpha);
         // Prepare cold room/model resources while the chime is still playing,
         // rather than adding their load time to its final800ms reveal.
-        if (_events.TransitionElapsed >= CampusEvents.PreparationSeconds && !_events.Prepared)
+        if (_events.NeedsPeriodPreparation)
         {
             var nextPeriod = NextRequestedPeriod();
             if (nextPeriod != CampusPeriod.Home)
             {
+                using var entry = PreparePeriodRoom(nextPeriod);
+                if (entry is null)
+                {
+                    StopPeriodBell();
+                    _events.Cancel();
+                    ClearScheduledControls();
+                    fade.QueueFree();
+                    _periodTransition = null;
+                    RefreshHud();
+
+                    return true;
+                }
+
                 PreparePeriodState(nextPeriod);
-                ApplyPeriodRoom(nextPeriod);
+                ApplyPeriodRoom(nextPeriod, entry);
                 _events.MarkPrepared(nextPeriod);
                 UpdatePeriodBell(0);
             }
         }
         // Include the reveal within the chime instead of adding it afterward.
-        if (_events.TransitionElapsed >= CampusEvents.PreparationSeconds && _periodBellRemaining <= PeriodRevealSeconds)
+        if (_events.CanReveal(_periodBellRemaining))
         {
             ClearScheduledControls();
             AdvancePeriodCore(_events.ManualAdvance);
@@ -294,9 +307,9 @@ public partial class CampusScreen
         }
 
         // 45FCC0 counts from the effort phase, including the outer reveal.
-        if (_events.AutoChooseEffort(delta, AutoPlayer, EffortChoiceTimeoutSeconds))
+        if (_events.AutoChooseEffort(delta, AutoPlayer) is { } choice)
         {
-            ChooseScheduledEffort((int)CampusEffortChoice.WorkNormally);
+            ChooseScheduledEffort((int)choice);
         }
     }
 
@@ -383,6 +396,7 @@ public partial class CampusScreen
         int lastChildIndex = GetChildCount() - 1;
         MoveChild(transition, lastChildIndex);
         _events.PresentResult();
+        _periodClock.ScheduledResultShown = true;
     }
 
     private bool HandleScheduledInput(InputEvent input)
@@ -464,6 +478,7 @@ public partial class CampusScreen
         ClearScheduledControls();
         _periodTransition?.QueueFree();
         _periodTransition = null;
+        _periodClock.ScheduledResultShown = false;
         RefreshHud();
         if (_skipClassEncounter is { } encounter)
         {

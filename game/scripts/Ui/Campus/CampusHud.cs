@@ -1,3 +1,4 @@
+using AAReborn.Gameplay;
 using Godot;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
@@ -186,7 +187,7 @@ public partial class CampusHud : ClassMenuScreen
         }
 
         _period = period;
-        bool autoPlayerEnabled = CampusSocialRules.AdditionalFlag("pc_auto_mode");
+        bool autoPlayerEnabled = GameSession.EffectiveAutoPlayer;
         bool showNameBar = autoPlayerEnabled || !forcedTravel;
         _targetBackground.Visible = showNameBar;
         _targetName.Visible = showNameBar;
@@ -227,7 +228,7 @@ public partial class CampusHud : ClassMenuScreen
     internal void SetTarget(string name)
     {
         _selectedTargetName = name;
-        if (!CampusSocialRules.AdditionalFlag("pc_auto_mode"))
+        if (!GameSession.EffectiveAutoPlayer)
             _targetName.Text = name;
     }
 

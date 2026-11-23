@@ -7,13 +7,6 @@ using AAReborn.Ui.Campus.Dialogue;
 
 namespace AAReborn.Ui.Campus;
 
-internal enum CampusEndingKind
-{
-    PregnancyExpulsion = 12,
-    TeacherAbsence = 13,
-    TeacherWitness = 14,
-}
-
 public partial class CampusScreen
 {
     private const int TeacherDismissalReason = 2;
@@ -26,7 +19,6 @@ public partial class CampusScreen
     private bool _encounterTerminalComplete;
     private double _encounterTerminalElapsed;
     private bool _encounterTerminalText;
-    private bool _pregnancyExpulsionPending = true;
     private int? _initialPregnancyExpulsion;
 
     internal event Action<bool>? EncounterTerminalFinished;
@@ -124,26 +116,12 @@ public partial class CampusScreen
             return false;
         }
 
-        var social = GameSession.Instance.Social;
-        if (_pregnancyExpulsionPending)
-        {
-            _pregnancyExpulsionPending = false;
-            int? subject = _initialPregnancyExpulsion ?? social.PregnancyExpulsionSubject();
-            if (subject is { } mother)
-            {
-                BeginEncounterTerminal(true, CampusEndingKind.PregnancyExpulsion, mother);
+        if (_events.TakeCalendarEnding(GameSession.Instance.Social, Period, _initialPregnancyExpulsion) is not { } ending)
+            return false;
 
-                return true;
-            }
-        }
-        if (social.TeacherAbsenceEnding(Period))
-        {
-            BeginEncounterTerminal(true, CampusEndingKind.TeacherAbsence);
+        BeginEncounterTerminal(true, ending.Kind, ending.Subject);
 
-            return true;
-        }
-
-        return false;
+        return true;
     }
 
     private void BeginNpcTeacherDismissal()

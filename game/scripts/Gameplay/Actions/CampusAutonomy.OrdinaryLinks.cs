@@ -13,11 +13,6 @@ internal sealed partial class CampusAutonomy
     private const int OrdinaryLinkMinimumRouteRooms = 2;
     private const int MaleOrdinaryLinkGender = 0;
 
-    internal Func<CampusControllerMotion>? ManualPlayerMotion
-    {
-        get; set;
-    }
-
     private enum OrdinaryLinkTask
     {
         None = 0,
@@ -439,8 +434,8 @@ internal sealed partial class CampusAutonomy
         float speed;
         if (distance is >= FollowContactDistance and < FollowMaximumMatchingDistance)
         {
-            var motion = IsManualPlayer(targetSeat) && ManualPlayerMotion is { } manualMotion
-                ? manualMotion() : _world.ControllerMotion(targetSeat);
+            var motion = IsManualPlayer(targetSeat) && _world.PlayerTravel.AppliedMotion is { } manualMotion
+                ? manualMotion : _world.ControllerMotion(targetSeat);
             routine.Running = motion.Running;
             routine.AnimationRate = motion.Rate;
             if (motion.Walking)

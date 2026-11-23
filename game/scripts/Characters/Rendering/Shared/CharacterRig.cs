@@ -1,4 +1,5 @@
 using Godot;
+using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Formats.Original.Models;
 
 namespace AAReborn.Characters.Rendering.Shared;
@@ -40,7 +41,7 @@ internal sealed class CharacterRig(Node3D model, string name)
                 Skeleton.SetBoneParent(boneIndex, parentBoneIndex);
                 Skeleton.SetBoneRest(boneIndex, local);
                 Skeleton.SetBonePose(boneIndex, local);
-                frame.LiveSliderTransform?.AddFrame(Skeleton, boneIndex, parentInverse * parentFrame);
+                AauSliderTransform.ForFrame(frame)?.AddFrame(Skeleton, boneIndex, parentInverse * parentFrame);
             }
             foreach (var childFrame in frame.Children)
             {

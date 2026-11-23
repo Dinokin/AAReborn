@@ -1,133 +1,128 @@
-using System.Buffers.Binary;
-using AAReborn.Content.Original;
-
 namespace AAReborn.Gameplay.Class.Social;
+
+internal enum CampusActivityWord
+{
+    ActivePeriods,
+    Contacts
+}
 
 internal sealed partial class CampusSocialStatus
 {
-    private const int FixedStart = 0x1dc;
-    private const int EncounterActivityFlagsOffset = 0x26c;
-    private const int FirstAssessmentOffset = 0x1f0;
-    private const int LastAssessmentOffset = 0x200;
     private const int MaximumEncounterCounter = 9999;
     private const int PartnerCount = 3;
-    private readonly Dictionary<int, int> _encounterWords = new();
+    private readonly record struct EncounterCounterKey(EncounterCounterKind Kind, int? Seat);
+    private readonly Dictionary<EncounterCounterKey, int> _encounterCounters = [];
     private readonly string?[] _encounterPartners = new string?[PartnerCount];
 
     internal int Counter(MemberStatusCounter counter)
     {
-        int word = EncounterWord(CounterWordOffset(counter));
+        if (counter is >= MemberStatusCounter.FightVictories and <= MemberStatusCounter.Rejections)
+            return _fixedCounters[(int)counter];
 
-        return counter == MemberStatusCounter.EncounterPartnerCount ? unchecked((ushort)word) : word;
+        int count = EncounterCounter(AssessmentOrPartners(counter));
+
+        return counter == MemberStatusCounter.EncounterPartnerCount ? unchecked((ushort)count) : count;
     }
 
     internal void SetCounter(MemberStatusCounter counter, int amount)
     {
-        int offset = CounterWordOffset(counter);
-        if (counter == MemberStatusCounter.EncounterPartnerCount)
-            amount = (EncounterWord(offset) & ~ushort.MaxValue) | unchecked((ushort)amount);
+        if (counter is >= MemberStatusCounter.FightVictories and <= MemberStatusCounter.Rejections)
+        {
+            if (_fixedCounters[(int)counter] != amount)
+            {
+                _fixedCounters[(int)counter] = amount;
+                Changed = true;
+            }
 
-        SetEncounterWord(offset, amount);
+            return;
+        }
+
+        var kind = AssessmentOrPartners(counter);
+        if (counter == MemberStatusCounter.EncounterPartnerCount)
+            amount = (EncounterCounter(kind) & ~ushort.MaxValue) | unchecked((ushort)amount);
+
+        SetEncounterCounter(kind, amount);
     }
 
     internal static int SavedCounter(MemoryProgress saved, MemberStatusCounter counter)
     {
-        int initial = counter is >= MemberStatusCounter.AcademicGrade and <= MemberStatusCounter.ClubGrade ? -1 : 0;
-        int word = SavedEncounterWord(saved, CounterWordOffset(counter), initial);
+        if (counter is >= MemberStatusCounter.FightVictories and <= MemberStatusCounter.Rejections)
+            return saved.FixedCounters?.Counter(counter) ?? 0;
 
-        return counter == MemberStatusCounter.EncounterPartnerCount ? unchecked((ushort)word) : word;
+        int count = SavedEncounterCounter(saved, AssessmentOrPartners(counter));
+
+        return counter == MemberStatusCounter.EncounterPartnerCount ? unchecked((ushort)count) : count;
     }
 
-    private static int CounterWordOffset(MemberStatusCounter counter)
+    private static EncounterCounterKind AssessmentOrPartners(MemberStatusCounter counter)
     {
         return counter switch
         {
-            >= MemberStatusCounter.FightVictories and <= MemberStatusCounter.Rejections => FixedStart + (int)counter * sizeof(int),
-            MemberStatusCounter.AcademicGrade => OriginalEncounterCounterIds.ScalarOffset(EncounterCounterKind.IntelligenceAssessment),
-            MemberStatusCounter.SportsGrade => OriginalEncounterCounterIds.ScalarOffset(EncounterCounterKind.StrengthAssessment),
-            MemberStatusCounter.ClubGrade => OriginalEncounterCounterIds.ScalarOffset(EncounterCounterKind.ClubAssessment),
-            MemberStatusCounter.EncounterPartnerCount => OriginalEncounterCounterIds.ScalarOffset(EncounterCounterKind.UniquePartners),
+            MemberStatusCounter.AcademicGrade => EncounterCounterKind.IntelligenceAssessment,
+            MemberStatusCounter.SportsGrade => EncounterCounterKind.StrengthAssessment,
+            MemberStatusCounter.ClubGrade => EncounterCounterKind.ClubAssessment,
+            MemberStatusCounter.EncounterPartnerCount => EncounterCounterKind.UniquePartners,
             _ => throw new ArgumentOutOfRangeException(nameof(counter))
         };
     }
 
-    internal static int SavedEncounterWord(MemoryProgress saved, int offset, int initial)
+    private static int InitialEncounterCounter(EncounterCounterKind kind)
     {
-        int fixedIndex = (offset - FixedStart) / sizeof(int);
-        if (offset >= FixedStart && offset % sizeof(int) == 0 && fixedIndex <= (int)MemberStatusCounter.Rejections && saved.FixedCounters is { } fixedCounters)
-            return fixedCounters.Counter((MemberStatusCounter)fixedIndex);
-
-        int activityIndex = (offset - EncounterActivityFlagsOffset) / sizeof(int);
-        if (offset >= EncounterActivityFlagsOffset && offset % sizeof(int) == 0 && (uint)activityIndex < saved.ActivityWords.Length)
-            return saved.ActivityWords[activityIndex];
-
-        return saved.EncounterCounters.FirstOrDefault(counter => OriginalEncounterCounterIds.ToOffset(counter) == offset)?.Count ?? initial;
+        // 518540 initializes the three assessment grades and two ranks to -1.
+        return kind is >= EncounterCounterKind.IntelligenceAssessment and <= EncounterCounterKind.StrengthRank ? -1 : 0;
     }
 
-    internal int EncounterWord(int nativeWordOffset)
+    internal static int SavedEncounterCounter(MemoryProgress saved, EncounterCounterKind kind, int? seat = null)
     {
-        // These serialized words also have live typed owners. Read those
-        // owners first so daily aging and fixed-counter writers are visible.
-        if (nativeWordOffset >= FixedStart && nativeWordOffset < FixedStart + sizeof(int) * _fixedCounters.Length && nativeWordOffset % 4 == 0)
-        {
-            return _fixedCounters[(nativeWordOffset - FixedStart) / sizeof(int)];
-        }
-
-        if (nativeWordOffset >= EncounterActivityFlagsOffset && nativeWordOffset < EncounterActivityFlagsOffset + _activityFlags.Length && nativeWordOffset % sizeof(int) == 0)
-        {
-            int activityFlagOffset = nativeWordOffset - EncounterActivityFlagsOffset;
-
-            return ReadFlag(activityFlagOffset);
-        }
-
-        if (_encounterWords.TryGetValue(nativeWordOffset, out int changed))
-        {
-            return changed;
-        }
-
-        // 518540 / InitialStatus: the three assessment grades and two ranks
-        // start at -1. Treating them as zero loses the first lowest-grade result.
-        return nativeWordOffset is >= FirstAssessmentOffset and <= LastAssessmentOffset && nativeWordOffset % sizeof(int) == 0 ? -1 : 0;
+        return saved.EncounterCounters.FirstOrDefault(counter => counter.Kind == kind && counter.CounterpartSeat == seat)?.Count ?? InitialEncounterCounter(kind);
     }
 
-    internal void IncrementEncounterWord(int nativeWordOffset, int amount, bool capped = true)
+    internal int EncounterCounter(EncounterCounterKind kind, int? seat = null)
+    {
+        return _encounterCounters.GetValueOrDefault(new(kind, seat), InitialEncounterCounter(kind));
+    }
+
+    internal void AddEncounterCounter(EncounterCounterKind kind, int amount, int? seat = null, bool capped = true)
     {
         if (amount == 0)
-        {
             return;
-        }
 
-        int total = EncounterWord(nativeWordOffset) + amount;
-        int updatedWordOffset = nativeWordOffset;
-        int updatedCount = capped ? Math.Clamp(total, 0, MaximumEncounterCounter) : total;
-        SetEncounterWord(updatedWordOffset, updatedCount);
+        int total = EncounterCounter(kind, seat) + amount;
+        SetEncounterCounter(kind, capped ? Math.Clamp(total, 0, MaximumEncounterCounter) : total, seat);
     }
 
-    internal void SetEncounterWord(int nativeWordOffset, int statusWord)
+    internal void SetEncounterCounter(EncounterCounterKind kind, int count, int? seat = null)
     {
-        if (EncounterWord(nativeWordOffset) == statusWord)
-        {
+        if (EncounterCounter(kind, seat) == count)
             return;
-        }
 
-        if (nativeWordOffset >= FixedStart && nativeWordOffset < FixedStart + sizeof(int) * _fixedCounters.Length && nativeWordOffset % 4 == 0)
-        {
-            _fixedCounters[(nativeWordOffset - FixedStart) / sizeof(int)] = statusWord;
-            Changed = true;
-
-            return;
-        }
-        if (nativeWordOffset >= EncounterActivityFlagsOffset && nativeWordOffset < EncounterActivityFlagsOffset + _activityFlags.Length && nativeWordOffset % sizeof(int) == 0)
-        {
-            int flagOffset = nativeWordOffset - EncounterActivityFlagsOffset;
-            var activityWordBytes = _activityFlags.AsSpan(flagOffset);
-            BinaryPrimitives.WriteInt32LittleEndian(activityWordBytes, statusWord);
-            Changed = true;
-
-            return;
-        }
-        _encounterWords[nativeWordOffset] = statusWord;
+        _encounterCounters[new(kind, seat)] = count;
         Changed = true;
+    }
+
+    private static int ActivityIndex(CampusActivityWord kind, int seat)
+    {
+        return (int)kind * GameSession.SeatCount + seat;
+    }
+
+    internal int ActivityWord(CampusActivityWord kind, int seat)
+    {
+        return _activityWords[ActivityIndex(kind, seat)];
+    }
+
+    internal void SetActivityWord(CampusActivityWord kind, int seat, int count)
+    {
+        int index = ActivityIndex(kind, seat);
+        if (_activityWords[index] == count)
+            return;
+
+        _activityWords[index] = count;
+        Changed = true;
+    }
+
+    internal void IncrementContactActivity(int seat)
+    {
+        SetActivityWord(CampusActivityWord.Contacts, seat, Math.Clamp(ActivityWord(CampusActivityWord.Contacts, seat) + 1, 0, MaximumEncounterCounter));
     }
 
     internal string? EncounterPartner(int partnerSlot)
