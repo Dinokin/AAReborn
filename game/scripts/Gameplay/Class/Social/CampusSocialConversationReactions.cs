@@ -1,3 +1,9 @@
+using AAReborn.Characters.Appearance;
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Actions;
+
+namespace AAReborn.Gameplay.Class.Social;
+
 internal sealed partial class CampusSocialState
 {
     internal int[] ConversationReactionWeights(

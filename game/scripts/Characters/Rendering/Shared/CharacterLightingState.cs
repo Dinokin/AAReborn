@@ -1,5 +1,9 @@
 using Godot;
 using Matrix = System.Numerics.Matrix4x4;
+using AAReborn.AssetLoading;
+using AAReborn.Formats.Original.Models;
+
+namespace AAReborn.Characters.Rendering.Shared;
 
 // XL matrices are row-vector Direct3D matrices. The native updater uses their
 // third row as the outgoing ray; shading uses its normalized negative.
@@ -50,7 +54,7 @@ internal sealed class CharacterLightingState
             throw new FileNotFoundException(message, member);
         }
 
-        global::XlModel lightingProfile = XlModel.Read(lightingProfileBytes);
+        global::AAReborn.Formats.Original.Models.XlModel lightingProfile = XlModel.Read(lightingProfileBytes);
 
         return new CharacterLightingState(lightingProfile);
     }

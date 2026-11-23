@@ -1,5 +1,19 @@
 using System.Buffers.Binary;
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Characters;
+using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Content.Original;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Encounters;
+using AAReborn.Modules.Compatibility.AA2U;
+using AAReborn.Rendering;
+using AAReborn.Settings;
+
+namespace AAReborn.Ui.Encounter;
 
 public partial class EncounterScreen : Control
 {
@@ -12,7 +26,6 @@ public partial class EncounterScreen : Control
     private const int EndButtonInset = 10;
     private const int CameraFloatCount = 8;
     private const float CameraFarDistance = 200;
-    private const int StylePropColumn = 23;
     private const int BackgroundBarHeight = 96;
     private const float BackgroundBlueChannel = 25f / 255;
     private const float BackgroundDimOpacity = 0.6f;
@@ -72,7 +85,7 @@ public partial class EncounterScreen : Control
                 throw new InvalidDataException("The original End button artwork is missing.");
             // Native original slot zero is the context player, unless flag 0x80000
             // reverses the initial ordering. Role swaps do not change this identity.
-            bool initiatorFirst = (request.InitiatorSeat == playerSeat) == ((session.RouteFlags & CampusEncounterSession.ReversedOriginalOrderFlag) == 0);
+            bool initiatorFirst = session.OriginalFirstIsInitiator(playerSeat);
             modules?.SetEncounterActorSlots(initiatorFirst
                 ? new(request.InitiatorSeat, request.RecipientSeat)
                 : new(request.RecipientSeat, request.InitiatorSeat));
@@ -111,7 +124,7 @@ public partial class EncounterScreen : Control
         };
         screen.AddModels(camera, backdrop);
         screen.ApplyBodyVisibility();
-        var prop = EncounterProps.ForIntro(request.EncounterRoom, motion.IntroMotionSlot);
+        var prop = OriginalEncounterCatalog.IntroProp(request.EncounterRoom, motion.IntroMotionSlot, Assets.Instance.ReadMember);
         screen.SetProp(prop);
         screen.AddEndButton(endButtonTexture);
         screen.AddEncounterControls(styles);
@@ -488,7 +501,7 @@ public partial class EncounterScreen : Control
         {
             string cameraName = $"cam_{style.Stem}.icf";
             camera = LoadCamera(cameraName);
-            sequence = style.Category >= (int)EncounterStyleCategory.CaressClimax ? OriginalEncounterCatalog.LoadMotionSlots("【絶頂】") : [];
+            sequence = style.Category >= (int)EncounterStyleCategory.CaressClimax ? OriginalEncounterCatalog.LoadMotionSlots("【絶頂】", Assets.Instance.ReadMember) : [];
             int? slot = sequence.Length > 0 ? sequence[0] : null;
             _motion.StartPosition(
                 style,
@@ -537,7 +550,7 @@ public partial class EncounterScreen : Control
                 ApplyCamera(pose);
             }
         }
-        string? prop = EncounterProps.ForStyle(_request.EncounterRoom, style.Fields[StylePropColumn]);
+        string? prop = OriginalEncounterCatalog.StyleProp(_request.EncounterRoom, style.Prop, Assets.Instance.ReadMember);
         SetProp(prop);
         if (recordStyle || !ReferenceEquals(previousStyle, style))
         {
@@ -637,8 +650,8 @@ public partial class EncounterScreen : Control
     private void RefreshProp()
     {
         string? member = _style is { } style
-            ? EncounterProps.ForStyle(_request.EncounterRoom, style.Fields[StylePropColumn])
-            : EncounterProps.ForIntro(_request.EncounterRoom, _motion.IntroMotionSlot);
+            ? OriginalEncounterCatalog.StyleProp(_request.EncounterRoom, style.Prop, Assets.Instance.ReadMember)
+            : OriginalEncounterCatalog.IntroProp(_request.EncounterRoom, _motion.IntroMotionSlot, Assets.Instance.ReadMember);
         SetProp(member);
     }
 

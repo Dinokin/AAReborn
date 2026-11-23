@@ -1,5 +1,8 @@
 using System.Globalization;
 using Godot;
+using AAReborn.Formats.Original.Models;
+
+namespace AAReborn.Gameplay.Campus;
 
 internal readonly record struct CampusRoomFrame(XxFrame Frame, Transform3D Pose);
 

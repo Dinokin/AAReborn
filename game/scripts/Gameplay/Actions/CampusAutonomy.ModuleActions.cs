@@ -1,3 +1,7 @@
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Gameplay.Actions;
+
 internal sealed partial class CampusAutonomy
 {
     internal void PrepareModulePlayerSwitch(int seat)
@@ -103,7 +107,7 @@ internal sealed partial class CampusAutonomy
             {
                 routine.Points.Clear();
                 routine.Stage = RoutineStage.PendingRoute;
-                _actors.SetMotion(routine.Seat, false, actionId: routine.Plan.Action);
+                _world.SetMotion(routine.Seat, new(false) { Action = routine.Plan.Action });
             }
         }
     }

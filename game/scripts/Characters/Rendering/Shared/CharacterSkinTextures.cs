@@ -1,6 +1,11 @@
 using System.Globalization;
 using System.Text;
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Characters.Appearance;
+using AAReborn.Formats.Original.Textures;
+
+namespace AAReborn.Characters.Rendering.Shared;
 
 internal sealed class CharacterSkinTextures
 {
@@ -54,14 +59,7 @@ internal sealed class CharacterSkinTextures
             textureBytes[1] = (byte)'M';
         }
         var image = new Image();
-        Error decodeResult = extension switch
-        {
-            ".bmp" => CharacterBitmap.Load(image, textureBytes),
-            ".tga" => image.LoadTgaFromBuffer(textureBytes),
-            ".png" => image.LoadPngFromBuffer(textureBytes),
-            ".dds" => CharacterDds.Load(image, textureBytes),
-            _ => Error.FileUnrecognized,
-        };
+        Error decodeResult = CharacterTextureFormat.Load(image, extension, textureBytes, normalizeDds: true);
         if (decodeResult == Error.Ok)
             return image;
 

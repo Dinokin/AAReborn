@@ -1,3 +1,5 @@
+namespace AAReborn.Ui;
+
 public enum MenuAction
 {
     Quit = 0,

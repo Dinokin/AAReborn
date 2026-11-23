@@ -1,3 +1,11 @@
+using AAReborn.Gameplay.Class;
+using AAReborn.Characters;
+using AAReborn.Formats.AA2U;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Modules.Compatibility.AA2U;
+
 internal sealed record AauCardExpulsion(int Target, int Action, CampusSpecialAttackRequest? Attack = null);
 
 internal sealed partial record AauTriggerEvent
@@ -27,7 +35,7 @@ internal sealed partial class AauModuleRuntime
     private void ExecuteRosterAction(RosterAction action, AauValue[] arguments)
     {
         int seat = arguments[0].Integer;
-        if ((uint)seat >= GameSession.SeatCount || session is null)
+        if ((uint)seat >= ClassData.SeatCount || sessionCallbacks is null)
             return;
 
         switch (action)
@@ -45,13 +53,13 @@ internal sealed partial class AauModuleRuntime
 
     internal void AddModuleCard(int seat, bool female, string filename)
     {
-        if ((uint)seat < GameSession.SeatCount && _timingPeriod is (int)OutsideCampusPeriod.Morning or (int)CampusPeriod.Home)
-            session?.AddModuleMember(seat, CharacterCards.FindTransferCard(dataDirectory, female, filename));
+        if ((uint)seat < ClassData.SeatCount && _timingPeriod is (int)OutsideCampusPeriod.Morning or (int)CampusPeriod.Home)
+            sessionCallbacks?.AddMember(seat, CharacterCards.FindTransferCard(dataDirectory, female, filename));
     }
 
     internal void RemoveModuleCard(int seat)
     {
-        if ((uint)seat < GameSession.SeatCount)
-            session?.RemoveModuleMember(seat);
+        if ((uint)seat < ClassData.SeatCount)
+            sessionCallbacks?.RemoveMember(seat);
     }
 }

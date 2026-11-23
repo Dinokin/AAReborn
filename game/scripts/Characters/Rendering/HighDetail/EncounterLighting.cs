@@ -1,3 +1,8 @@
+using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Gameplay.Campus;
+
+namespace AAReborn.Characters.Rendering.HighDetail;
+
 internal sealed class EncounterLighting
 {
     private const int LightingRandomRange = 32768;

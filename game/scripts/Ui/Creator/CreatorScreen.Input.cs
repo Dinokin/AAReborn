@@ -1,5 +1,7 @@
 using Godot;
 
+namespace AAReborn.Ui.Creator;
+
 public partial class CreatorScreen
 {
     private void Undo()

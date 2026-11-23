@@ -1,5 +1,7 @@
 using System.Text;
 
+namespace AAReborn.Audio.Encounter;
+
 internal sealed class EncounterPreferenceVoices
 {
     private enum OptionalFlag

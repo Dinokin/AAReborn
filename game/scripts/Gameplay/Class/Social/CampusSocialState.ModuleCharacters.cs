@@ -1,4 +1,9 @@
 using System.Buffers.Binary;
+using AAReborn.Characters;
+using AAReborn.Formats.Original.Cards;
+using AAReborn.Modules.Compatibility.AA2U;
+
+namespace AAReborn.Gameplay.Class.Social;
 
 internal enum AauAbility
 {
@@ -87,7 +92,7 @@ internal sealed partial class CampusSocialState
                     SetAauByte(RosterCard.NativePersonalityOffset, (byte)Personality);
                     break;
                 case AauCharacterField.Pitch:
-                    SetAauByte(CharacterVoice.CardPitchOffset, unchecked((byte)(scalar % NativePitchCount)));
+                    SetAauByte(RosterCard.NativeVoicePitchOffset, unchecked((byte)(scalar % NativePitchCount)));
                     break;
                 case AauCharacterField.Orientation:
                     Orientation = unchecked((byte)(scalar % NativeOrientationCount));

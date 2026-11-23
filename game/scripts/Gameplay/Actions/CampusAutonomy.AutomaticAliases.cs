@@ -1,4 +1,13 @@
 using Godot;
+using AAReborn.Characters;
+using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Actions.Dialogue;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Formats.Original.Cards;
+
+namespace AAReborn.Gameplay.Actions;
 
 internal sealed partial class CampusAutonomy
 {
@@ -25,7 +34,7 @@ internal sealed partial class CampusAutonomy
             return requiresManualConversation && BeginOrdinaryActivity(routine);
         }
 
-        if (!_actors.TryGetLocation(routine.Seat, out var actor) ||
+        if (_world.Location(routine.Seat) is not { } actor ||
             !TryTargetLocation(targetSeat, out var partner))
         {
             return false;
@@ -62,16 +71,16 @@ internal sealed partial class CampusAutonomy
 
         routine.Stage = RoutineStage.Acting;
         routine.Accepted = true;
-        _actors.SetMotion(
-            routine.Seat,
-            false,
-            actionId: routine.Plan.Action,
-            partner: targetSeat);
-        _actors.SetMotion(
-            targetSeat,
-            false,
-            actionId: routine.Plan.Action,
-            partner: routine.Seat);
+        _world.SetMotion(routine.Seat, new(false)
+        {
+            Action = routine.Plan.Action,
+            Partner = targetSeat
+        });
+        _world.SetMotion(targetSeat, new(false)
+        {
+            Action = routine.Plan.Action,
+            Partner = routine.Seat
+        });
 
         var resolvedOutcome = isConcernReport
             ? _social.ResolveConcernReport(
@@ -121,9 +130,9 @@ internal sealed partial class CampusAutonomy
             else
             {
                 var sender = _class.Roster[routine.Seat];
-                int senderHeight = CampusMotion.HeightCategory(sender);
+                int senderHeight = RosterCard.ReadCampusHeightCategory(sender.NativeCard);
                 var recipient = _class.Roster[targetSeat];
-                int recipientHeight = CampusMotion.HeightCategory(recipient);
+                int recipientHeight = RosterCard.ReadCampusHeightCategory(recipient.NativeCard);
                 int heightDifference = senderHeight - recipientHeight;
                 int recipientGender = _class.Roster[targetSeat].Gender;
                 gestures = CampusMotion.Affection(AutomaticKissMotionAction, heightDifference, recipientGender);
@@ -134,20 +143,20 @@ internal sealed partial class CampusAutonomy
             routine.TouchPoses = (actor.Room, actor.Pose, partner.Pose);
             var midpoint = actor.Pose.Origin.Lerp(partner.Pose.Origin, AutomaticPoseMidpoint);
             var pose = new Transform3D(facing, midpoint);
-            _actors.Move(routine.Seat, actor.Room, pose);
-            _actors.Move(targetSeat, partner.Room, pose);
-            _actors.SetMotion(
-                routine.Seat,
-                false,
-                actionId: routine.Plan.Action,
-                partner: targetSeat,
-                gesture: gestures.Initiator);
-            _actors.SetMotion(
-                targetSeat,
-                false,
-                actionId: routine.Plan.Action,
-                partner: routine.Seat,
-                gesture: gestures.Recipient);
+            _world.Move(routine.Seat, actor.Room, pose);
+            _world.Move(targetSeat, partner.Room, pose);
+            _world.SetMotion(routine.Seat, new(false)
+            {
+                Action = routine.Plan.Action,
+                Partner = targetSeat,
+                Gesture = gestures.Initiator
+            });
+            _world.SetMotion(targetSeat, new(false)
+            {
+                Action = routine.Plan.Action,
+                Partner = routine.Seat,
+                Gesture = gestures.Recipient
+            });
         }
     }
 
@@ -181,14 +190,14 @@ internal sealed partial class CampusAutonomy
 
         if (!IsManualPlayer(recipient))
         {
-            _actors.SetMotion(recipient, false);
+            _world.SetMotion(recipient, new(false));
             _ready[recipient] = _clock + IdleDelay(recipient, suppressTurn: true);
         }
 
         if (!PrepareLeg(departure))
         {
             departure.Stage = RoutineStage.PendingRoute;
-            _actors.SetMotion(departure.Seat, false);
+            _world.SetMotion(departure.Seat, new(false));
         }
     }
 }

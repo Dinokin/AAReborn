@@ -1,5 +1,9 @@
 using System.Text;
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Formats.Original.Models;
+
+namespace AAReborn.Characters.Rendering.Shared;
 
 internal static class CharacterBodyVisibility
 {

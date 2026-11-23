@@ -1,3 +1,7 @@
+using AAReborn.Characters;
+
+namespace AAReborn.Gameplay.Class;
+
 public sealed record Club(string Name, int Category);
 internal readonly record struct SelectedPlayerIdentity(int Seat, Guid CharacterId);
 
@@ -7,6 +11,9 @@ public sealed partial record ClassData(
     int ClassNumber,
     IReadOnlyList<Club> Clubs)
 {
+    public const int SeatCount = 25;
+    public const int TeacherSeat = SeatCount - 1;
+
     public Dictionary<int, RosterMember> Roster
     {
         get;

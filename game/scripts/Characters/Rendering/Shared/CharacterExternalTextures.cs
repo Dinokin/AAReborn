@@ -1,4 +1,7 @@
-using System.Text;
+using AAReborn.AssetLoading;
+using AAReborn.Characters.Appearance;
+
+namespace AAReborn.Characters.Rendering.Shared;
 
 internal enum ExternalTextureKind
 {
@@ -12,13 +15,6 @@ internal sealed record CharacterExternalTextures(AssetFile? LeftEye, AssetFile? 
     internal const int StockIrisCount = 7;
     internal const string IrisDirectory = "texture/eye";
     private const string StockIrisArchive = "jg2e03_00_00";
-    private const int EyeEnabledOffset = 0x454;
-    private const int HighlightEnabledOffset = 0x455;
-    private const int EyeNameOffset = 0x456;
-    private const int HighlightNameOffset = 0x55a;
-    private const int NameBytes = 260;
-    private const int ShiftJisCodePage = 932;
-    private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
 
     internal static string StockIrisFile(int gender, int slot)
     {
@@ -58,98 +54,42 @@ internal sealed record CharacterExternalTextures(AssetFile? LeftEye, AssetFile? 
         return StockIrisIndex(name) < 0 ? null : Assets.Instance?.ReadMember(StockIrisArchive, name);
     }
 
-    internal static CharacterExternalTextures Read(ReadOnlySpan<byte> card, CardModelOverrides? overrides)
+    internal static CharacterExternalTextures Resolve(NativeEyeTexturePaths selections, CardModelOverrides? overrides)
     {
-        var eye = ReadCardTexture(
-            card,
-            EyeEnabledOffset,
-            EyeNameOffset,
-            "eye",
-            overrides);
-        var highlight = ReadCardTexture(
-            card,
-            HighlightEnabledOffset,
-            HighlightNameOffset,
-            "hilight",
-            overrides);
-        var leftEyeTexture = overrides?.FindEyeTexture(ExternalTextureKind.LeftEye) ?? eye;
-        var rightEyeTexture = overrides?.FindEyeTexture(ExternalTextureKind.RightEye) ?? eye;
+        var eye = ReadTexture(selections.Iris, IrisDirectory, overrides);
+        var highlight = ReadTexture(selections.Highlight, "texture/hilight", overrides);
+        var leftEye = overrides?.FindEyeTexture(ExternalTextureKind.LeftEye) ?? eye;
+        var rightEye = overrides?.FindEyeTexture(ExternalTextureKind.RightEye) ?? eye;
         highlight = overrides?.FindEyeTexture(ExternalTextureKind.Highlight) ?? highlight;
 
-        return new(leftEyeTexture, rightEyeTexture, highlight);
+        return new(leftEye, rightEye, highlight);
     }
 
-    private static AssetFile? ReadCardTexture(
-        ReadOnlySpan<byte> card,
-        int enabledOffset,
-        int nameOffset,
-        string folder,
-        CardModelOverrides? overrides)
+    private static AssetFile? ReadTexture(string? selection, string directory, CardModelOverrides? overrides)
     {
-        string? path = CardTexturePath(
-            card,
-            enabledOffset,
-            nameOffset,
-            folder);
-        if (path is null)
-        {
+        if (selection is null)
             return null;
-        }
+
+        string path = $"{directory}/{selection}";
         string name = Path.GetFileName(path);
         var edited = overrides?.FindTexture(name);
         if (edited is not null)
-        {
             return edited;
-        }
+
         byte[]? textureBytes = overrides?.ReadLooseAsset(path) ?? Assets.Instance.ReadDataFile(path);
 
         return textureBytes is null ? null : new AssetFile(name, textureBytes);
     }
 
-    internal static IReadOnlyList<string> ReferencedPaths(ReadOnlySpan<byte> card)
+    internal static IReadOnlyList<string> ReferencedPaths(NativeEyeTexturePaths selections)
     {
         var paths = new List<string>();
-        string? eye = CardTexturePath(
-            card,
-            EyeEnabledOffset,
-            EyeNameOffset,
-            "eye");
-        string? highlight = CardTexturePath(
-            card,
-            HighlightEnabledOffset,
-            HighlightNameOffset,
-            "hilight");
-        if (eye is not null)
-        {
-            paths.Add(eye);
-        }
-        if (highlight is not null)
-        {
-            paths.Add(highlight);
-        }
+        if (selections.Iris is { } eye)
+            paths.Add($"{IrisDirectory}/{eye}");
+
+        if (selections.Highlight is { } highlight)
+            paths.Add($"texture/hilight/{highlight}");
 
         return paths;
-    }
-
-    private static string? CardTexturePath(
-        ReadOnlySpan<byte> card,
-        int enabledOffset,
-        int nameOffset,
-        string folder)
-    {
-        if (card[enabledOffset] == 0)
-        {
-            return null;
-        }
-
-        byte[] encodedNameBytes = card.Slice(nameOffset, NameBytes).ToArray();
-        for (int byteIndex = 0; byteIndex < encodedNameBytes.Length; byteIndex++)
-        {
-            encodedNameBytes[byteIndex] ^= byte.MaxValue;
-        }
-        int terminator = encodedNameBytes.AsSpan().IndexOf((byte)0);
-        string name = ShiftJis.GetString(terminator < 0 ? encodedNameBytes : encodedNameBytes.AsSpan(0, terminator));
-        string relative = $"texture/{folder}/{name}";
-        return relative;
     }
 }

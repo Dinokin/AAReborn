@@ -1,6 +1,8 @@
 using Godot;
 using System.Text;
 
+namespace AAReborn.Characters.Rendering.Shared;
+
 // Recovered from AA2Play.exe dee8451a1c7dab60703c0be9b0e01a82053f5e98dbcaf09f704cd440923d4517.
 // Evidence: prototype/research/characters/gaze-semantics.md and matching full-static exports.
 // This helper owns no scene processing: apply neck before propagating body/head, then eyes.
@@ -419,7 +421,7 @@ internal sealed class CharacterConversationGaze
             float pitchNegative = extended == 1 ? reader.ReadSingle() : -WordFloat(2);
             float extraNegative = eyes && extended == 1 ? reader.ReadSingle() : 0;
             float extraPositive = eyes && extended == 1 ? reader.ReadSingle() : 0;
-            global::CharacterConversationGaze.GazeAlgorithm algorithm = (GazeAlgorithm)words[0];
+            global::AAReborn.Characters.Rendering.Shared.CharacterConversationGaze.GazeAlgorithm algorithm = (GazeAlgorithm)words[0];
             float negativeYawLimit = yawNegative;
             float positiveYawLimit = WordFloat(1);
             float negativePitchLimit = pitchNegative;
@@ -473,7 +475,7 @@ internal sealed class CharacterConversationGaze
         }
 
         string[] targetFrameNames = names;
-        global::System.Collections.Generic.IReadOnlyDictionary<int, global::CharacterConversationGaze.Parameters> slotParameters = slots;
+        global::System.Collections.Generic.IReadOnlyDictionary<int, global::AAReborn.Characters.Rendering.Shared.CharacterConversationGaze.Parameters> slotParameters = slots;
         byte descriptorVariant = extended;
         float descriptorScale = extended == 0 ? 1 : ExtendedDescriptorScale;
 
@@ -520,8 +522,8 @@ internal sealed class CharacterConversationGaze
         if (_neckChanged)
         {
             _neckChanged = false;
-            global::CharacterConversationGaze.Controller neckController = _neckState;
-            global::CharacterConversationGaze.Parameters previousNeckParameters = _neck.At(_previousSlot);
+            global::AAReborn.Characters.Rendering.Shared.CharacterConversationGaze.Controller neckController = _neckState;
+            global::AAReborn.Characters.Rendering.Shared.CharacterConversationGaze.Parameters previousNeckParameters = _neck.At(_previousSlot);
             neckController.Select(
                 previousNeckParameters,
                 neckParameters,
@@ -576,7 +578,7 @@ internal sealed class CharacterConversationGaze
         {
             _eyesChanged = false;
             var previousEyeParameters = _eyes.At(_previousSlot);
-            global::CharacterConversationGaze.Clock eyeTransitionClock = _eyeClock;
+            global::AAReborn.Characters.Rendering.Shared.CharacterConversationGaze.Clock eyeTransitionClock = _eyeClock;
             uint slotTransitionMilliseconds = selectedEyeParameters.Algorithm == GazeAlgorithm.Damped ? 0 : previousEyeParameters.Duration;
             eyeTransitionClock.Reset(slotTransitionMilliseconds, previousEyeParameters.Delay);
             _eyeTransition = _eyeClock.Active;
@@ -978,7 +980,7 @@ internal sealed class CharacterConversationGaze
         {
             PreviousPose = CurrentPose;
             Damped = CurrentPose;
-            global::CharacterConversationGaze.Clock transitionClock = _clock;
+            global::AAReborn.Characters.Rendering.Shared.CharacterConversationGaze.Clock transitionClock = _clock;
             uint slotTransitionMilliseconds = nextParameters.Algorithm == GazeAlgorithm.Damped ? 0 : old.Duration;
             transitionClock.Reset(slotTransitionMilliseconds, old.Delay);
             _away = false;
@@ -1018,7 +1020,7 @@ internal sealed class CharacterConversationGaze
             uint dt)
         {
             bool transition = _clock.Active;
-            global::CharacterConversationGaze.Parameters evaluationParameters = transition ? parameters with
+            global::AAReborn.Characters.Rendering.Shared.CharacterConversationGaze.Parameters evaluationParameters = transition ? parameters with
             {
                 Gain = 0
             } : parameters;
@@ -1105,7 +1107,7 @@ internal sealed class CharacterConversationGaze
 
                 return instantPose;
             }
-            global::CharacterConversationGaze.Parameters regionParameters = parameters;
+            global::AAReborn.Characters.Rendering.Shared.CharacterConversationGaze.Parameters regionParameters = parameters;
             global::Godot.Transform3D regionSourcePose = parameters.Algorithm == GazeAlgorithm.Averted ? Cached : new Transform3D(Basis.Identity, authoredLocalPose.Origin);
             global::Godot.Transform3D regionParentPose = parentPose;
             global::Godot.Vector3 regionTarget = modelTarget;
@@ -1146,7 +1148,7 @@ internal sealed class CharacterConversationGaze
             {
                 _region = region.Inside;
                 PreviousPose = Damped = CurrentPose;
-                global::CharacterConversationGaze.Clock regionTransitionClock = _clock;
+                global::AAReborn.Characters.Rendering.Shared.CharacterConversationGaze.Clock regionTransitionClock = _clock;
                 uint regionTransitionMilliseconds = region.Inside ? parameters.Algorithm == GazeAlgorithm.ImmediateRegion ? 0 : parameters.EnterDuration : parameters.ReturnDuration;
                 uint regionTransitionDelayMilliseconds = region.Inside ? parameters.EnterDelay : parameters.ReturnDelay;
                 regionTransitionClock.Reset(regionTransitionMilliseconds,

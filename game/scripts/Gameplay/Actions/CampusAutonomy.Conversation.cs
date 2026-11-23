@@ -1,4 +1,12 @@
 using Godot;
+using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Actions.Dialogue;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Modules.Compatibility.AA2U;
+
+namespace AAReborn.Gameplay.Actions;
 
 internal sealed partial class CampusAutonomy
 {
@@ -20,7 +28,7 @@ internal sealed partial class CampusAutonomy
     private bool BeginOrdinaryActivity(Routine routine)
     {
         var plan = routine.Plan;
-        if (!_actors.TryGetLocation(routine.Seat, out var actor))
+        if (_world.Location(routine.Seat) is not { } actor)
         {
             return false;
         }
@@ -29,7 +37,7 @@ internal sealed partial class CampusAutonomy
         {
             if (plan.Action == PrepareForPeriodAction)
             {
-                _actors.PrepareForPeriod(routine.Seat, actor.Room);
+                _world.SchoolDay.Prepare(routine.Seat, actor.Room);
             }
             // 56E980 resolves solo training when local movement completes (or
             // times out), then requests idle0. There is no extra room dwell.
@@ -88,11 +96,11 @@ internal sealed partial class CampusAutonomy
                 routine.Stage = RoutineStage.PlayerPrompt;
                 _social.Modules?.BeginNpcContact(routine.Seat);
                 _social.Modules?.BeginNpcContact(targetSeat);
-                _actors.SetMotion(
-                    routine.Seat,
-                    false,
-                    actionId: plan.Action,
-                    partner: targetSeat);
+                _world.SetMotion(routine.Seat, new(false)
+                {
+                    Action = plan.Action,
+                    Partner = targetSeat
+                });
 
                 return true;
             }
@@ -138,32 +146,29 @@ internal sealed partial class CampusAutonomy
             }
 
             routine.RefusalGesture = outcome.Response == (int)CampusResponse.Refused && CampusMotion.HasRefusal(plan.Action);
-            CampusPopulation initiatorPopulation = _actors;
             int initiatorFacingSeat = routine.Seat;
             int initiatorRoom = actor.Room;
             Godot.Transform3D initiatorFacingPose = Face(actor.Pose, partner.Pose.Origin);
-            initiatorPopulation.Move(initiatorFacingSeat, initiatorRoom, initiatorFacingPose);
-            CampusPopulation recipientPopulation = _actors;
+            _world.Move(initiatorFacingSeat, initiatorRoom, initiatorFacingPose);
             int recipientFacingSeat = targetSeat;
             int recipientRoom = partner.Room;
             Transform3D recipientFacingPose = Face(partner.Pose, actor.Pose.Origin);
-            recipientPopulation.Move(recipientFacingSeat, recipientRoom, recipientFacingPose);
-            _actors.SetMotion(
-                targetSeat,
-                false,
-                actionId: plan.Action,
-                partner: routine.Seat);
+            _world.Move(recipientFacingSeat, recipientRoom, recipientFacingPose);
+            _world.SetMotion(targetSeat, new(false)
+            {
+                Action = plan.Action,
+                Partner = routine.Seat
+            });
         }
         routine.Stage = RoutineStage.Acting;
-        CampusPopulation population = _actors;
         int actingSeat = routine.Seat;
         int actingAction = plan.Action;
         int actingPartnerSeat = plan.TargetSeat ?? NoActivitySeat;
-        population.SetMotion(
-            actingSeat,
-            false,
-            actionId: actingAction,
-            partner: actingPartnerSeat);
+        _world.SetMotion(actingSeat, new(false)
+        {
+            Action = actingAction,
+            Partner = actingPartnerSeat
+        });
         if (plan.TargetSeat.HasValue)
         {
             PlayNextLine(routine);

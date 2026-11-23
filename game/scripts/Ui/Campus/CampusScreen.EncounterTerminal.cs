@@ -1,4 +1,11 @@
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Events;
+using AAReborn.Ui.Campus.Dialogue;
+
+namespace AAReborn.Ui.Campus;
 
 internal enum CampusEndingKind
 {
@@ -106,7 +113,7 @@ public partial class CampusScreen
         };
         string name = subject is { } seat ? $"{_details.Roster[seat].Family} {_details.Roster[seat].Given}".Trim() : "";
         var selection = new CampusHomeroomSelection(endingTextRow, [], new(), name);
-        string[] lines = table is null ? [] : CampusScheduledMessages.Read(table, selection);
+        string[] lines = table is null ? [] : CampusScheduledDialogue.Read(table, selection);
         ShowScheduledMessage(lines);
     }
 

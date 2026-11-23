@@ -1,4 +1,7 @@
 using Godot;
+using AAReborn.Characters.Personalities;
+
+namespace AAReborn.Ui.Creator;
 
 public partial class CreatorScreen
 {

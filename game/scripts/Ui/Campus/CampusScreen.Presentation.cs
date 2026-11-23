@@ -1,4 +1,7 @@
 using Godot;
+using AAReborn.AssetLoading;
+
+namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {

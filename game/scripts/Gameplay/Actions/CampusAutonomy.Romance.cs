@@ -1,3 +1,10 @@
+using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay.Actions.Dialogue;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Gameplay.Actions;
+
 internal sealed partial class CampusAutonomy
 {
     internal event Action<int, int>? ClubMembershipChanged;
@@ -5,7 +12,7 @@ internal sealed partial class CampusAutonomy
     private bool BeginPublicRomance(Routine routine)
     {
         if (routine.Plan.Action is not (>= (int)CampusAction.RecruitToClub and <= (int)CampusAction.BreakUp) || routine.Plan.TargetSeat is not { } targetSeat ||
-            !_actors.TryGetLocation(routine.Seat, out var actor) || !TryTargetLocation(targetSeat, out var partner) ||
+            _world.Location(routine.Seat) is not { } actor || !TryTargetLocation(targetSeat, out var partner) ||
             HasConversationPartner(routine.Seat) || HasConversationPartner(targetSeat))
         {
             return false;
@@ -27,11 +34,11 @@ internal sealed partial class CampusAutonomy
             }
 
             routine.Stage = RoutineStage.PlayerPrompt;
-            _actors.SetMotion(
-                routine.Seat,
-                false,
-                actionId: routine.Plan.Action,
-                partner: targetSeat);
+            _world.SetMotion(routine.Seat, new(false)
+            {
+                Action = routine.Plan.Action,
+                Partner = targetSeat
+            });
 
             return true;
         }
@@ -79,26 +86,24 @@ internal sealed partial class CampusAutonomy
         routine.Accepted = outcome.Response == (int)CampusResponse.Accepted;
         routine.RefusalGesture = outcome.Response == (int)CampusResponse.Refused && CampusMotion.HasRefusal(routine.Plan.Action);
         routine.Stage = RoutineStage.Acting;
-        global::CampusPopulation initiatorPopulation = _actors;
         int initiatorSeat = routine.Seat;
         int initiatorRoom = actor.Room;
         global::Godot.Transform3D initiatorFacingPose = Face(actor.Pose, partner.Pose.Origin);
-        initiatorPopulation.Move(initiatorSeat, initiatorRoom, initiatorFacingPose);
-        global::CampusPopulation recipientPopulation = _actors;
+        _world.Move(initiatorSeat, initiatorRoom, initiatorFacingPose);
         int recipientSeat = targetSeat;
         int recipientRoom = partner.Room;
         global::Godot.Transform3D recipientFacingPose = Face(partner.Pose, actor.Pose.Origin);
-        recipientPopulation.Move(recipientSeat, recipientRoom, recipientFacingPose);
-        _actors.SetMotion(
-            routine.Seat,
-            false,
-            actionId: routine.Plan.Action,
-            partner: targetSeat);
-        _actors.SetMotion(
-            targetSeat,
-            false,
-            actionId: routine.Plan.Action,
-            partner: routine.Seat);
+        _world.Move(recipientSeat, recipientRoom, recipientFacingPose);
+        _world.SetMotion(routine.Seat, new(false)
+        {
+            Action = routine.Plan.Action,
+            Partner = targetSeat
+        });
+        _world.SetMotion(targetSeat, new(false)
+        {
+            Action = routine.Plan.Action,
+            Partner = routine.Seat
+        });
         PlayNextLine(routine);
 
         return true;

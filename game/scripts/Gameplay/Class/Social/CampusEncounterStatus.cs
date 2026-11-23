@@ -1,4 +1,7 @@
 using System.Buffers.Binary;
+using AAReborn.Content.Original;
+
+namespace AAReborn.Gameplay.Class.Social;
 
 internal sealed partial class CampusSocialStatus
 {
@@ -11,11 +14,48 @@ internal sealed partial class CampusSocialStatus
     private readonly Dictionary<int, int> _encounterWords = new();
     private readonly string?[] _encounterPartners = new string?[PartnerCount];
 
+    internal int Counter(MemberStatusCounter counter)
+    {
+        int word = EncounterWord(CounterWordOffset(counter));
+
+        return counter == MemberStatusCounter.EncounterPartnerCount ? unchecked((ushort)word) : word;
+    }
+
+    internal void SetCounter(MemberStatusCounter counter, int amount)
+    {
+        int offset = CounterWordOffset(counter);
+        if (counter == MemberStatusCounter.EncounterPartnerCount)
+            amount = (EncounterWord(offset) & ~ushort.MaxValue) | unchecked((ushort)amount);
+
+        SetEncounterWord(offset, amount);
+    }
+
+    internal static int SavedCounter(MemoryProgress saved, MemberStatusCounter counter)
+    {
+        int initial = counter is >= MemberStatusCounter.AcademicGrade and <= MemberStatusCounter.ClubGrade ? -1 : 0;
+        int word = SavedEncounterWord(saved, CounterWordOffset(counter), initial);
+
+        return counter == MemberStatusCounter.EncounterPartnerCount ? unchecked((ushort)word) : word;
+    }
+
+    private static int CounterWordOffset(MemberStatusCounter counter)
+    {
+        return counter switch
+        {
+            >= MemberStatusCounter.FightVictories and <= MemberStatusCounter.Rejections => FixedStart + (int)counter * sizeof(int),
+            MemberStatusCounter.AcademicGrade => OriginalEncounterCounterIds.ScalarOffset(EncounterCounterKind.IntelligenceAssessment),
+            MemberStatusCounter.SportsGrade => OriginalEncounterCounterIds.ScalarOffset(EncounterCounterKind.StrengthAssessment),
+            MemberStatusCounter.ClubGrade => OriginalEncounterCounterIds.ScalarOffset(EncounterCounterKind.ClubAssessment),
+            MemberStatusCounter.EncounterPartnerCount => OriginalEncounterCounterIds.ScalarOffset(EncounterCounterKind.UniquePartners),
+            _ => throw new ArgumentOutOfRangeException(nameof(counter))
+        };
+    }
+
     internal static int SavedEncounterWord(MemoryProgress saved, int offset, int initial)
     {
         int fixedIndex = (offset - FixedStart) / sizeof(int);
-        if (offset >= FixedStart && offset % sizeof(int) == 0 && (uint)fixedIndex < saved.FixedCounters.Length)
-            return saved.FixedCounters[fixedIndex];
+        if (offset >= FixedStart && offset % sizeof(int) == 0 && fixedIndex <= (int)MemberStatusCounter.Rejections && saved.FixedCounters is { } fixedCounters)
+            return fixedCounters.Counter((MemberStatusCounter)fixedIndex);
 
         int activityIndex = (offset - EncounterActivityFlagsOffset) / sizeof(int);
         if (offset >= EncounterActivityFlagsOffset && offset % sizeof(int) == 0 && (uint)activityIndex < saved.ActivityWords.Length)

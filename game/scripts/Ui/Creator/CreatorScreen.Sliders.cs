@@ -1,6 +1,8 @@
 using System.Globalization;
 using Godot;
 
+namespace AAReborn.Ui.Creator;
+
 public partial class CreatorScreen
 {
     private const int AauSliderTrackEnd = 0x10000;
@@ -86,7 +88,7 @@ public partial class CreatorScreen
 
         void ApplyAmount(float amount)
         {
-            Change(document => document.SetAauSlider(control, amount));
+            Change(document => document.SetAauSlider(control.Ids, amount));
             _refreshDelay = 0;
             displayedAmount = amount.ToString(CultureInfo.CurrentCulture);
             number.Text = displayedAmount;

@@ -1,3 +1,10 @@
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Class;
+using AAReborn.Settings;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Gameplay.Encounters;
+
 internal readonly record struct CampusEncounterTargetState(
     int DaysLovers,
     int PairCount,
@@ -54,8 +61,107 @@ internal enum CampusEncounterMode
     Interactive
 }
 
+internal sealed record EncounterProtectionContext(int RouteFlags, Func<bool?> ReadOverride);
+
 internal static class CampusEncounterLaunch
 {
+    private const int EncounterSavedAgreementFlag = 0x800;
+    private const int EncounterHomeStudyFlag = 0x2000;
+    private const int EncounterPlayerInvitedHomeFlag = 0x20000;
+    private const int EncounterPartnerInvitedHomeFlag = 0x10000;
+    private const int EncounterSkipClassFlag = 0x4000;
+    private const int EncounterSkipClassSurpriseFlag = 0x8000;
+
+    internal static int RouteFlags(CampusEncounterRequest request, bool initiatorIsPlayer, bool recipientIsPlayer, int? routeFlagsOverride)
+    {
+        int routeFlags = routeFlagsOverride ?? (request.Route switch
+        {
+            CampusEncounterRoute.ForcedByLovedOne => CampusEncounterSession.AcceptingForcedRouteFlag,
+            CampusEncounterRoute.Forced => CampusEncounterSession.UnwillingForcedRouteFlag,
+            CampusEncounterRoute.SavedAgreement => EncounterSavedAgreementFlag,
+            CampusEncounterRoute.Invitation => 0,
+            CampusEncounterRoute.HomeStudy => EncounterHomeStudyFlag | (initiatorIsPlayer ? EncounterPlayerInvitedHomeFlag : EncounterPartnerInvitedHomeFlag),
+            CampusEncounterRoute.SkipClass => EncounterSkipClassFlag,
+            CampusEncounterRoute.SkipClassSurprise => EncounterSkipClassSurpriseFlag,
+            _ => throw new ArgumentOutOfRangeException(nameof(request.Route)),
+        });
+        if (routeFlagsOverride is null)
+        {
+            // 0x459590 sets the receiving flags for the PC and reverses the scene order on incoming forced encounters.
+            if (recipientIsPlayer && request.Route is CampusEncounterRoute.Forced or CampusEncounterRoute.ForcedByLovedOne && !CampusSocialRules.AdditionalFlag("pc_auto_mode"))
+                routeFlags = (routeFlags << CampusEncounterSession.PlayerReceivingRouteShift) | CampusEncounterSession.ReversedOriginalOrderFlag;
+
+            routeFlags |= (int)request.ReplyFlags;
+        }
+
+        if (routeFlagsOverride is null && request.GroupActionId == (int)CampusAction.GroupEncounter && (initiatorIsPlayer || recipientIsPlayer) &&
+            !CampusSocialRules.AdditionalFlag("pc_auto_mode"))
+        {
+            const int groupPlayerSlotOrderFlag = CampusEncounterSession.ReversedOriginalOrderFlag;
+            routeFlags |= groupPlayerSlotOrderFlag;
+        }
+
+        return routeFlags;
+    }
+
+    internal static bool SelectProtection(CampusSocialState.Actor initiator, CampusSocialState.Actor recipient, int risk, EncounterProtectionContext context)
+    {
+        bool initiatorFirst = CampusEncounterSession.InitiatorComesFirst(initiator, recipient);
+        var firstParticipant = initiatorFirst ? initiator : recipient;
+        var secondParticipant = initiatorFirst ? recipient : initiator;
+
+        return initiator.Gender != recipient.Gender && (context.ReadOverride() ?? UseProtection(firstParticipant, secondParticipant, risk, context.RouteFlags));
+    }
+
+    private static bool UseProtection(
+        CampusSocialState.Actor initiator,
+        CampusSocialState.Actor recipient,
+        int risk,
+        int routeFlags)
+    {
+        const int requiredProtectionFlags = 0x20;
+        const int protectionBlockingReplyFlags = 0x1c0;
+        const int requestedProtectionFlag = 0x200;
+        const int unprotectedRouteFlags = 0x41f;
+        const int asexualTrait = 36;
+        const int seriousTrait = 14;
+        const int firstProtectionExclusionOffset = 0x6d2;
+        const int secondProtectionExclusionOffset = 0x6d4;
+        const int dangerousCyclePhase = 2;
+        const int normalCyclePhase = 0;
+        const int firstProtectionVirtueThreshold = 2;
+        const int secondProtectionVirtueThreshold = 3;
+        if (CampusSocialRules.AdditionalFlag("force_condom_enabled"))
+        {
+            return CampusSocialRules.AdditionalFlag("force_condom");
+        }
+        // 0x478C00 reads the participant other than the PC, or the first participant offscreen.
+        var partner = initiator.IsPlayer ? recipient : initiator;
+        if ((routeFlags & requiredProtectionFlags) != 0)
+        {
+            return true;
+        }
+
+        if ((routeFlags & protectionBlockingReplyFlags) != 0)
+        {
+            return false;
+        }
+
+        if ((routeFlags & requestedProtectionFlag) != 0)
+        {
+            return true;
+        }
+
+        if ((routeFlags & unprotectedRouteFlags) != 0 || partner.HasTrait(asexualTrait) || partner.EncounterCardFields[firstProtectionExclusionOffset] != 0 ||
+            partner.EncounterCardFields[secondProtectionExclusionOffset] != 0)
+        {
+            return false;
+        }
+
+        return partner.HasTrait(seriousTrait) || (routeFlags & EncounterSavedAgreementFlag) != 0 ||
+            risk == dangerousCyclePhase && partner.Virtue >= firstProtectionVirtueThreshold || risk == normalCyclePhase && partner.Virtue >= secondProtectionVirtueThreshold;
+    }
+
     internal static CampusEncounterMode SelectMode(CampusEncounterRequest request, ClassData details, bool autoPlayer, bool skip)
     {
         if (!request.AauScripted && (autoPlayer || request.InitiatorSeat != details.PlayerSeat && request.RecipientSeat != details.PlayerSeat))

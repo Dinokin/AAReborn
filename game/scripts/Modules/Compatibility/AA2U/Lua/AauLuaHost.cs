@@ -2,6 +2,12 @@ using System.Buffers.Binary;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using AAReborn.Formats.AA2U;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Encounters;
+
+namespace AAReborn.Modules.Compatibility.AA2U.Lua;
 
 internal sealed class AauLuaHost : IDisposable
 {

@@ -1,0 +1,169 @@
+using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Formats.Original.Models;
+
+namespace AAReborn.Characters.Rendering;
+
+internal static partial class CharacterModel
+{
+    private const string MouthLiquidFrame = "A00_O_kutisiru";
+    private const string TongueLiquidFrame = "A00_O_sitasiru";
+
+    internal static void SetMouthLiquidVisible(Node3D model, bool visible)
+    {
+        foreach (var mesh in Meshes(model))
+        {
+            if (mesh.Name.ToString() is MouthLiquidFrame or TongueLiquidFrame)
+                mesh.Visible = visible;
+        }
+    }
+
+    private static CharacterTongue? BuildTongue(
+        Node3D model,
+        string prefix,
+        int faceSlot,
+        Transform3D head,
+        Appearance colors,
+        CardModelOverrides? overrides,
+        CharacterFaceExpression faceExpression)
+    {
+        int variant = prefix == "S00" ? faceSlot : 0;
+        FormattableString member = $"{prefix}_11_{variant:D2}_00.xx";
+        string name = FormattableString.Invariant(member);
+        var tongueModelFile = ReadModelAsset(
+            Maker,
+            name,
+            "jg2e01_",
+            overrides);
+        if (tongueModelFile is null)
+        {
+            return null;
+        }
+
+        var tongueModel = ParseModelAsset(name, tongueModelFile, overrides);
+        string rootName = prefix + "_N_sita";
+        var root = Attachment(tongueModel, rootName);
+        string motionName = Path.ChangeExtension(name, ".xa");
+        var motion = ReadModelBytes(
+            Maker,
+            motionName,
+            "jg2e01_",
+            overrides);
+        var animationFrames = Frames(root);
+        var animation = CharacterAppearanceMotion.ReadBoneAnimation(animationFrames, motion);
+        var tongue = new CharacterTongue
+        {
+            Name = "TongueAttachment"
+        };
+        model.AddChild(tongue);
+        var rig = new CharacterRig(tongue, "TongueRig");
+        string meshName = prefix + "_O_sita";
+        var visibility = ModelVisibility(
+            tongueModel,
+            StockTongueVisible,
+            ReplacementTongueVisible);
+        AddMeshes(
+            tongue,
+            tongueModel,
+            root,
+            head,
+            colors,
+            visibility,
+            skinRig: rig);
+        var locals = Frames(root).ToDictionary(
+            frame => frame.Name,
+            frame => frame.Transform,
+            StringComparer.Ordinal);
+        tongue.Configure(
+            rig.Skeleton,
+            animation,
+            locals,
+            head);
+        tongue.Select(faceExpression);
+
+        return tongue;
+
+        bool StockTongueVisible(string frame)
+        {
+            return frame == TongueLiquidFrame ? colors.KeepMouthLiquid : frame == meshName;
+        }
+
+        bool ReplacementTongueVisible(string frame)
+        {
+            return frame != TongueLiquidFrame || colors.KeepMouthLiquid;
+        }
+    }
+}
+
+internal sealed partial class CharacterTongue : Node3D
+{
+    private const int ChannelSampleCount = 10;
+    private const int NoBone = -1;
+    private Skeleton3D _rig = null!;
+    private CharacterAppearanceMotion.BoneAnimation _animation = null!;
+    private Dictionary<string, Transform3D> _locals = null!;
+    private Transform3D _head;
+    private CharacterFaceExpression _state;
+    private float _mouth;
+    private float _width = 1;
+    private int _widthBone;
+
+    internal void Configure(
+        Skeleton3D rig,
+        CharacterAppearanceMotion.BoneAnimation animation,
+        Dictionary<string, Transform3D> locals,
+        Transform3D head)
+    {
+        _rig = rig;
+        _animation = animation;
+        _locals = locals;
+        _head = head;
+        int boneCount = rig.GetBoneCount();
+        _widthBone = Enumerable.Range(0, boneCount).FirstOrDefault(
+            bone => rig.GetBoneName(bone).ToString().EndsWith("_J_sita00", StringComparison.Ordinal),
+            NoBone);
+    }
+
+    internal void Select(CharacterFaceExpression faceExpression)
+    {
+        float mouth = _state.TimedMouthStart == faceExpression.TimedMouthStart ? _mouth : faceExpression.TimedMouthStart ?? 0;
+        _state = faceExpression;
+        Apply(mouth);
+    }
+
+    internal void Apply(float mouth)
+    {
+        _mouth = mouth;
+        float coordinate = _state.TimedMouthStart.HasValue ? mouth
+            : _state.Mouth * ChannelSampleCount + CharacterFaceAnimation.Coordinate(mouth, _state.MouthOpenness, _state.MouthMinimum);
+        _animation.Sample(coordinate, _locals);
+        for (int bone = 0; bone < _rig.GetBoneCount(); bone++)
+        {
+            string name = _rig.GetBoneName(bone);
+            var local = _locals[name];
+            if (_rig.GetBoneParent(bone) < 0)
+            {
+                local = _head * local;
+            }
+            _rig.SetBonePose(bone, local);
+        }
+        SetWidth(_width);
+    }
+
+    internal void SetWidth(float width)
+    {
+        _width = width;
+        if (_widthBone < 0)
+        {
+            return;
+        }
+
+        string name = _rig.GetBoneName(_widthBone);
+        var pose = _locals[name];
+        var scale = new Vector3(width, 1, 1);
+        pose.Basis *= Basis.FromScale(scale);
+        _rig.SetBonePose(_widthBone, pose);
+    }
+}

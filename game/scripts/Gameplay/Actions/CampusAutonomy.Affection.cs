@@ -1,4 +1,12 @@
 using Godot;
+using AAReborn.Characters;
+using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay.Actions.Dialogue;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Formats.Original.Cards;
+
+namespace AAReborn.Gameplay.Actions;
 
 internal sealed partial class CampusAutonomy
 {
@@ -30,7 +38,7 @@ internal sealed partial class CampusAutonomy
             return BeginOrdinaryActivity(routine);
         }
 
-        if (!_actors.TryGetLocation(routine.Seat, out var actor) ||
+        if (_world.Location(routine.Seat) is not { } actor ||
             !TryTargetLocation(targetSeat, out var partner) || HasConversationPartner(routine.Seat) || HasConversationPartner(targetSeat))
         {
             return false;
@@ -51,7 +59,7 @@ internal sealed partial class CampusAutonomy
             targetSeat,
             actor.Room,
             Draw);
-        global::CampusSocialState affectionSocialState = _social;
+        global::AAReborn.Gameplay.Class.Social.CampusSocialState affectionSocialState = _social;
         int affectionActionId = routine.Plan.Action;
         int initiatorSeat = routine.Seat;
         int recipientSeat = targetSeat;
@@ -85,26 +93,24 @@ internal sealed partial class CampusAutonomy
         BeginAauConversation(routine, outcome.Action, targetSeat);
         routine.Stage = RoutineStage.Acting;
         routine.Accepted = outcome.Response == (int)CampusResponse.Accepted;
-        global::CampusPopulation initiatorPopulation = _actors;
         int initiatorSeatToFace = routine.Seat;
         int initiatorRoom = actor.Room;
         global::Godot.Transform3D initiatorFacingPose = Face(actor.Pose, partner.Pose.Origin);
-        initiatorPopulation.Move(initiatorSeatToFace, initiatorRoom, initiatorFacingPose);
-        global::CampusPopulation recipientPopulation = _actors;
+        _world.Move(initiatorSeatToFace, initiatorRoom, initiatorFacingPose);
         int recipientSeatToFace = targetSeat;
         int recipientRoom = partner.Room;
         global::Godot.Transform3D recipientFacingPose = Face(partner.Pose, actor.Pose.Origin);
-        recipientPopulation.Move(recipientSeatToFace, recipientRoom, recipientFacingPose);
-        _actors.SetMotion(
-            routine.Seat,
-            false,
-            actionId: routine.Plan.Action,
-            partner: targetSeat);
-        _actors.SetMotion(
-            targetSeat,
-            false,
-            actionId: routine.Plan.Action,
-            partner: routine.Seat);
+        _world.Move(recipientSeatToFace, recipientRoom, recipientFacingPose);
+        _world.SetMotion(routine.Seat, new(false)
+        {
+            Action = routine.Plan.Action,
+            Partner = targetSeat
+        });
+        _world.SetMotion(targetSeat, new(false)
+        {
+            Action = routine.Plan.Action,
+            Partner = routine.Seat
+        });
         _publicAffections[routine] = new(outcome, _clock);
         AdvancePublicAffectionVoice(routine);
 
@@ -122,7 +128,7 @@ internal sealed partial class CampusAutonomy
             if (voiceLine.Load(variant) is { } stream && stream.GetLength() > 0)
             {
                 routine.Until = _clock + stream.GetLength();
-                if (_actors.TryGetLocation(line.SpeakerSeat, out var speaker))
+                if (_world.Location(line.SpeakerSeat) is { } speaker)
                 {
                     SpeechStarted?.Invoke(line.SpeakerSeat, speaker.Room, stream);
                 }
@@ -204,7 +210,7 @@ internal sealed partial class CampusAutonomy
     private void BeginPublicAffectionGesture(Routine routine, int responseCode)
     {
         if (responseCode == (int)CampusResponse.Pardon || routine.Plan.TargetSeat is not { } targetSeat ||
-            !_actors.TryGetLocation(routine.Seat, out var actor) || !TryTargetLocation(targetSeat, out var partner))
+            _world.Location(routine.Seat) is not { } actor || !TryTargetLocation(targetSeat, out var partner))
         {
             return;
         }
@@ -218,9 +224,9 @@ internal sealed partial class CampusAutonomy
         {
             int affectionActionId = routine.Plan.Action;
             var initiator = _class.Roster[routine.Seat];
-            int initiatorHeight = CampusMotion.HeightCategory(initiator);
+            int initiatorHeight = RosterCard.ReadCampusHeightCategory(initiator.NativeCard);
             var recipient = _class.Roster[targetSeat];
-            int recipientHeight = CampusMotion.HeightCategory(recipient);
+            int recipientHeight = RosterCard.ReadCampusHeightCategory(recipient.NativeCard);
             int heightDifference = initiatorHeight - recipientHeight;
             int recipientGender = _class.Roster[targetSeat].Gender;
             gestures = CampusMotion.Affection(affectionActionId, heightDifference, recipientGender);
@@ -230,20 +236,20 @@ internal sealed partial class CampusAutonomy
         global::Godot.Basis alignmentBasis = alignedFacingBasis;
         global::Godot.Vector3 alignmentOrigin = actor.Pose.Origin.Lerp(partner.Pose.Origin, AffectionAlignmentWeight);
         var aligned = new Transform3D(alignmentBasis, alignmentOrigin);
-        _actors.Move(routine.Seat, actor.Room, aligned);
-        _actors.Move(targetSeat, partner.Room, aligned);
-        _actors.SetMotion(
-            routine.Seat,
-            false,
-            actionId: routine.Plan.Action,
-            partner: targetSeat,
-            gesture: gestures.Initiator);
-        _actors.SetMotion(
-            targetSeat,
-            false,
-            actionId: routine.Plan.Action,
-            partner: routine.Seat,
-            gesture: gestures.Recipient);
+        _world.Move(routine.Seat, actor.Room, aligned);
+        _world.Move(targetSeat, partner.Room, aligned);
+        _world.SetMotion(routine.Seat, new(false)
+        {
+            Action = routine.Plan.Action,
+            Partner = targetSeat,
+            Gesture = gestures.Initiator
+        });
+        _world.SetMotion(targetSeat, new(false)
+        {
+            Action = routine.Plan.Action,
+            Partner = routine.Seat,
+            Gesture = gestures.Recipient
+        });
     }
 
     private void ForgetPublicAffection(Routine routine)

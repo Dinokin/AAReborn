@@ -1,5 +1,8 @@
 using System.Globalization;
 using System.Text;
+using AAReborn.Characters.Rendering.Shared;
+
+namespace AAReborn.Characters.Rendering.HighDetail;
 
 internal enum EncounterExpressionState
 {

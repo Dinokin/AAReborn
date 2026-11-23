@@ -1,5 +1,7 @@
 using Godot;
 
+namespace AAReborn.Modules.Compatibility.AA2U;
+
 internal sealed partial record AauTriggerEvent
 {
     internal int? VirtualKey

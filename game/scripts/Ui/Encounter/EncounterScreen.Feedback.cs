@@ -1,4 +1,16 @@
+using AAReborn.Content.Original;
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Audio.Encounter;
+using AAReborn.Characters;
+using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Encounters;
+using AAReborn.Settings;
+
+namespace AAReborn.Ui.Encounter;
 
 public partial class EncounterScreen
 {
@@ -14,13 +26,11 @@ public partial class EncounterScreen
         Aroused = 6
     }
 
-    private const int EncounterEffectColumn = 40;
     private const int EncounterEffectVariantCount = 3;
     private const int SlapEffectSlot = 0;
     private const int InternalLoopEffectSlot = 13;
     private const int EmptyLoopEffectSlot = 14;
     private const int PreferredClimaxEffectSlot = 15;
-    private const string ForcedOutsideEndingMode = "2";
     private const float DryEffectGain = 0.75f;
     private const float SlapSpeedMultiplier = 2f / 3f;
     private static readonly string[] EncounterEffects = ["hse_00_00.wav", "hse_01_00.wav", "hse_01_01.wav", "hse_01_02.wav", "hse_01_10.wav", "hse_01_11.wav", "hse_01_12.wav", "hse_02_00.wav", "hse_02_01.wav", "hse_02_02.wav", "hse_02_10.wav", "hse_02_11.wav", "hse_02_12.wav", "hse_03_00.wav", "hse_03_01.wav", "hse_04_00.wav"];
@@ -73,11 +83,11 @@ public partial class EncounterScreen
             int matched = face.Initiator ? matches.Initiator : matches.Recipient;
             if (matched > 0)
                 conditions |= EncounterExpressionCondition.Preference;
-            if (Session.CompatibilityBand > HighVoiceCompatibilityBand - 1)
+            if (Session.CompatibilityBand >= CampusEncounterSession.HighCompatibilityBand)
                 conditions |= EncounterExpressionCondition.Compatibility;
             if (Session.Lovers)
                 conditions |= EncounterExpressionCondition.Lover;
-            int receivingRoute = EncounterReceivingRouteFlags(face.Initiator);
+            int receivingRoute = Session.ReceivingRouteFlags(face.Initiator, _playerSeat);
             if ((receivingRoute & CampusEncounterSession.UnwillingForcedRouteFlag) != 0)
                 conditions |= EncounterExpressionCondition.Unwilling;
             if (speaker?.Expression == true)
@@ -86,14 +96,14 @@ public partial class EncounterScreen
             var action = EncounterExpressionAction.None;
             if (_style is { } style)
             {
-                string parts = style.Fields[primary ? PrimaryVoicePartsColumn : PartnerVoicePartsColumn];
+                string parts = style.Parts(primary);
                 if (parts.Contains('咥'))
                     action = EncounterExpressionAction.Oral;
                 else if (parts.Contains('舐'))
                     action = EncounterExpressionAction.Lick;
                 else if (parts.Contains('撫'))
                     action = EncounterExpressionAction.Caress;
-                else if (style.Fields[VoiceKissColumn] != "0")
+                else if (style.AllowsKiss)
                     action = EncounterExpressionAction.Kiss;
 
                 if (EncounterContactPain(style, primary, self))
@@ -102,7 +112,7 @@ public partial class EncounterScreen
             var selectedState = state;
             if (state == EncounterExpressionState.Action && _style is { Category: >= (int)EncounterStyleCategory.CaressClimax } ending)
             {
-                string roles = ending.Fields[VoiceRoleColumn];
+                string roles = ending.ClimaxRoles;
                 bool selfClimax = roles.Contains('両') || (primary ? roles.Contains('責') : roles.Contains('受'));
                 selectedState = (EncounterEndingPhase)_endingPhase switch
                 {
@@ -146,12 +156,12 @@ public partial class EncounterScreen
 
     private static bool EncounterContactPain(EncounterStyle style, bool primary, CampusEncounterSession.Participant self)
     {
-        int parts = EncounterVoiceParts(style, primary, self.Gender);
+        int parts = EncounterVoiceTable.PartMask(style, primary, self.Gender);
 
         return (EncounterStyleCategory)style.Category switch
         {
-            EncounterStyleCategory.Vaginal or EncounterStyleCategory.VaginalClimax => (parts & VaginalVoicePart) != 0 && !self.Experienced,
-            EncounterStyleCategory.Anal or EncounterStyleCategory.AnalClimax => (parts & AnalVoicePart) != 0 && !self.AnalExperience,
+            EncounterStyleCategory.Vaginal or EncounterStyleCategory.VaginalClimax => (parts & EncounterVoiceTable.VaginalVoicePart) != 0 && !self.Experienced,
+            EncounterStyleCategory.Anal or EncounterStyleCategory.AnalClimax => (parts & EncounterVoiceTable.AnalVoicePart) != 0 && !self.AnalExperience,
             _ => false
         };
     }
@@ -189,9 +199,9 @@ public partial class EncounterScreen
         // 0x490310 lets later predicates override mood and prior predicates.
         if (contactPain)
             condition = EncounterEyeCondition.Pain;
-        if (EncounterReceivingRouteFlags(!face.Initiator) != 0)
+        if (Session.ReceivingRouteFlags(!face.Initiator, _playerSeat) != 0)
             condition = EncounterEyeCondition.PartnerReceiving;
-        if (EncounterReceivingRouteFlags(face.Initiator) != 0)
+        if (Session.ReceivingRouteFlags(face.Initiator, _playerSeat) != 0)
             condition = EncounterEyeCondition.Receiving;
         if (specialExpression)
             condition = EncounterEyeCondition.PreferredExpression;
@@ -308,8 +318,8 @@ public partial class EncounterScreen
         if (_style is not { } style)
             return null;
 
-        string primaryParts = style.Fields[PrimaryVoicePartsColumn];
-        string secondaryParts = style.Fields[PartnerVoicePartsColumn];
+        string primaryParts = style.Parts(primary: true);
+        string secondaryParts = style.Parts(primary: false);
         bool primaryContact = primaryParts.Contains('膣') || primaryParts.Contains('尻');
         bool secondaryContact = secondaryParts.Contains('膣') || secondaryParts.Contains('尻');
         if (!primaryContact && !secondaryContact)
@@ -327,7 +337,7 @@ public partial class EncounterScreen
 
     private void EncounterEffectsMotionBoundary()
     {
-        if (_motion.PrimarySoundBoundary && _style is { } style && style.Fields[EncounterEffectColumn] != "0")
+        if (_motion.PrimarySoundBoundary && _style is { } style && style.HasEffect)
         {
             var participant = EncounterEffectParticipant();
             bool inside = participant is not null && HasInternalEncounterEffect(participant);
@@ -350,7 +360,7 @@ public partial class EncounterScreen
     private void EncounterEffectsPreClimaxStarted()
     {
         StopEncounterLoopEffects();
-        if (_style is { } style && style.Fields[EncounterEffectColumn] != "0")
+        if (_style is { } style && style.HasEffect)
         {
             var participant = EncounterEffectParticipant();
             bool inside = participant is not null && HasInternalEncounterEffect(participant);
@@ -361,7 +371,7 @@ public partial class EncounterScreen
 
     private void EncounterEffectsClimaxCompleted()
     {
-        if (OutsideFinishEffectActive || _style?.Fields[EndingModeColumn] == ForcedOutsideEndingMode)
+        if (OutsideFinishEffectActive || _style?.Ending == EncounterEndingOption.Outside)
             return;
 
         foreach (var speaker in _encounterSpeakers)
@@ -369,7 +379,7 @@ public partial class EncounterScreen
             if (!speaker.Expression || _style is not { } style)
                 continue;
 
-            string roles = style.Fields[VoiceRoleColumn];
+            string roles = style.ClimaxRoles;
             bool primary = speaker.Initiator == _motion.InitiatorIsPrimary;
             bool climax = roles.Contains('両') || (primary ? roles.Contains('責') : roles.Contains('受'));
             if (climax)

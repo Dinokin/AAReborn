@@ -1,4 +1,11 @@
 using Godot;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Encounters;
+using AAReborn.Modules.Compatibility.AA2U;
+
+namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
@@ -64,6 +71,8 @@ public partial class CampusScreen
     {
         _details.Roster.Remove(seat);
         _autonomy?.ForgetRemovedClassmate(seat);
+        _world.SchoolDay.Remove(seat);
+        _world.Remove(seat);
         _population.RemoveClassmate(seat);
         if (_stationDeparture is { } departure && departure.Initiator == seat && CampusGroupRules.IsOuting(departure.ActionId))
         {

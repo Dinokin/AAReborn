@@ -1,3 +1,10 @@
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Encounters;
+
+namespace AAReborn.Modules.Compatibility.AA2U;
+
 internal sealed partial class AauModuleRuntime
 {
     private const int ScriptedEncounterStamina = 100;
@@ -21,10 +28,10 @@ internal sealed partial class AauModuleRuntime
     private void RequestScriptedEncounter(int playerSeat, int partnerSeat)
     {
         if (playerSeat == partnerSeat || CardActor(playerSeat) is not { } player || !_appearanceCards.TryGetValue(partnerSeat, out var partner)
-            || session?.ActiveDetails()?.SelectedPlayer is not { } original)
+            || sessionCallbacks?.SelectedPlayer() is not { } original)
             return;
 
-        session.SwitchModulePlayer(playerSeat);
+        sessionCallbacks.SwitchPlayer(playerSeat);
         if (PlayerSeat() != playerSeat)
             return;
 
@@ -75,7 +82,7 @@ internal sealed partial class AauModuleRuntime
 
         // DEVIATION: original restores a native action target pointer; now restores the selected card through the campus controller. Reason: its scheduler owns active actions.
         if (_appearanceCards.GetValueOrDefault(original.Seat)?.CharacterId == original.CharacterId)
-            session?.SwitchModulePlayer(original.Seat);
+            sessionCallbacks?.SwitchPlayer(original.Seat);
     }
 
     private void SetEncounterRoute(int flags)

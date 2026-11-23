@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
 
+namespace AAReborn.Gameplay.Class.Social;
+
 internal sealed partial class CampusSocialState
 {
     internal ClassProgress CaptureProgress(ClassData classDetails)
@@ -32,7 +34,7 @@ internal sealed partial class CampusSocialState
 
         internal MemberProgress Snapshot(Dictionary<Guid, RelationProgress> relationships, Dictionary<int, Guid> rosterSeats)
         {
-            var opinions = new Dictionary<Guid, int[]>();
+            var opinions = new Dictionary<Guid, byte[]>();
             var lovers = new Dictionary<Guid, LoverProgress>();
             foreach (var (target, identity) in rosterSeats)
             {
@@ -40,7 +42,7 @@ internal sealed partial class CampusSocialState
                     continue;
 
                 byte[] opinion = OpinionEntry(target) ?? CreateInitialOpinion(target);
-                opinions.Add(identity, Array.ConvertAll(opinion[sizeof(int)..], flag => (int)flag));
+                opinions.Add(identity, opinion[sizeof(int)..]);
                 var lover = ReadLoverProgress(target);
                 if (lover.Flag != 0 || lover.DayWord != 0)
                     lovers.Add(identity, lover);
@@ -84,7 +86,7 @@ internal sealed partial class CampusSocialState
             return restored;
         }
 
-        private static Dictionary<int, byte[]> RestoreOpinions(Dictionary<Guid, int[]> saved, Dictionary<Guid, int> seatsByCharacter)
+        private static Dictionary<int, byte[]> RestoreOpinions(Dictionary<Guid, byte[]> saved, Dictionary<Guid, int> seatsByCharacter)
         {
             var restored = new Dictionary<int, byte[]>();
             foreach (var (identity, opinion) in saved)
@@ -94,7 +96,7 @@ internal sealed partial class CampusSocialState
 
                 byte[] record = new byte[OpinionRecordSize];
                 BinaryPrimitives.WriteInt32LittleEndian(record, seat);
-                Array.ConvertAll(opinion, flag => (byte)flag).CopyTo(record, sizeof(int));
+                opinion.CopyTo(record, sizeof(int));
                 restored.Add(seat, record);
             }
 

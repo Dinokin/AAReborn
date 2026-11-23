@@ -1,3 +1,5 @@
+namespace AAReborn.Gameplay.Class.Social;
+
 internal sealed partial class CampusSocialState
 {
     // 51A500(room,1) checks the NPC reservation vectors at status1AC and1CC.

@@ -1,4 +1,10 @@
 using Godot;
+using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Rendering;
+using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Formats.AA2U;
+
+namespace AAReborn.Modules.Compatibility.AA2U;
 
 internal sealed class AauClothingLoad
 {

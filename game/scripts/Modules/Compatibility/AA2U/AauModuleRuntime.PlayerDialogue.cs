@@ -1,3 +1,8 @@
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Modules.Compatibility.AA2U;
+
 internal enum AauPlayerChoice
 {
     Unspecified = -1,

@@ -1,6 +1,10 @@
 using System.Globalization;
 using System.Text;
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Characters.Appearance;
+
+namespace AAReborn.Ui.Campus;
 
 public partial class CampusClothesSelector : ClassMenuScreen
 {

@@ -1,4 +1,9 @@
 using Godot;
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Campus;
+
+namespace AAReborn.Ui.Campus.Dialogue;
 
 internal sealed partial class CampusConversation
 {

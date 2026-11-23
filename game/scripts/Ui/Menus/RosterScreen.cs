@@ -1,4 +1,11 @@
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Characters;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.Class;
+using AAReborn.Ui.Wardrobe;
+
+namespace AAReborn.Ui.Menus;
 
 internal readonly record struct CampusRosterStatus(bool AtHome, bool CanTrack);
 
@@ -253,7 +260,7 @@ public partial class RosterScreen : ClassMenuScreen
             MouseFilter = MouseFilterEnum.Ignore,
         };
         button.AddChild(home);
-        global::System.Collections.Generic.List<global::RosterScreen.Seat> seatControls = _seats;
+        global::System.Collections.Generic.List<global::AAReborn.Ui.Menus.RosterScreen.Seat> seatControls = _seats;
         global::Godot.TextureButton seatButton = button;
         global::Godot.TextureRect selectionArt = selection;
         global::Godot.TextureRect portraitArt = portrait;
@@ -261,7 +268,7 @@ public partial class RosterScreen : ClassMenuScreen
         global::Godot.Label familyLabel = AddSeatLabel(button, "Family", SeatFamilyY);
         global::Godot.Label givenLabel = AddSeatLabel(button, "Given", SeatGivenY);
         global::Godot.Label clubLabel = AddSeatLabel(button, "Club", SeatClubY);
-        global::RosterScreen.Seat seatControlsRecord = new Seat(
+        global::AAReborn.Ui.Menus.RosterScreen.Seat seatControlsRecord = new Seat(
             seatButton,
             selectionArt,
             portraitArt,

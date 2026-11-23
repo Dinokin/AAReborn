@@ -1,5 +1,20 @@
 using System.Text;
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Characters;
+using AAReborn.Characters.Appearance;
+using AAReborn.Formats.AA2U;
+using AAReborn.Formats.Original;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Modules.Compatibility.AA2U;
+using AAReborn.Modules.Compatibility.AA2U.Lua;
+using AAReborn.Settings;
+using AAReborn.Storage.Saves;
+
+namespace AAReborn.Gameplay;
 
 public partial class GameSession : Node
 {
@@ -10,8 +25,8 @@ public partial class GameSession : Node
         Campus = 2
     }
 
-    public const int SeatCount = 25;
-    public const int TeacherSeat = SeatCount - 1;
+    public const int SeatCount = ClassData.SeatCount;
+    public const int TeacherSeat = ClassData.TeacherSeat;
 
     private const int CycleDays = 42;
     private const int DaysPerWeek = 7;
@@ -102,7 +117,7 @@ public partial class GameSession : Node
             SelectedPlayer = null
         };
         Social.Load(_active);
-        Social.Modules = new(Assets.DataDirectory, new(), Social, this);
+        Social.Modules = CreateModuleRuntime(new());
         Social.Modules.InitializeTiming(_active, CampusPeriod.Home);
         Social.Modules.ConnectLua(_luaHost, _luaStartupProblem);
         _luaHost?.Emit("load_class", new AauValue(true));
@@ -117,7 +132,7 @@ public partial class GameSession : Node
         PrepareLuaClass();
         _active = CharacterCardAssets.InstallClass(record.SavedClass, Assets.DataDirectory);
         Social.Load(_active);
-        Social.Modules = new(Assets.DataDirectory, new(record.ModuleStorage), Social, this);
+        Social.Modules = CreateModuleRuntime(new(record.ModuleStorage));
         Social.Modules.InitializeTiming(_active, record.Resume?.Period ?? CampusPeriod.Home);
         Social.Modules.ConnectLua(_luaHost, _luaStartupProblem);
         if (record.Resume is { Period: null })
@@ -374,14 +389,14 @@ public partial class GameSession : Node
         };
     }
 
-    internal void ApplyWardrobe(int seat, byte[] wardrobe, bool all)
+    internal void ApplyWardrobe(int seat, WardrobeOutfit[] wardrobe, bool all)
     {
-        if (_active is null || !_active.Roster.TryGetValue(seat, out var source) || wardrobe.Length != WardrobeFile.Size)
+        if (_active is null || !_active.Roster.TryGetValue(seat, out var source) || wardrobe.Length != CharacterAppearanceState.OutfitSlotCount)
         {
             return;
         }
 
-        var saved = (byte[])wardrobe.Clone();
+        var saved = wardrobe.ToArray();
         if (!all)
         {
             _active.Roster[seat] = source with

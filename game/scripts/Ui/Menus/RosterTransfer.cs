@@ -1,4 +1,10 @@
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Characters;
+using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Gameplay.Class;
+
+namespace AAReborn.Ui.Menus;
 
 public partial class RosterTransfer : ClassMenuScreen
 {

@@ -1,4 +1,8 @@
 using Godot;
+using AAReborn.Characters.Appearance;
+using AAReborn.Formats.Original.Models;
+
+namespace AAReborn.Characters.Rendering.Shared;
 
 internal sealed record CharacterMeshPart(string Model, string Path, XxFrame Frame)
 {

@@ -1,5 +1,10 @@
 using Godot;
 using GodotArray = Godot.Collections.Array;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.Class;
+using AAReborn.Storage.Saves;
+
+namespace AAReborn.Ui.Menus;
 
 public partial class LoadGameScreen : ClassMenuScreen
 {
@@ -219,9 +224,9 @@ public partial class LoadGameScreen : ClassMenuScreen
             {
                 var compareNames = _compareNames;
                 var names = new GodotArray();
-                string leftName = GameSession.ClassNameText(a.SavedClass);
+                string leftName = ClassNameText(a.SavedClass);
                 names.Add(leftName);
-                string rightName = GameSession.ClassNameText(b.SavedClass);
+                string rightName = ClassNameText(b.SavedClass);
                 names.Add(rightName);
                 order = compareNames.Execute(names).AsInt32();
             }
@@ -285,7 +290,7 @@ public partial class LoadGameScreen : ClassMenuScreen
             }
 
             var saveRecord = _saveRecords[recordIndex];
-            rowControls.Name.Text = GameSession.ClassNameText(saveRecord.SavedClass);
+            rowControls.Name.Text = ClassNameText(saveRecord.SavedClass);
             var date = rowControls.Date;
             long savedAt = saveRecord.SavedAt + timeZoneOffset;
             date.Text = Time.GetDatetimeStringFromUnixTime(savedAt, true).Left(SaveDateLabelLength);
@@ -459,5 +464,10 @@ public partial class LoadGameScreen : ClassMenuScreen
     public override void RestoreActionFocus()
     {
         GetNode<TextureButton>("Delete").GrabFocus();
+    }
+
+    private static string ClassNameText(ClassData classDetails)
+    {
+        return FormattableString.Invariant($"{classDetails.University} Year {classDetails.Year} Class {classDetails.ClassNumber}");
     }
 }

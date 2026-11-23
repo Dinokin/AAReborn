@@ -1,3 +1,10 @@
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Modules.Compatibility.AA2U;
+
+namespace AAReborn.Gameplay.Class.Social;
+
 internal sealed partial class CampusSocialState
 {
     private const int IntroductionBottomCount = 3;
@@ -277,8 +284,7 @@ internal sealed partial class CampusSocialState
             score *= Factor(47);
         }
 
-        bool restrictedRoom = recipient.Gender == 1 ? initiatorDestination is 4 or 6 or 20 or 45 or 47 :
-            initiatorDestination is 5 or 7 or 21 or 46 or 48;
+        bool restrictedRoom = CampusIntrusionReactionRules.WrongGenderRoom(initiatorDestination, recipient.Gender);
         if (restrictedRoom)
         {
             score *= Factor(48);
@@ -641,7 +647,7 @@ internal sealed partial class CampusSocialState
 
                 if (RelationshipLevel(observer.Seat, initiatorSeat, 0) == 0)
                 {
-                    global::CampusSocialRules initiatorObserverRules = rules;
+                    global::AAReborn.Gameplay.Class.Social.CampusSocialRules initiatorObserverRules = rules;
                     int initiatorObserverMoodRow = action == (int)CampusAction.GoToClass ? 25 : 26;
                     initiatorObserverRules.ApplySpecialMood(
                         initiatorObserverMoodRow,
@@ -651,7 +657,7 @@ internal sealed partial class CampusSocialState
 
                 if (RelationshipLevel(observer.Seat, partnerSeat, 0) == 0)
                 {
-                    global::CampusSocialRules partnerObserverRules = rules;
+                    global::AAReborn.Gameplay.Class.Social.CampusSocialRules partnerObserverRules = rules;
                     int partnerObserverMoodRow = action == (int)CampusAction.GoToClass ? 25 : 26;
                     partnerObserverRules.ApplySpecialMood(
                         partnerObserverMoodRow,
@@ -711,7 +717,7 @@ internal sealed partial class CampusSocialState
 
     private void RecordOutingAbsence(Actor actor, CampusPeriod period, int[] seats)
     {
-        global::CampusSocialState.Actor absentActor = actor;
+        global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor absentActor = actor;
         int skippedPeriodCode = (int)period;
         absentActor.RecordEvent(44, skippedPeriodCode, seats);
         actor.RecordEvent(45, 0, seats);

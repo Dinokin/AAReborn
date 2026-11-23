@@ -1,4 +1,9 @@
 using Godot;
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Gameplay.Actions;
 
 internal sealed partial class CampusAutonomy
 {
@@ -70,7 +75,7 @@ internal sealed partial class CampusAutonomy
 
         bool IsAtStation(int seat)
         {
-            return _actors.TryGetLocation(seat, out var location) && location.Room == (int)CampusRoom.Station;
+            return _world.Location(seat) is { } location && location.Room == (int)CampusRoom.Station;
         }
     }
 
@@ -231,7 +236,7 @@ internal sealed partial class CampusAutonomy
         }
         // AE0 starts accumulating in phase1, after the setup update.
         if (!gathering.Seats.All(
-            seat => _actors.TryGetLocation(seat, out var location) && location.Room == venue) &&
+            seat => _world.Location(seat) is { } location && location.Room == venue) &&
             _clock < outingState.StartedAt + NpcGroupDepartureTimeoutSeconds)
         {
             return false;
@@ -282,7 +287,7 @@ internal sealed partial class CampusAutonomy
     {
         foreach (int participantSeat in gathering.Seats)
         {
-            if (outingState.StationLegs.Contains(participantSeat) || !_actors.TryGetLocation(participantSeat, out var location) || location.Room != (int)CampusRoom.Station ||
+            if (outingState.StationLegs.Contains(participantSeat) || _world.Location(participantSeat) is not { } location || location.Room != (int)CampusRoom.Station ||
                 !_routines.TryGetValue(participantSeat, out var routine) || routine.FollowsActivityLeader ||
                 routine.Stage is not (RoutineStage.Gathering or RoutineStage.PendingRoute))
             {
@@ -290,7 +295,7 @@ internal sealed partial class CampusAutonomy
             }
             // 4E13B0 first walks the matching MP39_TO_MPxx_00 anchor. Keeping the
             // plan at MP39 lets Stage.Departing signal readiness without teleporting.
-            var path = _rooms.PathToStationExit(location.Pose.Origin, venue, StationTransferVariant);
+            var path = _world.Routes.PathToStationExit(location.Pose.Origin, venue, StationTransferVariant);
             routine.Points.Clear();
             if (QueueLeg(routine, RoutineStage.Departing, path))
             {
@@ -299,7 +304,7 @@ internal sealed partial class CampusAutonomy
             else
             {
                 routine.Stage = RoutineStage.PendingRoute;
-                _actors.SetMotion(participantSeat, false, actionId: gathering.ActionId);
+                _world.SetMotion(participantSeat, new(false) { Action = gathering.ActionId });
             }
         }
     }
@@ -307,14 +312,14 @@ internal sealed partial class CampusAutonomy
     private bool AtNpcOutingExit(int participantSeat, NpcOutingState outingState)
     {
         return outingState.StationLegs.Contains(participantSeat) &&
-        _actors.TryGetLocation(participantSeat, out var location) && location.Room == (int)CampusRoom.Station &&
+        _world.Location(participantSeat) is { } location && location.Room == (int)CampusRoom.Station &&
         _routines.TryGetValue(participantSeat, out var routine) && routine.Stage == RoutineStage.Gathering;
     }
 
     private Transform3D TransferNpcPairOutingSeat(int participantSeat, int venue)
     {
-        _actors.TryGetLocation(participantSeat, out var location);
-        _actors.Move(participantSeat, venue, location.Pose);
+        var location = _world.Location(participantSeat).GetValueOrDefault();
+        _world.Move(participantSeat, venue, location.Pose);
         var routine = _routines[participantSeat];
         routine.Points.Clear();
         WaitAtDestination(routine);
@@ -324,9 +329,9 @@ internal sealed partial class CampusAutonomy
 
     private void TransferNpcOutingSeat(int participantSeat, int from, int destination)
     {
-        if (_actors.TryGetLocation(participantSeat, out var location) && location.Room == from)
+        if (_world.Location(participantSeat) is { } location && location.Room == from)
         {
-            _actors.Move(participantSeat, destination, location.Pose);
+            _world.Move(participantSeat, destination, location.Pose);
         }
     }
 
@@ -366,7 +371,7 @@ internal sealed partial class CampusAutonomy
         if (!outingState.HomeDeparted)
         {
             if (!gathering.Seats.All(
-                seat => _actors.TryGetLocation(seat, out var location) && location.Room == (int)CampusRoom.Station &&
+                seat => _world.Location(seat) is { } location && location.Room == (int)CampusRoom.Station &&
                 _routines.TryGetValue(seat, out var routine) && routine.Stage == RoutineStage.Gathering))
             {
                 return false;
@@ -399,21 +404,20 @@ internal sealed partial class CampusAutonomy
                 {
                     // 573E20 retains the home destination when geometry is unavailable.
                     routine.Stage = RoutineStage.PendingRoute;
-                    global::CampusPopulation waitingPopulation = _actors;
                     int waitingParticipantSeat = participantSeat;
                     int waitingPartnerSeat = gathering.Partner(participantSeat);
-                    waitingPopulation.SetMotion(
-                        waitingParticipantSeat,
-                        false,
-                        actionId: (int)CampusAction.GoHome,
-                        partner: waitingPartnerSeat);
+                    _world.SetMotion(waitingParticipantSeat, new(false)
+                    {
+                        Action = (int)CampusAction.GoHome,
+                        Partner = waitingPartnerSeat
+                    });
                 }
             }
 
             return false;
         }
         if (!gathering.Failed && !gathering.Seats.All(
-            seat => _actors.TryGetLocation(seat, out var location) && location.Room == home))
+            seat => _world.Location(seat) is { } location && location.Room == home))
         {
             return false;
         }
@@ -426,15 +430,14 @@ internal sealed partial class CampusAutonomy
     private void ReturnNpcOuting(Gathering gathering, int venue)
     {
         // 59F8A0 uses the exit's ordinal 0 for the whole group on return.
-        Transform3D? anchor = _rooms.TryStationAnchor(venue, StationTransferVariant, out var arrival) ? arrival : null;
+        Transform3D? anchor = _world.Routes.DoorExitAnchor((int)CampusRoom.Station, venue, StationTransferVariant);
         foreach (int returningSeat in gathering.Seats)
         {
-            if (_actors.TryGetLocation(returningSeat, out var location) && location.Room == venue)
+            if (_world.Location(returningSeat) is { } location && location.Room == venue)
             {
-                global::CampusPopulation returnPopulation = _actors;
                 int returningParticipantSeat = returningSeat;
                 global::Godot.Transform3D stationArrivalPose = anchor ?? location.Pose;
-                returnPopulation.Move(returningParticipantSeat, (int)CampusRoom.Station, stationArrivalPose);
+                _world.Move(returningParticipantSeat, (int)CampusRoom.Station, stationArrivalPose);
             }
         }
     }

@@ -1,11 +1,11 @@
 using Godot;
+using AAReborn.Characters;
+using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Encounters;
 
-internal sealed record CampusEncounterInterruptionResult(
-    CampusEncounterInterruption Interruption,
-    int Response,
-    int Choice,
-    int? WinnerSeat,
-    bool Restart);
+namespace AAReborn.Ui.Campus.Dialogue;
 
 internal sealed partial class CampusConversation
 {

@@ -1,3 +1,7 @@
+using AAReborn.Gameplay.Actions;
+
+namespace AAReborn.Gameplay.Class.Social;
+
 internal readonly record struct CampusInterruptionResponses(int Selected, int Partner);
 
 internal readonly record struct CampusInterruptionReply(int SpeakerSeat, int DialogueRow, int? WinnerSeat = null);

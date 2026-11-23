@@ -1,3 +1,11 @@
+using AAReborn.Content.Original;
+using AAReborn.Formats.AA2U;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Encounters;
+
+namespace AAReborn.Modules.Compatibility.AA2U;
+
 internal sealed partial class AauModuleRuntime
 {
     private const int CompatibilityModulus = 1000;
@@ -158,7 +166,7 @@ internal sealed partial class AauModuleRuntime
                         actor.Status.SetEncounterWord(OriginalEncounterCounterIds.PairOffset(CounterWriteKind(action), arguments[1].Integer), arguments[2].Integer);
                     break;
                 case EncounterStateAction.SetFirstExperienceAttempt:
-                    if ((uint)arguments[1].Integer < GameSession.SeatCount)
+                    if ((uint)arguments[1].Integer < ClassData.SeatCount)
                         actor.Status.SetEncounterWord(OriginalEncounterCounterIds.PairOffset(EncounterCounterKind.VaginalRefusals, arguments[1].Integer), arguments[2].Integer);
                     break;
                 case EncounterStateAction.SetPreference:
@@ -233,7 +241,7 @@ internal sealed partial class AauModuleRuntime
                 case EncounterStateInteger.Compatibility:
                     return runtime.CardActor(arguments[1].Integer) is not null ? actor?.CompatibilityWith(arguments[1].Integer) ?? 0 : 0;
                 case EncounterStateInteger.FirstExperienceAttempt:
-                    return (uint)arguments[1].Integer < GameSession.SeatCount
+                    return (uint)arguments[1].Integer < ClassData.SeatCount
                         ? actor?.Status.EncounterWord(OriginalEncounterCounterIds.PairOffset(EncounterCounterKind.VaginalRefusals, arguments[1].Integer)) ?? -1 : -1;
                 default:
                     return ReadEncounterCounter(expression, actor, arguments);

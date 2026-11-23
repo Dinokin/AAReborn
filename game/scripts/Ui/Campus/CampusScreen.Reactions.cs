@@ -1,3 +1,8 @@
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Ui.Campus;
+
 public partial class CampusScreen
 {
     private const int PublicNavigationRoomCount = 40;
@@ -14,7 +19,7 @@ public partial class CampusScreen
         // dismissed participant, including the manually controlled player.
         if (outcome is { Action: (int)CampusAction.GoAway, Response: (int)CampusResponse.Accepted })
         {
-            int destination = _room.DismissalRoom(_currentRoom);
+            int destination = _room.Routes.DismissalRoom(_currentRoom);
             if (destination is >= 0 and < PublicNavigationRoomCount && destination != _currentRoom)
             {
                 _autonomy?.TakeManualPlayerControl();

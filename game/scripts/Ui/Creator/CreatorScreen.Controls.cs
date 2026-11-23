@@ -1,5 +1,12 @@
-using System.Buffers.Binary;
+using AAReborn.AssetLoading;
 using Godot;
+using AAReborn.Characters;
+using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Creator;
+using AAReborn.Content.Original;
+using AAReborn.Formats.Original;
+
+namespace AAReborn.Ui.Creator;
 
 public partial class CreatorScreen
 {
@@ -28,12 +35,6 @@ public partial class CreatorScreen
     private const int HairPartSeparation = 6;
     private const int HairPartButtonHeight = 24;
     private const int HairSearchHeight = 24;
-    private const int CreatorSocksOffset = 5;
-    private const int CreatorIndoorShoesOffset = 6;
-    private const int CreatorOutdoorShoesOffset = 7;
-    private const int CreatorSkirtLengthOffset = 4;
-    private const int CreatorPaletteOffset = 8;
-    private const int CreatorSkirtFlagExemptStyle = 3;
     private const int MaleShoeChoiceCount = 4;
     private const int FemaleShoeChoiceCount = 5;
     private const int MinimumSelectablePatternCount = 2;
@@ -54,7 +55,7 @@ public partial class CreatorScreen
 
     private void BuildFaceShape()
     {
-        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> faceChoices = CreatorCatalog.Faces(Document.Gender);
+        global::System.Collections.Generic.List<global::AAReborn.Characters.Creator.CreatorCatalog.Choice> faceChoices = CreatorCatalog.Faces(Document.Gender);
         int selectedFaceId = (int)Document.Get("face");
         CatalogChoices(
             "Face type",
@@ -64,7 +65,7 @@ public partial class CreatorScreen
             faceId => Change(
                 d =>
             {
-                global::CreatorDocument faceDocument = d;
+                global::AAReborn.Characters.Creator.CreatorDocument faceDocument = d;
                 uint faceValue = (uint)faceId;
                 faceDocument.Set("face", faceValue);
             }));
@@ -95,7 +96,7 @@ public partial class CreatorScreen
             () => Change(
                 d =>
                 {
-                    global::CreatorDocument eyeColorDocument = d;
+                    global::AAReborn.Characters.Creator.CreatorDocument eyeColorDocument = d;
                     uint leftEyeColor = d.Get("leftEyeColor");
                     eyeColorDocument.Set("rightEyeColor", leftEyeColor);
                 },
@@ -121,7 +122,7 @@ public partial class CreatorScreen
             () => Change(
                 d =>
                 {
-                    global::CreatorDocument hairColorDocument = d;
+                    global::AAReborn.Characters.Creator.CreatorDocument hairColorDocument = d;
                     uint eyebrowColor = d.Get("eyebrowColor");
                     hairColorDocument.Set("hairColor", eyebrowColor);
                 }));
@@ -158,7 +159,7 @@ public partial class CreatorScreen
                 check.Toggled += enabled => Change(
                     d =>
                     {
-                        global::CreatorDocument moleDocument = d;
+                        global::AAReborn.Characters.Creator.CreatorDocument moleDocument = d;
                         string moleFieldKey = moleKey;
                         uint moleFlag = enabled ? 1u : 0u;
                         moleDocument.Set(moleFieldKey, moleFlag);
@@ -526,7 +527,7 @@ public partial class CreatorScreen
             }
             if (destination.GetSelectedId() == _useCase)
             {
-                int nextSlotId = (_useCase + 1) % WardrobeFile.SlotCount;
+                int nextSlotId = (_useCase + 1) % CharacterAppearanceState.OutfitSlotCount;
                 destination.Select(destination.GetItemIndex(nextSlotId));
             }
         }
@@ -599,14 +600,14 @@ public partial class CreatorScreen
     private void BuildClothingContent()
     {
         var member = Document.ToMember();
-        var styles = OriginalWardrobeCatalog.Styles(member)
+        var styles = OriginalWardrobeCatalog.Styles(member, Assets.Instance.ReadMember, Assets.Instance.MemberPacks)
             .OrderBy(
                 style => style.Id)
             .ToList();
-        int selected = WardrobeFile.StyleId(Document.Wardrobe, _useCase);
+        int selected = Document.Wardrobe[_useCase].Style;
         if (Section == CreatorSection.Outfit)
         {
-            global::System.Collections.Generic.List<global::CreatorCatalog.Choice> outfitChoices = styles.Select(
+            global::System.Collections.Generic.List<global::AAReborn.Characters.Creator.CreatorCatalog.Choice> outfitChoices = styles.Select(
                 style =>
                     {
                         int outfitId = style.Id;
@@ -624,12 +625,9 @@ public partial class CreatorScreen
                 Change(
                     d =>
                     {
-                        byte[] wardrobe = d.Wardrobe;
-                        int recordOffset = _useCase * WardrobeFile.RecordSize;
-                        var wardrobeRecord = wardrobe.AsSpan(recordOffset, WardrobeFile.RecordSize);
                         var selectedStyle = styles.First(
                             style => style.Id == outfitId);
-                        WardrobeFile.SetStyle(wardrobeRecord, selectedStyle);
+                        d.Wardrobe[_useCase] = d.Wardrobe[_useCase].SelectStyle(selectedStyle);
                     });
                 RefreshClothingOptions();
             });
@@ -683,9 +681,9 @@ public partial class CreatorScreen
 
             return;
         }
-        global::RosterMember member = Document.ToMember();
-        var styles = OriginalWardrobeCatalog.Styles(member);
-        int selected = WardrobeFile.StyleId(Document.Wardrobe, _useCase);
+        global::AAReborn.Characters.RosterMember member = Document.ToMember();
+        var styles = OriginalWardrobeCatalog.Styles(member, Assets.Instance.ReadMember, Assets.Instance.MemberPacks);
+        int selected = Document.Wardrobe[_useCase].Style;
         var style = styles.FirstOrDefault(
             candidateStyle => candidateStyle.Id == selected);
         if (style is null)
@@ -694,12 +692,13 @@ public partial class CreatorScreen
 
             return;
         }
-        int wardrobeRecordOffset = _useCase * WardrobeFile.RecordSize;
+        var useCase = (WardrobeSlot)_useCase;
+        var outfit = Document.Wardrobe[(int)useCase];
         if (Section == CreatorSection.Outfit)
         {
             if (style.SelectableSocks)
             {
-                global::System.Collections.Generic.List<global::CreatorCatalog.Choice> sockChoices = (Document.Gender == 0 ? new[]
+                global::System.Collections.Generic.List<global::AAReborn.Characters.Creator.CreatorCatalog.Choice> sockChoices = (Document.Gender == 0 ? new[]
                     {
                         "None",
                         "Socks"
@@ -712,13 +711,13 @@ public partial class CreatorScreen
                         "Ankle socks"
                     }).Select(
                         (sockLabel, socksId) => new CreatorCatalog.Choice(socksId, sockLabel)).ToList();
-                int selectedSocksId = Document.Wardrobe[wardrobeRecordOffset + CreatorSocksOffset];
+                int selectedSocksId = outfit.Socks;
                 Choice(
                     "Socks",
                     sockChoices,
                     selectedSocksId,
                     socksId => Change(
-                        d => d.Wardrobe[wardrobeRecordOffset + CreatorSocksOffset] = (byte)socksId));
+                        d => d.Wardrobe[(int)useCase] = d.Wardrobe[(int)useCase] with { Socks = (byte)socksId }));
             }
             else
             {
@@ -737,33 +736,33 @@ public partial class CreatorScreen
                         return new CreatorCatalog.Choice(shoeChoiceId, shoeLabel);
                     })
                 .ToList();
-            global::System.Collections.Generic.List<global::CreatorCatalog.Choice> indoorShoeChoices = shoes;
-            int selectedIndoorShoesId = Document.Wardrobe[wardrobeRecordOffset + CreatorIndoorShoesOffset];
+            global::System.Collections.Generic.List<global::AAReborn.Characters.Creator.CreatorCatalog.Choice> indoorShoeChoices = shoes;
+            int selectedIndoorShoesId = outfit.IndoorShoes;
             Choice(
                 "Indoor shoes",
                 indoorShoeChoices,
                 selectedIndoorShoesId,
                 indoorShoesId => Change(
-                    d => d.Wardrobe[wardrobeRecordOffset + CreatorIndoorShoesOffset] = (byte)indoorShoesId));
-            global::System.Collections.Generic.List<global::CreatorCatalog.Choice> outdoorShoeChoices = shoes;
-            int selectedOutdoorShoesId = Document.Wardrobe[wardrobeRecordOffset + CreatorOutdoorShoesOffset];
+                    d => d.Wardrobe[(int)useCase] = d.Wardrobe[(int)useCase] with { IndoorShoes = (byte)indoorShoesId }));
+            global::System.Collections.Generic.List<global::AAReborn.Characters.Creator.CreatorCatalog.Choice> outdoorShoeChoices = shoes;
+            int selectedOutdoorShoesId = outfit.OutdoorShoes;
             Choice(
                 "Outdoor shoes",
                 outdoorShoeChoices,
                 selectedOutdoorShoesId,
                 outdoorShoesId => Change(
-                    d => d.Wardrobe[wardrobeRecordOffset + CreatorOutdoorShoesOffset] = (byte)outdoorShoesId));
+                    d => d.Wardrobe[(int)useCase] = d.Wardrobe[(int)useCase] with { OutdoorShoes = (byte)outdoorShoesId }));
         }
-        if (Section == CreatorSection.Outfit && style.Skirt && selected != CreatorSkirtFlagExemptStyle)
+        if (Section == CreatorSection.Outfit && style.Skirt && selected != WardrobeOutfit.SkirtFlagExemptStyle)
         {
-            global::System.Collections.Generic.List<global::CreatorCatalog.Choice> skirtLengthChoices = [new(0, "Long"), new(1, "Short")];
-            int selectedSkirtLength = Document.Wardrobe[wardrobeRecordOffset + CreatorSkirtLengthOffset];
+            global::System.Collections.Generic.List<global::AAReborn.Characters.Creator.CreatorCatalog.Choice> skirtLengthChoices = [new(0, "Long"), new(1, "Short")];
+            int selectedSkirtLength = outfit.SkirtLength;
             Choice(
                 "Skirt length",
                 skirtLengthChoices,
                 selectedSkirtLength,
                 skirtLength => Change(
-                    d => d.Wardrobe[wardrobeRecordOffset + CreatorSkirtLengthOffset] = (byte)skirtLength));
+                    d => d.Wardrobe[(int)useCase] = d.Wardrobe[(int)useCase] with { SkirtLength = (byte)skirtLength }));
         }
 
         string[] parts = ["Top 1", "Top 2", "Top 3", "Top 4", "Bottom 1", "Bottom 2", "Underwear", "Socks", "Indoor shoes", "Outdoor shoes"];
@@ -775,19 +774,11 @@ public partial class CreatorScreen
             }
 
             int part = palettePartIndex;
-            int at = wardrobeRecordOffset + CreatorPaletteOffset + part * sizeof(uint);
-            string partLabel = parts[palettePartIndex];
-            var partBytes = Document.Wardrobe.AsSpan(at);
-            uint partColor = BinaryPrimitives.ReadUInt32LittleEndian(partBytes);
             ColorControl(
-                partLabel,
-                partColor,
+                parts[palettePartIndex],
+                outfit.Palette[part],
                 rgb => Change(
-                    d =>
-                    {
-                        var partColorBytes = d.Wardrobe.AsSpan(at);
-                        BinaryPrimitives.WriteUInt32LittleEndian(partColorBytes, rgb);
-                    }));
+                    d => d.Wardrobe[(int)useCase] = d.Wardrobe[(int)useCase].WithColor(part, rgb)));
         }
         if (Section != CreatorSection.Outfit)
         {
@@ -811,11 +802,10 @@ public partial class CreatorScreen
                 continue;
             }
 
-            var patternRecord = Document.Wardrobe.AsSpan(wardrobeRecordOffset, WardrobeFile.RecordSize);
-            int pattern = WardrobePatterns.Read(patternRecord, skirt).Id;
+            int pattern = outfit.Pattern(skirt).Id;
             string patternLabel = skirt ? "Skirt texture" : "Underwear texture";
             string patternField = skirt ? "skirtPattern" : "underwearPattern";
-            global::System.Collections.Generic.List<global::CreatorCatalog.Choice> patternChoices = patterns.Select(
+            global::System.Collections.Generic.List<global::AAReborn.Characters.Creator.CreatorCatalog.Choice> patternChoices = patterns.Select(
                 patternChoice => new CreatorCatalog.Choice(patternChoice.Id, patternChoice.Label)).ToList();
             CatalogChoices(
                 patternLabel,
@@ -825,12 +815,9 @@ public partial class CreatorScreen
                 patternId => Change(
                     d =>
                     {
-                        var wardrobeRecord = d.Wardrobe.AsSpan(wardrobeRecordOffset, WardrobeFile.RecordSize);
-                        var patternSettings = WardrobePatterns.Read(wardrobeRecord, skirt) with
-                        {
-                            Id = patternId
-                        };
-                        WardrobePatterns.Write(wardrobeRecord, skirt, patternSettings);
+                        var selectedOutfit = d.Wardrobe[(int)useCase];
+                        var patternSettings = selectedOutfit.Pattern(skirt) with { Id = patternId };
+                        d.Wardrobe[(int)useCase] = selectedOutfit.WithPattern(skirt, patternSettings);
                     }),
                 selected);
         }
@@ -841,7 +828,7 @@ public partial class CreatorScreen
         var field = CreatorDocument.Fields.First(
             f => f.Key == key);
         string fieldLabel = field.Label;
-        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> fieldChoices = Enumerable.Range(0, choiceCount)
+        global::System.Collections.Generic.List<global::AAReborn.Characters.Creator.CreatorCatalog.Choice> fieldChoices = Enumerable.Range(0, choiceCount)
                 .Select(
                     choiceId =>
                     {
@@ -859,7 +846,7 @@ public partial class CreatorScreen
             choiceId => Change(
                 d =>
                 {
-                    global::CreatorDocument choiceDocument = d;
+                    global::AAReborn.Characters.Creator.CreatorDocument choiceDocument = d;
                     string fieldKey = key;
                     uint choiceValue = (uint)choiceId;
                     choiceDocument.Set(fieldKey, choiceValue);
@@ -917,7 +904,7 @@ public partial class CreatorScreen
             Change(
                 d =>
                 {
-                    global::CreatorDocument sliderDocument = d;
+                    global::AAReborn.Characters.Creator.CreatorDocument sliderDocument = d;
                     string sliderFieldKey = key;
                     uint sliderFieldValue = (uint)sliderValue;
                     sliderDocument.Set(sliderFieldKey, sliderFieldValue);
@@ -929,7 +916,7 @@ public partial class CreatorScreen
             Change(
                 d =>
                 {
-                    global::CreatorDocument inputDocument = d;
+                    global::AAReborn.Characters.Creator.CreatorDocument inputDocument = d;
                     string inputFieldKey = key;
                     uint inputFieldValue = (uint)inputValue;
                     inputDocument.Set(inputFieldKey, inputFieldValue);
@@ -1142,7 +1129,7 @@ public partial class CreatorScreen
             FieldSlider(key);
         }
 
-        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> softnessChoices = [new(0, "Soft"), new(1, "Medium"), new(2, "Hard")];
+        global::System.Collections.Generic.List<global::AAReborn.Characters.Creator.CreatorCatalog.Choice> softnessChoices = [new(0, "Soft"), new(1, "Medium"), new(2, "Hard")];
         int selectedSoftness = (int)Document.Get("chestSoftness");
         Choice(
             "Softness",
@@ -1151,7 +1138,7 @@ public partial class CreatorScreen
             softnessId => Change(
                 d =>
         {
-            global::CreatorDocument softnessDocument = d;
+            global::AAReborn.Characters.Creator.CreatorDocument softnessDocument = d;
             uint softnessValue = (uint)softnessId;
             softnessDocument.Set("chestSoftness", softnessValue);
         }));
@@ -1161,7 +1148,7 @@ public partial class CreatorScreen
     {
         string height = Document.Gender == 0 ? "maleHeight" : "height";
         string heightLabel = Document.Gender == 0 ? "Body type" : "Height";
-        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> heightChoices = Document.Gender == 0 ? [new(0, "Delicate"), new(1, "Normal"), new(2, "Tall"), new(3, "Large build")] : [new(0, "Lowest"), new(1, "Normal"), new(2, "Highest")];
+        global::System.Collections.Generic.List<global::AAReborn.Characters.Creator.CreatorCatalog.Choice> heightChoices = Document.Gender == 0 ? [new(0, "Delicate"), new(1, "Normal"), new(2, "Tall"), new(3, "Large build")] : [new(0, "Lowest"), new(1, "Normal"), new(2, "Highest")];
         int selectedHeight = (int)Document.Get(height);
         Choice(
             heightLabel,
@@ -1170,14 +1157,14 @@ public partial class CreatorScreen
             heightId => Change(
                 d =>
         {
-            global::CreatorDocument heightDocument = d;
+            global::AAReborn.Characters.Creator.CreatorDocument heightDocument = d;
             string heightFieldKey = height;
             uint heightValue = (uint)heightId;
             heightDocument.Set(heightFieldKey, heightValue);
         }));
         if (Document.Gender == 1)
         {
-            global::System.Collections.Generic.List<global::CreatorCatalog.Choice> figureChoices = [new(0, "Thin"), new(1, "Normal"), new(2, "Chubby")];
+            global::System.Collections.Generic.List<global::AAReborn.Characters.Creator.CreatorCatalog.Choice> figureChoices = [new(0, "Thin"), new(1, "Normal"), new(2, "Chubby")];
             int selectedFigure = (int)Document.Get("figure");
             Choice(
                 "Build",
@@ -1186,7 +1173,7 @@ public partial class CreatorScreen
                 figureId => Change(
                     d =>
             {
-                global::CreatorDocument figureDocument = d;
+                global::AAReborn.Characters.Creator.CreatorDocument figureDocument = d;
                 uint figureValue = (uint)figureId;
                 figureDocument.Set("figure", figureValue);
             }));
@@ -1200,7 +1187,7 @@ public partial class CreatorScreen
 
     private void BuildPersonalityVoice()
     {
-        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> personalityChoices = CreatorCatalog.Personalities(Document.Gender);
+        global::System.Collections.Generic.List<global::AAReborn.Characters.Creator.CreatorCatalog.Choice> personalityChoices = CreatorCatalog.Personalities(Document.Gender);
         int selectedPersonalityId = (int)Document.Get("personality");
         Choice(
             "Personality",
@@ -1211,14 +1198,14 @@ public partial class CreatorScreen
             Change(
                 d =>
             {
-                global::CreatorDocument personalityDocument = d;
+                global::AAReborn.Characters.Creator.CreatorDocument personalityDocument = d;
                 uint personalityValue = (uint)personalityId;
                 personalityDocument.Set("personality", personalityValue);
             });
             PlayVoicePreview();
         },
             PlayVoicePreview);
-        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> pitchChoices = [new(0, "Lowest"), new(1, "Low"), new(2, "Normal"), new(3, "High"), new(4, "Highest")];
+        global::System.Collections.Generic.List<global::AAReborn.Characters.Creator.CreatorCatalog.Choice> pitchChoices = [new(0, "Lowest"), new(1, "Low"), new(2, "Normal"), new(3, "High"), new(4, "Highest")];
         int selectedPitch = (int)Document.Get("voicePitch");
         Choice(
             "Voice pitch",
@@ -1229,7 +1216,7 @@ public partial class CreatorScreen
             Change(
                 d =>
             {
-                global::CreatorDocument pitchDocument = d;
+                global::AAReborn.Characters.Creator.CreatorDocument pitchDocument = d;
                 uint pitchValue = (uint)pitchId;
                 pitchDocument.Set("voicePitch", pitchValue);
             });
@@ -1250,7 +1237,7 @@ public partial class CreatorScreen
         {
             string statisticLabel = CreatorDocument.Fields.First(
                 f => f.Key == key).Label;
-            global::System.Collections.Generic.List<global::CreatorCatalog.Choice> statisticTierChoices = [new(0, "Very low"), new(1, "Low"), new(2, "Average"), new(3, "High"), new(4, "Very high")];
+            global::System.Collections.Generic.List<global::AAReborn.Characters.Creator.CreatorCatalog.Choice> statisticTierChoices = [new(0, "Very low"), new(1, "Low"), new(2, "Average"), new(3, "High"), new(4, "Very high")];
             int selectedStatisticTier = (int)Document.Get(key);
             Choice(
                 statisticLabel,
@@ -1260,7 +1247,7 @@ public partial class CreatorScreen
                     d => d.SetStatistic(key, statisticTier)));
         }
 
-        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> sociabilityChoices = [new(0, "Very low"), new(1, "Low"), new(2, "Average"), new(3, "High"), new(4, "Very high")];
+        global::System.Collections.Generic.List<global::AAReborn.Characters.Creator.CreatorCatalog.Choice> sociabilityChoices = [new(0, "Very low"), new(1, "Low"), new(2, "Average"), new(3, "High"), new(4, "Very high")];
         int selectedSociability = (int)Document.Get("sociability");
         Choice(
             "Sociability",
@@ -1269,11 +1256,11 @@ public partial class CreatorScreen
             sociabilityId => Change(
                 d =>
         {
-            global::CreatorDocument sociabilityDocument = d;
+            global::AAReborn.Characters.Creator.CreatorDocument sociabilityDocument = d;
             uint sociabilityValue = (uint)sociabilityId;
             sociabilityDocument.Set("sociability", sociabilityValue);
         }));
-        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> fightingStyleChoices = [new(0, "All-out"), new(1, "One blow"), new(2, "Exotic")];
+        global::System.Collections.Generic.List<global::AAReborn.Characters.Creator.CreatorCatalog.Choice> fightingStyleChoices = [new(0, "All-out"), new(1, "One blow"), new(2, "Exotic")];
         int selectedFightingStyle = (int)Document.Get("fightingStyle");
         Choice(
             "Fighting style",
@@ -1282,11 +1269,11 @@ public partial class CreatorScreen
             fightingStyleId => Change(
                 d =>
         {
-            global::CreatorDocument fightingStyleDocument = d;
+            global::AAReborn.Characters.Creator.CreatorDocument fightingStyleDocument = d;
             uint fightingStyleValue = (uint)fightingStyleId;
             fightingStyleDocument.Set("fightingStyle", fightingStyleValue);
         }));
-        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> virtueChoices = [new(0, "Lowest"), new(1, "Low"), new(2, "Normal"), new(3, "High"), new(4, "Highest")];
+        global::System.Collections.Generic.List<global::AAReborn.Characters.Creator.CreatorCatalog.Choice> virtueChoices = [new(0, "Lowest"), new(1, "Low"), new(2, "Normal"), new(3, "High"), new(4, "Highest")];
         int selectedVirtue = (int)Document.Get("virtue");
         Choice(
             "Virtue",
@@ -1295,11 +1282,11 @@ public partial class CreatorScreen
             virtueId => Change(
                 d =>
         {
-            global::CreatorDocument virtueDocument = d;
+            global::AAReborn.Characters.Creator.CreatorDocument virtueDocument = d;
             uint virtueValue = (uint)virtueId;
             virtueDocument.Set("virtue", virtueValue);
         }));
-        global::System.Collections.Generic.List<global::CreatorCatalog.Choice> orientationChoices = [new(0, "Straight"), new(1, "Leans straight"), new(2, "Bisexual"), new(3, "Leans gay"), new(4, "Gay")];
+        global::System.Collections.Generic.List<global::AAReborn.Characters.Creator.CreatorCatalog.Choice> orientationChoices = [new(0, "Straight"), new(1, "Leans straight"), new(2, "Bisexual"), new(3, "Leans gay"), new(4, "Gay")];
         int selectedOrientation = (int)Document.Get("orientation");
         Choice(
             "Orientation",
@@ -1308,7 +1295,7 @@ public partial class CreatorScreen
             orientationId => Change(
                 d =>
         {
-            global::CreatorDocument orientationDocument = d;
+            global::AAReborn.Characters.Creator.CreatorDocument orientationDocument = d;
             uint orientationValue = (uint)orientationId;
             orientationDocument.Set("orientation", orientationValue);
         }));

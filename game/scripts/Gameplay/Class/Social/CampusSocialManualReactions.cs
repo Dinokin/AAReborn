@@ -1,3 +1,5 @@
+namespace AAReborn.Gameplay.Class.Social;
+
 internal sealed class CampusManualSlap(int initiator, int recipient)
 {
     internal int Initiator

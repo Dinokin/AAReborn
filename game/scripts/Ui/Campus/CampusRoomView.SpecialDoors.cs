@@ -1,4 +1,7 @@
 using Godot;
+using AAReborn.Gameplay.Campus;
+
+namespace AAReborn.Ui.Campus;
 
 public partial class CampusRoomView
 {
@@ -108,7 +111,7 @@ public partial class CampusRoomView
                 backdropValues[0],
                 backdropValues[1]);
             BackdropMode backdropMode = (BackdropMode)(int)backdropValues[4];
-            global::CampusRoomView.Backdrop backdropDefinition = new Backdrop(backdropFile,
+            global::AAReborn.Ui.Campus.CampusRoomView.Backdrop backdropDefinition = new Backdrop(backdropFile,
                 backdropBounds, backdropMode);
             var image = AddBackdrop(backdropContainer, backdropDefinition, texture);
             if (backdropValues[4] == (int)BackdropMode.Additive)

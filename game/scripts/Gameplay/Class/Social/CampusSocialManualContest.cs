@@ -1,3 +1,7 @@
+using AAReborn.Gameplay.Encounters;
+
+namespace AAReborn.Gameplay.Class.Social;
+
 internal enum CampusConversationContestResult
 {
     ChallengeAvoided = -1,

@@ -1,3 +1,13 @@
+using AAReborn.AssetLoading;
+using AAReborn.Characters;
+using AAReborn.Content.Original;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Settings;
+
+namespace AAReborn.Gameplay.AI;
 
 internal readonly record struct NpcCandidate(int Seat, int Room);
 internal readonly record struct NpcPlan(
@@ -77,11 +87,11 @@ internal sealed partial class NpcPlanner(
         GoHome = 3,
     }
 
-    private readonly float[][] _branch = OriginalPlannerTables.Read("03_00");
-    private readonly float[][] _passive = OriginalPlannerTables.Read("04_00");
-    private readonly float[][] _rooms = OriginalPlannerTables.Read("04_01");
-    private readonly float[][] _groupFactors = OriginalPlannerTables.Read("05_00");
-    private readonly int[][] _groups = OriginalPlannerTables.Read("05_01").Select(
+    private readonly float[][] _branch = OriginalPlannerTables.Read("03_00", Assets.Instance.ReadMember);
+    private readonly float[][] _passive = OriginalPlannerTables.Read("04_00", Assets.Instance.ReadMember);
+    private readonly float[][] _rooms = OriginalPlannerTables.Read("04_01", Assets.Instance.ReadMember);
+    private readonly float[][] _groupFactors = OriginalPlannerTables.Read("05_00", Assets.Instance.ReadMember);
+    private readonly int[][] _groups = OriginalPlannerTables.Read("05_01", Assets.Instance.ReadMember).Select(
         groupRow => groupRow
         .Where(
             tableValue =>
@@ -99,9 +109,9 @@ internal sealed partial class NpcPlanner(
             tableValue => (int)tableValue)
             .Distinct()
             .ToArray()).ToArray();
-    private readonly float[][] _actionFactors = OriginalPlannerTables.Read("05_02");
-    private readonly float[][] _targetFactors = OriginalPlannerTables.Read("05_03");
-    private readonly Dictionary<int, OriginalActionColumns> _columns = OriginalPlannerTables.ReadActionColumns(IsOrdinary);
+    private readonly float[][] _actionFactors = OriginalPlannerTables.Read("05_02", Assets.Instance.ReadMember);
+    private readonly float[][] _targetFactors = OriginalPlannerTables.Read("05_03", Assets.Instance.ReadMember);
+    private readonly Dictionary<int, OriginalActionColumns> _columns = OriginalPlannerTables.ReadActionColumns(IsOrdinary, Assets.Instance.ReadMember);
     private readonly Dictionary<int, byte> _pendingRetries = [];
 
     internal void ResetRetries()
@@ -549,8 +559,8 @@ internal sealed partial class NpcPlanner(
                     int groupActionId = actionId;
                     int groupInitiatorSeat = actorSeat;
                     int groupInitiatorRoom = actorRoom;
-                    global::NpcCandidate groupInviteCandidate = groupCandidate;
-                    global::ClassData classDetails = details;
+                    global::AAReborn.Gameplay.AI.NpcCandidate groupInviteCandidate = groupCandidate;
+                    global::AAReborn.Gameplay.Class.ClassData classDetails = details;
                     bool includeManualPlayer = !Setting("pc_auto_mode");
 
                     return CampusGroupRules.CanInvite(

@@ -1,4 +1,8 @@
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Gameplay.Encounters;
+
+namespace AAReborn.Ui.Encounter;
 
 public partial class EncounterScreen
 {

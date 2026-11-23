@@ -1,3 +1,8 @@
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Campus;
+
+namespace AAReborn.Gameplay.Class.Social;
+
 internal sealed record CampusSpecialAttackRequest(CampusAction Action, int Initiator, int Recipient)
 {
     internal CampusAiActivity? RecipientActivity

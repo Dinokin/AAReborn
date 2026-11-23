@@ -1,6 +1,18 @@
 using System.Buffers.Binary;
 using System.Text;
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Content.Original;
+using AAReborn.Formats.Original;
+using AAReborn.Formats.Original.Cards;
+using AAReborn.Gameplay.Encounters;
+using AAReborn.Modules.Compatibility.AA2U;
+using AAReborn.Rendering;
+using AAReborn.Settings;
+
+namespace AAReborn.Characters.Rendering.HighDetail;
 
 internal sealed class EncounterMotion
 {
@@ -52,8 +64,6 @@ internal sealed class EncounterMotion
     private const int RecoveryMotionIndex = 5;
     private const int FirstEndingVariationOffset = 1;
     private const int SecondEndingVariationOffset = 2;
-    private const int PrimaryPartsColumn = 3;
-    private const int SecondaryPartsColumn = 4;
     private const char VaginalPart = '膣';
     private const int UnderwearControlExcludedStyle = 5;
     private const int BodyRoleDisplayModeCount = (int)BodyRoleDisplayMode.Hidden + 1;
@@ -62,9 +72,6 @@ internal sealed class EncounterMotion
     private const int FilenameMinimumColumns = 3;
     private const int IntroMinimumColumns = 20;
     private const int FirstIntroPersonalityColumn = 6;
-    private const int SocksRecordOffset = 5;
-    private const int IndoorShoesRecordOffset = 6;
-    private const int UnderwearRecordOffset = 0x49;
     private const int FaceOnlyClip = -1;
 
     private const string Archive = "jg2p09_02_00";
@@ -302,7 +309,7 @@ internal sealed class EncounterMotion
         var primary = roles.Primary;
         var secondary = roles.Secondary;
 
-        var actSlots = OriginalEncounterCatalog.LoadMotionSlots("【行為】");
+        var actSlots = OriginalEncounterCatalog.LoadMotionSlots("【行為】", Assets.Instance.ReadMember);
         int motionSlot = slot ?? actSlots[0];
         global::System.FormattableString positionArchiveFormat = $"jg2p09_{style.Category + StyleArchiveOffset:00}_00";
         string archive = FormattableString.Invariant(positionArchiveFormat);
@@ -312,12 +319,12 @@ internal sealed class EncounterMotion
         var primaryMotion = ReadPosition(primaryMotionMember);
         string secondaryMotionMember = "U" + suffix;
         var secondaryMotion = ReadPosition(secondaryMotionMember, primaryMotion);
-        global::EncounterMotion.Role preparedPrimaryRole = primary;
-        global::EncounterMotion.MotionSet primaryMotionSet = primaryMotion;
-        global::CharacterModel.EncounterOutfit primaryPositionOutfit = Outfit(primary, PrimaryRoleFlag, style);
-        global::EncounterMotion.Role preparedSecondaryRole = secondary;
-        global::EncounterMotion.MotionSet secondaryMotionSet = secondaryMotion;
-        global::CharacterModel.EncounterOutfit secondaryPositionOutfit = Outfit(secondary, SecondaryRoleFlag, style);
+        global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.Role preparedPrimaryRole = primary;
+        global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.MotionSet primaryMotionSet = primaryMotion;
+        global::AAReborn.Characters.Rendering.CharacterModel.EncounterOutfit primaryPositionOutfit = Outfit(primary, PrimaryRoleFlag, style);
+        global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.Role preparedSecondaryRole = secondary;
+        global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.MotionSet secondaryMotionSet = secondaryMotion;
+        global::AAReborn.Characters.Rendering.CharacterModel.EncounterOutfit secondaryPositionOutfit = Outfit(secondary, SecondaryRoleFlag, style);
         SetPairMotion(
             preparedPrimaryRole,
             primaryMotionSet,
@@ -330,11 +337,11 @@ internal sealed class EncounterMotion
         {
             bool primaryExperienced = primary == _initiator ? initiatorExperienced : recipientExperienced;
             bool secondaryExperienced = secondary == _initiator ? initiatorExperienced : recipientExperienced;
-            if (primary.Member.Gender == 1 && !primaryExperienced && style.Fields[PrimaryPartsColumn].Contains(VaginalPart))
+            if (primary.Member.Gender == 1 && !primaryExperienced && style.Parts(primary: true).Contains(VaginalPart))
             {
                 primary.ShowBlood();
             }
-            if (secondary.Member.Gender == 1 && !secondaryExperienced && style.Fields[SecondaryPartsColumn].Contains(VaginalPart))
+            if (secondary.Member.Gender == 1 && !secondaryExperienced && style.Parts(primary: false).Contains(VaginalPart))
             {
                 secondary.ShowBlood();
             }
@@ -358,7 +365,7 @@ internal sealed class EncounterMotion
                 primaryKeyframeWindow);
             if (style.Category >= (int)EncounterStyleCategory.CaressClimax)
             {
-                var endingSlots = OriginalEncounterCatalog.LoadMotionSlots("【絶頂】");
+                var endingSlots = OriginalEncounterCatalog.LoadMotionSlots("【絶頂】", Assets.Instance.ReadMember);
                 int endingIndex = Array.IndexOf(endingSlots, motionSlot);
                 if (endingIndex == CompletionMotionIndex)
                 {
@@ -388,22 +395,22 @@ internal sealed class EncounterMotion
                 var clip = currentClipSlot == motionSlot ? main : Motion.Read(motionBytes, member, currentClipSlot);
                 int actSlotIndex = Array.IndexOf(actSlots, currentClipSlot);
                 bool variations = actSlotIndex is 0 or 1 && actSlots.Length == LoopMotionSlotCount;
-                global::System.Collections.Generic.Dictionary<int, global::EncounterMotion.MotionSet> sequenceClipSets = sequence.Clips;
+                global::System.Collections.Generic.Dictionary<int, global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.MotionSet> sequenceClipSets = sequence.Clips;
                 int sequenceClipSlot = currentClipSlot;
-                global::EncounterMotion.Motion mainMotion = clip;
-                global::EncounterMotion.Motion? firstVariationMotion = null;
+                global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.Motion mainMotion = clip;
+                global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.Motion? firstVariationMotion = null;
                 if (variations)
                 {
                     int firstVariationSlot = actSlots[actSlotIndex + FirstVariationSlotOffset];
                     firstVariationMotion = Motion.ReadVariation(motionBytes, member, firstVariationSlot);
                 }
-                global::EncounterMotion.Motion? secondVariationMotion = null;
+                global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.Motion? secondVariationMotion = null;
                 if (variations)
                 {
                     int secondVariationSlot = actSlots[actSlotIndex + SecondVariationSlotOffset];
                     secondVariationMotion = Motion.ReadVariation(motionBytes, member, secondVariationSlot);
                 }
-                global::EncounterMotion.MotionSet sequenceMotionSet = new(
+                global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.MotionSet sequenceMotionSet = new(
                     mainMotion,
                     firstVariationMotion,
                     secondVariationMotion,
@@ -455,7 +462,7 @@ internal sealed class EncounterMotion
         // 0x481770 attaches the same XA to both role rigs.
         global::System.FormattableString outsideFinishNameFormat = $"{stem}{primaryHeight}{secondaryHeight}.xa";
         string member = FormattableString.Invariant(outsideFinishNameFormat);
-        global::EncounterMotion.Motion outsideFinishMotion = Motion.Read("jg2p09_03_00", member, slot);
+        global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.Motion outsideFinishMotion = Motion.Read("jg2p09_03_00", member, slot);
         var motions = new MotionSet(outsideFinishMotion);
         SetPairMotion(
             primary,
@@ -807,7 +814,7 @@ internal sealed class EncounterMotion
         bool femalePair,
         CampusEncounterRoute route)
     {
-        int personalityGroup = CampusMotion.PersonalityMotionGroup(secondary.Personality);
+        int personalityGroup = Assets.Instance.Personalities.MotionGroup(secondary.Personality);
         bool forced = route is CampusEncounterRoute.Forced or CampusEncounterRoute.ForcedByLovedOne;
         bool rut = GameSettings.Instance?.GetValue("additional", "everyone_in_mood").AsBool() ?? false;
         int highest = -1;
@@ -832,11 +839,11 @@ internal sealed class EncounterMotion
                 candidates.Clear();
                 highest = priority;
             }
-            global::System.Collections.Generic.List<global::EncounterMotion.Intro> introCandidates = candidates;
+            global::System.Collections.Generic.List<global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.Intro> introCandidates = candidates;
             int introClipSlot = slot;
             bool usesHalfDress = introColumns[2] == "半";
             bool liftsSkirt = introColumns[3] == "1";
-            global::EncounterMotion.Intro introCandidate = new(introClipSlot, usesHalfDress, liftsSkirt);
+            global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.Intro introCandidate = new(introClipSlot, usesHalfDress, liftsSkirt);
             introCandidates.Add(introCandidate);
         }
         if (candidates.Count == 0)
@@ -939,7 +946,7 @@ internal sealed class EncounterMotion
             try
             {
                 var motions = new MotionSet(motion);
-                global::EncounterMotion.Prepared initialPreparedMotion = Prepare(motions, outfit);
+                global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.Prepared initialPreparedMotion = Prepare(motions, outfit);
                 Commit(initialPreparedMotion);
             }
             catch
@@ -995,9 +1002,7 @@ internal sealed class EncounterMotion
         {
             get
             {
-                var wardrobe = WardrobeFile.Read(Member);
-
-                return WardrobeFile.StyleId(wardrobe, _useCase);
+                return MemberOutfit().Style;
             }
         }
 
@@ -1116,7 +1121,7 @@ internal sealed class EncounterMotion
                 SoundBoundary = following.Main.Slot == _loopSequence.Initial.Slot;
                 SlapBoundary = following.Main.Slot == _loopSequence.VoiceSlot;
                 // 6010F0 -> 600FF0 changes the clip on the existing model and preserves its physics bodies.
-                global::EncounterMotion.Prepared successorPreparedMotion = Prepare(following, Outfit);
+                global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.Prepared successorPreparedMotion = Prepare(following, Outfit);
                 Commit(successorPreparedMotion, resetPhysics: false);
                 _loopElapsed = 0;
             }
@@ -1150,7 +1155,7 @@ internal sealed class EncounterMotion
             }
 
             int visualWardrobeUseCase = _useCase;
-            global::EncounterMotion.Motion fittingReferenceMotion = motions.Sequence?.Initial ?? motions.Main;
+            global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.Motion fittingReferenceMotion = motions.Sequence?.Initial ?? motions.Main;
             var card = CharacterCards.PreviewMember(visualMember) with
             {
                 PreserveModuleSkirtBranches = _gameplayAppearance?.RequiresModelSkirtBranches == true
@@ -1173,11 +1178,11 @@ internal sealed class EncounterMotion
 
             Prepared Bind(Visual visual)
             {
-                global::EncounterMotion.Visual preparedVisual = visual;
-                global::EncounterMotion.MotionSet preparedMotionSet = motions;
-                global::EncounterMotion.BoundTrack[] mainTracks = visual.Bind(motions.Main);
-                global::EncounterMotion.BoundTrack[] firstVariationTracks = motions.FirstVariation is { } firstVariation ? visual.Bind(firstVariation) : [];
-                global::EncounterMotion.BoundTrack[] secondVariationTracks = motions.SecondVariation is { } secondVariation ? visual.Bind(secondVariation) : [];
+                global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.Visual preparedVisual = visual;
+                global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.MotionSet preparedMotionSet = motions;
+                global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.BoundTrack[] mainTracks = visual.Bind(motions.Main);
+                global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.BoundTrack[] firstVariationTracks = motions.FirstVariation is { } firstVariation ? visual.Bind(firstVariation) : [];
+                global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.BoundTrack[] secondVariationTracks = motions.SecondVariation is { } secondVariation ? visual.Bind(secondVariation) : [];
 
                 return new(
                     preparedVisual,
@@ -1288,7 +1293,7 @@ internal sealed class EncounterMotion
                 return;
             }
 
-            global::EncounterMotion.Prepared outfitPreparedMotion = Prepare(_motions, outfit);
+            global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.Prepared outfitPreparedMotion = Prepare(_motions, outfit);
             Commit(outfitPreparedMotion);
             Sample(
                 _elapsed,
@@ -1304,12 +1309,10 @@ internal sealed class EncounterMotion
 
         internal void CycleFootwear()
         {
-            var wardrobe = WardrobeFile.Read(Member);
-            int recordOffset = _useCase * WardrobeFile.RecordSize;
-            var wardrobeRecord = wardrobe.Slice(recordOffset, WardrobeFile.RecordSize);
-            int defaultSocks = wardrobeRecord[SocksRecordOffset];
+            var wardrobeOutfit = MemberOutfit();
+            int defaultSocks = wardrobeOutfit.Socks;
             int socks = Outfit.Socks ?? defaultSocks;
-            int shoes = Outfit.Shoes ?? wardrobeRecord[IndoorShoesRecordOffset];
+            int shoes = Outfit.Shoes ?? wardrobeOutfit.IndoorShoes;
             int nextFootwearMode = _footwearMode;
             while ((nextFootwearMode = (nextFootwearMode + 1) % FootwearModeCount) != (int)FootwearMode.Default)
             {
@@ -1342,13 +1345,18 @@ internal sealed class EncounterMotion
             _footwearMode = nextFootwearMode;
         }
 
+        private WardrobeOutfit MemberOutfit()
+        {
+            var appearance = new CharacterAppearanceState((WardrobeSlot)_useCase, ClothingPreviewState.Dressed);
+
+            return appearance.ReadOutfit(Member);
+        }
+
         internal void CycleOutfit()
         {
-            var wardrobe = WardrobeFile.Read(Member);
-            int recordOffset = _useCase * WardrobeFile.RecordSize;
-            var wardrobeRecord = wardrobe.Slice(recordOffset, WardrobeFile.RecordSize);
+            var wardrobeOutfit = MemberOutfit();
             int nextOuterwearMode = (_outerwearMode + 1) % OuterwearModeCount;
-            if (wardrobeRecord[UnderwearRecordOffset] == 0 && nextOuterwearMode is (int)OuterwearMode.FirstUnderwear or (int)OuterwearMode.SecondUnderwear)
+            if (wardrobeOutfit.UnderwearFlag == 0 && nextOuterwearMode is (int)OuterwearMode.FirstUnderwear or (int)OuterwearMode.SecondUnderwear)
             {
                 nextOuterwearMode = (nextOuterwearMode + 1) % OuterwearModeCount;
             }
@@ -1396,7 +1404,7 @@ internal sealed class EncounterMotion
             _variationFrame = variationFrame;
             var timing = primaryTiming?._motions ?? _motions;
             float frame = timing.Main.Frame(elapsed);
-            global::EncounterMotion.Visual visual = _visual;
+            global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.Visual visual = _visual;
             visual.RelativeMotionFrame = frame - _motions.Main.MouthMotionOrigin;
             float mainFrame = frame;
             float firstVariationFrame = variationFrame ?? Relative(timing.FirstVariation);
@@ -1599,11 +1607,11 @@ internal sealed class EncounterMotion
                 int bone = _rig.FindBone(track.Name);
                 if (bone >= 0)
                 {
-                    global::System.Collections.Generic.List<global::EncounterMotion.BoundTrack> boundTracks = bound;
+                    global::System.Collections.Generic.List<global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.BoundTrack> boundTracks = bound;
                     int boneIndex = bone;
-                    global::EncounterMotion.Track motionTrack = track;
+                    global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.Track motionTrack = track;
                     global::Godot.Transform3D? fittingCorrection = _fit.TryGetValue(bone, out var fit) ? fit : null;
-                    global::EncounterMotion.BoundTrack boundTrack = new(boneIndex, motionTrack, fittingCorrection);
+                    global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.BoundTrack boundTrack = new(boneIndex, motionTrack, fittingCorrection);
                     boundTracks.Add(boundTrack);
                 }
             }

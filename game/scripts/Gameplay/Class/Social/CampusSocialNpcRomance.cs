@@ -1,3 +1,7 @@
+using AAReborn.Gameplay.Actions;
+
+namespace AAReborn.Gameplay.Class.Social;
+
 internal sealed partial class CampusSocialState
 {
     //5745E0 uses common contact eligibility for39..43.470E10 widget visibility

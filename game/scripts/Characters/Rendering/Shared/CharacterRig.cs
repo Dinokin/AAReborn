@@ -1,4 +1,7 @@
 using Godot;
+using AAReborn.Formats.Original.Models;
+
+namespace AAReborn.Characters.Rendering.Shared;
 
 internal sealed class CharacterRig(Node3D model, string name)
 {
@@ -43,6 +46,30 @@ internal sealed class CharacterRig(Node3D model, string name)
             {
                 Register(childFrame, boneIndex, global);
             }
+        }
+    }
+
+    internal static void ApplyModelPose(Skeleton3D rig, IReadOnlyDictionary<string, Transform3D> frames)
+    {
+        rig.ResetBonePoses();
+        int boneCount = rig.GetBoneCount();
+        for (int bone = 0; bone < boneCount; bone++)
+        {
+            string boneName = rig.GetBoneName(bone);
+            if (!frames.TryGetValue(boneName, out var targetModelPose))
+                continue;
+
+            int parentBone = rig.GetBoneParent(bone);
+            if (parentBone >= 0)
+            {
+                string parentName = rig.GetBoneName(parentBone);
+                if (!frames.TryGetValue(parentName, out var parentPose))
+                    parentPose = rig.GetBoneGlobalPose(parentBone);
+
+                targetModelPose = parentPose.AffineInverse() * targetModelPose;
+            }
+
+            rig.SetBonePose(bone, targetModelPose);
         }
     }
 

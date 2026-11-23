@@ -1,4 +1,8 @@
 using Godot;
+using AAReborn.Gameplay.Encounters;
+using AAReborn.Settings;
+
+namespace AAReborn.Ui.Encounter;
 
 public partial class EncounterScreen
 {
@@ -12,9 +16,8 @@ public partial class EncounterScreen
     private const double AiMillisecondsPerSecond = 1000;
     private const int EncounterAiViolentTraitIndex = 18;
     private EncounterAiSequence? _encounterAi;
+    private readonly EncounterAiSequence.WardrobeAdjustments _aiWardrobe = new();
     private bool _aiWardrobePending;
-    private bool _aiAdjustedOutfit;
-    private bool _aiAdjustedUnderwear;
     private EncounterInputMode _appliedInputMode;
 
     private bool UsesEncounterAi => CurrentEncounterInputMode() != EncounterInputMode.Manual;
@@ -66,8 +69,7 @@ public partial class EncounterScreen
                 return;
             }
 
-            if (previous == EncounterAiStage.Finish && ai.FinishRepeats == 1)
-                _aiAdjustedOutfit |= TryWardrobe(EncounterWardrobeControl.Outfit);
+            ai.ApplyWardrobeAfterTransition(previous, _aiWardrobe, TryWardrobe);
 
             if (ai.ChoosePosition(Session.CanSelectPosition) is { } style)
                 ChangePosition(style, _swapped, recordStyle: true);
@@ -89,32 +91,6 @@ public partial class EncounterScreen
             return;
 
         _aiWardrobePending = false;
-        switch (ai.Stage)
-        {
-            case EncounterAiStage.Opening:
-                if (ai.Repetition == 0)
-                    TryWardrobe(EncounterWardrobeControl.Shoes);
-                else if (ai.Repetition == 1)
-                    AdjustAiUnderwear();
-                break;
-            case EncounterAiStage.Main:
-                if (ai.Repetition != 0)
-                    break;
-
-                if (!_aiAdjustedOutfit)
-                    _aiAdjustedOutfit = TryWardrobe(EncounterWardrobeControl.Outfit);
-                AdjustAiUnderwear();
-                break;
-            case EncounterAiStage.Intro or EncounterAiStage.Mixed or EncounterAiStage.Finish or EncounterAiStage.End:
-                break;
-            default:
-                throw new InvalidOperationException("Unknown encounter AI wardrobe stage.");
-        }
-    }
-
-    private void AdjustAiUnderwear()
-    {
-        if (!_aiAdjustedUnderwear)
-            _aiAdjustedUnderwear = TryWardrobe(EncounterWardrobeControl.Underwear);
+        ai.ApplyWardrobe(_aiWardrobe, TryWardrobe);
     }
 }

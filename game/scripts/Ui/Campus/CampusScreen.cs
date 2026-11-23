@@ -1,4 +1,21 @@
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Characters;
+using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Encounters;
+using AAReborn.Settings;
+using AAReborn.Storage.Saves;
+using AAReborn.Ui.Campus.Dialogue;
+using AAReborn.Ui.Menus;
+
+namespace AAReborn.Ui.Campus;
 
 internal enum CampusCue
 {
@@ -33,6 +50,7 @@ public partial class CampusScreen : Control
     private CampusHud _hud = null!;
     private CampusMap _map = null!;
     private CampusPopulation _population = null!;
+    private CampusWorld _world = null!;
     private CampusAutonomy? _autonomy;
     private CampusConversation? _conversation;
     private RosterScreen? _groupSubject;
@@ -168,14 +186,15 @@ public partial class CampusScreen : Control
             if (_initialPregnancyExpulsion is null)
                 GameSession.Instance.Modules?.ChangeTimingPeriod(_details, _period);
 
-            _population.Configure(
-                _details,
-                _room,
-                _currentRoom,
-                _actor.Position);
+            _world = new CampusWorld(_details, _room.Routes, _room.ClassmateSpawns, new(() => Assets.Instance.Personalities, GameSettings.CampusPlayerSpeedMultiplier));
+            _population.Configure(_details, _world);
+            session.Social.SchoolDay = _world.SchoolDay;
+            _world.SchoolDay.RoomEntered += (seat, room) => session.Modules?.EnterTimingRoom(seat, room);
+            _world.SchoolDay.HomePlaced += (seat, room) => session.Modules?.SetTimingRoom(seat, room);
+            _world.Initialize(new(_currentRoom, _actor.Transform));
             if (_initialPregnancyExpulsion is null && _period == CampusPeriod.BeforeClass && _details.Weekday != DayOfWeek.Sunday)
             {
-                _population.BeginMorning(
+                _world.BeginMorning(
                     GameSession.Instance.Social,
                     CampusSocialState.Draw,
                     _currentRoom,
@@ -183,7 +202,7 @@ public partial class CampusScreen : Control
             }
             else if (_initialPregnancyExpulsion is null && _period == CampusPeriod.BeforeClass)
             {
-                _population.BeginSunday(
+                _world.BeginSunday(
                     GameSession.Instance.Social,
                     CampusSocialState.Draw,
                     _currentRoom,
@@ -193,12 +212,9 @@ public partial class CampusScreen : Control
             ShowClassmates();
             _autonomy = new CampusAutonomy(
                 _details,
-                _population,
-                _room,
-                GameSession.Instance.Social,
-                () => new CampusActorLocation(_currentRoom, _actor.Transform),
-                room => _currentRoom == room && _route.Count == 0 && _waypoints.Count == 0,
-                CampusSocialState.Draw);
+                _world,
+                session.Social,
+                new CampusAutonomyCallbacks(ReadPlayerLocation, PlayerArrived, _population.GestureDuration, CampusSocialState.Draw));
             _autonomy.ManualPlayerMotion = () => _avatar?.ControllerMotion ?? new CampusControllerMotion(false, false, 1f);
             _autonomy.SpeechStarted += (seat, room, stream) =>
             {
@@ -252,8 +268,8 @@ public partial class CampusScreen : Control
                     : CampusAvatar.Build(_player, CharacterAppearanceState.Uniform, outdoorShoes: true);
                 _actor.AddChild(_avatar);
                 _avatar.SetRoomFootwear((int)CampusRoom.Station);
-                global::CampusAvatar playerAvatar = _avatar;
-                bool carryingBag = _population.SchoolDay.CarryingBag(_details.PlayerSeat);
+                global::AAReborn.Characters.Rendering.LowDetail.CampusAvatar playerAvatar = _avatar;
+                bool carryingBag = _world.SchoolDay.CarryingBag(_details.PlayerSeat);
                 playerAvatar.SetCarryingBag(carryingBag);
             }
             catch (Exception error) when (error is IOException or ArgumentException or InvalidDataException or NotSupportedException)
@@ -266,7 +282,11 @@ public partial class CampusScreen : Control
             if (_period != CampusPeriod.BeforeClass)
                 ApplyPeriodRoom(_period);
 
-            _population.SyncInitialTimingRooms();
+            if (session.Modules is { } timingModules)
+            {
+                foreach (var (seat, location) in _world.Locations)
+                    timingModules.SetTimingRoom(seat, location.Room);
+            }
             if (_period != CampusPeriod.BeforeClass && !CampusSchedule.IsFreeTime(_period))
                 ResumeScheduledPeriod(_resumeScheduledResult);
         }
@@ -314,7 +334,7 @@ public partial class CampusScreen : Control
 
     internal CampusRosterStatus ReadRosterStatus(int seat)
     {
-        if (!_population.TryGetLocation(seat, out var location))
+        if (_world.Location(seat) is not { } location)
             return new(false, false);
 
         bool isAtHome = location.Room is (int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome;
@@ -500,11 +520,11 @@ public partial class CampusScreen : Control
         if (!AutoPlayer && _autonomy?.ManualPlayerFollowingActivity != true)
         {
             RefreshPursuit(delta);
-            float playerRate = CampusMotion.PlayerAnimationRate(_player);
+            float playerRate = _world.PlayerAnimationRate(_player);
             _avatar?.SetAnimationRate(playerRate);
             if (_waypoints.Count > 0)
             {
-                float travelDistance = (float)delta * CampusMotion.MovementSpeed(_player, running: true, playerRate);
+                float travelDistance = (float)delta * _world.MovementSpeed(_player, running: true, playerRate);
                 FollowRoute(travelDistance);
             }
         }
@@ -574,7 +594,7 @@ public partial class CampusScreen : Control
 
         int? selectedSeat = SelectedRoomClassmate();
         if (selectedSeat is not { } seat ||
-            !_population.TryGetLocation(seat, out var location) || location.Room != _currentRoom)
+            _world.Location(seat) is not { } location || location.Room != _currentRoom)
         {
             _population.MarkClassmate(null);
 
@@ -594,7 +614,7 @@ public partial class CampusScreen : Control
 
         _map.Open(
             _currentRoom,
-            destination => _room.GetRoute(_currentRoom, destination).Count > 0,
+            destination => _room.Routes.GetRoute(_currentRoom, destination).Count > 0,
             room => GameSession.Instance.Social.HasRoomReservation(_details.PlayerSeat, room));
         if (_map.Visible)
         {
@@ -612,7 +632,7 @@ public partial class CampusScreen : Control
             return;
         }
 
-        if (_room.GetRoute(_currentRoom, destination).Count < MinimumRoomRoutePoints)
+        if (_room.Routes.GetRoute(_currentRoom, destination).Count < MinimumRoomRoutePoints)
         {
             return;
         }
@@ -636,7 +656,7 @@ public partial class CampusScreen : Control
 
     private bool QueueRoomRoute(int destination)
     {
-        var path = _room.GetRoute(_currentRoom, destination);
+        var path = _room.Routes.GetRoute(_currentRoom, destination);
         if (path.Count < MinimumRoomRoutePoints)
         {
             return false;
@@ -653,12 +673,12 @@ public partial class CampusScreen : Control
 
     private void StartPursuit(int seat)
     {
-        if (!_population.TryGetLocation(seat, out var targetLocation))
+        if (_world.Location(seat) is not { } targetLocation)
         {
             return;
         }
 
-        if (targetLocation.Room != _currentRoom && _room.GetRoute(_currentRoom, targetLocation.Room).Count < MinimumRoomRoutePoints)
+        if (targetLocation.Room != _currentRoom && _room.Routes.GetRoute(_currentRoom, targetLocation.Room).Count < MinimumRoomRoutePoints)
         {
             ShowNotice("There is no walkable route to that classmate.");
 
@@ -689,7 +709,7 @@ public partial class CampusScreen : Control
     private void ShowTarget(int seat)
     {
         var member = _details.Roster[seat];
-        global::CampusHud campusHud = _hud;
+        global::AAReborn.Ui.Campus.CampusHud campusHud = _hud;
         string targetName = $"{member.Family} {member.Given}";
         campusHud.SetTarget(targetName);
     }
@@ -727,7 +747,7 @@ public partial class CampusScreen : Control
     {
         // Finish the last doorway segment before automatically rerouting. Manual input can replace it.
         if (_pursuitTargetSeat is not { } seat || _arriving || IsFinalDoorwaySegment ||
-            !_population.TryGetLocation(seat, out var targetLocation))
+            _world.Location(seat) is not { } targetLocation)
         {
             return;
         }
@@ -793,7 +813,7 @@ public partial class CampusScreen : Control
     private bool TryFinishPursuitOnStep(Vector3 stepEnd)
     {
         if (!_approachingClassmate || _pursuitTargetSeat is not { } seat ||
-            !_population.TryGetLocation(seat, out var target) || target.Room != _currentRoom)
+            _world.Location(seat) is not { } target || target.Room != _currentRoom)
             return false;
 
         // 559330 measures contact against the live target instead of the sampled route goal.
@@ -865,7 +885,7 @@ public partial class CampusScreen : Control
         int? dateReturnOutcome = null,
         int? dateInitiatorSeat = null)
     {
-        if (!CanNavigate || !_population.TryGetLocation(partnerSeat, out var partner) ||
+        if (!CanNavigate || _world.Location(partnerSeat) is not { } partner ||
             partner.Room != _currentRoom && initialReply is null && encounterEndingResult is null)
         {
             return false;
@@ -910,7 +930,7 @@ public partial class CampusScreen : Control
                 float playerYaw = Mathf.Atan2(towardPlayer.X, towardPlayer.Z);
                 var facing = new Basis(Vector3.Up, playerYaw);
                 var partnerPose = new Transform3D(facing, partner.Pose.Origin);
-                _population.Move(partnerSeat, _currentRoom, partnerPose);
+                _world.Move(partnerSeat, _currentRoom, partnerPose);
             }
         }
 
@@ -920,7 +940,7 @@ public partial class CampusScreen : Control
 
         bool CanMeetInRoom(int destinationRoom)
         {
-            var route = _room.GetRoute(_currentRoom, destinationRoom);
+            var route = _room.Routes.GetRoute(_currentRoom, destinationRoom);
 
             return route.Count > 0;
         }
@@ -946,7 +966,7 @@ public partial class CampusScreen : Control
             DateInitiatorSeat = isPromisedDate ? dateInitiatorSeat ?? (manualPromisedDate ? _details.PlayerSeat : partnerSeat) : null,
             DateReturnOutcomeTier = dateReturnOutcome,
             GreetingContext = greetingContext,
-            PartnerAppearance = _population.SchoolDay.Appearance(partnerSeat),
+            PartnerAppearance = _world.SchoolDay.Appearance(partnerSeat),
         };
         _conversation.Configure(_details, social, partnerSeat);
         if (publicSlap)
@@ -1193,7 +1213,7 @@ public partial class CampusScreen : Control
 
         if (success && actionId == SpecialDoorEncounterAction)
         {
-            int stagingRoom = _population.TryGetLocation(initiator, out var leader) ? leader.Room : _currentRoom;
+            int stagingRoom = _world.Location(initiator) is { } leader ? leader.Room : _currentRoom;
             int privateRoom = (int)CampusSpecialDoorRules.PrivateRoom((CampusRoom)stagingRoom);
             BeginSpecialDoorEncounter(new(actionId, initiator, _details.PlayerSeat, privateRoom, CampusEncounterRoute.Invitation));
 
@@ -1228,7 +1248,7 @@ public partial class CampusScreen : Control
 
             int stationExitRoom = _autonomy!.PairStationExitRoom(actionId, initiator);
             const int variant = 0;
-            var path = _room.PathToStationExit(_actor.Position, stationExitRoom, variant);
+            var path = _room.Routes.PathToStationExit(_actor.Position, stationExitRoom, variant);
             if (path.Count != 0)
             {
                 foreach (int companion in participants)
@@ -1382,7 +1402,7 @@ public partial class CampusScreen : Control
 
     internal Control EncounterBackdrop(CampusEncounterRequest request)
     {
-        global::CampusRoomView roomView = _room;
+        global::AAReborn.Ui.Campus.CampusRoomView roomView = _room;
         int encounterRoom = request.EncounterRoom;
         bool isEvening = _period == CampusPeriod.Evening;
 
@@ -1493,7 +1513,7 @@ public partial class CampusScreen : Control
 
     private void FollowRoute(float distance)
     {
-        _room.UpdatePath(_currentRoom, _actor.Position, _waypoints);
+        _room.Routes.UpdatePath(_currentRoom, _actor.Position, _waypoints);
         while (_waypoints.TryPeek(out var waypoint))
         {
             var waypointOffset = waypoint - _actor.Position;
@@ -1510,7 +1530,7 @@ public partial class CampusScreen : Control
             if (!reachedWaypoint)
             {
                 nextPosition = _actor.Position.Lerp(waypoint, distance / horizontalDistance);
-                if (_room.TryFloorHeight(nextPosition, out float height))
+                if (_room.FloorHeight(nextPosition) is { } height)
                     nextPosition.Y = height;
             }
 
@@ -1590,7 +1610,7 @@ public partial class CampusScreen : Control
         {
             StartPursuit(queued);
         }
-        else if (_pursuitTargetSeat is { } seat && _population.TryGetLocation(seat, out var targetLocation))
+        else if (_pursuitTargetSeat is { } seat && _world.Location(seat) is { } targetLocation)
         {
             if (targetLocation.Room != _currentRoom)
             {
@@ -1842,10 +1862,10 @@ public partial class CampusScreen : Control
 
     private void ApplyPeriodRoom(CampusPeriod nextPeriod)
     {
-        _population.SetPeriod(nextPeriod);
+        _world.SetPeriod(nextPeriod);
         if (_avatar is { } avatar)
         {
-            bool carryingBag = _population.SchoolDay.CarryingBag(_details.PlayerSeat);
+            bool carryingBag = _world.SchoolDay.CarryingBag(_details.PlayerSeat);
             avatar.SetCarryingBag(carryingBag);
         }
         if (_details.Weekday == DayOfWeek.Sunday && nextPeriod == CampusPeriod.Evening)
@@ -1858,10 +1878,10 @@ public partial class CampusScreen : Control
 
                 return;
             }
-            if (_population.HasSundayDateReturn && _population.SundayDateStationPose(_details.PlayerSeat) is { } stationPose)
+            if (_world.HasSundayDateReturn && _world.SundayDateStationPose(_details.PlayerSeat) is { } stationPose)
                 _actor.Transform = stationPose;
 
-            _population.BeginSundayEvening(
+            _world.BeginSundayEvening(
                 GameSession.Instance.Social,
                 CampusSocialState.Draw,
                 _currentRoom,
@@ -1884,7 +1904,7 @@ public partial class CampusScreen : Control
             ShowRoom(_currentRoom, true);
         }
 
-        _population.ApplyPeriod(nextPeriod, _currentRoom, _actor.Position);
+        _world.ApplyPeriod(nextPeriod, _currentRoom, _actor.Position);
         if (_skipClassPlayerPosition is { } preserved)
         {
             _actor.Position = preserved;

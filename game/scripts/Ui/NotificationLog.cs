@@ -1,5 +1,7 @@
 using Godot;
 
+namespace AAReborn.Ui;
+
 internal sealed partial class NotificationLog : Control
 {
     private const int MaximumVisibleNotices = 5;

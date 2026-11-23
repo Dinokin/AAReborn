@@ -1,3 +1,5 @@
+namespace AAReborn.Audio;
+
 // AA2Play 0x4F09F0/0x4F0A20/0x4F0B90, with campus request guards from 0x567370.
 // The gain is the native slot multiplier; apply it through ChannelVolumeDb.
 internal sealed class NativeMusicTransition

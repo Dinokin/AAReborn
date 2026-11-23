@@ -1,3 +1,10 @@
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Encounters;
+
+namespace AAReborn.Gameplay.Class.Social;
+
 internal sealed partial class CampusSocialState
 {
     private const int GroupPairResponseRows = 70;
@@ -94,14 +101,14 @@ internal sealed partial class CampusSocialState
         var invitationHistoryKey = (initiator, recipient, encounterInvitationAction);
         _recent[invitationHistoryKey] = _recent.GetValueOrDefault(invitationHistoryKey).Add(acceptedResponse);
         _daily[invitationHistoryKey] = _daily.GetValueOrDefault(invitationHistoryKey).Add(acceptedResponse);
-        global::CampusSocialState.Actor initiatorActor = sender;
+        global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor initiatorActor = sender;
         int recipientSeat = recipient;
         bool initiatorHasAgreement = sender.Status.EncounterAgreement(0, recipient) is not null || sender.Status.EncounterAgreement(1, recipient) is not null;
         initiatorActor.SetOpinion(
             recipientSeat,
             agreementOpinion,
             initiatorHasAgreement);
-        global::CampusSocialState.Actor recipientActor = receiver;
+        global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor recipientActor = receiver;
         int initiatorSeat = initiator;
         bool recipientHasAgreement = receiver.Status.EncounterAgreement(0, initiator) is not null || receiver.Status.EncounterAgreement(1, initiator) is not null;
         recipientActor.SetOpinion(
@@ -139,7 +146,7 @@ internal sealed partial class CampusSocialState
             .Where(
                 _actors.ContainsKey)
             .ToArray();
-        Shuffle(
+        CampusRandom.Shuffle(
             members,
             draw);
         bool manualPlayer = !CampusSocialRules.AdditionalFlag("pc_auto_mode");
@@ -198,7 +205,7 @@ internal sealed partial class CampusSocialState
                 group => group.Key))
         {
             var tied = ranking.ToArray();
-            Shuffle(
+            CampusRandom.Shuffle(
                 tied,
                 draw);
             SortGroupEncounterTies(tied);
@@ -231,9 +238,9 @@ internal sealed partial class CampusSocialState
                 return false;
             }
 
-            global::CampusSocialState.Actor initiatorActor = initiator;
-            global::CampusSocialState.Actor recipientActor = recipient;
-            global::CampusSocialRelation recipientTowardInitiator = relation;
+            global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor initiatorActor = initiator;
+            global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor recipientActor = recipient;
+            global::AAReborn.Gameplay.Class.Social.CampusSocialRelation recipientTowardInitiator = relation;
             int cycleDay = details.CycleDay;
             int destinationRoom = task.DestinationRoom;
             int roomOccupantCount = roomOccupants;

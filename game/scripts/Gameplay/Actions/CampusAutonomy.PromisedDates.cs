@@ -1,3 +1,8 @@
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Campus;
+
+namespace AAReborn.Gameplay.Actions;
+
 internal sealed partial class CampusAutonomy
 {
     private const int PromisedDateAction = (int)CampusAction.PromisedDate;
@@ -50,11 +55,11 @@ internal sealed partial class CampusAutonomy
             Stage = RoutineStage.PlayerPrompt
         };
         _routines[companion] = routine;
-        _actors.SetMotion(
-            companion,
-            false,
-            actionId: PromisedDateAction,
-            partner: player);
+        _world.SetMotion(companion, new(false)
+        {
+            Action = PromisedDateAction,
+            Partner = player
+        });
         SetManualConversationContext(
             player,
             companion,
@@ -73,7 +78,7 @@ internal sealed partial class CampusAutonomy
     private void ConvertPromisedDateContact(Routine routine)
     {
         if (!UsesPublicContactPursuit(routine) || routine.Plan.TargetSeat is not { } targetSeat || !IsPromisedDateContact(routine.Seat, targetSeat) ||
-            !_actors.TryGetLocation(routine.Seat, out var actor) || !TryTargetLocation(targetSeat, out var recipient) ||
+            _world.Location(routine.Seat) is not { } actor || !TryTargetLocation(targetSeat, out var recipient) ||
             !HasReachedContactTarget(routine, actor, recipient))
         {
             return;

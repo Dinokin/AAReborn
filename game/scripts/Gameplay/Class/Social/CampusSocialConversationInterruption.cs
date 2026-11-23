@@ -1,3 +1,9 @@
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Encounters;
+
+namespace AAReborn.Gameplay.Class.Social;
+
 internal sealed record CampusConversationInterruptionOutcome(
     int ActionId,
     int Observer,
@@ -355,9 +361,9 @@ internal sealed partial class CampusSocialState
                 _conversationInterruptMoods![moodRow],
                 _conversationInterruptTraits!,
                 moodOwner.HasTrait);
-            global::CampusSocialState.Actor moodOwnerActor = moodOwner;
+            global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor moodOwnerActor = moodOwner;
             int[] moodPoints = points;
-            global::System.Collections.Generic.IEnumerable<global::CampusSocialState.Actor> moodSourceActors = roles.Where(
+            global::System.Collections.Generic.IEnumerable<global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor> moodSourceActors = roles.Where(
                 recipient => recipient != moodOwner);
             ApplyMoodValues(
                 moodOwnerActor,

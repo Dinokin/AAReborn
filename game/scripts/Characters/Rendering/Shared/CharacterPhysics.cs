@@ -1,6 +1,10 @@
 using Godot;
 using SixDofJointAxisFlag = Godot.PhysicsServer3D.G6DofJointAxisFlag;
 using Param = Godot.PhysicsServer3D.G6DofJointAxisParam;
+using AAReborn.Formats.Original.Models;
+using AAReborn.Gameplay.AI;
+
+namespace AAReborn.Characters.Rendering.Shared;
 
 internal partial class CharacterPhysics : Node3D
 {
@@ -132,9 +136,9 @@ internal partial class CharacterPhysics : Node3D
             {
                 if (joint.Type == SupportedJointType && bodies[joint.BodyAIndex] is { } bodyA && bodies[joint.BodyBIndex] is { } bodyB && !(bodyA.RigidBody.Freeze && bodyB.RigidBody.Freeze))
                 {
-                    global::CharacterPhysics.Body jointBodyA = bodyA;
-                    global::CharacterPhysics.Body jointBodyB = bodyB;
-                    global::BpsJoint jointDefinition = tuneMotion ? joint with
+                    global::AAReborn.Characters.Rendering.Shared.CharacterPhysics.Body jointBodyA = bodyA;
+                    global::AAReborn.Characters.Rendering.Shared.CharacterPhysics.Body jointBodyB = bodyB;
+                    global::AAReborn.Formats.Original.Models.BpsJoint jointDefinition = tuneMotion ? joint with
                     {
                         LinearStiffness = joint.LinearStiffness * MotionStiffnessScale,
                         AngularStiffness = joint.AngularStiffness * MotionStiffnessScale,
@@ -266,7 +270,7 @@ internal partial class CharacterPhysics : Node3D
         }
         foreach (var joint in _joints)
         {
-            global::CharacterPhysics.Joint springJoint = joint;
+            global::AAReborn.Characters.Rendering.Shared.CharacterPhysics.Joint springJoint = joint;
             float stepSeconds = (float)delta;
             ApplySpring(springJoint, stepSeconds);
         }
@@ -357,9 +361,9 @@ internal partial class CharacterPhysics : Node3D
         int parentBoneIndex = rig.Skeleton.GetBoneParent(bone);
         var parentOrigin = parentBoneIndex >= 0 && bodyDefinition.Revision && bodyDefinition.CopyTranslation
             ? rig.Skeleton.GetBoneGlobalPose(parentBoneIndex).AffineInverse() * initial.Origin : Vector3.Zero;
-        global::CharacterRig bodyRig = rig;
+        global::AAReborn.Characters.Rendering.Shared.CharacterRig bodyRig = rig;
         int bodyBoneIndex = bone;
-        global::BpsBody storedBodyDefinition = bodyDefinition;
+        global::AAReborn.Formats.Original.Models.BpsBody storedBodyDefinition = bodyDefinition;
         global::Godot.RigidBody3D boundRigidBody = rigidBody;
         global::Godot.Transform3D boneRestTransform = pose;
         global::Godot.Transform3D rigidRestTransform = initial;

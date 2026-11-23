@@ -1,4 +1,7 @@
-using static AauModelGroup;
+using static AAReborn.Characters.Appearance.AauModelGroup;
+using AAReborn.Characters.Appearance;
+
+namespace AAReborn.Ui.Creator;
 
 internal sealed record AauSliderControl(string Label, float Minimum, float Maximum, AauSliderId[] Ids)
 {

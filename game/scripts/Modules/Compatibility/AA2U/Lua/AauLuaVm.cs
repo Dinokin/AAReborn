@@ -1,5 +1,8 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using AAReborn.Formats.AA2U;
+
+namespace AAReborn.Modules.Compatibility.AA2U.Lua;
 
 internal sealed partial class AauLuaVm : IDisposable
 {

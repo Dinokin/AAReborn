@@ -1,8 +1,11 @@
 using System.Buffers.Binary;
-using System.Globalization;
-using System.Runtime.CompilerServices;
-using System.Text;
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Content.Original;
+using AAReborn.Formats.Original;
+using AAReborn.Gameplay.Actions;
+
+namespace AAReborn.Characters.Rendering.LowDetail;
 
 internal readonly record struct CampusAffectionGestures(CampusGesture Initiator, CampusGesture Recipient);
 
@@ -64,11 +67,20 @@ internal enum CampusGesture
 
 internal static class CampusMotion
 {
+    private const int FightStyleStride = 2;
+
+    internal static CampusGesture FightStance(int style)
+    {
+        return (CampusGesture)((int)CampusGesture.FightStance0 + FightStyleStride * style);
+    }
+
+    internal static CampusGesture FightReceive(int style)
+    {
+        return (CampusGesture)((int)CampusGesture.FightReceive0 + FightStyleStride * style);
+    }
+
     private const int TouchEncounterSelector = 15;
     private const int MaximumHeightDifference = 2;
-    private const int MaleHeightOffset = 0x429;
-    private const int FemaleHeightOffset = 0x42a;
-    private const int DefaultHeightCategory = 1;
     private const int AnimationHeaderLength = 10;
     private const int MaximumTrackCount = 8192;
     private const int KeyPaddingLength = 8;
@@ -76,10 +88,6 @@ internal static class CampusMotion
     private const int ClipStartOffset = 72;
     private const int ClipEndOffset = 76;
     private const int ClipLoopOffset = 80;
-    private const int StrengthGradeOffset = 0x691;
-    private const int RainbowTraitOffset = 0x6c8;
-    private const float StrengthRatePerGrade = 0.2f;
-    private const int RainbowRate = 3;
     private const int BreathingSampleCount = 73;
     private const float BreathingSampleIntervals = 72f;
     private const float BreathingAmplitude = 0.05f;
@@ -161,24 +169,9 @@ internal static class CampusMotion
 
     // 558C80 initializes the dynamic approach mover to ten model units.
     internal const float ConversationDistance = 10;
-    // 5565C0/556CD0: delta(ms) * (1/17) * 90 * 0.003 * gait table * actor rate.
-    private const float TranslationPerSecond = 1000f * 0.05882353f * 90f * 0.003f;
-    private static readonly ConditionalWeakTable<OriginalPersonalityCatalog, Dictionary<MovementCoefficientKey, float>> MovementCoefficients = new();
-    private const int DefaultStanding = 59;
-    private const int DefaultGaitOffset = 0;
-    private const int MaleRestrainedGaitOffset = 1;
-    private const int MaleHeavyGaitOffset = 2;
-    private const int MaleHeavyBodyVariant = 3;
     private const int PairedGestureStride = 2;
-    private const int WalkBase = 1;
-    private const int RunBase = 6;
-    private const int FirstMaleRunRow = RunBase - 1;
-    private const int LastMaleRunRow = FirstMaleRunRow + MaleHeavyGaitOffset;
-    private const int MaleRunRowShift = 2;
     private const float StandingPeriod = 3.6f;
     private const float StaticPosePeriod = 0.001f;
-
-    private readonly record struct MovementCoefficientKey(bool Female, int Height, int Row);
 
     private readonly record struct Clip(
         int Slot,
@@ -274,18 +267,6 @@ internal static class CampusMotion
         return action == (int)CampusAction.Caress ? initiator : recipient;
     }
 
-    internal static int HeightCategory(RosterMember member)
-    {
-        if (member.NativeCard is not { } card)
-        {
-            return DefaultHeightCategory;
-        }
-
-        int heightFieldOffset = RosterCard.PreviewLength(card) + FemaleHeightOffset;
-
-        return (uint)heightFieldOffset < card.Length ? card[heightFieldOffset] : DefaultHeightCategory;
-    }
-
     internal static AnimationLibrary Read(
         byte[] animationBytes,
         IReadOnlySet<string> boneNames,
@@ -297,20 +278,14 @@ internal static class CampusMotion
             throw new InvalidDataException("Unsupported campus avatar animation format.");
         }
 
-        var personality = Assets.Instance.Personalities.Find(member.Personality);
-        int gaitOffset = GaitOffset(personality?.GaitGroup ?? DefaultGaitOffset, member.Gender != 0, height);
-        int standingSlot = personality?.StandingClip ?? DefaultStanding;
-        var standing = CharacterPose.IsClipIndex(standingSlot) ? ReadClip(animationBytes, standingSlot, allowInvalid: true) : default;
+        var locomotion = Assets.Instance.Personalities.CampusClips(member.Personality, member.Gender != 0, height);
+        var standing = CharacterPose.IsClipIndex(locomotion.Standing) ? ReadClip(animationBytes, locomotion.Standing, allowInvalid: true) : default;
         if (!standing.IsStanding && !standing.HasMotion)
-            standing = ReadClip(animationBytes, DefaultStanding);
+            standing = ReadClip(animationBytes, OriginalPersonalityCatalog.DefaultCampusClips.Standing);
 
-        byte[] walkingAnimationBytes = animationBytes;
-        int walkingClipSlot = WalkBase + gaitOffset;
-        var walking = ReadClip(walkingAnimationBytes, walkingClipSlot);
+        var walking = ReadClip(animationBytes, locomotion.Walking);
         if (!walking.HasMotion)
-        {
-            walking = ReadClip(animationBytes, WalkBase);
-        }
+            walking = ReadClip(animationBytes, OriginalPersonalityCatalog.DefaultCampusClips.Walking);
 
         if ((!standing.IsStanding && !standing.HasMotion) || !walking.HasMotion)
         {
@@ -322,13 +297,9 @@ internal static class CampusMotion
             ("idle", standing, MakeAnimation(standing, breathing: standing.IsStanding)),
             ("walk", walking, MakeAnimation(walking)),
         };
-        byte[] runningAnimationBytes = animationBytes;
-        int runningClipSlot = RunBase + gaitOffset;
-        var running = ReadClip(runningAnimationBytes, runningClipSlot);
+        var running = ReadClip(animationBytes, locomotion.Running);
         if (!running.HasMotion)
-        {
-            running = ReadClip(animationBytes, RunBase);
-        }
+            running = ReadClip(animationBytes, OriginalPersonalityCatalog.DefaultCampusClips.Running);
 
         if (running.HasMotion)
         {
@@ -446,84 +417,6 @@ internal static class CampusMotion
         animation.SetMeta("native_clip", clip.Slot);
 
         return animation;
-    }
-
-    internal static int PersonalityMotionGroup(int personality)
-    {
-        return Assets.Instance.Personalities.Find(personality)?.GaitGroup ?? DefaultGaitOffset;
-    }
-
-    internal static float MovementSpeed(RosterMember member, bool running, float rate = 1)
-    {
-        return TranslationPerSecond * MovementCoefficient(member, running) * rate;
-    }
-
-    internal static float TurningRate(RosterMember member, float rate)
-    {
-        return MovementCoefficient(member, false) * rate;
-    }
-
-    private static float MovementCoefficient(RosterMember member, bool running)
-    {
-        var card = member.NativeCard!;
-        int previewLength = RosterCard.PreviewLength(card);
-        var cardFields = card.AsSpan(previewLength);
-        bool female = member.Gender != 0;
-        int height = cardFields[female ? FemaleHeightOffset : MaleHeightOffset];
-        var assets = Assets.Instance;
-        var personalities = assets.Personalities;
-        int gait = GaitOffset(personalities.Find(member.Personality)?.GaitGroup ?? DefaultGaitOffset, female, height);
-        int movementRowIndex = (running ? RunBase : WalkBase) + gait - 1;
-        if (!female && movementRowIndex is >= FirstMaleRunRow and <= LastMaleRunRow)
-            movementRowIndex -= MaleRunRowShift;
-
-        var coefficients = MovementCoefficients.GetOrCreateValue(personalities);
-        var gaitCacheKey = new MovementCoefficientKey(female, height, movementRowIndex);
-        if (coefficients.TryGetValue(gaitCacheKey, out float speed))
-            return speed;
-
-        // 56C460 loads female then male tables; 56CAA0 selects the height column after the ID.
-        string name = female ? "jg2_00_00_00.lst" : "jg2_00_00_01.lst";
-        var movementTableBytes = assets.ReadMember("jg2p00_00_00", name);
-        if (movementTableBytes is null)
-            throw new InvalidDataException($"Missing campus movement table '{name}'.");
-
-        var rows = Encoding.ASCII.GetString(movementTableBytes).Split('\n');
-        float coefficient = 1;
-        if ((uint)movementRowIndex < rows.Length)
-        {
-            var columns = rows[movementRowIndex].TrimEnd('\r', '\0').Split('\t');
-            if (height + 1 < columns.Length && float.TryParse(columns[height + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out float parsedCoefficient))
-                coefficient = parsedCoefficient;
-        }
-
-        coefficients[gaitCacheKey] = coefficient;
-
-        return coefficient;
-    }
-
-    internal static float PlayerAnimationRate(RosterMember member)
-    {
-        var card = member.NativeCard!;
-        int previewLength = RosterCard.PreviewLength(card);
-        var cardFields = card.AsSpan(previewLength);
-        // 56C6A0: strength rank and Rainbow; the PC bypasses teacher/mood scaling.
-        float rate = (1 + cardFields[StrengthGradeOffset] * StrengthRatePerGrade) * (cardFields[RainbowTraitOffset] != 0 ? RainbowRate : 1);
-        if (CampusSocialRules.AdditionalFlag("pc_speed_enabled"))
-        {
-            rate *= GameSettings.Instance.GetValue("additional", "pc_speed").AsSingle();
-        }
-
-        return rate;
-    }
-
-    private static int GaitOffset(int group, bool female, int height)
-    {
-        // Native selectors 0x56CBF0 and 0x56CC50 give the explicit male gait priority over height.
-        if (female || group is MaleRestrainedGaitOffset or MaleHeavyGaitOffset)
-            return group;
-
-        return height == MaleHeavyBodyVariant ? MaleHeavyGaitOffset : DefaultGaitOffset;
     }
 
     private static Clip ReadClip(byte[] animationBytes, int clipSlot, bool allowInvalid = false)

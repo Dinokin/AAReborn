@@ -1,10 +1,15 @@
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Encounters;
+
+namespace AAReborn.Ui.Campus;
+
 public partial class CampusScreen
 {
     private CampusEncounterRequest? _playerGroupEncounterApproach;
 
     private bool StartPlayerGroupEncounterApproach(CampusEncounterRequest request)
     {
-        if (!_population.TryGetLocation(request.RecipientSeat, out var recipientLocation) || recipientLocation.Room != _currentRoom)
+        if (_world.Location(request.RecipientSeat) is not { } recipientLocation || recipientLocation.Room != _currentRoom)
         {
             return false;
         }

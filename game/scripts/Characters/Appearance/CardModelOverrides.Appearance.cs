@@ -1,28 +1,22 @@
-using System.Buffers.Binary;
 using System.Globalization;
+using AAReborn.AssetLoading;
+using AAReborn.Formats.AA2U;
+
+namespace AAReborn.Characters.Appearance;
 
 internal sealed record ArchiveMember(string Pack, string Member);
 
 internal sealed partial class CardModelOverrides
 {
     private const string SkinTextureArchive = "jg2e03_00_00";
-    private const int PngSignatureBytes = 8;
-    private const int PngChunkHeaderBytes = 8;
-    private const int PngChunkOverheadBytes = 12;
-    private const int TanComponentCount = 5;
-    private sealed record Redirect(string Archive, string Member, string TargetArchive, string TargetMember);
     private static readonly byte[] EmptyTan = Convert.FromHexString("424D7E000000000000007A0000006C0000000100000001000000010018000000000004000000130B0000130B00000000000000000000424752730000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000");
-    private readonly List<Redirect> _redirects = [];
-    private string _tan = "";
-    private bool _hasTanColor;
-    private uint _tanColor;
 
     internal CharacterAppearanceSettings? Appearance
     {
         get; private set;
     }
-    internal string CustomTan => _tan;
-    internal uint? CustomTanColor => _hasTanColor ? _tanColor : null;
+    internal string CustomTan => _metadata.Tan;
+    internal uint? CustomTanColor => _metadata.HasTanColor ? _metadata.TanColor : null;
 
     internal CardModelOverrides WithAppearance(CharacterAppearanceSettings? appearance)
     {
@@ -34,8 +28,8 @@ internal sealed partial class CardModelOverrides
     internal ArchiveMember ResolveArchive(string pack, string member)
     {
         string archive = ArchiveName(pack);
-        Redirect? wildcard = null;
-        foreach (var redirect in _redirects)
+        AauCardMetadata.Redirect? wildcard = null;
+        foreach (var redirect in _metadata.Redirects)
         {
             if (redirect.Member != member)
             {
@@ -98,10 +92,10 @@ internal sealed partial class CardModelOverrides
         return new AssetFile(path, bytes);
     }
 
-    private Rule? SelectArchiveRule(string pack, string member)
+    private AauCardMetadata.Rule? SelectArchiveRule(string pack, string member)
     {
-        Rule? wildcard = null;
-        foreach (var rule in _rules)
+        AauCardMetadata.Rule? wildcard = null;
+        foreach (var rule in _metadata.Rules)
         {
             if (rule.Member != member)
             {
@@ -122,7 +116,7 @@ internal sealed partial class CardModelOverrides
 
     private AssetFile? ReadArchiveRule(string pack, string member, bool exact)
     {
-        foreach (var rule in _rules)
+        foreach (var rule in _metadata.Rules)
         {
             bool archiveMatches = rule.Archive.Length > 0 && ArchiveName(rule.Archive) == ArchiveName(pack);
             if (rule.Member != member || (exact ? !archiveMatches : rule.Archive.Length > 0))
@@ -151,7 +145,7 @@ internal sealed partial class CardModelOverrides
             return null;
         }
 
-        return int.TryParse(parts[4], NumberStyles.None, CultureInfo.InvariantCulture, out int component) && component >= 0 && component < TanComponentCount ? component : null;
+        return int.TryParse(parts[4], NumberStyles.None, CultureInfo.InvariantCulture, out int component) && component >= 0 && component < AauCardMetadata.TanComponentCount ? component : null;
     }
 
     private static bool IsTexture(string name)
@@ -162,37 +156,5 @@ internal sealed partial class CardModelOverrides
     private static string ArchiveName(string archive)
     {
         return Path.GetFileNameWithoutExtension(archive.Replace('\\', '/'));
-    }
-
-    private static int FindTags(byte[] card, int previewLength)
-    {
-        int footer = card.Length - FooterBytes;
-        if (footer >= 0 && card.AsSpan(footer, FooterMarkerBytes).SequenceEqual("MODCARD3"u8))
-        {
-            int tagOffsetField = footer + FooterTagOffset;
-            long tagStartOffset = card.Length - (long)BinaryPrimitives.ReadUInt32LittleEndian(card.AsSpan(tagOffsetField));
-            if (tagStartOffset >= MinimumTagStart && tagStartOffset <= previewLength - TagBytes && card.AsSpan((int)tagStartOffset - TagBytes, TagBytes).SequenceEqual("aaUd"u8))
-            {
-                return (int)tagStartOffset;
-            }
-        }
-
-        int chunkOffset = PngSignatureBytes;
-        while (chunkOffset <= previewLength - PngChunkOverheadBytes)
-        {
-            uint chunkPayloadBytes = BinaryPrimitives.ReadUInt32BigEndian(card.AsSpan(chunkOffset));
-            if (chunkPayloadBytes > previewLength - chunkOffset - PngChunkOverheadBytes)
-            {
-                return -1;
-            }
-            int chunkTypeOffset = chunkOffset + TagBytes;
-            if (card.AsSpan(chunkTypeOffset, TagBytes).SequenceEqual("aaUd"u8))
-            {
-                return chunkOffset + PngChunkHeaderBytes;
-            }
-            chunkOffset += (int)chunkPayloadBytes + PngChunkOverheadBytes;
-        }
-
-        return -1;
     }
 }

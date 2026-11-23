@@ -1,4 +1,22 @@
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Audio;
+using AAReborn.Characters;
+using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Formats.Original.Cards;
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Actions.Dialogue;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Encounters;
+using AAReborn.Modules.Compatibility.AA2U;
+using AAReborn.Settings;
+using AAReborn.Ui.Menus;
+
+namespace AAReborn.Ui.Campus.Dialogue;
 
 internal sealed partial class CampusConversation : Control
 {
@@ -515,8 +533,8 @@ internal sealed partial class CampusConversation : Control
                 _aauPlayerChoice = AauPlayerChoice.Yes;
 
             var lines = _dialogue.FightResult(_partner, fight.PartnerWon);
-            global::CharacterPreview fightResultPreview = _preview;
-            global::CharacterCard fightResultCard = GameplayCard(fightResultPreview, _partner);
+            global::AAReborn.Characters.Rendering.HighDetail.CharacterPreview fightResultPreview = _preview;
+            global::AAReborn.Characters.CharacterCard fightResultCard = GameplayCard(fightResultPreview, _partner);
             int? fightResultClip = lines.FirstOrDefault().Clip;
             fightResultPreview.Display(fightResultCard, conversationClip: fightResultClip);
             BeginLines(Phase.Reply, lines);
@@ -544,8 +562,8 @@ internal sealed partial class CampusConversation : Control
             InitializeConversationContact(initiator, recipient);
             bool initiatedGreeting = DateInitiatorSeat == _partner;
             var lines = _dialogue.DateGreeting(_partner, initiatedGreeting);
-            global::CharacterPreview dateGreetingPreview = _preview;
-            global::CharacterCard dateGreetingCard = GameplayCard(dateGreetingPreview, _partner);
+            global::AAReborn.Characters.Rendering.HighDetail.CharacterPreview dateGreetingPreview = _preview;
+            global::AAReborn.Characters.CharacterCard dateGreetingCard = GameplayCard(dateGreetingPreview, _partner);
             int? dateGreetingClip = lines.FirstOrDefault().Clip;
             dateGreetingPreview.Display(dateGreetingCard, conversationClip: dateGreetingClip);
             BeginLines(Phase.DateGreeting, lines);
@@ -1272,7 +1290,7 @@ internal sealed partial class CampusConversation : Control
         int listener = speakerSeat == _details.PlayerSeat ? _partner : _details.PlayerSeat;
         // The native conversation has one camera for both participants. These
         // separate viewports must receive the same shot, including the listener.
-        global::CharacterPreview primaryPreview = _preview;
+        global::AAReborn.Characters.Rendering.HighDetail.CharacterPreview primaryPreview = _preview;
         int primaryCameraMode = line.CameraMode;
         int speakerHeightCategory = CameraHeight(member);
         var listenerMember = _details.Roster[listener];
@@ -1302,7 +1320,7 @@ internal sealed partial class CampusConversation : Control
             _voicePersonality = gainPersonality;
 
         player.Stream = voice;
-        player.PitchScale = member.NativeCard is { } card ? CharacterVoice.PitchScale(card.AsSpan(RosterCard.PreviewLength(card))) : 1f;
+        player.PitchScale = member.NativeCard is { } card ? CharacterVoice.PitchScale(RosterCard.ReadVoicePitchSelector(card.AsSpan(RosterCard.PreviewLength(card)))) : 1f;
         RefreshConversationVoiceVolume(player, gainPersonality);
         player.Play();
     }
