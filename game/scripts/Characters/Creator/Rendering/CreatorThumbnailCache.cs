@@ -1,8 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using Godot;
 using AAReborn.AssetLoading;
+using AAReborn.Storage.Cards;
 
 namespace AAReborn.Characters.Creator.Rendering;
 
@@ -15,22 +15,7 @@ internal sealed class CreatorThumbnailCache
     private const int MaximumMemoryEntries = 64;
     private readonly Dictionary<string, (Texture2D Texture, CreatorAssetDependency[] Dependencies)> _memory = [];
     private readonly LinkedList<string> _recent = [];
-    private string DirectoryPath
-    {
-        get
-        {
-            string cacheDirectory = OS.GetCacheDir();
-            string installationPath = Assets.Instance.InstallationPath ?? Assets.DataDirectory;
-            string installationHash = Hash(installationPath);
-
-            return Path.Combine(
-                cacheDirectory,
-                "AAReborn",
-                "creator",
-                Recipe,
-                installationHash);
-        }
-    }
+    private readonly CreatorThumbnailStore _storage = new(Recipe);
 
     private static string Hash(string identityText)
     {
@@ -72,33 +57,13 @@ internal sealed class CreatorThumbnailCache
     {
         try
         {
-            string path = Path.Combine(DirectoryPath, key);
-            string imagePath = path + ".png";
-            if (!File.Exists(imagePath))
-            {
+            if (_storage.Read(key, DependenciesMatch) is not { } file)
                 return null;
-            }
-
-            string manifestPath = path + ".json";
-            if (!File.Exists(manifestPath))
-            {
-                return null;
-            }
-
-            string manifestFile = path + ".json";
-            string manifestJson = File.ReadAllText(manifestFile);
-            var dependencies = JsonSerializer.Deserialize<CreatorAssetDependency[]>(manifestJson);
-            if (dependencies is null || !Valid(dependencies, validated))
-            {
-                return null;
-            }
 
             // RenderSize is logical pixels; FitWindow scales captures with the window.
             // A valid preview from another resolution is reusable, including 240px at 1080p.
-            string pngPath = path + ".png";
-            byte[] pngBytes = File.ReadAllBytes(pngPath);
             var image = new Image();
-            if (image.LoadPngFromBuffer(pngBytes) != Error.Ok ||
+            if (image.LoadPngFromBuffer(file.Png) != Error.Ok ||
                 image.IsEmpty() || image.GetWidth() != image.GetHeight())
             {
                 image.Dispose();
@@ -106,11 +71,16 @@ internal sealed class CreatorThumbnailCache
                 return null;
             }
 
-            return new CreatorThumbnailImage(image, dependencies);
+            return new CreatorThumbnailImage(image, file.Dependencies);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
+        catch (ArgumentException)
         {
             return null;
+        }
+
+        bool DependenciesMatch(CreatorAssetDependency[] dependencies)
+        {
+            return Valid(dependencies, validated);
         }
     }
 
@@ -167,39 +137,12 @@ internal sealed class CreatorThumbnailCache
     {
         try
         {
-            Directory.CreateDirectory(DirectoryPath);
-            string path = Path.Combine(DirectoryPath, key);
-            // Publish the manifest last, so interrupted writes cannot bless an outdated image.
-            string staleManifestPath = path + ".json";
-            File.Delete(staleManifestPath);
-            string imagePath = path + ".png";
-            byte[] imageBytes = image.SavePngToBuffer();
-            WriteAtomic(imagePath, imageBytes);
-            string manifestPath = path + ".json";
-            byte[] manifestBytes = JsonSerializer.SerializeToUtf8Bytes(dependencies);
-            WriteAtomic(manifestPath, manifestBytes);
+            _storage.Write(key, image.SavePngToBuffer, dependencies);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             string cacheWriteWarning = $"Could not save creator thumbnail cache: {error.Message}";
             GD.PushWarning(cacheWriteWarning);
-        }
-    }
-
-    private static void WriteAtomic(string path, byte[] fileBytes)
-    {
-        string temporary = path + ".tmp";
-        try
-        {
-            File.WriteAllBytes(temporary, fileBytes);
-            File.Move(temporary, path, true);
-        }
-        finally
-        {
-            if (File.Exists(temporary))
-            {
-                File.Delete(temporary);
-            }
         }
     }
 

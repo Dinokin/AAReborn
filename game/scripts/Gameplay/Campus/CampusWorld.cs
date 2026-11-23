@@ -85,6 +85,12 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
         };
     }
 
+    internal void FacePlayer(float yaw)
+    {
+        var facing = new Basis(Vector3.Up, yaw).ScaledLocal(PlayerLocation.Pose.Basis.Scale);
+        SetPlayerPose(new(facing, PlayerLocation.Pose.Origin));
+    }
+
     internal void SetPlayerLocation(CampusActorLocation location)
     {
         PlayerLocation = location;
@@ -138,6 +144,9 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
     {
         var previous = _locations[seat];
         var location = new CampusActorLocation(room, pose);
+        if (seat == details.PlayerSeat)
+            SetPlayerLocation(location);
+
         Enter(seat, location);
         ActorMoved?.Invoke(seat, location, room != previous.Room);
     }

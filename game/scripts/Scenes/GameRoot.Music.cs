@@ -1,6 +1,7 @@
 using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Audio;
+using AAReborn.Gameplay.Campus;
 using AAReborn.Settings;
 using AAReborn.Ui.Campus;
 

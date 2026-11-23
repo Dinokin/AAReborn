@@ -1,10 +1,9 @@
 using System;
 using System.Collections.Generic;
 using AAReborn.Gameplay.Actions;
-using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 
-namespace AAReborn.Audio;
+namespace AAReborn.Gameplay.Campus;
 
 // Static transcription of AA2Play.exe jsCAmbienceCtrl (00567490..00567D80).
 // The numeric flags deliberately retain native names where their full semantics are unconfirmed.

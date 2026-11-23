@@ -9,12 +9,35 @@ namespace AAReborn.Gameplay.Class.Social;
 internal sealed partial class CampusSocialState
 {
     private const int EncounterRestartFlag = 1;
+    private const int ForcedEncounterRouteMask = 0x1e;
     private const int GroupEncounterAction = (int)CampusAction.GroupEncounter;
     private const int EncounterMaximumCompatibility = 999;
     private const int EncounterOutsideCompatibilityDivisor = 2;
     private const int EncounterFirstExperienceFlag = 1;
     private const int EncounterFirstAnalExperienceFlag = 2;
     private static readonly int[] EncounterCompatibilityThresholds = [99, 199, 399, 699, 999];
+    private int? _pendingEncounterRoute;
+
+    internal void SetEncounterRoute(CampusEncounterSession? rendered, int flags)
+    {
+        if (rendered is not null)
+            rendered.RouteFlags = flags;
+        else
+            _pendingEncounterRoute = flags;
+    }
+
+    internal CampusEncounterRoute ScriptedEncounterRoute()
+    {
+        return (_pendingEncounterRoute.GetValueOrDefault() & ForcedEncounterRouteMask) != 0 ? CampusEncounterRoute.Forced : CampusEncounterRoute.Invitation;
+    }
+
+    internal int? TakeEncounterRoute()
+    {
+        int? pending = _pendingEncounterRoute;
+        _pendingEncounterRoute = null;
+
+        return pending;
+    }
 
     internal bool IsEncounterInexperienced(int owner)
     {
@@ -67,7 +90,7 @@ internal sealed partial class CampusSocialState
         var woman = initiator.Gender == 1 ? initiator : recipient;
         int risk = initiator.Gender != recipient.Gender ? woman.CycleRisk(cycleDay) : -1;
         if (initiator.IsPlayer || recipient.IsPlayer)
-            routeFlagsOverride ??= Modules?.TakeEncounterRoute();
+            routeFlagsOverride ??= TakeEncounterRoute();
 
         int routeFlags = CampusEncounterLaunch.RouteFlags(request, initiator.IsPlayer, recipient.IsPlayer, routeFlagsOverride);
         bool protection = CampusEncounterLaunch.SelectProtection(initiator, recipient, risk, new(routeFlags, ReadProtectionOverride));

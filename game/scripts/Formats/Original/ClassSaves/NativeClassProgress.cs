@@ -142,11 +142,15 @@ internal static partial class NativeClassProgress
     }
 
     private const int OpinionTimerOffset = ClassSaveFile.OpinionBytes - sizeof(int);
+    private const int FirstOpinionFlagOffset = sizeof(int);
+    private const int OmittedOpinionId = 0x4f;
+
     private static OpinionProgress ReadOpinion(ReadOnlySpan<byte> record)
     {
-        var flags = new byte[OpinionProgress.LastFlag + 1];
-        record[OpinionProgress.FirstFlag..OpinionProgress.OmittedFlag].CopyTo(flags.AsSpan(OpinionProgress.FirstFlag));
-        record[OpinionProgress.OmittedFlag..OpinionTimerOffset].CopyTo(flags.AsSpan(OpinionProgress.OmittedFlag + 1));
+        var flags = new Dictionary<int, byte>();
+        for (int offset = FirstOpinionFlagOffset; offset < OpinionTimerOffset; offset++)
+            if (record[offset] != 0)
+                flags.Add(OpinionId(offset), record[offset]);
 
         return new(flags) { ConcernDays = BinaryPrimitives.ReadInt32LittleEndian(record[OpinionTimerOffset..]) };
     }
@@ -155,13 +159,18 @@ internal static partial class NativeClassProgress
     {
         var record = new byte[ClassSaveFile.OpinionBytes];
         BinaryPrimitives.WriteInt32LittleEndian(record, target);
-        var flags = opinion.Fields.AsSpan();
-        flags[OpinionProgress.FirstFlag..OpinionProgress.OmittedFlag].CopyTo(record.AsSpan(OpinionProgress.FirstFlag));
-        flags[(OpinionProgress.OmittedFlag + 1)..].CopyTo(record.AsSpan(OpinionProgress.OmittedFlag));
+        for (int offset = FirstOpinionFlagOffset; offset < OpinionTimerOffset; offset++)
+            record[offset] = opinion.Flag(OpinionId(offset));
+
         BinaryPrimitives.WriteInt32LittleEndian(record.AsSpan(OpinionTimerOffset), opinion.ConcernDays);
 
         if (opinions.ContainsKey(target) || !record.AsSpan().SequenceEqual(ClassSaveFile.InitialOpinion(target)))
             opinions[target] = record;
+    }
+
+    private static int OpinionId(int offset)
+    {
+        return offset < OmittedOpinionId ? offset : offset + 1;
     }
 
     private static int[] ReadVector(BinaryReader reader)

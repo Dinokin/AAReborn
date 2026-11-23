@@ -1,4 +1,5 @@
 using AAReborn.Gameplay.Actions;
+using AAReborn.Content.Original;
 
 namespace AAReborn.Gameplay.Class.Social;
 
@@ -255,12 +256,7 @@ internal sealed partial class CampusSocialState
     {
         try
         {
-            return CampusSocialRules.ReadTable(
-                _read,
-                name,
-                rows,
-                columns,
-                skipIndex);
+            return OriginalSocialTables.Read(_read, new(name, rows, columns, skipIndex));
         }
         catch (Exception error) when (error is IOException or InvalidDataException)
         {

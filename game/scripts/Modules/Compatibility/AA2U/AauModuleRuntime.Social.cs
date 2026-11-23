@@ -1,13 +1,23 @@
+using System.Runtime.CompilerServices;
 using AAReborn.Characters.Personalities;
 using AAReborn.Formats.AA2U;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
+using Actor = AAReborn.Gameplay.Class.Social.CampusSocialState.Actor;
 
 namespace AAReborn.Modules.Compatibility.AA2U;
 
 internal sealed partial class AauModuleRuntime
 {
+    private const int OpinionRecordSize = 92;
+    private const int InvalidOpinion = -1;
+    private const int OpinionSeatBytes = sizeof(int);
+    private const int OmittedOpinionSlot = 0x4f;
+    private const int LastSavedOpinionSlot = 0x55;
+    private const int BitsPerByte = 8;
+    private readonly ConditionalWeakTable<Actor, ConditionalWeakTable<Actor, Dictionary<int, byte>>> _transientOpinions = new();
+
     private enum SocialAction
     {
         AddMood = 54,
@@ -75,6 +85,37 @@ internal sealed partial class AauModuleRuntime
         social?.ReplaceAauRelationshipPoints(owner, target, normalized, draw);
     }
 
+    internal int ReadOpinion(Actor owner, Actor target, int field)
+    {
+        if ((uint)field >= OpinionRecordSize)
+            return InvalidOpinion;
+
+        if (_transientOpinions.TryGetValue(owner, out var contacts) &&
+            contacts.TryGetValue(target, out var slots) && slots.TryGetValue(field, out byte transient))
+            return transient;
+
+        if (field is OmittedOpinionSlot or > LastSavedOpinionSlot)
+            return 0;
+
+        if (field < OpinionSeatBytes)
+            return unchecked((byte)(target.Seat >> (field * BitsPerByte)));
+
+        return owner.ReadOpinionFlag(target.Seat, field);
+    }
+
+    internal void WriteOpinion(Actor owner, Actor target, int field, int scalar)
+    {
+        // DEVIATION: original indexes the raw opinion array unchecked; now limits writes to the selected record.
+        if ((uint)field >= OpinionRecordSize)
+            return;
+
+        byte strength = unchecked((byte)scalar);
+        if (field is < OpinionSeatBytes or OmittedOpinionSlot or > LastSavedOpinionSlot)
+            _transientOpinions.GetOrCreateValue(owner).GetOrCreateValue(target)[field] = strength;
+        else
+            owner.SetOpinionFlag(target.Seat, field, strength);
+    }
+
     private sealed partial class AauInvocation
     {
         private void ExecuteSocialAction(int id, AauValue[] arguments)
@@ -91,13 +132,13 @@ internal sealed partial class AauModuleRuntime
                     actor.Mood.ReplaceAauMood(arguments[1].Integer, arguments[2].Integer, arguments[3].Integer, triggerEvent.Draw);
                     return;
                 case >= SocialAction.SetLoverItem and <= SocialAction.SetSexualItem:
-                    actor.SetAauItem((CreatorItem)(id - (int)SocialAction.SetLoverItem), arguments[1].String);
+                    actor.SetItemStorageName((CreatorItem)(id - (int)SocialAction.SetLoverItem), AauClassStorage.Narrow(arguments[1].String));
                     runtime.Social!.PublishAauRosterMember(actor);
                     return;
                 case SocialAction.SetOpinion:
                     int target = arguments[2].Integer;
-                    if (target != actor.Seat && runtime.CardActor(target) is not null)
-                        actor.SetAauOpinion(target, arguments[1].Integer, arguments[3].Integer);
+                    if (target != actor.Seat && runtime.CardActor(target) is { } contact)
+                        runtime.WriteOpinion(actor, contact, arguments[1].Integer, arguments[3].Integer);
                     return;
                 default:
                     break;
@@ -134,7 +175,7 @@ internal sealed partial class AauModuleRuntime
             {
                 AauValueType.Integer => new(ReadSocialInteger((SocialInteger)id, actor, arguments)),
                 AauValueType.Boolean => new(ReadSocialBoolean((SocialBoolean)id, actor, arguments[1].Integer)),
-                AauValueType.String => new(actor?.AauItemName((CreatorItem)(id - (int)SocialString.LoverItem)) ?? ""),
+                AauValueType.String => new(actor is null ? "" : AauClassStorage.Widen(actor.ItemStorageName((CreatorItem)(id - (int)SocialString.LoverItem)))),
                 _ => throw new InvalidDataException($"AA2U social expression {type}/{id} was not bound.")
             };
         }
@@ -145,8 +186,8 @@ internal sealed partial class AauModuleRuntime
             {
                 SocialInteger.MoodStrength => actor?.Mood.AauMoodStrength(arguments[1].Integer) ?? MissingCardAttribute,
                 SocialInteger.StrongestMood => actor?.Mood.AauStrongestMood() ?? MissingCardAttribute,
-                SocialInteger.Opinion when actor is not null && actor.Seat != arguments[2].Integer && runtime.CardActor(arguments[2].Integer) is not null =>
-                    actor.AauOpinion(arguments[2].Integer, arguments[1].Integer),
+                SocialInteger.Opinion when actor is not null && actor.Seat != arguments[2].Integer && runtime.CardActor(arguments[2].Integer) is { } contact =>
+                    runtime.ReadOpinion(actor, contact, arguments[1].Integer),
                 SocialInteger.Opinion => MissingCardAttribute,
                 SocialInteger.LoverDays when actor is not null && runtime.CardActor(arguments[1].Integer) is not null => actor.DaysLovers(arguments[1].Integer),
                 SocialInteger.LoverDays => 0,

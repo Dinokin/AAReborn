@@ -1,4 +1,5 @@
 using Actor = AAReborn.Gameplay.Class.Social.CampusSocialState.Actor;
+using AAReborn.Content.Original;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Actions;
 
@@ -16,12 +17,7 @@ internal sealed class CampusRomanceRules(float[][] response)
 
     internal static CampusRomanceRules Load(Func<string, string, byte[]?> read)
     {
-        float[][] responseTable = CampusSocialRules.ReadTable(
-            read,
-            "jg2_01_00_06.lst",
-            ResponseRows,
-            ResponseColumns,
-            skipIndex: true);
+        float[][] responseTable = OriginalSocialTables.Read(read, new("jg2_01_00_06.lst", ResponseRows, ResponseColumns, SkipIndex: true));
 
         return new(responseTable);
     }

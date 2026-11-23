@@ -1,4 +1,5 @@
 using Actor = AAReborn.Gameplay.Class.Social.CampusSocialState.Actor;
+using AAReborn.Content.Original;
 using AAReborn.Characters.Personalities;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.Actions;
@@ -36,36 +37,11 @@ internal sealed class CampusConflictRules
 
     private CampusConflictRules(Func<string, string, byte[]?> read)
     {
-        _requests = CampusSocialRules.ReadTable(
-            read,
-            "jg2_01_00_12.lst",
-            79,
-            12,
-            skipIndex: true);
-        _conflict = CampusSocialRules.ReadTable(
-            read,
-            "jg2_01_00_05.lst",
-            ConflictRows,
-            ConflictColumns,
-            skipIndex: true);
-        _affection = CampusSocialRules.ReadTable(
-            read,
-            "jg2_01_00_07.lst",
-            AffectionRows,
-            AffectionColumns,
-            skipIndex: true);
-        _directions = CampusSocialRules.ReadTable(
-            read,
-            "jg2_01_00_08.lst",
-            DirectionRows,
-            DirectionColumns,
-            skipIndex: true);
-        _follow = CampusSocialRules.ReadTable(
-            read,
-            "jg2_01_00_09.lst",
-            FollowRows,
-            1,
-            skipIndex: true);
+        _requests = OriginalSocialTables.Read(read, new("jg2_01_00_12.lst", 79, 12, SkipIndex: true));
+        _conflict = OriginalSocialTables.Read(read, new("jg2_01_00_05.lst", ConflictRows, ConflictColumns, SkipIndex: true));
+        _affection = OriginalSocialTables.Read(read, new("jg2_01_00_07.lst", AffectionRows, AffectionColumns, SkipIndex: true));
+        _directions = OriginalSocialTables.Read(read, new("jg2_01_00_08.lst", DirectionRows, DirectionColumns, SkipIndex: true));
+        _follow = OriginalSocialTables.Read(read, new("jg2_01_00_09.lst", FollowRows, 1, SkipIndex: true));
     }
 
     internal static CampusConflictRules? Load(Func<string, string, byte[]?> read)

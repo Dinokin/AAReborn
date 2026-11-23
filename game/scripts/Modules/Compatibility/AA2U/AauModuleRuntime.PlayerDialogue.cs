@@ -33,9 +33,9 @@ internal sealed class AauPlayerReply
     internal AauPlayerChoice Absolute { get; set; } = AauPlayerChoice.Unspecified;
     internal AauPlayerChoice Effective { get; private set; } = AauPlayerChoice.Unspecified;
 
-    internal CampusResponse Commit(bool autoAccept)
+    internal CampusResponse Commit(CampusResponse response, bool allowNormal)
     {
-        Effective = autoAccept ? AauPlayerChoice.Yes : Normal;
+        Effective = allowNormal ? Normal : Encode(response);
         if (Strong != AauPlayerChoice.Unspecified)
             Effective = Strong;
         if (Absolute != AauPlayerChoice.Unspecified)
@@ -164,23 +164,25 @@ internal sealed partial class AauModuleRuntime
         });
     }
 
-    internal AauPlayerAnswer ResolvePlayerResponse(CampusConversationRequest request, CampusResponse response, Func<bool> autoAccept)
+    internal AauTriggerEvent? BeginPlayerResponse(CampusConversationRequest request, CampusResponse response)
     {
         if (!HasSubscribers(AauEventId.PlayerResponse) && !HasSubscribers(AauEventId.PlayerAfterResponse))
-        {
-            CampusResponse stock = autoAccept() ? CampusResponse.Accepted : response;
+            return null;
 
-            return new(stock, AauPlayerReply.Encode(stock));
-        }
-
-        var reply = new AauPlayerReply(response);
         var before = new AauTriggerEvent(AauEventId.PlayerResponse, request.RecipientSeat)
         {
-            PlayerReply = reply,
+            PlayerReply = new(response),
             PlayerConversation = new((int)request.Action, request.InitiatorSeat, request.AboutSeat)
         };
         Dispatch(before);
-        var effective = reply.Commit(autoAccept());
+
+        return before;
+    }
+
+    internal AauPlayerAnswer CompletePlayerResponse(AauTriggerEvent before, CampusResponse response, bool allowNormal)
+    {
+        var reply = before.PlayerReply!;
+        var effective = reply.Commit(response, allowNormal);
         Dispatch(before with
         {
             Id = AauEventId.PlayerAfterResponse

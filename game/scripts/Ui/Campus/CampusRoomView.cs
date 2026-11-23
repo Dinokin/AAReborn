@@ -99,6 +99,8 @@ public partial class CampusRoomView : Control
     private int _roomId = -1;
     private TextureButton? _clothesButton;
 
+    internal int PresentedRoom => _roomId;
+
     internal Node3D? ActorRoot
     {
         get; private set;
@@ -602,7 +604,14 @@ public partial class CampusRoomView : Control
             if (LoadBackdrop(backdrop.File, key.Evening) is not { } texture)
             {
                 if (backdrop.Mode == BackdropMode.Base)
+                {
+                    // DEVIATION: original AAReborn cached missing base art. Entry now retries reading it. Reason: a backdrop can become available later.
+                    _backdropTextures.Remove($"{Artwork}/{backdrop.File}");
+                    if (key.Evening)
+                        _backdropTextures.Remove($"{Artwork}/U_{backdrop.File}");
+
                     return null;
+                }
 
                 continue;
             }

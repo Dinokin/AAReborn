@@ -22,7 +22,7 @@ internal sealed partial class CampusAutonomy
 
     private bool IsAvailableOrdinaryTarget(int seat, HashSet<int> busy)
     {
-        if (_social.Modules?.IsNpcInteractionLocked(seat) == true)
+        if (_social.ActorAt(seat)?.IsNpcInteractionLocked == true)
             return false;
 
         if (!busy.Contains(seat))
@@ -47,7 +47,7 @@ internal sealed partial class CampusAutonomy
     //Neither transition passes through idle0 or draws a new idle deadline.
     private bool TryDetachContactTarget(int seat)
     {
-        if (_social.Modules?.IsNpcInteractionLocked(seat) == true)
+        if (_social.ActorAt(seat)?.IsNpcInteractionLocked == true)
             return false;
 
         if (!_routines.TryGetValue(seat, out var routine))

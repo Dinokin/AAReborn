@@ -1,6 +1,5 @@
-using System.Globalization;
-using System.Text;
 using Actor = AAReborn.Gameplay.Class.Social.CampusSocialState.Actor;
+using AAReborn.Content.Original;
 using AAReborn.Characters.Appearance;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Actions;
@@ -12,7 +11,6 @@ namespace AAReborn.Gameplay.Class.Social;
 
 internal sealed partial class CampusSocialRules
 {
-    private const string Pack = "jg2p00_00_00";
     private const int MoodAxisCount = 9;
     private const int ReassuranceRows = 40;
     private const int SuggestionRows = 41;
@@ -99,87 +97,21 @@ internal sealed partial class CampusSocialRules
     {
         _refreshRelationshipOpinions = refreshRelationshipOpinions;
         _getModules = getModules;
-        _reassurance = ReadTable(
-            read,
-            "jg2_01_00_00.lst",
-            ReassuranceRows,
-            OrdinaryResponseColumns,
-            skipIndex: true);
-        _suggestions = ReadTable(
-            read,
-            "jg2_01_00_01.lst",
-            SuggestionRows,
-            OrdinaryResponseColumns,
-            skipIndex: true);
-        _about = ReadTable(
-            read,
-            "jg2_01_00_02.lst",
-            AboutResponseRows,
-            OrdinaryResponseColumns,
-            skipIndex: true);
-        _talk = ReadTable(
-            read,
-            "jg2_01_00_03.lst",
-            TalkResponseRows,
-            OrdinaryResponseColumns,
-            skipIndex: true);
-        _invitations = ReadTable(
-            read,
-            "jg2_01_00_04.lst",
-            InvitationRows,
-            InvitationColumns,
-            skipIndex: true);
-        _deaf = ReadTable(
-            read,
-            "jg2_01_00_13.lst",
-            DeafResponseRows,
-            1,
-            skipIndex: true);
-        _relationship = ReadTable(
-            read,
-            "jg2_01_02_00.lst",
-            RelationshipRows,
-            RelationshipColumns);
-        _aboutInitiatorRelationship = ReadTable(
-            read,
-            "jg2_01_02_02.lst",
-            AboutRelationshipRows,
-            RelationshipColumns);
-        _aboutRecipientRelationship = ReadTable(
-            read,
-            "jg2_01_02_01.lst",
-            AboutRelationshipRows,
-            RelationshipColumns);
-        _mood = ReadTable(
-            read,
-            "jg2_01_01_00.lst",
-            OrdinaryMoodRows,
-            OrdinaryMoodColumns);
-        _aboutInitiatorMood = ReadTable(
-            read,
-            "jg2_01_01_02.lst",
-            AboutMoodRows,
-            MoodAxisCount);
-        _aboutRecipientMood = ReadTable(
-            read,
-            "jg2_01_01_01.lst",
-            AboutMoodRows,
-            MoodAxisCount);
-        _specialMood = ReadTable(
-            read,
-            "jg2_01_01_06.lst",
-            SpecialMoodRows,
-            MoodAxisCount);
-        _trainingMood = ReadTable(
-            read,
-            "jg2_01_01_03.lst",
-            TrainingMoodRows,
-            MoodAxisCount);
-        _traits = ReadTable(
-            read,
-            "jg2_00_00_04.lst",
-            TraitRows,
-            TraitColumns);
+        _reassurance = OriginalSocialTables.Read(read, new("jg2_01_00_00.lst", ReassuranceRows, OrdinaryResponseColumns, SkipIndex: true));
+        _suggestions = OriginalSocialTables.Read(read, new("jg2_01_00_01.lst", SuggestionRows, OrdinaryResponseColumns, SkipIndex: true));
+        _about = OriginalSocialTables.Read(read, new("jg2_01_00_02.lst", AboutResponseRows, OrdinaryResponseColumns, SkipIndex: true));
+        _talk = OriginalSocialTables.Read(read, new("jg2_01_00_03.lst", TalkResponseRows, OrdinaryResponseColumns, SkipIndex: true));
+        _invitations = OriginalSocialTables.Read(read, new("jg2_01_00_04.lst", InvitationRows, InvitationColumns, SkipIndex: true));
+        _deaf = OriginalSocialTables.Read(read, new("jg2_01_00_13.lst", DeafResponseRows, 1, SkipIndex: true));
+        _relationship = OriginalSocialTables.Read(read, new("jg2_01_02_00.lst", RelationshipRows, RelationshipColumns));
+        _aboutInitiatorRelationship = OriginalSocialTables.Read(read, new("jg2_01_02_02.lst", AboutRelationshipRows, RelationshipColumns));
+        _aboutRecipientRelationship = OriginalSocialTables.Read(read, new("jg2_01_02_01.lst", AboutRelationshipRows, RelationshipColumns));
+        _mood = OriginalSocialTables.Read(read, new("jg2_01_01_00.lst", OrdinaryMoodRows, OrdinaryMoodColumns));
+        _aboutInitiatorMood = OriginalSocialTables.Read(read, new("jg2_01_01_02.lst", AboutMoodRows, MoodAxisCount));
+        _aboutRecipientMood = OriginalSocialTables.Read(read, new("jg2_01_01_01.lst", AboutMoodRows, MoodAxisCount));
+        _specialMood = OriginalSocialTables.Read(read, new("jg2_01_01_06.lst", SpecialMoodRows, MoodAxisCount));
+        _trainingMood = OriginalSocialTables.Read(read, new("jg2_01_01_03.lst", TrainingMoodRows, MoodAxisCount));
+        _traits = OriginalSocialTables.Read(read, new("jg2_00_00_04.lst", TraitRows, TraitColumns));
     }
 
     internal static bool Supports(int action)
@@ -1383,57 +1315,5 @@ internal sealed partial class CampusSocialRules
 
         return AdditionalFlag(enabledKey)
         ? GameSettings.Instance.GetValue("additional", settingKey).AsInt32() : null;
-    }
-
-    internal static float[][] ReadTable(
-        Func<string, string, byte[]?> read,
-        string name,
-        int rowCount,
-        int columns,
-        bool skipIndex = false)
-    {
-        var tableBytes = read(Pack, name);
-        if (tableBytes is null)
-        {
-            string missingMessage = $"Missing {name}.";
-            throw new InvalidDataException(missingMessage);
-        }
-        var lines = Encoding.ASCII.GetString(tableBytes).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        if (lines.Length != rowCount)
-        {
-            string invalidRowCountMessage = $"Invalid row count in {name}.";
-            throw new InvalidDataException(invalidRowCountMessage);
-        }
-
-        var tableData = new float[rowCount][];
-        int firstCoefficientField = skipIndex ? 1 : 0;
-        for (int row = 0; row < rowCount; row++)
-        {
-            var rowFields = lines[row].Split('\t');
-            if (rowFields.Length != columns + firstCoefficientField)
-            {
-                string invalidColumnCountMessage = $"Invalid column count in {name} at row {row}.";
-                throw new InvalidDataException(invalidColumnCountMessage);
-            }
-
-            tableData[row] = new float[columns];
-            for (int column = 0; column < columns; column++)
-            {
-                if (!float.TryParse(
-                    rowFields[column + firstCoefficientField],
-                    NumberStyles.Float,
-                    CultureInfo.InvariantCulture,
-                    out float coefficient) ||
-                    !float.IsFinite(coefficient))
-                {
-                    string invalidCoefficientMessage = $"Invalid coefficient in {name} at row {row}.";
-                    throw new InvalidDataException(invalidCoefficientMessage);
-                }
-
-                tableData[row][column] = coefficient;
-            }
-        }
-
-        return tableData;
     }
 }

@@ -35,15 +35,13 @@ internal sealed class CampusPeriodClock(CampusSocialState social, ClassData deta
         _elapsed = 0;
         _idleElapsed = 0;
         social.SetStamina(playerSeat, social.StaminaCapacity(playerSeat));
-        social.Modules?.SetTimingPeriodElapsed(Period, _elapsed);
+        PublishElapsed();
     }
 
-    internal bool Start(CampusPeriod period, ClassData details)
+    internal bool Start(CampusPeriod period)
     {
         bool changed = Period != period;
         Reset(period);
-        if (changed)
-            social.Modules?.ChangeTimingPeriod(details, period);
 
         return changed;
     }
@@ -53,7 +51,7 @@ internal sealed class CampusPeriodClock(CampusSocialState social, ClassData deta
         if (!CampusSchedule.IsFreeTime(Period))
             return false;
 
-        ApplyModuleTimer();
+        ApplyQueuedElapsed();
         if (timing.Timed)
         {
             AdvanceElapsed(delta);
@@ -79,7 +77,7 @@ internal sealed class CampusPeriodClock(CampusSocialState social, ClassData deta
 
     internal void AdvanceDuringEncounter(double delta, bool timed)
     {
-        ApplyModuleTimer();
+        ApplyQueuedElapsed();
         if (timed)
             AdvanceElapsed(delta);
     }
@@ -142,15 +140,21 @@ internal sealed class CampusPeriodClock(CampusSocialState social, ClassData deta
         _skipDestination = null;
     }
 
-    private void ApplyModuleTimer()
+    private void ApplyQueuedElapsed()
     {
-        if (social.Modules?.ConsumePeriodTimer(Period) is { } seconds)
+        if (social.TakePeriodElapsed(Period) is { } seconds)
             _elapsed = seconds;
     }
 
     private void AdvanceElapsed(double delta)
     {
         _elapsed += delta;
-        social.Modules?.SetTimingPeriodElapsed(Period, _elapsed);
+        PublishElapsed();
+    }
+
+    private void PublishElapsed()
+    {
+        if (!social.HasQueuedPeriodElapsed)
+            social.Modules?.SetTimingPeriodElapsed(Period, _elapsed);
     }
 }

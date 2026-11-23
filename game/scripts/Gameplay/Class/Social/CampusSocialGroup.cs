@@ -1,4 +1,5 @@
 using AAReborn.Gameplay.AI;
+using AAReborn.Content.Original;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Modules.Compatibility.AA2U;
@@ -996,12 +997,7 @@ internal sealed partial class CampusSocialState
     {
         try
         {
-            return CampusSocialRules.ReadTable(
-                _read,
-                file,
-                rows,
-                columns,
-                skipIndex);
+            return OriginalSocialTables.Read(_read, new(file, rows, columns, skipIndex));
         }
         catch (Exception error) when (error is IOException or InvalidDataException)
         {

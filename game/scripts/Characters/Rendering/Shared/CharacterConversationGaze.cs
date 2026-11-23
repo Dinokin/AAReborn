@@ -1,5 +1,7 @@
 using Godot;
-using System.Text;
+using AAReborn.Content.Original;
+using AAReborn.Formats.Original;
+using static AAReborn.Formats.Original.CharacterGazeFormat;
 
 namespace AAReborn.Characters.Rendering.Shared;
 
@@ -8,19 +10,12 @@ namespace AAReborn.Characters.Rendering.Shared;
 // This helper owns no scene processing: apply neck before propagating body/head, then eyes.
 internal sealed class CharacterConversationGaze
 {
-    private const int RoutingSlotCount = 32;
     private const float ClosedEyeThreshold = 2;
     private const byte ClosedEyeSlot = 1;
     private const int CardEyeTrackingSlot = 1;
     private const float CardEyeTrackingGain = 2;
     private const byte FirstAuthoredTarget = 3;
     private const byte LastAuthoredTarget = 12;
-    private const int AuthoredTargetCount = 10;
-    private const int LookTargetFileBytes = 844;
-    private const int MatrixFloatCount = 16;
-    private const int DescriptorHeaderBytes = 5;
-    private const int DescriptorParameterWords = 12;
-    private const float ExtendedDescriptorScale = 1.0099999904632568f;
     private const float EyeSeparation = 0.25f;
     private const float DampedGainScale = 0.004999999888241291f;
     private const float BoundedScaleHalf = 0.5f;
@@ -41,171 +36,39 @@ internal sealed class CharacterConversationGaze
         OtherEyes = 1,
         OtherPelvis = 2
     }
-    internal enum GazeAlgorithm
-    {
-        Unchanged = 0,
-        Rest = 1,
-        Bounded = 2,
-        Damped = 3,
-        Projected = 4,
-        Averted = 5,
-        Region = 6,
-        ImmediateRegion = 7
-    }
 
     internal readonly record struct EyePoses(Transform3D Right, Transform3D Left);
     private readonly record struct RegionResult(bool Inside, int Sign);
     private readonly record struct AxisResult(Basis Rotation, Vector3 Axis, float Angle);
-    // 0x50CC00 loads two four-byte records per row from jg2_EyeNeck.lst.
-    internal readonly record struct Routing(
-        bool OverrideWhenClosed,
-        byte Slot,
-        byte NeckTarget,
-        byte EyeTarget);
-    internal sealed record RoutingTable(Routing[] HighDetail, Routing[] LowDetail)
-    {
-        internal Routing Resolve(int selection, bool highDetail, float eyeOpenness)
-        {
-            var rows = highDetail ? HighDetail : LowDetail;
-            var route = selection >= 0 && selection < rows.Length ? rows[selection] : default;
 
-            return route.OverrideWhenClosed && eyeOpenness < ClosedEyeThreshold ? route with
+    internal OriginalGazeRouting.Row SelectSelection(OriginalGazeRouting table, int selection, bool highDetail, float eyeOpenness)
+    {
+        var route = table.At(selection, highDetail);
+        if (route.OverrideWhenClosed && eyeOpenness < ClosedEyeThreshold)
+        {
+            route = route with
             {
                 Slot = ClosedEyeSlot
-            } : route;
-        }
-    }
-
-    internal static RoutingTable ReadRouting(byte[] routingBytes)
-    {
-        var high = new Routing[RoutingSlotCount];
-        var low = new Routing[RoutingSlotCount];
-        string text = Encoding.ASCII.GetString(routingBytes);
-        using var lines = new StringReader(text);
-        int routingRowIndex = 0;
-        while (lines.ReadLine() is { } line)
-        {
-            if (routingRowIndex == high.Length)
-            {
-                throw new InvalidDataException("Too many eye/neck routing rows.");
-            }
-
-            var cells = line.TrimEnd('\0').Split('\t');
-
-            byte ReadCellByte(int columnIndex)
-            {
-                return columnIndex < cells.Length && int.TryParse(cells[columnIndex], out int cellValue)
-                ? unchecked((byte)cellValue) : (byte)0;
-            }
-
-            bool highOverride = ReadCellByte(0) != 0;
-            byte highSlot = ReadCellByte(1);
-            byte highNeck = ReadCellByte(2);
-            byte highEye = ReadCellByte(3);
-            high[routingRowIndex] = new Routing(
-                highOverride,
-                highSlot,
-                highNeck,
-                highEye);
-            bool lowOverride = ReadCellByte(4) != 0;
-            byte lowSlot = ReadCellByte(5);
-            byte lowNeck = ReadCellByte(6);
-            byte lowEye = ReadCellByte(7);
-            low[routingRowIndex] = new Routing(
-                lowOverride,
-                lowSlot,
-                lowNeck,
-                lowEye);
-            routingRowIndex++;
+            };
         }
 
-        return new RoutingTable(high, low);
-    }
-
-    internal Routing SelectSelection(
-        RoutingTable table,
-        int selection,
-        bool highDetail,
-        float eyeOpenness)
-    {
-        var route = table.Resolve(selection, highDetail, eyeOpenness);
         SelectSlot(route.Slot);
 
         return route;
     }
 
-    // 0x507940 / 0x507390. Target types 3..12 select the ten authored relative matrices.
-    internal sealed record LookTargets(Transform3D Base, Transform3D[] Offsets)
-    {
-        internal Vector3 Resolve(byte authoredTargetId, Transform3D anchor)
-        {
-            if (authoredTargetId is < FirstAuthoredTarget or > LastAuthoredTarget)
-            {
-                throw new ArgumentOutOfRangeException(nameof(authoredTargetId));
-            }
-
-            return (anchor * Base * Offsets[authoredTargetId - FirstAuthoredTarget]).Origin;
-        }
-    }
-
     internal static LookTargets ReadLookTargets(byte[]? targetDatBytes)
     {
-        if (targetDatBytes is null)
-        {
-            // 0x5074E0 is the native missing-file fallback, not a replacement for available DAT data.
-            Vector3[] positions = [new(0,0,-2.5f),new(0,0,7),new(0,1,0),new(-1,1,0),new(-1,0,0),
-                new(-1,-1,0),new(0,-1,0),new(1,-1,0),new(1,0,0),new(1,1,0)];
+        if (targetDatBytes is not null)
+            return CharacterGazeFormat.ReadLookTargets(targetDatBytes);
 
-            var baseOrigin = new Vector3(0, -.3f, 3);
-            global::Godot.Transform3D fallbackBaseTransform = new Transform3D(Basis.Identity, baseOrigin);
-            global::Godot.Transform3D[] fallbackTargetOffsets = positions.Select(
-                targetOffset => new Transform3D(Basis.Identity, targetOffset)).ToArray();
+        // Native 0x5074E0 supplies offsets when the DAT is missing.
+        Vector3[] positions = [new(0, 0, -2.5f), new(0, 0, 7), new(0, 1, 0), new(-1, 1, 0), new(-1, 0, 0),
+            new(-1, -1, 0), new(0, -1, 0), new(1, -1, 0), new(1, 0, 0), new(1, 1, 0)];
 
-            return new LookTargets(
-                fallbackBaseTransform,
-                fallbackTargetOffsets);
-        }
-        if (targetDatBytes.Length != LookTargetFileBytes)
-        {
-            throw new InvalidDataException("Invalid gaze target DAT length.");
-        }
-
-        var stream = new MemoryStream(targetDatBytes, writable: false);
-        using var reader = new BinaryReader(stream);
-        _ = reader.ReadInt32();
-
-        Transform3D Matrix()
-        {
-            var matrixValues = new float[MatrixFloatCount];
-            for (int elementIndex = 0; elementIndex < MatrixFloatCount; elementIndex++)
-            {
-                matrixValues[elementIndex] = reader.ReadSingle();
-            }
-
-            if (matrixValues.Any(
-                matrixValue => !float.IsFinite(matrixValue)))
-            {
-                throw new InvalidDataException("Invalid gaze target DAT matrix.");
-            }
-
-            var basisX = new Vector3(matrixValues[0], matrixValues[1], matrixValues[2]);
-            var basisY = new Vector3(matrixValues[4], matrixValues[5], matrixValues[6]);
-            var basisZ = new Vector3(matrixValues[8], matrixValues[9], matrixValues[10]);
-            var origin = new Vector3(matrixValues[12], matrixValues[13], matrixValues[14]);
-
-            return new Transform3D(
-                basisX,
-                basisY,
-                basisZ,
-                origin);
-        }
-        var origin = Matrix();
-        var offsets = Enumerable.Range(0, AuthoredTargetCount)
-            .Select(
-                _ => Matrix())
-            .ToArray();
-
-        return new LookTargets(origin, offsets);
+        return new LookTargets(
+            new Transform3D(Basis.Identity, new Vector3(0, -.3f, 3)),
+            Array.ConvertAll(positions, targetOffset => new Transform3D(Basis.Identity, targetOffset)));
     }
 
     // 0x50C780/0x50C940: target 0 uses supplied camera; 1/2 use another character's cached frame.
@@ -221,68 +84,12 @@ internal sealed class CharacterConversationGaze
             (byte)TargetSource.Camera => camera,
             (byte)TargetSource.OtherEyes => otherCharacterFrame?.Invoke(OtherEyeFrame) ?? camera, // AS00_N_megane
             (byte)TargetSource.OtherPelvis => otherCharacterFrame?.Invoke(OtherPelvisFrame) ?? camera, // a01_J_Kokan_010
-            >= FirstAuthoredTarget and <= LastAuthoredTarget => targets.Resolve(targetSourceId, anchor),
+            >= FirstAuthoredTarget and <= LastAuthoredTarget => (anchor * targets.Base * targets.Offsets[targetSourceId - FirstAuthoredTarget]).Origin,
             _ => camera,
         };
     }
 
-    internal sealed record Parameters(
-        GazeAlgorithm Algorithm,
-        float YawNegative,
-        float YawPositive,
-        float PitchNegative,
-        float PitchPositive,
-        uint Duration,
-        uint Delay,
-        float Gain,
-        float Tolerance,
-        float ExtraAngle,
-        uint EnterDuration,
-        uint EnterDelay,
-        uint ReturnDuration,
-        uint ReturnDelay,
-        float ExtraNegative = 0,
-        float ExtraPositive = 0)
-    {
-        internal static readonly Parameters Empty = new(
-            GazeAlgorithm.Unchanged,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0);
-
-        internal Parameters Mirror()
-        {
-            return this with
-            {
-                YawNegative = -YawPositive,
-                YawPositive = -YawNegative
-            };
-        }
-    }
-
-    internal sealed record Descriptor(
-        string[] Targets,
-        IReadOnlyDictionary<int, Parameters> Slots,
-        byte ExtendedMode,
-        float Scale,
-        float Convergence,
-        byte Correction)
-    {
-        internal Parameters At(int slot)
-        {
-            return Slots.GetValueOrDefault(slot, Parameters.Empty);
-        }
-    }
+    private static readonly Parameters EmptyParameters = new();
 
     private readonly Descriptor _eyes;
     private readonly Descriptor _neck;
@@ -347,150 +154,31 @@ internal sealed class CharacterConversationGaze
 
     internal static Descriptor ReadEyes(byte[] eyeDescriptorBytes)
     {
-        return Read(eyeDescriptorBytes, eyes: true);
+        return CharacterGazeFormat.ReadEyes(eyeDescriptorBytes);
     }
 
     internal static Descriptor ReadNeck(byte[] neckDescriptorBytes)
     {
-        return Read(neckDescriptorBytes, eyes: false);
+        return CharacterGazeFormat.ReadNeck(neckDescriptorBytes);
     }
 
-    private static Descriptor Read(byte[] descriptorBytes, bool eyes)
+    private static Parameters ParametersAt(Descriptor descriptor, int slot)
     {
-        var stream = new MemoryStream(descriptorBytes, writable: false);
-        using var reader = new BinaryReader(stream);
-        if (reader.ReadBytes(DescriptorHeaderBytes) is not [1, 0, 0, 0, 0])
-        {
-            throw new InvalidDataException("Unsupported gaze descriptor header.");
-        }
+        return descriptor.Slots.GetValueOrDefault(slot, EmptyParameters);
+    }
 
-        byte extended = reader.ReadByte();
-        if (extended > 1)
+    private static Parameters MirrorYaw(Parameters parameters)
+    {
+        return parameters with
         {
-            throw new InvalidDataException("Unsupported gaze descriptor mode.");
-        }
-
-        string Name()
-        {
-            int nameByteLength = reader.ReadByte();
-            var encoded = reader.ReadBytes(nameByteLength);
-            if (encoded.Length != nameByteLength)
-            {
-                throw new EndOfStreamException();
-            }
-
-            for (int nameByteIndex = 0; nameByteIndex < encoded.Length; nameByteIndex++)
-            {
-                encoded[nameByteIndex] ^= byte.MaxValue;
-            }
-
-            // Frame names are ASCII. Display labels are Japanese and deliberately not used as keys.
-            return Encoding.ASCII.GetString(encoded);
-        }
-        var names = eyes ? new[]
-        {
-            Name(),
-            Name()
-        } : new[]
-        {
-            Name()
+            YawNegative = -parameters.YawPositive,
+            YawPositive = -parameters.YawNegative
         };
-        var slots = new Dictionary<int, Parameters>();
-        int recordCount = reader.ReadUInt16();
-        if (recordCount > RoutingSlotCount)
-        {
-            throw new InvalidDataException("Too many gaze descriptor records.");
-        }
-
-        for (int recordIndex = 0; recordIndex < recordCount; recordIndex++)
-        {
-            int slot = reader.ReadUInt16();
-            _ = Name();
-            var words = new uint[DescriptorParameterWords];
-            for (int wordIndex = 0; wordIndex < words.Length; wordIndex++)
-            {
-                words[wordIndex] = reader.ReadUInt32();
-            }
-
-            float WordFloat(int word)
-            {
-                return BitConverter.UInt32BitsToSingle(words[word]);
-            }
-
-            float yawNegative = extended == 1 ? reader.ReadSingle() : -WordFloat(1);
-            float pitchNegative = extended == 1 ? reader.ReadSingle() : -WordFloat(2);
-            float extraNegative = eyes && extended == 1 ? reader.ReadSingle() : 0;
-            float extraPositive = eyes && extended == 1 ? reader.ReadSingle() : 0;
-            global::AAReborn.Characters.Rendering.Shared.CharacterConversationGaze.GazeAlgorithm algorithm = (GazeAlgorithm)words[0];
-            float negativeYawLimit = yawNegative;
-            float positiveYawLimit = WordFloat(1);
-            float negativePitchLimit = pitchNegative;
-            float positivePitchLimit = WordFloat(2);
-            uint durationMilliseconds = words[3];
-            uint delayMilliseconds = words[4];
-            float gain = WordFloat(5);
-            float regionTolerance = WordFloat(6);
-            float extraAngleParameter = WordFloat(7);
-            var parameter = new Parameters(
-                algorithm,
-                negativeYawLimit,
-                positiveYawLimit,
-                negativePitchLimit,
-                positivePitchLimit,
-                durationMilliseconds,
-                delayMilliseconds,
-                gain,
-                regionTolerance,
-                extraAngleParameter,
-                words[8],
-                words[9],
-                words[10],
-                words[11],
-                extraNegative,
-                extraPositive);
-            if (slot >= RoutingSlotCount || parameter.Algorithm is not (GazeAlgorithm.Unchanged or GazeAlgorithm.Rest or GazeAlgorithm.Bounded or GazeAlgorithm.Damped or GazeAlgorithm.Projected or GazeAlgorithm.Averted or GazeAlgorithm.Region or GazeAlgorithm.ImmediateRegion) || !slots.TryAdd(slot, parameter) ||
-                new[]
-                {
-                    yawNegative,
-                    WordFloat(1),
-                    pitchNegative,
-                    WordFloat(2),
-                    WordFloat(5),
-                    WordFloat(6),
-                    WordFloat(7),
-                    extraNegative,
-                    extraPositive
-                }
-                    .Any(
-                        parameterValue => !float.IsFinite(parameterValue)))
-            {
-                throw new InvalidDataException("Invalid gaze descriptor record.");
-            }
-        }
-        byte correction = eyes && extended == 1 ? reader.ReadByte() : (byte)0;
-        float convergence = eyes && extended == 1 ? reader.ReadSingle() : 0;
-        if (!float.IsFinite(convergence) || reader.BaseStream.Position != reader.BaseStream.Length)
-        {
-            throw new InvalidDataException("Invalid gaze descriptor trailer.");
-        }
-
-        string[] targetFrameNames = names;
-        global::System.Collections.Generic.IReadOnlyDictionary<int, global::AAReborn.Characters.Rendering.Shared.CharacterConversationGaze.Parameters> slotParameters = slots;
-        byte descriptorVariant = extended;
-        float descriptorScale = extended == 0 ? 1 : ExtendedDescriptorScale;
-
-        return new Descriptor(
-            targetFrameNames,
-            slotParameters,
-            descriptorVariant,
-            descriptorScale,
-            convergence,
-            correction);
     }
 
     internal void SelectSlot(int slot)
     {
-        if (slot is < 0 or >= RoutingSlotCount || slot == _slot)
+        if (slot is < 0 or >= SlotCount || slot == _slot)
         {
             return;
         }
@@ -504,7 +192,7 @@ internal sealed class CharacterConversationGaze
     {
         // AA2Edit 005242DF / 00525B86 select the eye-only slot without an entry fade.
         _slot = CardEyeTrackingSlot;
-        _cardEyeParameters = _eyes.At(CardEyeTrackingSlot) with
+        _cardEyeParameters = ParametersAt(_eyes, CardEyeTrackingSlot) with
         {
             Gain = CardEyeTrackingGain
         };
@@ -517,13 +205,13 @@ internal sealed class CharacterConversationGaze
         double delta)
     {
         uint dt = _neckMilliseconds.Advance(delta);
-        var neckParameters = _neck.At(_slot);
+        var neckParameters = ParametersAt(_neck, _slot);
         _neckState.Initialize(authoredLocal);
         if (_neckChanged)
         {
             _neckChanged = false;
             global::AAReborn.Characters.Rendering.Shared.CharacterConversationGaze.Controller neckController = _neckState;
-            global::AAReborn.Characters.Rendering.Shared.CharacterConversationGaze.Parameters previousNeckParameters = _neck.At(_previousSlot);
+            Parameters previousNeckParameters = ParametersAt(_neck, _previousSlot);
             neckController.Select(
                 previousNeckParameters,
                 neckParameters,
@@ -564,8 +252,8 @@ internal sealed class CharacterConversationGaze
         _right.Initialize(rightLocal);
         _left.Initialize(leftLocal);
         uint dt = _eyeMilliseconds.Advance(delta);
-        var selectedEyeParameters = _cardEyeParameters ?? _eyes.At(_slot);
-        var lp = selectedEyeParameters.Mirror();
+        var selectedEyeParameters = _cardEyeParameters ?? ParametersAt(_eyes, _slot);
+        var lp = MirrorYaw(selectedEyeParameters);
         // 0x5CAE23..5CAFD5 transforms (.25,0,0,0) through the left parent.
         var separation = leftParent.Basis * new Vector3(EyeSeparation, 0, 0);
         var rightTarget = targetModel - separation;
@@ -577,7 +265,7 @@ internal sealed class CharacterConversationGaze
         if (_eyesChanged)
         {
             _eyesChanged = false;
-            var previousEyeParameters = _eyes.At(_previousSlot);
+            var previousEyeParameters = ParametersAt(_eyes, _previousSlot);
             global::AAReborn.Characters.Rendering.Shared.CharacterConversationGaze.Clock eyeTransitionClock = _eyeClock;
             uint slotTransitionMilliseconds = selectedEyeParameters.Algorithm == GazeAlgorithm.Damped ? 0 : previousEyeParameters.Duration;
             eyeTransitionClock.Reset(slotTransitionMilliseconds, previousEyeParameters.Delay);
@@ -597,7 +285,7 @@ internal sealed class CharacterConversationGaze
                 true).Inside;
             if (!eyesRegion)
             {
-                var mirroredPrevious = previousEyeParameters.Mirror();
+                var mirroredPrevious = MirrorYaw(previousEyeParameters);
                 eyesRegion = RegionAtOrigin(
                     mirroredPrevious,
                     leftLocal.Origin,
@@ -614,7 +302,7 @@ internal sealed class CharacterConversationGaze
                 global::Godot.Basis rightPreviousYawBasis = new Basis(rightYawAxis,
                     rightPreviousYaw);
                 var rightCandidate = new Transform3D(rightPreviousYawBasis, rightLocal.Origin);
-                var leftPrevious = previousEyeParameters.Mirror();
+                var leftPrevious = MirrorYaw(previousEyeParameters);
                 global::Godot.Vector3 leftYawAxis = Vector3.Up;
                 float leftPreviousYaw = _left.Side ? leftPrevious.YawNegative : leftPrevious.YawPositive;
                 global::Godot.Basis leftPreviousYawBasis = new Basis(leftYawAxis,
@@ -1020,7 +708,7 @@ internal sealed class CharacterConversationGaze
             uint dt)
         {
             bool transition = _clock.Active;
-            global::AAReborn.Characters.Rendering.Shared.CharacterConversationGaze.Parameters evaluationParameters = transition ? parameters with
+            Parameters evaluationParameters = transition ? parameters with
             {
                 Gain = 0
             } : parameters;
@@ -1107,7 +795,7 @@ internal sealed class CharacterConversationGaze
 
                 return instantPose;
             }
-            global::AAReborn.Characters.Rendering.Shared.CharacterConversationGaze.Parameters regionParameters = parameters;
+            Parameters regionParameters = parameters;
             global::Godot.Transform3D regionSourcePose = parameters.Algorithm == GazeAlgorithm.Averted ? Cached : new Transform3D(Basis.Identity, authoredLocalPose.Origin);
             global::Godot.Transform3D regionParentPose = parentPose;
             global::Godot.Vector3 regionTarget = modelTarget;

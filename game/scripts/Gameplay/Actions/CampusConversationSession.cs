@@ -73,6 +73,8 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
     private bool _publishedDialogue;
     private bool _manualTerminalCompleted;
     private int? _playerTarget;
+    private CampusResponse? _playerChoice;
+    private AauPlayerChoice? _modulePlayerChoice;
     private double _incomingElapsed;
     private int _defaultIncomingAnswer;
     private int _contestDefaultChoice;
@@ -107,7 +109,6 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
     {
         get; set;
     }
-    internal AauPlayerChoice PlayerChoice { get; set; } = AauPlayerChoice.Unspecified;
     internal bool Incoming
     {
         get; set;
@@ -156,20 +157,29 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
 
     internal CampusResponse ChooseIncomingReply(CampusResponse response, Func<bool> readEncounterAiEnabled)
     {
-        if (social.Modules is { } modules)
+        var modules = social.Modules;
+        var request = new CampusConversationRequest((CampusAction)Action, Partner, details.PlayerSeat, Subject);
+        var pending = modules?.BeginPlayerResponse(request, response);
+        bool autoAccept = Action == (int)CampusAction.ForceEncounter && readEncounterAiEnabled() && social.HasTrait(details.PlayerSeat, ExploitableTraitIndex);
+        var choice = autoAccept ? CampusResponse.Accepted : response;
+        if (pending is null)
         {
-            var answer = modules.ResolvePlayerResponse(new((CampusAction)Action, Partner, details.PlayerSeat, Subject), response, AutoAccept);
-            PlayerChoice = answer.NativeChoice;
+            RecordPlayerChoice(choice);
 
-            return answer.Response;
+            return choice;
         }
 
-        return AutoAccept() ? CampusResponse.Accepted : response;
+        var scripted = modules!.CompletePlayerResponse(pending, choice, allowNormal: !autoAccept);
+        _playerChoice = scripted.Response;
+        _modulePlayerChoice = scripted.NativeChoice;
 
-        bool AutoAccept()
-        {
-            return Action == (int)CampusAction.ForceEncounter && readEncounterAiEnabled() && social.HasTrait(details.PlayerSeat, ExploitableTraitIndex);
-        }
+        return scripted.Response;
+    }
+
+    internal void RecordPlayerChoice(CampusResponse response)
+    {
+        _playerChoice = response;
+        _modulePlayerChoice = null;
     }
 
     internal int? TickIncoming(double delta)
@@ -320,7 +330,7 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
         _publishedDialogue = true;
         modules.PublishPlayerDialogue(details.PlayerSeat, new(Action, Partner, Subject)
         {
-            PlayerChoice = PlayerChoice,
+            PlayerChoice = _modulePlayerChoice ?? (_playerChoice is { } choice ? AauPlayerReply.Encode(choice) : AauPlayerChoice.Unspecified),
             NpcResponse = Outcome?.Response ?? (int)CampusResponse.Refused
         }, frame);
     }
@@ -503,7 +513,7 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
         int secondParticipant = InterruptedPartner!.Value;
         ResolvedInterruptionPartner = secondParticipant;
         Action = (int)(contest ? CampusAction.ContestConversation : CampusAction.ConversationIntervention);
-        PlayerChoice = contest ? AauPlayerChoice.Yes : AauPlayerChoice.No;
+        RecordPlayerChoice(contest ? CampusResponse.Accepted : CampusResponse.Refused);
         if (contest)
             return social.InterruptionContest(details.PlayerSeat, Partner, secondParticipant);
 

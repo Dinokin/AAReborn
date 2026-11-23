@@ -154,7 +154,7 @@ public partial class GameRoot
 
             void PresentInterruption(CampusEncounterInterruption interruption)
             {
-                var observer = saves.Social.AauActor(interruption.ObserverSeat);
+                var observer = saves.Social.ActorAt(interruption.ObserverSeat);
                 if (closing || _fade.Visible || observer is null || !saves.CanPresentRenderedInterruption(session, observer) || !screen.PrepareForInterruption())
                 {
                     campus.CompleteEncounterInterruption();

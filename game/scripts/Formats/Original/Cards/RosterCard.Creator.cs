@@ -175,7 +175,39 @@ public static partial class RosterCard
         return ReadCreatorText(NativeFields(card).Slice(CreatorItemOffset(item), NativeNameBytes));
     }
 
-    internal static Span<byte> CreatorItemField(Span<byte> card, CreatorItem item)
+    internal static string ReadCreatorItemStorageName(ReadOnlySpan<byte> card, CreatorItem item)
+    {
+        return ReadStorageName(card.Slice(PreviewLength(card) + CreatorItemOffset(item), NativeNameBytes));
+    }
+
+    internal static byte[] WithCreatorItemStorageName(byte[] card, CreatorItem item, string storageName)
+    {
+        var updated = (byte[])card.Clone();
+        var field = CreatorItemField(updated, item);
+        // DEVIATION: original copies without checking the field length; now bounds the copy to the item field.
+        // The script replaces the bytes through the first NUL and preserves the remaining field.
+        int length = 0;
+        while (length < field.Length - 1 && length < storageName.Length && storageName[length] != '\0')
+        {
+            field[length] = (byte)(storageName[length] ^ byte.MaxValue);
+            length++;
+        }
+
+        field[length] = byte.MaxValue;
+
+        return updated;
+    }
+
+    internal static void ExchangeCreatorItems(byte[] first, byte[] second, CreatorItem item)
+    {
+        var firstField = CreatorItemField(first, item);
+        var secondField = CreatorItemField(second, item);
+        var previousFirst = firstField.ToArray();
+        secondField.CopyTo(firstField);
+        previousFirst.CopyTo(secondField);
+    }
+
+    private static Span<byte> CreatorItemField(Span<byte> card, CreatorItem item)
     {
         return card.Slice(PreviewLength(card) + CreatorItemOffset(item), NativeNameBytes);
     }

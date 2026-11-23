@@ -1,4 +1,3 @@
-using AAReborn.Content.Original;
 using AAReborn.Formats.AA2U;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Settings;
@@ -129,25 +128,19 @@ internal sealed partial class AauModuleRuntime
         return queued;
     }
 
-    internal EncounterStyle ResolveEncounterPosition(EncounterStyle candidate, IReadOnlyList<EncounterStyle> styles, int pairMode, AauEncounterRoles roles)
+    internal int? DispatchEncounterPosition(int nativeOrder, AauEncounterRoles roles)
     {
         if (!HasSubscribers(AauEventId.EncounterPositionChanged))
-            return candidate;
+            return null;
 
-        var selection = new AauEncounterPosition(candidate.NativeOrder);
+        var selection = new AauEncounterPosition(nativeOrder);
         Dispatch(new(AauEventId.EncounterPositionChanged, PlayerSeat())
         {
             EncounterPosition = selection,
             EncounterRoles = roles
         });
 
-        // DEVIATION: original indexes the replacement directly; now retains the candidate for invalid or unavailable rows. Reason: keep playback valid for the current pair.
-        if ((uint)selection.NativeOrder >= (uint)styles.Count)
-            return candidate;
-
-        var resolved = styles[selection.NativeOrder];
-
-        return resolved.NativeOrder == selection.NativeOrder && resolved.IsAvailableForPair(pairMode) ? resolved : candidate;
+        return selection.NativeOrder;
     }
 
     private static bool SupportsEncounterAction(int id)

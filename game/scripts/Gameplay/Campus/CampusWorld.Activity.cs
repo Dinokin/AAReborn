@@ -3,6 +3,7 @@ using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Characters;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Class;
 
 namespace AAReborn.Gameplay.Campus;
 
@@ -12,7 +13,85 @@ internal sealed partial class CampusWorld
     private const float TranslationPerSecond = 1000f * 0.05882353f * 90f * 0.003f;
     private const float StrengthRatePerGrade = 0.2f;
     private const int RainbowRate = 3;
+    private const float PairedGestureMidpointWeight = 0.5f;
     internal const int GroupOutingStationExitVariant = 0;
+
+    private sealed record PairedGesturePlacement(SelectedPlayerIdentity PlayerIdentity, CampusActorLocation Player, SelectedPlayerIdentity PartnerIdentity, CampusActorLocation Partner);
+    private PairedGesturePlacement? _pairedGesture;
+
+    internal int? PairedGesturePartner => _pairedGesture is { } placement && MatchesPairedActor(placement.PartnerIdentity)
+        ? placement.PartnerIdentity.Seat : null;
+
+    internal CampusGesture StagePairedGesture(int actionId, int partnerSeat, CampusAffectionGestures gestures, bool playerInitiated)
+    {
+        int playerSeat = details.PlayerSeat;
+        var partner = _locations[partnerSeat];
+        var playerPose = PlayerLocation.Pose;
+        var playerGesture = playerInitiated ? gestures.Initiator : gestures.Recipient;
+        var partnerGesture = playerInitiated ? gestures.Recipient : gestures.Initiator;
+        bool refused = playerGesture is CampusGesture.RefusalFirst or CampusGesture.RefusalSecond;
+        var initiatorFacing = playerInitiated ? playerPose.Basis : partner.Pose.Basis;
+        var recipientFacing = playerInitiated ? partner.Pose.Basis : playerPose.Basis;
+        var facing = refused ? recipientFacing : AffectionFacing(actionId, initiatorFacing, recipientFacing);
+        // 56DAD0 uses one midpoint. Action 44 takes the initiator's facing. Other paired gestures take the recipient's facing.
+        var pose = new Transform3D(facing, playerPose.Origin.Lerp(partner.Pose.Origin, PairedGestureMidpointWeight));
+        _pairedGesture = new(new(playerSeat, details.Roster[playerSeat].CharacterId), PlayerLocation, new(partnerSeat, details.Roster[partnerSeat].CharacterId), partner);
+
+        // DEVIATION: original AAReborn moved the partner to the player's starting pose. Both now commit the midpoint. Reason: gameplay and presentation must agree.
+        SetPairedPlayerLocation(playerSeat, new(PlayerLocation.Room, pose));
+        Move(partnerSeat, PlayerLocation.Room, pose);
+        SetMotion(playerSeat, new(false)
+        {
+            Action = actionId,
+            Partner = partnerSeat,
+            Gesture = playerGesture
+        });
+        SetMotion(partnerSeat, new(false)
+        {
+            Action = actionId,
+            Partner = playerSeat,
+            Gesture = partnerGesture
+        });
+
+        return playerGesture;
+    }
+
+    internal bool RestorePairedGesture()
+    {
+        if (_pairedGesture is not { } placement)
+            return false;
+
+        _pairedGesture = null;
+        int playerSeat = placement.PlayerIdentity.Seat;
+        int partnerSeat = placement.PartnerIdentity.Seat;
+        bool restorePlayer = details.PlayerSeat == playerSeat && MatchesPairedActor(placement.PlayerIdentity);
+        bool restorePartner = MatchesPairedActor(placement.PartnerIdentity) && _locations.ContainsKey(partnerSeat);
+        if (restorePlayer)
+            SetPairedPlayerLocation(playerSeat, placement.Player);
+
+        if (restorePartner)
+            Move(partnerSeat, placement.Partner.Room, placement.Partner.Pose);
+
+        if (restorePlayer)
+            SetMotion(playerSeat, new(false));
+
+        if (restorePartner)
+            SetMotion(partnerSeat, new(false));
+
+        return true;
+    }
+
+    private bool MatchesPairedActor(SelectedPlayerIdentity actor)
+    {
+        return details.Roster.GetValueOrDefault(actor.Seat)?.CharacterId == actor.CharacterId;
+    }
+
+    private void SetPairedPlayerLocation(int seat, CampusActorLocation location)
+    {
+        SetPlayerLocation(location);
+        if (_locations.ContainsKey(seat))
+            _locations[seat] = location;
+    }
 
     internal Transform3D GroupOutingStationArrival(int actionId, Transform3D fallback)
     {

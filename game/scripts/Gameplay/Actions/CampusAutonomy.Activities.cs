@@ -103,21 +103,22 @@ internal sealed partial class CampusAutonomy
         var date = _promisedDateActivity;
         bool dateParticipant = date is not null && (actorSeat == _class.PlayerSeat || actorSeat == date.Companion);
         bool dateDeparture = dateParticipant && !date!.Returning;
-        bool moduleLocked = _social.Modules?.IsNpcInteractionLocked(actorSeat) == true;
+        var actor = _social.ActorAt(actorSeat);
+        bool interactionLocked = actor?.IsNpcInteractionLocked == true;
         int? datePartner = dateParticipant ? actorSeat == _class.PlayerSeat ? date!.Companion : _class.PlayerSeat : activity.PartnerSeat;
 
         return activity with
         {
-            AiState = _social.Modules?.NpcStatusOverride(actorSeat) ?? (dateDeparture ? (int)CampusAiState.Idle : activity.AiState),
+            AiState = (int?)actor?.NpcStatusOverride ?? (dateDeparture ? (int)CampusAiState.Idle : activity.AiState),
             ActionId = dateParticipant ? PromisedDateAction : activity.ActionId,
             PartnerSeat = datePartner,
             ControllerTargetSeat = dateParticipant ? datePartner : activity.ControllerTargetSeat,
             LinkedPartnerSeat = _specialDoorPartners.GetValueOrDefault(actorSeat, activity.LinkedPartnerSeat),
-            CanBeContacted = dateParticipant || moduleLocked ? false : activity.CanBeContacted,
+            CanBeContacted = dateParticipant || interactionLocked ? false : activity.CanBeContacted,
             ForcedEncounterAggressor = activity.ForcedEncounterAggressor || roles.Aggressor,
             ForcedEncounterRecipient = activity.ForcedEncounterRecipient || roles.Reluctant,
             PreserveActivity = activity.PreserveActivity || gatheringHeld || dateDeparture,
-            InteractionLocked = activity.InteractionLocked || moduleLocked || _encounterReactionActors.Contains(actorSeat),
+            InteractionLocked = activity.InteractionLocked || interactionLocked || _encounterReactionActors.Contains(actorSeat),
             HasEncounterContinuation = continuation is not null,
             ContinuationWinnerSeat = continuation?.WinnerSeat ?? NoActivitySeat,
             ContinuationOtherSeat = continuation?.OtherSeat ?? NoActivitySeat,

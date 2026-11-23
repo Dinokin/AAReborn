@@ -44,7 +44,7 @@ internal sealed partial class AauModuleRuntime(string dataDirectory, AauClassSto
 
     private CampusSocialState.Actor? CardActor(int seat)
     {
-        return _cards.ContainsKey(seat) ? social?.AauActor(seat) : null;
+        return _cards.ContainsKey(seat) ? social?.ActorAt(seat) : null;
     }
 
     private int RelationshipPoints(int owner, int target, AauRelationshipAxis axis)
@@ -131,9 +131,8 @@ internal sealed partial class AauModuleRuntime(string dataDirectory, AauClassSto
         }
     }
 
-    internal RosterMember CaptureCard(int seat, RosterMember member)
+    internal RosterMember CaptureProgramState(int seat, RosterMember member)
     {
-        member = ApplyAppearanceStyle(seat, member);
         var card = _cards[seat];
         if (!card.AtomsChanged && !card.Program.Globals.Where((global, index) => global.Current != card.Globals[index]).Any())
             return member;

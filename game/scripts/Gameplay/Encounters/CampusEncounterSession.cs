@@ -130,8 +130,8 @@ internal sealed class CampusEncounterSession
 
     internal EncounterPlaybackRoles PlaybackRoles { get; set; }
     internal bool RequestedRoleSwap { get; set; }
-    internal bool ModuleStarted { get; set; }
-    internal bool ModuleEnded { get; set; }
+    internal bool RenderedStarted { get; set; }
+    internal bool RenderedEnded { get; set; }
     internal bool InterruptionStarted { get; set; }
     internal bool InterruptionPending { get; set; }
     internal bool ControlsLocked { get; set; }
@@ -190,7 +190,8 @@ internal sealed class CampusEncounterSession
                 modules.UpdateEncounterRoles(roles);
             }
 
-            style = modules.ResolveEncounterPosition(style, choices, PairMode, roles);
+            if (modules.DispatchEncounterPosition(style.NativeOrder, roles) is { } replacementOrder)
+                style = ResolveRequestedPosition(style, choices, replacementOrder);
         }
 
         var previous = CapturePreviousPosition(command.Previous, PlaybackRoles.InitiatorPrimary);
@@ -212,6 +213,17 @@ internal sealed class CampusEncounterSession
         CommitRenderedPosition(style, command.Previous, playbackRoles.InitiatorPrimary, command.RecordStyle);
 
         return EncounterPositionResult.Changed;
+    }
+
+    private EncounterStyle ResolveRequestedPosition(EncounterStyle style, IReadOnlyList<EncounterStyle> choices, int replacementOrder)
+    {
+        // DEVIATION: original indexes the replacement directly; now retains the candidate for invalid or unavailable rows. Reason: keep playback valid for the current pair.
+        if ((uint)replacementOrder >= (uint)choices.Count)
+            return style;
+
+        var replacement = choices[replacementOrder];
+
+        return replacement.NativeOrder == replacementOrder && replacement.IsAvailableForPair(PairMode) ? replacement : style;
     }
 
     internal EncounterPlaybackRoles PlanPositionRoles(EncounterStyle style, bool swapped)

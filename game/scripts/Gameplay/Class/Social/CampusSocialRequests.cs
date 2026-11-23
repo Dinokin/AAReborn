@@ -2,7 +2,6 @@ using AAReborn.Characters.Personalities;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Modules.Compatibility.AA2U;
 
 namespace AAReborn.Gameplay.Class.Social;
 
@@ -85,11 +84,7 @@ internal sealed partial class CampusSocialState
 
         internal void ExchangeItem(Actor exchangePartner, CreatorItem itemCategory)
         {
-            var ownItem = ItemField(itemCategory);
-            var partnerItem = exchangePartner.ItemField(itemCategory);
-            byte[] previousOwnItem = ownItem.ToArray();
-            partnerItem.CopyTo(ownItem);
-            previousOwnItem.CopyTo(partnerItem);
+            RosterCard.ExchangeCreatorItems(Card, exchangePartner.Card, itemCategory);
             _itemsChanged = exchangePartner._itemsChanged = true;
         }
 
@@ -98,30 +93,15 @@ internal sealed partial class CampusSocialState
             return RosterCard.ReadCreatorItem(Card, itemCategory);
         }
 
-        internal string AauItemName(CreatorItem item)
+        internal string ItemStorageName(CreatorItem item)
         {
-            return AauClassStorage.Widen(RosterCard.ReadStorageName(ItemField(item)));
+            return RosterCard.ReadCreatorItemStorageName(Card, item);
         }
 
-        internal void SetAauItem(CreatorItem item, string text)
+        internal void SetItemStorageName(CreatorItem item, string storageName)
         {
-            Card = (byte[])Card.Clone();
-            var field = ItemField(item);
-            string narrow = AauClassStorage.Narrow(text);
-            // DEVIATION: original copies without checking the field length; now bounds the copy to the item field.
-            int length = 0;
-            while (length < field.Length - 1 && length < narrow.Length && narrow[length] != '\0')
-            {
-                field[length] = (byte)(narrow[length] ^ byte.MaxValue);
-                length++;
-            }
-            field[length] = byte.MaxValue;
+            Card = RosterCard.WithCreatorItemStorageName(Card, item, storageName);
             AauCardChanged = true;
-        }
-
-        private Span<byte> ItemField(CreatorItem itemCategory)
-        {
-            return RosterCard.CreatorItemField(Card, itemCategory);
         }
     }
 }

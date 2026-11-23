@@ -1,4 +1,6 @@
 using Godot;
+using AAReborn.Content.Original;
+using AAReborn.Formats.Original;
 
 namespace AAReborn.Characters.Rendering.Shared;
 
@@ -18,10 +20,10 @@ internal sealed class CharacterConversationFace
     private readonly Skeleton3D _rig;
     private readonly Skeleton3D _body;
     private readonly CharacterConversationGaze? _gaze;
-    private readonly CharacterConversationGaze.RoutingTable? _routing;
-    private readonly CharacterConversationGaze.LookTargets _eyeTargets;
-    private readonly CharacterConversationGaze.LookTargets _neckTargets;
-    private CharacterConversationGaze.Routing _route;
+    private readonly OriginalGazeRouting? _routing;
+    private readonly CharacterGazeFormat.LookTargets _eyeTargets;
+    private readonly CharacterGazeFormat.LookTargets _neckTargets;
+    private OriginalGazeRouting.Row _route;
     private readonly CharacterFaceEffects _effects;
     private readonly MeshInstance3D[] _meshes;
     private readonly EyeHighlightShimmer _highlight = new();
@@ -49,9 +51,9 @@ internal sealed class CharacterConversationFace
         Skeleton3D body,
         IEnumerable<MeshInstance3D> meshes,
         CharacterConversationGaze? gaze,
-        CharacterConversationGaze.RoutingTable? routing,
-        CharacterConversationGaze.LookTargets eyeTargets,
-        CharacterConversationGaze.LookTargets neckTargets)
+        OriginalGazeRouting? routing,
+        CharacterGazeFormat.LookTargets eyeTargets,
+        CharacterGazeFormat.LookTargets neckTargets)
     {
         _model = model;
         _rig = rig;

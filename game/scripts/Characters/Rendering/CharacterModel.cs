@@ -978,26 +978,25 @@ internal static partial class CharacterModel
                     var neckDescriptor = CharacterConversationGaze.ReadNeck(neckData);
                     gaze = new CharacterConversationGaze(eyeDescriptor, neckDescriptor);
                 }
-                var routingBytes = Assets.Instance.ReadMember("jg2e00_00_00", "jg2_EyeNeck.lst");
+                var gazeRouting = OriginalGazeRouting.Load(Assets.Instance.ReadMember);
                 global::Godot.Node3D faceControllerModel = model;
                 global::Godot.Skeleton3D faceSkeleton = faceRenderRig.Skeleton;
                 global::Godot.Skeleton3D bodySkeleton = bodyRig.Skeleton;
                 global::System.Collections.Generic.IEnumerable<global::Godot.MeshInstance3D> controlledFaceMeshes = faceMeshes;
                 global::AAReborn.Characters.Rendering.Shared.CharacterConversationGaze? gazeController = gaze;
-                global::AAReborn.Characters.Rendering.Shared.CharacterConversationGaze.RoutingTable? gazeRouting = routingBytes is null ? null : CharacterConversationGaze.ReadRouting(routingBytes);
                 string eyeTargetsName = Path.ChangeExtension(faceName, ".dat");
                 byte[]? eyeTargetsBytes = ReadModelBytes(
                     Maker,
                     eyeTargetsName,
                     "jg2e01_",
                     overrides);
-                global::AAReborn.Characters.Rendering.Shared.CharacterConversationGaze.LookTargets eyeLookTargets = CharacterConversationGaze.ReadLookTargets(eyeTargetsBytes);
+                var eyeLookTargets = CharacterConversationGaze.ReadLookTargets(eyeTargetsBytes);
                 byte[]? neckTargetsBytes = ReadModelBytes(
                     Maker,
                     "LookTarget_00.dat",
                     null,
                     overrides);
-                global::AAReborn.Characters.Rendering.Shared.CharacterConversationGaze.LookTargets neckLookTargets = CharacterConversationGaze.ReadLookTargets(neckTargetsBytes);
+                var neckLookTargets = CharacterConversationGaze.ReadLookTargets(neckTargetsBytes);
                 faceController = new(
                     faceControllerModel,
                     faceSkeleton,
