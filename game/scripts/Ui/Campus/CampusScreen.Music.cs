@@ -82,7 +82,7 @@ public partial class CampusScreen
                 };
             }
 
-            if (_fight is { } fight && (fight.InitiatorSeat == seat || fight.RecipientSeat == seat))
+            if (ActiveFight?.Outcome is { } fight && (fight.InitiatorSeat == seat || fight.RecipientSeat == seat))
             {
                 activity = activity with
                 {
@@ -127,7 +127,7 @@ public partial class CampusScreen
             };
         }
 
-        if (_fight is not null)
+        if (ActiveFight is not null)
         {
             playerActivity = playerActivity with
             {

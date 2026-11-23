@@ -3,10 +3,11 @@ using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering;
 using AAReborn.Settings;
+using AAReborn.Ui;
 
-namespace AAReborn.Ui.Menus;
+namespace AAReborn.Scenes;
 
-public partial class Title
+public partial class GameRoot
 {
     private enum SaveTrigger
     {

@@ -12,9 +12,9 @@ using AAReborn.Settings;
 using AAReborn.Ui.Campus;
 using AAReborn.Ui.Encounter;
 
-namespace AAReborn.Ui.Menus;
+namespace AAReborn.Scenes;
 
-public partial class Title
+public partial class GameRoot
 {
     private const string EncounterMusic = "Bgm09.ogg";
     private const double EncounterRevealSeconds = 0.8;
@@ -30,8 +30,7 @@ public partial class Title
         {
             foreach (var request in requests)
             {
-                if (request.AauScripted)
-                    saves.Modules?.RejectScriptedEncounter();
+                saves.RejectCampusEncounter(request);
             }
 
             return;
@@ -58,70 +57,39 @@ public partial class Title
         bool skip = GameSettings.Instance.GetValue("additional", "skip_intimate_scene").AsBool();
         foreach (var request in requests)
         {
-            if (!details.Roster.TryGetValue(request.InitiatorSeat, out var initiator) ||
-                !details.Roster.TryGetValue(request.RecipientSeat, out var recipient))
+            var launch = saves.LaunchCampusEncounter(request, new(details, styles, skip, !campus.HasActiveEncounter && !_fade.Visible), campus.Autonomy);
+            switch (launch)
             {
-                RejectEncounter(campus, request);
-                continue;
-            }
-            var mode = CampusEncounterLaunch.SelectMode(request, details, CampusSocialRules.AdditionalFlag("pc_auto_mode"), skip);
-            if (mode == CampusEncounterMode.Npc)
-            {
-                if (campus.BeginNpcEncounter(request, styles))
+                case { Mode: null or CampusEncounterMode.Npc }:
                     campus.EncounterFinished(request);
-                else
-                    RejectEncounter(campus, request);
-            }
-            else if (mode == CampusEncounterMode.Skipped)
-            {
-                var session = saves.Social.SimulateEncounterSession(request, details.CycleDay, styles);
-                if (session is not null)
-                {
+                    break;
+                case { Mode: CampusEncounterMode.Skipped, Session: { } simulated }:
                     campus.EncounterFinished(request);
-                    campus.ShowEncounterEnding(session);
-                }
-                else
-                {
-                    RejectEncounter(campus, request);
-                }
-            }
-            else if (!campus.HasActiveEncounter && !_fade.Visible && saves.Social.BeginEncounter(request, details.CycleDay) is { } session)
-            {
-                session.UsesEncounterAi = CampusEncounterLaunch.UseEncounterAi(request, details.PlayerSeat);
-                ShowEncounter(
-                    campus,
-                    request,
-                    initiator,
-                    recipient,
-                    details.PlayerSeat,
-                    session,
-                    styles);
-            }
-            else
-            {
-                RejectEncounter(campus, request);
+                    campus.ShowEncounterEnding(simulated);
+                    break;
+                case { Mode: CampusEncounterMode.Interactive, Session: { } session, Actors: { } actors }:
+                    ShowEncounter(campus, new(request, session, actors, styles));
+                    break;
+                default:
+                    throw new InvalidOperationException("Campus encounter preparation returned an incomplete result.");
             }
         }
     }
 
     private static void RejectEncounter(CampusScreen campus, CampusEncounterRequest request)
     {
-        if (request.AauScripted)
-            GameSession.Instance.Modules?.RejectScriptedEncounter();
-
+        GameSession.Instance.RejectCampusEncounter(request);
         campus.EncounterFinished(request);
     }
 
-    private void ShowEncounter(
-        CampusScreen campus,
-        CampusEncounterRequest request,
-        RosterMember initiator,
-        RosterMember recipient,
-        int playerSeat,
-        CampusEncounterSession session,
-        IReadOnlyList<EncounterStyle> styles,
-        bool coveredByFade = false)
+    private sealed record EncounterPresentation(CampusEncounterRequest Request, CampusEncounterSession Session, CampusEncounterActors Actors, IReadOnlyList<EncounterStyle> Styles);
+
+    private void ShowEncounter(CampusScreen campus, EncounterPresentation presentation, bool coveredByFade = false)
     {
+        var session = presentation.Session;
+        var request = presentation.Request;
+        var actors = presentation.Actors;
+        var styles = presentation.Styles;
         if (!campus.BeginEncounterWorld(request))
         {
             if (request.AauScripted)
@@ -135,16 +103,12 @@ public partial class Title
             EncounterScreen screen;
             try
             {
-                global::AAReborn.Gameplay.Encounters.CampusEncounterRequest encounterRequest = request;
-                global::AAReborn.Characters.RosterMember initiatorMember = initiator;
-                global::AAReborn.Characters.RosterMember recipientMember = recipient;
-                int playerSeatArgument = playerSeat;
                 global::Godot.Control encounterBackdrop = campus.EncounterBackdrop(request);
                 screen = EncounterScreen.Build(
-                    encounterRequest,
-                    initiatorMember,
-                    recipientMember,
-                    playerSeatArgument,
+                    request,
+                    actors.Initiator,
+                    actors.Recipient,
+                    actors.PlayerSeat,
                     encounterBackdrop,
                     session,
                     styles,
@@ -255,7 +219,7 @@ public partial class Title
         else
         {
             // DEVIATION: original 5ABE90 reveals the transferred pair in the private campus room before the encounter; now the same fade reveals the private backdrop in the encounter view. Reason: the private rooms are loaded by the shared encounter controller.
-            bool incomingSpecialDoor = request.ActionId == (int)CampusAction.SpecialDoorEncounter && request.RecipientSeat == playerSeat;
+            bool incomingSpecialDoor = request.ActionId == (int)CampusAction.SpecialDoorEncounter && request.RecipientSeat == actors.PlayerSeat;
             FadeTo(
                 LoadEncounter,
                 null,

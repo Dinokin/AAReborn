@@ -29,16 +29,13 @@ public partial class CampusScreen
     {
         get
         {
-            return _period;
+            return Period;
         }
     }
 
     internal event Action<CampusEncounterInterruption>? EncounterInterruptionRequested;
 
-    internal bool BeginNpcEncounter(CampusEncounterRequest request, IReadOnlyList<EncounterStyle> styles)
-    {
-        return _autonomy?.BeginNpcEncounter(request, styles) == true;
-    }
+    internal CampusAutonomy? Autonomy => _autonomy;
 
     internal void BeginThreeCharacterEncounter(CampusThreeCharacterEncounter encounter)
     {
@@ -48,7 +45,7 @@ public partial class CampusScreen
     private bool CanCommitEncounterTerminal()
     {
         return !_encounterTerminalActive && !_terminalRequestPending && RoomAvailable && !HasActiveEncounter && _conversation is null &&
-            _periodTransition is null && _fight is null && _incomingGroup is null && _groupSubject is null && !_goingHome;
+            _periodTransition is null && ActiveFight is null && _incomingGroup is null && _groupSubject is null && !_goingHome;
     }
 
     internal void CompleteEncounterInterruption()
@@ -89,11 +86,7 @@ public partial class CampusScreen
 
     internal void ApplyEncounterStyleCost(EncounterStyle style, CampusEncounterSession session)
     {
-        if (TimedPeriod || PeriodStamina <= 0)
-            return;
-
-        if (session.RenderedStyleCost(style) is { } cost)
-            GameSession.Instance.Social.SpendPeriodStamina(_details.PlayerSeat, cost);
+        _periodClock.ChargeEncounterStyle(style, session, TimedPeriod);
     }
 
     internal bool PublicReactionStopsEncounter(CampusEncounterSession session, double delta)
@@ -118,14 +111,8 @@ public partial class CampusScreen
         }
 
         _worldEncounter = request;
-        _route.Clear();
-        _waypoints.Clear();
-        _crossing = null;
-        _arriving = false;
-        _approachingClassmate = false;
+        Travel.Stop();
         _statueArrival = null;
-        _pursuitTargetSeat = null;
-        _queuedPursuitSeat = null;
         _hud.SetTarget("");
         _avatar?.SetWalking(false);
         _autonomy.ReserveEncounter(request.InitiatorSeat, request.RecipientSeat);
@@ -238,12 +225,11 @@ public partial class CampusScreen
     internal void ShowEncounterEnding(CampusEncounterSession session)
     {
         var request = session.Request;
-        _homeEncounterReturn = request.EncounterRoom is (int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome ? request : null;
-        int partner = request.InitiatorSeat == _details.PlayerSeat ? request.RecipientSeat : request.InitiatorSeat;
-        var participant = partner == request.InitiatorSeat ? session.Initiator : session.Recipient;
-        bool showsEnding = participant.EndingResultCode is { } endingResult && OpenConversation(partner, encounterEndingResult: endingResult);
+        _activities.RememberHomeEncounter(request);
+        var ending = session.EndingForPlayer(_details.PlayerSeat);
+        bool showsEnding = ending.Result is { } endingResult && OpenConversation(ending.Partner, encounterEndingResult: endingResult);
         if (!showsEnding)
-            GameSession.Instance.Modules?.EndConversation(_details.PlayerSeat, partner, (int)CampusAction.EncounterEnding, CampusSocialState.Draw);
+            GameSession.Instance.EndUnshownEncounterDialogue(_details.PlayerSeat, ending.Partner);
 
         if (session.RetreatingCompanionSeat is not { } retreatingCompanion)
             return;
@@ -274,12 +260,7 @@ public partial class CampusScreen
         // stamina drain, however, requires PC.F79 == 0 and is not run here.
         // The timed period keeps elapsed time, with its transition deferred
         // until control returns to the normal campus controller.
-        ApplyModulePeriodTimer();
-        if (TimedPeriod)
-        {
-            _timeInPeriod += delta;
-            GameSession.Instance.Modules?.SetTimingPeriodElapsed(_period, _timeInPeriod);
-        }
+        _periodClock.AdvanceDuringEncounter(delta, TimedPeriod);
 
         UpdateCampusMusic(delta);
         TickPopulation(delta);

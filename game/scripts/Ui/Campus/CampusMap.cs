@@ -105,7 +105,7 @@ public partial class CampusMap : Control
 
     public override void _Input(InputEvent inputEvent)
     {
-        if (Title.IsQuitShortcut(inputEvent))
+        if (MenuShortcuts.IsQuitShortcut(inputEvent))
         {
             return;
         }

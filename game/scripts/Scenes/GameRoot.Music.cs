@@ -4,9 +4,9 @@ using AAReborn.Audio;
 using AAReborn.Settings;
 using AAReborn.Ui.Campus;
 
-namespace AAReborn.Ui.Menus;
+namespace AAReborn.Scenes;
 
-public partial class Title
+public partial class GameRoot
 {
     private const uint EncounterMusicFadeMilliseconds = 300;
     private const int MillisecondsPerSecond = 1000;

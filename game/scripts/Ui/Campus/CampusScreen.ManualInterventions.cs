@@ -34,8 +34,8 @@ public partial class CampusScreen
 
         bool hasInterruptibleConversation = plan.Action is (int)CampusAction.ContestConversation or (int)CampusAction.ConversationIntervention && _conversation is { ManualIntervention: null } currentConversation &&
             currentConversation.PartnerSeat == npc && currentConversation.SimulationOther is null && currentConversation.SimulationActionId != (int)CampusAction.PublicSlap;
-        bool hasInterruptibleFight = plan.Action == (int)CampusAction.FightIntervention && _fight is { } fight && _fightStep < (int)ManualFightPhase.FadeIn && _fightPartnerWon is null &&
-            (fight.InitiatorSeat == selected && fight.RecipientSeat == otherParticipantSeat || fight.InitiatorSeat == otherParticipantSeat && fight.RecipientSeat == selected);
+        bool hasInterruptibleFight = plan.Action == (int)CampusAction.FightIntervention && _fightStep < (int)ManualFightPhase.FadeIn &&
+            ActiveFight?.CanInterrupt(selected, otherParticipantSeat) == true;
         if (!hasInterruptibleConversation && !hasInterruptibleFight)
         {
             return false;
@@ -55,11 +55,10 @@ public partial class CampusScreen
             if (plan.Action == (int)CampusAction.ContestConversation)
                 _autonomy.RetireManualConversation(npc);
         }
-        if (_fight is { } stopped)
+        if (ActiveFight is { } stopped)
         {
-            GameSession.Instance.Social.CancelManualPendingFight(stopped);
-            _fight = null;
-            _fightPartnerWon = null;
+            stopped.Cancel();
+            _manualFight = null;
             _fightStep = (int)ManualFightPhase.FadeOut;
             _fightRemaining = 0;
             _fightFade?.QueueFree();
@@ -85,7 +84,7 @@ public partial class CampusScreen
         {
             Name = "Conversation",
             RoomId = _currentRoom,
-            Period = _period,
+            Period = Period,
             RoomOccupants = _autonomy.RoomOccupants(_currentRoom)
         };
         _conversation.Configure(_details, GameSession.Instance.Social, observer);

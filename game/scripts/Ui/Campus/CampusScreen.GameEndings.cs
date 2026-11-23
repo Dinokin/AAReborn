@@ -70,7 +70,7 @@ public partial class CampusScreen
         {
             Name = "EndingConversation",
             RoomId = _currentRoom,
-            Period = _period,
+            Period = Period,
         };
         var social = GameSession.Instance.Social;
         conversation.Configure(_details, social, partner);

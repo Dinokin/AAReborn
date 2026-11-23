@@ -1,11 +1,10 @@
 using Godot;
 using AAReborn.Gameplay.Class.Social;
-using AAReborn.Rendering;
 using AAReborn.Settings;
 
-namespace AAReborn.Ui.Menus;
+namespace AAReborn.Scenes;
 
-public partial class Title
+public partial class GameRoot
 {
     private bool _screenshotPending;
     private Control? _quitReturnFocus;
@@ -18,11 +17,6 @@ public partial class Title
         {
             focus.GrabFocus();
         }
-    }
-
-    internal static bool IsQuitShortcut(InputEvent input)
-    {
-        return input is InputEventKey key && GameCameraShortcuts.Code(key) == Key.Escape && !key.CtrlPressed && !key.AltPressed && !key.MetaPressed;
     }
 
     private bool HandleAutoPlayerShortcut(InputEvent input)

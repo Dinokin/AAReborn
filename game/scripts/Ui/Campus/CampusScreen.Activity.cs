@@ -65,12 +65,10 @@ public partial class CampusScreen
 
     private Control? _effortPrompt;
     private double _effortElapsed;
-    private Action<int>? _applyEffort;
     private (int Partner, Transform3D PlayerPose, Transform3D PartnerPose)? _gesturePose;
-    private CampusSocialOutcome? _fight;
-    private CampusSocialOutcome? _fightResult;
+    private CampusManualFight? _manualFight;
+    private CampusManualFight? ActiveFight => _manualFight is { InProgress: true } fight ? fight : null;
     private ColorRect? _fightFade;
-    private bool? _fightPartnerWon;
     private int _fightStep;
     private double _fightRemaining;
     private Control? _activityResult;
@@ -79,9 +77,7 @@ public partial class CampusScreen
 
     private void StartFight(CampusSocialOutcome outcome)
     {
-        _fight = outcome;
-        _fightResult = null;
-        _fightPartnerWon = null;
+        _manualFight = new(GameSession.Instance.Social, outcome, _details.PlayerSeat);
         _fightStep = (int)ManualFightPhase.FadeOut;
         _playerActivity = true;
         PlayFightStance();
@@ -97,7 +93,7 @@ public partial class CampusScreen
 
     private bool ProcessFight(double delta)
     {
-        if (_fight is not { } fight)
+        if (ActiveFight is not { } fight)
         {
             return false;
         }
@@ -120,8 +116,6 @@ public partial class CampusScreen
             return true;
         }
 
-        int player = _details.PlayerSeat;
-        int partner = fight.InitiatorSeat == player ? fight.RecipientSeat : fight.InitiatorSeat;
         switch ((ManualFightPhase)(++_fightStep))
         {
             case ManualFightPhase.Effect:
@@ -129,29 +123,27 @@ public partial class CampusScreen
                 _fightRemaining = PlayActivitySound(FightEffectSlot);
                 break;
             case ManualFightPhase.FadeIn:
-                CompleteManualFightStep(fight, player, partner);
+                CompleteManualFightStep(fight);
                 break;
             case ManualFightPhase.FadeOut:
             case ManualFightPhase.Complete:
             default:
-                FinishManualFight(fight, partner);
+                FinishManualFight(fight);
                 break;
         }
 
         return true;
     }
 
-    private void CompleteManualFightStep(CampusSocialOutcome fight, int player, int partner)
+    private void CompleteManualFightStep(CampusManualFight fight)
     {
-        var social = GameSession.Instance.Social;
-        int? winner = social.CompleteFight(fight);
-        if (!winner.HasValue)
+        if (fight.ResolveImpact() is not { } winner)
             return;
 
-        _fightPartnerWon = winner == partner;
+        int player = _details.PlayerSeat;
         if (winner == player)
         {
-            _world.SetMotion(partner, new(false)
+            _world.SetMotion(fight.Partner, new(false)
             {
                 Action = (int)CampusAction.Fight,
                 Partner = player,
@@ -166,20 +158,18 @@ public partial class CampusScreen
         _fightRemaining = FightFadeDuration;
     }
 
-    private void FinishManualFight(CampusSocialOutcome fight, int partner)
+    private void FinishManualFight(CampusManualFight fight)
     {
-        _fightResult = _fightPartnerWon.HasValue ? fight : null;
-        _fight = null;
+        fight.FinishPresentation();
         _fightFade?.QueueFree();
         _fightFade = null;
         _playerActivity = false;
-        if (_fightPartnerWon is not { } won || !OpenConversation(partner, fightResult: new(fight, won)))
+        if (fight.PartnerWon is not { } won || !OpenConversation(fight.Partner, fightResult: new(fight.Outcome, won)))
         {
-            _fightResult = null;
-            _fightPartnerWon = null;
-            GameSession.Instance.Social.Modules?.EndConversation(fight.InitiatorSeat, fight.RecipientSeat, fight.Action, CampusSocialState.Draw);
+            _manualFight = null;
+            fight.EndWithoutReply();
             _avatar?.ClearGesture();
-            _world.SetMotion(partner, new(false));
+            _world.SetMotion(fight.Partner, new(false));
         }
 
         RefreshHud();
@@ -194,8 +184,7 @@ public partial class CampusScreen
 
         int winner = fight.PartnerWon ? conversation.PartnerSeat : _details.PlayerSeat;
         _autonomy?.CompleteManualFight(fight.Outcome, winner);
-        _fightResult = null;
-        _fightPartnerWon = null;
+        _manualFight = null;
         if (winner == _details.PlayerSeat)
         {
             _avatar?.ClearGesture();
@@ -212,8 +201,7 @@ public partial class CampusScreen
     private void PlayFightStance()
     {
         int player = _details.PlayerSeat;
-        var fight = _fight!;
-        int partner = fight.InitiatorSeat == player ? fight.RecipientSeat : fight.InitiatorSeat;
+        int partner = _manualFight!.Partner;
         var social = GameSession.Instance.Social;
         var playerGesture = CampusMotion.FightStance(social.FightStyle(player));
         var partnerGesture = CampusMotion.FightStance(social.FightStyle(partner));
@@ -242,7 +230,7 @@ public partial class CampusScreen
         };
         player.Finished += player.QueueFree;
         AddChild(player);
-        if (slot == FightEffectSlot && _fight is not null)
+        if (slot == FightEffectSlot && ActiveFight is not null)
         {
             _manualFightEffect = player;
         }
@@ -361,7 +349,7 @@ public partial class CampusScreen
         Action<int> applyEffort)
     {
         // 59ED90 uses TriSelect mode 1 and defaults to the third choice after 10 seconds.
-        _applyEffort = applyEffort;
+        _activities.RequestEffort(applyEffort);
         // Native AD0 is initialized to AD4: the readiness wait is already
         // satisfied here. The fade, not a second 2/4-second delay, gates UI.
         _effortElapsed = 0;
@@ -468,9 +456,7 @@ public partial class CampusScreen
             RestorePairedGesture(pose);
         }
 
-        var applyEffort = _applyEffort;
-        _applyEffort = null;
-        applyEffort?.Invoke(choice);
+        _activities.ChooseEffort(choice);
     }
 
     private bool ShowActivityResult(int actionId, int initiator, int outcomeTier)

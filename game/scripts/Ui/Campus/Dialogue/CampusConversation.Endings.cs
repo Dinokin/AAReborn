@@ -15,7 +15,7 @@ internal sealed partial class CampusConversation
     internal void ConfigureGameEnding(int actionId, Action finished)
     {
         _gameEndingActionId = actionId;
-        _actionId = actionId;
+        _session.Action = actionId;
         _gameEndingFinished = finished;
     }
 
@@ -27,8 +27,8 @@ internal sealed partial class CampusConversation
         }
 
         int endingDialogueRow = actionId + GameEndingDialogueRowOffset;
-        var lines = _dialogue.Interruption(_partner, endingDialogueRow);
-        var card = GameplayCard(_preview, _partner);
+        var lines = _dialogue.Interruption(_session.Partner, endingDialogueRow);
+        var card = GameplayCard(_preview, _session.Partner);
         int? clip = lines.Length == 0 ? NoInterruptionClip : lines[0].Clip;
         _preview.Display(card, conversationClip: clip);
         BeginLines(Phase.Reply, lines);

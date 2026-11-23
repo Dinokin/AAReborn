@@ -10,9 +10,9 @@ using AAReborn.Gameplay.Encounters;
 using AAReborn.Ui.Campus;
 using AAReborn.Ui.Encounter;
 
-namespace AAReborn.Ui.Menus;
+namespace AAReborn.Scenes;
 
-public partial class Title
+public partial class GameRoot
 {
     private const double InterruptionRevealSeconds = 0.8;
     private const float InterruptionCoveredAlpha = 0.999f;
@@ -30,8 +30,7 @@ public partial class Title
         void ReplaceScene()
         {
             var saves = GameSession.Instance;
-            saves.Social.RecordInterruptedEncounterExit(oldRequest, oldScreen.Session);
-            saves.Social.ApplyEncounterInterruption(interruptionResult, oldRequest);
+            saves.Social.CommitRenderedEncounterInterruption(oldRequest, oldScreen.Session, interruptionResult);
             oldScreen.Hide();
             oldScreen.QueueFree();
             campus.EndEncounterWorld(oldRequest);
@@ -102,16 +101,13 @@ public partial class Title
         CampusEncounterInterruptionResult interruptionResult,
         IReadOnlyList<EncounterStyle>? styles)
     {
-        if (interruptionResult.Interruption.ActionId != (int)CampusAction.JoinThreeCharacterEncounter && campus.CompleteSpecialWitness(interruptionResult.Interruption))
+        if (campus.CompleteSpecialWitness(interruptionResult.Interruption))
         {
             return;
         }
 
         var saves = GameSession.Instance;
-        var details = saves.ActiveDetails();
-        if (details is not null && interruptionResult.Interruption.ActionId == (int)CampusAction.ContestEncounter && interruptionResult.WinnerSeat is { } winner &&
-            winner != interruptionResult.Interruption.OtherSeat && details.Roster.TryGetValue(winner, out var winnerMember) &&
-            details.Roster.TryGetValue(interruptionResult.Interruption.OtherSeat, out var partnerMember))
+        if (saves.PlanEncounterContinuation(oldRequest, interruptionResult) is { } continuation)
         {
             if (styles is null)
             {
@@ -131,48 +127,9 @@ public partial class Title
                 }
             }
 
-            bool originalPair = (winner == oldRequest.InitiatorSeat && interruptionResult.Interruption.OtherSeat == oldRequest.RecipientSeat) ||
-                (winner == oldRequest.RecipientSeat && interruptionResult.Interruption.OtherSeat == oldRequest.InitiatorSeat);
-            bool preserveForcedRoute = originalPair && oldRequest.ActionId == (int)CampusAction.ForceEncounter;
-            int continuationActionId = preserveForcedRoute ? (int)CampusAction.ForceEncounter : (int)CampusAction.InviteToEncounter;
-            int winnerSeat = winner;
-            int partnerSeat = interruptionResult.Interruption.OtherSeat;
-            int encounterRoom = oldRequest.EncounterRoom;
-            global::AAReborn.Gameplay.Encounters.CampusEncounterRoute continuationRoute = preserveForcedRoute ? oldRequest.Route : CampusEncounterRoute.Invitation;
-            var continuationRequest = new CampusEncounterRequest(
-                continuationActionId,
-                winnerSeat,
-                partnerSeat,
-                encounterRoom,
-                continuationRoute);
-            bool playerPair = winner == details.PlayerSeat || interruptionResult.Interruption.OtherSeat == details.PlayerSeat;
-            if (!playerPair || CampusSocialRules.AdditionalFlag("pc_auto_mode"))
+            if (saves.ContinueCampusEncounter(continuation, styles, campus.Autonomy) is { } session)
             {
-                campus.BeginNpcEncounter(continuationRequest, styles);
-            }
-            else if (winnerMember.Gender == 0 && partnerMember.Gender == 0 ||
-                CampusSocialRules.AdditionalFlag("skip_intimate_scene"))
-            {
-                if (interruptionResult.Restart)
-                {
-                    saves.Social.SimulateRestartedEncounter(continuationRequest, details.CycleDay, styles);
-                }
-                else
-                {
-                    saves.Social.SimulateEncounter(continuationRequest, details.CycleDay, styles);
-                }
-            }
-            else if (interruptionResult.Restart && saves.Social.BeginRestartedEncounter(continuationRequest, details.CycleDay) is { } session)
-            {
-                ShowEncounter(
-                    campus,
-                    continuationRequest,
-                    winnerMember,
-                    partnerMember,
-                    details.PlayerSeat,
-                    session,
-                    styles,
-                    coveredByFade: true);
+                ShowEncounter(campus, new(continuation.Request, session, continuation.Actors, styles), coveredByFade: true);
                 if (campus.HasActiveEncounter)
                 {
                     return;

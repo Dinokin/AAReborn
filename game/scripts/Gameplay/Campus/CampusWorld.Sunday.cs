@@ -6,6 +6,7 @@ namespace AAReborn.Gameplay.Campus;
 
 internal sealed partial class CampusWorld
 {
+    private const int SundayDateStationAnchorCount = 2;
     private CampusSocialState? _arrivalSocial;
     private Func<int>? _arrivalDraw;
     private int _arrivalPlayerRoom = (int)CampusRoom.Station;
@@ -14,6 +15,13 @@ internal sealed partial class CampusWorld
     internal void MarkSundayDateReturn(int seat, int stationVariant = 0)
     {
         _sundayReturnees[seat] = stationVariant;
+    }
+
+    internal void MarkAutomaticSundayDateReturn(int companion)
+    {
+        // 55E800 chooses a home-exit anchor separately for each returnee.
+        MarkSundayDateReturn(details.PlayerSeat, CampusSocialState.Draw() % SundayDateStationAnchorCount);
+        MarkSundayDateReturn(companion, CampusSocialState.Draw() % SundayDateStationAnchorCount);
     }
 
     internal Transform3D? SundayDateStationPose(int seat)

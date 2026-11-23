@@ -485,8 +485,7 @@ public partial class EncounterScreen
 
     private void BeginEndingSequence(int[] slots)
     {
-        int preferenceRoleMask = CurrentClimaxRoleMask(_style!);
-        Session.EnterPreClimax(_style!, _motion.InitiatorIsPrimary, preferenceRoleMask);
+        bool offerOutsideFinish = Session.BeginRenderedEnding(_style!, _motion.InitiatorIsPrimary);
         _endingSlots = slots;
         _endingPhase = (int)EncounterEndingPhase.Initial;
         _finishing = true;
@@ -494,18 +493,9 @@ public partial class EncounterScreen
         // 495D60 uses 4x for the pre-climax clip until its dialogue ends.
         _speed = InitialEndingPlaybackSpeed;
         _endButton.Disabled = true;
-        Func<bool>? outsideFinishChoice = _style?.Ending == EncounterEndingOption.InternalOrOutside && Session.PairMode == (int)EncounterPairMode.Mixed ? TryOutsideFinish : null;
+        Func<bool>? outsideFinishChoice = offerOutsideFinish ? TryOutsideFinish : null;
         SetEncounterTerminalChoice(
             outsideFinishChoice);
-    }
-
-    private int CurrentClimaxRoleMask(EncounterStyle style)
-    {
-        var matches = Session.CurrentPreferenceMatches(style);
-        int primary = _motion.InitiatorIsPrimary ? matches.Initiator : matches.Recipient;
-        int secondary = _motion.InitiatorIsPrimary ? matches.Recipient : matches.Initiator;
-
-        return (primary > 0 ? 1 : 0) | (secondary > 0 ? 2 : 0);
     }
 
     private void UpdateEndingSequence()
@@ -560,14 +550,7 @@ public partial class EncounterScreen
         // animation endpoint and enters recovery when the climax voices end.
         int previousEndingPhase = _endingPhase;
         if (previousEndingPhase == (int)EncounterEndingPhase.Completion)
-        {
-            int preferenceRoleMask = CurrentClimaxRoleMask(style);
-            Session.LeaveCompletion(
-                style,
-                _motion.InitiatorIsPrimary,
-                preferenceRoleMask,
-                completed: true);
-        }
+            Session.CompleteRenderedRecovery(style, _motion.InitiatorIsPrimary);
         _endingPhase = nextEndingPhase;
         EncounterAudioPhaseChanged(nextEndingPhase);
         if (nextEndingPhase == (int)EncounterEndingPhase.Climax)
@@ -577,7 +560,7 @@ public partial class EncounterScreen
             _endingSpeed.Remaining = 0;
             SetEncounterTerminalChoice(
                 null);
-            if (style.Ending == EncounterEndingOption.Outside && Session.PairMode == (int)EncounterPairMode.Mixed && TryOutsideFinish())
+            if (Session.UsesAutomaticOutsideFinish(style) && TryOutsideFinish())
             {
                 return;
             }

@@ -87,7 +87,7 @@ public partial class CampusScreen
             avatar.SetCarryingBag(carryingBag);
         }
         _population.SetAutoPlayerAvatar(_avatar);
-        if (_period == CampusPeriod.Evening && _autonomy.AutoPlayerFinishedDay)
+        if (Period == CampusPeriod.Evening && _autonomy.AutoPlayerFinishedDay)
         {
             Advance(false);
         }

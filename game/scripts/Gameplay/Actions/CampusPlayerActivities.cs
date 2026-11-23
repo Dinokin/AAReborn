@@ -1,0 +1,137 @@
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Encounters;
+
+namespace AAReborn.Gameplay.Actions;
+
+internal sealed record StationDeparture(int ActionId, int Initiator, IReadOnlyList<int> Participants);
+
+internal sealed class CampusPlayerActivities(CampusSocialState social)
+{
+    private Action<int>? _effort;
+    private CampusSocialOutcome? _homeActivity;
+    private CampusSocialOutcome? _skipClass;
+    private CampusEncounterRequest? _homeEncounter;
+
+    internal StationDeparture? Departure { get; private set; }
+    internal StationDeparture? Outing { get; private set; }
+    internal int? PromisedDateOutcome { get; private set; }
+
+    internal void RememberActivity(CampusSocialOutcome outcome)
+    {
+        switch ((CampusAction)outcome.Action)
+        {
+            case CampusAction.StudyAtHomeWithEncounter:
+            case CampusAction.LewdReward:
+                _homeActivity = outcome;
+                break;
+            case >= CampusAction.SkipClass and <= CampusAction.SkipClassSurpriseEncounter:
+                _skipClass = outcome;
+                break;
+            default:
+                break;
+        }
+    }
+
+    internal CampusSocialOutcome TakeHomeActivity()
+    {
+        var outcome = _homeActivity!;
+        _homeActivity = null;
+
+        return outcome;
+    }
+
+    internal CampusSocialOutcome SkipClassActivity => _skipClass!;
+
+    internal void ClearSkipClass()
+    {
+        _skipClass = null;
+    }
+
+    internal void QueueDeparture(StationDeparture departure)
+    {
+        Departure = departure;
+    }
+
+    internal StationDeparture? TakeDeparture()
+    {
+        var departure = Departure;
+        Departure = null;
+
+        return departure;
+    }
+
+    internal StationDeparture? CancelOutingDeparture(int initiator)
+    {
+        return Departure is { } departure && departure.Initiator == initiator && CampusGroupRules.IsOuting(departure.ActionId) ? TakeDeparture() : null;
+    }
+
+    internal void BeginOuting(StationDeparture outing)
+    {
+        Outing = outing;
+    }
+
+    internal void EndOuting()
+    {
+        Outing = null;
+    }
+
+    internal bool ResolvePromisedDate(StationDeparture outing, CampusAutonomy autonomy)
+    {
+        if (social.CompletePromisedDate(outing.Initiator, outing.Participants[0], null) is not { } outcome)
+        {
+            EndOuting();
+
+            return false;
+        }
+
+        PromisedDateOutcome = outcome;
+        autonomy.SetPromisedDateOutcome(outcome);
+
+        return true;
+    }
+
+    internal void ResetPromisedDateOutcome()
+    {
+        PromisedDateOutcome = null;
+    }
+
+    internal void FinishPromisedDate(CampusAutonomy autonomy, int companion, int outcome)
+    {
+        autonomy.ResumePromisedDateReturn(companion, outcome);
+        EndOuting();
+        PromisedDateOutcome = null;
+    }
+
+    internal int? ResolveHomeStudy(StationDeparture outing, int choice)
+    {
+        return social.ApplyPairedActivity((int)CampusAction.StudyAtHome, outing.Initiator, outing.Participants[0], CampusSocialState.Draw, choice);
+    }
+
+    internal void RememberHomeEncounter(CampusEncounterRequest request)
+    {
+        _homeEncounter = request.EncounterRoom is (int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome ? request : null;
+    }
+
+    internal StationDeparture? TakeHomeEncounterReturn()
+    {
+        if (_homeEncounter is not { } request)
+            return null;
+
+        _homeEncounter = null;
+
+        return new(request.ActionId, request.InitiatorSeat, [request.RecipientSeat]);
+    }
+
+    internal void RequestEffort(Action<int> resolve)
+    {
+        _effort = resolve;
+    }
+
+    internal void ChooseEffort(int choice)
+    {
+        var resolve = _effort;
+        _effort = null;
+        resolve?.Invoke(choice);
+    }
+}

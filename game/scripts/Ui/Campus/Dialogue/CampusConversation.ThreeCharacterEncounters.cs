@@ -74,7 +74,7 @@ internal sealed partial class CampusConversation
             RoomId);
         ThreeCharacterEncounterStarted?.Invoke(encounter);
         _social.CompleteThreeCharacterEncounter(encounter);
-        _actionId = NativeThreeCharacterControllerAction;
+        _session.Action = NativeThreeCharacterControllerAction;
         var backdrop = new ColorRect
         {
             Name = "ThreeCharacterBackdrop",
@@ -141,7 +141,7 @@ internal sealed partial class CampusConversation
 
         _remaining = 0;
         PlayConversationVoice(voice, member, member.Personality);
-        var preview = speakerSeat == _interruptedPartner ? _interruptionPreview! : _preview;
+        var preview = speakerSeat == _session.InterruptedPartner ? _interruptionPreview! : _preview;
         preview.SetConversationVoice(_voice);
     }
 

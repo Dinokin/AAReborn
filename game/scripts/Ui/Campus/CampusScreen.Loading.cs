@@ -122,8 +122,8 @@ public partial class CampusScreen
         if (worker.Busy)
             return;
 
-        bool evening = _period == CampusPeriod.Evening;
-        if (_route.TryPeek(out int destination) && PrepareRoom(worker, destination, evening))
+        bool evening = Period == CampusPeriod.Evening;
+        if (Travel.NextRoom is { } destination && PrepareRoom(worker, destination, evening))
             return;
 
         var exits = _room.Routes.GetExits(_currentRoom);

@@ -5,6 +5,27 @@ namespace AAReborn.Gameplay.Class.Social;
 
 internal sealed partial class CampusSocialState
 {
+    internal void CommitRenderedEncounterInterruption(CampusEncounterRequest request, CampusEncounterSession session, CampusEncounterInterruptionResult interruption)
+    {
+        RecordInterruptedEncounterExit(request, session);
+        ApplyEncounterInterruption(interruption, request);
+    }
+
+    internal bool? CompleteRenderedEncounterWitness(CampusEncounterInterruption interruption, int player)
+    {
+        if (interruption.ActionId == (int)CampusAction.JoinThreeCharacterEncounter ||
+            !IsEncounterTeacherDismissal(interruption.ActionId, interruption.ObserverSeat, interruption.TargetSeat, interruption.OtherSeat))
+        {
+            return null;
+        }
+
+        bool returnToTitle = player == GameSession.TeacherSeat;
+        if (!returnToTitle)
+            CompleteTeacherDismissal(interruption.ActionId, interruption.ObserverSeat, interruption.TargetSeat, interruption.OtherSeat);
+
+        return returnToTitle;
+    }
+
     private float[][]? _encounterInterruptionMoods;
     private float[][]? _encounterEndRelationships;
     private float[][]? _encounterNoticeRelationships;

@@ -24,7 +24,7 @@ internal sealed partial class CampusConversation
     internal void ConfigurePublicSlap()
     {
         _publicSlap = true;
-        _actionId = (int)CampusAction.PublicSlap;
+        _session.Action = (int)CampusAction.PublicSlap;
     }
 
     private bool StartPublicSlap()
@@ -34,7 +34,7 @@ internal sealed partial class CampusConversation
             return false;
         }
 
-        _manualSlap = _social.BeginManualPublicSlap(_partner, _details.PlayerSeat);
+        _manualSlap = _social.BeginManualPublicSlap(_session.Partner, _details.PlayerSeat);
         if (_manualSlap is null)
         {
             Closed?.Invoke();
@@ -42,9 +42,9 @@ internal sealed partial class CampusConversation
             return true;
         }
         //460CF0:83+153h selects the original one-shot row422. It has no menu.
-        var lines = _dialogue.Interruption(_partner, PublicSlapReplyRow);
+        var lines = _dialogue.Interruption(_session.Partner, PublicSlapReplyRow);
         CharacterPreview slapReplyPreview = _preview;
-        CharacterCard slapInitiatorCard = GameplayCard(slapReplyPreview, _partner);
+        CharacterCard slapInitiatorCard = GameplayCard(slapReplyPreview, _session.Partner);
         int? slapReplyClip = lines.FirstOrDefault().Clip;
         slapReplyPreview.Display(slapInitiatorCard,
             conversationClip: slapReplyClip);
