@@ -35,12 +35,14 @@ public partial class CreatorScreen
     private const int SaveStageFontSize = 12;
     private const int CardTabFrameZIndex = 1;
     private const int CardTableFrameHorizontalPadding = 4;
-    private const int CardPortraitWidth = 48;
+    private const int CardCoverPreviewGap = 8;
+    private const int CardCoverPreviewZIndex = 2;
     private const int CardPersonalityColumnWidth = 76;
     private const int CardNameColumnMinimumWidth = 136;
     private const int CardFilenameColumnWidth = 108;
     private const int CardModifiedColumnWidth = 114;
     private static readonly CardColumn[] CardColumns = Enum.GetValues<CardColumn>();
+    private static readonly Vector2I CardThumbnailSize = new(48, 58);
     private static readonly Vector2I NewCharacterDialogSize = new(200, 48);
     private static readonly Vector2I LoadCharacterMinimumSize = new(480, 450);
     private static readonly Vector2I LoadCharacterDialogSize = new(492, 470);
@@ -171,11 +173,73 @@ public partial class CreatorScreen
         var cardList = CreateCardTable();
         cardList.AddThemeStyleboxOverride("panel", tableStyle);
         cardBrowser.AddChild(cardList);
+        var coverPreview = new TextureRect
+        {
+            Name = "CoverPreview",
+            Visible = false,
+            TopLevel = true,
+            ZIndex = CardCoverPreviewZIndex,
+            MouseFilter = MouseFilterEnum.Ignore,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            TextureFilter = TextureFilterEnum.Linear
+        };
+        cardList.AddChild(coverPreview);
         var cards = CharacterCards.Catalog();
+        var cardsByPath = cards.ToDictionary(card => card.Path, StringComparer.Ordinal);
         var personalities = Assets.Instance.Personalities;
         var loadButton = dialog.GetOkButton();
         CardColumn? sortColumn = null;
         bool sortDescending = false;
+        string? previewCardPath = null;
+
+        void HideCoverPreview()
+        {
+            coverPreview.Hide();
+            cardList.AutoTooltip = true;
+        }
+
+        void PreviewCoverOnHover(InputEvent input)
+        {
+            if (input is not InputEventMouseMotion motion)
+                return;
+
+            if (cardList.GetColumnAtPosition(motion.Position) != (int)CardColumn.Name ||
+                cardList.GetItemAtPosition(motion.Position) is not { } row ||
+                row.GetIcon((int)CardColumn.Name) is not { } portrait)
+            {
+                HideCoverPreview();
+                return;
+            }
+
+            var thumbnail = CardThumbnailRect(cardList, row, portrait.GetSize());
+            if (!thumbnail.HasPoint(motion.Position))
+            {
+                HideCoverPreview();
+                return;
+            }
+
+            string cardPath = row.GetMetadata((int)CardColumn.Filename).AsString();
+            if (cardPath != previewCardPath)
+            {
+                previewCardPath = cardPath;
+                coverPreview.Texture = CharacterCardImages.CoverTexture(cardsByPath[cardPath].Member);
+            }
+
+            if (coverPreview.Texture is not { } cover)
+            {
+                HideCoverPreview();
+                return;
+            }
+
+            var imageSize = cover.GetSize();
+            var visibleArea = cardList.GetViewportRect();
+            var previewSize = FitCardCover(imageSize, visibleArea.Size.Min(imageSize));
+            var previewPosition = cardList.GlobalPosition + new Vector2(thumbnail.End.X + CardCoverPreviewGap, thumbnail.Position.Y);
+            coverPreview.Size = previewSize;
+            coverPreview.Position = previewPosition.Clamp(visibleArea.Position, visibleArea.End - previewSize);
+            cardList.AutoTooltip = false;
+            coverPreview.Show();
+        }
 
         void OrderRows(TreeItem root)
         {
@@ -208,6 +272,7 @@ public partial class CreatorScreen
             if ((MouseButton)mouseButtonIndex != MouseButton.Left)
                 return;
 
+            HideCoverPreview();
             var column = (CardColumn)columnIndex;
             sortDescending = sortColumn == column ? !sortDescending : column == CardColumn.LastModified;
             if (sortColumn is { } previousColumn)
@@ -220,6 +285,7 @@ public partial class CreatorScreen
 
         void Populate()
         {
+            HideCoverPreview();
             cardList.Clear();
             var root = cardList.CreateItem();
             loadButton.Disabled = true;
@@ -241,8 +307,11 @@ public partial class CreatorScreen
                 row.SetMetadata((int)CardColumn.LastModified, modifiedAt);
                 row.SetText((int)CardColumn.Personality, personalities.DisplayName(card.Member.Personality));
                 row.SetText((int)CardColumn.Name, name.Trim());
-                row.SetIcon((int)CardColumn.Name, CharacterCardImages.PortraitTexture(card.Member.Portrait));
-                row.SetIconMaxWidth((int)CardColumn.Name, CardPortraitWidth);
+                if (CharacterCardImages.PortraitTexture(card.Member.Portrait) is { } portrait)
+                {
+                    portrait.SetSizeOverride(CardThumbnailSize);
+                    row.SetIcon((int)CardColumn.Name, portrait);
+                }
                 row.SetText((int)CardColumn.Filename, filename);
                 row.SetText((int)CardColumn.LastModified, modifiedAt == 0 ? "—" : DateTimeOffset.FromUnixTimeSeconds(modifiedAt).ToLocalTime().ToString("g"));
 
@@ -264,6 +333,10 @@ public partial class CreatorScreen
         tabs.TabChanged += RefreshForTab;
         cardList.ItemSelected += () => loadButton.Disabled = false;
         cardList.ColumnTitleClicked += SortByHeader;
+        cardList.GuiInput += PreviewCoverOnHover;
+        cardList.MouseExited += HideCoverPreview;
+        foreach (var scrollBar in cardList.GetChildren(includeInternal: true).OfType<ScrollBar>())
+            scrollBar.ValueChanged += _ => HideCoverPreview();
 
         void Load()
         {
@@ -286,6 +359,25 @@ public partial class CreatorScreen
         cardList.ItemActivated += Load;
         dialog.Canceled += dialog.QueueFree;
         ModalDialogInput.PopupCentered(dialog, LoadCharacterDialogSize);
+    }
+
+    private static Vector2 FitCardCover(Vector2 imageSize, Vector2 bounds)
+    {
+        return imageSize * MathF.Min(bounds.X / imageSize.X, bounds.Y / imageSize.Y);
+    }
+
+    private static Rect2 CardThumbnailRect(Tree cardList, TreeItem row, Vector2 iconSize)
+    {
+        var cell = cardList.GetItemAreaRect(row, (int)CardColumn.Name);
+        int spacing = cardList.GetThemeConstant("h_separation");
+        int top = cardList.GetThemeConstant("inner_item_margin_top");
+        int bottom = cardList.GetThemeConstant("inner_item_margin_bottom");
+        float x = cardList.IsLayoutRtl()
+            ? cell.End.X - spacing - cardList.GetThemeConstant("inner_item_margin_right") - iconSize.X
+            : cell.Position.X + spacing + cardList.GetThemeConstant("inner_item_margin_left");
+        float y = cell.Position.Y + top + MathF.Floor((cell.Size.Y - top - bottom - iconSize.Y) * .5f);
+
+        return new(new Vector2(x, y), iconSize);
     }
 
     private static Tree CreateCardTable()

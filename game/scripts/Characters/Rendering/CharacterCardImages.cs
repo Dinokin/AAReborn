@@ -18,7 +18,7 @@ internal static class CharacterCardImages
         return member.NativeCard is { } bytes ? PngTexture(bytes, MaximumCoverDimension) : null;
     }
 
-    internal static Texture2D? PortraitTexture(string encoded)
+    internal static ImageTexture? PortraitTexture(string encoded)
     {
         if (encoded.Length == 0)
         {
@@ -30,7 +30,7 @@ internal static class CharacterCardImages
         return PngTexture(portraitBytes, RosterCard.MaximumPortraitDimension);
     }
 
-    private static Texture2D? PngTexture(byte[] bytes, int maxDimension)
+    private static ImageTexture? PngTexture(byte[] bytes, int maxDimension)
     {
         if (!RosterCard.IsBoundedPng(bytes, maxDimension))
         {
