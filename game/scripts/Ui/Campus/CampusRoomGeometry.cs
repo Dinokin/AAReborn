@@ -52,19 +52,22 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive,
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
             }
             : new Node3D();
-        if (!string.IsNullOrEmpty(frame.Name))
+        try
         {
-            frameNode.Name = frame.Name;
-        }
+            if (!string.IsNullOrEmpty(frame.Name))
+                frameNode.Name = frame.Name;
 
-        frameNode.Transform = attachmentRoot ? Transform3D.Identity : frame.Transform;
-        foreach (var childFrame in frame.Children)
+            frameNode.Transform = attachmentRoot ? Transform3D.Identity : frame.Transform;
+            foreach (var childFrame in frame.Children)
+                frameNode.AddChild(BuildBranch(childFrame));
+
+            return frameNode;
+        }
+        catch
         {
-            var branch = BuildBranch(childFrame);
-            frameNode.AddChild(branch);
+            frameNode.Free();
+            throw;
         }
-
-        return frameNode;
     }
 
     private Material ReadMaterial(XxFrame frame, XxSurface surface)

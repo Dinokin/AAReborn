@@ -75,6 +75,7 @@ internal enum AauPlayerConversationPhase
     Choice = 1,
     IncomingReply = 2,
     PlayerProposal = 2,
+    FightResult = 2,
     NpcReply = 3
 }
 

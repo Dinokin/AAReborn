@@ -249,7 +249,7 @@ internal sealed class CreatorThumbnailWorker
 
     private void ReadCache()
     {
-        Assets.ThumbnailAssetScope? assets = null;
+        Assets.BackgroundReadScope? assets = null;
         int loadedAssetRevision = 0;
         var cache = new CreatorThumbnailCache();
         var checksums = new Dictionary<(string Kind, string Pack, string Member), string>();
@@ -293,7 +293,7 @@ internal sealed class CreatorThumbnailWorker
                             continue;
                         }
 
-                        assets ??= new Assets.ThumbnailAssetScope(_installationPath);
+                        assets ??= new Assets.BackgroundReadScope(_installationPath);
                         CreatorAssetDependency[] dependencies;
                         if (cache.ReadImage(request.Request.CacheKey, checksums) is { } cached)
                         {
@@ -371,7 +371,7 @@ internal sealed class CreatorThumbnailWorker
 
     private void Run()
     {
-        Assets.ThumbnailAssetScope? assets = null;
+        Assets.BackgroundReadScope? assets = null;
         CreatorThumbnailRenderer? renderer = null;
         int loadedAssetRevision = 0;
         var cache = new CreatorThumbnailCache();
@@ -416,7 +416,7 @@ internal sealed class CreatorThumbnailWorker
                         continue;
                     }
 
-                    assets ??= new Assets.ThumbnailAssetScope(_installationPath);
+                    assets ??= new Assets.BackgroundReadScope(_installationPath);
                     renderer ??= new CreatorThumbnailRenderer(
                         _msaa,
                         WaitForFrame);

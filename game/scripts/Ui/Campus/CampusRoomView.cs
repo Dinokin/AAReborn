@@ -55,6 +55,60 @@ public partial class CampusRoomView : Control
     private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
 
     private sealed record Backdrop(string File, Rect2 Bounds, BackdropMode Mode);
+    internal readonly record struct RoomArtKey(int RoomId, bool Evening);
+    private sealed record LoadedBackdrop(Backdrop Definition, Texture2D Texture);
+    private sealed record RoomArt(IReadOnlyList<LoadedBackdrop> Backdrops, Node3D? Geometry);
+    internal sealed record PreparedRoomArt(RoomArtKey Key, IReadOnlyDictionary<string, Image?> Backdrops, XxModel? Model, CampusRoomNavigation? Navigation) : IDisposable
+    {
+        private Dictionary<int, Room>? _roomDefinitions;
+        private Dictionary<int, CampusRoomNavigation>? _arrivalNavigation;
+
+        internal static PreparedRoomArt? ReadInitial(int roomId, bool evening, IReadOnlyList<int> arrivalRooms)
+        {
+            var rooms = ReadRooms();
+            if (!rooms.TryGetValue(roomId, out var room))
+                return null;
+
+            var prepared = ReadPreparedRoomArt(new(roomId, evening), room, [], readNavigation: true);
+            if (prepared is null)
+                return null;
+
+            prepared._roomDefinitions = rooms;
+            prepared._arrivalNavigation = [];
+            foreach (int arrivalRoomId in arrivalRooms)
+            {
+                if (arrivalRoomId == roomId || !rooms.TryGetValue(arrivalRoomId, out var arrivalRoom))
+                    continue;
+
+                try
+                {
+                    if (ReadNavigation(arrivalRoom) is { } navigation)
+                        prepared._arrivalNavigation.Add(arrivalRoomId, navigation);
+                }
+                catch (Exception error) when (IsRoomAssetError(error) || error is UnauthorizedAccessException)
+                {
+                    // A room still loads its navigation on demand if preparation fails.
+                }
+            }
+
+            return prepared;
+        }
+
+        internal void ApplyInitialTables(CampusRoomView view)
+        {
+            view._rooms ??= _roomDefinitions;
+            if (_arrivalNavigation is null)
+                return;
+
+            foreach (var (roomId, navigation) in _arrivalNavigation)
+                view._navigation.TryAdd(roomId, navigation);
+        }
+
+        public void Dispose()
+        {
+            DisposeBackdropImages(Backdrops.Values);
+        }
+    }
     private sealed record Door(
         int Destination,
         Rect2 Bounds,
@@ -89,9 +143,10 @@ public partial class CampusRoomView : Control
     private Dictionary<int, Room>? _rooms;
     private CampusRoomRoutes? _routes;
     private readonly Dictionary<int, CampusRoomNavigation?> _navigation = [];
+    private readonly Dictionary<RoomArtKey, RoomArt> _roomArt = [];
+    private readonly Dictionary<string, Texture2D?> _backdropTextures = new(StringComparer.OrdinalIgnoreCase);
     private Control? _layers;
     private Camera3D? _camera;
-    private Node3D? _geometry;
     private Door? _clickedDoor;
     private int _roomId = -1;
     private TextureButton? _clothesButton;
@@ -198,6 +253,8 @@ public partial class CampusRoomView : Control
     {
         return Rooms.TryGetValue(roomId, out var room) ? room.Exits : [];
     }
+
+    internal IEnumerable<int> RoomIds => Rooms.Keys;
 
     private CampusRoomRoutes Routes
     {
@@ -509,6 +566,132 @@ public partial class CampusRoomView : Control
         return new(spawn, null);
     }
 
+    internal Func<PreparedRoomArt?>? PrepareRoomArt(int roomId, bool evening)
+    {
+        var key = new RoomArtKey(roomId, evening);
+        if (_roomArt.ContainsKey(key) || !Rooms.TryGetValue(roomId, out var room))
+            return null;
+
+        var cachedBackdrops = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        foreach (var backdrop in room.Backdrops)
+        {
+            CaptureBackdrop(backdrop.File);
+            if (evening)
+                CaptureBackdrop("U_" + backdrop.File);
+        }
+        bool readNavigation = !_navigation.ContainsKey(roomId);
+
+        return () => ReadPreparedRoomArt(key, room, cachedBackdrops, readNavigation);
+
+        void CaptureBackdrop(string file)
+        {
+            if (_backdropTextures.TryGetValue($"{Artwork}/{file}", out var texture))
+                cachedBackdrops[file] = texture is not null;
+        }
+    }
+
+    private static PreparedRoomArt? ReadPreparedRoomArt(RoomArtKey key, Room room, Dictionary<string, bool> cachedBackdrops, bool readNavigation)
+    {
+        var images = new Dictionary<string, Image?>(StringComparer.OrdinalIgnoreCase);
+        PreparedRoomArt? prepared = null;
+        try
+        {
+            foreach (var backdrop in room.Backdrops)
+            {
+                if (key.Evening && ReadBackdrop("U_" + backdrop.File))
+                    continue;
+
+                if (!ReadBackdrop(backdrop.File) && backdrop.Mode == BackdropMode.Base)
+                    return prepared = new(key, images, null, null);
+            }
+
+            var model = ReadRoomModel(room, key.Evening);
+            var navigation = readNavigation ? ReadNavigation(room) : null;
+
+            return prepared = new(key, images, model, navigation);
+        }
+        catch (Exception error) when (IsRoomAssetError(error) || error is UnauthorizedAccessException)
+        {
+            // A direct room load still handles failed assets and reports their errors.
+            return null;
+        }
+        finally
+        {
+            if (prepared is null)
+                DisposeBackdropImages(images.Values);
+        }
+
+        bool ReadBackdrop(string file)
+        {
+            if (cachedBackdrops.TryGetValue(file, out bool available))
+                return available;
+
+            if (!images.TryGetValue(file, out var image))
+            {
+                image = Assets.DecodeTextureImage(Assets.Instance.ReadMember(Artwork, file), file);
+                images.Add(file, image);
+            }
+
+            return image is not null;
+        }
+    }
+
+    internal void CachePreparedRoomArt(PreparedRoomArt? prepared)
+    {
+        if (prepared is null)
+            return;
+
+        using (prepared)
+        {
+            prepared.ApplyInitialTables(this);
+            var key = prepared.Key;
+            if (_roomArt.ContainsKey(key))
+                return;
+
+            try
+            {
+                foreach (var (file, image) in prepared.Backdrops)
+                {
+                    string textureKey = $"{Artwork}/{file}";
+                    if (_backdropTextures.ContainsKey(textureKey))
+                        continue;
+
+                    var texture = image is null ? null : ImageTexture.CreateFromImage(image);
+                    if (texture is not null)
+                        texture.ResourceName = file;
+
+                    _backdropTextures.Add(textureKey, texture);
+                }
+
+                if (prepared.Navigation is { } navigation)
+                    _navigation.TryAdd(key.RoomId, navigation);
+
+                LoadRoomArt(key, Rooms[key.RoomId], prepared);
+            }
+            catch (Exception error) when (IsRoomAssetError(error))
+            {
+                // Entering the room reports an asset failure if it is still present.
+            }
+        }
+    }
+
+    private static void DisposeBackdropImages(IEnumerable<Image?> images)
+    {
+        foreach (var image in images)
+            image?.Dispose();
+    }
+
+    public override void _ExitTree()
+    {
+        foreach (var art in _roomArt.Values)
+            art.Geometry?.Free();
+
+        _roomArt.Clear();
+        _backdropTextures.Clear();
+        _navigation.Clear();
+        Assets.Instance?.ClearDecodedArchiveCache();
+    }
+
     internal bool ShowRoom(int roomId, bool evening = false, string? crossing = null)
     {
         if (roomId is (int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome)
@@ -527,33 +710,24 @@ public partial class CampusRoomView : Control
         };
         try
         {
-            Texture2D? additive = null;
-            foreach (var backdrop in room.Backdrops.Where(
-                layer => layer.Mode != BackdropMode.Foreground))
+            var art = LoadRoomArt(new(roomId, evening), room);
+            if (art is null)
             {
-                var texture = LoadBackdrop(backdrop.File, evening);
-                if (texture is null)
-                {
-                    if (backdrop.Mode == BackdropMode.Base)
-                    {
-                        layers.Free();
+                layers.Free();
 
-                        return false;
-                    }
+                return false;
+            }
+            foreach (var (backdrop, texture) in art.Backdrops)
+            {
+                if (backdrop.Mode == BackdropMode.Foreground)
                     continue;
-                }
+
                 var image = AddBackdrop(layers, backdrop, texture);
                 if (backdrop.Mode == BackdropMode.Additive)
-                {
                     image.Material = new CanvasItemMaterial
                     {
                         BlendMode = CanvasItemMaterial.BlendModeEnum.Add
                     };
-                    if (backdrop.Bounds == new Rect2(Vector2.Zero, FrameSize))
-                    {
-                        additive = texture;
-                    }
-                }
             }
 
             var hint = new TextureRect
@@ -566,14 +740,8 @@ public partial class CampusRoomView : Control
             var viewport = AddViewport(layers);
             var camera = MakeCamera(room.Camera);
             viewport.AddChild(camera);
-            Node3D? geometry = null;
-            if (room.Model.Length > 0 && ReadVariant(room.Model, evening) is { } model)
-            {
-                var roomModel = Assets.Instance.ReadModel(model);
-                var geometryBuilder = new CampusRoomGeometry(roomModel, additive);
-                geometry = geometryBuilder.Build();
-                viewport.AddChild(geometry);
-            }
+            if (art.Geometry is { } geometry)
+                viewport.AddChild(geometry.Duplicate());
 
             var actorRoot = new Node3D
             {
@@ -590,13 +758,10 @@ public partial class CampusRoomView : Control
             }
             var spawn = arrival is { } anchor ? Upright(anchor)
                 : roomId == _roomId ? SpawnTransform : FindSpawn(roomId, navigation, camera);
-            foreach (var backdrop in room.Backdrops.Where(
-                layer => layer.Mode == BackdropMode.Foreground))
+            foreach (var (backdrop, texture) in art.Backdrops)
             {
-                if (LoadBackdrop(backdrop.File, evening) is { } texture)
-                {
+                if (backdrop.Mode == BackdropMode.Foreground)
                     AddBackdrop(layers, backdrop, texture);
-                }
             }
 
             _specialDoorButtons.Clear();
@@ -629,7 +794,6 @@ public partial class CampusRoomView : Control
             layers.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
             _layers = layers;
             _camera = camera;
-            _geometry = geometry;
             _roomId = roomId;
             ActorRoot = actorRoot;
             SpawnTransform = spawn;
@@ -637,7 +801,7 @@ public partial class CampusRoomView : Control
 
             return true;
         }
-        catch (Exception error) when (error is IOException or ArgumentException or InvalidDataException or NotSupportedException)
+        catch (Exception error) when (IsRoomAssetError(error))
         {
             layers.Free();
             string roomLoadFailureMessage = $"Could not load AA2 room {roomId}. {error.Message}";
@@ -645,6 +809,49 @@ public partial class CampusRoomView : Control
 
             return false;
         }
+    }
+
+    private RoomArt? LoadRoomArt(RoomArtKey key, Room room, PreparedRoomArt? prepared = null)
+    {
+        if (_roomArt.TryGetValue(key, out var art))
+            return art;
+
+        var backdrops = new List<LoadedBackdrop>();
+        Texture2D? additive = null;
+        foreach (var backdrop in room.Backdrops)
+        {
+            if (LoadBackdrop(backdrop.File, key.Evening) is not { } texture)
+            {
+                if (backdrop.Mode == BackdropMode.Base)
+                    return null;
+
+                continue;
+            }
+
+            backdrops.Add(new(backdrop, texture));
+            if (backdrop.Mode == BackdropMode.Additive && backdrop.Bounds == new Rect2(Vector2.Zero, FrameSize))
+                additive = texture;
+        }
+
+        Node3D? geometry = null;
+        var model = prepared is null ? ReadRoomModel(room, key.Evening) : prepared.Model;
+        if (model is not null)
+            geometry = new CampusRoomGeometry(model, additive).Build();
+
+        art = new(backdrops, geometry);
+        _roomArt.Add(key, art);
+
+        return art;
+    }
+
+    private static XxModel? ReadRoomModel(Room room, bool evening)
+    {
+        return room.Model.Length > 0 && ReadVariant(room.Model, evening) is { } model ? Assets.Instance.ReadModel(model) : null;
+    }
+
+    private static bool IsRoomAssetError(Exception error)
+    {
+        return error is IOException or ArgumentException or InvalidDataException or NotSupportedException;
     }
 
     private Dictionary<int, Room> Rooms
@@ -913,21 +1120,13 @@ public partial class CampusRoomView : Control
         return Assets.Instance.ReadMember(Artwork, file);
     }
 
-    private static Texture2D? LoadBackdrop(string file, bool evening)
+    private Texture2D? LoadBackdrop(string file, bool evening)
     {
-        Texture2D? alternate = null;
-        if (evening)
-        {
-            var alternateAssets = Assets.Instance;
-            string variantFile = "U_" + file;
-            alternate = alternateAssets.Texture(Artwork, variantFile);
-        }
-        if (alternate is not null)
-        {
+        var assets = Assets.Instance;
+        if (evening && assets.Texture(Artwork, "U_" + file, _backdropTextures) is { } alternate)
             return alternate;
-        }
 
-        return Assets.Instance.Texture(Artwork, file);
+        return assets.Texture(Artwork, file, _backdropTextures);
     }
 
     internal Control CreateEncounterBackdrop(
@@ -1066,19 +1265,11 @@ public partial class CampusRoomView : Control
             return navigation;
         }
 
-        if (Rooms.TryGetValue(roomId, out var room) && room.Navigation.Length > 0)
+        if (Rooms.TryGetValue(roomId, out var room))
         {
             try
             {
-                if (Assets.Instance.ReadMember(Artwork, room.Navigation) is { } navigationBytes)
-                {
-                    global::XxModel navigationModel = Assets.Instance.ReadModel(navigationBytes);
-                    string[][] localRouteRows = ReadRows(room.LocalRoutes);
-                    navigation = new CampusRoomNavigation(
-                        navigationModel,
-                        room.AnchorGroups,
-                        localRouteRows);
-                }
+                navigation = ReadNavigation(room);
             }
             catch (Exception error) when (error is IOException or ArgumentException or InvalidDataException or NotSupportedException)
             {
@@ -1089,6 +1280,16 @@ public partial class CampusRoomView : Control
         _navigation.Add(roomId, navigation);
 
         return navigation;
+    }
+
+    private static CampusRoomNavigation? ReadNavigation(Room room)
+    {
+        if (room.Navigation.Length == 0 || Assets.Instance.ReadMember(Artwork, room.Navigation) is not { } navigationBytes)
+            return null;
+
+        var navigationModel = Assets.Instance.ReadModel(navigationBytes);
+
+        return new(navigationModel, room.AnchorGroups, ReadRows(room.LocalRoutes));
     }
 
     private Transform3D? Reciprocal(int origin, int destination, string exitFrame)

@@ -140,6 +140,11 @@ internal static class EncounterSimpleBody
                         alphaCutoff = material.GetShaderParameter("alpha_cutoff").AsSingle() * opacity;
                         sharpMask = true;
                         break;
+                    case "res://game/shaders/encounter_prop_additive.gdshader":
+                        mask = material.GetShaderParameter("decal").As<Texture2D>();
+                        alphaCutoff = material.GetShaderParameter("alpha_cutoff").AsSingle();
+                        opacity = material.GetShaderParameter("diffuse_alpha").AsSingle();
+                        break;
                     case "res://game/shaders/character_body_hair.gdshader":
                         sharpMask = material.GetShaderParameter("use_sharp_hair_mask").AsBool();
                         mask = material.GetShaderParameter(sharpMask ? "sharp_hair_mask" : "hair_mask").As<Texture2D>();

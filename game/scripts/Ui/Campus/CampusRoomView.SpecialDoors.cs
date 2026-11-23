@@ -55,7 +55,6 @@ public partial class CampusRoomView
         layers.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _layers = layers;
         _camera = null;
-        _geometry = null;
         _clothesButton = null;
         _clickedDoor = null;
         _specialDoorButtons.Clear();
@@ -68,7 +67,7 @@ public partial class CampusRoomView
 
     // MP43..52 contain only their backdrop rows; unlike public room tables they
     // do not have navigation carriers between END_2D and END_3D.
-    private static void AddPrivateBackdrop(Control backdropParent, int destination, bool evening)
+    private void AddPrivateBackdrop(Control backdropParent, int destination, bool evening)
     {
         bool isHomeRoom = destination is (int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome;
         if (!isHomeRoom && destination is < FirstPrivateBackdropRoom or > LastPrivateBackdropRoom)

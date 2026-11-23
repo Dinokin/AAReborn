@@ -26,6 +26,9 @@ internal sealed partial class CampusConversation
             case Phase.IncomingReply:
                 PublishAauPlayerDialogue(AauPlayerConversationPhase.IncomingReply, line);
                 break;
+            case Phase.Reply when FightResult is not null:
+                PublishAauPlayerDialogue(AauPlayerConversationPhase.FightResult, line);
+                break;
             case Phase.Reply when _greetingFinished:
                 PublishAauPlayerDialogue(AauPlayerConversationPhase.NpcReply, line);
                 break;
@@ -43,6 +46,7 @@ internal sealed partial class CampusConversation
         {
             Phase.PublicReactionReply => 0,
             Phase.IncomingReply => (int)AauPlayerReply.Decode(_aauPlayerChoice),
+            Phase.Reply when FightResult is { } fight => fight.Outcome.Response,
             _ => _outcome?.Response ?? (int)CampusResponse.Refused
         };
         _aauPlayerDialoguePublished = true;

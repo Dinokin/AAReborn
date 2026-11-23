@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 using System.Text;
 using Godot;
 
-internal sealed class CampusAvatarMaterials
+internal sealed class CampusAvatarMaterials : IDisposable
 {
     private const int SkinColorOffset = 0x438;
     private const int HairColorOffset = 0x686;
@@ -20,12 +20,15 @@ internal sealed class CampusAvatarMaterials
     private const int BlendModeShift = 2;
     private const int BlendModeMask = 7;
     private const int AlphaBlendMode = 3;
+    private const byte AlphaTestFlag = 0x40;
     private const int BitmapMinimumHeaderLength = 54;
-    private const float DefaultAlphaCutoff = 0.5f;
     private const int TanOpacityOffset = 0x446;
     private const int LowSkinColumns = 3;
+    private const int ArmSkinColumn = 1;
     private const string LowTextureArchive = "jg2p03_00_00";
     private readonly record struct Palette(Color Tint, Vector3 Fill, bool Flat = false);
+    private readonly record struct MaterialKey(string Model, string Material, bool TwoSided, byte SurfaceFlags, byte Cutoff);
+    private sealed record PreparedMaterial(string TextureName, Image? TextureImage, Color AlbedoColor, bool EyeHighlight);
 
     private readonly Color _skin;
     private readonly Color _hair;
@@ -42,8 +45,10 @@ internal sealed class CampusAvatarMaterials
     private readonly bool _male;
     private readonly float _tanOpacity;
     private string[][]? _skinTable;
+    private string? _armSkinTexture;
     private string _faceModel = "";
-    private readonly Dictionary<(string Model, string Material, bool TwoSided, byte SurfaceFlags, byte Cutoff), Material> _materials = [];
+    private readonly Dictionary<MaterialKey, PreparedMaterial> _prepared = [];
+    private readonly Dictionary<MaterialKey, Material> _materials = [];
 
     internal CampusAvatarMaterials(
         ReadOnlySpan<byte> card,
@@ -74,13 +79,20 @@ internal sealed class CampusAvatarMaterials
         }
     }
 
-    internal Material Get(XxModel sourceModel, XxMaterial native, XxSurface surface)
+    internal void Prepare(XxModel model, XxFrame frame)
     {
-        var materialCacheKey = (sourceModel.Name, native.Name, surface.TwoSided, surface.Flags, surface.AlphaCutoff);
-        if (_materials.TryGetValue(materialCacheKey, out var cached))
+        foreach (var surface in frame.Surfaces)
         {
-            return cached;
+            if (surface.MaterialIndex >= 0)
+                Prepare(model, model.Materials[surface.MaterialIndex], surface);
         }
+    }
+
+    private void Prepare(XxModel sourceModel, XxMaterial native, XxSurface surface)
+    {
+        var materialKey = new MaterialKey(sourceModel.Name, native.Name, surface.TwoSided, surface.Flags, surface.AlphaCutoff);
+        if (_prepared.ContainsKey(materialKey))
+            return;
 
         int separator = native.Name.IndexOf("_M_", StringComparison.Ordinal);
         string part = separator >= 0 ? native.Name[(separator + MaterialSeparatorLength)..] : native.Name;
@@ -124,83 +136,137 @@ internal sealed class CampusAvatarMaterials
             }
         }
 
-        using var image = raw is null || palette?.Flat == true ? null : Decode(textureName, raw);
-        if (image is not null && skinColumn >= 0)
+        var image = raw is null || palette?.Flat == true ? null : Decode(textureName, raw);
+        try
         {
-            float tanStrength = skinColumn == 1 ? 0 : _tanOpacity;
-            CharacterModel.ComposeLowSkin(image, _skin, tanStrength);
-        }
-        else if (image is not null && palette is { } colors)
-        {
-            Modulate(image, colors);
-            if (part is "meL" or "meR")
+            if (image is not null && skinColumn >= 0)
             {
-                // Native iris alpha carries palette coverage, not surface transparency.
-                image.Convert(Image.Format.Rgb8);
+                float tanStrength = SkinTanStrength(skinColumn, meshOverride is null ? selectedTexture : null);
+                CharacterModel.ComposeLowSkin(image, _skin, tanStrength);
             }
-        }
+            else if (image is not null && palette is { } colors)
+            {
+                Modulate(image, colors);
+                if (part is "meL" or "meR")
+                {
+                    // Native iris alpha carries palette coverage, not surface transparency.
+                    image.Convert(Image.Format.Rgb8);
+                }
+            }
 
-        image?.FixAlphaEdges();
-        image?.GenerateMipmaps();
-        bool eyeHighlight = part.StartsWith("mehi", StringComparison.Ordinal);
-        bool alphaBlend = eyeHighlight || ((surface.Flags >> BlendModeShift) & BlendModeMask) == AlphaBlendMode;
-        bool cutout = image?.DetectAlpha() is Image.AlphaMode.Blend or Image.AlphaMode.Bit;
+            image?.FixAlphaEdges();
+            image?.GenerateMipmaps();
+            var albedo = image is not null ? Colors.White : palette is { } flat ? TintWithFill(flat) : native.Color;
+            _prepared.Add(materialKey, new(textureName, image, albedo, part.StartsWith("mehi", StringComparison.Ordinal)));
+        }
+        catch
+        {
+            image?.Dispose();
+            throw;
+        }
+    }
+
+    internal Material Get(XxModel sourceModel, XxMaterial native, XxSurface surface)
+    {
+        var materialKey = new MaterialKey(sourceModel.Name, native.Name, surface.TwoSided, surface.Flags, surface.AlphaCutoff);
+        if (_materials.TryGetValue(materialKey, out var cached))
+            return cached;
+
+        var prepared = _prepared[materialKey];
+        _prepared.Remove(materialKey);
+        using var image = prepared.TextureImage;
+        bool alphaBlend = prepared.EyeHighlight || ((surface.Flags >> BlendModeShift) & BlendModeMask) == AlphaBlendMode;
+        bool alphaTest = (surface.Flags & AlphaTestFlag) != 0;
         var material = new StandardMaterial3D
         {
             ResourceName = native.Name,
             AlbedoTexture = image is null ? null : ImageTexture.CreateFromImage(image),
-            AlbedoColor = image is not null ? Colors.White : palette is { } flat ? TintWithFill(flat) : native.Color,
+            AlbedoColor = prepared.AlbedoColor,
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
             CullMode = surface.TwoSided ? BaseMaterial3D.CullModeEnum.Disabled : BaseMaterial3D.CullModeEnum.Front,
             TextureFilter = native.Name == "L00_M_line" ? BaseMaterial3D.TextureFilterEnum.Linear
                 : BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps,
-            BlendMode = eyeHighlight ? BaseMaterial3D.BlendModeEnum.Add : BaseMaterial3D.BlendModeEnum.Mix,
+            BlendMode = prepared.EyeHighlight ? BaseMaterial3D.BlendModeEnum.Add : BaseMaterial3D.BlendModeEnum.Mix,
             DepthDrawMode = alphaBlend ? BaseMaterial3D.DepthDrawModeEnum.Disabled : BaseMaterial3D.DepthDrawModeEnum.OpaqueOnly,
             Transparency = alphaBlend ? BaseMaterial3D.TransparencyEnum.Alpha :
-                cutout ? BaseMaterial3D.TransparencyEnum.AlphaScissor : BaseMaterial3D.TransparencyEnum.Disabled,
-            AlphaScissorThreshold = surface.AlphaCutoff > 0 ? surface.AlphaCutoff / 255f : DefaultAlphaCutoff,
+                alphaTest ? BaseMaterial3D.TransparencyEnum.AlphaScissor : BaseMaterial3D.TransparencyEnum.Disabled,
+            AlphaScissorThreshold = surface.AlphaCutoff / (float)byte.MaxValue,
         };
         if (material.AlbedoTexture is { } texture)
         {
-            texture.ResourceName = textureName;
+            texture.ResourceName = prepared.TextureName;
         }
 
-        _materials.Add(materialCacheKey, material);
+        _materials.Add(materialKey, material);
 
         return material;
     }
 
+    public void Dispose()
+    {
+        foreach (var material in _prepared.Values)
+            material.TextureImage?.Dispose();
+
+        _prepared.Clear();
+        _materials.Clear();
+    }
+
+    internal void SetBodyModel(XxModel body)
+    {
+        var table = _skinTable ??= ReadSkinTable();
+        string armMaterial = table[0][ArmSkinColumn + 1];
+        string armTexture = table[1][ArmSkinColumn + 1];
+        _armSkinTexture = armTexture != "0" && body.Materials.Any(HasTexturedArmMaterial) ? armTexture : null;
+
+        bool HasTexturedArmMaterial(XxMaterial material)
+        {
+            return material.Name == armMaterial && material.Texture.Length > 0;
+        }
+    }
+
     private int SkinColumn(string model, string material)
     {
-        if (_skinTable is null)
-        {
-            string name = _male ? "jg2pl_00_00_00_03.lst" : "jg2pl_00_01_00_03.lst";
-            byte[]? skinTableBytes = _overrides is null ? Assets.Instance.ReadMember("jg2p00_00_00", name) : _overrides.ReadArchive("jg2p00_00_00", name)?.Bytes;
-            if (skinTableBytes is null)
-                throw new FileNotFoundException("The campus skin table is missing.", name);
-
-            var lines = Encoding.ASCII.GetString(skinTableBytes).Split('\n');
-            if (lines.Length < 2)
-                throw new InvalidDataException("The campus skin table is incomplete.");
-
-            _skinTable = new string[2][];
-            for (int tableRowIndex = 0; tableRowIndex < _skinTable.Length; tableRowIndex++)
-            {
-                _skinTable[tableRowIndex] = lines[tableRowIndex].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-                if (_skinTable[tableRowIndex].Length <= LowSkinColumns)
-                    throw new InvalidDataException("The campus skin table has an incomplete skin row.");
-            }
-        }
+        var table = _skinTable ??= ReadSkinTable();
         bool face = model == _faceModel;
         int firstSkinColumn = face ? LowSkinColumns - 1 : 0;
         int skinColumnEnd = face ? LowSkinColumns : LowSkinColumns - 1;
         for (int skinColumnIndex = firstSkinColumn; skinColumnIndex < skinColumnEnd; skinColumnIndex++)
         {
-            if (_skinTable[0][skinColumnIndex + 1].Equals(material, StringComparison.Ordinal))
+            if (table[0][skinColumnIndex + 1].Equals(material, StringComparison.Ordinal))
                 return skinColumnIndex;
         }
 
         return -1;
+    }
+
+    private string[][] ReadSkinTable()
+    {
+        string name = _male ? "jg2pl_00_00_00_03.lst" : "jg2pl_00_01_00_03.lst";
+        byte[]? skinTableBytes = _overrides is null ? Assets.Instance.ReadMember("jg2p00_00_00", name) : _overrides.ReadArchive("jg2p00_00_00", name)?.Bytes;
+        if (skinTableBytes is null)
+            throw new FileNotFoundException("The campus skin table is missing.", name);
+
+        var lines = Encoding.ASCII.GetString(skinTableBytes).Split('\n');
+        if (lines.Length < 2)
+            throw new InvalidDataException("The campus skin table is incomplete.");
+
+        var rows = new string[2][];
+        for (int rowIndex = 0; rowIndex < rows.Length; rowIndex++)
+        {
+            rows[rowIndex] = lines[rowIndex].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (rows[rowIndex].Length <= LowSkinColumns)
+                throw new InvalidDataException("The campus skin table has an incomplete skin row.");
+        }
+
+        return rows;
+    }
+
+    private float SkinTanStrength(int skinColumn, string? selectedTexture)
+    {
+        // AA2 writes the untanned arm pass last when skin entries share a generated texture.
+        bool usesArmSkin = skinColumn == ArmSkinColumn || (selectedTexture is not null && selectedTexture == _armSkinTexture);
+
+        return usesArmSkin ? 0 : _tanOpacity;
     }
 
     internal void SetFaceModel(string name)
