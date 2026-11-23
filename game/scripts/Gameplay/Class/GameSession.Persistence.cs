@@ -91,7 +91,7 @@ public partial class GameSession
 
     public static string ClassNameText(ClassData classDetails)
     {
-        return FormattableString.Invariant($"{classDetails.University}  {classDetails.Year}-{classDetails.ClassNumber}");
+        return FormattableString.Invariant($"{classDetails.University} Year {classDetails.Year} Class {classDetails.ClassNumber}");
     }
 
     private ClassData CaptureClass(ClassData classToSave)
