@@ -47,6 +47,9 @@ internal sealed partial class CreatorDocument
     private const int ShiftJisCodePage = 932;
     private const string PersonalityField = "personality";
     internal const int NativeTanChoiceCount = 6;
+    private byte[] _importedCard = [];
+    private object? _importedAppearanceVersion;
+
     public string Id
     {
         get;
@@ -74,9 +77,15 @@ internal sealed partial class CreatorDocument
     } = 1;
     public byte[] ImportedCard
     {
-        get;
-        set;
-    } = [];
+        get => _importedCard;
+        set
+        {
+            if (!ReferenceEquals(_importedCard, value))
+                _importedAppearanceVersion = new object();
+
+            _importedCard = value;
+        }
+    }
     public byte[] Cover
     {
         get;
@@ -510,6 +519,11 @@ internal sealed partial class CreatorDocument
         }
     }
 
+    internal bool HasSameImportedAppearance(CreatorDocument other)
+    {
+        return ReferenceEquals(_importedAppearanceVersion, other._importedAppearanceVersion);
+    }
+
     internal CreatorDocument Clone()
     {
         return new()
@@ -532,7 +546,8 @@ internal sealed partial class CreatorDocument
             _defaultAauStyleData = _defaultAauStyleData,
             _aauEyeEdits = _aauEyeEdits,
             _aauSliderEdits = _aauSliderEdits,
-            ImportedCard = ImportedCard,
+            _importedCard = _importedCard,
+            _importedAppearanceVersion = _importedAppearanceVersion,
             Cover = Cover,
             Portrait = Portrait,
             Wardrobe = Wardrobe.ToArray(),

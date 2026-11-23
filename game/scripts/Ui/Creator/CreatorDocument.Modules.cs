@@ -25,7 +25,8 @@ internal sealed partial class CreatorDocument
                 globals.Add(global);
         }
 
-        ImportedCard = CardModelOverrides.WriteAttachments(card, globals, [.. programs.Modules, module]);
+        // Program tags do not change the imported appearance.
+        _importedCard = CardModelOverrides.WriteAttachments(card, globals, [.. programs.Modules, module]);
     }
 
     internal void RemoveAauModule(int index)
@@ -36,7 +37,7 @@ internal sealed partial class CreatorDocument
 
         var modules = new List<AauModule>(programs.Modules);
         modules.RemoveAt(index);
-        ImportedCard = CardModelOverrides.WriteAttachments(ImportedCard, programs.Globals, modules);
+        _importedCard = CardModelOverrides.WriteAttachments(ImportedCard, programs.Globals, modules);
     }
 
     private bool MatchesAauModuleCardGender(byte[] card)
