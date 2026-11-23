@@ -1,3 +1,4 @@
+using AAReborn.Characters.Rendering;
 using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Audio;
@@ -204,6 +205,11 @@ internal sealed partial class CampusConversation : Control
     private ClassData _details = null!;
     private CampusSocialState _social = null!;
     private CampusConversationSession _session = null!;
+
+    internal CampusReplyResult ResolveReplyContinuation(int room)
+    {
+        return _session.ResolveReplyContinuation(room, InitialReply?.Encounter);
+    }
     private CampusConversationLines _dialogue = null!;
     private Label _caption = null!;
     private Label _speaker = null!;
@@ -505,8 +511,8 @@ internal sealed partial class CampusConversation : Control
                 _session.PlayerChoice = AauPlayerChoice.Yes;
 
             var lines = _dialogue.FightResult(_session.Partner, fight.PartnerWon);
-            global::AAReborn.Characters.Rendering.HighDetail.CharacterPreview fightResultPreview = _preview;
-            global::AAReborn.Characters.CharacterCard fightResultCard = GameplayCard(fightResultPreview, _session.Partner);
+            CharacterPreview fightResultPreview = _preview;
+            CharacterRenderCard fightResultCard = GameplayCard(fightResultPreview, _session.Partner);
             int? fightResultClip = lines.FirstOrDefault().Clip;
             fightResultPreview.Display(fightResultCard, conversationClip: fightResultClip);
             BeginLines(Phase.Reply, lines);
@@ -535,7 +541,7 @@ internal sealed partial class CampusConversation : Control
             bool initiatedGreeting = DateInitiatorSeat == _session.Partner;
             var lines = _dialogue.DateGreeting(_session.Partner, initiatedGreeting);
             global::AAReborn.Characters.Rendering.HighDetail.CharacterPreview dateGreetingPreview = _preview;
-            global::AAReborn.Characters.CharacterCard dateGreetingCard = GameplayCard(dateGreetingPreview, _session.Partner);
+            global::AAReborn.Characters.Rendering.CharacterRenderCard dateGreetingCard = GameplayCard(dateGreetingPreview, _session.Partner);
             int? dateGreetingClip = lines.FirstOrDefault().Clip;
             dateGreetingPreview.Display(dateGreetingCard, conversationClip: dateGreetingClip);
             BeginLines(Phase.DateGreeting, lines);
@@ -547,12 +553,12 @@ internal sealed partial class CampusConversation : Control
         BeginLines(Phase.Greeting, greeting);
     }
 
-    private CharacterCard GameplayCard(CharacterPreview preview, int seat)
+    private CharacterRenderCard GameplayCard(CharacterPreview preview, int seat)
     {
         var member = _details.Roster[seat];
         preview.BindGameplayAppearance(_social.Modules?.ModelAppearance(seat, member));
 
-        return CharacterCards.PreviewMember(member);
+        return new(member);
     }
 
     private void DisplayOrdinaryPartner()

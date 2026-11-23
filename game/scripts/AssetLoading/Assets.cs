@@ -1,8 +1,6 @@
 using System.Globalization;
-using System.Text.Json;
 using Godot;
 using File = System.IO.File;
-using Mutex = System.Threading.Mutex;
 using AAReborn.Audio;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Archives;
@@ -11,7 +9,6 @@ namespace AAReborn.AssetLoading;
 
 public partial class Assets : Node
 {
-    private const string ConfigFileName = "config.json";
     private const string UiPack = "jg2p06_00_00";
     private const string AudioPack = "jg2p07_00_00";
     private const int MaximumLooseBytes = 128 * 1024 * 1024;
@@ -61,14 +58,7 @@ public partial class Assets : Node
     private readonly Dictionary<string, Texture2D?> _textures = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, AudioStream?> _sounds = new(StringComparer.OrdinalIgnoreCase);
     private Installation? _installation;
-    private Mutex? _instanceLease;
-    internal bool IsPrimaryInstance
-    {
-        get
-        {
-            return _instanceLease is not null;
-        }
-    }
+    private static string _installationConfigurationError = "";
 
     internal event Action? Closing;
 
@@ -77,30 +67,17 @@ public partial class Assets : Node
         Instance = this;
     }
 
+    internal static void ConfigureInstallation(string? directory, string error)
+    {
+        _dataDirectory = directory;
+        _installationConfigurationError = error;
+    }
+
     public override void _Ready()
     {
-        var lease = new Mutex(false, "AAReborn.Game.5384f5c3", out bool firstInstance);
-        if (!firstInstance)
-        {
-            lease.Dispose();
-            GD.Print("AAReborn is already running.");
-            GetTree().Quit();
-
-            return;
-        }
-
-        _instanceLease = lease;
-        string executablePath = OS.GetExecutablePath();
-        string executableDirectory = Path.GetDirectoryName(executablePath)!;
-        if (!TryGetDataDirectory(executableDirectory, out string dataDirectory, out string error))
-        {
-            LastError = error;
-
-            return;
-        }
-
-        _dataDirectory = dataDirectory;
-        Open(dataDirectory);
+        LastError = _installationConfigurationError;
+        if (_dataDirectory is { } directory)
+            Open(directory);
     }
 
     public override void _ExitTree()
@@ -113,9 +90,6 @@ public partial class Assets : Node
         _sounds.Clear();
         if (Instance == this)
             Instance = null!;
-
-        _instanceLease?.Dispose();
-        _instanceLease = null;
     }
 
     public Texture2D? Texture(string name)
@@ -308,58 +282,6 @@ public partial class Assets : Node
 
                 return installation.Decode(bytes, member);
             });
-    }
-
-    private static bool TryGetDataDirectory(string executableDirectory, out string dataDirectory, out string error)
-    {
-        string configPath = Path.Combine(executableDirectory, ConfigFileName);
-        try
-        {
-            using var config = JsonDocument.Parse(File.ReadAllText(configPath));
-            if (config.RootElement.ValueKind != JsonValueKind.Object ||
-                !config.RootElement.TryGetProperty("dataPath", out var pathElement) ||
-                pathElement.ValueKind != JsonValueKind.String ||
-                string.IsNullOrWhiteSpace(pathElement.GetString()))
-            {
-                dataDirectory = "";
-                error = $"Set the path to the original AA2 data folder in {ConfigFileName}. Expected a JSON property named dataPath.";
-
-                return false;
-            }
-
-            dataDirectory = Path.GetFullPath(pathElement.GetString()!, executableDirectory);
-            error = "";
-
-            return true;
-        }
-        catch (FileNotFoundException)
-        {
-            dataDirectory = Path.Combine(executableDirectory, "data");
-            if (!Directory.Exists(dataDirectory))
-            {
-                error = $"Neither {ConfigFileName} nor the AA2 data folder was found beside the executable.\nPlace the original game's data folder at {dataDirectory}, or create {configPath} with a dataPath string pointing to it.";
-
-                return false;
-            }
-
-            error = "";
-
-            return true;
-        }
-        catch (JsonException)
-        {
-            dataDirectory = "";
-            error = $"Could not read {configPath}. Make sure it contains valid JSON with a dataPath string.";
-
-            return false;
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-        {
-            dataDirectory = "";
-            error = $"Could not read the AA2 data folder path from {configPath}: {exception.Message}";
-
-            return false;
-        }
     }
 
     private void Open(string dataDirectory)

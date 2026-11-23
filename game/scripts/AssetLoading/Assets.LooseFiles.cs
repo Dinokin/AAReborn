@@ -32,7 +32,14 @@ public partial class Assets
 
     internal XxModel ReadModel(byte[] bytes, CardModelOverrides? overrides = null, string modelName = "")
     {
-        var model = XxModel.Read(bytes, overrides, modelName);
+        var model = XxModel.DecodeNative(bytes, modelName);
+        if (model.SupportsObjectOverrides && overrides is { HasObjectOverrides: true })
+            model = model with { Root = overrides.ApplyObjectOverrides(model.Root) };
+
+        model.ValidateMaterialIndices();
+        if (overrides is not null)
+            model = overrides.ApplySubmeshRules(model with { Root = overrides.ApplyTransforms(model.Root, modelName) });
+
         foreach (string name in model.Textures.Keys.ToArray())
         {
             if (ReadGlobalTexture(name) is { } replacement)

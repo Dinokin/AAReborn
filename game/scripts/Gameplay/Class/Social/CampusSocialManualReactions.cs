@@ -21,7 +21,7 @@ internal sealed partial class CampusSocialState
     internal bool CanBeginManualPublicSlap(int initiator, int recipient)
     {
         return recipient == _playerSeat && initiator != recipient &&
-        !CampusSocialRules.AdditionalFlag("pc_auto_mode") &&
+        !GameSession.EffectiveAutoPlayer &&
         _actors.ContainsKey(initiator) && _actors.ContainsKey(recipient) &&
         !CampusSocialRules.AdditionalFlag("disable_violence") && GetRules() is not null;
     }

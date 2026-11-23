@@ -26,7 +26,7 @@ public partial class CampusScreen
 
     private double PlayPlayerGroupCall()
     {
-        _avatar?.PlayGesture(CampusGesture.CallGroup);
+        PlayPlayerGesture(CampusGesture.CallGroup);
 
         return _avatar?.GestureDuration(CampusGesture.CallGroup) ?? 0;
     }

@@ -88,14 +88,14 @@ internal static class CampusEncounterLaunch
         if (routeFlagsOverride is null)
         {
             // 0x459590 sets the receiving flags for the PC and reverses the scene order on incoming forced encounters.
-            if (recipientIsPlayer && request.Route is CampusEncounterRoute.Forced or CampusEncounterRoute.ForcedByLovedOne && !CampusSocialRules.AdditionalFlag("pc_auto_mode"))
+            if (recipientIsPlayer && request.Route is CampusEncounterRoute.Forced or CampusEncounterRoute.ForcedByLovedOne && !GameSession.EffectiveAutoPlayer)
                 routeFlags = (routeFlags << CampusEncounterSession.PlayerReceivingRouteShift) | CampusEncounterSession.ReversedOriginalOrderFlag;
 
             routeFlags |= (int)request.ReplyFlags;
         }
 
         if (routeFlagsOverride is null && request.GroupActionId == (int)CampusAction.GroupEncounter && (initiatorIsPlayer || recipientIsPlayer) &&
-            !CampusSocialRules.AdditionalFlag("pc_auto_mode"))
+            !GameSession.EffectiveAutoPlayer)
         {
             const int groupPlayerSlotOrderFlag = CampusEncounterSession.ReversedOriginalOrderFlag;
             routeFlags |= groupPlayerSlotOrderFlag;
@@ -125,8 +125,6 @@ internal static class CampusEncounterLaunch
         const int unprotectedRouteFlags = 0x41f;
         const int asexualTrait = 36;
         const int seriousTrait = 14;
-        const int firstProtectionExclusionOffset = 0x6d2;
-        const int secondProtectionExclusionOffset = 0x6d4;
         const int dangerousCyclePhase = 2;
         const int normalCyclePhase = 0;
         const int firstProtectionVirtueThreshold = 2;
@@ -152,8 +150,7 @@ internal static class CampusEncounterLaunch
             return true;
         }
 
-        if ((routeFlags & unprotectedRouteFlags) != 0 || partner.HasTrait(asexualTrait) || partner.EncounterCardFields[firstProtectionExclusionOffset] != 0 ||
-            partner.EncounterCardFields[secondProtectionExclusionOffset] != 0)
+        if ((routeFlags & unprotectedRouteFlags) != 0 || partner.HasTrait(asexualTrait) || partner.HasProtectionExclusion)
         {
             return false;
         }

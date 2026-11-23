@@ -159,7 +159,7 @@ internal sealed partial class CampusAutonomy
 
         EndPlayerFollowing(seat);
         if (_world.Location(seat) is { } follower && follower.Room == _callbacks.PlayerLocation().Room &&
-            CampusLowTalk.PublicVoice(_class.Roster[seat].Personality, CampusLowTalk.PublicVoiceCue.FollowTimeout) is { } refusal && VoiceDuration(refusal).HasValue)
+            _lowTalk.PublicVoice(_class.Roster[seat].Personality, CampusLowTalk.PublicVoiceCue.FollowTimeout) is { } refusal && VoiceDuration(refusal).HasValue)
             PublicVoiceStarted?.Invoke(seat, follower.Room, refusal);
     }
 
@@ -253,7 +253,7 @@ internal sealed partial class CampusAutonomy
         if (routine.FollowElapsed < routine.Until)
             return false;
 
-        if (followerRoom == _callbacks.PlayerLocation().Room && CampusLowTalk.PublicVoice(_class.Roster[routine.Seat].Personality, CampusLowTalk.PublicVoiceCue.FollowTimeout) is { } voice && VoiceDuration(voice).HasValue)
+        if (followerRoom == _callbacks.PlayerLocation().Room && _lowTalk.PublicVoice(_class.Roster[routine.Seat].Personality, CampusLowTalk.PublicVoiceCue.FollowTimeout) is { } voice && VoiceDuration(voice).HasValue)
             PublicVoiceStarted?.Invoke(routine.Seat, followerRoom, voice);
 
         _social.RecordFollowTimeout(routine.Seat, _class.PlayerSeat);
@@ -309,8 +309,8 @@ internal sealed partial class CampusAutonomy
         float speed;
         if (sameRoom && distance is >= FollowContactDistance and <= FollowMaximumMatchingDistance)
         {
-            var motion = IsManualPlayer(leaderSeat) && ManualPlayerMotion is { } manualMotion
-                ? manualMotion() : _world.ControllerMotion(leaderSeat);
+            var motion = IsManualPlayer(leaderSeat) && _world.PlayerTravel.AppliedMotion is { } manualMotion
+                ? manualMotion : _world.ControllerMotion(leaderSeat);
             routine.Running = motion.Running;
             routine.AnimationRate = motion.Rate;
             speed = motion.Walking ? _world.MovementSpeed(_class.Roster[leaderSeat], motion.Running, motion.Rate) : 0;

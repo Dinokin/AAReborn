@@ -42,7 +42,6 @@ internal static partial class CharacterModel
     private const int HairSlotOffset = 0x67a;
     private const int HairLengthOffset = 0x67e;
     private const int HairFlipOffset = 0x682;
-    private const int CardFigureOffset = 0x42b;
     private const int CardHeadWidthOffset = 0x42c;
     private const int CardHeadLengthOffset = 0x42d;
     private const int CardWaistOffset = 0x42e;
@@ -158,7 +157,7 @@ internal static partial class CharacterModel
     internal sealed record EncounterBinding(IReadOnlyDictionary<string, Transform3D> Pose,
         Action<Skeleton3D, Node3D[], Transform3D> Bind, EncounterOutfit Outfit, Func<float> RelativeMotionFrame);
 
-    internal static Node3D BuildCatalogHead(CharacterCard selected, int? hairPart, CharacterLightingBinding? lighting)
+    internal static Node3D BuildCatalogHead(CharacterRenderCard selected, int? hairPart, CharacterLightingBinding? lighting)
     {
         var member = selected.Member;
         var nativeCardBytes = member.NativeCard!;
@@ -260,7 +259,7 @@ internal static partial class CharacterModel
     }
 
     public static BuildResult Build(
-        CharacterCard selected,
+        CharacterRenderCard selected,
         int useCase,
         bool outdoorShoes,
         WardrobePreviewMode wardrobeMode,
@@ -299,8 +298,8 @@ internal static partial class CharacterModel
         bool male = member.Gender == 0;
         string sex = male ? "S" : "A";
         string prefix = sex + "00";
-        int height = appearance[male ? MaleBodyTypeOffset : NativeHeightOffset];
-        int figure = appearance[CardFigureOffset];
+        int height = RosterCard.ReadCampusBodyVariantField(appearance, !male);
+        int figure = RosterCard.ReadCampusFigureField(appearance);
         var appearanceState = new CharacterAppearanceState((WardrobeSlot)useCase, ClothingPreviewState.Dressed);
         var outfit = appearanceState.ReadOutfit(member);
         int slot = outfit.Style;
@@ -2211,7 +2210,7 @@ internal static partial class CharacterModel
 
         void Register(XxFrame frame, Transform3D parentTransform, bool isRoot)
         {
-            var local = pose is not null && pose.TryGetValue(frame.Name, out var animated) ? animated : frame.LiveSliderTransform?.Transform ?? frame.Transform;
+            var local = pose is not null && pose.TryGetValue(frame.Name, out var animated) ? animated : AauSliderTransform.ForFrame(frame)?.Transform ?? frame.Transform;
             var transform = shared is not null && shared.TryGetValue(frame.Name, out var sharedFrameTransform)
                 ? sharedFrameTransform : isRoot && !frame.AauTransformParent ? parentTransform : parentTransform * local;
             frames.TryAdd(frame.Name, transform);
@@ -2304,7 +2303,7 @@ internal static partial class CharacterModel
             Skin? skin = skinRig is not null && (frame.Bones.Length != 0 || faceAnimation is not null || skinRigidFrames) ? new Skin() : null;
             foreach (var bone in frame.Bones)
             {
-                var slider = bone.LiveSliderTransform;
+                var slider = AauSliderTransform.ForBone(frame.Bones, bone.Name);
                 var bind = slider is null ? bone.Bind : bone.Bind * slider.Transform;
                 if (frames.TryGetValue(bone.Name, out var transform) ||
                     (shared is not null && shared.TryGetValue(bone.Name, out transform)))

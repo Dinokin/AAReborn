@@ -31,12 +31,13 @@ internal sealed partial class CampusWorld
         return routes.DoorExitAnchor((int)CampusRoom.Station, home, _sundayReturnees.GetValueOrDefault(seat));
     }
 
-    internal bool HasSundayDateReturn
+    internal void PlaceSundayEveningPlayer(CampusSocialState social, Func<int> draw)
     {
-        get
-        {
-            return _sundayReturnees.Count != 0;
-        }
+        // 55DAA0 resets Sunday attendance at period8. Date returnees bypass its lottery.
+        if (_sundayReturnees.Count != 0 && SundayDateStationPose(details.PlayerSeat) is { } stationPose)
+            SetPlayerPose(stationPose);
+
+        BeginSundayEvening(social, draw, PlayerLocation.Room, PlayerLocation.Pose.Origin);
     }
 
     internal void BeginSundayEvening(

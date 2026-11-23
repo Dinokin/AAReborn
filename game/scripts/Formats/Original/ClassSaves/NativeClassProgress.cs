@@ -76,7 +76,7 @@ internal static partial class NativeClassProgress
         using var moodReader = new BinaryReader(new MemoryStream(original.Mood, writable: false));
         var mood = new MoodProgress(ReadVector(moodReader), ReadVector(moodReader));
         var relationships = new Dictionary<Guid, RelationProgress>();
-        var opinions = new Dictionary<Guid, byte[]>();
+        var opinions = new Dictionary<Guid, OpinionProgress>();
         var lovers = new Dictionary<Guid, LoverProgress>();
         foreach (var (target, identity) in rosterSeats)
         {
@@ -87,7 +87,7 @@ internal static partial class NativeClassProgress
                 relationships.Add(identity, ReadRelationship(relationship));
 
             if (original.Opinions.TryGetValue(target, out var opinion))
-                opinions.Add(identity, opinion[sizeof(int)..]);
+                opinions.Add(identity, ReadOpinion(opinion));
 
             var lover = original.Lovers.AsSpan(target * LoverRecordSize, LoverRecordSize);
             int dayWord = BinaryPrimitives.ReadInt32LittleEndian(lover[1..]);
@@ -141,11 +141,24 @@ internal static partial class NativeClassProgress
             relationship.Levels.All(level => level == NeutralRelationshipLevel);
     }
 
-    private static void WriteOpinion(Dictionary<int, byte[]> opinions, int target, byte[] opinion)
+    private const int OpinionTimerOffset = ClassSaveFile.OpinionBytes - sizeof(int);
+    private static OpinionProgress ReadOpinion(ReadOnlySpan<byte> record)
+    {
+        var flags = new byte[OpinionProgress.LastFlag + 1];
+        record[OpinionProgress.FirstFlag..OpinionProgress.OmittedFlag].CopyTo(flags.AsSpan(OpinionProgress.FirstFlag));
+        record[OpinionProgress.OmittedFlag..OpinionTimerOffset].CopyTo(flags.AsSpan(OpinionProgress.OmittedFlag + 1));
+
+        return new(flags) { ConcernDays = BinaryPrimitives.ReadInt32LittleEndian(record[OpinionTimerOffset..]) };
+    }
+
+    private static void WriteOpinion(Dictionary<int, byte[]> opinions, int target, OpinionProgress opinion)
     {
         var record = new byte[ClassSaveFile.OpinionBytes];
         BinaryPrimitives.WriteInt32LittleEndian(record, target);
-        opinion.CopyTo(record, sizeof(int));
+        var flags = opinion.Fields.AsSpan();
+        flags[OpinionProgress.FirstFlag..OpinionProgress.OmittedFlag].CopyTo(record.AsSpan(OpinionProgress.FirstFlag));
+        flags[(OpinionProgress.OmittedFlag + 1)..].CopyTo(record.AsSpan(OpinionProgress.OmittedFlag));
+        BinaryPrimitives.WriteInt32LittleEndian(record.AsSpan(OpinionTimerOffset), opinion.ConcernDays);
 
         if (opinions.ContainsKey(target) || !record.AsSpan().SequenceEqual(ClassSaveFile.InitialOpinion(target)))
             opinions[target] = record;

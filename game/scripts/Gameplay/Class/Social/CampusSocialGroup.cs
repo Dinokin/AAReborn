@@ -87,7 +87,7 @@ internal sealed partial class CampusSocialState
         int initiatorDestination = -1)
     {
         var relationshipKey = (participantSeat, initiatorSeat);
-        bool autoPlayer = CampusSocialRules.AdditionalFlag("pc_auto_mode");
+        bool autoPlayer = GameSession.EffectiveAutoPlayer;
         if (!CampusGroupRules.SupportsPlayer(action) || initiatorSeat == participantSeat ||
             participantSeat == _playerSeat && !autoPlayer ||
             !_actors.TryGetValue(initiatorSeat, out var initiator) || !_actors.TryGetValue(participantSeat, out var recipient) ||
@@ -170,7 +170,7 @@ internal sealed partial class CampusSocialState
         }
 
         bool outing = CampusGroupRules.IsOuting(action);
-        if (prior.Total >= GroupRepeatedAttemptLimit && initiator.IsPlayer && !CampusSocialRules.AdditionalFlag("pc_auto_mode"))
+        if (prior.Total >= GroupRepeatedAttemptLimit && initiator.IsPlayer && !GameSession.EffectiveAutoPlayer)
         {
             common *= Factor(26);
         }
@@ -617,7 +617,7 @@ internal sealed partial class CampusSocialState
             (int)CampusAction.GoToClass or (int)CampusAction.StudyAtHome or >= (int)CampusAction.SkipClass and <= (int)CampusAction.SkipClassSurpriseEncounter => 0,
             _ => 3,
         };
-        bool manualPlayerPair = !CampusSocialRules.AdditionalFlag("pc_auto_mode") &&
+        bool manualPlayerPair = !GameSession.EffectiveAutoPlayer &&
             (initiatorSeat == _playerSeat || partnerSeat == _playerSeat);
         // The manual player's With handler (5AAE20) stops at attendance and observer effects.
         int? outcomeTier = null;

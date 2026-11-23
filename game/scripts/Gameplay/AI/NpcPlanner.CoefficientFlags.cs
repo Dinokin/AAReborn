@@ -117,7 +117,7 @@ internal sealed partial class NpcPlanner
     // AutoPC actors, which have their own NoContactAutoPC switch.
     private static bool MaySelectOrdinaryCandidate(int actor, int candidate, ClassData details)
     {
-        bool autoActor = actor == details.PlayerSeat && Setting("pc_auto_mode");
+        bool autoActor = actor == details.PlayerSeat && GameSession.EffectiveAutoPlayer;
 
         return !(candidate == details.PlayerSeat && Setting("disable_npc_to_pc_action")) &&
             !(!autoActor && candidate != details.PlayerSeat && Setting("disable_npc_to_npc_action")) &&

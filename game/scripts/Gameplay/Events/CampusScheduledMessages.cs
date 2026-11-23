@@ -15,7 +15,6 @@ internal sealed record CampusHomeroomSelection(
 
 internal static class CampusScheduledMessages
 {
-    private const int AssessmentIntervalDays = 14;
     private const int OrdinaryMessageRows = 73;
     private const int HomeroomTeacherSeat = 24;
 
@@ -40,7 +39,7 @@ internal static class CampusScheduledMessages
     {
         // 45D750 case 2 consumes higher-priority flags before 45DDD0 assembles any appendix.
         var remaining = notices ?? new();
-        bool assessment = weekday == DayOfWeek.Saturday && cycleDay % AssessmentIntervalDays == 0;
+        bool assessment = Campus.CampusSchedule.IsExamDay(weekday, cycleDay);
         int selectedMessageRow;
         if (HasInjury(remaining))
         {
@@ -61,7 +60,7 @@ internal static class CampusScheduledMessages
         }
         else if (assessment)
         {
-            selectedMessageRow = cycleDay / AssessmentIntervalDays + (int)HomeroomMessageRow.Newcomer;
+            selectedMessageRow = cycleDay / Campus.CampusSchedule.ExamIntervalDays + (int)HomeroomMessageRow.Newcomer;
         }
         else if (remaining.NewcomerSeat != -1)
         {

@@ -10,7 +10,6 @@ internal sealed partial class CampusSocialState
     private const int OrdinaryRelationshipAxisCount = 4;
     private const int OrdinaryNeutralLevel = 2;
     private const int OrdinaryLoverThreshold = 2;
-    private const int OrdinaryLoverRecordBytes = 5;
 
     internal byte OrdinaryLoverFlag(int owner, int other)
     {
@@ -223,8 +222,7 @@ internal sealed partial class CampusSocialState
 
         internal byte OrdinaryLoverFlag(int other)
         {
-            return _romanceLovers.TryGetValue(other, out var entry)
-            ? (byte)(entry.Lover ? 1 : 0) : _lovers is not null && !_clearedContacts.Contains(other) ? _lovers[other * OrdinaryLoverRecordBytes] : (byte)0;
+            return ReadLoverProgress(other).Flag;
         }
     }
 
@@ -234,9 +232,9 @@ internal sealed partial class CampusSocialState
         return _actors.TryGetValue(seat, out var actor)
         ? week switch
         {
-            0 => actor.Status.EncounterWord(0x1f8),
-            2 => actor.Status.EncounterWord(0x1f0),
-            4 => actor.Status.EncounterWord(0x1f4),
+            0 => actor.Status.Counter(MemberStatusCounter.ClubGrade),
+            2 => actor.Status.Counter(MemberStatusCounter.AcademicGrade),
+            4 => actor.Status.Counter(MemberStatusCounter.SportsGrade),
             _ => -1
         } : -1;
     }

@@ -163,11 +163,11 @@ internal sealed partial class AauModuleRuntime
                     break;
                 case >= EncounterStateAction.SetVaginalFinishes and <= EncounterStateAction.SetRiskyFinishes:
                     if (runtime.CardActor(arguments[1].Integer) is not null)
-                        actor.Status.SetEncounterWord(OriginalEncounterCounterIds.PairOffset(CounterWriteKind(action), arguments[1].Integer), arguments[2].Integer);
+                        actor.Status.SetEncounterCounter(CounterWriteKind(action), arguments[2].Integer, arguments[1].Integer);
                     break;
                 case EncounterStateAction.SetFirstExperienceAttempt:
                     if ((uint)arguments[1].Integer < ClassData.SeatCount)
-                        actor.Status.SetEncounterWord(OriginalEncounterCounterIds.PairOffset(EncounterCounterKind.VaginalRefusals, arguments[1].Integer), arguments[2].Integer);
+                        actor.Status.SetEncounterCounter(EncounterCounterKind.VaginalRefusals, arguments[2].Integer, arguments[1].Integer);
                     break;
                 case EncounterStateAction.SetPreference:
                     actor.SetAauEncounterPreference(arguments[1].Integer, arguments[2].Boolean);
@@ -242,7 +242,7 @@ internal sealed partial class AauModuleRuntime
                     return runtime.CardActor(arguments[1].Integer) is not null ? actor?.CompatibilityWith(arguments[1].Integer) ?? 0 : 0;
                 case EncounterStateInteger.FirstExperienceAttempt:
                     return (uint)arguments[1].Integer < ClassData.SeatCount
-                        ? actor?.Status.EncounterWord(OriginalEncounterCounterIds.PairOffset(EncounterCounterKind.VaginalRefusals, arguments[1].Integer)) ?? -1 : -1;
+                        ? actor?.Status.EncounterCounter(EncounterCounterKind.VaginalRefusals, arguments[1].Integer) ?? -1 : -1;
                 default:
                     return ReadEncounterCounter(expression, actor, arguments);
             }
@@ -257,14 +257,14 @@ internal sealed partial class AauModuleRuntime
             if (!query.Total)
             {
                 int partner = arguments[1].Integer;
-                return runtime.CardActor(partner) is not null ? actor.Status.EncounterWord(OriginalEncounterCounterIds.PairOffset(query.Kind, partner)) : 0;
+                return runtime.CardActor(partner) is not null ? actor.Status.EncounterCounter(query.Kind, partner) : 0;
             }
 
             int total = 0;
             foreach (int seat in runtime._cards.Keys)
             {
                 if (seat != actor.Seat)
-                    total = unchecked(total + actor.Status.EncounterWord(OriginalEncounterCounterIds.PairOffset(query.Kind, seat)));
+                    total = unchecked(total + actor.Status.EncounterCounter(query.Kind, seat));
             }
 
             return total;

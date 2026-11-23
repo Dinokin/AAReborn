@@ -47,6 +47,18 @@ internal static class CharacterBitmap
     private const int StrideAlignmentBits = 32;
     private const int StrideAlignmentBytes = 4;
 
+    internal static byte[] RestoreSignature(byte[] bytes, bool requiresInfoHeader = false)
+    {
+        if (bytes.Length < MinimumHeaderBytes || bytes[0] != 0 || bytes[1] != 0 ||
+            requiresInfoHeader && BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(FileHeaderBytes)) != MinimumDibHeaderBytes)
+            return bytes;
+
+        byte[] restored = (byte[])bytes.Clone();
+        "BM"u8.CopyTo(restored);
+
+        return restored;
+    }
+
     public static Error Load(Image image, byte[] bitmapBytes)
     {
         // Some outfit mods store 32-bit ARGB rather than BGRA. Their BITFIELDS

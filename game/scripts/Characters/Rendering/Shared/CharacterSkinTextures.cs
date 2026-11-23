@@ -13,7 +13,6 @@ internal sealed class CharacterSkinTextures
     private const int MaterialColumns = 8;
     private const int BodyFamilies = 4;
     private const int LiquidNameRow = 10;
-    private const int BitmapHeaderBytes = 54;
     internal sealed record LiquidFamily(string Name, int Width, int Height, int AtlasOffsetX, int AtlasOffsetY);
     private readonly string[][] _rows;
 
@@ -52,12 +51,9 @@ internal sealed class CharacterSkinTextures
     {
         byte[] textureBytes = file.Bytes;
         string extension = CharacterTextureFormat.Extension(file.Name, textureBytes);
-        if (extension == ".bmp" && textureBytes.Length >= BitmapHeaderBytes && textureBytes[0] == 0 && textureBytes[1] == 0)
-        {
-            textureBytes = (byte[])textureBytes.Clone();
-            textureBytes[0] = (byte)'B';
-            textureBytes[1] = (byte)'M';
-        }
+        if (extension == ".bmp")
+            textureBytes = CharacterBitmap.RestoreSignature(textureBytes);
+
         var image = new Image();
         Error decodeResult = CharacterTextureFormat.Load(image, extension, textureBytes, normalizeDds: true);
         if (decodeResult == Error.Ok)

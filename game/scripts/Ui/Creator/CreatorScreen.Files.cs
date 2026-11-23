@@ -1,3 +1,4 @@
+using AAReborn.Characters.Rendering;
 using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
@@ -240,7 +241,7 @@ public partial class CreatorScreen
                 row.SetMetadata((int)CardColumn.LastModified, modifiedAt);
                 row.SetText((int)CardColumn.Personality, personalities.DisplayName(card.Member.Personality));
                 row.SetText((int)CardColumn.Name, name.Trim());
-                row.SetIcon((int)CardColumn.Name, CharacterCards.PortraitTexture(card.Member.Portrait));
+                row.SetIcon((int)CardColumn.Name, CharacterCardImages.PortraitTexture(card.Member.Portrait));
                 row.SetIconMaxWidth((int)CardColumn.Name, CardPortraitWidth);
                 row.SetText((int)CardColumn.Filename, filename);
                 row.SetText((int)CardColumn.LastModified, modifiedAt == 0 ? "—" : DateTimeOffset.FromUnixTimeSeconds(modifiedAt).ToLocalTime().ToString("g"));
@@ -329,7 +330,7 @@ public partial class CreatorScreen
     private async void Save(bool asNew)
     {
         _history.EndGesture();
-        if (string.IsNullOrWhiteSpace(Document.Family) && string.IsNullOrWhiteSpace(Document.Given))
+        if (!Document.HasSaveName)
         {
             ShowError("Enter a character name before saving.");
 
@@ -344,8 +345,7 @@ public partial class CreatorScreen
         BeginSaveProgress();
         try
         {
-            var document = Document.Clone();
-            document.SelectAauStyle(0);
+            var document = Document.CreateSaveSnapshot();
             var images = await CreatorCardRenderer.Render(
                 this,
                 document,
@@ -358,44 +358,20 @@ public partial class CreatorScreen
 
             document.Cover = images.Cover;
             document.Portrait = images.Portrait;
-            if (asNew)
-            {
-                document.Id = Guid.NewGuid().ToString("N");
-            }
-
-            string dataDirectory = Assets.DataDirectory;
-            string genderFolder = document.Gender == 0 ? "Male" : "Female";
-            string directory = Path.Combine(dataDirectory, "save", genderFolder);
-            bool changedGenderFolder = false;
-            if (_savePath is not null)
-            {
-                string savedDirectory = Path.GetDirectoryName(_savePath)!;
-                string fullSavedDirectory = Path.GetFullPath(savedDirectory);
-                string fullDirectory = Path.GetFullPath(directory);
-                changedGenderFolder = !string.Equals(fullSavedDirectory, fullDirectory, StringComparison.OrdinalIgnoreCase);
-            }
-            if (changedGenderFolder && !asNew)
-            {
-                document.Id = Guid.NewGuid().ToString("N");
-            }
-
-            global::AAReborn.Characters.Creator.CreatorDocument storedDocument = document;
-            string cardDirectory = directory;
-            string? overwritePath = asNew || changedGenderFolder ? null : _savePath;
-            string path = CreatorCardFile.Save(storedDocument, cardDirectory, overwritePath);
+            var saved = CreatorCardFile.SaveFromEditor(document, _savePath, asNew);
             UpdateSaveProgress(SaveProgressMaximum, "Card saved");
             // Change the document only after a successful atomic write.
             _history.Change(
                 d =>
                 {
-                    d.Id = document.Id;
+                    d.Id = saved.Id;
                     d.Cover = document.Cover;
                     d.Portrait = document.Portrait;
                 });
-            _savePath = path;
+            _savePath = saved.Path;
             _history.MarkSaved();
             RefreshHistory();
-            _status.Text = $"Saved {Path.GetFileName(path)}";
+            _status.Text = $"Saved {Path.GetFileName(saved.Path)}";
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
         {

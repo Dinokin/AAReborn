@@ -8,7 +8,7 @@ public partial class CampusPopulation
     private void RefreshRemovedAutoPlayer()
     {
         if (_autoPlayerAvatar is { } avatar)
-            avatar.ApplyMotion(_world.Motion(_details.PlayerSeat));
+            ApplyPlayerMotion(avatar);
     }
 
     internal void SetAutoPlayerAvatar(CampusAvatar? avatar)
@@ -16,7 +16,14 @@ public partial class CampusPopulation
         _autoPlayerAvatar = avatar;
         if (avatar is not null && _world.HasAutoPlayer)
         {
-            avatar.ApplyMotion(_world.Motion(_details.PlayerSeat));
+            ApplyPlayerMotion(avatar);
         }
+    }
+
+    private void ApplyPlayerMotion(CampusAvatar avatar)
+    {
+        var motion = _world.Motion(_details.PlayerSeat);
+        _world.PlayerTravel.ApplyActorMotion(motion, motion.Gesture is { } gesture && avatar.HasGesture(gesture));
+        avatar.ApplyMotion(motion);
     }
 }

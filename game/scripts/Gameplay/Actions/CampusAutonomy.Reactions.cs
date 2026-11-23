@@ -335,7 +335,7 @@ internal sealed partial class CampusAutonomy
         int personality = _class.Roster[escapingSeat].Personality;
         // 592D80 requests background voice row0 through 4E1610 when escape starts.
         if (choice.Category != (int)NpcReactionCategory.EncounterContinuation &&
-            currentRoom == _callbacks.PlayerLocation().Room && CampusLowTalk.PublicVoice(personality, CampusLowTalk.PublicVoiceCue.Escape) is { } voice && VoiceDuration(voice).HasValue)
+            currentRoom == _callbacks.PlayerLocation().Room && _lowTalk.PublicVoice(personality, CampusLowTalk.PublicVoiceCue.Escape) is { } voice && VoiceDuration(voice).HasValue)
         {
             PublicVoiceStarted?.Invoke(escapingSeat, currentRoom, voice);
         }
@@ -392,7 +392,7 @@ internal sealed partial class CampusAutonomy
             .ToArray();
         int player = _class.PlayerSeat;
         bool canAskPlayer = OpenIncomingGroup is not null && CanAskPlayerToJoinGroup?.Invoke((int)CampusAction.GatherAround, gatheringRoom) == true &&
-            !CampusSocialRules.AdditionalFlag("pc_auto_mode") &&
+            !GameSession.EffectiveAutoPlayer &&
             !CampusSocialRules.AdditionalFlag("disable_npc_to_pc_action");
 
         bool Adjacent(int from, int to)
@@ -463,7 +463,7 @@ internal sealed partial class CampusAutonomy
         {
             // 593CE0 calls595BC0 with CL=0: contact settings, not interruption settings.
             bool playerTarget = targetSeat == _class.PlayerSeat;
-            bool automaticPlayer = actor == _class.PlayerSeat && AdditionalSettingEnabled("pc_auto_mode");
+            bool automaticPlayer = actor == _class.PlayerSeat && GameSession.EffectiveAutoPlayer;
             if (!CampusIntrusionReactionRules.InteractionEnabled(
                 NativePublicContactMode,
                 playerTarget,

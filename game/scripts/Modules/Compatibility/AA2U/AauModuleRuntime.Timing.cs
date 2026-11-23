@@ -103,7 +103,7 @@ internal sealed partial class AauModuleRuntime
             _timingPeriodSeconds = (int)seconds;
     }
 
-    private void SetModulePeriodTimer(int seconds)
+    internal void SetModulePeriodTimer(int seconds)
     {
         int milliseconds = unchecked(seconds * PeriodMillisecondsPerSecond);
         _scriptPeriodMilliseconds = milliseconds;

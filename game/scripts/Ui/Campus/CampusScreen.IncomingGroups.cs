@@ -51,7 +51,7 @@ public partial class CampusScreen
 
         return relevantRoom && CanNavigate && !_map.Visible &&
         !InDoorway && Travel.PursuitSeat is null && (!Travel.Walking ||
-            !GameSettings.Instance.GetValue("additional", "disable_npc_to_pc_interruption").AsBool());
+            !CampusIntrusionReactionRules.PlayerInterruptionDisabled);
     }
 
     private void OpenIncomingGroup(CampusGroupTask group)
@@ -96,7 +96,7 @@ public partial class CampusScreen
 
     private void StartPlayerEncounterGroupFall()
     {
-        _avatar?.PlayGesture(CampusGesture.FightFall);
+        PlayPlayerGesture(CampusGesture.FightFall);
         _playerSlapPose = true;
     }
 

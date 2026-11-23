@@ -22,6 +22,7 @@ config/windows_native_icon="res://game/icon.ico"
 
 [autoload]
 
+GameInstance="*res://game/scripts/Scenes/GameInstance.cs"
 Assets="*res://game/scripts/AssetLoading/Assets.cs"
 GameSettings="*res://game/scripts/Settings/GameSettings.cs"
 GameSession="*res://game/scripts/Gameplay/GameSession.cs"

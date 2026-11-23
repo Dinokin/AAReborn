@@ -9,16 +9,13 @@ namespace AAReborn.Characters.Rendering;
 internal static partial class CharacterModel
 {
     internal sealed record CardRenderPose(int Clip, CharacterFaceExpression Face, CharacterConversationCamera Camera);
-    private const int MaleBodyTypeOffset = 0x429;
-    private const int NativeHeightOffset = 0x42a;
     private const int NeutralExpressionIndex = 0;
 
-    internal static CardRenderPose ReadCardPose(CharacterCard selected, bool portrait)
+    internal static CardRenderPose ReadCardPose(CharacterRenderCard selected, bool portrait)
     {
         var cardBytes = selected.Member.NativeCard ?? throw new InvalidDataException("Character card data is missing.");
-        int previewLength = RosterCard.PreviewLength(cardBytes);
         int personality = selected.Member.Personality;
-        int height = cardBytes[previewLength + NativeHeightOffset];
+        int height = RosterCard.ReadStoredCampusHeight(cardBytes);
         var assets = Assets.Instance;
         if (assets.ReadCreatorPersonality(personality) is not { CardPose: { } clip } definition)
             throw new InvalidDataException($"Missing card pose for personality {personality}.");

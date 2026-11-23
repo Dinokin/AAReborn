@@ -77,6 +77,7 @@ public partial class CampusScreen
                 SetMeta("room_id", location.Room);
             }
         }
+        _world.SetPlayerLocation(location);
         _actor.Transform = location.Pose;
         _actor.Visible = _room.CanShowRoom(location.Room);
         RefreshPlayerAppearance();
@@ -106,6 +107,7 @@ public partial class CampusScreen
             var replacement = CampusAvatar.Build(_population.LowDetailMember(_details.PlayerSeat, _player), appearance);
             _avatar?.QueueFree();
             _avatar = replacement;
+            Travel.ResetAppliedMotion();
             _actor.AddChild(replacement);
             replacement.SetRoomFootwear(_currentRoom);
             bool carryingBag = _world.SchoolDay.CarryingBag(_details.PlayerSeat);

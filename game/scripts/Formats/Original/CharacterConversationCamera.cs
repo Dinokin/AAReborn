@@ -52,10 +52,25 @@ internal readonly record struct CharacterConversationCamera(
     internal static CharacterConversationCamera? Read(ReadOnlySpan<byte> presetBytes)
     {
         if (presetBytes.Length < CameraBytes)
-        {
             return null;
-        }
 
+        return ReadFields(presetBytes);
+    }
+
+    internal static CharacterConversationCamera ReadEncounter(ReadOnlySpan<byte> presetBytes, string member)
+    {
+        if (presetBytes.Length < CameraBytes)
+            throw new InvalidDataException($"The original encounter camera '{member}' is truncated.");
+
+        var camera = ReadFields(presetBytes) ?? throw new InvalidDataException($"The original encounter camera '{member}' has invalid coordinates.");
+        if (camera.Fov is <= 0 or >= MathF.PI)
+            throw new InvalidDataException($"The original encounter camera '{member}' has an invalid field of view.");
+
+        return camera;
+    }
+
+    private static CharacterConversationCamera? ReadFields(ReadOnlySpan<byte> presetBytes)
+    {
         Span<float> cameraParameters = stackalloc float[CameraFloatCount];
         for (int parameterIndex = 0; parameterIndex < CameraFloatCount; parameterIndex++)
         {

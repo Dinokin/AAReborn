@@ -18,12 +18,18 @@ internal sealed record CampusAutonomyCallbacks(
     Func<int, CampusGesture, double> GestureDuration,
     Func<int>? Draw = null)
 {
-    internal Func<CharacterVoiceClip, double?>? ReadVoiceDuration { get; init; }
+    internal required Func<string, string, byte[]?> ReadMember { get; init; }
+    internal Func<ClassData, int, int, RosterMember?>? ChangeClub { get; init; }
+    internal CampusMusicTiming? Ambience { get; init; }
+    internal Func<CharacterVoiceClip, double?>? ReadVoiceDuration
+    {
+        get; init;
+    }
 }
 
 internal sealed partial class CampusAutonomy
 {
-    private const float ConversationSpacing = CampusMotion.ConversationDistance;
+    private const float ConversationSpacing = CampusPlayerTravel.ConversationDistance;
     private const double ConversationEndDelay = 1;
     private const double CampusMillisecondsPerSecond = 1000.0;
     private const int ApproachFollowMinimumMilliseconds = 15000;
@@ -213,7 +219,7 @@ internal sealed partial class CampusAutonomy
     private readonly CampusSocialState _social;
     private readonly CampusConversationActions _conversations;
     private readonly CampusGroupRules _groupRules = new();
-    private readonly CampusLowTalk _lowTalk = new();
+    private readonly CampusLowTalk _lowTalk;
     private readonly Dictionary<int, Routine> _routines = [];
     private readonly List<Gathering> _gatherings = [];
     private double _clock;
@@ -226,20 +232,23 @@ internal sealed partial class CampusAutonomy
         CampusSocialState social,
         CampusAutonomyCallbacks callbacks)
     {
+        _lowTalk = new(callbacks.ReadMember);
         _class = details;
         _world = world;
         _callbacks = callbacks;
         _social = social;
         _conversations = new(social);
-        _social.SchoolDay = world.SchoolDay;
+        _social.ActiveAutonomy = this;
         _social.AiActivitySource = ReadAiActivity;
         _planner = new NpcPlanner(
             Draw,
-            world.SchoolDay.HasVisitedClassroom,
+            callbacks.ReadMember,
             world.SchoolDay,
             () => PublicSlapPrompt is not null);
         Reset();
         InitializeLunchWithdrawal(world.SchoolDay.Period);
+        if (callbacks.Ambience is { } ambience)
+            _social.AttachAmbience(ambience);
     }
 
     internal event Action<int, int, CharacterVoiceClip>? SpeechStarted;
@@ -527,7 +536,7 @@ internal sealed partial class CampusAutonomy
         {
             int player = _class.PlayerSeat;
             bool canAskPlayer = OpenIncomingGroup is not null && CanAskPlayerToJoinGroup?.Invoke(plan.Action, actorRoom) == true &&
-                !CampusSocialRules.AdditionalFlag("pc_auto_mode") &&
+                !GameSession.EffectiveAutoPlayer &&
                 !CampusSocialRules.AdditionalFlag("disable_npc_to_pc_action");
             var task = canAskPlayer
                 ? _groupRules.BeginIncoming(
@@ -777,7 +786,10 @@ internal sealed partial class CampusAutonomy
             // 573E20 leaves the pending transition intact when its route is unavailable.
             // Retry that transition on the next update rather than drawing another action.
             routine.Stage = RoutineStage.PendingRoute;
-            _world.SetMotion(actorSeat, new(false) { Action = plan.Action });
+            _world.SetMotion(actorSeat, new(false)
+            {
+                Action = plan.Action
+            });
         }
         _routines[actorSeat] = routine;
 
@@ -1070,7 +1082,10 @@ internal sealed partial class CampusAutonomy
                 }
 
                 routine.Stage = RoutineStage.PendingRoute;
-                _world.SetMotion(routine.Seat, new(false) { Action = routine.Plan.Action });
+                _world.SetMotion(routine.Seat, new(false)
+                {
+                    Action = routine.Plan.Action
+                });
 
                 return true;
             }
@@ -1108,7 +1123,10 @@ internal sealed partial class CampusAutonomy
             routine.Points.Clear();
             int observerSeat = routine.Seat;
             int observedPartnerSeat = routine.Plan.TargetSeat ?? NoActivitySeat;
-            _world.SetMotion(observerSeat, new(false) { Partner = observedPartnerSeat });
+            _world.SetMotion(observerSeat, new(false)
+            {
+                Partner = observedPartnerSeat
+            });
 
             return true;
         }

@@ -35,6 +35,15 @@ internal sealed partial class CampusWorld
 
     private readonly Dictionary<int, double> _morningArrivals = [];
 
+    internal void PlaceMorningArrival(CampusSocialState social, Func<int> draw)
+    {
+        var station = PlayerLocation;
+        if (details.Weekday == DayOfWeek.Sunday)
+            BeginSunday(social, draw, station.Room, station.Pose.Origin);
+        else
+            BeginMorning(social, draw, station.Room, station.Pose.Origin);
+    }
+
     internal void BeginMorning(
         CampusSocialState social,
         Func<int> draw,

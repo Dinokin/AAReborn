@@ -9,6 +9,22 @@ internal static class OriginalTableFormat
     private const float MissingCoefficient = -1;
     private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
 
+    internal static IEnumerable<string> ReadLines(byte[]? bytes)
+    {
+        if (bytes is null)
+            yield break;
+
+        using var reader = new StringReader(ShiftJis.GetString(bytes));
+        while (reader.ReadLine() is { } line)
+            yield return line;
+    }
+
+    internal static IEnumerable<string[]> ReadDialogueRows(byte[]? bytes)
+    {
+        foreach (string line in ReadLines(bytes))
+            yield return line.TrimEnd('\0').Split('\t');
+    }
+
     internal static IEnumerable<string[]> ReadEncounterRows(byte[] bytes)
     {
         using var reader = new StringReader(ShiftJis.GetString(bytes));

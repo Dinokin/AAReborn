@@ -1,8 +1,8 @@
+using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Events;
 using AAReborn.Settings;
-using AAReborn.Storage.Saves;
 
 namespace AAReborn.Ui.Campus;
 
@@ -32,14 +32,9 @@ public partial class CampusScreen
     internal bool CanQuicksave => RoomAvailable && !_goingHome && !_encounterTerminalActive && !_terminalRequestPending &&
         (_periodTransition is null || _events.Phase != CampusEventPhase.FadingOut);
 
-    internal ClassSaveResume ReadSaveResume()
-    {
-        return new(Period, _periodTransition is not null && _events.Phase == CampusEventPhase.Result);
-    }
-
     private void StartPeriod(CampusPeriod period)
     {
-        if (_periodClock.Start(period, _details))
+        if (GameSession.Instance.StartCampusPeriod(_periodClock, _details, period))
             PeriodStarted?.Invoke(period);
     }
 

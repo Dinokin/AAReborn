@@ -24,7 +24,7 @@ public partial class CampusScreen
             return;
         }
 
-        var path = _room.PathToSpecialDoor(_actor.Position, destination);
+        var path = _room.PathToSpecialDoor(PlayerPosition, destination);
         if (path.Count == 0)
         {
             return;

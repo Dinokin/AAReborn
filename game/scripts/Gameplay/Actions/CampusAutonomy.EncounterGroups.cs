@@ -57,7 +57,7 @@ internal sealed partial class CampusAutonomy
     private bool BeginEncounterGroup(int observer, int proposalRoom, HashSet<int> busy)
     {
         bool canAskPlayer = OpenIncomingGroup is not null && CanAskPlayerToJoinGroup?.Invoke(EncounterGroupAction, proposalRoom) == true &&
-            !CampusSocialRules.AdditionalFlag("pc_auto_mode") &&
+            !GameSession.EffectiveAutoPlayer &&
             !CampusSocialRules.AdditionalFlag("disable_npc_to_pc_action");
         var available = new List<NpcCandidate>();
         foreach (int candidateSeat in _class.Roster.Keys)
@@ -133,7 +133,10 @@ internal sealed partial class CampusAutonomy
                 Stage = RoutineStage.Gathering,
             };
             _routines[participantSeat] = routine;
-            _world.SetMotion(participantSeat, new(false) { Action = EncounterGroupAction });
+            _world.SetMotion(participantSeat, new(false)
+            {
+                Action = EncounterGroupAction
+            });
         }
     }
 
@@ -254,7 +257,7 @@ internal sealed partial class CampusAutonomy
         if (groupState.Route != EncounterGroupRoute.NonChat)
         {
             var member = _class.Roster[gathering.Initiator];
-            var voice = CampusLowTalk.EncounterGroupProposalVoice(member);
+            var voice = _lowTalk.EncounterGroupProposalVoice(member);
             double? duration = VoiceDuration(voice);
             gathering.GroupSpeechUntil = _clock + (duration ?? 0);
             if (duration.HasValue)
@@ -506,7 +509,10 @@ internal sealed partial class CampusAutonomy
         }
         else
         {
-            _world.SetMotion(participantSeat, new(false) { Gesture = CampusGesture.FightFall });
+            _world.SetMotion(participantSeat, new(false)
+            {
+                Gesture = CampusGesture.FightFall
+            });
         }
     }
 }

@@ -1,5 +1,5 @@
 using Godot;
-using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay;
 using AAReborn.Settings;
 
 namespace AAReborn.Scenes;
@@ -25,9 +25,7 @@ public partial class GameRoot
         if (input is not InputEventKey { Keycode: Key.Z, Pressed: false, CtrlPressed: false, AltPressed: false, MetaPressed: false, ShiftPressed: false } || GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit)
             return false;
 
-        const string AutoPlayerKey = "pc_auto_mode";
-
-        return GameSettings.Instance.SetValue("additional", AutoPlayerKey, !CampusSocialRules.AdditionalFlag(AutoPlayerKey));
+        return GameSettings.Instance.SetValue("additional", GameSettings.AutoPlayerKey, !GameSession.EffectiveAutoPlayer);
     }
 
     private bool HandleGlobalShortcut(InputEvent input)

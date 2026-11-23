@@ -149,6 +149,11 @@ public static partial class RosterCard
         return field.Width == sizeof(uint) ? BinaryPrimitives.ReadUInt32LittleEndian(payload[field.Offset..]) : payload[field.Offset];
     }
 
+    internal static bool HasCreatorAppearanceField(CreatorCardField field)
+    {
+        return field.Offset < NativeIntelligenceTier;
+    }
+
     private static void WriteCreatorField(Span<byte> payload, CreatorCardField field, uint number)
     {
         if (field.Width == sizeof(uint))

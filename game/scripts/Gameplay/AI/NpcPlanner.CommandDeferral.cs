@@ -1,4 +1,3 @@
-using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Actions;
@@ -11,11 +10,11 @@ namespace AAReborn.Gameplay.AI;
 internal sealed partial class NpcPlanner
 {
     private const int MeetingRoomGenderExemptionTrait = 28;
-    private readonly float[][] _contactChecks = OriginalPlannerTables.Read("05_05", Assets.Instance.ReadMember);
-    private readonly float[][] _deferralWeights = OriginalPlannerTables.Read("05_06", Assets.Instance.ReadMember);
-    private readonly float[][] _meetingRoomWeights = OriginalPlannerTables.Read("05_07", Assets.Instance.ReadMember);
+    private readonly float[][] _contactChecks = OriginalPlannerTables.Read("05_05", readMember);
+    private readonly float[][] _deferralWeights = OriginalPlannerTables.Read("05_06", readMember);
+    private readonly float[][] _meetingRoomWeights = OriginalPlannerTables.Read("05_07", readMember);
     private readonly Dictionary<int, OriginalActionColumns> _restorationColumns = OriginalPlannerTables.ReadActionColumns(
-        action => action != (int)CampusAction.ResumeMeeting, Assets.Instance.ReadMember, preferLast: true);
+        action => action != (int)CampusAction.ResumeMeeting, readMember, preferLast: true);
 
     private enum DeferralChoice
     {

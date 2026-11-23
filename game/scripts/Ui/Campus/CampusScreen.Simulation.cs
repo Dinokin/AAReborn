@@ -1,4 +1,5 @@
 using Godot;
+using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
@@ -46,16 +47,11 @@ public partial class CampusScreen
 
     public override void _ExitTree()
     {
+        GameSession.Instance.DetachCampusClock(_periodClock);
         ClearAssetPreparation();
         _events.Cancel();
         GameSettings.Instance.ValueChanged -= ApplyEncounterBackgroundSettings;
-        _autonomy?.DetachAiActivitySource();
-        if (_ambienceSocial is { } social && ReferenceEquals(social.AmbienceCategorySource?.Target, this))
-        {
-            social.AmbienceCategorySource = null;
-        }
-
-        _ambienceSocial = null;
+        _autonomy?.DetachCampusSources();
     }
 
     private void TickCampusSimulation(double delta)
@@ -76,9 +72,49 @@ public partial class CampusScreen
         MirrorAutoPlayer();
     }
 
+    private Transform3D PlayerTransform
+    {
+        get => _world?.PlayerLocation.Pose ?? _actor.Transform;
+        set
+        {
+            _world?.SetPlayerPose(value);
+            _actor.Transform = value;
+        }
+    }
+
+    private Vector3 PlayerPosition
+    {
+        get => PlayerTransform.Origin;
+        set => PlayerTransform = new(PlayerTransform.Basis, value);
+    }
+
+    private void FacePlayer(float yaw)
+    {
+        _actor.Rotation = new(0, yaw, 0);
+        _world?.SetPlayerPose(_actor.Transform);
+    }
+
+    private void SetPlayerRunning(bool running)
+    {
+        if (_avatar is not { } avatar)
+            return;
+
+        Travel.ApplyRunning(running);
+        avatar.SetRunning(running);
+    }
+
+    private void PlayPlayerGesture(CampusGesture gesture)
+    {
+        if (_avatar is not { } avatar || !avatar.HasGesture(gesture))
+            return;
+
+        Travel.ApplyRunning(false);
+        avatar.PlayGesture(gesture);
+    }
+
     private CampusActorLocation ReadPlayerLocation()
     {
-        return new(_currentRoom, _actor.Transform);
+        return _world?.PlayerLocation ?? new(_currentRoom, _actor.Transform);
     }
 
     private bool PlayerArrived(int room)

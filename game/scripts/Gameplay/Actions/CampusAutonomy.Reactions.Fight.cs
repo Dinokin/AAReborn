@@ -102,7 +102,7 @@ internal sealed partial class CampusAutonomy
         if (operationToken == (int)NpcReactionToken.FightIntervention)
         {
             bool playerPair = pair.FirstSeat == _class.PlayerSeat || pair.SecondSeat == _class.PlayerSeat;
-            bool automaticPlayer = observer == _class.PlayerSeat && AdditionalSettingEnabled("pc_auto_mode");
+            bool automaticPlayer = observer == _class.PlayerSeat && GameSession.EffectiveAutoPlayer;
             if (!CampusIntrusionReactionRules.InteractionEnabled(
                 NativeContactAndInterruptionMode,
                 playerPair,
@@ -206,7 +206,7 @@ internal sealed partial class CampusAutonomy
             }
 
             bool playerTarget = selectedTargetSeat == _class.PlayerSeat;
-            bool automaticPlayer = observer == _class.PlayerSeat && AdditionalSettingEnabled("pc_auto_mode");
+            bool automaticPlayer = observer == _class.PlayerSeat && GameSession.EffectiveAutoPlayer;
             if (!CampusIntrusionReactionRules.InteractionEnabled(
                 NativePublicContactMode,
                 playerTarget,

@@ -1,4 +1,3 @@
-using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Actions;
@@ -38,7 +37,7 @@ internal readonly record struct CampusDeferredCommand(int Action, int? AboutSeat
 
 internal sealed partial class NpcPlanner(
     Func<int> draw,
-    Func<int, bool>? hasVisitedClassroom = null,
+    Func<string, string, byte[]?> readMember,
     CampusSchoolDay? schoolDay = null,
     Func<bool>? canPromptPublicSlap = null)
 {
@@ -87,11 +86,11 @@ internal sealed partial class NpcPlanner(
         GoHome = 3,
     }
 
-    private readonly float[][] _branch = OriginalPlannerTables.Read("03_00", Assets.Instance.ReadMember);
-    private readonly float[][] _passive = OriginalPlannerTables.Read("04_00", Assets.Instance.ReadMember);
-    private readonly float[][] _rooms = OriginalPlannerTables.Read("04_01", Assets.Instance.ReadMember);
-    private readonly float[][] _groupFactors = OriginalPlannerTables.Read("05_00", Assets.Instance.ReadMember);
-    private readonly int[][] _groups = OriginalPlannerTables.Read("05_01", Assets.Instance.ReadMember).Select(
+    private readonly float[][] _branch = OriginalPlannerTables.Read("03_00", readMember);
+    private readonly float[][] _passive = OriginalPlannerTables.Read("04_00", readMember);
+    private readonly float[][] _rooms = OriginalPlannerTables.Read("04_01", readMember);
+    private readonly float[][] _groupFactors = OriginalPlannerTables.Read("05_00", readMember);
+    private readonly int[][] _groups = OriginalPlannerTables.Read("05_01", readMember).Select(
         groupRow => groupRow
         .Where(
             tableValue =>
@@ -109,9 +108,9 @@ internal sealed partial class NpcPlanner(
             tableValue => (int)tableValue)
             .Distinct()
             .ToArray()).ToArray();
-    private readonly float[][] _actionFactors = OriginalPlannerTables.Read("05_02", Assets.Instance.ReadMember);
-    private readonly float[][] _targetFactors = OriginalPlannerTables.Read("05_03", Assets.Instance.ReadMember);
-    private readonly Dictionary<int, OriginalActionColumns> _columns = OriginalPlannerTables.ReadActionColumns(IsOrdinary, Assets.Instance.ReadMember);
+    private readonly float[][] _actionFactors = OriginalPlannerTables.Read("05_02", readMember);
+    private readonly float[][] _targetFactors = OriginalPlannerTables.Read("05_03", readMember);
+    private readonly Dictionary<int, OriginalActionColumns> _columns = OriginalPlannerTables.ReadActionColumns(IsOrdinary, readMember);
     private readonly Dictionary<int, byte> _pendingRetries = [];
 
     internal void ResetRetries()
@@ -561,7 +560,7 @@ internal sealed partial class NpcPlanner(
                     int groupInitiatorRoom = actorRoom;
                     global::AAReborn.Gameplay.AI.NpcCandidate groupInviteCandidate = groupCandidate;
                     global::AAReborn.Gameplay.Class.ClassData classDetails = details;
-                    bool includeManualPlayer = !Setting("pc_auto_mode");
+                    bool includeManualPlayer = !GameSession.EffectiveAutoPlayer;
 
                     return CampusGroupRules.CanInvite(
                         groupActionId,
@@ -673,7 +672,7 @@ internal sealed partial class NpcPlanner(
                 (int)CampusAction.ResumeMeeting or (int)CampusAction.SpecialDoorEncounter => true,
                 PlannerStalkAction or PlannerStalkFromAfarAction => true, //579A30 emits one-sided movement tasks, with no social response.
                 (int)CampusAction.Insult => social.CanResolveConflict(actionId, actorSeat, candidate.Seat) && !social.HasFightIgnoreHistory(candidate.Seat, actorSeat),
-                (int)CampusAction.AskToIgnore or (int)CampusAction.AskToWear => (candidate.Seat != details.PlayerSeat || Setting("pc_auto_mode")) &&
+                (int)CampusAction.AskToIgnore or (int)CampusAction.AskToWear => (candidate.Seat != details.PlayerSeat || GameSession.EffectiveAutoPlayer) &&
                     social.CanPlanPublicCommand(actionId, actorSeat, candidate.Seat),
                 (int)CampusAction.Fight => social.CanResolveConflict(actionId, actorSeat, candidate.Seat),
                 (int)CampusAction.RecruitToClub or (int)CampusAction.InviteOnDate or (int)CampusAction.AskToBeLovers or (int)CampusAction.BreakUp => social.CanResolveNpcRomance(
@@ -688,10 +687,10 @@ internal sealed partial class NpcPlanner(
                 PlannerGoodMorningKissAction or PlannerGoodbyeKissAction or PlannerUnpromptedKissAction or PlannerStopFollowingAction => social.CanResolveAutomaticAlias(actionId, actorSeat, candidate.Seat),
                 _ when CampusSocialState.IsForcedConversation(actionId) => social.CanResolveAutomaticAlias(actionId, actorSeat, candidate.Seat),
                 _ when CampusSocialState.IsRequestConversation(actionId) => social.CanResolveConflict(actionId, actorSeat, candidate.Seat),
-                (int)CampusAction.PublicSlap => candidate.Seat == details.PlayerSeat && !Setting("pc_auto_mode")
+                (int)CampusAction.PublicSlap => candidate.Seat == details.PlayerSeat && !GameSession.EffectiveAutoPlayer
                     ? canPromptPublicSlap?.Invoke() == true && social.CanBeginManualPublicSlap(actorSeat, candidate.Seat)
                     : social.CanResolvePublicSlap(actorSeat, candidate.Seat),
-                >= (int)CampusAction.GoHome and <= (int)CampusAction.GoToKaraoke => (candidate.Seat != details.PlayerSeat || Setting("pc_auto_mode")) && social.CanAttempt(actionId, actorSeat, candidate.Seat),
+                >= (int)CampusAction.GoHome and <= (int)CampusAction.GoToKaraoke => (candidate.Seat != details.PlayerSeat || GameSession.EffectiveAutoPlayer) && social.CanAttempt(actionId, actorSeat, candidate.Seat),
                 PlannerTogetherForeverAction or PlannerMurderAction => social.CanPlanSpecialAttack(
                     actionId,
                     actorSeat,
@@ -1387,7 +1386,7 @@ internal sealed partial class NpcPlanner(
 
     private bool HasVisitedClassroom(int actorSeat, int actorRoom)
     {
-        return actorRoom == (int)CampusRoom.Classroom || hasVisitedClassroom?.Invoke(actorSeat) == true;
+        return actorRoom == (int)CampusRoom.Classroom || schoolDay?.HasVisitedClassroom(actorSeat) == true;
     }
 
     private static bool Setting(string settingKey)

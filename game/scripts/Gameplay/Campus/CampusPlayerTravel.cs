@@ -20,7 +20,9 @@ internal sealed class CampusPlayerTravel(CampusRoomRoutes routes)
     private const double PursuitRefreshSeconds = 0.25;
     private const float ApproachTolerance = 0.01f;
     private const float RouteDirectionTolerance = 0.001f;
-    private const float ClassmateClearance = CampusMotion.ConversationDistance;
+    internal const float ConversationDistance = 10;
+    private const float ClassmateClearance = ConversationDistance;
+    private static readonly CampusControllerMotion StationaryMotion = new(false, false, 1f);
 
     private readonly Queue<int> _rooms = [];
     private readonly Queue<Vector3> _waypoints = [];
@@ -30,9 +32,18 @@ internal sealed class CampusPlayerTravel(CampusRoomRoutes routes)
     private bool _arriving;
     private bool _advanceRequested;
 
-    internal int? PursuitSeat { get; private set; }
-    internal int? QueuedPursuitSeat { get; private set; }
-    internal int? ActivityDestination { get; set; }
+    internal int? PursuitSeat
+    {
+        get; private set;
+    }
+    internal int? QueuedPursuitSeat
+    {
+        get; private set;
+    }
+    internal int? ActivityDestination
+    {
+        get; set;
+    }
     internal int? NextRoom => _rooms.TryPeek(out int room) ? room : null;
     internal int? DestinationRoom => _rooms.Count == 0 ? null : _rooms.Last();
     internal bool Walking => _waypoints.Count > 0;
@@ -41,8 +52,33 @@ internal sealed class CampusPlayerTravel(CampusRoomRoutes routes)
     internal bool InDoorway => _arriving || PursuitSeat is null && FinalDoorwaySegment;
     internal bool CanRefreshPursuit => PursuitSeat.HasValue && !_arriving && !FinalDoorwaySegment;
     internal bool Approaching => _approachGoal.HasValue;
+    internal CampusControllerMotion? AppliedMotion { get; private set; }
 
     private bool FinalDoorwaySegment => _exitFrame is not null && _waypoints.Count == 1;
+
+    internal void ResetAppliedMotion()
+    {
+        AppliedMotion = StationaryMotion;
+    }
+
+    internal void ApplyRunning(bool running)
+    {
+        AppliedMotion = new(running, running, AppliedMotion?.Rate ?? StationaryMotion.Rate);
+    }
+
+    internal void ApplyAnimationRate(float rate)
+    {
+        AppliedMotion = (AppliedMotion ?? StationaryMotion) with
+        {
+            Rate = rate
+        };
+    }
+
+    internal void ApplyActorMotion(CampusActorMotion motion, bool playsGesture)
+    {
+        bool walking = motion.Walking && !playsGesture;
+        AppliedMotion = new(walking, walking && motion.Running, motion.Rate);
+    }
 
     internal IReadOnlyList<int>? PlanRoute(int origin, int destination)
     {

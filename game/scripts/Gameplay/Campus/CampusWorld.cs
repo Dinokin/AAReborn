@@ -11,6 +11,7 @@ using AAReborn.Content.Original;
 namespace AAReborn.Gameplay.Campus;
 
 internal readonly record struct CampusActorLocation(int Room, Transform3D Pose);
+internal readonly record struct CampusControllerMotion(bool Walking, bool Running, float Rate);
 internal sealed record CampusPlayerSwitch(int Previous, SelectedPlayerIdentity Selection, RosterMember Member);
 
 internal readonly record struct CampusActorMotion(bool Walking, bool Running = false)
@@ -34,12 +35,17 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
     private readonly Dictionary<int, CampusActorLocation> _locations = [];
     private readonly Dictionary<int, IReadOnlyList<Transform3D>> _anchors = [];
     private readonly Dictionary<int, CampusActorMotion> _motions = [];
+    private Vector3? _preservedPlayerPosition;
 
     internal IReadOnlyDictionary<int, CampusActorLocation> Locations => _locations;
     internal CampusSchoolDay SchoolDay { get; } = new(details);
     internal CampusPlayerTravel PlayerTravel { get; } = new(routes);
     internal CampusRoomRoutes Routes => routes;
     internal bool HasAutoPlayer => _locations.ContainsKey(details.PlayerSeat);
+    internal CampusActorLocation PlayerLocation
+    {
+        get; private set;
+    }
 
     internal event Action<int, CampusActorLocation, bool>? ActorMoved;
     internal event Action<int>? MotionChanged;
@@ -58,6 +64,7 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
 
     internal void Initialize(CampusActorLocation playerLocation)
     {
+        PlayerLocation = playerLocation;
         foreach (int seat in details.Roster.Keys)
             SchoolDay.InitializeActorState(seat, (int)WardrobeSlot.Uniform, seat == details.PlayerSeat ? playerLocation.Room : -1);
 
@@ -68,6 +75,45 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
         {
             return new(classmate.Key, classmate.Key == GameSession.TeacherSeat ? (int)CampusRoom.StaffRoom : InitialPlacementRooms[ordinal % InitialPlacementRooms.Length]);
         }
+    }
+
+    internal void SetPlayerPose(Transform3D pose)
+    {
+        PlayerLocation = PlayerLocation with
+        {
+            Pose = pose
+        };
+    }
+
+    internal void SetPlayerLocation(CampusActorLocation location)
+    {
+        PlayerLocation = location;
+    }
+
+    internal void EnterPlayerRoom(int room, Transform3D pose)
+    {
+        PlayerLocation = new(room, pose);
+        SchoolDay.EnterRoom(details.PlayerSeat, room);
+    }
+
+    internal void PreservePlayerPositionForPeriod()
+    {
+        _preservedPlayerPosition = PlayerLocation.Pose.Origin;
+    }
+
+    internal void PlacePlayerForPeriod(CampusPeriod period)
+    {
+        ApplyPeriod(period, PlayerLocation.Room, PlayerLocation.Pose.Origin);
+        if (_preservedPlayerPosition is { } preserved)
+        {
+            SetPlayerPose(new(PlayerLocation.Pose.Basis, preserved));
+            _preservedPlayerPosition = null;
+        }
+    }
+
+    internal static Basis AffectionFacing(int action, Basis initiator, Basis recipient)
+    {
+        return action == (int)CampusAction.Caress ? initiator : recipient;
     }
 
     internal void ApplyPeriod(CampusPeriod period, int playerRoomId, Vector3 playerPosition)
@@ -160,6 +206,25 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
         _motions.Remove(seat);
 
         return removed;
+    }
+
+    internal void RemoveClassmate(int seat, CampusAutonomy? autonomy)
+    {
+        details.Roster.Remove(seat);
+        autonomy?.ForgetRemovedClassmate(seat);
+        SchoolDay.Remove(seat);
+        Remove(seat);
+    }
+
+    internal void AttachSchoolDay(CampusSocialState social)
+    {
+        social.SchoolDay = SchoolDay;
+    }
+
+    internal void DetachSchoolDay(CampusSocialState social)
+    {
+        if (ReferenceEquals(social.SchoolDay, SchoolDay))
+            social.SchoolDay = null;
     }
 
     internal void SetMotion(int seat, CampusActorMotion motion)

@@ -95,7 +95,7 @@ internal sealed partial class CampusSocialState
 
         internal string ItemName(CreatorItem itemCategory)
         {
-            return ReadRecordText(ItemField(itemCategory), inverted: true);
+            return RosterCard.ReadCreatorItem(Card, itemCategory);
         }
 
         internal string AauItemName(CreatorItem item)

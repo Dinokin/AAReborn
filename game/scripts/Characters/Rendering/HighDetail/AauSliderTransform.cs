@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using AAReborn.Formats.Original.Models;
 using Godot;
 
 namespace AAReborn.Characters.Rendering.HighDetail;
@@ -6,10 +8,32 @@ internal sealed class AauSliderTransform(Transform3D transform)
 {
     private readonly record struct FrameSlot(ulong Skeleton, int Bone, Transform3D Origin);
     private readonly record struct BindSlot(ulong Skin, int Index, Transform3D Bind);
+    private static readonly ConditionalWeakTable<XxFrame, AauSliderTransform> FrameBindings = new();
+    private static readonly ConditionalWeakTable<XxBone[], Dictionary<string, AauSliderTransform>> BoneBindings = new();
     private readonly List<FrameSlot> _frames = [];
     private readonly List<BindSlot> _binds = [];
 
     internal Transform3D Transform { get; private set; } = transform;
+
+    internal static void BindFrame(XxFrame frame, AauSliderTransform slider)
+    {
+        FrameBindings.Add(frame, slider);
+    }
+
+    internal static void BindBones(XxBone[] bones, Dictionary<string, AauSliderTransform> sliders)
+    {
+        BoneBindings.Add(bones, sliders);
+    }
+
+    internal static AauSliderTransform? ForFrame(XxFrame frame)
+    {
+        return FrameBindings.TryGetValue(frame, out var slider) ? slider : null;
+    }
+
+    internal static AauSliderTransform? ForBone(XxBone[] bones, string name)
+    {
+        return BoneBindings.TryGetValue(bones, out var sliders) ? sliders.GetValueOrDefault(name) : null;
+    }
 
     internal void AddFrame(Skeleton3D skeleton, int bone, Transform3D origin)
     {

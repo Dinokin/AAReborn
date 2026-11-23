@@ -1,27 +1,15 @@
 using System.Globalization;
-using System.Text;
 using Godot;
 using AAReborn.AssetLoading;
+using AAReborn.Content.Original;
 using AAReborn.Ui.Menus;
 
 namespace AAReborn.Ui.Campus;
 
 public partial class CampusMap : Control
 {
-    private const int ShiftJisCodePage = 932;
     private const string RoomSpritePrefix = "MAP_";
     private const int RoomSpriteKeyLength = 6;
-    private const int TextureDefinitionFieldCount = 3;
-    private const int SpriteFieldCount = 6;
-    private const int TextureLabelColumn = 0;
-    private const int TextureFileColumn = 2;
-    private const int SpriteNameColumn = 0;
-    private const int SpriteTextureColumn = 1;
-    private const int SpriteWidthColumn = 2;
-    private const int SpriteHeightColumn = 3;
-    private const int SpriteXColumn = 4;
-    private const int SpriteYColumn = 5;
-    private const int TextureLabelPartCount = 3;
     private const int FallbackBackX = 1200;
     private const int FallbackBackY = 664;
     private const int FallbackBackWidth = 72;
@@ -36,10 +24,8 @@ public partial class CampusMap : Control
         0,
         0.55f);
     private static readonly Color UnavailableRoomName = new(0.5f, 0.5f, 0.5f);
-    private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
 
-    private sealed record Sprite(string File, string Label, Rect2 Bounds);
-    private sealed record RoomTile(TextureButton Button, ColorRect Shade, Sprite Sprite);
+    private sealed record RoomTile(TextureButton Button, ColorRect Shade, OriginalCampusSprite Sprite);
 
     private readonly Dictionary<int, RoomTile> _rooms = [];
     private readonly Dictionary<int, TextureRect> _meetingMarkers = [];
@@ -133,7 +119,7 @@ public partial class CampusMap : Control
     private void Build()
     {
         _built = true;
-        var sprites = ReadLayout();
+        var sprites = OriginalCampusLayouts.ReadMap(Assets.Instance.ReadMember);
         if (!sprites.TryGetValue("BG", out var background) ||
             !sprites.TryGetValue("SEL_RETURN", out var back) ||
             Assets.Instance.Texture(background.File) is not { } backgroundTexture)
@@ -319,53 +305,5 @@ public partial class CampusMap : Control
         AddChild(button);
 
         return button;
-    }
-
-    private static Dictionary<string, Sprite> ReadLayout()
-    {
-        var sprites = new Dictionary<string, Sprite>(StringComparer.Ordinal);
-        var layoutBytes = Assets.Instance.ReadMember("jg2p00_00_00", "2DMap.lst");
-        if (layoutBytes is null)
-        {
-            return sprites;
-        }
-
-        var textures = new List<(string Label, string File)>();
-        bool spriteRows = false;
-        string layout = ShiftJis.GetString(layoutBytes);
-        using var reader = new StringReader(layout);
-        while (reader.ReadLine() is { } line)
-        {
-            if (line == "SP")
-            {
-                spriteRows = true;
-            }
-
-            var layoutColumns = line.Split('\t');
-            if (!spriteRows && layoutColumns.Length >= TextureDefinitionFieldCount)
-            {
-                textures.Add((layoutColumns[TextureLabelColumn], layoutColumns[TextureFileColumn]));
-            }
-            else if (spriteRows && layoutColumns.Length >= SpriteFieldCount &&
-                int.TryParse(layoutColumns[SpriteTextureColumn], CultureInfo.InvariantCulture, out int texture) &&
-                texture >= 0 && texture < textures.Count &&
-                int.TryParse(layoutColumns[SpriteWidthColumn], CultureInfo.InvariantCulture, out int width) &&
-                int.TryParse(layoutColumns[SpriteHeightColumn], CultureInfo.InvariantCulture, out int height) &&
-                int.TryParse(layoutColumns[SpriteXColumn], CultureInfo.InvariantCulture, out int spriteX) &&
-                int.TryParse(layoutColumns[SpriteYColumn], CultureInfo.InvariantCulture, out int spriteY))
-            {
-                var (label, file) = textures[texture];
-                var name = layoutColumns[SpriteNameColumn].StartsWith("BG_", StringComparison.Ordinal) ? "BG" : layoutColumns[SpriteNameColumn];
-                var roomLabel = label.Split('_', TextureLabelPartCount).Last();
-                var bounds = new Rect2(
-                    spriteX,
-                    spriteY,
-                    width,
-                    height);
-                sprites[name] = new Sprite(file, roomLabel, bounds);
-            }
-        }
-
-        return sprites;
     }
 }

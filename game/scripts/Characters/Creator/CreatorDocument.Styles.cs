@@ -29,7 +29,7 @@ internal sealed partial class CreatorDocument
             return [];
 
         int preview = RosterCard.PreviewLength(ImportedCard);
-        var aau = CardModelOverrides.ReadStyle(ImportedCard, preview, AauStyleIndex, loadAssets: false);
+        var aau = AauCardMetadata.ReadStyle(ImportedCard, preview, AauStyleIndex, loadAssets: false);
 
         return aau?.ImportedFileOverrides.Where(
             rule => allStyles || rule.StyleIndex == AauStyleIndex).ToArray() ?? [];
@@ -105,7 +105,7 @@ internal sealed partial class CreatorDocument
             return _aauStyles;
 
         int preview = RosterCard.PreviewLength(ImportedCard);
-        _aauStyles = CardModelOverrides.ReadStyle(ImportedCard, preview, DefaultAauStyle, loadAssets: false)?.Styles ?? [];
+        _aauStyles = AauCardMetadata.ReadStyle(ImportedCard, preview, DefaultAauStyle, loadAssets: false)?.Styles ?? [];
 
         return _aauStyles;
     }

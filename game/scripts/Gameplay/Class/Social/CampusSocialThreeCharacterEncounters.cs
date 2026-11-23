@@ -15,14 +15,6 @@ internal sealed partial class CampusSocialState
     private const int ThreeCharacterCompatibilityGain = 700;
     private const int ThreeCharacterOutsideCompatibilityLoss = 350;
     private const int ThreeCharacterMaximumCompatibility = 999;
-    private const int ThreeCharacterEncounterCountOffset = 0x204;
-    private const int ThreeCharacterPairCountOffset = 0x2d0;
-    private const int ThreeCharacterDailyPairCountOffset = 0x334;
-    private const int ThreeCharacterMalePairCountOffset = 0x398;
-    private const int ThreeCharacterClimaxCountOffset = 0x4c4;
-    private const int ThreeCharacterSharedClimaxCountOffset = 0x528;
-    private const int ThreeCharacterFinishCountOffset = 0x58c;
-    private const int ThreeCharacterInternalCountOffset = 0x5f0;
     private const int ThreeCharacterCompatibilityEvent = 47;
     private const int ThreeCharacterEncounterEvent = 74;
     private const int ThreeCharacterLastPartnerIndex = 2;
@@ -43,7 +35,7 @@ internal sealed partial class CampusSocialState
             var participantActor = participants[participantIndex];
             int nextIndex = (participantIndex + 1) % ThreeCharacterParticipantCount;
             var nextParticipant = participants[nextIndex];
-            participantActor.Status.IncrementEncounterWord(ThreeCharacterEncounterCountOffset, 1, capped: false);
+            participantActor.Status.AddEncounterCounter(EncounterCounterKind.EncounterTotal, 1, capped: false);
             participantActor.Status.SetEncounterPartner(ThreeCharacterLastPartnerIndex, nextParticipant.EncounterName);
             for (int partnerOffset = 1; partnerOffset < ThreeCharacterParticipantCount; partnerOffset++)
             {
@@ -73,25 +65,17 @@ internal sealed partial class CampusSocialState
 
     private static void CompleteThreeCharacterPair(Actor ownerActor, Actor partner)
     {
-        int pairOffset = partner.Seat * sizeof(int);
-        int pairCountOffset = ThreeCharacterPairCountOffset + pairOffset;
-        int dailyPairCountOffset = ThreeCharacterDailyPairCountOffset + pairOffset;
-        ownerActor.Status.IncrementEncounterWord(pairCountOffset, 1);
-        ownerActor.Status.IncrementEncounterWord(dailyPairCountOffset, 1);
+        ownerActor.Status.IncrementContactActivity(partner.Seat);
+        ownerActor.Status.AddEncounterCounter(EncounterCounterKind.PairEncounters, 1, partner.Seat);
         if (ownerActor.Gender == 0 || partner.Gender == 0)
         {
-            int malePairCountOffset = ThreeCharacterMalePairCountOffset + pairOffset;
-            int internalCountOffset = ThreeCharacterInternalCountOffset + pairOffset;
-            int finishCountOffset = ThreeCharacterFinishCountOffset + pairOffset;
-            ownerActor.Status.IncrementEncounterWord(malePairCountOffset, 1);
-            ownerActor.Status.IncrementEncounterWord(internalCountOffset, 1);
-            ownerActor.Status.IncrementEncounterWord(finishCountOffset, 1);
+            ownerActor.Status.AddEncounterCounter(EncounterCounterKind.VaginalContacts, 1, partner.Seat);
+            ownerActor.Status.AddEncounterCounter(EncounterCounterKind.InternalFinishes, 1, partner.Seat);
+            ownerActor.Status.AddEncounterCounter(EncounterCounterKind.WeightedFinishes, 1, partner.Seat);
         }
 
-        int climaxCountOffset = ThreeCharacterClimaxCountOffset + pairOffset;
-        int sharedClimaxCountOffset = ThreeCharacterSharedClimaxCountOffset + pairOffset;
-        ownerActor.Status.IncrementEncounterWord(climaxCountOffset, ThreeCharacterPairClimaxes);
-        ownerActor.Status.IncrementEncounterWord(sharedClimaxCountOffset, 1);
+        ownerActor.Status.AddEncounterCounter(EncounterCounterKind.CombinedClimaxes, ThreeCharacterPairClimaxes, partner.Seat);
+        ownerActor.Status.AddEncounterCounter(EncounterCounterKind.SharedClimaxes, 1, partner.Seat);
         ownerActor.RecordEvent(ThreeCharacterEncounterEvent, 0, partner.Seat);
         int previousCompatibility = ownerActor.CompatibilityWith(partner.Seat);
         int minimumCompatibility = previousCompatibility > 0 ? 1 : 0;

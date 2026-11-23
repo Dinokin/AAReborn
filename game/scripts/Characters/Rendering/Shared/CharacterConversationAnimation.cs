@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using Godot;
 using AAReborn.Formats.Original;
 using AAReborn.Gameplay.AI;
@@ -262,23 +261,6 @@ internal partial class CharacterConversationAnimation : Node
             Cosine = 3
         }
 
-        private const int AnimationHeaderBytes = 10;
-        private const int MaximumTrackCount = 8192;
-        private const int ClipDurationOffset = 0x40;
-        private const int ClipStartOffset = 0x48;
-        private const int ClipEndOffset = 0x4c;
-        private const int ClipLoopOffset = 0x50;
-        private const int ClipLoopLimitOffset = 0x51;
-        private const int ClipTransitionOffset = 0x52;
-        private const int ClipNextOffset = 0x53;
-        private const int ClipReverseOffset = 0x57;
-        private const int ClipFadeOffset = 0x58;
-        private const int ClipEasingOffset = 0x5c;
-        private const int FirstKeyValueOffset = sizeof(int);
-        private const int VectorBytes = 3 * sizeof(float);
-        private const int SecondKeyValueOffset = FirstKeyValueOffset + VectorBytes;
-        private const int ThirdKeyValueOffset = SecondKeyValueOffset + VectorBytes;
-        private const int FourthKeyValueOffset = ThirdKeyValueOffset + VectorBytes;
 
         private readonly record struct Clip(
             float Duration,
@@ -346,49 +328,20 @@ internal partial class CharacterConversationAnimation : Node
             _animationBytes = animationBytes;
             for (int clipSlot = 0; clipSlot < _clips.Length; clipSlot++)
             {
-                int clipByteOffset = AnimationHeaderBytes + clipSlot * CharacterPose.ClipSize;
-                int durationOffset = clipByteOffset + ClipDurationOffset;
-                float duration = Float(durationOffset);
-                int startOffset = clipByteOffset + ClipStartOffset;
-                float startFrame = Float(startOffset);
-                int endOffset = clipByteOffset + ClipEndOffset;
-                float endFrame = Float(endOffset);
+                var native = CharacterPose.ReadClip(animationBytes, clipSlot);
+                var (duration, startFrame, endFrame) = native;
                 if (!float.IsFinite(duration) || !float.IsFinite(startFrame) || !float.IsFinite(endFrame) || duration < 0 || startFrame < 0 || endFrame < startFrame)
                 {
                     throw new InvalidDataException("Invalid conversation XA clip range or duration.");
                 }
 
-                bool loop = animationBytes[clipByteOffset + ClipLoopOffset] == 1;
-                byte loopLimit = animationBytes[clipByteOffset + ClipLoopLimitOffset];
-                bool transitionAtEnd = animationBytes[clipByteOffset + ClipTransitionOffset] == 1;
-                int nextOffset = clipByteOffset + ClipNextOffset;
-                int nextClip = Int(nextOffset);
-                bool reverse = animationBytes[clipByteOffset + ClipReverseOffset] == 1;
-                int fadeOffset = clipByteOffset + ClipFadeOffset;
-                var fadeField = animationBytes.AsSpan(fadeOffset, sizeof(uint));
-                uint fadeMilliseconds = BinaryPrimitives.ReadUInt32LittleEndian(fadeField);
-                var easing = (Easing)animationBytes[clipByteOffset + ClipEasingOffset];
-                _clips[clipSlot] = new Clip(
-                    duration,
-                    startFrame,
-                    endFrame,
-                    loop,
-                    loopLimit,
-                    transitionAtEnd,
-                    nextClip,
-                    reverse,
-                    fadeMilliseconds,
-                    easing);
+                _clips[clipSlot] = new(duration, startFrame, endFrame, native.LoopFlag == 1, native.LoopLimit,
+                    native.HasSuccessor, native.Successor, native.Reverse, native.FadeMilliseconds, (Easing)native.Easing);
             }
 
             using var stream = new MemoryStream(animationBytes, writable: false);
             using var reader = new BinaryReader(stream);
-            stream.Position = AnimationHeaderBytes + CharacterPose.ClipCount * CharacterPose.ClipSize;
-            int trackCount = reader.ReadInt32();
-            if (trackCount is < 0 or > MaximumTrackCount)
-            {
-                throw new InvalidDataException("Invalid conversation XA track count.");
-            }
+            int trackCount = CharacterPose.ReadTrackCount(reader, 0, "Invalid conversation XA track count.");
 
             var tracks = new List<Track>(trackCount);
             for (int trackIndex = 0; trackIndex < trackCount; trackIndex++)
@@ -563,7 +516,8 @@ internal partial class CharacterConversationAnimation : Node
             }
             int lowerKeyByteOffset = track.KeysByteOffset + lower * CharacterPose.KeySize;
             int upperKeyByteOffset = track.KeysByteOffset + upper * CharacterPose.KeySize;
-            int lowerFrameIndex = Int(lowerKeyByteOffset), upperFrameIndex = Int(upperKeyByteOffset);
+            int lowerFrameIndex = CharacterPose.ReadKeyFrame(_animationBytes.AsSpan(lowerKeyByteOffset));
+            int upperFrameIndex = CharacterPose.ReadKeyFrame(_animationBytes.AsSpan(upperKeyByteOffset));
             float blend = lowerFrameIndex == upperFrameIndex ? 0 : (frame - lowerFrameIndex) / (upperFrameIndex - lowerFrameIndex);
             switch (track.TransformEncoding)
             {
@@ -586,82 +540,34 @@ internal partial class CharacterConversationAnimation : Node
 
         private Transform3D EvaluateBasis(int firstKeyByteOffset, int lastKeyByteOffset, float blend)
         {
-            int firstBasisXByteOffset = firstKeyByteOffset + FirstKeyValueOffset;
-            global::Godot.Vector3 firstBasisX = Vector(firstBasisXByteOffset);
-            int firstBasisYByteOffset = firstKeyByteOffset + SecondKeyValueOffset;
-            global::Godot.Vector3 firstBasisY = Vector(firstBasisYByteOffset);
-            int firstBasisZByteOffset = firstKeyByteOffset + ThirdKeyValueOffset;
-            global::Godot.Vector3 firstBasisZ = Vector(firstBasisZByteOffset);
-            global::Godot.Basis firstBasis = new Basis(firstBasisX, firstBasisY, firstBasisZ);
-            var firstTransform = new Transform3D(firstBasis, Vector3.Zero);
-            int lastBasisXByteOffset = lastKeyByteOffset + FirstKeyValueOffset;
-            global::Godot.Vector3 lastBasisX = Vector(lastBasisXByteOffset);
-            int lastBasisYByteOffset = lastKeyByteOffset + SecondKeyValueOffset;
-            global::Godot.Vector3 lastBasisY = Vector(lastBasisYByteOffset);
-            int lastBasisZByteOffset = lastKeyByteOffset + ThirdKeyValueOffset;
-            global::Godot.Vector3 lastBasisZ = Vector(lastBasisZByteOffset);
-            global::Godot.Basis lastBasis = new Basis(lastBasisX, lastBasisY, lastBasisZ);
-            var last = new Transform3D(lastBasis, Vector3.Zero);
+            var first = new Transform3D(CharacterPose.ReadBasisKey(_animationBytes.AsSpan(firstKeyByteOffset)), Vector3.Zero);
+            var last = new Transform3D(CharacterPose.ReadBasisKey(_animationBytes.AsSpan(lastKeyByteOffset)), Vector3.Zero);
 
-            return firstTransform.InterpolateWith(last, blend);
+            return first.InterpolateWith(last, blend);
         }
 
         private Transform3D EvaluateEuler(int firstKeyByteOffset, int lastKeyByteOffset, float blend)
         {
-            int firstTranslationOffset = firstKeyByteOffset + FirstKeyValueOffset;
-            var firstTranslation = Vector(firstTranslationOffset);
-            int lastTranslationOffset = lastKeyByteOffset + FirstKeyValueOffset;
-            var lastTranslation = Vector(lastTranslationOffset);
-            var translation = firstTranslation.Lerp(lastTranslation, blend);
-            int firstEulerOffset = firstKeyByteOffset + SecondKeyValueOffset;
-            var firstEuler = Vector(firstEulerOffset);
-            int lastEulerOffset = lastKeyByteOffset + SecondKeyValueOffset;
-            var lastEuler = Vector(lastEulerOffset);
-            var euler = firstEuler.Lerp(lastEuler, blend);
-            int firstScaleOffset = firstKeyByteOffset + ThirdKeyValueOffset;
-            var firstScale = Vector(firstScaleOffset);
-            int lastScaleOffset = lastKeyByteOffset + ThirdKeyValueOffset;
-            var lastScale = Vector(lastScaleOffset);
-            var scale = firstScale.Lerp(lastScale, blend);
-            int firstPivotOffset = firstKeyByteOffset + FourthKeyValueOffset;
-            var firstPivot = Vector(firstPivotOffset);
-            int lastPivotOffset = lastKeyByteOffset + FourthKeyValueOffset;
-            var lastPivot = Vector(lastPivotOffset);
-            var pivot = firstPivot.Lerp(lastPivot, blend);
+            var first = CharacterPose.ReadEulerKey(_animationBytes.AsSpan(firstKeyByteOffset));
+            var last = CharacterPose.ReadEulerKey(_animationBytes.AsSpan(lastKeyByteOffset));
+            var translation = first.Position.Lerp(last.Position, blend);
+            var euler = first.Rotation.Lerp(last.Rotation, blend);
+            var scale = first.Scale.Lerp(last.Scale, blend);
+            var pivot = first.Pivot.Lerp(last.Pivot, blend);
             var basis = new Basis(Vector3.Back, euler.Z) * new Basis(Vector3.Up, euler.Y) *
                 new Basis(Vector3.Right, euler.X) * Basis.FromScale(scale);
 
-            global::Godot.Basis transformBasis = basis;
-            global::Godot.Vector3 pivotAdjustedOrigin = translation + pivot - basis * pivot;
-
-            return new Transform3D(transformBasis, pivotAdjustedOrigin);
+            return new(basis, translation + pivot - basis * pivot);
         }
 
         private Transform3D EvaluateQuaternion(int firstKeyByteOffset, int lastKeyByteOffset, float blend)
         {
-            int firstRotationOffset = firstKeyByteOffset + FirstKeyValueOffset;
-            var firstRotation = Rotation(firstRotationOffset);
-            int lastRotationOffset = lastKeyByteOffset + FirstKeyValueOffset;
-            var lastRotation = Rotation(lastRotationOffset);
-            var rotation = firstRotation.Slerp(lastRotation, blend).Normalized();
+            var first = CharacterPose.ReadQuaternionKey(_animationBytes.AsSpan(firstKeyByteOffset));
+            var last = CharacterPose.ReadQuaternionKey(_animationBytes.AsSpan(lastKeyByteOffset));
+            var rotation = first.Rotation.Normalized().Slerp(last.Rotation.Normalized(), blend).Normalized();
+            var basis = new Basis(rotation) * Basis.FromScale(first.Scale.Lerp(last.Scale, blend));
 
-            var rotationBasis = new Basis(rotation);
-            int firstScaleOffset = firstKeyByteOffset + FourthKeyValueOffset;
-            var firstScale = Vector(firstScaleOffset);
-            int lastScaleOffset = lastKeyByteOffset + FourthKeyValueOffset;
-            var lastScale = Vector(lastScaleOffset);
-            var scale = firstScale.Lerp(lastScale, blend);
-            var scaleBasis = Basis.FromScale(scale);
-            global::Godot.Basis transformBasis = rotationBasis * scaleBasis;
-            int firstTranslationOffset = firstKeyByteOffset + ThirdKeyValueOffset;
-            var firstTranslation = Vector(firstTranslationOffset);
-            int lastTranslationOffset = lastKeyByteOffset + ThirdKeyValueOffset;
-            var lastTranslation = Vector(lastTranslationOffset);
-            var translation = firstTranslation.Lerp(lastTranslation, blend);
-            global::Godot.Vector3 interpolatedTranslation = translation;
-
-            return new Transform3D(transformBasis,
-                interpolatedTranslation);
+            return new(basis, first.Position.Lerp(last.Position, blend));
         }
 
         private int Lower(Track track, int frame)
@@ -712,49 +618,7 @@ internal partial class CharacterConversationAnimation : Node
         {
             int keyByteOffset = track.KeysByteOffset + keyIndex * CharacterPose.KeySize;
 
-            return Int(keyByteOffset);
-        }
-
-        private int Int(int byteOffset)
-        {
-            var integerBytes = _animationBytes.AsSpan(byteOffset, sizeof(int));
-
-            return BinaryPrimitives.ReadInt32LittleEndian(integerBytes);
-        }
-
-        private float Float(int byteOffset)
-        {
-            var floatBytes = _animationBytes.AsSpan(byteOffset, sizeof(float));
-
-            return BinaryPrimitives.ReadSingleLittleEndian(floatBytes);
-        }
-
-        private Vector3 Vector(int byteOffset)
-        {
-            float vectorX = Float(byteOffset);
-            int yByteOffset = byteOffset + 4;
-            float vectorY = Float(yByteOffset);
-            int zByteOffset = byteOffset + 8;
-            float vectorZ = Float(zByteOffset);
-
-            return new(vectorX, vectorY, vectorZ);
-        }
-
-        private Quaternion Rotation(int byteOffset)
-        {
-            float x = Float(byteOffset);
-            int yOffset = byteOffset + sizeof(float);
-            float y = Float(yOffset);
-            int zOffset = byteOffset + 2 * sizeof(float);
-            float z = Float(zOffset);
-            int wOffset = byteOffset + 3 * sizeof(float);
-            float w = Float(wOffset);
-
-            return new Quaternion(
-                x,
-                y,
-                z,
-                w).Normalized();
+            return CharacterPose.ReadKeyFrame(_animationBytes.AsSpan(keyByteOffset));
         }
     }
 }

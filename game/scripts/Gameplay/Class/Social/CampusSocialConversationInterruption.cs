@@ -215,63 +215,7 @@ internal sealed partial class CampusSocialState
                 _actors[losingActor].SetOpinion(winner.Value, contestWinnerOpinionOffset, true);
                 _actors[losingActor].RefreshGrievance(winner.Value);
             }
-            for (int roleIndex = 0; roleIndex < roles.Length; roleIndex++)
-            {
-                int moodOwnerRole = roleIndex;
-                int contestMoodRow = contestResult switch
-                {
-                    -1 => roleIndex switch
-                    {
-                        (int)EncounterInterruptionRole.Target => 9,
-                        (int)EncounterInterruptionRole.Observer => 10,
-                        (int)EncounterInterruptionRole.Other => 11,
-                        _ => 11,
-                    },
-                    2 => roleIndex == (int)EncounterInterruptionRole.Other ? 16 : 15,
-                    3 => roleIndex == (int)EncounterInterruptionRole.Other ? 17 : 18,
-                    0 or 1 => roleIndex == (int)EncounterInterruptionRole.Other ? 14 : roleIndex == contestResult ? 12 : 13,
-                    _ => roleIndex == (int)EncounterInterruptionRole.Other ? 14 : roleIndex == contestResult ? 12 : 13,
-                };
-                ApplyMood(moodOwnerRole, contestMoodRow);
-            }
-
-            int contestRelationshipRow = contestResult + 1;
-            ApplyRelation(
-                _conversationContestRelations!,
-                contestRelationshipRow,
-                0,
-                (int)EncounterInterruptionRole.Observer,
-                (int)EncounterInterruptionRole.Other);
-            ApplyRelation(
-                _conversationContestRelations!,
-                contestRelationshipRow,
-                1,
-                (int)EncounterInterruptionRole.Observer,
-                (int)EncounterInterruptionRole.Target);
-            ApplyRelation(
-                _conversationContestRelations!,
-                contestRelationshipRow,
-                4,
-                (int)EncounterInterruptionRole.Target,
-                (int)EncounterInterruptionRole.Other);
-            ApplyRelation(
-                _conversationContestRelations!,
-                contestRelationshipRow,
-                5,
-                (int)EncounterInterruptionRole.Target,
-                (int)EncounterInterruptionRole.Observer);
-            ApplyRelation(
-                _conversationContestRelations!,
-                contestRelationshipRow,
-                2,
-                (int)EncounterInterruptionRole.Other,
-                (int)EncounterInterruptionRole.Observer);
-            ApplyRelation(
-                _conversationContestRelations!,
-                contestRelationshipRow,
-                3,
-                (int)EncounterInterruptionRole.Other,
-                (int)EncounterInterruptionRole.Target);
+            ApplyConversationContestEffects(roles, (CampusConversationContestResult)contestResult, draw);
             RecordConversationContestDecision(observer, selected, otherSeat, winner);
         }
         if (actionId == (int)CampusAction.ContestConversation)

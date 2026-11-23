@@ -62,7 +62,7 @@ public partial class EncounterScreen
             return;
         }
         var matches = Session.CurrentPreferenceMatches(style, OutsideFinishEffectActive ? EncounterClimaxMode.Outside : null);
-        bool initiatorFirst = _motion.InitiatorIsPrimary;
+        bool initiatorFirst = Session.PlaybackRoles.InitiatorPrimary;
         int firstMatches = initiatorFirst ? matches.Initiator : matches.Recipient;
         int secondMatches = initiatorFirst ? matches.Recipient : matches.Initiator;
         bool firstIsPlayer = (initiatorFirst ? _request.InitiatorSeat : _request.RecipientSeat) == _playerSeat;
@@ -83,7 +83,7 @@ public partial class EncounterScreen
 
     private void EmitPreferenceHearts(InputEventMouseMotion motion)
     {
-        if (_ending || _preferenceHeartLayer is null || _preferenceHeartCycle.Length == 0)
+        if (Session.Ending || _preferenceHeartLayer is null || _preferenceHeartCycle.Length == 0)
         {
             return;
         }

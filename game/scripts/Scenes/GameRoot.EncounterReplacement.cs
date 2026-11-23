@@ -17,12 +17,12 @@ public partial class GameRoot
     private const double InterruptionRevealSeconds = 0.8;
     private const float InterruptionCoveredAlpha = 0.999f;
 
+    private sealed record RenderedInterruption(CampusEncounterInterruptionResult Result, CampusSocialState.Actor Observer, EncounterPresentation Presentation);
+
     private void FinishEncounterInterruption(
         CampusScreen campus,
         EncounterScreen oldScreen,
-        CampusEncounterRequest oldRequest,
-        CampusEncounterInterruptionResult interruptionResult,
-        IReadOnlyList<EncounterStyle> styles)
+        RenderedInterruption interruption)
     {
         // 44DC90/44E7B0 may construct a new scene for winner + the original
         // partner. Do this within one covered transition; nested FadeTo calls
@@ -30,17 +30,26 @@ public partial class GameRoot
         void ReplaceScene()
         {
             var saves = GameSession.Instance;
-            saves.Social.CommitRenderedEncounterInterruption(oldRequest, oldScreen.Session, interruptionResult);
+            var oldRequest = interruption.Presentation.Request;
+            bool accepted = saves.CompleteRenderedEncounterInterruption(oldScreen.Session, interruption.Result, interruption.Observer);
             oldScreen.Hide();
             oldScreen.QueueFree();
             campus.EndEncounterWorld(oldRequest);
             campus.EncounterFinished(oldRequest);
-            campus.CompleteEncounterInterruptionResult(interruptionResult);
+            if (!accepted)
+            {
+                campus.Show();
+                campus.RefreshMusic();
+
+                return;
+            }
+
+            campus.CompleteEncounterInterruptionResult(interruption.Result);
             ContinueEncounterInterruption(
                 campus,
-                oldRequest,
-                interruptionResult,
-                styles);
+                interruption.Result,
+                interruption.Presentation.Styles,
+                saves.PlanEncounterContinuation(oldRequest, interruption.Result));
         }
         TransitionEncounterInterruption(
             ReplaceScene);
@@ -87,19 +96,20 @@ public partial class GameRoot
             return;
         }
 
+        var continuation = GameSession.Instance.PlanEncounterContinuation(oldRequest, interruptionResult);
         TransitionEncounterInterruption(
             () => ContinueEncounterInterruption(
                 campus,
-                oldRequest,
                 interruptionResult,
-                null));
+                null,
+                continuation));
     }
 
     private void ContinueEncounterInterruption(
         CampusScreen campus,
-        CampusEncounterRequest oldRequest,
         CampusEncounterInterruptionResult interruptionResult,
-        IReadOnlyList<EncounterStyle>? styles)
+        IReadOnlyList<EncounterStyle>? styles,
+        CampusEncounterContinuation? continuation)
     {
         if (campus.CompleteSpecialWitness(interruptionResult.Interruption))
         {
@@ -107,7 +117,7 @@ public partial class GameRoot
         }
 
         var saves = GameSession.Instance;
-        if (saves.PlanEncounterContinuation(oldRequest, interruptionResult) is { } continuation)
+        if (continuation is not null)
         {
             if (styles is null)
             {

@@ -1,3 +1,4 @@
+using AAReborn.Characters.Rendering;
 using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
@@ -99,7 +100,7 @@ public partial class WardrobeScreen : ClassMenuScreen
     private readonly List<(OriginalWardrobeCatalog.Style Style, Texture2D? Icon)> _styles = [];
     private readonly List<TextureButton> _tabs = [];
     private readonly List<TextureButton> _styleButtons = [];
-    private CharacterCard _card = null!;
+    private CharacterRenderCard _card = null!;
     private WardrobeOutfit[] _wardrobe = [];
     private CharacterPreview _preview = null!;
     private TextureButton _reset = null!;
@@ -117,7 +118,7 @@ public partial class WardrobeScreen : ClassMenuScreen
         {
             Wardrobe = _wardrobe
         };
-        _card = CharacterCards.PreviewMember(previewMember);
+        _card = new(previewMember);
 
         var background = Member.Gender == 0 ? "sp_00_08_00_00.bmp" : "sp_00_08_00_01.bmp";
         global::Godot.Rect2 frameBounds = WardrobeFrameBounds;
@@ -327,7 +328,7 @@ public partial class WardrobeScreen : ClassMenuScreen
         RefreshSelection();
         RefreshEditingPanels();
         global::AAReborn.Characters.Rendering.HighDetail.CharacterPreview characterPreview = _preview;
-        global::AAReborn.Characters.CharacterCard previewCard = _card;
+        global::AAReborn.Characters.Rendering.CharacterRenderCard previewCard = _card;
         int previewUseCase = (int)_useCase;
         bool shouldResetCamera = resetCamera;
         bool showOutdoorShoes = _part == WardrobePart.OutdoorShoes;

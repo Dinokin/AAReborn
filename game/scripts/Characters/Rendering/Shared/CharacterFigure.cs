@@ -1,6 +1,7 @@
 using System.Text;
 using Godot;
 using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Formats.Original.Models;
 
 namespace AAReborn.Characters.Rendering.Shared;
@@ -78,13 +79,17 @@ internal static class CharacterFigure
 
         XxFrame Rebind(XxFrame frame)
         {
-            return frame with
+            var rebound = frame with
             {
                 Bones = bindings.GetValueOrDefault(frame, frame.Bones),
                 Children = Array.ConvertAll(
                     frame.Children,
                     Rebind),
             };
+            if (AauSliderTransform.ForFrame(frame) is { } slider)
+                AauSliderTransform.BindFrame(rebound, slider);
+
+            return rebound;
         }
     }
 

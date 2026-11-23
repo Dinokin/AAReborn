@@ -1,3 +1,5 @@
+using AAReborn.Storage.Cards;
+using AAReborn.Characters.Rendering;
 using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
@@ -485,7 +487,7 @@ public partial class RosterTransfer : ClassMenuScreen
         }
 
         _selected = _visibleCards[cardIndex];
-        _cover.Texture = CharacterCards.CoverTexture(_selected.Member) ?? CharacterCards.PortraitTexture(_selected.Member.Portrait);
+        _cover.Texture = CharacterCardImages.CoverTexture(_selected.Member) ?? CharacterCardImages.PortraitTexture(_selected.Member.Portrait);
         RefreshRows();
         ListAction?.Invoke();
     }
@@ -497,7 +499,7 @@ public partial class RosterTransfer : ClassMenuScreen
             return;
         }
 
-        _preview.Display(_selected);
+        _preview.Display(new(_selected.Member));
         SelectionChanged?.Invoke();
     }
 

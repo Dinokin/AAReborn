@@ -5,12 +5,6 @@ namespace AAReborn.Gameplay.Class.Social;
 
 internal sealed partial class CampusSocialState
 {
-    internal void CommitRenderedEncounterInterruption(CampusEncounterRequest request, CampusEncounterSession session, CampusEncounterInterruptionResult interruption)
-    {
-        RecordInterruptedEncounterExit(request, session);
-        ApplyEncounterInterruption(interruption, request);
-    }
-
     internal bool? CompleteRenderedEncounterWitness(CampusEncounterInterruption interruption, int player)
     {
         if (interruption.ActionId == (int)CampusAction.JoinThreeCharacterEncounter ||

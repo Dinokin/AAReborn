@@ -1,3 +1,4 @@
+using AAReborn.Gameplay;
 using AAReborn.Formats.AA2U;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
@@ -71,7 +72,7 @@ internal sealed partial class AauModuleRuntime
                     sessionCallbacks?.SwitchPlayer(seat);
                 break;
             case WorldAction.SetAutoPlayer:
-                GameSettings.Instance?.SetClassAutoPlayer(arguments[0].Boolean);
+                GameSession.Instance?.SetClassAutoPlayer(arguments[0].Boolean);
                 break;
             case WorldAction.SetPeriodTimer:
                 SetModulePeriodTimer(arguments[0].Integer);
@@ -99,7 +100,7 @@ internal sealed partial class AauModuleRuntime
         {
             return type switch
             {
-                AauValueType.Boolean when (WorldBoolean)id == WorldBoolean.AutoPlayer => new(CampusSocialRules.AdditionalFlag("pc_auto_mode")),
+                AauValueType.Boolean when (WorldBoolean)id == WorldBoolean.AutoPlayer => new(GameSession.EffectiveAutoPlayer),
                 AauValueType.Boolean when (WorldBoolean)id == WorldBoolean.PrivateRoom => new((CampusRoom)arguments[0].Integer is >= CampusRoom.MaleHome and <= CampusRoom.AthleticFieldPrivateRoom),
                 AauValueType.Integer when (WorldInteger)id == WorldInteger.PlayerDestination => new(triggerEvent.Id is AauEventId.NpcResponse or AauEventId.NpcAfterResponse ? runtime.PlayerDestination() : -1),
                 _ => throw new InvalidDataException($"AA2U world expression {type}/{id} was not bound.")

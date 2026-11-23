@@ -187,7 +187,7 @@ internal sealed partial class AauModuleRuntime
                     runtime.RequestScriptedEncounter(arguments[0].Integer, arguments[1].Integer);
                     break;
                 case EncounterAction.ScriptedCleanup:
-                    runtime.RestoreScriptedPlayer();
+                    runtime.RestoreScriptedEncounterPlayer();
                     break;
                 case EncounterAction.SetRouteFlags:
                     runtime.SetEncounterRoute(arguments[0].Integer);

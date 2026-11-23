@@ -224,7 +224,7 @@ internal sealed partial class CampusAutonomy
             gestures = CampusMotion.Affection(affectionActionId, heightDifference, recipientGender);
         }
         routine.TouchPoses = (actor.Room, actor.Pose, partner.Pose);
-        var alignedFacingBasis = responseCode == (int)CampusResponse.Refused ? partner.Pose.Basis : CampusMotion.AffectionFacing(routine.Plan.Action, actor.Pose.Basis, partner.Pose.Basis);
+        var alignedFacingBasis = responseCode == (int)CampusResponse.Refused ? partner.Pose.Basis : CampusWorld.AffectionFacing(routine.Plan.Action, actor.Pose.Basis, partner.Pose.Basis);
         global::Godot.Basis alignmentBasis = alignedFacingBasis;
         global::Godot.Vector3 alignmentOrigin = actor.Pose.Origin.Lerp(partner.Pose.Origin, AffectionAlignmentWeight);
         var aligned = new Transform3D(alignmentBasis, alignmentOrigin);

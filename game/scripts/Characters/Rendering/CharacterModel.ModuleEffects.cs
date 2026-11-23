@@ -1,3 +1,5 @@
+using AAReborn.Characters.Appearance;
+using AAReborn.Modules.Compatibility.AA2U;
 using Godot;
 
 namespace AAReborn.Characters.Rendering;
@@ -15,12 +17,35 @@ internal static partial class CharacterModel
     private const string ModuleGlassesMesh = "module_glasses_mesh";
     private const string ModuleSkirtMetadata = "module_skirt_state";
 
-    internal static int ModuleSkirtState(Node3D model)
+    internal static AauRenderedModel ReadModuleBinding(Node3D model, int outfit, Action<ClothingPreviewState>? reload, Action<int>? skirt)
+    {
+        ulong identity = model.GetInstanceId();
+
+        return new(identity, outfit, new(reload, skirt, ApplyEffect, ReadEffect) { ReadSkirt = ReadSkirt });
+
+        void ApplyEffect(CharacterModuleEffect effect, bool visible)
+        {
+            if (GodotObject.InstanceFromId(identity) is Node3D attached)
+                SetModuleEffect(attached, effect, visible);
+        }
+
+        bool ReadEffect(CharacterModuleEffect effect)
+        {
+            return GodotObject.InstanceFromId(identity) is Node3D attached && ReadModuleEffect(attached, effect);
+        }
+
+        int ReadSkirt()
+        {
+            return GodotObject.InstanceFromId(identity) is Node3D attached ? ModuleSkirtState(attached) : -1;
+        }
+    }
+
+    private static int ModuleSkirtState(Node3D model)
     {
         return model.GetMeta(ModuleSkirtMetadata, -1).AsInt32();
     }
 
-    internal static bool ReadModuleEffect(Node3D model, CharacterModuleEffect effect)
+    private static bool ReadModuleEffect(Node3D model, CharacterModuleEffect effect)
     {
         var meshes = ModuleEffectMeshes(model, effect);
 
@@ -28,7 +53,7 @@ internal static partial class CharacterModel
             : meshes.FirstOrDefault()?.Visible == true;
     }
 
-    internal static void SetModuleEffect(Node3D model, CharacterModuleEffect effect, bool visible)
+    private static void SetModuleEffect(Node3D model, CharacterModuleEffect effect, bool visible)
     {
         foreach (var mesh in ModuleEffectMeshes(model, effect))
             mesh.Visible = visible;

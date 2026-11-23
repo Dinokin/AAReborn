@@ -204,12 +204,23 @@ internal sealed partial class AauModuleRuntime
                 RefreshDeferredLowDetail();
         }
 
-        internal void Despawning()
+        internal void Despawning(AauRenderedModel? model)
         {
             if (!_attached)
                 return;
 
-            runtime.Dispatch(new(AauEventId.HighDetailDespawning, seat));
+            var activeModel = _renderedModel;
+            _renderedModel = model;
+            try
+            {
+                runtime.Dispatch(new(AauEventId.HighDetailDespawning, seat));
+            }
+            finally
+            {
+                if (ReferenceEquals(_renderedModel, model))
+                    _renderedModel = _attached && !ReferenceEquals(activeModel, model) ? activeModel : null;
+            }
+
             _activeModels--;
             if (_activeModels == 0)
                 RefreshDeferredLowDetail();
@@ -218,9 +229,7 @@ internal sealed partial class AauModuleRuntime
         internal void Detach()
         {
             _attached = false;
-            _moduleModel = null;
-            _reloadClothing = null;
-            _selectSkirt = null;
+            _renderedModel = null;
         }
 
         internal int FindStyle(string name)

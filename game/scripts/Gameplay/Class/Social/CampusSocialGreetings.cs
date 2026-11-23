@@ -129,7 +129,7 @@ internal sealed partial class CampusSocialState
             lover,
             candidates);
 
-        int ambience = AmbienceCategorySource?.Invoke() ?? GreetingDefaultAmbience;
+        int ambience = Ambience?.Category ?? GreetingDefaultAmbience;
         if (greetingContext.OtherRoomSeats.Count == GreetingSingleOtherActor && pairCount != 0 && speakerMood == GreetingArousedMood && ambience == GreetingRawAmbience && !RecentGreetingHistory(speakerSeat, GreetingHistory.AloneEncounterComment, listenerSeat))
         {
             candidates.Add(CampusGreetingRow.AloneAfterEncounter);

@@ -888,7 +888,7 @@ public partial class CreatorScreen
         _continuousControls.Add(valueInput);
         slider.DragStarted += _history.BeginGesture;
         slider.DragEnded += _ => EndContinuousEdit();
-        if (!PaletteFields.Contains(key) && !ShapeFields.Contains(key))
+        if (!CreatorDocument.AppliesContinuousPreview(key))
         {
             slider.DragStarted += () => _geometrySliderDragging = true;
             slider.DragEnded += _ =>

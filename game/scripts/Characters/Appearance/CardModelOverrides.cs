@@ -70,6 +70,17 @@ internal sealed partial class CardModelOverrides
         return FindNamedRule(_metadata.Objects, name);
     }
 
+    internal XxFrame ApplyObjectOverrides(XxFrame frame)
+    {
+        if (FindObject(frame.Name) is { } replacement)
+            return XxModel.DecodeReplacementFrame(replacement.Bytes, replacement.Name);
+
+        if (frame.Children.Length == 0)
+            return frame;
+
+        return frame with { Children = Array.ConvertAll(frame.Children, ApplyObjectOverrides) };
+    }
+
     private AssetFile? FindNamedRule(IReadOnlyDictionary<string, List<string>> rules, string name)
     {
         if (rules.TryGetValue(name, out var targets))

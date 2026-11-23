@@ -1,3 +1,4 @@
+using AAReborn.Storage.Cards;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Formats.AA2U;
@@ -21,11 +22,12 @@ internal sealed record AauProgramStatus(string Name, bool Attached, AauProgramSt
 
 internal sealed record AauSessionCallbacks
 {
-    internal required Func<SelectedPlayerIdentity?> SelectedPlayer { get; init; }
     internal required Action<int> SwitchPlayer { get; init; }
-    internal required Action<int, CharacterCard?> AddMember { get; init; }
+    internal required Action<int, RosterMember?> AddMember { get; init; }
     internal required Action<int> RemoveMember { get; init; }
     internal required Action<string, bool> Notify { get; init; }
+    internal required Action<int, SelectedPlayerIdentity> StartEncounter { get; init; }
+    internal required Action RestoreEncounterPlayer { get; init; }
 }
 
 internal sealed partial class AauModuleRuntime(string dataDirectory, AauClassStorage storage, CampusSocialState? social = null, AauSessionCallbacks? sessionCallbacks = null)

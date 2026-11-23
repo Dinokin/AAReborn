@@ -89,8 +89,6 @@ internal sealed partial class CampusAutonomy
         }
     }
 
-    // Period placement is owned by the campus screen; copy that placement back
-    // into the shared controller rather than retaining a pre-transition pose.
     internal void RefreshAutoPlayerPose()
     {
         if (!_world.HasAutoPlayer)

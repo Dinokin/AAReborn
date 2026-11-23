@@ -20,7 +20,7 @@ public partial class CharacterPreview
 
     // Use a separate preview instance: this method never reads the creator's
     // camera, current outfit visibility, expression timers or animated model.
-    internal void DisplayCard(CharacterCard selected, bool portrait, int useCase = 0)
+    internal void DisplayCard(CharacterRenderCard selected, bool portrait, int useCase = 0)
     {
         if (!IsInsideTree())
         {

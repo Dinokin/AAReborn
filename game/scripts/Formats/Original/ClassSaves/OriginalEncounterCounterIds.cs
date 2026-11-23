@@ -1,7 +1,6 @@
-using AAReborn.Formats.Original.ClassSaves;
 using AAReborn.Gameplay.Class;
 
-namespace AAReborn.Content.Original;
+namespace AAReborn.Formats.Original.ClassSaves;
 
 internal static class OriginalEncounterCounterIds
 {
@@ -29,12 +28,12 @@ internal static class OriginalEncounterCounterIds
             : ScalarOffset(counter.Kind);
     }
 
-    internal static int ScalarOffset(EncounterCounterKind kind)
+    private static int ScalarOffset(EncounterCounterKind kind)
     {
         return FirstScalarOffset + (kind - EncounterCounterKind.IntelligenceAssessment) * sizeof(int);
     }
 
-    internal static int PairOffset(EncounterCounterKind kind, int seat)
+    private static int PairOffset(EncounterCounterKind kind, int seat)
     {
         return FirstCounterOffset + ((int)kind * ClassSaveFile.Seats + seat) * sizeof(int);
     }

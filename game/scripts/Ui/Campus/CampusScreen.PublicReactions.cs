@@ -30,7 +30,7 @@ public partial class CampusScreen
         }
 
         _autonomy?.CompleteManualSlapPrompt(conversation.PartnerSeat);
-        _avatar?.PlayGesture(CampusGesture.FightFall);
+        PlayPlayerGesture(CampusGesture.FightFall);
         _playerSlapPose = true;
 
         return true;

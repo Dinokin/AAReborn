@@ -1,3 +1,5 @@
+using AAReborn.Characters.Rendering;
+using AAReborn.Storage.Cards;
 using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
@@ -317,7 +319,7 @@ public partial class RosterScreen : ClassMenuScreen
         {
             bool player = seatIndex == _draft.PlayerSeat;
             seat.Button.TextureNormal = _seatArt[teacher ? (int)RosterSeatArt.Teacher : member.Gender];
-            seat.Portrait.Texture = CharacterCards.PortraitTexture(member.Portrait);
+            seat.Portrait.Texture = CharacterCardImages.PortraitTexture(member.Portrait);
             seat.Badge.Texture = player ? Texture("sp_09_02_05.tga") :
                 Assets.Instance.PersonalityBadge(member.Personality);
             seat.Family.Text = member.Family;
@@ -537,82 +539,28 @@ public partial class RosterScreen : ClassMenuScreen
             return;
         }
 
-        using var lowercase = new Expression();
-        using var expressionInputs = new Godot.Collections.Array
-        {
-            ""
-        };
-        string[] parameters = ["filename"];
-        lowercase.Parse("filename.to_lower()", parameters);
-
-        string FilenameKey(RosterMember member)
-        {
-            expressionInputs[0] = member.CardFilename;
-
-            return lowercase.Execute(expressionInputs).AsString();
-        }
-
-        var roster = _draft.Roster.Count == _seats.Count ? new Dictionary<int, RosterMember>() : new(_draft.Roster);
-        var usedNames = roster.Values.Select(
-            FilenameKey).ToHashSet();
-        global::System.Collections.Generic.IEnumerable<int> vacantSeats = Enumerable.Range(0, _seats.Count).Where(
-            seatIndex => !roster.ContainsKey(seatIndex));
-        var vacancies = new Queue<int>(
-            vacantSeats);
-        var initialSize = roster.Count;
-        var cards = CharacterCards.Catalog();
-        for (var cardIndex = cards.Count - 1; cardIndex > 0; cardIndex--)
-        {
-            var swap = (int)(GD.Randi() % (uint)(cardIndex + 1));
-            (cards[cardIndex], cards[swap]) = (cards[swap], cards[cardIndex]);
-        }
-
-        foreach (var card in cards)
-        {
-            if (vacancies.Count == 0)
-            {
-                break;
-            }
-
-            var names = usedNames;
-            string filename = FilenameKey(card.Member);
-            if (!names.Add(filename))
-            {
-                continue;
-            }
-
-            int maximumClubIndex = _draft.Clubs.Count - 1;
-            var club = GD.RandRange(0, maximumClubIndex);
-            roster[vacancies.Dequeue()] = card.Member with
-            {
-                Club = club
-            };
-        }
-
-        if (roster.Count == initialSize)
-        {
-            OperationFailed?.Invoke("No unused character cards were found in data/save/Female or data/save/Male.");
-
-            return;
-        }
         try
         {
-            if (!GameSession.Instance.ReplaceRoster(roster))
+            switch (GameSession.Instance.RandomizeRoster())
             {
-                OperationFailed?.Invoke("The class roster could not be randomized.");
-
-                return;
+                case RosterRandomization.NoUnusedCards:
+                    OperationFailed?.Invoke("No unused character cards were found in data/save/Female or data/save/Male.");
+                    return;
+                case RosterRandomization.InvalidRoster:
+                    OperationFailed?.Invoke("The class roster could not be randomized.");
+                    return;
+                case RosterRandomization.Changed:
+                    ReloadRoster();
+                    MemberChanged?.Invoke();
+                    break;
+                default:
+                    throw new InvalidOperationException("Unknown roster randomization result.");
             }
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
         {
             OperationFailed?.Invoke(error.Message);
-
-            return;
         }
-
-        ReloadRoster();
-        MemberChanged?.Invoke();
     }
 
     internal bool HandlesCameraButton(InputEvent input)

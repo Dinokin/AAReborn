@@ -48,7 +48,7 @@ public partial class CampusScreen
 
         if (_room.Routes.DoorExitAnchor((int)CampusRoom.Station, (int)CampusRoom.MaleHome, 0) is { } anchor)
         {
-            _actor.Transform = anchor;
+            PlayerTransform = anchor;
         }
 
         if (_room.Routes.DoorExitAnchor((int)CampusRoom.Station, (int)CampusRoom.MaleHome, 1) is { } companionAnchor)
@@ -75,7 +75,7 @@ public partial class CampusScreen
         if (_walkingGroupOutingExit)
             return true;
 
-        var path = _room.Routes.PathToStationExit(_actor.Position, venue, CampusWorld.GroupOutingStationExitVariant);
+        var path = _room.Routes.PathToStationExit(PlayerPosition, venue, CampusWorld.GroupOutingStationExitVariant);
         if (path.Count != 0)
         {
             _walkingGroupOutingExit = true;
@@ -103,7 +103,7 @@ public partial class CampusScreen
 
             var arrival = _world.GroupOutingStationArrival(actionId, _room.SpawnTransform);
             if (playerOutsideStation)
-                _actor.Transform = arrival;
+                PlayerTransform = arrival;
 
             _world.PlaceOutingParticipantsAtStation(outing, arrival);
             ShowClassmates();
@@ -128,11 +128,12 @@ public partial class CampusScreen
 
         void ReturnAtBlack()
         {
-            if (resolve() is not null)
+            using var entry = resolve() is not null ? PreparePeriodRoom(CampusPeriod.Evening) : null;
+            if (entry is not null)
             {
                 _world.MarkAutomaticSundayDateReturn(companion);
                 PreparePeriodState(CampusPeriod.Evening, retainAutomaticDate: true);
-                ApplyPeriodRoom(CampusPeriod.Evening);
+                ApplyPeriodRoom(CampusPeriod.Evening, entry);
                 StartPeriod(CampusPeriod.Evening);
             }
 
@@ -161,16 +162,24 @@ public partial class CampusScreen
         int companion = outing.Initiator == _details.PlayerSeat ? outing.Participants[0] : outing.Initiator;
         int sound = storedDateOutcomeTier + PromisedDateResultSoundOffset;
         PlayActivitySound(sound);
-        _world.MarkSundayDateReturn(companion);
-        PreparePeriodState(CampusPeriod.Evening);
-        ApplyPeriodRoom(CampusPeriod.Evening);
-        StartPeriod(CampusPeriod.Evening);
-        ShowDateReturn(companion);
+        using var entry = PreparePeriodRoom(CampusPeriod.Evening);
+        bool ready = entry is not null;
+        if (entry is not null)
+        {
+            _world.MarkSundayDateReturn(companion);
+            PreparePeriodState(CampusPeriod.Evening);
+            ApplyPeriodRoom(CampusPeriod.Evening, entry);
+            StartPeriod(CampusPeriod.Evening);
+            ShowDateReturn(companion);
+        }
         _activities.FinishPromisedDate(_autonomy!, companion, storedDateOutcomeTier);
         RevealActivity(
             () =>
             {
                 _playerActivity = false;
+                if (!ready)
+                    return;
+
                 var dateReturnPlan = new NpcPlan((int)CampusAction.PromisedDate, _details.PlayerSeat, (int)CampusRoom.Station);
                 OpenConversation(
                     companion,
@@ -286,7 +295,7 @@ public partial class CampusScreen
             return;
         }
 
-        var partnerPose = _actor.Transform;
+        var partnerPose = PlayerTransform;
         _world.Move(partner, homeRoomId, partnerPose);
         ShowClassmates();
         RevealActivity(
@@ -330,7 +339,7 @@ public partial class CampusScreen
 
         if (_room.Routes.DoorExitAnchor((int)CampusRoom.Station, home, returnAnchorVariant) is { } anchor)
         {
-            _actor.Transform = anchor;
+            PlayerTransform = anchor;
             _world.Move(partner, (int)CampusRoom.Station, anchor);
         }
         ShowClassmates();
@@ -358,7 +367,7 @@ public partial class CampusScreen
             return false;
         }
 
-        _stationPlayerPose = _currentRoom == (int)CampusRoom.Station ? _actor.Transform : null;
+        _stationPlayerPose = _currentRoom == (int)CampusRoom.Station ? PlayerTransform : null;
         _stationCompanionPoses.Clear();
         foreach (int companion in outing.Participants.Prepend(outing.Initiator).Where(
             seat => seat != _details.PlayerSeat))
@@ -375,7 +384,7 @@ public partial class CampusScreen
             return false;
         }
 
-        _actor.Transform = playerSeat;
+        PlayerTransform = playerSeat;
         int nextKaraokeSeatIndex = 1;
         foreach (int companion in _stationCompanionPoses.Keys)
         {
@@ -388,7 +397,7 @@ public partial class CampusScreen
         }
 
         ShowClassmates();
-        _avatar?.PlayGesture(CampusGesture.KaraokeSeated);
+        PlayPlayerGesture(CampusGesture.KaraokeSeated);
         _outingRemaining = OutingResultHoldSeconds;
         AudioStream? song = null;
         foreach (int companion in _stationCompanionPoses.Keys)
@@ -428,9 +437,9 @@ public partial class CampusScreen
         }
 
         if (_stationPlayerPose is { } stationPlayerPose)
-            _actor.Transform = stationPlayerPose;
+            PlayerTransform = stationPlayerPose;
         else if (_room.Routes.DoorExitAnchor((int)CampusRoom.Station, (int)CampusRoom.Karaoke, CampusWorld.GroupOutingStationExitVariant) is { } anchor)
-            _actor.Transform = anchor;
+            PlayerTransform = anchor;
 
         _avatar?.ClearGesture();
         foreach (var (companion, pose) in _stationCompanionPoses)
@@ -452,7 +461,7 @@ public partial class CampusScreen
         _activityPresentation!.AddChild(_outingResult);
         int resultTextRow = OriginalActivityResults.OutingRow(actionId, result);
         AddActivityResultText(_outingResult, resultTextRow);
-        int resultSoundSlot = result.Tier + CampusEvents.ActivityResultEffectBaseSlot;
+        int resultSoundSlot = OriginalActivityResults.ResultEffect(result.Tier);
         PlayActivitySound(resultSoundSlot);
     }
 

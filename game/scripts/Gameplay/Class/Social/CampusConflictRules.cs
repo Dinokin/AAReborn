@@ -129,7 +129,7 @@ internal sealed class CampusConflictRules
             score *= Factor(refusalRow);
         }
 
-        bool autonomous = !initiator.IsPlayer || CampusSocialRules.AdditionalFlag("pc_auto_mode");
+        bool autonomous = !initiator.IsPlayer || GameSession.EffectiveAutoPlayer;
         if (!autonomous && prior.Total >= 3)
         {
             score *= Factor(26);

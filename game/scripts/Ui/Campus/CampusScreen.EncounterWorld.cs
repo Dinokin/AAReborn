@@ -11,10 +11,7 @@ namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
-    private sealed record EncounterWorldPose(Transform3D Player, int Partner, CampusActorLocation Location);
-
     private CampusEncounterRequest? _worldEncounter;
-    private EncounterWorldPose? _encounterWorldPose;
     private readonly List<(Node3D Actor, bool Visible)> _encounterBackgroundActors = [];
 
     internal bool HasActiveEncounter
@@ -114,19 +111,9 @@ public partial class CampusScreen
         Travel.Stop();
         _statueArrival = null;
         _hud.SetTarget("");
-        _avatar?.SetWalking(false);
-        _autonomy.ReserveEncounter(request.InitiatorSeat, request.RecipientSeat);
-        int partner = request.InitiatorSeat == _details.PlayerSeat ? request.RecipientSeat : request.InitiatorSeat;
-        if (_world.Location(partner) is { } location && location.Room == _currentRoom)
-        {
-            const float pairMidpointWeight = 0.5f;
-            _encounterWorldPose = new(_actor.Transform, partner, location);
-            var facing = request.RecipientSeat == _details.PlayerSeat ? _actor.Basis : location.Pose.Basis;
-            var midpoint = _actor.Position.Lerp(location.Pose.Origin, pairMidpointWeight);
-            var pose = new Transform3D(facing, midpoint);
-            _actor.Transform = pose;
-            _world.Move(partner, _currentRoom, pose);
-        }
+        SetPlayerRunning(false);
+        _autonomy.StageRenderedEncounter(request);
+        _actor.Transform = _world.PlayerLocation.Pose;
 
         _autonomy.EncounterInterruptionRequested += ForwardEncounterInterruption;
         _playerActivity = true;
@@ -204,12 +191,8 @@ public partial class CampusScreen
         }
 
         _encounterBackgroundActors.Clear();
-        if (_encounterWorldPose is { } original)
-        {
-            _actor.Transform = original.Player;
-            _world.Move(original.Partner, original.Location.Room, original.Location.Pose);
-            _encounterWorldPose = null;
-        }
+        _autonomy?.RestoreRenderedEncounterPose();
+        _actor.Transform = _world.PlayerLocation.Pose;
 
         // Movement may have reparented these actors while the overlay was open.
         // Room membership, rather than their old visibility, owns the final state.
@@ -224,6 +207,9 @@ public partial class CampusScreen
 
     internal void ShowEncounterEnding(CampusEncounterSession session)
     {
+        if (!GameSession.Instance.Social.IsCurrentEncounter(session))
+            return;
+
         var request = session.Request;
         _activities.RememberHomeEncounter(request);
         var ending = session.EndingForPlayer(_details.PlayerSeat);

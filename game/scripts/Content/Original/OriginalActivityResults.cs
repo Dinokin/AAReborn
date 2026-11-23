@@ -17,6 +17,7 @@ internal static class OriginalActivityResults
     }
 
     private const int RowsPerAction = 4;
+    private const int ScheduledResultEffectStart = 8;
     private const int FirstSpecialAction = (int)CampusAction.GroupStudyTogether;
     private const int LastSpecialAction = (int)CampusAction.GroupTakeRest;
 
@@ -51,5 +52,10 @@ internal static class OriginalActivityResults
     {
         return readMember("jg2p00_00_00", "jg2_00_00_03.lst") is { } table
             ? OriginalScheduledMessages.ReadRow(table, Math.Max(0, row)).FirstOrDefault() : null;
+    }
+
+    internal static int ResultEffect(int outcome)
+    {
+        return outcome + ScheduledResultEffectStart;
     }
 }

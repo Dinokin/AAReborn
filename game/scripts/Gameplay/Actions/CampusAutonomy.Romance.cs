@@ -1,3 +1,4 @@
+using AAReborn.Characters;
 using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Campus;
@@ -7,7 +8,7 @@ namespace AAReborn.Gameplay.Actions;
 
 internal sealed partial class CampusAutonomy
 {
-    internal event Action<int, int>? ClubMembershipChanged;
+    internal event Action<int, RosterMember>? ClubMembershipChanged;
 
     private bool BeginPublicRomance(Routine routine)
     {
@@ -76,11 +77,11 @@ internal sealed partial class CampusAutonomy
             //43CB4E copies the initiator's card club byte to the recipient.
             //World schedules and the planner share this authoritative roster.
             int club = _class.Roster[routine.Seat].Club;
-            _class.Roster[targetSeat] = _class.Roster[targetSeat] with
-            {
-                Club = club
-            };
-            ClubMembershipChanged?.Invoke(targetSeat, club);
+            var member = _callbacks.ChangeClub is { } change
+                ? change(_class, targetSeat, club)
+                : GameSession.ChangeLocalCampusClub(_class, targetSeat, club);
+            if (member is not null)
+                ClubMembershipChanged?.Invoke(targetSeat, member);
         }
         BeginAauConversation(routine, outcome.Action, targetSeat);
         routine.Accepted = outcome.Response == (int)CampusResponse.Accepted;

@@ -625,7 +625,7 @@ internal sealed partial class NpcPlanner
             recipient));
 
         Multiply(273, notPlayerRecipientWhoseEncounterInvitationActorRefusedToday);
-        bool recipientIsNpcOrAutoPlayer = recipient != details.PlayerSeat || Setting("pc_auto_mode");
+        bool recipientIsNpcOrAutoPlayer = recipient != details.PlayerSeat || GameSession.EffectiveAutoPlayer;
 
         Multiply(274, recipientIsNpcOrAutoPlayer);
         bool isNotFemaleActorToMaleRecipient = details.Roster[actorSeat].Gender != 1 || details.Roster[recipient].Gender != 0;

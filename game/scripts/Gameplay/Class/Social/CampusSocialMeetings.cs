@@ -14,7 +14,7 @@ internal sealed partial class CampusSocialState
     private static int MeetingSavedAction(Actor asker, int? playerResponseOverride)
     {
         //45B360 writes literal0 only for a manual player-sender request.
-        if (asker.IsPlayer && !CampusSocialRules.AdditionalFlag("pc_auto_mode") && !playerResponseOverride.HasValue)
+        if (asker.IsPlayer && !GameSession.EffectiveAutoPlayer && !playerResponseOverride.HasValue)
         {
             return 0;
         }

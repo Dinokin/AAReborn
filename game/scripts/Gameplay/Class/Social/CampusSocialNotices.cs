@@ -93,7 +93,7 @@ internal sealed partial class CampusSocialState
 
         return action is 66 or 67 && firstParticipantSeat != secondParticipantSeat && observer != firstParticipantSeat && observer != secondParticipantSeat &&
             (firstParticipantSeat == GameSession.TeacherSeat || secondParticipantSeat == GameSession.TeacherSeat) &&
-            !CampusSocialRules.AdditionalFlag("pc_auto_mode") &&
+            !GameSession.EffectiveAutoPlayer &&
             _actors.TryGetValue(observer, out var witness) && witness.Virtue == strictWitnessVirtue &&
             _actors.ContainsKey(firstParticipantSeat) && _actors.ContainsKey(secondParticipantSeat);
     }

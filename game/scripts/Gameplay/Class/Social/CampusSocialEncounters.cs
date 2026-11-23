@@ -1,5 +1,4 @@
 using AAReborn.Content.Original;
-using System.Buffers.Binary;
 using AAReborn.Characters.Personalities;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.Actions;
@@ -83,12 +82,22 @@ internal sealed partial class CampusSocialState
 
     private readonly record struct EncounterActorPair(Actor Initiator, Actor Recipient);
 
-    private EncounterActorPair? EncounterActors(CampusEncounterRequest request)
+    internal bool IsCurrentEncounter(CampusEncounterSession session)
+    {
+        return EncounterActors(session.Request, session) is not null;
+    }
+
+    private EncounterActorPair? EncounterActors(CampusEncounterRequest request, CampusEncounterSession? session = null)
     {
         _actors.TryGetValue(request.InitiatorSeat, out var initiator);
         _actors.TryGetValue(request.RecipientSeat, out var recipient);
+        if (initiator is null || recipient is null || initiator == recipient)
+            return null;
 
-        return initiator is not null && recipient is not null && initiator != recipient ? new(initiator, recipient) : null;
+        if (session is not null && (session.Request != request || !ReferenceEquals(session.Initiator.Actor, initiator) || !ReferenceEquals(session.Recipient.Actor, recipient)))
+            return null;
+
+        return new(initiator, recipient);
     }
 
     internal bool SimulateEncounter(
@@ -177,7 +186,7 @@ internal sealed partial class CampusSocialState
 
     internal void RecordEncounterEndSnapshot(CampusEncounterSession session)
     {
-        if (EncounterActors(session.Request) is { } actors && session.TryFinalize())
+        if (EncounterActors(session.Request, session) is { } actors && session.TryFinalize())
             ApplyEncounterEndSnapshot(actors, session);
     }
 
@@ -187,7 +196,7 @@ internal sealed partial class CampusSocialState
         Func<int>? draw,
         bool applyAftermath)
     {
-        if (EncounterActors(request) is not { } actors || session is not null && session.Request != request)
+        if (EncounterActors(request, session) is not { } actors)
             return;
 
         if (session is null || session.TryFinalize())
@@ -235,22 +244,6 @@ internal sealed partial class CampusSocialState
     {
         const int encounterHistoryType = 74;
         const int kissHistoryType = 4;
-        const int encounterCountOffset = 0x204;
-        const int firstPairCountOffset = 0x208;
-        const int pairCountOffset = 0x2d0;
-        const int dailyPairCountOffset = 0x334;
-        const int firstContactCountOffset = 0x398;
-        const int secondContactCountOffset = 0x3fc;
-        const int protectionCountOffset = 0x460;
-        const int climaxCountOffset = 0x4c4;
-        const int sharedClimaxCountOffset = 0x528;
-        const int finishCountOffset = 0x58c;
-        const int analCountOffset = 0x654;
-        const int oralCountOffset = 0x6b8;
-        const int internalCountOffset = 0x5f0;
-        const int ownFlagOffset = 0x71c;
-        const int cycleRiskCountOffset = 0x780;
-        const int otherFlagOffset = 0x7e4;
         const int firstExperiencePartner = 0;
         const int firstAnalExperiencePartner = 1;
         const int lastEncounterPartner = 2;
@@ -267,7 +260,6 @@ internal sealed partial class CampusSocialState
         }
 
         var status = owner.Status;
-        int pair = counterpart.Seat * sizeof(int);
         if (ownerState.StoppedInPublic)
         {
             const int publicStopEvent = 50;
@@ -284,10 +276,10 @@ internal sealed partial class CampusSocialState
 
         if (session.ContactPartMask != 0)
         {
-            status.IncrementEncounterWord(encounterCountOffset, 1, capped: false);
+            status.AddEncounterCounter(EncounterCounterKind.EncounterTotal, 1, capped: false);
             if (status.PairEncounterCount(counterpart.Seat) == 0)
             {
-                status.IncrementEncounterWord(firstPairCountOffset, 1, capped: false);
+                status.AddEncounterCounter(EncounterCounterKind.UniquePartners, 1, capped: false);
             }
 
             if (ownerState.FirstExperience)
@@ -301,73 +293,45 @@ internal sealed partial class CampusSocialState
                 owner._encounterExperience |= EncounterFirstAnalExperienceFlag;
             }
             status.SetEncounterPartner(lastEncounterPartner, counterpart.EncounterName);
-            global::AAReborn.Gameplay.Class.Social.CampusSocialStatus pairContactStatus = status;
-            int partnerContactCountOffset = pairCountOffset + pair;
-            pairContactStatus.IncrementEncounterWord(partnerContactCountOffset, 1);
-            global::AAReborn.Gameplay.Class.Social.CampusSocialStatus pairEncounterStatus = status;
-            int partnerEncounterCountOffset = dailyPairCountOffset + pair;
-            pairEncounterStatus.IncrementEncounterWord(partnerEncounterCountOffset, 1);
+            status.IncrementContactActivity(counterpart.Seat);
+            status.AddEncounterCounter(EncounterCounterKind.PairEncounters, 1, counterpart.Seat);
         }
         if ((session.ContactPartMask & firstContactFlag) != 0)
         {
-            global::AAReborn.Gameplay.Class.Social.CampusSocialStatus vaginalContactStatus = status;
-            int partnerVaginalContactOffset = firstContactCountOffset + pair;
-            vaginalContactStatus.IncrementEncounterWord(partnerVaginalContactOffset, 1);
+            status.AddEncounterCounter(EncounterCounterKind.VaginalContacts, 1, counterpart.Seat);
         }
 
         if ((session.ContactPartMask & secondContactFlag) != 0)
         {
-            global::AAReborn.Gameplay.Class.Social.CampusSocialStatus analContactStatus = status;
-            int partnerAnalContactOffset = secondContactCountOffset + pair;
-            analContactStatus.IncrementEncounterWord(partnerAnalContactOffset, 1);
+            status.AddEncounterCounter(EncounterCounterKind.AnalContacts, 1, counterpart.Seat);
         }
 
-        global::AAReborn.Gameplay.Class.Social.CampusSocialStatus protectionStatus = status;
-        int partnerProtectionUseOffset = protectionCountOffset + pair;
-        protectionStatus.IncrementEncounterWord(partnerProtectionUseOffset, session.ProtectionUses);
-        global::AAReborn.Gameplay.Class.Social.CampusSocialStatus climaxStatus = status;
-        int partnerClimaxOffset = climaxCountOffset + pair;
+        status.AddEncounterCounter(EncounterCounterKind.ProtectionUses, session.ProtectionUses, counterpart.Seat);
         int combinedClimaxCount = ownerState.Climaxes + ownerState.SharedClimaxes + partner.Climaxes;
-        climaxStatus.IncrementEncounterWord(partnerClimaxOffset, combinedClimaxCount);
-        global::AAReborn.Gameplay.Class.Social.CampusSocialStatus sharedClimaxStatus = status;
-        int partnerSharedClimaxOffset = sharedClimaxCountOffset + pair;
-        sharedClimaxStatus.IncrementEncounterWord(partnerSharedClimaxOffset, ownerState.SharedClimaxes);
-        global::AAReborn.Gameplay.Class.Social.CampusSocialStatus finishStatus = status;
-        int partnerFinishOffset = finishCountOffset + pair;
+        status.AddEncounterCounter(EncounterCounterKind.CombinedClimaxes, combinedClimaxCount, counterpart.Seat);
+        status.AddEncounterCounter(EncounterCounterKind.SharedClimaxes, ownerState.SharedClimaxes, counterpart.Seat);
         int weightedFinishCount = ownerState.Outside + ownerState.Anal + ownerState.Oral + ownerState.Internal + ownerState.Protected * protectedFinishCountMultiplier;
-        finishStatus.IncrementEncounterWord(partnerFinishOffset, weightedFinishCount);
-        global::AAReborn.Gameplay.Class.Social.CampusSocialStatus analFinishStatus = status;
-        int partnerAnalFinishOffset = analCountOffset + pair;
-        analFinishStatus.IncrementEncounterWord(partnerAnalFinishOffset, ownerState.Anal);
-        global::AAReborn.Gameplay.Class.Social.CampusSocialStatus oralFinishStatus = status;
-        int partnerOralFinishOffset = oralCountOffset + pair;
-        oralFinishStatus.IncrementEncounterWord(partnerOralFinishOffset, ownerState.Oral);
+        status.AddEncounterCounter(EncounterCounterKind.WeightedFinishes, weightedFinishCount, counterpart.Seat);
+        status.AddEncounterCounter(EncounterCounterKind.AnalFinishes, ownerState.Anal, counterpart.Seat);
+        status.AddEncounterCounter(EncounterCounterKind.OralFinishes, ownerState.Oral, counterpart.Seat);
         if (owner.Gender != counterpart.Gender)
         {
-            global::AAReborn.Gameplay.Class.Social.CampusSocialStatus internalFinishStatus = status;
-            int partnerInternalFinishOffset = internalCountOffset + pair;
             int internalAndProtectedFinishCount = ownerState.Internal + ownerState.Protected;
-            internalFinishStatus.IncrementEncounterWord(partnerInternalFinishOffset, internalAndProtectedFinishCount);
+            status.AddEncounterCounter(EncounterCounterKind.InternalFinishes, internalAndProtectedFinishCount, counterpart.Seat);
         }
 
         int ownerRouteMask = !session.Simulated && owner.IsPlayer ? playerOwnershipFlags : otherOwnershipFlags;
         if ((session.RouteFlags & ownerRouteMask) != 0)
         {
-            global::AAReborn.Gameplay.Class.Social.CampusSocialStatus ownerRouteStatus = status;
-            int partnerOwnerRouteFlagOffset = ownFlagOffset + pair;
-            ownerRouteStatus.SetEncounterWord(partnerOwnerRouteFlagOffset, 1);
+            status.SetEncounterCounter(EncounterCounterKind.OwnerRouteFlags, 1, counterpart.Seat);
         }
 
         if (!session.Simulated && owner.Gender == 1 && counterpart.IsPlayer && session.CycleRisk == dangerousCyclePhase)
         {
-            global::AAReborn.Gameplay.Class.Social.CampusSocialStatus riskyInternalFinishStatus = status;
-            int partnerRiskyInternalFinishOffset = cycleRiskCountOffset + pair;
-            riskyInternalFinishStatus.IncrementEncounterWord(partnerRiskyInternalFinishOffset, ownerState.Internal);
+            status.AddEncounterCounter(EncounterCounterKind.RiskyInternalFinishes, ownerState.Internal, counterpart.Seat);
             if ((session.RouteFlags & (ownerRouteMask == playerOwnershipFlags ? otherOwnershipFlags : playerOwnershipFlags)) != 0)
             {
-                global::AAReborn.Gameplay.Class.Social.CampusSocialStatus otherRouteStatus = status;
-                int partnerOtherRouteFlagOffset = otherFlagOffset + pair;
-                otherRouteStatus.SetEncounterWord(partnerOtherRouteFlagOffset, 1);
+                status.SetEncounterCounter(EncounterCounterKind.OtherRouteFlags, 1, counterpart.Seat);
             }
         }
     }
@@ -418,28 +382,12 @@ internal sealed partial class CampusSocialState
 
     internal sealed partial class Actor
     {
-        private const int FirstExperienceCardOffset = 0x69f;
-        private const int FirstAnalExperienceCardOffset = 0x6a0;
-        private const int SnapshotEncounterPreferenceOffset = 0x6c9;
-        private const int EncounterPreferenceBytes = 16;
-        private const int ActorEncounterCompatibilityOffset = 0x6e7;
         private readonly Dictionary<int, int> _encounterCompatibility = new();
         internal int _encounterExperience;
         internal string EncounterName
         {
             get; set;
         }
-        internal ReadOnlySpan<byte> EncounterCardFields
-        {
-            get
-            {
-                var card = Card;
-                int previewLength = RosterCard.PreviewLength(Card);
-
-                return card.AsSpan(previewLength);
-            }
-        }
-
         internal bool EncounterCardChanged
         {
             get
@@ -452,7 +400,7 @@ internal sealed partial class CampusSocialState
         {
             get
             {
-                return (_encounterExperience & EncounterFirstAnalExperienceFlag) != 0 || EncounterCardFields[FirstAnalExperienceCardOffset] != 0;
+                return (_encounterExperience & EncounterFirstAnalExperienceFlag) != 0 || RosterCard.ReadEncounterExperience(Card, anal: true);
             }
         }
 
@@ -460,19 +408,16 @@ internal sealed partial class CampusSocialState
         {
             get
             {
-                int preferenceMask = 0;
-                var preferenceBytes = EncounterCardFields.Slice(SnapshotEncounterPreferenceOffset, EncounterPreferenceBytes);
-                for (int preferenceIndex = 0; preferenceIndex < preferenceBytes.Length; preferenceIndex++)
-                {
-                    if (preferenceBytes[preferenceIndex] != 0)
-                    {
-                        preferenceMask |= 1 << preferenceIndex;
-                    }
-                }
-
-                return preferenceMask;
+                return RosterCard.ReadEncounterPreferences(Card);
             }
         }
+
+        internal bool HasEncounterPreferenceValue(byte preference)
+        {
+            return RosterCard.HasEncounterPreferenceValue(Card, preference);
+        }
+
+        internal bool HasProtectionExclusion => RosterCard.ReadProtectionExclusion(Card);
 
         internal void SetCompatibility(int seat, int compatibilityScore)
         {
@@ -485,21 +430,13 @@ internal sealed partial class CampusSocialState
         private void WriteEncounterCardFields(Span<byte> nativeCardFields)
         {
             if ((_encounterExperience & EncounterFirstExperienceFlag) != 0)
-            {
-                nativeCardFields[FirstExperienceCardOffset] = 1;
-            }
+                RosterCard.WriteEncounterExperience(nativeCardFields, anal: false, experienced: true);
 
             if ((_encounterExperience & EncounterFirstAnalExperienceFlag) != 0)
-            {
-                nativeCardFields[FirstAnalExperienceCardOffset] = 1;
-            }
+                RosterCard.WriteEncounterExperience(nativeCardFields, anal: true, experienced: true);
 
             foreach (var (seat, compatibilityScore) in _encounterCompatibility)
-            {
-                int compatibilityOffset = ActorEncounterCompatibilityOffset + seat * sizeof(int);
-                var compatibilityBytes = nativeCardFields[compatibilityOffset..];
-                BinaryPrimitives.WriteInt32LittleEndian(compatibilityBytes, compatibilityScore);
-            }
+                RosterCard.WriteCompatibility(nativeCardFields, seat, compatibilityScore);
         }
     }
 }

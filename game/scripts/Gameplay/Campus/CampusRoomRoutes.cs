@@ -5,8 +5,9 @@ namespace AAReborn.Gameplay.Campus;
 
 internal sealed record CampusRoomDoor(int Destination, string[] Anchors, bool RequiresFollower);
 internal sealed record CampusRoomRouteData(string RouteTable, int[] Exits, IReadOnlyList<CampusRoomDoor> Doors);
+internal sealed record CampusRoomRouteRow(int Destination, int[] Path);
 
-internal sealed class CampusRoomRoutes(Func<int, CampusRoomRouteData?> readRoom, Func<int, CampusRoomNavigation?> readNavigation, Func<string, string[][]> readRows)
+internal sealed class CampusRoomRoutes(Func<int, CampusRoomRouteData?> readRoom, Func<int, CampusRoomNavigation?> readNavigation, Func<string, IEnumerable<CampusRoomRouteRow>> readRoutes, Func<Dictionary<int, int>> readDismissalRooms)
 {
     private const int MinimumDetourPoints = 2;
     private sealed record DoorPathRequest(int Origin, Vector3 Start, int Destination, bool Special);
@@ -199,18 +200,7 @@ internal sealed class CampusRoomRoutes(Func<int, CampusRoomRouteData?> readRoom,
 
     internal int DismissalRoom(int roomId)
     {
-        // 4EAD00 builds the room-indexed GetOut vector used by 5A85D0.
-        if (_dismissalRooms is null)
-        {
-            _dismissalRooms = [];
-            foreach (var row in readRows("MP_tousou.lst"))
-            {
-                if (row.Length >= 2 && CampusRoomId.TryRead(row[0], out int sourceRoomId) && CampusRoomId.TryRead(row[1], out int destination))
-                {
-                    _dismissalRooms[sourceRoomId] = destination;
-                }
-            }
-        }
+        _dismissalRooms ??= readDismissalRooms();
 
         return _dismissalRooms.GetValueOrDefault(roomId, -1);
     }
@@ -239,27 +229,13 @@ internal sealed class CampusRoomRoutes(Func<int, CampusRoomRouteData?> readRoom,
     private Dictionary<int, int[]> ReadRoutes(int origin, string file)
     {
         var routes = new Dictionary<int, int[]>();
-        foreach (var row in readRows(file))
+        foreach (var row in readRoutes(file))
         {
-            if (!CampusRoomId.TryRead(row[0], out int destination))
-            {
-                continue;
-            }
-
-            var steps = row.Skip(1)
-                .Where(
-                    step => step.Length > 0)
-                .ToArray();
-            var path = new int[steps.Length];
-            if (path.Length < 2)
-            {
-                continue;
-            }
-
+            var path = row.Path;
             bool valid = true;
-            for (int stepIndex = 0; stepIndex < steps.Length; stepIndex++)
+            for (int stepIndex = 0; stepIndex < path.Length; stepIndex++)
             {
-                if (CampusRoomId.TryRead(steps[stepIndex], out path[stepIndex]) && readRoom(path[stepIndex])?.RouteTable is not null)
+                if (readRoom(path[stepIndex])?.RouteTable is not null)
                 {
                     if (stepIndex == 0)
                         continue;
@@ -272,10 +248,8 @@ internal sealed class CampusRoomRoutes(Func<int, CampusRoomRouteData?> readRoom,
                 valid = false;
                 break;
             }
-            if (valid && path[0] == origin && path[^1] == destination)
-            {
-                routes.TryAdd(destination, path);
-            }
+            if (valid && path[0] == origin && path[^1] == row.Destination)
+                routes.TryAdd(row.Destination, path);
         }
 
         return routes;

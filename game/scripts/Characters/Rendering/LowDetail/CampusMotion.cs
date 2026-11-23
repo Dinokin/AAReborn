@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Content.Original;
@@ -9,7 +8,6 @@ namespace AAReborn.Characters.Rendering.LowDetail;
 
 internal readonly record struct CampusAffectionGestures(CampusGesture Initiator, CampusGesture Recipient);
 
-internal readonly record struct CampusControllerMotion(bool Walking, bool Running, float Rate);
 
 internal enum CampusGesture
 {
@@ -81,13 +79,6 @@ internal static class CampusMotion
 
     private const int TouchEncounterSelector = 15;
     private const int MaximumHeightDifference = 2;
-    private const int AnimationHeaderLength = 10;
-    private const int MaximumTrackCount = 8192;
-    private const int KeyPaddingLength = 8;
-    private const int ClipDurationOffset = 64;
-    private const int ClipStartOffset = 72;
-    private const int ClipEndOffset = 76;
-    private const int ClipLoopOffset = 80;
     private const int BreathingSampleCount = 73;
     private const float BreathingSampleIntervals = 72f;
     private const float BreathingAmplitude = 0.05f;
@@ -168,7 +159,6 @@ internal static class CampusMotion
     }
 
     // 558C80 initializes the dynamic approach mover to ten model units.
-    internal const float ConversationDistance = 10;
     private const int PairedGestureStride = 2;
     private const float StandingPeriod = 3.6f;
     private const float StaticPosePeriod = 0.001f;
@@ -262,11 +252,6 @@ internal static class CampusMotion
         return new(initiator, recipient);
     }
 
-    internal static Basis AffectionFacing(int action, Basis initiator, Basis recipient)
-    {
-        return action == (int)CampusAction.Caress ? initiator : recipient;
-    }
-
     internal static AnimationLibrary Read(
         byte[] animationBytes,
         IReadOnlySet<string> boneNames,
@@ -324,12 +309,7 @@ internal static class CampusMotion
 
         using var stream = new MemoryStream(animationBytes, writable: false);
         using var reader = new BinaryReader(stream);
-        stream.Position = AnimationHeaderLength + CharacterPose.ClipCount * CharacterPose.ClipSize;
-        int trackCount = reader.ReadInt32();
-        if (trackCount is < 0 or > MaximumTrackCount)
-        {
-            throw new InvalidDataException("Invalid campus animation track count.");
-        }
+        int trackCount = CharacterPose.ReadTrackCount(reader, 0, "Invalid campus animation track count.");
 
         for (int trackIndex = 0; trackIndex < trackCount; trackIndex++)
         {
@@ -348,28 +328,8 @@ internal static class CampusMotion
             var keys = new AnimationKeyframe[keyCount];
             for (int sourceKeyIndex = 0; sourceKeyIndex < keyCount; sourceKeyIndex++)
             {
-                int frame = reader.ReadInt32();
-                float rotationX = reader.ReadSingle();
-                float rotationY = reader.ReadSingle();
-                float rotationZ = reader.ReadSingle();
-                float rotationW = reader.ReadSingle();
-                var rotation = new Quaternion(
-                    rotationX,
-                    rotationY,
-                    rotationZ,
-                    rotationW);
-                stream.Position += KeyPaddingLength;
-                var targetKeys = keys;
-                int keyIndex = sourceKeyIndex;
-                int keyFrame = frame;
-                var normalizedRotation = rotation.Normalized();
-                var position = CharacterPose.ReadVector(reader);
-                var scale = CharacterPose.ReadVector(reader);
-                targetKeys[keyIndex] = new AnimationKeyframe(
-                    keyFrame,
-                    normalizedRotation,
-                    position,
-                    scale);
+                var key = CharacterPose.ReadQuaternionKey(reader);
+                keys[sourceKeyIndex] = new(key.Frame, key.Rotation.Normalized(), key.Position, key.Scale);
             }
             foreach (var (name, clip, animation) in clips)
             {
@@ -421,14 +381,8 @@ internal static class CampusMotion
 
     private static Clip ReadClip(byte[] animationBytes, int clipSlot, bool allowInvalid = false)
     {
-        int clipByteOffset = AnimationHeaderLength + clipSlot * CharacterPose.ClipSize;
-        var clipBytes = animationBytes.AsSpan(clipByteOffset);
-        var durationField = clipBytes[ClipDurationOffset..];
-        float duration = BinaryPrimitives.ReadSingleLittleEndian(durationField);
-        var startField = clipBytes[ClipStartOffset..];
-        float startFrame = BinaryPrimitives.ReadSingleLittleEndian(startField);
-        var endField = clipBytes[ClipEndOffset..];
-        float endFrame = BinaryPrimitives.ReadSingleLittleEndian(endField);
+        var fields = CharacterPose.ReadClip(animationBytes, clipSlot);
+        var (duration, startFrame, endFrame) = fields;
         if (!float.IsFinite(duration) || !float.IsFinite(startFrame) || !float.IsFinite(endFrame))
         {
             if (allowInvalid)
@@ -441,7 +395,7 @@ internal static class CampusMotion
         float durationSeconds = duration;
         float clipStartFrame = startFrame;
         float clipEndFrame = endFrame;
-        bool loop = clipBytes[ClipLoopOffset] != 0;
+        bool loop = fields.LoopFlag != 0;
 
         return new Clip(
             nativeClipSlot,

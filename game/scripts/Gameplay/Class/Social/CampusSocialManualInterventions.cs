@@ -67,7 +67,7 @@ internal sealed partial class CampusSocialState
     {
         if (actionId is not (>= (int)CampusAction.ContestConversation and <= (int)CampusAction.FightIntervention) || observer == selected || observer == otherSeat || selected == otherSeat ||
             observer == _playerSeat || selected != _playerSeat && otherSeat != _playerSeat ||
-            CampusSocialRules.AdditionalFlag("pc_auto_mode") || !_actors.ContainsKey(observer) ||
+            GameSession.EffectiveAutoPlayer || !_actors.ContainsKey(observer) ||
             !_actors.ContainsKey(selected) || !_actors.ContainsKey(otherSeat))
         {
             return false;

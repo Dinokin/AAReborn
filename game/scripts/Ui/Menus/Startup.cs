@@ -17,13 +17,11 @@ public partial class Startup : ColorRect
     public override void _Ready()
     {
         var assets = Assets.Instance;
-        if (!assets.IsPrimaryInstance)
-        {
-            return;
-        }
-
         if (assets.InstallationPath is null)
         {
+            if (assets.LastError.Length == 0)
+                return;
+
             Color = new Color("#202633");
             var message = GetNode<Label>("MissingData");
             message.Text = assets.LastError;

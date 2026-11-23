@@ -180,7 +180,7 @@ internal sealed partial class CampusSocialState
         const int requiredMen = 1;
         const int requiredWomen = 2;
         const int grievanceOpinionOffset = 6;
-        if (CampusSocialRules.AdditionalFlag("pc_auto_mode") ||
+        if (GameSession.EffectiveAutoPlayer ||
             !_actors.TryGetValue(observer, out var actor) || !_actors.TryGetValue(firstParticipantSeat, out var firstParticipantActor) ||
             !_actors.TryGetValue(secondParticipantSeat, out var secondParticipantActor) || observer == firstParticipantSeat || observer == secondParticipantSeat || firstParticipantSeat == secondParticipantSeat)
         {

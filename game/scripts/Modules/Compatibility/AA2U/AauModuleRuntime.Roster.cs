@@ -1,3 +1,4 @@
+using AAReborn.Storage.Cards;
 using AAReborn.Gameplay.Class;
 using AAReborn.Characters;
 using AAReborn.Formats.AA2U;
@@ -54,7 +55,7 @@ internal sealed partial class AauModuleRuntime
     internal void AddModuleCard(int seat, bool female, string filename)
     {
         if ((uint)seat < ClassData.SeatCount && _timingPeriod is (int)OutsideCampusPeriod.Morning or (int)CampusPeriod.Home)
-            sessionCallbacks?.AddMember(seat, CharacterCards.FindTransferCard(dataDirectory, female, filename));
+            sessionCallbacks?.AddMember(seat, CharacterCards.FindTransferCard(dataDirectory, female, filename)?.Member);
     }
 
     internal void RemoveModuleCard(int seat)

@@ -13,7 +13,7 @@ internal sealed partial class CampusSocialState
         CampusPeriod period,
         Func<int> draw)
     {
-        bool manualPlayer = !CampusSocialRules.AdditionalFlag("pc_auto_mode");
+        bool manualPlayer = !GameSession.EffectiveAutoPlayer;
         if (action is not (>= (int)CampusAction.HaveFun and <= (int)CampusAction.GoToKaraoke or >= 58 and <= 60) || manualPlayer &&
             (initiatorSeat == _playerSeat || participants.Contains(_playerSeat)) ||
             !_actors.TryGetValue(initiatorSeat, out var initiator))

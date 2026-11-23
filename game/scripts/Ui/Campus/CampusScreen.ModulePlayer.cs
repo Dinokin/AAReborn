@@ -28,12 +28,11 @@ public partial class CampusScreen
 
     private bool TryLaunchModuleEncounter()
     {
-        if (_playerActivity || !CanCommitEncounterTerminal() || GameSession.Instance.Modules is not { } modules
-            || modules.TakeScriptedEncounter(_details.PlayerSeat, _currentRoom) is not { } request)
+        if (_playerActivity || !CanCommitEncounterTerminal() || GameSession.Instance.TakeScriptedEncounter(_details.PlayerSeat, _currentRoom) is not { } request)
             return false;
 
         if (EncountersRequested is null)
-            modules.RejectScriptedEncounter();
+            GameSession.Instance.RejectCampusEncounter(request);
         else
             RequestEncounters([request]);
 
@@ -49,7 +48,7 @@ public partial class CampusScreen
         if (_activities.TakePlayerSwitch() is not { } selected || _world.ValidatePlayerSwitch(selected) is not { } playerSwitch)
             return;
 
-        var previousLocation = new CampusActorLocation(_currentRoom, _actor.Transform);
+        var previousLocation = new CampusActorLocation(_currentRoom, PlayerTransform);
         _autonomy?.PrepareModulePlayerSwitch(selected.Seat);
         StopWalking();
         if (_map.Visible)
@@ -60,7 +59,7 @@ public partial class CampusScreen
         _world.CommitPlayerSwitch(playerSwitch);
         _player = playerSwitch.Member;
         if (ShowRoom(location.Room))
-            _actor.Transform = location.Pose;
+            PlayerTransform = location.Pose;
         RefreshPlayerAppearance(force: true);
         _population.SetAutoPlayerAvatar(_avatar);
         ShowClassmates();

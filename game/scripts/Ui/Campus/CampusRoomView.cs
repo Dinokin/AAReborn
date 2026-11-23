@@ -26,6 +26,24 @@ public partial class CampusRoomView : Control
     internal readonly record struct RoomArtKey(int RoomId, bool Evening);
     private sealed record LoadedBackdrop(Backdrop Definition, Texture2D Texture);
     private sealed record RoomArt(IReadOnlyList<LoadedBackdrop> Backdrops, Node3D? Geometry);
+    internal sealed class PreparedRoomEntry(Control layers, Action attach) : IDisposable
+    {
+        private bool _attached;
+        internal Control Layers => layers;
+
+        internal void Attach()
+        {
+            attach();
+            _attached = true;
+        }
+
+        public void Dispose()
+        {
+            if (!_attached)
+                Layers.Free();
+        }
+    }
+
     internal sealed record PreparedRoomArt(RoomArtKey Key, IReadOnlyDictionary<string, Image?> Backdrops, XxModel? Model, CampusRoomNavigation? Navigation) : IDisposable
     {
         private Dictionary<int, Room>? _roomDefinitions;
@@ -444,14 +462,21 @@ public partial class CampusRoomView : Control
     internal bool ShowRoom(int roomId, bool evening = false, string? crossing = null)
     {
         if (roomId is (int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome)
-        {
             return ShowHomeBackdrop(roomId, evening);
-        }
 
-        if (!Rooms.TryGetValue(roomId, out var room))
-        {
+        using var entry = PrepareRoomForEntry(roomId, evening, crossing);
+        if (entry is null)
             return false;
-        }
+
+        entry.Attach();
+
+        return true;
+    }
+
+    internal PreparedRoomEntry? PrepareRoomForEntry(int roomId, bool evening, string? crossing = null)
+    {
+        if (!Rooms.TryGetValue(roomId, out var room))
+            return null;
 
         var layers = new Control
         {
@@ -464,7 +489,7 @@ public partial class CampusRoomView : Control
             {
                 layers.Free();
 
-                return false;
+                return null;
             }
             foreach (var (backdrop, texture) in art.Backdrops)
             {
@@ -503,7 +528,7 @@ public partial class CampusRoomView : Control
             {
                 layers.Free();
 
-                return false;
+                return null;
             }
             var spawn = arrival is { } anchor ? CampusRoomRoutes.Upright(anchor)
                 : roomId == _roomId ? SpawnTransform : FindSpawn(roomId, navigation, camera);
@@ -513,12 +538,12 @@ public partial class CampusRoomView : Control
                     AddBackdrop(layers, backdrop, texture);
             }
 
-            _specialDoorButtons.Clear();
+            var specialDoors = new List<(TextureButton Button, TextureRect Hint)>();
             foreach (var door in room.Doors)
             {
                 if (door.RequiresFollower || CanShowRoom(door.Destination))
                 {
-                    AddDoor(layers, door, hint);
+                    AddDoor(layers, door, hint, specialDoors);
                 }
             }
 
@@ -527,28 +552,33 @@ public partial class CampusRoomView : Control
                 AddStatue(layers, statue, hint);
             }
 
-            _clothesButton = null;
-            if (room.Clothes is { } clothes)
-            {
-                AddClothes(layers, clothes, hint);
-            }
+            var clothesButton = room.Clothes is { } clothes ? AddClothes(layers, clothes, hint) : null;
 
             if (room.ClubChange is { } clubChange)
                 AddClubChange(layers, clubChange, hint);
 
             layers.AddChild(hint);
-            _layers?.Hide();
-            _layers?.QueueFree();
-            AddChild(layers);
-            layers.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-            _layers = layers;
-            _camera = camera;
-            _roomId = roomId;
-            ActorRoot = actorRoot;
-            SpawnTransform = spawn;
-            ArrivalPath = [];
 
-            return true;
+            return new(layers, Attach);
+
+            void Attach()
+            {
+                _specialDoorButtons.Clear();
+                _specialDoorButtons.AddRange(specialDoors);
+                _clothesButton = clothesButton;
+                RefreshSpecialDoors();
+                RefreshClothesControl();
+                _layers?.Hide();
+                _layers?.QueueFree();
+                AddChild(layers);
+                layers.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+                _layers = layers;
+                _camera = camera;
+                _roomId = roomId;
+                ActorRoot = actorRoot;
+                SpawnTransform = spawn;
+                ArrivalPath = [];
+            }
         }
         catch (Exception error) when (IsRoomAssetError(error))
         {
@@ -556,7 +586,7 @@ public partial class CampusRoomView : Control
             string roomLoadFailureMessage = $"Could not load AA2 room {roomId}. {error.Message}";
             GD.PushWarning(roomLoadFailureMessage);
 
-            return false;
+            return null;
         }
     }
 
@@ -801,7 +831,7 @@ public partial class CampusRoomView : Control
         return new Vector2(normalizedScreenX, normalizedScreenY);
     }
 
-    private void AddDoor(Control parent, Door door, TextureRect hint)
+    private void AddDoor(Control parent, Door door, TextureRect hint, List<(TextureButton Button, TextureRect Hint)> specialDoors)
     {
         var button = new TextureButton
         {
@@ -867,11 +897,8 @@ public partial class CampusRoomView : Control
         };
         button.MouseExited += hint.Hide;
         if (door.RequiresFollower)
-        {
-            var controls = (button, hint);
-            _specialDoorButtons.Add(controls);
-            RefreshSpecialDoors();
-        }
+            specialDoors.Add((button, hint));
+
         parent.AddChild(button);
     }
 
@@ -905,7 +932,7 @@ public partial class CampusRoomView : Control
         parent.AddChild(button);
     }
 
-    private void AddClothes(Control parent, Clothes clothes, TextureRect hint)
+    private TextureButton AddClothes(Control parent, Clothes clothes, TextureRect hint)
     {
         var button = new TextureButton
         {
@@ -956,8 +983,8 @@ public partial class CampusRoomView : Control
         button.MouseEntered += OnMouseEntered;
         button.MouseExited += hint.Hide;
         parent.AddChild(button);
-        _clothesButton = button;
-        RefreshClothesControl();
+
+        return button;
     }
 
     private void AddClubChange(Control parent, Hotspot clubChange, TextureRect hint)

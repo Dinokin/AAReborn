@@ -1,5 +1,5 @@
-using System.Buffers.Binary;
 using AAReborn.Characters;
+using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Modules.Compatibility.AA2U;
 
@@ -75,84 +75,74 @@ internal sealed partial class CampusSocialState
             return Card[RosterCard.PreviewLength(Card) + offset];
         }
 
+        internal int ReadAauField(AauCharacterField field)
+        {
+            return RosterCard.ReadCampusCharacterField(Card, field);
+        }
+
         internal void SetAauField(AauCharacterField field, int scalar)
         {
+            byte encoded;
             switch (field)
             {
                 case AauCharacterField.Virtue:
                     Virtue = Math.Clamp(scalar, 0, MaximumVirtue);
-                    SetAauByte(ActorVirtueOffset, (byte)Virtue);
+                    encoded = (byte)Virtue;
                     break;
                 case AauCharacterField.Sociability:
-                    Sociability = unchecked((byte)scalar);
-                    SetAauByte(ActorSociabilityOffset, (byte)Sociability);
+                    encoded = unchecked((byte)scalar);
+                    Sociability = encoded;
                     break;
                 case AauCharacterField.Personality:
-                    Personality = unchecked((byte)scalar);
-                    SetAauByte(RosterCard.NativePersonalityOffset, (byte)Personality);
+                    encoded = unchecked((byte)scalar);
+                    Personality = encoded;
                     break;
                 case AauCharacterField.Pitch:
-                    SetAauByte(RosterCard.NativeVoicePitchOffset, unchecked((byte)(scalar % NativePitchCount)));
+                    encoded = unchecked((byte)(scalar % NativePitchCount));
                     break;
                 case AauCharacterField.Orientation:
-                    Orientation = unchecked((byte)(scalar % NativeOrientationCount));
-                    SetAauByte(ActorOrientationOffset, (byte)Orientation);
+                    encoded = unchecked((byte)(scalar % NativeOrientationCount));
+                    Orientation = encoded;
                     break;
                 case AauCharacterField.Club:
-                    byte club = unchecked((byte)(scalar % (RosterCard.MaximumClub + 1)));
-                    Club = Math.Min((int)club, RosterCard.MaximumClub);
-                    SetAauByte(RosterCard.NativeClubOffset, club);
+                    encoded = unchecked((byte)(scalar % (RosterCard.MaximumClub + 1)));
+                    Club = Math.Min((int)encoded, RosterCard.MaximumClub);
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(field));
             }
+
+            byte[] card = (byte[])Card.Clone();
+            RosterCard.WriteCampusCharacterField(card, field, encoded);
+            CommitAauCard(card);
         }
 
         internal void SetAauAbility(AauAbility ability, AauAbilityField field, int scalar)
         {
-            int index = (int)ability;
+            int encoded = field switch
+            {
+                AauAbilityField.Tier => unchecked((byte)(scalar % NativeGradeTierCount)),
+                AauAbilityField.Value => scalar,
+                AauAbilityField.Rank => unchecked((byte)scalar),
+                _ => throw new ArgumentOutOfRangeException(nameof(field))
+            };
+            byte[] card = (byte[])Card.Clone();
+            RosterCard.WriteCampusAbility(card, ability, field, encoded);
             switch (field)
             {
                 case AauAbilityField.Tier:
-                    int tierOffset = ability switch
-                    {
-                        AauAbility.Intelligence => ActorIntelligenceTierOffset,
-                        AauAbility.Strength => ActorStrengthTierOffset,
-                        _ => throw new ArgumentOutOfRangeException(nameof(ability))
-                    };
-                    byte tier = unchecked((byte)(scalar % NativeGradeTierCount));
-                    _abilityTiers[index] = tier;
-                    SetAauByte(tierOffset, tier);
+                    _abilityTiers[(int)ability] = encoded;
                     break;
                 case AauAbilityField.Value:
-                    int valueOffset = ability switch
-                    {
-                        AauAbility.Intelligence => ActorIntelligenceValueOffset,
-                        AauAbility.Strength => ActorStrengthValueOffset,
-                        AauAbility.Club => ActorClubValueOffset,
-                        _ => throw new ArgumentOutOfRangeException(nameof(ability))
-                    };
-                    AbilityValues[index] = scalar;
-                    byte[] updated = (byte[])Card.Clone();
-                    BinaryPrimitives.WriteInt32LittleEndian(updated.AsSpan(RosterCard.PreviewLength(updated) + valueOffset), scalar);
-                    Card = updated;
-                    AauCardChanged = true;
+                    AbilityValues[(int)ability] = encoded;
                     break;
                 case AauAbilityField.Rank:
-                    int rankOffset = ability switch
-                    {
-                        AauAbility.Intelligence => ActorIntelligenceGradeOffset,
-                        AauAbility.Strength => ActorStrengthGradeOffset,
-                        AauAbility.Club => ActorClubGradeOffset,
-                        _ => throw new ArgumentOutOfRangeException(nameof(ability))
-                    };
-                    byte rank = unchecked((byte)scalar);
-                    Grades[index] = rank;
-                    SetAauByte(rankOffset, rank);
+                    Grades[(int)ability] = encoded;
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(field));
             }
+            CommitAauCard(card);
         }
 
         internal void SetAauTrait(int trait, bool enabled)
@@ -163,7 +153,9 @@ internal sealed partial class CampusSocialState
 
             byte flag = enabled ? (byte)1 : (byte)0;
             _traits[trait] = flag;
-            SetAauByte(ActorTraitsOffset + trait, flag);
+            byte[] card = (byte[])Card.Clone();
+            RosterCard.WriteCampusTrait(card, trait, flag);
+            CommitAauCard(card);
         }
 
         internal int? AauTraitFlag(int trait)
@@ -177,11 +169,9 @@ internal sealed partial class CampusSocialState
             AauCardChanged = true;
         }
 
-        private void SetAauByte(int offset, byte scalar)
+        private void CommitAauCard(byte[] card)
         {
-            byte[] updated = (byte[])Card.Clone();
-            updated[RosterCard.PreviewLength(updated) + offset] = scalar;
-            Card = updated;
+            Card = card;
             AauCardChanged = true;
         }
     }
