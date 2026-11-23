@@ -214,6 +214,14 @@ internal sealed partial class CampusConversation : Control
     internal void EndOrdinaryAauConversation()
     {
         EndAauPlayerDialogue();
+        if (EncounterEndingResult.HasValue)
+        {
+            // 43B7B0 gives both actors a separate action for the ending dialogue.
+            _social.Modules?.EndConversation(_details.PlayerSeat, _partner, (int)CampusAction.EncounterEnding, CampusSocialState.Draw);
+
+            return;
+        }
+
         if (_aauOrdinaryConversation is not { } conversation)
             return;
 

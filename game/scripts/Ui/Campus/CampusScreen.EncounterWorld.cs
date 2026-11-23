@@ -240,6 +240,9 @@ public partial class CampusScreen
         int partner = request.InitiatorSeat == _details.PlayerSeat ? request.RecipientSeat : request.InitiatorSeat;
         var participant = partner == request.InitiatorSeat ? session.Initiator : session.Recipient;
         bool showsEnding = participant.EndingResultCode is { } endingResult && OpenConversation(partner, encounterEndingResult: endingResult);
+        if (!showsEnding)
+            GameSession.Instance.Modules?.EndConversation(_details.PlayerSeat, partner, (int)CampusAction.EncounterEnding, CampusSocialState.Draw);
+
         if (session.RetreatingCompanionSeat is not { } retreatingCompanion)
             return;
 
