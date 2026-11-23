@@ -12,7 +12,7 @@ public static partial class RosterCard
 {
     internal readonly record struct NativeCardRead(RosterMember Member, int ConsumedBytes);
 
-    private const int MaxPortraitBytes = 48 * 1024;
+    private const int MaxPortraitBytes = 4 * 1024 * 1024;
     private const int V103HeaderSize = 0xbc7;
     private const uint NativeCardVersion = 103;
     private const int NativeVersionOffset = 0x10;

@@ -136,8 +136,8 @@ internal static class EncounterSimpleBody
                         opacity = material.GetShaderParameter("opacity").AsSingle();
                         sharpMask = true;
                         break;
-                    case "res://game/shaders/character_iris_reflection.gdshader":
-                        mask = material.GetShaderParameter("iris_mask").As<Texture2D>();
+                    case "res://game/shaders/character_reflection.gdshader":
+                        mask = material.GetShaderParameter("reflection_mask").As<Texture2D>();
                         opacity = material.GetShaderParameter("opacity").AsSingle();
                         alphaCutoff = material.GetShaderParameter("alpha_cutoff").AsSingle() * opacity;
                         sharpMask = true;
