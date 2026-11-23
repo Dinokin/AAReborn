@@ -26,3 +26,118 @@ Default: match the original's observable behavior. Style rules apply to how the 
 
 ## Final message
 - List: guessed names, deviations (what it was and what it is now), quirks kept on purpose, and any libraries added with the algorithm they replace.
+
+# Repository layout and ownership
+
+AAReborn is a Godot .NET recreation of Artificial Academy 2 that runs against an original AA2 installation. The repository contains the game code, Godot resources, and the native Lua runtimes used by AA2Unlimited compatibility.
+
+## Project layout
+
+| Path | Responsibility |
+| --- | --- |
+| `AAReborn.sln` and `AAReborn.csproj` | The game project targets .NET 8 and uses Godot.NET.Sdk 4.7.2. The project compiles `game/scripts/**/*.cs`, embeds the two AA2Unlimited Lua scripts, and copies Lua and third-party licenses for the appropriate build or export. |
+| `project.godot` | Godot entry scene, autoload order, viewport, input actions, and rendering defaults. The entry point is `game/scenes/Startup.tscn`. |
+| `export_presets.cfg` | Standard and compact Windows and Linux desktop export presets. Outputs go under `build/`. |
+| `game/scenes` | Godot scene resources for startup, title, class setup, roster, bedroom, campus, save selection, and settings. Scene scripts resolve through `game/scripts`. |
+| `game/shaders` | Character materials and effects, encounter props, room blending, and shared lighting and color includes. |
+| `game/themes` and `game/icon.ico` | Shared UI font and form input themes, and the Windows application icon. |
+| `native/lua` | Lua 5.5 binaries for `win-x64` and `linux-x64`. MSBuild copies the binary for the active runtime to the game output. |
+| `LICENSE` and `licenses` | Project license and third-party notices for Lua and Concentus. |
+| `README.md` and `AGENTS.md` | Player and contributor introduction, and repository-specific engineering guidance. |
+| `.editorconfig` and `.gitignore` | Source formatting and local workspace exclusions. |
+
+`docs/` and `tools/` hold local research, prototypes, plans, or tools. `.superpowers/` can hold working plans and verification fixtures. `.godot/` holds Godot's imports, generated .NET outputs, and any local probes kept there. Git also excludes `.idea/`, `build/`, `export_templates/`, `feature_profiles/`, `script_templates/`, and `text_editor_themes/`.
+
+Build from the repository root with `dotnet build AAReborn.sln`. Open `project.godot` in the .NET-enabled Godot editor to import resources and run scenes. At runtime, `GameInstance` resolves the original AA2 `data` folder beside the executable or reads `dataPath` from a neighboring `config.json`. Relative paths in that configuration resolve from the executable directory.
+
+Godot initializes `GameInstance`, `Assets`, `GameSettings`, and `GameSession` in that order. The startup screen checks the installation and opens `Title.tscn`, which attaches `GameRoot`.
+
+## Script organization
+
+`game/scripts` is the root `AAReborn` namespace. Each folder adds the matching namespace segment with the same spelling and capitalization. For example, `game/scripts/Gameplay/Campus/CampusWorld.cs` declares `AAReborn.Gameplay.Campus`. Keep partial files with their type in the owning folder. When moving a Godot script or shader, move its `.uid` sidecar with it and update affected scene bindings, autoload paths, and shader includes.
+
+### Application, interface, and rendering
+
+| Folder under `game/scripts` | Responsibility |
+| --- | --- |
+| `Scenes` | `GameInstance` owns startup configuration and the instance lease. `GameRoot` composes screens, handles scene transitions and global shortcuts, and coordinates music, save prompts, and encounter presentation. |
+| `Ui` | Shared menu controls and input helpers, sounds, modal handling, and the notification queue. |
+| `Ui/Menus` | Startup and title menus, class setup, club and roster screens, load and settings screens, and the bedroom interface. |
+| `Ui/Campus` | Campus input, HUD, map, room and population views, and presentation of travel, scheduled periods, and activities. |
+| `Ui/Campus/Dialogue` | Campus conversation panels, lines, choices, actor presentation, and scheduled dialogue. |
+| `Ui/Encounter` | Encounter controls, camera and animation playback, voice and effects, and interruption presentation. The screen supplies readiness and hit observations to the encounter session. |
+| `Ui/Creator` | Character editing controls, catalog and module panels, and preview and save interaction. |
+| `Ui/Wardrobe` | Outfit editor, preview interaction, preset selection, and apply and cancel controls. |
+| `Rendering` | Shared room geometry rendering, viewport resolution, camera commands, and display shortcut mapping. |
+
+### Gameplay
+
+| Folder under `game/scripts` | Responsibility |
+| --- | --- |
+| `Gameplay` | `GameSession` owns the active class and selected player, the bedroom and campus lifecycle, period checkpoints, gameplay handoffs, and adoption of saved class state. |
+| `Gameplay/Campus` | `CampusWorld` owns actor locations, placement, and motion. The period clock, school-day state, schedule, navigation, player travel, and campus music rules live here. |
+| `Gameplay/Actions` | `CampusAutonomy` executes NPC routines and manages reservations and interactions. The conversation session, player activities, groups, and action routing own eligibility, participants, and command results. |
+| `Gameplay/Actions/Dialogue` | Selects lines, speaker roles, and speech sequences for gameplay actions using authored dialogue data. |
+| `Gameplay/AI` | NPC planning, reactions, idle behavior, and simulation math and random helpers. |
+| `Gameplay/Class` | Class and club data, roster and selected-player identity, and snapshots of class progress. |
+| `Gameplay/Class/Social` | Live actor stats, relationships, memories, opinions, activity state, and the rules for conversations, conflicts, romance, group actions, aftermath, and day and period settlement. |
+| `Gameplay/Encounters` | Encounter requests, routes and positions, the live session, AI sequencing, phase and role changes, observer reactions, and interruption and hit outcomes. |
+| `Gameplay/Events` | Campus period events, scheduled results and announcements, and calendar and terminal outcome coordination. |
+
+### Characters
+
+| Folder under `game/scripts` | Responsibility |
+| --- | --- |
+| `Characters` | `RosterMember` represents a character card and its identity as used across the game. |
+| `Characters/Appearance` | Outfit and wardrobe rules, appearance state, and interpretation and application of card overrides. |
+| `Characters/Creator` | The editable character document, catalog choices, undo and redo, and composition of card data and its required assets. |
+| `Characters/Creator/Rendering` | Creator card images, preview thumbnail rendering, background thumbnail work, and thumbnail cache keys and dependencies. |
+| `Characters/Personalities` | Creator-facing presentation of personality choices. The authored personality catalog lives in `Content/Original`. |
+| `Characters/Rendering` | Shared character model assembly and card image rendering. |
+| `Characters/Rendering/HighDetail` | Detailed previews and encounter visuals, including motion, expressions, eyes, lighting, props, and wardrobe presentation. |
+| `Characters/Rendering/LowDetail` | Campus avatars, materials, motion playback, and low-detail hair physics. |
+| `Characters/Rendering/Shared` | Reusable rigging, figure and face animation, gaze, mesh visibility, materials, lighting, textures, and physics. |
+
+### Assets, audio, and settings
+
+| Folder under `game/scripts` | Responsibility |
+| --- | --- |
+| `AssetLoading` | `Assets` locates the installed archives and loose files, resolves and caches asset reads, and coordinates model overrides and background preparation. |
+| `Audio` | Decodes audio, resolves character voices, selects karaoke tracks, and supplies mouth animation and music transition helpers. |
+| `Audio/Encounter` | Selects encounter voice and preference cues from authored data and live playback context. |
+| `Settings` | Preference schema and live values for display, sound, controls, encounter AI, and extended saves. |
+
+### Original content and file formats
+
+| Folder under `game/scripts` | Responsibility |
+| --- | --- |
+| `Content/Original` | Gives names and meaning to original resource rows and catalogs. It supplies campus layouts, paths and anchors, dialogue and activity results, social and planner tables, personalities, hair, wardrobe, and encounter content. |
+| `Formats/Original` | Common AA2 settings, table, wardrobe, pose, gaze, and camera formats. |
+| `Formats/Original/Archives` | PP and PPX archive indexes and entry decoding. |
+| `Formats/Original/Cards` | Original PNG card envelope, native fields, recorded abilities and appearance, and Creator presets. |
+| `Formats/Original/ClassSaves` | Native class-save records and progress, including status, relationship data, and removed-member records. |
+| `Formats/Original/Models` | XX meshes and rigs, XL lighting, XA animation, BPS physics, SVI figure data, KYS hair descriptors, and TTY chest presets. |
+| `Formats/Original/Textures` | Native BMP and DDS decoding and texture normalization. |
+| `Formats/AA2U` | AA2Unlimited card attachments, module files, and storage encoding. |
+| `Formats/Reborn` | AAReborn-specific file formats such as clothing presets. |
+
+### Storage and AA2Unlimited modules
+
+| Folder under `game/scripts` | Responsibility |
+| --- | --- |
+| `Storage/Cards` | Lists, imports, transfers, and publishes cards. It installs loose character assets and owns Creator thumbnail files and manifests. |
+| `Storage/Modules` | Locates installed modules, Lua companions and libraries, and pose files, and supplies bounded reads for installed modules. |
+| `Storage/Presets` | Locates and writes clothing preset files. |
+| `Storage/Saves` | Lists, reads, writes, and deletes class saves. It handles original AA2 and AA2Unlimited saves and Reborn resume data through the format layer. |
+| `Storage/Screenshots` | Chooses screenshot output paths under `user://screenshots` and writes PNG files. |
+| `Storage/Settings` | Reads and writes the installation's `setting.ini`. |
+| `Modules/Compatibility/AA2U` | Loads and runs AA2Unlimited modules, dispatches their events, translates module commands, and owns module-local state and bindings. |
+| `Modules/Compatibility/AA2U/Language` | AA2Unlimited trigger operations, values, lowering, and execution. |
+| `Modules/Compatibility/AA2U/Lua` | Native Lua host and virtual machine bindings, JSON support, embedded bootstrap, and supplemental triggers. |
+
+## Ownership across features
+
+- `GameRoot` connects the active screens to `GameSession`. UI sends commands from input and reports fade, asset, animation, and playback milestones. Gameplay validates and commits player handoffs, room changes, dialogue results, period settlement, and encounter outcomes.
+- `AssetLoading` supplies bytes from the installation. `Formats` handles physical encoding and decoding. `Content/Original` turns authored values into typed data. Gameplay, character rendering, and Audio apply that data in their own contexts. For example, Gameplay chooses the campus music context and timing, while the audio and scene code handle stream playback.
+- Character or class state is captured by its runtime owner. The format and storage layers encode and publish it. `GameSession` adopts the returned native save state after a successful write. `CreatorDocument` composes a card and its loose assets for Storage to publish together.
+- The AA2Unlimited bridge observes gameplay events and submits gameplay commands. Legacy class-save loading belongs to `Storage/Saves` and the format readers. Module callbacks use the same gameplay owners for live state, including player switches and encounter launch.
