@@ -24,7 +24,7 @@ internal sealed class CampusAvatarMaterials : IDisposable
     private const int ArmSkinColumn = 1;
     private const string LowTextureArchive = "jg2p03_00_00";
     private readonly record struct Palette(Color Tint, Vector3 Fill, bool Flat = false);
-    private readonly record struct MaterialKey(string Model, string Material, bool TwoSided, byte SurfaceFlags, byte Cutoff);
+    private readonly record struct MaterialKey(string Model, string Material, bool TwoSided, byte SurfaceFlags, byte Cutoff, XxMeshStencil Stencil);
     private sealed record PreparedMaterial(string TextureName, Image? TextureImage, Color AlbedoColor, bool EyeHighlight);
 
     private readonly Color _skin;
@@ -86,7 +86,7 @@ internal sealed class CampusAvatarMaterials : IDisposable
 
     private void Prepare(XxModel sourceModel, XxMaterial native, XxSurface surface)
     {
-        var materialKey = new MaterialKey(sourceModel.Name, native.Name, surface.TwoSided, surface.Flags, surface.AlphaCutoff);
+        var materialKey = new MaterialKey(sourceModel.Name, native.Name, surface.TwoSided, surface.Flags, surface.AlphaCutoff, surface.Stencil);
         if (_prepared.ContainsKey(materialKey))
             return;
 
@@ -164,7 +164,7 @@ internal sealed class CampusAvatarMaterials : IDisposable
 
     internal Material Get(XxModel sourceModel, XxMaterial native, XxSurface surface)
     {
-        var materialKey = new MaterialKey(sourceModel.Name, native.Name, surface.TwoSided, surface.Flags, surface.AlphaCutoff);
+        var materialKey = new MaterialKey(sourceModel.Name, native.Name, surface.TwoSided, surface.Flags, surface.AlphaCutoff, surface.Stencil);
         if (_materials.TryGetValue(materialKey, out var cached))
             return cached;
 
@@ -193,6 +193,7 @@ internal sealed class CampusAvatarMaterials : IDisposable
             texture.ResourceName = prepared.TextureName;
         }
 
+        CharacterStencil.Apply(material, surface.Stencil);
         _materials.Add(materialKey, material);
 
         return material;

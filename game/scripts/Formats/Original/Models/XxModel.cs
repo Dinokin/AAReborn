@@ -16,7 +16,10 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
         get; init;
     }
     private const int ObjectOverrideFormat = 8;
-    internal bool SupportsObjectOverrides { get; private init; }
+    internal bool SupportsObjectOverrides
+    {
+        get; private init;
+    }
 
     private const int MaximumBytes = 128 * 1024 * 1024;
 
@@ -62,6 +65,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
         private const int MaterialSlotBytes = 88;
         private const int SecondaryTextureSlot = 1;
         private const int TextureCoordinateFlagOffset = 3;
+        private const int MeshStencilOffset = 14;
         private const float OutlineRateScale = 0.5f;
         private const int NoMaterial = -1;
         private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
@@ -191,7 +195,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                 surfaces = new XxSurface[surfaceCount];
                 for (int i = 0; i < surfaces.Length; i++)
                 {
-                    surfaces[i] = ReadSurface(extraUvCount);
+                    surfaces[i] = ReadSurface(extraUvCount, new(meshFlags[MeshStencilOffset]));
                 }
 
                 int duplicateVertexCount = ReadUInt16();
@@ -255,7 +259,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
             };
         }
 
-        private XxSurface ReadSurface(int extraUvCount)
+        private XxSurface ReadSurface(int extraUvCount, XxMeshStencil stencil)
         {
             int surfaceFlagByteCount = _format >= 7 ? 64 : 16;
             var flags = Take(surfaceFlagByteCount);
@@ -373,6 +377,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                 vertices,
                 flags[0])
             {
+                Stencil = stencil,
                 TwoSided = flags[2] != 0,
                 MorphNormals = (flags[11] & 0x10) == 0,
                 AlphaCutoff = (flags[0] & 0x40) != 0 ? flags[8] : (byte)0,
@@ -667,6 +672,10 @@ internal sealed record XxSurface(
     XxVertex[] Vertices,
     byte Flags)
 {
+    internal XxMeshStencil Stencil
+    {
+        get; init;
+    }
     public bool TwoSided
     {
         get; init;
@@ -710,6 +719,41 @@ internal sealed record XxSurface(
     public bool HasShadowOverride
     {
         get; init;
+    }
+}
+
+internal enum XxStencilOperation
+{
+    None,
+    Write,
+    Read
+}
+
+internal readonly record struct XxMeshStencil(byte Flags)
+{
+    private enum Mode : byte
+    {
+        Unmarked = 0,
+        Write = 1,
+        WriteAlternate = 2,
+        Read = 3
+    }
+
+    private const byte ModeMask = 3;
+    private const byte OutlineWriteFlag = 4;
+    private const int ReferenceShift = 3;
+
+    internal int Reference => (Flags >> ReferenceShift) + 1;
+
+    internal XxStencilOperation Operation(bool outline)
+    {
+        // AA2Play 0x5dd890 and 0x5f5430 use mesh byte 14 for the stencil test and outline pass.
+        return (Mode)(Flags & ModeMask) switch
+        {
+            Mode.Write or Mode.WriteAlternate when outline || (Flags & OutlineWriteFlag) == 0 => XxStencilOperation.Write,
+            Mode.Read => XxStencilOperation.Read,
+            _ => XxStencilOperation.None
+        };
     }
 }
 

@@ -435,29 +435,28 @@ internal static partial class CharacterModel
 
                 string suffix = BodyFigureSuffix(figure);
                 int figureSlot = bodyVariant == 0 ? 5 : slot;
-                global::AAReborn.Formats.Original.Models.XxModel baseFigureModel = bodyModel;
-                byte[]? bodyFigureCarrierBytes = ReadBodyFigure(figureSlot, suffix, bodyVariant);
+                XxModel baseFigureModel = bodyModel;
+                byte[]? bodyFigureCarrierBytes = ReadBodyFigure(figureSlot, suffix, bodyVariant, overrides);
                 bodyModel = CharacterFigure.Apply(baseFigureModel, bodyFigureCarrierBytes, overrides);
                 int chestSize = appearance[OriginalCardFields.ChestSize];
-                global::AAReborn.Formats.Original.Models.XxModel chestSurfaceModel = bodyModel;
+                XxModel chestSurfaceModel = bodyModel;
                 byte[]? smallChestSurfaceBytes = null;
                 if (chestSize <= SizeMidpoint)
                 {
                     string smallSuffix = suffix + "_S";
-                    smallChestSurfaceBytes = ReadBodyFigure(figureSlot, smallSuffix, bodyVariant);
+                    smallChestSurfaceBytes = ReadBodyFigure(figureSlot, smallSuffix, bodyVariant, overrides);
                 }
                 int chestFigureSlot = figureSlot;
                 string largeChestSuffix = suffix + "_D";
-                byte[]? largeChestSurfaceBytes = ReadBodyFigure(chestFigureSlot, largeChestSuffix, bodyVariant);
+                byte[]? largeChestSurfaceBytes = ReadBodyFigure(chestFigureSlot, largeChestSuffix, bodyVariant, overrides);
                 CharacterFigure.ApplyChestSurface(
                     chestSurfaceModel,
                     smallChestSurfaceBytes,
                     largeChestSurfaceBytes,
                     chestSize);
-                global::AAReborn.Formats.Original.Models.XxModel baseLegsModel = legs;
-                global::AAReborn.AssetLoading.Assets legsAssets = Assets.Instance;
+                XxModel baseLegsModel = legs;
                 string legsFigureCarrierName = $"A01_00_O_body{suffix}.sviex";
-                byte[]? legsFigureCarrierBytes = legsAssets.ReadMember("jg2e04_00_00", legsFigureCarrierName);
+                byte[]? legsFigureCarrierBytes = ReadModelBytes("jg2e04_00_00", legsFigureCarrierName, null, overrides);
                 legs = CharacterFigure.Apply(baseLegsModel, legsFigureCarrierBytes, overrides);
             }
             if (!male && (slot == 5 || bodyVariant is 0 or 2 or 4))
@@ -1094,45 +1093,22 @@ internal static partial class CharacterModel
                     created: hairMeshes,
                     skinRigidFrames: liveSliders);
 
-                var targets = hairMeshes.ToDictionary(
-                    mesh => mesh.GetMeta(CreatorSourceFrameMetadata).AsString());
-                Action<byte, Transform3D> update = (updatedHairLength, headDelta) =>
+                void UpdateHairPose(byte updatedHairLength, Transform3D headDelta)
                 {
+                    // Only the Creator shape callback updates hair and it always builds a rig.
+                    var hairSkeleton = hairRig!.Skeleton;
                     var adjusted = CharacterAppearanceMotion.AdjustHair(frames, hair.Motion, updatedHairLength);
-                    if (hairRig is not null)
-                    {
-                        var headOrigin = headDelta * head;
-                        var posedFrames = FrameTransforms(hairRoot, headOrigin, pose: adjusted);
-                        var restFrames = FrameTransforms(hairRoot, head, pose: adjusted);
-                        UpdateCreatorRest(hairRig.Skeleton, restFrames);
-                        CharacterRig.ApplyModelPose(hairRig.Skeleton, posedFrames);
-                    }
-                    else
-                    {
-                        using var temporary = new Node3D();
-                        AddMeshes(
-                            temporary,
-                            hair.Model,
-                            hairRoot,
-                            head,
-                            colors,
-                            targets.ContainsKey,
-                            pose: adjusted,
-                            materialSources: targets);
-                        ReplaceCreatorMeshes(temporary, targets);
-                        temporary.Free();
-                        foreach (var mesh in targets.Values)
-                        {
-                            mesh.Transform = headDelta;
-                        }
-                    }
-                };
+                    var posedFrames = FrameTransforms(hairRoot, headDelta * head, pose: adjusted);
+                    var restFrames = FrameTransforms(hairRoot, head, pose: adjusted);
+                    UpdateCreatorRest(hairSkeleton, restFrames);
+                    CharacterRig.ApplyModelPose(hairSkeleton, posedFrames);
+                }
 
                 var part = new CreatorHairPart(
                     hairMeshes,
                     hairRig,
                     hair.Physics,
-                    update);
+                    UpdateHairPose);
                 foreach (var mesh in part.Meshes)
                 {
                     mesh.Show();
@@ -1518,18 +1494,18 @@ internal static partial class CharacterModel
                             string suffix = BodyFigureSuffix(figure);
                             int figureSlot = bodyVariant == 0 ? 5 : slot;
                             global::AAReborn.Formats.Original.Models.XxModel updatedBaseFigureModel = updated;
-                            byte[]? updatedBodyFigureCarrierBytes = ReadBodyFigure(figureSlot, suffix, bodyVariant);
+                            byte[]? updatedBodyFigureCarrierBytes = ReadBodyFigure(figureSlot, suffix, bodyVariant, overrides);
                             updated = CharacterFigure.Apply(updatedBaseFigureModel, updatedBodyFigureCarrierBytes, overrides);
                             global::AAReborn.Formats.Original.Models.XxModel updatedChestSurfaceModel = updated;
                             byte[]? updatedSmallChestSurfaceBytes = null;
                             if (updatedCardFields[OriginalCardFields.ChestSize] <= SizeMidpoint)
                             {
                                 string smallSuffix = suffix + "_S";
-                                updatedSmallChestSurfaceBytes = ReadBodyFigure(figureSlot, smallSuffix, bodyVariant);
+                                updatedSmallChestSurfaceBytes = ReadBodyFigure(figureSlot, smallSuffix, bodyVariant, overrides);
                             }
                             int updatedChestFigureSlot = figureSlot;
                             string updatedLargeChestSuffix = suffix + "_D";
-                            byte[]? updatedLargeChestSurfaceBytes = ReadBodyFigure(updatedChestFigureSlot, updatedLargeChestSuffix, bodyVariant);
+                            byte[]? updatedLargeChestSurfaceBytes = ReadBodyFigure(updatedChestFigureSlot, updatedLargeChestSuffix, bodyVariant, overrides);
                             CharacterFigure.ApplyChestSurface(
                                 updatedChestSurfaceModel,
                                 updatedSmallChestSurfaceBytes,
@@ -2027,27 +2003,24 @@ internal static partial class CharacterModel
         }
     }
 
-    private static byte[]? ReadBodyFigure(int slot, string suffix, int bodyVariant)
+    private static byte[]? ReadBodyFigure(int slot, string suffix, int bodyVariant, CardModelOverrides? overrides)
     {
         var assets = Assets.Instance;
         if (slot == 5)
         {
-            global::AAReborn.AssetLoading.Assets bodyFigureAssets = assets;
             string bodyFigureCarrierName = $"A00_00_O_body{suffix}.sviex";
 
-            return bodyFigureAssets.ReadMember("jg2e04_00_00", bodyFigureCarrierName);
+            return ReadModelBytes("jg2e04_00_00", bodyFigureCarrierName, null, overrides);
         }
 
         if (slot is >= 0 and <= 3)
         {
             string[] stems = ["sailor", "huku", "mizugi", "suit"];
 
-            global::AAReborn.AssetLoading.Assets outfitFigureAssets = assets;
             global::System.FormattableString outfitFigureNameFormat = $"A00_{bodyVariant:00}_O_{stems[slot]}{suffix}.sviex";
             string outfitFigureCarrierName = FormattableString.Invariant(outfitFigureNameFormat);
 
-            return outfitFigureAssets.ReadMember("jg2p04_00_00",
-                outfitFigureCarrierName);
+            return ReadModelBytes("jg2p04_00_00", outfitFigureCarrierName, null, overrides);
         }
 
         const string table = "jg2p_00_00_00_00.lst";
@@ -2061,7 +2034,7 @@ internal static partial class CharacterModel
             foreach (string model in OriginalWardrobeCatalog.CarrierModels(registryBytes, slot))
             {
                 string carrierName = FormattableString.Invariant($"A00_{bodyVariant:00}_O_{model}{suffix}.sviex");
-                if (assets.ReadMember(pack, carrierName) is { } carrier)
+                if (ReadModelBytes(pack, carrierName, null, overrides) is { } carrier)
                     return carrier;
             }
         }
@@ -2236,7 +2209,7 @@ internal static partial class CharacterModel
             shared,
             closedPose);
         skinRig?.AddFrames(rootFrame, frames, origin);
-        var materials = new Dictionary<(int, bool, bool, byte, XxOutline?, bool, XxHairGloss?, byte, bool, FilteredShadowMaterialKey?), Material>();
+        var materials = new Dictionary<(int, bool, bool, byte, XxOutline?, bool, XxHairGloss?, byte, XxMeshStencil, bool, FilteredShadowMaterialKey?), Material>();
         var visibility = editableMeshes is null ? new Dictionary<XxFrame, bool>() : CharacterMeshVisibility.Resolve(sourceModel, appearance.AppearanceSettings, appearance.UseCase);
         HashSet<XxFrame>? genitalAccessoryFrames = null;
         foreach (var frame in Frames(rootFrame))
@@ -2344,7 +2317,7 @@ internal static partial class CharacterModel
                         receivesShadow);
                 }
                 var materialKey = (surface.MaterialIndex, frame.Toon, surface.TwoSided, surface.AlphaCutoff,
-                    outline, surface.Gloss, surface.SphericalGloss, surface.Flags, surface.HasShadowOverride, shadow);
+                    outline, surface.Gloss, surface.SphericalGloss, surface.Flags, surface.Stencil, surface.HasShadowOverride, shadow);
                 if (!materials.TryGetValue(materialKey, out var material))
                 {
                     var glossFrame = surface.SphericalGloss is { } gloss
@@ -2395,7 +2368,14 @@ internal static partial class CharacterModel
                     Name = frame.Name,
                     Mesh = mesh
                 };
-                if (genitalAccessoryFrames?.Contains(frame) == true || frame.Name is "S00_O_dan01" or WornCondomFrame)
+                // Retained Creator meshes must keep their base visibility when display settings are applied.
+                bool applyAccessorySettings = frame.Name switch
+                {
+                    WornCondomFrame => true,
+                    "S00_O_dan01" => original && originalSurface,
+                    _ => original && originalSurface && genitalAccessoryFrames?.Contains(frame) == true
+                };
+                if (applyAccessorySettings)
                 {
                     instance.SetMeta(CharacterDisplaySettings.GenitalAccessoryMetadata, true);
                     instance.Visible = GenitalAccessoryVisible(instance, GameSettings.Instance?.GetValue("system", "show_body_detail").AsBool() ?? true);

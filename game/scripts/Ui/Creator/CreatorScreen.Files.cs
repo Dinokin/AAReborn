@@ -273,7 +273,7 @@ public partial class CreatorScreen
             string path = selection.GetMetadata((int)CardColumn.Filename).AsString();
             try
             {
-                var document = CreatorCardFile.Read(path);
+                var document = CreatorCardFile.LoadForEditor(path);
                 LoadDocument(document, path);
                 dialog.QueueFree();
             }

@@ -507,18 +507,21 @@ internal static partial class CharacterModel
                     effectTexture = Decode(name, effectTextureBytes);
                 }
 
-                return CharacterFaceEffects.CreateMaterial(native, effectTexture, surface);
+                var effect = CharacterFaceEffects.CreateMaterial(native, effectTexture, surface);
+                CharacterStencil.Apply(effect, surface.Stencil);
+
+                return effect;
             }
             int separator = native.Name.IndexOf("_M_", StringComparison.Ordinal);
             string part = separator >= 0 ? native.Name[(separator + 3)..] : native.Name;
             if (part is "tikubi_00" or "Kmoza_00")
             {
                 bool hair = part == "Kmoza_00";
-                global::AAReborn.Formats.Original.Models.XxMaterial detailNativeMaterial = native;
-                global::System.Collections.Generic.Dictionary<string, byte[]> detailEmbeddedTextures = textures;
-                global::AAReborn.Formats.Original.Models.XxSurface detailSurface = surface;
+                XxMaterial detailNativeMaterial = native;
+                Dictionary<string, byte[]> detailEmbeddedTextures = textures;
+                XxSurface detailSurface = surface;
                 string detailTextureName = hair ? _bodyHairTexture : _bodyDetailTexture;
-                global::Godot.Color selectedDetailTint = hair ? _bodyHairTint : new Color(
+                Color selectedDetailTint = hair ? _bodyHairTint : new Color(
                     1,
                     1,
                     1,
@@ -605,22 +608,19 @@ internal static partial class CharacterModel
                 "mehi" => _externalTextures.Highlight,
                 _ => null
             };
-            var meshReplacement = _overrides?.FindTexture(native.Texture);
-            ImageTexture? texture = meshReplacement is not null
-                ? Decode(meshReplacement.Name, meshReplacement.Bytes)
-                : external is not null
-                ? Decode(
-                    external.Name,
-                    external.Bytes,
-                    layer.Palette,
-                    layer.Tint)
-                : layer.File.Length == 0 ? null : layer.Palette == Palette.Skin
-                ? SkinTexture(layer.File, part)
-                : ArchiveTexture(
-                    MakerTextures,
-                    layer.File,
-                    layer.Palette,
-                    layer.Tint);
+            // AA2 attaches the generated skin after loading the model's embedded textures.
+            ImageTexture? texture = skinTexture is null ? null : SkinTexture(skinTexture, part);
+            if (texture is null)
+            {
+                var meshReplacement = _overrides?.FindTexture(native.Texture);
+                texture = meshReplacement is not null
+                    ? Decode(meshReplacement.Name, meshReplacement.Bytes)
+                    : external is not null
+                    ? Decode(external.Name, external.Bytes, layer.Palette, layer.Tint)
+                    : layer.File.Length != 0 && skinTexture is null
+                    ? ArchiveTexture(MakerTextures, layer.File, layer.Palette, layer.Tint)
+                    : null;
+            }
             if (part == "Smoza_00" && native.Texture.StartsWith("AS00_03_00_", StringComparison.OrdinalIgnoreCase))
             {
                 // AA2Play 0x52D180 uses card+0x469 for this texture family. AAU changes its extension.
@@ -737,6 +737,7 @@ internal static partial class CharacterModel
                         : cutout ? BaseMaterial3D.TransparencyEnum.AlphaScissor : BaseMaterial3D.TransparencyEnum.Disabled,
                 });
 
+            CharacterStencil.Apply(material, surface.Stencil);
             if (outline is { } edge && (edge.Rate > 0 || edge.Limits.X > 0))
             {
                 var pass = new ShaderMaterial
@@ -754,6 +755,7 @@ internal static partial class CharacterModel
                 pass.SetShaderParameter("edge_color", edge.Color);
                 pass.SetShaderParameter("edge_rate", edge.Rate);
                 pass.SetShaderParameter("edge_limits", edge.Limits);
+                CharacterStencil.Apply(pass, surface.Stencil, outline: true);
                 material.NextPass = pass;
             }
             if (track && garment >= 0 && _garmentUpdates is not null)
@@ -1532,11 +1534,11 @@ internal static partial class CharacterModel
 
         private AssetFile? ReadTextureFile(string pack, string name)
         {
-            if (_overrides?.FindTexture(name) is { } replacement)
-            {
-                return replacement;
-            }
+            return _overrides?.FindTexture(name) ?? ReadArchiveTextureFile(pack, name);
+        }
 
+        private AssetFile? ReadArchiveTextureFile(string pack, string name)
+        {
             byte[]? textureBytes;
             if (_overrides is not null)
             {
@@ -1565,7 +1567,7 @@ internal static partial class CharacterModel
             if (_textures.TryGetValue(skinTextureCacheKey, out var cached))
                 return cached;
 
-            var file = ReadTextureFile(MakerTextures, name);
+            var file = ReadArchiveTextureFile(MakerTextures, name);
             using var image = file is null ? null : CharacterTextureFormat.DecodeImage(file);
             if (image is null)
                 return null;
@@ -1576,7 +1578,7 @@ internal static partial class CharacterModel
                 image.Resize(atlasSizePixels, atlasSizePixels, Image.Interpolation.Bilinear);
 
             string? tanName = _skinTextures.Tan(part, _tanSlot);
-            var tanFile = tanName is null ? null : ReadTextureFile(MakerTextures, tanName);
+            var tanFile = tanName is null ? null : ReadArchiveTextureFile(MakerTextures, tanName);
             using var mask = tanFile is null ? null : CharacterTextureFormat.DecodeImage(tanFile);
             if (mask is null)
             {
@@ -1705,7 +1707,7 @@ internal static partial class CharacterModel
                 {
                     int lookupIndex = alpha + pixels[pixel + channel] * RgbChannels + channel;
                     float blendedChannelByte = Mathf.Lerp(skinLookup[lookupIndex], tanLookup[lookupIndex], strength);
-                    pixels[pixel + channel] = (byte)Mathf.RoundToInt(blendedChannelByte);
+                    pixels[pixel + channel] = (byte)Mathf.Clamp(Mathf.RoundToInt(blendedChannelByte), 0, byte.MaxValue);
                 }
                 pixels[pixel + 3] = byte.MaxValue;
             }

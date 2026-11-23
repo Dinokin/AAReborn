@@ -19,7 +19,6 @@ internal sealed partial class AauCardMetadata
     internal const int TagPrefixBytes = 8;
     internal const int SupportedVersion = 3;
     private const int MaximumRows = 65536;
-    private const int ColorChannelBits = 8;
     private const float OutlineRateScale = 0.5f;
     private enum BlobKind
     {
@@ -214,10 +213,10 @@ internal sealed partial class AauCardMetadata
                     ReadOutlineColor(reader, selectedStyle);
                     break;
                 case "TnCl":
-                    uint colorRef = reader.ReadUInt32();
+                    uint tanColor = reader.ReadUInt32();
                     if (selectedStyle)
                     {
-                        _tanColor = BinaryPrimitives.ReverseEndianness(colorRef) >> ColorChannelBits;
+                        _tanColor = tanColor;
                         _hasTanColor = true;
                     }
                     break;
@@ -418,7 +417,7 @@ internal sealed partial class AauCardMetadata
                 output,
                 styleIndex);
             _importedFileOverrides.Add(imported);
-            if (selectedStyle && sourceMember.Length > 0 && targetArchive.Length > 0 && targetMember.Length > 0)
+            if (selectedStyle && sourceMember.Length > 0)
             {
                 var redirect = new Redirect(
                     sourceArchive,
