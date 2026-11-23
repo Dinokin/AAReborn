@@ -444,7 +444,7 @@ internal sealed partial class CharacterShadows : Node
     private static ShaderMaterial? ToonMaterial(MeshInstance3D mesh, int surface)
     {
         return EncounterSimpleBody.OrdinaryMaterial(mesh, surface) is ShaderMaterial material &&
-        material.Shader.ResourcePath == CharacterShader ? material : null;
+        CharacterStencil.SourceShaderPath(material.Shader) == CharacterShader ? material : null;
     }
 
     private static bool IsTorsoSkin(ShaderMaterial material)

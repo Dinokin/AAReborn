@@ -121,7 +121,7 @@ internal static class EncounterSimpleBody
                 break;
             case ShaderMaterial { Shader: { } shader } material:
                 cullMode = material.GetShaderParameter("two_sided").AsBool() ? BaseMaterial3D.CullModeEnum.Disabled : BaseMaterial3D.CullModeEnum.Front;
-                switch (shader.ResourcePath)
+                switch (CharacterStencil.SourceShaderPath(shader))
                 {
                     case "res://game/shaders/character_toon.gdshader":
                         alphaCutoff = material.GetShaderParameter("alpha_cutoff").AsSingle();

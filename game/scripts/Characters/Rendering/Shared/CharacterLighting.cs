@@ -86,7 +86,7 @@ internal sealed partial class CharacterLighting : Node
 
     private static bool UsesCharacterLightingShader(ShaderMaterial material)
     {
-        return material.Shader.ResourcePath is ShaderPath or
+        return CharacterStencil.SourceShaderPath(material.Shader) is ShaderPath or
         "res://game/shaders/encounter_prop.gdshader" or "res://game/shaders/encounter_prop_additive.gdshader" or
         "res://game/shaders/encounter_prop_transparent.gdshader" or
         "res://game/shaders/encounter_prop_transparent_no_depth.gdshader";

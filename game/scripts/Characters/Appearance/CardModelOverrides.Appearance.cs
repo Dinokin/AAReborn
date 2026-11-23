@@ -59,6 +59,10 @@ internal sealed partial class CardModelOverrides
             };
         }
         var resolved = ResolveArchive(pack, member);
+        // AAU forwards empty redirect targets to the archive reader, making the original member unavailable.
+        if (resolved.Pack.Length == 0 || resolved.Member.Length == 0)
+            return null;
+
         if (resolved.Pack.Equals(SkinTextureArchive, StringComparison.OrdinalIgnoreCase) && CustomTan.Length > 0 && TryTanComponent(resolved.Member) is { } component)
         {
             return ReadTan(component);

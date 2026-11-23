@@ -1,6 +1,9 @@
 shader_type spatial;
 
 render_mode ambient_light_disabled, specular_disabled, fog_disabled, cull_disabled;
+#ifdef CHARACTER_STENCIL_READ
+render_mode depth_draw_always;
+#endif
 
 #include "res://game/shaders/character_contact_shadow.gdshaderinc"
 
@@ -169,6 +172,9 @@ void vertex() {
 }
 
 void fragment() {
+#ifdef CHARACTER_STENCIL_READ
+	ALPHA = 1.0;
+#endif
 	if (!two_sided && FRONT_FACING) {
 		discard;
 	}

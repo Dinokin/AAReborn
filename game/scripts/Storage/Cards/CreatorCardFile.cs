@@ -39,6 +39,14 @@ internal static class CreatorCardFile
         return CreatorDocument.Import(cardBytes, filename);
     }
 
+    internal static CreatorDocument LoadForEditor(string path)
+    {
+        var document = Read(path);
+        CharacterCardAssets.InstallEmbeddedFiles(document.ImportedCard, Assets.DataDirectory);
+
+        return document;
+    }
+
     internal static byte[] ReadBytes(string path)
     {
         if (new FileInfo(path).Length > MaximumBytes)
