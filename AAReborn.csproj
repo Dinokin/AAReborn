@@ -26,7 +26,7 @@
     <AauLuaRuntimeIdentifier Condition="'$(AauLuaRuntimeIdentifier)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</AauLuaRuntimeIdentifier>
   </PropertyGroup>
   <ItemGroup>
-    <None Condition="'$(AauLuaRuntimeIdentifier)' == 'win-x64'" Include="native/lua/runtimes/win-x64/native/lua55.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Link="lua55.dll" />
-    <None Condition="'$(AauLuaRuntimeIdentifier)' == 'linux-x64'" Include="native/lua/runtimes/linux-x64/native/liblua55.so" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Link="liblua55.so" />
+    <None Condition="'$(AauLuaRuntimeIdentifier)' == 'win-x64'" Include="native/lua/win-x64/lua55.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Link="lua55.dll" />
+    <None Condition="'$(AauLuaRuntimeIdentifier)' == 'linux-x64'" Include="native/lua/linux-x64/liblua55.so" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Link="liblua55.so" />
   </ItemGroup>
 </Project>

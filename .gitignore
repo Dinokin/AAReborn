@@ -4,3 +4,7 @@ docs/
 .idea/
 build/
 tools/
+export_templates/
+feature_profiles/
+script_templates/
+text_editor_themes/
