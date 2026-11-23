@@ -1,7 +1,7 @@
-using System.Text;
 using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Content.Original;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Actions;
@@ -18,10 +18,6 @@ public partial class CampusScreen
     private const double OutingResultHoldSeconds = 2;
     private const double KaraokeOutroSeconds = 2;
     private const int MaximumKaraokeCompanions = 5;
-    private const int GroupOutingStationExitVariant = 0;
-    private const int GroupOutingResultBaseRow = 182;
-    private const int PairOutingResultBaseRow = 150;
-    private const int OutingTextCodePage = 932;
     private const int OutingResultFontSize = 23;
     private const int OutingResultOutlineSize = 3;
     private const int PromisedDateResultSoundOffset = 8;
@@ -79,7 +75,7 @@ public partial class CampusScreen
         if (_walkingGroupOutingExit)
             return true;
 
-        var path = _room.Routes.PathToStationExit(_actor.Position, venue, GroupOutingStationExitVariant);
+        var path = _room.Routes.PathToStationExit(_actor.Position, venue, CampusWorld.GroupOutingStationExitVariant);
         if (path.Count != 0)
         {
             _walkingGroupOutingExit = true;
@@ -93,7 +89,8 @@ public partial class CampusScreen
     private void BeginCompletedGroupOuting(int actionId, int initiator, IReadOnlyList<int> participants)
     {
         StopWalking();
-        BeginOuting(new(actionId, initiator, participants));
+        var outing = new StationDeparture(actionId, initiator, participants);
+        BeginOuting(outing);
         _activityCovered = PlaceGroupAtStation;
 
         void PlaceGroupAtStation()
@@ -104,17 +101,11 @@ public partial class CampusScreen
             if (playerOutsideStation && !ShowRoom((int)CampusRoom.Station))
                 return;
 
-            int venue = CampusAutonomy.OutingVenueRoom(actionId);
-            var arrival = _room.Routes.DoorExitAnchor((int)CampusRoom.Station, venue, GroupOutingStationExitVariant) is { } anchor ? anchor : _room.SpawnTransform;
+            var arrival = _world.GroupOutingStationArrival(actionId, _room.SpawnTransform);
             if (playerOutsideStation)
                 _actor.Transform = arrival;
 
-            foreach (int seat in participants.Prepend(initiator))
-            {
-                if (seat != _details.PlayerSeat && _world.Location(seat) is { } location && location.Room != (int)CampusRoom.Station)
-                    _world.Move(seat, (int)CampusRoom.Station, arrival);
-            }
-
+            _world.PlaceOutingParticipantsAtStation(outing, arrival);
             ShowClassmates();
         }
     }
@@ -266,7 +257,10 @@ public partial class CampusScreen
                 ReturnFromKaraoke(outing);
             }
 
-            ShowOutingResult(outing);
+            _outingPhase = OutingPhase.Result;
+            _outingRemaining = OutingResultHoldSeconds;
+            if (_activities.ResolveOuting(outing, _details, Period) is { } result)
+                ShowOutingResult(outing.ActionId, result);
 
             return true;
         }
@@ -435,7 +429,7 @@ public partial class CampusScreen
 
         if (_stationPlayerPose is { } stationPlayerPose)
             _actor.Transform = stationPlayerPose;
-        else if (_room.Routes.DoorExitAnchor((int)CampusRoom.Station, (int)CampusRoom.Karaoke, GroupOutingStationExitVariant) is { } anchor)
+        else if (_room.Routes.DoorExitAnchor((int)CampusRoom.Station, (int)CampusRoom.Karaoke, CampusWorld.GroupOutingStationExitVariant) is { } anchor)
             _actor.Transform = anchor;
 
         _avatar?.ClearGesture();
@@ -448,59 +442,23 @@ public partial class CampusScreen
         ShowClassmates();
     }
 
-    private void ShowOutingResult(StationDeparture outing)
+    private void ShowOutingResult(int actionId, CampusOutingResult result)
     {
-        _outingPhase = OutingPhase.Result;
-        _outingRemaining = OutingResultHoldSeconds;
-        var social = GameSession.Instance.Social;
-        bool isGroupOuting = outing.ActionId >= (int)CampusAction.GroupHaveFun;
-        int? outingOutcomeTier = isGroupOuting
-            ? social.CompletePlayerGroupOuting(
-                outing.ActionId,
-                outing.Initiator,
-                outing.Participants,
-                _details,
-                Period)
-            : social.CompletePlayerOuting(
-                outing.ActionId,
-                outing.Initiator,
-                outing.Participants[0],
-                _details,
-                Period);
-        if (outingOutcomeTier is not { } outcome)
-        {
-            return;
-        }
-
-        int resultBaseRow = isGroupOuting ? GroupOutingResultBaseRow + (outing.ActionId - (int)CampusAction.GroupHaveFun) * ActivityResultRowsPerAction : PairOutingResultBaseRow + (outing.ActionId - (int)CampusAction.HaveFun) * ActivityResultRowsPerAction;
         _outingResult = new Control
         {
             Name = "OutingResult",
             MouseFilter = MouseFilterEnum.Ignore
         };
         _activityPresentation!.AddChild(_outingResult);
-        global::Godot.Control resultPanel = _outingResult;
-        int resultTextRow = resultBaseRow + outcome;
-        AddActivityResultText(resultPanel, resultTextRow);
-        int resultSoundSlot = outcome + CampusEvents.ActivityResultEffectBaseSlot;
+        int resultTextRow = OriginalActivityResults.OutingRow(actionId, result);
+        AddActivityResultText(_outingResult, resultTextRow);
+        int resultSoundSlot = result.Tier + CampusEvents.ActivityResultEffectBaseSlot;
         PlayActivitySound(resultSoundSlot);
     }
 
     private static void AddActivityResultText(Control panel, int resultTextRow)
     {
-        if (Assets.Instance.ReadMember("jg2p00_00_00", "jg2_00_00_03.lst") is not { } table)
-        {
-            return;
-        }
-
-        string decodedTable = CodePagesEncodingProvider.Instance.GetEncoding(OutingTextCodePage)!.GetString(table);
-        using var reader = new StringReader(decodedTable);
-        for (int skippedRowCount = 0; skippedRowCount < resultTextRow; skippedRowCount++)
-        {
-            reader.ReadLine();
-        }
-
-        var caption = reader.ReadLine()?.Split('\t')[0];
+        var caption = OriginalActivityResults.ReadCaption(resultTextRow, Assets.Instance.ReadMember);
         if (caption is null)
         {
             return;

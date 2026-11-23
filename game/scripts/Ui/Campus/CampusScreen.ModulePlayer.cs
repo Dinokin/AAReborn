@@ -8,11 +8,9 @@ namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
-    private SelectedPlayerIdentity? _modulePlayerSelection;
-
     private void QueueModulePlayerSwitch(SelectedPlayerIdentity selected)
     {
-        _modulePlayerSelection = selected;
+        _activities.QueuePlayerSwitch(selected);
     }
 
     private int ReadModulePlayerDestination()
@@ -44,25 +42,23 @@ public partial class CampusScreen
 
     private void SwitchModulePlayerWhenIdle()
     {
-        if (_modulePlayerSelection is not { } selected || !RoomAvailable || _goingHome || _conversation is not null
+        if (!RoomAvailable || _goingHome || _conversation is not null
             || HasActiveEncounter || _periodTransition is not null || _playerActivity)
             return;
 
-        _modulePlayerSelection = null;
-        if (_details.PlayerSeat == selected.Seat || !_details.Roster.TryGetValue(selected.Seat, out var member) || member.CharacterId != selected.CharacterId)
+        if (_activities.TakePlayerSwitch() is not { } selected || _world.ValidatePlayerSwitch(selected) is not { } playerSwitch)
             return;
 
-        int previous = _details.PlayerSeat;
         var previousLocation = new CampusActorLocation(_currentRoom, _actor.Transform);
         _autonomy?.PrepareModulePlayerSwitch(selected.Seat);
         StopWalking();
         if (_map.Visible)
             _map.Close();
 
-        var location = _world.TransferPlayerControl(previous, selected.Seat, previousLocation);
+        var location = _world.TransferPlayerControl(playerSwitch, previousLocation);
         _population.RemoveAvatar(selected.Seat);
-        _details.SelectedPlayer = selected;
-        _player = member;
+        _world.CommitPlayerSwitch(playerSwitch);
+        _player = playerSwitch.Member;
         if (ShowRoom(location.Room))
             _actor.Transform = location.Pose;
         RefreshPlayerAppearance(force: true);

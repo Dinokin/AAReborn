@@ -70,15 +70,15 @@ internal sealed partial class CampusAutonomy
                 NpcGatherAnnouncementRow,
                 null) is { } line)
         {
-            var voice = line.LoadVoice(member.Personality);
+            var voice = line.Voice(member.Personality);
+            double? voiceDuration = VoiceDuration(voice);
             double startedAt = _clock;
             double captionDuration = line.Caption.Length * CaptionSecondsPerCharacter;
             double readingDuration = Math.Clamp(captionDuration, MinimumCaptionDurationSeconds, MaximumCaptionDurationSeconds);
-            double voiceDuration = voice?.GetLength() ?? 0;
-            gathering.GroupSpeechUntil = startedAt + Math.Max(readingDuration, voiceDuration);
-            if (voice is not null)
+            gathering.GroupSpeechUntil = startedAt + Math.Max(readingDuration, voiceDuration ?? 0);
+            if (voiceDuration.HasValue)
             {
-                SpeechStarted?.Invoke(gathering.Initiator, caller.Room, voice);
+                SpeechStarted?.Invoke(gathering.Initiator, caller.Room, voice!.Value);
             }
         }
         _world.SetMotion(gathering.Initiator, new(false)

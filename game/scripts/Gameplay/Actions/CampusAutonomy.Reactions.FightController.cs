@@ -232,16 +232,8 @@ internal sealed partial class CampusAutonomy
         var fightController = _publicFights[routine];
         if (routine.Speech.TryPeek(out var line))
         {
-            var voiceLine = line;
-            int variant = routine.VoiceVariant++;
-            if (voiceLine.Load(variant) is { } stream && stream.GetLength() > 0)
+            if (TryStartTimedSpeech(routine, line))
             {
-                routine.Until = _clock + stream.GetLength();
-                if (_world.Location(line.SpeakerSeat) is { } speaker)
-                {
-                    SpeechStarted?.Invoke(line.SpeakerSeat, speaker.Room, stream);
-                }
-
                 return;
             }
         }

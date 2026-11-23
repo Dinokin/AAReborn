@@ -1,5 +1,6 @@
 using Godot;
 using AAReborn.AssetLoading;
+using AAReborn.Audio;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.LowDetail;
@@ -200,24 +201,13 @@ public partial class CampusScreen : Control
                 _details,
                 _world,
                 session.Social,
-                new CampusAutonomyCallbacks(ReadPlayerLocation, PlayerArrived, _population.GestureDuration, CampusSocialState.Draw));
+                new CampusAutonomyCallbacks(ReadPlayerLocation, PlayerArrived, _population.GestureDuration, CampusSocialState.Draw)
+                {
+                    ReadVoiceDuration = ReadCampusVoiceDuration
+                });
             _autonomy.ManualPlayerMotion = () => _avatar?.ControllerMotion ?? new CampusControllerMotion(false, false, 1f);
-            _autonomy.SpeechStarted += (seat, room, stream) =>
-            {
-                PlayNpcLine(
-                    seat,
-                    room,
-                    stream,
-                    background: true);
-            };
-            _autonomy.PublicVoiceStarted += (seat, room, stream) =>
-            {
-                PlayNpcLine(
-                    seat,
-                    room,
-                    stream,
-                    background: false);
-            };
+            _autonomy.SpeechStarted += (seat, room, clip) => PlayNpcVoiceCue(seat, room, clip, background: true);
+            _autonomy.PublicVoiceStarted += (seat, room, clip) => PlayNpcVoiceCue(seat, room, clip, background: false);
             _autonomy.SpeechStopped += StopNpcLine;
             _ambienceSocial = GameSession.Instance.Social;
             _ambienceSocial.AmbienceCategorySource = ReadAmbienceCategory;
@@ -234,7 +224,7 @@ public partial class CampusScreen : Control
             _autonomy.PlayerEncounterGroupCost = SpendPlayerEncounterGroupCost;
             _autonomy.StartPlayerGroupEncounterApproach = StartPlayerGroupEncounterApproach;
             _autonomy.PlayerGroupEncounterApproachCancelled = CancelPlayerGroupEncounterApproach;
-            _autonomy.PlayerGroupLineStarted += ShowPlayerGroupLine;
+            _autonomy.PlayerGroupLineStarted += ShowAutonomyGroupLine;
             _autonomy.PlayerGroupCall = PlayPlayerGroupCall;
             _autonomy.EncountersReady += RequestEncounters;
             _autonomy.PlayerPrompt = OpenIncomingConversation;
@@ -498,7 +488,7 @@ public partial class CampusScreen : Control
             return;
         }
 
-        if (!CanProcess() || _conversation is not null || _incomingGroup is not null)
+        if (!CanProcess() || _conversation is not null || _activities.IncomingGroup is not null)
         {
             return;
         }
@@ -1031,9 +1021,7 @@ public partial class CampusScreen : Control
                 switch (acceptedOutcome.Action)
                 {
                     case (int)CampusAction.RecruitToClub:
-                        if (acceptedOutcome.InitiatorSeat == _details.PlayerSeat)
-                            ChangeClub(acceptedOutcome.RecipientSeat, _details.Roster[acceptedOutcome.InitiatorSeat].Club);
-
+                        ApplyRecruitment(acceptedOutcome, CampusRecruitmentMilestone.ReplyClosed);
                         break;
                     case (int)CampusAction.Fight:
                         StartFight(acceptedOutcome);
@@ -1062,22 +1050,19 @@ public partial class CampusScreen : Control
     {
         ApplyConversationCost(outcome);
         // 458D70 updates the manual recipient's club before the reply effects.
-        if (outcome is { Action: (int)CampusAction.RecruitToClub, Response: (int)CampusResponse.Accepted } && outcome.RecipientSeat == _details.PlayerSeat)
-            ChangeClub(outcome.RecipientSeat, _details.Roster[outcome.InitiatorSeat].Club);
+        ApplyRecruitment(outcome, CampusRecruitmentMilestone.Accepted);
+    }
+
+    private void ApplyRecruitment(CampusSocialOutcome outcome, CampusRecruitmentMilestone milestone)
+    {
+        if (GameSession.Instance.ApplyCampusRecruitment(_details, outcome, milestone) is { } member && outcome.RecipientSeat == _details.PlayerSeat)
+            _player = member;
     }
 
     private void ChangeClub(int seat, int club)
     {
-        var member = _details.Roster[seat] with
-        {
-            Club = club
-        };
-        if (GameSession.Instance.SetMember(seat, member))
-        {
-            _details.Roster[seat] = member;
-            if (seat == _details.PlayerSeat)
-                _player = member;
-        }
+        if (GameSession.Instance.ChangeCampusClub(_details, seat, club) is { } member && seat == _details.PlayerSeat)
+            _player = member;
     }
 
     private void StartPlayerActivity(CampusSocialOutcome outcome)
@@ -1590,6 +1575,22 @@ public partial class CampusScreen : Control
         }
 
         _room.ActorRoot!.ProcessMode = paused ? ProcessModeEnum.Disabled : ProcessModeEnum.Inherit;
+    }
+
+    private static double? ReadCampusVoiceDuration(CharacterVoiceClip clip)
+    {
+        return CharacterVoice.LoadClip(Assets.Instance, clip)?.GetLength();
+    }
+
+    private void PlayNpcVoiceCue(int seat, int room, CharacterVoiceClip clip, bool background)
+    {
+        if (CharacterVoice.LoadClip(Assets.Instance, clip) is { } stream)
+            PlayNpcLine(seat, room, stream, background);
+    }
+
+    private void ShowAutonomyGroupLine(int seat, string? caption, CharacterVoiceClip? clip)
+    {
+        ShowPlayerGroupLine(seat, caption, CharacterVoice.LoadClip(Assets.Instance, clip));
     }
 
     private void PlayNpcLine(

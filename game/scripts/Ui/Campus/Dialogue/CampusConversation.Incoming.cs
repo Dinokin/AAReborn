@@ -43,7 +43,7 @@ internal sealed partial class CampusConversation
         }
         else if (_session.Action != (int)CampusAction.NeverMind)
         {
-            TryArmGust(CampusSocialState.Draw);
+            _session.TryArmGust(RoomId);
         }
         var question = _dialogue.Opening(
             _session.Action,
@@ -58,12 +58,14 @@ internal sealed partial class CampusConversation
 
     private void AdvanceIncoming()
     {
-        if (_phase == Phase.IncomingQuestion && TryStartGust())
+        if (_phase == Phase.IncomingQuestion && _session.TryBeginGust(!_voice.Playing))
         {
+            StartGust();
+
             return;
         }
 
-        _gustDelay = null;
+        _session.CancelPendingGust();
         if (_phase == Phase.IncomingReply)
         {
             _session.CompleteManualTerminal(HomeContinuation, RoomId);
@@ -90,7 +92,7 @@ internal sealed partial class CampusConversation
         }
 
         _session.ResetIncomingTimer();
-        bool deaf = _social.HasTrait(_details.PlayerSeat, DeafInterruptionTrait);
+        bool deaf = _session.CanPardon;
         _session.DefaultIncomingAnswer = deaf ? (int)CampusResponse.Pardon : (int)CampusResponse.Refused;
         _incomingChoices = new Control
         {

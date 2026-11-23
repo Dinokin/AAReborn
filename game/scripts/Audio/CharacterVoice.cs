@@ -4,9 +4,36 @@ using AAReborn.Content.Original;
 
 namespace AAReborn.Audio;
 
+internal enum CharacterVoiceSource
+{
+    Member,
+    Suffix,
+}
+
+internal readonly record struct CharacterVoiceAddress(string Name, CharacterVoiceSource Source);
+internal readonly record struct CharacterVoiceClip(int Personality, CharacterVoiceAddress Address, CharacterVoiceAddress? Fallback = null);
+
 // AA2Play 0x4EF800: changing the buffer frequency changes pitch and duration together.
 internal static class CharacterVoice
 {
+    internal static AudioStream? LoadClip(Assets assets, CharacterVoiceClip? clip)
+    {
+        if (clip is not { } request)
+            return null;
+
+        return LoadAddress(request.Address) ?? (request.Fallback is { } fallback ? LoadAddress(fallback) : null);
+
+        AudioStream? LoadAddress(CharacterVoiceAddress address)
+        {
+            return address.Source switch
+            {
+                CharacterVoiceSource.Member => LoadMember(assets, request.Personality, address.Name),
+                CharacterVoiceSource.Suffix => LoadLine(assets, request.Personality, address.Name),
+                _ => throw new ArgumentOutOfRangeException(nameof(address)),
+            };
+        }
+    }
+
     internal static AudioStream? LoadMember(Assets assets, int personality, string file, string? archivedVoiceCode = null)
     {
         string? voiceCode = string.IsNullOrEmpty(archivedVoiceCode) ? assets.Personalities.Find(personality)?.VoiceCode : archivedVoiceCode;

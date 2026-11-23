@@ -23,7 +23,7 @@ public partial class CampusScreen
         var reservations = new CampusManualReservations
         {
             Conversation = conversation,
-            IncomingGroup = _incomingGroup,
+            IncomingGroup = _activities.IncomingGroup?.Task,
             Fight = _manualFight,
             GesturePartner = _gesturePose?.Partner,
             Outing = _activities.Outing,

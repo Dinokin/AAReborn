@@ -1,5 +1,4 @@
 using System.Text;
-using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
@@ -50,9 +49,9 @@ internal readonly record struct CampusConversationLine(
         get; init;
     }
 
-    internal AudioStream? LoadVoice(int personality)
+    internal CharacterVoiceClip? Voice(int personality)
     {
-        return string.IsNullOrEmpty(File) ? null : CharacterVoice.LoadMember(Assets.Instance, personality, File);
+        return string.IsNullOrEmpty(File) ? null : new(personality, new(File, CharacterVoiceSource.Member));
     }
 }
 
@@ -74,7 +73,6 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
     private const int LastHeightVariantClip = 28;
     private const int HeightVariantClipStride = 3;
     private const int MaximumHeightVariant = 2;
-    private const int NativeHeightOffset = 0x42a;
     private const int RepeatedRefusalReplyRow = 0x1bd;
     private const int RepeatedRefusalMinimumPriorAttempts = 3;
     private const int PrivateDoorAcceptedRow = 0x148;
@@ -536,13 +534,7 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         if (clip is >= FirstHeightVariantClip and <= LastHeightVariantClip && (clip - FirstHeightVariantClip) % HeightVariantClipStride == 0 &&
             details.Roster[details.PlayerSeat].NativeCard is { } card)
         {
-            int originalClip = clip;
-            int previewLength = RosterCard.PreviewLength(card);
-            int heightIndex = previewLength + NativeHeightOffset;
-            int nativeHeight = card[heightIndex];
-            int heightVariant = Math.Min(MaximumHeightVariant, nativeHeight);
-
-            return originalClip + heightVariant;
+            return clip + Math.Min(MaximumHeightVariant, RosterCard.ReadStoredCampusHeight(card));
         }
 
         return clip;

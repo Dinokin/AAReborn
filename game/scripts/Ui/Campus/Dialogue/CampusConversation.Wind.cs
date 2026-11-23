@@ -1,7 +1,6 @@
 using Godot;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Actions;
-using AAReborn.Gameplay.Campus;
 
 namespace AAReborn.Ui.Campus.Dialogue;
 
@@ -17,11 +16,7 @@ internal sealed partial class CampusConversation
     private float _windStrength;
     private double _windElapsed;
 
-    private bool IsOutdoorWindRoom => (CampusRoom)RoomId is CampusRoom.MainGate or CampusRoom.BackStreet or CampusRoom.GymnasiumFront or CampusRoom.CampusRoute
-        or CampusRoom.Rooftop or CampusRoom.CafeteriaFront or CampusRoom.Courtyard or CampusRoom.ThirdFloorWalkway or CampusRoom.Pool
-        or CampusRoom.AthleticField or CampusRoom.BallSportsFacility or CampusRoom.MartialArtsHallBack or CampusRoom.MartialArtsHallFront or CampusRoom.Station;
-
-    private bool AmbientWindActive => IsOutdoorWindRoom && _session.Action != (int)CampusAction.GustOfWind;
+    private bool AmbientWindActive => CampusConversationSession.IsOutdoorWindRoom(RoomId) && _session.Action != (int)CampusAction.GustOfWind;
 
     private void InitializeWind()
     {

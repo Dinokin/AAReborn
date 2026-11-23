@@ -93,6 +93,11 @@ public static partial class RosterCard
         return card[PreviewLength(card)..][female ? NativeHeightOffset : NativeMaleBodyVariantOffset];
     }
 
+    internal static int ReadStoredCampusHeight(ReadOnlySpan<byte> card)
+    {
+        return card[PreviewLength(card) + NativeHeightOffset];
+    }
+
     internal static int ReadCampusHeightCategory(byte[]? card)
     {
         if (card is null)

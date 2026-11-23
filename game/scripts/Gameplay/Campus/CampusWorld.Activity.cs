@@ -1,6 +1,8 @@
+using Godot;
 using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Characters;
 using AAReborn.Formats.Original.Cards;
+using AAReborn.Gameplay.Actions;
 
 namespace AAReborn.Gameplay.Campus;
 
@@ -10,6 +12,24 @@ internal sealed partial class CampusWorld
     private const float TranslationPerSecond = 1000f * 0.05882353f * 90f * 0.003f;
     private const float StrengthRatePerGrade = 0.2f;
     private const int RainbowRate = 3;
+    internal const int GroupOutingStationExitVariant = 0;
+
+    internal Transform3D GroupOutingStationArrival(int actionId, Transform3D fallback)
+    {
+        int venue = CampusAutonomy.OutingVenueRoom(actionId);
+
+        return routes.DoorExitAnchor((int)CampusRoom.Station, venue, GroupOutingStationExitVariant) ?? fallback;
+    }
+
+    internal void PlaceOutingParticipantsAtStation(StationDeparture outing, Transform3D arrival)
+    {
+        // 59EF20 gathers the outing party even when the travel deadline has expired.
+        foreach (int seat in outing.Participants.Prepend(outing.Initiator))
+        {
+            if (seat != details.PlayerSeat && Location(seat) is { Room: not (int)CampusRoom.Station })
+                Move(seat, (int)CampusRoom.Station, arrival);
+        }
+    }
 
     internal float MovementSpeed(RosterMember member, bool running, float rate = 1)
     {

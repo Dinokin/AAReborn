@@ -1,5 +1,4 @@
 using System.Text;
-using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Personalities;
@@ -13,9 +12,9 @@ namespace AAReborn.Gameplay.Actions.Dialogue;
 
 internal readonly record struct CampusSpeechLine(int SpeakerSeat, int Personality, string Suffix)
 {
-    internal AudioStream? Load(int variant)
+    internal CharacterVoiceClip Voice(int variant)
     {
-        return CharacterVoice.LoadLine(Assets.Instance, Personality, FormattableString.Invariant($"_{Suffix}{variant:D2}"));
+        return new(Personality, new(FormattableString.Invariant($"_{Suffix}{variant:D2}"), CharacterVoiceSource.Suffix));
     }
 }
 

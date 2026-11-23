@@ -1,5 +1,6 @@
 using Godot;
 using AAReborn.AssetLoading;
+using AAReborn.Audio;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Actions.Dialogue;
@@ -75,7 +76,7 @@ public partial class CampusScreen
                     null);
                 if (line is { } authored)
                 {
-                    var voice = authored.LoadVoice(personality);
+                    var voice = CharacterVoice.LoadClip(Assets.Instance, authored.Voice(personality));
                     ShowPlayerGroupLine(speaker, authored.Caption, voice);
                     double captionSeconds = authored.Caption.Length * SkipClassCaptionSecondsPerCharacter;
                     double captionDuration = Math.Clamp(captionSeconds, SkipClassMinimumCaptionSeconds, SkipClassMaximumCaptionSeconds);

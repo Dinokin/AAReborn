@@ -14,10 +14,7 @@ public partial class EncounterScreen
     }
 
     private const double AiMillisecondsPerSecond = 1000;
-    private const int EncounterAiViolentTraitIndex = 18;
     private EncounterAiSequence? _encounterAi;
-    private readonly EncounterAiSequence.WardrobeAdjustments _aiWardrobe = new();
-    private bool _aiWardrobePending;
     private EncounterInputMode _appliedInputMode;
 
     private bool UsesEncounterAi => CurrentEncounterInputMode() != EncounterInputMode.Manual;
@@ -56,8 +53,7 @@ public partial class EncounterScreen
         if (_encounterAi is not { } ai || _ending || _finishing || OutsideFinishEffectActive)
             return;
 
-        if (_aiWardrobePending)
-            ApplyAiWardrobe(ai);
+        ai.ApplyPendingWardrobe(_finishing, TryWardrobe);
 
         var previous = ai.Stage;
         if (ai.Advance(now))
@@ -69,28 +65,16 @@ public partial class EncounterScreen
                 return;
             }
 
-            ai.ApplyWardrobeAfterTransition(previous, _aiWardrobe, TryWardrobe);
+            ai.ApplyTransitionWardrobe(previous, TryWardrobe);
 
             if (ai.ChoosePosition(Session.CanSelectPosition) is { } style)
                 ChangePosition(style, _swapped, recordStyle: true);
 
-            if (_encounterAi is not null && ai.Stage is (EncounterAiStage.Opening or EncounterAiStage.Main))
-            {
-                _aiWardrobePending = true;
-                ApplyAiWardrobe(ai);
-            }
+            if (_encounterAi is not null)
+                ai.ScheduleStageWardrobe(_finishing, TryWardrobe);
         }
 
         if (_encounterAi is not null && !_finishing)
-            _speed = ai.PlaybackSpeed(now, _speed, Session.Initiator.Actor.HasTrait(EncounterAiViolentTraitIndex));
-    }
-
-    private void ApplyAiWardrobe(EncounterAiSequence ai)
-    {
-        if (_finishing)
-            return;
-
-        _aiWardrobePending = false;
-        ai.ApplyWardrobe(_aiWardrobe, TryWardrobe);
+            _speed = ai.PlaybackSpeed(now, _speed, Session.HasViolentInitiator);
     }
 }

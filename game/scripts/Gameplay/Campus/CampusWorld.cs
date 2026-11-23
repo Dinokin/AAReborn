@@ -11,6 +11,7 @@ using AAReborn.Content.Original;
 namespace AAReborn.Gameplay.Campus;
 
 internal readonly record struct CampusActorLocation(int Room, Transform3D Pose);
+internal sealed record CampusPlayerSwitch(int Previous, SelectedPlayerIdentity Selection, RosterMember Member);
 
 internal readonly record struct CampusActorMotion(bool Walking, bool Running = false)
 {
@@ -108,14 +109,25 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
         }
     }
 
-    internal CampusActorLocation TransferPlayerControl(int previous, int next, CampusActorLocation previousLocation)
+    internal CampusPlayerSwitch? ValidatePlayerSwitch(SelectedPlayerIdentity selected)
     {
-        var nextLocation = _locations.GetValueOrDefault(next, previousLocation);
-        PlaceTemporarily(previous, previousLocation);
-        _motions[previous] = new(false);
-        Remove(next);
+        return details.PlayerSeat != selected.Seat && details.Roster.TryGetValue(selected.Seat, out var member) && member.CharacterId == selected.CharacterId
+            ? new(details.PlayerSeat, selected, member) : null;
+    }
+
+    internal CampusActorLocation TransferPlayerControl(CampusPlayerSwitch playerSwitch, CampusActorLocation previousLocation)
+    {
+        var nextLocation = _locations.GetValueOrDefault(playerSwitch.Selection.Seat, previousLocation);
+        PlaceTemporarily(playerSwitch.Previous, previousLocation);
+        _motions[playerSwitch.Previous] = new(false);
+        Remove(playerSwitch.Selection.Seat);
 
         return nextLocation;
+    }
+
+    internal void CommitPlayerSwitch(CampusPlayerSwitch playerSwitch)
+    {
+        details.SelectedPlayer = playerSwitch.Selection;
     }
 
     private IEnumerable<KeyValuePair<int, RosterMember>> Classmates()

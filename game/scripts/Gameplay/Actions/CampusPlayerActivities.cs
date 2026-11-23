@@ -1,10 +1,12 @@
 using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Gameplay.Actions;
 
 internal sealed record StationDeparture(int ActionId, int Initiator, IReadOnlyList<int> Participants);
+internal readonly record struct CampusOutingResult(int Tier, bool Group);
 
 internal sealed class CampusPlayerActivities(CampusSocialState social)
 {
@@ -12,10 +14,40 @@ internal sealed class CampusPlayerActivities(CampusSocialState social)
     private CampusSocialOutcome? _homeActivity;
     private CampusSocialOutcome? _skipClass;
     private CampusEncounterRequest? _homeEncounter;
+    private SelectedPlayerIdentity? _queuedPlayer;
 
     internal StationDeparture? Departure { get; private set; }
     internal StationDeparture? Outing { get; private set; }
     internal int? PromisedDateOutcome { get; private set; }
+    internal CampusGroupInvitation? IncomingGroup { get; private set; }
+
+    internal void OpenGroupInvitation(CampusGroupTask group)
+    {
+        IncomingGroup = new(group);
+    }
+
+    internal void CloseGroupInvitation()
+    {
+        IncomingGroup = null;
+    }
+
+    internal bool CanPardonGroupInvitation(int player)
+    {
+        return social.HasTrait(player, CampusConversationSession.DeafInterruptionTrait);
+    }
+
+    internal void QueuePlayerSwitch(SelectedPlayerIdentity selected)
+    {
+        _queuedPlayer = selected;
+    }
+
+    internal SelectedPlayerIdentity? TakePlayerSwitch()
+    {
+        var selected = _queuedPlayer;
+        _queuedPlayer = null;
+
+        return selected;
+    }
 
     internal void RememberActivity(CampusSocialOutcome outcome)
     {
@@ -74,6 +106,16 @@ internal sealed class CampusPlayerActivities(CampusSocialState social)
     internal void EndOuting()
     {
         Outing = null;
+    }
+
+    internal CampusOutingResult? ResolveOuting(StationDeparture outing, ClassData details, CampusPeriod period)
+    {
+        bool group = outing.ActionId >= (int)CampusAction.GroupHaveFun;
+        int? tier = group
+            ? social.CompletePlayerGroupOuting(outing.ActionId, outing.Initiator, outing.Participants, details, period)
+            : social.CompletePlayerOuting(outing.ActionId, outing.Initiator, outing.Participants[0], details, period);
+
+        return tier.HasValue ? new(tier.Value, group) : null;
     }
 
     internal bool ResolvePromisedDate(StationDeparture outing, CampusAutonomy autonomy)

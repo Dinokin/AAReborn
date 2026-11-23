@@ -1,4 +1,7 @@
+using AAReborn.Characters.Appearance;
+using AAReborn.Formats.Original;
 using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
@@ -36,11 +39,19 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
     private const int LoveAxis = 0;
     private const int LikeAxis = 1;
     private const int GustReactionRelationshipLevel = 2;
+    private const int GustChance = 10;
+    private const int GustDrawRange = 100;
+    private const int GustDelayChoices = 1001;
+    private const int GustMinimumDelayMilliseconds = 1000;
+    private const double GustMillisecondsPerSecond = 1000;
     private readonly CampusConversationActions _actions = new(social);
     private bool _publishedDialogue;
     private bool _manualTerminalCompleted;
     private int? _playerTarget;
     private double _incomingElapsed;
+    private double? _gustDelay;
+    private double _gustElapsed;
+    private bool? _moduleGust;
 
     internal int Partner { get; set; } = partner;
     internal int Action { get; set; }
@@ -58,6 +69,7 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
     internal int? ResolvedInterruptionPartner { get; private set; }
     internal CampusEncounterRequest? InterruptedEncounter { get; private set; }
     internal CampusManualIntervention? ManualIntervention { get; private set; }
+    internal bool CanPardon => social.HasTrait(details.PlayerSeat, DeafInterruptionTrait);
 
     internal void SetPlayerTarget(int seat)
     {
@@ -203,6 +215,74 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
         _manualTerminalCompleted = true;
 
         return true;
+    }
+
+    internal void SetModuleGust(bool enabled)
+    {
+        _moduleGust = enabled;
+        _gustDelay = enabled ? 0d : null;
+        _gustElapsed = 0;
+    }
+
+    internal static bool IsOutdoorWindRoom(int room)
+    {
+        return (CampusRoom)room is CampusRoom.MainGate or CampusRoom.BackStreet or CampusRoom.GymnasiumFront or CampusRoom.CampusRoute
+            or CampusRoom.Rooftop or CampusRoom.CafeteriaFront or CampusRoom.Courtyard or CampusRoom.ThirdFloorWalkway or CampusRoom.Pool
+            or CampusRoom.AthleticField or CampusRoom.BallSportsFacility or CampusRoom.MartialArtsHallBack or CampusRoom.MartialArtsHallFront or CampusRoom.Station;
+    }
+
+    internal bool TryArmGust(int room, Func<int>? readDraw = null)
+    {
+        var draw = readDraw ?? CampusSocialState.Draw;
+        int roll = draw() % GustDrawRange;
+        if (_moduleGust is { } forced)
+            return forced;
+
+        var member = details.Roster[Partner];
+        int outfitSlot = social.SchoolDay?.Outfit(Partner) ?? (int)WardrobeSlot.Uniform;
+        if (roll >= GustChance || Action is < (int)CampusAction.Encourage or > (int)CampusAction.GoToKaraoke || !IsOutdoorWindRoom(room) ||
+            member.Gender == 0 || social.GustOccurred(Partner) || !CharacterAppearanceState.HasSkirt(member, outfitSlot))
+        {
+            return false;
+        }
+
+        _gustDelay = (GustMinimumDelayMilliseconds + draw() % GustDelayChoices) / GustMillisecondsPerSecond;
+        _gustElapsed = 0;
+
+        return true;
+    }
+
+    internal void CancelPendingGust()
+    {
+        _gustDelay = null;
+    }
+
+    internal bool AdvancePendingGust(double delta, bool incomingQuestion, bool reply, bool lineFinished)
+    {
+        if (!_gustDelay.HasValue || !incomingQuestion && !(_moduleGust == true && reply))
+            return false;
+
+        _gustElapsed += delta;
+
+        return TryBeginGust(lineFinished);
+    }
+
+    internal bool TryBeginGust(bool lineFinished)
+    {
+        if (_gustDelay is not { } delay || _gustElapsed < delay || !lineFinished)
+            return false;
+
+        _gustDelay = null;
+        _moduleGust = null;
+        Action = (int)CampusAction.GustOfWind;
+        social.MarkGustOccurred(Partner);
+
+        return true;
+    }
+
+    internal CampusResponse DefaultGustResponse()
+    {
+        return CanPardon ? CampusResponse.Pardon : CampusResponse.Refused;
     }
 
     internal CampusGustAnswer ResolveGust(CampusResponse response, int room)

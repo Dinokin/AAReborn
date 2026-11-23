@@ -1,4 +1,5 @@
 using Godot;
+using AAReborn.Audio;
 using AAReborn.Characters;
 using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Gameplay.AI;
@@ -15,7 +16,10 @@ internal sealed record CampusAutonomyCallbacks(
     Func<CampusActorLocation> PlayerLocation,
     Func<int, bool> PlayerArrived,
     Func<int, CampusGesture, double> GestureDuration,
-    Func<int>? Draw = null);
+    Func<int>? Draw = null)
+{
+    internal Func<CharacterVoiceClip, double?>? ReadVoiceDuration { get; init; }
+}
 
 internal sealed partial class CampusAutonomy
 {
@@ -238,14 +242,14 @@ internal sealed partial class CampusAutonomy
         InitializeLunchWithdrawal(world.SchoolDay.Period);
     }
 
-    internal event Action<int, int, AudioStream>? SpeechStarted;
-    internal event Action<int, int, AudioStream>? PublicVoiceStarted;
+    internal event Action<int, int, CharacterVoiceClip>? SpeechStarted;
+    internal event Action<int, int, CharacterVoiceClip>? PublicVoiceStarted;
     internal event Action<int>? SpeechStopped;
     internal event Action<int, int, IReadOnlyList<int>, bool, int?>? PlayerActivityFinished;
     internal event Action<int, int, Func<int?>, Action>? PlayerActivityResultRequested;
     internal event Action<int, Func<int?>, Action>? AutomaticDateReturnRequested;
     internal event Action<int, int, int>? PlayerEffortRequested;
-    internal event Action<int, string?, AudioStream?>? PlayerGroupLineStarted;
+    internal event Action<int, string?, CharacterVoiceClip?>? PlayerGroupLineStarted;
     internal event Action<IReadOnlyList<CampusEncounterRequest>>? EncountersReady;
     internal Func<int, NpcPlan, bool>? PlayerPrompt
     {
@@ -1343,22 +1347,32 @@ internal sealed partial class CampusAutonomy
         return true;
     }
 
+    private double? VoiceDuration(CharacterVoiceClip? clip)
+    {
+        return clip is { } request ? _callbacks.ReadVoiceDuration?.Invoke(request) : null;
+    }
+
+    private bool TryStartTimedSpeech(Routine routine, CampusSpeechLine line)
+    {
+        var voice = line.Voice(routine.VoiceVariant++);
+        if (VoiceDuration(voice) is not { } duration || !(duration > 0))
+            return false;
+
+        routine.Until = _clock + duration;
+        if (_world.Location(line.SpeakerSeat) is { } speaker)
+            SpeechStarted?.Invoke(line.SpeakerSeat, speaker.Room, voice);
+
+        return true;
+    }
+
     private void PlayNextLine(Routine routine)
     {
         bool phaseCompleted = routine.Speech.Count == 0;
         bool playing = false;
         while (routine.Speech.TryPeek(out var line))
         {
-            var voiceLine = line;
-            int variant = routine.VoiceVariant++;
-            if (voiceLine.Load(variant) is { } stream && stream.GetLength() > 0)
+            if (TryStartTimedSpeech(routine, line))
             {
-                routine.Until = _clock + stream.GetLength();
-                if (_world.Location(line.SpeakerSeat) is { } speaker)
-                {
-                    SpeechStarted?.Invoke(line.SpeakerSeat, speaker.Room, stream);
-                }
-
                 playing = true;
                 break;
             }
