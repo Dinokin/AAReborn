@@ -1,4 +1,24 @@
+using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay.Class.Social;
+
 namespace AAReborn.Gameplay.Actions;
+
+internal sealed record CampusConversationReservation(int Partner, int Action, int? OtherSeat, IEnumerable<int> Participants)
+{
+    internal CampusManualIntervention? Intervention { get; init; }
+}
+
+internal sealed record CampusManualReservations
+{
+    internal CampusConversationReservation? Conversation { get; init; }
+    internal CampusGroupTask? IncomingGroup { get; init; }
+    internal CampusManualFight? Fight { get; init; }
+    internal int? GesturePartner { get; init; }
+    internal StationDeparture? Outing { get; init; }
+    internal bool ShowFightFall { get; init; }
+    internal bool PlayerBusy { get; init; }
+    internal bool Dismissing { get; init; }
+}
 
 internal sealed partial class CampusAutonomy
 {
@@ -8,6 +28,88 @@ internal sealed partial class CampusAutonomy
     {
         _manualInteractionSeats.Clear();
         _manualInteractionSeats.UnionWith(seats.Where(_class.Roster.ContainsKey));
+    }
+
+    internal HashSet<int> UpdateManualReservations(CampusManualReservations reservations)
+    {
+        int player = _class.PlayerSeat;
+        if (reservations.Fight is { } manualFight)
+        {
+            var fight = manualFight.Outcome;
+            var initiatorGesture = CampusMotion.FightStance(_social.FightStyle(fight.InitiatorSeat));
+            var recipientGesture = CampusMotion.FightStance(_social.FightStyle(fight.RecipientSeat));
+            if (reservations.ShowFightFall && manualFight.PartnerWon is { } partnerWon)
+            {
+                int loser = partnerWon ? player : manualFight.Partner;
+                if (loser == fight.InitiatorSeat)
+                    initiatorGesture = CampusGesture.FightFall;
+                else
+                    recipientGesture = CampusGesture.FightFall;
+            }
+
+            SetManualFightContext(fight.InitiatorSeat, fight.RecipientSeat, (int)initiatorGesture, (int)recipientGesture);
+        }
+        else if (reservations.Conversation is { Intervention: { } intervention })
+        {
+            SetManualInterventionContext(intervention);
+        }
+        else if (reservations.Conversation is { } conversation)
+        {
+            SetManualConversationContext(player, conversation.Partner, conversation.Action, conversation.OtherSeat);
+        }
+        else if (reservations.Dismissing)
+        {
+            SetManualDismissalContext(player);
+        }
+        else
+        {
+            ClearManualAiContext();
+        }
+
+        var seats = ManualInteractionSeats(reservations, player).ToHashSet();
+        SetManualInteractionSeats(seats);
+
+        return seats;
+    }
+
+    private IEnumerable<int> ManualInteractionSeats(CampusManualReservations reservations, int player)
+    {
+        if (reservations.Conversation is { } conversation)
+        {
+            yield return player;
+            foreach (int seat in conversation.Participants)
+                yield return seat;
+        }
+
+        if (reservations.IncomingGroup is { } group)
+        {
+            yield return player;
+            yield return group.Initiator;
+            foreach (int seat in group.Participants)
+                yield return seat;
+        }
+
+        if (reservations.Fight is { InProgress: true } fight)
+        {
+            yield return fight.Outcome.InitiatorSeat;
+            yield return fight.Outcome.RecipientSeat;
+        }
+
+        if (reservations.GesturePartner is { } partner)
+        {
+            yield return player;
+            yield return partner;
+        }
+
+        if (reservations.Outing is { } outing)
+        {
+            yield return outing.Initiator;
+            foreach (int seat in outing.Participants)
+                yield return seat;
+        }
+
+        if (reservations.PlayerBusy && !ManualPlayerFollowingActivity || reservations.Dismissing)
+            yield return player;
     }
 
     private bool IsManualInteractionReserved(int seat)

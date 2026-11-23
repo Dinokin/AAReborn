@@ -35,7 +35,7 @@ public partial class CampusScreen
     private ulong _periodBellStarted;
     private bool _periodBellCoversTransition;
 
-    private bool OffersScheduledEffort => CampusEvents.OffersEffort(_period) && !_world.SchoolDay.IsAbsentFromOuting(_details.PlayerSeat);
+    private bool OffersScheduledEffort => CampusEvents.OffersEffort(Period) && !_world.SchoolDay.IsAbsentFromOuting(_details.PlayerSeat);
 
     private static bool AutoPlayer
     {
@@ -58,7 +58,7 @@ public partial class CampusScreen
         StopPeriodBell();
         _periodBellCoversTransition = false;
         // 447E50 -> 448A50 plays slot4 once, excluding morning0/night9.
-        if ((int)_period != BellExcludedMorningPeriod && _period != CampusPeriod.Home && Assets.Instance.Sound("dse_00_04.wav") is { } bell)
+        if ((int)Period != BellExcludedMorningPeriod && Period != CampusPeriod.Home && Assets.Instance.Sound("dse_00_04.wav") is { } bell)
         {
             _periodBell = new AudioStreamPlayer
             {
@@ -186,7 +186,7 @@ public partial class CampusScreen
                 return true;
             }
 
-            bool hasScheduledPresentation = !CampusSchedule.IsFreeTime(_period);
+            bool hasScheduledPresentation = !CampusSchedule.IsFreeTime(Period);
             SetScheduledPresentation(hasScheduledPresentation);
             _events.BeginReveal();
             if (OffersScheduledEffort)
@@ -223,7 +223,7 @@ public partial class CampusScreen
         {
             StopPeriodBell();
             fade.MouseFilter = MouseFilterEnum.Ignore;
-            if (CampusSchedule.IsFreeTime(_period))
+            if (CampusSchedule.IsFreeTime(Period))
             {
                 EndPeriodTransition();
             }
@@ -320,7 +320,7 @@ public partial class CampusScreen
     {
         var table = Assets.Instance.ReadMember("jg2p00_00_00", "jg2_00_00_03.lst");
         string[] lines = [];
-        if (_events.ResolveResult(GameSession.Instance, _details, _period, _periodNewcomerSeat) is { } result)
+        if (_events.ResolveResult(GameSession.Instance, _details, Period, _periodNewcomerSeat) is { } result)
         {
             if (table is not null)
             {

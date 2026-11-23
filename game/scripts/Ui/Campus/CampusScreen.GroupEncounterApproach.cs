@@ -17,12 +17,11 @@ public partial class CampusScreen
         StopWalking();
         _playerGroupEncounterApproach = request;
         _playerActivity = true;
-        _pursuitTargetSeat = request.RecipientSeat;
-        _pursuitRefresh = 0;
+        Travel.BeginPursuit(request.RecipientSeat, refreshImmediately: true);
         ShowTarget(request.RecipientSeat);
         ApproachClassmate(recipientLocation.Pose.Origin);
 
-        return _playerGroupEncounterApproach is null || _pursuitTargetSeat == request.RecipientSeat;
+        return _playerGroupEncounterApproach is null || Travel.PursuitSeat == request.RecipientSeat;
     }
 
     private bool CompletePlayerGroupEncounterApproach(int partner)

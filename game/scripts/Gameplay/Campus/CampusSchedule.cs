@@ -130,6 +130,17 @@ internal static class CampusSchedule
         return tickets[ticket];
     }
 
+    internal static CampusPeriod SkipClassDestination(CampusPeriod period)
+    {
+        return period switch
+        {
+            CampusPeriod.BeforeClass => CampusPeriod.Lunch,
+            CampusPeriod.Lunch => CampusPeriod.BeforeClubs,
+            CampusPeriod.BeforeClubs or CampusPeriod.Evening or CampusPeriod.Homeroom or CampusPeriod.MorningLessons or CampusPeriod.AfternoonLessons or CampusPeriod.ClubActivity or CampusPeriod.Home or CampusPeriod.Exam => CampusPeriod.Evening,
+            _ => throw new ArgumentOutOfRangeException(nameof(period)),
+        };
+    }
+
     internal static int? CommandCost(int action, IReadOnlyList<int> costs)
     {
         int costRow = action switch

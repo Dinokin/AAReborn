@@ -1,9 +1,9 @@
 using Godot;
 using AAReborn.Gameplay;
 
-namespace AAReborn.Ui.Menus;
+namespace AAReborn.Scenes;
 
-public partial class Title
+public partial class GameRoot
 {
     private void FinishEncounterTerminal(bool returnToTitle)
     {

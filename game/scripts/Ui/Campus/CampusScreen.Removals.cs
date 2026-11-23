@@ -74,9 +74,8 @@ public partial class CampusScreen
         _world.SchoolDay.Remove(seat);
         _world.Remove(seat);
         _population.RemoveClassmate(seat);
-        if (_stationDeparture is { } departure && departure.Initiator == seat && CampusGroupRules.IsOuting(departure.ActionId))
+        if (_activities.CancelOutingDeparture(seat) is { } departure)
         {
-            _stationDeparture = null;
             FinishPlayerActivity(departure.ActionId, departure.Initiator, departure.Participants, false, null);
         }
 
@@ -85,15 +84,12 @@ public partial class CampusScreen
             voice.Player.Stop();
             voice.Player.QueueFree();
         }
-        if (_pursuitTargetSeat == seat)
+        if (Travel.PursuitSeat == seat)
         {
             StopWalking();
         }
 
-        if (_queuedPursuitSeat == seat)
-        {
-            _queuedPursuitSeat = null;
-        }
+        Travel.ClearQueuedPursuit(seat);
 
         _hud.Configure(_details.Weekday, _details.Roster.Count);
         RefreshHud();
@@ -101,25 +97,8 @@ public partial class CampusScreen
 
     internal bool CompleteSpecialWitness(CampusEncounterInterruption interruption)
     {
-        var social = GameSession.Instance.Social;
-        if (!social.IsEncounterTeacherDismissal(
-            interruption.ActionId,
-            interruption.ObserverSeat,
-            interruption.TargetSeat,
-            interruption.OtherSeat))
-        {
+        if (GameSession.Instance.Social.CompleteRenderedEncounterWitness(interruption, _details.PlayerSeat) is not { } returnToTitle)
             return false;
-        }
-
-        bool returnToTitle = _details.PlayerSeat == GameSession.TeacherSeat;
-        if (!returnToTitle)
-        {
-            social.CompleteTeacherDismissal(
-                interruption.ActionId,
-                interruption.ObserverSeat,
-                interruption.TargetSeat,
-                interruption.OtherSeat);
-        }
 
         BeginEncounterTerminal(returnToTitle);
 

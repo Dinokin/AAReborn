@@ -52,9 +52,9 @@ internal sealed partial class CampusConversation
         if (_moduleGust is { } forced)
             return forced;
 
-        var member = _details.Roster[_partner];
-        int outfitSlot = _social.SchoolDay?.Outfit(_partner) ?? (int)WardrobeSlot.Uniform;
-        if (roll >= GustChance || _actionId is < (int)CampusAction.Encourage or > (int)CampusAction.GoToKaraoke || !IsOutdoorWindRoom || member.Gender == 0 || _social.GustOccurred(_partner) || !CharacterAppearanceState.HasSkirt(member, outfitSlot))
+        var member = _details.Roster[_session.Partner];
+        int outfitSlot = _social.SchoolDay?.Outfit(_session.Partner) ?? (int)WardrobeSlot.Uniform;
+        if (roll >= GustChance || _session.Action is < (int)CampusAction.Encourage or > (int)CampusAction.GoToKaraoke || !IsOutdoorWindRoom || member.Gender == 0 || _social.GustOccurred(_session.Partner) || !CharacterAppearanceState.HasSkirt(member, outfitSlot))
         {
             return false;
         }
@@ -76,9 +76,9 @@ internal sealed partial class CampusConversation
         _moduleGust = null;
         _gustStageElapsed = 0;
         _gustAdvanceRequested = false;
-        _actionId = (int)CampusAction.GustOfWind;
-        _social.MarkGustOccurred(_partner);
-        string? prefix = CampusLowTalk.VoiceCode(_details.Roster[_partner].Personality);
+        _session.Action = (int)CampusAction.GustOfWind;
+        _social.MarkGustOccurred(_session.Partner);
+        string? prefix = CampusLowTalk.VoiceCode(_details.Roster[_session.Partner].Personality);
         var opening = new CampusConversationLine("", prefix is null ? "" : prefix + "_k0_110_00_00.wav", GustOpeningClip)
         {
             CameraMode = 6
@@ -128,7 +128,7 @@ internal sealed partial class CampusConversation
                 break;
             case Phase.GustChoice:
                 _gustStageElapsed += delta;
-                if (_gustStageElapsed >= IncomingTimeout)
+                if (_gustStageElapsed >= CampusConversationSession.IncomingTimeout)
                 {
                     int choice = _social.HasTrait(_details.PlayerSeat, DeafInterruptionTrait) ? 2 : 1;
                     ResolveGustChoice(choice);
@@ -163,19 +163,14 @@ internal sealed partial class CampusConversation
                 _gustEffect?.Stop();
                 _gustEffect?.QueueFree();
                 _gustEffect = null;
-                BeginLines(Phase.GustQuestion, _dialogue.Interruption(_partner, GustQuestionRow));
+                BeginLines(Phase.GustQuestion, _dialogue.Interruption(_session.Partner, GustQuestionRow));
                 break;
             case Phase.GustQuestion:
                 OpenGustChoices();
                 break;
             case Phase.GustReply:
-                if (_manualTerminalCompleted)
-                {
-                    return;
-                }
-
-                _manualTerminalCompleted = true;
-                Closed?.Invoke();
+                if (_session.TryCompleteTerminal())
+                    Closed?.Invoke();
                 break;
             case Phase.GustChoice:
                 break;
@@ -220,28 +215,22 @@ internal sealed partial class CampusConversation
             return;
         }
 
-        int response = choice switch
+        var response = choice switch
         {
-            0 => (int)CampusResponse.Accepted,
-            1 => (int)CampusResponse.Refused,
-            2 => (int)CampusResponse.Pardon,
+            0 => CampusResponse.Accepted,
+            1 => CampusResponse.Refused,
+            2 => CampusResponse.Pardon,
             _ => throw new ArgumentOutOfRangeException(nameof(choice))
         };
         _gustChoices!.Hide();
-        _outcome = _social.ResolveConflict(
-            (int)CampusAction.GustOfWind,
-            _partner,
-            _details.PlayerSeat,
-            conversationRoom: RoomId,
-            cycleDay: _details.CycleDay,
-            playerResponse: response);
-        GustReaction = response == (int)CampusResponse.Accepted && _social.RelationshipLevel(_partner, _details.PlayerSeat, 0) == 2 && _social.RelationshipLevel(_partner, _details.PlayerSeat, 1) == 2;
+        var answer = _session.ResolveGust(response, RoomId);
+        GustReaction = answer.WantsReaction;
         if (GustReaction)
         {
-            GustReactionRequested?.Invoke(_partner);
+            GustReactionRequested?.Invoke(_session.Partner);
         }
 
-        var reply = _dialogue.GustReply(_partner, response);
+        var reply = _dialogue.GustReply(_session.Partner, (int)answer.Response);
         BeginLines(Phase.GustReply, reply);
     }
 }

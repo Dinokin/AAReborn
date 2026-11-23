@@ -107,6 +107,20 @@ internal sealed record AauPlayerConversation(int Action, int Actor, int? Subject
 
 internal readonly record struct AauPlayerAnswer(CampusResponse Response, AauPlayerChoice NativeChoice);
 
+internal enum AauDialogueResponseKind
+{
+    Ordinary,
+    PublicReaction,
+    IncomingReply,
+    FightResult
+}
+
+internal readonly record struct AauPlayerDialogueFrame(AauPlayerConversationPhase Phase, int Line, int? OtherActor, bool ChoosingAction)
+{
+    internal AauDialogueResponseKind ResponseKind { get; init; }
+    internal int FightResponse { get; init; }
+}
+
 internal sealed partial record AauTriggerEvent
 {
     internal AauPlayerReply? PlayerReply
@@ -126,6 +140,29 @@ internal sealed partial class AauModuleRuntime
     private AauPlayerConversation? _playerConversationState;
     private Func<int>? _readPlayerTarget;
     private Action<int>? _setPlayerTarget;
+
+    internal bool ReceivesPlayerDialogue => HasSubscribers(AauEventId.PlayerConversationState) ||
+        HasSubscribers(AauEventId.PlayerConversationLine) || HasSubscribers(AauEventId.HighDetailDespawning);
+
+    internal void PublishPlayerDialogue(int player, AauPlayerConversation conversation, AauPlayerDialogueFrame frame)
+    {
+        int response = frame.ResponseKind switch
+        {
+            AauDialogueResponseKind.Ordinary => conversation.NpcResponse,
+            AauDialogueResponseKind.PublicReaction => (int)CampusResponse.Refused,
+            AauDialogueResponseKind.IncomingReply => (int)AauPlayerReply.Decode(conversation.PlayerChoice),
+            AauDialogueResponseKind.FightResult => frame.FightResponse,
+            _ => throw new ArgumentOutOfRangeException(nameof(frame))
+        };
+        UpdatePlayerConversation(player, conversation with
+        {
+            Action = frame.ChoosingAction && frame.Phase != AauPlayerConversationPhase.PlayerProposal ? -1 : conversation.Action,
+            Phase = frame.Phase,
+            Line = frame.Line,
+            OtherActor = frame.OtherActor,
+            NpcResponse = response
+        });
+    }
 
     internal AauPlayerAnswer ResolvePlayerResponse(CampusConversationRequest request, CampusResponse response, Func<bool> autoAccept)
     {

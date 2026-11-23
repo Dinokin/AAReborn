@@ -53,7 +53,7 @@ public partial class CampusScreen
         bool relevantRoom = actionId == (int)CampusAction.GatherAround ? _room.Routes.GetExits(roomId).Contains(_currentRoom) : roomId == _currentRoom;
 
         return relevantRoom && CanNavigate && !_map.Visible &&
-        !InDoorway && _pursuitTargetSeat is null && (_waypoints.Count == 0 ||
+        !InDoorway && Travel.PursuitSeat is null && (!Travel.Walking ||
             !GameSettings.Instance.GetValue("additional", "disable_npc_to_pc_interruption").AsBool());
     }
 
@@ -175,7 +175,7 @@ public partial class CampusScreen
         if (!QueueRoomRoute(destination))
             return false;
 
-        _activityTravelDestination = destination;
+        Travel.ActivityDestination = destination;
         _hud.Show();
         RefreshHud();
 

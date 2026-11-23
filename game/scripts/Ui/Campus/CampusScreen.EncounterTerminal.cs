@@ -136,7 +136,7 @@ public partial class CampusScreen
                 return true;
             }
         }
-        if (social.TeacherAbsenceEnding(_period))
+        if (social.TeacherAbsenceEnding(Period))
         {
             BeginEncounterTerminal(true, CampusEndingKind.TeacherAbsence);
 
@@ -152,7 +152,7 @@ public partial class CampusScreen
         {
             Name = "TeacherDismissal",
             RoomId = _currentRoom,
-            Period = _period,
+            Period = Period,
         };
         var social = GameSession.Instance.Social;
         conversation.Configure(_details, social, GameSession.TeacherSeat);

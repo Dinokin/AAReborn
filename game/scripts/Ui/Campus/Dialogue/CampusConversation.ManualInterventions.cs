@@ -9,7 +9,6 @@ namespace AAReborn.Ui.Campus.Dialogue;
 internal sealed partial class CampusConversation
 {
     private const int ConversationInterventionOpeningRow = 350;
-    private const int ConversationInterventionResponseRow = 351;
     private const int FightInterventionOpeningRow = 354;
     private const int FightInterventionResponseRow = 355;
 
@@ -20,28 +19,14 @@ internal sealed partial class CampusConversation
         OtherParticipant = 2,
         Complete = 3,
     }
-    private CampusManualIntervention? _manualIntervention;
     private ManualInterventionPhase _manualInterventionPhase;
     private int _manualInterventionSpeaker;
-    internal CampusManualIntervention? ManualIntervention
-    {
-        get
-        {
-            return _manualIntervention;
-        }
-    }
+    internal CampusManualIntervention? ManualIntervention => _session.ManualIntervention;
 
     internal void ConfigureManualIntervention(CampusManualIntervention task)
     {
-        _manualIntervention = task;
-        _actionId = task.ActionId;
-        if (task.ActionId == (int)CampusAction.ContestConversation)
-        {
-            _encounterInterruption = new(task.Observer, task.ActionId, task.Selected, task.OtherSeat);
-            // The original conversation partner stays in the first visible slot.
-            _partner = task.Selected == _details.PlayerSeat ? task.OtherSeat : task.Selected;
-            _interruptedPartner = task.Observer;
-        }
+        if (_session.ConfigureManualIntervention(task) is { } contest)
+            _encounterInterruption = contest;
     }
 
     internal void StopForManualIntervention()
@@ -54,7 +39,7 @@ internal sealed partial class CampusConversation
 
     private bool StartManualIntervention()
     {
-        if (_manualIntervention is not { ActionId: not (int)CampusAction.ContestConversation } task)
+        if (_session.ManualIntervention is not { ActionId: not (int)CampusAction.ContestConversation } task)
         {
             return false;
         }
@@ -83,7 +68,7 @@ internal sealed partial class CampusConversation
 
     private void BeginManualInterventionPhase()
     {
-        var task = _manualIntervention!;
+        var task = _session.ManualIntervention!;
         _manualInterventionSpeaker = _manualInterventionPhase switch
         {
             ManualInterventionPhase.Observer => task.Observer,
@@ -92,7 +77,7 @@ internal sealed partial class CampusConversation
             _ => task.OtherSeat
         };
         int interventionDialogueRow = task.ActionId == (int)CampusAction.ConversationIntervention ? _manualInterventionPhase == ManualInterventionPhase.Observer ? ConversationInterventionOpeningRow :
-            ConversationInterventionResponseRow + (_manualInterventionPhase == ManualInterventionPhase.Selected ? task.SelectedResponse : task.OtherResponse) :
+            CampusConversationSession.ConversationInterventionResponseRow + (_manualInterventionPhase == ManualInterventionPhase.Selected ? task.SelectedResponse : task.OtherResponse) :
             _manualInterventionPhase == ManualInterventionPhase.Observer ? FightInterventionOpeningRow : FightInterventionResponseRow;
         global::AAReborn.Gameplay.Actions.Dialogue.CampusConversationLine[] interventionLines = _dialogue.Interruption(_manualInterventionSpeaker, interventionDialogueRow);
         BeginLines(Phase.ManualInterventionReply, interventionLines);
@@ -100,7 +85,7 @@ internal sealed partial class CampusConversation
 
     private bool TickManualIntervention(double delta)
     {
-        if (_manualIntervention is not { ActionId: not (int)CampusAction.ContestConversation } task)
+        if (_session.ManualIntervention is not { ActionId: not (int)CampusAction.ContestConversation } task)
         {
             return false;
         }
@@ -130,7 +115,7 @@ internal sealed partial class CampusConversation
 
     private void AdvanceManualIntervention()
     {
-        if (_manualIntervention is not { ActionId: not (int)CampusAction.ContestConversation } task || task.Completed || task.Cancelled || _voice.Playing)
+        if (_session.ManualIntervention is not { ActionId: not (int)CampusAction.ContestConversation } task || task.Completed || task.Cancelled || _voice.Playing)
         {
             return;
         }

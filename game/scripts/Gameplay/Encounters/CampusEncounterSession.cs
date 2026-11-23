@@ -12,6 +12,9 @@ internal enum EncounterClimaxMode
     Outside = 2,
 }
 
+internal readonly record struct EncounterPreviousPosition(EncounterStyle? Style, bool InitiatorIsPrimary, int ClimaxRoleMask);
+internal readonly record struct CampusEncounterEnding(int Partner, int? Result);
+
 internal sealed class CampusEncounterSession
 {
     private enum EncounterPart
@@ -350,6 +353,60 @@ internal sealed class CampusEncounterSession
         self.FirstContactRefused = true;
 
         return true;
+    }
+
+    internal EncounterPreviousPosition CapturePreviousPosition(EncounterStyle? style, bool initiatorIsPrimary)
+    {
+        return new(style, initiatorIsPrimary, style is null ? 0 : ClimaxRoleMask(style, initiatorIsPrimary));
+    }
+
+    internal void PositionMotionReady(EncounterPreviousPosition previous, EncounterStyle next, bool leavingCompletion)
+    {
+        if (leavingCompletion && previous.Style is { Category: >= (int)EncounterStyleCategory.CaressClimax } previousStyle)
+            LeaveCompletion(previousStyle, previous.InitiatorIsPrimary, previous.ClimaxRoleMask, completed: false);
+
+        if (next.Category < (int)EncounterStyleCategory.CaressClimax)
+            EnterOrdinaryPosition();
+    }
+
+    internal void CommitRenderedPosition(EncounterStyle style, EncounterStyle? previous, bool initiatorIsPrimary, bool recordStyle)
+    {
+        if (recordStyle || !ReferenceEquals(previous, style))
+            RecordStyle(style, initiatorIsPrimary, complete: style.Category < (int)EncounterStyleCategory.CaressClimax);
+    }
+
+    internal bool BeginRenderedEnding(EncounterStyle style, bool initiatorIsPrimary)
+    {
+        EnterPreClimax(style, initiatorIsPrimary, ClimaxRoleMask(style, initiatorIsPrimary));
+
+        return PairMode == (int)EncounterPairMode.Mixed && style.Ending == EncounterEndingOption.InternalOrOutside;
+    }
+
+    internal bool UsesAutomaticOutsideFinish(EncounterStyle style)
+    {
+        return PairMode == (int)EncounterPairMode.Mixed && style.Ending == EncounterEndingOption.Outside;
+    }
+
+    internal void CompleteRenderedRecovery(EncounterStyle style, bool initiatorIsPrimary)
+    {
+        LeaveCompletion(style, initiatorIsPrimary, ClimaxRoleMask(style, initiatorIsPrimary), completed: true);
+    }
+
+    internal CampusEncounterEnding EndingForPlayer(int playerSeat)
+    {
+        int partner = Request.InitiatorSeat == playerSeat ? Request.RecipientSeat : Request.InitiatorSeat;
+        var participant = partner == Request.InitiatorSeat ? Initiator : Recipient;
+
+        return new(partner, participant.EndingResultCode);
+    }
+
+    private int ClimaxRoleMask(EncounterStyle style, bool initiatorIsPrimary)
+    {
+        var matches = CurrentPreferenceMatches(style);
+        int primary = initiatorIsPrimary ? matches.Initiator : matches.Recipient;
+        int secondary = initiatorIsPrimary ? matches.Recipient : matches.Initiator;
+
+        return (primary > 0 ? 1 : 0) | (secondary > 0 ? 2 : 0);
     }
 
     internal void EnterOrdinaryPosition()

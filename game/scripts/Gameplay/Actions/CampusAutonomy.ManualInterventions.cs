@@ -1,6 +1,7 @@
 using Godot;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Gameplay.Actions;
 
@@ -76,6 +77,23 @@ internal sealed partial class CampusAutonomy
             ForgetPublicAffection(routine);
             _routines.Remove(partner);
         }
+    }
+
+    internal void CloseConversationInterruption(CampusEncounterRequest? encounter, CampusEncounterInterruptionResult? result, int partner, int? secondParticipant)
+    {
+        if (encounter is not null && result is null)
+            CancelPlayerEncounterInterruption(encounter);
+
+        if (secondParticipant is { } seat)
+            CompleteInterruption(partner, seat);
+    }
+
+    internal void ReleaseConversationReservation(int partner, CampusSocialOutcome? outcome)
+    {
+        if (outcome is { Action: (int)CampusAction.Fight, Response: (int)CampusResponse.Accepted } && outcome.RecipientSeat == _class.PlayerSeat)
+            RetireManualConversation(partner);
+        else
+            ReleasePlayerPrompt(partner);
     }
 
     internal void CompleteManualInterventionPrompt(int observer)

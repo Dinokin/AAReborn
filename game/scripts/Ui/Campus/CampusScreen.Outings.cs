@@ -25,11 +25,9 @@ public partial class CampusScreen
     private const int OutingResultFontSize = 23;
     private const int OutingResultOutlineSize = 3;
     private const int PromisedDateResultSoundOffset = 8;
-    private const int SundayDateStationAnchorCount = 2;
     private static readonly Vector2 OutingResultPosition = new(280, 630);
     private static readonly Vector2 OutingResultSize = new(984, 72);
 
-    private sealed record StationDeparture(int ActionId, int Initiator, IReadOnlyList<int> Participants);
     private enum OutingPhase
     {
         Departing = 0,
@@ -38,16 +36,12 @@ public partial class CampusScreen
         Result = 3
     }
 
-    private StationDeparture? _outing;
     private bool _walkingGroupOutingExit;
     private OutingPhase _outingPhase;
     private double _outingRemaining;
     private Control? _outingResult;
     private Transform3D? _stationPlayerPose;
     private readonly Dictionary<int, Transform3D> _stationCompanionPoses = [];
-    private CampusSocialOutcome? _homeActivityOutcome;
-    private CampusEncounterRequest? _homeEncounterReturn;
-    private int? _promisedDateOutcomeTier;
 
     private void ShowDateReturn(int companion)
     {
@@ -72,7 +66,7 @@ public partial class CampusScreen
 
     private void BeginOuting(StationDeparture departure)
     {
-        _outing = departure;
+        _activities.BeginOuting(departure);
         _outingPhase = OutingPhase.Departing;
         _outingRemaining = 0;
         BeginActivityPresentation();
@@ -80,7 +74,7 @@ public partial class CampusScreen
 
     private bool ContinuePlayerGroupStationExit(int venue)
     {
-        if (_currentRoom != (int)CampusRoom.Station || _route.Count != 0 || _waypoints.Count != 0)
+        if (!Travel.Arrived(_currentRoom, (int)CampusRoom.Station))
             return false;
         if (_walkingGroupOutingExit)
             return true;
@@ -130,7 +124,7 @@ public partial class CampusScreen
         int recipient = initiator == _details.PlayerSeat ? companion : _details.PlayerSeat;
         int[] participants = [recipient];
         var dateDeparture = new StationDeparture((int)CampusAction.PromisedDate, initiator, participants);
-        _promisedDateOutcomeTier = null;
+        _activities.ResetPromisedDateOutcome();
         _autonomy!.BeginPromisedDateDeparture(companion);
         BeginOuting(dateDeparture);
     }
@@ -145,9 +139,7 @@ public partial class CampusScreen
         {
             if (resolve() is not null)
             {
-                // 55E800 places each marked returnee at one of their home-exit anchors.
-                _world.MarkSundayDateReturn(_details.PlayerSeat, CampusSocialState.Draw() % SundayDateStationAnchorCount);
-                _world.MarkSundayDateReturn(companion, CampusSocialState.Draw() % SundayDateStationAnchorCount);
+                _world.MarkAutomaticSundayDateReturn(companion);
                 PreparePeriodState(CampusPeriod.Evening, retainAutomaticDate: true);
                 ApplyPeriodRoom(CampusPeriod.Evening);
                 StartPeriod(CampusPeriod.Evening);
@@ -161,24 +153,20 @@ public partial class CampusScreen
     {
         if (_outingPhase == OutingPhase.Departing)
         {
-            int recipient = outing.Participants[0];
-            if (GameSession.Instance.Social.CompletePromisedDate(outing.Initiator, recipient, null) is not { } completedDateOutcomeTier)
+            if (!_activities.ResolvePromisedDate(outing, _autonomy!))
             {
-                _outing = null;
                 RevealActivity();
 
                 return;
             }
 
-            _promisedDateOutcomeTier = completedDateOutcomeTier;
-            _autonomy!.SetPromisedDateOutcome(completedDateOutcomeTier);
             _outingPhase = OutingPhase.Result;
             _outingRemaining = OutingResultHoldSeconds;
 
             return;
         }
 
-        int storedDateOutcomeTier = _promisedDateOutcomeTier!.Value;
+        int storedDateOutcomeTier = _activities.PromisedDateOutcome!.Value;
         int companion = outing.Initiator == _details.PlayerSeat ? outing.Participants[0] : outing.Initiator;
         int sound = storedDateOutcomeTier + PromisedDateResultSoundOffset;
         PlayActivitySound(sound);
@@ -187,9 +175,7 @@ public partial class CampusScreen
         ApplyPeriodRoom(CampusPeriod.Evening);
         StartPeriod(CampusPeriod.Evening);
         ShowDateReturn(companion);
-        _autonomy!.ResumePromisedDateReturn(companion, storedDateOutcomeTier);
-        _outing = null;
-        _promisedDateOutcomeTier = null;
+        _activities.FinishPromisedDate(_autonomy!, companion, storedDateOutcomeTier);
         RevealActivity(
             () =>
             {
@@ -205,7 +191,7 @@ public partial class CampusScreen
 
     private bool ProcessOuting(double delta)
     {
-        if (_outing is not { } outing)
+        if (_activities.Outing is not { } outing)
         {
             return false;
         }
@@ -232,7 +218,7 @@ public partial class CampusScreen
 
         if (outing.ActionId is (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.LewdReward)
         {
-            _outing = null;
+            _activities.EndOuting();
             BeginHomeConversation(outing);
 
             return true;
@@ -240,7 +226,7 @@ public partial class CampusScreen
 
         if (outing.ActionId == (int)CampusAction.StudyAtHome)
         {
-            _outing = null;
+            _activities.EndOuting();
             int partner = outing.Participants[0];
             StartEffortPrompt(
                 (int)CampusAction.StudyAtHome,
@@ -248,12 +234,7 @@ public partial class CampusScreen
                 partner,
                 choice =>
             {
-                int? activityOutcomeTier = GameSession.Instance.Social.ApplyPairedActivity(
-                    (int)CampusAction.StudyAtHome,
-                    outing.Initiator,
-                    partner,
-                    CampusSocialState.Draw,
-                    choice);
+                int? activityOutcomeTier = _activities.ResolveHomeStudy(outing, choice);
                 if (activityOutcomeTier is not { } score || !ShowActivityResult((int)CampusAction.StudyAtHome, outing.Initiator, score))
                 {
                     RevealActivity();
@@ -290,7 +271,7 @@ public partial class CampusScreen
             return true;
         }
 
-        _outing = null;
+        _activities.EndOuting();
         _outingResult?.Hide();
         _outingResult = null;
         RevealActivity(
@@ -303,8 +284,7 @@ public partial class CampusScreen
     {
         int partner = outing.Initiator == _details.PlayerSeat ? outing.Participants[0] : outing.Initiator;
         int homeRoomId = (int)CampusRoom.MaleHome + _details.Roster[outing.Initiator].Gender;
-        var outcome = _homeActivityOutcome!;
-        _homeActivityOutcome = null;
+        var outcome = _activities.TakeHomeActivity();
         if (!ShowRoom(homeRoomId))
         {
             RevealActivity();
@@ -332,14 +312,9 @@ public partial class CampusScreen
 
     private bool BeginHomeEncounterReturn()
     {
-        if (_homeEncounterReturn is not { } request)
-        {
+        if (_activities.TakeHomeEncounterReturn() is not { } departure)
             return false;
-        }
 
-        _homeEncounterReturn = null;
-        int[] participants = [request.RecipientSeat];
-        var departure = new StationDeparture(request.ActionId, request.InitiatorSeat, participants);
         BeginOuting(departure);
         _outingPhase = OutingPhase.Returning;
 
@@ -351,7 +326,7 @@ public partial class CampusScreen
         const int returnAnchorVariant = 0;
         int home = _currentRoom;
         int partner = outing.Initiator == _details.PlayerSeat ? outing.Participants[0] : outing.Initiator;
-        _outing = null;
+        _activities.EndOuting();
         if (!ShowRoom((int)CampusRoom.Station))
         {
             RevealActivity();
@@ -372,7 +347,7 @@ public partial class CampusScreen
     {
         _playerActivity = false;
         _hud.Show();
-        if (_details.Weekday != DayOfWeek.Sunday && _period != CampusPeriod.Evening)
+        if (_details.Weekday != DayOfWeek.Sunday && Period != CampusPeriod.Evening)
         {
             Advance(false);
         }
@@ -485,13 +460,13 @@ public partial class CampusScreen
                 outing.Initiator,
                 outing.Participants,
                 _details,
-                _period)
+                Period)
             : social.CompletePlayerOuting(
                 outing.ActionId,
                 outing.Initiator,
                 outing.Participants[0],
                 _details,
-                _period);
+                Period);
         if (outingOutcomeTier is not { } outcome)
         {
             return;

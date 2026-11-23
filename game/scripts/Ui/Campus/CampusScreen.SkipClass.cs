@@ -33,9 +33,7 @@ public partial class CampusScreen
         internal double Remaining;
     }
 
-    private CampusSocialOutcome? _skipClassOutcome;
     private SkipClassActivity? _skipClassActivity;
-    private CampusPeriod? _skipClassNextPeriod;
     private CampusEncounterRequest? _skipClassEncounter;
     private Vector3? _skipClassPlayerPosition;
 
@@ -90,7 +88,7 @@ public partial class CampusScreen
                 activity.Remaining -= delta;
                 if (activity.Remaining <= 0)
                 {
-                    GameSession.Instance.Social.RecordSkipClass(outcome.InitiatorSeat, outcome.RecipientSeat, _period);
+                    GameSession.Instance.Social.RecordSkipClass(outcome.InitiatorSeat, outcome.RecipientSeat, Period);
                     activity.Remaining = SkipClassResultHoldSeconds;
                     activity.Phase = SkipClassPhase.Result;
                 }
@@ -129,13 +127,7 @@ public partial class CampusScreen
             return;
         }
 
-        _skipClassNextPeriod = _period switch
-        {
-            CampusPeriod.BeforeClass => CampusPeriod.Lunch,
-            CampusPeriod.Lunch => CampusPeriod.BeforeClubs,
-            CampusPeriod.BeforeClubs or CampusPeriod.Evening or CampusPeriod.Homeroom or CampusPeriod.MorningLessons or CampusPeriod.AfternoonLessons or CampusPeriod.ClubActivity or CampusPeriod.Home or CampusPeriod.Exam => CampusPeriod.Evening,
-            _ => throw new ArgumentOutOfRangeException(nameof(_period)),
-        };
+        _periodClock.SkipClass();
         int partner = outcome.InitiatorSeat == _details.PlayerSeat ? outcome.RecipientSeat : outcome.InitiatorSeat;
         _autonomy!.PreserveSkipClassPose(partner);
         _skipClassPlayerPosition = _actor.Position;
@@ -153,6 +145,6 @@ public partial class CampusScreen
 
     private CampusPeriod NextRequestedPeriod()
     {
-        return _skipClassNextPeriod ?? CampusSchedule.NextPeriod(_period, _details.Weekday, _details.CycleDay, _world.SchoolDay.IsAbsentFromOuting(_details.PlayerSeat));
+        return _periodClock.NextPeriod(_details, _world.SchoolDay.IsAbsentFromOuting(_details.PlayerSeat));
     }
 }

@@ -20,7 +20,7 @@ public partial class CampusScreen
         if (_autonomy?.AutoPlayerControlled == true)
             return _autonomy.ModuleDestination(_details.PlayerSeat) ?? _currentRoom;
 
-        return _activityTravelDestination ?? _dismissalDestination ?? (_route.Count == 0 ? _currentRoom : _route.Last());
+        return Travel.ActivityDestination ?? _dismissalDestination ?? Travel.DestinationRoom ?? _currentRoom;
     }
 
     private void SetModuleConversationGust(bool enabled)

@@ -12,8 +12,6 @@ namespace AAReborn.Ui.Campus.Dialogue;
 internal sealed partial class CampusConversation
 {
     private const double InterruptionChoiceTimeoutSeconds = 10;
-    private const int PlayerEncounterInterruptionAction = 113;
-    private const int StopEncounterAction = 67;
     private const int NoInterruptionClip = -1;
     private const float InterruptionModelOffset = 3.5f;
     private const float InterruptionModelYawDegrees = 30;
@@ -41,26 +39,17 @@ internal sealed partial class CampusConversation
     private readonly Queue<CampusInterruptionReply> _interruptionReplies = [];
     private CharacterPreview? _interruptionPreview;
     private Control? _interruptionChoices;
-    private int? _interruptedPartner;
     private int _interruptionSpeaker;
     private AauPlayerConversationPhase _interruptionDialoguePhase;
     private bool? _pendingContest;
     private double _interruptionElapsed;
     private bool _pendingJoinEncounter;
 
-    internal int? ResolvedInterruptionPartner
-    {
-        get; private set;
-    }
+    internal int? ResolvedInterruptionPartner => _session.ResolvedInterruptionPartner;
 
     internal void ConfigureInterruption(int otherParticipantSeat, CampusEncounterRequest? encounter = null)
     {
-        _interruptedPartner = otherParticipantSeat;
-        _interruptedEncounter = encounter;
-        if (encounter is not null)
-        {
-            _actionId = PlayerEncounterInterruptionAction;
-        }
+        _session.ConfigureObservedInterruption(otherParticipantSeat, encounter);
     }
 
     private void AddInterruptionPreview()
@@ -78,7 +67,7 @@ internal sealed partial class CampusConversation
 
     private bool StartInterruption()
     {
-        if (_interruptedPartner is not { } otherParticipantSeat)
+        if (_session.InterruptedPartner is not { } otherParticipantSeat)
         {
             return false;
         }
@@ -86,7 +75,7 @@ internal sealed partial class CampusConversation
         _categories.Hide();
         _actions.Hide();
         CharacterPreview partnerPreview = _preview;
-        CharacterCard partnerCard = GameplayCard(partnerPreview, _partner);
+        CharacterCard partnerCard = GameplayCard(partnerPreview, _session.Partner);
         partnerPreview.Display(partnerCard, conversationClip: NoInterruptionClip);
         var interruptionMember = GameplayCard(_interruptionPreview!, otherParticipantSeat);
         _interruptionPreview!.Display(interruptionMember, conversationClip: NoInterruptionClip);
@@ -98,9 +87,9 @@ internal sealed partial class CampusConversation
         _preview.SetConversationPartner(_interruptionPreview);
         _interruptionPreview.SetConversationPartner(_preview);
         _phase = Phase.InterruptionChoice;
-        if (_interruptedEncounter is null)
+        if (_session.InterruptedEncounter is null)
         {
-            _actionId = (int)CampusAction.EndInterruptedConversation;
+            _session.Action = (int)CampusAction.EndInterruptedConversation;
             PublishAauPlayerDialogue(AauPlayerConversationPhase.Opening, 0);
         }
         _interruptionChoices = new Control
@@ -125,7 +114,7 @@ internal sealed partial class CampusConversation
             InterruptionSecondChoiceBounds).Pressed +=
             () => _pendingContest ??= false;
 
-        if (_interruptedEncounter is not null && _social.CanJoinEncounterGroup(_details.PlayerSeat, _partner, otherParticipantSeat))
+        if (_session.CanJoinInterruptedEncounter())
         {
             AddDialogueChoice(
                 _interruptionChoices,
@@ -164,9 +153,9 @@ internal sealed partial class CampusConversation
 
     private void ResolveInterruption(bool contest)
     {
-        if (_interruptedEncounter is not null)
+        if (_session.InterruptedEncounter is not null)
         {
-            int responseActionId = contest ? (int)CampusAction.ContestEncounter : StopEncounterAction;
+            int responseActionId = (int)(contest ? CampusAction.ContestEncounter : CampusAction.EncounterObserved);
             BeginPlayerEncounterResponse(responseActionId);
 
             return;
@@ -174,27 +163,8 @@ internal sealed partial class CampusConversation
 
         _interruptionChoices!.Hide();
         CueRequested?.Invoke(CampusCue.Confirm);
-        int otherParticipantSeat = _interruptedPartner!.Value;
-        ResolvedInterruptionPartner = otherParticipantSeat;
-        _actionId = (int)(contest ? CampusAction.ContestConversation : CampusAction.ConversationIntervention);
-        _aauPlayerChoice = contest ? AauPlayerChoice.Yes : AauPlayerChoice.No;
-        if (contest)
-        {
-            foreach (var reply in _social.InterruptionContest(_details.PlayerSeat, _partner, otherParticipantSeat))
-            {
-                _interruptionReplies.Enqueue(reply);
-            }
-        }
-        else
-        {
-            var (selected, partner) = _social.InterruptionResponses(_details.PlayerSeat, _partner, otherParticipantSeat);
-            int selectedRow = ConversationInterventionResponseRow + selected;
-            var selectedReply = new CampusInterruptionReply(_partner, selectedRow);
-            _interruptionReplies.Enqueue(selectedReply);
-            int partnerRow = ConversationInterventionResponseRow + partner;
-            var partnerReply = new CampusInterruptionReply(otherParticipantSeat, partnerRow);
-            _interruptionReplies.Enqueue(partnerReply);
-        }
+        foreach (var reply in _session.ResolveConversationInterruption(contest))
+            _interruptionReplies.Enqueue(reply);
 
         AdvanceInterruption();
     }
@@ -203,19 +173,10 @@ internal sealed partial class CampusConversation
     {
         _interruptionChoices!.Hide();
         CueRequested?.Invoke(CampusCue.Confirm);
-        ResolvedInterruptionPartner = _interruptedPartner;
-        int observerSeat = _details.PlayerSeat;
-        int interruptionActionId = responseActionId;
-        int targetSeat = _partner;
-        int otherParticipantSeat = _interruptedPartner!.Value;
-        var task = new CampusEncounterInterruption(
-            observerSeat,
-            interruptionActionId,
-            targetSeat,
-            otherParticipantSeat);
+        var task = _session.PreparePlayerEncounterInterruption(responseActionId);
         ConfigureEncounterInterruption(
             task,
-            _interruptedEncounter!,
+            _session.InterruptedEncounter!,
             interruptionResult =>
             {
                 EncounterResult = interruptionResult;
@@ -240,7 +201,7 @@ internal sealed partial class CampusConversation
                 ApplyContestDecisionPresentation(
                     reply.SpeakerSeat,
                     winner,
-                    _partner,
+                    _session.Partner,
                     lines);
             }
             _interruptionSpeaker = reply.SpeakerSeat;
@@ -260,11 +221,11 @@ internal sealed partial class CampusConversation
     {
         // 44D210 changes only the first decision record. Its approached-winner
         // branch applies the turn; the intervenor-winner branch never multiplies its matrix.
-        if (winner == _partner)
+        if (winner == _session.Partner)
         {
             if (winner == approached)
             {
-                var preview = decider == _partner ? _preview : _interruptionPreview!;
+                var preview = decider == _session.Partner ? _preview : _interruptionPreview!;
                 float turn = -InterruptionModelYawDegrees;
                 preview.TurnConversationModel(turn);
             }

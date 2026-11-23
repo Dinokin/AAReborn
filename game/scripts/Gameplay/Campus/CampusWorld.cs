@@ -36,6 +36,7 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
 
     internal IReadOnlyDictionary<int, CampusActorLocation> Locations => _locations;
     internal CampusSchoolDay SchoolDay { get; } = new(details);
+    internal CampusPlayerTravel PlayerTravel { get; } = new(routes);
     internal CampusRoomRoutes Routes => routes;
     internal bool HasAutoPlayer => _locations.ContainsKey(details.PlayerSeat);
 

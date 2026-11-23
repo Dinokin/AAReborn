@@ -9,8 +9,8 @@ internal sealed partial class CampusConversation
     {
         get
         {
-            return _encounterInterruption is not null || _interruptedEncounter is not null ? _actionId :
-                _manualIntervention?.ActionId ?? (_publicSlap || _incoming || IsPromisedDate ? _actionId : _outcome?.Action ?? (int)CampusAction.None);
+            return _encounterInterruption is not null || _session.InterruptedEncounter is not null ? _session.Action :
+                _session.ManualIntervention?.ActionId ?? (_publicSlap || _session.Incoming || IsPromisedDate ? _session.Action : _session.Outcome?.Action ?? (int)CampusAction.None);
         }
     }
 
@@ -18,7 +18,7 @@ internal sealed partial class CampusConversation
     {
         get
         {
-            return _interruptedPartner;
+            return _session.InterruptedPartner;
         }
     }
 
@@ -26,8 +26,8 @@ internal sealed partial class CampusConversation
     {
         get
         {
-            yield return _partner;
-            if (_manualIntervention is { } intervention)
+            yield return _session.Partner;
+            if (_session.ManualIntervention is { } intervention)
             {
                 if (intervention.ActionId == (int)CampusAction.ContestConversation)
                     yield return intervention.Observer;
@@ -37,7 +37,7 @@ internal sealed partial class CampusConversation
                 yield break;
             }
 
-            if (_interruptedPartner is { } interruptedPartnerSeat)
+            if (_session.InterruptedPartner is { } interruptedPartnerSeat)
             {
                 yield return interruptedPartnerSeat;
             }

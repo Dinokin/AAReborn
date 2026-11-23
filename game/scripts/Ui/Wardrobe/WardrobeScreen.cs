@@ -472,7 +472,7 @@ public partial class WardrobeScreen : ClassMenuScreen
 
     public override void _Input(InputEvent input)
     {
-        if (Title.IsQuitShortcut(input))
+        if (MenuShortcuts.IsQuitShortcut(input))
         {
             return;
         }

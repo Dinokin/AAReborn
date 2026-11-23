@@ -1,5 +1,6 @@
 using Godot;
 using AAReborn.Characters;
+using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Class.Social;
 
@@ -35,7 +36,7 @@ internal sealed partial class CampusConversation
 
     private void AdvanceManualContest(EncounterContestStep step)
     {
-        var task = _manualIntervention!;
+        var task = _session.ManualIntervention!;
         switch (step)
         {
             case EncounterContestStep.Opening:
@@ -179,7 +180,7 @@ internal sealed partial class CampusConversation
             if (_encounterInterruptionWinner == speaker && speaker != _details.PlayerSeat)
             {
                 // 44E030 turns the winner as their result line initializes.
-                if (speaker == _partner)
+                if (speaker == _session.Partner)
                     _preview.TurnConversationModel(-InterruptionModelYawDegrees);
                 else
                     _interruptionPreview!.TurnConversationModel(task.OtherSeat == _details.PlayerSeat ? InterruptionModelYawDegrees : -InterruptionModelYawDegrees);

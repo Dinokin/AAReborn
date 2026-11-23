@@ -9,22 +9,16 @@ using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Events;
 using AAReborn.Settings;
 using AAReborn.Storage.Saves;
+using AAReborn.Ui;
 using AAReborn.Ui.Campus;
 using AAReborn.Ui.Campus.Dialogue;
 using AAReborn.Ui.Encounter;
+using AAReborn.Ui.Menus;
 
-namespace AAReborn.Ui.Menus;
+namespace AAReborn.Scenes;
 
-public partial class Title : Control
+public partial class GameRoot : Control
 {
-    private enum TitleChoice
-    {
-        NewGame = 0,
-        LoadGame = 1,
-        Config = 2,
-        Quit = 3,
-    }
-
     private enum PromptAction
     {
         Quit = 0,
@@ -49,15 +43,12 @@ public partial class Title : Control
     private const double ConfigFadeSeconds = 0.25;
     private const double SleepFadeSeconds = 1.0;
     private const double SleepRevealSeconds = 0.8;
-    private static readonly string[] MenuActions = ["New Game", "Load Game", "Config", "Quit"];
-
-    private Control _menu = null!;
-    private Control _exitPrompt = null!;
+    private TitleMenu _menu = null!;
+    private TitlePrompt _exitPrompt = null!;
     private AudioStreamPlayer _music = null!;
     private AudioStreamPlayer _clickSound = null!;
     private ColorRect _fade = null!;
 
-    private TextureButton? _returnFocus;
     private Texture2D? _cursor;
     private AudioStream? _confirmSound;
     private AudioStream? _cancelSound;
@@ -81,8 +72,8 @@ public partial class Title : Control
 
     public override void _Ready()
     {
-        _menu = GetNode<Control>("Menu");
-        _exitPrompt = GetNode<Control>("ExitPrompt");
+        _menu = GetNode<TitleMenu>("Menu");
+        _exitPrompt = GetNode<TitlePrompt>("ExitPrompt");
         _music = GetNode<AudioStreamPlayer>("Music");
         _clickSound = GetNode<AudioStreamPlayer>("ClickSound");
         var transitionLayer = GetNode<CanvasLayer>("TransitionLayer");
@@ -94,36 +85,7 @@ public partial class Title : Control
         _quitPanel = Texture("sp_02_00_00.tga");
         var yesArt = Texture("sp_02_01_00.tga");
         var noArt = Texture("sp_02_01_01.tga");
-        if (background is null || _quitPanel is null || yesArt is null || noArt is null)
-        {
-            ShowMissingAssets();
-
-            return;
-        }
-
-        for (var choiceIndex = 0; choiceIndex < MenuActions.Length; choiceIndex++)
-        {
-            var button = _menu.GetChild<TextureButton>(choiceIndex);
-            string normalArt = $"sp_14_01_{choiceIndex:00}.tga";
-            var normal = Texture(normalArt);
-            string hoverArt = $"sp_14_02_{choiceIndex:00}.tga";
-            var hover = Texture(hoverArt);
-            if (normal is null || hover is null)
-            {
-                ShowMissingAssets();
-
-                return;
-            }
-            button.TextureNormal = normal;
-            button.TextureHover = hover;
-            button.TextureFocused = hover;
-            button.TextureDisabled = normal;
-            button.AccessibilityName = MenuActions[choiceIndex];
-            var choice = (TitleChoice)choiceIndex;
-            button.Pressed += () => Choose(choice, button);
-        }
-
-        if (!LoadMenuFeedback())
+        if (background is null || _quitPanel is null || yesArt is null || noArt is null || !_menu.BindButtons() || !LoadMenuFeedback())
         {
             ShowMissingAssets();
 
@@ -131,21 +93,18 @@ public partial class Title : Control
         }
 
         GetNode<TextureRect>("Background").Texture = background;
-        GetNode<TextureRect>("ExitPrompt/PanelArt").Texture = _quitPanel;
-        var yes = GetNode<TextureButton>("ExitPrompt/Yes");
-        var no = GetNode<TextureButton>("ExitPrompt/No");
-        yes.TextureHover = yes.TextureFocused = yesArt;
-        no.TextureHover = no.TextureFocused = noArt;
-        yes.Pressed += ConfirmExit;
-        no.Pressed += CancelExit;
+        _exitPrompt.BindArt(_quitPanel, yesArt, noArt);
+        _exitPrompt.Confirmed += ConfirmExit;
+        _exitPrompt.Cancelled += CancelExit;
 
-        AddCreatorLauncher();
+        _menu.Chosen += Choose;
+        _menu.AddCreatorLauncher();
         _menu.Show();
-        GameSession.Instance.CatalogChanged += RefreshTitleLoad;
+        GameSession.Instance.CatalogChanged += _menu.RefreshLoadAvailability;
         GameSession.Instance.AauNotification += _notifications.ShowNotice;
         GameSettings.Instance.ValueChanged += ApplySoundSettings;
         _subscribed = true;
-        RefreshTitleLoad();
+        _menu.RefreshLoadAvailability();
         ApplySoundSettings("sound", "");
 
         PlayMusic(TitleMusic);
@@ -157,7 +116,7 @@ public partial class Title : Control
     {
         if (_subscribed)
         {
-            GameSession.Instance.CatalogChanged -= RefreshTitleLoad;
+            GameSession.Instance.CatalogChanged -= _menu.RefreshLoadAvailability;
             GameSession.Instance.AauNotification -= _notifications.ShowNotice;
             GameSettings.Instance.ValueChanged -= ApplySoundSettings;
         }
@@ -204,18 +163,8 @@ public partial class Title : Control
         return GD.Load<PackedScene>(path).Instantiate<T>();
     }
 
-    private void Choose(TitleChoice choice, TextureButton button)
+    private void Choose(TitleChoice choice)
     {
-        if (choice == TitleChoice.LoadGame)
-        {
-            RefreshTitleLoad();
-            if (button.Disabled)
-            {
-                return;
-            }
-        }
-
-        _returnFocus = button;
         switch (choice)
         {
             case TitleChoice.Quit:
@@ -230,15 +179,13 @@ public partial class Title : Control
                 break;
             case TitleChoice.NewGame:
             case TitleChoice.LoadGame:
-            default:
-                FadeTo(
-                    () =>
-                    {
-                        bool startNewClass = choice == TitleChoice.NewGame;
-                        OpenClassScreen(startNewClass);
-                    },
-                    _confirmSound);
+                FadeTo(() => OpenClassScreen(choice == TitleChoice.NewGame), _confirmSound);
                 break;
+            case TitleChoice.Creator:
+                FadeTo(OpenCreator, _confirmSound);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(choice), choice, null);
         }
     }
 
@@ -857,10 +804,7 @@ public partial class Title : Control
         }
         SetMenuActive(false);
 
-        GetNode<TextureRect>("ExitPrompt/PanelArt").Texture = panel;
-        MoveChild(_exitPrompt, -1);
-        _exitPrompt.Show();
-        GetNode<TextureButton>("ExitPrompt/No").GrabFocus();
+        _exitPrompt.Open(panel);
     }
 
     private void ApplySoundSettings(string group, string key)
@@ -934,24 +878,16 @@ public partial class Title : Control
         if (_mouseNavigation)
         {
             _submenuButton = null;
-            _returnFocus = null;
-
-            return;
         }
-
-        if (_submenuButton is not null && IsInstanceValid(_submenuButton))
+        else if (_submenuButton is not null && IsInstanceValid(_submenuButton))
         {
             _submenuButton.GrabFocus();
             _submenuButton = null;
 
             return;
         }
-        if (_returnFocus is not null && IsInstanceValid(_returnFocus))
-        {
-            var focusButton = _returnFocus.Disabled ? GetNode<TextureButton>("Menu/NewGame") : _returnFocus;
-            focusButton.GrabFocus();
-            _returnFocus = null;
-        }
+
+        _menu.RestoreFocus(_mouseNavigation);
     }
 
     private async void ConfirmExit()
@@ -1095,13 +1031,10 @@ public partial class Title : Control
             modules.DispatchKey(key, gameWindow);
         }
 
-        if (input is InputEventMouse)
+        if (input is InputEventMouse mouse)
         {
             _mouseNavigation = true;
-
-            // A focus exit cancels Godot's pending button press.
-            if (input is InputEventMouseMotion motion && !motion.ButtonMask.HasFlag(MouseButtonMask.Left) && GetViewport().GuiGetFocusOwner() is TextureButton button && _menu.IsAncestorOf(button))
-                button.ReleaseFocus();
+            _menu.ReleasePointerFocus(mouse);
         }
         else if (input is InputEventKey or InputEventJoypadButton or InputEventJoypadMotion)
         {
@@ -1147,34 +1080,10 @@ public partial class Title : Control
         return true;
     }
 
-    private void RefreshTitleLoad()
-    {
-        GetNode<TextureButton>("Menu/LoadGame").Disabled = !GameSession.Instance.HasSaves();
-    }
-
-    public override void _Notification(int what)
-    {
-        if (what == NotificationApplicationFocusIn && IsNodeReady() && _menu.Visible)
-        {
-            RefreshTitleLoad();
-        }
-    }
-
     public override void _UnhandledInput(InputEvent input)
     {
-        if (_exitPrompt.Visible && input.IsActionPressed("ui_cancel"))
-        {
-            CancelExit();
+        if (_exitPrompt.TryCancel(input) || _menu.TryFocusNavigation(input))
             GetViewport().SetInputAsHandled();
-        }
-        else if (_menu.Visible && _menu.ProcessMode == ProcessModeEnum.Inherit &&
-            GetViewport().GuiGetFocusOwner() is null &&
-            (input.IsActionPressed("ui_focus_next") || input.IsActionPressed("ui_left") ||
-             input.IsActionPressed("ui_right")))
-        {
-            GetNode<TextureButton>("Menu/NewGame").GrabFocus();
-            GetViewport().SetInputAsHandled();
-        }
     }
 
     private void ShowMissingAssets()

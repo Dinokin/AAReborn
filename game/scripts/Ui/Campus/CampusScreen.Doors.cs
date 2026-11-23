@@ -34,7 +34,7 @@ public partial class CampusScreen
         int initiatorSeat = _details.PlayerSeat;
         int followerSeat = follower;
         global::AAReborn.Gameplay.Class.ClassData classDetails = _details;
-        global::AAReborn.Gameplay.Campus.CampusPeriod periodArgument = _period;
+        global::AAReborn.Gameplay.Campus.CampusPeriod periodArgument = Period;
         int currentRoomArgument = _currentRoom;
         int occupantCount = _autonomy.RoomOccupants(_currentRoom);
         var outcome = socialState.ResolveSpecialDoor(

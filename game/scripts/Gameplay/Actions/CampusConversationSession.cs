@@ -1,0 +1,317 @@
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Encounters;
+using AAReborn.Modules.Compatibility.AA2U;
+
+namespace AAReborn.Gameplay.Actions;
+
+internal readonly record struct CampusGustAnswer(CampusResponse Response, bool WantsReaction);
+
+internal enum EncounterPartnerSelection
+{
+    Unmade = -1,
+    ApproachedParticipant = 0,
+    Observer = 1,
+    Neither = 2,
+    Pardon = 3,
+}
+
+internal readonly record struct CampusEncounterDecision(EncounterPartnerSelection Choice, int? Winner = null);
+
+internal sealed class CampusConversationSession(ClassData details, CampusSocialState social, int partner)
+{
+    private enum EncounterContestResult
+    {
+        Observer = 0,
+        ApproachedParticipant = 1,
+        Neither = 2,
+        Pardon = 3,
+    }
+
+    private const int ExploitableTraitIndex = 35;
+    internal const double IncomingTimeout = 10;
+    internal const int ConversationInterventionResponseRow = 351;
+    internal const int DeafInterruptionTrait = 34;
+    private const int LoveAxis = 0;
+    private const int LikeAxis = 1;
+    private const int GustReactionRelationshipLevel = 2;
+    private readonly CampusConversationActions _actions = new(social);
+    private bool _publishedDialogue;
+    private bool _manualTerminalCompleted;
+    private int? _playerTarget;
+    private double _incomingElapsed;
+
+    internal int Partner { get; set; } = partner;
+    internal int Action { get; set; }
+    internal int? Subject { get; set; }
+    internal int? MeetingRoom { get; set; }
+    internal CampusDeferredCommand? DisplacedCommand { get; set; }
+    internal CampusSocialOutcome? Outcome { get; set; }
+    internal CampusSocialOutcome? OrdinaryConversation { get; set; }
+    internal AauPlayerChoice PlayerChoice { get; set; } = AauPlayerChoice.Unspecified;
+    internal bool Incoming { get; set; }
+    internal int? PendingIncomingAnswer { get; set; }
+    internal int DefaultIncomingAnswer { get; set; }
+    internal int PlayerTarget => _playerTarget ?? Partner;
+    internal int? InterruptedPartner { get; private set; }
+    internal int? ResolvedInterruptionPartner { get; private set; }
+    internal CampusEncounterRequest? InterruptedEncounter { get; private set; }
+    internal CampusManualIntervention? ManualIntervention { get; private set; }
+
+    internal void SetPlayerTarget(int seat)
+    {
+        _playerTarget = seat;
+    }
+
+    internal bool CanChoose(int action, int? subject, CampusConversationContext context)
+    {
+        return _actions.CanChoose(new((CampusAction)action, details.PlayerSeat, Partner, subject), WithPendingState(context));
+    }
+
+    internal void ResolvePlayer(CampusConversationContext context, Action<CampusSocialOutcome> beforeEffects)
+    {
+        Outcome = _actions.ResolvePlayer(new((CampusAction)Action, details.PlayerSeat, Partner, Subject), WithPendingState(context), beforeEffects);
+    }
+
+    internal CampusResponse ChooseIncomingReply(CampusResponse response, Func<bool> readEncounterAiEnabled)
+    {
+        if (social.Modules is { } modules)
+        {
+            var answer = modules.ResolvePlayerResponse(new((CampusAction)Action, Partner, details.PlayerSeat, Subject), response, AutoAccept);
+            PlayerChoice = answer.NativeChoice;
+
+            return answer.Response;
+        }
+
+        return AutoAccept() ? CampusResponse.Accepted : response;
+
+        bool AutoAccept()
+        {
+            return Action == (int)CampusAction.ForceEncounter && readEncounterAiEnabled() && social.HasTrait(details.PlayerSeat, ExploitableTraitIndex);
+        }
+    }
+
+    internal int? TickIncoming(double delta)
+    {
+        _incomingElapsed += delta;
+
+        // 458D70 resolves an expired prompt before a choice from the same frame.
+        return _incomingElapsed >= IncomingTimeout ? DefaultIncomingAnswer : PendingIncomingAnswer;
+    }
+
+    internal void ResetIncomingTimer()
+    {
+        _incomingElapsed = 0;
+    }
+
+    internal void ResolveIncoming(CampusConversationContext context, CampusResponse response, Action<CampusSocialOutcome> beforeEffects)
+    {
+        Outcome = _actions.ResolveIncoming(new((CampusAction)Action, Partner, details.PlayerSeat, Subject), WithPendingState(context), response, beforeEffects);
+        OrdinaryConversation = Outcome;
+    }
+
+    internal void PublishDialogue(AauPlayerDialogueFrame frame)
+    {
+        if (social.Modules is not { ReceivesPlayerDialogue: true } modules)
+            return;
+
+        _publishedDialogue = true;
+        modules.PublishPlayerDialogue(details.PlayerSeat, new(Action, Partner, Subject)
+        {
+            PlayerChoice = PlayerChoice,
+            NpcResponse = Outcome?.Response ?? (int)CampusResponse.Refused
+        }, frame);
+    }
+
+    internal void EndDialogue(int line)
+    {
+        if (!_publishedDialogue)
+            return;
+
+        _publishedDialogue = false;
+        social.Modules?.EndPlayerConversation(details.PlayerSeat, line);
+    }
+
+    internal void EndOrdinaryConversation(int line, bool fightResult, bool encounterEnding)
+    {
+        if (!fightResult)
+            EndDialogue(line);
+
+        if (encounterEnding)
+        {
+            // 43B7B0 gives both actors a separate action for the ending dialogue.
+            social.Modules?.EndConversation(details.PlayerSeat, Partner, (int)CampusAction.EncounterEnding, CampusSocialState.Draw);
+
+            return;
+        }
+
+        if (OrdinaryConversation is { } conversation)
+        {
+            OrdinaryConversation = null;
+            // 43D340 waits for the fight controller to finish the result dialogue.
+            if (fightResult || conversation is not { Action: (int)CampusAction.Fight, Response: (int)CampusResponse.Accepted })
+                social.Modules?.EndConversation(conversation.InitiatorSeat, conversation.RecipientSeat, conversation.Action, CampusSocialState.Draw);
+        }
+
+        if (fightResult)
+            EndDialogue(line);
+    }
+
+    internal void CompleteManualTerminal(CampusSocialOutcome? homeContinuation, int room)
+    {
+        if (!TryCompleteTerminal())
+            return;
+
+        if (homeContinuation is { } home)
+        {
+            social.RegisterManualHomeEncounter(home);
+        }
+        else if (Action == (int)CampusAction.NeverMind)
+        {
+            int initiator = Incoming ? Partner : details.PlayerSeat;
+            int recipient = Incoming ? details.PlayerSeat : Partner;
+            Outcome = social.ResolveManualNeverMindConversation(initiator, recipient, CampusSocialState.Draw, room);
+        }
+        else if (CampusSocialState.IsForcedConversation(Action))
+        {
+            Outcome = social.ResolveManualForcedConversation(Action, Partner, details.PlayerSeat, CampusSocialState.Draw, subject: Subject);
+            if (Action == (int)CampusAction.ForcedBreakUp)
+                OrdinaryConversation = Outcome;
+        }
+        else if (Incoming && Outcome is { Response: (int)CampusResponse.Accepted } outcome)
+        {
+            switch ((CampusAction)outcome.Action)
+            {
+                case CampusAction.RequestKiss:
+                    social.RecordManualKiss(outcome.InitiatorSeat, outcome.RecipientSeat);
+                    break;
+                case CampusAction.LewdReward:
+                    social.ConsumeEncounterAgreements(outcome.InitiatorSeat, outcome.RecipientSeat);
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+    internal bool TryCompleteTerminal()
+    {
+        if (_manualTerminalCompleted)
+            return false;
+
+        _manualTerminalCompleted = true;
+
+        return true;
+    }
+
+    internal CampusGustAnswer ResolveGust(CampusResponse response, int room)
+    {
+        Outcome = social.ResolveConflict((int)CampusAction.GustOfWind, Partner, details.PlayerSeat,
+            conversationRoom: room, cycleDay: details.CycleDay, playerResponse: (int)response);
+        bool wantsReaction = response == CampusResponse.Accepted &&
+            social.RelationshipLevel(Partner, details.PlayerSeat, LoveAxis) == GustReactionRelationshipLevel &&
+            social.RelationshipLevel(Partner, details.PlayerSeat, LikeAxis) == GustReactionRelationshipLevel;
+
+        return new(response, wantsReaction);
+    }
+
+    internal void ConfigureObservedInterruption(int secondParticipant, CampusEncounterRequest? encounter)
+    {
+        InterruptedPartner = secondParticipant;
+        InterruptedEncounter = encounter;
+        if (encounter is not null)
+            Action = (int)CampusAction.EndInterruptedEncounter;
+    }
+
+    internal bool CanJoinInterruptedEncounter()
+    {
+        return InterruptedEncounter is not null && social.CanJoinEncounterGroup(details.PlayerSeat, Partner, InterruptedPartner!.Value);
+    }
+
+    internal IEnumerable<CampusInterruptionReply> ResolveConversationInterruption(bool contest)
+    {
+        int secondParticipant = InterruptedPartner!.Value;
+        ResolvedInterruptionPartner = secondParticipant;
+        Action = (int)(contest ? CampusAction.ContestConversation : CampusAction.ConversationIntervention);
+        PlayerChoice = contest ? AauPlayerChoice.Yes : AauPlayerChoice.No;
+        if (contest)
+            return social.InterruptionContest(details.PlayerSeat, Partner, secondParticipant);
+
+        var responses = social.InterruptionResponses(details.PlayerSeat, Partner, secondParticipant);
+
+        return [new(Partner, ConversationInterventionResponseRow + responses.Selected), new(secondParticipant, ConversationInterventionResponseRow + responses.Partner)];
+    }
+
+    internal CampusEncounterInterruption PreparePlayerEncounterInterruption(int action)
+    {
+        ResolvedInterruptionPartner = InterruptedPartner;
+
+        return new(details.PlayerSeat, action, Partner, InterruptedPartner!.Value);
+    }
+
+    internal CampusEncounterInterruption? ConfigureManualIntervention(CampusManualIntervention task)
+    {
+        ManualIntervention = task;
+        Action = task.ActionId;
+        if (task.ActionId != (int)CampusAction.ContestConversation)
+            return null;
+
+        // The original conversation partner stays in the first visible slot.
+        Partner = task.Selected == details.PlayerSeat ? task.OtherSeat : task.Selected;
+        InterruptedPartner = task.Observer;
+
+        return new(task.Observer, task.ActionId, task.Selected, task.OtherSeat);
+    }
+
+    internal void ConfigureEncounterInterruption(CampusEncounterInterruption interruption, CampusEncounterRequest encounter)
+    {
+        InterruptedEncounter = encounter;
+        Action = interruption.ActionId;
+        var classmates = new[] { interruption.ObserverSeat, interruption.TargetSeat, interruption.OtherSeat }
+            .Where(seat => seat != details.PlayerSeat).ToArray();
+        Partner = classmates[0];
+        InterruptedPartner = classmates[1];
+    }
+
+    internal CampusEncounterDecision SelectEncounterPartner(CampusEncounterInterruption interruption, int answer, bool firstParticipant)
+    {
+        if (answer >= (int)EncounterPartnerSelection.Neither)
+            return new((EncounterPartnerSelection)answer);
+
+        int chosen = firstParticipant ? Partner : InterruptedPartner!.Value;
+        var selection = chosen == interruption.TargetSeat ? EncounterPartnerSelection.ApproachedParticipant : EncounterPartnerSelection.Observer;
+
+        return new(selection, chosen);
+    }
+
+    internal CampusEncounterDecision ResolveNpcEncounterDecision(CampusEncounterInterruption interruption)
+    {
+        int resultCode = social.EncounterInterruptionContestResult(interruption.ObserverSeat, interruption.TargetSeat, interruption.OtherSeat);
+        if (resultCode == (int)EncounterContestResult.Neither && social.HasTrait(interruption.OtherSeat, DeafInterruptionTrait))
+            resultCode = (int)EncounterContestResult.Pardon;
+
+        return (EncounterContestResult)resultCode switch
+        {
+            EncounterContestResult.Observer => new(EncounterPartnerSelection.Observer, interruption.ObserverSeat),
+            EncounterContestResult.ApproachedParticipant => new(EncounterPartnerSelection.ApproachedParticipant, interruption.TargetSeat),
+            EncounterContestResult.Neither => new(EncounterPartnerSelection.Neither),
+            EncounterContestResult.Pardon => new(EncounterPartnerSelection.Pardon),
+            _ => new((EncounterPartnerSelection)resultCode),
+        };
+    }
+
+    internal CampusEncounterInterruptionResult ResolveEncounterInterruption(CampusEncounterInterruption task, int response, CampusEncounterDecision decision)
+    {
+        // 44DC90 starts another high-detail scene only when the winning pair includes the player.
+        bool restart = task.ActionId == (int)CampusAction.ContestEncounter && decision.Winner is { } winner &&
+            (winner == details.PlayerSeat || task.OtherSeat == details.PlayerSeat);
+
+        return new(task, response, (int)decision.Choice, decision.Winner, restart);
+    }
+
+    private CampusConversationContext WithPendingState(CampusConversationContext context)
+    {
+        return context with { MeetingRoom = MeetingRoom, DisplacedCommand = DisplacedCommand };
+    }
+}

@@ -10,52 +10,46 @@ namespace AAReborn.Ui.Campus.Dialogue;
 
 internal sealed partial class CampusConversation
 {
-    private const double IncomingTimeout = 10;
     private const int NormalIncomingChoiceSpriteIndex = 0;
     private const int IncomingChoiceFallbackFontSize = 25;
-    private const int ExploitableTraitIndex = 35;
     private Control? _incomingChoices;
-    private bool _incoming;
-    private int? _pendingIncomingAnswer;
-    private int _defaultIncomingAnswer;
-    private double _incomingElapsed;
 
     internal void ConfigureIncoming(NpcPlan proposal, int initiator)
     {
         ConfigureIncoming(proposal.Action, initiator, proposal.AboutSeat);
-        _meetingRoomId = proposal.OrderRoom;
-        _displacedCommand = proposal.DisplacedCommand;
+        _session.MeetingRoom = proposal.OrderRoom;
+        _session.DisplacedCommand = proposal.DisplacedCommand;
     }
 
     internal void ConfigureIncoming(int actionId, int initiator, int? subject)
     {
-        _incoming = true;
-        _actionId = actionId;
-        _partner = initiator;
-        _subject = subject;
+        _session.Incoming = true;
+        _session.Action = actionId;
+        _session.Partner = initiator;
+        _session.Subject = subject;
     }
 
     private bool StartIncoming()
     {
-        if (!_incoming)
+        if (!_session.Incoming)
         {
             return false;
         }
 
-        InitializeConversationContact(_partner, _details.PlayerSeat);
-        if (CampusSocialState.IsForcedConversation(_actionId))
+        InitializeConversationContact(_session.Partner, _details.PlayerSeat);
+        if (CampusSocialState.IsForcedConversation(_session.Action))
         {
-            _social.BeginManualForcedConversation(_actionId, _partner, _details.PlayerSeat);
+            _social.BeginManualForcedConversation(_session.Action, _session.Partner, _details.PlayerSeat);
         }
-        else if (_actionId != (int)CampusAction.NeverMind)
+        else if (_session.Action != (int)CampusAction.NeverMind)
         {
             TryArmGust(CampusSocialState.Draw);
         }
         var question = _dialogue.Opening(
-            _actionId,
-            _partner,
+            _session.Action,
+            _session.Partner,
             _details.PlayerSeat,
-            _subject);
+            _session.Subject);
         DisplayOrdinaryPartner();
         BeginLines(Phase.IncomingQuestion, question);
 
@@ -72,15 +66,15 @@ internal sealed partial class CampusConversation
         _gustDelay = null;
         if (_phase == Phase.IncomingReply)
         {
-            CompleteManualTerminal();
+            _session.CompleteManualTerminal(HomeContinuation, RoomId);
             Closed?.Invoke();
 
             return;
         }
 
-        if (_actionId == (int)CampusAction.NeverMind || CampusSocialState.IsForcedConversation(_actionId))
+        if (_session.Action == (int)CampusAction.NeverMind || CampusSocialState.IsForcedConversation(_session.Action))
         {
-            CompleteManualTerminal();
+            _session.CompleteManualTerminal(HomeContinuation, RoomId);
             Closed?.Invoke();
 
             return;
@@ -95,9 +89,9 @@ internal sealed partial class CampusConversation
             PlayEffect(cue);
         }
 
-        _incomingElapsed = 0;
+        _session.ResetIncomingTimer();
         bool deaf = _social.HasTrait(_details.PlayerSeat, DeafInterruptionTrait);
-        _defaultIncomingAnswer = deaf ? (int)CampusResponse.Pardon : (int)CampusResponse.Refused;
+        _session.DefaultIncomingAnswer = deaf ? (int)CampusResponse.Pardon : (int)CampusResponse.Refused;
         _incomingChoices = new Control
         {
             Name = "IncomingChoices",
@@ -106,7 +100,7 @@ internal sealed partial class CampusConversation
         AddChild(_incomingChoices);
 
         // The option layout and original textures come from TriSelect.lst and 0x46e470.
-        bool isFight = _actionId == (int)CampusAction.Fight;
+        bool isFight = _session.Action == (int)CampusAction.Fight;
         string acceptChoiceName = isFight ? "Fight" : "Yes";
         int acceptChoiceArtIndex = isFight ? FightInterruptionChoiceSpriteIndex : NormalIncomingChoiceSpriteIndex;
         AddIncomingChoice(
@@ -150,7 +144,7 @@ internal sealed partial class CampusConversation
         {
             if (_phase == Phase.IncomingChoice)
             {
-                _pendingIncomingAnswer ??= response;
+                _session.PendingIncomingAnswer ??= response;
             }
         };
     }
@@ -203,11 +197,7 @@ internal sealed partial class CampusConversation
         if (_phase != Phase.IncomingChoice)
             return false;
 
-        _incomingElapsed += delta;
-        // 0x458d70 resolves an expired prompt before processing a choice from the same frame.
-        if (_incomingElapsed >= IncomingTimeout)
-            ResolveIncoming(_defaultIncomingAnswer);
-        else if (_pendingIncomingAnswer is { } response)
+        if (_session.TickIncoming(delta) is { } response)
             ResolveIncoming(response);
 
         return true;
@@ -215,23 +205,13 @@ internal sealed partial class CampusConversation
 
     private void ResolveIncoming(int response)
     {
-        if (_social.Modules is { } modules)
-        {
-            var answer = modules.ResolvePlayerResponse(new((CampusAction)_actionId, _partner, _details.PlayerSeat, _subject), (CampusResponse)response, AutoAcceptIncoming);
-            response = (int)answer.Response;
-            _aauPlayerChoice = answer.NativeChoice;
-        }
-        else if (AutoAcceptIncoming())
-        {
-            response = (int)CampusResponse.Accepted;
-        }
+        response = (int)_session.ChooseIncomingReply((CampusResponse)response, () => EncounterAiOptions.MasterEnabled);
 
         _incomingChoices!.Hide();
-        _incomingElapsed = 0;
+        _session.ResetIncomingTimer();
         CueRequested?.Invoke(CampusCue.Confirm);
-        _outcome = ResolveIncomingOutcome(response);
-        _aauOrdinaryConversation = _outcome;
-        if (_actionId == (int)CampusAction.Fight && _outcome?.Response == (int)CampusResponse.Accepted)
+        _session.ResolveIncoming(ActionContext(), (CampusResponse)response, outcome => ActionResolved?.Invoke(outcome));
+        if (_session.Action == (int)CampusAction.Fight && _session.Outcome?.Response == (int)CampusResponse.Accepted)
         {
             // 0x458d70 switches to the fight controller on acceptance.
             Closed?.Invoke();
@@ -239,22 +219,12 @@ internal sealed partial class CampusConversation
             return;
         }
         global::AAReborn.Gameplay.Actions.Dialogue.CampusConversationLine[] replyLines = _dialogue.IncomingReply(
-            _actionId,
-            _partner,
-            _subject,
+            _session.Action,
+            _session.Partner,
+            _session.Subject,
             response,
-            outcome: _outcome);
+            outcome: _session.Outcome);
         BeginLines(Phase.IncomingReply, replyLines);
     }
 
-    private bool AutoAcceptIncoming()
-    {
-        return _actionId == (int)CampusAction.ForceEncounter && EncounterAiOptions.MasterEnabled && _social.HasTrait(_details.PlayerSeat, ExploitableTraitIndex);
-    }
-
-    private CampusSocialOutcome? ResolveIncomingOutcome(int response)
-    {
-        return _conversationActions.ResolveIncoming(new((CampusAction)_actionId, _partner, _details.PlayerSeat, _subject), ActionContext(), (CampusResponse)response,
-            outcome => ActionResolved?.Invoke(outcome));
-    }
 }

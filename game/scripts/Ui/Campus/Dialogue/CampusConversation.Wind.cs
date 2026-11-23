@@ -21,7 +21,7 @@ internal sealed partial class CampusConversation
         or CampusRoom.Rooftop or CampusRoom.CafeteriaFront or CampusRoom.Courtyard or CampusRoom.ThirdFloorWalkway or CampusRoom.Pool
         or CampusRoom.AthleticField or CampusRoom.BallSportsFacility or CampusRoom.MartialArtsHallBack or CampusRoom.MartialArtsHallFront or CampusRoom.Station;
 
-    private bool AmbientWindActive => IsOutdoorWindRoom && _actionId != (int)CampusAction.GustOfWind;
+    private bool AmbientWindActive => IsOutdoorWindRoom && _session.Action != (int)CampusAction.GustOfWind;
 
     private void InitializeWind()
     {

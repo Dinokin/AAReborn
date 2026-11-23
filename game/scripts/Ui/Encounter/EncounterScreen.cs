@@ -493,8 +493,7 @@ public partial class EncounterScreen : Control
         }
 
         var previousStyle = _style;
-        bool previousPrimary = _motion.InitiatorIsPrimary;
-        int previousPreferenceRoleMask = previousStyle is null ? 0 : CurrentClimaxRoleMask(previousStyle);
+        var previous = Session.CapturePreviousPosition(previousStyle, _motion.InitiatorIsPrimary);
         GameCameraPose? camera;
         int[] sequence;
         try
@@ -522,18 +521,7 @@ public partial class EncounterScreen : Control
         _swapped = swapped;
         _modules?.UpdateEncounterRoles(CurrentModuleRoles());
         CancelOutsideFinishEffect();
-        if (previousStyle is { Category: >= (int)EncounterStyleCategory.CaressClimax } && _endingPhase == (int)EncounterEndingPhase.Completion)
-        {
-            Session.LeaveCompletion(
-                previousStyle,
-                previousPrimary,
-                previousPreferenceRoleMask,
-                completed: false);
-        }
-        if (style.Category < (int)EncounterStyleCategory.CaressClimax)
-        {
-            Session.EnterOrdinaryPosition();
-        }
+        Session.PositionMotionReady(previous, style, _endingPhase == (int)EncounterEndingPhase.Completion);
         _style = style;
         _elapsed = 0;
         ResetLoopVariation();
@@ -552,11 +540,7 @@ public partial class EncounterScreen : Control
         }
         string? prop = OriginalEncounterCatalog.StyleProp(_request.EncounterRoom, style.Prop, Assets.Instance.ReadMember);
         SetProp(prop);
-        if (recordStyle || !ReferenceEquals(previousStyle, style))
-        {
-            bool completeImmediately = style.Category < (int)EncounterStyleCategory.CaressClimax;
-            Session.RecordStyle(style, _motion.InitiatorIsPrimary, complete: completeImmediately);
-        }
+        Session.CommitRenderedPosition(style, previousStyle, _motion.InitiatorIsPrimary, recordStyle);
 
         if (sequence.Length > 0)
         {
