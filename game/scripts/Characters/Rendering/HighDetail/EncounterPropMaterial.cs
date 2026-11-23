@@ -18,6 +18,17 @@ internal static class EncounterPropMaterial
         CharacterLightingBinding lighting,
         Texture2D? secondary = null)
     {
+        var material = Create(surface, native, texture, secondary);
+        bool receiveShadow = frame.ShadowReceiver && surface.ShadowReceiver &&
+            GameSettings.Instance.GetValue("system", "show_shadows").AsBool();
+        material.SetShaderParameter("receive_native_shadow", receiveShadow);
+        CharacterLighting.ApplyTo(material, lighting);
+
+        return material;
+    }
+
+    internal static ShaderMaterial Create(XxSurface surface, XxMaterial native, Texture2D? texture, Texture2D? secondary)
+    {
         int blend = surface.Flags >> BlendShift & BlendMask;
         string suffix = blend switch
         {
@@ -56,9 +67,6 @@ internal static class EncounterPropMaterial
         material.SetShaderParameter("two_sided", surface.TwoSided);
         float alphaCutoff = surface.AlphaCutoff / MaximumAlphaByte;
         material.SetShaderParameter("alpha_cutoff", alphaCutoff);
-        bool receiveShadow = frame.ShadowReceiver && surface.ShadowReceiver &&
-            GameSettings.Instance.GetValue("system", "show_shadows").AsBool();
-        material.SetShaderParameter("receive_native_shadow", receiveShadow);
         var shadow = surface.ShadowColor;
         var shadowColor = new Vector4(
             shadow.R,
@@ -67,7 +75,6 @@ internal static class EncounterPropMaterial
             shadow.A);
         material.SetShaderParameter("prop_shadow", shadowColor);
         material.SetShaderParameter("prop_shadow_facing", surface.ShadowFacing);
-        CharacterLighting.ApplyTo(material, lighting);
 
         return material;
     }

@@ -213,7 +213,9 @@ internal sealed partial class CampusConversation : Control
 
     internal void EndOrdinaryAauConversation()
     {
-        EndAauPlayerDialogue();
+        if (FightResult is null)
+            EndAauPlayerDialogue();
+
         if (EncounterEndingResult.HasValue)
         {
             // 43B7B0 gives both actors a separate action for the ending dialogue.
@@ -222,15 +224,16 @@ internal sealed partial class CampusConversation : Control
             return;
         }
 
-        if (_aauOrdinaryConversation is not { } conversation)
-            return;
+        if (_aauOrdinaryConversation is { } conversation)
+        {
+            _aauOrdinaryConversation = null;
+            // 43D340 waits for the fight controller to finish the result dialogue.
+            if (FightResult is not null || conversation is not { Action: (int)CampusAction.Fight, Response: (int)CampusResponse.Accepted })
+                _social.Modules?.EndConversation(conversation.InitiatorSeat, conversation.RecipientSeat, conversation.Action, CampusSocialState.Draw);
+        }
 
-        _aauOrdinaryConversation = null;
-        // Accepted fights end after the fight result has been recorded.
-        if (conversation is { Action: (int)CampusAction.Fight, Response: (int)CampusResponse.Accepted })
-            return;
-
-        _social.Modules?.EndConversation(conversation.InitiatorSeat, conversation.RecipientSeat, conversation.Action, CampusSocialState.Draw);
+        if (FightResult is not null)
+            EndAauPlayerDialogue();
     }
 
     internal event Action<CampusSocialOutcome>? ActionResolved;
@@ -301,7 +304,9 @@ internal sealed partial class CampusConversation : Control
     {
         get; private set;
     }
-    internal bool? FightWon
+    internal sealed record FightReply(CampusSocialOutcome Outcome, bool PartnerWon);
+
+    internal FightReply? FightResult
     {
         get; init;
     }
@@ -502,9 +507,14 @@ internal sealed partial class CampusConversation : Control
 
             return;
         }
-        if (FightWon is { } won)
+        if (FightResult is { } fight)
         {
-            var lines = _dialogue.FightResult(_partner, won);
+            _actionId = fight.Outcome.Action;
+            _aauOrdinaryConversation = fight.Outcome;
+            if (fight.Outcome.RecipientSeat == _details.PlayerSeat)
+                _aauPlayerChoice = AauPlayerChoice.Yes;
+
+            var lines = _dialogue.FightResult(_partner, fight.PartnerWon);
             global::CharacterPreview fightResultPreview = _preview;
             global::CharacterCard fightResultCard = GameplayCard(fightResultPreview, _partner);
             int? fightResultClip = lines.FirstOrDefault().Clip;

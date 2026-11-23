@@ -288,7 +288,7 @@ internal static class CampusMotion
 
     internal static AnimationLibrary Read(
         byte[] animationBytes,
-        Skeleton3D rig,
+        IReadOnlySet<string> boneNames,
         RosterMember member,
         int height)
     {
@@ -363,7 +363,7 @@ internal static class CampusMotion
         for (int trackIndex = 0; trackIndex < trackCount; trackIndex++)
         {
             var (bone, keyCount, trackMode) = CharacterPose.ReadTrackHeader(reader);
-            if (keyCount == 0 || rig.FindBone(bone) < 0)
+            if (keyCount == 0 || !boneNames.Contains(bone))
             {
                 stream.Position += (long)keyCount * CharacterPose.KeySize;
                 continue;
@@ -566,7 +566,7 @@ internal static class CampusMotion
         bool breathing)
     {
         string boneTrackPath = $"Rig:{bone}";
-        var path = new NodePath(boneTrackPath);
+        using var path = new NodePath(boneTrackPath);
         int position = animation.AddTrack(Animation.TrackType.Position3D);
         int rotation = animation.AddTrack(Animation.TrackType.Rotation3D);
         int scale = animation.AddTrack(Animation.TrackType.Scale3D);
@@ -582,11 +582,20 @@ internal static class CampusMotion
                     key => (key.FrameIndex - clip.StartFrame) / (clip.EndFrame - clip.StartFrame))
                 .Prepend(0)
                 .Append(1);
+        int upperKeyIndex = 0;
+        float previousFrame = float.NegativeInfinity;
         foreach (float fraction in fractions)
         {
-            global::CampusMotion.AnimationKeyframe[] sourceKeys = keys;
             float sampleFrame = Mathf.Lerp(clip.StartFrame, clip.EndFrame, fraction);
-            var sampledKeyframe = Sample(sourceKeys, sampleFrame);
+            // Start over if a track's authored key order sends the sample backward.
+            if (!(sampleFrame >= previousFrame))
+                upperKeyIndex = 0;
+
+            previousFrame = sampleFrame;
+            while (upperKeyIndex < keys.Length && !(keys[upperKeyIndex].FrameIndex >= sampleFrame))
+                upperKeyIndex++;
+
+            var sampledKeyframe = Sample(keys, sampleFrame, upperKeyIndex);
             var localPosition = sampledKeyframe.Position;
             if (breathing)
             {
@@ -601,19 +610,13 @@ internal static class CampusMotion
         }
     }
 
-    private static AnimationKeyframe Sample(AnimationKeyframe[] keys, float frame)
+    private static AnimationKeyframe Sample(AnimationKeyframe[] keys, float frame, int upperKeyIndex)
     {
-        int upper = Array.FindIndex(
-            keys,
-            key => key.FrameIndex >= frame);
-        if (upper < 0)
-        {
+        if (upperKeyIndex == keys.Length)
             return keys[^1];
-        }
 
-        var after = keys[upper];
-        int previousIndex = upper - 1;
-        var before = keys[Math.Max(0, previousIndex)];
+        var after = keys[upperKeyIndex];
+        var before = keys[Math.Max(0, upperKeyIndex - 1)];
         if (before.FrameIndex == after.FrameIndex)
         {
             return after;

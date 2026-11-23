@@ -9,6 +9,9 @@ internal sealed class PpxAssetIndex : IDisposable
     private const int MaxPayloadBytes = 128 * 1024 * 1024;
     private const int CacheBudgetBytes = 64 * 1024 * 1024;
     private const int CacheEntryLimit = 8;
+    private const int MemberCacheBudgetBytes = 32 * 1024 * 1024;
+    private const int MaximumCachedMemberBytes = 4 * 1024 * 1024;
+    private const int MemberCacheEntryLimit = 512;
     private const int ArchiveVersion = 8;
     private const int ArchiveMagicBytes = 4;
     private const int MaximumChunks = 1_000_000;
@@ -36,16 +39,21 @@ internal sealed class PpxAssetIndex : IDisposable
         byte[] Md5,
         ulong ChunkOffset,
         ulong Size);
+    private sealed record CachedMember(MemberKey Key, byte[] Bytes);
+    private sealed record ArchiveDirectory(IReadOnlyDictionary<MemberKey, Member> Members, IReadOnlyDictionary<MemberKey, Member> Aliases);
 
-    private readonly Dictionary<MemberKey, Member> members = [];
-    private readonly Dictionary<MemberKey, Member> aliases = [];
+    private volatile ArchiveDirectory? archiveDirectory;
     private readonly LinkedList<(Chunk Chunk, byte[] Bytes)> decodedChunks = new();
+    private readonly Dictionary<MemberKey, LinkedListNode<CachedMember>> decodedMembers = [];
+    private readonly LinkedList<CachedMember> memberUsage = new();
     private readonly object sync = new();
     private int cacheBytes;
-    private bool disposed;
+    private int memberCacheBytes;
 
     public PpxAssetIndex(string installationRoot)
     {
+        var members = new Dictionary<MemberKey, Member>();
+        var aliases = new Dictionary<MemberKey, Member>();
         string installationPath = Path.GetFullPath(installationRoot);
         string dataPath = Path.Combine(installationPath, "data");
         foreach (string archive in Directory.EnumerateFiles(dataPath)
@@ -57,7 +65,7 @@ internal sealed class PpxAssetIndex : IDisposable
         {
             try
             {
-                IndexArchive(archive);
+                IndexArchive(archive, members, aliases);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or
                                                InvalidDataException or OverflowException)
@@ -66,13 +74,25 @@ internal sealed class PpxAssetIndex : IDisposable
                 throw new InvalidDataException(archiveIndexFailureMessage, error);
             }
         }
+
+        // Readers share the completed directory. Only decoded data is mutable.
+        archiveDirectory = new(members, aliases);
+    }
+
+    internal PpxAssetIndex(PpxAssetIndex source)
+    {
+        archiveDirectory = source.archiveDirectory;
+        ObjectDisposedException.ThrowIf(archiveDirectory is null, source);
     }
 
     internal IEnumerable<string> FindPacks(string packPrefix, string member)
     {
         string name = NormalizeName(member);
+        var directory = archiveDirectory;
+        if (directory is null)
+            return [];
 
-        return members.Values
+        return directory.Members.Values
             .Where(
                 entry => entry.EmulatedKey.Name == name &&
                 entry.EmulatedKey.Pack.StartsWith(packPrefix, StringComparison.OrdinalIgnoreCase))
@@ -93,13 +113,22 @@ internal sealed class PpxAssetIndex : IDisposable
         var key = new MemberKey(normalizedPack, normalizedMember);
         lock (sync)
         {
-            ObjectDisposedException.ThrowIf(disposed, this);
-            if (aliases.TryGetValue(key, out var alias) && !members.ContainsKey(key))
+            var directory = archiveDirectory;
+            ObjectDisposedException.ThrowIf(directory is null, this);
+            if (directory.Aliases.TryGetValue(key, out var alias) && !directory.Members.ContainsKey(key))
             {
                 key = alias.EmulatedKey;
             }
 
-            if (!members.TryGetValue(key, out var indexedMember))
+            if (decodedMembers.TryGetValue(key, out var cachedMember))
+            {
+                memberUsage.Remove(cachedMember);
+                memberUsage.AddFirst(cachedMember);
+
+                return (byte[])cachedMember.Value.Bytes.Clone();
+            }
+
+            if (!directory.Members.TryGetValue(key, out var indexedMember))
             {
                 return null;
             }
@@ -143,6 +172,9 @@ internal sealed class PpxAssetIndex : IDisposable
                     throw new InvalidDataException("PPX member checksum mismatch.");
                 }
 
+                if (chunk.Compression == ZstandardChunk && memberBytes.Length <= MaximumCachedMemberBytes)
+                    CacheMember(key, memberBytes);
+
                 return memberBytes;
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
@@ -154,7 +186,23 @@ internal sealed class PpxAssetIndex : IDisposable
         }
     }
 
-    private void IndexArchive(string path)
+    private void CacheMember(MemberKey key, byte[] bytes)
+    {
+        // Avatars reuse small members from chunks that do not fit together in the chunk cache.
+        while (memberUsage.Last is { } oldest &&
+               (decodedMembers.Count >= MemberCacheEntryLimit || memberCacheBytes > MemberCacheBudgetBytes - bytes.Length))
+        {
+            memberCacheBytes -= oldest.Value.Bytes.Length;
+            decodedMembers.Remove(oldest.Value.Key);
+            memberUsage.RemoveLast();
+        }
+
+        var cachedMember = memberUsage.AddFirst(new CachedMember(key, (byte[])bytes.Clone()));
+        decodedMembers.Add(key, cachedMember);
+        memberCacheBytes += bytes.Length;
+    }
+
+    private static void IndexArchive(string path, Dictionary<MemberKey, Member> members, Dictionary<MemberKey, Member> aliases)
     {
         using var stream = File.OpenRead(path);
         using var reader = new BinaryReader(stream, Encoding.Unicode);
@@ -368,15 +416,27 @@ internal sealed class PpxAssetIndex : IDisposable
         return name.Trim().ToLowerInvariant();
     }
 
+    internal void ClearDecodedCache()
+    {
+        lock (sync)
+            ClearDecodedData();
+    }
+
+    private void ClearDecodedData()
+    {
+        decodedChunks.Clear();
+        decodedMembers.Clear();
+        memberUsage.Clear();
+        cacheBytes = 0;
+        memberCacheBytes = 0;
+    }
+
     public void Dispose()
     {
         lock (sync)
         {
-            disposed = true;
-            decodedChunks.Clear();
-            members.Clear();
-            aliases.Clear();
-            cacheBytes = 0;
+            archiveDirectory = null;
+            ClearDecodedData();
         }
     }
 }

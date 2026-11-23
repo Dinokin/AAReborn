@@ -112,6 +112,7 @@ public partial class CampusScreen
 
     public override void _ExitTree()
     {
+        ClearAssetPreparation();
         _events.Cancel();
         GameSettings.Instance.ValueChanged -= ApplyEncounterBackgroundSettings;
         _autonomy?.DetachAiActivitySource();

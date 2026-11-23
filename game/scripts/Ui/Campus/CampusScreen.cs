@@ -85,13 +85,6 @@ public partial class CampusScreen : Control
 
     public override void _Ready()
     {
-        var session = GameSession.Instance;
-        session.AauMemberRemoved += QueueModuleMemberRemoval;
-        session.AauPlayerChanged += QueueModulePlayerSwitch;
-        TreeExiting += DisconnectModuleRoster;
-        GameSettings.Instance.ValueChanged += ApplyEncounterBackgroundSettings;
-        GameSettings.Instance.ValueChanged += ApplyVoiceSettings;
-        TreeExiting += DisconnectVoiceSettings;
         _room = new CampusRoomView
         {
             Name = "Room",
@@ -99,6 +92,29 @@ public partial class CampusScreen : Control
         };
         AddChild(_room);
         _room.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        if (_initialPregnancyExpulsion is null && Assets.Instance is { InstallationPath: not null } assets)
+            _assetWorker = new CampusAssetWorker(assets);
+
+        if (_preparingDeparture)
+        {
+            SetProcessInput(false);
+            SetProcessUnhandledInput(false);
+
+            return;
+        }
+
+        InitializeCampus();
+    }
+
+    private void InitializeCampus()
+    {
+        var session = GameSession.Instance;
+        session.AauMemberRemoved += QueueModuleMemberRemoval;
+        session.AauPlayerChanged += QueueModulePlayerSwitch;
+        TreeExiting += DisconnectModuleRoster;
+        GameSettings.Instance.ValueChanged += ApplyEncounterBackgroundSettings;
+        GameSettings.Instance.ValueChanged += ApplyVoiceSettings;
+        TreeExiting += DisconnectVoiceSettings;
         _room.DoorSelected += WalkTo;
         _room.SpecialDoorSelected += WalkToSpecialDoor;
         _room.HasFollower = () => CanNavigate && _autonomy?.PlayerFollower is not null;
@@ -113,7 +129,8 @@ public partial class CampusScreen : Control
         _population = new CampusPopulation
         {
             Name = "Classmates",
-            Visible = false
+            Visible = false,
+            DeferVisibleAvatarAssembly = _preparingDeparture
         };
         AddChild(_population);
 
@@ -230,7 +247,9 @@ public partial class CampusScreen : Control
             _autonomy.PlayerGroupTravelExpired += StopWalking;
             try
             {
-                _avatar = CampusAvatar.Build(_player, CharacterAppearanceState.Uniform, outdoorShoes: true);
+                _avatar = TakePreparedPlayer() is { } prepared
+                    ? CampusAvatar.Build(prepared, outdoorShoes: true)
+                    : CampusAvatar.Build(_player, CharacterAppearanceState.Uniform, outdoorShoes: true);
                 _actor.AddChild(_avatar);
                 _avatar.SetRoomFootwear((int)CampusRoom.Station);
                 global::CampusAvatar playerAvatar = _avatar;
@@ -408,6 +427,14 @@ public partial class CampusScreen : Control
 
     public override void _Process(double delta)
     {
+        if (_preparingDeparture)
+        {
+            WarmDeparture();
+
+            return;
+        }
+
+        WarmCampusAssets();
         if (ProcessEncounterTerminal(delta))
         {
             return;
@@ -830,7 +857,7 @@ public partial class CampusScreen : Control
     private bool OpenConversation(
         int partnerSeat,
         NpcPlan? incoming = null,
-        bool? fightWon = null,
+        CampusConversation.FightReply? fightResult = null,
         CampusConversation.DoorReply? initialReply = null,
         bool publicSlap = false,
         int? encounterEndingResult = null,
@@ -845,7 +872,7 @@ public partial class CampusScreen : Control
         }
 
         int? interruptedPartner = null;
-        if (incoming is null && fightWon is null && initialReply is null && encounterEndingResult is null && homeContinuation is null && _autonomy?.CanStartPlayerConversation(partnerSeat) == false)
+        if (incoming is null && fightResult is null && initialReply is null && encounterEndingResult is null && homeContinuation is null && _autonomy?.CanStartPlayerConversation(partnerSeat) == false)
         {
             interruptedPartner = _autonomy.InterruptiblePartner(partnerSeat, _currentRoom);
             if (interruptedPartner is null)
@@ -856,7 +883,7 @@ public partial class CampusScreen : Control
             }
         }
 
-        bool ordinaryGreeting = !publicSlap && interruptedPartner is null && incoming is null && fightWon is null && initialReply is null && encounterEndingResult is null && homeContinuation is null;
+        bool ordinaryGreeting = !publicSlap && interruptedPartner is null && incoming is null && fightResult is null && initialReply is null && encounterEndingResult is null && homeContinuation is null;
         bool manualPromisedDate = ordinaryGreeting && _autonomy!.IsPromisedDateContact(_details.PlayerSeat, partnerSeat);
         bool isPromisedDate = manualPromisedDate || incoming is { Action: (int)CampusAction.PromisedDate };
         var greetingContext = ordinaryGreeting && !manualPromisedDate ? _autonomy!.BeginManualGreetingContact(partnerSeat) : null;
@@ -910,7 +937,7 @@ public partial class CampusScreen : Control
             Period = _period,
             RoomOccupants = roomOccupants,
             CanMeetInRoom = CanMeetInRoom,
-            FightWon = fightWon,
+            FightResult = fightResult,
             InitialReply = initialReply,
             EntryBackdrop = initialReply?.Encounter is { } entryEncounter ? EncounterBackdrop(entryEncounter) : null,
             HomeContinuation = homeContinuation,

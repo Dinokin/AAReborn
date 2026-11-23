@@ -55,6 +55,7 @@ public partial class Title : Control
     private ClassMenuScreen? _classScreen;
     private ClubSetupScreen? _clubSetup;
     private BedroomScreen? _bedroom;
+    private CampusScreen? _departingCampus;
     private CampusScreen? _campus;
     private RosterScreen? _roster;
     private Control? _rosterOrigin;
@@ -502,19 +503,44 @@ public partial class Title : Control
         if (!saves.CanLeaveBedroom || _fade.Visible)
             return;
 
+        var details = saves.ActiveDetails();
+        if (_bedroom is null || details is null || !details.Roster.TryGetValue(details.PlayerSeat, out var player))
+            return;
+
         // The native departure button starts the campus music fade before the room transition (0x447050).
         RequestMusic(CampusMusicRules.DefaultTrack, CampusDepartureMusicFadeMilliseconds);
-        FadeTo(
-            () => OpenCampus(),
-            _confirmSound,
-            duration: CampusEvents.PreparationSeconds,
-            revealDuration: CampusEvents.RevealSeconds);
+        PlayClick(_confirmSound);
+        var tween = BeginFade(Colors.Black, 0);
+        _departingCampus = CreateCampus(details, player);
+        _departingCampus.PrepareDeparture();
+        AddChild(_departingCampus);
+        tween.TweenProperty(_fade, "color:a", 1.0, CampusEvents.PreparationSeconds);
+        tween.TweenCallback(Callable.From(RevealDeparture));
     }
 
-    private void OpenCampus(ClassSaveResume? resume = null)
+    private void RevealDeparture()
     {
-        var saves = GameSession.Instance;
-        var details = saves.ActiveDetails();
+        if (_departingCampus is not { } campus)
+            return;
+
+        if (!campus.DepartureReady)
+        {
+            campus.DeparturePrepared += RevealDeparture;
+
+            return;
+        }
+
+        campus.DeparturePrepared -= RevealDeparture;
+        _departingCampus = null;
+        _campus = campus;
+        campus.FinishDeparture();
+        FinishOpeningCampus(resuming: false);
+        Reveal(CreateTween(), CampusEvents.RevealSeconds);
+    }
+
+    private void OpenCampus(ClassSaveResume resume)
+    {
+        var details = GameSession.Instance.ActiveDetails();
         if (_bedroom is null || details is null || !details.Roster.TryGetValue(details.PlayerSeat, out var player))
         {
             PlayBedroomMusic();
@@ -522,13 +548,20 @@ public partial class Title : Control
             return;
         }
 
-        _campus = Instantiate<CampusScreen>(CampusScene);
-        int? pregnancyExpulsion = resume is null ? saves.Social.PregnancyExpulsionSubject() : null;
-        _campus.Configure(details, player, pregnancyExpulsion, resume);
-        _campus.HomeRequested += ReturnFromCampusTransition;
-        _campus.PeriodStarted += SaveOnPeriodChange;
-        _campus.NoticeRequested += _notifications.ShowNotice;
-        _campus.CueRequested += cue =>
+        _campus = CreateCampus(details, player, resume);
+        AddChild(_campus);
+        FinishOpeningCampus(resuming: true);
+    }
+
+    private CampusScreen CreateCampus(ClassData details, RosterMember player, ClassSaveResume? resume = null)
+    {
+        var campus = Instantiate<CampusScreen>(CampusScene);
+        int? pregnancyExpulsion = resume is null ? GameSession.Instance.Social.PregnancyExpulsionSubject() : null;
+        campus.Configure(details, player, pregnancyExpulsion, resume);
+        campus.HomeRequested += ReturnFromCampusTransition;
+        campus.PeriodStarted += SaveOnPeriodChange;
+        campus.NoticeRequested += _notifications.ShowNotice;
+        campus.CueRequested += cue =>
         {
             var sound = cue switch
             {
@@ -539,24 +572,29 @@ public partial class Title : Control
             };
             PlayClick(sound);
         };
-        _campus.RosterRequested += () => FadeTo(
+        campus.RosterRequested += () => FadeTo(
             OpenRoster,
             _listSound,
             Colors.Black,
             ConfigFadeSeconds);
-        _campus.StatueRequested += () => FadeTo(
+        campus.StatueRequested += () => FadeTo(
             () => OpenRoster(statue: true),
             _listSound,
             Colors.Black,
             ConfigFadeSeconds);
-        _campus.EncountersRequested += OpenEncounter;
-        _campus.EncounterInterruptionResolved += ContinueCampusEncounterInterruption;
-        _campus.EncounterTerminalFinished += FinishEncounterTerminal;
-        _campus.ReadMusicPlayback = MusicPlayback;
-        _campus.MusicRequested += RequestCampusMusic;
-        AddChild(_campus);
-        bool terminal = pregnancyExpulsion is not null;
-        if (!_campus.RoomAvailable || !saves.TryLeaveBedroom(terminal || resume is not null))
+        campus.EncountersRequested += OpenEncounter;
+        campus.EncounterInterruptionResolved += ContinueCampusEncounterInterruption;
+        campus.EncounterTerminalFinished += FinishEncounterTerminal;
+        campus.ReadMusicPlayback = MusicPlayback;
+        campus.MusicRequested += RequestCampusMusic;
+
+        return campus;
+    }
+
+    private void FinishOpeningCampus(bool resuming)
+    {
+        var campus = _campus!;
+        if (!campus.RoomAvailable || !GameSession.Instance.TryLeaveBedroom(campus.HasPregnancyExpulsion || resuming))
         {
             DiscardCampus();
             PlayBedroomMusic();
@@ -566,15 +604,15 @@ public partial class Title : Control
         }
 
         _submenuButton = null;
-        _bedroom.Hide();
+        _bedroom!.Hide();
         _bedroom.ProcessMode = ProcessModeEnum.Disabled;
 
         // DEVIATION: original starts this track during bedroom departure; now campus resumes start it during loading. Reason: direct loads skip departure.
-        if (resume is not null)
+        if (resuming)
             RequestMusic(CampusMusicRules.DefaultTrack, fadeMilliseconds: 0);
 
-        _campus.RefreshMusic();
-        if (!terminal && resume is null)
+        campus.RefreshMusic();
+        if (!campus.HasPregnancyExpulsion && !resuming)
             SaveOnPeriodChange(CampusPeriod.BeforeClass);
     }
 
@@ -606,6 +644,8 @@ public partial class Title : Control
 
     private void DiscardCampus()
     {
+        _departingCampus?.QueueFree();
+        _departingCampus = null;
         _campus?.FinalizePendingEncounters();
         _campus?.Hide();
         _campus?.QueueFree();

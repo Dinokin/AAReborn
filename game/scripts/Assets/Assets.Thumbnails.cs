@@ -1,23 +1,30 @@
 public partial class Assets
 {
-    internal sealed class ThumbnailAssetScope : IDisposable
+    internal sealed class BackgroundReadScope : IDisposable
     {
         private readonly Assets _assets;
 
-        internal ThumbnailAssetScope(string installationPath)
+        internal BackgroundReadScope(string installationPath) : this(new Installation(installationPath))
         {
-            var installation = new Installation(installationPath);
+        }
+
+        internal BackgroundReadScope(Assets source) : this(new Installation(source._installation!))
+        {
+        }
+
+        private BackgroundReadScope(Installation installation)
+        {
             _assets = new Assets
             {
                 _installation = installation
             };
-            _thumbnailAssets = _assets;
+            _backgroundAssets = _assets;
         }
 
         public void Dispose()
         {
             _assets._installation!.Dispose();
-            _thumbnailAssets = null;
+            _backgroundAssets = null;
             _assets.Free();
         }
     }

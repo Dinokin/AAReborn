@@ -129,7 +129,7 @@ public partial class CampusScreen
             case ManualFightPhase.FadeOut:
             case ManualFightPhase.Complete:
             default:
-                FinishManualFight(partner);
+                FinishManualFight(fight, partner);
                 break;
         }
 
@@ -140,7 +140,6 @@ public partial class CampusScreen
     {
         var social = GameSession.Instance.Social;
         int? winner = social.CompleteFight(fight);
-        social.Modules?.EndConversation(fight.InitiatorSeat, fight.RecipientSeat, fight.Action, CampusSocialState.Draw);
         if (!winner.HasValue)
             return;
 
@@ -162,19 +161,18 @@ public partial class CampusScreen
         _fightRemaining = FightFadeDuration;
     }
 
-    private void FinishManualFight(int partner)
+    private void FinishManualFight(CampusSocialOutcome fight, int partner)
     {
-        _fightResult = _fightPartnerWon.HasValue ? _fight : null;
+        _fightResult = _fightPartnerWon.HasValue ? fight : null;
         _fight = null;
         _fightFade?.QueueFree();
         _fightFade = null;
         _playerActivity = false;
-        if (_fightPartnerWon is { } won)
+        if (_fightPartnerWon is not { } won || !OpenConversation(partner, fightResult: new(fight, won)))
         {
-            OpenConversation(partner, fightWon: won);
-        }
-        else
-        {
+            _fightResult = null;
+            _fightPartnerWon = null;
+            GameSession.Instance.Social.Modules?.EndConversation(fight.InitiatorSeat, fight.RecipientSeat, fight.Action, CampusSocialState.Draw);
             _avatar?.ClearGesture();
             _population.SetMotion(partner, false);
         }
@@ -184,13 +182,13 @@ public partial class CampusScreen
 
     private bool CloseManualFight(CampusConversation conversation)
     {
-        if (_fightResult is not { } fightOutcome || conversation.FightWon is not { } partnerWon)
+        if (conversation.FightResult is not { } fight)
         {
             return false;
         }
 
-        int winner = partnerWon ? conversation.PartnerSeat : _details.PlayerSeat;
-        _autonomy?.CompleteManualFight(fightOutcome, winner);
+        int winner = fight.PartnerWon ? conversation.PartnerSeat : _details.PlayerSeat;
+        _autonomy?.CompleteManualFight(fight.Outcome, winner);
         _fightResult = null;
         _fightPartnerWon = null;
         if (winner == _details.PlayerSeat)

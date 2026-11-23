@@ -700,14 +700,10 @@ internal static partial class CharacterModel
             bool alphaBlend = (surface.Flags & SurfaceBlendMask) == SurfaceAlphaBlend;
             float cutoff = surface.AlphaCutoff > 0 ? surface.AlphaCutoff / (float)byte.MaxValue : cutout ? DefaultCutoutThreshold : 0f;
             bool cardShadowReceiver = surface.HasShadowOverride && surface.ShadowReceiver;
-            bool additive = part switch
-            {
-                "mehi" => true,
-                "meref" or "sitasiru" => (surface.Flags & SurfaceBlendMask) == SurfaceAdditiveBlend,
-                _ => false
-            };
-            Material? reflection = part == "meref" && additive ? IrisReflectionMaterial(native, surface, texture, textures) : null;
-            Material material = reflection ?? (toon && (layer.Palette is Palette.Skin or Palette.Hair || garment >= 0 || cardShadowReceiver)
+            bool additive = part == "mehi" || (surface.Flags & SurfaceBlendMask) == SurfaceAdditiveBlend;
+            Material? additiveMaterial = part == "meref" && additive ? IrisReflectionMaterial(native, surface, texture, textures) : null;
+            additiveMaterial ??= LayeredAdditiveMaterial(native, surface, texture, textures);
+            Material material = additiveMaterial ?? (toon && (layer.Palette is Palette.Skin or Palette.Hair || garment >= 0 || cardShadowReceiver)
                 ? ToonMaterial(
                     native,
                     texture,
@@ -1008,10 +1004,7 @@ internal static partial class CharacterModel
             if (native.SecondaryLayer is not { Blend: XxTextureBlend.ReverseSubtract, Coordinates: XxTextureCoordinates.CameraReflection } reflection)
                 return null;
 
-            ImageTexture? texture = _overrides?.FindTexture(reflection.Name) is { } replacement ? Decode(replacement.Name, replacement.Bytes) : null;
-            if (texture is null && textures.TryGetValue(reflection.Name, out var embedded))
-                texture = Decode(reflection.Name, embedded);
-
+            var texture = ModelTexture(reflection.Name, textures);
             var material = new ShaderMaterial
             {
                 ResourceName = native.Name,
@@ -1028,6 +1021,25 @@ internal static partial class CharacterModel
             material.SetShaderParameter("alpha_cutoff", surface.AlphaCutoff / (float)byte.MaxValue);
 
             return material;
+        }
+
+        private ShaderMaterial? LayeredAdditiveMaterial(XxMaterial native, XxSurface surface, ImageTexture? texture, Dictionary<string, byte[]> textures)
+        {
+            if (texture is null || (surface.Flags & SurfaceBlendMask) != SurfaceAdditiveBlend ||
+                native.SecondaryLayer is not { Blend: XxTextureBlend.Add, Coordinates: XxTextureCoordinates.CameraNormal } layer)
+                return null;
+
+            var secondary = ModelTexture(layer.Name, textures);
+
+            return secondary is null ? null : EncounterPropMaterial.Create(surface, native, texture, secondary);
+        }
+
+        private ImageTexture? ModelTexture(string name, Dictionary<string, byte[]> textures)
+        {
+            if (_overrides?.FindTexture(name) is { } replacement && Decode(replacement.Name, replacement.Bytes) is { } custom)
+                return custom;
+
+            return textures.TryGetValue(name, out var embedded) ? Decode(name, embedded) : null;
         }
 
         private ShaderMaterial ToonMaterial(

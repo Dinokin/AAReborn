@@ -4,10 +4,12 @@ public partial class CampusPopulation : Node3D
 {
     // Public rooms from the Monday morning capture, with a classroom stop for the test.
     private static readonly int[] InitialPlacementRooms = [(int)CampusRoom.CampusRoute, (int)CampusRoom.BuildingEntrance, (int)CampusRoom.ClassroomFront, (int)CampusRoom.Classroom, (int)CampusRoom.CafeteriaFront, (int)CampusRoom.AthleticField];
+    private sealed record AvatarRequest(RosterMember Member, CharacterAppearanceState Appearance);
 
     private CampusWorld _world = null!;
     private AauModuleRuntime? _appearanceModules;
     private readonly Dictionary<int, CampusAvatar?> _avatars = [];
+    private readonly Dictionary<int, AvatarRequest> _avatarRequests = [];
     private ClassData _details = null!;
     private CampusRoomView _layout = null!;
     private int _visibleRoom = -1;
@@ -24,12 +26,22 @@ public partial class CampusPopulation : Node3D
 
     internal CampusSchoolDay SchoolDay => _world.SchoolDay;
     internal CampusSchoolDay? ConfiguredSchoolDay => _world?.SchoolDay;
+    internal bool DeferVisibleAvatarAssembly
+    {
+        get; set;
+    }
     internal event Action? PlayerStyleChanged;
+
+    internal static int[] ArrivalRooms(ClassData details)
+    {
+        return InitialPlacementRooms.Append((int)CampusRoom.StaffRoom).Concat(details.Roster.Keys.Select(seat => CampusSchedule.ClubRoomId(seat, details))).Distinct().ToArray();
+    }
 
     internal void RemoveClassmate(int actorSeat)
     {
         SchoolDay.Remove(actorSeat);
         _world.Remove(actorSeat);
+        _avatarRequests.Remove(actorSeat);
         if (_avatars.Remove(actorSeat, out var avatar))
         {
             avatar?.QueueFree();
@@ -84,6 +96,16 @@ public partial class CampusPopulation : Node3D
     {
         if (_appearanceModules is not null)
             _appearanceModules.LowDetailAppearanceChanged -= RefreshAauStyle;
+
+        foreach (var avatar in _avatars.Values)
+        {
+            if (avatar is null || avatar.GetParent() is not null)
+                continue;
+
+            avatar.Free();
+        }
+        _avatars.Clear();
+        _avatarRequests.Clear();
     }
 
     internal RosterMember LowDetailMember(int actorSeat, RosterMember member)
@@ -93,6 +115,7 @@ public partial class CampusPopulation : Node3D
 
     private void RefreshAauStyle(int actorSeat)
     {
+        _avatarRequests.Remove(actorSeat);
         if (actorSeat == _details.PlayerSeat)
         {
             PlayerStyleChanged?.Invoke();
@@ -230,6 +253,54 @@ public partial class CampusPopulation : Node3D
         }
     }
 
+    internal bool PrepareNextAvatar(CampusAssetWorker worker, int? roomId = null)
+    {
+        foreach (var (seat, location) in _world.Locations)
+        {
+            if (seat == _details.PlayerSeat || _avatars.ContainsKey(seat) || (roomId is { } room && room != location.Room))
+                continue;
+
+            var member = _details.Roster[seat];
+            var appearance = SchoolDay.Appearance(seat);
+            if (_avatarRequests.TryGetValue(seat, out var prior) && ReferenceEquals(prior.Member, member) && prior.Appearance == appearance)
+                continue;
+
+            var request = new AvatarRequest(member, appearance);
+            var styled = LowDetailMember(seat, member);
+            if (!worker.TryPrepare(() => CampusAvatar.Prepare(styled, appearance), prepared => CachePreparedAvatar(seat, request, prepared)))
+                return false;
+
+            _avatarRequests[seat] = request;
+
+            return true;
+        }
+
+        return false;
+    }
+
+    private void CachePreparedAvatar(int seat, AvatarRequest request, CampusAvatar.Prepared? prepared)
+    {
+        if (prepared is null)
+            return;
+
+        if (seat == _details.PlayerSeat || _avatars.ContainsKey(seat) || !_world.Locations.ContainsKey(seat) ||
+            !ReferenceEquals(_avatarRequests.GetValueOrDefault(seat), request) || !ReferenceEquals(_details.Roster.GetValueOrDefault(seat), request.Member) ||
+            SchoolDay.Appearance(seat) != request.Appearance)
+        {
+            prepared.Dispose();
+
+            return;
+        }
+
+        // The detached rig initializes its animation and hair at the actual spawn pose.
+        if (BuildAvatar(seat, prepared) is { } avatar)
+        {
+            _avatarRequests.Remove(seat);
+            _avatars.Add(seat, avatar);
+            SyncAvatar(seat);
+        }
+    }
+
     internal void Move(int actorSeat, int roomId, Transform3D pose)
     {
         var previousLocation = _world.Locations[actorSeat];
@@ -265,7 +336,7 @@ public partial class CampusPopulation : Node3D
             playerAvatar.ApplyMotion(_world.Motion(actorSeat));
         }
 
-        if (_avatars.GetValueOrDefault(actorSeat) is { } avatar)
+        if (_avatars.GetValueOrDefault(actorSeat) is { } avatar && avatar.GetParent() is not null)
         {
             avatar.ApplyMotion(_world.Motion(actorSeat));
         }
@@ -294,8 +365,12 @@ public partial class CampusPopulation : Node3D
         var actorRoot = _visibleActors;
         if (actorRoot is null || location.Room != _visibleRoom)
         {
-            _avatars.GetValueOrDefault(actorSeat)?.Hide();
-            if (_avatars.GetValueOrDefault(actorSeat) is { } hidden && hidden.GetParent() != this)
+            if (_avatars.GetValueOrDefault(actorSeat) is not { } hidden || hidden.GetParent() is null)
+                return;
+
+            hidden.SetRoomFootwear(location.Room);
+            hidden.Hide();
+            if (hidden.GetParent() != this)
             {
                 hidden.Reparent(this, keepGlobalTransform: false);
                 hidden.ProcessMode = ProcessModeEnum.Disabled;
@@ -305,6 +380,10 @@ public partial class CampusPopulation : Node3D
         }
         if (!_avatars.TryGetValue(actorSeat, out var avatar))
         {
+            if (DeferVisibleAvatarAssembly)
+                return;
+
+            _avatarRequests.Remove(actorSeat);
             avatar = BuildAvatar(actorSeat);
             _avatars.Add(actorSeat, avatar);
         }
@@ -337,11 +416,13 @@ public partial class CampusPopulation : Node3D
                 rosterEntry => rosterEntry.Key);
     }
 
-    private CampusAvatar? BuildAvatar(int actorSeat)
+    private CampusAvatar? BuildAvatar(int actorSeat, CampusAvatar.Prepared? prepared = null)
     {
         try
         {
-            var avatar = CampusAvatar.Build(LowDetailMember(actorSeat, _details.Roster[actorSeat]), SchoolDay.Appearance(actorSeat), controlled: false);
+            var avatar = prepared is null
+                ? CampusAvatar.Build(LowDetailMember(actorSeat, _details.Roster[actorSeat]), SchoolDay.Appearance(actorSeat), controlled: false)
+                : CampusAvatar.Build(prepared, controlled: false);
             avatar.Name = $"Classmate{actorSeat}";
             avatar.SetMeta("seat", actorSeat);
 

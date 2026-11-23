@@ -17,11 +17,11 @@ public partial class Assets : Node
 
     private static Assets _instance = null!;
     [ThreadStatic]
-    private static Assets? _thumbnailAssets;
+    private static Assets? _backgroundAssets;
 
     public static Assets Instance
     {
-        get => _thumbnailAssets ?? _instance;
+        get => _backgroundAssets ?? _instance;
         private set
         {
             _instance = value;
@@ -120,16 +120,25 @@ public partial class Assets : Node
 
     internal Texture2D? Texture(string pack, string name)
     {
-        Dictionary<string, Texture2D?> textureCache = _textures;
+        return Texture(pack, name, _textures);
+    }
+
+    internal Texture2D? Texture(string pack, string name, Dictionary<string, Texture2D?> textureCache)
+    {
         string textureCacheKey = $"{pack}/{name}";
 
-        return GetAsset(textureCache, textureCacheKey, 
+        return GetAsset(textureCache, textureCacheKey,
             installation =>
             {
                 byte[]? textureBytes = installation.Read(pack, name);
 
                 return DecodeTexture(textureBytes, name);
             });
+    }
+
+    internal void ClearDecodedArchiveCache()
+    {
+        _installation?.ClearDecodedArchiveCache();
     }
 
     internal Texture2D? PersonalityBadge(int personality, PersonalityResourceKind kind = PersonalityResourceKind.RosterBadge)
@@ -375,7 +384,7 @@ public partial class Assets : Node
         Installation? candidate = null;
         try
         {
-            if (!Directory.Exists(dataDirectory) || !Directory.EnumerateFiles(dataDirectory).Any(file => Path.GetExtension(file).ToLowerInvariant() is ".pp" or ".ppx")) 
+            if (!Directory.Exists(dataDirectory) || !Directory.EnumerateFiles(dataDirectory).Any(file => Path.GetExtension(file).ToLowerInvariant() is ".pp" or ".ppx"))
             {
                 LastError = $"The configured AA2 data folder is missing or contains no .pp/.ppx archives:\n{dataDirectory}";
 
@@ -447,48 +456,48 @@ public partial class Assets : Node
 
     private static Texture2D? DecodeTexture(byte[]? bytes, string name)
     {
-        if (bytes is null)
-        {
+        using var image = DecodeTextureImage(bytes, name);
+        if (image is null)
             return null;
-        }
-
-        using var image = new Image();
-        var extension = Path.GetExtension(name).ToLowerInvariant();
-        Error error;
-        switch (extension)
-        {
-            case ".bmp":
-                error = image.LoadBmpFromBuffer(bytes);
-                break;
-            case ".tga":
-                error = image.LoadTgaFromBuffer(bytes);
-                break;
-            case ".png":
-                error = image.LoadPngFromBuffer(bytes);
-                break;
-            default:
-                error = Error.FileUnrecognized;
-                break;
-        }
-        if (error != Error.Ok)
-        {
-            string textureDecodeFailureMessage = $"Could not decode {name} ({error}).";
-            throw new InvalidDataException(textureDecodeFailureMessage);
-        }
-        // The original UI BMPs are opaque, including files with an unused fourth byte.
-        if (extension == ".bmp")
-        {
-            image.Convert(Image.Format.Rgb8);
-        }
-        else
-        {
-            image.FixAlphaEdges();
-        }
 
         var texture = ImageTexture.CreateFromImage(image);
         texture.ResourceName = name;
 
         return texture;
+    }
+
+    internal static Image? DecodeTextureImage(byte[]? bytes, string name)
+    {
+        if (bytes is null)
+            return null;
+
+        var image = new Image();
+        try
+        {
+            string extension = Path.GetExtension(name).ToLowerInvariant();
+            var error = extension switch
+            {
+                ".bmp" => image.LoadBmpFromBuffer(bytes),
+                ".tga" => image.LoadTgaFromBuffer(bytes),
+                ".png" => image.LoadPngFromBuffer(bytes),
+                _ => Error.FileUnrecognized
+            };
+            if (error != Error.Ok)
+                throw new InvalidDataException($"Could not decode {name} ({error}).");
+
+            // The original UI BMPs are opaque, including files with an unused fourth byte.
+            if (extension == ".bmp")
+                image.Convert(Image.Format.Rgb8);
+            else
+                image.FixAlphaEdges();
+
+            return image;
+        }
+        catch
+        {
+            image.Dispose();
+            throw;
+        }
     }
 
     private sealed partial class Installation : IDisposable
@@ -505,11 +514,19 @@ public partial class Assets : Node
             get;
         }
 
-        public Installation(string root)
+        public Installation(string root) : this(root, new PpxAssetIndex(root))
+        {
+        }
+
+        public Installation(Installation source) : this(source.Root, new PpxAssetIndex(source._packed))
+        {
+        }
+
+        private Installation(string root, PpxAssetIndex packed)
         {
             Root = root;
             _dataDirectory = Path.Combine(root, "data");
-            _packed = new PpxAssetIndex(root);
+            _packed = packed;
             _retail = new PpAssetIndex(root);
             Personalities = new(() => new OriginalPersonalityCatalog(MemberPacks, Read));
         }
@@ -715,6 +732,11 @@ public partial class Assets : Node
         public void Dispose()
         {
             _packed.Dispose();
+        }
+
+        public void ClearDecodedArchiveCache()
+        {
+            _packed.ClearDecodedCache();
         }
     }
 }
