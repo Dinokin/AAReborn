@@ -28,10 +28,12 @@ public partial class CreatorScreen
         var details = CreateModuleDetails();
         Text(_properties, "Attached modules");
         var attached = ModuleList("Attached modules", AttachedModuleListHeight);
-        var remove = ModuleButton("Remove module");
+        attached.AccessibilityDescription = "Double-click or press Delete to remove a module.";
         RefreshAttached();
         attached.ItemSelected += SelectAttached;
-        remove.Pressed += RemoveSelected;
+        attached.ItemClicked += ClickAttached;
+        attached.ItemActivated += ActivateAttached;
+        attached.GuiInput += HandleAttachedInput;
 
         Text(_properties, "Available modules");
         var library = AauModuleLibrary.List(Assets.DataDirectory);
@@ -53,14 +55,14 @@ public partial class CreatorScreen
         _properties.AddChild(filter);
 
         var available = ModuleList("Available modules", AvailableModuleListHeight);
-        var add = ModuleButton("Attach module");
+        available.AccessibilityDescription = "Double-click or press Enter to attach a module.";
         _properties.AddChild(details);
         var matches = new List<AauModule>();
         RefreshAvailable("");
         filter.TextChanged += RefreshAvailable;
         available.ItemSelected += SelectAvailable;
         attached.ItemSelected += DeselectAvailable;
-        add.Pressed += AttachSelected;
+        available.ItemActivated += AttachModule;
 
         void RefreshAvailable(string query)
         {
@@ -69,7 +71,6 @@ public partial class CreatorScreen
 
             available.Clear();
             matches.Clear();
-            add.Disabled = true;
             foreach (var module in library)
             {
                 if (!module.Name.Contains(query, StringComparison.OrdinalIgnoreCase) && !module.Description.Contains(query, StringComparison.OrdinalIgnoreCase))
@@ -85,46 +86,71 @@ public partial class CreatorScreen
 
         void SelectAvailable(long index)
         {
+            CloseModuleVariables();
             attached.DeselectAll();
-            remove.Disabled = true;
-            add.Disabled = false;
             ShowModuleDetails(details, matches[(int)index]);
         }
 
         void SelectAttached(long index)
         {
-            remove.Disabled = false;
             ShowModuleDetails(details, Document.AauPrograms().Modules[(int)index]);
+            OpenAttachedVariables((int)index);
+        }
+
+        void ClickAttached(long index, Vector2 _, long button)
+        {
+            if (button == (long)MouseButton.Left && attached.IsSelected((int)index))
+                OpenAttachedVariables((int)index);
+        }
+
+        void ActivateAttached(long index)
+        {
+            OpenAttachedVariables((int)index);
+            _moduleVariables?.Fields.FindNextValidFocus()?.GrabFocus();
+        }
+
+        void OpenAttachedVariables(int index)
+        {
+            if (_moduleVariables?.Index == index)
+                return;
+
+            var effective = AauModuleLibrary.Resolve(Document.AauPrograms(), Assets.DataDirectory);
+            OpenModuleVariables(attached, index, effective.Modules[index], effective.Globals);
         }
 
         void DeselectAvailable(long _)
         {
             available.DeselectAll();
-            add.Disabled = true;
         }
 
-        void AttachSelected()
+        void AttachModule(long index)
         {
-            int[] selected = available.GetSelectedItems();
-            if (selected.Length == 0)
+            if (!available.IsItemSelectable((int)index))
                 return;
 
-            var module = matches[selected[0]];
+            var module = matches[(int)index];
             EditModules(document => document.AddAauModule(module));
         }
 
-        void RemoveSelected()
+        void HandleAttachedInput(InputEvent input)
         {
-            int[] selected = attached.GetSelectedItems();
-            if (selected.Length == 0)
+            int index = input switch
+            {
+                InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true, DoubleClick: true } click => attached.GetItemAtPosition(click.Position, exact: true),
+                InputEventKey { Keycode: Key.Delete, Pressed: true, Echo: false } => attached.GetSelectedItems().FirstOrDefault(-1),
+                _ => -1
+            };
+            if (index < 0 || !attached.IsItemSelectable(index))
                 return;
 
-            int index = selected[0];
+            attached.AcceptEvent();
             EditModules(document => document.RemoveAauModule(index));
         }
 
         void RefreshAttached()
         {
+            CloseModuleVariables();
+            _moduleVariableDrafts.Clear();
             if (attached.GetSelectedItems().Length > 0)
                 ShowModuleDetails(details, null);
 
@@ -135,8 +161,6 @@ public partial class CreatorScreen
 
             if (modules.Count == 0)
                 attached.AddItem("No modules attached", selectable: false);
-
-            remove.Disabled = true;
         }
 
         void EditModules(Action<CreatorDocument> edit)
@@ -207,19 +231,6 @@ public partial class CreatorScreen
         }
 
         details.ScrollToLine(0);
-    }
-
-    private Button ModuleButton(string label)
-    {
-        var button = new Button
-        {
-            Text = label,
-            CustomMinimumSize = new(0, CreatorControlHeight),
-            SizeFlagsHorizontal = SizeFlags.ShrinkBegin
-        };
-        _properties.AddChild(button);
-
-        return button;
     }
 
     private static void AddModuleRow(ItemList list, AauModule module)

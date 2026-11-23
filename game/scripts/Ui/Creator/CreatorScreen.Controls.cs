@@ -174,6 +174,8 @@ public partial class CreatorScreen
     private void BuildProperties()
     {
         CloseCreatorPopover(false);
+        CloseModuleVariables();
+        _moduleVariableDrafts.Clear();
         SavePropertyScroll();
         _history.EndGesture();
         _commitFocusedAauSliderAmount = null;

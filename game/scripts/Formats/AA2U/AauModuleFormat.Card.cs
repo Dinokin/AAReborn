@@ -60,6 +60,11 @@ internal static partial class AauModuleFormat
         }
     }
 
+    internal static byte[] WriteCardGlobals(byte[] card, IReadOnlyList<AauGlobal> globals)
+    {
+        return RewriteProgramTags(card, new ProgramReplacement(AauCardProgramTag.Globals, writer => WriteGlobals(writer, globals)));
+    }
+
     internal static byte[] WriteAttachments(byte[] card, IReadOnlyList<AauGlobal> globals, IReadOnlyList<AauModule> modules)
     {
         return RewriteProgramTags(card,
