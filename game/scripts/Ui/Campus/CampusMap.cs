@@ -1,6 +1,10 @@
 using System.Globalization;
 using System.Text;
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Ui.Menus;
+
+namespace AAReborn.Ui.Campus;
 
 public partial class CampusMap : Control
 {

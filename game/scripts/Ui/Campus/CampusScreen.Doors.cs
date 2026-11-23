@@ -1,4 +1,10 @@
 using Godot;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Encounters;
+
+namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
@@ -24,11 +30,11 @@ public partial class CampusScreen
             return;
         }
 
-        global::CampusSocialState socialState = GameSession.Instance.Social;
+        global::AAReborn.Gameplay.Class.Social.CampusSocialState socialState = GameSession.Instance.Social;
         int initiatorSeat = _details.PlayerSeat;
         int followerSeat = follower;
-        global::ClassData classDetails = _details;
-        global::CampusPeriod periodArgument = _period;
+        global::AAReborn.Gameplay.Class.ClassData classDetails = _details;
+        global::AAReborn.Gameplay.Campus.CampusPeriod periodArgument = _period;
         int currentRoomArgument = _currentRoom;
         int occupantCount = _autonomy.RoomOccupants(_currentRoom);
         var outcome = socialState.ResolveSpecialDoor(

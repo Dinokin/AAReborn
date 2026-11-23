@@ -1,4 +1,15 @@
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Encounters;
+using AAReborn.Gameplay.Events;
+using AAReborn.Settings;
+using AAReborn.Ui.Campus.Dialogue;
+
+namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
@@ -24,7 +35,7 @@ public partial class CampusScreen
     private ulong _periodBellStarted;
     private bool _periodBellCoversTransition;
 
-    private bool OffersScheduledEffort => CampusEvents.OffersEffort(_period) && !_population.SchoolDay.IsAbsentFromOuting(_details.PlayerSeat);
+    private bool OffersScheduledEffort => CampusEvents.OffersEffort(_period) && !_world.SchoolDay.IsAbsentFromOuting(_details.PlayerSeat);
 
     private static bool AutoPlayer
     {
@@ -251,10 +262,10 @@ public partial class CampusScreen
         {
             int choice = choiceIndex;
             var (label, bounds) = EffortChoices[choiceIndex];
-            global::Assets normalTextureAssets = Assets.Instance;
+            global::AAReborn.AssetLoading.Assets normalTextureAssets = Assets.Instance;
             string normalTextureFile = $"sp_05_{FirstEffortArtIndex + choiceIndex:00}_04.tga";
             var normal = normalTextureAssets.Texture(normalTextureFile);
-            global::Assets highlightTextureAssets = Assets.Instance;
+            global::AAReborn.AssetLoading.Assets highlightTextureAssets = Assets.Instance;
             string highlightTextureFile = $"sp_05_{FirstEffortArtIndex + choiceIndex:00}_05.tga";
             var glow = highlightTextureAssets.Texture(highlightTextureFile);
             var button = new TextureButton
@@ -314,9 +325,9 @@ public partial class CampusScreen
             if (table is not null)
             {
                 if (result.Announcement is { } announcement)
-                    lines = CampusScheduledMessages.Read(table, announcement);
+                    lines = CampusScheduledDialogue.Read(table, announcement);
                 else if (result.TextRow is { } row)
-                    lines = CampusScheduledMessages.Read(table, row);
+                    lines = CampusScheduledDialogue.Read(table, row);
             }
 
             if (result.SoundSlot is { } sound)

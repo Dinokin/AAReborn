@@ -1,5 +1,11 @@
 using System.Globalization;
 using Godot;
+using AAReborn.Characters;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Ui.Menus;
 
 public partial class RosterScreen
 {
@@ -226,7 +232,7 @@ public partial class RosterScreen
         ClearRecordSelection();
         int pairOwnerSeat = ownerSeat;
         int pairTargetSeat = seat;
-        global::RosterMember ownerMember = _draft!.Roster[ownerSeat];
+        global::AAReborn.Characters.RosterMember ownerMember = _draft!.Roster[ownerSeat];
         ShowPair(
             pairOwnerSeat,
             pairTargetSeat,
@@ -309,16 +315,7 @@ public partial class RosterScreen
         global::Godot.Control coverParent = view;
         global::Godot.Texture2D? coverTexture = CharacterCards.CoverTexture(member);
         AddRecordImage(coverParent, coverTexture, IndividualCoverBounds);
-        var social = GameSession.Instance.Social;
-        global::CampusSocialState socialState = social;
-        int recordSeat = seat;
-        global::RosterMember recordMember = member;
-        global::MemberProgress? savedMember = SavedMember(seat);
-        var individualRecord = socialState.ReadIndividualRecord(recordSeat, recordMember, savedMember);
-        individualRecord.Counters[0] = social.RomanceCounter(seat, 0) ?? individualRecord.Counters[0];
-        individualRecord.Counters[2] = social.RomanceCounter(seat, 1) ?? individualRecord.Counters[2];
-        individualRecord.Counters[3] = social.LiveVictoryCount(seat);
-        individualRecord.Counters[5] = social.LiveClassesSkipped(seat);
+        var individualRecord = GameSession.Instance.Social.ReadIndividualRecord(seat, member, SavedMember(seat));
         for (int counterIndex = 0; counterIndex < IndividualMainCounterCount; counterIndex++)
         {
             global::Godot.Control counterParent = view;
@@ -423,10 +420,10 @@ public partial class RosterScreen
         global::Godot.Control targetCoverParent = view;
         global::Godot.Texture2D? targetCoverTexture = CharacterCards.CoverTexture(targetMember);
         AddRecordImage(targetCoverParent, targetCoverTexture, SecondPairCoverBounds);
-        global::CampusSocialState socialState = GameSession.Instance.Social;
+        global::AAReborn.Gameplay.Class.Social.CampusSocialState socialState = GameSession.Instance.Social;
         int pairOwnerSeat = ownerSeat;
-        global::RosterMember pairOwnerMember = ownerMember;
-        global::MemberProgress? savedOwner = SavedMember(ownerSeat);
+        global::AAReborn.Characters.RosterMember pairOwnerMember = ownerMember;
+        global::AAReborn.Gameplay.Class.MemberProgress? savedOwner = SavedMember(ownerSeat);
         var pairRecord = socialState.ReadPairRecord(
             pairOwnerSeat,
             pairOwnerMember,

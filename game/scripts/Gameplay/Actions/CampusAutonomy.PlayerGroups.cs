@@ -1,3 +1,11 @@
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Encounters;
+
+namespace AAReborn.Gameplay.Actions;
+
 internal sealed partial class CampusAutonomy
 {
     private const int PlayerGroupProposalRowOffset = 14;
@@ -15,9 +23,9 @@ internal sealed partial class CampusAutonomy
     {
         int player = _class.PlayerSeat;
         var available = new List<NpcCandidate>();
-        foreach (int candidateSeat in _actors.Seats)
+        foreach (int candidateSeat in _world.Locations.Keys)
         {
-            if (_actors.TryGetLocation(candidateSeat, out var location) && (location.Room == proposalRoom || groupActionId == (int)CampusAction.GatherAround) &&
+            if (_world.Location(candidateSeat) is { } location && (location.Room == proposalRoom || groupActionId == (int)CampusAction.GatherAround) &&
                 CanJoinPlayerGroup(candidateSeat))
             {
                 var candidate = new NpcCandidate(candidateSeat, location.Room);
@@ -49,7 +57,7 @@ internal sealed partial class CampusAutonomy
 
         bool HasDirectExit(int origin, int destination)
         {
-            return _rooms.GetExits(origin).Contains(destination);
+            return _world.Routes.GetExits(origin).Contains(destination);
         }
     }
 
@@ -112,7 +120,7 @@ internal sealed partial class CampusAutonomy
     {
         // 59DEA0 maps actions 53–60 to the caller's lines 39–46.
         gathering.WaitingForPlayerGroupProposal = true;
-        global::CampusAutonomy.Gathering proposalGathering = gathering;
+        global::AAReborn.Gameplay.Actions.CampusAutonomy.Gathering proposalGathering = gathering;
         int proposalSpeakerSeat = group.Initiator;
         int proposalDialogueRow = group.ActionId - PlayerGroupProposalRowOffset;
         PlayGroupSpeech(
@@ -138,7 +146,7 @@ internal sealed partial class CampusAutonomy
 
         foreach (int seat in group.Participants)
         {
-            if (_routines.TryGetValue(seat, out var attendee) && _actors.TryGetLocation(seat, out var location) && location.Room == caller.Room)
+            if (_routines.TryGetValue(seat, out var attendee) && _world.Location(seat) is { } location && location.Room == caller.Room)
                 attendee.GroupProposalTurn = BeginLookOnlyTurn(seat, location.Pose, caller.Pose.Origin);
         }
     }

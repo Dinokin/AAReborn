@@ -1,21 +1,19 @@
 using Godot;
+using AAReborn.Formats.Original.Models;
+using LiquidTailMode = AAReborn.Content.Original.OriginalEncounterCatalog.LiquidTailMode;
+
+namespace AAReborn.Characters.Rendering.Shared;
 
 internal partial class CharacterLiquidEffect : Node3D
 {
     private const double MissLifetime = 3;
     private const int MaximumContacts = 8;
-    internal enum TailMode
-    {
-        Uniform = 0,
-        Slow = 1,
-        Graduated = 2,
-    }
     internal readonly record struct LaunchParameters(
         float MinimumSpeed,
         float MaximumSpeed,
         float YawSpread,
         float PitchSpread,
-        TailMode Tail,
+        LiquidTailMode Tail,
         bool AttractStart);
     internal sealed record BodyState(
         Transform3D Pose,
@@ -262,9 +260,9 @@ internal partial class CharacterLiquidEffect : Node3D
 
         return _parameters.Tail switch
         {
-            TailMode.Uniform => 1,
-            TailMode.Slow => bodyIndex == _bodies.Length - 1 ? 1 : slowFactor,
-            TailMode.Graduated => (bodyIndex + 1f) / _bodies.Length,
+            LiquidTailMode.Uniform => 1,
+            LiquidTailMode.Slow => bodyIndex == _bodies.Length - 1 ? 1 : slowFactor,
+            LiquidTailMode.Graduated => (bodyIndex + 1f) / _bodies.Length,
             _ => throw new InvalidDataException("Unknown original liquid tail mode."),
         };
     }

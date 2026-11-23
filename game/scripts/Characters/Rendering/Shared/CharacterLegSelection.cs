@@ -1,4 +1,8 @@
 using System.Text;
+using AAReborn.AssetLoading;
+using AAReborn.Formats.Original.Models;
+
+namespace AAReborn.Characters.Rendering.Shared;
 
 /// <summary>Resolves the native shoe/sock table to complete leg branches.</summary>
 internal sealed class CharacterLegSelection

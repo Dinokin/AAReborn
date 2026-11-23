@@ -1,3 +1,7 @@
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Gameplay.Actions;
+
 internal sealed partial class CampusAutonomy
 {
     private const int PregnancyRevealAction = (int)CampusAction.RevealPregnancy;

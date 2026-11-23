@@ -1,4 +1,10 @@
 using Godot;
+using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Gameplay.Encounters;
+using AAReborn.Rendering;
+using AAReborn.Settings;
+
+namespace AAReborn.Ui.Encounter;
 
 public partial class EncounterScreen
 {
@@ -103,7 +109,7 @@ public partial class EncounterScreen
                 return false;
             }
 
-            bool initiatorFirst = (_request.InitiatorSeat == _playerSeat) == ((Session.RouteFlags & CampusEncounterSession.ReversedOriginalOrderFlag) == 0);
+            bool initiatorFirst = Session.OriginalFirstIsInitiator(_playerSeat);
             if (_motion.FocusPoint(point, initiatorFirst) is not { } focusTarget)
             {
                 return false;

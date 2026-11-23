@@ -1,9 +1,15 @@
+using AAReborn.Characters;
+using AAReborn.Characters.Appearance;
+using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Gameplay.Campus;
+
 // Transient world state, separate from the persistent card and wardrobe records.
 internal sealed class CampusSchoolDay(ClassData details)
 {
     private const int ExamIntervalDays = 14;
     private const int FinalCycleDay = 42;
-    private const int UnderwearOffset = 0x49;
     private const int MalePrivateShower = 45;
     private const int FemalePrivateShower = 46;
 
@@ -21,6 +27,10 @@ internal sealed class CampusSchoolDay(ClassData details)
     private readonly Dictionary<int, Student> _students = details.Roster.Keys.ToDictionary(
         seat => seat,
         _ => new Student());
+    internal event Action<int, int>? RoomEntered;
+    internal event Action<int, int>? HomePlaced;
+    internal event Action<int>? AppearanceChanged;
+
     internal CampusPeriod Period
     {
         get;
@@ -52,6 +62,7 @@ internal sealed class CampusSchoolDay(ClassData details)
     internal void SetClothingState(int actorSeat, ClothingPreviewState clothing)
     {
         _students[actorSeat].Clothing = clothing;
+        AppearanceChanged?.Invoke(actorSeat);
     }
 
     internal ClothingPreviewState? ReadModuleClothing(int actorSeat)
@@ -73,6 +84,7 @@ internal sealed class CampusSchoolDay(ClassData details)
     {
         var student = _students[actorSeat];
         student.Clothing = RoomClothing(actorSeat, student.Room);
+        AppearanceChanged?.Invoke(actorSeat);
     }
 
     internal bool CarryingBag(int actorSeat)
@@ -176,13 +188,13 @@ internal sealed class CampusSchoolDay(ClassData details)
     internal void EnterRoom(int actorSeat, int roomId)
     {
         UpdateRoom(actorSeat, roomId);
-        GameSession.Instance?.Modules?.EnterTimingRoom(actorSeat, roomId);
+        RoomEntered?.Invoke(actorSeat, roomId);
     }
 
     internal void PlaceAtHome(int actorSeat, int roomId)
     {
         UpdateRoom(actorSeat, roomId);
-        GameSession.Instance?.Modules?.SetTimingRoom(actorSeat, roomId);
+        HomePlaced?.Invoke(actorSeat, roomId);
     }
 
     internal void UpdateRoom(int actorSeat, int roomId)
@@ -201,10 +213,14 @@ internal sealed class CampusSchoolDay(ClassData details)
         }
     }
 
+    internal bool IsOwnLockerRoom(int actorSeat, int roomId)
+    {
+        return roomId == (int)CampusRoom.MaleLockerRoom + details.Roster[actorSeat].Gender;
+    }
+
     internal bool Prepare(int actorSeat, int roomId)
     {
-        int ownLockerRoomId = (int)CampusRoom.MaleLockerRoom + details.Roster[actorSeat].Gender;
-        if (roomId != ownLockerRoomId || ExpectedOutfit(actorSeat) is not { } outfit)
+        if (!IsOwnLockerRoom(actorSeat, roomId) || ExpectedOutfit(actorSeat) is not { } outfit)
         {
             return false;
         }
@@ -217,12 +233,14 @@ internal sealed class CampusSchoolDay(ClassData details)
         student.Bag = outfit == (int)WardrobeSlot.Uniform && Period == CampusPeriod.Evening &&
             details.Weekday != DayOfWeek.Sunday && actorSeat != GameSession.TeacherSeat;
 
+        AppearanceChanged?.Invoke(actorSeat);
+
         return true;
     }
 
     internal bool ChangeOutfit(int actorSeat, int outfit)
     {
-        if (outfit < 0 || outfit >= WardrobeFile.SlotCount || !_students.TryGetValue(actorSeat, out var student))
+        if (outfit < 0 || outfit >= CharacterAppearanceState.OutfitSlotCount || !_students.TryGetValue(actorSeat, out var student))
         {
             return false;
         }
@@ -268,10 +286,9 @@ internal sealed class CampusSchoolDay(ClassData details)
         switch ((CampusRoom)roomId)
         {
             case CampusRoom.FemaleLockerRoom when member.Gender == 1:
-                var wardrobe = WardrobeFile.Read(member);
-                int underwearFlagOffset = _students[actorSeat].Outfit * WardrobeFile.RecordSize + UnderwearOffset;
+                var appearance = new CharacterAppearanceState((WardrobeSlot)_students[actorSeat].Outfit, ClothingPreviewState.Dressed);
 
-                return wardrobe[underwearFlagOffset] != 0 ? ClothingPreviewState.Underwear : ClothingPreviewState.Naked;
+                return appearance.ReadOutfit(member).UnderwearFlag != 0 ? ClothingPreviewState.Underwear : ClothingPreviewState.Naked;
             case CampusRoom.MaleShower when member.Gender == 0:
             case CampusRoom.FemaleShower when member.Gender == 1:
             case (CampusRoom)MalePrivateShower when member.Gender == 0:

@@ -1,3 +1,5 @@
+namespace AAReborn.Ui;
+
 internal enum MenuSound
 {
     Select = 0,

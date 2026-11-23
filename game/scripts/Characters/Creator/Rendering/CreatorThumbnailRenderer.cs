@@ -1,0 +1,364 @@
+using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Rendering;
+using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Content.Original;
+using AAReborn.Formats.Original.Textures;
+using AAReborn.Settings;
+
+namespace AAReborn.Characters.Creator.Rendering;
+
+internal sealed class CreatorThumbnailRenderer : IDisposable
+{
+    private const int RenderFrames = 2;
+    private const int NeutralHairPartCount = 4;
+    private const int MinimumThumbnailDimension = 1;
+    private const float ThumbnailFrameScale = 0.6f;
+    private readonly Rid _scenario = RenderingServer.ScenarioCreate();
+    private readonly Rid _viewport = RenderingServer.ViewportCreate();
+    private readonly List<Rid> _skeletons = [];
+    private readonly List<Rid> _shadowViewports = [];
+    private readonly Action _waitForFrame;
+
+    internal CreatorThumbnailRenderer(RenderingServer.ViewportMsaa msaa, Action waitForFrame)
+    {
+        _waitForFrame = waitForFrame;
+        RenderingServer.ViewportSetTransparentBackground(_viewport, true);
+        RenderingServer.ViewportSetMsaa3D(_viewport, msaa);
+        RenderingServer.ViewportSetScenario(_viewport, _scenario);
+        RenderingServer.ViewportSetUpdateMode(_viewport, RenderingServer.ViewportUpdateMode.Disabled);
+        RenderingServer.ViewportSetActive(_viewport, true);
+    }
+
+    internal Image Render(CreatorThumbnailRequest request)
+    {
+        var document = Neutral(
+            request.CatalogField,
+            request.ChoiceId,
+            request.Gender,
+            request.FileName);
+        if (request.EmbeddedTexture is { } embedded)
+            document.EmbeddedAssets = [embedded];
+
+        var member = document.ToMember();
+        var card = new CharacterCard(member, "", 0);
+        var lighting = CharacterLightingState.Load(0);
+        var binding = new CharacterLightingBinding(lighting, lighting);
+        var kind = request.RenderKind;
+        var model = BuildCatalogModel(card, kind, binding);
+        Camera3D? camera = null;
+        DirectionalLight3D? light = null;
+        try
+        {
+            CharacterLighting.ForModel(model)?.Refresh();
+            camera = CreateCatalogCamera(model, kind);
+            bool shadowsEnabled = GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true;
+            var shadows = model.GetNodeOrNull<CharacterShadows>("CharacterShadows");
+            var direction = lighting.ShadowDirection;
+            shadows?.PrepareThumbnail(
+                model,
+                camera,
+                direction,
+                shadowsEnabled);
+
+            RenderingServer.ViewportSetSize(_viewport, request.RenderSize.X, request.RenderSize.Y);
+            AttachCamera(_viewport, camera);
+            AttachModel(model, Transform3D.Identity);
+            light = CharacterShadows.CreateLight();
+            var shadowTransform = CharacterShadows.DirectionalTransform(direction);
+            light.ShadowEnabled = shadowsEnabled && shadowTransform is not null;
+            if (shadowTransform is { } transform)
+                light.Transform = transform;
+
+            var lightInstance = light.GetInstance();
+            RenderingServer.InstanceSetScenario(lightInstance, _scenario);
+            RenderingServer.InstanceSetTransform(lightInstance, light.Transform);
+            RenderingServer.InstanceSetVisible(lightInstance, true);
+            for (int frame = 0; frame < RenderFrames; frame++)
+            {
+                foreach (var shadowViewport in _shadowViewports)
+                {
+                    RenderingServer.ViewportSetUpdateMode(shadowViewport, RenderingServer.ViewportUpdateMode.Once);
+                }
+
+                RenderingServer.ViewportSetUpdateMode(_viewport, RenderingServer.ViewportUpdateMode.Once);
+                _waitForFrame();
+            }
+
+            var texture = RenderingServer.ViewportGetTexture(_viewport);
+
+            return RenderingServer.Texture2DGet(texture);
+        }
+        finally
+        {
+            RenderingServer.ViewportSetUpdateMode(_viewport, RenderingServer.ViewportUpdateMode.Disabled);
+            _shadowViewports.Clear();
+            model.Free();
+            camera?.Free();
+            light?.Free();
+            foreach (var skeleton in _skeletons)
+            {
+                RenderingServer.FreeRid(skeleton);
+            }
+
+            _skeletons.Clear();
+        }
+    }
+
+    internal static Node3D BuildCatalogModel(CharacterCard card, CatalogThumbnailKind kind, CharacterLightingBinding? lighting)
+    {
+        if (kind == CatalogThumbnailKind.Outfit)
+            return CharacterModel.Build(card, (int)WardrobeSlot.Uniform, false, CharacterModel.WardrobePreviewMode.KeepEditPose, null, lighting: lighting).Model;
+
+        int? hairPart = (int)kind >= 0 ? (int)kind : null;
+
+        return CharacterModel.BuildCatalogHead(card, hairPart, lighting);
+    }
+
+    internal readonly record struct CatalogCameraFrame(Vector3 Focus, float Distance);
+
+    private static Camera3D CreateCatalogCamera(Node3D model, CatalogThumbnailKind kind)
+    {
+        var framing = CatalogFraming(model, kind)!.Value;
+        var position = framing.Focus + Vector3.Back * framing.Distance;
+
+        return new Camera3D
+        {
+            Fov = Mathf.RadToDeg(CharacterPreview.NativeVerticalFovRadians),
+            Near = CharacterPreview.CameraNearPlane,
+            Far = CharacterPreview.CameraFarPlane,
+            Transform = new Transform3D(Basis.Identity, position)
+        };
+    }
+
+    internal static CatalogCameraFrame? CatalogFraming(Node3D model, CatalogThumbnailKind kind)
+    {
+        if (kind == CatalogThumbnailKind.Outfit)
+        {
+            var creatorFocus = new Vector3(0, CharacterPreview.CreatorFocusHeight, 0);
+
+            return new CatalogCameraFrame(creatorFocus, CharacterPreview.CreatorCameraDistance);
+        }
+        var meshes = model.GetChildren().OfType<MeshInstance3D>().ToArray();
+        if (meshes.Length == 0)
+        {
+            return null;
+        }
+
+        if (kind is CatalogThumbnailKind.Eye or CatalogThumbnailKind.Eyebrow)
+        {
+            var details = meshes.Where(DetailMesh).ToArray();
+            if (details.Length > 0)
+            {
+                meshes = details;
+            }
+
+            bool DetailMesh(MeshInstance3D mesh)
+            {
+                string name = mesh.Name.ToString();
+
+                return kind == CatalogThumbnailKind.Eyebrow
+                    ? name.Contains("_mayu", StringComparison.Ordinal)
+                    : name.Contains("_meL", StringComparison.Ordinal) || name.Contains("_meR", StringComparison.Ordinal);
+            }
+        }
+        var bounds = meshes[0].GetAabb();
+        foreach (var mesh in meshes.Skip(1))
+        {
+            var meshBounds = mesh.GetAabb();
+            bounds = bounds.Merge(meshBounds);
+        }
+
+        var focus = bounds.GetCenter();
+        float distance = Mathf.Max(bounds.Size.X, bounds.Size.Y) * ThumbnailFrameScale / Mathf.Tan(CharacterPreview.NativeVerticalFovRadians * 0.5f) + bounds.Size.Z * 0.5f;
+
+        return new CatalogCameraFrame(focus, distance);
+    }
+
+    private static CreatorDocument Neutral(
+        string catalogField,
+        int choiceId,
+        int gender,
+        string? fileName = null)
+    {
+        catalogField = CreatorCatalog.ThumbnailField(catalogField);
+        var document = CreatorDocument.New(gender);
+        for (int part = 0; part < NeutralHairPartCount; part++)
+        {
+            document.Set($"hair{part}", 0);
+        }
+
+        document.Set("hairColor", 0xff685449);
+        document.Set("eyebrowColor", 0xff685449);
+        if (catalogField == "outfit")
+        {
+            var member = document.ToMember();
+            var style = OriginalWardrobeCatalog.Styles(member, Assets.Instance.ReadMember, Assets.Instance.MemberPacks).First(
+                candidateStyle => candidateStyle.Id == choiceId);
+            var outfit = document.Wardrobe[(int)WardrobeSlot.Uniform].SelectStyle(style);
+            bool male = gender == 0;
+            if (OriginalWardrobeCatalog.DefaultPalette(male, choiceId, Assets.Instance.ReadMember, Assets.Instance.ReadRegisteredMember) is { } palette)
+                outfit = outfit.ResetPalette(palette);
+
+            document.Wardrobe[(int)WardrobeSlot.Uniform] = outfit;
+        }
+        else if (CreatorCatalog.EyeTextureKind(catalogField) is { } eyeKind)
+        {
+            if (fileName is null)
+                document.Set(catalogField, (uint)choiceId);
+            else
+                document.SetEyeTextureFile(eyeKind, fileName);
+        }
+        else
+        {
+            document.Set(catalogField, (uint)choiceId);
+        }
+
+        return document;
+    }
+
+    internal static Image ReadThumbnail(
+        int slot,
+        int pattern,
+        bool skirt,
+        Vector2I thumbnailSize)
+    {
+        var bytes = Assets.Instance.ReadClothingPattern(slot, pattern, skirt)
+            ?? throw new FileNotFoundException($"Clothing texture {slot}/{pattern} is missing.");
+        using var source = new Image();
+        string extension = bytes.AsSpan().StartsWith("BM"u8) ? ".bmp" : ".png";
+        var status = CharacterTextureFormat.Load(source, extension, bytes);
+        if (status != Error.Ok || source.IsEmpty())
+        {
+            throw new InvalidDataException($"Could not decode clothing texture {slot}/{pattern} ({status}).");
+        }
+
+        source.Convert(Image.Format.Rgba8);
+        float widthScale = (float)thumbnailSize.X / source.GetWidth();
+        float heightScale = (float)thumbnailSize.Y / source.GetHeight();
+        float scale = Mathf.Min(widthScale, heightScale);
+        int scaledWidth = Mathf.RoundToInt(source.GetWidth() * scale);
+        int scaledHeight = Mathf.RoundToInt(source.GetHeight() * scale);
+        int width = Mathf.Max(MinimumThumbnailDimension, scaledWidth);
+        int height = Mathf.Max(MinimumThumbnailDimension, scaledHeight);
+        source.Resize(width, height, Image.Interpolation.Lanczos);
+        var image = Image.CreateEmpty(
+            thumbnailSize.X,
+            thumbnailSize.Y,
+            false,
+            Image.Format.Rgba8);
+        image.Fill(Colors.Transparent);
+        var scaledSize = new Vector2I(width, height);
+        var sourceRect = new Rect2I(Vector2I.Zero, scaledSize);
+        var destination = (thumbnailSize - scaledSize) / 2;
+        image.BlitRect(source, sourceRect, destination);
+
+        return image;
+    }
+
+    private static void AttachCamera(Rid viewport, Camera3D camera)
+    {
+        var cameraRid = camera.GetCameraRid();
+        switch (camera.Projection)
+        {
+            case Camera3D.ProjectionType.Perspective:
+                RenderingServer.CameraSetPerspective(
+                    cameraRid,
+                    camera.Fov,
+                    camera.Near,
+                    camera.Far);
+                break;
+            case Camera3D.ProjectionType.Orthogonal:
+                RenderingServer.CameraSetOrthogonal(
+                    cameraRid,
+                    camera.Size,
+                    camera.Near,
+                    camera.Far);
+                break;
+            case Camera3D.ProjectionType.Frustum:
+                throw new InvalidOperationException("Catalog thumbnails do not use frustum cameras.");
+            default:
+                throw new InvalidOperationException("Unknown catalog camera projection.");
+        }
+
+        RenderingServer.CameraSetTransform(cameraRid, camera.Transform);
+        RenderingServer.CameraSetCullMask(cameraRid, camera.CullMask);
+        if (camera.Environment is { } environment)
+        {
+            RenderingServer.CameraSetEnvironment(cameraRid, environment.GetRid());
+        }
+
+        RenderingServer.ViewportAttachCamera(viewport, cameraRid);
+    }
+
+    private void AttachModel(Node node, Transform3D parentTransform)
+    {
+        if (node is SubViewport shadowViewport)
+        {
+            var viewportRid = shadowViewport.GetViewportRid();
+            var camera = shadowViewport.GetChildren().OfType<Camera3D>().Single();
+            RenderingServer.ViewportSetScenario(viewportRid, _scenario);
+            RenderingServer.ViewportSetParentViewport(viewportRid, _viewport);
+            AttachCamera(viewportRid, camera);
+            RenderingServer.ViewportSetActive(viewportRid, true);
+            _shadowViewports.Add(viewportRid);
+
+            return;
+        }
+
+        var transform = parentTransform;
+        if (node is Node3D spatial)
+        {
+            if (!spatial.Visible)
+            {
+                return;
+            }
+
+            transform *= spatial.Transform;
+        }
+
+        if (node is MeshInstance3D mesh)
+        {
+            var instance = mesh.GetInstance();
+            RenderingServer.InstanceSetScenario(instance, _scenario);
+            RenderingServer.InstanceSetTransform(instance, transform);
+            RenderingServer.InstanceSetVisible(instance, true);
+            AttachSkeleton(mesh, instance);
+        }
+
+        foreach (var child in node.GetChildren())
+        {
+            AttachModel(child, transform);
+        }
+    }
+
+    private void AttachSkeleton(MeshInstance3D mesh, Rid instance)
+    {
+        if (mesh.Skin is not { } skin || mesh.GetNodeOrNull<Skeleton3D>(mesh.Skeleton) is not { } rig)
+        {
+            return;
+        }
+
+        var skeleton = RenderingServer.SkeletonCreate();
+        _skeletons.Add(skeleton);
+        int count = skin.GetBindCount();
+        RenderingServer.SkeletonAllocateData(skeleton, count);
+        for (int bind = 0; bind < count; bind++)
+        {
+            int bone = skin.GetBindBone(bind);
+            var pose = rig.GetBoneGlobalPose(bone) * skin.GetBindPose(bind);
+            RenderingServer.SkeletonBoneSetTransform(skeleton, bind, pose);
+        }
+
+        RenderingServer.InstanceAttachSkeleton(instance, skeleton);
+    }
+
+    public void Dispose()
+    {
+        RenderingServer.FreeRid(_viewport);
+        RenderingServer.FreeRid(_scenario);
+        CharacterShadows.ReleaseThumbnailResources();
+    }
+}

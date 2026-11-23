@@ -5,6 +5,8 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
+namespace AAReborn.Modules.Compatibility.AA2U.Lua;
+
 internal sealed partial class AauLuaVm
 {
     private const int JsonStackSlots = 3;

@@ -1,3 +1,5 @@
+namespace AAReborn.Gameplay.Actions;
+
 // Original conversation IDs are also keys in dialogue, coefficient and history tables.
 // Preserve numeric values when renaming actions so those lookups remain compatible.
 internal enum CampusAction

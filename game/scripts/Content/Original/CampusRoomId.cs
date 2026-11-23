@@ -1,8 +1,10 @@
 using System.Globalization;
 
+namespace AAReborn.Content.Original;
+
 internal static class CampusRoomId
 {
-    private const int PublicRoomCount = 40;
+    internal const int PublicRoomCount = 40;
 
     internal static bool TryRead(string text, out int roomId)
     {

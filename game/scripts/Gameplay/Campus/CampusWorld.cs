@@ -1,8 +1,18 @@
 using Godot;
+using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Characters;
+using AAReborn.Characters.Appearance;
+using AAReborn.Gameplay.AI;
+using AAReborn.Content.Original;
+
+namespace AAReborn.Gameplay.Campus;
 
 internal readonly record struct CampusActorLocation(int Room, Transform3D Pose);
 
-internal readonly record struct CampusActorMotion(bool Walking, bool Running)
+internal readonly record struct CampusActorMotion(bool Walking, bool Running = false)
 {
     internal int Action { get; init; } = (int)CampusAction.None;
     internal int Partner { get; init; } = -1;
@@ -13,36 +23,122 @@ internal readonly record struct CampusActorMotion(bool Walking, bool Running)
     internal float Rate { get; init; } = 1f;
 }
 
-internal sealed class CampusWorld(ClassData details, Func<int, IReadOnlyList<Transform3D>> spawnAnchors)
+internal sealed record CampusMovementSources(Func<OriginalPersonalityCatalog> ReadPersonalities, Func<float?> ReadPlayerSpeedMultiplier);
+
+internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes routes, Func<int, IReadOnlyList<Transform3D>> spawnAnchors, CampusMovementSources movement)
 {
     private const float Spacing = 32;
+    // Public rooms from the Monday morning capture, with a classroom stop for the test.
+    private static readonly int[] InitialPlacementRooms = [(int)CampusRoom.CampusRoute, (int)CampusRoom.BuildingEntrance, (int)CampusRoom.ClassroomFront, (int)CampusRoom.Classroom, (int)CampusRoom.CafeteriaFront, (int)CampusRoom.AthleticField];
     private readonly Dictionary<int, CampusActorLocation> _locations = [];
     private readonly Dictionary<int, IReadOnlyList<Transform3D>> _anchors = [];
     private readonly Dictionary<int, CampusActorMotion> _motions = [];
 
     internal IReadOnlyDictionary<int, CampusActorLocation> Locations => _locations;
     internal CampusSchoolDay SchoolDay { get; } = new(details);
+    internal CampusRoomRoutes Routes => routes;
+    internal bool HasAutoPlayer => _locations.ContainsKey(details.PlayerSeat);
 
-    internal void Enter(int seat, CampusActorLocation location)
+    internal event Action<int, CampusActorLocation, bool>? ActorMoved;
+    internal event Action<int>? MotionChanged;
+    internal event Action? PeriodAppearanceChanged;
+    internal event Action? AutoPlayerRemoved;
+
+    internal CampusActorLocation? Location(int seat)
+    {
+        return _locations.TryGetValue(seat, out var location) ? location : null;
+    }
+
+    internal static int[] ArrivalRooms(ClassData details)
+    {
+        return InitialPlacementRooms.Append((int)CampusRoom.StaffRoom).Concat(details.Roster.Keys.Select(seat => CampusSchedule.ClubRoomId(seat, details))).Distinct().ToArray();
+    }
+
+    internal void Initialize(CampusActorLocation playerLocation)
+    {
+        foreach (int seat in details.Roster.Keys)
+            SchoolDay.InitializeActorState(seat, (int)WardrobeSlot.Uniform, seat == details.PlayerSeat ? playerLocation.Room : -1);
+
+        var placements = Classmates().Select(InitialPlacement);
+        Stage(placements, playerLocation.Room, playerLocation.Pose.Origin);
+
+        Placement InitialPlacement(KeyValuePair<int, RosterMember> classmate, int ordinal)
+        {
+            return new(classmate.Key, classmate.Key == GameSession.TeacherSeat ? (int)CampusRoom.StaffRoom : InitialPlacementRooms[ordinal % InitialPlacementRooms.Length]);
+        }
+    }
+
+    internal void ApplyPeriod(CampusPeriod period, int playerRoomId, Vector3 playerPosition)
+    {
+        SetPeriod(period);
+        var assignments = Classmates().Select(ScheduledPlacement).OfType<Placement>().ToArray();
+        Place(assignments, playerRoomId, playerPosition);
+
+        Placement? ScheduledPlacement(KeyValuePair<int, RosterMember> classmate)
+        {
+            return CampusSchedule.ActivityRoomId(period, details, classmate.Value) is { } room ? new(classmate.Key, room) : null;
+        }
+    }
+
+    internal void SetPeriod(CampusPeriod period)
+    {
+        SchoolDay.BeginPeriod(period);
+        PeriodAppearanceChanged?.Invoke();
+    }
+
+    internal void Move(int seat, int room, Transform3D pose)
+    {
+        var previous = _locations[seat];
+        var location = new CampusActorLocation(room, pose);
+        Enter(seat, location);
+        ActorMoved?.Invoke(seat, location, room != previous.Room);
+    }
+
+    internal void SetAutoPlayer(bool enabled, CampusActorLocation location)
+    {
+        if (enabled)
+        {
+            _locations.TryAdd(details.PlayerSeat, location);
+            SchoolDay.EnterRoom(details.PlayerSeat, location.Room);
+        }
+        else if (Remove(details.PlayerSeat))
+        {
+            AutoPlayerRemoved?.Invoke();
+        }
+    }
+
+    internal CampusActorLocation TransferPlayerControl(int previous, int next, CampusActorLocation previousLocation)
+    {
+        var nextLocation = _locations.GetValueOrDefault(next, previousLocation);
+        PlaceTemporarily(previous, previousLocation);
+        _motions[previous] = new(false);
+        Remove(next);
+
+        return nextLocation;
+    }
+
+    private IEnumerable<KeyValuePair<int, RosterMember>> Classmates()
+    {
+        return details.Roster.Where(
+            rosterEntry => rosterEntry.Key != details.PlayerSeat).OrderBy(
+                rosterEntry => rosterEntry.Key);
+    }
+
+    private void Enter(int seat, CampusActorLocation location)
     {
         _locations[seat] = location;
         SchoolDay.EnterRoom(seat, location.Room);
     }
 
-    internal void PlaceTemporarily(int seat, CampusActorLocation location)
+    private void PlaceTemporarily(int seat, CampusActorLocation location)
     {
         _locations[seat] = location;
     }
 
-    internal void PlaceAtHome(int seat, CampusActorLocation location)
+    private void PlaceAtHome(int seat, CampusActorLocation location)
     {
         _locations[seat] = location;
         SchoolDay.PlaceAtHome(seat, location.Room);
-    }
-
-    internal void TryAdd(int seat, CampusActorLocation location)
-    {
-        _locations.TryAdd(seat, location);
     }
 
     internal bool Remove(int seat)
@@ -56,6 +152,7 @@ internal sealed class CampusWorld(ClassData details, Func<int, IReadOnlyList<Tra
     internal void SetMotion(int seat, CampusActorMotion motion)
     {
         _motions[seat] = motion;
+        MotionChanged?.Invoke(seat);
     }
 
     internal CampusActorMotion Motion(int seat)
@@ -63,13 +160,13 @@ internal sealed class CampusWorld(ClassData details, Func<int, IReadOnlyList<Tra
         return _motions.GetValueOrDefault(seat, new(false, false));
     }
 
-    internal void Place(IEnumerable<(int Seat, int Room)> assignments, int playerRoomId, Vector3 playerPosition, Func<int>? draw = null)
+    private void Place(IEnumerable<Placement> assignments, int playerRoomId, Vector3 playerPosition, Func<int>? draw = null)
     {
         foreach (var placement in FindPlacements(assignments, playerRoomId, playerPosition, draw))
             Enter(placement.Seat, placement.Location);
     }
 
-    internal void Stage(IEnumerable<(int Seat, int Room)> assignments, int playerRoomId, Vector3 playerPosition)
+    private void Stage(IEnumerable<Placement> assignments, int playerRoomId, Vector3 playerPosition)
     {
         foreach (var placement in FindPlacements(assignments, playerRoomId, playerPosition, null))
         {
@@ -78,9 +175,10 @@ internal sealed class CampusWorld(ClassData details, Func<int, IReadOnlyList<Tra
         }
     }
 
-    private sealed record Placement(int Seat, CampusActorLocation Location);
+    private sealed record Placement(int Seat, int Room);
+    private sealed record LocatedPlacement(int Seat, CampusActorLocation Location);
 
-    private IEnumerable<Placement> FindPlacements(IEnumerable<(int Seat, int Room)> assignments, int playerRoomId, Vector3 playerPosition, Func<int>? draw)
+    private IEnumerable<LocatedPlacement> FindPlacements(IEnumerable<Placement> assignments, int playerRoomId, Vector3 playerPosition, Func<int>? draw)
     {
         var requestedPlacements = assignments.ToArray();
         var moving = requestedPlacements.Select(
@@ -136,7 +234,7 @@ internal sealed class CampusWorld(ClassData details, Func<int, IReadOnlyList<Tra
             // 505F70 removes occupied points and 5064E0 shuffles the remainder before choosing the first.
             // DEVIATION: original tracks authored point IDs; now compares walkable poses. Reason: the campus world stores positions and rooms.
             var candidates = anchors.Where(anchor => !occupied.Contains(anchor.Origin)).ToArray();
-            CampusSocialState.Shuffle(candidates, draw);
+            CampusRandom.Shuffle(candidates, draw);
             if (candidates.Length > 0)
                 return candidates[0];
         }

@@ -1,4 +1,8 @@
 using Godot;
+using AAReborn.Formats.Original.Models;
+using AAReborn.Gameplay.AI;
+
+namespace AAReborn.Characters.Rendering.Shared;
 
 // Native morph samples are compiled once; playback changes only GPU blend weights.
 internal enum CharacterMorphMode

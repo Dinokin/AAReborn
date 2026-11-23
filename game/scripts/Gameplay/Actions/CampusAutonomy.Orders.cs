@@ -1,4 +1,12 @@
 using Godot;
+using AAReborn.Characters;
+using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Actions.Dialogue;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Gameplay.Actions;
 
 internal sealed partial class CampusAutonomy
 {
@@ -22,7 +30,7 @@ internal sealed partial class CampusAutonomy
         }
 
         int recipientSeat = outcome.RecipientSeat;
-        if (!CanStartPlayerActivity(recipientSeat) || !_actors.TryGetLocation(recipientSeat, out var location))
+        if (!CanStartPlayerActivity(recipientSeat) || _world.Location(recipientSeat) is not { } location)
         {
             return true;
         }
@@ -50,7 +58,7 @@ internal sealed partial class CampusAutonomy
 
             return true;
         }
-        int destination = _rooms.DismissalRoom(location.Room);
+        int destination = _world.Routes.DismissalRoom(location.Room);
         if (destination >= 0 && destination != location.Room)
         {
             StartTravel(recipientSeat, (int)CampusAction.GoAway, destination);
@@ -61,7 +69,7 @@ internal sealed partial class CampusAutonomy
 
     internal void FollowPlayerToStationExit(int companionSeat, int actionId)
     {
-        if (!_actors.TryGetLocation(companionSeat, out var location) || location.Room != (int)CampusRoom.Station)
+        if (_world.Location(companionSeat) is not { } location || location.Room != (int)CampusRoom.Station)
         {
             return;
         }
@@ -117,7 +125,7 @@ internal sealed partial class CampusAutonomy
         // 5ABA70/5ACFD0 wait for the initiator's local movement after both actors enter the room.
         gathering.FollowRoomWalkStarted = true;
         var leader = _routines[gathering.Initiator];
-        if (!_actors.TryGetLocation(leader.Seat, out var location) || !PrepareLocalLeg(leader, location.Room, location.Pose.Origin))
+        if (_world.Location(leader.Seat) is not { } location || !PrepareLocalLeg(leader, location.Room, location.Pose.Origin))
             return true;
 
         _routines[gathering.Invitees[0]].Stage = RoutineStage.Following;
@@ -150,7 +158,7 @@ internal sealed partial class CampusAutonomy
             return;
 
         EndPlayerFollowing(seat);
-        if (_actors.TryGetLocation(seat, out var follower) && follower.Room == _playerLocation().Room &&
+        if (_world.Location(seat) is { } follower && follower.Room == _callbacks.PlayerLocation().Room &&
             CampusLowTalk.PublicVoice(_class.Roster[seat].Personality, CampusLowTalk.PublicVoiceCue.FollowTimeout) is { } refusal)
             PublicVoiceStarted?.Invoke(seat, follower.Room, refusal);
     }
@@ -185,7 +193,7 @@ internal sealed partial class CampusAutonomy
 
     private bool UpdateFollower(Routine routine)
     {
-        if (!_actors.TryGetLocation(routine.Seat, out var follower))
+        if (_world.Location(routine.Seat) is not { } follower)
         {
             EndMovement(routine);
 
@@ -207,7 +215,7 @@ internal sealed partial class CampusAutonomy
         if (routine.FollowsActivityLeader && routine.Gathering is { } gathering && follower.Room == routine.Plan.Room &&
             !UsesNpcPairStationExit(gathering) &&
             routine.Stage is RoutineStage.Approach or RoutineStage.Following &&
-            (IsManualPlayer(leaderSeat) ? _playerArrived(follower.Room) :
+            (IsManualPlayer(leaderSeat) ? _callbacks.PlayerArrived(follower.Room) :
                 _routines.TryGetValue(leaderSeat, out var leaderRoutine) && leaderRoutine.Gathering == gathering && leaderRoutine.Stage == RoutineStage.Gathering))
         {
             routine.Points.Clear();
@@ -245,7 +253,7 @@ internal sealed partial class CampusAutonomy
         if (routine.FollowElapsed < routine.Until)
             return false;
 
-        if (followerRoom == _playerLocation().Room && CampusLowTalk.PublicVoice(_class.Roster[routine.Seat].Personality, CampusLowTalk.PublicVoiceCue.FollowTimeout) is { } voice)
+        if (followerRoom == _callbacks.PlayerLocation().Room && CampusLowTalk.PublicVoice(_class.Roster[routine.Seat].Personality, CampusLowTalk.PublicVoiceCue.FollowTimeout) is { } voice)
             PublicVoiceStarted?.Invoke(routine.Seat, followerRoom, voice);
 
         _social.RecordFollowTimeout(routine.Seat, _class.PlayerSeat);
@@ -257,7 +265,7 @@ internal sealed partial class CampusAutonomy
     private void AdvanceFollowerMotion(Routine routine)
     {
         if (routine.Stage is not (RoutineStage.Door or RoutineStage.RoomEntry or RoutineStage.Approach or RoutineStage.Following or RoutineStage.Departing) ||
-            !_actors.TryGetLocation(routine.Seat, out var follower) ||
+            _world.Location(routine.Seat) is not { } follower ||
             routine.Plan.TargetSeat is not { } leaderSeat || !TryTargetLocation(leaderSeat, out var leader))
         {
             return;
@@ -279,13 +287,13 @@ internal sealed partial class CampusAutonomy
                 routine.Stage = RoutineStage.Following;
             }
             routine.MotionAdvanced = true;
-            float animationRate = _actors.ControllerMotion(routine.Seat).Rate;
-            _actors.SetMotion(
-                routine.Seat,
-                false,
-                actionId: routine.MotionActionId,
-                partner: leaderSeat,
-                animationRate: animationRate);
+            float animationRate = _world.ControllerMotion(routine.Seat).Rate;
+            _world.SetMotion(routine.Seat, new(false)
+            {
+                Action = routine.MotionActionId,
+                Partner = leaderSeat,
+                Rate = animationRate
+            });
 
             return;
         }
@@ -302,32 +310,30 @@ internal sealed partial class CampusAutonomy
         if (sameRoom && distance is >= FollowContactDistance and <= FollowMaximumMatchingDistance)
         {
             var motion = IsManualPlayer(leaderSeat) && ManualPlayerMotion is { } manualMotion
-                ? manualMotion() : _actors.ControllerMotion(leaderSeat);
+                ? manualMotion() : _world.ControllerMotion(leaderSeat);
             routine.Running = motion.Running;
             routine.AnimationRate = motion.Rate;
-            speed = motion.Walking ? CampusMotion.MovementSpeed(_class.Roster[leaderSeat], motion.Running, motion.Rate) : 0;
-            _actors.SetMotion(
-                routine.Seat,
-                motion.Walking,
-                motion.Running,
-                actionId: routine.MotionActionId,
-                partner: leaderSeat,
-                animationRate: motion.Rate);
+            speed = motion.Walking ? _world.MovementSpeed(_class.Roster[leaderSeat], motion.Running, motion.Rate) : 0;
+            _world.SetMotion(routine.Seat, new(motion.Walking, motion.Running)
+            {
+                Action = routine.MotionActionId,
+                Partner = leaderSeat,
+                Rate = motion.Rate
+            });
         }
         else
         {
             routine.Running = true;
             routine.AnimationRate = AnimationRate(routine);
             var member = _class.Roster[routine.Seat];
-            speed = CampusMotion.MovementSpeed(member, routine.Running, FollowerCatchupMovementRate);
+            speed = _world.MovementSpeed(member, routine.Running, FollowerCatchupMovementRate);
             float animationRate = routine.AnimationRate * MovementScaleFor(routine.Seat);
-            _actors.SetMotion(
-                routine.Seat,
-                true,
-                routine.Running,
-                actionId: routine.MotionActionId,
-                partner: leaderSeat,
-                animationRate: animationRate);
+            _world.SetMotion(routine.Seat, new(true, routine.Running)
+            {
+                Action = routine.MotionActionId,
+                Partner = leaderSeat,
+                Rate = animationRate
+            });
         }
 
         // 5709C0 copies the leader's physical rate or supplies gait*10;

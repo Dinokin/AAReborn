@@ -1,20 +1,20 @@
 using System.Globalization;
 using System.Text;
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Content.Original;
+using AAReborn.Formats.Original.Models;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Rendering;
+
+namespace AAReborn.Ui.Campus;
 
 internal readonly record struct CampusPointerRay(Vector3 Origin, Vector3 Direction);
-
-internal readonly record struct CampusDoorCrossing(Transform3D Spawn, Vector3? Inward);
-
-internal readonly record struct CampusAnchorPath(IReadOnlyList<Vector3> Points, Transform3D Pose);
-
-internal readonly record struct CampusDoorPath(IReadOnlyList<Vector3> Points, string? ExitFrame);
 
 public partial class CampusRoomView : Control
 {
     private const string Tables = "jg2p00_00_00";
     private const string Artwork = "jg2p08_00_00";
-    private const int MinimumDetourPoints = 2;
     private const int FirstPrivateBackdropRoom = 45;
     private const int LastPrivateBackdropRoom = 52;
     private const int ShiftJisCodePage = 932;
@@ -114,7 +114,10 @@ public partial class CampusRoomView : Control
         Rect2 Bounds,
         string[] Anchors,
         Vector2? HintPosition,
-        bool RequiresFollower = false);
+        bool RequiresFollower = false)
+    {
+        internal CampusRoomDoor Route { get; } = new(Destination, Anchors, RequiresFollower);
+    }
     private sealed record Hotspot(Rect2 Bounds, Vector2 HintPosition, string Anchor);
     private sealed record Clothes(
         Rect2 Bounds,
@@ -126,11 +129,10 @@ public partial class CampusRoomView : Control
         string Model,
         string Navigation,
         CampusRoomAnchorGroups AnchorGroups,
-        string RouteTable,
         string LocalRoutes,
         float[] Camera,
         Door[] Doors,
-        int[] Exits,
+        CampusRoomRouteData Routes,
         Hotspot? Statue,
         Clothes? Clothes)
     {
@@ -249,29 +251,14 @@ public partial class CampusRoomView : Control
         return Rooms.ContainsKey(roomId);
     }
 
-    internal IReadOnlyList<int> GetExits(int roomId)
-    {
-        return Rooms.TryGetValue(roomId, out var room) ? room.Exits : [];
-    }
-
     internal IEnumerable<int> RoomIds => Rooms.Keys;
 
-    private CampusRoomRoutes Routes
+    internal CampusRoomRoutes Routes
     {
         get
         {
-            return _routes ??= new(room => Rooms.GetValueOrDefault(room)?.RouteTable, GetExits, ReadRows);
+            return _routes ??= new(room => Rooms.GetValueOrDefault(room)?.Routes, Navigation, ReadRows);
         }
-    }
-
-    internal int DismissalRoom(int roomId)
-    {
-        return Routes.DismissalRoom(roomId);
-    }
-
-    internal IReadOnlyList<int> GetRoute(int origin, int destination)
-    {
-        return Routes.GetRoute(origin, destination);
     }
 
     public override void _GuiInput(InputEvent input)
@@ -318,16 +305,9 @@ public partial class CampusRoomView : Control
         return new(origin, ray);
     }
 
-    internal bool TryFloorHeight(Vector3 position, out float height)
+    internal float? FloorHeight(Vector3 position)
     {
-        return TryFloorHeight(_roomId, position, out height);
-    }
-
-    internal bool TryFloorHeight(int roomId, Vector3 position, out float height)
-    {
-        height = position.Y;
-
-        return Navigation(roomId) is { } navigation && navigation.TryFloorHeight(position, out height);
+        return Routes.FloorHeight(_roomId, position);
     }
 
     internal IReadOnlyList<Transform3D> ClassmateSpawns(int roomId)
@@ -344,7 +324,7 @@ public partial class CampusRoomView : Control
                 .OrderBy(
                     point => FrameDistance(camera, point.Origin))
                 .Select(
-                    Upright)
+                    CampusRoomRoutes.Upright)
                 .ToArray();
         }
         finally
@@ -355,40 +335,7 @@ public partial class CampusRoomView : Control
 
     internal IReadOnlyList<Vector3> PathToClassmate(Vector3 start, Vector3 destination)
     {
-        return PathToClassmate(_roomId, start, destination);
-    }
-
-    internal IReadOnlyList<Vector3> PathToClassmate(int roomId, Vector3 start, Vector3 destination)
-    {
-        // 554BC0/5559E0 route to the live model position, including poses along authored exits through NO_jimen.
-        return Navigation(roomId)?.PathTo(start, destination, actorGoal: true) ?? [];
-    }
-
-    internal IReadOnlyList<Vector3> PathInRoom(int roomId, Vector3 start, Vector3 destination)
-    {
-        return Navigation(roomId)?.PathTo(start, destination) ?? [];
-    }
-
-    internal bool CrossesWall(int roomId, Vector3 start, Vector3 finish)
-    {
-        return Navigation(roomId)?.CrossesWall(start, finish) ?? false;
-    }
-
-    internal void UpdatePath(int roomId, Vector3 start, Queue<Vector3> points)
-    {
-        if (points.Count < MinimumDetourPoints)
-        {
-            return;
-        }
-
-        var goal = points.Last();
-        if (CrossesWall(roomId, start, goal))
-        {
-            return;
-        }
-
-        points.Clear();
-        points.Enqueue(goal);
+        return Routes.PathToClassmate(_roomId, start, destination);
     }
 
     internal IReadOnlyList<Vector3> PathIntoView(Vector3 start)
@@ -425,64 +372,12 @@ public partial class CampusRoomView : Control
 
     internal CampusDoorPath PathToDoor(Vector3 start, int destination)
     {
-        return PathToDoor(
-            _roomId,
-            start,
-            destination,
-            _clickedDoor);
-    }
-
-    internal CampusDoorPath PathToDoor(int origin, Vector3 start, int destination)
-    {
-        return PathToDoor(
-            origin,
-            start,
-            destination,
-            null);
+        return Routes.PathToDoor(_roomId, start, destination, _clickedDoor?.Route);
     }
 
     internal IReadOnlyList<Vector3> PathToSpecialDoor(Vector3 start, int destination)
     {
-        return PathToDoor(
-            _roomId,
-            start,
-            destination,
-            _clickedDoor,
-            special: true).Points;
-    }
-
-    internal IReadOnlyList<Vector3> PathToSpecialDoor(int origin, Vector3 start, int destination)
-    {
-        return PathToDoor(origin, start, destination, null, special: true).Points;
-    }
-
-    internal IReadOnlyList<Vector3> PathToStationExit(Vector3 start, int destination, int variant)
-    {
-        // 4E13B0 selects the appropriate TO anchor in MP39 for the activity's destination.
-        if (Navigation((int)CampusRoom.Station) is not { } navigation ||
-            !TryStationAnchor(destination, variant, out var anchor))
-        {
-            return [];
-        }
-
-        string anchorName = $"MP39_TO_MP{destination:00}_{variant:00}";
-
-        return navigation.PathTo(start, anchor.Origin, anchorName);
-    }
-
-    internal bool TryStationAnchor(int destination, int variant, out Transform3D anchor)
-    {
-        var result = DoorExitAnchor((int)CampusRoom.Station, destination, variant);
-        anchor = result.GetValueOrDefault();
-
-        return result.HasValue;
-    }
-
-    internal Transform3D? DoorExitAnchor(int room, int destination, int variant)
-    {
-        string anchorName = $"MP{room:00}_TO_MP{destination:00}_{variant:00}";
-
-        return Navigation(room) is { } navigation && navigation.TryAnchor(anchorName, out var anchor) ? anchor : null;
+        return Routes.PathToSpecialDoor(_roomId, start, destination, _clickedDoor?.Route);
     }
 
     internal bool TryKaraokeSeat(int chairIndex, out Transform3D pose)
@@ -496,74 +391,6 @@ public partial class CampusRoomView : Control
         string anchorName = $"MP40_isu_GC_{chairIndex:00}";
 
         return navigation.TryAnchor(anchorName, out pose);
-    }
-
-    internal Transform3D? SeatPose(int roomId, int seat)
-    {
-        return Navigation(roomId)?.SeatPose(seat);
-    }
-
-    private CampusDoorPath PathToDoor(
-        int origin,
-        Vector3 start,
-        int destination,
-        Door? selected,
-        bool special = false)
-    {
-        string? exitFrame = null;
-        if (!Rooms.TryGetValue(origin, out var room) || Navigation(origin) is not { } navigation)
-        {
-            return new([], exitFrame);
-        }
-
-        IEnumerable<Door> doors = selected is { } clicked && clicked.Destination == destination && clicked.RequiresFollower == special
-            ? [clicked] : room.Doors.Where(
-                door => door.Destination == destination && door.RequiresFollower == special);
-        var names = doors.SelectMany(
-            door => door.Anchors).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        IReadOnlyList<Vector3> shortest = [];
-        float shortestLength = float.PositiveInfinity;
-        foreach (string name in names)
-        {
-            if (!navigation.TryAnchor(name, out var anchor) || !special && Reciprocal(origin, destination, name) is null)
-            {
-                continue;
-            }
-
-            var path = navigation.PathTo(start, anchor.Origin, name);
-            if (path.Count == 0)
-            {
-                continue;
-            }
-
-            float pathLength = 0;
-            var previousPoint = start;
-            foreach (var point in path)
-            {
-                pathLength += previousPoint.DistanceTo(point);
-                previousPoint = point;
-            }
-            if (pathLength < shortestLength)
-            {
-                shortestLength = pathLength;
-                shortest = path;
-                exitFrame = name;
-            }
-        }
-
-        return new(shortest, exitFrame);
-    }
-
-    internal CampusDoorCrossing? Crossing(int origin, int destination, string exitFrame)
-    {
-        if (Reciprocal(origin, destination, exitFrame) is not { } arrival)
-        {
-            return null;
-        }
-
-        var spawn = Upright(arrival);
-
-        return new(spawn, null);
     }
 
     internal Func<PreparedRoomArt?>? PrepareRoomArt(int roomId, bool evening)
@@ -749,14 +576,14 @@ public partial class CampusRoomView : Control
             };
             viewport.AddChild(actorRoot);
             var navigation = Navigation(roomId);
-            var arrival = crossing is null ? null : Reciprocal(_roomId, roomId, crossing);
+            var arrival = crossing is null ? null : Routes.Reciprocal(_roomId, roomId, crossing);
             if (crossing is not null && arrival is null)
             {
                 layers.Free();
 
                 return false;
             }
-            var spawn = arrival is { } anchor ? Upright(anchor)
+            var spawn = arrival is { } anchor ? CampusRoomRoutes.Upright(anchor)
                 : roomId == _roomId ? SpawnTransform : FindSpawn(roomId, navigation, camera);
             foreach (var (backdrop, texture) in art.Backdrops)
             {
@@ -904,7 +731,7 @@ public partial class CampusRoomView : Control
                     continue;
                 }
 
-                global::System.Collections.Generic.List<global::CampusRoomView.Backdrop> backdropLayers = backdrops;
+                global::System.Collections.Generic.List<global::AAReborn.Ui.Campus.CampusRoomView.Backdrop> backdropLayers = backdrops;
                 string backdropFile = backdropRow[0];
                 global::Godot.Rect2 backdropBounds = new Rect2(
                     backdropValues[2],
@@ -912,7 +739,7 @@ public partial class CampusRoomView : Control
                     backdropValues[0],
                     backdropValues[1]);
                 BackdropMode backdropMode = (BackdropMode)(int)backdropValues[4];
-                global::CampusRoomView.Backdrop backdropLayer = new Backdrop(backdropFile, backdropBounds, backdropMode);
+                global::AAReborn.Ui.Campus.CampusRoomView.Backdrop backdropLayer = new Backdrop(backdropFile, backdropBounds, backdropMode);
                 backdropLayers.Add(backdropLayer);
             }
             if (!backdrops.Any(
@@ -1031,23 +858,22 @@ public partial class CampusRoomView : Control
                     door => door.Destination)
                 .Distinct()
                 .ToArray();
-            global::CampusRoomView.Backdrop[] roomBackdrops = backdrops.ToArray();
+            global::AAReborn.Ui.Campus.CampusRoomView.Backdrop[] roomBackdrops = backdrops.ToArray();
             string modelMember = model;
             string navigationMember = navigation;
             string routeTableFile = registration[3];
             string localRoutesFile = registration[4];
             float[] cameraValues = camera;
-            global::CampusRoomView.Door[] roomDoors = doors.ToArray();
+            global::AAReborn.Ui.Campus.CampusRoomView.Door[] roomDoors = doors.ToArray();
             var room = new Room(
                 roomBackdrops,
                 modelMember,
                 navigationMember,
                 new(wanderGroup, exitGroup, seatGroup),
-                routeTableFile,
                 localRoutesFile,
                 cameraValues,
                 roomDoors,
-                exits,
+                new(routeTableFile, exits, roomDoors.Select(door => door.Route).ToArray()),
                 statue,
                 clothes)
             {
@@ -1292,38 +1118,6 @@ public partial class CampusRoomView : Control
         return new(navigationModel, room.AnchorGroups, ReadRows(room.LocalRoutes));
     }
 
-    private Transform3D? Reciprocal(int origin, int destination, string exitFrame)
-    {
-        if (!Rooms.TryGetValue(destination, out var room) || Navigation(destination) is not { } navigation)
-        {
-            return null;
-        }
-
-        int ordinalOffset = exitFrame.LastIndexOf('_') + 1;
-        var ordinal = exitFrame.AsSpan(ordinalOffset);
-        Transform3D? fallback = null;
-        foreach (string name in room.Doors.Where(
-            door => door.Destination == origin).SelectMany(
-                door => door.Anchors))
-        {
-            if (!navigation.TryAnchor(name, out var pose))
-            {
-                continue;
-            }
-
-            int nameOrdinalOffset = name.LastIndexOf('_') + 1;
-            var nameOrdinal = name.AsSpan(nameOrdinalOffset);
-            if (nameOrdinal.Equals(ordinal, StringComparison.Ordinal))
-            {
-                return pose;
-            }
-
-            fallback ??= pose;
-        }
-
-        return fallback;
-    }
-
     private Transform3D FindSpawn(int roomId, CampusRoomNavigation? navigation, Camera3D camera)
     {
         if (navigation is null)
@@ -1333,24 +1127,15 @@ public partial class CampusRoomView : Control
         // This authored anchor is closest to the player's feet in the native morning station capture.
         if (roomId == (int)CampusRoom.Station && _roomId < 0 && navigation.TryAnchor("MP39_URO_GC_07", out var arrival))
         {
-            return Upright(arrival);
+            return CampusRoomRoutes.Upright(arrival);
         }
 
         global::Godot.Transform3D spawnPose = navigation.WanderPoints.OrderBy(
             pose => FrameDistance(camera, pose.Origin))
             .FirstOrDefault(Transform3D.Identity);
 
-        return Upright(
+        return CampusRoomRoutes.Upright(
             spawnPose);
-    }
-
-    private static Transform3D Upright(Transform3D pose)
-    {
-        global::Godot.Vector3 upAxis = Vector3.Up;
-        float yawRadians = Mathf.Atan2(pose.Basis.Z.X, pose.Basis.Z.Z);
-        global::Godot.Basis yawBasis = new Basis(upAxis, yawRadians);
-
-        return new(yawBasis, pose.Origin);
     }
 
     private static float FrameDistance(Camera3D camera, Vector3 world)

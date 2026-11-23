@@ -1,3 +1,14 @@
+using AAReborn.Characters;
+using AAReborn.Characters.Appearance;
+using AAReborn.Formats.AA2U;
+using AAReborn.Formats.Original.Cards;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Modules.Compatibility.AA2U.Language;
+
+namespace AAReborn.Modules.Compatibility.AA2U;
+
 internal enum AauProgramStatusKind
 {
     Ready,
@@ -8,7 +19,16 @@ internal enum AauProgramStatusKind
 
 internal sealed record AauProgramStatus(string Name, bool Attached, AauProgramStatusKind Kind, string? Reason);
 
-internal sealed partial class AauModuleRuntime(string dataDirectory, AauClassStorage storage, CampusSocialState? social = null, GameSession? session = null)
+internal sealed record AauSessionCallbacks
+{
+    internal required Func<SelectedPlayerIdentity?> SelectedPlayer { get; init; }
+    internal required Action<int> SwitchPlayer { get; init; }
+    internal required Action<int, CharacterCard?> AddMember { get; init; }
+    internal required Action<int> RemoveMember { get; init; }
+    internal required Action<string, bool> Notify { get; init; }
+}
+
+internal sealed partial class AauModuleRuntime(string dataDirectory, AauClassStorage storage, CampusSocialState? social = null, AauSessionCallbacks? sessionCallbacks = null)
 {
     private readonly Dictionary<int, CardState> _cards = [];
     private readonly Dictionary<AauEventId, List<Subscription>> _subscribers = [];
@@ -45,7 +65,7 @@ internal sealed partial class AauModuleRuntime(string dataDirectory, AauClassSto
         if (transferred)
             Storage.SetClass("LastCardFileName", new(member.CardFilename));
 
-        var source = CardModelOverrides.ReadPrograms(member.ImportedCardData ?? member.NativeCard!);
+        var source = AauModuleFormat.ReadPrograms(member.ImportedCardData ?? member.NativeCard!);
         var effective = AauModuleLibrary.Resolve(source, dataDirectory);
         var names = RosterCard.AauNames(member);
         var card = new CardState(seat, names.StorageKey(seat), effective, names);
@@ -117,7 +137,7 @@ internal sealed partial class AauModuleRuntime(string dataDirectory, AauClassSto
             return member;
 
         var globals = card.Program.Globals.Select((global, index) => global with { Current = card.Globals[index] }).ToArray();
-        byte[] rewritten = CardModelOverrides.WriteProgramState(member.ImportedCardData ?? member.NativeCard!, globals, card.Atoms);
+        byte[] rewritten = AauModuleFormat.WriteProgramState(member.ImportedCardData ?? member.NativeCard!, globals, card.Atoms);
 
         return member.ImportedCardData is null ? member with
         {

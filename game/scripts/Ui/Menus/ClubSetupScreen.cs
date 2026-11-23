@@ -1,4 +1,7 @@
 using Godot;
+using AAReborn.Gameplay.Class;
+
+namespace AAReborn.Ui.Menus;
 
 public partial class ClubSetupScreen : ClassMenuScreen
 {

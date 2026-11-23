@@ -1,5 +1,7 @@
 using Godot;
 
+namespace AAReborn.Ui.Creator;
+
 internal static class CreatorIcons
 {
     private const float KnobSvgScale = .75f;

@@ -1,3 +1,12 @@
+using AAReborn.Characters;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Encounters;
+
+namespace AAReborn.Gameplay.AI;
+
 internal sealed partial class NpcPlanner
 {
     private const int OrdinaryRecipientWeekLength = 7;
@@ -476,7 +485,7 @@ internal sealed partial class NpcPlanner
         {
             for (int opinionCoefficientRow = 313; opinionCoefficientRow <= 315; opinionCoefficientRow++)
             {
-                global::CampusSocialState opinionSocial = social;
+                global::AAReborn.Gameplay.Class.Social.CampusSocialState opinionSocial = social;
                 int opinionOwnerSeat = actorSeat;
                 int opinionTargetSeat = recipient;
                 int opinionByteOffset = 0x18 + opinionCoefficientRow - 313;

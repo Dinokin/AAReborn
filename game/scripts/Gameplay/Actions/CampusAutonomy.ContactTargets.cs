@@ -1,3 +1,7 @@
+using AAReborn.Gameplay.Campus;
+
+namespace AAReborn.Gameplay.Actions;
+
 internal sealed partial class CampusAutonomy
 {
     private bool HasReachedContactTarget(
@@ -57,7 +61,7 @@ internal sealed partial class CampusAutonomy
         }
 
         _routines.Remove(seat);
-        _actors.SetMotion(seat, false);
+        _world.SetMotion(seat, new(false));
 
         return true;
     }

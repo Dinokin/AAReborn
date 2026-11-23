@@ -1,3 +1,8 @@
+using AAReborn.Formats.AA2U;
+using AAReborn.Modules.Compatibility.AA2U.Language;
+
+namespace AAReborn.Modules.Compatibility.AA2U;
+
 internal sealed partial class AauModuleRuntime
 {
     private enum HostAction

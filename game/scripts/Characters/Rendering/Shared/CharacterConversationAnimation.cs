@@ -1,5 +1,9 @@
 using System.Buffers.Binary;
 using Godot;
+using AAReborn.Formats.Original;
+using AAReborn.Gameplay.AI;
+
+namespace AAReborn.Characters.Rendering.Shared;
 
 internal partial class CharacterConversationAnimation : Node
 {
@@ -392,11 +396,11 @@ internal partial class CharacterConversationAnimation : Node
                 var (name, keys, rawTransformEncoding) = CharacterPose.ReadTrackHeader(reader);
                 if (keys > 0)
                 {
-                    global::System.Collections.Generic.List<global::CharacterConversationAnimation.Timeline.Track> animationTracks = tracks;
+                    global::System.Collections.Generic.List<global::AAReborn.Characters.Rendering.Shared.CharacterConversationAnimation.Timeline.Track> animationTracks = tracks;
                     string boneName = name;
                     int keysByteOffset = (int)stream.Position;
                     var trackMode = (TrackMode)rawTransformEncoding;
-                    global::CharacterConversationAnimation.Timeline.Track trackDescriptor = new Track(
+                    global::AAReborn.Characters.Rendering.Shared.CharacterConversationAnimation.Timeline.Track trackDescriptor = new Track(
                         boneName,
                         keysByteOffset,
                         keys,
@@ -550,10 +554,10 @@ internal partial class CharacterConversationAnimation : Node
             else
             {
                 // Native sparse-key selection deliberately extrapolates outside the range.
-                global::CharacterConversationAnimation.Timeline.Track lowerTrack = track;
+                global::AAReborn.Characters.Rendering.Shared.CharacterConversationAnimation.Timeline.Track lowerTrack = track;
                 int lowerSearchFrame = (int)frame;
                 lower = Lower(lowerTrack, lowerSearchFrame);
-                global::CharacterConversationAnimation.Timeline.Track upperTrack = track;
+                global::AAReborn.Characters.Rendering.Shared.CharacterConversationAnimation.Timeline.Track upperTrack = track;
                 int upperSearchFrame = (int)frame + 1;
                 upper = Upper(upperTrack, upperSearchFrame);
             }

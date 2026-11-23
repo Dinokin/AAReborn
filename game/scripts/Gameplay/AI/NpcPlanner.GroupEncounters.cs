@@ -1,9 +1,18 @@
+using AAReborn.AssetLoading;
+using AAReborn.Content.Original;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Encounters;
+
+namespace AAReborn.Gameplay.AI;
+
 internal sealed partial class NpcPlanner
 {
     private const int PlannerGroupEncounterAction = (int)CampusAction.GroupEncounter;
     private const int GroupTargetMinimumColumns = 3;
     private const int GroupTargetColumnCount = 109;
-    private readonly int _groupEncounterTargetColumn = OriginalPlannerTables.Read("05_08")
+    private readonly int _groupEncounterTargetColumn = OriginalPlannerTables.Read("05_08", Assets.Instance.ReadMember)
         .Where(
             mappingRow => mappingRow.Length >= GroupTargetMinimumColumns && mappingRow[0] == PlannerGroupEncounterAction && mappingRow[1] == 0 && mappingRow[2] >= 0 && mappingRow[2] < GroupTargetColumnCount)
         .Select(

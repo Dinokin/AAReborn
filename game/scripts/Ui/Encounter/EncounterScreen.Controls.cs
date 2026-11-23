@@ -1,13 +1,10 @@
+using AAReborn.Content.Original;
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Gameplay.Encounters;
 
-internal enum EncounterWardrobeControl
-{
-    MaleDisplay = 0,
-    Skirt = 1,
-    Shoes = 2,
-    Underwear = 3,
-    Outfit = 4
-}
+namespace AAReborn.Ui.Encounter;
 
 public partial class EncounterScreen
 {

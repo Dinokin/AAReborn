@@ -1,4 +1,7 @@
 using Godot;
+using AAReborn.Settings;
+
+namespace AAReborn.Characters.Rendering.Shared;
 
 internal sealed partial class CharacterShadows : Node
 {
@@ -110,6 +113,21 @@ internal sealed partial class CharacterShadows : Node
             Position = LightDirection * LightDistance,
             RotationDegrees = new(LightPitchDegrees, 0, 0),
         };
+    }
+
+    internal static Transform3D DefaultDirectionalTransform()
+    {
+        var pitch = new Basis(Vector3.Right, Mathf.DegToRad(LightPitchDegrees));
+
+        return new(pitch, LightDirection * LightDistance);
+    }
+
+    internal static Transform3D? DirectionalTransform(Vector3 direction)
+    {
+        if (direction.LengthSquared() > MinimumDirectionSquared)
+            return new(Basis.LookingAt(-direction, Vector3.Up), direction * LightDistance);
+
+        return null;
     }
 
     public override void _Ready()

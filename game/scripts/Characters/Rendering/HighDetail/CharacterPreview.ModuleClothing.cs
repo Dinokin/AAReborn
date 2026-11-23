@@ -1,4 +1,7 @@
 using Godot;
+using AAReborn.Characters.Appearance;
+
+namespace AAReborn.Characters.Rendering.HighDetail;
 
 public partial class CharacterPreview
 {

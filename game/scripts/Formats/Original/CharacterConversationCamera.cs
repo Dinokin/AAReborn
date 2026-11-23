@@ -2,6 +2,8 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
 
+namespace AAReborn.Formats.Original;
+
 // AA2Play 0x4727B0 -> jsCViewPortThird::+20 (0x4F2EF0).
 internal readonly record struct CharacterConversationCamera(
     float Pitch,

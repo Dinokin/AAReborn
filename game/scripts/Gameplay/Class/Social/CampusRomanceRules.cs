@@ -1,4 +1,8 @@
-using Actor = CampusSocialState.Actor;
+using Actor = AAReborn.Gameplay.Class.Social.CampusSocialState.Actor;
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Actions;
+
+namespace AAReborn.Gameplay.Class.Social;
 
 internal sealed class CampusRomanceRules(float[][] response)
 {

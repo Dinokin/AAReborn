@@ -1,4 +1,19 @@
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Audio;
+using AAReborn.Characters;
+using AAReborn.Formats.Original.ClassSaves;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Events;
+using AAReborn.Settings;
+using AAReborn.Storage.Saves;
+using AAReborn.Ui.Campus;
+using AAReborn.Ui.Campus.Dialogue;
+using AAReborn.Ui.Encounter;
+
+namespace AAReborn.Ui.Menus;
 
 public partial class Title : Control
 {
@@ -172,7 +187,7 @@ public partial class Title : Control
 
     private static AudioStream? Sound(MenuSound cue)
     {
-        global::Assets assets = Assets.Instance;
+        global::AAReborn.AssetLoading.Assets assets = Assets.Instance;
         int slot = (int)cue;
         string cueFileName = $"dse_00_{slot:00}.wav";
 
@@ -420,12 +435,17 @@ public partial class Title : Control
             return;
         }
 
-        global::NewGameScreen newGameScreen = screen;
-        global::System.Collections.Generic.IReadOnlyList<global::Club> clubDetails = _clubSetup.ClubDetails();
+        global::AAReborn.Ui.Menus.NewGameScreen newGameScreen = screen;
+        global::System.Collections.Generic.IReadOnlyList<global::AAReborn.Gameplay.Class.Club> clubDetails = _clubSetup.ClubDetails();
         var draft = newGameScreen.CreateClass(clubDetails);
-        if (ClassSaveFile.HeaderNameError(draft) is { } error)
+        if (ClassSaveFile.ValidateHeaderNames(draft) is { } error)
         {
-            ShowSaveError(error);
+            ShowSaveError(error.Field switch
+            {
+                ClassHeaderNameField.University => "Enter a university name that fits AA2's character set and length limit.",
+                ClassHeaderNameField.Club => $"The club name \"{error.Name}\" must fit AA2's character set and length limit.",
+                _ => throw new ArgumentOutOfRangeException(nameof(error))
+            });
 
             return;
         }

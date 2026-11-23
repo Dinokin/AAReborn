@@ -1,3 +1,8 @@
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Campus;
+
+namespace AAReborn.Gameplay.Class.Social;
+
 internal sealed partial class CampusSocialState
 {
     private const string MeetingRelationshipTable = "jg2_01_02_07.lst";

@@ -1,3 +1,10 @@
+using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Gameplay.Actions;
+
 internal sealed partial class CampusAutonomy
 {
     internal Func<int, NpcPlan, bool>? PublicSlapPrompt
@@ -21,11 +28,11 @@ internal sealed partial class CampusAutonomy
         }
 
         routine.Stage = RoutineStage.PlayerPrompt;
-        _actors.SetMotion(
-            routine.Seat,
-            false,
-            actionId: (int)CampusAction.PublicSlap,
-            partner: targetSeat);
+        _world.SetMotion(routine.Seat, new(false)
+        {
+            Action = (int)CampusAction.PublicSlap,
+            Partner = targetSeat
+        });
 
         return true;
     }
@@ -44,8 +51,8 @@ internal sealed partial class CampusAutonomy
         double until = _clock + IdleDelay(player, fallen: true);
         _ready[player] = until;
         int recoveringPlayerSeat = player;
-        int recoveryRoom = _playerLocation().Room;
-        global::NpcPlan recoveryPlan = new NpcPlan((int)CampusAction.PublicSlap, null, recoveryRoom);
+        int recoveryRoom = _callbacks.PlayerLocation().Room;
+        global::AAReborn.Gameplay.AI.NpcPlan recoveryPlan = new NpcPlan((int)CampusAction.PublicSlap, null, recoveryRoom);
         var fallen = new Routine(recoveringPlayerSeat, recoveryPlan, running: false)
         {
             Stage = RoutineStage.Acting,
@@ -74,14 +81,11 @@ internal sealed partial class CampusAutonomy
                 };
                 _routines[participantSeat] = idle;
                 _publicSlapRecovery[participantSeat] = (idle, until);
-                _actors.SetMotion(
-                    participantSeat,
-                    false,
-                    gesture: CampusGesture.FightFall);
+                _world.SetMotion(participantSeat, new(false) { Gesture = CampusGesture.FightFall });
             }
             else
             {
-                _actors.SetMotion(participantSeat, false);
+                _world.SetMotion(participantSeat, new(false));
             }
         }
     }

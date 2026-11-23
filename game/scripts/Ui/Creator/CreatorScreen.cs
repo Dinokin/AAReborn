@@ -1,4 +1,15 @@
 using Godot;
+using AAReborn.Characters;
+using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Creator;
+using AAReborn.Characters.Creator.Rendering;
+using AAReborn.Characters.Rendering;
+using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Formats.Original;
+using AAReborn.Formats.Original.Cards;
+using AAReborn.Ui.Wardrobe;
+
+namespace AAReborn.Ui.Creator;
 
 internal enum CreatorCategory
 {
@@ -40,17 +51,8 @@ internal enum CreatorSection
 public partial class CreatorScreen : Control
 {
     private const int PreviewPaletteLength = 0x68a;
-    private const int PreviewPaletteOffset = 8;
-    private const int PreviewGarmentFlagsOffset = 0x48;
-    private const int PreviewShadowOffset = 0x4b;
-    private const int PreviewLegwearOffset = 5;
-    private const int PreviewIndoorShoesOffset = 6;
-    private const int PreviewOutdoorShoesOffset = 7;
-    private const int PreviewLegwearCount = 3;
-    private const int PreviewSkirtLengthOffset = 4;
-    private const int PreviewOutfitPartCount = 10;
     private const int PreviewSkirtPart = 4;
-    private const int PreviewShirtPart = 6;
+    private const int PreviewUnderwearPart = 6;
     private const int DefaultTextFontSize = 12;
     private const int PanelCornerRadius = 3;
     private const int PanelHorizontalMargin = 8;
@@ -120,7 +122,7 @@ public partial class CreatorScreen : Control
         {
             if (InitialGender is int gender)
             {
-                global::CreatorDocument initialDocument = CreatorDocument.New(gender);
+                global::AAReborn.Characters.Creator.CreatorDocument initialDocument = CreatorDocument.New(gender);
                 LoadDocument(initialDocument, null);
             }
         }
@@ -234,12 +236,12 @@ public partial class CreatorScreen : Control
         }
         RefreshClothingStates();
         _previewMember = Document.ToMember();
-        global::CharacterPreview characterPreview = _preview;
-        global::CharacterCard previewCard = new(_previewMember, "", 0);
+        global::AAReborn.Characters.Rendering.HighDetail.CharacterPreview characterPreview = _preview;
+        global::AAReborn.Characters.CharacterCard previewCard = new(_previewMember, "", 0);
         int previewUseCase = _useCase;
         bool shouldResetCamera = reset;
         bool showOutdoorShoes = _outdoorShoes;
-        global::CharacterModel.EncounterOutfit? previewOutfit = PreviewOutfit();
+        global::AAReborn.Characters.Rendering.CharacterModel.EncounterOutfit? previewOutfit = PreviewOutfit();
         characterPreview.Display(
             previewCard,
             previewUseCase,
@@ -295,20 +297,12 @@ public partial class CreatorScreen : Control
             }
         }
 
-        int wardrobeRecordOffset = _useCase * WardrobeFile.RecordSize;
-        int previousOffset = _renderedUseCase * WardrobeFile.RecordSize;
-        for (int within = 0; within < WardrobeFile.RecordSize; within++)
-        {
-            if (within is >= PreviewPaletteOffset and < PreviewGarmentFlagsOffset || within is >= PreviewShadowOffset or PreviewSkirtLengthOffset or PreviewLegwearOffset or PreviewIndoorShoesOffset or PreviewOutdoorShoesOffset)
-            {
-                continue;
-            }
+        var previousOutfit = previous.Wardrobe[_renderedUseCase];
+        var currentOutfit = Document.Wardrobe[_useCase];
+        if (currentOutfit.Style != previousOutfit.Style || currentOutfit.OnePieceFlag != previousOutfit.OnePieceFlag ||
+            currentOutfit.UnderwearFlag != previousOutfit.UnderwearFlag || currentOutfit.SkirtFlag != previousOutfit.SkirtFlag)
+            return false;
 
-            if (Document.Wardrobe[wardrobeRecordOffset + within] != previous.Wardrobe[previousOffset + within])
-            {
-                return false;
-            }
-        }
         bool useCaseChanged = _renderedUseCase != _useCase;
         Document.Wardrobe.CopyTo(_previewMember.Wardrobe!, 0);
         if (useCaseChanged && !_preview.TryChangeUseCase(_useCase))
@@ -361,49 +355,20 @@ public partial class CreatorScreen : Control
 
             return true;
         }
-        for (int part = 0; part < PreviewOutfitPartCount; part++)
+        for (int part = 0; part < WardrobeOutfit.PaletteColorCount; part++)
         {
-            byte[] previousWardrobe = previous.Wardrobe;
-            int previousPartOffset = wardrobeRecordOffset + PreviewPaletteOffset + part * sizeof(uint);
-            var previousPart = previousWardrobe.AsSpan(previousPartOffset, sizeof(uint));
-            byte[] currentWardrobe = Document.Wardrobe;
-            int currentPartOffset = wardrobeRecordOffset + PreviewPaletteOffset + part * sizeof(uint);
-            var currentPart = currentWardrobe.AsSpan(currentPartOffset, sizeof(uint));
-            if (!previousPart.SequenceEqual(currentPart))
-            {
+            if (previousOutfit.Palette[part] != currentOutfit.Palette[part])
                 _preview.OutfitPartChanged(part);
-            }
         }
 
-        foreach (bool skirt in new[]
-        {
-            true,
-            false
-        })
-        {
-            var previousRecord = previous.Wardrobe.AsSpan(wardrobeRecordOffset, WardrobeFile.RecordSize);
-            var previousPattern = WardrobePatterns.Read(previousRecord, skirt);
-            var currentRecord = Document.Wardrobe.AsSpan(wardrobeRecordOffset, WardrobeFile.RecordSize);
-            var currentPattern = WardrobePatterns.Read(currentRecord, skirt);
-            if (previousPattern != currentPattern)
-            {
-                global::CharacterPreview patternPreview = _preview;
-                int patternPartIndex = skirt ? PreviewSkirtPart : PreviewShirtPart;
-                patternPreview.OutfitPartChanged(patternPartIndex);
-            }
-        }
+        if (previousOutfit.SkirtPattern != currentOutfit.SkirtPattern)
+            _preview.OutfitPartChanged(PreviewSkirtPart);
 
-        bool legwearChanged = _renderedOutdoorShoes != _outdoorShoes;
-        if (!legwearChanged)
-        {
-            byte[] previousWardrobe = previous.Wardrobe;
-            int previousLegwearOffset = wardrobeRecordOffset + PreviewLegwearOffset;
-            var previousLegwear = previousWardrobe.AsSpan(previousLegwearOffset, PreviewLegwearCount);
-            byte[] currentWardrobe = Document.Wardrobe;
-            int currentLegwearOffset = wardrobeRecordOffset + PreviewLegwearOffset;
-            var currentLegwear = currentWardrobe.AsSpan(currentLegwearOffset, PreviewLegwearCount);
-            legwearChanged = !previousLegwear.SequenceEqual(currentLegwear);
-        }
+        if (previousOutfit.UnderwearPattern != currentOutfit.UnderwearPattern)
+            _preview.OutfitPartChanged(PreviewUnderwearPart);
+
+        bool legwearChanged = _renderedOutdoorShoes != _outdoorShoes || previousOutfit.Socks != currentOutfit.Socks ||
+            previousOutfit.IndoorShoes != currentOutfit.IndoorShoes || previousOutfit.OutdoorShoes != currentOutfit.OutdoorShoes;
 
         if (legwearChanged)
         {
@@ -411,7 +376,7 @@ public partial class CreatorScreen : Control
         }
 
         _renderedOutdoorShoes = _outdoorShoes;
-        if (previous.Wardrobe[wardrobeRecordOffset + PreviewSkirtLengthOffset] != Document.Wardrobe[wardrobeRecordOffset + PreviewSkirtLengthOffset])
+        if (previousOutfit.SkirtLength != currentOutfit.SkirtLength)
         {
             _preview.ChangeSkirtLength();
         }

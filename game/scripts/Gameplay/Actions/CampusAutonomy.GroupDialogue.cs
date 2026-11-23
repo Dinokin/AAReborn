@@ -1,5 +1,7 @@
-using System.Text;
-using Godot;
+using AAReborn.Gameplay.Actions.Dialogue;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Gameplay.Actions;
 
 internal sealed partial class CampusAutonomy
 {
@@ -7,35 +9,6 @@ internal sealed partial class CampusAutonomy
     private const double MinimumCaptionDurationSeconds = 0.8;
     private const double MaximumCaptionDurationSeconds = 4;
     private const int GroupReplyRow = 49;
-    private const int MaleProposalGender = 0;
-    private const int VoiceExtensionLength = 4;
-
-    internal static AudioStream? EncounterGroupProposalVoice(RosterMember member)
-    {
-        const int proposalRow = 8;
-        const int alternateMalePersonality = 27;
-        const string alternateMaleFile = "s04_k0_099_00_00.wav";
-        const string maleFallbackSuffix = "_k0_048_00_00";
-        if (Assets.Instance.ReadMember("jg2p00_00_00", "jg2_05_00_000.lst") is not { } proposalTableBytes)
-        {
-            return null;
-        }
-
-        var rows = Encoding.ASCII.GetString(proposalTableBytes).Split('\n', StringSplitOptions.TrimEntries);
-        if (rows.Length <= proposalRow || !rows[proposalRow].EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
-        {
-            return null;
-        }
-
-        string suffix = "_" + rows[proposalRow][..^VoiceExtensionLength];
-        var voice = Assets.Instance.VoiceLine(member.Personality, suffix);
-        if (voice is not null || member.Gender != MaleProposalGender)
-            return voice;
-
-        return member.Personality == alternateMalePersonality
-            ? Assets.Instance.VoiceMember(member.Personality, alternateMaleFile)
-            : Assets.Instance.VoiceLine(member.Personality, maleFallbackSuffix);
-    }
 
     private bool BeginGroupReply(Gathering gathering, CampusGroupTask group)
     {

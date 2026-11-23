@@ -1,6 +1,14 @@
 using System.Globalization;
 using System.Text;
-using Actor = CampusSocialState.Actor;
+using Actor = AAReborn.Gameplay.Class.Social.CampusSocialState.Actor;
+using AAReborn.Characters.Appearance;
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Modules.Compatibility.AA2U;
+using AAReborn.Settings;
+
+namespace AAReborn.Gameplay.Class.Social;
 
 internal sealed partial class CampusSocialRules
 {
@@ -1300,7 +1308,7 @@ internal sealed partial class CampusSocialRules
             lowerOutcomeTier,
             lowerTicketStart,
             lowerTicketCount);
-        CampusSocialState.Shuffle(
+        CampusRandom.Shuffle(
             tickets,
             draw);
 

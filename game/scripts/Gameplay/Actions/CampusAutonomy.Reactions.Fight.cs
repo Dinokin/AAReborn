@@ -1,3 +1,10 @@
+using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Gameplay.Actions;
+
 internal sealed partial class CampusAutonomy
 {
     private const int PublicReactionLoveAxis = 0;
@@ -48,7 +55,7 @@ internal sealed partial class CampusAutonomy
 
     private bool IsFightRoomTarget(int observer, int targetSeat, bool resolving)
     {
-        if (targetSeat == observer || !_actors.TryGetLocation(observer, out var actor) ||
+        if (targetSeat == observer || _world.Location(observer) is not { } actor ||
             !TryTargetLocation(targetSeat, out var targetLocation) || actor.Room != targetLocation.Room ||
             _social.RelationshipLevel(observer, targetSeat, PublicReactionHateAxis) == PublicReactionHateNeutralLevel)
         {
@@ -184,11 +191,7 @@ internal sealed partial class CampusAutonomy
         {
             var candidates = _class.Roster.Keys.Where(
                 candidateSeat => IsFightRoomTarget(observer, candidateSeat, resolving: true)).ToArray();
-            for (int shuffleIndex = 1; shuffleIndex < candidates.Length; shuffleIndex++)
-            {
-                int swap = Draw() % (shuffleIndex + 1);
-                (candidates[shuffleIndex], candidates[swap]) = (candidates[swap], candidates[shuffleIndex]);
-            }
+            CampusRandom.Shuffle(candidates, Draw);
             //Actual592D80 failure: no effects, no timer reset, no lower category.
             if (candidates.Length == 0)
             {

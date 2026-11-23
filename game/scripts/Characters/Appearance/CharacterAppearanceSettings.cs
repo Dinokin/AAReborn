@@ -1,3 +1,5 @@
+namespace AAReborn.Characters.Appearance;
+
 public sealed record CharacterAppearanceSettings
 {
     public CharacterFileOverride[]? FileOverrides

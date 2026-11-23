@@ -1,4 +1,11 @@
 using Godot;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Encounters;
+using AAReborn.Ui.Campus.Dialogue;
+
+namespace AAReborn.Ui.Encounter;
 
 public partial class EncounterScreen
 {

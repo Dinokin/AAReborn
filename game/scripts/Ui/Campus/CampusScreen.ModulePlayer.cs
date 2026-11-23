@@ -1,4 +1,10 @@
 using Godot;
+using AAReborn.Characters;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class;
+
+namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
@@ -53,7 +59,8 @@ public partial class CampusScreen
         if (_map.Visible)
             _map.Close();
 
-        var location = _population.TransferPlayerControl(previous, selected.Seat, previousLocation);
+        var location = _world.TransferPlayerControl(previous, selected.Seat, previousLocation);
+        _population.RemoveAvatar(selected.Seat);
         _details.SelectedPlayer = selected;
         _player = member;
         if (ShowRoom(location.Room))

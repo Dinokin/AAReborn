@@ -1,5 +1,11 @@
+using AAReborn.Gameplay.Class;
 using System.Text;
 using Godot;
+using AAReborn.Formats.AA2U;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Modules.Compatibility.AA2U;
 
 internal sealed record AauNpcIntent(int Action, int? TargetSeat = null, int? AboutSeat = null, int? Room = null);
 
@@ -358,7 +364,7 @@ internal sealed partial class AauModuleRuntime
                 IntentIntegerExpression.TalkAbout when triggerEvent.Id == AauEventId.NpcTalkAboutIntent => intent?.AboutSeat ?? MissingIntentValue,
                 IntentIntegerExpression.Status => NpcStatus(arguments[0].Integer),
                 IntentIntegerExpression.ActorLock => runtime._cards.TryGetValue(arguments[0].Integer, out var lockedActor) ? lockedActor.NpcLock : MissingSeat,
-                IntentIntegerExpression.IdleActivity => (uint)arguments[0].Integer >= GameSession.SeatCount ? MissingSeat
+                IntentIntegerExpression.IdleActivity => (uint)arguments[0].Integer >= ClassData.SeatCount ? MissingSeat
                     : runtime._cards.TryGetValue(arguments[0].Integer, out var idleActor) ? idleActor.NpcIdleActivity ?? MissingSeat : 0,
                 IntentIntegerExpression.Target => NpcTarget(arguments[0].Integer),
                 IntentIntegerExpression.CurrentConversation => NpcCurrentConversation(arguments[0].Integer),

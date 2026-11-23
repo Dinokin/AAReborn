@@ -1,4 +1,11 @@
 using Godot;
+using AAReborn.Audio;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Ui.Campus;
 
 internal readonly record struct CampusMusicPlayback(
     int CurrentTrack,
@@ -58,9 +65,9 @@ public partial class CampusScreen
     {
         var social = GameSession.Instance.Social;
         var occupants = new List<CampusMusicOccupant>();
-        foreach (int seat in _population.Seats)
+        foreach (int seat in _world.Locations.Keys)
         {
-            if (!_population.TryGetLocation(seat, out var location))
+            if (_world.Location(seat) is not { } location)
             {
                 continue;
             }
@@ -84,7 +91,7 @@ public partial class CampusScreen
                 };
             }
 
-            global::System.Collections.Generic.List<global::CampusMusicOccupant> occupantSnapshots = occupants;
+            global::System.Collections.Generic.List<global::AAReborn.Audio.CampusMusicOccupant> occupantSnapshots = occupants;
             int occupantSeat = seat;
             int occupantRoom = location.Room;
             int occupantMood = social.MoodAxis(seat);
@@ -93,7 +100,7 @@ public partial class CampusScreen
             int occupantAction = activity.ActionId;
             bool encounterActive = activity.IsEncounterActive;
             int? occupantRelationshipAxisToPlayer = social.LeadingRelationshipAxis(seat, _details.PlayerSeat);
-            global::CampusMusicOccupant occupantSnapshot = new(
+            global::AAReborn.Audio.CampusMusicOccupant occupantSnapshot = new(
                 occupantSeat,
                 occupantRoom,
                 occupantMood,

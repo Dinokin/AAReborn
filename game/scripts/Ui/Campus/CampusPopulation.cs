@@ -1,9 +1,17 @@
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Characters;
+using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class;
+using AAReborn.Modules.Compatibility.AA2U;
+
+namespace AAReborn.Ui.Campus;
 
 public partial class CampusPopulation : Node3D
 {
-    // Public rooms from the Monday morning capture, with a classroom stop for the test.
-    private static readonly int[] InitialPlacementRooms = [(int)CampusRoom.CampusRoute, (int)CampusRoom.BuildingEntrance, (int)CampusRoom.ClassroomFront, (int)CampusRoom.Classroom, (int)CampusRoom.CafeteriaFront, (int)CampusRoom.AthleticField];
     private sealed record AvatarRequest(RosterMember Member, CharacterAppearanceState Appearance);
 
     private CampusWorld _world = null!;
@@ -11,20 +19,11 @@ public partial class CampusPopulation : Node3D
     private readonly Dictionary<int, CampusAvatar?> _avatars = [];
     private readonly Dictionary<int, AvatarRequest> _avatarRequests = [];
     private ClassData _details = null!;
-    private CampusRoomView _layout = null!;
     private int _visibleRoom = -1;
     private Node3D? _visibleActors;
     private int? _markedSeat;
 
-    internal IEnumerable<int> Seats
-    {
-        get
-        {
-            return _world.Locations.Keys;
-        }
-    }
-
-    internal CampusSchoolDay SchoolDay => _world.SchoolDay;
+    private CampusSchoolDay SchoolDay => _world.SchoolDay;
     internal CampusSchoolDay? ConfiguredSchoolDay => _world?.SchoolDay;
     internal bool DeferVisibleAvatarAssembly
     {
@@ -32,32 +31,23 @@ public partial class CampusPopulation : Node3D
     }
     internal event Action? PlayerStyleChanged;
 
-    internal static int[] ArrivalRooms(ClassData details)
-    {
-        return InitialPlacementRooms.Append((int)CampusRoom.StaffRoom).Concat(details.Roster.Keys.Select(seat => CampusSchedule.ClubRoomId(seat, details))).Distinct().ToArray();
-    }
-
     internal void RemoveClassmate(int actorSeat)
     {
-        SchoolDay.Remove(actorSeat);
-        _world.Remove(actorSeat);
         _avatarRequests.Remove(actorSeat);
-        if (_avatars.Remove(actorSeat, out var avatar))
-        {
-            avatar?.QueueFree();
-        }
-
+        RemoveAvatar(actorSeat);
         if (_markedSeat == actorSeat)
         {
             _markedSeat = null;
         }
     }
 
-    internal void Configure(
-        ClassData details,
-        CampusRoomView layout,
-        int playerRoomId,
-        Vector3 playerPosition)
+    internal void RemoveAvatar(int actorSeat)
+    {
+        if (_avatars.Remove(actorSeat, out var avatar))
+            avatar?.QueueFree();
+    }
+
+    internal void Configure(ClassData details, CampusWorld world)
     {
         if (_appearanceModules is not null)
             _appearanceModules.LowDetailAppearanceChanged -= RefreshAauStyle;
@@ -67,33 +57,25 @@ public partial class CampusPopulation : Node3D
             _appearanceModules.LowDetailAppearanceChanged += RefreshAauStyle;
 
         _details = details;
-        _layout = layout;
-        _world = new CampusWorld(details, layout.ClassmateSpawns);
-        if (GameSession.Instance is { } session)
-            session.Social.SchoolDay = SchoolDay;
-
-        foreach (int actorSeat in details.Roster.Keys)
-        {
-            SchoolDay.InitializeActorState(actorSeat, 0, actorSeat == details.PlayerSeat ? playerRoomId : -1);
-        }
-
-        var initialPlacements = Classmates().Select(
-            (classmateEntry, placementOrdinal) =>
-            (classmateEntry.Key, classmateEntry.Key == GameSession.TeacherSeat ? (int)CampusRoom.StaffRoom : InitialPlacementRooms[placementOrdinal % InitialPlacementRooms.Length]));
-        _world.Stage(initialPlacements, playerRoomId, playerPosition);
-    }
-
-    internal void SyncInitialTimingRooms()
-    {
-        if (GameSession.Instance?.Modules is not { } modules)
-            return;
-
-        foreach (var (seat, location) in _world.Locations)
-            modules.SetTimingRoom(seat, location.Room);
+        _world = world;
+        world.ActorMoved += RefreshMovedAvatar;
+        world.MotionChanged += RefreshMotion;
+        world.PeriodAppearanceChanged += RefreshPeriodAppearance;
+        world.AutoPlayerRemoved += RefreshRemovedAutoPlayer;
+        SchoolDay.AppearanceChanged += RefreshAppearance;
     }
 
     public override void _ExitTree()
     {
+        if (_world is not null)
+        {
+            _world.ActorMoved -= RefreshMovedAvatar;
+            _world.MotionChanged -= RefreshMotion;
+            _world.PeriodAppearanceChanged -= RefreshPeriodAppearance;
+            _world.AutoPlayerRemoved -= RefreshRemovedAutoPlayer;
+            SchoolDay.AppearanceChanged -= RefreshAppearance;
+        }
+
         if (_appearanceModules is not null)
             _appearanceModules.LowDetailAppearanceChanged -= RefreshAauStyle;
 
@@ -128,11 +110,6 @@ public partial class CampusPopulation : Node3D
 
         if (_world.Locations.ContainsKey(actorSeat))
             SyncAvatar(actorSeat);
-    }
-
-    internal bool TryGetLocation(int actorSeat, out CampusActorLocation location)
-    {
-        return _world.Locations.TryGetValue(actorSeat, out location);
     }
 
     internal int? PickVisibleClassmate(Vector3 origin, Vector3 direction, float nearest)
@@ -180,51 +157,10 @@ public partial class CampusPopulation : Node3D
         _markedSeat = markedSeat;
     }
 
-    internal void ApplyPeriod(CampusPeriod period, int playerRoomId, Vector3 playerPosition)
+    private void RefreshPeriodAppearance()
     {
-        SetPeriod(period);
-        var assignments = Classmates()
-            .Select(
-                classmateEntry => (Seat: classmateEntry.Key, Room: CampusSchedule.ActivityRoomId(period, _details, classmateEntry.Value)))
-            .Where(
-                scheduledPlacement => scheduledPlacement.Room.HasValue)
-            .Select(
-                scheduledPlacement => (scheduledPlacement.Seat, scheduledPlacement.Room!.Value))
-            .ToArray();
-        _world.Place(assignments, playerRoomId, playerPosition);
-    }
-
-    internal void SetPeriod(CampusPeriod period)
-    {
-        SchoolDay.BeginPeriod(period);
         foreach (int actorSeat in _world.Locations.Keys)
-        {
             RefreshAppearance(actorSeat);
-        }
-    }
-
-    internal bool PrepareForPeriod(int actorSeat, int roomId)
-    {
-        if (!SchoolDay.Prepare(actorSeat, roomId))
-        {
-            return false;
-        }
-
-        RefreshAppearance(actorSeat);
-
-        return true;
-    }
-
-    internal void SetClothingState(int actorSeat, ClothingPreviewState clothing)
-    {
-        SchoolDay.SetClothingState(actorSeat, clothing);
-        RefreshAppearance(actorSeat);
-    }
-
-    internal void RestoreRoomClothing(int actorSeat)
-    {
-        SchoolDay.RestoreRoomClothing(actorSeat);
-        RefreshAppearance(actorSeat);
     }
 
     private void RefreshAppearance(int actorSeat)
@@ -301,36 +237,20 @@ public partial class CampusPopulation : Node3D
         }
     }
 
-    internal void Move(int actorSeat, int roomId, Transform3D pose)
+    private void RefreshMovedAvatar(int actorSeat, CampusActorLocation location, bool changedRoom)
     {
-        var previousLocation = _world.Locations[actorSeat];
-        _world.Enter(actorSeat, new(roomId, pose));
-        if (roomId != previousLocation.Room)
+        if (changedRoom)
         {
             RefreshAppearance(actorSeat);
         }
-        else if (roomId == _visibleRoom && _avatars.GetValueOrDefault(actorSeat) is { } avatar)
+        else if (location.Room == _visibleRoom && _avatars.GetValueOrDefault(actorSeat) is { } avatar)
         {
-            avatar.Transform = pose;
+            avatar.Transform = location.Pose;
         }
     }
 
-    internal void SetMotion(
-        int actorSeat,
-        bool walking,
-        bool running = false,
-        int actionId = -1,
-        int partner = -1,
-        CampusGesture? gesture = null,
-        float animationRate = 1)
+    private void RefreshMotion(int actorSeat)
     {
-        _world.SetMotion(actorSeat, new CampusActorMotion(walking, running)
-        {
-            Action = actionId,
-            Partner = partner,
-            Gesture = gesture,
-            Rate = animationRate
-        });
         if (actorSeat == _details.PlayerSeat && _autoPlayerAvatar is { } playerAvatar)
         {
             playerAvatar.ApplyMotion(_world.Motion(actorSeat));
@@ -340,11 +260,6 @@ public partial class CampusPopulation : Node3D
         {
             avatar.ApplyMotion(_world.Motion(actorSeat));
         }
-    }
-
-    internal IReadOnlyList<Transform3D> WalkableAnchors(int roomId)
-    {
-        return _world.Anchors(roomId);
     }
 
     internal double GestureDuration(int actorSeat, CampusGesture gesture)
@@ -409,13 +324,6 @@ public partial class CampusPopulation : Node3D
         avatar.ApplyMotion(_world.Motion(actorSeat));
     }
 
-    private IEnumerable<KeyValuePair<int, RosterMember>> Classmates()
-    {
-        return _details.Roster.Where(
-            rosterEntry => rosterEntry.Key != _details.PlayerSeat).OrderBy(
-                rosterEntry => rosterEntry.Key);
-    }
-
     private CampusAvatar? BuildAvatar(int actorSeat, CampusAvatar.Prepared? prepared = null)
     {
         try
@@ -435,5 +343,30 @@ public partial class CampusPopulation : Node3D
 
             return null;
         }
+    }
+
+    private readonly HashSet<int> _manualIdleActors = [];
+
+    internal void SetManualInteractionActors(IReadOnlySet<int> reserved)
+    {
+        foreach (var (seat, avatar) in _avatars)
+        {
+            if (avatar is null || avatar.GetParent() != _visibleActors)
+            {
+                continue;
+            }
+            //55BA10 still advances animations while a manual interaction holds
+            //the controllers. Stop gait without stopping gestures or idle motion.
+            if (reserved.Contains(seat))
+            {
+                avatar.SetWalking(false);
+            }
+            else if (_manualIdleActors.Contains(seat))
+            {
+                avatar.ApplyMotion(_world.Motion(seat));
+            }
+        }
+        _manualIdleActors.Clear();
+        _manualIdleActors.UnionWith(reserved);
     }
 }

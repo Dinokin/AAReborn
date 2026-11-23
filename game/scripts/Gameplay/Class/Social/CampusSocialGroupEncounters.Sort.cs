@@ -1,3 +1,5 @@
+namespace AAReborn.Gameplay.Class.Social;
+
 internal sealed partial class CampusSocialState
 {
     private const int GroupEncounterInsertionLimit = 32;

@@ -1,3 +1,8 @@
+using AAReborn.Formats.Original.ClassSaves;
+using AAReborn.Gameplay.Class;
+
+namespace AAReborn.Content.Original;
+
 internal static class OriginalEncounterCounterIds
 {
     private const int FirstCounterOffset = 0x334;
@@ -14,18 +19,23 @@ internal static class OriginalEncounterCounterIds
 
         int index = (offset - FirstCounterOffset) / sizeof(int);
 
-        return new((EncounterCounterKind)(index / GameSession.SeatCount), index % GameSession.SeatCount, count);
+        return new((EncounterCounterKind)(index / ClassSaveFile.Seats), index % ClassSaveFile.Seats, count);
     }
 
     internal static int ToOffset(EncounterCounterProgress counter)
     {
         return counter.CounterpartSeat is { } seat
             ? PairOffset(counter.Kind, seat)
-            : FirstScalarOffset + (counter.Kind - EncounterCounterKind.IntelligenceAssessment) * sizeof(int);
+            : ScalarOffset(counter.Kind);
+    }
+
+    internal static int ScalarOffset(EncounterCounterKind kind)
+    {
+        return FirstScalarOffset + (kind - EncounterCounterKind.IntelligenceAssessment) * sizeof(int);
     }
 
     internal static int PairOffset(EncounterCounterKind kind, int seat)
     {
-        return FirstCounterOffset + ((int)kind * GameSession.SeatCount + seat) * sizeof(int);
+        return FirstCounterOffset + ((int)kind * ClassSaveFile.Seats + seat) * sizeof(int);
     }
 }

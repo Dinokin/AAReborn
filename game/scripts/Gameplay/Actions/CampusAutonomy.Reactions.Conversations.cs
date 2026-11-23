@@ -1,3 +1,8 @@
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Gameplay.Actions;
+
 internal sealed partial class CampusAutonomy
 {
     private readonly Dictionary<int, (int FirstSeat, int SecondSeat)[]> _conversationReactionViews = [];
@@ -81,7 +86,7 @@ internal sealed partial class CampusAutonomy
     {
         (int FirstSeat, int SecondSeat)[] pairs = _conversationReactionViews.GetValueOrDefault(observerSeat) ?? [];
         int category = (int)NpcReactionCategory.Conversation;
-        int observerClothingState = (int)_actors.SchoolDay.ClothingState(observerSeat);
+        int observerClothingState = (int)_world.SchoolDay.ClothingState(observerSeat);
         double milliseconds = delta * ReactionMillisecondsPerSecond;
 
         return _publicReactions.PlanPair(

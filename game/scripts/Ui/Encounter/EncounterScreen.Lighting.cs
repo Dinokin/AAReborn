@@ -1,9 +1,12 @@
 using Godot;
+using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Settings;
+
+namespace AAReborn.Ui.Encounter;
 
 public partial class EncounterScreen
 {
-    private const float MinimumShadowDirectionLengthSquared = 0.5f;
-    private const float ShadowLightDistance = 30;
     private EncounterLighting _lighting = null!;
     private DirectionalLight3D _lightingPass = null!;
 
@@ -15,16 +18,10 @@ public partial class EncounterScreen
 
     private void ApplyShadowLight()
     {
-        var direction = _lighting.Source.ShadowDirection;
-        _lightingPass.ShadowEnabled = direction.LengthSquared() > MinimumShadowDirectionLengthSquared &&
-            GameSettings.Instance.GetValue("system", "show_shadows").AsBool();
-        if (direction.LengthSquared() > MinimumShadowDirectionLengthSquared)
-        {
-            global::Godot.Vector3 shadowLookDirection = -direction;
-            var basis = Basis.LookingAt(shadowLookDirection, Vector3.Up);
-            var origin = direction * ShadowLightDistance;
-            _lightingPass.Transform = new Transform3D(basis, origin);
-        }
+        var shadowTransform = CharacterShadows.DirectionalTransform(_lighting.Source.ShadowDirection);
+        _lightingPass.ShadowEnabled = shadowTransform is not null && GameSettings.Instance.GetValue("system", "show_shadows").AsBool();
+        if (shadowTransform is { } transform)
+            _lightingPass.Transform = transform;
     }
 
     public override void _ExitTree()

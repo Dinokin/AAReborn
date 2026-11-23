@@ -1,6 +1,8 @@
 using System.Text;
 using Godot;
 
+namespace AAReborn.Characters.Rendering.Shared;
+
 internal partial class CharacterChestPhysics : Node
 {
     private const int FigureCount = 3;
@@ -214,11 +216,11 @@ internal partial class CharacterChestPhysics : Node
 
                     string anchorHelperName = CharacterChestFit.HelperName(frames, response.Anchor);
                     int anchor = FindBone(anchorHelperName);
-                    global::System.Collections.Generic.List<global::CharacterChestPhysics.Chain> sideChains = chains;
+                    global::System.Collections.Generic.List<global::AAReborn.Characters.Rendering.Shared.CharacterChestPhysics.Chain> sideChains = chains;
                     int drivenBoneIndex = bone;
-                    global::CharacterChestPhysics.Group interpolatedGroup = response;
+                    global::AAReborn.Characters.Rendering.Shared.CharacterChestPhysics.Group interpolatedGroup = response;
                     global::Godot.Transform3D initialLocalPose = skeleton.GetBonePose(bone);
-                    global::CharacterChestPhysics.Chain createdChain = new Chain(drivenBoneIndex, interpolatedGroup, initialLocalPose)
+                    global::AAReborn.Characters.Rendering.Shared.CharacterChestPhysics.Chain createdChain = new Chain(drivenBoneIndex, interpolatedGroup, initialLocalPose)
                     {
                         AnchorRest = fit.ResolveHelper(frames, chainIndex, response.Anchor),
                         OutputRest = fit.ResolveHelper(frames, chainIndex, response.OutputHelperSlot),
@@ -352,7 +354,7 @@ internal partial class CharacterChestPhysics : Node
                         Advance(chain, delta);
                     }
 
-                    global::CharacterChestPhysics.Chain outputChain = chain;
+                    global::AAReborn.Characters.Rendering.Shared.CharacterChestPhysics.Chain outputChain = chain;
                     global::Godot.Transform3D evaluatedLocalPose = Evaluate(chain, chain);
                     WritePose(outputChain, evaluatedLocalPose);
                 }

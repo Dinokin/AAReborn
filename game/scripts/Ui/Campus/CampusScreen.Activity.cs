@@ -1,11 +1,17 @@
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Characters;
+using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Events;
+using AAReborn.Settings;
+using AAReborn.Ui.Campus.Dialogue;
+using AAReborn.Formats.Original.Cards;
 
-internal enum CampusEffortChoice
-{
-    WorkHard = 0,
-    WorkQuick = 1,
-    WorkNormally = 2
-}
+namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
@@ -30,7 +36,6 @@ public partial class CampusScreen
     private const double FightFadeDuration = 0.5;
     private const double FightFadeRate = 2;
     private const int FightEffectSlot = 6;
-    private const int FightGestureStyleStride = 2;
     private const float PairedGestureMidpointWeight = 0.5f;
     private const int FirstEffortArtIndex = 10;
     private const double EffortChoiceTimeoutSeconds = 10;
@@ -146,12 +151,12 @@ public partial class CampusScreen
         _fightPartnerWon = winner == partner;
         if (winner == player)
         {
-            _population.SetMotion(
-                partner,
-                false,
-                actionId: (int)CampusAction.Fight,
-                partner: player,
-                gesture: CampusGesture.FightFall);
+            _world.SetMotion(partner, new(false)
+            {
+                Action = (int)CampusAction.Fight,
+                Partner = player,
+                Gesture = CampusGesture.FightFall
+            });
         }
         else
         {
@@ -174,7 +179,7 @@ public partial class CampusScreen
             _fightPartnerWon = null;
             GameSession.Instance.Social.Modules?.EndConversation(fight.InitiatorSeat, fight.RecipientSeat, fight.Action, CampusSocialState.Draw);
             _avatar?.ClearGesture();
-            _population.SetMotion(partner, false);
+            _world.SetMotion(partner, new(false));
         }
 
         RefreshHud();
@@ -210,15 +215,15 @@ public partial class CampusScreen
         var fight = _fight!;
         int partner = fight.InitiatorSeat == player ? fight.RecipientSeat : fight.InitiatorSeat;
         var social = GameSession.Instance.Social;
-        var playerGesture = (CampusGesture)((int)CampusGesture.FightStance0 + FightGestureStyleStride * social.FightStyle(player));
-        var partnerGesture = (CampusGesture)((int)CampusGesture.FightStance0 + FightGestureStyleStride * social.FightStyle(partner));
+        var playerGesture = CampusMotion.FightStance(social.FightStyle(player));
+        var partnerGesture = CampusMotion.FightStance(social.FightStyle(partner));
         _avatar?.PlayGesture(playerGesture);
-        _population.SetMotion(
-            partner,
-            false,
-            actionId: (int)CampusAction.Fight,
-            partner: player,
-            gesture: partnerGesture);
+        _world.SetMotion(partner, new(false)
+        {
+            Action = (int)CampusAction.Fight,
+            Partner = player,
+            Gesture = partnerGesture
+        });
     }
 
     private double PlayActivitySound(int slot)
@@ -259,7 +264,7 @@ public partial class CampusScreen
 
         bool playerInitiated = outcome.InitiatorSeat == _details.PlayerSeat;
         int partner = playerInitiated ? outcome.RecipientSeat : outcome.InitiatorSeat;
-        if (_avatar is null || !_population.TryGetLocation(partner, out var location) || location.Room != _currentRoom)
+        if (_avatar is null || _world.Location(partner) is not { } location || location.Room != _currentRoom)
         {
             return;
         }
@@ -309,35 +314,35 @@ public partial class CampusScreen
         bool refused = playerGesture is CampusGesture.RefusalFirst or CampusGesture.RefusalSecond;
         var facing = refused ? recipientFacing : CampusMotion.AffectionFacing(affectionActionId, initiatorFacing, recipientFacing);
         actor.Transform = new Transform3D(facing, origin);
-        _population.Move(partner, _currentRoom, _actor.Transform);
+        _world.Move(partner, _currentRoom, _actor.Transform);
         _avatar?.PlayGesture(playerGesture);
-        _population.SetMotion(
-            _details.PlayerSeat,
-            false,
-            actionId: actionId,
-            partner: partner,
-            gesture: playerGesture);
-        _population.SetMotion(
-            partner,
-            false,
-            actionId: actionId,
-            partner: _details.PlayerSeat,
-            gesture: partnerGesture);
+        _world.SetMotion(_details.PlayerSeat, new(false)
+        {
+            Action = actionId,
+            Partner = partner,
+            Gesture = playerGesture
+        });
+        _world.SetMotion(partner, new(false)
+        {
+            Action = actionId,
+            Partner = _details.PlayerSeat,
+            Gesture = partnerGesture
+        });
     }
 
     private void RestorePairedGesture((int Partner, Transform3D PlayerPose, Transform3D PartnerPose) pose)
     {
         _gesturePose = null;
         _actor.Transform = pose.PlayerPose;
-        _population.Move(pose.Partner, _currentRoom, pose.PartnerPose);
+        _world.Move(pose.Partner, _currentRoom, pose.PartnerPose);
         _avatar?.ClearGesture();
-        _population.SetMotion(_details.PlayerSeat, false);
-        _population.SetMotion(pose.Partner, false);
+        _world.SetMotion(_details.PlayerSeat, new(false));
+        _world.SetMotion(pose.Partner, new(false));
     }
 
     private static int HeightCategory(RosterMember member)
     {
-        return CampusMotion.HeightCategory(member);
+        return RosterCard.ReadCampusHeightCategory(member.NativeCard);
     }
 
     private void StartEffortPrompt(int actionId, int initiator, int recipient)
@@ -365,12 +370,12 @@ public partial class CampusScreen
             bool playerInitiates = initiator == _details.PlayerSeat;
             bool playerIsGiver = playerInitiates != (actionId == (int)CampusAction.RequestMassage);
             int partner = playerInitiates ? recipient : initiator;
-            if (_population.TryGetLocation(partner, out var location) && location.Room == _currentRoom)
+            if (_world.Location(partner) is { } location && location.Room == _currentRoom)
             {
                 int massageActionId = actionId;
                 int partnerSeatArgument = partner;
-                global::CampusGesture playerMassageGesture = playerIsGiver ? CampusGesture.MassageGive : CampusGesture.MassageReceive;
-                global::CampusGesture partnerMassageGesture = playerIsGiver ? CampusGesture.MassageReceive : CampusGesture.MassageGive;
+                global::AAReborn.Characters.Rendering.LowDetail.CampusGesture playerMassageGesture = playerIsGiver ? CampusGesture.MassageGive : CampusGesture.MassageReceive;
+                global::AAReborn.Characters.Rendering.LowDetail.CampusGesture partnerMassageGesture = playerIsGiver ? CampusGesture.MassageReceive : CampusGesture.MassageGive;
                 AlignPairedGesture(
                     massageActionId,
                     partnerSeatArgument,
@@ -393,10 +398,10 @@ public partial class CampusScreen
         {
             var choice = (CampusEffortChoice)choiceIndex;
             var (label, bounds) = EffortChoices[choiceIndex];
-            global::Assets normalArtAssets = Assets.Instance;
+            global::AAReborn.AssetLoading.Assets normalArtAssets = Assets.Instance;
             string normalArtName = $"sp_05_{FirstEffortArtIndex + choiceIndex:00}_04.tga";
             var normal = normalArtAssets.Texture(normalArtName);
-            global::Assets highlightArtAssets = Assets.Instance;
+            global::AAReborn.AssetLoading.Assets highlightArtAssets = Assets.Instance;
             string highlightArtName = $"sp_05_{FirstEffortArtIndex + choiceIndex:00}_05.tga";
             var glow = highlightArtAssets.Texture(highlightArtName);
             var button = new TextureButton

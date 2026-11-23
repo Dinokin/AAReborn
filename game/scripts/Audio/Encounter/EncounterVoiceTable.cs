@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text;
 
+namespace AAReborn.Audio.Encounter;
+
 internal enum EncounterVoiceKind
 {
     Breathing = 0,
@@ -56,7 +58,7 @@ internal enum EncounterVoiceCondition
     FemalePair = 0x400000,
 }
 
-internal sealed class EncounterVoiceTable
+internal sealed partial class EncounterVoiceTable
 {
     internal enum SelectionTier
     {
@@ -222,6 +224,11 @@ internal sealed class EncounterVoiceTable
             matches = matches.Where(candidateEntry => candidateEntry.SourceRecord != previousVoiceEntry.SourceRecord).ToArray();
 
         return matches[(int)((uint)draw() % (uint)matches.Length)];
+    }
+
+    internal static bool CanInterrupt(Entry nextVoice, Entry currentVoice)
+    {
+        return nextVoice.Priority > currentVoice.Priority || nextVoice.Priority == currentVoice.Priority && nextVoice.EqualPriorityInterrupt;
     }
 
     internal static SelectionTier GetTier(Entry entry, Context context, ISet<int> played)

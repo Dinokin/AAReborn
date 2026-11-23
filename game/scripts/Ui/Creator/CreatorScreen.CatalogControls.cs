@@ -1,4 +1,10 @@
 using Godot;
+using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Creator;
+using AAReborn.Characters.Creator.Rendering;
+using AAReborn.Characters.Rendering.Shared;
+
+namespace AAReborn.Ui.Creator;
 
 public partial class CreatorScreen
 {
@@ -263,13 +269,12 @@ public partial class CreatorScreen
 
     private static bool CatalogHasThumbnail(string catalogField, CreatorCatalog.Choice choice)
     {
-        if (CreatorThumbnailCache.IsPattern(catalogField))
+        if (CreatorCatalog.IsPattern(catalogField))
         {
             return choice.Id != 0;
         }
-        if (catalogField.StartsWith("hair", StringComparison.Ordinal))
+        if (CreatorCatalog.HairPart(catalogField) is { } hairKind)
         {
-            int hairKind = int.Parse(catalogField[HairFieldPrefixLength..]);
             var hair = CreatorCatalog.Hairs(hairKind).FirstOrDefault(
                 hair => hair.Id == choice.Id);
 

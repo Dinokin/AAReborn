@@ -1,16 +1,21 @@
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Content.Original;
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Encounters;
+
+namespace AAReborn.Gameplay.Actions;
 
 internal sealed partial class CampusAutonomy
 {
     internal bool CanChangePlayerClothes(int room)
     {
-        return room == (int)CampusRoom.MaleLockerRoom + _class.Roster[_class.PlayerSeat].Gender && !IsPlayerSlapRecovering;
+        return _world.SchoolDay.IsOwnLockerRoom(_class.PlayerSeat, room) && !IsPlayerSlapRecovering;
     }
 
-    internal bool ChangePlayerOutfit(int outfit)
-    {
-        return _actors.SchoolDay.ChangeOutfit(_class.PlayerSeat, outfit);
-    }
     private const int NoActivitySeat = -1;
     private const int StalkFromAfarAction = 107;
     private const int ThreeCharacterEncounterAction = (int)CampusAction.ThreeCharacterEncounter;
@@ -83,7 +88,7 @@ internal sealed partial class CampusAutonomy
         }
         else
         {
-            _actors.SetMotion(actorSeat, false);
+            _world.SetMotion(actorSeat, new(false));
             _ready[actorSeat] = _clock + IdleDelay(actorSeat, suppressTurn: true);
         }
     }
@@ -95,7 +100,7 @@ internal sealed partial class CampusAutonomy
         var continuation = _encounterContinuations.GetValueOrDefault(actorSeat);
         bool gatheringHeld = _gatherings.Any(
             gathering => gathering.EncounterGroup is null && gathering.Includes(actorSeat));
-        int? activityRoom = actorSeat == _class.PlayerSeat ? _playerLocation().Room : _actors.TryGetLocation(actorSeat, out var location) ? location.Room : null;
+        int? activityRoom = actorSeat == _class.PlayerSeat ? _callbacks.PlayerLocation().Room : _world.Location(actorSeat) is { } location ? location.Room : null;
         var date = _promisedDateActivity;
         bool dateParticipant = date is not null && (actorSeat == _class.PlayerSeat || actorSeat == date.Companion);
         bool dateDeparture = dateParticipant && !date!.Returning;
@@ -136,7 +141,7 @@ internal sealed partial class CampusAutonomy
 
             int? threePartnerSeat = threePartner;
             int? threeControllerTargetSeat = threePartner;
-            int? threeEncounterMotion = _actors.NativeGesture(actorSeat);
+            int? threeEncounterMotion = _world.NativeGesture(actorSeat);
 
             return new(
                 AiState: (int)CampusAiState.Executing,
@@ -156,7 +161,7 @@ internal sealed partial class CampusAutonomy
             int interruptionAction = task.ActionId;
             int? interruptionPartnerSeat = interruptionPartner;
             int? interruptionControllerTargetSeat = interruptionPartner;
-            int? interruptionMotion = _actors.NativeGesture(actorSeat);
+            int? interruptionMotion = _world.NativeGesture(actorSeat);
 
             return new(
                 AiState: (int)CampusAiState.Executing,
@@ -174,7 +179,7 @@ internal sealed partial class CampusAutonomy
             int observedEncounterAction = encounter.ActionId;
             int? observedEncounterPartnerSeat = encounterPartner;
             int? observedEncounterTargetSeat = encounterPartner;
-            int? observedEncounterMotion = _actors.NativeGesture(actorSeat);
+            int? observedEncounterMotion = _world.NativeGesture(actorSeat);
             bool forcedEncounterAggressor = encounter.ActionId == (int)CampusAction.ForceEncounter && actorSeat == encounter.InitiatorSeat;
             bool forcedEncounterRecipient = encounter.ActionId == (int)CampusAction.ForceEncounter && actorSeat == encounter.RecipientSeat;
             bool hasGroupEncounterPairContext = encounter.GroupActionId == EncounterGroupAction;
@@ -205,7 +210,7 @@ internal sealed partial class CampusAutonomy
             int npcEncounterAction = request.ActionId;
             int? npcEncounterPartnerSeat = npcPartner;
             int? npcEncounterTargetSeat = npcPartner;
-            int? npcEncounterMotion = _actors.NativeGesture(actorSeat);
+            int? npcEncounterMotion = _world.NativeGesture(actorSeat);
             bool forcedEncounterAggressor = request.ActionId == (int)CampusAction.ForceEncounter && actorSeat == request.InitiatorSeat;
             bool forcedEncounterRecipient = request.ActionId == (int)CampusAction.ForceEncounter && actorSeat == request.RecipientSeat;
             bool hasGroupEncounterPairContext = request.GroupActionId == EncounterGroupAction;
@@ -253,7 +258,7 @@ internal sealed partial class CampusAutonomy
             int contactAction = receiver && !contact.ControllerStarting ? contact.RecipientPreviousActionId : contact.Initiator.Plan.Action;
             int? contactPartnerSeat = contactPartner;
             int? contactControllerTargetSeat = contactPartner;
-            int? contactMotion = _actors.NativeGesture(actorSeat);
+            int? contactMotion = _world.NativeGesture(actorSeat);
 
             return new(
                 AiState: contactAiState,
@@ -267,7 +272,7 @@ internal sealed partial class CampusAutonomy
         //The retained recovery routine is a remake timer owner, not native talk7.
         if (IsPublicSlapRecovering(actorSeat))
         {
-            int? slapRecoveryMotion = _actors.NativeGesture(actorSeat);
+            int? slapRecoveryMotion = _world.NativeGesture(actorSeat);
 
             return new(
                 AiState: (int)CampusAiState.Idle,
@@ -280,7 +285,7 @@ internal sealed partial class CampusAutonomy
         {
             int? observationPartnerSeat = observation.Plan.TargetSeat;
             int? observationControllerTargetSeat = observation.Plan.TargetSeat;
-            int? observationMotion = _actors.NativeGesture(actorSeat);
+            int? observationMotion = _world.NativeGesture(actorSeat);
             CampusObservationMode observationMode = EncounterObservationMode(actorSeat);
 
             return new(
@@ -302,7 +307,7 @@ internal sealed partial class CampusAutonomy
             int conversationAction = conversation.Plan.Action;
             int? conversationPartnerSeat = linked;
             int? conversationControllerTargetSeat = linked;
-            int? conversationMotion = _actors.NativeGesture(actorSeat);
+            int? conversationMotion = _world.NativeGesture(actorSeat);
 
             return new(
                 AiState: (int)CampusAiState.Executing,
@@ -320,14 +325,14 @@ internal sealed partial class CampusAutonomy
                     AiState: (int)CampusAiState.LookOnly,
                     ActionId: routine.Plan.Action,
                     ControllerTargetSeat: routine.Gathering!.Initiator,
-                    GestureId: _actors.NativeGesture(actorSeat),
+                    GestureId: _world.NativeGesture(actorSeat),
                     CanBeContacted: false,
                     PreserveActivity: true);
             }
 
             if (routine.AutomaticPartingDeparture)
             {
-                int? partingDepartureMotion = _actors.NativeGesture(actorSeat);
+                int? partingDepartureMotion = _world.NativeGesture(actorSeat);
 
                 return new(
                     AiState: (int)CampusAiState.RoomTravel,
@@ -342,7 +347,7 @@ internal sealed partial class CampusAutonomy
                 int linkedAction = routine.Plan.Action;
                 int? linkedControllerTargetSeat = link.ControllerTarget;
                 int? stalkFromAfarTargetSeat = routine.Plan.Action == StalkFromAfarAction ? routine.Plan.TargetSeat : null;
-                int? linkedMotion = _actors.NativeGesture(actorSeat);
+                int? linkedMotion = _world.NativeGesture(actorSeat);
                 bool? linkedContactEligibility = location.Room is >= 0 and < PublicActivityRoomLimit &&
                         !_manualInteractionSeats.Contains(actorSeat) && !_encounterParticipants.Contains(actorSeat);
 
@@ -378,7 +383,7 @@ internal sealed partial class CampusAutonomy
             int routineAction = routine.Plan.Action;
             int? routinePartnerSeat = routine.Plan.TargetSeat;
             int? routineControllerTargetSeat = routine.Plan.TargetSeat;
-            int? routineMotion = _actors.NativeGesture(actorSeat);
+            int? routineMotion = _world.NativeGesture(actorSeat);
             bool? routineContactEligibility = routine.PublicReactionEscape ? false : contactableWander ? true : null;
 
             return new(
@@ -396,7 +401,7 @@ internal sealed partial class CampusAutonomy
             !IsPublicSlapRecovering(actorSeat) && !_encounterParticipants.Contains(actorSeat) &&
             !_manualInteractionSeats.Contains(actorSeat);
 
-        int? idleMotion = _actors.NativeGesture(actorSeat);
+        int? idleMotion = _world.NativeGesture(actorSeat);
 
         return new(
             AiState: (int)CampusAiState.Idle,
@@ -441,14 +446,14 @@ internal sealed partial class CampusAutonomy
             ActionId: action,
             PartnerSeat: partner,
             ControllerTargetSeat: partner,
-            GestureId: _actors.NativePairedGesture(player, partner, action),
+            GestureId: _world.NativePairedGesture(player, partner, action),
             CanBeContacted: false);
         _manualAiActivities[partner] = new(
             AiState: (int)CampusAiState.Executing,
             ActionId: action,
             PartnerSeat: player,
             ControllerTargetSeat: player,
-            GestureId: _actors.NativePairedGesture(partner, player, action),
+            GestureId: _world.NativePairedGesture(partner, player, action),
             CanBeContacted: false);
         if (otherSeat is { } thirdSeat)
         {
@@ -505,7 +510,7 @@ internal sealed partial class CampusAutonomy
         {
             if (HasManualPlayer(gathering) && !group.PlayerResponded)
             {
-                global::CampusAutonomy.Gathering announcementGathering = gathering;
+                global::AAReborn.Gameplay.Actions.CampusAutonomy.Gathering announcementGathering = gathering;
                 int announcementSpeakerSeat = group.Initiator;
                 int announcementRow = group.ActionId == NativeFriendIntroductionAction ? FriendIntroductionAnnouncementRow : NpcGatherAnnouncementRow;
                 PlayGroupSpeech(
@@ -533,7 +538,7 @@ internal sealed partial class CampusAutonomy
             }
             // 59CCE0 assigns the group's action and destination before 575E10
             // selects locomotion. Group travel must use that same gait rule.
-            int participantRoom = _actors.TryGetLocation(participantSeat, out var location) ? location.Room : gathering.DestinationRoom;
+            int participantRoom = _world.Location(participantSeat) is { } location ? location.Room : gathering.DestinationRoom;
             // With and WithNonChat (5AA6C0, 5ACBF0) assign their traveling invitee to 59D010.
             var participantPlan = gathering.Group is null && UsesPairedFollower(gathering.ActionId) && participantSeat != gathering.Initiator
                 ? plan with
@@ -586,7 +591,7 @@ internal sealed partial class CampusAutonomy
         if (IsNpcGather(gathering) || IsNpcOuting(gathering))
         {
             routine.Stage = RoutineStage.PendingRoute;
-            _actors.SetMotion(routine.Seat, false, actionId: routine.Plan.Action);
+            _world.SetMotion(routine.Seat, new(false) { Action = routine.Plan.Action });
 
             return;
         }
@@ -779,7 +784,7 @@ internal sealed partial class CampusAutonomy
                         partner,
                         (int)CampusRoom.Station,
                         CampusEncounterRoute.Invitation);
-                    var styles = OriginalEncounterCatalog.LoadStyles();
+                    var styles = OriginalEncounterCatalog.LoadStyles(Assets.Instance.ReadMember);
                     _social.SimulateEncounter(
                         homeStudyEncounterRequest,
                         _class.CycleDay,
@@ -859,9 +864,9 @@ internal sealed partial class CampusAutonomy
                     return TryTargetLocation(participantSeat, out var participant) && participant.Room == gathering.DestinationRoom;
 
                 if (UsesManualRoute(gathering, participantSeat))
-                    return _playerArrived(gathering.DestinationRoom);
+                    return _callbacks.PlayerArrived(gathering.DestinationRoom);
 
-                return _actors.TryGetLocation(participantSeat, out var location) && location.Room == gathering.DestinationRoom &&
+                return _world.Location(participantSeat) is { } location && location.Room == gathering.DestinationRoom &&
                     (participantSeat != gathering.Initiator && !HasManualPlayer(gathering) ||
                         _routines[participantSeat].Stage == RoutineStage.Gathering);
             }
@@ -913,11 +918,7 @@ internal sealed partial class CampusAutonomy
                     AboutSeat = null
                 };
                 routine.MotionActionId = (int)CampusAction.None;
-                _actors.SetMotion(
-                    participantSeat,
-                    routine.Stage != RoutineStage.PendingRoute,
-                    routine.Running,
-                    animationRate: routine.AnimationRate * MovementScaleFor(participantSeat));
+                _world.SetMotion(participantSeat, new(routine.Stage != RoutineStage.PendingRoute, routine.Running) { Rate = routine.AnimationRate * MovementScaleFor(participantSeat) });
             }
         }
 
@@ -983,7 +984,7 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        RestoreTemporaryVisitParticipants(gathering, _rooms.DoorExitAnchor((int)CampusRoom.Station, home, StationTransferVariant));
+        RestoreTemporaryVisitParticipants(gathering, _world.Routes.DoorExitAnchor((int)CampusRoom.Station, home, StationTransferVariant));
 
         return true;
     }
@@ -1007,7 +1008,7 @@ internal sealed partial class CampusAutonomy
         foreach (var (seat, pose) in returnPoses)
         {
             if (_class.Roster.ContainsKey(seat))
-                _actors.Move(seat, gathering.DestinationRoom, anchor ?? pose);
+                _world.Move(seat, gathering.DestinationRoom, anchor ?? pose);
         }
 
         gathering.VisitReturnPoses = null;
@@ -1026,10 +1027,10 @@ internal sealed partial class CampusAutonomy
             return false;
 
         // 5AD0F0 places both actors at the public room's exit anchor before offscreen resolution.
-        RestoreTemporaryVisitParticipants(gathering, _rooms.DoorExitAnchor(gathering.DestinationRoom, privateRoom, 0));
+        RestoreTemporaryVisitParticipants(gathering, _world.Routes.DoorExitAnchor(gathering.DestinationRoom, privateRoom, 0));
         int recipient = gathering.Invitees[0];
         var request = new CampusEncounterRequest(gathering.ActionId, gathering.Initiator, recipient, gathering.DestinationRoom, CampusEncounterRoute.Invitation);
-        _social.SimulateEncounter(request, _class.CycleDay, OriginalEncounterCatalog.LoadStyles(), Draw);
+        _social.SimulateEncounter(request, _class.CycleDay, OriginalEncounterCatalog.LoadStyles(Assets.Instance.ReadMember), Draw);
         ClearSpecialDoorPartner(gathering.Initiator);
         ClearSpecialDoorPartner(recipient);
         _specialDoorPartners[gathering.Initiator] = recipient;
@@ -1047,7 +1048,6 @@ internal sealed partial class CampusAutonomy
     private void WaitAtDestination(Routine routine)
     {
         routine.Stage = RoutineStage.Gathering;
-        global::CampusPopulation population = _actors;
         int waitingSeat = routine.Seat;
         int waitingAction = routine.Plan.Action;
         int waitingPartnerSeat = routine.Gathering?.Partner(routine.Seat) ?? NoActivitySeat;
@@ -1057,11 +1057,11 @@ internal sealed partial class CampusAutonomy
             bool givesMassage = (routine.Seat == massage.Initiator) != (massage.ActionId == (int)CampusAction.RequestMassage);
             gesture = givesMassage ? CampusGesture.MassageGive : CampusGesture.MassageReceive;
         }
-        population.SetMotion(
-            waitingSeat,
-            false,
-            actionId: waitingAction,
-            partner: waitingPartnerSeat,
-            gesture: gesture);
+        _world.SetMotion(waitingSeat, new(false)
+        {
+            Action = waitingAction,
+            Partner = waitingPartnerSeat,
+            Gesture = gesture
+        });
     }
 }

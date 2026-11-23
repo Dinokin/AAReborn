@@ -1,3 +1,7 @@
+using AAReborn.Modules.Compatibility.AA2U;
+
+namespace AAReborn.Gameplay.Class.Social;
+
 internal readonly record struct AauRelationshipDelta(int TargetSeat, AauRelationshipAxis Axis, int Points);
 
 internal sealed partial class CampusSocialState

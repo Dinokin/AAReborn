@@ -1,5 +1,8 @@
 using Godot;
 using System.Text;
+using AAReborn.AssetLoading;
+
+namespace AAReborn.Characters.Rendering.Shared;
 
 internal enum CharacterLiquidRegion
 {

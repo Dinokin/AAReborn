@@ -1,3 +1,5 @@
+namespace AAReborn.Gameplay.Class.Social;
+
 internal readonly record struct CampusApologyPredicates(bool LacksSharedOrEarlyApologyCause, bool LacksSharedOrLateApologyCause);
 
 internal readonly record struct CampusSavedLoveRelationship(int Seat, int Level, int Count);
@@ -39,7 +41,7 @@ internal sealed partial class CampusSocialState
         int action,
         bool sent)
     {
-        global::System.Collections.Generic.Dictionary<(int Initiator, int Recipient, int Action), global::CampusActionRecord> dailyConversations = _daily;
+        global::System.Collections.Generic.Dictionary<(int Initiator, int Recipient, int Action), global::AAReborn.Gameplay.Class.Social.CampusActionRecord> dailyConversations = _daily;
         (int, int, int action) conversationKey = sent ? (owner, other, action) : (other, owner, action);
 
         return dailyConversations.ContainsKey(conversationKey);

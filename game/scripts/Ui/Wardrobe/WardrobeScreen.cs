@@ -1,4 +1,14 @@
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Characters;
+using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Content.Original;
+using AAReborn.Formats.Original;
+using AAReborn.Modules.Compatibility.AA2U;
+using AAReborn.Ui.Menus;
+
+namespace AAReborn.Ui.Wardrobe;
 
 public partial class WardrobeScreen : ClassMenuScreen
 {
@@ -84,13 +94,13 @@ public partial class WardrobeScreen : ClassMenuScreen
         init;
     }
     internal event Action? SelectionChanged;
-    internal event Action<byte[], bool>? Applied;
+    internal event Action<WardrobeOutfit[], bool>? Applied;
 
     private readonly List<(OriginalWardrobeCatalog.Style Style, Texture2D? Icon)> _styles = [];
     private readonly List<TextureButton> _tabs = [];
     private readonly List<TextureButton> _styleButtons = [];
     private CharacterCard _card = null!;
-    private byte[] _wardrobe = [];
+    private WardrobeOutfit[] _wardrobe = [];
     private CharacterPreview _preview = null!;
     private TextureButton _reset = null!;
     private TextureButton? _previousStylePage;
@@ -102,7 +112,7 @@ public partial class WardrobeScreen : ClassMenuScreen
     public override void _Ready()
     {
         PrepareButtonArt();
-        _wardrobe = WardrobeFile.Read(Member).ToArray();
+        _wardrobe = WardrobeFile.Read(Member);
         var previewMember = Member with
         {
             Wardrobe = _wardrobe
@@ -188,7 +198,7 @@ public partial class WardrobeScreen : ClassMenuScreen
     private void BuildClothesPanel()
     {
         int iconGroup = Member.Gender == 0 ? MaleStyleIconGroup : FemaleStyleIconGroup;
-        foreach (var style in OriginalWardrobeCatalog.Styles(Member))
+        foreach (var style in OriginalWardrobeCatalog.Styles(Member, Assets.Instance.ReadMember, Assets.Instance.MemberPacks))
         {
             global::System.FormattableString styleIconFormat = $"sp_00_00_{iconGroup:D2}_{style.Id:D2}.tga";
             string name = FormattableString.Invariant(styleIconFormat);
@@ -266,13 +276,7 @@ public partial class WardrobeScreen : ClassMenuScreen
         _useCase = useCase;
         _part = WardrobePart.None;
         int styleIndex = _styles.FindIndex(
-            choice =>
-            {
-                int styleId = choice.Style.Id;
-                int useCase = (int)_useCase;
-
-                return styleId == WardrobeFile.StyleId(_wardrobe, useCase);
-            });
+            choice => choice.Style.Id == CurrentOutfit.Style);
         _page = Math.Max(0, styleIndex) / StylesPerPage;
         RefreshOutfit();
         SelectionChanged?.Invoke();
@@ -282,14 +286,12 @@ public partial class WardrobeScreen : ClassMenuScreen
     {
         var (style, _) = _styles[_page * StylesPerPage + rowIndex];
         int styleId = style.Id;
-        int useCase = (int)_useCase;
-        if (styleId == WardrobeFile.StyleId(_wardrobe, useCase))
+        if (styleId == CurrentOutfit.Style)
         {
             return;
         }
 
-        var wardrobeRecord = CurrentRecord();
-        WardrobeFile.SetStyle(wardrobeRecord, style);
+        CurrentOutfit = CurrentOutfit.SelectStyle(style);
         _part = WardrobePart.None;
         RefreshOutfit();
         SelectionChanged?.Invoke();
@@ -298,16 +300,13 @@ public partial class WardrobeScreen : ClassMenuScreen
     private void ResetPalette()
     {
         bool male = Member.Gender == 0;
-        int useCase = (int)_useCase;
-        int style = WardrobeFile.StyleId(_wardrobe, useCase);
-        byte[]? palette = OriginalWardrobeCatalog.DefaultPalette(male, style);
-        if (palette is null)
+        int style = CurrentOutfit.Style;
+        if (OriginalWardrobeCatalog.DefaultPalette(male, style, Assets.Instance.ReadMember, Assets.Instance.ReadRegisteredMember) is not { } palette)
         {
             return;
         }
 
-        var wardrobeRecord = CurrentRecord();
-        WardrobeFile.ResetPalette(wardrobeRecord, palette);
+        CurrentOutfit = CurrentOutfit.ResetPalette(palette);
         RefreshEditingPanels();
         for (int part = 0; part < PartNames.Length; part++)
         {
@@ -317,19 +316,18 @@ public partial class WardrobeScreen : ClassMenuScreen
         SelectionChanged?.Invoke();
     }
 
-    private Span<byte> CurrentRecord()
+    private WardrobeOutfit CurrentOutfit
     {
-        int recordOffset = (int)_useCase * WardrobeFile.RecordSize;
-
-        return _wardrobe.AsSpan(recordOffset, WardrobeFile.RecordSize);
+        get => _wardrobe[(int)_useCase];
+        set => _wardrobe[(int)_useCase] = value;
     }
 
     private void RefreshOutfit(bool resetCamera = false)
     {
         RefreshSelection();
         RefreshEditingPanels();
-        global::CharacterPreview characterPreview = _preview;
-        global::CharacterCard previewCard = _card;
+        global::AAReborn.Characters.Rendering.HighDetail.CharacterPreview characterPreview = _preview;
+        global::AAReborn.Characters.CharacterCard previewCard = _card;
         int previewUseCase = (int)_useCase;
         bool shouldResetCamera = resetCamera;
         bool showOutdoorShoes = _part == WardrobePart.OutdoorShoes;
@@ -339,9 +337,8 @@ public partial class WardrobeScreen : ClassMenuScreen
             shouldResetCamera,
             showOutdoorShoes);
         bool male = Member.Gender == 0;
-        int useCase = (int)_useCase;
-        int style = WardrobeFile.StyleId(_wardrobe, useCase);
-        _reset.Disabled = OriginalWardrobeCatalog.DefaultPalette(male, style) is null;
+        int style = CurrentOutfit.Style;
+        _reset.Disabled = OriginalWardrobeCatalog.DefaultPalette(male, style, Assets.Instance.ReadMember, Assets.Instance.ReadRegisteredMember) is null;
         RefreshButtonArt(_reset);
     }
 
@@ -359,8 +356,7 @@ public partial class WardrobeScreen : ClassMenuScreen
             _tabs[tabIndex].GetNode<Panel>("Selection").Visible = tabIndex == (int)_useCase;
         }
 
-        int useCase = (int)_useCase;
-        int style = WardrobeFile.StyleId(_wardrobe, useCase);
+        int style = CurrentOutfit.Style;
         for (int rowIndex = 0; rowIndex < _styleButtons.Count; rowIndex++)
         {
             var button = _styleButtons[rowIndex];

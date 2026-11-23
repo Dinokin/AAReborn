@@ -1,17 +1,50 @@
+using AAReborn.AssetLoading;
+using AAReborn.Characters;
+using AAReborn.Content.Original;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Gameplay.AI;
+
 internal sealed partial class NpcPlanner
 {
     private const int MeetingRoomGenderExemptionTrait = 28;
-    private readonly float[][] _contactChecks = OriginalPlannerTables.Read("05_05");
-    private readonly float[][] _deferralWeights = OriginalPlannerTables.Read("05_06");
-    private readonly float[][] _meetingRoomWeights = OriginalPlannerTables.Read("05_07");
+    private readonly float[][] _contactChecks = OriginalPlannerTables.Read("05_05", Assets.Instance.ReadMember);
+    private readonly float[][] _deferralWeights = OriginalPlannerTables.Read("05_06", Assets.Instance.ReadMember);
+    private readonly float[][] _meetingRoomWeights = OriginalPlannerTables.Read("05_07", Assets.Instance.ReadMember);
     private readonly Dictionary<int, OriginalActionColumns> _restorationColumns = OriginalPlannerTables.ReadActionColumns(
-        action => action != (int)CampusAction.ResumeMeeting, preferLast: true);
+        action => action != (int)CampusAction.ResumeMeeting, Assets.Instance.ReadMember, preferLast: true);
 
     private enum DeferralChoice
     {
         MeetLater,
         NeverMind,
         FollowMe
+    }
+
+    internal int? SelectFollowResponseRoom(int currentRoom, int gender, bool allowPrivate, Func<int, int> occupants)
+    {
+        var choices = new List<int>();
+        for (int room = 0; room < CampusRoomId.PublicRoomCount; room++)
+        {
+            if (room == currentRoom || (CampusRoom)room is CampusRoom.Infirmary or CampusRoom.CampusRoute or CampusRoom.Station || occupants(room) != 0)
+                continue;
+            bool privateRoom = (CampusRoom)room is >= CampusRoom.MaleLockerRoom and <= CampusRoom.FemaleShower or CampusRoom.MaleRestroom or CampusRoom.FemaleRestroom;
+            if (privateRoom && (!allowPrivate || CampusIntrusionReactionRules.WrongGenderRoom(room, gender)))
+                continue;
+
+            const int privateRoomWeight = 5;
+            int copies = privateRoom ? privateRoomWeight : 1;
+            for (int copy = 0; copy < copies; copy++)
+                choices.Add(room);
+        }
+
+        // 4452D0 takes the front of 595FC0's forward shuffle.
+        CampusRandom.Shuffle(choices, draw);
+
+        return choices.Count > 0 ? choices[0] : null;
     }
 
     internal NpcPlan CheckOrdinaryContact(NpcPlan plan, int actor, ContactEnvironment environment, ref byte deferralCount)
