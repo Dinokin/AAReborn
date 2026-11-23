@@ -32,8 +32,7 @@ internal sealed partial class CampusSocialState
                 if (target == Seat)
                     continue;
 
-                var opinion = OpinionEntry(target);
-                opinions.Add(identity, opinion is null ? OpinionProgress.Initial() : opinion with { Fields = (byte[])opinion.Fields.Clone() });
+                opinions.Add(identity, OpinionEntry(target)?.Copy() ?? OpinionProgress.Initial());
                 var lover = ReadLoverProgress(target);
                 if (lover.Flag != 0 || lover.DayWord != 0)
                     lovers.Add(identity, lover);

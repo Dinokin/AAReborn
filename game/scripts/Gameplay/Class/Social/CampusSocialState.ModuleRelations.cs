@@ -4,40 +4,14 @@ internal sealed partial class CampusSocialState
 {
     internal sealed partial class Actor
     {
-        private const int NativeOpinionSize = 92;
-        private readonly Dictionary<(int Target, int Field), byte> _aauTransientOpinions = [];
-
-        internal int AauOpinion(int target, int field)
+        internal byte ReadOpinionFlag(int target, int opinionId)
         {
-            if ((uint)field >= NativeOpinionSize)
-                return -1;
-
-            if (_aauTransientOpinions.TryGetValue((target, field), out byte transient))
-                return transient;
-
-            if (field is OpinionProgress.OmittedFlag or > OpinionProgress.LastFlag)
-                return 0;
-
-            if (field < OpinionProgress.FirstFlag)
-                return unchecked((byte)(target >> (field * 8)));
-
-            return (OpinionEntry(target) ?? OpinionProgress.Initial()).Fields[field];
+            return OpinionEntry(target)?.Flag(opinionId) ?? OpinionProgress.InitialFlag(opinionId);
         }
 
-        internal void SetAauOpinion(int target, int field, int scalar)
+        internal void SetOpinionFlag(int target, int opinionId, byte strength)
         {
-            // DEVIATION: original indexes the raw opinion array unchecked; now limits writes to the selected record.
-            if ((uint)field >= NativeOpinionSize)
-                return;
-
-            byte flag = unchecked((byte)scalar);
-            if (field is < OpinionProgress.FirstFlag or OpinionProgress.OmittedFlag or > OpinionProgress.LastFlag)
-            {
-                _aauTransientOpinions[(target, field)] = flag;
-                return;
-            }
-
-            EditOpinion(target).Fields[field] = flag;
+            EditOpinion(target).SetFlag(opinionId, strength);
         }
 
         internal void SetAauLover(int target, bool enabled)

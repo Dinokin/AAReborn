@@ -3,6 +3,8 @@ using System.Text;
 
 namespace AAReborn.Formats.Original;
 
+internal readonly record struct OriginalCoefficientTableLayout(string Name, int Rows, int Columns, bool SkipIndex = false);
+
 internal static class OriginalTableFormat
 {
     private const int ShiftJisCodePage = 932;
@@ -39,6 +41,30 @@ internal static class OriginalTableFormat
         return Array.ConvertAll(lines, ReadCoefficientRow);
     }
 
+    internal static float[][] ReadStrictCoefficients(byte[] bytes, OriginalCoefficientTableLayout layout)
+    {
+        var lines = Encoding.ASCII.GetString(bytes).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (lines.Length != layout.Rows)
+            throw new InvalidDataException($"Invalid row count in {layout.Name}.");
+
+        var coefficients = new float[layout.Rows][];
+        int firstCoefficientField = layout.SkipIndex ? 1 : 0;
+        for (int row = 0; row < layout.Rows; row++)
+        {
+            var fields = lines[row].Split('\t');
+            if (fields.Length != layout.Columns + firstCoefficientField)
+                throw new InvalidDataException($"Invalid column count in {layout.Name} at row {row}.");
+
+            var rowCoefficients = new float[layout.Columns];
+            for (int column = 0; column < layout.Columns; column++)
+                rowCoefficients[column] = ReadFiniteFloat(fields[column + firstCoefficientField]) ?? throw new InvalidDataException($"Invalid coefficient in {layout.Name} at row {row}.");
+
+            coefficients[row] = rowCoefficients;
+        }
+
+        return coefficients;
+    }
+
     internal static int[] ReadCommandCosts(byte[] costTableBytes)
     {
         return Encoding.ASCII.GetString(costTableBytes)
@@ -57,6 +83,11 @@ internal static class OriginalTableFormat
 
     private static float ReadCoefficient(string cell)
     {
-        return float.TryParse(cell, NumberStyles.Float, CultureInfo.InvariantCulture, out float coefficient) && float.IsFinite(coefficient) ? coefficient : MissingCoefficient;
+        return ReadFiniteFloat(cell) ?? MissingCoefficient;
+    }
+
+    internal static float? ReadFiniteFloat(string field)
+    {
+        return float.TryParse(field, NumberStyles.Float, CultureInfo.InvariantCulture, out float number) && float.IsFinite(number) ? number : null;
     }
 }

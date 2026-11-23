@@ -38,7 +38,18 @@ public partial class GameSession
 
     internal bool StartCampusPeriod(CampusPeriodClock clock, ClassData details, CampusPeriod period)
     {
-        return ReferenceEquals(_campusClock, clock) && clock.Start(period, details);
+        if (!ReferenceEquals(_campusClock, clock) || !clock.Start(period))
+            return false;
+
+        ChangeCampusTimingPeriod(details, period);
+
+        return true;
+    }
+
+    internal void ChangeCampusTimingPeriod(ClassData details, CampusPeriod period)
+    {
+        Social.BeginPeriodTiming(period);
+        Modules?.ChangeTimingPeriod(details, period);
     }
 
     internal int SelectTeacherDismissalTableSeat(ClassData details)
@@ -51,7 +62,7 @@ public partial class GameSession
     internal int PrepareCampusPeriod(ClassData details, CampusPeriod period, CampusAutonomy? autonomy, bool retainAutomaticDate)
     {
         // 448000 advances the clock before calling settlement at 55EF10.
-        Modules?.ChangeTimingPeriod(details, period);
+        ChangeCampusTimingPeriod(details, period);
         int[] loadedSeats = details.Roster.Keys.ToArray();
         Social.SettlePeriod(period, details.Weekday, loadedSeats);
         int newcomer = period is CampusPeriod.BeforeClass or CampusPeriod.Home ? -1 : Social.SelectNewcomer(CampusSocialState.Draw);

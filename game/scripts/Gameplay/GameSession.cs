@@ -129,6 +129,7 @@ public partial class GameSession : Node
             SelectedPlayer = null
         };
         Social.Load(_active);
+        Social.BeginPeriodTiming(CampusPeriod.Home);
         Social.Modules = CreateModuleRuntime(new());
         Social.Modules.InitializeTiming(_active, CampusPeriod.Home);
         Social.Modules.ConnectLua(_luaHost, _luaStartupProblem);
@@ -143,18 +144,23 @@ public partial class GameSession : Node
         ClearScriptedEncounter();
         SetClassAutoPlayer(null);
         PrepareLuaClass();
-        var loaded = CharacterCardAssets.InstallClass(AauClassStorage.RestoreStyles(record).SavedClass, Assets.DataDirectory);
+        var loaded = CharacterCardAssets.InstallClass(ClassSaveStore.RestoreStyles(record).SavedClass, Assets.DataDirectory);
         ResetCampusCheckpoint();
         if (record.Resume is { Period: not null and not CampusPeriod.Home } campusResume)
             _loadedCampusResume = campusResume;
 
         _active = loaded;
         Social.Load(_active);
+        var resumePeriod = record.Resume?.Period ?? CampusPeriod.Home;
+        Social.BeginPeriodTiming(resumePeriod);
         Social.Modules = CreateModuleRuntime(new(record.ModuleStorage));
-        Social.Modules.InitializeTiming(_active, record.Resume?.Period ?? CampusPeriod.Home);
+        Social.Modules.InitializeTiming(_active, resumePeriod);
         Social.Modules.ConnectLua(_luaHost, _luaStartupProblem);
         if (record.Resume is { Period: null })
+        {
+            Social.BeginPeriodTiming(null);
             Social.Modules.BeginTimingMorning(_active);
+        }
 
         foreach (var (seat, member) in _active.Roster.ToArray())
             if (_active.Roster.GetValueOrDefault(seat)?.CharacterId == member.CharacterId)
@@ -210,6 +216,7 @@ public partial class GameSession : Node
             return false;
         }
 
+        Social.BeginPeriodTiming(null);
         Modules?.BeginTimingSleep(active);
         _active = active with
         {
@@ -217,6 +224,7 @@ public partial class GameSession : Node
             Weekday = (DayOfWeek)(((int)active.Weekday + 1) % DaysPerWeek),
         };
         Social.AdvanceDay(_active.Weekday);
+        Social.BeginPeriodTiming(null);
         Modules?.BeginTimingMorning(_active);
         _phase = ClassPhase.Morning;
 
@@ -238,7 +246,7 @@ public partial class GameSession : Node
         }
 
         int[] loadedSeats = _active!.Roster.Keys.ToArray();
-        Modules?.ChangeTimingPeriod(_active, CampusPeriod.BeforeClass);
+        ChangeCampusTimingPeriod(_active, CampusPeriod.BeforeClass);
         Social.SettlePeriod(CampusPeriod.BeforeClass, _active.Weekday, loadedSeats);
 
         return true;

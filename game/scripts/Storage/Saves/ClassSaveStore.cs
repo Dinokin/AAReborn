@@ -4,10 +4,11 @@ using Godot;
 using File = System.IO.File;
 using GodotFile = Godot.FileAccess;
 using AAReborn.AssetLoading;
+using AAReborn.Characters;
 using AAReborn.Formats.AA2U;
+using AAReborn.Formats.Original.Cards;
 using AAReborn.Formats.Original.ClassSaves;
 using AAReborn.Gameplay.Class;
-using AAReborn.Modules.Compatibility.AA2U;
 
 namespace AAReborn.Storage.Saves;
 
@@ -76,6 +77,28 @@ internal static class ClassSaveStore
         return overwrite ? Error.Ok : Error.AlreadyExists;
     }
 
+    internal static EncodedClassSave Encode(ClassData classDetails, long playtimeMs, ClassSaveResume? resume, JsonObject? moduleStorageSnapshot)
+    {
+        moduleStorageSnapshot ??= new JsonObject();
+        foreach (var (seat, member) in classDetails.Roster)
+        {
+            string key = RosterCard.AauStorageKey(member, seat);
+            if (member.AauStyleIndex == 0)
+                continue;
+
+            if (moduleStorageSnapshot[key] is not JsonObject card)
+            {
+                card = new JsonObject();
+                moduleStorageSnapshot[key] = card;
+            }
+
+            if (!card.ContainsKey(AauStorageFormat.StyleKey))
+                card[AauStorageFormat.StyleKey] = (double)member.AauStyleIndex;
+        }
+
+        return ClassSaveFile.Encode(classDetails, playtimeMs, resume, moduleStorageSnapshot);
+    }
+
     internal static Error Write(string id, byte[] snapshot, bool overwrite)
     {
         if (!ValidName(id) || snapshot.Length > MaxSaveBytes)
@@ -117,6 +140,38 @@ internal static class ClassSaveStore
             id.All(character => !char.IsControl(character));
     }
 
+    internal static ClassSave RestoreStyles(ClassSave save)
+    {
+        if (save.ModuleStorage is not { } storage)
+            return save;
+
+        var members = save.SavedClass.Roster;
+        Dictionary<int, RosterMember>? restored = null;
+        foreach (var (seat, member) in members)
+        {
+            string key = RosterCard.AauStorageKey(member, seat);
+            if (AauStorageFormat.ReadStyle(storage, key) is not { } style || style == member.AauStyleIndex)
+                continue;
+
+            restored ??= new(members);
+            restored[seat] = member with
+            {
+                AauStyleIndex = style
+            };
+        }
+
+        if (restored is null)
+            return save;
+
+        return save with
+        {
+            SavedClass = save.SavedClass with
+            {
+                Roster = restored
+            }
+        };
+    }
+
     private static ClassSave? ReadPath(string path, string id)
     {
         try
@@ -131,7 +186,7 @@ internal static class ClassSaveStore
             var save = ClassSaveFile.Read(bytes, id, savedAt);
             var storage = save.Owner == ClassSaveOwner.Original ? ReadAauSidecar(path) : save.ModuleStorage;
 
-            return AauClassStorage.RestoreStyles(save with { ModuleStorage = storage });
+            return RestoreStyles(save with { ModuleStorage = storage });
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
         {

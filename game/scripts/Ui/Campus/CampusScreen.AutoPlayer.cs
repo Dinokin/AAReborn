@@ -9,6 +9,7 @@ public partial class CampusScreen
 {
     private bool _autoPlayerControl;
     private bool _listeningForPlayerStyle;
+    private bool RoomProjectionPending => RoomAvailable && _currentRoom != _room.PresentedRoom;
 
     private void SyncAutoPlayerControl()
     {
@@ -57,29 +58,27 @@ public partial class CampusScreen
         _population.SetAutoPlayerAvatar(_avatar);
     }
 
-    private void MirrorAutoPlayer()
+    private void ProjectPlayerLocation()
     {
-        if (_autonomy?.AutoPlayerControlled != true ||
-            _world.Location(_details.PlayerSeat) is not { } location)
-        {
+        var location = _world.PlayerLocation;
+        bool wasPending = RoomProjectionPending;
+        if (_autonomy?.AutoPlayerControlled != true && !wasPending && location.Room == _room.PresentedRoom)
             return;
+
+        // DEVIATION: original AAReborn acknowledged entry before the room could be shown. The view now confirms entry. Reason: missing art needs a retry.
+        if (location.Room != _room.PresentedRoom && _room.CanShowRoom(location.Room) && _room.ShowRoom(location.Room, Period == CampusPeriod.Evening))
+        {
+            FinishRoomEntry(location.Room, crossing: null, projectingPlayerLocation: true);
+            ShowClassmates();
+        }
+        else if (location.Room != _currentRoom)
+        {
+            _currentRoom = location.Room;
+            SetMeta("room_id", location.Room);
         }
 
-        if (location.Room != _currentRoom)
-        {
-            if (_room.CanShowRoom(location.Room) && ShowRoom(location.Room))
-            {
-                ShowClassmates();
-            }
-            else
-            {
-                _currentRoom = location.Room;
-                SetMeta("room_id", location.Room);
-            }
-        }
-        _world.SetPlayerLocation(location);
         _actor.Transform = location.Pose;
-        _actor.Visible = _room.CanShowRoom(location.Room);
+        _actor.Visible = _room.PresentedRoom == location.Room;
         RefreshPlayerAppearance();
         _avatar?.SetRoomFootwear(location.Room);
         if (_avatar is { } avatar)
@@ -88,10 +87,11 @@ public partial class CampusScreen
             avatar.SetCarryingBag(carryingBag);
         }
         _population.SetAutoPlayerAvatar(_avatar);
-        if (Period == CampusPeriod.Evening && _autonomy.AutoPlayerFinishedDay)
-        {
+        if (wasPending != RoomProjectionPending)
+            RefreshHud();
+
+        if (Period == CampusPeriod.Evening && _autonomy?.AutoPlayerFinishedDay == true)
             Advance(false);
-        }
     }
 
     private void RefreshPlayerAppearance(bool force = false)

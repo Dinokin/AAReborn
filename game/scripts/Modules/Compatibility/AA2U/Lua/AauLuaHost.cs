@@ -6,6 +6,7 @@ using AAReborn.Formats.AA2U;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Encounters;
+using AAReborn.Storage.Modules;
 
 namespace AAReborn.Modules.Compatibility.AA2U.Lua;
 
@@ -46,12 +47,12 @@ internal sealed class AauLuaHost : IDisposable
     }
 
     private readonly AauLuaVm _vm;
-    private readonly string[] _scriptFolders;
+    private readonly AauModuleFiles.LuaFolders _scriptFolders;
     private string? _problem;
     private string? _loadProblem;
     private AauModuleRuntime? _class;
 
-    private AauLuaHost(string[] scriptFolders)
+    private AauLuaHost(AauModuleFiles.LuaFolders scriptFolders)
     {
         _scriptFolders = scriptFolders;
         _vm = new AauLuaVm();
@@ -86,17 +87,15 @@ internal sealed class AauLuaHost : IDisposable
 
     internal static AauLuaHost? Open(string dataDirectory)
     {
-        string? installation = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(dataDirectory));
-        if (string.IsNullOrEmpty(installation))
+        if (AauModuleFiles.FindLuaFolders(dataDirectory) is not { } folders)
             return null;
 
-        string aaUnlimited = Path.Combine(installation, "AAUnlimited");
-        string companions = Path.Combine(dataDirectory, "override", "module-lua");
-        string mods = Path.Combine(aaUnlimited, "mod");
-        var names = Candidates(mods, explicitFolder: false).Concat(Candidates(companions, explicitFolder: true))
+        // DEVIATION: AA2U starts all enabled Lua mods; AAReborn looks for trigger dispatchers and explicitly installed companions. Reason: standalone mods require a separate host.
+        var names = AauModuleFiles.ListLuaCandidates(folders.Mods, static contents => contents.Contains("dispatch_", StringComparison.Ordinal))
+            .Concat(AauModuleFiles.ListLuaCandidates(folders.Companions))
             .Prepend(SupplementalScript).Distinct(StringComparer.OrdinalIgnoreCase);
 
-        var host = new AauLuaHost([companions, Path.Combine(aaUnlimited, "lib"), mods, aaUnlimited]);
+        var host = new AauLuaHost(folders);
         try
         {
             host._vm.Call("__aar_load_scripts", AauValueType.Invalid, AauLuaVm.Utf8Value(string.Join('\n', names)));
@@ -108,27 +107,6 @@ internal sealed class AauLuaHost : IDisposable
         {
             host.Dispose();
             throw;
-        }
-    }
-
-    private static IEnumerable<string> Candidates(string directory, bool explicitFolder)
-    {
-        if (!Directory.Exists(directory))
-            yield break;
-
-        foreach (string path in Directory.EnumerateFileSystemEntries(directory).Order(StringComparer.OrdinalIgnoreCase))
-        {
-            string name = Path.GetFileName(path);
-            string script = Path.Combine(path, "init.lua");
-            if (name.EndsWith(".lua", StringComparison.OrdinalIgnoreCase))
-            {
-                script = path;
-                name = Path.GetFileNameWithoutExtension(path);
-            }
-
-            // DEVIATION: AA2U starts all enabled Lua mods; AAReborn looks for trigger dispatchers and explicitly installed companions. Reason: standalone mods require a separate host.
-            if (File.Exists(script) && (explicitFolder || File.ReadAllText(script).Contains("dispatch_", StringComparison.Ordinal)))
-                yield return name;
         }
     }
 
@@ -360,19 +338,11 @@ internal sealed class AauLuaHost : IDisposable
     private int ReadScript(nint state)
     {
         string name = AauLuaVm.Utf8(AauLuaVm.ReadBytes(state, 1));
-        string[] components = name.Split(['.', '/', '\\']);
-        if (components.Any(component => string.IsNullOrEmpty(component) || component.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || component.Contains(':')))
-            return 0;
-
-        string relative = Path.Combine(components);
-        foreach (var folder in _scriptFolders)
+        if (AauModuleFiles.ReadLuaScript(_scriptFolders, name) is { } script)
         {
-            string? script = FindScript(folder, Path.Combine(relative, "init.lua")) ?? FindScript(folder, relative + ".lua");
-            if (script is null)
-                continue;
+            AauLuaVm.Push(state, new(Encoding.Latin1.GetString(script.Bytes)));
+            AauLuaVm.Push(state, AauLuaVm.Utf8Value(script.Path));
 
-            AauLuaVm.Push(state, new(Encoding.Latin1.GetString(File.ReadAllBytes(script))));
-            AauLuaVm.Push(state, AauLuaVm.Utf8Value(script));
             return 2;
         }
 
@@ -392,24 +362,6 @@ internal sealed class AauLuaHost : IDisposable
         source.CopyTo(buffer);
 
         return buffer.ToArray();
-    }
-
-    private static string? FindScript(string folder, string relative)
-    {
-        string path = Path.Combine(folder, relative);
-        if (File.Exists(path))
-            return path;
-
-        foreach (string component in relative.Split(Path.DirectorySeparatorChar))
-        {
-            if (!Directory.Exists(folder))
-                return null;
-
-            folder = Directory.EnumerateFileSystemEntries(folder).FirstOrDefault(entry =>
-                Path.GetFileName(entry).Equals(component, StringComparison.OrdinalIgnoreCase)) ?? "";
-        }
-
-        return File.Exists(folder) ? folder : null;
     }
 
     public void Dispose()

@@ -713,6 +713,11 @@ internal sealed partial class CampusSocialState
         SetStamina(seat, Math.Clamp(Stamina(seat) - cost, depletedStamina, maximumStamina));
     }
 
+    internal Actor? ActorAt(int seat)
+    {
+        return _actors.GetValueOrDefault(seat);
+    }
+
     internal bool HasTrait(int seat, int nativeIndex)
     {
         return _actors.TryGetValue(seat, out var actor) && actor.HasTrait(nativeIndex);
@@ -1002,6 +1007,8 @@ internal sealed partial class CampusSocialState
         ActiveAutonomy = null;
         Ambience = null;
         SchoolDay = null;
+        BeginPeriodTiming(null);
+        _pendingEncounterRoute = null;
         ClearSpecialNotices();
         _actors.Clear();
         _relationships.Clear();
@@ -1196,6 +1203,7 @@ internal sealed partial class CampusSocialState
         private const int ActorModerateLoveOpinionOffset = 0x1c;
         private const int ActorModerateLikeOpinionOffset = 0x22;
         private const int ActorModerateHateOpinionOffset = 0x2f;
+        private const byte NpcContactLocked = 1;
         private readonly Dictionary<int, OpinionProgress>? _opinions;
         private readonly Dictionary<int, OpinionProgress> _changedOpinions = [];
         private readonly Dictionary<int, LoverProgress> _lovers = [];
@@ -1292,6 +1300,20 @@ internal sealed partial class CampusSocialState
             get;
         }
 
+        internal CampusAiState? NpcStatusOverride
+        {
+            get; set;
+        }
+        internal byte NpcInteractionLock
+        {
+            get; set;
+        }
+        internal bool IsNpcInteractionLocked => NpcInteractionLock == NpcContactLocked;
+        internal int? NpcMeetingRoomOverride
+        {
+            get; set;
+        }
+
         internal void RecordEvent(int historyType, int historyValue, params int[] seats)
         {
             Status.RecordEvent(historyType, historyValue, seats);
@@ -1366,15 +1388,10 @@ internal sealed partial class CampusSocialState
 
         internal bool Opinion(int targetSeat, int opinionFieldOffset)
         {
-            if (opinionFieldOffset is < OpinionProgress.FirstFlag or > OpinionProgress.LastFlag or OpinionProgress.OmittedFlag)
-            {
-                return false;
-            }
-
             if (OpinionEntry(targetSeat) is { } opinion)
-                return opinion.Fields[opinionFieldOffset] != 0;
+                return opinion.Flag(opinionFieldOffset) != 0;
 
-            return HasOpinion(targetSeat) && opinionFieldOffset is 0x0c or 0x0d;
+            return HasOpinion(targetSeat) && OpinionProgress.InitialFlag(opinionFieldOffset) != 0;
         }
 
         private OpinionProgress? OpinionEntry(int targetSeat)
@@ -1391,8 +1408,10 @@ internal sealed partial class CampusSocialState
             }
 
             var changed = EditOpinion(targetSeat);
-            changed.Fields.AsSpan(ActorApologyFlagsOffset, ActorApologyFlagCount).Clear();
-            changed.Fields[6] = 0;
+            for (int flag = ActorApologyFlagsOffset; flag < ActorApologyFlagsOffset + ActorApologyFlagCount; flag++)
+                changed.SetFlag(flag, 0);
+
+            changed.SetFlag(6, 0);
         }
 
         internal void RefreshRelationOpinion(int targetSeat, CampusSocialRelation relation)
@@ -1451,7 +1470,7 @@ internal sealed partial class CampusSocialState
                 });
             SetOpinion(
                 contactOpinionTargetSeat,
-                0x0c,
+                OpinionProgress.NoContactHistoryFlag,
                 noContactHistory);
         }
 
@@ -1488,20 +1507,16 @@ internal sealed partial class CampusSocialState
 
         internal void SetOpinion(int targetSeat, int opinionFieldOffset, bool enabled)
         {
-            var existing = OpinionEntry(targetSeat);
-            byte previousFlag = existing is null ? opinionFieldOffset is 0x0c or 0x0d ? (byte)1 : (byte)0 : existing.Fields[opinionFieldOffset];
             byte nextFlag = enabled ? (byte)1 : (byte)0;
-            if (previousFlag != nextFlag)
-            {
-                EditOpinion(targetSeat).Fields[opinionFieldOffset] = nextFlag;
-            }
+            if (ReadOpinionFlag(targetSeat, opinionFieldOffset) != nextFlag)
+                SetOpinionFlag(targetSeat, opinionFieldOffset, nextFlag);
         }
 
         private OpinionProgress EditOpinion(int targetSeat)
         {
             if (!_changedOpinions.TryGetValue(targetSeat, out var changed))
             {
-                changed = OpinionEntry(targetSeat) is { } opinion ? opinion with { Fields = (byte[])opinion.Fields.Clone() } : OpinionProgress.Initial();
+                changed = OpinionEntry(targetSeat)?.Copy() ?? OpinionProgress.Initial();
                 _changedOpinions.Add(targetSeat, changed);
             }
 
@@ -1517,8 +1532,6 @@ internal sealed partial class CampusSocialState
         {
             _clearedContacts.Add(targetSeat);
             _changedOpinions[targetSeat] = OpinionProgress.Initial();
-            foreach (var opinion in _aauTransientOpinions.Keys.Where(opinion => opinion.Target == targetSeat).ToArray())
-                _aauTransientOpinions.Remove(opinion);
             _ordinarySavedRelationshipSlots.Remove(targetSeat);
             SetRomanceLover(targetSeat, false);
             SetCompatibility(targetSeat, 0);

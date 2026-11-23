@@ -62,7 +62,6 @@ internal sealed partial class AauModuleRuntime
     private DayOfWeek _timingWeekday;
     private int _timingPeriodSeconds;
     private const int PeriodMillisecondsPerSecond = 1000;
-    private int? _scriptPeriodMilliseconds;
 
     internal void InitializeTiming(ClassData details, CampusPeriod period)
     {
@@ -99,25 +98,20 @@ internal sealed partial class AauModuleRuntime
 
     internal void SetTimingPeriodElapsed(CampusPeriod period, double seconds)
     {
-        if (_timingPeriod == (int)period && _scriptPeriodMilliseconds is null)
+        if (_timingPeriod == (int)period)
             _timingPeriodSeconds = (int)seconds;
     }
 
-    internal void SetModulePeriodTimer(int seconds)
+    private void SetModulePeriodTimer(int seconds)
     {
         int milliseconds = unchecked(seconds * PeriodMillisecondsPerSecond);
-        _scriptPeriodMilliseconds = milliseconds;
-        _timingPeriodSeconds = milliseconds / PeriodMillisecondsPerSecond;
+        Social?.QueuePeriodElapsed(milliseconds);
+        ObservePeriodElapsedOverride(milliseconds);
     }
 
-    internal double? ConsumePeriodTimer(CampusPeriod period)
+    internal void ObservePeriodElapsedOverride(int milliseconds)
     {
-        if (_timingPeriod != (int)period || _scriptPeriodMilliseconds is not { } milliseconds)
-            return null;
-
-        _scriptPeriodMilliseconds = null;
-
-        return milliseconds / (double)PeriodMillisecondsPerSecond;
+        _timingPeriodSeconds = milliseconds / PeriodMillisecondsPerSecond;
     }
 
     internal void EnterTimingRoom(int seat, int room)
@@ -158,7 +152,6 @@ internal sealed partial class AauModuleRuntime
         _timingCycleDay = details.CycleDay;
         _timingWeekday = details.Weekday;
         _timingPeriodSeconds = 0;
-        _scriptPeriodMilliseconds = null;
     }
 
     private static uint ReadTimingClock()

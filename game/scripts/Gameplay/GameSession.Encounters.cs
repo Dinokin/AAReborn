@@ -16,7 +16,7 @@ internal sealed record CampusEncounterContinuation(CampusEncounterRequest Reques
 public partial class GameSession
 {
     private const int ScriptedEncounterStamina = 100;
-    private const int ScriptedEncounterElapsedSeconds = 1;
+    private const int ScriptedEncounterElapsedMilliseconds = 1000;
     private SelectedPlayerIdentity? _scriptedReturnPlayer;
     private SelectedPlayerIdentity? _scriptedPartner;
 
@@ -24,7 +24,7 @@ public partial class GameSession
 
     private void RequestScriptedEncounter(int playerSeat, SelectedPlayerIdentity partner)
     {
-        if (_active?.SelectedPlayer is not { } original || Social.AauActor(playerSeat) is not { } actor)
+        if (_active?.SelectedPlayer is not { } original || Social.ActorAt(playerSeat) is not { } actor)
             return;
 
         SwitchModulePlayer(playerSeat);
@@ -34,7 +34,8 @@ public partial class GameSession
         _scriptedReturnPlayer ??= original;
         _scriptedPartner = partner;
         actor.Stamina = unchecked(actor.Stamina + ScriptedEncounterStamina);
-        Modules.SetModulePeriodTimer(ScriptedEncounterElapsedSeconds);
+        Social.QueuePeriodElapsed(ScriptedEncounterElapsedMilliseconds);
+        Modules.ObservePeriodElapsedOverride(ScriptedEncounterElapsedMilliseconds);
     }
 
     internal CampusEncounterRequest? TakeScriptedEncounter(int playerSeat, int room)
@@ -50,7 +51,7 @@ public partial class GameSession
             return null;
         }
 
-        var route = Modules.ScriptedEncounterRoute();
+        var route = Social.ScriptedEncounterRoute();
         var action = route == CampusEncounterRoute.Forced ? CampusAction.ForceEncounter : CampusAction.InviteToEncounter;
 
         return new((int)action, playerSeat, partner.Seat, room, route) { AauScripted = true };
@@ -58,7 +59,7 @@ public partial class GameSession
 
     private void RejectScriptedEncounter()
     {
-        Modules?.TakeEncounterRoute();
+        Social.TakeEncounterRoute();
         RestoreScriptedPlayer();
     }
 
@@ -68,8 +69,11 @@ public partial class GameSession
             return;
 
         _scriptedReturnPlayer = null;
-        if (Modules?.SetScriptedPlayerIdle() is { } seat)
-            Social.ActiveAutonomy?.CancelModuleNpcAction(seat);
+        if (_active is { } active && Modules?.HasScriptedEncounterPlayer(active.PlayerSeat) == true && Social.ActorAt(active.PlayerSeat) is { } actor)
+        {
+            actor.NpcStatusOverride = CampusAiState.Idle;
+            Social.ActiveAutonomy?.CancelModuleNpcAction(active.PlayerSeat);
+        }
 
         // DEVIATION: original restores a native action target pointer; now restores the selected card through the campus controller. Reason: its scheduler owns active actions.
         if (HasScriptedEncounterIdentity(original))
@@ -137,18 +141,19 @@ public partial class GameSession
 
     internal bool StartRenderedEncounter(CampusEncounterSession session, AauModuleRuntime? modules)
     {
-        if (session.ModuleStarted || modules is null)
+        if (session.RenderedStarted)
             return false;
 
-        session.ModuleStarted = true;
-        modules.StartEncounter(session.ModuleRoles, session);
+        // DEVIATION: AAReborn required the module runtime to start the encounter. Gameplay now starts it independently. Reason: record the outcome with no runtime attached.
+        session.RenderedStarted = true;
+        modules?.StartEncounter(session.ModuleRoles, session);
 
         return true;
     }
 
     internal void EndRenderedEncounter(CampusEncounterSession session, AauModuleRuntime? modules)
     {
-        if (session.ModuleStarted)
+        if (session.RenderedStarted)
             Social.RecordEncounterEndSnapshot(session);
 
         DetachRenderedEncounter(session, modules);
@@ -156,11 +161,11 @@ public partial class GameSession
 
     internal void DetachRenderedEncounter(CampusEncounterSession session, AauModuleRuntime? modules)
     {
-        if (session.ModuleEnded)
+        if (session.RenderedEnded)
             return;
 
-        session.ModuleEnded = true;
-        modules?.EndEncounter(session.UsesEncounterAi, session.ModuleStarted);
+        session.RenderedEnded = true;
+        modules?.EndEncounter(session.UsesEncounterAi, session.RenderedStarted);
     }
 
     internal void InterruptRenderedEncounter(CampusEncounterSession session, AauModuleRuntime? modules)
@@ -181,7 +186,7 @@ public partial class GameSession
 
     internal bool CanPresentRenderedInterruption(CampusEncounterSession session, CampusSocialState.Actor? observer)
     {
-        return observer is not null && ReferenceEquals(Social.AauActor(observer.Seat), observer) && Social.IsCurrentEncounter(session);
+        return observer is not null && ReferenceEquals(Social.ActorAt(observer.Seat), observer) && Social.IsCurrentEncounter(session);
     }
 
     internal bool CompleteRenderedEncounterInterruption(CampusEncounterSession session, CampusEncounterInterruptionResult result, CampusSocialState.Actor? observer)

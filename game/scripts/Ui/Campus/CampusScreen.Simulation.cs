@@ -26,7 +26,7 @@ public partial class CampusScreen
             Conversation = conversation,
             IncomingGroup = _activities.IncomingGroup?.Task,
             Fight = _manualFight,
-            GesturePartner = _gesturePose?.Partner,
+            GesturePartner = _world.PairedGesturePartner,
             Outing = _activities.Outing,
             ShowFightFall = _fightStep >= (int)ManualFightPhase.FadeIn,
             PlayerBusy = _playerActivity,
@@ -69,7 +69,7 @@ public partial class CampusScreen
             StopWalking();
 
         UpdatePublicSlapPose();
-        MirrorAutoPlayer();
+        ProjectPlayerLocation();
     }
 
     private Transform3D PlayerTransform
@@ -90,8 +90,8 @@ public partial class CampusScreen
 
     private void FacePlayer(float yaw)
     {
-        _actor.Rotation = new(0, yaw, 0);
-        _world?.SetPlayerPose(_actor.Transform);
+        _world.FacePlayer(yaw);
+        _actor.Transform = _world.PlayerLocation.Pose;
     }
 
     private void SetPlayerRunning(bool running)

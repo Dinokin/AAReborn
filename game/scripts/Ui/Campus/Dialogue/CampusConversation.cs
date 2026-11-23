@@ -508,7 +508,7 @@ internal sealed partial class CampusConversation : Control
             _session.Action = fight.Outcome.Action;
             _session.OrdinaryConversation = fight.Outcome;
             if (fight.Outcome.RecipientSeat == _details.PlayerSeat)
-                _session.PlayerChoice = AauPlayerChoice.Yes;
+                _session.RecordPlayerChoice(CampusResponse.Accepted);
 
             var lines = _dialogue.FightResult(_session.Partner, fight.PartnerWon);
             CharacterPreview fightResultPreview = _preview;

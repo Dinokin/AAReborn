@@ -174,7 +174,7 @@ public partial class CampusScreen : Control
         if (RoomAvailable)
         {
             if (_initialPregnancyExpulsion is null)
-                GameSession.Instance.Modules?.ChangeTimingPeriod(_details, Period);
+                session.ChangeCampusTimingPeriod(_details, Period);
 
             _world = new CampusWorld(_details, _room.Routes, _room.ClassmateSpawns, new(() => Assets.Instance.Personalities, GameSettings.CampusPlayerSpeedMultiplier));
             _world.PlayerTravel.ResetAppliedMotion();
@@ -493,7 +493,7 @@ public partial class CampusScreen : Control
             return;
         }
 
-        if (!AutoPlayer && _autonomy?.ManualPlayerFollowingActivity != true)
+        if (!AutoPlayer && !RoomProjectionPending && _autonomy?.ManualPlayerFollowingActivity != true)
         {
             RefreshPursuit(delta);
             float playerRate = _world.PlayerAnimationRate(_player);
@@ -538,7 +538,7 @@ public partial class CampusScreen : Control
     {
         bool ready = RoomAvailable && CampusSchedule.IsFreeTime(Period) && !_goingHome;
         bool forcedTravel = ForcedTravel;
-        bool manual = !AutoPlayer && !forcedTravel && _autonomy?.IsPlayerSlapRecovering != true;
+        bool manual = !AutoPlayer && !RoomProjectionPending && !forcedTravel && _autonomy?.IsPlayerSlapRecovering != true;
         var locks = CampusControlLock.None;
         if (_encounterTerminalActive || _periodTransition is not null || HasActiveEncounter || _conversation is not null || _groupSubject is not null || _playerActivity && !forcedTravel)
             locks |= CampusControlLock.Event;
@@ -745,12 +745,9 @@ public partial class CampusScreen : Control
             return;
         }
         var facing = targetPosition - PlayerPosition;
+        // DEVIATION: original AAReborn changed only the approach model's yaw. Gameplay now commits the facing. Reason: subsequent actions read the gameplay pose.
         if (facing.X != 0 || facing.Z != 0)
-        {
-            var actor = _actor;
-            float yaw = Mathf.Atan2(facing.X, facing.Z);
-            actor.Rotation = new Vector3(0, yaw, 0);
-        }
+            FacePlayer(Mathf.Atan2(facing.X, facing.Z));
 
         int? targetSeat = Travel.FinishPursuit();
         SetPlayerRunning(false);
@@ -1522,23 +1519,28 @@ public partial class CampusScreen : Control
         return true;
     }
 
-    private void FinishRoomEntry(int roomId, string? crossing)
+    private void FinishRoomEntry(int roomId, string? crossing, bool projectingPlayerLocation = false)
     {
-        if (roomId != _currentRoom)
-        {
+        if (projectingPlayerLocation || roomId != _currentRoom)
             StopNpcVoice();
-        }
 
-        var transform = crossing is null && roomId == _currentRoom && _actor.GetParent() is not null
+        var transform = projectingPlayerLocation || crossing is null && roomId == _currentRoom && _actor.GetParent() is not null
             ? PlayerTransform : _room.SpawnTransform;
         _actor.GetParent()?.RemoveChild(_actor);
-        PlayerTransform = transform;
+        if (projectingPlayerLocation)
+            _actor.Transform = transform;
+        else
+            PlayerTransform = transform;
+
         _room.ActorRoot!.AddChild(_actor);
+        _actor.Show();
         _currentRoom = roomId;
         _avatar?.SetRoomFootwear(roomId);
         if (_world is { } world)
         {
-            world.EnterPlayerRoom(roomId, transform);
+            if (!projectingPlayerLocation)
+                world.EnterPlayerRoom(roomId, transform);
+
             RefreshPlayerAppearance();
             if (_avatar is { } avatar)
             {

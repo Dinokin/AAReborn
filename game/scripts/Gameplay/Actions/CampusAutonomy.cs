@@ -267,7 +267,7 @@ internal sealed partial class CampusAutonomy
 
     internal bool CanStartPlayerActivity(int partner)
     {
-        return _social.Modules?.IsNpcInteractionLocked(partner) != true && !IsLunchWithdrawn(partner) && !ReadAiActivity(partner).HasGroupEncounterPairContext && !IsPublicSlapRecovering(partner) && ContactForSeat(partner) is null && !IsPublicContactIdlePending(partner) &&
+        return _social.ActorAt(partner)?.IsNpcInteractionLocked != true && !IsLunchWithdrawn(partner) && !ReadAiActivity(partner).HasGroupEncounterPairContext && !IsPublicSlapRecovering(partner) && ContactForSeat(partner) is null && !IsPublicContactIdlePending(partner) &&
         !_gatherings.Any(
             gathering => gathering.Includes(partner) || gathering.Includes(_class.PlayerSeat));
     }
@@ -486,10 +486,11 @@ internal sealed partial class CampusAutonomy
         var busy = new HashSet<int>(_routines.Keys);
         busy.UnionWith(_manualInteractionSeats);
         busy.UnionWith(_encounterParticipants);
-        if (_social.Modules is { } modules)
-            foreach (int seat in _class.Roster.Keys)
-                if (modules.NpcStatusOverride(seat) is { } status && status != (int)CampusAiState.Idle)
-                    busy.Add(seat);
+        foreach (int seat in _class.Roster.Keys)
+        {
+            if (_social.ActorAt(seat)?.NpcStatusOverride is { } status && status != CampusAiState.Idle)
+                busy.Add(seat);
+        }
 
         foreach (var routine in _routines.Values)
         {
@@ -618,7 +619,7 @@ internal sealed partial class CampusAutonomy
     {
         int seat = execution.Actor.Seat;
         int previousRoom = _social.Modules?.NpcDestination(seat) ?? _routines.GetValueOrDefault(seat)?.Plan.Room ?? NoRoutineRoom;
-        var resolved = PublishAauIntent(seat, plan, previousRoom, queuedByAau);
+        var resolved = PrepareNpcIntent(seat, plan, previousRoom, queuedByAau);
 
         return resolved is { } resolvedPlan && resolvedPlan.TargetSeat != seat && CommitNpcPlan(resolvedPlan, execution);
     }
@@ -694,7 +695,7 @@ internal sealed partial class CampusAutonomy
 
         var resolved = reaction.ObservingFight && _social.Modules is { } modules
             ? ResolveLuaMovement(modules, seat, reaction.Plan, observing: true)
-            : PublishAauIntent(seat, reaction.Plan, previousRoutine?.Plan.Room ?? NoRoutineRoom, queuedByAau: false);
+            : PrepareNpcIntent(seat, reaction.Plan, previousRoutine?.Plan.Room ?? NoRoutineRoom, queuedByAau: false);
         if (resolved is not { } plan)
             Finish(reaction);
         else
@@ -706,15 +707,18 @@ internal sealed partial class CampusAutonomy
         }
     }
 
-    private NpcPlan? PublishAauIntent(int seat, NpcPlan plan, int previousRoom, bool queuedByAau)
+    private NpcPlan? PrepareNpcIntent(int seat, NpcPlan plan, int previousRoom, bool queuedByAau)
     {
-        if (_social.Modules is not { } modules)
-            return plan;
-        if (plan.Action == (int)CampusAction.MeetLater && modules.NpcTopicRoom(seat) is { } topic)
+        if (plan.Action == (int)CampusAction.MeetLater && _social.ActorAt(seat)?.NpcMeetingRoomOverride is { } topic)
+        {
             plan = plan with
             {
                 OrderRoom = topic
             };
+        }
+
+        if (_social.Modules is not { } modules)
+            return plan;
 
         if (ResolveLuaMovement(modules, seat, plan, observing: false) is not { } adjusted)
             return null;
@@ -1463,6 +1467,12 @@ internal sealed partial class CampusAutonomy
             routine.Stage is RoutineStage.Acting or RoutineStage.PlayerPrompt;
         RestoreNpcTouch(routine);
         _routines.Remove(routine.Seat);
+        if (_social.ActorAt(routine.Seat) is { } actor)
+        {
+            actor.NpcStatusOverride = null;
+            actor.NpcInteractionLock = default;
+        }
+
         _social.Modules?.EndNpcActivity(routine.Seat, _world.Location(routine.Seat) is { } finishingLocation ? finishingLocation.Room : NoRoutineRoom);
         if (_class.Roster.ContainsKey(routine.Seat))
         {

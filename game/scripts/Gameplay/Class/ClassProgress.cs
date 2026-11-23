@@ -112,22 +112,44 @@ internal sealed record RoomRequestProgress(byte FulfillmentState, int Counterpar
 internal sealed record HistoryProgress(int Payload, sbyte AgeClass, int[] Seats, byte? NativeKind = null);
 internal readonly record struct LoverProgress(byte Flag, int DayWord);
 
-internal sealed record OpinionProgress(byte[] Fields)
+internal sealed record OpinionProgress(Dictionary<int, byte> Flags)
 {
-    internal const int FirstFlag = 4;
-    internal const int OmittedFlag = 0x4f;
-    internal const int LastFlag = 0x55;
     internal const int InitialConcernDays = 2;
+    internal const int NoContactHistoryFlag = 0x0c;
+    private const int UnfamiliarFlag = 0x0d;
 
     internal int ConcernDays { get; set; }
 
+    internal byte Flag(int opinionId)
+    {
+        return Flags.GetValueOrDefault(opinionId);
+    }
+
+    internal void SetFlag(int opinionId, byte strength)
+    {
+        if (strength == 0)
+            Flags.Remove(opinionId);
+        else
+            Flags[opinionId] = strength;
+    }
+
+    internal OpinionProgress Copy()
+    {
+        return this with { Flags = new(Flags) };
+    }
+
+    internal static byte InitialFlag(int opinionId)
+    {
+        return opinionId is NoContactHistoryFlag or UnfamiliarFlag ? (byte)1 : (byte)0;
+    }
+
     internal static OpinionProgress Initial()
     {
-        var flags = new byte[LastFlag + 1];
-        flags[0x0c] = 1;
-        flags[0x0d] = 1;
-
-        return new(flags) { ConcernDays = InitialConcernDays };
+        return new(new Dictionary<int, byte>()
+        {
+            [NoContactHistoryFlag] = 1,
+            [UnfamiliarFlag] = 1
+        }) { ConcernDays = InitialConcernDays };
     }
 }
 

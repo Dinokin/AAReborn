@@ -3,6 +3,7 @@ using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering;
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.Cards;
+using AAReborn.Storage.Modules;
 
 namespace AAReborn.Modules.Compatibility.AA2U;
 
@@ -58,11 +59,6 @@ internal sealed partial class AauModuleRuntime
     internal AppearanceActor? ModelAppearance(int seat, RosterMember member)
     {
         return _appearanceCards.TryGetValue(seat, out var appearance) && appearance.CharacterId == member.CharacterId ? appearance : null;
-    }
-
-    private RosterMember ApplyAppearanceStyle(int seat, RosterMember member)
-    {
-        return ModelAppearance(seat, member)?.BuildMember(member) ?? member;
     }
 
     internal RosterMember ApplyLowDetailStyle(int seat, RosterMember member)
@@ -159,11 +155,7 @@ internal sealed partial class AauModuleRuntime
 
     private bool PoseExists(string name)
     {
-        string[] parts = name.Split(['/', '\\'], StringSplitOptions.None);
-        if (dataDirectory.Length == 0 || parts.Any(part => part.Length == 0 || part is "." or ".." || part.Contains(':')))
-            return false;
-
-        return File.Exists(Path.Combine(Path.Combine(dataDirectory, "..", "AAUnlimited", "poser", "poses"), Path.Combine(parts)));
+        return AauModuleFiles.PoseExists(dataDirectory, name);
     }
 
     internal sealed partial class AppearanceActor(AauModuleRuntime runtime, int seat, RosterMember registeredMember)
@@ -278,27 +270,7 @@ internal sealed partial class AauModuleRuntime
 
         private RosterMember ApplyStyle(RosterMember member, int index, bool copyNativeFields)
         {
-            if (!copyNativeFields || member.NativeCard is not { } card)
-                return member.AauStyleIndex == index ? member : member with
-                {
-                    AauStyleIndex = index
-                };
-
-            var styles = Styles();
-            if ((uint)index >= (uint)styles.Count || styles[index].Data is not { } fields)
-                return member with
-                {
-                    AauStyleIndex = index
-                };
-
-            byte[] native = (byte[])card.Clone();
-            AauCardMetadata.ApplyStyle(fields, native.AsSpan(RosterCard.PreviewLength(native)));
-
-            return member with
-            {
-                NativeCard = native,
-                AauStyleIndex = index
-            };
+            return CardModelOverrides.ApplyMemberStyle(member, index, copyNativeFields && member.NativeCard is not null ? Styles() : null);
         }
 
         private IReadOnlyList<AauStyle> Styles()

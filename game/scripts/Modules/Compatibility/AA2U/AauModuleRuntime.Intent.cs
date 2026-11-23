@@ -100,18 +100,6 @@ internal sealed partial class AauModuleRuntime
         {
             get; set;
         }
-        internal int? NpcTopic
-        {
-            get; set;
-        }
-        internal int? NpcStatus
-        {
-            get; set;
-        }
-        internal byte NpcLock
-        {
-            get; set;
-        }
         internal int? NpcIdleActivity
         {
             get; set;
@@ -125,38 +113,22 @@ internal sealed partial class AauModuleRuntime
         return _cards.TryGetValue(seat, out var card) ? card.NpcDestination ?? NpcActivity?.ModuleDestination(seat) ?? UnplacedRoom : UnplacedRoom;
     }
 
-    internal int? NpcTopicRoom(int seat)
+    private int? NpcStatusOverride(int seat)
     {
-        return _cards.GetValueOrDefault(seat)?.NpcTopic;
-    }
-
-    internal int? NpcStatusOverride(int seat)
-    {
-        return _cards.GetValueOrDefault(seat)?.NpcStatus;
-    }
-
-    internal bool IsNpcInteractionLocked(int seat)
-    {
-        return _cards.GetValueOrDefault(seat)?.NpcLock == 1;
+        return (int?)CardActor(seat)?.NpcStatusOverride;
     }
 
     internal void BeginNpcContact(int seat)
     {
-        if (!_cards.TryGetValue(seat, out var card))
-            return;
-
-        if (card.NpcLock == 1)
-            card.NpcLock = 0;
-        card.NpcIdleActivity = null;
+        if (_cards.TryGetValue(seat, out var card))
+            card.NpcIdleActivity = null;
     }
 
     internal void EndNpcActivity(int seat, int room)
     {
         if (_cards.TryGetValue(seat, out var card))
         {
-            card.NpcStatus = null;
             card.NpcIdleActivity = null;
-            card.NpcLock = 0;
             card.NpcDestination = room;
         }
     }
@@ -269,8 +241,8 @@ internal sealed partial class AauModuleRuntime
                     SetNpcStatus(arguments[0].Integer, arguments[1].Integer);
                     break;
                 case IntentAction.SetActorLock:
-                    if (runtime._cards.TryGetValue(arguments[0].Integer, out var lockedActor))
-                        lockedActor.NpcLock = unchecked((byte)arguments[1].Integer);
+                    if (runtime.CardActor(arguments[0].Integer) is { } lockedActor)
+                        lockedActor.NpcInteractionLock = unchecked((byte)arguments[1].Integer);
                     break;
                 case IntentAction.SetIdleActivity:
                     if (runtime._cards.TryGetValue(arguments[0].Integer, out var idleActor))
@@ -309,18 +281,19 @@ internal sealed partial class AauModuleRuntime
             }
 
             target.QueuedIntent = null;
-            target.NpcStatus = (int)CampusAiState.Idle;
+            if (runtime.Social?.ActorAt(seat) is { } actor)
+                actor.NpcStatusOverride = CampusAiState.Idle;
             runtime.NpcActivity?.CancelModuleNpcAction(seat);
         }
 
         private void SetNpcStatus(int seat, int status)
         {
             const int nativeStatusCount = 9;
-            if (!runtime._cards.TryGetValue(seat, out var target))
+            if (runtime.CardActor(seat) is not { } actor)
                 return;
 
-            target.NpcStatus = status % nativeStatusCount;
-            if (target.NpcStatus == (int)CampusAiState.Idle)
+            actor.NpcStatusOverride = (CampusAiState)(status % nativeStatusCount);
+            if (actor.NpcStatusOverride == CampusAiState.Idle)
                 runtime.NpcActivity?.CancelModuleNpcAction(seat);
         }
 
@@ -331,7 +304,8 @@ internal sealed partial class AauModuleRuntime
 
             if (topic)
             {
-                target.NpcTopic = room;
+                if (runtime.Social?.ActorAt(seat) is { } actor)
+                    actor.NpcMeetingRoomOverride = room;
                 if (seat == triggerEvent.Seat && triggerEvent.IntentChanges is { } pendingTopic)
                     pendingTopic.TopicRoom = room;
                 else
@@ -363,12 +337,13 @@ internal sealed partial class AauModuleRuntime
                 IntentIntegerExpression.TalkTarget when triggerEvent.Id is AauEventId.NpcTalkIntent or AauEventId.NpcTalkAboutIntent or AauEventId.ConversationEnded => intent?.TargetSeat ?? MissingIntentValue,
                 IntentIntegerExpression.TalkAbout when triggerEvent.Id == AauEventId.NpcTalkAboutIntent => intent?.AboutSeat ?? MissingIntentValue,
                 IntentIntegerExpression.Status => NpcStatus(arguments[0].Integer),
-                IntentIntegerExpression.ActorLock => runtime._cards.TryGetValue(arguments[0].Integer, out var lockedActor) ? lockedActor.NpcLock : MissingSeat,
+                IntentIntegerExpression.ActorLock when runtime._cards.ContainsKey(arguments[0].Integer) => runtime.Social?.ActorAt(arguments[0].Integer)?.NpcInteractionLock ?? 0,
+                IntentIntegerExpression.ActorLock => MissingSeat,
                 IntentIntegerExpression.IdleActivity => (uint)arguments[0].Integer >= ClassData.SeatCount ? MissingSeat
                     : runtime._cards.TryGetValue(arguments[0].Integer, out var idleActor) ? idleActor.NpcIdleActivity ?? MissingSeat : 0,
                 IntentIntegerExpression.Target => NpcTarget(arguments[0].Integer),
                 IntentIntegerExpression.CurrentConversation => NpcCurrentConversation(arguments[0].Integer),
-                IntentIntegerExpression.TopicRoom => runtime.NpcTopicRoom(arguments[0].Integer) ?? runtime.NpcActivity?.ModuleTopicRoom(arguments[0].Integer) ?? MissingSeat,
+                IntentIntegerExpression.TopicRoom => runtime.CardActor(arguments[0].Integer)?.NpcMeetingRoomOverride ?? runtime.NpcActivity?.ModuleTopicRoom(arguments[0].Integer) ?? MissingSeat,
                 IntentIntegerExpression.FightingStance => runtime.CardActor(arguments[0].Integer) is { } fighter ? CampusConflictRules.NativeFightStyle(fighter) : MissingSeat,
                 IntentIntegerExpression.LocationTarget when runtime._cards.ContainsKey(arguments[0].Integer) => runtime.NpcActivity?.ModuleLocationTarget(arguments[0].Integer) ?? MissingSeat,
                 IntentIntegerExpression.LocationTarget => MissingSeat,
@@ -379,7 +354,7 @@ internal sealed partial class AauModuleRuntime
 
         private int NpcStatus(int seat)
         {
-            return runtime._cards.TryGetValue(seat, out var target) ? target.NpcStatus ?? runtime.NpcActivity?.ModuleNpcStatus(seat) ?? (int)CampusAiState.Idle : MissingSeat;
+            return runtime._cards.ContainsKey(seat) ? runtime.NpcStatusOverride(seat) ?? runtime.NpcActivity?.ModuleNpcStatus(seat) ?? (int)CampusAiState.Idle : MissingSeat;
         }
 
         private int NpcTarget(int seat)

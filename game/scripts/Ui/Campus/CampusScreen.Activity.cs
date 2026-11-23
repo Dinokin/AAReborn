@@ -27,7 +27,6 @@ public partial class CampusScreen
     private const double FightFadeDuration = 0.5;
     private const double FightFadeRate = 2;
     private const int FightEffectSlot = 6;
-    private const float PairedGestureMidpointWeight = 0.5f;
     private const int FirstEffortArtIndex = 10;
     private const double ActivityResultHoldSeconds = 2;
 
@@ -51,7 +50,6 @@ public partial class CampusScreen
     ];
 
     private Control? _effortPrompt;
-    private (int Partner, Transform3D PlayerPose, Transform3D PartnerPose)? _gesturePose;
     private CampusManualFight? _manualFight;
     private CampusManualFight? ActiveFight => _manualFight is { InProgress: true } fight ? fight : null;
     private ColorRect? _fightFade;
@@ -249,69 +247,27 @@ public partial class CampusScreen
         var pairedGestures = outcome.Response == (int)CampusResponse.Refused
             ? new CampusAffectionGestures(CampusGesture.RefusalFirst, CampusGesture.RefusalSecond)
             : CampusMotion.Affection(outcome.Action, difference, recipientMember.Gender);
-        var playerGesture = playerInitiated ? pairedGestures.Initiator : pairedGestures.Recipient;
-        var partnerGesture = playerInitiated ? pairedGestures.Recipient : pairedGestures.Initiator;
-        AlignPairedGesture(
-            outcome.Action,
-            partner,
-            playerGesture,
-            partnerGesture,
-            location.Pose,
-            playerInitiated);
+        AlignPairedGesture(outcome.Action, partner, pairedGestures, playerInitiated);
     }
 
     private void StopPairedGesture()
     {
-        // The high quality conversation owns ordinary reply motion, including skipped replies.
-        if (_gesturePose is { } pose)
-        {
-            RestorePairedGesture(pose);
-        }
+        if (!_world.RestorePairedGesture())
+            return;
+
+        _actor.Transform = _world.PlayerLocation.Pose;
+        _avatar?.ClearGesture();
     }
 
     private void AlignPairedGesture(
         int actionId,
         int partner,
-        CampusGesture playerGesture,
-        CampusGesture partnerGesture,
-        Transform3D partnerPose,
+        CampusAffectionGestures gestures,
         bool playerInitiated)
     {
-        //56DAD0 uses one midpoint;44 takes the initiator's facing, the other
-        //paired gestures take the recipient's facing.
-        _gesturePose = (partner, PlayerTransform, partnerPose);
-        var origin = PlayerPosition.Lerp(partnerPose.Origin, PairedGestureMidpointWeight);
-        var actor = _actor;
-        int affectionActionId = actionId;
-        var initiatorFacing = playerInitiated ? PlayerTransform.Basis : partnerPose.Basis;
-        var recipientFacing = playerInitiated ? partnerPose.Basis : PlayerTransform.Basis;
-        bool refused = playerGesture is CampusGesture.RefusalFirst or CampusGesture.RefusalSecond;
-        var facing = refused ? recipientFacing : CampusWorld.AffectionFacing(affectionActionId, initiatorFacing, recipientFacing);
-        actor.Transform = new Transform3D(facing, origin);
-        _world.Move(partner, _currentRoom, PlayerTransform);
+        var playerGesture = _world.StagePairedGesture(actionId, partner, gestures, playerInitiated);
+        _actor.Transform = _world.PlayerLocation.Pose;
         PlayPlayerGesture(playerGesture);
-        _world.SetMotion(_details.PlayerSeat, new(false)
-        {
-            Action = actionId,
-            Partner = partner,
-            Gesture = playerGesture
-        });
-        _world.SetMotion(partner, new(false)
-        {
-            Action = actionId,
-            Partner = _details.PlayerSeat,
-            Gesture = partnerGesture
-        });
-    }
-
-    private void RestorePairedGesture((int Partner, Transform3D PlayerPose, Transform3D PartnerPose) pose)
-    {
-        _gesturePose = null;
-        PlayerTransform = pose.PlayerPose;
-        _world.Move(pose.Partner, _currentRoom, pose.PartnerPose);
-        _avatar?.ClearGesture();
-        _world.SetMotion(_details.PlayerSeat, new(false));
-        _world.SetMotion(pose.Partner, new(false));
     }
 
     private static int HeightCategory(RosterMember member)
@@ -346,16 +302,10 @@ public partial class CampusScreen
             int partner = playerInitiates ? recipient : initiator;
             if (_world.Location(partner) is { } location && location.Room == _currentRoom)
             {
-                int massageActionId = actionId;
-                int partnerSeatArgument = partner;
-                global::AAReborn.Characters.Rendering.LowDetail.CampusGesture playerMassageGesture = playerIsGiver ? CampusGesture.MassageGive : CampusGesture.MassageReceive;
-                global::AAReborn.Characters.Rendering.LowDetail.CampusGesture partnerMassageGesture = playerIsGiver ? CampusGesture.MassageReceive : CampusGesture.MassageGive;
                 AlignPairedGesture(
-                    massageActionId,
-                    partnerSeatArgument,
-                    playerMassageGesture,
-                    partnerMassageGesture,
-                    location.Pose,
+                    actionId,
+                    partner,
+                    new(CampusGesture.MassageGive, CampusGesture.MassageReceive),
                     playerIsGiver);
             }
         }
@@ -433,10 +383,7 @@ public partial class CampusScreen
         _effortPrompt = null;
         prompt.Hide();
         prompt.QueueFree();
-        if (_gesturePose is { } pose)
-        {
-            RestorePairedGesture(pose);
-        }
+        StopPairedGesture();
 
         _activities.ChooseEffort(choice);
     }

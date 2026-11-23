@@ -1,7 +1,6 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
-using AAReborn.Formats.Original;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
@@ -10,28 +9,6 @@ using AAReborn.Gameplay.Encounters;
 using AAReborn.Audio;
 
 namespace AAReborn.Gameplay.Actions.Dialogue;
-
-internal enum CampusDialogueColumn
-{
-    Voice = 0,
-    Caption = 1,
-    Camera = 2,
-    Clip = 3,
-    Gaze = 4,
-    Brow = 5,
-    Eyes = 6,
-    EyeMaximum = 7,
-    NarrowEyes = 8,
-    Mouth = 9,
-    MouthMaximum = 10,
-    MouthMinimum = 11,
-    MouthWidthMaximum = 12,
-    MouthWidthMinimum = 13,
-    BlushLines = 14,
-    Blush = 15,
-    Tears = 16,
-    EyeHighlights = 17,
-}
 
 internal readonly record struct CampusConversationLine(
     string Caption,
@@ -55,17 +32,12 @@ internal readonly record struct CampusConversationLine(
     }
 }
 
+internal sealed record EncounterPhaseScript(CampusConversationLine[] Lines, List<string> Captions);
+
 internal sealed partial class CampusConversationLines(ClassData details, CampusSocialState social, CampusPeriod period)
 {
-    private const int LineColumns = 18;
     private const int StudyIntentMaximumScore = 100;
     private const int ForcedOpeningRowOffset = 0x153;
-    private const int DialogueInitialLineCapacity = 3;
-    private const int MaximumCaptionLines = 3;
-    private const float FaceCoordinateMaximum = 9;
-    private const float MouthWidthMaximum = 1.2f;
-    private const float MouthWidthMinimum = 0.8f;
-    private const float DialogueBlushScale = 0.1f;
     private const int FirstHeightVariantClip = 1;
     private const int LastHeightVariantClip = 28;
     private const int HeightVariantClipStride = 3;
@@ -90,7 +62,7 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         RepeatedRefusal = 303,
     }
     private readonly OriginalDialogueCondition[] _conditions = OriginalConversationTables.ReadConditions(Assets.Instance.ReadMember, Assets.Instance.ReadRegisteredMember).ToArray();
-    private readonly Dictionary<int, string[][]> _personalities = [];
+    private readonly Dictionary<int, OriginalCampusDialogue> _personalities = [];
     private CampusEncounterReplyFlags _openingEncounterFlags;
 
     private readonly record struct ExchangeParticipants(int InitiatorSeat, int RecipientSeat);
@@ -333,149 +305,45 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
     private CampusConversationLine[] ReadDialogueRow(int speakerSeat, int dialogueRowIndex, int? subject, ExchangeParticipants? exchange)
     {
         int personality = details.Roster[speakerSeat].Personality;
-        if (!_personalities.TryGetValue(personality, out var rows))
+        if (!_personalities.TryGetValue(personality, out var table))
         {
-            rows = Rows(Assets.Instance.ReadPersonalityResource(personality, PersonalityResourceKind.Conversation));
-            _personalities.Add(personality, rows);
+            table = new(Assets.Instance.ReadPersonalityResource(personality, PersonalityResourceKind.Conversation));
+            _personalities.Add(personality, table);
         }
 
-        if ((uint)dialogueRowIndex >= rows.Length)
-        {
+        if (table.ReadRow(dialogueRowIndex) is not { } row)
             return [];
-        }
 
-        var dialogueFields = rows[dialogueRowIndex];
-        string? exchangeCaption = exchange is { } participants ? ReadExchangeCaption(dialogueFields, participants) : null;
-        string? sharedCaption = exchange is null ? string.Join('\n', ReadCaptions(dialogueFields)) : null;
+        string? exchangeCaption = exchange is { } participants ? ReadExchangeCaption(row.Captions, participants) : null;
+        string? sharedCaption = exchange is null ? string.Join('\n', row.Captions) : null;
         string? subjectName = subject is { } subjectSeat ? details.Roster[subjectSeat].Family : null;
         if (sharedCaption is not null && subjectName is not null)
             sharedCaption = sharedCaption.Replace("@", subjectName, StringComparison.Ordinal);
 
-        var lines = new List<CampusConversationLine>(DialogueInitialLineCapacity);
-        for (int lineFieldOffset = 0; lineFieldOffset + (int)CampusDialogueColumn.Clip < dialogueFields.Length; lineFieldOffset += LineColumns)
+        var lines = new CampusConversationLine[row.Lines.Length];
+        for (int index = 0; index < lines.Length; index++)
         {
-            string file = dialogueFields[lineFieldOffset];
-            if (file is "0" or "")
-            {
-                break; // 452EC0: voice records end here, independently of captions.
-            }
-
-            string caption = dialogueFields[lineFieldOffset + (int)CampusDialogueColumn.Caption];
+            var line = row.Lines[index];
+            string caption;
             if (exchangeCaption is not null)
+                caption = index == 0 ? exchangeCaption : "";
+            else if (line.Caption is not { } authoredCaption)
+                caption = index == 0 ? "" : lines[index - 1].Caption;
+            else
+                caption = subjectName is null ? authoredCaption : authoredCaption.Replace("@", subjectName, StringComparison.Ordinal);
+
+            lines[index] = new(caption, line.File, ResolveClip(line.Clip), line.Face)
             {
-                caption = lines.Count == 0 ? exchangeCaption : "";
-            }
-            else if (caption is "" or "-1")
-            {
-                caption = lines.Count == 0 ? "" : lines[^1].Caption;
-            }
-            else if (subjectName is not null)
-            {
-                caption = caption.Replace("@", subjectName, StringComparison.Ordinal);
-            }
-            // 453010 reads tokens using one-based counts; these are zero-based columns.
-            // 472290 applies eye maximum7, mouth maximum10 and mouth minimum11.
-            CharacterFaceExpression? face = ReadFace();
-            global::System.Collections.Generic.List<global::AAReborn.Gameplay.Actions.Dialogue.CampusConversationLine> conversationLines = lines;
-            string lineCaption = caption;
-            string voiceFile = file;
-            int authoredClipId = ReadIntegerColumn(CampusDialogueColumn.Clip, NoGroupLineClip);
-            int resolvedClipId = ResolveClip(authoredClipId);
-            global::AAReborn.Gameplay.Actions.Dialogue.CampusConversationLine conversationLine = new(
-                lineCaption,
-                voiceFile,
-                resolvedClipId,
-                face)
-            {
-                CameraMode = ReadIntegerColumn(CampusDialogueColumn.Camera),
-                SharedCaption = sharedCaption,
+                CameraMode = line.CameraMode,
+                SharedCaption = sharedCaption
             };
-            conversationLines.Add(conversationLine);
-
-            int ReadIntegerColumn(CampusDialogueColumn dialogueColumn, int fallback = 0)
-            {
-                string columnText = dialogueFields[lineFieldOffset + (int)dialogueColumn];
-
-                return int.TryParse(columnText, out int parsedInteger) ? parsedInteger : fallback;
-            }
-
-            float Decimal(CampusDialogueColumn dialogueColumn, float fallback = 0)
-            {
-                string columnText = dialogueFields[lineFieldOffset + (int)dialogueColumn];
-
-                return float.TryParse(
-                    columnText,
-                    System.Globalization.NumberStyles.Float,
-                    System.Globalization.CultureInfo.InvariantCulture,
-                    out float parsedDecimal) && float.IsFinite(parsedDecimal) ? parsedDecimal : fallback;
-            }
-
-            CharacterFaceExpression? ReadFace()
-            {
-                if (lineFieldOffset + (int)CampusDialogueColumn.EyeHighlights >= dialogueFields.Length)
-                {
-                    return null;
-                }
-
-                int eyes = ReadIntegerColumn(CampusDialogueColumn.Eyes);
-                float rawEyeMaximum = Decimal(CampusDialogueColumn.EyeMaximum, FaceCoordinateMaximum);
-                float eyeMaximum = Math.Clamp(rawEyeMaximum, 0, FaceCoordinateMaximum);
-                int mouth = ReadIntegerColumn(CampusDialogueColumn.Mouth);
-                float rawMouthMaximum = Decimal(CampusDialogueColumn.MouthMaximum, FaceCoordinateMaximum);
-                float mouthMaximum = Math.Clamp(rawMouthMaximum, 0, FaceCoordinateMaximum);
-                int tearModeCode = ReadIntegerColumn(CampusDialogueColumn.Tears);
-                bool tears = tearModeCode is (int)CharacterFaceEffects.TearMode.Tears or (int)CharacterFaceEffects.TearMode.TearsAndShimmer;
-
-                return new(
-                    eyes,
-                    eyeMaximum,
-                    mouth,
-                    mouthMaximum,
-                    tears)
-                {
-                    Gaze = ReadIntegerColumn(CampusDialogueColumn.Gaze),
-                    Brow = ReadIntegerColumn(CampusDialogueColumn.Brow),
-                    NarrowEyes = ReadIntegerColumn(CampusDialogueColumn.NarrowEyes) != 0,
-                    MouthMinimum = ReadMouthMinimum(),
-                    MouthWidthMaximum = Decimal(CampusDialogueColumn.MouthWidthMaximum, MouthWidthMaximum),
-                    MouthWidthMinimum = Decimal(CampusDialogueColumn.MouthWidthMinimum, MouthWidthMinimum),
-                    BlushLines = ReadIntegerColumn(CampusDialogueColumn.BlushLines) * DialogueBlushScale,
-                    Blush = ReadIntegerColumn(CampusDialogueColumn.Blush) * DialogueBlushScale,
-                    TearMode = ReadIntegerColumn(CampusDialogueColumn.Tears),
-                    EyeHighlights = ReadIntegerColumn(CampusDialogueColumn.EyeHighlights) != 0,
-                };
-            }
-
-            float ReadMouthMinimum()
-            {
-                float mouthMinimumCoordinate = Decimal(CampusDialogueColumn.MouthMinimum);
-
-                return Math.Clamp(mouthMinimumCoordinate, 0, FaceCoordinateMaximum);
-            }
         }
 
-        return lines.ToArray();
+        return lines;
     }
 
-    private static List<string> ReadCaptions(string[] dialogueFields)
+    private string ReadExchangeCaption(List<string> captions, ExchangeParticipants participants)
     {
-        // 453010 attaches up to three caption fields to the first voice, even if later voice fields are zero.
-        var captions = new List<string>(MaximumCaptionLines);
-        for (int field = (int)CampusDialogueColumn.Caption; field < dialogueFields.Length && captions.Count < MaximumCaptionLines; field += LineColumns)
-        {
-            string caption = dialogueFields[field];
-            if (caption is "" or "-1")
-                break;
-
-            captions.Add(caption);
-        }
-
-        return captions;
-    }
-
-    private string ReadExchangeCaption(string[] dialogueFields, ExchangeParticipants participants)
-    {
-        var captions = ReadCaptions(dialogueFields);
         var names = social.ReadExchangeItemNames(participants.InitiatorSeat, participants.RecipientSeat);
         // 454C90 replaces the first $ and then the first #, stopping when a marker is missing or starts its line.
         if (ReplaceFirst('$', names.InitiatorItem))
@@ -517,10 +385,17 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
     internal static EncounterPhaseScript ReadEncounterPhaseScript(byte[]? table, int rowIndex, ClassData details)
     {
         var script = OriginalEncounterDialogue.ReadScript(table, rowIndex);
-        for (int index = 0; index < script.Lines.Length; index++)
-            script.Lines[index] = script.Lines[index] with { Clip = ResolveHeightClip(script.Lines[index].Clip, ReadPlayerCard) };
+        var lines = new CampusConversationLine[script.Lines.Length];
+        for (int index = 0; index < lines.Length; index++)
+        {
+            var line = script.Lines[index];
+            lines[index] = new(line.Caption ?? "", line.File, ResolveHeightClip(line.Clip, ReadPlayerCard), line.Face)
+            {
+                CameraMode = line.CameraMode
+            };
+        }
 
-        return script;
+        return new(lines, script.Captions);
 
         byte[]? ReadPlayerCard()
         {
@@ -543,10 +418,5 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
     private static string[][] Rows(string file)
     {
         return OriginalConversationTables.ReadSharedRows(file, Assets.Instance.ReadMember, Assets.Instance.ReadRegisteredMember);
-    }
-
-    private static string[][] Rows(byte[]? bytes)
-    {
-        return OriginalTableFormat.ReadDialogueRows(bytes).ToArray();
     }
 }

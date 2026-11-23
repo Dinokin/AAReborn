@@ -25,6 +25,14 @@ internal sealed partial class CampusAutonomy
         _social.Modules?.EndConversation(routine.Seat, recipient, conversation.Action, Draw);
     }
 
+    private void BeginNpcContact(int seat)
+    {
+        if (_social.ActorAt(seat) is { IsNpcInteractionLocked: true } actor)
+            actor.NpcInteractionLock = default;
+
+        _social.Modules?.BeginNpcContact(seat);
+    }
+
     private bool BeginOrdinaryActivity(Routine routine)
     {
         var plan = routine.Plan;
@@ -94,8 +102,8 @@ internal sealed partial class CampusAutonomy
                 }
 
                 routine.Stage = RoutineStage.PlayerPrompt;
-                _social.Modules?.BeginNpcContact(routine.Seat);
-                _social.Modules?.BeginNpcContact(targetSeat);
+                BeginNpcContact(routine.Seat);
+                BeginNpcContact(targetSeat);
                 _world.SetMotion(routine.Seat, new(false)
                 {
                     Action = plan.Action,
@@ -108,8 +116,8 @@ internal sealed partial class CampusAutonomy
             {
                 return false;
             }
-            _social.Modules?.BeginNpcContact(routine.Seat);
-            _social.Modules?.BeginNpcContact(targetSeat);
+            BeginNpcContact(routine.Seat);
+            BeginNpcContact(targetSeat);
             if (plan.Action is >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHome or (int)CampusAction.FollowMe or (int)CampusAction.MeetLater || CampusSocialState.IsEncounterConversation(plan.Action))
             {
                 _social.CompletePublicMeetingContact(

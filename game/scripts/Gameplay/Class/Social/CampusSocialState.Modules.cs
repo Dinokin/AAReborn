@@ -16,11 +16,6 @@ internal sealed partial class CampusSocialState
 
     internal int AauPlayerSeat => _playerSeat;
 
-    internal Actor? AauActor(int seat)
-    {
-        return _actors.GetValueOrDefault(seat);
-    }
-
     internal int AauRelationshipPoints(int owner, int target, AauRelationshipAxis axis)
     {
         return _relationships.GetValueOrDefault((owner, target))?.TotalPoints(axis) ?? 0;
