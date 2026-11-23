@@ -35,6 +35,25 @@ internal sealed partial class CreatorDocument
         _importedCard = AauModuleFormat.WriteAttachments(card, globals, [.. programs.Modules, module]);
     }
 
+    internal void SetAauGlobals(IReadOnlyList<AauGlobal> edits)
+    {
+        var programs = AauPrograms();
+        if (programs.Error is { } error)
+            throw new InvalidDataException(error);
+
+        var globals = new List<AauGlobal>(programs.Globals);
+        foreach (var edit in edits)
+        {
+            int index = globals.FindIndex(global => global.Name == edit.Name);
+            if (index < 0)
+                globals.Add(edit);
+            else
+                globals[index] = edit;
+        }
+
+        _importedCard = AauModuleFormat.WriteCardGlobals(ImportedCard, globals);
+    }
+
     internal void RemoveAauModule(int index)
     {
         var programs = AauPrograms();

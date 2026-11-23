@@ -444,6 +444,7 @@ public partial class CreatorScreen
         int logicalHeight = (int)viewHeight;
         var logicalSize = new Vector2I(logicalWidth, logicalHeight);
         _preview.ResizeEditorViewport(logicalSize);
+        LayoutModuleVariables();
     }
 
     private void BuildSections()
