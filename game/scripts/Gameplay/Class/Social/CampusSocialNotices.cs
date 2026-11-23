@@ -2,9 +2,16 @@ using AAReborn.Gameplay.Events;
 
 namespace AAReborn.Gameplay.Class.Social;
 
+internal sealed record CampusPlayerAttackParticipants(SelectedPlayerIdentity Survivor, Guid InjuredCharacterId);
+
 internal sealed record CampusSpecialRemoval(int Seat, int Reason)
 {
     internal CampusSpecialAttackRequest? Attack
+    {
+        get;
+        init;
+    }
+    internal CampusPlayerAttackParticipants? PlayerAttack
     {
         get;
         init;

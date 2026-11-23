@@ -285,12 +285,80 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
         return social.CompleteManualContest(ManualIntervention!, ManualContestResult, CampusSocialState.Draw);
     }
 
-    internal void BeginThreeCharacterEncounter(int recipient, int additional, int room, Action<CampusThreeCharacterEncounter>? begin)
+    internal CampusConversationReservation Reservation(bool encounterInterruption, bool publicSlap, bool promisedDate)
     {
-        var encounter = new CampusThreeCharacterEncounter(details.PlayerSeat, recipient, additional, room);
+        int action = encounterInterruption || InterruptedEncounter is not null ? Action :
+            ManualIntervention?.ActionId ?? (publicSlap || Incoming || promisedDate ? Action : Outcome?.Action ?? (int)CampusAction.None);
+
+        return new(Partner, action, InterruptedPartner, SimulationParticipants)
+        {
+            Intervention = ManualIntervention
+        };
+    }
+
+    private IEnumerable<int> SimulationParticipants
+    {
+        get
+        {
+            yield return Partner;
+            if (ManualIntervention is { } intervention)
+            {
+                if (intervention.ActionId == (int)CampusAction.ContestConversation)
+                    yield return intervention.Observer;
+                else
+                    yield return intervention.Selected == details.PlayerSeat ? intervention.OtherSeat : intervention.Selected;
+
+                yield break;
+            }
+
+            if (InterruptedPartner is { } interruptedPartnerSeat)
+                yield return interruptedPartnerSeat;
+        }
+    }
+
+    // 470E10 filters invitation and romance widgets using the period and relationship state.
+    internal bool ActionVisible(int actionId, CampusPeriod period)
+    {
+        switch (actionId)
+        {
+            case (int)CampusAction.GoToClass:
+                return period == CampusPeriod.BeforeClass;
+            case (int)CampusAction.HaveLunch:
+                return period == CampusPeriod.Lunch;
+            case (int)CampusAction.TakeRest:
+                return period == CampusPeriod.BeforeClubs;
+            case (int)CampusAction.GoHome:
+                return period == CampusPeriod.Evening;
+            case (int)CampusAction.StudyAtHome:
+                return period == CampusPeriod.Evening || period == CampusPeriod.BeforeClass && details.Weekday == DayOfWeek.Sunday;
+            case >= (int)CampusAction.RecruitToClub and <= (int)CampusAction.BreakUp:
+                return social.IsRomanceChoiceVisible(
+                    actionId,
+                    details.PlayerSeat,
+                    Partner,
+                    details.Weekday);
+            default:
+                return true;
+        }
+    }
+
+    internal void BeginIncoming(int room)
+    {
+        if (CampusSocialState.IsForcedConversation(Action))
+            social.BeginManualForcedConversation(Action, Partner, details.PlayerSeat);
+        else if (Action != (int)CampusAction.NeverMind)
+            TryArmGust(room);
+    }
+
+    internal int BeginThreeCharacterEncounter(CampusEncounterInterruption task, int room, Action<CampusThreeCharacterEncounter>? begin)
+    {
+        int additional = task.ObserverSeat == details.PlayerSeat ? task.OtherSeat : task.ObserverSeat;
+        var encounter = new CampusThreeCharacterEncounter(details.PlayerSeat, task.TargetSeat, additional, room);
         begin?.Invoke(encounter);
         social.CompleteThreeCharacterEncounter(encounter);
         Action = (int)CampusAction.ThreeCharacterEncounter;
+
+        return additional;
     }
 
     internal CampusReplyResult ResolveReplyContinuation(int room, CampusEncounterRequest? doorEncounter)

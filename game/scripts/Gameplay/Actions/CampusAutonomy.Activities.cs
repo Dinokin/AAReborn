@@ -8,8 +8,25 @@ using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Gameplay.Actions;
 
+internal sealed record SkipClassContinuation(CampusEncounterRequest? ImmediateEncounter = null, CampusEncounterRequest? DeferredEncounter = null);
+
 internal sealed partial class CampusAutonomy
 {
+    internal SkipClassContinuation CompleteSkipClass(CampusSocialOutcome outcome, int room, CampusPeriodClock clock)
+    {
+        if (outcome.Action == (int)CampusAction.SkipClassWithEncounter)
+            return new(ImmediateEncounter: new(outcome.Action, outcome.InitiatorSeat, outcome.RecipientSeat, room, CampusEncounterRoute.SkipClass));
+
+        clock.SkipClass();
+        int partner = outcome.InitiatorSeat == _class.PlayerSeat ? outcome.RecipientSeat : outcome.InitiatorSeat;
+        PreserveSkipClassPose(partner);
+        _world.PreservePlayerPositionForPeriod();
+
+        return outcome.Action == (int)CampusAction.SkipClassSurpriseEncounter
+            ? new(DeferredEncounter: new(outcome.Action, outcome.InitiatorSeat, outcome.RecipientSeat, room, CampusEncounterRoute.SkipClassSurprise))
+            : new();
+    }
+
     internal bool CanChangePlayerClothes(int room)
     {
         return _world.SchoolDay.IsOwnLockerRoom(_class.PlayerSeat, room) && !IsPlayerSlapRecovering;

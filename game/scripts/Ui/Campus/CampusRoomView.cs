@@ -16,12 +16,9 @@ public partial class CampusRoomView : Control
     private const float VisibleFrameRight = 0.90f;
     private const float VisibleFrameTop = 0.20f;
     private const float VisibleFrameBottom = 0.88f;
-    private const float RoomCameraNear = 0.5f;
     private const float RoomCameraFar = 10000;
     private const float HintScale = 0.5f;
-    private static readonly Vector2 SpawnFocus = new(0.52f, 0.73f);
 
-    private static readonly Vector2I FrameSize = new(1280, 720);
 
     internal readonly record struct RoomArtKey(int RoomId, bool Evening);
     private sealed record LoadedBackdrop(Backdrop Definition, Texture2D Texture);
@@ -252,28 +249,7 @@ public partial class CampusRoomView : Control
         return Routes.FloorHeight(_roomId, position);
     }
 
-    internal IReadOnlyList<Transform3D> ClassmateSpawns(int roomId)
-    {
-        if (!Rooms.TryGetValue(roomId, out var room) || _campusRooms.Navigation(roomId) is not { } navigation)
-        {
-            return [];
-        }
-
-        var camera = MakeCamera(room.Camera);
-        try
-        {
-            return navigation.WalkableWanderPoints()
-                .OrderBy(
-                    point => FrameDistance(camera, point.Origin))
-                .Select(
-                    CampusRoomRoutes.Upright)
-                .ToArray();
-        }
-        finally
-        {
-            camera.Free();
-        }
-    }
+    internal OriginalCampusRooms CampusRooms => _campusRooms;
 
     internal IReadOnlyList<Vector3> PathToClassmate(Vector3 start, Vector3 destination)
     {
@@ -306,7 +282,7 @@ public partial class CampusRoomView : Control
 
         bool IsInView(Vector3 position)
         {
-            var screen = Project(camera, position);
+            var screen = RoomCameraFrame.Project(camera.Transform, camera.Fov, position);
 
             return screen.X is >= VisibleFrameLeft and <= VisibleFrameRight && screen.Y is >= VisibleFrameTop and <= VisibleFrameBottom;
         }
@@ -320,19 +296,6 @@ public partial class CampusRoomView : Control
     internal IReadOnlyList<Vector3> PathToSpecialDoor(Vector3 start, int destination)
     {
         return Routes.PathToSpecialDoor(_roomId, start, destination, _clickedDoor?.Route);
-    }
-
-    internal bool TryKaraokeSeat(int chairIndex, out Transform3D pose)
-    {
-        pose = default;
-
-        if (_campusRooms.Navigation((int)CampusRoom.Karaoke) is not { } navigation)
-
-            return false;
-
-        string anchorName = $"MP40_isu_GC_{chairIndex:00}";
-
-        return navigation.TryAnchor(anchorName, out pose);
     }
 
     internal Func<PreparedRoomArt?>? PrepareRoomArt(int roomId, bool evening)
@@ -524,16 +487,12 @@ public partial class CampusRoomView : Control
                 Name = "Actors"
             };
             viewport.AddChild(actorRoot);
-            var navigation = _campusRooms.Navigation(roomId);
-            var arrival = crossing is null ? null : Routes.Reciprocal(_roomId, roomId, crossing);
-            if (crossing is not null && arrival is null)
+            if (_campusRooms.ArrivalSpawn(roomId, _roomId, SpawnTransform, crossing) is not { } spawn)
             {
                 layers.Free();
 
                 return null;
             }
-            var spawn = arrival is { } anchor ? CampusRoomRoutes.Upright(anchor)
-                : roomId == _roomId ? SpawnTransform : FindSpawn(roomId, navigation, camera);
             foreach (var (backdrop, texture) in art.Backdrops)
             {
                 if (backdrop.Mode == BackdropMode.Foreground)
@@ -771,73 +730,19 @@ public partial class CampusRoomView : Control
 
     private static Camera3D MakeCamera(float[] cameraValues)
     {
-        global::Godot.Vector3 xAxis = Vector3.Right;
-        float xRotationRadians = Mathf.DegToRad(cameraValues[4]);
-        var xRotation = new Basis(xAxis, xRotationRadians);
-        global::Godot.Vector3 yAxis = Vector3.Up;
-        float yRotationRadians = Mathf.DegToRad(cameraValues[5]);
-        var yRotation = new Basis(yAxis, yRotationRadians);
-        global::Godot.Vector3 zAxis = Vector3.Back;
-        float zRotationRadians = Mathf.DegToRad(cameraValues[6]);
-        var zRotation = new Basis(zAxis, zRotationRadians);
-
+        var frame = new RoomCameraFrame(cameraValues);
         var camera = new Camera3D
         {
             Name = "RoomCamera",
             Current = true,
             Near = RoomCameraNear,
             Far = RoomCameraFar,
-            Fov = Mathf.RadToDeg(cameraValues[0]),
+            Fov = frame.Fov,
             KeepAspect = Camera3D.KeepAspectEnum.Height,
         };
-        var basis = zRotation * yRotation * xRotation;
-        var position = new Vector3(cameraValues[1], cameraValues[2], cameraValues[3]);
-        camera.Transform = new Transform3D(basis, position);
+        camera.Transform = frame.Transform;
 
         return camera;
-    }
-
-    private Transform3D FindSpawn(int roomId, CampusRoomNavigation? navigation, Camera3D camera)
-    {
-        if (navigation is null)
-        {
-            return Transform3D.Identity;
-        }
-        // This authored anchor is closest to the player's feet in the native morning station capture.
-        if (roomId == (int)CampusRoom.Station && _roomId < 0 && navigation.TryAnchor("MP39_URO_GC_07", out var arrival))
-        {
-            return CampusRoomRoutes.Upright(arrival);
-        }
-
-        global::Godot.Transform3D spawnPose = navigation.WanderPoints.OrderBy(
-            pose => FrameDistance(camera, pose.Origin))
-            .FirstOrDefault(Transform3D.Identity);
-
-        return CampusRoomRoutes.Upright(
-            spawnPose);
-    }
-
-    private static float FrameDistance(Camera3D camera, Vector3 world)
-    {
-        return Project(camera, world).DistanceSquaredTo(SpawnFocus);
-    }
-
-    private static Vector2 Project(Camera3D camera, Vector3 world)
-    {
-        var local = camera.Transform.AffineInverse() * world;
-        if (local.Z >= -camera.Near)
-        {
-            return new Vector2(float.PositiveInfinity, float.PositiveInfinity);
-        }
-
-        float halfAngle = Mathf.DegToRad(camera.Fov) * 0.5f;
-        float halfHeight = -local.Z * Mathf.Tan(halfAngle);
-        float halfWidth = halfHeight * FrameSize.X / FrameSize.Y;
-
-        float normalizedScreenX = 0.5f + local.X / (2 * halfWidth);
-        float normalizedScreenY = 0.5f - local.Y / (2 * halfHeight);
-
-        return new Vector2(normalizedScreenX, normalizedScreenY);
     }
 
     private void AddDoor(Control parent, Door door, TextureRect hint, List<(TextureButton Button, TextureRect Hint)> specialDoors)

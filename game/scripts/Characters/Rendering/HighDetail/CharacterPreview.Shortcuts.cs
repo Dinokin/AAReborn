@@ -1,6 +1,5 @@
 using Godot;
 using AAReborn.Rendering;
-using AAReborn.Settings;
 
 namespace AAReborn.Characters.Rendering.HighDetail;
 
@@ -27,7 +26,7 @@ public partial class CharacterPreview
             case Key.Key1:
             case Key.Key2:
             case Key.Key3:
-                return GameSettings.Instance.ToggleDisplayShortcut(code);
+                return DisplayShortcuts.Toggle(code);
             default:
                 return false;
         }

@@ -33,7 +33,7 @@ public partial class CampusScreen
         }
 
         bool hasInterruptibleConversation = plan.Action is (int)CampusAction.ContestConversation or (int)CampusAction.ConversationIntervention && _conversation is { ManualIntervention: null } currentConversation &&
-            currentConversation.PartnerSeat == npc && currentConversation.SimulationOther is null && currentConversation.SimulationActionId != (int)CampusAction.PublicSlap;
+            currentConversation.PartnerSeat == npc && currentConversation.Reservation is { OtherSeat: null, Action: not (int)CampusAction.PublicSlap };
         bool hasInterruptibleFight = plan.Action == (int)CampusAction.FightIntervention && _fightStep < (int)ManualFightPhase.FadeIn &&
             ActiveFight?.CanInterrupt(selected, otherParticipantSeat) == true;
         if (!hasInterruptibleConversation && !hasInterruptibleFight)

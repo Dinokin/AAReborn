@@ -4,6 +4,8 @@ namespace AAReborn.Characters.Creator;
 
 internal sealed record CreatorPreviewChanges(bool Palette, bool Shape, bool EyeTextures);
 
+internal sealed record CreatorPreviewUpdate(RosterMember Member, CreatorPreviewChanges Changes, byte[] AppearanceFields);
+
 internal sealed partial class CreatorDocument
 {
     private static readonly string[] PaletteFields = ["skinColor", "hairColor", "glassesColor", "eyebrowColor", "leftEyeColor", "rightEyeColor", "lipColor", "lipOpacity", "pubicShape", "pubicOpacity", "pubicColor", "nippleType", "nippleColor", "nippleOpacity", "tanType", "tanOpacity", "mosaic"];
@@ -14,6 +16,14 @@ internal sealed partial class CreatorDocument
     internal static bool AppliesContinuousPreview(string key)
     {
         return PaletteFields.Contains(key) || ShapeFields.Contains(key);
+    }
+
+    internal CreatorPreviewUpdate PreparePreviewUpdate(CreatorPreviewChanges changes)
+    {
+        var member = ToMember();
+        byte[] fields = changes.Palette || changes.Shape ? RosterCard.NativeFields(member.NativeCard!).ToArray() : [];
+
+        return new(member, changes, fields);
     }
 
     internal CreatorPreviewChanges? PreviewChangesFrom(CreatorDocument previous)

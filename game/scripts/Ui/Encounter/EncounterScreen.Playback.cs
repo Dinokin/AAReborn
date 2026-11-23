@@ -537,7 +537,7 @@ public partial class EncounterScreen
                     style,
                     _endingSlots[endingSlotIndex],
                     new(roles, fadeSeconds));
-                Session.PlaybackRoles = roles;
+                Session.MotionLoaded(roles);
                 if (nextEndingPhase == EncounterEndingPhase.Climax)
                     ShowEncounterMouthLiquid(style);
 
@@ -649,7 +649,7 @@ public partial class EncounterScreen
     {
         SetEncounterTerminalChoice(
             null);
-        Session.Finishing = false;
+        Session.ReleaseEndingControls();
         RefreshPlayerEndButton();
         SetEncounterControlPhase(looping: true);
     }

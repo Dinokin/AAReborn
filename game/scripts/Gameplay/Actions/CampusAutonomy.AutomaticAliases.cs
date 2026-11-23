@@ -135,7 +135,7 @@ internal sealed partial class CampusAutonomy
                 int recipientHeight = RosterCard.ReadCampusHeightCategory(recipient.NativeCard);
                 int heightDifference = senderHeight - recipientHeight;
                 int recipientGender = _class.Roster[targetSeat].Gender;
-                gestures = CampusMotion.Affection(AutomaticKissMotionAction, heightDifference, recipientGender);
+                gestures = Affection(AutomaticKissMotionAction, heightDifference, recipientGender);
                 facing = partner.Pose.Basis;
             }
 

@@ -134,6 +134,18 @@ internal static class OriginalWardrobeCatalog
         return mask;
     }
 
+    private const int CarrierCodePage = 932;
+
+    internal static IEnumerable<string> CarrierModels(byte[] bytes, int slot)
+    {
+        foreach (string row in CodePagesEncodingProvider.Instance.GetEncoding(CarrierCodePage)!.GetString(bytes).Split('\n'))
+        {
+            var columns = row.TrimEnd('\r').Split('\t');
+            if (columns.Length > 5 && int.TryParse(columns[1], out int id) && id == slot)
+                yield return columns[5];
+        }
+    }
+
     private static IEnumerable<string[]> Rows(byte[]? bytes)
     {
         return bytes is null ? [] :

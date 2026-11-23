@@ -1,3 +1,5 @@
+using AAReborn.AssetLoading;
+using AAReborn.Content.Original;
 using AAReborn.Gameplay.Class.Social;
 
 namespace AAReborn.Gameplay.Actions.Dialogue;
@@ -5,10 +7,9 @@ namespace AAReborn.Gameplay.Actions.Dialogue;
 internal sealed partial class CampusConversationLines
 {
     private const int PardonReplyRow = 0x1bb;
-    private const int MinimumReactionFields = 4;
     private const int FemaleDialogueGender = 1;
     private const int MaleDialogueGender = 0;
-    private string[][]? _reactions;
+    private OriginalDialogueCondition[]? _reactions;
 
     internal CampusConversationLine[] IncomingReply(
         int actionId,
@@ -45,22 +46,19 @@ internal sealed partial class CampusConversationLines
     private CampusConversationLine[] SelectIncomingReaction(int actionId, int speaker, int? subject, int responseCode)
     {
         int listener = details.PlayerSeat;
-        _reactions ??= Rows("ReactReact.lst");
+        _reactions ??= OriginalConversationTables.ReadConditions(Assets.Instance.ReadMember, Assets.Instance.ReadRegisteredMember, "ReactReact.lst").ToArray();
         string replyRole = responseCode == (int)CampusResponse.Accepted ? "Ｙｅｓ" : "Ｎｏ";
         foreach (var conditionRecord in _reactions)
         {
-            if (conditionRecord.Length < MinimumReactionFields || !int.TryParse(conditionRecord[0], out int conditionActionId) || conditionActionId != actionId || conditionRecord[1] != replyRole ||
-                !int.TryParse(conditionRecord[3], out int dialogueRowIndex))
-            {
+            if (conditionRecord.Action != actionId || conditionRecord.Role != replyRole)
                 continue;
-            }
 
-            if (conditionRecord[2].Split(',').All(
+            if (conditionRecord.Conditions.All(
                 condition => Matches(condition) == true))
             {
                 return actionId == (int)CampusAction.ExchangeItems
-                    ? ReadDialogueRow(speaker, dialogueRowIndex, subject, new(speaker, listener))
-                    : Read(speaker, dialogueRowIndex, subject);
+                    ? ReadDialogueRow(speaker, conditionRecord.Row, subject, new(speaker, listener))
+                    : Read(speaker, conditionRecord.Row, subject);
             }
         }
 

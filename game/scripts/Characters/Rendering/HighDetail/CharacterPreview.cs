@@ -481,20 +481,16 @@ public partial class CharacterPreview : TextureRect
     private Action<byte[]>? _updateShape;
     private Action<RosterMember>? _updateEyeTextures;
 
-    internal void ApplyCreatorPreviewChanges(RosterMember member, CreatorPreviewChanges changes)
+    internal void ApplyCreatorPreviewChanges(CreatorPreviewUpdate update)
     {
-        if (changes.EyeTextures)
-            UpdateEyeTextures(member);
+        if (update.Changes.EyeTextures)
+            UpdateEyeTextures(update.Member);
 
-        if (!changes.Palette && !changes.Shape)
-            return;
+        if (update.Changes.Palette)
+            UpdatePalette(update.AppearanceFields);
 
-        byte[] fields = RosterCard.NativeFields(member.NativeCard!).ToArray();
-        if (changes.Palette)
-            UpdatePalette(fields);
-
-        if (changes.Shape)
-            UpdateShape(fields);
+        if (update.Changes.Shape)
+            UpdateShape(update.AppearanceFields);
     }
 
     private void UpdateShape(byte[] cardFields)

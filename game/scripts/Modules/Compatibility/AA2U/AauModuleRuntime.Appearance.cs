@@ -260,10 +260,10 @@ internal sealed partial class AauModuleRuntime
             return ApplyStyle(member, _lowDetailStyle, _lowDetailStyleSwitched);
         }
 
-        internal int? StyleBodyByte(int nativeOffset)
+        internal int? StyleBodyByte(OriginalCardFields.BodyField field)
         {
             if (_styleSwitched && (uint)StyleIndex < (uint)Styles().Count && Styles()[StyleIndex].Data is { } fields)
-                return AauCardMetadata.StyleBodyByte(fields, nativeOffset);
+                return AauCardMetadata.StyleBodyByte(fields, field);
 
             return null;
         }

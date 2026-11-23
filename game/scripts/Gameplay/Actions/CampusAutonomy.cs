@@ -18,9 +18,18 @@ internal sealed record CampusAutonomyCallbacks(
     Func<int, CampusGesture, double> GestureDuration,
     Func<int>? Draw = null)
 {
-    internal required Func<string, string, byte[]?> ReadMember { get; init; }
-    internal Func<ClassData, int, int, RosterMember?>? ChangeClub { get; init; }
-    internal CampusMusicTiming? Ambience { get; init; }
+    internal required Func<string, string, byte[]?> ReadMember
+    {
+        get; init;
+    }
+    internal Func<ClassData, int, int, RosterMember?>? ChangeClub
+    {
+        get; init;
+    }
+    internal CampusMusicTiming? Ambience
+    {
+        get; init;
+    }
     internal Func<CharacterVoiceClip, double?>? ReadVoiceDuration
     {
         get; init;
@@ -81,8 +90,6 @@ internal sealed partial class CampusAutonomy
     private const int AngryRunThreshold = 80;
     private const int SeriousOrNormalRunThreshold = 40;
     private const float TeacherAnimationScale = 1.5f;
-    private const int RainbowAnimationTrait = 38;
-    private const float RainbowAnimationScale = 3;
     private const int LocomotionLoveAxis = 0;
     private const int LocomotionLikeAxis = 1;
     private const int LocomotionStrongRelationshipLevel = 0;
@@ -1540,14 +1547,11 @@ internal sealed partial class CampusAutonomy
         // 56C6A0's PC-identity branch precedes all NPC action/mood/teacher
         // logic, including while auto-PC uses the shared planner.
         if (routine.Seat == _class.PlayerSeat)
-        {
-            var member = _class.Roster[routine.Seat];
+            return _world.PlayerAnimationRate(_social);
 
-            return _world.PlayerAnimationRate(member);
-        }
         // 56C6A0 supplies the same scalar to locomotion and 5589D0 animation advancement.
         float teacher = routine.Seat == GameSession.TeacherSeat ? TeacherAnimationScale : 1;
-        float trait = _social.HasTrait(routine.Seat, RainbowAnimationTrait) ? RainbowAnimationScale : 1;
+        float trait = _social.HasTrait(routine.Seat, CampusWorld.RainbowMovementTrait) ? CampusWorld.RainbowMovementRate : 1;
         int? selectedPartner = routine.Plan.Action == StalkFromAfarAction ? routine.OrdinaryLink?.ControllerTarget : routine.Plan.TargetSeat;
         float bonus = selectedPartner is { } partner &&
             (_social.RelationshipLevel(routine.Seat, partner, LocomotionLoveAxis) == LocomotionStrongRelationshipLevel ||

@@ -1,3 +1,4 @@
+using AAReborn.Content.Original;
 using System.Text;
 using AAReborn.AssetLoading;
 using AAReborn.Formats.Original.Models;
@@ -7,51 +8,28 @@ namespace AAReborn.Characters.Rendering.Shared;
 /// <summary>Resolves the native shoe/sock table to complete leg branches.</summary>
 internal sealed class CharacterLegSelection
 {
-    private const int SockCount = 6;
-    private const int ShoeCount = 5;
-    private const int FirstShoeRow = 12;
-    private readonly HashSet<string>?[,] _branches = new HashSet<string>?[ShoeCount, SockCount];
+    private readonly HashSet<string>?[,] _branches = new HashSet<string>?[OriginalLegSelection.ShoeCount, OriginalLegSelection.SockCount];
     private readonly HashSet<string> _controlledFrames = new(StringComparer.Ordinal);
 
     internal CharacterLegSelection(XxFrame root, bool male)
     {
         // AA2Play 52FFD0 reads rows 12..16 into a five-by-six frame table.
         // 5415C0 selects a whole branch, including pantyhose skin companions.
-        string file = $"jg2p_00_{(male ? 0 : 1):00}_00_03.lst";
-        var legTableBytes = Assets.Instance.ReadMember("jg2e00_00_00", file);
-        if (legTableBytes is null)
+        foreach (var row in OriginalLegSelection.Read(male))
         {
-            return;
-        }
-
-        foreach (string line in Encoding.ASCII.GetString(legTableBytes).Split('\n'))
-        {
-            var tableColumns = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            if (tableColumns.Length == 0 || !int.TryParse(tableColumns[0], out int shoeRowId) || shoeRowId is < FirstShoeRow or >= FirstShoeRow + ShoeCount)
-            {
+            if (Find(root, row.Name) is not { } branch)
                 continue;
-            }
 
-            int shoes = shoeRowId - FirstShoeRow;
-            for (int socks = 0; socks < SockCount && socks + 1 < tableColumns.Length; socks++)
-            {
-                string name = tableColumns[socks + 1];
-                if (name == "0" || Find(root, name) is not { } branch)
-                {
-                    continue;
-                }
-
-                var names = new HashSet<string>(StringComparer.Ordinal);
-                Collect(branch, names);
-                _branches[shoes, socks] = names;
-                _controlledFrames.UnionWith(names);
-            }
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            Collect(branch, names);
+            _branches[row.Shoes, row.Socks] = names;
+            _controlledFrames.UnionWith(names);
         }
     }
 
     internal HashSet<string>? Frames(int socks, int shoes)
     {
-        if ((uint)socks >= SockCount || (uint)shoes >= ShoeCount)
+        if ((uint)socks >= OriginalLegSelection.SockCount || (uint)shoes >= OriginalLegSelection.ShoeCount)
         {
             return null;
         }

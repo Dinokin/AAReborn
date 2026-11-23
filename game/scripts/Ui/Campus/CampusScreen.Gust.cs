@@ -9,7 +9,7 @@ public partial class CampusScreen
     private void BeginGustReaction(int partner)
     {
         int style = GameSession.Instance.Social.FightStyle(partner);
-        var reactionGesture = CampusMotion.FightReceive(style);
+        var reactionGesture = CampusAutonomy.FightReceive(style);
         _world.SetMotion(partner, new(false)
         {
             Action = (int)CampusAction.GustOfWind,

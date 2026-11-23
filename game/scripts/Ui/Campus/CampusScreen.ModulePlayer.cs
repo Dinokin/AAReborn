@@ -1,24 +1,16 @@
 using Godot;
-using AAReborn.Characters;
 using AAReborn.Gameplay;
-using AAReborn.Gameplay.Campus;
-using AAReborn.Gameplay.Class;
 
 namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
-    private void QueueModulePlayerSwitch(SelectedPlayerIdentity selected)
-    {
-        _activities.QueuePlayerSwitch(selected);
-    }
-
     private int ReadModulePlayerDestination()
     {
         if (_autonomy?.AutoPlayerControlled == true)
             return _autonomy.ModuleDestination(_details.PlayerSeat) ?? _currentRoom;
 
-        return Travel.ActivityDestination ?? _dismissalDestination ?? Travel.DestinationRoom ?? _currentRoom;
+        return Travel.ActivityDestination ?? Travel.DismissalDestination ?? Travel.DestinationRoom ?? _currentRoom;
     }
 
     private void SetModuleConversationGust(bool enabled)
@@ -28,7 +20,7 @@ public partial class CampusScreen
 
     private bool TryLaunchModuleEncounter()
     {
-        if (_playerActivity || !CanCommitEncounterTerminal() || GameSession.Instance.TakeScriptedEncounter(_details.PlayerSeat, _currentRoom) is not { } request)
+        if (RoomProjectionPending || _playerActivity || !CanCommitEncounterTerminal() || GameSession.Instance.TakeScriptedEncounter(_details.PlayerSeat, _currentRoom) is not { } request)
             return false;
 
         if (EncountersRequested is null)
@@ -45,24 +37,23 @@ public partial class CampusScreen
             || HasActiveEncounter || _periodTransition is not null || _playerActivity)
             return;
 
-        if (_activities.TakePlayerSwitch() is not { } selected || _world.ValidatePlayerSwitch(selected) is not { } playerSwitch)
+        if (GameSession.Instance.CommitCampusPlayerSwitch(_periodClock, _world) is not { } player)
             return;
 
-        var previousLocation = new CampusActorLocation(_currentRoom, PlayerTransform);
-        _autonomy?.PrepareModulePlayerSwitch(selected.Seat);
+        _player = player;
         StopWalking();
         if (_map.Visible)
             _map.Close();
 
-        var location = _world.TransferPlayerControl(playerSwitch, previousLocation);
-        _population.RemoveAvatar(selected.Seat);
-        _world.CommitPlayerSwitch(playerSwitch);
-        _player = playerSwitch.Member;
-        if (ShowRoom(location.Room))
-            PlayerTransform = location.Pose;
+        _population.RemoveAvatar(_details.PlayerSeat);
+        _actor.Transform = _world.PlayerLocation.Pose;
+        bool roomAlreadyPresented = _world.PlayerLocation.Room == _room.PresentedRoom;
+        ProjectPlayerLocation();
         RefreshPlayerAppearance(force: true);
         _population.SetAutoPlayerAvatar(_avatar);
-        ShowClassmates();
+        if (roomAlreadyPresented)
+            ShowClassmates();
+
         _selectedRoomSeat = null;
         RefreshHud();
     }

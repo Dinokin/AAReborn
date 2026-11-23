@@ -18,32 +18,42 @@ public partial class GameSession
     private const int ScriptedEncounterStamina = 100;
     private const int ScriptedEncounterElapsedMilliseconds = 1000;
     private SelectedPlayerIdentity? _scriptedReturnPlayer;
-    private SelectedPlayerIdentity? _scriptedPartner;
+    private ScriptedEncounterParticipants? _scriptedEncounter;
+
+    private sealed record ScriptedEncounterParticipants(SelectedPlayerIdentity Player, SelectedPlayerIdentity Partner);
 
     internal bool SuppressScriptedEncounterInterruption => _scriptedReturnPlayer.HasValue;
 
     private void RequestScriptedEncounter(int playerSeat, SelectedPlayerIdentity partner)
     {
-        if (_active?.SelectedPlayer is not { } original || Social.ActorAt(playerSeat) is not { } actor)
+        if (_active?.SelectedPlayer is not { } original || ModulePlayerAt(playerSeat) is not { } player ||
+            Social.ActorAt(playerSeat) is not { } actor || Modules is not { } modules)
             return;
 
-        SwitchModulePlayer(playerSeat);
-        if (Modules?.HasScriptedEncounterPlayer(playerSeat) != true)
-            return;
-
+        RequestModulePlayerSwitch(player);
         _scriptedReturnPlayer ??= original;
-        _scriptedPartner = partner;
+        _scriptedEncounter = new(player, partner);
         actor.Stamina = unchecked(actor.Stamina + ScriptedEncounterStamina);
         Social.QueuePeriodElapsed(ScriptedEncounterElapsedMilliseconds);
-        Modules.ObservePeriodElapsedOverride(ScriptedEncounterElapsedMilliseconds);
+        modules.ObservePeriodElapsedOverride(ScriptedEncounterElapsedMilliseconds);
     }
 
     internal CampusEncounterRequest? TakeScriptedEncounter(int playerSeat, int room)
     {
-        if (_scriptedPartner is not { } partner || Modules?.HasScriptedEncounterPlayer(playerSeat) != true)
+        if (_scriptedEncounter is not { } pending || _pendingCampusPlayer is not null ||
+            _active?.SelectedPlayer is not { } player || player.Seat != playerSeat)
             return null;
 
-        _scriptedPartner = null;
+        _scriptedEncounter = null;
+        if (player != pending.Player)
+        {
+            _scriptedReturnPlayer = null;
+            Social.TakeEncounterRoute();
+
+            return null;
+        }
+
+        var partner = pending.Partner;
         if (partner.Seat == playerSeat || !HasScriptedEncounterIdentity(partner))
         {
             RejectScriptedEncounter();
@@ -54,7 +64,10 @@ public partial class GameSession
         var route = Social.ScriptedEncounterRoute();
         var action = route == CampusEncounterRoute.Forced ? CampusAction.ForceEncounter : CampusAction.InviteToEncounter;
 
-        return new((int)action, playerSeat, partner.Seat, room, route) { AauScripted = true };
+        return new((int)action, playerSeat, partner.Seat, room, route)
+        {
+            AauScripted = true
+        };
     }
 
     private void RejectScriptedEncounter()
@@ -68,11 +81,15 @@ public partial class GameSession
         if (_scriptedReturnPlayer is not { } original)
             return;
 
-        _scriptedReturnPlayer = null;
-        if (_active is { } active && Modules?.HasScriptedEncounterPlayer(active.PlayerSeat) == true && Social.ActorAt(active.PlayerSeat) is { } actor)
+        var pending = _scriptedEncounter;
+        if (pending is not null)
+            Social.TakeEncounterRoute();
+
+        ClearScriptedEncounter();
+        if (_active?.SelectedPlayer is { } player && (pending is null || pending.Player == player) && Social.ActorAt(player.Seat) is { } actor)
         {
             actor.NpcStatusOverride = CampusAiState.Idle;
-            Social.ActiveAutonomy?.CancelModuleNpcAction(active.PlayerSeat);
+            Social.ActiveAutonomy?.CancelModuleNpcAction(player.Seat);
         }
 
         // DEVIATION: original restores a native action target pointer; now restores the selected card through the campus controller. Reason: its scheduler owns active actions.
@@ -89,7 +106,7 @@ public partial class GameSession
     private void ClearScriptedEncounter()
     {
         _scriptedReturnPlayer = null;
-        _scriptedPartner = null;
+        _scriptedEncounter = null;
     }
 
     internal CampusEncounterLaunchResult LaunchCampusEncounter(CampusEncounterRequest request, CampusEncounterLaunchContext context, CampusAutonomy? autonomy)

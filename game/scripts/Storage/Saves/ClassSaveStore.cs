@@ -96,7 +96,14 @@ internal static class ClassSaveStore
                 card[AauStorageFormat.StyleKey] = (double)member.AauStyleIndex;
         }
 
-        return ClassSaveFile.Encode(classDetails, playtimeMs, resume, moduleStorageSnapshot);
+        var snapshot = ClassSaveFile.Encode(classDetails, playtimeMs, resume, moduleStorageSnapshot);
+        foreach (var (seat, member) in classDetails.Roster)
+            snapshot.NativeState.Members[seat] = snapshot.NativeState.Members[seat] with
+            {
+                Member = member
+            };
+
+        return snapshot;
     }
 
     internal static Error Write(string id, byte[] snapshot, bool overwrite)
@@ -186,7 +193,10 @@ internal static class ClassSaveStore
             var save = ClassSaveFile.Read(bytes, id, savedAt);
             var storage = save.Owner == ClassSaveOwner.Original ? ReadAauSidecar(path) : save.ModuleStorage;
 
-            return RestoreStyles(save with { ModuleStorage = storage });
+            return RestoreStyles(save with
+            {
+                ModuleStorage = storage
+            });
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
         {

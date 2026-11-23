@@ -153,7 +153,7 @@ internal sealed partial class CampusAutonomy
                 };
             }
 
-            routine.RefusalGesture = outcome.Response == (int)CampusResponse.Refused && CampusMotion.HasRefusal(plan.Action);
+            routine.RefusalGesture = outcome.Response == (int)CampusResponse.Refused && HasRefusal(plan.Action);
             int initiatorFacingSeat = routine.Seat;
             int initiatorRoom = actor.Room;
             Godot.Transform3D initiatorFacingPose = Face(actor.Pose, partner.Pose.Origin);

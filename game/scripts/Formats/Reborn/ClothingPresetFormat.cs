@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using AAReborn.Characters.Appearance;
 using AAReborn.Formats.Original;
 
@@ -13,9 +12,6 @@ internal static class ClothingPresetFormat
     private const int PresetShadowOffset = 76;
     private const int RecordFlagsOffset = 0x48;
     private const int RecordShadowOffset = 0x4b;
-    private const int RecordSkirtOffset = 0x4a;
-    private const int MaleOnePieceStyle = 2;
-    private const int FemaleSkirtStyleLimit = 4;
 
     internal static WardrobeOutfit? Decode(ReadOnlySpan<byte> packed, byte gender)
     {
@@ -36,17 +32,6 @@ internal static class ClothingPresetFormat
         var shadows = packed[PresetShadowOffset..];
         var shadowDestination = record[RecordShadowOffset..];
         shadows.CopyTo(shadowDestination);
-
-        int style = BinaryPrimitives.ReadInt32LittleEndian(record);
-        if (gender == 0 && style == MaleOnePieceStyle)
-        {
-            record[RecordFlagsOffset] = 1;
-        }
-
-        if (gender == 1 && style < FemaleSkirtStyleLimit)
-        {
-            record[RecordSkirtOffset] = style == 0 ? (byte)1 : (byte)0;
-        }
 
         return WardrobeFile.DecodeOutfit(record);
     }

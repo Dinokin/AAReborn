@@ -15,10 +15,7 @@ internal sealed partial class CreatorDocument
     private const uint MaximumMaleBodyType = 3;
     private const byte MaleSwimsuitIndoorShoes = 3;
     private const int BlankPreviewDimension = 1;
-    private const int NativeTraitsOffset = 0x6a2;
     private const int TraitSlots = 38;
-    private const int TanTypeOffset = 0x445;
-    private const int TanOpacityOffset = 0x446;
     private const int DefaultTanOpacity = 10;
     private const int SliderMaximum = 100;
     private const uint SliderDefault = 50;
@@ -103,266 +100,257 @@ internal sealed partial class CreatorDocument
         new(
             PersonalityField,
             "Personality",
-            RosterCard.NativePersonalityOffset,
+            OriginalCardFields.PersonalityField,
             int.MaxValue),
         new(
             "maleHeight",
             "Body type",
-            0x429,
+            OriginalCardFields.MaleHeight,
             3), new(
                 "height",
                 "Height",
-                0x42a,
+                OriginalCardFields.Height,
                 2),
         new(
             "figure",
             "Build",
-            0x42b,
-            2), new("headSize", "Head size", 0x42c),
-        new("headLength", "Head length", 0x42d), new("waist", "Waist", 0x42e),
-        new("chestSize", "Chest size", 0x42f), new("areolaSize", "Areola size", 0x430), new(
+            OriginalCardFields.Figure,
+            2), new("headSize", "Head size", OriginalCardFields.HeadSize),
+        new("headLength", "Head length", OriginalCardFields.HeadLength), new("waist", "Waist", OriginalCardFields.Waist),
+        new("chestSize", "Chest size", OriginalCardFields.ChestSize), new("areolaSize", "Areola size", OriginalCardFields.AreolaSize), new(
             "chestShape",
             "Chest shape",
-            0x431,
+            OriginalCardFields.ChestShape,
             3),
-        new("chestRoundness", "Chest roundness", 0x432), new("chestDirection", "Chest direction", 0x433),
-        new("chestHeight", "Chest height", 0x434), new("chestSpacing", "Chest spacing", 0x435),
-        new("chestDepth", "Chest depth", 0x436), new(
+        new("chestRoundness", "Chest roundness", OriginalCardFields.ChestRoundness), new("chestDirection", "Chest direction", OriginalCardFields.ChestDirection),
+        new("chestHeight", "Chest height", OriginalCardFields.ChestHeight), new("chestSpacing", "Chest spacing", OriginalCardFields.ChestSpacing),
+        new("chestDepth", "Chest depth", OriginalCardFields.ChestDepth), new(
             "chestSoftness",
             "Chest softness",
-            0x437,
+            OriginalCardFields.ChestSoftness,
             2),
         new(
             "skinColor",
             "Skin color",
-            0x438,
-            int.MaxValue,
-            4),
+            OriginalCardFields.SkinColor,
+            int.MaxValue),
         new(
             "pubicShape",
             "Pubic hair shape",
-            0x43c,
-            3), new("pubicOpacity", "Pubic hair opacity", 0x43d),
+            OriginalCardFields.PubicShape,
+            3), new("pubicOpacity", "Pubic hair opacity", OriginalCardFields.PubicOpacity),
         new(
             "pubicColor",
             "Pubic hair color",
-            0x43e,
-            int.MaxValue,
-            4),
+            OriginalCardFields.PubicColor,
+            int.MaxValue),
         new(
             "nippleType",
             "Nipple type",
-            0x442,
+            OriginalCardFields.NippleType,
             3), new(
                 "nippleColor",
                 "Nipple color",
-                0x443,
+                OriginalCardFields.NippleColor,
                 7),
-        new("nippleOpacity", "Nipple opacity", 0x444),
+        new("nippleOpacity", "Nipple opacity", OriginalCardFields.NippleOpacity),
         new(
             "tanType",
             "Tan pattern",
-            TanTypeOffset,
+            OriginalCardFields.TanType,
             byte.MaxValue),
-        new("tanOpacity", "Tan strength", TanOpacityOffset),
+        new("tanOpacity", "Tan strength", OriginalCardFields.TanOpacity),
         new(
             "mosaic",
             "Mosaic texture",
-            0x447,
+            OriginalCardFields.Mosaic,
             5),
         new(
             "face",
             "Face",
-            0x448,
-            255), new("eyeWidth", "Eye width", 0x449),
-        new("eyeHeight", "Eye height", 0x44a), new("eyePosition", "Eye position", 0x44b),
-        new("eyeSpacing", "Eye spacing", 0x44c), new("eyeAngle", "Eye angle", 0x44d),
+            OriginalCardFields.Face,
+            255), new("eyeWidth", "Eye width", OriginalCardFields.EyeWidth),
+        new("eyeHeight", "Eye height", OriginalCardFields.EyeHeight), new("eyePosition", "Eye position", OriginalCardFields.EyePosition),
+        new("eyeSpacing", "Eye spacing", OriginalCardFields.EyeSpacing), new("eyeAngle", "Eye angle", OriginalCardFields.EyeAngle),
         new(
             "irisShape",
             "Iris shape",
-            0x44e,
-            255), new("irisWidth", "Iris width", 0x44f),
-        new("irisHeight", "Iris height", 0x450), new("irisPosition", "Iris position", 0x451),
+            OriginalCardFields.IrisShape,
+            255), new("irisWidth", "Iris width", OriginalCardFields.IrisWidth),
+        new("irisHeight", "Iris height", OriginalCardFields.IrisHeight), new("irisPosition", "Iris position", OriginalCardFields.IrisPosition),
         new(
             "eyeTexture",
             "Eye texture",
-            0x452,
+            OriginalCardFields.EyeTexture,
             255), new(
                 "eyeHighlight",
                 "Eye highlight",
-                0x453,
+                OriginalCardFields.EyeHighlight,
                 255),
         new(
             "eyebrow",
             "Eyebrows",
-            0x65e,
-            255), new("eyebrowAngle", "Eyebrow angle", 0x65f),
+            OriginalCardFields.Eyebrow,
+            255), new("eyebrowAngle", "Eyebrow angle", OriginalCardFields.EyebrowAngle),
         new(
             "eyebrowColor",
             "Eyebrow color",
-            0x660,
-            int.MaxValue,
-            4),
+            OriginalCardFields.EyebrowColor,
+            int.MaxValue),
         new(
             "leftEyeColor",
             "Left eye color",
-            0x664,
-            int.MaxValue,
-            4),
+            OriginalCardFields.LeftEyeColor,
+            int.MaxValue),
         new(
             "rightEyeColor",
             "Right eye color",
-            0x668,
-            int.MaxValue,
-            4),
+            OriginalCardFields.RightEyeColor,
+            int.MaxValue),
         new(
             "eyelid",
             "Eyelids",
-            0x66c,
+            OriginalCardFields.Eyelid,
             7), new(
                 "upperLash",
                 "Upper lashes",
-                0x66d,
+                OriginalCardFields.UpperLash,
                 7),
         new(
             "lowerLash",
             "Lower lashes",
-            0x66e,
+            OriginalCardFields.LowerLash,
             7),
         new(
             "mole0",
             "Upper left mole",
-            0x670,
+            OriginalCardFields.Mole0,
             1), new(
                 "mole1",
                 "Upper right mole",
-                0x671,
+                OriginalCardFields.Mole1,
                 1),
         new(
             "mole2",
             "Lower left mole",
-            0x672,
+            OriginalCardFields.Mole2,
             1), new(
                 "mole3",
                 "Lower right mole",
-                0x673,
+                OriginalCardFields.Mole3,
                 1),
         new(
             "lipColor",
             "Lip color",
-            0x674,
-            7), new("lipOpacity", "Lip opacity", 0x675),
+            OriginalCardFields.LipColor,
+            7), new("lipOpacity", "Lip opacity", OriginalCardFields.LipOpacity),
         new(
             "glasses",
             "Glasses",
-            0x66f,
+            OriginalCardFields.Glasses,
             255), new(
                 "glassesColor",
                 "Glasses color",
-                0x676,
-                int.MaxValue,
-                4),
+                OriginalCardFields.GlassesColor,
+                int.MaxValue),
         new(
             "hair0",
             "Front",
-            0x67a,
+            OriginalCardFields.Hair0,
             255), new(
                 "hair1",
                 "Sides",
-                0x67b,
+                OriginalCardFields.Hair1,
                 255),
         new(
             "hair2",
             "Back",
-            0x67c,
+            OriginalCardFields.Hair2,
             255), new(
                 "hair3",
                 "Extensions",
-                0x67d,
+                OriginalCardFields.Hair3,
                 255),
-        new("hairAdjust0", "Adjustment", 0x67e), new("hairAdjust1", "Adjustment", 0x67f),
-        new("hairAdjust2", "Adjustment", 0x680), new("hairAdjust3", "Adjustment", 0x681),
+        new("hairAdjust0", "Adjustment", OriginalCardFields.HairAdjust0), new("hairAdjust1", "Adjustment", OriginalCardFields.HairAdjust1),
+        new("hairAdjust2", "Adjustment", OriginalCardFields.HairAdjust2), new("hairAdjust3", "Adjustment", OriginalCardFields.HairAdjust3),
         new(
             "hairFlip0",
             "Flip",
-            0x682,
+            OriginalCardFields.HairFlip0,
             1), new(
                 "hairFlip1",
                 "Flip",
-                0x683,
+                OriginalCardFields.HairFlip1,
                 1),
         new(
             "hairFlip2",
             "Flip",
-            0x684,
+            OriginalCardFields.HairFlip2,
             1), new(
                 "hairFlip3",
                 "Flip",
-                0x685,
+                OriginalCardFields.HairFlip3,
                 1),
         new(
             "hairColor",
             "Hair color",
-            0x686,
-            int.MaxValue,
-            4),
+            OriginalCardFields.HairColor,
+            int.MaxValue),
         new(
             "sociability",
             "Sociability",
-            0x69b,
+            OriginalCardFields.Sociability,
             4),
         new(
             "virtue",
             "Virtue",
-            0x69d,
+            OriginalCardFields.Virtue,
             4), new(
                 "orientation",
                 "Orientation",
-                0x69e,
+                OriginalCardFields.Orientation,
                 4),
         new(
             "fightingStyle",
             "Fighting style",
-            0x69c,
+            OriginalCardFields.FightingStyle,
             2), new(
                 "voicePitch",
                 "Voice pitch",
-                0x6a1,
+                OriginalCardFields.VoicePitch,
                 4),
         new(
             "intelligence",
             "Intelligence",
-            0x68a,
+            OriginalCardFields.Intelligence,
             4), new(
                 "intelligenceRank",
                 "Intelligence rank",
-                0x68b,
+                OriginalCardFields.IntelligenceRank,
                 8),
         new(
             "intelligenceValue",
             "Intelligence value",
-            0x68c,
-            999,
-            4),
+            OriginalCardFields.IntelligenceValue,
+            999),
         new(
             "strength",
             "Strength",
-            0x690,
+            OriginalCardFields.Strength,
             5), new(
                 "strengthRank",
                 "Strength rank",
-                0x691,
+                OriginalCardFields.StrengthRank,
                 8),
         new(
             "strengthValue",
             "Strength value",
-            0x692,
-            999,
-            4),
+            OriginalCardFields.StrengthValue,
+            999),
         new(
             "rainbowCard",
             "Rainbow card",
-            0x6c8,
+            OriginalCardFields.RainbowCard,
             1),
         .. CreatorPersonality.Preferences.Select(
             CreatePreferenceField),
@@ -371,7 +359,7 @@ internal sealed partial class CreatorDocument
             {
                 string traitKey = $"trait{trait.Index}";
                 string traitLabel = trait.Label;
-                int traitOffset = NativeTraitsOffset + trait.Index;
+                int traitOffset = OriginalCardFields.Traits + trait.Index;
 
                 return new RosterCard.CreatorCardField(
                     traitKey,
@@ -384,7 +372,7 @@ internal sealed partial class CreatorDocument
     private static RosterCard.CreatorCardField CreatePreferenceField((CreatorPreference Preference, string Label) preference)
     {
         string preferenceKey = CreatorPersonality.PreferenceKey(preference.Preference);
-        int preferenceOffset = CreatorPersonality.PreferenceOffset + (int)preference.Preference;
+        int preferenceOffset = OriginalCardFields.Preferences + (int)preference.Preference;
 
         return new RosterCard.CreatorCardField(
             preferenceKey,

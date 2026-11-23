@@ -187,8 +187,8 @@ public partial class CampusScreen
         int player = _details.PlayerSeat;
         int partner = _manualFight!.Partner;
         var social = GameSession.Instance.Social;
-        var playerGesture = CampusMotion.FightStance(social.FightStyle(player));
-        var partnerGesture = CampusMotion.FightStance(social.FightStyle(partner));
+        var playerGesture = CampusAutonomy.FightStance(social.FightStyle(player));
+        var partnerGesture = CampusAutonomy.FightStance(social.FightStyle(partner));
         PlayPlayerGesture(playerGesture);
         _world.SetMotion(partner, new(false)
         {
@@ -228,7 +228,7 @@ public partial class CampusScreen
     {
         bool isAcceptedAffection = outcome.Response == (int)CampusResponse.Accepted &&
             outcome.Action is >= (int)CampusAction.Caress and <= (int)CampusAction.Touch or (int)CampusAction.RequestKiss or (int)CampusAction.RequestHug;
-        bool hasRefusalGesture = outcome.Response == (int)CampusResponse.Refused && CampusMotion.HasRefusal(outcome.Action);
+        bool hasRefusalGesture = outcome.Response == (int)CampusResponse.Refused && CampusAutonomy.HasRefusal(outcome.Action);
         if (!isAcceptedAffection && !hasRefusalGesture)
         {
             return;
@@ -246,7 +246,7 @@ public partial class CampusScreen
         int difference = HeightCategory(initiatorMember) - HeightCategory(recipientMember);
         var pairedGestures = outcome.Response == (int)CampusResponse.Refused
             ? new CampusAffectionGestures(CampusGesture.RefusalFirst, CampusGesture.RefusalSecond)
-            : CampusMotion.Affection(outcome.Action, difference, recipientMember.Gender);
+            : CampusAutonomy.Affection(outcome.Action, difference, recipientMember.Gender);
         AlignPairedGesture(outcome.Action, partner, pairedGestures, playerInitiated);
     }
 

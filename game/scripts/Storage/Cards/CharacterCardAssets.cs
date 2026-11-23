@@ -10,6 +10,8 @@ namespace AAReborn.Storage.Cards;
 
 internal static class CharacterCardAssets
 {
+    internal static readonly object PublicationLock = new();
+
     internal static RosterMember Install(RosterMember member, string directory)
     {
         AauCardMetadata.ValidateCardAssets(member.Appearance, member.EmbeddedAssets);
@@ -26,7 +28,9 @@ internal static class CharacterCardAssets
             embedded = [.. overrides.EmbeddedAssets(), .. embedded];
             metadata = AauCardMetadata.WithoutEmbeddedAssets(sourceCardBytes);
         }
-        InstallFiles(directory, embedded);
+        lock (PublicationLock)
+            InstallFiles(directory, embedded);
+
         var metadataChunk = RosterCard.AauChunk(metadata.AsSpan(0, preview));
         return member with
         {
@@ -49,18 +53,13 @@ internal static class CharacterCardAssets
         };
     }
 
-    internal static byte[] BuildCard(CreatorDocument document, string directory)
+    internal static ComposedCreatorCard BuildCard(CreatorDocument document, string directory)
     {
-        return document.ComposeSavedCard(ReadLooseAsset, CharacterExternalTextures.ReadPackedIris, InstallLooseAssets);
+        return document.ComposeSavedCard(ReadLooseAsset, CharacterExternalTextures.ReadPackedIris);
 
         byte[]? ReadLooseAsset(string asset)
         {
             return ReadAsset(directory, asset);
-        }
-
-        void InstallLooseAssets(CharacterEmbeddedAsset[] assets)
-        {
-            InstallFiles(directory, assets);
         }
     }
 
@@ -102,7 +101,7 @@ internal static class CharacterCardAssets
         }
     }
 
-    private static string AssetPath(string directory, string relative)
+    internal static string AssetPath(string directory, string relative)
     {
         string normalized = AauCardMetadata.NormalizeAssetPath(relative);
         string resolvedPath = Path.GetFullPath(directory);

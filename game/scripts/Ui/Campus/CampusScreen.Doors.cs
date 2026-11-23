@@ -1,25 +1,16 @@
-using Godot;
-using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
-using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
-    private const int FirstSpecialDoorRoom = 45;
-    private const int LastSpecialDoorRoom = 52;
-    private const int SpecialDoorEncounterAction = (int)CampusAction.SpecialDoorEncounter;
-
-    private sealed record SpecialDoorTrip(int Destination, int Follower, CampusSocialOutcome Outcome);
-    private SpecialDoorTrip? _specialDoorTrip;
     private CampusEncounterRequest? _specialDoorEncounter;
 
     private void WalkToSpecialDoor(int destination)
     {
         if (!CanNavigate || _map.Visible || InDoorway || _autonomy?.PlayerFollower is not { } follower ||
-            destination is < FirstSpecialDoorRoom or > LastSpecialDoorRoom)
+            !CampusPlayerActivities.IsSpecialDoor(destination))
         {
             return;
         }
@@ -30,20 +21,7 @@ public partial class CampusScreen
             return;
         }
 
-        global::AAReborn.Gameplay.Class.Social.CampusSocialState socialState = GameSession.Instance.Social;
-        int initiatorSeat = _details.PlayerSeat;
-        int followerSeat = follower;
-        global::AAReborn.Gameplay.Class.ClassData classDetails = _details;
-        global::AAReborn.Gameplay.Campus.CampusPeriod periodArgument = Period;
-        int currentRoomArgument = _currentRoom;
-        int occupantCount = _autonomy.RoomOccupants(_currentRoom);
-        var outcome = socialState.ResolveSpecialDoor(
-            initiatorSeat,
-            followerSeat,
-            classDetails,
-            periodArgument,
-            currentRoomArgument,
-            occupantCount);
+        var outcome = _autonomy.ResolveDoorInvitation(follower, Period, _currentRoom);
         if (outcome is null)
         {
             ShowNotice("This location is unavailable.");
@@ -52,19 +30,19 @@ public partial class CampusScreen
         }
         _autonomy.TakeManualPlayerControl();
         StopWalking();
-        if (outcome.Response != (int)CampusResponse.Accepted)
+        switch (_autonomy.BeginDoorTrip(destination, follower, outcome))
         {
-            _autonomy.EndPlayerFollowing(follower);
-            OpenConversation(follower, initialReply: new(outcome));
-
-            return;
+            case DoorTripResult.Refused:
+                OpenConversation(follower, initialReply: new(outcome));
+                return;
+            case DoorTripResult.FollowerUnavailable:
+                return;
+            case DoorTripResult.Walking:
+                break;
+            default:
+                throw new InvalidOperationException();
         }
-        if (!_autonomy.ReserveDoorFollower(follower))
-        {
-            return;
-        }
 
-        _specialDoorTrip = new(destination, follower, outcome);
         _playerActivity = true;
         SetWaypoints(path);
         RefreshHud();
@@ -72,27 +50,20 @@ public partial class CampusScreen
 
     private void ArriveAtSpecialDoor()
     {
-        if (_specialDoorTrip is not { } trip)
+        if (_autonomy?.DoorTrip is not { } trip)
         {
             return;
         }
 
-        if (_autonomy?.PlayerFollower != trip.Follower)
+        if (!_autonomy.ArriveWithFollower(trip))
         {
             StopWalking();
             RefreshHud();
 
             return;
         }
-        _autonomy.EndPlayerFollowing(trip.Follower);
         StopWalking();
-        ApplyConversationCost(trip.Outcome);
-        var request = new CampusEncounterRequest(
-            SpecialDoorEncounterAction,
-            _details.PlayerSeat,
-            trip.Follower,
-            trip.Destination,
-            CampusEncounterRoute.Invitation);
+        var request = CampusPlayerActivities.ArriveAtSpecialDoor(trip, _details.PlayerSeat, _periodClock, TimedPeriod);
 
         // 574B80 opens the action-102 dialogue controller upon reaching the private room.
         OpenConversation(trip.Follower, initialReply: new(trip.Outcome, request));
@@ -109,13 +80,9 @@ public partial class CampusScreen
 
     private void CancelSpecialDoor()
     {
-        if (_specialDoorTrip is null)
-        {
+        if (_autonomy?.CancelDoorTrip() != true)
             return;
-        }
 
-        _specialDoorTrip = null;
-        _autonomy?.ReleaseDoorFollower();
         _playerActivity = false;
     }
 

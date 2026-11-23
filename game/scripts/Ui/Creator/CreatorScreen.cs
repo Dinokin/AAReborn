@@ -292,7 +292,7 @@ public partial class CreatorScreen : Control
             RefreshMeshToggles();
         }
         if (changes.Palette || changes.Shape || changes.EyeTextures)
-            _preview.ApplyCreatorPreviewChanges(Document.ToMember(), changes);
+            _preview.ApplyCreatorPreviewChanges(Document.PreparePreviewUpdate(changes));
 
         if (useCaseChanged)
         {

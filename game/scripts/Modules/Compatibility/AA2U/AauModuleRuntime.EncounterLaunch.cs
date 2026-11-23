@@ -27,11 +27,6 @@ internal sealed partial class AauModuleRuntime
         sessionCallbacks?.RestoreEncounterPlayer();
     }
 
-    internal bool HasScriptedEncounterPlayer(int seat)
-    {
-        return PlayerSeat() == seat;
-    }
-
     internal bool HasScriptedEncounterCard(SelectedPlayerIdentity identity)
     {
         return _appearanceCards.GetValueOrDefault(identity.Seat)?.CharacterId == identity.CharacterId;

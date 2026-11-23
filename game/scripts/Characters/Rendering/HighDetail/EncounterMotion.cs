@@ -52,7 +52,6 @@ internal sealed class EncounterMotion
         SecondUnderwear = 3,
     }
 
-    private const int TableCodePage = 932;
     private const int PrimaryRoleFlag = 1;
     private const int SecondaryRoleFlag = 2;
     private const int DefaultMotionHeight = 1;
@@ -70,16 +69,11 @@ internal sealed class EncounterMotion
     private const int BodyRoleDisplayModeCount = (int)BodyRoleDisplayMode.Hidden + 1;
     private const int FootwearModeCount = (int)FootwearMode.RestoreSocks + 1;
     private const int OuterwearModeCount = (int)OuterwearMode.SecondUnderwear + 1;
-    private const int FilenameMinimumColumns = 3;
-    private const int IntroMinimumColumns = 20;
-    private const int FirstIntroPersonalityColumn = 6;
     private const int FaceOnlyClip = -1;
 
     private const string Archive = "jg2p09_02_00";
-    private const string Tables = "jg2p09_00_00";
     private const string Neck = "a01_J_Neck_03";
     private const int MaximumHeight = 2;
-    private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(TableCodePage)!;
 
     private readonly Role _initiator;
     private readonly Role _recipient;
@@ -217,7 +211,7 @@ internal sealed class EncounterMotion
 
     private static IntroPlayback LoadIntro(RosterMember primary, RosterMember secondary, int initiatorGender, CampusEncounterRoute route)
     {
-        var (stem, heightMask) = ReadFilename("【導入】");
+        var (stem, heightMask) = OriginalEncounterMotion.ReadFilename("【導入】");
         var intro = SelectIntro(initiatorGender, secondary, primary.Gender == secondary.Gender, route);
         // 0x4815B0 orders the height digits by the animation roles.
         int primaryHeight = (heightMask & PrimaryRoleFlag) == 0 ? DefaultMotionHeight : Height(primary);
@@ -415,7 +409,7 @@ internal sealed class EncounterMotion
             (primary, secondary) = (secondary, primary);
         }
 
-        var (stem, heightMask) = ReadFilename("【ブッカケ】");
+        var (stem, heightMask) = OriginalEncounterMotion.ReadFilename("【ブッカケ】");
         int primaryHeight = (heightMask & PrimaryRoleFlag) == 0 ? DefaultMotionHeight : Height(primary.Member);
         int secondaryHeight = (heightMask & SecondaryRoleFlag) == 0 ? DefaultMotionHeight : Height(secondary.Member);
         // 0x481770 attaches the same XA to both role rigs.
@@ -589,23 +583,10 @@ internal sealed class EncounterMotion
 
     private static Vector3? ReadFocusPoint(Role role, CameraFocusPoint point)
     {
-        const int FirstFrameColumn = 1;
-        string table = role.Member.Gender == 0 ? "jg2p_00_00_00_00.lst" : "jg2p_00_01_00_00.lst";
-        byte[]? focusTableBytes = Assets.Instance.ReadMember("jg2e00_00_00", table);
-        if (focusTableBytes is null)
-        {
+        if (OriginalEncounterMotion.FocusFrames(role.Member.Gender) is not { } frames)
             return null;
-        }
 
-        var focusFrameColumns = ShiftJis.GetString(focusTableBytes).Split('\n').Select(
-            line => line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).FirstOrDefault(
-            columns => columns.Length > (int)CameraFocusPoint.Pelvis + FirstFrameColumn && columns[0] == "0");
-        if (focusFrameColumns is null)
-        {
-            return null;
-        }
-
-        string frame = focusFrameColumns[(int)point + FirstFrameColumn];
+        string frame = frames[(int)point];
         // 47FFF0 uses the first three cached frames and these local offsets.
         var localFocusOffset = point switch
         {
@@ -749,21 +730,6 @@ internal sealed class EncounterMotion
         return height;
     }
 
-    private readonly record struct MotionFilename(string Stem, int HeightRoleMask);
-
-    private static MotionFilename ReadFilename(string section)
-    {
-        foreach (string[] filenameColumns in ReadTable("H_FileName.lst"))
-        {
-            if (filenameColumns.Length >= FilenameMinimumColumns && filenameColumns[0] == section && filenameColumns[1].Length > 0 && int.TryParse(filenameColumns[2], out int mask))
-            {
-                return new(filenameColumns[1], mask);
-            }
-        }
-        string missingFilenameMessage = $"The original encounter filename '{section}' is missing.";
-        throw new InvalidDataException(missingFilenameMessage);
-    }
-
     private readonly record struct Intro(int Slot, bool HalfDress, bool LiftSkirt);
 
     private static Intro SelectIntro(
@@ -777,32 +743,18 @@ internal sealed class EncounterMotion
         bool rut = GameSettings.Instance?.GetValue("additional", "everyone_in_mood").AsBool() ?? false;
         int highest = -1;
         var candidates = new List<Intro>();
-        foreach (string[] introColumns in ReadTable("H_Intro.lst"))
+        foreach (var option in OriginalEncounterMotion.Intros(personalityGroup, new(initiatorGender, forced, rut, femalePair)))
         {
-            // 0x48DEE0 checks the recipient's motion group, force/interest flags and initiating gender.
-            // Scene flags at +0x50/+0x60 and extra saved character conditions remain unset here.
-            if (introColumns.Length < IntroMinimumColumns || introColumns[2] is not ("着" or "半") || introColumns[FirstIntroPersonalityColumn + personalityGroup] == "0" ||
-                !Matches(introColumns[11], forced) ||
-                (introColumns[12] != "-" && introColumns[12] != (initiatorGender == 0 ? "男" : "女")) ||
-                !Matches(introColumns[13], rut) || !Matches(introColumns[14], false) || introColumns[15] != "-" ||
-                !Matches(introColumns[16], femalePair) || introColumns[17] != "-" || introColumns[18] != "-" ||
-                !int.TryParse(introColumns[19], out int priority) || priority < highest ||
-                !int.TryParse(introColumns[0], out int slot) || !CharacterPose.IsClipIndex(slot))
-            {
+            if (option.Priority < highest)
                 continue;
-            }
 
-            if (priority > highest)
+            if (option.Priority > highest)
             {
                 candidates.Clear();
-                highest = priority;
+                highest = option.Priority;
             }
-            global::System.Collections.Generic.List<global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.Intro> introCandidates = candidates;
-            int introClipSlot = slot;
-            bool usesHalfDress = introColumns[2] == "半";
-            bool liftsSkirt = introColumns[3] == "1";
-            global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.Intro introCandidate = new(introClipSlot, usesHalfDress, liftsSkirt);
-            introCandidates.Add(introCandidate);
+
+            candidates.Add(new(option.Slot, option.HalfDress, option.LiftSkirt));
         }
         if (candidates.Count == 0)
         {
@@ -811,22 +763,6 @@ internal sealed class EncounterMotion
 
         return candidates[Random.Shared.Next(candidates.Count)];
 
-        static bool Matches(string conditionField, bool conditionValue)
-        {
-            return conditionField == "-" || conditionField == (conditionValue ? "1" : "0");
-        }
-    }
-
-    private static IEnumerable<string[]> ReadTable(string member)
-    {
-        var tableBytes = Assets.Instance.ReadMember(Tables, member) ??
-            throw new FileNotFoundException($"Original encounter table '{member}' is missing.", member);
-        string text = ShiftJis.GetString(tableBytes);
-        using var rows = new StringReader(text);
-        while (rows.ReadLine() is { } tableRow)
-        {
-            yield return tableRow.Split('\t', StringSplitOptions.TrimEntries);
-        }
     }
 
     private sealed class Role
@@ -1783,22 +1719,16 @@ internal sealed class EncounterMotion
                 throw new InvalidDataException(invalidSuccessorMessage);
             }
 
-            using var stream = new MemoryStream(motionBytes, writable: false);
-            using var reader = new BinaryReader(stream);
-            int trackCount = CharacterPose.ReadTrackCount(reader, 1, $"Original encounter animation '{member}' has an invalid track count.");
-
-            var tracks = new List<Track>(trackCount);
+            var tracks = new List<Track>();
             float sampleStart = sampleWindow?.StartFrame ?? startFrame;
             float sampleEnd = sampleWindow?.EndFrame ?? endFrame;
-            for (int trackIndex = 0; trackIndex < trackCount; trackIndex++)
+            foreach (var track in CharacterPose.ReadTracks(motionBytes, 1, $"Original encounter animation '{member}' has an invalid track count."))
             {
-                var (name, keys, _) = CharacterPose.ReadTrackHeader(reader);
-                long nextTrackByteOffset = stream.Position + keys * (long)CharacterPose.KeySize;
                 var retained = new List<TransformKeyframe>();
                 TransformKeyframe? before = null;
-                for (int keyIndex = 0; keyIndex < keys; keyIndex++)
+                for (int keyIndex = 0; keyIndex < track.KeyCount; keyIndex++)
                 {
-                    var key = CharacterPose.ReadQuaternionKey(reader);
+                    var key = CharacterPose.ReadQuaternionKey(motionBytes.AsSpan(track.KeyOffset(keyIndex)));
                     int frame = key.Frame;
                     var keyframe = new TransformKeyframe(frame, key.Rotation.Normalized(), key.Position, key.Scale);
                     if (frame < sampleStart)
@@ -1825,11 +1755,10 @@ internal sealed class EncounterMotion
                 if (retained.Count > 0)
                 {
                     var retainedKeys = retained.ToArray();
-                    var retainedTrack = new Track(name, retainedKeys);
+                    var retainedTrack = new Track(track.Name, retainedKeys);
                     tracks.Add(retainedTrack);
                 }
 
-                stream.Position = nextTrackByteOffset;
             }
 
             var motionTracks = tracks.ToArray();

@@ -9,6 +9,85 @@ namespace AAReborn.Content.Original;
 
 internal sealed class OriginalCampusRooms
 {
+    internal const float RoomCameraNear = 0.5f;
+    internal static readonly Vector2I FrameSize = new(1280, 720);
+
+    internal readonly record struct RoomCameraFrame
+    {
+        private static readonly Vector2 SpawnFocus = new(0.52f, 0.73f);
+        internal Transform3D Transform
+        {
+            get;
+        }
+        internal float Fov
+        {
+            get;
+        }
+
+        internal RoomCameraFrame(float[] camera)
+        {
+            var xRotation = new Basis(Vector3.Right, Mathf.DegToRad(camera[4]));
+            var yRotation = new Basis(Vector3.Up, Mathf.DegToRad(camera[5]));
+            var zRotation = new Basis(Vector3.Back, Mathf.DegToRad(camera[6]));
+            Transform = new(zRotation * yRotation * xRotation, new Vector3(camera[1], camera[2], camera[3]));
+            Fov = Mathf.RadToDeg(camera[0]);
+        }
+
+        internal float SpawnDistance(Transform3D pose)
+        {
+            return Project(Transform, Fov, pose.Origin).DistanceSquaredTo(SpawnFocus);
+        }
+
+        internal static Vector2 Project(Transform3D frame, float fov, Vector3 world)
+        {
+            var local = frame.AffineInverse() * world;
+            if (local.Z >= -RoomCameraNear)
+                return new Vector2(float.PositiveInfinity, float.PositiveInfinity);
+
+            float halfHeight = -local.Z * Mathf.Tan(Mathf.DegToRad(fov) * 0.5f);
+            float halfWidth = halfHeight * FrameSize.X / FrameSize.Y;
+
+            return new(0.5f + local.X / (2 * halfWidth), 0.5f - local.Y / (2 * halfHeight));
+        }
+    }
+
+    internal Transform3D? KaraokeSeat(int chair)
+    {
+        return Navigation((int)CampusRoom.Karaoke) is { } navigation && navigation.TryAnchor($"MP40_isu_GC_{chair:00}", out var pose) ? pose : null;
+    }
+
+    internal IReadOnlyList<Transform3D> ClassmateSpawns(int roomId)
+    {
+        if (!Rooms.TryGetValue(roomId, out var room) || Navigation(roomId) is not { } navigation)
+            return [];
+
+        var camera = new RoomCameraFrame(room.Camera);
+
+        return navigation.WalkableWanderPoints().OrderBy(camera.SpawnDistance).Select(CampusRoomRoutes.Upright).ToArray();
+    }
+
+    internal Transform3D? ArrivalSpawn(int room, int previousRoom, Transform3D previousSpawn, string? crossing)
+    {
+        var navigation = Navigation(room);
+        if (crossing is not null)
+            return Routes.Reciprocal(previousRoom, room, crossing) is { } anchor ? CampusRoomRoutes.Upright(anchor) : null;
+
+        if (room == previousRoom)
+            return previousSpawn;
+
+        if (navigation is null)
+            return Transform3D.Identity;
+
+        // This authored anchor matches the player's feet in the morning station capture.
+        if (room == (int)CampusRoom.Station && previousRoom < 0 && navigation.TryAnchor("MP39_URO_GC_07", out var stationArrival))
+            return CampusRoomRoutes.Upright(stationArrival);
+
+        var camera = new RoomCameraFrame(Rooms[room].Camera);
+        var spawn = navigation.WanderPoints.OrderBy(camera.SpawnDistance).FirstOrDefault(Transform3D.Identity);
+
+        return CampusRoomRoutes.Upright(spawn);
+    }
+
     private const string Tables = "jg2p00_00_00";
     internal const string Artwork = "jg2p08_00_00";
     private const int FirstPrivateBackdropRoom = 45;

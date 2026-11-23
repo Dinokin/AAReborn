@@ -1,6 +1,7 @@
 using AAReborn.Storage.Cards;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
+using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Modules.Compatibility.AA2U;
 using AAReborn.Settings;
@@ -10,11 +11,11 @@ namespace AAReborn.Gameplay;
 public partial class GameSession
 {
     private bool? _classAutoPlayer;
+    private SelectedPlayerIdentity? _pendingCampusPlayer;
 
     internal static bool EffectiveAutoPlayer => Instance?._classAutoPlayer ?? GameSettings.StoredAutoPlayer;
     internal event Action? EffectiveAutoPlayerChanged;
     internal event Action<int, Guid, bool>? AauMemberRemoved;
-    internal event Action<SelectedPlayerIdentity>? AauPlayerChanged;
     internal event Action<string, bool>? AauNotification;
 
     internal void SetClassAutoPlayer(bool? enabled)
@@ -48,8 +49,55 @@ public partial class GameSession
 
     internal void SwitchModulePlayer(int seat)
     {
-        if (_active?.PlayerSeat != seat && SelectPlayer(seat) && _active?.SelectedPlayer is { } player)
-            AauPlayerChanged?.Invoke(player);
+        if (ModulePlayerAt(seat) is { } selected)
+            RequestModulePlayerSwitch(selected);
+    }
+
+    private SelectedPlayerIdentity? ModulePlayerAt(int seat)
+    {
+        return _active?.Roster.GetValueOrDefault(seat) is { NativeCard: not null } member ? new(seat, member.CharacterId) : null;
+    }
+
+    private void RequestModulePlayerSwitch(SelectedPlayerIdentity selected)
+    {
+        bool alreadySelected = _active?.PlayerSeat == selected.Seat;
+        if (_campusClock is not null)
+        {
+            // DEVIATION: AAReborn applied module player changes while campus still used the old player. Now the change waits for the controller handoff. Reason: active interactions need a stable player.
+            _pendingCampusPlayer = alreadySelected ? null : selected;
+        }
+        else if (!alreadySelected)
+        {
+            ApplySelectedPlayer(selected);
+        }
+    }
+
+    internal RosterMember? CommitCampusPlayerSwitch(CampusPeriodClock clock, CampusWorld world)
+    {
+        if (!ReferenceEquals(_campusClock, clock) || _pendingCampusPlayer is not { } selected)
+            return null;
+
+        if (ModulePlayerAt(selected.Seat) != selected || world.ValidatePlayerSwitch(selected) is null)
+        {
+            _pendingCampusPlayer = null;
+
+            return null;
+        }
+
+        Social.ActiveAutonomy?.PrepareModulePlayerSwitch(selected.Seat);
+        if (!ReferenceEquals(_campusClock, clock) || _pendingCampusPlayer != selected)
+            return null;
+
+        _pendingCampusPlayer = null;
+        if (ModulePlayerAt(selected.Seat) != selected ||
+            world.ValidatePlayerSwitch(selected) is not { } playerSwitch || _active?.PlayerSeat != playerSwitch.Previous)
+            return null;
+
+        world.TransferPlayerControl(playerSwitch);
+        ApplySelectedPlayer(selected);
+        world.SchoolDay.EnterRoom(selected.Seat, world.PlayerLocation.Room);
+
+        return playerSwitch.Member;
     }
 
     internal void ShowModuleNotification(string message, bool important)

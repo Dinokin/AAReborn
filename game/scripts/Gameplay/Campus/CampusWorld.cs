@@ -160,6 +160,7 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
         }
         else if (Remove(details.PlayerSeat))
         {
+            PlayerTravel.ResetManualMotion();
             AutoPlayerRemoved?.Invoke();
         }
     }
@@ -170,19 +171,16 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
             ? new(details.PlayerSeat, selected, member) : null;
     }
 
-    internal CampusActorLocation TransferPlayerControl(CampusPlayerSwitch playerSwitch, CampusActorLocation previousLocation)
+    internal void TransferPlayerControl(CampusPlayerSwitch playerSwitch)
     {
+        var previousLocation = PlayerLocation;
         var nextLocation = _locations.GetValueOrDefault(playerSwitch.Selection.Seat, previousLocation);
+        PlayerTravel.Stop();
         PlaceTemporarily(playerSwitch.Previous, previousLocation);
         _motions[playerSwitch.Previous] = new(false);
         Remove(playerSwitch.Selection.Seat);
-
-        return nextLocation;
-    }
-
-    internal void CommitPlayerSwitch(CampusPlayerSwitch playerSwitch)
-    {
         details.SelectedPlayer = playerSwitch.Selection;
+        PlayerLocation = nextLocation;
     }
 
     private IEnumerable<KeyValuePair<int, RosterMember>> Classmates()

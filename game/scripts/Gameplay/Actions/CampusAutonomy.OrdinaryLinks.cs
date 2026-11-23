@@ -104,7 +104,10 @@ internal sealed partial class CampusAutonomy
                 if (distance < FollowContactDistance)
                 {
                     routine.Stage = RoutineStage.Following;
-                    _world.SetMotion(routine.Seat, new(false) { Partner = targetSeat });
+                    _world.SetMotion(routine.Seat, new(false)
+                    {
+                        Partner = targetSeat
+                    });
 
                     return true;
                 }
@@ -434,8 +437,7 @@ internal sealed partial class CampusAutonomy
         float speed;
         if (distance is >= FollowContactDistance and < FollowMaximumMatchingDistance)
         {
-            var motion = IsManualPlayer(targetSeat) && _world.PlayerTravel.AppliedMotion is { } manualMotion
-                ? manualMotion : _world.ControllerMotion(targetSeat);
+            var motion = IsManualPlayer(targetSeat) ? _world.PlayerTravel.ManualMotion : _world.ControllerMotion(targetSeat);
             routine.Running = motion.Running;
             routine.AnimationRate = motion.Rate;
             if (motion.Walking)

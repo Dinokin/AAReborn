@@ -447,7 +447,7 @@ public partial class WardrobeScreen
 
                 return;
             }
-            CurrentOutfit = WardrobePatterns.MatchAvailablePatterns(presetOutfit);
+            CurrentOutfit = WardrobePatterns.MatchAvailablePatterns(presetOutfit.ApplyPresetCompatibility(Member.Gender));
             _page = styleIndex / StylesPerPage;
             _part = _patternPart = WardrobePart.None;
             close();

@@ -6,6 +6,44 @@ namespace AAReborn.Formats.Original;
 
 internal static class CharacterPose
 {
+    internal enum TrackMode
+    {
+        Quaternion = 0,
+        Basis = 1,
+        Euler = 2
+    }
+
+    internal readonly record struct Track(
+        string Name,
+        int KeysByteOffset,
+        int KeyCount,
+        TrackMode TransformEncoding)
+    {
+        internal int KeyOffset(int index)
+        {
+            return KeysByteOffset + index * KeySize;
+        }
+    }
+
+
+    internal static IEnumerable<Track> ReadTracks(byte[] animationBytes, int minimumCount, string invalidCount)
+    {
+        using var stream = new MemoryStream(animationBytes, writable: false);
+        using var reader = new BinaryReader(stream);
+        int trackCount = ReadTrackCount(reader, minimumCount, invalidCount);
+
+        for (int trackIndex = 0; trackIndex < trackCount; trackIndex++)
+        {
+            var (name, keys, rawTransformEncoding) = CharacterPose.ReadTrackHeader(reader);
+            if (keys > 0)
+            {
+                yield return new(name, (int)stream.Position, keys, (TrackMode)rawTransformEncoding);
+            }
+
+            stream.Position += keys * (long)KeySize;
+        }
+    }
+
     private const int MaximumBoneNameBytes = 1024;
     private const int TrackCountFieldsBytes = 2 * sizeof(int);
     private const int AnimationHeaderBytes = 10;
@@ -30,13 +68,34 @@ internal static class CharacterPose
     internal readonly record struct TrackHeader(string Name, int KeyCount, int TransformEncoding);
     internal readonly record struct ClipFields(float Duration, float StartFrame, float EndFrame)
     {
-        internal byte LoopFlag { get; init; }
-        internal byte LoopLimit { get; init; }
-        internal bool HasSuccessor { get; init; }
-        internal int Successor { get; init; }
-        internal bool Reverse { get; init; }
-        internal uint FadeMilliseconds { get; init; }
-        internal byte Easing { get; init; }
+        internal byte LoopFlag
+        {
+            get; init;
+        }
+        internal byte LoopLimit
+        {
+            get; init;
+        }
+        internal bool HasSuccessor
+        {
+            get; init;
+        }
+        internal int Successor
+        {
+            get; init;
+        }
+        internal bool Reverse
+        {
+            get; init;
+        }
+        internal uint FadeMilliseconds
+        {
+            get; init;
+        }
+        internal byte Easing
+        {
+            get; init;
+        }
     }
     internal readonly record struct QuaternionKey(int Frame, Quaternion Rotation, Vector3 Position, Vector3 Scale);
     internal readonly record struct EulerKey(Vector3 Position, Vector3 Rotation, Vector3 Scale, Vector3 Pivot);

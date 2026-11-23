@@ -125,7 +125,7 @@ internal sealed partial class CampusAutonomy
                 return true;
             }
             // 43F4B0/43F590 selector10 maps through56CDD0 to44/46/48.
-            var slapGesture = CampusMotion.FightReceive(_social.FightStyle(routine.Seat));
+            var slapGesture = FightReceive(_social.FightStyle(routine.Seat));
             _world.SetMotion(routine.Seat, new(false)
             {
                 Action = (int)CampusAction.PublicSlap,
@@ -154,7 +154,7 @@ internal sealed partial class CampusAutonomy
         // Selectors9/7 map to active fight stance43/45/47 and fall49.
         int slapperSeat = routine.Seat;
         int victimPartnerSeat = victimSeat;
-        global::AAReborn.Characters.Rendering.LowDetail.CampusGesture? standingGesture = CampusMotion.FightStance(_social.FightStyle(routine.Seat));
+        global::AAReborn.Characters.Rendering.LowDetail.CampusGesture? standingGesture = FightStance(_social.FightStyle(routine.Seat));
         _world.SetMotion(slapperSeat, new(false)
         {
             Action = (int)CampusAction.PublicSlap,

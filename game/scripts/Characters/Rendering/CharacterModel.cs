@@ -39,17 +39,7 @@ internal static partial class CharacterModel
     private const int MaximumBoneInfluences = 4;
     private const int BoneIndexBits = 8;
     private const int RgbaBytes = 4;
-    private const int HairSlotOffset = 0x67a;
-    private const int HairLengthOffset = 0x67e;
-    private const int HairFlipOffset = 0x682;
-    private const int CardHeadWidthOffset = 0x42c;
-    private const int CardHeadLengthOffset = 0x42d;
-    private const int CardWaistOffset = 0x42e;
-    private const int CardChestOffset = 0x42f;
-    private const int CardBodyDetailSizeOffset = 0x430;
-    private const int CardChestShapeOffset = 0x431;
-    private const int CardChestPresetOffset = 0x437;
-    private const int CardFaceSlotOffset = 0x448;
+    private const int CardFaceSlotOffset = OriginalCardFields.Face;
     private const int ChestFieldBytes = 8;
     private const int MaximumSkirtLength = 2;
     private const int FirstSkirtLiftConversationClip = 45;
@@ -66,21 +56,18 @@ internal static partial class CharacterModel
     private const float DefaultMouthWidthMaximum = 1.2f;
     private const float DefaultMouthWidthMinimum = 0.8f;
     private const int DefaultConversationClip = 59;
-    private const int CardSkinColorOffset = 0x438;
-    private const int CardMosaicOffset = 0x447;
-    private const int CardEyeProportionOffset = 0x449;
+    private const int CardSkinColorOffset = OriginalCardFields.SkinColor;
+    private const int CardMosaicOffset = OriginalCardFields.Mosaic;
     private const int CardEyeProportionCount = 5;
-    private const int CardIrisShapeOffset = 0x44e;
-    private const int CardIrisProportionOffset = 0x44f;
+    private const int CardIrisShapeOffset = OriginalCardFields.IrisShape;
     private const int CardIrisProportionCount = 3;
-    private const int CardEyelidOffset = 0x66c;
-    private const int CardUpperLashOffset = 0x66d;
-    private const int CardLowerLashOffset = 0x66e;
+    private const int CardEyelidOffset = OriginalCardFields.Eyelid;
+    private const int CardUpperLashOffset = OriginalCardFields.UpperLash;
+    private const int CardLowerLashOffset = OriginalCardFields.LowerLash;
     private const int CardLashSelectionCount = 3;
     private const char LastIrisFrameSuffix = '3';
     private const char LastFaceLayerFrameSuffix = '7';
-    private const int CardGlassesOffset = 0x66f;
-    private const int CardMoleOffset = 0x670;
+    private const int CardMoleOffset = OriginalCardFields.Mole0;
     private const int CardMoleCount = 4;
     private const int EditingClipOffset = 4;
     private const int MaleCreatorStandingClip = 1;
@@ -219,14 +206,14 @@ internal static partial class CharacterModel
                 pose: facePose);
             if (hairPart is { } part && ReadHair(
                 part,
-                cardFields[HairSlotOffset + part],
+                cardFields[OriginalCardFields.Hair0 + part],
                 0,
                 null) is { } hair)
             {
                 var root = Attachment(hair.Model, "AS00_N_kami");
                 global::System.Collections.Generic.IEnumerable<global::AAReborn.Formats.Original.Models.XxFrame> hairFrames = Frames(root);
                 byte[]? hairMotionBytes = hair.Motion;
-                byte hairLength = cardFields[HairLengthOffset + part];
+                byte hairLength = cardFields[OriginalCardFields.HairAdjust0 + part];
                 var pose = CharacterAppearanceMotion.AdjustHair(hairFrames, hairMotionBytes, hairLength);
                 AddMeshes(
                     model,
@@ -328,8 +315,8 @@ internal static partial class CharacterModel
                 overrides);
         }
         var personality = Assets.Instance.ReadCreatorPersonality(member.Personality);
-        int chest = appearance[CardChestOffset];
-        int waist = appearance[CardWaistOffset];
+        int chest = appearance[OriginalCardFields.ChestSize];
+        int waist = appearance[OriginalCardFields.Waist];
         int openingClip = male && wardrobe is null ? 1 : PreviewClip(personality);
         bool editable = wardrobe is not null && poseBytes is not null;
         int editingClip = male ? 1 : editable ? PreviewClip(personality, editing: true) : openingClip;
@@ -431,7 +418,7 @@ internal static partial class CharacterModel
                 FormattableString bodyPhysicsName = $"A00_00_{figure:D2}_00.bps";
                 physics.AddBodyCarrier(bodyRig, ReadPhysics(Maker, FormattableString.Invariant(bodyPhysicsName), null, overrides));
 
-                FormattableString chestPresetName = $"A00_00_00_{appearance[CardChestPresetOffset]:D2}.tty";
+                FormattableString chestPresetName = $"A00_00_00_{appearance[OriginalCardFields.ChestSoftness]:D2}.tty";
                 // Native 0x52D9F0 uses the clothed bank for the full dressed and underwear variants.
                 bool clothed = slot != NakedFemaleOutfitSlot && (encounter is null
                     ? previewOutfit is not { BodyVariant: 0 }
@@ -440,7 +427,7 @@ internal static partial class CharacterModel
                 foreach (var frame in Frames(skeleton.Root))
                     rest.TryAdd(frame.Name, frame.Transform);
 
-                var fit = new CharacterChestFit(rest, figure, clothed, appearance.Slice(CardChestOffset, ChestFieldBytes));
+                var fit = new CharacterChestFit(rest, figure, clothed, appearance.Slice(OriginalCardFields.ChestSize, ChestFieldBytes));
                 byte[]? chestPresetBytes = ReadModelBytes(Maker, FormattableString.Invariant(chestPresetName), null, overrides);
                 chestPhysics = CharacterChestPhysics.Create(bodyRig.Skeleton, chestPresetBytes, figure, chest, clothed, fit);
                 if (chestPhysics is not null)
@@ -451,7 +438,7 @@ internal static partial class CharacterModel
                 global::AAReborn.Formats.Original.Models.XxModel baseFigureModel = bodyModel;
                 byte[]? bodyFigureCarrierBytes = ReadBodyFigure(figureSlot, suffix, bodyVariant);
                 bodyModel = CharacterFigure.Apply(baseFigureModel, bodyFigureCarrierBytes, overrides);
-                int chestSize = appearance[CardChestOffset];
+                int chestSize = appearance[OriginalCardFields.ChestSize];
                 global::AAReborn.Formats.Original.Models.XxModel chestSurfaceModel = bodyModel;
                 byte[]? smallChestSurfaceBytes = null;
                 if (chestSize <= SizeMidpoint)
@@ -475,7 +462,7 @@ internal static partial class CharacterModel
             }
             if (!male && (slot == 5 || bodyVariant is 0 or 2 or 4))
             {
-                ApplyBodyDetailUv(bodyModel, appearance[CardBodyDetailSizeOffset]);
+                ApplyBodyDetailUv(bodyModel, appearance[OriginalCardFields.AreolaSize]);
             }
 
             var meshParts = CharacterMeshVisibility.Describe(bodyModel);
@@ -901,8 +888,8 @@ internal static partial class CharacterModel
             }
 
             int headAttachmentStart = model.GetChildCount();
-            float headWidth = Proportion(appearance[CardHeadWidthOffset], MinimumHeadWidth, MaximumHeadWidth);
-            float headLength = Proportion(appearance[CardHeadLengthOffset], MinimumHeadLength, MaximumHeadLength);
+            float headWidth = Proportion(appearance[OriginalCardFields.HeadSize], MinimumHeadWidth, MaximumHeadWidth);
+            float headLength = Proportion(appearance[OriginalCardFields.HeadLength], MinimumHeadLength, MaximumHeadLength);
             float scaledHeadHeight = headWidth * headLength;
             var headScale = new Vector3(headWidth, scaledHeadHeight, headWidth);
             var headBasis = Basis.FromScale(headScale);
@@ -1062,9 +1049,9 @@ internal static partial class CharacterModel
                     }
                 }
 
-                byte hairSlot = cardFields[HairSlotOffset + hairPartIndex];
-                byte hairFlip = cardFields[HairFlipOffset + hairPartIndex];
-                byte adjustment = cardFields[HairLengthOffset + hairPartIndex];
+                byte hairSlot = cardFields[OriginalCardFields.Hair0 + hairPartIndex];
+                byte hairFlip = cardFields[OriginalCardFields.HairFlip0 + hairPartIndex];
+                byte adjustment = cardFields[OriginalCardFields.HairAdjust0 + hairPartIndex];
                 string rigName = $"HairRig{hairPartIndex}_{hairSlot}_{hairFlip}";
                 var part = BuildHair(
                     hairPartIndex,
@@ -1156,7 +1143,7 @@ internal static partial class CharacterModel
                 return part;
             }
             var creatorGlasses = new Dictionary<byte, List<MeshInstance3D>>();
-            SelectGlasses(appearance[CardGlassesOffset], Transform3D.Identity);
+            SelectGlasses(appearance[OriginalCardFields.Glasses], Transform3D.Identity);
 
             void SelectGlasses(byte slot, Transform3D delta)
             {
@@ -1502,24 +1489,8 @@ internal static partial class CharacterModel
                 bindShape(
                     updatedCardFields =>
                 {
-                    bool Changed(int fieldOffset, int fieldByteCount = 1)
-                    {
-                        var updatedFieldBytes = updatedCardFields.AsSpan(fieldOffset, fieldByteCount);
-                        var previousFieldBytes = currentShape.AsSpan(fieldOffset, fieldByteCount);
-
-                        return !updatedFieldBytes.SequenceEqual(previousFieldBytes);
-                    }
-
-                    bool faceChanged = Changed(CardEyeProportionOffset, CardEyeProportionCount) || Changed(CardIrisProportionOffset, CardIrisProportionCount) || Changed(0x65e, 2);
-                    bool faceLayersChanged = Changed(CardIrisShapeOffset) || Changed(CardEyelidOffset, CardLashSelectionCount) || Changed(CardMoleOffset, CardMoleCount);
-                    bool glassesChanged = Changed(CardGlassesOffset);
-                    bool headChanged = Changed(CardHeadWidthOffset, 2);
-                    bool chestSizeChanged = Changed(CardChestOffset);
-                    bool chestFitChanged = !male && (chestSizeChanged || Changed(CardChestShapeOffset, CardChestPresetOffset - CardChestShapeOffset + 1));
-                    bool waistChanged = Changed(CardWaistOffset);
-                    bool hairChanged = Changed(HairLengthOffset, HairPartCount);
-                    bool hairPartsChanged = Changed(HairSlotOffset, HairPartCount) || Changed(HairFlipOffset, HairPartCount);
-                    if (faceLayersChanged)
+                    var changes = new OriginalCardFields.Changes(currentShape, updatedCardFields);
+                    if (changes.FaceLayers)
                     {
                         colors.RefreshFaceLayers(updatedCardFields);
                         foreach (var mesh in faceTargets.Values)
@@ -1531,15 +1502,15 @@ internal static partial class CharacterModel
                             }
                         }
                     }
-                    if (glassesChanged && !headChanged)
+                    if (changes.Glasses && !changes.Head)
                     {
-                        SelectGlasses(updatedCardFields[CardGlassesOffset], creatorHeadDelta);
+                        SelectGlasses(updatedCardFields[OriginalCardFields.Glasses], creatorHeadDelta);
                     }
-                    if (faceChanged)
+                    if (changes.Face)
                     {
                         RebuildEditorFace(updatedCardFields);
                     }
-                    if (!male && (chestSizeChanged || Changed(CardBodyDetailSizeOffset)))
+                    if (!male && (changes.ChestSize || changes.BodyDetailSize))
                     {
                         var updated = ParseModelAsset(bodyName, body, overrides);
                         if (figure < FigureCount)
@@ -1551,7 +1522,7 @@ internal static partial class CharacterModel
                             updated = CharacterFigure.Apply(updatedBaseFigureModel, updatedBodyFigureCarrierBytes, overrides);
                             global::AAReborn.Formats.Original.Models.XxModel updatedChestSurfaceModel = updated;
                             byte[]? updatedSmallChestSurfaceBytes = null;
-                            if (updatedCardFields[CardChestOffset] <= SizeMidpoint)
+                            if (updatedCardFields[OriginalCardFields.ChestSize] <= SizeMidpoint)
                             {
                                 string smallSuffix = suffix + "_S";
                                 updatedSmallChestSurfaceBytes = ReadBodyFigure(figureSlot, smallSuffix, bodyVariant);
@@ -1563,11 +1534,11 @@ internal static partial class CharacterModel
                                 updatedChestSurfaceModel,
                                 updatedSmallChestSurfaceBytes,
                                 updatedLargeChestSurfaceBytes,
-                                updatedCardFields[CardChestOffset]);
+                                updatedCardFields[OriginalCardFields.ChestSize]);
                         }
                         if (slot == 5 || bodyVariant is 0 or 2 or 4)
                         {
-                            ApplyBodyDetailUv(updated, updatedCardFields[CardBodyDetailSizeOffset]);
+                            ApplyBodyDetailUv(updated, updatedCardFields[OriginalCardFields.AreolaSize]);
                         }
 
                         using var temporary = new Node3D();
@@ -1585,13 +1556,13 @@ internal static partial class CharacterModel
                         ReplaceCreatorMeshes(temporary, bodyTargets);
                         temporary.Free();
                     }
-                    bool rigChanged = headChanged || waistChanged || chestSizeChanged || hairChanged || hairPartsChanged;
+                    bool rigChanged = changes.Head || changes.Waist || changes.ChestSize || changes.Hair || changes.HairParts;
                     if (rigChanged)
                     {
-                        chest = updatedCardFields[CardChestOffset];
-                        waist = updatedCardFields[CardWaistOffset];
-                        float width = Proportion(updatedCardFields[CardHeadWidthOffset], MinimumHeadWidth, MaximumHeadWidth);
-                        float headLengthScale = Proportion(updatedCardFields[CardHeadLengthOffset], MinimumHeadLength, MaximumHeadLength);
+                        chest = updatedCardFields[OriginalCardFields.ChestSize];
+                        waist = updatedCardFields[OriginalCardFields.Waist];
+                        float width = Proportion(updatedCardFields[OriginalCardFields.HeadSize], MinimumHeadWidth, MaximumHeadWidth);
+                        float headLengthScale = Proportion(updatedCardFields[OriginalCardFields.HeadLength], MinimumHeadLength, MaximumHeadLength);
                         var neck = rig["a01_J_Neck_03"];
                         float scaledHeight = width * headLengthScale;
                         var scale = new Vector3(width, scaledHeight, width);
@@ -1602,7 +1573,7 @@ internal static partial class CharacterModel
                         physics.RebuildForPose(
                             () =>
                         {
-                            if (waistChanged || chestSizeChanged)
+                            if (changes.Waist || changes.ChestSize)
                             {
                                 global::Godot.Skeleton3D updatedBodySkeleton = bodyRig.Skeleton;
                                 int previewClipIndex = model.GetMeta("preview_clip").AsInt32();
@@ -1616,23 +1587,23 @@ internal static partial class CharacterModel
                                 mesh.Transform = delta;
                             }
 
-                            if (hairPartsChanged)
+                            if (changes.HairParts)
                             {
                                 for (int hairPartIndex = 0; hairPartIndex < HairPartCount; hairPartIndex++)
                                 {
-                                    if (Changed(HairSlotOffset + hairPartIndex) || Changed(HairFlipOffset + hairPartIndex))
+                                    if (changes.HairPart(hairPartIndex))
                                     {
                                         SelectHair(hairPartIndex, updatedCardFields);
                                     }
                                 }
                             }
-                            if (glassesChanged)
+                            if (changes.Glasses)
                             {
-                                SelectGlasses(updatedCardFields[CardGlassesOffset], delta);
+                                SelectGlasses(updatedCardFields[OriginalCardFields.Glasses], delta);
                             }
                             foreach (var (hairPartIndex, part) in creatorHairParts)
                             {
-                                byte adjustment = updatedCardFields[HairLengthOffset + hairPartIndex];
+                                byte adjustment = updatedCardFields[OriginalCardFields.HairAdjust0 + hairPartIndex];
                                 part.Update(adjustment, delta);
                             }
                             foreach (var update in extraHairUpdates)
@@ -1642,11 +1613,11 @@ internal static partial class CharacterModel
                             RefreshEditorAttachments();
                         });
                     }
-                    else if (faceChanged || glassesChanged)
+                    else if (changes.Face || changes.Glasses)
                     {
                         RefreshEditorAttachments();
                     }
-                    if (chestFitChanged && figure < FigureCount)
+                    if (!male && changes.ChestFit && figure < FigureCount)
                     {
                         if (chestPhysics is not null)
                         {
@@ -1658,16 +1629,16 @@ internal static partial class CharacterModel
                                 frameGroup => frameGroup.Key,
                                 frameGroup => frameGroup.First().Transform);
                         bool clothed = previewOutfit is not { BodyVariant: 0 } && slot != NakedFemaleOutfitSlot;
-                        var chestFields = updatedCardFields.AsSpan(CardChestOffset, ChestFieldBytes);
+                        var chestFields = updatedCardFields.AsSpan(OriginalCardFields.ChestSize, ChestFieldBytes);
                         var fit = new CharacterChestFit(rest, figure, clothed, chestFields);
-                        string presetName = $"A00_00_00_{updatedCardFields[CardChestPresetOffset]:D2}.tty";
+                        string presetName = $"A00_00_00_{updatedCardFields[OriginalCardFields.ChestSoftness]:D2}.tty";
                         byte[]? preset = ReadModelBytes(Maker, presetName, null, overrides);
                         chestPhysics = CharacterChestPhysics.Create(bodyRig.Skeleton, preset, figure, chest, clothed, fit);
                         if (chestPhysics is not null)
                             model.AddChild(chestPhysics);
                     }
                     // The preview refresh reapplies the authored rig before the next physics tick.
-                    if (rigChanged || faceChanged || glassesChanged || chestFitChanged)
+                    if (rigChanged || changes.Face || changes.Glasses || !male && changes.ChestFit)
                         chestPhysics?.ApplyPose();
 
                     currentShape = updatedCardFields.ToArray();
@@ -1861,7 +1832,7 @@ internal static partial class CharacterModel
                 if (conversationClip.HasValue || encounter is not null || bindShape is not null)
                 {
                     var animationFrames = Frames(root);
-                    int browStyle = cardFields[0x65e];
+                    int browStyle = cardFields[OriginalCardFields.Eyebrow];
                     var initialExpression = expression ?? new CharacterFaceExpression(
                         0,
                         MaximumOpenness,
@@ -2087,18 +2058,11 @@ internal static partial class CharacterModel
                 continue;
             }
 
-            foreach (string registryRow in ShiftJis.GetString(registryBytes).Split('\n'))
+            foreach (string model in OriginalWardrobeCatalog.CarrierModels(registryBytes, slot))
             {
-                var columns = registryRow.TrimEnd('\r').Split('\t');
-                if (columns.Length > 5 && int.TryParse(columns[1], out int outfitSlotId) && outfitSlotId == slot)
-                {
-                    FormattableString carrierFormat = $"A00_{bodyVariant:00}_O_{columns[5]}{suffix}.sviex";
-                    string carrierName = FormattableString.Invariant(carrierFormat);
-                    if (assets.ReadMember(pack, carrierName) is { } carrier)
-                    {
-                        return carrier;
-                    }
-                }
+                string carrierName = FormattableString.Invariant($"A00_{bodyVariant:00}_O_{model}{suffix}.sviex");
+                if (assets.ReadMember(pack, carrierName) is { } carrier)
+                    return carrier;
             }
         }
 

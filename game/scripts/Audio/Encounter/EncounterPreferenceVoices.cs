@@ -1,3 +1,4 @@
+using AAReborn.Content.Original;
 using System.Text;
 
 namespace AAReborn.Audio.Encounter;
@@ -18,20 +19,8 @@ internal sealed class EncounterPreferenceVoices
         Any = 1,
     }
 
-    private const int TableCodePage = 932;
     private const int PreferenceVoicePriority = 4;
     private const int MaximumRestrictedVocabularyBand = 2;
-    private const int KeyColumn = 0;
-    private const int VoiceIdColumn = 1;
-    private const int LinksColumn = 2;
-    private const int VocabularyColumn = 3;
-    private const int ExpressionColumn = 4;
-    private const int SelfPartsColumn = 5;
-    private const int PartnerPartsColumn = 6;
-    private const int FirstExperienceColumn = 7;
-    private const int FemalePairColumn = 8;
-    private const int StemColumn = 9;
-    private const int MinimumColumnCount = 10;
     internal sealed record Entry(string Key, int VoiceId, string[] Links, int RestrictedVocabulary, int Expression, int SelfParts, int PartnerParts, int FirstExperience, int FemalePair, string Stem)
     {
         // 497E80 creates a non-looping type-12 record with native priority B (4).
@@ -68,36 +57,7 @@ internal sealed class EncounterPreferenceVoices
 
     internal EncounterPreferenceVoices(byte[] tableBytes)
     {
-        var text = CodePagesEncodingProvider.Instance.GetEncoding(TableCodePage)!.GetString(tableBytes);
-        _entries = text.Split('\n', StringSplitOptions.RemoveEmptyEntries)
-            .Skip(1)
-            .Select(line => line.TrimEnd('\r').Split('\t', StringSplitOptions.TrimEntries))
-            .Where(preferenceRow => preferenceRow.Length >= MinimumColumnCount && int.TryParse(preferenceRow[VoiceIdColumn], out _))
-            .Select(preferenceRow =>
-            {
-                string entryKey = preferenceRow[KeyColumn];
-                int voiceId = int.Parse(preferenceRow[VoiceIdColumn]);
-                string[] linkedKeys = preferenceRow[LinksColumn] == "-" ? [] : preferenceRow[LinksColumn].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                int vocabularyRequirement = ParseRequirementValue(preferenceRow[VocabularyColumn]);
-                int expressionRequirement = ParseRequirementValue(preferenceRow[ExpressionColumn]);
-                int selfPartMask = preferenceRow[SelfPartsColumn] == "-" ? -1 : EncounterVoiceTable.Parts(preferenceRow[SelfPartsColumn]);
-                int partnerPartMask = preferenceRow[PartnerPartsColumn] == "-" ? -1 : EncounterVoiceTable.Parts(preferenceRow[PartnerPartsColumn]);
-                int firstExperienceRequirement = ParseRequirementValue(preferenceRow[FirstExperienceColumn]);
-                int femalePairRequirement = ParseRequirementValue(preferenceRow[FemalePairColumn]);
-
-                return new Entry(
-                    entryKey,
-                    voiceId,
-                    linkedKeys,
-                    vocabularyRequirement,
-                    expressionRequirement,
-                    selfPartMask,
-                    partnerPartMask,
-                    firstExperienceRequirement,
-                    femalePairRequirement,
-                    preferenceRow[StemColumn]);
-            })
-            .ToArray();
+        _entries = OriginalPreferenceVoiceCatalog.Read(tableBytes);
         _byKey = _entries.ToDictionary(preferenceEntry => preferenceEntry.Key, StringComparer.OrdinalIgnoreCase);
     }
 
@@ -138,11 +98,6 @@ internal sealed class EncounterPreferenceVoices
             FemalePairRequirement.OppositeOnly => !context.FemalePair,
             _ => false,
         });
-    }
-
-    private static int ParseRequirementValue(string cellText)
-    {
-        return int.TryParse(cellText, out int requirementValue) ? requirementValue : (int)OptionalFlag.Unspecified;
     }
 
     private static bool Match(int expected, bool actualValue)

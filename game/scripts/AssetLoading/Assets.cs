@@ -247,14 +247,14 @@ public partial class Assets : Node
             });
     }
 
-    internal AudioStream? Karaoke(int personality)
+    internal AudioStream? LoadKaraokeTrack(int personality, Func<int, int> chooseTrackIndex)
     {
         if (_installation is not { } installation || Personalities.Find(personality) is not { } entry)
             return null;
 
         try
         {
-            return installation.ReadKaraoke(entry.DisplayName);
+            return installation.ReadKaraokeTrack(entry.DisplayName, chooseTrackIndex);
         }
         catch (Exception error) when (IsAssetError(error))
         {
@@ -606,7 +606,7 @@ public partial class Assets : Node
             return bytes is null ? null : AudioDecoder.Decode(bytes, name);
         }
 
-        public AudioStream? ReadKaraoke(string personality)
+        public AudioStream? ReadKaraokeTrack(string personality, Func<int, int> chooseTrackIndex)
         {
             // 5A01E0 checks WAV and Ogg files in the singer's original sound folder.
             string relative = $"sound/{personality}";
@@ -626,7 +626,7 @@ public partial class Assets : Node
                 return null;
             }
 
-            string song = songs[Random.Shared.Next(songs.Length)];
+            string song = songs[chooseTrackIndex(songs.Length)];
 
             byte[]? songBytes = ReadLoose(song);
             string songFileName = Path.GetFileName(song);

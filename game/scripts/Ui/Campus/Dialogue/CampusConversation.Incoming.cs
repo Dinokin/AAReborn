@@ -37,14 +37,7 @@ internal sealed partial class CampusConversation
         }
 
         InitializeConversationContact(_session.Partner, _details.PlayerSeat);
-        if (CampusSocialState.IsForcedConversation(_session.Action))
-        {
-            _social.BeginManualForcedConversation(_session.Action, _session.Partner, _details.PlayerSeat);
-        }
-        else if (_session.Action != (int)CampusAction.NeverMind)
-        {
-            _session.TryArmGust(RoomId);
-        }
+        _session.BeginIncoming(RoomId);
         var question = _dialogue.Opening(
             _session.Action,
             _session.Partner,

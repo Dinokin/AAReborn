@@ -38,8 +38,7 @@ internal sealed partial class CampusConversation
         _teacherDismissalTableSeat = GameSession.Instance.SelectTeacherDismissalTableSeat(_details);
         int personality = _details.Roster[_teacherDismissalTableSeat].Personality;
         var script = ReadEncounterPhaseScript(personality, NpcTeacherDismissalRow);
-        var captions = script.Captions.Where(
-            caption => caption is not ("" or "0" or "-1")).ToList();
+        var captions = OriginalEncounterDialogue.DismissalCaptions(script.Captions).ToList();
         ReplaceTeacherDismissalName(captions);
         _teacherDismissalCaption = string.Join('\n', captions);
         if (script.Lines.Length == 0)

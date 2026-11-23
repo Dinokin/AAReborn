@@ -17,7 +17,10 @@ internal sealed partial class EncounterVoiceTable
 
     internal readonly record struct PlaybackState(EncounterStyle? Style, bool InitiatorIsPrimary, float Speed, int PlayerSeat)
     {
-        internal bool OutsideFinishEffectActive { get; init; }
+        internal bool OutsideFinishEffectActive
+        {
+            get; init;
+        }
     }
 
     internal readonly record struct SpeakerState(bool Initiator, bool Expression, int Seat, int PartnerSeat);
@@ -32,32 +35,32 @@ internal sealed partial class EncounterVoiceTable
         int orientationIndex = self.Actor.Orientation * 2 + (sameGender ? 1 : 0);
         var voiceConditions = new Dictionary<string, bool>
         {
-            [ConditionNames[EncounterVoiceCondition.FirstInsertionDestination]] = InitialContact(playback.Style, primary, self) != 0,
-            [ConditionNames[EncounterVoiceCondition.OutsideFinish]] = playback.OutsideFinishEffectActive,
-            [ConditionNames[EncounterVoiceCondition.HighLove]] = relationships.RelationshipLevel(speaker.Seat, speaker.PartnerSeat, 0) == 0,
-            [ConditionNames[EncounterVoiceCondition.HighCompatibility]] = session.CompatibilityBand >= CampusEncounterSession.HighCompatibilityBand,
-            [ConditionNames[EncounterVoiceCondition.FemalePair]] = session.PairMode == (int)EncounterPairMode.Female,
-            [ConditionNames[EncounterVoiceCondition.RiskyDay]] = session.CycleRisk == RiskyVoiceCyclePhase,
-            [ConditionNames[EncounterVoiceCondition.InternalAllowed]] = (session.RouteFlags & (int)CampusEncounterReplyFlags.InternalAllowed) != 0,
-            [ConditionNames[EncounterVoiceCondition.WithdrawalRequested]] = (session.RouteFlags & (int)CampusEncounterReplyFlags.WithdrawRequested) != 0,
-            [ConditionNames[EncounterVoiceCondition.LikesInternalFinish]] = session.PairMode == (int)EncounterPairMode.Mixed && (self.Preferences & CreampiesVoicePreferenceMask) != 0,
-            [ConditionNames[EncounterVoiceCondition.SelfRepeatedClimax]] = self.Climaxes + self.SharedClimaxes > 0,
-            [ConditionNames[EncounterVoiceCondition.PartnerRepeatedClimax]] = partner.Climaxes + partner.SharedClimaxes > 0,
-            [ConditionNames[EncounterVoiceCondition.BeingForced]] = selfRoute != 0,
-            [ConditionNames[EncounterVoiceCondition.AcceptingForced]] = (selfRoute & CampusEncounterSession.AcceptingForcedRouteFlag) != 0,
-            [ConditionNames[EncounterVoiceCondition.ForcingPartner]] = session.ReceivingRouteFlags(!speaker.Initiator, playback.PlayerSeat) != 0,
-            [ConditionNames[EncounterVoiceCondition.VirtueAtMostTwo]] = self.Actor.Virtue <= 1,
-            [ConditionNames[EncounterVoiceCondition.VirtueAtLeastThree]] = self.Actor.Virtue >= 2,
-            [ConditionNames[EncounterVoiceCondition.OutsideSexualOrientation]] = VoiceOrientationWeights[orientationIndex] <= 1,
+            [OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.FirstInsertionDestination]] = InitialContact(playback.Style, primary, self) != 0,
+            [OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.OutsideFinish]] = playback.OutsideFinishEffectActive,
+            [OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.HighLove]] = relationships.RelationshipLevel(speaker.Seat, speaker.PartnerSeat, 0) == 0,
+            [OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.HighCompatibility]] = session.CompatibilityBand >= CampusEncounterSession.HighCompatibilityBand,
+            [OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.FemalePair]] = session.PairMode == (int)EncounterPairMode.Female,
+            [OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.RiskyDay]] = session.CycleRisk == RiskyVoiceCyclePhase,
+            [OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.InternalAllowed]] = (session.RouteFlags & (int)CampusEncounterReplyFlags.InternalAllowed) != 0,
+            [OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.WithdrawalRequested]] = (session.RouteFlags & (int)CampusEncounterReplyFlags.WithdrawRequested) != 0,
+            [OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.LikesInternalFinish]] = session.PairMode == (int)EncounterPairMode.Mixed && (self.Preferences & CreampiesVoicePreferenceMask) != 0,
+            [OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.SelfRepeatedClimax]] = self.Climaxes + self.SharedClimaxes > 0,
+            [OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.PartnerRepeatedClimax]] = partner.Climaxes + partner.SharedClimaxes > 0,
+            [OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.BeingForced]] = selfRoute != 0,
+            [OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.AcceptingForced]] = (selfRoute & CampusEncounterSession.AcceptingForcedRouteFlag) != 0,
+            [OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.ForcingPartner]] = session.ReceivingRouteFlags(!speaker.Initiator, playback.PlayerSeat) != 0,
+            [OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.VirtueAtMostTwo]] = self.Actor.Virtue <= 1,
+            [OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.VirtueAtLeastThree]] = self.Actor.Virtue >= 2,
+            [OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.OutsideSexualOrientation]] = VoiceOrientationWeights[orientationIndex] <= 1,
             // Controller+64 is initialized to zero; no stock nonzero producer is confirmed.
-            [ConditionNames[EncounterVoiceCondition.BeingWatched]] = false,
+            [OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.BeingWatched]] = false,
         };
         if (playback.Style is { } style)
         {
-            voiceConditions[ConditionNames[EncounterVoiceCondition.UnprotectedInsertion]] = session.PairMode == (int)EncounterPairMode.Mixed && !session.Condom;
-            voiceConditions[ConditionNames[EncounterVoiceCondition.MaleLeading]] = style.ForcedPrimaryGender == 0 && !primary && partner.Gender == 0;
-            voiceConditions[ConditionNames[EncounterVoiceCondition.FemaleLeading]] = style.ForcedPrimaryGender == 1 && primary && self.Gender == 1;
-            voiceConditions[ConditionNames[EncounterVoiceCondition.SimultaneousClimax]] = style.ClimaxRoles.Contains('両');
+            voiceConditions[OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.UnprotectedInsertion]] = session.PairMode == (int)EncounterPairMode.Mixed && !session.Condom;
+            voiceConditions[OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.MaleLeading]] = style.ForcedPrimaryGender == 0 && !primary && partner.Gender == 0;
+            voiceConditions[OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.FemaleLeading]] = style.ForcedPrimaryGender == 1 && primary && self.Gender == 1;
+            voiceConditions[OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.SimultaneousClimax]] = style.ClimaxRoles.Contains('両');
         }
 
         bool unwilling = (selfRoute & CampusEncounterSession.UnwillingForcedRouteFlag) != 0;
@@ -89,7 +92,7 @@ internal sealed partial class EncounterVoiceTable
 
     internal static int PartMask(EncounterStyle style, bool primary, int gender)
     {
-        int parts = Parts(style.Parts(primary));
+        int parts = EncounterStyle.PartsMask(style.Parts(primary));
         if (gender == 1 && (parts & PenileVoicePart) != 0)
             parts = (parts & ~PenileVoicePart) | BreathingVoicePart;
 

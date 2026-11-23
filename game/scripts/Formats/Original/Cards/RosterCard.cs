@@ -25,7 +25,6 @@ public static partial class RosterCard
     private const int NativeMaleBodyVariantOffset = 0x429;
     internal const int NativeHeightOffset = 0x42a;
     private const int NativeStrengthGradeOffset = 0x691;
-    private const int NativeRainbowTraitOffset = 0x6c8;
     private const int DefaultCampusHeightCategory = 1;
     internal const int NativeFigureOffset = 0x42b;
     internal const int NativeChestSizeOffset = 0x42f;
@@ -87,7 +86,6 @@ public static partial class RosterCard
         throw new InvalidDataException("Truncated card preview PNG.");
     }
 
-    internal readonly record struct CampusPlayerMotionTraits(byte StrengthGrade, bool Rainbow);
 
     internal static int ReadCampusBodyVariant(ReadOnlySpan<byte> card, bool female)
     {
@@ -124,13 +122,6 @@ public static partial class RosterCard
     internal static int ReadCampusFigureField(ReadOnlySpan<byte> fields)
     {
         return fields[NativeFigureOffset];
-    }
-
-    internal static CampusPlayerMotionTraits ReadCampusPlayerMotionTraits(ReadOnlySpan<byte> card)
-    {
-        var fields = card[PreviewLength(card)..];
-
-        return new(fields[NativeStrengthGradeOffset], fields[NativeRainbowTraitOffset] != 0);
     }
 
     internal static int CardPersonality(byte[] card)

@@ -22,8 +22,6 @@ public partial class CampusPopulation
 
     private void ApplyPlayerMotion(CampusAvatar avatar)
     {
-        var motion = _world.Motion(_details.PlayerSeat);
-        _world.PlayerTravel.ApplyActorMotion(motion, motion.Gesture is { } gesture && avatar.HasGesture(gesture));
-        avatar.ApplyMotion(motion);
+        avatar.ApplyMotion(_world.Motion(_details.PlayerSeat));
     }
 }

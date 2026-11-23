@@ -600,7 +600,7 @@ internal sealed partial class CampusAutonomy
         }
 
         routine.Accepted = outcome.Response == (int)CampusResponse.Accepted;
-        routine.RefusalGesture = outcome.Response == (int)CampusResponse.Refused && CampusMotion.HasRefusal(routine.Plan.Action);
+        routine.RefusalGesture = outcome.Response == (int)CampusResponse.Refused && HasRefusal(routine.Plan.Action);
         routine.Stage = RoutineStage.Acting;
         int initiatorFacingSeat = routine.Seat;
         int initiatorRoom = actor.Room;
