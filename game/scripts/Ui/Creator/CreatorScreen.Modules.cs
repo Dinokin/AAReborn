@@ -4,6 +4,9 @@ public partial class CreatorScreen
 {
     private const int AttachedModuleListHeight = 110;
     private const int AvailableModuleListHeight = 180;
+    private const int ModuleDetailsHeight = 132;
+    private const int ModuleDetailsLineSpacing = 3;
+    private static readonly Color ModuleDetailsBackground = new("1e2128");
 
     private void BuildModules()
     {
@@ -15,9 +18,9 @@ public partial class CreatorScreen
             return;
         }
 
+        var details = CreateModuleDetails();
         Text(_properties, "Attached modules");
         var attached = ModuleList("Attached modules", AttachedModuleListHeight);
-        var attachedDescription = ModuleDescription();
         var remove = ModuleButton("Remove module");
         RefreshAttached();
         attached.ItemSelected += SelectAttached;
@@ -28,6 +31,7 @@ public partial class CreatorScreen
         if (library.Count == 0)
         {
             Hint("Place AA2U module files in override/module.");
+            _properties.AddChild(details);
 
             return;
         }
@@ -42,19 +46,22 @@ public partial class CreatorScreen
         _properties.AddChild(filter);
 
         var available = ModuleList("Available modules", AvailableModuleListHeight);
-        var availableDescription = ModuleDescription();
         var add = ModuleButton("Attach module");
+        _properties.AddChild(details);
         var matches = new List<AauModule>();
         RefreshAvailable("");
         filter.TextChanged += RefreshAvailable;
         available.ItemSelected += SelectAvailable;
+        attached.ItemSelected += DeselectAvailable;
         add.Pressed += AttachSelected;
 
         void RefreshAvailable(string query)
         {
+            if (available.GetSelectedItems().Length > 0)
+                ShowModuleDetails(details, null);
+
             available.Clear();
             matches.Clear();
-            ShowModuleDescription(availableDescription, "");
             add.Disabled = true;
             foreach (var module in library)
             {
@@ -71,14 +78,22 @@ public partial class CreatorScreen
 
         void SelectAvailable(long index)
         {
+            attached.DeselectAll();
+            remove.Disabled = true;
             add.Disabled = false;
-            ShowModuleDescription(availableDescription, matches[(int)index].Description);
+            ShowModuleDetails(details, matches[(int)index]);
         }
 
         void SelectAttached(long index)
         {
             remove.Disabled = false;
-            ShowModuleDescription(attachedDescription, Document.AauPrograms().Modules[(int)index].Description);
+            ShowModuleDetails(details, Document.AauPrograms().Modules[(int)index]);
+        }
+
+        void DeselectAvailable(long _)
+        {
+            available.DeselectAll();
+            add.Disabled = true;
         }
 
         void AttachSelected()
@@ -103,8 +118,10 @@ public partial class CreatorScreen
 
         void RefreshAttached()
         {
+            if (attached.GetSelectedItems().Length > 0)
+                ShowModuleDetails(details, null);
+
             attached.Clear();
-            ShowModuleDescription(attachedDescription, "");
             var modules = Document.AauPrograms().Modules;
             foreach (var module in modules)
                 AddModuleRow(attached, module);
@@ -119,7 +136,8 @@ public partial class CreatorScreen
         {
             try
             {
-                Change(edit);
+                _history.Change(edit);
+                RefreshHistory();
                 RefreshAttached();
             }
             catch (InvalidDataException error)
@@ -142,19 +160,46 @@ public partial class CreatorScreen
         return list;
     }
 
-    private Label ModuleDescription()
+    private static RichTextLabel CreateModuleDetails()
     {
-        var label = Text(_properties, "");
-        label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        label.Visible = false;
+        var details = new RichTextLabel
+        {
+            Name = "ModuleDetails",
+            AccessibilityName = "Module details",
+            CustomMinimumSize = new(0, ModuleDetailsHeight),
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            SelectionEnabled = true,
+            FocusMode = FocusModeEnum.All
+        };
+        var panel = Box(ModuleDetailsBackground);
+        panel.SetContentMarginAll(PanelHorizontalMargin);
+        details.AddThemeStyleboxOverride("normal", panel);
+        details.AddThemeColorOverride("default_color", Muted);
+        details.AddThemeConstantOverride("line_separation", ModuleDetailsLineSpacing);
+        ShowModuleDetails(details, null);
 
-        return label;
+        return details;
     }
 
-    private static void ShowModuleDescription(Label label, string description)
+    private static void ShowModuleDetails(RichTextLabel details, AauModule? module)
     {
-        label.Text = description;
-        label.Visible = description.Length > 0;
+        details.Clear();
+        if (module is null)
+        {
+            details.AddText("Select a module to read its description.");
+        }
+        else
+        {
+            details.PushColor(Ink);
+            details.PushBold();
+            details.AddText(module.Name);
+            details.Pop();
+            details.Pop();
+            details.Newline();
+            details.AddText(string.IsNullOrWhiteSpace(module.Description) ? "No description provided." : module.Description.Trim());
+        }
+
+        details.ScrollToLine(0);
     }
 
     private Button ModuleButton(string label)

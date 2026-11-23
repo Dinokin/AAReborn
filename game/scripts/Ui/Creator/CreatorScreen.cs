@@ -276,7 +276,7 @@ public partial class CreatorScreen : Control
         if (_renderedDocument is not { } previous || _previewMember is null || !_preview.PreviewAvailable ||
             previous.Gender != Document.Gender || _renderedClothingState != _clothingState ||
             previous.AauStyleIndex != Document.AauStyleIndex ||
-            !ReferenceEquals(previous.ImportedCard, Document.ImportedCard))
+            !previous.HasSameImportedAppearance(Document))
         {
             return false;
         }
