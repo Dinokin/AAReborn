@@ -1,3 +1,8 @@
+using AAReborn.Formats.AA2U;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Modules.Compatibility.AA2U;
+
 internal sealed partial class AauModuleRuntime
 {
     private enum ModifierStat

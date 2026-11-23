@@ -1,3 +1,8 @@
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Modules.Compatibility.AA2U;
+
+namespace AAReborn.Ui.Campus.Dialogue;
+
 internal sealed partial class CampusConversation
 {
     private AauPlayerChoice _aauPlayerChoice = AauPlayerChoice.Unspecified;

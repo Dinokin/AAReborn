@@ -1,3 +1,12 @@
+using AAReborn.AssetLoading;
+using AAReborn.Characters;
+using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.Campus;
+
+namespace AAReborn.Ui.Campus;
+
 public partial class CampusScreen
 {
     private readonly HashSet<CampusRoomView.RoomArtKey> _roomRequests = [];
@@ -19,7 +28,7 @@ public partial class CampusScreen
     internal void PrepareDeparture()
     {
         _preparingDeparture = true;
-        _arrivalRooms = CampusPopulation.ArrivalRooms(_details);
+        _arrivalRooms = CampusWorld.ArrivalRooms(_details);
         Hide();
     }
 
@@ -69,7 +78,7 @@ public partial class CampusScreen
         }
 
         if (worker is not null && RoomAvailable)
-            foreach (int exit in _room.GetExits(_currentRoom))
+            foreach (int exit in _room.Routes.GetExits(_currentRoom))
                 if (PrepareRoom(worker, exit, evening: false))
                     return;
     }
@@ -117,7 +126,7 @@ public partial class CampusScreen
         if (_route.TryPeek(out int destination) && PrepareRoom(worker, destination, evening))
             return;
 
-        var exits = _room.GetExits(_currentRoom);
+        var exits = _room.Routes.GetExits(_currentRoom);
         foreach (int exit in exits)
             if (PrepareRoom(worker, exit, evening))
                 return;

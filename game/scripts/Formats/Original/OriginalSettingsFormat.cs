@@ -1,6 +1,10 @@
 using System.Globalization;
 using System.Text;
 using Godot;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Settings;
+
+namespace AAReborn.Formats.Original;
 
 internal static class OriginalSettingsFormat
 {

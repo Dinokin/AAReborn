@@ -1,11 +1,11 @@
 using Godot;
+using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Settings;
+
+namespace AAReborn.Characters.Rendering.HighDetail;
 
 public partial class CharacterPreview
 {
-    private const float DefaultShadowPitchDegrees = -20;
-    private const float ShadowLightDistance = 30;
-    private const float MinimumShadowDirectionSquared = 0.5f;
-    private static readonly Vector3 DefaultShadowDirection = new(0, 0.34202006f, 0.93969256f);
     // Owners select their native profile explicitly. Null keeps the previous
     // material defaults and 20-degree shadow pass, including for L00 rollback.
     internal int? LightingProfile
@@ -22,10 +22,7 @@ public partial class CharacterPreview
         {
             _lighting = null;
             _loadedLightingProfile = null;
-            float shadowPitch = Mathf.DegToRad(DefaultShadowPitchDegrees);
-            var shadowBasis = new Basis(Vector3.Right, shadowPitch);
-            var shadowPosition = DefaultShadowDirection * ShadowLightDistance;
-            _lightingPass.Transform = new Transform3D(shadowBasis, shadowPosition);
+            _lightingPass.Transform = CharacterShadows.DefaultDirectionalTransform();
             _lightingPass.ShadowEnabled = GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true;
 
             return null;
@@ -38,16 +35,11 @@ public partial class CharacterPreview
             _lighting = CharacterLightingState.Load(selector);
             _loadedLightingProfile = selector;
         }
-        var direction = _lighting.ShadowDirection;
-        _lightingPass.ShadowEnabled = direction.LengthSquared() > MinimumShadowDirectionSquared &&
+        var shadowTransform = CharacterShadows.DirectionalTransform(_lighting.ShadowDirection);
+        _lightingPass.ShadowEnabled = shadowTransform is not null &&
             (GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true);
-        if (direction.LengthSquared() > MinimumShadowDirectionSquared)
-        {
-            var lookDirection = -direction;
-            var shadowBasis = Basis.LookingAt(lookDirection, Vector3.Up);
-            var shadowPosition = direction * ShadowLightDistance;
-            _lightingPass.Transform = new Transform3D(shadowBasis, shadowPosition);
-        }
+        if (shadowTransform is { } transform)
+            _lightingPass.Transform = transform;
 
         return new(_lighting, _lighting);
     }

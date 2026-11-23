@@ -1,5 +1,7 @@
 using Godot;
 
+namespace AAReborn.Ui;
+
 internal sealed partial class ModalDialogInput : Node
 {
     private Window _dialog = null!;

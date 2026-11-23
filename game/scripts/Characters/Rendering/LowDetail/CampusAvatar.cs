@@ -1,6 +1,14 @@
 using System.Buffers.Binary;
 using System.Text;
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Formats.Original.Cards;
+using AAReborn.Formats.Original.Models;
+using AAReborn.Gameplay.Campus;
+
+namespace AAReborn.Characters.Rendering.LowDetail;
 
 internal enum CampusRing
 {
@@ -23,11 +31,6 @@ public partial class CampusAvatar : Node3D
     private const int HairSlotOffset = 0x67a;
     private const int HairFlipOffset = 0x682;
     private const int GlassesOffset = 0x66f;
-    private const int OutfitSkirtLengthOffset = 4;
-    private const int OutfitSockOffset = 5;
-    private const int OutfitIndoorShoeOffset = 6;
-    private const int OutfitOutdoorShoeOffset = 7;
-    private const int OutfitSkirtFlagOffset = 0x4a;
     private const int SocksOnlyShoeSelection = 5;
     private const float ShortFemaleScale = 0.867f;
     private const float TallFemaleScale = 1.131f;
@@ -206,17 +209,16 @@ public partial class CampusAvatar : Node3D
         var card = member.NativeCard ?? throw new InvalidDataException("Character card data is missing.");
         int cardStart = RosterCard.PreviewLength(card);
         var appearance = card.AsSpan(cardStart);
-        var selected = CharacterCards.PreviewMember(member);
-        var overrides = CharacterCards.ModelOverrides(selected);
+        var overrides = CardModelOverrides.FromMember(member);
 
         bool male = member.Gender == 0;
         string meshPrefix = male ? "LS00" : "LA00";
         string rigPrefix = male ? "LPS" : "LPA";
         int height = appearance[male ? MaleHeightOffset : FemaleHeightOffset];
         int bodyVariantIndex = male ? height : appearance[FemaleFigureOffset];
-        var outfit = state.ReadOutfit(member).ToArray();
+        var outfit = state.ReadOutfit(member);
         var clothingState = state.Clothing;
-        int slot = BinaryPrimitives.ReadInt32LittleEndian(outfit);
+        int slot = outfit.Style;
         bool undressed = clothingState is ClothingPreviewState.Naked or ClothingPreviewState.Underwear;
         int bodySlot = undressed ? 0 : slot;
         global::System.FormattableString bodyAssetFormat = $"{meshPrefix}_{bodySlot:D2}_{bodyVariantIndex:D2}_{(int)clothingState:D2}.xx";
@@ -255,11 +257,11 @@ public partial class CampusAvatar : Node3D
         {
             palette.SetBodyModel(body);
             outdoorPalette.SetBodyModel(body);
-            bool skirt = !undressed && !male && (slot is 0 or 3 || slot >= 4 && outfit[OutfitSkirtFlagOffset] != 0);
+            bool skirt = !undressed && !male && (slot is 0 or 3 || slot >= 4 && outfit.SkirtFlag != 0);
             bool naked = clothingState == ClothingPreviewState.Naked;
-            int socks = naked ? 0 : outfit[OutfitSockOffset];
-            int indoorShoes = naked ? 0 : outfit[OutfitIndoorShoeOffset];
-            int outdoorShoeSelection = naked ? 0 : outfit[OutfitOutdoorShoeOffset];
+            int socks = naked ? 0 : outfit.Socks;
+            int indoorShoes = naked ? 0 : outfit.IndoorShoes;
+            int outdoorShoeSelection = naked ? 0 : outfit.OutdoorShoes;
             int socksOnlyShoes = naked ? 0 : SocksOnlyShoeSelection;
             global::System.FormattableString frameGroupTableFormat = $"jg2pl_00_{member.Gender:D2}_00_03.lst";
             string table = FormattableString.Invariant(frameGroupTableFormat);
@@ -274,7 +276,7 @@ public partial class CampusAvatar : Node3D
                     socks,
                     indoorShoes,
                     skirt,
-                    outfit[OutfitSkirtLengthOffset],
+                    outfit.SkirtLength,
                     appearance[BodyDetailOffset],
                     groups),
                 HiddenBodyFrames(
@@ -284,7 +286,7 @@ public partial class CampusAvatar : Node3D
                     socks,
                     outdoorShoeSelection,
                     skirt,
-                    outfit[OutfitSkirtLengthOffset],
+                    outfit.SkirtLength,
                     appearance[BodyDetailOffset],
                     groups),
                 HiddenBodyFrames(
@@ -294,7 +296,7 @@ public partial class CampusAvatar : Node3D
                     socks,
                     socksOnlyShoes,
                     skirt,
-                    outfit[OutfitSkirtLengthOffset],
+                    outfit.SkirtLength,
                     appearance[BodyDetailOffset],
                     groups),
                 HiddenBodyFrames(
@@ -304,7 +306,7 @@ public partial class CampusAvatar : Node3D
                     0,
                     0,
                     skirt,
-                    outfit[OutfitSkirtLengthOffset],
+                    outfit.SkirtLength,
                     appearance[BodyDetailOffset],
                     groups),
             };
@@ -608,13 +610,13 @@ public partial class CampusAvatar : Node3D
 
     internal void SetWalking(bool walking)
     {
-        global::CampusAvatar.Gait requestedGait = walking ? Gait.Walk : Gait.Idle;
+        global::AAReborn.Characters.Rendering.LowDetail.CampusAvatar.Gait requestedGait = walking ? Gait.Walk : Gait.Idle;
         SetGait(requestedGait);
     }
 
     internal void SetRunning(bool running)
     {
-        global::CampusAvatar.Gait requestedGait = running ? Gait.Run : Gait.Idle;
+        global::AAReborn.Characters.Rendering.LowDetail.CampusAvatar.Gait requestedGait = running ? Gait.Run : Gait.Idle;
         SetGait(requestedGait);
     }
 
@@ -656,7 +658,7 @@ public partial class CampusAvatar : Node3D
         var appearance = card.AsSpan(RosterCard.PreviewLength(card));
         bool male = member.Gender == 0;
         string motionName = MotionAssetName(male, appearance[male ? MaleHeightOffset : FemaleFigureOffset]);
-        var overrides = CharacterCards.ModelOverrides(CharacterCards.PreviewMember(member));
+        var overrides = CardModelOverrides.FromMember(member);
 
         return CampusMotion.ReadGestureDuration(CharacterModel.ReadModelBytes(PlayPack, motionName, null, overrides), gesture);
     }

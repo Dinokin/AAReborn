@@ -1,3 +1,7 @@
+using AAReborn.Gameplay.AI;
+
+namespace AAReborn.Modules.Compatibility.AA2U;
+
 internal enum AauEventId
 {
     ClothesChanged = 1,

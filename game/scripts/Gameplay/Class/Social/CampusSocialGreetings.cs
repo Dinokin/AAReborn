@@ -1,3 +1,9 @@
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.AI;
+
+namespace AAReborn.Gameplay.Class.Social;
+
 internal sealed partial class CampusSocialState
 {
     private const int GreetingRecentAge = 1;
@@ -16,10 +22,6 @@ internal sealed partial class CampusSocialState
     private const int GreetingMarkerValue = 0;
     private const int GreetingRawAmbience = 0;
     private const int GreetingDefaultAmbience = 6;
-    private const int GreetingMaleShowerStallRoom = 45;
-    private const int GreetingFemaleShowerStallRoom = 46;
-    private const int GreetingMaleToiletStallRoom = 47;
-    private const int GreetingFemaleToiletStallRoom = 48;
 
     private enum GreetingHistory
     {
@@ -142,7 +144,7 @@ internal sealed partial class CampusSocialState
             candidates.Add(CampusGreetingRow.PerceivedEncounter);
         }
 
-        if (GreetingPrivateRoom(greetingContext.Room, listener.Gender))
+        if (CampusIntrusionReactionRules.WrongGenderRoom(greetingContext.Room, listener.Gender))
         {
             var currentIntrusionEvents = speaker.Events((int)GreetingHistory.Intrusion).Where(
                 intrusionEvent => intrusionEvent.Class == 0 && intrusionEvent.Matches(listenerSeat));
@@ -175,7 +177,7 @@ internal sealed partial class CampusSocialState
         draw ??= Draw;
         if (candidates.Count != 0)
         {
-            Shuffle(
+            CampusRandom.Shuffle(
                 candidates,
                 draw);
             var selectedContextGreetingRow = candidates[0];
@@ -230,7 +232,7 @@ internal sealed partial class CampusSocialState
             return new(CampusGreetingRow.Neutral);
         }
 
-        Shuffle(
+        CampusRandom.Shuffle(
             candidates,
             draw);
 
@@ -300,13 +302,6 @@ internal sealed partial class CampusSocialState
                 candidates.Add(CampusGreetingRow.ClassTogether);
             }
         }
-    }
-
-    private static bool GreetingPrivateRoom(int roomId, int listenerGender)
-    {
-        return listenerGender == 1
-            ? roomId is (int)CampusRoom.MaleLockerRoom or (int)CampusRoom.MaleShower or (int)CampusRoom.MaleRestroom or GreetingMaleShowerStallRoom or GreetingMaleToiletStallRoom
-            : roomId is (int)CampusRoom.FemaleLockerRoom or (int)CampusRoom.FemaleShower or (int)CampusRoom.FemaleRestroom or GreetingFemaleShowerStallRoom or GreetingFemaleToiletStallRoom;
     }
 
     private static void CommitGreeting(

@@ -1,3 +1,10 @@
+using AAReborn.Gameplay.Class;
+using AAReborn.Formats.AA2U;
+using AAReborn.Formats.Original.Cards;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Modules.Compatibility.AA2U;
+
 internal sealed partial class AauModuleRuntime
 {
     private const int SmallChestSizeMaximum = 33;
@@ -193,7 +200,7 @@ internal sealed partial class AauModuleRuntime
         private int FindSeat(string name)
         {
             string narrow = AauClassStorage.Narrow(name);
-            for (int seat = 0; seat < GameSession.SeatCount; seat++)
+            for (int seat = 0; seat < ClassData.SeatCount; seat++)
                 if (runtime._cards.TryGetValue(seat, out var candidate) && $"{candidate.Names.Family} {candidate.Names.Given}" == narrow)
                     return seat;
 
@@ -208,7 +215,7 @@ internal sealed partial class AauModuleRuntime
             return expression switch
             {
                 CharacterInteger.Personality => actor.AauByte(RosterCard.NativePersonalityOffset),
-                CharacterInteger.VoicePitch => actor.AauByte(CharacterVoice.CardPitchOffset),
+                CharacterInteger.VoicePitch => actor.AauByte(RosterCard.NativeVoicePitchOffset),
                 CharacterInteger.Club => actor.AauByte(RosterCard.NativeClubOffset),
                 CharacterInteger.ClubValue => actor.AbilityValues[(int)AauAbility.Club],
                 CharacterInteger.ClubRank => actor.Grades[(int)AauAbility.Club],

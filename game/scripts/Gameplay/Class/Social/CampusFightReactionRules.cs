@@ -1,3 +1,7 @@
+using AAReborn.Gameplay.AI;
+
+namespace AAReborn.Gameplay.Class.Social;
+
 // 590E10/category4. Fight reactions omit the sociability and ordinary-pair
 // sentiment multipliers; rows126/127 describe the entire room, not perception.
 internal static class CampusFightReactionRules

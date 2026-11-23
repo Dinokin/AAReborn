@@ -1,0 +1,308 @@
+using System.Buffers.Binary;
+using Godot;
+
+namespace AAReborn.Formats.Original.Textures;
+
+internal static class CharacterBitmap
+{
+    private enum Compression
+    {
+        Rgb = 0,
+        Rle8 = 1,
+        Bitfields = 3,
+        AlphaBitfields = 6
+    }
+
+    private enum RleEscape : byte
+    {
+        EndOfLine = 0,
+        EndOfBitmap = 1,
+        Delta = 2
+    }
+
+    private const int MinimumHeaderBytes = 54;
+    private const int CompressionOffset = 30;
+    private const int DepthOffset = 28;
+    private const int WidthOffset = 18;
+    private const int HeightOffset = 22;
+    private const int PixelDataOffset = 10;
+    private const int FileHeaderBytes = 14;
+    private const int ColorsOffset = 46;
+    private const int PlanesOffset = 26;
+    private const int AlphaDibHeaderBytes = 56;
+    private const int AlphaMaskEnd = 70;
+    private const int RedMaskOffset = 54;
+    private const int GreenMaskOffset = 58;
+    private const int BlueMaskOffset = 62;
+    private const int AlphaMaskOffset = 66;
+    private const int MaximumDimension = 4096;
+    private const int MaximumPaletteColors = 256;
+    private const int PaletteEntryBytes = 4;
+    private const int RgbChannels = 3;
+    private const int RgbaChannels = 4;
+    private const int IndexedDepth = 8;
+    private const int PackedDepth = 16;
+    private const int FullDepth = 32;
+    private const int MinimumDibHeaderBytes = 40;
+    private const int StrideAlignmentBits = 32;
+    private const int StrideAlignmentBytes = 4;
+
+    public static Error Load(Image image, byte[] bitmapBytes)
+    {
+        // Some outfit mods store 32-bit ARGB rather than BGRA. Their BITFIELDS
+        // masks are authoritative; the generic BMP loader reads these as BGRA.
+        if (bitmapBytes.Length >= MinimumHeaderBytes && bitmapBytes.AsSpan().StartsWith("BM"u8) && (Compression)ReadInt(CompressionOffset) is Compression.Bitfields or Compression.AlphaBitfields)
+        {
+            return LoadBitfields(image, bitmapBytes);
+        }
+        if (bitmapBytes.Length < MinimumHeaderBytes || !bitmapBytes.AsSpan().StartsWith("BM"u8) || ReadUshort(DepthOffset) != IndexedDepth)
+        {
+            return image.LoadBmpFromBuffer(bitmapBytes);
+        }
+
+        var compression = (Compression)ReadInt(CompressionOffset);
+        if (compression is not (Compression.Rgb or Compression.Rle8))
+            return image.LoadBmpFromBuffer(bitmapBytes);
+
+        int width = ReadInt(WidthOffset);
+        int signedHeight = ReadInt(HeightOffset);
+        int height = signedHeight == int.MinValue ? 0 : Math.Abs(signedHeight);
+        int pixelDataCursor = ReadInt(PixelDataOffset);
+        long palette = (long)FileHeaderBytes + ReadInt(FileHeaderBytes);
+        int colors = ReadInt(ColorsOffset);
+        if (colors == 0)
+        {
+            colors = MaximumPaletteColors;
+        }
+
+        if (width is <= 0 or > MaximumDimension || height is <= 0 or > MaximumDimension || colors is < 1 or > MaximumPaletteColors ||
+            palette < MinimumHeaderBytes || pixelDataCursor < palette + PaletteEntryBytes * colors || pixelDataCursor > bitmapBytes.Length)
+        {
+            return Error.FileCorrupt;
+        }
+
+        var indices = new byte[width * height];
+        if (compression == Compression.Rgb)
+        {
+            int stride = (width + StrideAlignmentBytes - 1) / StrideAlignmentBytes * StrideAlignmentBytes;
+            if (stride * height > bitmapBytes.Length - pixelDataCursor)
+                return Error.FileCorrupt;
+
+            for (int row = 0; row < height; row++)
+            {
+                int sourceRow = signedHeight < 0 ? row : height - 1 - row;
+                int sourceOffset = pixelDataCursor + sourceRow * stride;
+                var input = bitmapBytes.AsSpan(sourceOffset, width);
+                var output = indices.AsSpan(row * width, width);
+                input.CopyTo(output);
+            }
+
+            return ExpandPalette();
+        }
+        if (signedHeight < 0)
+            return Error.FileCorrupt;
+
+        int pixelX = 0;
+        int bottomUpRow = 0;
+        while (pixelDataCursor < bitmapBytes.Length - 1)
+        {
+            int runCount = bitmapBytes[pixelDataCursor++];
+            int runValue = bitmapBytes[pixelDataCursor++];
+            bool literal = false;
+            if (runCount == 0)
+            {
+                switch ((RleEscape)runValue)
+                {
+                    case RleEscape.EndOfLine:
+                        pixelX = 0;
+                        bottomUpRow++;
+                        continue;
+                    case RleEscape.EndOfBitmap:
+                        return ExpandPalette();
+                    case RleEscape.Delta:
+                        if (!MoveCursor())
+                        {
+                            return Error.FileCorrupt;
+                        }
+                        continue;
+                    default:
+                        literal = true;
+                        break;
+                }
+            }
+            int runLength = literal ? runValue : runCount;
+            int literalBytes = literal ? runLength + (runLength & 1) : 0;
+            if (pixelX + runLength > width || bottomUpRow >= height || literalBytes > bitmapBytes.Length - pixelDataCursor)
+            {
+                return Error.FileCorrupt;
+            }
+
+            int rowOffset = (height - 1 - bottomUpRow) * width + pixelX;
+            var indexRun = indices.AsSpan(rowOffset, runLength);
+            if (literal)
+            {
+                bitmapBytes.AsSpan(pixelDataCursor, runLength).CopyTo(indexRun);
+            }
+            else
+            {
+                byte repeatedIndex = (byte)runValue;
+                indexRun.Fill(repeatedIndex);
+            }
+
+            pixelX += runLength;
+            pixelDataCursor += literalBytes;
+        }
+
+        return Error.FileCorrupt;
+
+        bool MoveCursor()
+        {
+            if (pixelDataCursor > bitmapBytes.Length - sizeof(ushort))
+            {
+                return false;
+            }
+
+            pixelX += bitmapBytes[pixelDataCursor++];
+            bottomUpRow += bitmapBytes[pixelDataCursor++];
+
+            return pixelX <= width && bottomUpRow <= height;
+        }
+
+        ushort ReadUshort(int byteOffset)
+        {
+            var headerField = bitmapBytes.AsSpan(byteOffset, sizeof(ushort));
+
+            return BinaryPrimitives.ReadUInt16LittleEndian(headerField);
+        }
+
+        int ReadInt(int byteOffset)
+        {
+            var headerField = bitmapBytes.AsSpan(byteOffset, sizeof(int));
+
+            return BinaryPrimitives.ReadInt32LittleEndian(headerField);
+        }
+
+        Error ExpandPalette()
+        {
+            var rgb = new byte[indices.Length * RgbChannels];
+            for (int pixelIndex = 0; pixelIndex < indices.Length; pixelIndex++)
+            {
+                if (indices[pixelIndex] >= colors)
+                {
+                    return Error.FileCorrupt;
+                }
+
+                int paletteEntryOffset = (int)palette + indices[pixelIndex] * PaletteEntryBytes;
+                rgb[pixelIndex * RgbChannels] = bitmapBytes[paletteEntryOffset + 2];
+                rgb[pixelIndex * RgbChannels + 1] = bitmapBytes[paletteEntryOffset + 1];
+                rgb[pixelIndex * RgbChannels + 2] = bitmapBytes[paletteEntryOffset];
+            }
+            image.SetData(
+                width,
+                height,
+                false,
+                Image.Format.Rgb8,
+                rgb);
+
+            return Error.Ok;
+        }
+    }
+
+    private static Error LoadBitfields(Image image, byte[] bitmapBytes)
+    {
+        ushort ReadUshort(int byteOffset)
+        {
+            var fieldBytes = bitmapBytes.AsSpan(byteOffset, sizeof(ushort));
+
+            return BinaryPrimitives.ReadUInt16LittleEndian(fieldBytes);
+        }
+
+        int ReadInt(int byteOffset)
+        {
+            var fieldBytes = bitmapBytes.AsSpan(byteOffset, sizeof(int));
+
+            return BinaryPrimitives.ReadInt32LittleEndian(fieldBytes);
+        }
+
+        uint ReadUInt32(int byteOffset)
+        {
+            var fieldBytes = bitmapBytes.AsSpan(byteOffset, sizeof(uint));
+
+            return BinaryPrimitives.ReadUInt32LittleEndian(fieldBytes);
+        }
+
+        int header = ReadInt(FileHeaderBytes);
+        int pixelDataOffset = ReadInt(PixelDataOffset);
+        int width = ReadInt(WidthOffset);
+        int signedHeight = ReadInt(HeightOffset);
+        int depth = ReadUshort(DepthOffset);
+        int height = signedHeight == int.MinValue ? 0 : Math.Abs(signedHeight);
+        bool alpha = header >= AlphaDibHeaderBytes || (Compression)ReadInt(CompressionOffset) == Compression.AlphaBitfields;
+        int maskEnd = alpha ? AlphaMaskEnd : AlphaMaskOffset;
+        long stride = ((long)width * depth + StrideAlignmentBits - 1) / StrideAlignmentBits * StrideAlignmentBytes;
+        long minimumPixelOffset = (long)FileHeaderBytes + header;
+        if (header < MinimumDibHeaderBytes || width is <= 0 or > MaximumDimension || height is <= 0 or > MaximumDimension || depth is not (PackedDepth or FullDepth) ||
+            ReadUshort(PlanesOffset) != 1 ||
+            bitmapBytes.Length < maskEnd || pixelDataOffset < Math.Max(minimumPixelOffset, maskEnd) ||
+            pixelDataOffset + stride * height > bitmapBytes.Length)
+        {
+            return Error.FileCorrupt;
+        }
+
+        uint red = ReadUInt32(RedMaskOffset);
+        uint green = ReadUInt32(GreenMaskOffset);
+        uint blue = ReadUInt32(BlueMaskOffset);
+        uint opacity = alpha ? ReadUInt32(AlphaMaskOffset) : 0;
+        uint all = red | green | blue | opacity;
+        if (!ValidMask(red) || !ValidMask(green) || !ValidMask(blue) || (opacity != 0 && !ValidMask(opacity)) ||
+            (red & (green | blue | opacity)) != 0 || (green & (blue | opacity)) != 0 || (blue & opacity) != 0 ||
+            (depth == PackedDepth && all > ushort.MaxValue))
+        {
+            return Error.FileCorrupt;
+        }
+
+        var rgba = new byte[width * height * RgbaChannels];
+        for (int pixelY = 0; pixelY < height; pixelY++)
+        {
+            int sourceRowOffset = checked(pixelDataOffset + (int)stride * (signedHeight > 0 ? height - pixelY - 1 : pixelY));
+            for (int pixelX = 0; pixelX < width; pixelX++)
+            {
+                int pixelOffset = depth == FullDepth ? sourceRowOffset + pixelX * sizeof(uint) : sourceRowOffset + pixelX * sizeof(ushort);
+                uint pixel = depth == FullDepth ? ReadUInt32(pixelOffset) : ReadUshort(pixelOffset);
+                int rgbaPixelOffset = (pixelY * width + pixelX) * RgbaChannels;
+                rgba[rgbaPixelOffset] = Channel(pixel, red);
+                rgba[rgbaPixelOffset + 1] = Channel(pixel, green);
+                rgba[rgbaPixelOffset + 2] = Channel(pixel, blue);
+                rgba[rgbaPixelOffset + 3] = opacity == 0 ? byte.MaxValue : Channel(pixel, opacity);
+            }
+        }
+        image.SetData(
+            width,
+            height,
+            false,
+            Image.Format.Rgba8,
+            rgba);
+
+        return Error.Ok;
+
+        static bool ValidMask(uint channelMask)
+        {
+            if (channelMask == 0)
+            {
+                return false;
+            }
+
+            uint bits = channelMask >> System.Numerics.BitOperations.TrailingZeroCount(channelMask);
+
+            return (bits & (bits + 1)) == 0;
+        }
+
+        static byte Channel(uint pixel, uint channelMask)
+        {
+            int shift = System.Numerics.BitOperations.TrailingZeroCount(channelMask);
+            uint channelMaximum = channelMask >> shift;
+
+            return (byte)(((ulong)((pixel & channelMask) >> shift) * byte.MaxValue + channelMaximum / 2) / channelMaximum);
+        }
+    }
+}

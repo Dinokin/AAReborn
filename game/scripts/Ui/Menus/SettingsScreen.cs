@@ -1,5 +1,11 @@
 using System.Globalization;
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Content.Original;
+using AAReborn.Settings;
+using AAReborn.Audio;
+
+namespace AAReborn.Ui.Menus;
 
 public partial class SettingsScreen : Control
 {
@@ -1178,7 +1184,7 @@ public partial class SettingsScreen : Control
 
             foreach (string suffix in PreviewVoiceSuffixes)
             {
-                if (assets.VoiceLine(sound.PersonalityId, suffix) is { } voice)
+                if (CharacterVoice.LoadLine(assets, sound.PersonalityId, suffix) is { } voice)
                     candidates.Add(voice);
             }
             if (candidates.Count == 0)

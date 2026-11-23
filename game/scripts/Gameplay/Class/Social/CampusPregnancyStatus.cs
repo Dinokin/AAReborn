@@ -1,3 +1,5 @@
+namespace AAReborn.Gameplay.Class.Social;
+
 internal sealed partial class CampusSocialStatus
 {
     private const int PregnancyHistoryType = 46;

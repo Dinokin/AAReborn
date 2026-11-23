@@ -1,4 +1,10 @@
 using Godot;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Ui.Menus;
+
+namespace AAReborn.Ui.Campus;
 
 public partial class CampusHud : ClassMenuScreen
 {

@@ -1,5 +1,10 @@
 using Godot;
 using FileAccess = Godot.FileAccess;
+using AAReborn.AssetLoading;
+using AAReborn.Formats.Original.Cards;
+using AAReborn.Storage.Cards;
+
+namespace AAReborn.Characters;
 
 internal sealed record CharacterCard(RosterMember Member, string Path, ulong Modified)
 {
@@ -135,40 +140,6 @@ internal static class CharacterCards
         string cardPath = Path.Combine(path, filename);
 
         return new(member, cardPath, 0);
-    }
-
-    internal static CardModelOverrides? ModelOverrides(CharacterCard selected)
-    {
-        CharacterAppearanceSettings? appearance = selected.Member.Appearance;
-        byte[]? overrideCardBytes = selected.Member.ImportedCardData ?? selected.Member.NativeCard;
-        CardModelOverrides? overrides = null;
-        if (overrideCardBytes is { Length: > 0 })
-        {
-            int previewByteCount = RosterCard.PreviewLength(overrideCardBytes);
-            overrides = CardModelOverrides.ReadStyle(overrideCardBytes, previewByteCount, selected.Member.AauStyleIndex);
-        }
-        if (appearance is not null)
-        {
-            overrides ??= new CardModelOverrides();
-            overrides.WithAppearance(appearance);
-        }
-        if (selected.Member.EditedAauSliders is { } sliders)
-        {
-            overrides ??= new CardModelOverrides();
-            overrides.ApplySliderValues(sliders);
-        }
-        if (selected.Member.EditedAauEyes is { } eyeEdits)
-        {
-            overrides ??= new CardModelOverrides();
-            overrides.ApplyEyeEdits(eyeEdits);
-        }
-        if (selected.Member.EmbeddedAssets.Length > 0)
-        {
-            overrides ??= new CardModelOverrides();
-            overrides.WithEmbeddedAssets(selected.Member.EmbeddedAssets);
-        }
-
-        return overrides;
     }
 
     internal static Texture2D? CoverTexture(RosterMember member)

@@ -1,4 +1,18 @@
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Characters;
+using AAReborn.Content.Original;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Encounters;
+using AAReborn.Settings;
+using AAReborn.Ui.Campus;
+using AAReborn.Ui.Encounter;
+
+namespace AAReborn.Ui.Menus;
 
 public partial class Title
 {
@@ -26,7 +40,7 @@ public partial class Title
         IReadOnlyList<EncounterStyle> styles;
         try
         {
-            styles = OriginalEncounterCatalog.LoadStyles();
+            styles = OriginalEncounterCatalog.LoadStyles(Assets.Instance.ReadMember);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
         {
@@ -121,9 +135,9 @@ public partial class Title
             EncounterScreen screen;
             try
             {
-                global::CampusEncounterRequest encounterRequest = request;
-                global::RosterMember initiatorMember = initiator;
-                global::RosterMember recipientMember = recipient;
+                global::AAReborn.Gameplay.Encounters.CampusEncounterRequest encounterRequest = request;
+                global::AAReborn.Characters.RosterMember initiatorMember = initiator;
+                global::AAReborn.Characters.RosterMember recipientMember = recipient;
                 int playerSeatArgument = playerSeat;
                 global::Godot.Control encounterBackdrop = campus.EncounterBackdrop(request);
                 screen = EncounterScreen.Build(

@@ -1,3 +1,9 @@
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Gameplay.Actions;
+
 internal sealed partial class CampusAutonomy
 {
     private const int CommandLastCheckExemptionTrait = 30;
@@ -40,25 +46,7 @@ internal sealed partial class CampusAutonomy
     internal int? SelectFollowResponseRoom(int actor, int currentRoom)
     {
         bool allowPrivate = _social.HasTrait(actor, FollowRoomGenderExemptionTrait);
-        int gender = _class.Roster[actor].Gender;
-        var choices = new List<int>();
-        for (int room = 0; room < PublicActivityRoomLimit; room++)
-        {
-            if (room == currentRoom || (CampusRoom)room is CampusRoom.Infirmary or CampusRoom.CampusRoute or CampusRoom.Station || RoomOccupants(room) != 0)
-                continue;
-            bool privateRoom = (CampusRoom)room is >= CampusRoom.MaleLockerRoom and <= CampusRoom.FemaleShower or CampusRoom.MaleRestroom or CampusRoom.FemaleRestroom;
-            if (privateRoom && (!allowPrivate || CampusIntrusionReactionRules.WrongGenderRoom(room, gender)))
-                continue;
 
-            const int privateRoomWeight = 5;
-            int copies = privateRoom ? privateRoomWeight : 1;
-            for (int copy = 0; copy < copies; copy++)
-                choices.Add(room);
-        }
-
-        // 4452D0 takes the front of 595FC0's forward shuffle.
-        CampusSocialState.Shuffle(choices, Draw);
-
-        return choices.Count > 0 ? choices[0] : null;
+        return _planner.SelectFollowResponseRoom(currentRoom, _class.Roster[actor].Gender, allowPrivate, RoomOccupants);
     }
 }

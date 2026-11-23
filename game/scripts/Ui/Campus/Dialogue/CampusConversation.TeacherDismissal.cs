@@ -1,27 +1,17 @@
 using System.Text;
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Characters;
+using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Content.Original;
+using AAReborn.Formats.Original.Cards;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.Actions.Dialogue;
+using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Audio;
 
-internal enum CampusDialogueColumn
-{
-    Voice = 0,
-    Caption = 1,
-    Camera = 2,
-    Clip = 3,
-    Gaze = 4,
-    Brow = 5,
-    Eyes = 6,
-    EyeMaximum = 7,
-    NarrowEyes = 8,
-    Mouth = 9,
-    MouthMaximum = 10,
-    MouthMinimum = 11,
-    MouthWidthMaximum = 12,
-    MouthWidthMinimum = 13,
-    BlushLines = 14,
-    Blush = 15,
-    Tears = 16,
-    EyeHighlights = 17,
-}
+namespace AAReborn.Ui.Campus.Dialogue;
 
 internal sealed partial class CampusConversation
 {
@@ -289,7 +279,7 @@ internal sealed partial class CampusConversation
         _caption.Text = _teacherDismissalCaption;
         var line = _lines[_lineIndex];
         _remaining = CaptionDuration(line.Caption);
-        if (Assets.Instance.VoiceMember(_teacherDismissalIdentity.Personality, line.File, _teacherDismissalIdentity.VoiceCode) is not { } voice)
+        if (CharacterVoice.LoadMember(Assets.Instance, _teacherDismissalIdentity.Personality, line.File, _teacherDismissalIdentity.VoiceCode) is not { } voice)
             return;
 
         // 45F520 keeps the archived resource ID; 4EF800/4ED9B0 still use live seat24 for pitch and gain.

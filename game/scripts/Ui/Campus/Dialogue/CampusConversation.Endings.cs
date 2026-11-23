@@ -1,4 +1,7 @@
 using Godot;
+using AAReborn.Characters;
+
+namespace AAReborn.Ui.Campus.Dialogue;
 
 internal sealed partial class CampusConversation
 {

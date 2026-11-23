@@ -1,3 +1,12 @@
+using AAReborn.Content.Original;
+using AAReborn.Formats.AA2U;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Encounters;
+using AAReborn.Modules.Compatibility.AA2U.Lua;
+
+namespace AAReborn.Modules.Compatibility.AA2U;
+
 internal sealed record AauCardNames(string Family, string Given)
 {
     internal string StorageKey(int seat)
@@ -58,12 +67,12 @@ internal sealed partial class AauModuleRuntime
 
     internal int? LuaLover(int seat, int target)
     {
-        return (uint)target < GameSession.SeatCount ? CardActor(seat)?.OrdinaryLoverFlag(target) : null;
+        return (uint)target < ClassData.SeatCount ? CardActor(seat)?.OrdinaryLoverFlag(target) : null;
     }
 
     internal int? LuaEncounterWord(int seat, int target, EncounterCounterKind kind, int? replacement)
     {
-        if ((uint)target >= GameSession.SeatCount || CardActor(seat) is not { } actor)
+        if ((uint)target >= ClassData.SeatCount || CardActor(seat) is not { } actor)
             return null;
 
         int offset = OriginalEncounterCounterIds.PairOffset(kind, target);
@@ -75,7 +84,7 @@ internal sealed partial class AauModuleRuntime
 
     internal int? LuaCompatibility(int seat, int target, int? replacement)
     {
-        if ((uint)target >= GameSession.SeatCount || CardActor(seat) is not { } actor)
+        if ((uint)target >= ClassData.SeatCount || CardActor(seat) is not { } actor)
             return null;
 
         if (replacement is { } write)

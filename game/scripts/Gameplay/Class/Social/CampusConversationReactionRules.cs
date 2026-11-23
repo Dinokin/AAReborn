@@ -1,3 +1,7 @@
+using AAReborn.Gameplay.AI;
+
+namespace AAReborn.Gameplay.Class.Social;
+
 // 590E10 categories5/6. Ordinary paired conversation is distinct from the
 // category1 encounter collector and from native action IDs63/64.
 internal static class CampusConversationReactionRules

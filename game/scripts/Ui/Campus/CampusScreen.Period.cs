@@ -1,6 +1,15 @@
-using System.Globalization;
-using System.Text;
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Events;
+using AAReborn.Settings;
+using AAReborn.Storage.Saves;
+using AAReborn.Formats.Original;
+
+namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
@@ -8,11 +17,6 @@ public partial class CampusScreen
     private const float PeriodIdleStaminaFraction = 0.03f;
     private const int MaximumPeriodStamina = 999;
     private const int MaximumCursorHue = 240;
-    private const int FirstShiftedCostAction = 32;
-    private const int SpecialDoorCommandCostRow = 49;
-    private const int FirstGroupCostAction = 116;
-    private const int SecondGroupCostAction = (int)CampusAction.GroupEncounter;
-    private const int GroupCommandCostOffset = 48;
 
     private int[]? _commandCosts;
     private double _periodIdleElapsed;
@@ -148,34 +152,14 @@ public partial class CampusScreen
         }
 
         _commandCosts ??= ReadCommandCosts();
-        int costRow = acceptedOutcome.Action switch
-        {
-            >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHome or >= (int)CampusAction.GoAway and <= (int)CampusAction.GatherAround => acceptedOutcome.Action,
-            >= FirstShiftedCostAction and <= (int)CampusAction.FollowMe => acceptedOutcome.Action - 1,
-            SpecialDoorEncounterAction => SpecialDoorCommandCostRow,
-            FirstGroupCostAction or SecondGroupCostAction => acceptedOutcome.Action - GroupCommandCostOffset,
-            _ => -1,
-        };
-        if ((uint)costRow < _commandCosts.Length)
-        {
-            int previousStamina = PeriodStamina;
-            int remainingStamina = previousStamina - _commandCosts[costRow];
-            PeriodStamina = Math.Clamp(remainingStamina, -1, MaximumPeriodStamina);
-        }
+        if (CampusSchedule.CommandCost(acceptedOutcome.Action, _commandCosts) is { } cost)
+            GameSession.Instance.Social.SpendPeriodStamina(_details.PlayerSeat, cost);
     }
 
     private static int[] ReadCommandCosts()
     {
         var costTableBytes = Assets.Instance.ReadMember("jg2p00_00_00", "jg2_00_00_05.lst");
-        if (costTableBytes is null)
-        {
-            return [];
-        }
 
-        return Encoding.ASCII.GetString(costTableBytes)
-            .Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-            .Select(
-                costText => int.Parse(costText, CultureInfo.InvariantCulture))
-            .ToArray();
+        return costTableBytes is null ? [] : OriginalTableFormat.ReadCommandCosts(costTableBytes);
     }
 }

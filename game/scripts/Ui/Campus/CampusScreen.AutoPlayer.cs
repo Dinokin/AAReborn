@@ -1,4 +1,9 @@
 using Godot;
+using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay.Campus;
+
+namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
@@ -55,7 +60,7 @@ public partial class CampusScreen
     private void MirrorAutoPlayer()
     {
         if (_autonomy?.AutoPlayerControlled != true ||
-            !_population.TryGetLocation(_details.PlayerSeat, out var location))
+            _world.Location(_details.PlayerSeat) is not { } location)
         {
             return;
         }
@@ -78,7 +83,7 @@ public partial class CampusScreen
         _avatar?.SetRoomFootwear(location.Room);
         if (_avatar is { } avatar)
         {
-            bool carryingBag = _population.SchoolDay.CarryingBag(_details.PlayerSeat);
+            bool carryingBag = _world.SchoolDay.CarryingBag(_details.PlayerSeat);
             avatar.SetCarryingBag(carryingBag);
         }
         _population.SetAutoPlayerAvatar(_avatar);
@@ -90,7 +95,7 @@ public partial class CampusScreen
 
     private void RefreshPlayerAppearance(bool force = false)
     {
-        var appearance = _population.SchoolDay.Appearance(_details.PlayerSeat);
+        var appearance = _world.SchoolDay.Appearance(_details.PlayerSeat);
         if (!force && _avatar?.Appearance == appearance)
         {
             return;
@@ -103,7 +108,7 @@ public partial class CampusScreen
             _avatar = replacement;
             _actor.AddChild(replacement);
             replacement.SetRoomFootwear(_currentRoom);
-            bool carryingBag = _population.SchoolDay.CarryingBag(_details.PlayerSeat);
+            bool carryingBag = _world.SchoolDay.CarryingBag(_details.PlayerSeat);
             replacement.SetCarryingBag(carryingBag);
         }
         catch (Exception error) when (error is IOException or ArgumentException or InvalidDataException or NotSupportedException)

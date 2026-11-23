@@ -1,5 +1,9 @@
 using System.Globalization;
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Characters.Appearance;
+
+namespace AAReborn.Characters.Rendering.Shared;
 
 internal sealed partial class CharacterSkinLiquidTextures : Node
 {

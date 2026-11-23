@@ -1,4 +1,10 @@
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Characters;
+using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Ui.Campus.Dialogue;
+
+namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {

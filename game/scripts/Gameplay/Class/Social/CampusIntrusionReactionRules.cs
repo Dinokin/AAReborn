@@ -1,3 +1,8 @@
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Campus;
+
+namespace AAReborn.Gameplay.Class.Social;
+
 // 590E10 categories3/7. Keep the native raw clothing-byte domain separate
 // from wardrobe/outfit indices. 574B80 restores byte42=1 on ordinary room entry.
 internal static class CampusIntrusionReactionRules

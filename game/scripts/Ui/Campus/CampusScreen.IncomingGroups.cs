@@ -1,4 +1,14 @@
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Characters;
+using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Actions.Dialogue;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Settings;
+
+namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
@@ -40,7 +50,7 @@ public partial class CampusScreen
 
     private bool CanOpenIncomingGroup(int actionId, int roomId)
     {
-        bool relevantRoom = actionId == (int)CampusAction.GatherAround ? _room.GetExits(roomId).Contains(_currentRoom) : roomId == _currentRoom;
+        bool relevantRoom = actionId == (int)CampusAction.GatherAround ? _room.Routes.GetExits(roomId).Contains(_currentRoom) : roomId == _currentRoom;
 
         return relevantRoom && CanNavigate && !_map.Visible &&
         !InDoorway && _pursuitTargetSeat is null && (_waypoints.Count == 0 ||
@@ -66,11 +76,11 @@ public partial class CampusScreen
         }
 
         int initiatorSeat = group.Initiator;
-        _population.SetMotion(
-            initiatorSeat,
-            false,
-            actionId: group.ActionId,
-            gesture: CampusGesture.CallGroup);
+        _world.SetMotion(initiatorSeat, new(false)
+        {
+            Action = group.ActionId,
+            Gesture = CampusGesture.CallGroup
+        });
         var member = _details.Roster[initiatorSeat];
         int invitationRow = group.ActionId == (int)CampusAction.GroupBefriend ? GroupBefriendLineRow : group.ActionId - (int)CampusAction.GroupStudyTogether + FirstGroupInvitationRow;
         if (CampusConversationLines.GroupLine(
@@ -146,7 +156,7 @@ public partial class CampusScreen
 
         if (group.ActionId != (int)CampusAction.GroupEncounter)
         {
-            _population.SetMotion(group.Initiator, false);
+            _world.SetMotion(group.Initiator, new(false));
         }
         _playerActivity = _autonomy?.AnswerIncomingGroup(group, response.Value) == true;
         _hud.Show();
@@ -217,10 +227,10 @@ public partial class CampusScreen
             IncomingGroupChoiceArt art,
             Rect2 bounds)
         {
-            global::Assets normalTextureAssets = Assets.Instance;
+            global::AAReborn.AssetLoading.Assets normalTextureAssets = Assets.Instance;
             string normalTextureFile = $"sp_05_{(int)art:00}_00.tga";
             var normal = normalTextureAssets.Texture(normalTextureFile);
-            global::Assets highlightTextureAssets = Assets.Instance;
+            global::AAReborn.AssetLoading.Assets highlightTextureAssets = Assets.Instance;
             string highlightTextureFile = $"sp_05_{(int)art:00}_01.tga";
             var highlight = highlightTextureAssets.Texture(highlightTextureFile);
             var button = new TextureButton

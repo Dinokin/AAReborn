@@ -1,3 +1,5 @@
+namespace AAReborn.Gameplay.Class.Social;
+
 internal enum CampusResponse
 {
     Refused = 0,

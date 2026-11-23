@@ -1,5 +1,8 @@
 using System.Globalization;
 using System.Text;
+using AAReborn.AssetLoading;
+
+namespace AAReborn.Characters.Personalities;
 
 internal enum CreatorItem
 {
@@ -28,9 +31,7 @@ internal enum CreatorPreference
 internal static class CreatorPersonality
 {
     internal const int PreferenceOffset = 0x6c9;
-    internal const int ItemBufferLength = 260;
-    internal const int MaximumItemCharacters = ItemBufferLength - 1;
-    private const int FirstItemOffset = 0x74b;
+    internal const int MaximumItemCharacters = 259;
     private const int ShiftJisCodePage = 932;
     private const int FirstItemColumn = 1;
     private const string ItemPack = "jg2e00_00_00";
@@ -63,16 +64,6 @@ internal static class CreatorPersonality
     internal static string PreferenceKey(CreatorPreference preference)
     {
         return $"preference{(int)preference}";
-    }
-
-    internal static int ItemOffset(CreatorItem item)
-    {
-        if (!Enum.IsDefined(item))
-        {
-            throw new ArgumentOutOfRangeException(nameof(item));
-        }
-
-        return FirstItemOffset + (int)item * ItemBufferLength;
     }
 
     internal static string RandomItem(CreatorItem item)

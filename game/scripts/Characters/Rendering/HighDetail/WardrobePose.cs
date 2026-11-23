@@ -1,4 +1,7 @@
 using Godot;
+using AAReborn.Characters.Rendering.Shared;
+
+namespace AAReborn.Characters.Rendering.HighDetail;
 
 internal static class WardrobePose
 {
@@ -95,29 +98,7 @@ internal static class WardrobePose
         Node3D[] attachments,
         Transform3D initialNeckInverse)
     {
-        rig.ResetBonePoses();
-        int boneCount = rig.GetBoneCount();
-        for (int bone = 0; bone < boneCount; bone++)
-        {
-            string name = rig.GetBoneName(bone);
-            if (!frames.TryGetValue(name, out var bonePose))
-            {
-                continue;
-            }
-
-            int parentBoneIndex = rig.GetBoneParent(bone);
-            if (parentBoneIndex >= 0)
-            {
-                string parentName = rig.GetBoneName(parentBoneIndex);
-                if (!frames.TryGetValue(parentName, out var parentPose))
-                {
-                    parentPose = rig.GetBoneGlobalPose(parentBoneIndex);
-                }
-
-                bonePose = parentPose.AffineInverse() * bonePose;
-            }
-            rig.SetBonePose(bone, bonePose);
-        }
+        CharacterRig.ApplyModelPose(rig, frames);
 
         var neck = frames["a01_J_Neck_03"] * initialNeckInverse;
         CharacterModel.MoveHead(attachments, neck);

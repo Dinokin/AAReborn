@@ -1,3 +1,5 @@
+namespace AAReborn.Gameplay.AI;
+
 // Perception categories are distinct from reaction tokens and conversation action IDs.
 internal enum NpcReactionCategory
 {

@@ -1,4 +1,12 @@
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Settings;
+using AAReborn.Ui.Campus.Dialogue;
+
+namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {

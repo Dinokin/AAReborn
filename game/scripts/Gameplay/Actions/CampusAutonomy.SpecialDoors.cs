@@ -1,3 +1,5 @@
+namespace AAReborn.Gameplay.Actions;
+
 internal sealed partial class CampusAutonomy
 {
     private int? _doorFollower;

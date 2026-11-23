@@ -1,3 +1,8 @@
+using AAReborn.Formats.AA2U;
+using AAReborn.Gameplay.Class;
+
+namespace AAReborn.Modules.Compatibility.AA2U;
+
 internal sealed partial class AauModuleRuntime
 {
     private enum ProgressAction
@@ -29,19 +34,6 @@ internal sealed partial class AauModuleRuntime
         ClubType = 145
     }
 
-    private enum StatusField
-    {
-        FightVictories = 0x1dc,
-        ClassesSkipped = 0x1e0,
-        WinsOverOthers = 0x1e4,
-        PartnerCount = 0x1e8,
-        Rejections = 0x1ec,
-        AcademicGrade = 0x1f0,
-        SportsGrade = 0x1f4,
-        ClubGrade = 0x1f8,
-        EncounterPartnerCount = 0x208
-    }
-
     private static bool SupportsProgressAction(int id)
     {
         return (ProgressAction)id is ProgressAction.SetStamina or >= ProgressAction.SetPartnerCount and <= ProgressAction.SetClubGrade;
@@ -68,23 +60,21 @@ internal sealed partial class AauModuleRuntime
                 return;
             }
 
-            StatusField field = action switch
+            MemberStatusCounter counter = action switch
             {
-                ProgressAction.SetPartnerCount => StatusField.PartnerCount,
-                ProgressAction.SetEncounterPartnerCount => StatusField.EncounterPartnerCount,
-                ProgressAction.SetFightVictories => StatusField.FightVictories,
-                ProgressAction.SetClassesSkipped => StatusField.ClassesSkipped,
-                ProgressAction.SetWinsOverOthers => StatusField.WinsOverOthers,
-                ProgressAction.SetRejections => StatusField.Rejections,
-                ProgressAction.SetAcademicGrade => StatusField.AcademicGrade,
-                ProgressAction.SetSportsGrade => StatusField.SportsGrade,
-                ProgressAction.SetClubGrade => StatusField.ClubGrade,
+                ProgressAction.SetPartnerCount => MemberStatusCounter.PartnerCount,
+                ProgressAction.SetEncounterPartnerCount => MemberStatusCounter.EncounterPartnerCount,
+                ProgressAction.SetFightVictories => MemberStatusCounter.FightVictories,
+                ProgressAction.SetClassesSkipped => MemberStatusCounter.ClassesSkipped,
+                ProgressAction.SetWinsOverOthers => MemberStatusCounter.WinsOverOthers,
+                ProgressAction.SetRejections => MemberStatusCounter.Rejections,
+                ProgressAction.SetAcademicGrade => MemberStatusCounter.AcademicGrade,
+                ProgressAction.SetSportsGrade => MemberStatusCounter.SportsGrade,
+                ProgressAction.SetClubGrade => MemberStatusCounter.ClubGrade,
                 _ => throw new ArgumentOutOfRangeException(nameof(action))
             };
-            if (field == StatusField.EncounterPartnerCount)
-                amount = (actor.Status.EncounterWord((int)field) & ~ushort.MaxValue) | unchecked((ushort)amount);
 
-            actor.Status.SetEncounterWord((int)field, amount);
+            actor.Status.SetCounter(counter, amount);
         }
 
         private int ReadProgressExpression(ProgressInteger expression, int subject)
@@ -97,15 +87,15 @@ internal sealed partial class AauModuleRuntime
 
             return expression switch
             {
-                ProgressInteger.PartnerCount => actor.Status.EncounterWord((int)StatusField.PartnerCount),
-                ProgressInteger.Rejections => actor.Status.EncounterWord((int)StatusField.Rejections),
-                ProgressInteger.WinsOverOthers => actor.Status.EncounterWord((int)StatusField.WinsOverOthers),
-                ProgressInteger.FightVictories => actor.Status.EncounterWord((int)StatusField.FightVictories),
-                ProgressInteger.ClassesSkipped => actor.Status.EncounterWord((int)StatusField.ClassesSkipped),
-                ProgressInteger.AcademicGrade => actor.Status.EncounterWord((int)StatusField.AcademicGrade),
-                ProgressInteger.SportsGrade => actor.Status.EncounterWord((int)StatusField.SportsGrade),
-                ProgressInteger.ClubGrade => actor.Status.EncounterWord((int)StatusField.ClubGrade),
-                ProgressInteger.EncounterPartnerCount => unchecked((ushort)actor.Status.EncounterWord((int)StatusField.EncounterPartnerCount)),
+                ProgressInteger.PartnerCount => actor.Status.Counter(MemberStatusCounter.PartnerCount),
+                ProgressInteger.Rejections => actor.Status.Counter(MemberStatusCounter.Rejections),
+                ProgressInteger.WinsOverOthers => actor.Status.Counter(MemberStatusCounter.WinsOverOthers),
+                ProgressInteger.FightVictories => actor.Status.Counter(MemberStatusCounter.FightVictories),
+                ProgressInteger.ClassesSkipped => actor.Status.Counter(MemberStatusCounter.ClassesSkipped),
+                ProgressInteger.AcademicGrade => actor.Status.Counter(MemberStatusCounter.AcademicGrade),
+                ProgressInteger.SportsGrade => actor.Status.Counter(MemberStatusCounter.SportsGrade),
+                ProgressInteger.ClubGrade => actor.Status.Counter(MemberStatusCounter.ClubGrade),
+                ProgressInteger.EncounterPartnerCount => actor.Status.Counter(MemberStatusCounter.EncounterPartnerCount),
                 ProgressInteger.Stamina => actor.Stamina,
                 _ => throw new ArgumentOutOfRangeException(nameof(expression))
             };

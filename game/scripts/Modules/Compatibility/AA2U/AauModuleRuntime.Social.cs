@@ -1,3 +1,11 @@
+using AAReborn.Characters.Personalities;
+using AAReborn.Formats.AA2U;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Modules.Compatibility.AA2U;
+
 internal sealed partial class AauModuleRuntime
 {
     private enum SocialAction
@@ -108,8 +116,7 @@ internal sealed partial class AauModuleRuntime
                     actor.SetAauLover(other.Seat, arguments[2].Boolean);
                     break;
                 case SocialAction.ArrangeDate:
-                    actor.Status.AddDate(other.Seat, outgoing: true);
-                    other.Status.AddDate(actor.Seat, outgoing: false);
+                    CampusSocialState.RecordDate(actor, other);
                     break;
                 case SocialAction.RecordPromise:
                     runtime.Social!.CompleteNpcPromiseConversation((int)CampusAction.LewdPromise, actor.Seat, other.Seat, runtime._timingCycleDay, (CampusPeriod)runtime._timingPeriod);

@@ -1,3 +1,7 @@
+using AAReborn.Gameplay.Campus;
+
+namespace AAReborn.Gameplay.Class.Social;
+
 internal static class CampusSpecialDoorRules
 {
     private const int ResponseTableRows = 76;

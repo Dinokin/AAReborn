@@ -1,3 +1,7 @@
+using AAReborn.Gameplay.Actions;
+
+namespace AAReborn.Gameplay.Class.Social;
+
 internal enum CampusAiState
 {
     Unknown = -1,

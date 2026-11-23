@@ -1,4 +1,10 @@
 using Godot;
+using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Gameplay.Actions;
 
 internal sealed partial class CampusAutonomy
 {
@@ -46,11 +52,11 @@ internal sealed partial class CampusAutonomy
         if (_publicFightObservations[routine].ReactInitially)
         {
             _publicFightObservations[routine].PoseActive = true;
-            _actors.SetMotion(
-                observer,
-                false,
-                partner: choice.TargetSeat,
-                gesture: CampusGesture.EncounterObservation);
+            _world.SetMotion(observer, new(false)
+            {
+                Partner = choice.TargetSeat,
+                Gesture = CampusGesture.EncounterObservation
+            });
         }
 
         _routines[observer] = routine;
@@ -92,7 +98,7 @@ internal sealed partial class CampusAutonomy
     private bool CanStartEncounterObservationMotion(Routine routine, int observedSeat)
     {
         const float immediateDistance = 5.5f;
-        if (!_actors.TryGetLocation(routine.Seat, out var actor) || !TryTargetLocation(observedSeat, out var partner) ||
+        if (_world.Location(routine.Seat) is not { } actor || !TryTargetLocation(observedSeat, out var partner) ||
             actor.Room != partner.Room)
         {
             return false;
@@ -111,7 +117,7 @@ internal sealed partial class CampusAutonomy
         var observerPosition = actor.Pose.Origin;
         var finish = observerPosition + actor.Pose.Basis.Z.Normalized() * CampusMotion.ConversationDistance;
 
-        return _rooms.CrossesWall(partner.Room, observerPosition, finish);
+        return _world.Routes.CrossesWall(partner.Room, observerPosition, finish);
     }
 
     private bool UpdatePublicFightObservation(Routine routine)
@@ -122,7 +128,7 @@ internal sealed partial class CampusAutonomy
         }
 
         if (routine.Plan.TargetSeat is not { } observedSeat || !TryTargetLocation(observedSeat, out var partner) ||
-            !_actors.TryGetLocation(routine.Seat, out var actor))
+            _world.Location(routine.Seat) is not { } actor)
         {
             Finish(routine);
 
@@ -161,11 +167,11 @@ internal sealed partial class CampusAutonomy
             }
 
             CampusGesture? gesture = activity.IsEncounterActive && observationController.ReactsToEncounter ? CampusGesture.EncounterObservation : null;
-            _actors.SetMotion(
-                routine.Seat,
-                false,
-                partner: observedSeat,
-                gesture: gesture);
+            _world.SetMotion(routine.Seat, new(false)
+            {
+                Partner = observedSeat,
+                Gesture = gesture
+            });
         }
 
         if (activity.AiState is (int)CampusAiState.TargetTracking or (int)CampusAiState.Executing && activity.PartnerSeat == routine.Seat)
@@ -182,7 +188,7 @@ internal sealed partial class CampusAutonomy
                 //554BC0 retains chasing4 when its path preparation fails.
                 //Do not enter an old Door handler with stale NextRoom data.
                 routine.Stage = RoutineStage.PendingRoute;
-                _actors.SetMotion(routine.Seat, false, partner: observedSeat);
+                _world.SetMotion(routine.Seat, new(false) { Partner = observedSeat });
 
                 return true;
             }
@@ -199,16 +205,16 @@ internal sealed partial class CampusAutonomy
             const int rateRangeBits = 0x3f000001;
             float range = BitConverter.Int32BitsToSingle(rateRangeBits);
             float rate = CampusRandom.ToUnit(Draw()) * range + minimumRate;
-            _actors.SetMotion(
-                routine.Seat,
-                false,
-                partner: observedSeat,
-                gesture: CampusGesture.EncounterObservation,
-                animationRate: rate);
+            _world.SetMotion(routine.Seat, new(false)
+            {
+                Partner = observedSeat,
+                Gesture = CampusGesture.EncounterObservation,
+                Rate = rate
+            });
         }
         else if (passiveObservationActive)
         {
-            _actors.SetMotion(routine.Seat, false, partner: observedSeat);
+            _world.SetMotion(routine.Seat, new(false) { Partner = observedSeat });
         }
 
         if (!react && !passiveObservationActive ||

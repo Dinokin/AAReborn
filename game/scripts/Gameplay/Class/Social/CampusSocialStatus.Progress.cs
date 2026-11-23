@@ -1,5 +1,10 @@
 using System.Buffers.Binary;
 using System.Text;
+using AAReborn.Content.Original;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Encounters;
+
+namespace AAReborn.Gameplay.Class.Social;
 
 internal sealed partial class CampusSocialStatus
 {
@@ -37,7 +42,15 @@ internal sealed partial class CampusSocialStatus
             }
         }
 
-        saved.FixedCounters.CopyTo(_fixedCounters, 0);
+        if (saved.FixedCounters is { } fixedCounters)
+        {
+            _fixedCounters[(int)MemberStatusCounter.FightVictories] = fixedCounters.FightVictories;
+            _fixedCounters[(int)MemberStatusCounter.ClassesSkipped] = fixedCounters.ClassesSkipped;
+            _fixedCounters[(int)MemberStatusCounter.WinsOverOthers] = fixedCounters.WinsOverOthers;
+            _fixedCounters[(int)MemberStatusCounter.PartnerCount] = fixedCounters.PartnerCount;
+            _fixedCounters[(int)MemberStatusCounter.Rejections] = fixedCounters.Rejections;
+        }
+
         for (int index = 0; index < saved.ActivityWords.Length; index++)
             BinaryPrimitives.WriteInt32LittleEndian(_activityFlags.AsSpan(index * sizeof(int)), saved.ActivityWords[index]);
 
@@ -79,7 +92,14 @@ internal sealed partial class CampusSocialStatus
             ReceivedActions = CaptureActions(_actions[0]),
             Agreements = _agreements.Select(CaptureAgreements).ToArray(),
             RoomRequests = _roomRequests.Select(CaptureRequests).ToArray(),
-            FixedCounters = (int[])_fixedCounters.Clone(),
+            FixedCounters = new()
+            {
+                FightVictories = Counter(MemberStatusCounter.FightVictories),
+                ClassesSkipped = Counter(MemberStatusCounter.ClassesSkipped),
+                WinsOverOthers = Counter(MemberStatusCounter.WinsOverOthers),
+                PartnerCount = Counter(MemberStatusCounter.PartnerCount),
+                Rejections = Counter(MemberStatusCounter.Rejections)
+            },
             ActivityWords = activity,
             EncounterCounters = _encounterWords.Select(entry => OriginalEncounterCounterIds.FromOffset(entry.Key, entry.Value)).ToArray(),
             EncounterPartners = (string?[])_encounterPartners.Clone(),

@@ -1,4 +1,11 @@
 using Godot;
+using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Events;
+using AAReborn.Settings;
+
+namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
@@ -54,8 +61,8 @@ public partial class CampusScreen
 
         if ((_fight ?? _fightResult) is { } fight)
         {
-            int initiatorGestureId = (int)CampusGesture.FightStance0 + FightGestureStyleStride * GameSession.Instance.Social.FightStyle(fight.InitiatorSeat);
-            int recipientGestureId = (int)CampusGesture.FightStance0 + FightGestureStyleStride * GameSession.Instance.Social.FightStyle(fight.RecipientSeat);
+            int initiatorGestureId = (int)CampusMotion.FightStance(GameSession.Instance.Social.FightStyle(fight.InitiatorSeat));
+            int recipientGestureId = (int)CampusMotion.FightStance(GameSession.Instance.Social.FightStyle(fight.RecipientSeat));
             if (_fightStep >= (int)ManualFightPhase.FadeIn && _fightPartnerWon is { } partnerWon)
             {
                 int partner = fight.InitiatorSeat == _details.PlayerSeat ? fight.RecipientSeat : fight.InitiatorSeat;
@@ -142,12 +149,22 @@ public partial class CampusScreen
         MirrorAutoPlayer();
     }
 
+    private CampusActorLocation ReadPlayerLocation()
+    {
+        return new(_currentRoom, _actor.Transform);
+    }
+
+    private bool PlayerArrived(int room)
+    {
+        return _currentRoom == room && _route.Count == 0 && _waypoints.Count == 0;
+    }
+
     private void TickPopulation(double delta)
     {
         var settings = GameSettings.Instance;
         float npcSpeed = settings.GetValue("additional", "npc_speed_enabled").AsBool()
             ? settings.GetValue("additional", "npc_speed").AsSingle() : 1f;
-        _population.TickMorning(
+        _world.TickMorning(
             delta,
             _period,
             _details.Weekday,
@@ -157,75 +174,5 @@ public partial class CampusScreen
             _period,
             npcSpeed,
             _currentRoom);
-    }
-}
-
-internal sealed partial class CampusConversation
-{
-    internal int SimulationActionId
-    {
-        get
-        {
-            return _encounterInterruption is not null || _interruptedEncounter is not null ? _actionId :
-                _manualIntervention?.ActionId ?? (_publicSlap || _incoming || IsPromisedDate ? _actionId : _outcome?.Action ?? (int)CampusAction.None);
-        }
-    }
-
-    internal int? SimulationOther
-    {
-        get
-        {
-            return _interruptedPartner;
-        }
-    }
-
-    internal IEnumerable<int> SimulationParticipants
-    {
-        get
-        {
-            yield return _partner;
-            if (_manualIntervention is { } intervention)
-            {
-                if (intervention.ActionId == (int)CampusAction.ContestConversation)
-                    yield return intervention.Observer;
-                else
-                    yield return intervention.Selected == _details.PlayerSeat ? intervention.OtherSeat : intervention.Selected;
-
-                yield break;
-            }
-
-            if (_interruptedPartner is { } interruptedPartnerSeat)
-            {
-                yield return interruptedPartnerSeat;
-            }
-        }
-    }
-}
-
-public partial class CampusPopulation
-{
-    private readonly HashSet<int> _manualIdleActors = [];
-
-    internal void SetManualInteractionActors(IReadOnlySet<int> reserved)
-    {
-        foreach (var (seat, avatar) in _avatars)
-        {
-            if (avatar is null || avatar.GetParent() != _visibleActors)
-            {
-                continue;
-            }
-            //55BA10 still advances animations while a manual interaction holds
-            //the controllers. Stop gait without stopping gestures or idle motion.
-            if (reserved.Contains(seat))
-            {
-                avatar.SetWalking(false);
-            }
-            else if (_manualIdleActors.Contains(seat))
-            {
-                avatar.ApplyMotion(_world.Motion(seat));
-            }
-        }
-        _manualIdleActors.Clear();
-        _manualIdleActors.UnionWith(reserved);
     }
 }

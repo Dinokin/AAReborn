@@ -1,3 +1,11 @@
+using AAReborn.Characters;
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Encounters;
+
+namespace AAReborn.Gameplay.Class.Social;
+
 internal sealed record CampusGroupTask(
     int ActionId,
     int Initiator,

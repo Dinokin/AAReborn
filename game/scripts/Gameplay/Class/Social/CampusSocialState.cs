@@ -1,4 +1,14 @@
 using System.Buffers.Binary;
+using AAReborn.AssetLoading;
+using AAReborn.Characters;
+using AAReborn.Formats.Original.Cards;
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Encounters;
+using AAReborn.Modules.Compatibility.AA2U;
+
+namespace AAReborn.Gameplay.Class.Social;
 
 internal readonly record struct CampusHomeStudyTargetState(
     int DaysLovers,
@@ -696,6 +706,13 @@ internal sealed partial class CampusSocialState
             actor.Stamina = stamina;
     }
 
+    internal void SpendPeriodStamina(int seat, int cost)
+    {
+        const int depletedStamina = -1;
+        const int maximumStamina = 999;
+        SetStamina(seat, Math.Clamp(Stamina(seat) - cost, depletedStamina, maximumStamina));
+    }
+
     internal bool HasTrait(int seat, int nativeIndex)
     {
         return _actors.TryGetValue(seat, out var actor) && actor.HasTrait(nativeIndex);
@@ -967,7 +984,7 @@ internal sealed partial class CampusSocialState
 
         int clubCategory = (uint)actor.Club < _clubs.Count ? _clubs[actor.Club].Category : 0;
 
-        global::CampusSocialRules trainingRules = rules;
+        global::AAReborn.Gameplay.Class.Social.CampusSocialRules trainingRules = rules;
         int trainingKind = action - FirstSoloTrainingAction;
 
         return trainingRules.CompleteTraining(
@@ -1043,9 +1060,9 @@ internal sealed partial class CampusSocialState
                 continue;
             }
             var original = Original(seat);
-            global::System.Collections.Generic.Dictionary<int, global::CampusSocialState.Actor> actorsBySeat = _actors;
+            global::System.Collections.Generic.Dictionary<int, global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor> actorsBySeat = _actors;
             int newActorSeat = seat;
-            global::CampusSocialState.Actor newActor = new Actor(seat, member, original, seatsByCharacter)
+            global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor newActor = new Actor(seat, member, original, seatsByCharacter)
             {
                 IsPlayer = seat == _playerSeat
             };
@@ -1146,15 +1163,6 @@ internal sealed partial class CampusSocialState
     internal static int Draw()
     {
         return CampusRandom.Draw();
-    }
-
-    internal static void Shuffle<T>(IList<T> items, Func<int> draw)
-    {
-        for (int index = 1; index < items.Count; index++)
-        {
-            int swapIndex = draw() % (index + 1);
-            (items[index], items[swapIndex]) = (items[swapIndex], items[index]);
-        }
     }
 
     internal sealed partial class Actor

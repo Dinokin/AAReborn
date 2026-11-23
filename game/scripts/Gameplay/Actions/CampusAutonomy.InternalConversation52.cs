@@ -1,3 +1,9 @@
+using AAReborn.Gameplay.Actions.Dialogue;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Gameplay.Actions;
+
 internal sealed partial class CampusAutonomy
 {
     private const int NeverMindConversationAction = (int)CampusAction.NeverMind;
@@ -22,7 +28,7 @@ internal sealed partial class CampusAutonomy
         }
 
         if (HasConversationPartner(routine.Seat) || HasConversationPartner(targetSeat) ||
-            !_actors.TryGetLocation(routine.Seat, out var actor) || !TryTargetLocation(targetSeat, out var partner))
+            _world.Location(routine.Seat) is not { } actor || !TryTargetLocation(targetSeat, out var partner))
         {
             return false;
         }
@@ -69,18 +75,18 @@ internal sealed partial class CampusAutonomy
             routine.MotionPending = false;
             var actorPose = Face(actor.Pose, partner.Pose.Origin);
             var recipientPose = Face(partner.Pose, actor.Pose.Origin);
-            _actors.Move(routine.Seat, actor.Room, actorPose);
-            _actors.Move(targetSeat, partner.Room, recipientPose);
-            _actors.SetMotion(
-                routine.Seat,
-                false,
-                actionId: NeverMindConversationAction,
-                partner: targetSeat);
-            _actors.SetMotion(
-                targetSeat,
-                false,
-                actionId: NeverMindConversationAction,
-                partner: routine.Seat);
+            _world.Move(routine.Seat, actor.Room, actorPose);
+            _world.Move(targetSeat, partner.Room, recipientPose);
+            _world.SetMotion(routine.Seat, new(false)
+            {
+                Action = NeverMindConversationAction,
+                Partner = targetSeat
+            });
+            _world.SetMotion(targetSeat, new(false)
+            {
+                Action = NeverMindConversationAction,
+                Partner = routine.Seat
+            });
 
             var lines = _lowTalk.Select(provisionalOutcome, _class, _social);
             foreach (var line in lines)

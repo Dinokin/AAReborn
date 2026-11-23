@@ -1,4 +1,9 @@
 using Godot;
+using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Formats.Original.Models;
+using AAReborn.Settings;
+
+namespace AAReborn.Characters.Rendering.HighDetail;
 
 internal static class EncounterPropMaterial
 {

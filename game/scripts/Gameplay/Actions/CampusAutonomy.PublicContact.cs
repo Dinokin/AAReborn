@@ -1,4 +1,11 @@
 using Godot;
+using AAReborn.Characters;
+using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Gameplay.Actions;
 
 internal sealed partial class CampusAutonomy
 {
@@ -94,7 +101,7 @@ internal sealed partial class CampusAutonomy
             return BeginActivity(routine);
         }
 
-        if (!_actors.TryGetLocation(routine.Seat, out var actor) || !TryTargetLocation(targetSeat, out var recipient))
+        if (_world.Location(routine.Seat) is not { } actor || !TryTargetLocation(targetSeat, out var recipient))
         {
             return false;
         }
@@ -117,11 +124,11 @@ internal sealed partial class CampusAutonomy
             _encounterParticipants.Contains(targetSeat) || !TryDetachContactTarget(targetSeat))
         {
             //5745E0 can reject a reached target without ending task3.
-            _actors.SetMotion(
-                routine.Seat,
-                false,
-                actionId: routine.Plan.Action,
-                partner: targetSeat);
+            _world.SetMotion(routine.Seat, new(false)
+            {
+                Action = routine.Plan.Action,
+                Partner = targetSeat
+            });
 
             return true;
         }
@@ -140,32 +147,29 @@ internal sealed partial class CampusAutonomy
         routine.Stage = RoutineStage.ContactWaiting;
         //572A40 requests initiator6 and recipient5. The current initiator's
         //56E210 initializes6 now; recipient5 initializes in its own roster slot.
-        _actors.SetMotion(
-            routine.Seat,
-            false,
-            actionId: routine.Plan.Action,
-            partner: targetSeat);
-        global::CampusPopulation initiatorPopulation = _actors;
+        _world.SetMotion(routine.Seat, new(false)
+        {
+            Action = routine.Plan.Action,
+            Partner = targetSeat
+        });
         int initiatorSeat = routine.Seat;
         int initiatorRoom = actor.Room;
         global::Godot.Transform3D initiatorFacingPose = Face(actor.Pose, recipient.Pose.Origin);
-        initiatorPopulation.Move(initiatorSeat, initiatorRoom, initiatorFacingPose);
+        _world.Move(initiatorSeat, initiatorRoom, initiatorFacingPose);
         if (previousMover is not null)
         {
             //15 suppresses the old task handler, not55BF20's physical pass.
             //The cached mover loses translation ownership only at5init.
-            global::CampusPopulation pendingMoverPopulation = _actors;
             int pendingMoverSeat = targetSeat;
             bool pendingMoverWalking = previousMover.MotionPending;
             bool pendingMoverRunning = previousMover.Running;
             int pendingMoverActionId = previousMover.MotionActionId;
             float pendingMoverAnimationRate = previousMover.AnimationRate * MovementScaleFor(targetSeat);
-            pendingMoverPopulation.SetMotion(
-                pendingMoverSeat,
-                pendingMoverWalking,
-                pendingMoverRunning,
-                pendingMoverActionId,
-                animationRate: pendingMoverAnimationRate);
+            _world.SetMotion(pendingMoverSeat, new(pendingMoverWalking, pendingMoverRunning)
+            {
+                Action = pendingMoverActionId,
+                Rate = pendingMoverAnimationRate
+            });
         }
 
         return true;
@@ -199,7 +203,7 @@ internal sealed partial class CampusAutonomy
         {
             if (_class.Roster.ContainsKey(actorSeat) && TryTargetLocation(actorSeat, out _))
             {
-                _actors.SetMotion(actorSeat, false);
+                _world.SetMotion(actorSeat, new(false));
                 _ready[actorSeat] = _clock + IdleDelay(actorSeat);
             }
 
@@ -218,7 +222,7 @@ internal sealed partial class CampusAutonomy
 
         if (_routines.GetValueOrDefault(contact.Initiator.Seat) != contact.Initiator ||
             !TryTargetLocation(contact.Recipient, out var recipient) ||
-            !_actors.TryGetLocation(contact.Initiator.Seat, out var actor) || actor.Room != recipient.Room)
+            _world.Location(contact.Initiator.Seat) is not { } actor || actor.Room != recipient.Room)
         {
             TryCancelPublicContact(contact.Initiator);
 
@@ -238,17 +242,17 @@ internal sealed partial class CampusAutonomy
             var standing = new Routine(actorSeat, standingPlan, false);
             float rate = AnimationRate(standing) * MovementScaleFor(actorSeat);
             var member = _class.Roster[actorSeat];
-            contact.TurnRate = CampusMotion.TurningRate(member, rate);
+            contact.TurnRate = _world.TurningRate(member, rate);
             contact.TurnFrom = recipient.Pose.Basis.GetRotationQuaternion();
             contact.TurnTo = Face(recipient.Pose, actor.Pose.Origin).Basis.GetRotationQuaternion();
             contact.PendingMover = null;
             contact.RecipientInitialized = true;
-            _actors.SetMotion(
-                actorSeat,
-                false,
-                actionId: contact.RecipientPreviousActionId,
-                partner: contact.Initiator.Seat,
-                animationRate: rate);
+            _world.SetMotion(actorSeat, new(false)
+            {
+                Action = contact.RecipientPreviousActionId,
+                Partner = contact.Initiator.Seat,
+                Rate = rate
+            });
 
             return true;
         }
@@ -268,16 +272,16 @@ internal sealed partial class CampusAutonomy
         //56FD30 requests7,570E60 stands both models and sets reciprocal7,
         //then438BE0/43C0E0 owns the response/effect controller in this slot.
         contact.ControllerStarting = true;
-        _actors.SetMotion(
-            contact.Initiator.Seat,
-            false,
-            actionId: contact.Initiator.Plan.Action,
-            partner: contact.Recipient);
-        _actors.SetMotion(
-            contact.Recipient,
-            false,
-            actionId: contact.Initiator.Plan.Action,
-            partner: contact.Initiator.Seat);
+        _world.SetMotion(contact.Initiator.Seat, new(false)
+        {
+            Action = contact.Initiator.Plan.Action,
+            Partner = contact.Recipient
+        });
+        _world.SetMotion(contact.Recipient, new(false)
+        {
+            Action = contact.Initiator.Plan.Action,
+            Partner = contact.Initiator.Seat
+        });
         if (BeginActivity(contact.Initiator))
         {
             _publicContacts.Remove(contact.Initiator);
@@ -309,7 +313,7 @@ internal sealed partial class CampusAutonomy
         {
             if (contact.PendingMover is { } pending)
             {
-                global::CampusAutonomy.Routine pendingMoverRoutine = pending;
+                global::AAReborn.Gameplay.Actions.CampusAutonomy.Routine pendingMoverRoutine = pending;
                 float pendingMotionDeltaSeconds = (float)(_publicContactFrameMilliseconds / CampusMillisecondsPerSecond) * MovementScaleFor(pending.Seat);
                 AdvanceMotion(pendingMoverRoutine, pendingMotionDeltaSeconds);
             }
@@ -325,14 +329,13 @@ internal sealed partial class CampusAutonomy
         float rate = contact.TurnRate * PublicContactTurnRateScale;
         float turnProgress = clampedFrameMilliseconds * (1f / PublicContactMinimumFrameMilliseconds) * rate + contact.TurnProgress;
         contact.TurnProgress = Math.Clamp(turnProgress, 0, 1);
-        global::CampusPopulation turningPopulation = _actors;
         int turningRecipientSeat = contact.Recipient;
         int recipientRoom = recipient.Room;
         global::Godot.Quaternion turnRotation = contact.TurnFrom.Slerp(contact.TurnTo, contact.TurnProgress);
         global::Godot.Basis turnBasis = new Basis(turnRotation);
         global::Godot.Transform3D turnPose = new Transform3D(
             turnBasis, recipient.Pose.Origin);
-        turningPopulation.Move(turningRecipientSeat, recipientRoom, turnPose);
+        _world.Move(turningRecipientSeat, recipientRoom, turnPose);
     }
 
     private bool TryCancelPublicContact(Routine routine)
@@ -354,7 +357,7 @@ internal sealed partial class CampusAutonomy
             contact.Recipient
         })
         {
-            _actors.SetMotion(participantSeat, false);
+            _world.SetMotion(participantSeat, new(false));
             if (_class.Roster.ContainsKey(participantSeat))
             {
                 _publicContactIdle.Add(participantSeat);

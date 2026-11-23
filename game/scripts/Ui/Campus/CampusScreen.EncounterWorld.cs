@@ -1,4 +1,13 @@
+using AAReborn.Content.Original;
 using Godot;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Encounters;
+using AAReborn.Settings;
+
+namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
@@ -80,18 +89,11 @@ public partial class CampusScreen
 
     internal void ApplyEncounterStyleCost(EncounterStyle style, CampusEncounterSession session)
     {
-        const float compatibilityCostReduction = 0.25f;
-        const int exemptRouteFlags = 0x6000;
-        const int paidRouteFlag = 0x8000;
-        if (TimedPeriod || PeriodStamina <= 0 || (session.RouteFlags & exemptRouteFlags) != 0 && (session.RouteFlags & paidRouteFlag) == 0)
-        {
+        if (TimedPeriod || PeriodStamina <= 0)
             return;
-        }
 
-        // 478E00 charges each position entry; 511380 suppresses this in timed mode.
-        int cost = (int)(style.StaminaCost * (1 - session.CompatibilityBand * compatibilityCostReduction));
-        int remainingStamina = PeriodStamina - cost;
-        PeriodStamina = Math.Clamp(remainingStamina, -1, MaximumPeriodStamina);
+        if (session.RenderedStyleCost(style) is { } cost)
+            GameSession.Instance.Social.SpendPeriodStamina(_details.PlayerSeat, cost);
     }
 
     internal bool PublicReactionStopsEncounter(CampusEncounterSession session, double delta)
@@ -128,7 +130,7 @@ public partial class CampusScreen
         _avatar?.SetWalking(false);
         _autonomy.ReserveEncounter(request.InitiatorSeat, request.RecipientSeat);
         int partner = request.InitiatorSeat == _details.PlayerSeat ? request.RecipientSeat : request.InitiatorSeat;
-        if (_population.TryGetLocation(partner, out var location) && location.Room == _currentRoom)
+        if (_world.Location(partner) is { } location && location.Room == _currentRoom)
         {
             const float pairMidpointWeight = 0.5f;
             _encounterWorldPose = new(_actor.Transform, partner, location);
@@ -136,7 +138,7 @@ public partial class CampusScreen
             var midpoint = _actor.Position.Lerp(location.Pose.Origin, pairMidpointWeight);
             var pose = new Transform3D(facing, midpoint);
             _actor.Transform = pose;
-            _population.Move(partner, _currentRoom, pose);
+            _world.Move(partner, _currentRoom, pose);
         }
 
         _autonomy.EncounterInterruptionRequested += ForwardEncounterInterruption;
@@ -218,7 +220,7 @@ public partial class CampusScreen
         if (_encounterWorldPose is { } original)
         {
             _actor.Transform = original.Player;
-            _population.Move(original.Partner, original.Location.Room, original.Location.Pose);
+            _world.Move(original.Partner, original.Location.Room, original.Location.Pose);
             _encounterWorldPose = null;
         }
 

@@ -1,5 +1,10 @@
 using System.Globalization;
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Characters.Appearance;
+using AAReborn.Storage.Presets;
+
+namespace AAReborn.Ui.Wardrobe;
 
 public partial class WardrobeScreen
 {
@@ -199,11 +204,10 @@ public partial class WardrobeScreen
         {
             try
             {
-                var wardrobeRecord = CurrentRecord();
                 byte gender = (byte)Member.Gender;
                 ClothingPresetFile.Save(
                     file,
-                    wardrobeRecord,
+                    CurrentOutfit,
                     gender,
                     overwrite);
                 PresetCue?.Invoke(MenuSound.Confirm);
@@ -415,18 +419,18 @@ public partial class WardrobeScreen
                 return;
             }
 
-            byte[]? presetRecord;
+            WardrobeOutfit? presetOutfit;
             try
             {
                 string presetFileName = preset.FileName;
                 byte memberGender = (byte)Member.Gender;
-                presetRecord = ClothingPresetFile.Read(presetFileName, memberGender);
+                presetOutfit = ClothingPresetFile.Read(presetFileName, memberGender);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                presetRecord = null;
+                presetOutfit = null;
             }
-            if (presetRecord is null)
+            if (presetOutfit is null)
             {
                 Reload();
                 status.Text = "Could not read the costume.";
@@ -434,7 +438,7 @@ public partial class WardrobeScreen
                 return;
             }
 
-            int style = WardrobeFile.StyleId(presetRecord, 0);
+            int style = presetOutfit.Style;
             int styleIndex = _styles.FindIndex(
                 choice => choice.Style.Id == style);
             if (styleIndex < 0)
@@ -449,18 +453,17 @@ public partial class WardrobeScreen
                 false
             })
             {
-                var pattern = WardrobePatterns.Read(presetRecord, skirt);
+                var pattern = presetOutfit.Pattern(skirt);
                 if (pattern.Id != 0 && !Assets.Instance.ClothingPatternIds(style, skirt).Contains(pattern.Id))
                 {
                     var plain = pattern with
                     {
                         Id = 0
                     };
-                    WardrobePatterns.Write(presetRecord, skirt, plain);
+                    presetOutfit = presetOutfit.WithPattern(skirt, plain);
                 }
             }
-            var wardrobeRecord = CurrentRecord();
-            presetRecord.CopyTo(wardrobeRecord);
+            CurrentOutfit = presetOutfit;
             _page = styleIndex / StylesPerPage;
             _part = _patternPart = WardrobePart.None;
             close();

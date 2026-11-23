@@ -1,3 +1,7 @@
+using AAReborn.Gameplay.Actions;
+
+namespace AAReborn.Gameplay.Class.Social;
+
 internal readonly record struct CampusPublicFightOutcome(CampusSocialOutcome Conversation, int? Winner, int DurationMs);
 
 internal sealed partial class CampusSocialState

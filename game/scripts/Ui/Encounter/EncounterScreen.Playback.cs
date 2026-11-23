@@ -1,4 +1,12 @@
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Content.Original;
+using AAReborn.Gameplay.Encounters;
+using AAReborn.Rendering;
+using AAReborn.Settings;
+
+namespace AAReborn.Ui.Encounter;
 
 public partial class EncounterScreen
 {
@@ -13,9 +21,6 @@ public partial class EncounterScreen
     private const int ClimaxSlotIndex = 1;
     private const int CompletionSlotIndex = 2;
     private const int RecoverySlotIndex = 5;
-    private const int EndingModeColumn = 22;
-    private const int OutsideFinishVariantColumn = 29;
-    private const int OutsideFinishHidePropColumn = 30;
     private const int OutsideFinishSlotsPerVariant = 2;
     private const float StandardPlaybackSpeed = 1;
     private const float InitialEndingPlaybackSpeed = 4;
@@ -489,7 +494,7 @@ public partial class EncounterScreen
         // 495D60 uses 4x for the pre-climax clip until its dialogue ends.
         _speed = InitialEndingPlaybackSpeed;
         _endButton.Disabled = true;
-        Func<bool>? outsideFinishChoice = _style?.Fields[EndingModeColumn] == "3" && Session.PairMode == (int)EncounterPairMode.Mixed ? TryOutsideFinish : null;
+        Func<bool>? outsideFinishChoice = _style?.Ending == EncounterEndingOption.InternalOrOutside && Session.PairMode == (int)EncounterPairMode.Mixed ? TryOutsideFinish : null;
         SetEncounterTerminalChoice(
             outsideFinishChoice);
     }
@@ -572,7 +577,7 @@ public partial class EncounterScreen
             _endingSpeed.Remaining = 0;
             SetEncounterTerminalChoice(
                 null);
-            if (style.Fields[EndingModeColumn] == "2" && Session.PairMode == (int)EncounterPairMode.Mixed && TryOutsideFinish())
+            if (style.Ending == EncounterEndingOption.Outside && Session.PairMode == (int)EncounterPairMode.Mixed && TryOutsideFinish())
             {
                 return;
             }
@@ -632,7 +637,7 @@ public partial class EncounterScreen
 
     private void ShowEncounterMouthLiquid(EncounterStyle style)
     {
-        string roles = style.Fields[VoiceRoleColumn];
+        string roles = style.ClimaxRoles;
         ShowForParticipant(Session.Initiator, initiator: true);
         ShowForParticipant(Session.Recipient, initiator: false);
 
@@ -642,8 +647,8 @@ public partial class EncounterScreen
                 return;
 
             bool primary = initiator == _motion.InitiatorIsPrimary;
-            string mouthParts = style.Fields[primary ? PrimaryVoicePartsColumn : PartnerVoicePartsColumn];
-            string partnerParts = style.Fields[primary ? PartnerVoicePartsColumn : PrimaryVoicePartsColumn];
+            string mouthParts = style.Parts(primary);
+            string partnerParts = style.Parts(!primary);
             // 4966D0 checks both contact parts and the partner's climax role.
             if (mouthParts.AsSpan().IndexOfAny('舐', '咥') >= 0 && partnerParts.Contains('チ') && (roles.Contains('両') || roles.Contains(primary ? '受' : '責')))
                 _motion.ShowMouthLiquid(initiator);
@@ -652,7 +657,7 @@ public partial class EncounterScreen
 
     private bool TryOutsideFinish()
     {
-        if (_style is not { } style || !int.TryParse(style.Fields[OutsideFinishVariantColumn], out int variant) || variant < 1)
+        if (_style is not { } style || style.OutsideFinishVariant is not { } variant)
         {
             return false;
         }
@@ -660,7 +665,7 @@ public partial class EncounterScreen
         bool initiatorWasPrimary = _motion.InitiatorIsPrimary;
         try
         {
-            int[] slots = OriginalEncounterCatalog.LoadMotionSlots("【ブッカケ】");
+            int[] slots = OriginalEncounterCatalog.LoadMotionSlots("【ブッカケ】", Assets.Instance.ReadMember);
             if (variant > slots.Length / OutsideFinishSlotsPerVariant)
             {
                 return false;
@@ -689,7 +694,7 @@ public partial class EncounterScreen
                     ApplyCamera(pose);
                 }
             }
-            if (style.Fields[OutsideFinishHidePropColumn] != "0")
+            if (style.HidesPropDuringOutsideFinish)
             {
                 SetProp(null);
             }

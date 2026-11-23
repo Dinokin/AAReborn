@@ -1,3 +1,8 @@
+using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Rendering.Shared;
+
+namespace AAReborn.Characters;
+
 public sealed record RosterMember(
     string Family,
     string Given,
@@ -37,7 +42,7 @@ public sealed record RosterMember(
     {
         get; init;
     }
-    internal byte[]? Wardrobe
+    internal WardrobeOutfit[]? Wardrobe
     {
         get; init;
     }

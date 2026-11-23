@@ -1,3 +1,7 @@
+using AAReborn.Gameplay.AI;
+
+namespace AAReborn.Characters.Rendering.Shared;
+
 // AA2Play 0x511490 / 0x50DBB0: horizontal tongue/mouth joint variation.
 internal sealed class CharacterMouthVariation
 {

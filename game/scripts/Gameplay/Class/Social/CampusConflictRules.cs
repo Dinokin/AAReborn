@@ -1,4 +1,10 @@
-using Actor = CampusSocialState.Actor;
+using Actor = AAReborn.Gameplay.Class.Social.CampusSocialState.Actor;
+using AAReborn.Characters.Personalities;
+using AAReborn.Formats.Original.Cards;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Campus;
+
+namespace AAReborn.Gameplay.Class.Social;
 
 internal readonly record struct CampusConflictEffects(int Relationship, int MoodRow);
 
@@ -862,8 +868,6 @@ internal sealed class CampusConflictRules
     // The original applies different private-room modifiers by recipient gender (0x445220).
     private static bool PrivateRoomFor(int? room, int gender)
     {
-        return gender == 1
-        ? room is (int)CampusRoom.MaleLockerRoom or (int)CampusRoom.MaleShower or (int)CampusRoom.MaleRestroom or 45 or 47
-        : room is (int)CampusRoom.FemaleLockerRoom or (int)CampusRoom.FemaleShower or (int)CampusRoom.FemaleRestroom or 46 or 48;
+        return room is { } roomId && CampusIntrusionReactionRules.WrongGenderRoom(roomId, gender);
     }
 }

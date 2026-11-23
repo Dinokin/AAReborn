@@ -1,3 +1,11 @@
+using AAReborn.Characters;
+using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Gameplay.Campus;
+
 internal enum CampusPeriod
 {
     BeforeClass = 1,
@@ -12,10 +20,27 @@ internal enum CampusPeriod
     Exam = 11,
 }
 
+internal sealed record CampusSundayArrival(ClassData Details, CampusPeriod Period, Func<IEnumerable<int>>? ReadPresentSeats = null);
+
 internal static class CampusSchedule
 {
     private const int ExamIntervalDays = 14;
     private const int ClubCategoryCount = 8;
+    private const int SundayArrivalLotteryTickets = 100;
+    private const int SundayLoveAxis = 0;
+    private const int SundayLikeAxis = 1;
+    private const int SundayHighRelationshipLevel = 0;
+    private const int SundayMiddleRelationshipLevel = 1;
+    private const int SundayStrongLoveTickets = 10;
+    private const int SundayModerateLoveTickets = 7;
+    private const int SundayStrongLikeTickets = 5;
+    private const int SundayModerateLikeTickets = 3;
+    private const int SundayDateArrivalChance = 70;
+    private const int FirstShiftedCostAction = 32;
+    private const int SpecialDoorCommandCostRow = 49;
+    private const int FirstGroupCostAction = 116;
+    private const int SecondGroupCostAction = (int)CampusAction.GroupEncounter;
+    private const int GroupCommandCostOffset = 48;
     private static readonly int[] ClubRooms =
     [
         (int)CampusRoom.AthleticField,
@@ -27,6 +52,97 @@ internal static class CampusSchedule
         (int)CampusRoom.JapaneseStyleRoom,
         (int)CampusRoom.MultipurposeRoom
     ];
+
+    internal static bool SundayWantsToArrive(int actorSeat, CampusSocialState social, Func<int> draw, CampusSundayArrival context)
+    {
+        // 55DE30 reads native 6C4; the social actor maps serialized sociability at 69B.
+        var member = context.Details.Roster[actorSeat];
+        if (member.NativeCard is null)
+        {
+            return false;
+        }
+
+        int sociability = social.Sociability(actorSeat);
+        int[] rates = [10, 25, 40, 55, 70];
+        if ((uint)sociability >= rates.Length)
+        {
+            return false;
+        }
+
+        if (SundayLottery(
+            rates[sociability],
+            draw))
+        {
+            return true;
+        }
+
+        if (context.ReadPresentSeats is null)
+        {
+            return false;
+        }
+        var present = context.ReadPresentSeats().ToArray();
+        if (present.Length == 0)
+        {
+            return false;
+        }
+
+        int arrivalTicketCount = 0;
+        foreach (int presentSeat in present)
+        {
+            arrivalTicketCount += social.RelationshipLevel(actorSeat, presentSeat, SundayLoveAxis) switch
+            {
+                SundayHighRelationshipLevel => SundayStrongLoveTickets,
+                SundayMiddleRelationshipLevel => SundayModerateLoveTickets,
+                _ => 0
+            };
+            arrivalTicketCount += social.RelationshipLevel(actorSeat, presentSeat, SundayLikeAxis) switch
+            {
+                SundayHighRelationshipLevel => SundayStrongLikeTickets,
+                SundayMiddleRelationshipLevel => SundayModerateLikeTickets,
+                _ => 0
+            };
+        }
+        if (arrivalTicketCount >= SundayArrivalLotteryTickets || SundayLottery(
+            arrivalTicketCount,
+            draw))
+        {
+            return true;
+        }
+
+        // 5199A0 checks either date-promise vector; this third roll is morning-only.
+        return context.Period == CampusPeriod.BeforeClass &&
+            context.Details.Roster.Keys.Any(
+                datePartnerSeat => social.HasDatePromise(actorSeat, datePartnerSeat)) && SundayLottery(
+                    SundayDateArrivalChance,
+                    draw);
+    }
+
+    private static bool SundayLottery(int chance, Func<int> draw)
+    {
+        var tickets = Enumerable.Range(0, SundayArrivalLotteryTickets)
+            .Select(
+                ticketIndex => ticketIndex < chance)
+            .ToArray();
+        CampusRandom.Shuffle(tickets, draw);
+
+        int ticket = draw() % SundayArrivalLotteryTickets;
+
+        return tickets[ticket];
+    }
+
+    internal static int? CommandCost(int action, IReadOnlyList<int> costs)
+    {
+        int costRow = action switch
+        {
+            >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHome or >= (int)CampusAction.GoAway and <= (int)CampusAction.GatherAround => action,
+            >= FirstShiftedCostAction and <= (int)CampusAction.FollowMe => action - 1,
+            (int)CampusAction.SpecialDoorEncounter => SpecialDoorCommandCostRow,
+            FirstGroupCostAction or SecondGroupCostAction => action - GroupCommandCostOffset,
+            _ => -1,
+        };
+
+        return (uint)costRow < costs.Count ? costs[costRow] : null;
+    }
 
     internal static int ClubRoomId(int actorSeat, ClassData details)
     {

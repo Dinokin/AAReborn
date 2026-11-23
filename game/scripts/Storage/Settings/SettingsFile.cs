@@ -1,17 +1,21 @@
 using Godot;
 using File = System.IO.File;
+using AAReborn.AssetLoading;
+using AAReborn.Formats.Original;
+
+namespace AAReborn.Storage.Settings;
 
 internal static class SettingsFile
 {
     private static string FilePath => Path.Combine(Assets.DataDirectory, "setting.ini");
 
-    internal static Dictionary<(string, string), Variant> Read()
+    internal static Dictionary<(string, string), Variant> Read(IEnumerable<int> personalityIds)
     {
         try
         {
             using var source = OpenExisting(FilePath);
 
-            return OriginalSettingsFormat.Read(source, Assets.Instance.Personalities.Entries.Select(personality => personality.Id));
+            return OriginalSettingsFormat.Read(source, personalityIds);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -21,7 +25,7 @@ internal static class SettingsFile
         }
     }
 
-    internal static Error Write(HashSet<(string, string)> dirty, Func<string, string, Variant> getValue)
+    internal static Error Write(HashSet<(string, string)> dirty, Func<string, string, Variant> getValue, IEnumerable<int> personalityIds)
     {
         string path = FilePath;
         string pending = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -32,7 +36,7 @@ internal static class SettingsFile
 
             OriginalSettingsFormat.EncodedSettings encoded;
             using (var source = OpenExisting(path))
-                encoded = OriginalSettingsFormat.Encode(source, dirty, getValue, Assets.Instance.Personalities.Entries.Select(personality => personality.Id));
+                encoded = OriginalSettingsFormat.Encode(source, dirty, getValue, personalityIds);
 
             File.WriteAllText(pending, encoded.Contents, encoded.Encoding);
             File.Move(pending, path, true);

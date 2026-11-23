@@ -1,4 +1,10 @@
 using Godot;
+using AAReborn.Characters;
+using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay.Actions.Dialogue;
+using AAReborn.Gameplay.Campus;
+
+namespace AAReborn.Gameplay.Actions;
 
 internal sealed partial class CampusAutonomy
 {
@@ -55,8 +61,8 @@ internal sealed partial class CampusAutonomy
     private void AnnounceNpcGather(Gathering gathering)
     {
         // 5A9CB0 calls 59DCD0 only when 5603A0 finds the caller in the PC's room.
-        if (_actors.TryGetLocation(gathering.Initiator, out var caller) &&
-            caller.Room == _playerLocation().Room &&
+        if (_world.Location(gathering.Initiator) is { } caller &&
+            caller.Room == _callbacks.PlayerLocation().Room &&
             _class.Roster.TryGetValue(gathering.Initiator, out var member) &&
             CampusConversationLines.GroupLine(
                 _class,
@@ -75,11 +81,11 @@ internal sealed partial class CampusAutonomy
                 SpeechStarted?.Invoke(gathering.Initiator, caller.Room, voice);
             }
         }
-        _actors.SetMotion(
-            gathering.Initiator,
-            false,
-            actionId: (int)CampusAction.GatherAround,
-            gesture: CampusGesture.CallGroup);
+        _world.SetMotion(gathering.Initiator, new(false)
+        {
+            Action = (int)CampusAction.GatherAround,
+            Gesture = CampusGesture.CallGroup
+        });
     }
 
     private void HoldNpcGather(Gathering gathering)
@@ -93,11 +99,11 @@ internal sealed partial class CampusAutonomy
             }
         }
         // 5775D0 preserves low animation51 when the caller enters idle.
-        _actors.SetMotion(
-            gathering.Initiator,
-            false,
-            actionId: (int)CampusAction.GatherAround,
-            gesture: CampusGesture.CallGroup);
+        _world.SetMotion(gathering.Initiator, new(false)
+        {
+            Action = (int)CampusAction.GatherAround,
+            Gesture = CampusGesture.CallGroup
+        });
     }
 
     private bool CheckNpcGatherInvitees(Gathering gathering)

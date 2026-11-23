@@ -1,7 +1,25 @@
+using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Content.Original;
+
+namespace AAReborn.Audio;
+
 // AA2Play 0x4EF800: changing the buffer frequency changes pitch and duration together.
 internal static class CharacterVoice
 {
-    internal const int CardPitchOffset = 0x6a1;
+    internal static AudioStream? LoadMember(Assets assets, int personality, string file, string? archivedVoiceCode = null)
+    {
+        string? voiceCode = string.IsNullOrEmpty(archivedVoiceCode) ? assets.Personalities.Find(personality)?.VoiceCode : archivedVoiceCode;
+        if (voiceCode is null || Path.GetExtension(file).ToLowerInvariant() is not (".wav" or ".ogg"))
+            return null;
+
+        return assets.VoiceAsset(OriginalPersonalityCatalog.VoicePack(personality, voiceCode), file);
+    }
+
+    internal static AudioStream? LoadLine(Assets assets, int personality, string suffix)
+    {
+        return assets.Personalities.Find(personality) is { } entry ? assets.VoiceAsset(OriginalPersonalityCatalog.VoicePack(personality, entry.VoiceCode), entry.VoiceCode + suffix + ".wav") : null;
+    }
 
     internal static float PitchScale(int selector)
     {
@@ -15,12 +33,5 @@ internal static class CharacterVoice
         };
 
         return BitConverter.Int32BitsToSingle(pitchBits);
-    }
-
-    // The serialized v103 payload starts after the preview PNG. Runtime field +6CA
-    // is serialized at +6A1 by 0x537E80. +6A2 starts the trait bytes.
-    internal static float PitchScale(ReadOnlySpan<byte> cardData)
-    {
-        return cardData.Length > CardPitchOffset ? PitchScale(cardData[CardPitchOffset]) : 1;
     }
 }

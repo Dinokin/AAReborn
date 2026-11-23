@@ -1,9 +1,14 @@
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Gameplay.Class;
+
 internal sealed record ClassProgress(bool InitialDay, int[] NewcomerSeats, Dictionary<Guid, MemberProgress> Members, Dictionary<int, Guid> RosterSeats);
 
 internal sealed record MemberProgress(MoodProgress Mood, MemoryProgress Memory)
 {
     public Dictionary<Guid, RelationProgress> Relationships { get; init; } = [];
-    public Dictionary<Guid, int[]> Opinions { get; init; } = [];
+    public Dictionary<Guid, byte[]> Opinions { get; init; } = [];
     public Dictionary<Guid, LoverProgress> Lovers { get; init; } = [];
 }
 
@@ -26,11 +31,64 @@ internal sealed record MemoryProgress
     public ActionProgress[] ReceivedActions { get; init; } = [];
     public AgreementProgress[][] Agreements { get; init; } = [[], []];
     public RoomRequestProgress[][] RoomRequests { get; init; } = [[], [], [], []];
-    public int[] FixedCounters { get; init; } = [];
+    public FixedStatusCounters? FixedCounters
+    {
+        get; init;
+    }
     public int[] ActivityWords { get; init; } = [];
     public EncounterCounterProgress[] EncounterCounters { get; init; } = [];
     public string?[] EncounterPartners { get; init; } = [];
     public Dictionary<int, HistoryProgress[]> History { get; init; } = [];
+}
+
+internal enum MemberStatusCounter
+{
+    FightVictories,
+    ClassesSkipped,
+    WinsOverOthers,
+    PartnerCount,
+    Rejections,
+    AcademicGrade,
+    SportsGrade,
+    ClubGrade,
+    EncounterPartnerCount
+}
+
+internal sealed record FixedStatusCounters
+{
+    public int FightVictories
+    {
+        get; init;
+    }
+    public int ClassesSkipped
+    {
+        get; init;
+    }
+    public int WinsOverOthers
+    {
+        get; init;
+    }
+    public int PartnerCount
+    {
+        get; init;
+    }
+    public int Rejections
+    {
+        get; init;
+    }
+
+    internal int Counter(MemberStatusCounter counter)
+    {
+        return counter switch
+        {
+            MemberStatusCounter.FightVictories => FightVictories,
+            MemberStatusCounter.ClassesSkipped => ClassesSkipped,
+            MemberStatusCounter.WinsOverOthers => WinsOverOthers,
+            MemberStatusCounter.PartnerCount => PartnerCount,
+            MemberStatusCounter.Rejections => Rejections,
+            _ => throw new ArgumentOutOfRangeException(nameof(counter))
+        };
+    }
 }
 
 internal sealed record ActionProgress(int CounterpartSeat, CampusAction Action, CampusActionRecord Counts);

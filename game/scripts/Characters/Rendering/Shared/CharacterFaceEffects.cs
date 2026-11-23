@@ -1,4 +1,7 @@
 using Godot;
+using AAReborn.Formats.Original.Models;
+
+namespace AAReborn.Characters.Rendering.Shared;
 
 // Ordinary conversation overlays use the original face meshes and texture UVs.
 // Native 0x50D260/0x50D2A0 update the two bound materials' diffuse alpha;

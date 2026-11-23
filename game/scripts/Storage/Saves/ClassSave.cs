@@ -1,4 +1,8 @@
 using System.Text.Json.Nodes;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class;
+
+namespace AAReborn.Storage.Saves;
 
 internal enum ClassSaveOwner
 {

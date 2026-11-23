@@ -1,12 +1,21 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Godot;
 using File = System.IO.File;
 using GodotFile = Godot.FileAccess;
+using AAReborn.AssetLoading;
+using AAReborn.Characters;
+using AAReborn.Formats.AA2U;
+using AAReborn.Formats.Original.Cards;
+using AAReborn.Formats.Original.ClassSaves;
+using AAReborn.Gameplay.Class;
+
+namespace AAReborn.Storage.Saves;
 
 internal static class ClassSaveStore
 {
+    internal sealed record EncodedClassSave(byte[] Bytes, ClassData ClassDetails);
+
     private const int MaxSaveBytes = 256 * 1024 * 1024;
     private const string Extension = ".sav";
     private static string Folder => Path.Combine(Assets.DataDirectory, "save", "class");
@@ -58,6 +67,22 @@ internal static class ClassSaveStore
     internal static bool Exists(string id)
     {
         return File.Exists(SavePath(id));
+    }
+
+    internal static EncodedClassSave Encode(ClassData classDetails, long playtimeMs, ClassSaveResume? resume, JsonObject moduleStorage)
+    {
+        byte[] bytes = ClassSaveFile.Write(classDetails, playtimeMs, resume, moduleStorage);
+        var native = ClassSaveFile.Read(bytes, "", 0).SavedClass.NativeState!;
+        foreach (var (seat, member) in classDetails.Roster)
+            native.Members[seat] = native.Members[seat] with
+            {
+                Member = member
+            };
+
+        return new(bytes, classDetails with
+        {
+            NativeState = native
+        });
     }
 
     internal static Error Write(string id, byte[] snapshot, bool overwrite)
@@ -131,10 +156,7 @@ internal static class ClassSaveStore
             if (!file.Exists || file.Length > MaxSaveBytes || (file.Attributes & FileAttributes.ReparsePoint) != 0)
                 return null;
 
-            // AAU serializes the original narrow name and storage bytes without converting them to UTF-8.
-            using var json = JsonDocument.Parse(Encoding.Latin1.GetString(File.ReadAllBytes(file.FullName)));
-
-            return AauClassStorage.ReadObject(json.RootElement);
+            return AauStorageFormat.ReadSidecar(File.ReadAllBytes(file.FullName));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
         {
@@ -148,14 +170,11 @@ internal static class ClassSaveStore
         foreach (var (seat, member) in save.SavedClass.Roster)
         {
             string key = RosterCard.AauStorageKey(member, seat);
-            if (storage[key] is JsonObject card && card[AauClassStorage.StyleKey] is JsonValue style &&
-                AauClassStorage.Number(style) is double number && number > 0 && number <= int.MaxValue)
-            {
+            if (AauStorageFormat.ReadStyle(storage, key) is { } style)
                 roster[seat] = member with
                 {
-                    AauStyleIndex = (int)number
+                    AauStyleIndex = style
                 };
-            }
         }
 
         return save with

@@ -1,3 +1,11 @@
+using AAReborn.Characters.Personalities;
+using AAReborn.Formats.Original.Cards;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Modules.Compatibility.AA2U;
+
+namespace AAReborn.Gameplay.Class.Social;
+
 internal readonly record struct CampusExchangeItemNames(string InitiatorItem, string RecipientItem);
 
 internal sealed partial class CampusSocialState
@@ -113,9 +121,7 @@ internal sealed partial class CampusSocialState
 
         private Span<byte> ItemField(CreatorItem itemCategory)
         {
-            int offset = RosterCard.PreviewLength(Card) + CreatorPersonality.ItemOffset(itemCategory);
-
-            return Card.AsSpan(offset, CreatorPersonality.ItemBufferLength);
+            return RosterCard.CreatorItemField(Card, itemCategory);
         }
     }
 }

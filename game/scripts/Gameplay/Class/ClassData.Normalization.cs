@@ -1,5 +1,9 @@
 using System.Text;
 using Godot;
+using AAReborn.Characters;
+using AAReborn.Formats.Original.Cards;
+
+namespace AAReborn.Gameplay.Class;
 
 public sealed partial record ClassData
 {
@@ -17,7 +21,7 @@ public sealed partial record ClassData
         if (!IsText(classToNormalize.University, MaximumUniversityCharacters) || !classToNormalize.University.Any(
             character => character > ' ') ||
             classToNormalize.Year is < 1 or > MaximumClassNumber || classToNormalize.ClassNumber is < 1 or > MaximumClassNumber ||
-            classToNormalize.Clubs.Count != ClubCount || classToNormalize.Roster.Count > GameSession.SeatCount)
+            classToNormalize.Clubs.Count != ClubCount || classToNormalize.Roster.Count > SeatCount)
         {
             return null;
         }
@@ -34,7 +38,7 @@ public sealed partial record ClassData
         var identities = new HashSet<Guid>();
         foreach (var (seat, member) in classToNormalize.Roster)
         {
-            if (seat is < 0 or >= GameSession.SeatCount || NormalizeMember(member) is not { } normalized)
+            if (seat is < 0 or >= SeatCount || NormalizeMember(member) is not { } normalized)
             {
                 return null;
             }

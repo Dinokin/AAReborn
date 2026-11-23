@@ -1,3 +1,10 @@
+using AAReborn.Content.Original;
+using AAReborn.Formats.AA2U;
+using AAReborn.Gameplay.Encounters;
+using AAReborn.Settings;
+
+namespace AAReborn.Modules.Compatibility.AA2U;
+
 internal sealed partial record AauTriggerEvent
 {
     internal AauEncounterPosition? EncounterPosition

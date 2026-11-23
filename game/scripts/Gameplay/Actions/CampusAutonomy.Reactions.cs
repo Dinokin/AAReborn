@@ -1,4 +1,12 @@
 using Godot;
+using AAReborn.Characters;
+using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Actions.Dialogue;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Gameplay.Actions;
 
 internal sealed partial class CampusAutonomy
 {
@@ -143,7 +151,7 @@ internal sealed partial class CampusAutonomy
         }
 
         if (!_publicReactionViews.TryGetValue(observerSeat, out var view) ||
-            !_actors.TryGetLocation(observerSeat, out var location) || location.Room is < 0 or >= PublicActivityRoomLimit ||
+            _world.Location(observerSeat) is not { } location || location.Room is < 0 or >= PublicActivityRoomLimit ||
             _encounterParticipants.Contains(observerSeat) || IsPublicSlapRecovering(observerSeat) || HasConversationPartner(observerSeat))
         {
             return false;
@@ -165,7 +173,7 @@ internal sealed partial class CampusAutonomy
 
         int intrusionCategory = (int)NpcReactionCategory.Intrusion;
         int wrongRoomCategory = (int)NpcReactionCategory.WrongRoom;
-        int observerClothingState = (int)_actors.SchoolDay.ClothingState(observerSeat);
+        int observerClothingState = (int)_world.SchoolDay.ClothingState(observerSeat);
         double milliseconds = delta * ReactionMillisecondsPerSecond;
         NpcReactionChoice? reactionChoice = _publicReactions.Plan(
             observerSeat,
@@ -174,7 +182,7 @@ internal sealed partial class CampusAutonomy
             view.Intruders,
             intruderSeat =>
             {
-                int intruderClothingState = (int)_actors.SchoolDay.ClothingState(intruderSeat);
+                int intruderClothingState = (int)_world.SchoolDay.ClothingState(intruderSeat);
 
                 return _social.IntrusionReactionWeights(
                     intrusionCategory,
@@ -193,7 +201,7 @@ internal sealed partial class CampusAutonomy
             view.Occupants,
             occupantSeat =>
             {
-                int occupantClothingState = (int)_actors.SchoolDay.ClothingState(occupantSeat);
+                int occupantClothingState = (int)_world.SchoolDay.ClothingState(occupantSeat);
 
                 return _social.IntrusionReactionWeights(
                     wrongRoomCategory,
@@ -315,7 +323,7 @@ internal sealed partial class CampusAutonomy
         HashSet<int> busy)
     {
         //4EAD00 loads MP_tousou;592D80 token2 indexes it by current room.
-        int destination = _rooms.DismissalRoom(currentRoom);
+        int destination = _world.Routes.DismissalRoom(currentRoom);
         if (destination is < 0 or >= PublicActivityRoomLimit)
         {
             _encounterReactionActors.Remove(escapingSeat);
@@ -327,7 +335,7 @@ internal sealed partial class CampusAutonomy
         int personality = _class.Roster[escapingSeat].Personality;
         // 592D80 requests background voice row0 through 4E1610 when escape starts.
         if (choice.Category != (int)NpcReactionCategory.EncounterContinuation &&
-            currentRoom == _playerLocation().Room && CampusLowTalk.PublicVoice(personality, CampusLowTalk.PublicVoiceCue.Escape) is { } voice)
+            currentRoom == _callbacks.PlayerLocation().Room && CampusLowTalk.PublicVoice(personality, CampusLowTalk.PublicVoiceCue.Escape) is { } voice)
         {
             PublicVoiceStarted?.Invoke(escapingSeat, currentRoom, voice);
         }
@@ -353,7 +361,7 @@ internal sealed partial class CampusAutonomy
         {
             //573E20 leaves the accepted escape pending when no route is ready.
             routine.Stage = RoutineStage.PendingRoute;
-            _actors.SetMotion(escapingSeat, false);
+            _world.SetMotion(escapingSeat, new(false));
         }
         _routines[escapingSeat] = routine;
     }
@@ -389,7 +397,7 @@ internal sealed partial class CampusAutonomy
 
         bool Adjacent(int from, int to)
         {
-            return _rooms.GetExits(from).Contains(to);
+            return _world.Routes.GetExits(from).Contains(to);
         }
 
         var gatherTask = canAskPlayer
@@ -508,7 +516,7 @@ internal sealed partial class CampusAutonomy
             return true;
         }
 
-        return _actors.TryGetLocation(routine.Seat, out var actor) && actor.Room == routine.Plan.Room &&
+        return _world.Location(routine.Seat) is { } actor && actor.Room == routine.Plan.Room &&
             routine.Plan.TargetSeat is { } targetSeat && TryTargetLocation(targetSeat, out var partner) && partner.Room == routine.Plan.Room;
     }
 
@@ -521,7 +529,7 @@ internal sealed partial class CampusAutonomy
         }
 
         if (routine.Plan.Action is not ((int)CampusAction.Insult or (int)CampusAction.AskToIgnore or (int)CampusAction.AskToWear or (int)CampusAction.GoAway) || routine.Plan.TargetSeat is not { } targetSeat ||
-            !_actors.TryGetLocation(routine.Seat, out var actor) || !TryTargetLocation(targetSeat, out var partner) ||
+            _world.Location(routine.Seat) is not { } actor || !TryTargetLocation(targetSeat, out var partner) ||
             HasConversationPartner(routine.Seat) || HasConversationPartner(targetSeat))
         {
             return false;
@@ -540,11 +548,11 @@ internal sealed partial class CampusAutonomy
             }
 
             routine.Stage = RoutineStage.PlayerPrompt;
-            _actors.SetMotion(
-                routine.Seat,
-                false,
-                actionId: routine.Plan.Action,
-                partner: targetSeat);
+            _world.SetMotion(routine.Seat, new(false)
+            {
+                Action = routine.Plan.Action,
+                Partner = targetSeat
+            });
 
             return true;
         }
@@ -562,7 +570,7 @@ internal sealed partial class CampusAutonomy
             targetSeat,
             actor.Room,
             Draw);
-        global::CampusSocialState socialState = _social;
+        global::AAReborn.Gameplay.Class.Social.CampusSocialState socialState = _social;
         int conflictAction = routine.Plan.Action;
         int initiatorSeat = routine.Seat;
         int recipientSeat = targetSeat;
@@ -594,26 +602,24 @@ internal sealed partial class CampusAutonomy
         routine.Accepted = outcome.Response == (int)CampusResponse.Accepted;
         routine.RefusalGesture = outcome.Response == (int)CampusResponse.Refused && CampusMotion.HasRefusal(routine.Plan.Action);
         routine.Stage = RoutineStage.Acting;
-        global::CampusPopulation initiatorPopulation = _actors;
         int initiatorFacingSeat = routine.Seat;
         int initiatorRoom = actor.Room;
         global::Godot.Transform3D initiatorFacingPose = Face(actor.Pose, partner.Pose.Origin);
-        initiatorPopulation.Move(initiatorFacingSeat, initiatorRoom, initiatorFacingPose);
-        global::CampusPopulation recipientPopulation = _actors;
+        _world.Move(initiatorFacingSeat, initiatorRoom, initiatorFacingPose);
         int recipientFacingSeat = targetSeat;
         int recipientRoom = partner.Room;
         global::Godot.Transform3D recipientFacingPose = Face(partner.Pose, actor.Pose.Origin);
-        recipientPopulation.Move(recipientFacingSeat, recipientRoom, recipientFacingPose);
-        _actors.SetMotion(
-            routine.Seat,
-            false,
-            actionId: routine.Plan.Action,
-            partner: targetSeat);
-        _actors.SetMotion(
-            targetSeat,
-            false,
-            actionId: routine.Plan.Action,
-            partner: routine.Seat);
+        _world.Move(recipientFacingSeat, recipientRoom, recipientFacingPose);
+        _world.SetMotion(routine.Seat, new(false)
+        {
+            Action = routine.Plan.Action,
+            Partner = targetSeat
+        });
+        _world.SetMotion(targetSeat, new(false)
+        {
+            Action = routine.Plan.Action,
+            Partner = routine.Seat
+        });
         PlayNextLine(routine);
 
         return true;
@@ -622,12 +628,12 @@ internal sealed partial class CampusAutonomy
     private bool CompletePublicReaction(Routine routine)
     {
         if (routine.Plan.Action != (int)CampusAction.GoAway || !routine.Accepted || routine.Plan.TargetSeat is not { } dismissedSeat ||
-            !_actors.TryGetLocation(dismissedSeat, out var location))
+            _world.Location(dismissedSeat) is not { } location)
         {
             return false;
         }
 
-        int destination = _rooms.DismissalRoom(location.Room);
+        int destination = _world.Routes.DismissalRoom(location.Room);
         Finish(routine);
         // Existing 50/GetOut travel uses the same MP_tousou destination path.
         if (destination >= 0 && destination != location.Room)

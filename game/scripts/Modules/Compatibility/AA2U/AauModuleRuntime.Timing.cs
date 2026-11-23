@@ -1,3 +1,9 @@
+using AAReborn.Formats.AA2U;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class;
+
+namespace AAReborn.Modules.Compatibility.AA2U;
+
 internal sealed record AauPeriodBoundary(int Ending, int Starting);
 internal sealed record AauDelayedExecution(string Label, int Period, bool Required);
 
