@@ -317,8 +317,6 @@ public partial class RosterScreen : ClassMenuScreen
             seat.Given.Text = member.Given;
             seat.Club.Text = _draft.Clubs[member.Club].Name;
             seat.Button.AccessibilityName = $"{member.Given} {member.Family}".StripEdges();
-            var programs = GameSession.Instance.Modules?.Programs(seatIndex) ?? [];
-            seat.Button.TooltipText = string.Join('\n', programs.Select(ProgramStatusText));
             CampusRosterStatus? status = _campusRoster && !_statueRoster && _conversationSubject is null
                 ? ReadCampusStatus?.Invoke(seatIndex) : null;
             seat.HomeMarker.Visible = status?.AtHome == true;
@@ -336,7 +334,6 @@ public partial class RosterScreen : ClassMenuScreen
         seat.Portrait.Texture = null;
         seat.Badge.Texture = null;
         seat.HomeMarker.Hide();
-        seat.Button.TooltipText = "";
         seat.Family.Text = "";
         seat.Given.Text = "";
         seat.Club.Text = "";
@@ -348,11 +345,6 @@ public partial class RosterScreen : ClassMenuScreen
             RefreshButtonArt(seat.Button);
             seat.Button.GetNode<TextureRect>("DisabledShade").Hide();
         }
-    }
-
-    private static string ProgramStatusText(AauProgramStatus program)
-    {
-        return program.Reason is { } reason ? $"{program.Name} — {reason}" : $"{program.Name} — Ready";
     }
 
     private void ActivateSeat(int seatIndex)

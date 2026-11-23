@@ -173,6 +173,6 @@ public partial class CreatorScreen
     private static void AddModuleRow(ItemList list, AauModule module)
     {
         int index = list.AddItem(module.Name);
-        list.SetItemTooltip(index, module.Description.Length == 0 ? module.Name : $"{module.Name}\n{module.Description}");
+        list.SetItemTooltipEnabled(index, false);
     }
 }
