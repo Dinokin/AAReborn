@@ -1,4 +1,6 @@
 using Godot;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Class.Social;
 using AAReborn.Characters.Rendering.LowDetail;
 
 namespace AAReborn.Gameplay.Campus;
@@ -16,6 +18,48 @@ internal readonly record struct CampusRoomCrossing(int Destination, string ExitF
 
 internal sealed class CampusPlayerTravel(CampusRoomRoutes routes)
 {
+    private const int PublicNavigationRoomCount = 40;
+    internal int? DismissalDestination
+    {
+        get; private set;
+    }
+
+    internal bool StartDismissal(int destination, Func<int, bool> queueRoute)
+    {
+        if (!queueRoute(destination))
+            return false;
+
+        DismissalDestination = destination;
+
+        return true;
+    }
+
+    internal bool FinishDismissal()
+    {
+        if (DismissalDestination is null)
+            return false;
+
+        DismissalDestination = null;
+
+        return true;
+    }
+
+    internal static bool HandlesDismissal(CampusSocialOutcome outcome, int player)
+    {
+        return outcome.Action is (int)CampusAction.Insult or (int)CampusAction.GoAway && outcome.RecipientSeat == player && outcome.InitiatorSeat != player;
+    }
+
+    internal int? DismissalRoom(CampusSocialOutcome outcome, int currentRoom)
+    {
+        if (outcome is not { Action: (int)CampusAction.GoAway, Response: (int)CampusResponse.Accepted })
+            return null;
+
+        // 5A85D0 assigns the MP_tousou destination to the dismissed participant.
+        int destination = routes.DismissalRoom(currentRoom);
+
+        return destination is >= 0 and < PublicNavigationRoomCount && destination != currentRoom ? destination : null;
+    }
+
     private const int MinimumRoomRoutePoints = 2;
     private const double PursuitRefreshSeconds = 0.25;
     private const float ApproachTolerance = 0.01f;
@@ -52,32 +96,26 @@ internal sealed class CampusPlayerTravel(CampusRoomRoutes routes)
     internal bool InDoorway => _arriving || PursuitSeat is null && FinalDoorwaySegment;
     internal bool CanRefreshPursuit => PursuitSeat.HasValue && !_arriving && !FinalDoorwaySegment;
     internal bool Approaching => _approachGoal.HasValue;
-    internal CampusControllerMotion? AppliedMotion { get; private set; }
+    internal CampusControllerMotion ManualMotion { get; private set; } = StationaryMotion;
 
     private bool FinalDoorwaySegment => _exitFrame is not null && _waypoints.Count == 1;
 
-    internal void ResetAppliedMotion()
+    internal void ResetManualMotion()
     {
-        AppliedMotion = StationaryMotion;
+        ManualMotion = StationaryMotion;
     }
 
-    internal void ApplyRunning(bool running)
+    internal void SetRunning(bool running)
     {
-        AppliedMotion = new(running, running, AppliedMotion?.Rate ?? StationaryMotion.Rate);
+        ManualMotion = new(running, running, ManualMotion.Rate);
     }
 
-    internal void ApplyAnimationRate(float rate)
+    internal void SetRate(float rate)
     {
-        AppliedMotion = (AppliedMotion ?? StationaryMotion) with
+        ManualMotion = ManualMotion with
         {
             Rate = rate
         };
-    }
-
-    internal void ApplyActorMotion(CampusActorMotion motion, bool playsGesture)
-    {
-        bool walking = motion.Walking && !playsGesture;
-        AppliedMotion = new(walking, walking && motion.Running, motion.Rate);
     }
 
     internal IReadOnlyList<int>? PlanRoute(int origin, int destination)
@@ -210,6 +248,8 @@ internal sealed class CampusPlayerTravel(CampusRoomRoutes routes)
     {
         foreach (var point in points)
             _waypoints.Enqueue(point);
+
+        SetRunning(points.Count > 0);
     }
 
     internal void RecheckPath(CampusActorLocation player)
@@ -259,6 +299,7 @@ internal sealed class CampusPlayerTravel(CampusRoomRoutes routes)
         QueuedPursuitSeat = null;
         _approachGoal = null;
         _arriving = false;
+        SetRunning(false);
     }
 
     internal bool Arrived(int currentRoom, int destination)

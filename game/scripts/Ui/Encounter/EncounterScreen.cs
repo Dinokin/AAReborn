@@ -381,39 +381,38 @@ public partial class EncounterScreen : Control
         if (_style is { Category: < (int)EncounterStyleCategory.CaressClimax } style)
             return ChangePosition(style, !Session.RequestedRoleSwap, recordStyle: false);
 
-        var roles = Session.PlanRoleSwap(_style is null);
-        try
-        {
-            if (_style is null)
-            {
-                _motion.SwapIntro(_request.Route, roles);
-                Session.PlaybackRoles = roles;
-                _elapsed = 0;
-                if (LoadCamera(FormattableString.Invariant($"cam_intro_{_motion.IntroMotionSlot:00}.icf")) is { } camera)
-                {
-                    _resetCamera = camera;
-                    if (GameSettings.Instance.GetValue("system", "auto_reset_camera").AsBool())
-                        ApplyCamera(camera);
-                }
-                RefreshProp();
-            }
-            else
-            {
-                _motion.SwapDuringTerminal(roles);
-                Session.PlaybackRoles = roles;
-            }
-        }
-        catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
-        {
+        bool intro = _style is null;
+        if (!Session.TrySwapRenderedRoles(intro, LoadSwapMotion, RefreshSwapPresentation, _modules))
             return false;
-        }
 
-        Session.RequestedRoleSwap = !Session.RequestedRoleSwap;
-        _modules?.UpdateEncounterRoles(CurrentModuleRoles());
         ApplyBodyVisibility();
         RefreshPreferenceHearts();
 
         return true;
+
+        void LoadSwapMotion(EncounterPlaybackRoles roles)
+        {
+            if (intro)
+                _motion.SwapIntro(_request.Route, roles);
+            else
+                _motion.SwapDuringTerminal(roles);
+        }
+
+        void RefreshSwapPresentation()
+        {
+            if (!intro)
+                return;
+
+            _elapsed = 0;
+            if (LoadCamera(FormattableString.Invariant($"cam_intro_{_motion.IntroMotionSlot:00}.icf")) is { } camera)
+            {
+                _resetCamera = camera;
+                if (GameSettings.Instance.GetValue("system", "auto_reset_camera").AsBool())
+                    ApplyCamera(camera);
+            }
+
+            RefreshProp();
+        }
     }
 
     private bool CanChangePosition(EncounterStyle style)
@@ -621,11 +620,6 @@ public partial class EncounterScreen : Control
         _endButton.Disabled = true;
         GameSession.Instance.EndRenderedEncounter(Session, _modules);
         EndRequested?.Invoke();
-    }
-
-    private AauEncounterRoles CurrentModuleRoles()
-    {
-        return Session.ModuleRoles;
     }
 
 }

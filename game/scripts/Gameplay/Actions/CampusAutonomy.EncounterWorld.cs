@@ -11,6 +11,77 @@ namespace AAReborn.Gameplay.Actions;
 
 internal sealed partial class CampusAutonomy
 {
+    private const int TouchEncounterSelector = 15;
+    private const int FirstPairedEncounterSelector = 16;
+    private static readonly CampusGesture[,] EncounterGestures =
+    {
+
+        {
+            CampusGesture.HugGive,
+            CampusGesture.HugReceive
+        },
+
+        {
+            CampusGesture.HeadPatGive,
+            CampusGesture.HeadPatReceive
+        },
+
+        {
+            CampusGesture.TouchFemaleGive,
+            CampusGesture.TouchFemaleReceive
+        },
+
+        {
+            CampusGesture.EncounterPrimarySelector19,
+            CampusGesture.EncounterSecondarySelector19
+        },
+
+        {
+            CampusGesture.EncounterPrimarySelector20,
+            CampusGesture.EncounterSecondarySelector20
+        },
+
+        {
+            CampusGesture.EncounterPrimarySelector21,
+            CampusGesture.EncounterSecondarySelector21
+        },
+
+        {
+            CampusGesture.EncounterPrimarySelector22,
+            CampusGesture.EncounterSecondarySelector22
+        },
+
+        {
+            CampusGesture.EncounterPrimarySelector23,
+            CampusGesture.EncounterSecondarySelector23
+        },
+
+        {
+            CampusGesture.EncounterPrimarySelector24,
+            CampusGesture.EncounterSecondarySelector24
+        },
+
+        {
+            CampusGesture.EncounterPrimarySelector25,
+            CampusGesture.EncounterSecondarySelector25
+        },
+    };
+
+    // 56D5E0 maps H_Style's selector to two distinct native gesture IDs.
+    internal static CampusGesture? EncounterGesture(int selector, bool isPrimary, int secondGender)
+    {
+        if (selector == TouchEncounterSelector)
+        {
+            return secondGender == 0
+                ? isPrimary ? CampusGesture.TouchMaleGive : CampusGesture.TouchMaleReceive
+                : isPrimary ? CampusGesture.TouchFemaleGive : CampusGesture.TouchFemaleReceive;
+        }
+
+        int gesturePairIndex = selector - FirstPairedEncounterSelector;
+
+        return (uint)gesturePairIndex < EncounterGestures.GetLength(0) ? EncounterGestures[gesturePairIndex, isPrimary ? 0 : 1] : null;
+    }
+
     private const double EncounterObservationDelaySeconds = 10;
     private const float ConcealedEncounterNearDistance = 2;
     private const float PublicEncounterNearDistance = 50;
@@ -44,8 +115,7 @@ internal sealed partial class CampusAutonomy
 
     internal void UpdateEncounterStyle(CampusEncounterRequest request, EncounterStyle style, bool initiatorIsPrimary)
     {
-        string selectorField = style.Fields[EncounterStyleSelectorColumn];
-        int selector = int.Parse(selectorField, System.Globalization.CultureInfo.InvariantCulture);
+        int selector = style.MotionVoiceSelector;
         SetEncounterPairMotion(request, selector, initiatorIsPrimary);
     }
 
@@ -59,8 +129,8 @@ internal sealed partial class CampusAutonomy
         int originalSecondSeat = initiatorIsPrimary ? request.RecipientSeat : request.InitiatorSeat;
         int secondGender = _class.Roster[originalSecondSeat].Gender;
         bool recipientIsPrimary = !initiatorIsPrimary;
-        var firstGesture = CampusMotion.EncounterGesture(selector, initiatorIsPrimary, secondGender);
-        var secondGesture = CampusMotion.EncounterGesture(selector, recipientIsPrimary, secondGender);
+        var firstGesture = EncounterGesture(selector, initiatorIsPrimary, secondGender);
+        var secondGesture = EncounterGesture(selector, recipientIsPrimary, secondGender);
         _world.SetMotion(request.InitiatorSeat, new(false)
         {
             Action = request.ActionId,

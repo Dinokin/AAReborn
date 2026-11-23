@@ -34,6 +34,7 @@ public partial class EncounterScreen
         ["Caress", "Oral", "Mutual", "Vaginal", "Anal", "Caress climax", "Oral climax", "Vaginal climax", "Anal climax"];
     private static readonly string[] WardrobeLabels = ["Male display", "Skirt", "Shoes", "Underwear", "Outfit"];
 
+    private bool _controlsLooping;
     private Action? _refreshEncounterControls;
     private Action<Func<bool>?>? _setEncounterTerminalChoice;
 
@@ -204,13 +205,14 @@ public partial class EncounterScreen
         {
             openCategoryIndex = -1;
             drawerOpen = position.Category < (int)EncounterStyleCategory.CaressClimax;
-            SetEncounterControlPhase(looping: drawerOpen, locked: !drawerOpen);
+            Session.PositionControlsPresented(position);
+            SetEncounterControlPhase(looping: drawerOpen);
         }
 
         void Refresh()
         {
             int shown = 0;
-            int categoryLimit = Session.ControlsLooping ? icons.Length : (int)EncounterStyleCategory.CaressClimax;
+            int categoryLimit = _controlsLooping ? icons.Length : (int)EncounterStyleCategory.CaressClimax;
 
             for (int categoryIndex = 0; categoryIndex < icons.Length; categoryIndex++)
             {
@@ -233,7 +235,7 @@ public partial class EncounterScreen
             }
             if (swap is not null)
             {
-                swap.Visible = Session.ControlsLooping && !Session.ControlsLocked;
+                swap.Visible = _controlsLooping && !Session.ControlsLocked;
                 SetEncounterButtonEnabled(swap, !UsesEncounterAi);
             }
 
@@ -335,7 +337,7 @@ public partial class EncounterScreen
                 return;
             }
 
-            SetEncounterButtonEnabled(drawer, !UsesEncounterAi && Session.ControlsLooping && !Session.ControlsLocked);
+            SetEncounterButtonEnabled(drawer, !UsesEncounterAi && _controlsLooping && !Session.ControlsLocked);
             drawer.TextureNormal = drawerOpen ? closeDrawer : openDrawer;
             drawer.TextureDisabled = drawer.TextureNormal;
             drawer.AccessibilityName = drawerOpen ? "Hide wardrobe controls" : "Show wardrobe controls";
@@ -367,10 +369,9 @@ public partial class EncounterScreen
         }
     }
 
-    private void SetEncounterControlPhase(bool looping, bool locked = false)
+    private void SetEncounterControlPhase(bool looping)
     {
-        Session.ControlsLooping = looping;
-        Session.ControlsLocked = locked;
+        _controlsLooping = looping;
         _refreshEncounterControls?.Invoke();
     }
 

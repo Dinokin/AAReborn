@@ -218,10 +218,13 @@ public partial class GameSession : Node
 
         Social.BeginPeriodTiming(null);
         Modules?.BeginTimingSleep(active);
-        _active = active with
+
+        // PeriodEnded handlers can change the selected player and class roster.
+        var endingDay = _active!;
+        _active = endingDay with
         {
-            CycleDay = active.CycleDay % CycleDays + 1,
-            Weekday = (DayOfWeek)(((int)active.Weekday + 1) % DaysPerWeek),
+            CycleDay = endingDay.CycleDay % CycleDays + 1,
+            Weekday = (DayOfWeek)(((int)endingDay.Weekday + 1) % DaysPerWeek),
         };
         Social.AdvanceDay(_active.Weekday);
         Social.BeginPeriodTiming(null);
@@ -273,13 +276,18 @@ public partial class GameSession : Node
             return false;
         }
 
-        _active = active with
-        {
-            SelectedPlayer = new(seat, member.CharacterId)
-        };
-        Social.SyncRoster(_active);
+        ApplySelectedPlayer(new(seat, member.CharacterId));
 
         return true;
+    }
+
+    private void ApplySelectedPlayer(SelectedPlayerIdentity selected)
+    {
+        _active = _active! with
+        {
+            SelectedPlayer = selected
+        };
+        Social.SyncRoster(_active);
     }
 
     public ClassData? ActiveDetails()
@@ -351,14 +359,16 @@ public partial class GameSession : Node
 
     internal bool CompleteSpecialRemoval(CampusSpecialRemoval removal, AauCardExpulsion? expulsion = null)
     {
+        var playerAttack = removal.PlayerAttack;
         if (_active is not { } active || removal.Reason is < 0 or > MaximumRemovalReason ||
-            removal.Seat == active.PlayerSeat && !GameSession.EffectiveAutoPlayer ||
-            !active.Roster.ContainsKey(removal.Seat) || Modules?.IsRemovingMember(removal.Seat) == true)
+            !active.Roster.TryGetValue(removal.Seat, out var victim) ||
+            playerAttack is not null && victim.CharacterId != playerAttack.InjuredCharacterId ||
+            playerAttack is null && removal.Seat == active.PlayerSeat && !GameSession.EffectiveAutoPlayer ||
+            Modules?.IsRemovingMember(removal.Seat) == true)
         {
             return false;
         }
 
-        bool removedPlayer = removal.Seat == active.PlayerSeat;
         if (removal.Attack is { } attack && attack.ActivityFor(removal.Seat) is { } attackActivity)
         {
             int target = attackActivity.ControllerTargetSeat is { } seat && active.Roster.ContainsKey(seat) ? seat : -1;
@@ -369,11 +379,16 @@ public partial class GameSession : Node
             modules.RemoveMember(removal.Seat, expulsion ?? new(-1, (int)CampusAction.None), RecordExpulsion);
         else
             RecordExpulsion();
-        _active!.Roster.Remove(removal.Seat);
+        bool removedPlayer = removal.Seat == _active!.PlayerSeat;
+        _active.Roster.Remove(removal.Seat);
         if (removedPlayer)
         {
             SelectedPlayerIdentity? selected = null;
-            if (_active.Roster.Count > 0)
+            if (playerAttack is { Survivor: var survivor } && _active.Roster.GetValueOrDefault(survivor.Seat)?.CharacterId == survivor.CharacterId)
+            {
+                selected = survivor;
+            }
+            else if (_active.Roster.Count > 0)
             {
                 var replacementPlayerEntry = _active.Roster.First();
                 selected = new(replacementPlayerEntry.Key, replacementPlayerEntry.Value.CharacterId);
@@ -384,6 +399,8 @@ public partial class GameSession : Node
             };
         }
         Social.SyncRoster(_active);
+        if (playerAttack is not null)
+            Social.RecordPlayerSpecialAttackRemoval(removal);
 
         return true;
 

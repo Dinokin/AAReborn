@@ -94,7 +94,7 @@ internal sealed partial class CampusSocialState
         return _actors[_playerSeat].HasTrait(SpecialAttackLuckyTrait) && !_actors[counterpartSeat].HasTrait(SpecialAttackLuckyTrait);
     }
 
-    internal CampusSpecialAttackResolution CompletePlayerSpecialAttack(CampusSpecialAttackRequest request)
+    internal CampusSpecialAttackResolution ResolvePlayerSpecialAttack(CampusSpecialAttackRequest request)
     {
         if (!PlayerSurvivesSpecialAttack(request))
         {
@@ -102,16 +102,21 @@ internal sealed partial class CampusSocialState
         }
 
         int counterpartSeat = request.Initiator == _playerSeat ? request.Recipient : request.Initiator;
-        PendingHomeroomNotices = PendingHomeroomNotices with
-        {
-            InjurySeatB = counterpartSeat
-        };
         var counterpartRemoval = new CampusSpecialRemoval(counterpartSeat, (int)NoticeRemovalReason.Initiator)
         {
-            Attack = request
+            Attack = request,
+            PlayerAttack = new(new(_playerSeat, _actors[_playerSeat].CharacterId), _actors[counterpartSeat].CharacterId)
         };
 
         return new(false, counterpartRemoval);
+    }
+
+    internal void RecordPlayerSpecialAttackRemoval(CampusSpecialRemoval removal)
+    {
+        PendingHomeroomNotices = PendingHomeroomNotices with
+        {
+            InjurySeatB = removal.Seat
+        };
     }
 
     internal bool CanPlanSpecialAttack(

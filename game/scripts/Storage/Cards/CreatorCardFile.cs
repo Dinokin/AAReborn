@@ -9,6 +9,8 @@ internal sealed record SavedCreatorCard(string Path, string Id);
 
 internal static class CreatorCardFile
 {
+    private sealed record PendingAsset(string Temporary, string Destination);
+
     internal const string Extension = ".png";
     private const int MaximumBytes = 64 * 1024 * 1024;
     private const int MaximumPreviewBytes = 16 * 1024 * 1024;
@@ -94,27 +96,61 @@ internal static class CreatorCardFile
             throw new InvalidDataException("A card preview image is required before saving.");
         }
 
-        byte[] cardBytes = CharacterCardAssets.BuildCard(document, Assets.DataDirectory);
-        if (cardBytes.Length > MaximumBytes)
+        var composed = CharacterCardAssets.BuildCard(document, Assets.DataDirectory);
+        if (composed.Bytes.Length > MaximumBytes)
         {
             throw new InvalidDataException("Character card is too large.");
         }
 
+        lock (CharacterCardAssets.PublicationLock)
+            Publish(composed, path, overwrite is not null);
+
+        return path;
+    }
+
+    private static void Publish(ComposedCreatorCard card, string path, bool overwrite)
+    {
+        var staged = new List<PendingAsset>();
+        var destinations = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var published = new List<string>();
         string temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.WriteAllBytes(temporaryPath, cardBytes);
-            File.Move(temporaryPath, path, overwrite is not null);
+            File.WriteAllBytes(temporaryPath, card.Bytes);
+            foreach (var asset in card.LooseAssets)
+            {
+                string destination = CharacterCardAssets.AssetPath(Assets.DataDirectory, asset.Path);
+                if (!destinations.Add(destination) || File.Exists(destination))
+                    continue;
+
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                staged.Add(new(temporary, destination));
+                File.WriteAllBytes(temporary, asset.Bytes);
+            }
+
+            foreach (var asset in staged)
+            {
+                File.Move(asset.Temporary, asset.Destination);
+                published.Add(asset.Destination);
+            }
+
+            File.Move(temporaryPath, path, overwrite);
+        }
+        catch
+        {
+            foreach (string destination in published)
+                File.Delete(destination);
+
+            throw;
         }
         finally
         {
-            if (File.Exists(temporaryPath))
-            {
-                File.Delete(temporaryPath);
-            }
-        }
+            foreach (var asset in staged)
+                File.Delete(asset.Temporary);
 
-        return path;
+            File.Delete(temporaryPath);
+        }
     }
 
     private static string NewCardPath(string directory, int gender)

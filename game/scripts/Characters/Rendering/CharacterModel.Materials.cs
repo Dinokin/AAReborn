@@ -1,3 +1,4 @@
+using AAReborn.Content.Original;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
@@ -82,12 +83,6 @@ internal static partial class CharacterModel
         private const int ByteValues = 256;
         private const int AlphaLookupStride = ByteValues * RgbChannels;
         private const int PaletteLookupLimit = 16;
-        private const int TanSlotOffset = 0x445;
-        private const int TanOpacityOffset = 0x446;
-        private const int IrisTextureOffset = 0x452;
-        private const int HighlightTextureOffset = 0x453;
-        private const int LeftEyeColorOffset = 0x664;
-        private const int RightEyeColorOffset = 0x668;
         private const uint DefaultTanColor = 0xff8c4b2a;
         private const float TanShadowRed = 140 / 255f;
         private const float TanShadowGreen = 47 / 255f;
@@ -123,7 +118,7 @@ internal static partial class CharacterModel
         private readonly string _prefix;
         private readonly int _height;
         private readonly int _faceSlot;
-        private readonly CharacterSkinTextures _skinTextures;
+        private readonly OriginalSkinTextures _skinTextures;
         private byte _tanSlot;
         private float _tanOpacity;
         private int _iris;
@@ -148,7 +143,7 @@ internal static partial class CharacterModel
         {
             get; set;
         }
-        internal CharacterSkinTextures SkinTextures => _skinTextures;
+        internal OriginalSkinTextures SkinTextures => _skinTextures;
         internal CharacterAppearanceSettings? AppearanceSettings => _overrides?.Appearance;
         internal WardrobeSlot UseCase
         {
@@ -254,39 +249,39 @@ internal static partial class CharacterModel
             _prefix = male ? "s00" : "a00";
             _height = male ? height : 0;
             _faceSlot = card[CardFaceSlotOffset];
-            _skinTextures = CharacterSkinTextures.Read(male, overrides);
-            _tanSlot = card[TanSlotOffset];
-            _tanOpacity = card[TanOpacityOffset] * PercentReciprocal;
+            _skinTextures = OriginalSkinTextures.Read(male, overrides);
+            _tanSlot = card[OriginalCardFields.TanType];
+            _tanOpacity = card[OriginalCardFields.TanOpacity] * PercentReciprocal;
             _slot = slot;
             _sock = outfit.Socks;
             _shoe = outdoorShoes ? outfit.OutdoorShoes : outfit.IndoorShoes;
             _skirt = outfit.SkirtPattern;
             _underwear = outfit.UnderwearPattern;
-            _iris = card[IrisTextureOffset];
-            _highlight = card[HighlightTextureOffset];
-            _skin = ReadColor(card, 0x438);
-            FormattableString bodyHairName = $"{_prefix}_02_00_00_{card[0x43c]:D2}.tga";
+            _iris = card[OriginalCardFields.EyeTexture];
+            _highlight = card[OriginalCardFields.EyeHighlight];
+            _skin = ReadColor(card, OriginalCardFields.SkinColor);
+            FormattableString bodyHairName = $"{_prefix}_02_00_00_{card[OriginalCardFields.PubicShape]:D2}.tga";
             _bodyHairTexture = FormattableString.Invariant(bodyHairName);
-            _bodyHairTint = ReadColor(card, 0x43e) with
+            _bodyHairTint = ReadColor(card, OriginalCardFields.PubicColor) with
             {
-                A = card[0x43d] * PercentReciprocal
+                A = card[OriginalCardFields.PubicOpacity] * PercentReciprocal
             };
             _bodyDetailTexture = _skinTextures.Texture(
                 "tikubi_00",
                 _height,
-                male ? 0 : card[0x442],
-                card[0x443]) ?? "";
-            float bodyDetailOpacity = card[0x444] * PercentReciprocal;
+                male ? 0 : card[OriginalCardFields.NippleType],
+                card[OriginalCardFields.NippleColor]) ?? "";
+            float bodyDetailOpacity = card[OriginalCardFields.NippleOpacity] * PercentReciprocal;
             _bodyDetailOpacity = Mathf.Min(1, bodyDetailOpacity);
             _bodyTextureSlot = card[CardMosaicOffset];
-            _hair = ReadColor(card, 0x686);
-            _glasses = ReadColor(card, 0x676);
-            _brows = ReadColor(card, 0x660);
-            _leftEye = ReadColor(card, 0x664);
-            _rightEye = ReadColor(card, 0x668);
-            Lipstick = !male && card[0x675] != 0;
-            _lipColor = card[0x674];
-            float lipOpacity = card[0x675] * PercentReciprocal;
+            _hair = ReadColor(card, OriginalCardFields.HairColor);
+            _glasses = ReadColor(card, OriginalCardFields.GlassesColor);
+            _brows = ReadColor(card, OriginalCardFields.EyebrowColor);
+            _leftEye = ReadColor(card, OriginalCardFields.LeftEyeColor);
+            _rightEye = ReadColor(card, OriginalCardFields.RightEyeColor);
+            Lipstick = !male && card[OriginalCardFields.LipOpacity] != 0;
+            _lipColor = card[OriginalCardFields.LipColor];
+            float lipOpacity = card[OriginalCardFields.LipOpacity] * PercentReciprocal;
             _lipOpacity = Mathf.Clamp(lipOpacity, 0, 1);
             FaceLayers = [];
             RefreshFaceLayers(card);
@@ -321,20 +316,20 @@ internal static partial class CharacterModel
         internal void RefreshEyeTextures(ReadOnlySpan<byte> cardFields)
         {
             var external = CharacterExternalTextures.Resolve(RosterCard.ReadEyeTexturePaths(cardFields), _overrides);
-            bool irisChanged = _iris != cardFields[IrisTextureOffset];
-            bool highlightChanged = _highlight != cardFields[HighlightTextureOffset];
+            bool irisChanged = _iris != cardFields[OriginalCardFields.EyeTexture];
+            bool highlightChanged = _highlight != cardFields[OriginalCardFields.EyeHighlight];
             bool leftChanged = EyeLayerChanged(_externalTextures.LeftEye, external.LeftEye, irisChanged);
             bool rightChanged = EyeLayerChanged(_externalTextures.RightEye, external.RightEye, irisChanged);
             highlightChanged = EyeLayerChanged(_externalTextures.Highlight, external.Highlight, highlightChanged);
-            _iris = cardFields[IrisTextureOffset];
-            _highlight = cardFields[HighlightTextureOffset];
+            _iris = cardFields[OriginalCardFields.EyeTexture];
+            _highlight = cardFields[OriginalCardFields.EyeHighlight];
             _externalTextures = external;
             if (leftChanged)
-                RefreshPaletteChannel(LeftEyeColorOffset);
+                RefreshPaletteChannel(OriginalCardFields.LeftEyeColor);
             if (rightChanged)
-                RefreshPaletteChannel(RightEyeColorOffset);
+                RefreshPaletteChannel(OriginalCardFields.RightEyeColor);
             if (highlightChanged)
-                RefreshPaletteChannel(HighlightTextureOffset);
+                RefreshPaletteChannel(OriginalCardFields.EyeHighlight);
         }
 
         private static bool EyeLayerChanged(AssetFile? previous, AssetFile? current, bool stockChanged)
@@ -354,7 +349,7 @@ internal static partial class CharacterModel
             }
         }
 
-        internal static readonly int[] PaletteOffsets = [0x438, 0x686, 0x676, 0x660, LeftEyeColorOffset, RightEyeColorOffset];
+        internal static readonly int[] PaletteOffsets = [OriginalCardFields.SkinColor, OriginalCardFields.HairColor, OriginalCardFields.GlassesColor, OriginalCardFields.EyebrowColor, OriginalCardFields.LeftEyeColor, OriginalCardFields.RightEyeColor];
         private readonly Dictionary<int, List<Action>> _paletteUpdates = [];
         private readonly Dictionary<Material, List<Action>> _paletteMaterialUpdates = [];
 
@@ -395,8 +390,8 @@ internal static partial class CharacterModel
 
         public void RefreshPalette(ReadOnlySpan<byte> cardFields)
         {
-            byte tanSlot = cardFields[TanSlotOffset];
-            float tanOpacity = cardFields[TanOpacityOffset] * PercentReciprocal;
+            byte tanSlot = cardFields[OriginalCardFields.TanType];
+            float tanOpacity = cardFields[OriginalCardFields.TanOpacity] * PercentReciprocal;
             if (_tanSlot != tanSlot || _tanOpacity != tanOpacity)
             {
                 _tanSlot = tanSlot;
@@ -412,17 +407,17 @@ internal static partial class CharacterModel
                     update();
                 }
             }
-            string hairTexture = $"{_prefix}_02_00_00_{cardFields[0x43c]:D2}.tga";
-            Color hairTint = ReadColor(cardFields, 0x43e) with
+            string hairTexture = $"{_prefix}_02_00_00_{cardFields[OriginalCardFields.PubicShape]:D2}.tga";
+            Color hairTint = ReadColor(cardFields, OriginalCardFields.PubicColor) with
             {
-                A = cardFields[0x43d] * PercentReciprocal
+                A = cardFields[OriginalCardFields.PubicOpacity] * PercentReciprocal
             };
             string detailTexture = _skinTextures.Texture(
                 "tikubi_00",
                 _height,
-                _prefix == "s00" ? 0 : cardFields[0x442],
-                cardFields[0x443]) ?? "";
-            float unclampedDetailOpacity = cardFields[0x444] * PercentReciprocal;
+                _prefix == "s00" ? 0 : cardFields[OriginalCardFields.NippleType],
+                cardFields[OriginalCardFields.NippleColor]) ?? "";
+            float unclampedDetailOpacity = cardFields[OriginalCardFields.NippleOpacity] * PercentReciprocal;
             float detailOpacity = Mathf.Min(1, unclampedDetailOpacity);
             bool detailChanged = hairTexture != _bodyHairTexture || hairTint != _bodyHairTint || detailTexture != _bodyDetailTexture || detailOpacity != _bodyDetailOpacity;
             _bodyHairTexture = hairTexture;
@@ -438,8 +433,8 @@ internal static partial class CharacterModel
             }
 
             Color[] previousPaletteColors = [_skin, _hair, _glasses, _brows, _leftEye, _rightEye];
-            int lipColor = cardFields[0x674];
-            float unclampedLipOpacity = cardFields[0x675] * PercentReciprocal;
+            int lipColor = cardFields[OriginalCardFields.LipColor];
+            float unclampedLipOpacity = cardFields[OriginalCardFields.LipOpacity] * PercentReciprocal;
             float opacity = Mathf.Clamp(unclampedLipOpacity, 0, 1);
             if (lipColor != _lipColor || opacity != _lipOpacity)
             {
@@ -450,12 +445,12 @@ internal static partial class CharacterModel
                     update();
                 }
             }
-            _skin = ReadColor(cardFields, 0x438);
-            _hair = ReadColor(cardFields, 0x686);
-            _glasses = ReadColor(cardFields, 0x676);
-            _brows = ReadColor(cardFields, 0x660);
-            _leftEye = ReadColor(cardFields, 0x664);
-            _rightEye = ReadColor(cardFields, 0x668);
+            _skin = ReadColor(cardFields, OriginalCardFields.SkinColor);
+            _hair = ReadColor(cardFields, OriginalCardFields.HairColor);
+            _glasses = ReadColor(cardFields, OriginalCardFields.GlassesColor);
+            _brows = ReadColor(cardFields, OriginalCardFields.EyebrowColor);
+            _leftEye = ReadColor(cardFields, OriginalCardFields.LeftEyeColor);
+            _rightEye = ReadColor(cardFields, OriginalCardFields.RightEyeColor);
             for (int paletteIndex = 0; paletteIndex < PaletteOffsets.Length; paletteIndex++)
             {
                 if (previousPaletteColors[paletteIndex] != ReadColor(cardFields, PaletteOffsets[paletteIndex]) && _paletteUpdates.TryGetValue(PaletteOffsets[paletteIndex], out var updates))
@@ -824,13 +819,13 @@ internal static partial class CharacterModel
             {
                 int colorOffset = part switch
                 {
-                    "body_00" or "ude_00" or "ana_00" or "tume_00" or "kao" => 0x438,
-                    "kami" => 0x686,
-                    "megane_00" => 0x676,
-                    "mayu" => 0x660,
-                    "meL" => LeftEyeColorOffset,
-                    "meR" => RightEyeColorOffset,
-                    "mehi" => HighlightTextureOffset,
+                    "body_00" or "ude_00" or "ana_00" or "tume_00" or "kao" => OriginalCardFields.SkinColor,
+                    "kami" => OriginalCardFields.HairColor,
+                    "megane_00" => OriginalCardFields.GlassesColor,
+                    "mayu" => OriginalCardFields.EyebrowColor,
+                    "meL" => OriginalCardFields.LeftEyeColor,
+                    "meR" => OriginalCardFields.RightEyeColor,
+                    "mehi" => OriginalCardFields.EyeHighlight,
                     _ => -1
                 };
                 if (colorOffset >= 0)
@@ -1571,7 +1566,7 @@ internal static partial class CharacterModel
                 return cached;
 
             var file = ReadTextureFile(MakerTextures, name);
-            using var image = file is null ? null : CharacterSkinTextures.DecodeImage(file);
+            using var image = file is null ? null : CharacterTextureFormat.DecodeImage(file);
             if (image is null)
                 return null;
 
@@ -1582,7 +1577,7 @@ internal static partial class CharacterModel
 
             string? tanName = _skinTextures.Tan(part, _tanSlot);
             var tanFile = tanName is null ? null : ReadTextureFile(MakerTextures, tanName);
-            using var mask = tanFile is null ? null : CharacterSkinTextures.DecodeImage(tanFile);
+            using var mask = tanFile is null ? null : CharacterTextureFormat.DecodeImage(tanFile);
             if (mask is null)
             {
                 ComposeUnmaskedSkin(image, _skin);
@@ -1729,7 +1724,7 @@ internal static partial class CharacterModel
             Color tint = default)
         {
             var file = new AssetFile(name, textureBytes);
-            using var image = CharacterSkinTextures.DecodeImage(file);
+            using var image = CharacterTextureFormat.DecodeImage(file);
             if (image is null)
                 return null;
 
@@ -1929,8 +1924,7 @@ internal static partial class CharacterModel
 
         private static Color ReadColor(ReadOnlySpan<byte> card, int colorByteOffset)
         {
-            var colorField = card[colorByteOffset..];
-            return ReadColor(BinaryPrimitives.ReadUInt32LittleEndian(colorField));
+            return ReadColor(OriginalCardFields.ReadColor(card, colorByteOffset));
         }
 
         private static Color ReadColor(uint color)

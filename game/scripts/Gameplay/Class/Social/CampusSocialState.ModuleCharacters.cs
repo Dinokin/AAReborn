@@ -70,9 +70,9 @@ internal sealed partial class CampusSocialState
             return _abilityTiers[(int)ability];
         }
 
-        internal int AauByte(int offset)
+        internal int AauBodyField(OriginalCardFields.BodyField field)
         {
-            return Card[RosterCard.PreviewLength(Card) + offset];
+            return RosterCard.ReadBodyByte(Card, field);
         }
 
         internal int ReadAauField(AauCharacterField field)

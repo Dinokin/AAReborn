@@ -5,11 +5,32 @@ using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Gameplay.Actions;
 
+internal sealed record SpecialDoorTrip(int Destination, int Follower, CampusSocialOutcome Outcome);
 internal sealed record StationDeparture(int ActionId, int Initiator, IReadOnlyList<int> Participants);
 internal readonly record struct CampusOutingResult(int Tier, bool Group);
 
 internal sealed class CampusPlayerActivities(CampusSocialState social)
 {
+    private const int FirstSpecialDoorRoom = 45;
+    private const int LastSpecialDoorRoom = 52;
+
+    internal static bool IsSpecialDoor(int destination)
+    {
+        return destination is >= FirstSpecialDoorRoom and <= LastSpecialDoorRoom;
+    }
+
+    internal static CampusEncounterRequest ArriveAtSpecialDoor(SpecialDoorTrip trip, int player, CampusPeriodClock clock, bool timed)
+    {
+        clock.ChargeConversation(trip.Outcome, timed);
+
+        return new((int)CampusAction.SpecialDoorEncounter, player, trip.Follower, trip.Destination, CampusEncounterRoute.Invitation);
+    }
+
+    internal static bool AdvanceAfterOuting(DayOfWeek weekday, CampusPeriod period)
+    {
+        return weekday != DayOfWeek.Sunday && period != CampusPeriod.Evening;
+    }
+
     internal const double EffortChoiceTimeoutSeconds = 10;
     private double _effortElapsed;
 
@@ -28,7 +49,6 @@ internal sealed class CampusPlayerActivities(CampusSocialState social)
     private CampusSocialOutcome? _homeActivity;
     private CampusSocialOutcome? _skipClass;
     private CampusEncounterRequest? _homeEncounter;
-    private SelectedPlayerIdentity? _queuedPlayer;
 
     internal StationDeparture? Departure
     {
@@ -60,19 +80,6 @@ internal sealed class CampusPlayerActivities(CampusSocialState social)
     internal bool CanPardonGroupInvitation(int player)
     {
         return social.HasTrait(player, CampusConversationSession.DeafInterruptionTrait);
-    }
-
-    internal void QueuePlayerSwitch(SelectedPlayerIdentity selected)
-    {
-        _queuedPlayer = selected;
-    }
-
-    internal SelectedPlayerIdentity? TakePlayerSwitch()
-    {
-        var selected = _queuedPlayer;
-        _queuedPlayer = null;
-
-        return selected;
     }
 
     internal void RememberActivity(CampusSocialOutcome outcome)

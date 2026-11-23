@@ -222,9 +222,9 @@ internal sealed partial class AauModuleRuntime
                 CharacterInteger.Intelligence => actor.AauAbilityTier(AauAbility.Intelligence),
                 CharacterInteger.Strength => actor.AauAbilityTier(AauAbility.Strength),
                 CharacterInteger.Orientation => actor.Orientation,
-                CharacterInteger.Height => BodyField(RosterCard.NativeHeightOffset),
-                CharacterInteger.Figure => BodyField(RosterCard.NativeFigureOffset),
-                CharacterInteger.ChestSize => BodyField(RosterCard.NativeChestSizeOffset) switch
+                CharacterInteger.Height => BodyField(OriginalCardFields.BodyField.Height),
+                CharacterInteger.Figure => BodyField(OriginalCardFields.BodyField.Figure),
+                CharacterInteger.ChestSize => BodyField(OriginalCardFields.BodyField.ChestSize) switch
                 {
                     <= SmallChestSizeMaximum => 0,
                     <= NormalChestSizeMaximum => 1,
@@ -233,9 +233,9 @@ internal sealed partial class AauModuleRuntime
                 _ => throw new ArgumentOutOfRangeException(nameof(expression))
             };
 
-            int BodyField(int offset)
+            int BodyField(OriginalCardFields.BodyField field)
             {
-                return runtime._appearanceCards[seat].StyleBodyByte(offset) ?? actor.AauByte(offset);
+                return runtime._appearanceCards[seat].StyleBodyByte(field) ?? actor.AauBodyField(field);
             }
         }
 

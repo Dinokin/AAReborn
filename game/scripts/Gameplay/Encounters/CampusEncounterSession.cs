@@ -128,20 +128,121 @@ internal sealed class CampusEncounterSession
         Lovers = firstOrderedActor.HasLover(secondOrderedActor.Seat);
     }
 
-    internal EncounterPlaybackRoles PlaybackRoles { get; set; }
-    internal bool RequestedRoleSwap { get; set; }
-    internal bool RenderedStarted { get; set; }
-    internal bool RenderedEnded { get; set; }
-    internal bool InterruptionStarted { get; set; }
-    internal bool InterruptionPending { get; set; }
-    internal bool ControlsLocked { get; set; }
-    internal bool ControlsLooping { get; set; }
-    internal bool Ending { get; set; }
-    internal bool Finishing { get; set; }
-    internal EncounterEndingPhase EndingPhase { get; private set; }
+    internal EncounterPlaybackRoles PlaybackRoles
+    {
+        get; private set;
+    }
+    internal bool RequestedRoleSwap
+    {
+        get; private set;
+    }
+    internal bool RenderedStarted
+    {
+        get; set;
+    }
+    internal bool RenderedEnded
+    {
+        get; set;
+    }
+    internal bool InterruptionStarted
+    {
+        get; set;
+    }
+    internal bool InterruptionPending
+    {
+        get; private set;
+    }
+    internal bool ControlsLocked
+    {
+        get; private set;
+    }
+    internal bool Ending
+    {
+        get; private set;
+    }
+    internal bool Finishing
+    {
+        get; private set;
+    }
+    internal EncounterEndingPhase EndingPhase
+    {
+        get; private set;
+    }
     internal AauEncounterRoles ModuleRoles => PlaybackRoles.InitiatorPrimary
         ? new(Request.InitiatorSeat, Request.RecipientSeat)
         : new(Request.RecipientSeat, Request.InitiatorSeat);
+
+    internal bool TrySwapRenderedRoles(bool intro, Action<EncounterPlaybackRoles> loadMotion, Action present, AauModuleRuntime? modules)
+    {
+        var roles = PlanRoleSwap(intro);
+        try
+        {
+            loadMotion(roles);
+            MotionLoaded(roles);
+            present();
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
+
+        RequestedRoleSwap = !RequestedRoleSwap;
+        modules?.UpdateEncounterRoles(ModuleRoles);
+
+        return true;
+    }
+
+    internal void MotionLoaded(EncounterPlaybackRoles roles)
+    {
+        PlaybackRoles = roles;
+    }
+
+    internal void PositionControlsPresented(EncounterStyle style)
+    {
+        ControlsLocked = style.Category >= (int)EncounterStyleCategory.CaressClimax;
+    }
+
+    internal void ReleaseEndingControls()
+    {
+        Finishing = false;
+        ControlsLocked = false;
+    }
+
+    internal bool TryPrepareInterruption()
+    {
+        if (Ending || InterruptionPending)
+            return false;
+
+        InterruptionPending = true;
+
+        return true;
+    }
+
+    internal bool TryPresentInterruption()
+    {
+        if (Ending)
+            return false;
+
+        InterruptionPending = false;
+
+        return true;
+    }
+
+    internal void InterruptionControlsPresented()
+    {
+        ControlsLocked = true;
+    }
+
+    internal void CompleteInterruption()
+    {
+        Ending = true;
+    }
+
+    internal void ObserveLiquidHit(bool covered)
+    {
+        var participant = Initiator.Gender == 1 ? Initiator : Recipient;
+        participant.LiquidCovered |= covered;
+    }
 
     internal bool CanChangeRenderedPosition()
     {
@@ -467,7 +568,7 @@ internal sealed class CampusEncounterSession
         }
 
         bool primary = (self == Initiator) == initiatorIsPrimary;
-        int part = ParsePartMask(style.Parts(primary));
+        int part = EncounterStyle.PartsMask(style.Parts(primary));
         if ((part & (int)EncounterPart.Vaginal) == 0)
         {
             return false;
@@ -658,8 +759,8 @@ internal sealed class CampusEncounterSession
         _pendingClimax = null;
         var primaryParticipant = initiatorIsPrimary ? Initiator : Recipient;
         var secondaryParticipant = primaryParticipant == Initiator ? Recipient : Initiator;
-        int firstPart = ParsePartMask(style.Parts(primary: true));
-        int secondPart = ParsePartMask(style.Parts(primary: false));
+        int firstPart = EncounterStyle.PartsMask(style.Parts(primary: true));
+        int secondPart = EncounterStyle.PartsMask(style.Parts(primary: false));
         int effectiveClimaxMode = climaxMode != 0 ? climaxMode : StyleClimaxMode(style);
         // 497130 scores the outside finish after switching the current preference mask.
         if (effectiveClimaxMode == (int)EncounterClimaxMode.Outside && StyleClimaxMode(style) != (int)EncounterClimaxMode.Outside)
@@ -690,8 +791,8 @@ internal sealed class CampusEncounterSession
         int contactPartMask = styleCategory is (int)EncounterStyleCategory.Vaginal or (int)EncounterStyleCategory.VaginalClimax ? (int)EncounterPart.Vaginal : styleCategory is (int)EncounterStyleCategory.Anal or (int)EncounterStyleCategory.AnalClimax ? (int)EncounterPart.Anal : 0;
         ContactPartMask |= contactPartMask;
         _styleCount++;
-        int firstPart = ParsePartMask(style.Parts(primary: true));
-        int secondPart = ParsePartMask(style.Parts(primary: false));
+        int firstPart = EncounterStyle.PartsMask(style.Parts(primary: true));
+        int secondPart = EncounterStyle.PartsMask(style.Parts(primary: false));
         if ((firstPart & (int)EncounterPart.Oral) != 0)
         {
             primaryParticipant.PrimaryOralStyles++;
@@ -967,7 +1068,7 @@ internal sealed class CampusEncounterSession
             case EncounterClimaxMode.None:
                 break;
             case EncounterClimaxMode.Internal:
-                stylePreferenceMask |= ParsePartMask(style.Parts(primary: true)) == (int)EncounterPart.Oral || ParsePartMask(style.Parts(primary: false)) == (int)EncounterPart.Oral ? SwallowingPreferenceMask : CreampiesPreferenceMask;
+                stylePreferenceMask |= EncounterStyle.PartsMask(style.Parts(primary: true)) == (int)EncounterPart.Oral || EncounterStyle.PartsMask(style.Parts(primary: false)) == (int)EncounterPart.Oral ? SwallowingPreferenceMask : CreampiesPreferenceMask;
                 break;
             case EncounterClimaxMode.Outside:
                 stylePreferenceMask |= BukkakePreferenceMask;
@@ -992,20 +1093,7 @@ internal sealed class CampusEncounterSession
         };
     }
 
-    private static int ParsePartMask(string partField)
-    {
-        const string parts = "膣尻舐咥撫相喘チ";
-        int partMask = 0;
-        for (int partBitIndex = 0; partBitIndex < parts.Length; partBitIndex++)
-        {
-            if (partField.Contains(parts[partBitIndex]))
-            {
-                partMask |= 1 << partBitIndex;
-            }
-        }
 
-        return partMask;
-    }
 
     internal sealed class Participant(CampusSocialState.Actor actor)
     {

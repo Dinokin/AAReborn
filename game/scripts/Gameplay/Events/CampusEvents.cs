@@ -194,15 +194,14 @@ internal sealed class CampusEvents
 
     internal CampusSpecialAttackResolution ResolvePlayerEnding(GameSession session, CampusSpecialAttackRequest request)
     {
-        var social = session.Social;
-        if (social.PlayerSurvivesSpecialAttack(request))
+        var resolution = session.Social.ResolvePlayerSpecialAttack(request);
+        if (resolution.Removal is not null)
         {
             session.ReturnFromCampus();
-            session.TrySleep();
-            DayAdvanced = true;
+            DayAdvanced = session.TrySleep();
         }
 
-        return social.CompletePlayerSpecialAttack(request);
+        return resolution;
     }
 
     internal Action AwaitCue(Action completion)

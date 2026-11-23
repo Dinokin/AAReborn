@@ -2,7 +2,6 @@ using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
-using AAReborn.Gameplay.Actions;
 
 namespace AAReborn.Characters.Rendering.LowDetail;
 
@@ -65,101 +64,9 @@ internal enum CampusGesture
 
 internal static class CampusMotion
 {
-    private const int FightStyleStride = 2;
-
-    internal static CampusGesture FightStance(int style)
-    {
-        return (CampusGesture)((int)CampusGesture.FightStance0 + FightStyleStride * style);
-    }
-
-    internal static CampusGesture FightReceive(int style)
-    {
-        return (CampusGesture)((int)CampusGesture.FightReceive0 + FightStyleStride * style);
-    }
-
-    private const int TouchEncounterSelector = 15;
-    private const int MaximumHeightDifference = 2;
     private const int BreathingSampleCount = 73;
     private const float BreathingSampleIntervals = 72f;
     private const float BreathingAmplitude = 0.05f;
-    private const int FirstPairedEncounterSelector = 16;
-    private const int RequestMassageAction = 69;
-    private const int SkipClassSurpriseEncounterAction = 74;
-    private const int ShowUnderwearAction = 76;
-    private const int ExchangeItemsAction = 78;
-    private const int LewdRewardAction = 80;
-    private const int FollowForEncounterAction = 102;
-    private static readonly CampusGesture[,] EncounterGestures =
-    {
-
-        {
-            CampusGesture.HugGive,
-            CampusGesture.HugReceive
-        },
-
-        {
-            CampusGesture.HeadPatGive,
-            CampusGesture.HeadPatReceive
-        },
-
-        {
-            CampusGesture.TouchFemaleGive,
-            CampusGesture.TouchFemaleReceive
-        },
-
-        {
-            CampusGesture.EncounterPrimarySelector19,
-            CampusGesture.EncounterSecondarySelector19
-        },
-
-        {
-            CampusGesture.EncounterPrimarySelector20,
-            CampusGesture.EncounterSecondarySelector20
-        },
-
-        {
-            CampusGesture.EncounterPrimarySelector21,
-            CampusGesture.EncounterSecondarySelector21
-        },
-
-        {
-            CampusGesture.EncounterPrimarySelector22,
-            CampusGesture.EncounterSecondarySelector22
-        },
-
-        {
-            CampusGesture.EncounterPrimarySelector23,
-            CampusGesture.EncounterSecondarySelector23
-        },
-
-        {
-            CampusGesture.EncounterPrimarySelector24,
-            CampusGesture.EncounterSecondarySelector24
-        },
-
-        {
-            CampusGesture.EncounterPrimarySelector25,
-            CampusGesture.EncounterSecondarySelector25
-        },
-    };
-
-    // 56D5E0 maps H_Style's selector to two distinct native gesture IDs.
-    internal static CampusGesture? EncounterGesture(int selector, bool isPrimary, int secondGender)
-    {
-        if (selector == TouchEncounterSelector)
-        {
-            return secondGender == 0
-                ? isPrimary ? CampusGesture.TouchMaleGive : CampusGesture.TouchMaleReceive
-                : isPrimary ? CampusGesture.TouchFemaleGive : CampusGesture.TouchFemaleReceive;
-        }
-
-        int gesturePairIndex = selector - FirstPairedEncounterSelector;
-
-        return (uint)gesturePairIndex < EncounterGestures.GetLength(0) ? EncounterGestures[gesturePairIndex, isPrimary ? 0 : 1] : null;
-    }
-
-    // 558C80 initializes the dynamic approach mover to ten model units.
-    private const int PairedGestureStride = 2;
     private const float StandingPeriod = 3.6f;
     private const float StaticPosePeriod = 0.001f;
 
@@ -203,53 +110,6 @@ internal static class CampusMotion
     internal static string GestureName(CampusGesture gesture)
     {
         return gesture.ToString();
-    }
-
-    internal static bool HasRefusal(int action)
-    {
-        return action is >= (int)CampusAction.Apologize and <= (int)CampusAction.Reprimand or
-            >= (int)CampusAction.GetAlongWithSomeone and <= (int)CampusAction.SpreadBadRumor or
-            >= (int)CampusAction.ChatDailyLife and <= (int)CampusAction.MeetLater or
-            >= RequestMassageAction and <= SkipClassSurpriseEncounterAction or ShowUnderwearAction or
-            >= ExchangeItemsAction and <= LewdRewardAction or FollowForEncounterAction;
-    }
-
-    internal static CampusAffectionGestures Affection(int action, int heightDifference,
-        int recipientGender = 0)
-    {
-        // 56D010 supplies the paired slots; 56CCB0 adjusts the kiss for both figures.
-        switch (action)
-        {
-            case (int)CampusAction.Caress:
-                return new(CampusGesture.HeadPatReceive, CampusGesture.HeadPatGive);
-            case (int)CampusAction.Hug:
-                return new(CampusGesture.HugGive, CampusGesture.HugReceive);
-            case (int)CampusAction.RequestHug:
-                return new(CampusGesture.HugReceive, CampusGesture.HugGive);
-            case (int)CampusAction.RequestKiss:
-                var kiss = KissGestures(heightDifference);
-
-                return new(kiss.Recipient, kiss.Initiator);
-            case (int)CampusAction.Touch:
-                // 56D010 mode 15 selects both Touch slots using the recipient's gender.
-                return recipientGender == 0
-                    ? new(CampusGesture.TouchMaleGive, CampusGesture.TouchMaleReceive)
-                    : new(CampusGesture.TouchFemaleGive, CampusGesture.TouchFemaleReceive);
-            case (int)CampusAction.Kiss:
-            default:
-                return KissGestures(heightDifference);
-        }
-    }
-
-    private static CampusAffectionGestures KissGestures(int heightDifference)
-    {
-        int difference = Math.Clamp(heightDifference, -MaximumHeightDifference, MaximumHeightDifference);
-        int heightPairIndex = difference < 0 ? MaximumHeightDifference - difference : difference;
-
-        var initiator = (CampusGesture)((int)CampusGesture.KissGiveEqual + PairedGestureStride * heightPairIndex);
-        var recipient = (CampusGesture)((int)CampusGesture.KissReceiveEqual + PairedGestureStride * heightPairIndex);
-
-        return new(initiator, recipient);
     }
 
     internal static AnimationLibrary Read(
@@ -307,28 +167,22 @@ internal static class CampusMotion
             }
         }
 
-        using var stream = new MemoryStream(animationBytes, writable: false);
-        using var reader = new BinaryReader(stream);
-        int trackCount = CharacterPose.ReadTrackCount(reader, 0, "Invalid campus animation track count.");
-
-        for (int trackIndex = 0; trackIndex < trackCount; trackIndex++)
+        foreach (var track in CharacterPose.ReadTracks(animationBytes, 0, "Invalid campus animation track count."))
         {
-            var (bone, keyCount, trackMode) = CharacterPose.ReadTrackHeader(reader);
-            if (keyCount == 0 || !boneNames.Contains(bone))
-            {
-                stream.Position += (long)keyCount * CharacterPose.KeySize;
+            string bone = track.Name;
+            if (!boneNames.Contains(bone))
                 continue;
-            }
-            if (trackMode != 0)
+
+            if (track.TransformEncoding != CharacterPose.TrackMode.Quaternion)
             {
                 string unsupportedTrackModeMessage = $"Unsupported campus animation track mode for '{bone}'.";
                 throw new InvalidDataException(unsupportedTrackModeMessage);
             }
 
-            var keys = new AnimationKeyframe[keyCount];
-            for (int sourceKeyIndex = 0; sourceKeyIndex < keyCount; sourceKeyIndex++)
+            var keys = new AnimationKeyframe[track.KeyCount];
+            for (int sourceKeyIndex = 0; sourceKeyIndex < track.KeyCount; sourceKeyIndex++)
             {
-                var key = CharacterPose.ReadQuaternionKey(reader);
+                var key = CharacterPose.ReadQuaternionKey(animationBytes.AsSpan(track.KeyOffset(sourceKeyIndex)));
                 keys[sourceKeyIndex] = new(key.Frame, key.Rotation.Normalized(), key.Position, key.Scale);
             }
             foreach (var (name, clip, animation) in clips)

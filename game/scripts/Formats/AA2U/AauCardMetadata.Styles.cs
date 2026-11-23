@@ -13,6 +13,11 @@ internal sealed record AauStyle(
 
 internal sealed partial class AauCardMetadata
 {
+    internal static int StyleGender(byte[] style)
+    {
+        return style[0];
+    }
+
     private const int StyleWardrobeOffset = 611;
     private const int StyleOutfitSize = 92;
     private const int StyleEyePathsOffset = 47;
@@ -82,9 +87,9 @@ internal sealed partial class AauCardMetadata
         return false;
     }
 
-    internal static int StyleBodyByte(ReadOnlySpan<byte> style, int nativeOffset)
+    internal static int StyleBodyByte(ReadOnlySpan<byte> style, OriginalCardFields.BodyField field)
     {
-        return style[BodyStyle.StyleOffset + nativeOffset - BodyStyle.NativeOffset];
+        return style[BodyStyle.StyleOffset + (int)field - BodyStyle.NativeOffset];
     }
 
     internal static void ApplyStyle(ReadOnlySpan<byte> style, Span<byte> native)

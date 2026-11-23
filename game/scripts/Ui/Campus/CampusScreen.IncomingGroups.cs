@@ -47,7 +47,7 @@ public partial class CampusScreen
 
     private bool CanOpenIncomingGroup(int actionId, int roomId)
     {
-        bool relevantRoom = actionId == (int)CampusAction.GatherAround ? _room.Routes.GetExits(roomId).Contains(_currentRoom) : roomId == _currentRoom;
+        bool relevantRoom = CampusGroupRules.InvitationReachesRoom(actionId, roomId, _currentRoom, _room.Routes.HasExit);
 
         return relevantRoom && CanNavigate && !_map.Visible &&
         !InDoorway && Travel.PursuitSeat is null && (!Travel.Walking ||

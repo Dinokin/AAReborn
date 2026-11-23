@@ -1,3 +1,5 @@
+using AAReborn.Formats.Original.Textures;
+using AAReborn.Content.Original;
 using System.Globalization;
 using Godot;
 using AAReborn.AssetLoading;
@@ -22,11 +24,11 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
     private sealed record Binding(string Part, ImageTexture SourceTexture, Image Base, ImageTexture Target, Color Skin, Color Shadow, float Opacity);
     private readonly List<Binding> _bindings = [];
     private readonly Dictionary<string, Image> _layers = new(StringComparer.Ordinal);
-    private CharacterSkinTextures _table = null!;
+    private OriginalSkinTextures _table = null!;
     private CardModelOverrides? _overrides;
     private CharacterSkinLiquidState _state = null!;
 
-    internal void Configure(CharacterSkinLiquidState skinLiquidState, CharacterSkinTextures table, CardModelOverrides? overrides)
+    internal void Configure(CharacterSkinLiquidState skinLiquidState, OriginalSkinTextures table, CardModelOverrides? overrides)
     {
         _state = skinLiquidState;
         _table = table;
@@ -220,7 +222,7 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
             {
                 file = _overrides.ReadArchive(TextureArchive, name);
             }
-            overlayImage = file is null ? null : CharacterSkinTextures.DecodeImage(file);
+            overlayImage = file is null ? null : CharacterTextureFormat.DecodeImage(file);
             if (overlayImage is null)
                 throw new InvalidDataException("An original skin liquid texture could not be decoded.");
             overlayImage.Convert(Image.Format.Rgba8);

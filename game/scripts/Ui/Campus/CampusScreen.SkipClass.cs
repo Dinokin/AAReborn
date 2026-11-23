@@ -113,33 +113,15 @@ public partial class CampusScreen
     private void CompleteSkipClassActivity(CampusSocialOutcome outcome)
     {
         _playerActivity = false;
-        if (outcome.Action == (int)CampusAction.SkipClassWithEncounter)
+        var continuation = _autonomy!.CompleteSkipClass(outcome, _currentRoom, _periodClock);
+        if (continuation.ImmediateEncounter is { } encounter)
         {
-            var request = new CampusEncounterRequest(
-                outcome.Action,
-                outcome.InitiatorSeat,
-                outcome.RecipientSeat,
-                _currentRoom,
-                CampusEncounterRoute.SkipClass);
-            CampusEncounterRequest[] requests = [request];
-            RequestEncounters(requests);
+            RequestEncounters([encounter]);
 
             return;
         }
 
-        _periodClock.SkipClass();
-        int partner = outcome.InitiatorSeat == _details.PlayerSeat ? outcome.RecipientSeat : outcome.InitiatorSeat;
-        _autonomy!.PreserveSkipClassPose(partner);
-        _world.PreservePlayerPositionForPeriod();
-        if (outcome.Action == (int)CampusAction.SkipClassSurpriseEncounter)
-        {
-            _skipClassEncounter = new(
-                outcome.Action,
-                outcome.InitiatorSeat,
-                outcome.RecipientSeat,
-                _currentRoom,
-                CampusEncounterRoute.SkipClassSurprise);
-        }
+        _skipClassEncounter = continuation.DeferredEncounter ?? _skipClassEncounter;
         BeginPeriodTransition(false);
     }
 

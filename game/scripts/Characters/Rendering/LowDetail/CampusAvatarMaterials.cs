@@ -1,3 +1,4 @@
+using AAReborn.Content.Original;
 using System.Buffers.Binary;
 using System.Text;
 using Godot;
@@ -12,14 +13,6 @@ namespace AAReborn.Characters.Rendering.LowDetail;
 
 internal sealed class CampusAvatarMaterials : IDisposable
 {
-    private const int SkinColorOffset = 0x438;
-    private const int HairColorOffset = 0x686;
-    private const int BrowColorOffset = 0x660;
-    private const int LeftEyeColorOffset = 0x664;
-    private const int RightEyeColorOffset = 0x668;
-    private const int GlassesColorOffset = 0x676;
-    private const int IrisTextureOffset = 0x452;
-    private const int HighlightTextureOffset = 0x453;
     private const int IndoorShoeChannel = 8;
     private const int OutdoorShoeChannel = 9;
     private const int MaterialSeparatorLength = 3;
@@ -27,7 +20,6 @@ internal sealed class CampusAvatarMaterials : IDisposable
     private const int BlendModeMask = 7;
     private const int AlphaBlendMode = 3;
     private const byte AlphaTestFlag = 0x40;
-    private const int TanOpacityOffset = 0x446;
     private const int LowSkinColumns = 3;
     private const int ArmSkinColumn = 1;
     private const string LowTextureArchive = "jg2p03_00_00";
@@ -49,7 +41,7 @@ internal sealed class CampusAvatarMaterials : IDisposable
     private readonly CharacterExternalTextures _externalTextures;
     private readonly bool _male;
     private readonly float _tanOpacity;
-    private string[][]? _skinTable;
+    private OriginalCampusAvatarTables.SkinPart[]? _skinTable;
     private string? _armSkinTexture;
     private string _faceModel = "";
     private readonly Dictionary<MaterialKey, PreparedMaterial> _prepared = [];
@@ -62,21 +54,21 @@ internal sealed class CampusAvatarMaterials : IDisposable
         bool outdoorShoes,
         CardModelOverrides? overrides)
     {
-        _skin = ReadColor(card, SkinColorOffset);
-        _hair = ReadColor(card, HairColorOffset);
-        _brow = ReadColor(card, BrowColorOffset);
-        _leftEye = ReadColor(card, LeftEyeColorOffset);
-        _rightEye = ReadColor(card, RightEyeColorOffset);
-        _glasses = ReadColor(card, GlassesColorOffset);
-        FormattableString irisName = $"{(male ? 's' : 'a')}00_12_00_00_{card[IrisTextureOffset]:D2}.bmp";
+        _skin = ReadColor(card, OriginalCardFields.SkinColor);
+        _hair = ReadColor(card, OriginalCardFields.HairColor);
+        _brow = ReadColor(card, OriginalCardFields.EyebrowColor);
+        _leftEye = ReadColor(card, OriginalCardFields.LeftEyeColor);
+        _rightEye = ReadColor(card, OriginalCardFields.RightEyeColor);
+        _glasses = ReadColor(card, OriginalCardFields.GlassesColor);
+        FormattableString irisName = $"{(male ? 's' : 'a')}00_12_00_00_{card[OriginalCardFields.EyeTexture]:D2}.bmp";
         _irisTexture = FormattableString.Invariant(irisName);
-        FormattableString highlightName = $"{(male ? 's' : 'a')}00_13_00_00_{card[HighlightTextureOffset]:D2}.bmp";
+        FormattableString highlightName = $"{(male ? 's' : 'a')}00_13_00_00_{card[OriginalCardFields.EyeHighlight]:D2}.bmp";
         _highlightTexture = FormattableString.Invariant(highlightName);
         _shoeChannel = outdoorShoes ? OutdoorShoeChannel : IndoorShoeChannel;
         _overrides = overrides;
         _externalTextures = CharacterExternalTextures.Resolve(RosterCard.ReadEyeTexturePaths(card), overrides);
         _male = male;
-        _tanOpacity = card[TanOpacityOffset] / 100f;
+        _tanOpacity = card[OriginalCardFields.TanOpacity] / 100f;
         for (int outfitColorIndex = 0; outfitColorIndex < _outfit.Length; outfitColorIndex++)
         {
             _outfit[outfitColorIndex] = OpaqueColor(outfit.Palette[outfitColorIndex]);
@@ -111,7 +103,7 @@ internal sealed class CampusAvatarMaterials : IDisposable
         textureName = meshOverride?.Name ?? textureName;
         string? selectedTexture = part switch
         {
-            _ when skinColumn >= 0 => _skinTable![1][skinColumn + 1],
+            _ when skinColumn >= 0 => _skinTable![skinColumn].Texture,
             "meL" or "meR" => _irisTexture,
             "mehi" or "mehi_00" => _highlightTexture,
             _ => null,
@@ -140,7 +132,7 @@ internal sealed class CampusAvatarMaterials : IDisposable
             }
         }
 
-        var image = raw is null || palette?.Flat == true ? null : Decode(textureName, raw);
+        var image = raw is null || palette?.Flat == true ? null : CharacterTextureFormat.DecodeImage(textureName, raw);
         try
         {
             if (image is not null && skinColumn >= 0)
@@ -217,9 +209,9 @@ internal sealed class CampusAvatarMaterials : IDisposable
 
     internal void SetBodyModel(XxModel body)
     {
-        var table = _skinTable ??= ReadSkinTable();
-        string armMaterial = table[0][ArmSkinColumn + 1];
-        string armTexture = table[1][ArmSkinColumn + 1];
+        var table = _skinTable ??= OriginalCampusAvatarTables.ReadSkinTable(_male, _overrides);
+        string armMaterial = table[ArmSkinColumn].Material;
+        string armTexture = table[ArmSkinColumn].Texture;
         _armSkinTexture = armTexture != "0" && body.Materials.Any(HasTexturedArmMaterial) ? armTexture : null;
 
         bool HasTexturedArmMaterial(XxMaterial material)
@@ -230,39 +222,17 @@ internal sealed class CampusAvatarMaterials : IDisposable
 
     private int SkinColumn(string model, string material)
     {
-        var table = _skinTable ??= ReadSkinTable();
+        var table = _skinTable ??= OriginalCampusAvatarTables.ReadSkinTable(_male, _overrides);
         bool face = model == _faceModel;
         int firstSkinColumn = face ? LowSkinColumns - 1 : 0;
         int skinColumnEnd = face ? LowSkinColumns : LowSkinColumns - 1;
         for (int skinColumnIndex = firstSkinColumn; skinColumnIndex < skinColumnEnd; skinColumnIndex++)
         {
-            if (table[0][skinColumnIndex + 1].Equals(material, StringComparison.Ordinal))
+            if (table[skinColumnIndex].Material.Equals(material, StringComparison.Ordinal))
                 return skinColumnIndex;
         }
 
         return -1;
-    }
-
-    private string[][] ReadSkinTable()
-    {
-        string name = _male ? "jg2pl_00_00_00_03.lst" : "jg2pl_00_01_00_03.lst";
-        byte[]? skinTableBytes = _overrides is null ? Assets.Instance.ReadMember("jg2p00_00_00", name) : _overrides.ReadArchive("jg2p00_00_00", name)?.Bytes;
-        if (skinTableBytes is null)
-            throw new FileNotFoundException("The campus skin table is missing.", name);
-
-        var lines = Encoding.ASCII.GetString(skinTableBytes).Split('\n');
-        if (lines.Length < 2)
-            throw new InvalidDataException("The campus skin table is incomplete.");
-
-        var rows = new string[2][];
-        for (int rowIndex = 0; rowIndex < rows.Length; rowIndex++)
-        {
-            rows[rowIndex] = lines[rowIndex].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            if (rows[rowIndex].Length <= LowSkinColumns)
-                throw new InvalidDataException("The campus skin table has an incomplete skin row.");
-        }
-
-        return rows;
     }
 
     private float SkinTanStrength(int skinColumn, string? selectedTexture)
@@ -308,24 +278,6 @@ internal sealed class CampusAvatarMaterials : IDisposable
         };
     }
 
-    private static Image? Decode(string name, byte[] textureBytes)
-    {
-        var image = new Image();
-        string extension = CharacterTextureFormat.Extension(name, textureBytes);
-        if (extension == ".bmp")
-            textureBytes = CharacterBitmap.RestoreSignature(textureBytes);
-
-        var status = CharacterTextureFormat.Load(image, extension, textureBytes);
-        if (status == Error.Ok)
-        {
-            return image;
-        }
-
-        image.Dispose();
-
-        return null;
-    }
-
     private static void Modulate(Image image, Palette palette)
     {
         image.ClearMipmaps();
@@ -369,8 +321,7 @@ internal sealed class CampusAvatarMaterials : IDisposable
 
     private static Color ReadColor(ReadOnlySpan<byte> colorBytes, int colorByteOffset)
     {
-        var colorFieldBytes = colorBytes[colorByteOffset..];
-        return OpaqueColor(BinaryPrimitives.ReadUInt32LittleEndian(colorFieldBytes));
+        return OpaqueColor(OriginalCardFields.ReadColor(colorBytes, colorByteOffset));
     }
 
     private static Color OpaqueColor(uint argb)

@@ -1,3 +1,4 @@
+using AAReborn.AssetLoading;
 using Godot;
 
 namespace AAReborn.Formats.Original.Textures;
@@ -37,4 +38,26 @@ internal static class CharacterTextureFormat
             _ => Error.FileUnrecognized
         };
     }
+
+    internal static Image? DecodeImage(AssetFile file)
+    {
+        return DecodeImage(file.Name, file.Bytes, normalizeDds: true);
+    }
+
+    internal static Image? DecodeImage(string name, byte[] textureBytes, bool normalizeDds = false)
+    {
+        string extension = Extension(name, textureBytes);
+        if (extension == ".bmp")
+            textureBytes = CharacterBitmap.RestoreSignature(textureBytes);
+
+        var image = new Image();
+        Error decodeResult = Load(image, extension, textureBytes, normalizeDds);
+        if (decodeResult == Error.Ok)
+            return image;
+
+        image.Dispose();
+
+        return null;
+    }
+
 }

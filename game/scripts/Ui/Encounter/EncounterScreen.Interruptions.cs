@@ -13,12 +13,11 @@ public partial class EncounterScreen
 
     internal bool PrepareForInterruption()
     {
-        if (Session.Ending || Session.InterruptionPending || _encounterInterruptionOverlay is not null)
+        if (_encounterInterruptionOverlay is not null || !Session.TryPrepareInterruption())
         {
             return false;
         }
 
-        Session.InterruptionPending = true;
         _encounterAi = null;
         StopEncounterAudio();
         _endButton.Disabled = true;
@@ -37,15 +36,15 @@ public partial class EncounterScreen
         CampusPeriod period,
         Action<CampusEncounterInterruptionResult> finished)
     {
-        if (Session.Ending || _encounterInterruptionOverlay is not null)
+        if (_encounterInterruptionOverlay is not null || !Session.TryPresentInterruption())
         {
             return false;
         }
 
-        Session.InterruptionPending = false;
         StopEncounterAudio();
         _endButton.Disabled = true;
-        SetEncounterControlPhase(Session.ControlsLooping, locked: true);
+        Session.InterruptionControlsPresented();
+        _refreshEncounterControls?.Invoke();
         GameSession.Instance.InterruptRenderedEncounter(Session, _modules);
         ShowInterruptionBackdrop();
         GetNodeOrNull<CanvasItem>("Models")?.Hide();
@@ -76,7 +75,7 @@ public partial class EncounterScreen
             }
 
             _encounterInterruptionOverlay = null;
-            Session.Ending = true;
+            Session.CompleteInterruption();
             StopEncounterAudio();
             _endButton.Disabled = true;
             conversation.Hide();

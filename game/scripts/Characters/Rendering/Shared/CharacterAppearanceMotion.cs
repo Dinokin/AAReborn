@@ -1,4 +1,5 @@
-using System.Text;
+using AAReborn.Formats.Original.Cards;
+using static AAReborn.Formats.Original.Models.XaAppearance;
 using Godot;
 using AAReborn.Formats.Original.Models;
 
@@ -94,9 +95,6 @@ internal readonly record struct CharacterFaceExpression(
 internal static class CharacterAppearanceMotion
 {
     private const float PercentReciprocal = 0.01f;
-    private const int BrowStyleOffset = 0x65e;
-    private const int EyeWidthOffset = 0x449;
-    private const int EyeHeightOffset = 0x44a;
     private const float EyeWidthBase = 0.85f;
     private const float EyeWidthRange = 0.25f;
     private const float EyeHeightBase = 0.80f;
@@ -109,16 +107,10 @@ internal static class CharacterAppearanceMotion
     private const int BrowStyleKeySpan = BrowExpressionsPerStyle * ChannelSampleCount;
     private const int FirstFixedBrowEyeExpression = 4;
     private const int LastFixedBrowEyeExpression = 7;
-    private const int MaximumNameBytes = 4096;
-    private const int VectorBytes = 3 * sizeof(float);
     internal sealed record FacePose(Dictionary<string, Transform3D> Pose, Dictionary<string, XxVertex[]> Blink, Transform3D? ClosedBrow);
     private readonly record struct MorphInterval(MorphKey First, MorphKey Last, float Blend, bool HasKeyPair = false);
 
     internal const string BrowBone = "A00_J_mayumaba";
-    private readonly record struct MorphIndices(ushort[] Mesh, ushort[] Morph);
-    private readonly record struct MorphKey(long DataOffset, int VertexCount);
-    private readonly record struct BoneKey(Quaternion Rotation, Vector3 Position, Vector3 Scale);
-
     internal sealed class BoneAnimation
     {
         private sealed record Track(string Name, KeyValuePair<int, BoneKey>[] Keys);
@@ -160,13 +152,13 @@ internal static class CharacterAppearanceMotion
 
     private static readonly (int FirstKeyIndex, int Last, int CardFieldOffset, bool Move, bool Rotate, bool Scale)[] Adjustments =
     [
-        (12, 10, 0x44b, true, true, false),
-        (16, 14, 0x44c, true, true, false),
-        (20, 18, 0x44d, false, true, false),
-        (43, 41, 0x65f, false, true, false),
-        (40, 38, 0x44f, false, false, true),
-        (36, 34, 0x450, false, false, true),
-        (32, 30, 0x451, true, false, false),
+        (12, 10, OriginalCardFields.EyePosition, true, true, false),
+        (16, 14, OriginalCardFields.EyeSpacing, true, true, false),
+        (20, 18, OriginalCardFields.EyeAngle, false, true, false),
+        (43, 41, OriginalCardFields.EyebrowAngle, false, true, false),
+        (40, 38, OriginalCardFields.IrisWidth, false, false, true),
+        (36, 34, OriginalCardFields.IrisHeight, false, false, true),
+        (32, 30, OriginalCardFields.IrisPosition, true, false, false),
     ];
 
     public static FacePose ApplyFace(
@@ -233,7 +225,7 @@ internal static class CharacterAppearanceMotion
                 ReadMorphs(
                     reader,
                     byName,
-                    card[BrowStyleOffset],
+                    card[OriginalCardFields.Eyebrow],
                     blink,
                     expressionState,
                     eyeOpenness,
@@ -276,8 +268,8 @@ internal static class CharacterAppearanceMotion
             }
         }
 
-        float width = card[EyeWidthOffset] * PercentReciprocal;
-        float height = card[EyeHeightOffset] * PercentReciprocal;
+        float width = card[OriginalCardFields.EyeWidth] * PercentReciprocal;
+        float height = card[OriginalCardFields.EyeHeight] * PercentReciprocal;
         float eyeScaleX = EyeWidthBase + width * EyeWidthRange;
         float eyeScaleY = EyeHeightBase + height * EyeHeightRange;
         float eyeScaleZ = EyeDepthBase + height * EyeDepthRange;
@@ -393,44 +385,6 @@ internal static class CharacterAppearanceMotion
         return ReadTracks(reader, names);
     }
 
-    private static BinaryReader? Open(byte[] bytes)
-    {
-        if (bytes.Length < 10 || bytes[0] is < 1 or > 3 || bytes[1] != 0 || bytes[2] != 0 || bytes[3] != 0)
-        {
-            return null;
-        }
-
-        var stream = new MemoryStream(bytes, writable: false);
-        var reader = new BinaryReader(stream);
-        reader.BaseStream.Position = 5;
-        if (reader.ReadByte() != 0)
-        {
-            for (int remainingNamedRecords = ReadCount(reader, 8); remainingNamedRecords > 0; remainingNamedRecords--)
-            {
-                ReadName(reader);
-                global::System.IO.BinaryReader recordPayloadReader = reader;
-                int recordPayloadBytes = 72 * ReadCount(reader, 72);
-                Skip(recordPayloadReader, recordPayloadBytes);
-            }
-        }
-
-        if (reader.ReadByte() != 0)
-        {
-            for (int remainingBlockRecords = ReadCount(reader, 25); remainingBlockRecords > 0; remainingBlockRecords--)
-            {
-                Skip(reader, 4);
-                ReadName(reader);
-                Skip(reader, 8);
-                int blocks = ReadCount(reader, 5);
-                global::System.IO.BinaryReader blockPayloadReader = reader;
-                int blockPayloadBytes = 5 + 5 * blocks;
-                Skip(blockPayloadReader, blockPayloadBytes);
-            }
-        }
-
-        return reader;
-    }
-
     private static void ReadMorphs(
         BinaryReader reader,
         Dictionary<string, XxFrame> frames,
@@ -441,61 +395,14 @@ internal static class CharacterAppearanceMotion
         float? mouthOpenness = null,
         List<CharacterFaceAnimation.MorphTrack>? collect = null)
     {
-        if (reader.ReadByte() == 0)
+        foreach (var track in ReadMorphTracks(reader))
         {
-            return;
-        }
-
-        var sets = new Dictionary<string, MorphIndices>(StringComparer.Ordinal);
-        var keys = new Dictionary<string, MorphKey>(StringComparer.Ordinal);
-        for (int remainingIndexSets = ReadCount(reader, 9); remainingIndexSets > 0; remainingIndexSets--)
-        {
-            reader.ReadByte();
-            int indexCount = ReadCount(reader, 4);
-            var mesh = new ushort[indexCount];
-            var morph = new ushort[indexCount];
-            for (int j = 0; j < indexCount; j++)
-            {
-                mesh[j] = reader.ReadUInt16();
-            }
-
-            for (int j = 0; j < indexCount; j++)
-            {
-                morph[j] = reader.ReadUInt16();
-            }
-
-            global::System.Collections.Generic.Dictionary<string, global::AAReborn.Characters.Rendering.Shared.CharacterAppearanceMotion.MorphIndices> indexSets = sets;
-            string declaredIndexSetName = ReadName(reader);
-            var indices = new MorphIndices(mesh, morph);
-            indexSets.TryAdd(declaredIndexSetName, indices);
-        }
-        for (int remainingMorphKeys = ReadCount(reader, 8); remainingMorphKeys > 0; remainingMorphKeys--)
-        {
-            int vertexCount = ReadCount(reader, 24);
-            var morphKey = new MorphKey(reader.BaseStream.Position, vertexCount);
-            global::System.IO.BinaryReader morphPayloadReader = reader;
-            int morphPayloadBytes = 24 * vertexCount;
-            Skip(morphPayloadReader, morphPayloadBytes);
-            global::System.Collections.Generic.Dictionary<string, global::AAReborn.Characters.Rendering.Shared.CharacterAppearanceMotion.MorphKey> morphKeys = keys;
-            string declaredMorphKeyName = ReadName(reader);
-            morphKeys.TryAdd(declaredMorphKeyName, morphKey);
-        }
-        for (int remainingMorphTracks = ReadCount(reader, 16); remainingMorphTracks > 0; remainingMorphTracks--)
-        {
-            string mesh = ReadName(reader);
-            string indexSetName = ReadName(reader);
-            var references = new Dictionary<int, string>();
-            for (int remainingReferences = ReadCount(reader, 10); remainingReferences > 0; remainingReferences--)
-            {
-                reader.ReadByte();
-                int frame = reader.ReadInt32();
-                reader.ReadByte();
-                global::System.Collections.Generic.Dictionary<int, string> sampleReferences = references;
-                int referenceCoordinate = frame;
-                string referencedMorphName = ReadName(reader);
-                sampleReferences.TryAdd(referenceCoordinate, referencedMorphName);
-            }
-            var mode = (CharacterMorphMode)reader.ReadInt32();
+            var mode = (CharacterMorphMode)track.Mode;
+            var references = track.References;
+            var keys = track.Keys;
+            var sets = track.Sets;
+            string mesh = track.Mesh;
+            string indexSetName = track.IndexSetName;
             int neutral = mode switch
             {
                 CharacterMorphMode.Eyes or CharacterMorphMode.AlternateEyes => MaximumOpenness,
@@ -505,7 +412,6 @@ internal static class CharacterAppearanceMotion
             };
             if (collect is not null && mode is CharacterMorphMode.TimedMouth or CharacterMorphMode.Eyes or CharacterMorphMode.AlternateEyes or CharacterMorphMode.Mouth or CharacterMorphMode.Brows && sets.TryGetValue(indexSetName, out var collectedIndices))
             {
-                long cursor = reader.BaseStream.Position;
                 var samples = new SortedDictionary<int, CharacterFaceAnimation.MorphKey>();
                 foreach (var (sampleCoordinate, name) in references)
                 {
@@ -514,17 +420,16 @@ internal static class CharacterAppearanceMotion
                         continue;
                     }
 
-                    reader.BaseStream.Position = sourceKey.DataOffset;
                     var positions = new Vector3[sourceKey.VertexCount];
                     var normals = new Vector3[sourceKey.VertexCount];
                     for (int k = 0; k < positions.Length; k++)
                     {
-                        positions[k] = ReadVector(reader);
+                        positions[k] = ReadMorphVector(reader, sourceKey, k, false);
                     }
 
                     for (int k = 0; k < normals.Length; k++)
                     {
-                        normals[k] = ReadVector(reader);
+                        normals[k] = ReadMorphVector(reader, sourceKey, k, true);
                     }
 
                     samples[sampleCoordinate] = new(positions, normals);
@@ -536,7 +441,6 @@ internal static class CharacterAppearanceMotion
                     mode,
                     samples);
                 collect.Add(collectedTrack);
-                reader.BaseStream.Position = cursor;
             }
             float currentEyeOpenness = eyeOpenness ?? MaximumOpenness;
             float maximumEyeOpenness = expressionState?.EyeOpenness ?? MaximumOpenness;
@@ -572,7 +476,6 @@ internal static class CharacterAppearanceMotion
             var upper = interval.Last;
             float fraction = interval.Blend;
             var surface = meshFrame.Surfaces[0];
-            long resumeOffset = reader.BaseStream.Position;
             if (blink is not null && (mode is CharacterMorphMode.Eyes or CharacterMorphMode.AlternateEyes) &&
                 ClosedKey() is { } closed)
             {
@@ -601,7 +504,6 @@ internal static class CharacterAppearanceMotion
                 lower,
                 upper,
                 fraction);
-            reader.BaseStream.Position = resumeOffset;
 
             MorphKey? ClosedKey()
             {
@@ -692,14 +594,14 @@ internal static class CharacterAppearanceMotion
                     }
 
                     var vertex = vertices[vertexIndex];
-                    var firstPosition = Vector(first, morph, false);
-                    var lastPosition = Vector(last, morph, false);
+                    var firstPosition = ReadMorphVector(reader, first, morph, false);
+                    var lastPosition = ReadMorphVector(reader, last, morph, false);
                     var position = firstPosition.Lerp(lastPosition, blend);
                     var normal = vertex.Normal;
                     if (surface.MorphNormals)
                     {
-                        var firstNormal = Vector(first, morph, true);
-                        var lastNormal = Vector(last, morph, true);
+                        var firstNormal = ReadMorphVector(reader, first, morph, true);
+                        var lastNormal = ReadMorphVector(reader, last, morph, true);
                         normal = firstNormal.Lerp(lastNormal, blend);
                     }
 
@@ -711,12 +613,6 @@ internal static class CharacterAppearanceMotion
                 }
             }
 
-            Vector3 Vector(MorphKey key, int vertexIndex, bool normal)
-            {
-                reader.BaseStream.Position = key.DataOffset + (vertexIndex + (normal ? key.VertexCount : 0)) * VectorBytes;
-
-                return ReadVector(reader);
-            }
         }
     }
 
@@ -758,71 +654,6 @@ internal static class CharacterAppearanceMotion
         return keys[^1].Value;
     }
 
-    private static Dictionary<string, Dictionary<int, BoneKey>> ReadTracks(BinaryReader reader, HashSet<string> names)
-    {
-        var tracks = new Dictionary<string, Dictionary<int, BoneKey>>(StringComparer.Ordinal);
-        long resumeOffset = reader.BaseStream.Position;
-        reader.BaseStream.Position = 0;
-        int version = reader.ReadByte();
-        reader.BaseStream.Position = resumeOffset;
-        if (version >= 2 && reader.ReadByte() != 0)
-        {
-            for (int remainingExtensionBlocks = ReadCount(reader, 4); remainingExtensionBlocks > 0; remainingExtensionBlocks--)
-            {
-                global::System.IO.BinaryReader extensionReader = reader;
-                int extensionPayloadBytes = ReadCount(reader, 172) * 172;
-                Skip(extensionReader, extensionPayloadBytes);
-            }
-        }
-
-        if (reader.ReadByte() == 0)
-        {
-            return tracks;
-        }
-
-        global::System.IO.BinaryReader tableReader = reader;
-        int versionedTableBytes = (version == 3 ? 1024 : 512) * 108;
-        Skip(tableReader, versionedTableBytes);
-        for (int remainingTracks = ReadCount(reader, 12); remainingTracks > 0; remainingTracks--)
-        {
-            string name = ReadName(reader);
-            int keyCount = ReadCount(reader, 52);
-            Skip(reader, 4);
-            if (!names.Contains(name))
-            {
-                global::System.IO.BinaryReader skippedTrackReader = reader;
-                int skippedTrackBytes = keyCount * 52;
-                Skip(skippedTrackReader, skippedTrackBytes);
-                continue;
-            }
-            var track = new Dictionary<int, BoneKey>();
-            for (int keyIndex = 0; keyIndex < keyCount; keyIndex++)
-            {
-                int keyCoordinate = reader.ReadInt32();
-                float rotationX = reader.ReadSingle();
-                float rotationY = reader.ReadSingle();
-                float rotationZ = reader.ReadSingle();
-                float rotationW = reader.ReadSingle();
-                var rotation = new Quaternion(
-                    rotationX,
-                    rotationY,
-                    rotationZ,
-                    rotationW);
-                Skip(reader, 8);
-                global::System.Collections.Generic.Dictionary<int, global::AAReborn.Characters.Rendering.Shared.CharacterAppearanceMotion.BoneKey> boneKeys = track;
-                int storedCoordinate = keyCoordinate;
-                global::Godot.Quaternion normalizedRotation = rotation.Normalized();
-                global::Godot.Vector3 localPosition = ReadVector(reader);
-                global::Godot.Vector3 localScale = ReadVector(reader);
-                global::AAReborn.Characters.Rendering.Shared.CharacterAppearanceMotion.BoneKey boneKey = new BoneKey(normalizedRotation, localPosition, localScale);
-                boneKeys.TryAdd(storedCoordinate, boneKey);
-            }
-            tracks.TryAdd(name, track);
-        }
-
-        return tracks;
-    }
-
     private static Basis WithScale(Basis basis, Vector3 targetScale)
     {
         var currentScale = AxisLengths(basis);
@@ -844,50 +675,4 @@ internal static class CharacterAppearanceMotion
         return new(xLength, yLength, zLength);
     }
 
-    private static Vector3 ReadVector(BinaryReader reader)
-    {
-        float x = reader.ReadSingle();
-        float y = reader.ReadSingle();
-        float z = reader.ReadSingle();
-
-        return new(x, y, z);
-    }
-
-    private static string ReadName(BinaryReader reader)
-    {
-        int nameByteCount = ReadCount(reader, 1);
-        if (nameByteCount > MaximumNameBytes)
-        {
-            throw new InvalidDataException("The character animation name is too long.");
-        }
-
-        byte[] nameBytes = reader.ReadBytes(nameByteCount);
-        for (int i = 0; i < nameByteCount; i++)
-        {
-            nameBytes[i] ^= byte.MaxValue;
-        }
-
-        return Encoding.ASCII.GetString(nameBytes).TrimEnd('\0');
-    }
-
-    private static int ReadCount(BinaryReader reader, int minimumItemBytes)
-    {
-        int count = reader.ReadInt32();
-        if (count < 0 || count > (reader.BaseStream.Length - reader.BaseStream.Position) / minimumItemBytes)
-        {
-            throw new InvalidDataException("Invalid character animation count.");
-        }
-
-        return count;
-    }
-
-    private static void Skip(BinaryReader reader, int byteCount)
-    {
-        if (byteCount > reader.BaseStream.Length - reader.BaseStream.Position)
-        {
-            throw new EndOfStreamException();
-        }
-
-        reader.BaseStream.Position += byteCount;
-    }
 }

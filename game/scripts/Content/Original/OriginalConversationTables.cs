@@ -6,8 +6,14 @@ namespace AAReborn.Content.Original;
 internal sealed record OriginalDialogueCondition(int Action, string Role, string[] Conditions, int Row);
 internal sealed record OriginalLowTalkRow(string Role, string[] Conditions, string Female, string Male)
 {
-    internal int Action { get; init; }
-    internal int Response { get; init; }
+    internal int Action
+    {
+        get; init;
+    }
+    internal int Response
+    {
+        get; init;
+    }
 }
 
 internal static class OriginalConversationTables
@@ -54,9 +60,9 @@ internal static class OriginalConversationTables
         }
     }
 
-    internal static IEnumerable<OriginalDialogueCondition> ReadConditions(Func<string, string, byte[]?> readMember, Func<string, string, byte[]?> readRegistered)
+    internal static IEnumerable<OriginalDialogueCondition> ReadConditions(Func<string, string, byte[]?> readMember, Func<string, string, byte[]?> readRegistered, string file = "TalkCondition.lst")
     {
-        foreach (var columns in ReadSharedRows("TalkCondition.lst", readMember, readRegistered))
+        foreach (var columns in ReadSharedRows(file, readMember, readRegistered))
         {
             if (columns.Length <= (int)ConditionColumn.Row ||
                 !int.TryParse(columns[(int)ConditionColumn.Action], out int action) ||

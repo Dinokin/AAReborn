@@ -1,3 +1,4 @@
+using AAReborn.Content.Original;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
@@ -112,49 +113,19 @@ internal static partial class CharacterModel
         CardModelOverrides? overrides,
         bool lowDetail = false)
     {
-        global::System.FormattableString hairTableNameFormat = $"jg2e_00_02_{hairPartIndex:D2}_00.lst";
-        string table = FormattableString.Invariant(hairTableNameFormat);
-        if (Assets.Instance.ReadMember("jg2e00_00_00", table) is not { } hairTableBytes)
-        {
+        if (OriginalHairCatalog.ReadStock(hairPartIndex) is not { } stock)
             return null;
-        }
 
-        var rows = ShiftJis.GetString(hairTableBytes).Split('\n');
-        if (slot + 1 < rows.Length)
-        {
-            var stockHairColumns = rows[slot + 1].Split('\t');
-            if (stockHairColumns.Length > 3 && stockHairColumns[2].EndsWith(".xx", StringComparison.OrdinalIgnoreCase) &&
-                ReadPart(stockHairColumns[1], stockHairColumns[2], stockHairColumns[3]) is { } part)
-            {
+        foreach (var row in OriginalHairCatalog.Stock(stock))
+            if (row.Id == slot && ReadPart(row.Archive, row.Model, row.Motion) is { } part)
                 return part;
-            }
-        }
+
         if (slot == 0)
-        {
             return null;
-        }
 
-        // Extended slots are registered by the corresponding play archives.
-        global::System.FormattableString hairPackPrefixFormat = $"jg2e02_{hairPartIndex:D2}_";
-        string group = FormattableString.Invariant(hairPackPrefixFormat);
-        const string registry = "jg2p_00_00_00_00.lst";
-        foreach (string candidate in Assets.Instance.MemberPacks(group, registry))
-        {
-            if (Assets.Instance.ReadMember(candidate, registry) is not { } hairRegistryBytes)
-            {
-                continue;
-            }
-
-            foreach (string line in ShiftJis.GetString(hairRegistryBytes).Split('\n'))
-            {
-                var registeredHairColumns = line.TrimEnd('\r').Split('\t');
-                if (registeredHairColumns.Length > 9 && int.TryParse(registeredHairColumns[1], out int hairStyleSlot) && hairStyleSlot == slot &&
-                    registeredHairColumns[6].EndsWith(".xx", StringComparison.OrdinalIgnoreCase) && ReadPart(registeredHairColumns[5], registeredHairColumns[6], registeredHairColumns[9]) is { } part)
-                {
-                    return part;
-                }
-            }
-        }
+        foreach (var row in OriginalHairCatalog.Extensions(hairPartIndex))
+            if (row.Id == slot && ReadPart(row.Archive, row.Model, row.Motion) is { } part)
+                return part;
 
         return null;
 

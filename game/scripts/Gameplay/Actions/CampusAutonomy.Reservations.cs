@@ -5,19 +5,46 @@ namespace AAReborn.Gameplay.Actions;
 
 internal sealed record CampusConversationReservation(int Partner, int Action, int? OtherSeat, IEnumerable<int> Participants)
 {
-    internal CampusManualIntervention? Intervention { get; init; }
+    internal CampusManualIntervention? Intervention
+    {
+        get; init;
+    }
 }
 
 internal sealed record CampusManualReservations
 {
-    internal CampusConversationReservation? Conversation { get; init; }
-    internal CampusGroupTask? IncomingGroup { get; init; }
-    internal CampusManualFight? Fight { get; init; }
-    internal int? GesturePartner { get; init; }
-    internal StationDeparture? Outing { get; init; }
-    internal bool ShowFightFall { get; init; }
-    internal bool PlayerBusy { get; init; }
-    internal bool Dismissing { get; init; }
+    internal CampusConversationReservation? Conversation
+    {
+        get; init;
+    }
+    internal CampusGroupTask? IncomingGroup
+    {
+        get; init;
+    }
+    internal CampusManualFight? Fight
+    {
+        get; init;
+    }
+    internal int? GesturePartner
+    {
+        get; init;
+    }
+    internal StationDeparture? Outing
+    {
+        get; init;
+    }
+    internal bool ShowFightFall
+    {
+        get; init;
+    }
+    internal bool PlayerBusy
+    {
+        get; init;
+    }
+    internal bool Dismissing
+    {
+        get; init;
+    }
 }
 
 internal sealed partial class CampusAutonomy
@@ -36,8 +63,8 @@ internal sealed partial class CampusAutonomy
         if (reservations.Fight is { } manualFight)
         {
             var fight = manualFight.Outcome;
-            var initiatorGesture = CampusMotion.FightStance(_social.FightStyle(fight.InitiatorSeat));
-            var recipientGesture = CampusMotion.FightStance(_social.FightStyle(fight.RecipientSeat));
+            var initiatorGesture = FightStance(_social.FightStyle(fight.InitiatorSeat));
+            var recipientGesture = FightStance(_social.FightStyle(fight.RecipientSeat));
             if (reservations.ShowFightFall && manualFight.PartnerWon is { } partnerWon)
             {
                 int loser = partnerWon ? player : manualFight.Partner;

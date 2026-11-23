@@ -1,4 +1,6 @@
-using System.Text;
+using AAReborn.Formats.Original.Models;
+using BoneMotion = AAReborn.Formats.Original.Models.KysHairDescriptor.BoneMotion;
+using CoupledRange = AAReborn.Formats.Original.Models.KysHairDescriptor.CoupledRange;
 using Godot;
 using AAReborn.Gameplay.AI;
 
@@ -6,14 +8,6 @@ namespace AAReborn.Characters.Rendering.LowDetail;
 
 internal sealed class CampusHairPhysics
 {
-    private const uint MaximumVersion = 5;
-    private const uint DirectionFrameVersion = 2;
-    private const uint AngleLimitVersion = 3;
-    private const uint CoupledChainsVersion = 4;
-    private const uint ColliderRadiusVersion = 5;
-    private const int MaximumChains = 64;
-    private const int MaximumBones = 64;
-    private const int NameCodePage = 932;
     private const float Gravity = -0.98f;
     private const float MinimumRootTravel = 0.5f;
     private const float FastRootTravel = 1f;
@@ -25,9 +19,6 @@ internal sealed class CampusHairPhysics
     private const float ShortFrameMs = 16f;
     private const float FrameDampingSlope = 0.011904762f;
     private const int NativeForceDraws = 4;
-
-    private readonly record struct BoneMotion(float GravityScale, float LongFrameDamping, float ShortFrameDamping, float AngleLimit);
-    private readonly record struct CoupledRange(int First, int Last, bool IncludeEnds);
 
     private sealed class Bone(Node3D frame, BoneMotion motion)
     {
@@ -80,7 +71,6 @@ internal sealed class CampusHairPhysics
 
     private sealed record Chain(Bone[] Bones, Node3D? DirectionFrame);
 
-    private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(NameCodePage)!;
     private readonly Chain[] _chains;
     private readonly CoupledRange? _coupledRange;
 
@@ -92,66 +82,28 @@ internal sealed class CampusHairPhysics
 
     internal static CampusHairPhysics? Bind(Node3D model, byte[] descriptor)
     {
-        using var reader = new BinaryReader(new MemoryStream(descriptor, writable: false));
-        try
-        {
-            uint version = reader.ReadUInt32();
-            uint chainCount = reader.ReadUInt32();
-            if (version > MaximumVersion || chainCount is 0 or > MaximumChains)
-                return null;
+        if (KysHairDescriptor.Decode(descriptor) is not { } decoded)
+            return null;
 
-            var chains = new Chain[chainCount];
-            for (int chainIndex = 0; chainIndex < chains.Length; chainIndex++)
+        var chains = new Chain[decoded.Chains.Length];
+        for (int index = 0; index < chains.Length; index++)
+        {
+            var chain = decoded.Chains[index];
+            var bones = new Bone[chain.Bones.Length];
+            for (int boneIndex = 0; boneIndex < bones.Length; boneIndex++)
             {
-                int boneCount = reader.ReadByte();
-                if (boneCount is 0 or > MaximumBones)
+                var bone = chain.Bones[boneIndex];
+                if (model.FindChild(bone.Frame, owned: false) is not Node3D frame)
                     return null;
 
-                var bones = new Bone[boneCount];
-                for (int boneIndex = 0; boneIndex < bones.Length; boneIndex++)
-                {
-                    if (model.FindChild(ReadName(reader), owned: false) is not Node3D frame)
-                        return null;
-
-                    float gravityScale = reader.ReadSingle();
-                    float longFrameDamping = reader.ReadSingle();
-                    float shortFrameDamping = reader.ReadSingle();
-                    float angleLimit = version >= AngleLimitVersion ? Mathf.DegToRad(reader.ReadSingle()) : 0;
-                    if (!float.IsFinite(gravityScale) || !float.IsFinite(longFrameDamping) || !float.IsFinite(shortFrameDamping) || !float.IsFinite(angleLimit))
-                        return null;
-
-                    if (version >= ColliderRadiusVersion)
-                        reader.ReadSingle(); // Collision radius, used when the native collider bank exists.
-
-                    bones[boneIndex] = new(frame, new(gravityScale, longFrameDamping, shortFrameDamping, angleLimit));
-                }
-
-                string directionName = version >= DirectionFrameVersion ? ReadName(reader) : "";
-                var direction = directionName.Length == 0 ? null : model.FindChild(directionName, owned: false) as Node3D;
-                chains[chainIndex] = new(bones, direction);
+                bones[boneIndex] = new(frame, bone.Motion);
             }
 
-            CoupledRange? coupledRange = null;
-            if (version >= CoupledChainsVersion)
-            {
-                uint firstCoupledBone = reader.ReadUInt32();
-                uint lastCoupledBone = reader.ReadUInt32();
-                bool includeEnds = reader.ReadByte() != 0;
-                if (firstCoupledBone > 0 && firstCoupledBone <= lastCoupledBone)
-                {
-                    if (lastCoupledBone > chains.Min(chain => chain.Bones.Length))
-                        return null;
-
-                    coupledRange = new((int)firstCoupledBone - 1, (int)lastCoupledBone - 1, includeEnds);
-                }
-            }
-
-            return reader.BaseStream.Position == reader.BaseStream.Length ? new(chains, coupledRange) : null;
+            var direction = chain.DirectionFrame.Length == 0 ? null : model.FindChild(chain.DirectionFrame, owned: false) as Node3D;
+            chains[index] = new(bones, direction);
         }
-        catch (EndOfStreamException)
-        {
-            return null;
-        }
+
+        return new(chains, decoded.Coupling);
     }
 
     internal void Initialize()
@@ -287,13 +239,4 @@ internal sealed class CampusHairPhysics
         }
     }
 
-    private static string ReadName(BinaryReader reader)
-    {
-        Span<byte> name = stackalloc byte[reader.ReadByte()];
-        reader.BaseStream.ReadExactly(name);
-        for (int index = 0; index < name.Length; index++)
-            name[index] = (byte)~name[index];
-
-        return ShiftJis.GetString(name).TrimEnd('\0');
-    }
 }

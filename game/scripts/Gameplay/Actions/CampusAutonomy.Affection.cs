@@ -10,6 +10,55 @@ namespace AAReborn.Gameplay.Actions;
 
 internal sealed partial class CampusAutonomy
 {
+    private const int MaximumHeightDifference = 2;
+    private const int PairedGestureStride = 2;
+    internal static bool HasRefusal(int action)
+    {
+        return action is >= (int)CampusAction.Apologize and <= (int)CampusAction.Reprimand or
+            >= (int)CampusAction.GetAlongWithSomeone and <= (int)CampusAction.SpreadBadRumor or
+            >= (int)CampusAction.ChatDailyLife and <= (int)CampusAction.MeetLater or
+            >= (int)CampusAction.RequestMassage and <= (int)CampusAction.SkipClassSurpriseEncounter or (int)CampusAction.ShowUnderwear or
+            >= (int)CampusAction.ExchangeItems and <= (int)CampusAction.LewdReward or (int)CampusAction.SpecialDoorEncounter;
+    }
+
+    internal static CampusAffectionGestures Affection(int action, int heightDifference,
+        int recipientGender = 0)
+    {
+        // 56D010 supplies the paired slots; 56CCB0 adjusts the kiss for both figures.
+        switch (action)
+        {
+            case (int)CampusAction.Caress:
+                return new(CampusGesture.HeadPatReceive, CampusGesture.HeadPatGive);
+            case (int)CampusAction.Hug:
+                return new(CampusGesture.HugGive, CampusGesture.HugReceive);
+            case (int)CampusAction.RequestHug:
+                return new(CampusGesture.HugReceive, CampusGesture.HugGive);
+            case (int)CampusAction.RequestKiss:
+                var kiss = KissGestures(heightDifference);
+
+                return new(kiss.Recipient, kiss.Initiator);
+            case (int)CampusAction.Touch:
+                // 56D010 mode 15 selects both Touch slots using the recipient's gender.
+                return recipientGender == 0
+                    ? new(CampusGesture.TouchMaleGive, CampusGesture.TouchMaleReceive)
+                    : new(CampusGesture.TouchFemaleGive, CampusGesture.TouchFemaleReceive);
+            case (int)CampusAction.Kiss:
+            default:
+                return KissGestures(heightDifference);
+        }
+    }
+
+    private static CampusAffectionGestures KissGestures(int heightDifference)
+    {
+        int difference = Math.Clamp(heightDifference, -MaximumHeightDifference, MaximumHeightDifference);
+        int heightPairIndex = difference < 0 ? MaximumHeightDifference - difference : difference;
+
+        var initiator = (CampusGesture)((int)CampusGesture.KissGiveEqual + PairedGestureStride * heightPairIndex);
+        var recipient = (CampusGesture)((int)CampusGesture.KissReceiveEqual + PairedGestureStride * heightPairIndex);
+
+        return new(initiator, recipient);
+    }
+
     private const double AffectionPostVoiceSeconds = 1;
     private const double AffectionFinalWaitMilliseconds = 1000;
     private const float AffectionAlignmentWeight = .5f;
@@ -221,7 +270,7 @@ internal sealed partial class CampusAutonomy
             int recipientHeight = RosterCard.ReadCampusHeightCategory(recipient.NativeCard);
             int heightDifference = initiatorHeight - recipientHeight;
             int recipientGender = _class.Roster[targetSeat].Gender;
-            gestures = CampusMotion.Affection(affectionActionId, heightDifference, recipientGender);
+            gestures = Affection(affectionActionId, heightDifference, recipientGender);
         }
         routine.TouchPoses = (actor.Room, actor.Pose, partner.Pose);
         var alignedFacingBasis = responseCode == (int)CampusResponse.Refused ? partner.Pose.Basis : CampusWorld.AffectionFacing(routine.Plan.Action, actor.Pose.Basis, partner.Pose.Basis);

@@ -4,6 +4,7 @@ using AAReborn.Characters;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Class.Social;
 
 namespace AAReborn.Gameplay.Campus;
 
@@ -12,7 +13,8 @@ internal sealed partial class CampusWorld
     // 5565C0/556CD0: delta(ms) * (1/17) * 90 * 0.003 * gait table * actor rate.
     private const float TranslationPerSecond = 1000f * 0.05882353f * 90f * 0.003f;
     private const float StrengthRatePerGrade = 0.2f;
-    private const int RainbowRate = 3;
+    internal const int RainbowMovementTrait = 38;
+    internal const int RainbowMovementRate = 3;
     private const float PairedGestureMidpointWeight = 0.5f;
     internal const int GroupOutingStationExitVariant = 0;
 
@@ -93,6 +95,70 @@ internal sealed partial class CampusWorld
             _locations[seat] = location;
     }
 
+    private const int MaximumKaraokeCompanions = 5;
+    private Transform3D? _stationPlayerPose;
+    private readonly Dictionary<int, Transform3D> _stationCompanionPoses = [];
+    internal IEnumerable<int> KaraokeCompanions => _stationCompanionPoses.Keys;
+
+    internal void PlaceDateReturn(int companion)
+    {
+        const int playerExitVariant = 0;
+        const int companionExitVariant = 1;
+        if (routes.DoorExitAnchor((int)CampusRoom.Station, (int)CampusRoom.MaleHome, playerExitVariant) is { } playerAnchor)
+            SetPlayerPose(playerAnchor);
+
+        if (routes.DoorExitAnchor((int)CampusRoom.Station, (int)CampusRoom.MaleHome, companionExitVariant) is { } companionAnchor)
+            Move(companion, (int)CampusRoom.Station, companionAnchor);
+    }
+
+    internal void PlaceHomeReturn(int home, int partner)
+    {
+        const int returnAnchorVariant = 0;
+        if (routes.DoorExitAnchor((int)CampusRoom.Station, home, returnAnchorVariant) is not { } anchor)
+            return;
+
+        SetPlayerPose(anchor);
+        Move(partner, (int)CampusRoom.Station, anchor);
+    }
+
+    internal void RememberKaraokeParty(StationDeparture outing)
+    {
+        _stationPlayerPose = PlayerLocation.Room == (int)CampusRoom.Station ? PlayerLocation.Pose : null;
+        _stationCompanionPoses.Clear();
+        foreach (int companion in outing.Participants.Prepend(outing.Initiator))
+        {
+            if (companion != details.PlayerSeat && Location(companion) is { Room: (int)CampusRoom.Station } location && _stationCompanionPoses.Count < MaximumKaraokeCompanions)
+                _stationCompanionPoses.Add(companion, location.Pose);
+        }
+    }
+
+    internal void PlaceKaraokeParty(Transform3D playerSeat, Func<int, Transform3D?> readChair)
+    {
+        SetPlayerPose(playerSeat);
+        int chair = 1;
+        foreach (int companion in KaraokeCompanions)
+        {
+            if (readChair(chair++) is { } pose)
+                Move(companion, (int)CampusRoom.Karaoke, pose);
+        }
+    }
+
+    internal void RestoreKaraokePlayer()
+    {
+        if ((_stationPlayerPose ?? routes.DoorExitAnchor((int)CampusRoom.Station, (int)CampusRoom.Karaoke, GroupOutingStationExitVariant)) is { } pose)
+            SetPlayerPose(pose);
+    }
+
+    internal void RestoreKaraokeCompanions()
+    {
+        foreach (var (companion, pose) in _stationCompanionPoses)
+        {
+            Move(companion, (int)CampusRoom.Station, pose);
+            SetMotion(companion, new(false));
+        }
+        _stationCompanionPoses.Clear();
+    }
+
     internal Transform3D GroupOutingStationArrival(int actionId, Transform3D fallback)
     {
         int venue = CampusAutonomy.OutingVenueRoom(actionId);
@@ -120,11 +186,12 @@ internal sealed partial class CampusWorld
         return MovementCoefficient(member, false) * rate;
     }
 
-    internal float PlayerAnimationRate(RosterMember member)
+    internal float PlayerAnimationRate(CampusSocialState social)
     {
-        var traits = RosterCard.ReadCampusPlayerMotionTraits(member.NativeCard);
+        int playerSeat = details.PlayerSeat;
+        int strength = social.AbilityGrade(playerSeat, (int)AauAbility.Strength);
         // 56C6A0: strength rank and Rainbow; the PC bypasses teacher/mood scaling.
-        float rate = (1 + traits.StrengthGrade * StrengthRatePerGrade) * (traits.Rainbow ? RainbowRate : 1);
+        float rate = (1 + strength * StrengthRatePerGrade) * (social.HasTrait(playerSeat, RainbowMovementTrait) ? RainbowMovementRate : 1);
         if (movement.ReadPlayerSpeedMultiplier() is { } multiplier)
             rate *= multiplier;
 

@@ -1,3 +1,4 @@
+using AAReborn.Content.Original;
 using System.Buffers.Binary;
 using System.Text;
 using Godot;
@@ -22,13 +23,7 @@ internal enum CampusRing
 public partial class CampusAvatar : Node3D
 {
     private const string PlayPack = "jg2p01_00_00";
-    private const int FemaleFigureOffset = 0x42b;
-    private const int BodyDetailOffset = 0x445;
-    private const int MaleFaceOffset = 0x448;
     private const int HairKindCount = 4;
-    private const int HairSlotOffset = 0x67a;
-    private const int HairFlipOffset = 0x682;
-    private const int GlassesOffset = 0x66f;
     private const int SocksOnlyShoeSelection = 5;
     private const float ShortFemaleScale = 0.867f;
     private const float TallFemaleScale = 1.131f;
@@ -213,7 +208,7 @@ public partial class CampusAvatar : Node3D
         string meshPrefix = male ? "LS00" : "LA00";
         string rigPrefix = male ? "LPS" : "LPA";
         int height = RosterCard.ReadCampusBodyVariantField(appearance, !male);
-        int bodyVariantIndex = male ? height : appearance[FemaleFigureOffset];
+        int bodyVariantIndex = male ? height : appearance[OriginalCardFields.Figure];
         var outfit = state.ReadOutfit(member);
         var clothingState = state.Clothing;
         int slot = outfit.Style;
@@ -263,7 +258,7 @@ public partial class CampusAvatar : Node3D
             int socksOnlyShoes = naked ? 0 : SocksOnlyShoeSelection;
             global::System.FormattableString frameGroupTableFormat = $"jg2pl_00_{member.Gender:D2}_00_03.lst";
             string table = FormattableString.Invariant(frameGroupTableFormat);
-            var groups = ReadFrameGroups(table, overrides);
+            var groups = OriginalCampusAvatarTables.ReadFrameGroups(table, overrides);
             // Native 0x50ec80 selects the active outfit's two shoe types, socks only or bare feet.
             var hidden = new[]
             {
@@ -275,7 +270,7 @@ public partial class CampusAvatar : Node3D
                     indoorShoes,
                     skirt,
                     outfit.SkirtLength,
-                    appearance[BodyDetailOffset],
+                    appearance[OriginalCardFields.TanType],
                     groups),
                 HiddenBodyFrames(
                     body.Root,
@@ -285,7 +280,7 @@ public partial class CampusAvatar : Node3D
                     outdoorShoeSelection,
                     skirt,
                     outfit.SkirtLength,
-                    appearance[BodyDetailOffset],
+                    appearance[OriginalCardFields.TanType],
                     groups),
                 HiddenBodyFrames(
                     body.Root,
@@ -295,7 +290,7 @@ public partial class CampusAvatar : Node3D
                     socksOnlyShoes,
                     skirt,
                     outfit.SkirtLength,
-                    appearance[BodyDetailOffset],
+                    appearance[OriginalCardFields.TanType],
                     groups),
                 HiddenBodyFrames(
                     body.Root,
@@ -305,7 +300,7 @@ public partial class CampusAvatar : Node3D
                     0,
                     skirt,
                     outfit.SkirtLength,
-                    appearance[BodyDetailOffset],
+                    appearance[OriginalCardFields.TanType],
                     groups),
             };
             int supportedShoeModes = 0;
@@ -324,7 +319,7 @@ public partial class CampusAvatar : Node3D
             }
 
             string headName = rigPrefix + "_N_kao";
-            global::System.FormattableString faceAssetFormat = $"{meshPrefix}_10_{(male ? appearance[MaleFaceOffset] : 0):D2}_00.xx";
+            global::System.FormattableString faceAssetFormat = $"{meshPrefix}_10_{(male ? appearance[OriginalCardFields.Face] : 0):D2}_00.xx";
             string faceName = FormattableString.Invariant(faceAssetFormat);
             string faceAssetName = faceName;
             string? faceArchivePrefix = male ? "jg2p01_" : null;
@@ -361,8 +356,8 @@ public partial class CampusAvatar : Node3D
             var hairParts = new HeadPart?[HairKindCount];
             for (int hairKindIndex = 0; hairKindIndex < HairKindCount; hairKindIndex++)
             {
-                byte hairSlot = appearance[HairSlotOffset + hairKindIndex];
-                byte hairFlip = appearance[HairFlipOffset + hairKindIndex];
+                byte hairSlot = appearance[OriginalCardFields.Hair0 + hairKindIndex];
+                byte hairFlip = appearance[OriginalCardFields.HairFlip0 + hairKindIndex];
                 if (overrides?.ExtraHair(hairKindIndex) is { Count: > 0 } extras)
                 {
                     // AA2Play replaces its single low-poly mesh for this kind on each load.
@@ -384,9 +379,9 @@ public partial class CampusAvatar : Node3D
                 hairParts[hairKindIndex] = PrepareHeadPart(hair, "LP_NP_kami", palette, hairPart.Kys);
             }
             HeadPart? glassesPart = null;
-            if (appearance[GlassesOffset] > 0 && CharacterModel.Frames(facePart.Frame).Skip(1).Any(IsGlassesMount))
+            if (appearance[OriginalCardFields.Glasses] > 0 && CharacterModel.Frames(facePart.Frame).Skip(1).Any(IsGlassesMount))
             {
-                global::System.FormattableString glassesAssetFormat = $"L00_3{appearance[GlassesOffset] - 1}_00_00.xx";
+                global::System.FormattableString glassesAssetFormat = $"L00_3{appearance[OriginalCardFields.Glasses] - 1}_00_00.xx";
                 string glassesName = FormattableString.Invariant(glassesAssetFormat);
                 if (CharacterModel.ReadModelBytes(
                     PlayPack,
@@ -642,7 +637,7 @@ public partial class CampusAvatar : Node3D
 
         var appearance = card.AsSpan(RosterCard.PreviewLength(card));
         bool male = member.Gender == 0;
-        int motionVariant = male ? RosterCard.ReadCampusBodyVariantField(appearance, female: false) : appearance[FemaleFigureOffset];
+        int motionVariant = male ? RosterCard.ReadCampusBodyVariantField(appearance, female: false) : appearance[OriginalCardFields.Figure];
         string motionName = MotionAssetName(male, motionVariant);
         var overrides = CardModelOverrides.FromMember(member);
 
@@ -1105,27 +1100,4 @@ public partial class CampusAvatar : Node3D
         }
     }
 
-    private static Dictionary<int, string[]> ReadFrameGroups(string name, CardModelOverrides? overrides)
-    {
-        var frameGroupTableBytes = overrides is null ? Assets.Instance.ReadMember("jg2p00_00_00", name) : overrides.ReadArchive("jg2p00_00_00", name)?.Bytes;
-        if (frameGroupTableBytes is null)
-        {
-            string message = $"Missing campus avatar frame table '{name}'.";
-            throw new InvalidDataException(message);
-        }
-        var groups = new Dictionary<int, string[]>();
-        foreach (var tableRow in Encoding.ASCII.GetString(frameGroupTableBytes).Split('\n'))
-        {
-            var columns = tableRow.TrimEnd('\r', '\0').Split('\t');
-            if (columns.Length > 1 && int.TryParse(columns[0], out int group))
-            {
-                groups[group] = columns.Skip(1)
-                    .Where(
-                        frameNameCell => frameNameCell is not ("" or "0"))
-                    .ToArray();
-            }
-        }
-
-        return groups;
-    }
 }

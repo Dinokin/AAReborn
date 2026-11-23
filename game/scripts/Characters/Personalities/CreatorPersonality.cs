@@ -1,3 +1,4 @@
+using AAReborn.Content.Original;
 using System.Globalization;
 using System.Text;
 using AAReborn.AssetLoading;
@@ -30,13 +31,7 @@ internal enum CreatorPreference
 
 internal static class CreatorPersonality
 {
-    internal const int PreferenceOffset = 0x6c9;
     internal const int MaximumItemCharacters = 259;
-    private const int ShiftJisCodePage = 932;
-    private const int FirstItemColumn = 1;
-    private const string ItemPack = "jg2e00_00_00";
-    private const string ItemTable = "jg2e_00_03_00_00.lst";
-
     internal static readonly (CreatorPreference Preference, string Label)[] Preferences =
     [
         (CreatorPreference.Kissing, "Kissing"),
@@ -73,30 +68,7 @@ internal static class CreatorPersonality
             throw new ArgumentOutOfRangeException(nameof(item));
         }
 
-        byte[] itemTableBytes = Assets.Instance.ReadMember(ItemPack, ItemTable)
-            ?? throw new InvalidDataException("The original creator item database is missing.");
-        string table = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!.GetString(itemTableBytes);
-        int itemColumn = FirstItemColumn + (int)item;
-        var choices = new List<string>();
-        using var reader = new StringReader(table);
-        while (reader.ReadLine() is { } line)
-        {
-            string[] columns = line.Split('\t');
-            if (columns.Length > itemColumn && int.TryParse(columns[0], CultureInfo.InvariantCulture, out _))
-            {
-                string itemName = columns[itemColumn];
-                if (itemName.Length > 0)
-                {
-                    choices.Add(itemName);
-                }
-            }
-        }
-
-        if (choices.Count == 0)
-        {
-            throw new InvalidDataException("The original creator item database is empty.");
-        }
-
+        var choices = OriginalCreatorItems.Read(item);
         int selected = Random.Shared.Next(choices.Count);
 
         return choices[selected];

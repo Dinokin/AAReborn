@@ -9,6 +9,18 @@ namespace AAReborn.Gameplay.Actions;
 
 internal sealed partial class CampusAutonomy
 {
+    private const int FightStyleStride = 2;
+
+    internal static CampusGesture FightStance(int style)
+    {
+        return (CampusGesture)((int)CampusGesture.FightStance0 + FightStyleStride * style);
+    }
+
+    internal static CampusGesture FightReceive(int style)
+    {
+        return (CampusGesture)((int)CampusGesture.FightReceive0 + FightStyleStride * style);
+    }
+
     private const int PublicFightDefaultPhaseMilliseconds = 1000;
     private const int PublicFightFallPhaseMilliseconds = 1500;
     private const int PublicFightMotionMinimumMilliseconds = 500;
@@ -179,9 +191,9 @@ internal sealed partial class CampusAutonomy
         var fightGesture = selector switch
         {
             PublicFightMotionSelector.Fall => CampusGesture.FightFall,
-            PublicFightMotionSelector.Receive => CampusMotion.FightReceive(_social.FightStyle(actor)),
-            PublicFightMotionSelector.Stance => CampusMotion.FightStance(_social.FightStyle(actor)),
-            _ => CampusMotion.FightStance(_social.FightStyle(actor)),
+            PublicFightMotionSelector.Receive => FightReceive(_social.FightStyle(actor)),
+            PublicFightMotionSelector.Stance => FightStance(_social.FightStyle(actor)),
+            _ => FightStance(_social.FightStyle(actor)),
         };
         _world.SetMotion(actor, new(false)
         {

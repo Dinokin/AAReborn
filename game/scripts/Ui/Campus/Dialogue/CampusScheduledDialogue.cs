@@ -9,9 +9,8 @@ internal static class CampusScheduledDialogue
 
     internal static string[] Read(byte[] table, int messageRow)
     {
-        return OriginalScheduledMessages.ReadRow(table, messageRow)
+        return OriginalScheduledMessages.ReadMessage(table, messageRow)
             .Take(MaximumMessageLines)
-            .TakeWhile(messageCell => messageCell is not ("-1" or "" or "0"))
             .ToArray();
     }
 

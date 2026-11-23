@@ -15,22 +15,16 @@ public partial class CampusScreen
         if (_autonomy is not { } autonomy)
             return;
 
-        CampusConversationReservation? conversation = _conversation is { } current
-            ? new(current.PartnerSeat, current.SimulationActionId, current.SimulationOther, current.SimulationParticipants)
-            {
-                Intervention = current.ManualIntervention
-            }
-            : null;
         var reservations = new CampusManualReservations
         {
-            Conversation = conversation,
+            Conversation = _conversation?.Reservation,
             IncomingGroup = _activities.IncomingGroup?.Task,
             Fight = _manualFight,
             GesturePartner = _world.PairedGesturePartner,
             Outing = _activities.Outing,
             ShowFightFall = _fightStep >= (int)ManualFightPhase.FadeIn,
             PlayerBusy = _playerActivity,
-            Dismissing = _dismissalDestination is not null
+            Dismissing = Travel.DismissalDestination is not null
         };
         var seats = autonomy.UpdateManualReservations(reservations);
         // The native free-time update continues55BA10 with an ADV controller
@@ -96,20 +90,15 @@ public partial class CampusScreen
 
     private void SetPlayerRunning(bool running)
     {
-        if (_avatar is not { } avatar)
-            return;
-
-        Travel.ApplyRunning(running);
-        avatar.SetRunning(running);
+        Travel.SetRunning(running);
+        _avatar?.SetRunning(Travel.ManualMotion.Running);
     }
 
     private void PlayPlayerGesture(CampusGesture gesture)
     {
-        if (_avatar is not { } avatar || !avatar.HasGesture(gesture))
-            return;
-
-        Travel.ApplyRunning(false);
-        avatar.PlayGesture(gesture);
+        Travel.SetRunning(false);
+        if (_avatar is { } avatar && avatar.HasGesture(gesture))
+            avatar.PlayGesture(gesture);
     }
 
     private CampusActorLocation ReadPlayerLocation()
@@ -127,6 +116,7 @@ public partial class CampusScreen
         var settings = GameSettings.Instance;
         float npcSpeed = settings.GetValue("additional", "npc_speed_enabled").AsBool()
             ? settings.GetValue("additional", "npc_speed").AsSingle() : 1f;
+        Travel.SetRate(_world.PlayerAnimationRate(GameSession.Instance.Social));
         _world.TickMorning(
             delta,
             Period,

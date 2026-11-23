@@ -1,6 +1,7 @@
 using Godot;
 using AAReborn.Gameplay;
 using AAReborn.Settings;
+using AAReborn.Storage.Screenshots;
 
 namespace AAReborn.Scenes;
 
@@ -146,15 +147,8 @@ public partial class GameRoot
 
         _screenshotPending = true;
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        string directory = ProjectSettings.GlobalizePath("user://screenshots");
-        Error result = DirAccess.MakeDirRecursiveAbsolute(directory);
-        if (result == Error.Ok)
-        {
-            string timestamp = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss-fff", System.Globalization.CultureInfo.InvariantCulture);
-            string path = Path.Combine(directory, $"AAReborn_{timestamp}.png");
-            using var screenshot = GetViewport().GetTexture().GetImage();
-            result = screenshot.SavePng(path);
-        }
+        using var screenshot = GetViewport().GetTexture().GetImage();
+        Error result = ScreenshotFile.Save(screenshot);
         _screenshotPending = false;
         if (result != Error.Ok)
         {

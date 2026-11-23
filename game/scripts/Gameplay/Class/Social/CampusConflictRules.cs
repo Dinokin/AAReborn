@@ -27,7 +27,6 @@ internal sealed class CampusConflictRules
     private const int FightStyleCount = 3;
     private const int CounterStyleOffset = 2;
     private const int FightStyleAdvantage = 3;
-    private const int FightStyleCardOffset = 0x69c;
     private static readonly int[] MoodRows = [14, 15, 16, 18, 17, 19, 20, 21, 22];
     private readonly float[][] _conflict;
     private readonly float[][] _affection;
@@ -828,15 +827,13 @@ internal sealed class CampusConflictRules
 
     internal static int NativeFightStyle(Actor actor)
     {
-        int styleCardIndex = RosterCard.PreviewLength(actor.Card) + FightStyleCardOffset;
-
-        return actor.Card[styleCardIndex];
+        return RosterCard.ReadFightingStyle(actor.Card);
     }
 
     internal static void SetFightStyle(Actor actor, int style)
     {
         byte[] card = (byte[])actor.Card.Clone();
-        card[RosterCard.PreviewLength(card) + FightStyleCardOffset] = unchecked((byte)(style % FightStyleCount));
+        RosterCard.WriteFightingStyle(card, unchecked((byte)(style % FightStyleCount)));
         actor.Card = card;
         actor.AauCardChanged = true;
     }

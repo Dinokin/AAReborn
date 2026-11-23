@@ -1,3 +1,4 @@
+using AAReborn.Content.Original;
 using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Audio;
@@ -33,7 +34,6 @@ internal sealed partial class CampusConversation
         const int partnerOutroRow = 498;
         var task = _encounterInterruption!;
         bool playerJoins = task.ObserverSeat == _details.PlayerSeat;
-        int additional = playerJoins ? task.OtherSeat : task.ObserverSeat;
         switch ((ThreeCharacterEncounterStep)step)
         {
             case ThreeCharacterEncounterStep.Opening:
@@ -48,7 +48,6 @@ internal sealed partial class CampusConversation
                 break;
             case ThreeCharacterEncounterStep.Begin:
                 BeginThreeCharacterEncounter(
-                    additional,
                     say,
                     additionalOutroRow);
                 break;
@@ -62,11 +61,10 @@ internal sealed partial class CampusConversation
     }
 
     private void BeginThreeCharacterEncounter(
-        int additional,
         Action<int, int> say,
         int additionalOutroRow)
     {
-        _session.BeginThreeCharacterEncounter(_encounterInterruption!.TargetSeat, additional, RoomId, ThreeCharacterEncounterStarted);
+        int additional = _session.BeginThreeCharacterEncounter(_encounterInterruption!, RoomId, ThreeCharacterEncounterStarted);
         var backdrop = new ColorRect
         {
             Name = "ThreeCharacterBackdrop",
@@ -110,8 +108,7 @@ internal sealed partial class CampusConversation
         if (contestChallenge)
             SetContestGaze(script.Lines);
 
-        var captions = script.Captions.TakeWhile(
-            caption => caption is not ("" or "-1"));
+        var captions = OriginalEncounterDialogue.PhaseCaptions(script.Captions);
         _encounterPhaseCaption = string.Join('\n', captions);
         _encounterInterruptionSpeaker = speakerSeat;
         _phase = Phase.EncounterInterruptionReply;

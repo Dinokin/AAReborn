@@ -6,6 +6,8 @@ using AAReborn.Formats.Original.Cards;
 
 namespace AAReborn.Characters.Creator;
 
+internal sealed record ComposedCreatorCard(byte[] Bytes, CharacterEmbeddedAsset[] LooseAssets);
+
 internal sealed partial class CreatorDocument
 {
     internal bool HasSaveName => !string.IsNullOrWhiteSpace(Family) || !string.IsNullOrWhiteSpace(Given);
@@ -82,7 +84,7 @@ internal sealed partial class CreatorDocument
         return RosterCard.WriteCreator(snapshot, Fields, ImportedCard, ImportedCard.Length > 0 ? SelectedAauStyleData() : null);
     }
 
-    internal byte[] ComposeSavedCard(Func<string, byte[]?> readAsset, Func<string, byte[]?> readPackedIris, Action<CharacterEmbeddedAsset[]> installAssets)
+    internal ComposedCreatorCard ComposeSavedCard(Func<string, byte[]?> readAsset, Func<string, byte[]?> readPackedIris)
     {
         AauCardMetadata.ValidateCardAssets(Appearance, EmbeddedAssets);
         if (AauAssetReferencesEdited)
@@ -112,6 +114,7 @@ internal sealed partial class CreatorDocument
         var blob = RosterCard.CompressedAssets(sourceCardBytes, sourcePreview);
         bool unchangedBlob = EmbedCharacterAssets && !blob.IsEmpty && EmbeddedAssets.Length == 0 &&
             Appearance is null && !HasAauEyeEdits && !AauAssetReferencesEdited;
+        CharacterEmbeddedAsset[] looseAssets = [];
         if (!unchangedBlob)
         {
             var overrides = CardModelOverrides.Read(sourceCardBytes, sourcePreview);
@@ -158,12 +161,12 @@ internal sealed partial class CreatorDocument
                     if (!assets.ContainsKey(path) && readPackedIris(path) is { } texture)
                         assets.Add(path, new(path, texture));
                 }
-                CharacterEmbeddedAsset[] looseAssets = assets.Values.ToArray();
-                installAssets(looseAssets);
+                looseAssets = [.. assets.Values];
                 blob = [];
             }
         }
-        return RosterCard.WriteStandalone(member, native.AsSpan(0, preview), aauChunk, blob);
+
+        return new(RosterCard.WriteStandalone(member, native.AsSpan(0, preview), aauChunk, blob), looseAssets);
     }
 
     private IEnumerable<string> ReferencedPaths(IReadOnlyList<string> references)

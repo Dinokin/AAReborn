@@ -309,8 +309,7 @@ internal sealed partial class CampusAutonomy
         float speed;
         if (sameRoom && distance is >= FollowContactDistance and <= FollowMaximumMatchingDistance)
         {
-            var motion = IsManualPlayer(leaderSeat) && _world.PlayerTravel.AppliedMotion is { } manualMotion
-                ? manualMotion : _world.ControllerMotion(leaderSeat);
+            var motion = IsManualPlayer(leaderSeat) ? _world.PlayerTravel.ManualMotion : _world.ControllerMotion(leaderSeat);
             routine.Running = motion.Running;
             routine.AnimationRate = motion.Rate;
             speed = motion.Walking ? _world.MovementSpeed(_class.Roster[leaderSeat], motion.Running, motion.Rate) : 0;

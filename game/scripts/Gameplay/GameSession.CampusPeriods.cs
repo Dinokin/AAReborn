@@ -17,18 +17,25 @@ public partial class GameSession
     private void ResetCampusCheckpoint()
     {
         _campusClock = null;
+        _pendingCampusPlayer = null;
         _loadedCampusResume = null;
     }
 
     internal void AttachCampusClock(CampusPeriodClock clock)
     {
+        if (!ReferenceEquals(_campusClock, clock))
+            _pendingCampusPlayer = null;
+
         _campusClock = clock;
     }
 
     internal void DetachCampusClock(CampusPeriodClock clock)
     {
         if (ReferenceEquals(_campusClock, clock))
+        {
+            _pendingCampusPlayer = null;
             _campusClock = null;
+        }
     }
 
     internal static bool RequiresSundayStation(DayOfWeek weekday, CampusPeriod period)

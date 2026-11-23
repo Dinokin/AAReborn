@@ -356,25 +356,18 @@ internal static class OriginalSettingsFormat
             ("max_training_bonus", "ResultGreatSuccess"),
             ("skip_intimate_scene", "HSceneSkip"),
             ("everyone_in_mood", "AllTimeRut"));
-        string[] rates = ["FromPcGoodRate", "FromPcBadRate", "ToPcGoodRate", "ToPcBadRate", "NpcGoodRate", "NpcBadRate"];
-        for (int i = 0; i < rates.Length; i++)
+        void AddRate(string key, string name)
         {
-            string key = GameSettings.RelationshipRates[i];
-            string enabledKey = key + "_enabled";
-            string changeKey = rates[i] + "Change";
-            var enabledField = (enabledKey, changeKey);
-            Add(
-                "additional",
-                "AddSystem",
-                Scale.Boolean,
-                enabledField);
-            var rateField = (key, rates[i]);
-            Add(
-                "additional",
-                "AddSystem",
-                Scale.Integer,
-                rateField);
+            Add("additional", "AddSystem", Scale.Boolean, (key + "_enabled", name + "Change"));
+            Add("additional", "AddSystem", Scale.Integer, (key, name));
         }
+
+        AddRate("pc_to_npc_love", "FromPcGoodRate");
+        AddRate("pc_to_npc_hate", "FromPcBadRate");
+        AddRate("npc_to_pc_love", "ToPcGoodRate");
+        AddRate("npc_to_pc_hate", "ToPcBadRate");
+        AddRate("npc_to_npc_love", "NpcGoodRate");
+        AddRate("npc_to_npc_hate", "NpcBadRate");
 
         foreach (var period in ExtendedSaveOptions.AutosavePeriods)
         {

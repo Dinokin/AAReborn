@@ -5,9 +5,9 @@ using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Formats.Original.Textures;
 
-namespace AAReborn.Characters.Rendering.Shared;
+namespace AAReborn.Content.Original;
 
-internal sealed class CharacterSkinTextures
+internal sealed class OriginalSkinTextures
 {
     private const string TableArchive = "jg2e00_00_00";
     private const int MaterialColumns = 8;
@@ -16,12 +16,12 @@ internal sealed class CharacterSkinTextures
     internal sealed record LiquidFamily(string Name, int Width, int Height, int AtlasOffsetX, int AtlasOffsetY);
     private readonly string[][] _rows;
 
-    private CharacterSkinTextures(string[][] rows)
+    private OriginalSkinTextures(string[][] rows)
     {
         _rows = rows;
     }
 
-    internal static CharacterSkinTextures Read(bool male, CardModelOverrides? overrides)
+    internal static OriginalSkinTextures Read(bool male, CardModelOverrides? overrides)
     {
         string member = male ? "jg2p_00_00_00_02.lst" : "jg2p_00_01_00_02.lst";
         byte[]? tableBytes = overrides is null ? Assets.Instance.ReadMember(TableArchive, member) : overrides.ReadArchive(TableArchive, member)?.Bytes;
@@ -31,7 +31,7 @@ internal sealed class CharacterSkinTextures
         return Parse(tableBytes);
     }
 
-    internal static CharacterSkinTextures Parse(byte[] tableBytes)
+    internal static OriginalSkinTextures Parse(byte[] tableBytes)
     {
         var lines = Encoding.ASCII.GetString(tableBytes).Split('\n', StringSplitOptions.RemoveEmptyEntries);
         var rows = new string[lines.Length][];
@@ -44,24 +44,7 @@ internal sealed class CharacterSkinTextures
         if (rows.Length <= LiquidNameRow)
             throw new InvalidDataException("The character skin table is incomplete.");
 
-        return new CharacterSkinTextures(rows);
-    }
-
-    internal static Image? DecodeImage(AssetFile file)
-    {
-        byte[] textureBytes = file.Bytes;
-        string extension = CharacterTextureFormat.Extension(file.Name, textureBytes);
-        if (extension == ".bmp")
-            textureBytes = CharacterBitmap.RestoreSignature(textureBytes);
-
-        var image = new Image();
-        Error decodeResult = CharacterTextureFormat.Load(image, extension, textureBytes, normalizeDds: true);
-        if (decodeResult == Error.Ok)
-            return image;
-
-        image.Dispose();
-
-        return null;
+        return new OriginalSkinTextures(rows);
     }
 
     internal string? Texture(

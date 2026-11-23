@@ -783,7 +783,7 @@ internal sealed partial class CampusConversation : Control
         for (int actionIndex = 0; actionIndex < Actions[categoryIndex].Length; actionIndex++)
         {
             int actionId = (int)ActionIds[categoryIndex][actionIndex];
-            if (!ActionVisible(actionId))
+            if (!_session.ActionVisible(actionId, Period))
             {
                 continue;
             }
@@ -819,32 +819,6 @@ internal sealed partial class CampusConversation : Control
             {
                 button.Pressed += () => ChooseAction(actionId);
             }
-        }
-    }
-
-    // 470E10 filters invitation and romance widgets using the period and relationship state.
-    private bool ActionVisible(int actionId)
-    {
-        switch (actionId)
-        {
-            case (int)CampusAction.GoToClass:
-                return Period == CampusPeriod.BeforeClass;
-            case (int)CampusAction.HaveLunch:
-                return Period == CampusPeriod.Lunch;
-            case (int)CampusAction.TakeRest:
-                return Period == CampusPeriod.BeforeClubs;
-            case (int)CampusAction.GoHome:
-                return Period == CampusPeriod.Evening;
-            case (int)CampusAction.StudyAtHome:
-                return Period == CampusPeriod.Evening || Period == CampusPeriod.BeforeClass && _details.Weekday == DayOfWeek.Sunday;
-            case >= (int)CampusAction.RecruitToClub and <= (int)CampusAction.BreakUp:
-                return _social.IsRomanceChoiceVisible(
-                    actionId,
-                    _details.PlayerSeat,
-                    _session.Partner,
-                    _details.Weekday);
-            default:
-                return true;
         }
     }
 

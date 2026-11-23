@@ -107,11 +107,19 @@ public partial class CampusScreen
             var replacement = CampusAvatar.Build(_population.LowDetailMember(_details.PlayerSeat, _player), appearance);
             _avatar?.QueueFree();
             _avatar = replacement;
-            Travel.ResetAppliedMotion();
             _actor.AddChild(replacement);
             replacement.SetRoomFootwear(_currentRoom);
             bool carryingBag = _world.SchoolDay.CarryingBag(_details.PlayerSeat);
             replacement.SetCarryingBag(carryingBag);
+            if (_world.HasAutoPlayer)
+            {
+                replacement.ApplyMotion(_world.Motion(_details.PlayerSeat));
+            }
+            else
+            {
+                replacement.SetAnimationRate(Travel.ManualMotion.Rate);
+                replacement.SetRunning(Travel.ManualMotion.Running);
+            }
         }
         catch (Exception error) when (error is IOException or ArgumentException or InvalidDataException or NotSupportedException)
         {

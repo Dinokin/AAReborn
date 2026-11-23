@@ -114,7 +114,7 @@ internal sealed partial class CreatorDocument
     {
         var styles = AauStyles();
 
-        return index >= 0 && index < styles.Count && styles[index].Data is { } data && data[0] == Gender;
+        return index >= 0 && index < styles.Count && styles[index].Data is { } data && AauCardMetadata.StyleGender(data) == Gender;
     }
 
     internal void SelectAauStyle(int index)

@@ -89,7 +89,7 @@ public partial class EncounterScreen
         }
 
         Key code = GameCameraShortcuts.Code(keyEvent);
-        if (!keyEvent.Echo && GameSettings.Instance.ToggleDisplayShortcut(code))
+        if (!keyEvent.Echo && DisplayShortcuts.Toggle(code))
         {
             return true;
         }

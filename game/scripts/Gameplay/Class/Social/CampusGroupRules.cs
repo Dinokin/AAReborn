@@ -86,6 +86,11 @@ internal sealed class CampusGroupRules
         };
     }
 
+    internal static bool InvitationReachesRoom(int action, int origin, int participantRoom, Func<int, int, bool>? reachable)
+    {
+        return action == (int)CampusAction.GatherAround ? reachable?.Invoke(origin, participantRoom) == true : participantRoom == origin;
+    }
+
     internal static bool CanInvite(
         int action,
         int initiatorSeat,
@@ -97,9 +102,7 @@ internal sealed class CampusGroupRules
     {
         return (Supports(action) || IsManualPlayer(initiatorSeat, details) && SupportsPlayer(action)) &&
         initiatorSeat != candidate.Seat && (!IsManualPlayer(candidate.Seat, details) || includeManualPlayer) &&
-        (action == (int)CampusAction.GatherAround
-            ? reachable?.Invoke(initiatorRoom, candidate.Room) == true
-            : candidate.Room == initiatorRoom) &&
+        InvitationReachesRoom(action, initiatorRoom, candidate.Room, reachable) &&
         candidate.Room is >= 0 and < PublicRoomCount &&
         details.Roster.TryGetValue(initiatorSeat, out var initiator) &&
         details.Roster.TryGetValue(candidate.Seat, out var participant) &&

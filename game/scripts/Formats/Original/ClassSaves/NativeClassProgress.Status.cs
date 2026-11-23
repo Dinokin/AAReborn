@@ -223,6 +223,24 @@ internal static partial class NativeClassProgress
         return result;
     }
 
+    internal static string? NormalizePartnerName(string? name)
+    {
+        if (name is null)
+            return null;
+
+        Span<byte> field = stackalloc byte[PartnerNameSize - 1];
+        var encoded = field[..PackPartnerName(name, field)];
+        int terminator = encoded.IndexOf((byte)0);
+
+        return PartnerEncoding.GetString(terminator < 0 ? encoded : encoded[..terminator]);
+    }
+
+    private static int PackPartnerName(string name, Span<byte> field)
+    {
+        PartnerEncoding.GetEncoder().Convert(name, field, flush: true, out _, out int byteCount, out _);
+        return byteCount;
+    }
+
     private static string? ReadPartnerName(ReadOnlySpan<byte> field)
     {
         int end = field.IndexOf((byte)0);
@@ -280,7 +298,7 @@ internal static partial class NativeClassProgress
                 continue;
 
             field.Clear();
-            PartnerEncoding.GetEncoder().Convert(partner, field[..^1], flush: true, out _, out _, out _);
+            PackPartnerName(partner, field[..^1]);
         }
     }
 

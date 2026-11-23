@@ -60,10 +60,10 @@ public partial class GameSession
         var result = ClassSaveStore.Write(id, snapshot.Bytes, overwrite);
         if (result == Error.Ok)
         {
-            foreach (var (seat, member) in classToSave.Roster)
-                snapshot.NativeState.Members[seat] = snapshot.NativeState.Members[seat] with { Member = member };
-
-            _active = classToSave with { NativeState = snapshot.NativeState };
+            _active = classToSave with
+            {
+                NativeState = snapshot.NativeState
+            };
             Social.RebindSavedCards(_active);
             _savedId = id;
             CatalogChanged?.Invoke();

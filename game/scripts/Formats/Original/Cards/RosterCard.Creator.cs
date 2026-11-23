@@ -26,19 +26,42 @@ public static partial class RosterCard
         string Key,
         string Label,
         int Offset,
-        int Maximum = 100,
-        int Width = 1);
+        int Maximum = 100)
+    {
+        internal int Width => Offset is OriginalCardFields.SkinColor or OriginalCardFields.PubicColor or OriginalCardFields.EyebrowColor or OriginalCardFields.LeftEyeColor or OriginalCardFields.RightEyeColor or OriginalCardFields.GlassesColor or OriginalCardFields.HairColor or OriginalCardFields.IntelligenceValue or OriginalCardFields.StrengthValue ? sizeof(uint) : sizeof(byte);
+    }
 
     internal sealed record CreatorCardSnapshot
     {
-        internal required RosterMember Member { get; init; }
-        internal required string Description { get; init; }
-        internal required byte[] Cover { get; init; }
-        internal required byte[] Portrait { get; init; }
-        internal required Dictionary<string, uint> Values { get; init; }
+        internal required RosterMember Member
+        {
+            get; init;
+        }
+        internal required string Description
+        {
+            get; init;
+        }
+        internal required byte[] Cover
+        {
+            get; init;
+        }
+        internal required byte[] Portrait
+        {
+            get; init;
+        }
+        internal required Dictionary<string, uint> Values
+        {
+            get; init;
+        }
         internal Dictionary<CreatorItem, string> ItemEdits { get; init; } = [];
-        internal NativeEyeTexturePaths EyeEdits { get; init; }
-        internal NativeEyeTexturePaths NativeEyes { get; init; }
+        internal NativeEyeTexturePaths EyeEdits
+        {
+            get; init;
+        }
+        internal NativeEyeTexturePaths NativeEyes
+        {
+            get; init;
+        }
     }
 
     internal static CreatorCardSnapshot ReadCreator(byte[] card, string filename, IReadOnlyList<CreatorCardField> fields)

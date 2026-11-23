@@ -23,7 +23,6 @@ internal sealed partial class CampusAutonomy
     private const int MaleEncounterResultOffset = 49;
     private const int NoNpcEncounterVoiceSelector = -1;
     private const int NoNpcEncounterVoiceGroup = -1;
-    private const int EncounterStyleSelectorColumn = 34;
     private const float NpcEncounterAlignmentWeight = 0.5f;
     private const int MaleEncounterGender = 0;
     private const int MinimumParticipantReactionWitnesses = 1;
@@ -188,8 +187,7 @@ internal sealed partial class CampusAutonomy
         var request = encounter.Session.Request;
         int originalFirstSeat = encounter.Session.InitiatorIsFirst ? request.InitiatorSeat : request.RecipientSeat;
         int originalSecondSeat = encounter.Session.InitiatorIsFirst ? request.RecipientSeat : request.InitiatorSeat;
-        string voiceSelectorField = encounter.Style!.Fields[EncounterStyleSelectorColumn];
-        int selector = int.Parse(voiceSelectorField, System.Globalization.CultureInfo.InvariantCulture);
+        int selector = encounter.Style!.MotionVoiceSelector;
         bool changed = selector != encounter.VoiceSelector;
         encounter.VoiceSelector = selector;
         foreach (int speakerSeat in new[]
@@ -397,10 +395,9 @@ internal sealed partial class CampusAutonomy
     {
         var request = encounter.Session.Request;
         int originalSecondSeat = encounter.Session.InitiatorIsFirst ? request.RecipientSeat : request.InitiatorSeat;
-        string motionSelectorField = encounter.Style!.Fields[EncounterStyleSelectorColumn];
-        int selector = int.Parse(motionSelectorField, System.Globalization.CultureInfo.InvariantCulture);
+        int selector = encounter.Style!.MotionVoiceSelector;
         int secondGender = _class.Roster[originalSecondSeat].Gender;
-        var gesture = CampusMotion.EncounterGesture(selector, isOriginalFirstParticipant, secondGender);
+        var gesture = EncounterGesture(selector, isOriginalFirstParticipant, secondGender);
         _world.SetMotion(participantSeat, new(false)
         {
             Action = request.ActionId,
@@ -486,7 +483,7 @@ internal sealed partial class CampusAutonomy
         }
 
         int recipientGender = _class.Roster[outcome.RecipientSeat].Gender;
-        var (give, receive) = CampusMotion.Affection((int)CampusAction.Touch, 0, recipientGender);
+        var (give, receive) = Affection((int)CampusAction.Touch, 0, recipientGender);
         double initiatorGestureSeconds = _callbacks.GestureDuration(outcome.InitiatorSeat, give);
         double recipientGestureSeconds = _callbacks.GestureDuration(outcome.RecipientSeat, receive);
         double duration = Math.Max(initiatorGestureSeconds,

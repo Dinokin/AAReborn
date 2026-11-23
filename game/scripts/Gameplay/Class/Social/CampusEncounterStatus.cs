@@ -1,3 +1,4 @@
+using AAReborn.Formats.Original.ClassSaves;
 namespace AAReborn.Gameplay.Class.Social;
 
 internal enum CampusActivityWord
@@ -139,7 +140,7 @@ internal sealed partial class CampusSocialStatus
     internal void SetAauEncounterPartner(int partnerSlot, string name)
     {
         // DEVIATION: original uses the process locale; now applies the native save field encoding. Reason: consistent text and fixed byte width on both platforms.
-        SetEncounterPartner(partnerSlot, RestoreEncounterPartnerName(name)!);
+        SetEncounterPartner(partnerSlot, NativeClassProgress.NormalizePartnerName(name)!);
     }
 
 }

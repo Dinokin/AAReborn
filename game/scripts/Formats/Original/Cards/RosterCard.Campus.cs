@@ -6,6 +6,21 @@ namespace AAReborn.Formats.Original.Cards;
 
 public static partial class RosterCard
 {
+    internal static byte ReadBodyByte(byte[] card, OriginalCardFields.BodyField field)
+    {
+        return card[PreviewLength(card) + (int)field];
+    }
+
+    internal static byte ReadFightingStyle(byte[] card)
+    {
+        return card[PreviewLength(card) + OriginalCardFields.FightingStyle];
+    }
+
+    internal static void WriteFightingStyle(byte[] card, byte style)
+    {
+        card[PreviewLength(card) + OriginalCardFields.FightingStyle] = style;
+    }
+
     private const int NativeIntelligenceTier = 0x68a;
     private const int NativeIntelligenceGrade = 0x68b;
     private const int NativeIntelligenceValue = 0x68c;

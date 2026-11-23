@@ -1,4 +1,4 @@
-using System.Text;
+using AAReborn.Formats.Original.ClassSaves;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Encounters;
 
@@ -6,10 +6,6 @@ namespace AAReborn.Gameplay.Class.Social;
 
 internal sealed partial class CampusSocialStatus
 {
-    private const int EncounterPartnerNameBytes = 31;
-    private const int EncounterPartnerCodePage = 932;
-    private static readonly Encoding EncounterPartnerEncoding = CodePagesEncodingProvider.Instance.GetEncoding(EncounterPartnerCodePage)!;
-
     internal CampusSocialStatus(MemoryProgress? saved)
     {
         if (saved is null)
@@ -53,26 +49,13 @@ internal sealed partial class CampusSocialStatus
 
         // Encounter results compare reloaded names using the original packed name field.
         for (int index = 0; index < saved.EncounterPartners.Length; index++)
-            _encounterPartners[index] = RestoreEncounterPartnerName(saved.EncounterPartners[index]);
+            _encounterPartners[index] = NativeClassProgress.NormalizePartnerName(saved.EncounterPartners[index]);
 
         foreach (var counter in saved.EncounterCounters)
             _encounterCounters.Add(new(counter.Kind, counter.CounterpartSeat), counter.Count);
 
         foreach (var (historyType, entries) in saved.History)
             _events.Add(historyType, entries.Select(entry => RestoreEvent(historyType, entry)).ToList());
-    }
-
-    private static string? RestoreEncounterPartnerName(string? name)
-    {
-        if (name is null)
-            return null;
-
-        Span<byte> field = stackalloc byte[EncounterPartnerNameBytes];
-        EncounterPartnerEncoding.GetEncoder().Convert(name, field, flush: true, out _, out int byteCount, out _);
-        var encoded = field[..byteCount];
-        int terminator = encoded.IndexOf((byte)0);
-
-        return EncounterPartnerEncoding.GetString(terminator < 0 ? encoded : encoded[..terminator]);
     }
 
     internal MemoryProgress Snapshot()

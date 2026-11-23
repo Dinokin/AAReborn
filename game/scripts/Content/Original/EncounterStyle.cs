@@ -11,8 +11,28 @@ internal enum EncounterEndingOption
     InternalOrOutside = 3
 }
 
-internal sealed record EncounterStyle(int NativeOrder, int Category, string[] Fields)
+internal sealed record EncounterStyle
 {
+    internal int NativeOrder
+    {
+        get;
+    }
+    internal int Category
+    {
+        get;
+    }
+    private string[] Fields
+    {
+        get;
+    }
+
+    internal EncounterStyle(int nativeOrder, int category, string[] fields)
+    {
+        NativeOrder = nativeOrder;
+        Category = category;
+        Fields = fields;
+    }
+
     private const int NameColumn = 0;
     private const int ClimaxRolesColumn = 2;
     private const int PrimaryPartsColumn = 3;
@@ -31,6 +51,8 @@ internal sealed record EncounterStyle(int NativeOrder, int Category, string[] Fi
     private const int OutsideFinishHidePropColumn = 30;
     private const int StaminaCostColumn = 32;
     private const int CompatibilityColumn = 33;
+    private const int SelectorColumn = 34;
+    internal int MotionVoiceSelector => ReadInt(Fields[SelectorColumn]);
     internal const int StemColumn = 35;
     private const int PlacementXColumn = 36;
     private const int PlacementYColumn = 37;
@@ -64,6 +86,19 @@ internal sealed record EncounterStyle(int NativeOrder, int Category, string[] Fi
 
             return mask;
         }
+    }
+
+    internal static int PartsMask(string text)
+    {
+        const string order = "膣尻舐咥撫相喘チ";
+        int partMask = 0;
+        for (int bit = 0; bit < order.Length; bit++)
+        {
+            if (text.Contains(order[bit]))
+                partMask |= 1 << bit;
+        }
+
+        return partMask;
     }
 
     internal string Parts(bool primary)

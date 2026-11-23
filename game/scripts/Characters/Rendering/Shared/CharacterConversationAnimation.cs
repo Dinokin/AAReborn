@@ -1,3 +1,5 @@
+using Track = AAReborn.Formats.Original.CharacterPose.Track;
+using TrackMode = AAReborn.Formats.Original.CharacterPose.TrackMode;
 using Godot;
 using AAReborn.Formats.Original;
 using AAReborn.Gameplay.AI;
@@ -246,13 +248,6 @@ internal partial class CharacterConversationAnimation : Node
     // Layout and equations: research/characters/animation-semantics.md, 0x6010F0/0x6012C0.
     internal sealed class Timeline
     {
-        private enum TrackMode
-        {
-            Quaternion = 0,
-            Basis = 1,
-            Euler = 2
-        }
-
         private enum Easing : byte
         {
             Linear = 0,
@@ -283,11 +278,6 @@ internal partial class CharacterConversationAnimation : Node
             }
         }
 
-        private readonly record struct Track(
-            string Name,
-            int KeysByteOffset,
-            int KeyCount,
-            TrackMode TransformEncoding);
         private sealed class ClipPlaybackState(int clip, float frame)
         {
             internal readonly int Clip = clip;
@@ -339,31 +329,7 @@ internal partial class CharacterConversationAnimation : Node
                     native.HasSuccessor, native.Successor, native.Reverse, native.FadeMilliseconds, (Easing)native.Easing);
             }
 
-            using var stream = new MemoryStream(animationBytes, writable: false);
-            using var reader = new BinaryReader(stream);
-            int trackCount = CharacterPose.ReadTrackCount(reader, 0, "Invalid conversation XA track count.");
-
-            var tracks = new List<Track>(trackCount);
-            for (int trackIndex = 0; trackIndex < trackCount; trackIndex++)
-            {
-                var (name, keys, rawTransformEncoding) = CharacterPose.ReadTrackHeader(reader);
-                if (keys > 0)
-                {
-                    global::System.Collections.Generic.List<global::AAReborn.Characters.Rendering.Shared.CharacterConversationAnimation.Timeline.Track> animationTracks = tracks;
-                    string boneName = name;
-                    int keysByteOffset = (int)stream.Position;
-                    var trackMode = (TrackMode)rawTransformEncoding;
-                    global::AAReborn.Characters.Rendering.Shared.CharacterConversationAnimation.Timeline.Track trackDescriptor = new Track(
-                        boneName,
-                        keysByteOffset,
-                        keys,
-                        trackMode);
-                    animationTracks.Add(trackDescriptor);
-                }
-
-                stream.Position += keys * (long)CharacterPose.KeySize;
-            }
-            _tracks = tracks.ToArray();
+            _tracks = CharacterPose.ReadTracks(animationBytes, 0, "Invalid conversation XA track count.").ToArray();
             _currentPlayback = new ClipPlaybackState(initialClip, _clips[initialClip].InitialFrame);
         }
 
@@ -507,15 +473,15 @@ internal partial class CharacterConversationAnimation : Node
             else
             {
                 // Native sparse-key selection deliberately extrapolates outside the range.
-                global::AAReborn.Characters.Rendering.Shared.CharacterConversationAnimation.Timeline.Track lowerTrack = track;
+                Track lowerTrack = track;
                 int lowerSearchFrame = (int)frame;
                 lower = Lower(lowerTrack, lowerSearchFrame);
-                global::AAReborn.Characters.Rendering.Shared.CharacterConversationAnimation.Timeline.Track upperTrack = track;
+                Track upperTrack = track;
                 int upperSearchFrame = (int)frame + 1;
                 upper = Upper(upperTrack, upperSearchFrame);
             }
-            int lowerKeyByteOffset = track.KeysByteOffset + lower * CharacterPose.KeySize;
-            int upperKeyByteOffset = track.KeysByteOffset + upper * CharacterPose.KeySize;
+            int lowerKeyByteOffset = track.KeyOffset(lower);
+            int upperKeyByteOffset = track.KeyOffset(upper);
             int lowerFrameIndex = CharacterPose.ReadKeyFrame(_animationBytes.AsSpan(lowerKeyByteOffset));
             int upperFrameIndex = CharacterPose.ReadKeyFrame(_animationBytes.AsSpan(upperKeyByteOffset));
             float blend = lowerFrameIndex == upperFrameIndex ? 0 : (frame - lowerFrameIndex) / (upperFrameIndex - lowerFrameIndex);
@@ -616,7 +582,7 @@ internal partial class CharacterConversationAnimation : Node
 
         private int ReadKeyFrameIndex(Track track, int keyIndex)
         {
-            int keyByteOffset = track.KeysByteOffset + keyIndex * CharacterPose.KeySize;
+            int keyByteOffset = track.KeyOffset(keyIndex);
 
             return CharacterPose.ReadKeyFrame(_animationBytes.AsSpan(keyByteOffset));
         }
