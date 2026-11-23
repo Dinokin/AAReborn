@@ -1,3 +1,11 @@
+using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Ui.Campus.Dialogue;
+
+namespace AAReborn.Ui.Campus;
+
 public partial class CampusScreen
 {
     private bool _playerSlapPose;

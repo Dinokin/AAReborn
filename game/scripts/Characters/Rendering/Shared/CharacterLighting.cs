@@ -1,4 +1,8 @@
 using Godot;
+using AAReborn.Formats.Original.Models;
+using AAReborn.Settings;
+
+namespace AAReborn.Characters.Rendering.Shared;
 
 // Reusable native lighting inputs for the shared high-quality material. Views
 // that do not supply a binding retain the shader's existing defaults.

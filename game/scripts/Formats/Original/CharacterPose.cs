@@ -1,6 +1,8 @@
 using System.Text;
 using Godot;
 
+namespace AAReborn.Formats.Original;
+
 internal static class CharacterPose
 {
     private const int MaximumBoneNameBytes = 1024;

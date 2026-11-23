@@ -1,3 +1,11 @@
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Actions.Dialogue;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Encounters;
+
+namespace AAReborn.Gameplay.Actions;
+
 internal sealed partial class CampusAutonomy
 {
     private const int PublicConversationOpeningResponse = 0;
@@ -93,7 +101,7 @@ internal sealed partial class CampusAutonomy
     private bool BeginPublicConversationReaction(Routine routine)
     {
         if (routine.Plan.Action is not (FirstNativeInterruptionAction or (int)CampusAction.ConversationIntervention or (int)CampusAction.FightIntervention or (int)CampusAction.ContestEncounter or StopEncounterAction or (int)CampusAction.JoinThreeCharacterEncounter) || routine.Plan.TargetSeat is not { } selectedSeat ||
-            routine.Plan.AboutSeat is not { } otherParticipantSeat || !_actors.TryGetLocation(routine.Seat, out var actor) ||
+            routine.Plan.AboutSeat is not { } otherParticipantSeat || _world.Location(routine.Seat) is not { } actor ||
             !TryTargetLocation(selectedSeat, out var partner) || !TryTargetLocation(otherParticipantSeat, out var otherLocation))
         {
             return false;
@@ -209,15 +217,14 @@ internal sealed partial class CampusAutonomy
         })
         {
             _encounterReactionActors.Remove(participant);
-            global::CampusPopulation population = _actors;
             int participantSeat = participant;
             int interventionAction = routine.Plan.Action;
             int participantPartnerSeat = participant == selectedSeat ? routine.Seat : selectedSeat;
-            population.SetMotion(
-                participantSeat,
-                false,
-                actionId: interventionAction,
-                partner: participantPartnerSeat);
+            _world.SetMotion(participantSeat, new(false)
+            {
+                Action = interventionAction,
+                Partner = participantPartnerSeat
+            });
         }
 
         QueuePhase(
@@ -332,7 +339,7 @@ internal sealed partial class CampusAutonomy
             if (voiceLine.Load(variant) is { } stream && stream.GetLength() > 0)
             {
                 routine.Until = _clock + stream.GetLength();
-                if (_actors.TryGetLocation(line.SpeakerSeat, out var speaker))
+                if (_world.Location(line.SpeakerSeat) is { } speaker)
                 {
                     SpeechStarted?.Invoke(line.SpeakerSeat, speaker.Room, stream);
                 }
@@ -436,7 +443,7 @@ internal sealed partial class CampusAutonomy
             }
 
             _encounterReactionActors.Remove(participantSeat);
-            _actors.SetMotion(participantSeat, false);
+            _world.SetMotion(participantSeat, new(false));
             _ready[participantSeat] = _clock + IdleDelay(participantSeat, suppressTurn: true);
         }
         _routines.Remove(routine.Seat);

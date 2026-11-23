@@ -1,4 +1,9 @@
+using AAReborn.Formats.AA2U;
 using Godot;
+using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Creator;
+
+namespace AAReborn.Ui.Creator;
 
 public partial class CreatorScreen
 {
@@ -28,7 +33,7 @@ public partial class CreatorScreen
     {
         var styles = Document.AauStyles();
         if (styles.Count == 0)
-            BuildStyleRow(0, CardModelOverrides.DefaultStyle);
+            BuildStyleRow(0, AauCardMetadata.DefaultStyle);
         for (int index = 0; index < styles.Count; index++)
             BuildStyleRow(index, styles[index].Name);
 
@@ -96,7 +101,7 @@ public partial class CreatorScreen
         {
             PlaceholderText = "New style name",
             AccessibilityName = "New style name",
-            MaxLength = CardModelOverrides.MaximumStyleNameLength,
+            MaxLength = AauCardMetadata.MaximumStyleNameLength,
             CustomMinimumSize = new(0, CreatorControlHeight)
         };
         fields.AddChild(name);
@@ -209,7 +214,7 @@ public partial class CreatorScreen
         add.Pressed += () =>
         {
             int index = Document.AauStyleIndex;
-            string style = Document.AauStyles().Count > 0 ? Document.AauStyles()[index].Name : CardModelOverrides.DefaultStyle;
+            string style = Document.AauStyles().Count > 0 ? Document.AauStyles()[index].Name : AauCardMetadata.DefaultStyle;
             rules.Add(new AauFileOverride(style, kind, "", "", index));
             Change(
                 document => document.UpdateAauFileRules(kind, rules));
@@ -257,7 +262,7 @@ public partial class CreatorScreen
                 try
                 {
                     string assetPath = "override/" + target;
-                    CardModelOverrides.NormalizeAssetPath(assetPath);
+                    AauCardMetadata.NormalizeAssetPath(assetPath);
                     target = target.Replace('/', '\\');
                 }
                 catch (InvalidDataException error)

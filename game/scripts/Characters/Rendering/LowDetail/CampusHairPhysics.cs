@@ -1,5 +1,8 @@
 using System.Text;
 using Godot;
+using AAReborn.Gameplay.AI;
+
+namespace AAReborn.Characters.Rendering.LowDetail;
 
 internal sealed class CampusHairPhysics
 {

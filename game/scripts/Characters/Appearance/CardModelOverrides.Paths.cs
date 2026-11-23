@@ -1,3 +1,8 @@
+using AAReborn.AssetLoading;
+using AAReborn.Formats.AA2U;
+
+namespace AAReborn.Characters.Appearance;
+
 internal sealed partial class CardModelOverrides
 {
     private AssetFile? ReadEditedOverride(string? archive, string member)
@@ -31,16 +36,16 @@ internal sealed partial class CardModelOverrides
 
     internal byte[]? ReadLooseAsset(string dataRelative)
     {
-        string path = NormalizeAssetPath(dataRelative);
+        string path = AauCardMetadata.NormalizeAssetPath(dataRelative);
         if (_attachedAssets.TryGetValue(path, out var bytes))
         {
             return bytes;
         }
-        foreach (var blob in _blobs.Values)
+        foreach (var blob in _metadata.Blobs.Values)
         {
-            if (blob.Path.Equals(path, StringComparison.OrdinalIgnoreCase) && blob.DecodedOffset + blob.Length <= _decoded.Length)
+            if (blob.Path.Equals(path, StringComparison.OrdinalIgnoreCase) && blob.DecodedOffset + blob.Length <= _metadata.DecodedAssets.Length)
             {
-                return _decoded.AsSpan(blob.DecodedOffset, blob.Length).ToArray();
+                return _metadata.DecodedAssets.AsSpan(blob.DecodedOffset, blob.Length).ToArray();
             }
         }
 

@@ -2,10 +2,15 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using AAReborn.Characters;
+using AAReborn.Formats.AA2U;
+using AAReborn.Formats.Original.Cards;
+
+namespace AAReborn.Modules.Compatibility.AA2U;
 
 internal sealed class AauClassStorage
 {
-    internal const string StyleKey = "m_currCardStyle";
+    internal const string StyleKey = AauStorageFormat.StyleKey;
     private const string CardDataKey = "AAUData";
     private readonly JsonObject _root;
 
@@ -17,40 +22,6 @@ internal sealed class AauClassStorage
     internal JsonObject Snapshot()
     {
         return (JsonObject)_root.DeepClone();
-    }
-
-    internal static JsonObject? ReadObject(JsonElement element)
-    {
-        if (element.ValueKind != JsonValueKind.Object)
-            return null;
-
-        // Picojson keeps the last value for each repeated property, including in nested objects.
-        var stored = new JsonObject();
-        foreach (var property in element.EnumerateObject())
-            stored[property.Name] = ReadNode(property.Value);
-
-        return stored;
-    }
-
-    private static JsonNode? ReadNode(JsonElement element)
-    {
-        switch (element.ValueKind)
-        {
-            case JsonValueKind.Object:
-                return ReadObject(element);
-            case JsonValueKind.Array:
-                var items = new JsonArray();
-                foreach (var item in element.EnumerateArray())
-                    items.Add(ReadNode(item));
-
-                return items;
-            case JsonValueKind.String:
-                return JsonValue.Create(element.GetString());
-            case JsonValueKind.Null:
-                return null;
-            default:
-                return JsonValue.Create(element.Clone());
-        }
     }
 
     internal JsonObject CaptureStyles(IReadOnlyDictionary<int, RosterMember> roster)
@@ -109,7 +80,7 @@ internal sealed class AauClassStorage
     {
         using var document = JsonDocument.Parse(json);
         int nul = key.IndexOf('\0');
-        _root[nul < 0 ? key : key[..nul]] = ReadNode(document.RootElement);
+        _root[nul < 0 ? key : key[..nul]] = AauStorageFormat.ReadNode(document.RootElement);
     }
 
     internal AauValue ReadCard(string cardKey, string key, AauValue fallback)
@@ -172,27 +143,13 @@ internal sealed class AauClassStorage
 
         return fallback.Type switch
         {
-            AauValueType.Integer => Number(scalar) is { } integer ? new(unchecked((int)integer)) : fallback,
+            AauValueType.Integer => AauStorageFormat.Number(scalar) is { } integer ? new(unchecked((int)integer)) : fallback,
             AauValueType.Boolean => scalar.TryGetValue<bool>(out bool flag) ? new(flag) : fallback,
-            AauValueType.Float => Number(scalar) is { } number ? new((float)number) : fallback,
+            AauValueType.Float => AauStorageFormat.Number(scalar) is { } number ? new((float)number) : fallback,
             AauValueType.String => scalar.TryGetValue<string>(out string? text) ? new(Widen(text)) : fallback,
             AauValueType.Invalid => fallback,
             _ => throw new InvalidDataException("Invalid AA2U storage value type.")
         };
-    }
-
-    internal static double? Number(JsonValue scalar)
-    {
-        if (scalar.TryGetValue<double>(out double number))
-            return number;
-
-        if (scalar.TryGetValue<int>(out int integer))
-            return integer;
-
-        if (scalar.TryGetValue<long>(out long largeInteger))
-            return largeInteger;
-
-        return scalar.TryGetValue<float>(out float fraction) ? fraction : null;
     }
 
     internal static string Narrow(string text)

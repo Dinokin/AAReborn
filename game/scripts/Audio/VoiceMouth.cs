@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
 using Godot;
 
+namespace AAReborn.Audio;
+
 // AA2Play 0x5FE010/0x5FE1D0: sample the unattenuated voice at its playback cursor.
 internal sealed class VoiceMouth
 {

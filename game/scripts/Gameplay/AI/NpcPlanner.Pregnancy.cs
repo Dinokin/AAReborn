@@ -1,3 +1,8 @@
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Gameplay.AI;
+
 internal sealed partial class NpcPlanner
 {
     private const int PlannerPregnancyRevealAction = (int)CampusAction.RevealPregnancy;

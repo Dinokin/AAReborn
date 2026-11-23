@@ -1,3 +1,7 @@
+using AAReborn.Formats.Original;
+
+namespace AAReborn.Content.Original;
+
 internal readonly record struct OriginalActionColumns(
     int ActionFactorColumn,
     int Recipient,
@@ -11,16 +15,16 @@ internal static class OriginalPlannerTables
     private const int PlannerColumnDataStart = 2;
     private const string CoefficientArchive = "jg2p00_00_00";
 
-    internal static float[][] Read(string suffix)
+    internal static float[][] Read(string suffix, Func<string, string, byte[]?> readMember)
     {
-        var bytes = Assets.Instance.ReadMember(CoefficientArchive, $"jg2_01_{suffix}.lst");
+        var bytes = readMember(CoefficientArchive, $"jg2_01_{suffix}.lst");
 
         return bytes is null ? [] : OriginalTableFormat.ReadPlannerFactors(bytes);
     }
 
-    internal static Dictionary<int, OriginalActionColumns> ReadActionColumns(Func<int, bool> isOrdinary, bool preferLast = false)
+    internal static Dictionary<int, OriginalActionColumns> ReadActionColumns(Func<int, bool> isOrdinary, Func<string, string, byte[]?> readMember, bool preferLast = false)
     {
-        var rows = Read("05_08");
+        var rows = Read("05_08", readMember);
         var columns = new Dictionary<int, OriginalActionColumns>();
         for (int ordinal = 0; ordinal < rows.Length; ordinal++)
         {

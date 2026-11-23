@@ -1,4 +1,9 @@
 using Godot;
+using AAReborn.Characters;
+using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay.Campus;
+
+namespace AAReborn.Gameplay.Actions;
 
 internal sealed partial class CampusAutonomy
 {
@@ -61,7 +66,7 @@ internal sealed partial class CampusAutonomy
     private bool PrepareOrdinaryLink(Routine routine)
     {
         if (routine.Plan.TargetSeat is not { } targetSeat || !TryTargetLocation(targetSeat, out var recipient) ||
-            !_actors.TryGetLocation(routine.Seat, out var actor))
+            _world.Location(routine.Seat) is not { } actor)
         {
             return false;
         }
@@ -104,7 +109,7 @@ internal sealed partial class CampusAutonomy
                 if (distance < FollowContactDistance)
                 {
                     routine.Stage = RoutineStage.Following;
-                    _actors.SetMotion(routine.Seat, false, partner: targetSeat);
+                    _world.SetMotion(routine.Seat, new(false) { Partner = targetSeat });
 
                     return true;
                 }
@@ -139,14 +144,14 @@ internal sealed partial class CampusAutonomy
 
             return local;
         }
-        var route = _rooms.GetRoute(actor.Room, linkState.Destination);
+        var route = _world.Routes.GetRoute(actor.Room, linkState.Destination);
         if (route.Count < OrdinaryLinkMinimumRouteRooms)
         {
             return false;
         }
 
         routine.NextRoom = route[1];
-        var doorway = _rooms.PathToDoor(
+        var doorway = _world.Routes.PathToDoor(
             actor.Room,
             actor.Pose.Origin,
             routine.NextRoom);
@@ -168,7 +173,7 @@ internal sealed partial class CampusAutonomy
         }
 
         if (routine.Plan.TargetSeat is not { } targetSeat || !TryTargetLocation(targetSeat, out var recipient) ||
-            !_actors.TryGetLocation(routine.Seat, out var actor) || _social.AiActivity(targetSeat).IsEncounterActive)
+            _world.Location(routine.Seat) is not { } actor || _social.AiActivity(targetSeat).IsEncounterActive)
         {
             Finish(routine);
 
@@ -319,7 +324,7 @@ internal sealed partial class CampusAutonomy
 
     private void CrossOrdinaryLinkDoor(Routine routine, int sourceRoom, Transform3D pose)
     {
-        if (routine.ExitFrame is null || _rooms.Crossing(sourceRoom, routine.NextRoom, routine.ExitFrame) is not { } crossing)
+        if (routine.ExitFrame is null || _world.Routes.Crossing(sourceRoom, routine.NextRoom, routine.ExitFrame) is not { } crossing)
         {
             routine.Stage = RoutineStage.PendingRoute;
 
@@ -327,7 +332,7 @@ internal sealed partial class CampusAutonomy
         }
         var spawn = crossing.Spawn;
         var inward = crossing.Inward;
-        _actors.Move(routine.Seat, routine.NextRoom, spawn);
+        _world.Move(routine.Seat, routine.NextRoom, spawn);
         if (routine.Plan.Action == StalkFromAfarAction && routine.OrdinaryLink is { } linkState && routine.NextRoom == linkState.Destination)
         {
             linkState.Task = (int)OrdinaryLinkTask.Local;
@@ -357,13 +362,17 @@ internal sealed partial class CampusAutonomy
         routine.MotionPending = false;
         routine.Stage = RoutineStage.LinkedFacing;
         routine.AnimationRate = 1;
-        if (_actors.NativeGesture(routine.Seat) != (int)CampusGesture.CallGroup)
-            _actors.SetMotion(routine.Seat, false, actionId: StalkFromAfarAction, partner: routine.Plan.TargetSeat ?? NoActivitySeat);
+        if (_world.NativeGesture(routine.Seat) != (int)CampusGesture.CallGroup)
+            _world.SetMotion(routine.Seat, new(false)
+            {
+                Action = StalkFromAfarAction,
+                Partner = routine.Plan.TargetSeat ?? NoActivitySeat
+            });
     }
 
     private LookOnlyTurn BeginLookOnlyTurn(int seat, Transform3D actor, Vector3 targetOrigin)
     {
-        return new(actor.Basis.GetRotationQuaternion(), Face(actor, targetOrigin).Basis.GetRotationQuaternion(), CampusMotion.TurningRate(_class.Roster[seat], 1));
+        return new(actor.Basis.GetRotationQuaternion(), Face(actor, targetOrigin).Basis.GetRotationQuaternion(), _world.TurningRate(_class.Roster[seat], 1));
     }
 
     private void AdvanceLookOnlyTurn(LookOnlyTurn turn, int seat, CampusActorLocation actor)
@@ -373,7 +382,7 @@ internal sealed partial class CampusAutonomy
         float turnProgress = clampedFrameMilliseconds * (1f / PublicContactMinimumFrameMilliseconds) * rate + turn.Progress;
         turn.Progress = Math.Clamp(turnProgress, 0, 1);
         var basis = new Basis(turn.From.Slerp(turn.To, turn.Progress));
-        _actors.Move(seat, actor.Room, new Transform3D(basis, actor.Pose.Origin));
+        _world.Move(seat, actor.Room, new Transform3D(basis, actor.Pose.Origin));
     }
 
     private bool AdvanceOrdinaryLinkMotion(Routine routine, float delta)
@@ -383,7 +392,7 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        if (!_actors.TryGetLocation(routine.Seat, out var actor))
+        if (_world.Location(routine.Seat) is not { } actor)
         {
             return true;
         }
@@ -431,24 +440,23 @@ internal sealed partial class CampusAutonomy
         if (distance is >= FollowContactDistance and < FollowMaximumMatchingDistance)
         {
             var motion = IsManualPlayer(targetSeat) && ManualPlayerMotion is { } manualMotion
-                ? manualMotion() : _actors.ControllerMotion(targetSeat);
+                ? manualMotion() : _world.ControllerMotion(targetSeat);
             routine.Running = motion.Running;
             routine.AnimationRate = motion.Rate;
             if (motion.Walking)
             {
                 var targetMember = _class.Roster[targetSeat];
-                speed = CampusMotion.MovementSpeed(targetMember, motion.Running, motion.Rate);
+                speed = _world.MovementSpeed(targetMember, motion.Running, motion.Rate);
             }
             else
             {
                 speed = 0;
             }
-            _actors.SetMotion(
-                routine.Seat,
-                motion.Walking,
-                motion.Running,
-                partner: targetSeat,
-                animationRate: motion.Rate);
+            _world.SetMotion(routine.Seat, new(motion.Walking, motion.Running)
+            {
+                Partner = targetSeat,
+                Rate = motion.Rate
+            });
         }
         else
         {
@@ -458,18 +466,16 @@ internal sealed partial class CampusAutonomy
             }
 
             var actorMember = _class.Roster[routine.Seat];
-            speed = CampusMotion.MovementSpeed(actorMember, routine.Running, OrdinaryLinkCatchupMovementRate);
-            global::CampusPopulation catchupPopulation = _actors;
+            speed = _world.MovementSpeed(actorMember, routine.Running, OrdinaryLinkCatchupMovementRate);
             int catchupActorSeat = routine.Seat;
             bool catchupRunning = routine.Running;
             int catchupPartnerSeat = targetSeat;
             float catchupAnimationRate = routine.AnimationRate * MovementScaleFor(routine.Seat);
-            catchupPopulation.SetMotion(
-                catchupActorSeat,
-                true,
-                catchupRunning,
-                partner: catchupPartnerSeat,
-                animationRate: catchupAnimationRate);
+            _world.SetMotion(catchupActorSeat, new(true, catchupRunning)
+            {
+                Partner = catchupPartnerSeat,
+                Rate = catchupAnimationRate
+            });
         }
         //5709C0 copies the target physical rate or supplies gait*10. NPC speed
         //already affects a copied target rate; it does not scale the literal10.

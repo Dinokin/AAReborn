@@ -1,3 +1,9 @@
+using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Gameplay.Actions;
+
 internal sealed partial class CampusAutonomy
 {
     private readonly Dictionary<int, (int FirstSeat, int SecondSeat)[]> _affectionReactionViews = [];

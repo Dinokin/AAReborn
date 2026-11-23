@@ -1,5 +1,7 @@
 using Godot;
 
+namespace AAReborn.Characters.Rendering.Shared;
+
 // The face remains on its original joint hierarchy. Effects therefore share the
 // same authored/card-adjusted frame transforms as the face, rather than floating
 // over a baked portrait when the eyes or head move.
@@ -92,7 +94,7 @@ internal sealed class CharacterConversationFace
         }
 
         _effects.Retarget(_meshes);
-        global::CharacterFaceEffects faceEffects = _effects;
+        global::AAReborn.Characters.Rendering.Shared.CharacterFaceEffects faceEffects = _effects;
         float blushIntensity = expressionState.Blush;
         float blushLineIntensity = expressionState.BlushLines;
         int tearMode = (CharacterFaceEffects.TearMode)expressionState.TearMode == CharacterFaceEffects.TearMode.None && expressionState.Tears
@@ -218,7 +220,7 @@ internal sealed class CharacterConversationFace
         {
             global::Godot.Skeleton3D faceSkeleton = _rig;
             int browBoneIndex = brow;
-            global::CharacterFaceAnimation faceAnimation = animation;
+            global::AAReborn.Characters.Rendering.Shared.CharacterFaceAnimation faceAnimation = animation;
             float eyeOpenness = eyes;
             global::Godot.Transform3D browRestPose = _rig.GetBoneRest(brow);
             global::Godot.Transform3D browPose = faceAnimation.GetBrowPose(eyeOpenness, browRestPose);
@@ -227,7 +229,7 @@ internal sealed class CharacterConversationFace
 
         ApplyEyeGaze(delta);
 
-        global::CharacterMouthVariation mouthVariation = _mouth;
+        global::AAReborn.Characters.Rendering.Shared.CharacterMouthVariation mouthVariation = _mouth;
         uint mouthMilliseconds = _mouthMilliseconds.Advance(delta);
         int mouthDeltaMilliseconds = (int)Math.Min(mouthMilliseconds, int.MaxValue);
         float sampledWidth = mouthVariation.Sample(mouthDeltaMilliseconds,
@@ -295,7 +297,7 @@ internal sealed class CharacterConversationFace
                     _eyeTargets,
                     anchor,
                     OtherFrame);
-                global::CharacterConversationGaze gazeController = _gaze;
+                global::AAReborn.Characters.Rendering.Shared.CharacterConversationGaze gazeController = _gaze;
                 global::Godot.Transform3D rightEyeRestPose = _rig.GetBoneRest(rightEyeBoneIndex);
                 global::Godot.Transform3D rightParentPose = ParentBonePose(rightEyeBoneIndex);
                 global::Godot.Transform3D leftEyeRestPose = _rig.GetBoneRest(leftEyeBoneIndex);

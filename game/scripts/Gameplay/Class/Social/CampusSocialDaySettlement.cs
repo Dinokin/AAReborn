@@ -1,3 +1,7 @@
+using AAReborn.Gameplay.AI;
+
+namespace AAReborn.Gameplay.Class.Social;
+
 internal sealed partial class CampusSocialState
 {
     private const int DailyConversationHistory = 1;
@@ -92,7 +96,7 @@ internal sealed partial class CampusSocialState
             return NoticeNoSeat;
         }
 
-        Shuffle(
+        CampusRandom.Shuffle(
             _newcomerSeats,
             draw);
 

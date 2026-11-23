@@ -1,3 +1,9 @@
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Gameplay.AI;
+
 internal readonly record struct CampusLoveRanks(bool Highest, bool MatchesPreviousLoveRecord);
 
 internal sealed partial class NpcPlanner
@@ -66,11 +72,7 @@ internal sealed partial class NpcPlanner
         int virtue = social.Virtue(actorSeat);
         bool sameGender = details.Roster[actorSeat].Gender == details.Roster[recipient].Gender;
         int orientation = OrientationPair(actorSeat, sameGender, social);
-        var (highest, matchesPreviousLoveRecord) = LoveRankMembership(
-            details,
-            social,
-            actorSeat,
-            recipient);
+        var (highest, matchesPreviousLoveRecord) = LoveRanks(actorSeat, recipient, details, social);
         bool devoted = social.HasTrait(actorSeat, 25);
         bool recipientHasOtherLover = social.HasOtherLover(recipient, actorSeat);
         bool actorOrientationRejectsRecipientGender = orientation < 0;
@@ -141,7 +143,7 @@ internal sealed partial class NpcPlanner
         const int extendedOpinionOffset = 0x23;
         for (int opinionCoefficientRow = firstOpinionRow; opinionCoefficientRow <= lastOpinionRow; opinionCoefficientRow++)
         {
-            global::CampusSocialState opinionSocial = social;
+            global::AAReborn.Gameplay.Class.Social.CampusSocialState opinionSocial = social;
             int opinionOwnerSeat = actorSeat;
             int opinionTargetSeat = recipient;
             int opinionByteOffset = opinionOffset + opinionCoefficientRow - firstOpinionRow;
@@ -165,36 +167,4 @@ internal sealed partial class NpcPlanner
         }
     }
 
-    private static CampusLoveRanks LoveRankMembership(
-        ClassData details,
-        CampusSocialState social,
-        int actorSeat,
-        int recipient)
-    {
-        // The previous rank is the previous record high in seat order.
-        int maximumLoveCount = -1;
-        int previousMaximumLoveCount = -1;
-        for (int comparisonSeat = 0; comparisonSeat < GameSession.SeatCount; comparisonSeat++)
-        {
-            if (comparisonSeat == actorSeat)
-            {
-                continue;
-            }
-
-            int? savedCount = social.OrdinaryLoveCount(actorSeat, comparisonSeat);
-            if (comparisonSeat == actorSeat || savedCount is not { } savedLoveCount || savedLoveCount <= maximumLoveCount)
-            {
-                continue;
-            }
-
-            previousMaximumLoveCount = maximumLoveCount;
-            maximumLoveCount = savedLoveCount;
-        }
-        int recipientCount = social.RelationshipCount(actorSeat, recipient, 0);
-
-        bool matchesMaximumLoveCount = recipientCount == maximumLoveCount;
-        bool matchesPreviousLoveRecord = recipientCount == previousMaximumLoveCount;
-
-        return new(matchesMaximumLoveCount, matchesPreviousLoveRecord);
-    }
 }

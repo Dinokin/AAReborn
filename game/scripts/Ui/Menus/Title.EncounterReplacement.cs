@@ -1,4 +1,16 @@
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Characters;
+using AAReborn.Content.Original;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Encounters;
+using AAReborn.Ui.Campus;
+using AAReborn.Ui.Encounter;
+
+namespace AAReborn.Ui.Menus;
 
 public partial class Title
 {
@@ -105,7 +117,7 @@ public partial class Title
             {
                 try
                 {
-                    styles = OriginalEncounterCatalog.LoadStyles();
+                    styles = OriginalEncounterCatalog.LoadStyles(Assets.Instance.ReadMember);
                 }
                 catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
                 {
@@ -126,7 +138,7 @@ public partial class Title
             int winnerSeat = winner;
             int partnerSeat = interruptionResult.Interruption.OtherSeat;
             int encounterRoom = oldRequest.EncounterRoom;
-            global::CampusEncounterRoute continuationRoute = preserveForcedRoute ? oldRequest.Route : CampusEncounterRoute.Invitation;
+            global::AAReborn.Gameplay.Encounters.CampusEncounterRoute continuationRoute = preserveForcedRoute ? oldRequest.Route : CampusEncounterRoute.Invitation;
             var continuationRequest = new CampusEncounterRequest(
                 continuationActionId,
                 winnerSeat,

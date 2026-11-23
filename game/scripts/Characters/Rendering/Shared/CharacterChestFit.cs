@@ -1,5 +1,7 @@
 using Godot;
 
+namespace AAReborn.Characters.Rendering.Shared;
+
 internal sealed class CharacterChestFit
 {
     private enum Chain

@@ -1,4 +1,14 @@
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Characters;
+using AAReborn.Characters.Appearance;
+using AAReborn.Formats.Original;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Actions.Dialogue;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Settings;
+
+namespace AAReborn.Ui.Campus.Dialogue;
 
 internal sealed partial class CampusConversation
 {
@@ -44,7 +54,7 @@ internal sealed partial class CampusConversation
 
         var member = _details.Roster[_partner];
         int outfitSlot = _social.SchoolDay?.Outfit(_partner) ?? (int)WardrobeSlot.Uniform;
-        if (roll >= GustChance || _actionId is < (int)CampusAction.Encourage or > (int)CampusAction.GoToKaraoke || !IsOutdoorWindRoom || member.Gender == 0 || _social.GustOccurred(_partner) || !WardrobeFile.HasSkirt(member, outfitSlot))
+        if (roll >= GustChance || _actionId is < (int)CampusAction.Encourage or > (int)CampusAction.GoToKaraoke || !IsOutdoorWindRoom || member.Gender == 0 || _social.GustOccurred(_partner) || !CharacterAppearanceState.HasSkirt(member, outfitSlot))
         {
             return false;
         }

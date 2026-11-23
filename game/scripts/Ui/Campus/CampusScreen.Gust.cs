@@ -1,15 +1,21 @@
+using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.Actions;
+
+namespace AAReborn.Ui.Campus;
+
 public partial class CampusScreen
 {
     private void BeginGustReaction(int partner)
     {
         int style = GameSession.Instance.Social.FightStyle(partner);
-        var reactionGesture = (CampusGesture)((int)CampusGesture.FightReceive0 + FightGestureStyleStride * style);
-        _population.SetMotion(
-            partner,
-            false,
-            actionId: (int)CampusAction.GustOfWind,
-            partner: _details.PlayerSeat,
-            gesture: reactionGesture);
+        var reactionGesture = CampusMotion.FightReceive(style);
+        _world.SetMotion(partner, new(false)
+        {
+            Action = (int)CampusAction.GustOfWind,
+            Partner = _details.PlayerSeat,
+            Gesture = reactionGesture
+        });
         _avatar?.SetIdle();
     }
 }

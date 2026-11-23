@@ -1,4 +1,7 @@
 using System.Buffers.Binary;
+using AAReborn.Gameplay.Actions;
+
+namespace AAReborn.Gameplay.Class.Social;
 
 internal sealed partial class CampusSocialState
 {

@@ -1,4 +1,12 @@
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Modules.Compatibility.AA2U;
+using AAReborn.Settings;
+
+namespace AAReborn.Ui.Campus.Dialogue;
 
 internal sealed partial class CampusConversation
 {
@@ -154,11 +162,11 @@ internal sealed partial class CampusConversation
         int artIndex,
         Rect2 bounds)
     {
-        global::Assets normalTextureAssets = Assets.Instance;
+        global::AAReborn.AssetLoading.Assets normalTextureAssets = Assets.Instance;
         global::System.FormattableString normalTextureFormat = $"sp_05_{artGroup:D2}_{artIndex:D2}.tga";
         string normalTextureFile = FormattableString.Invariant(normalTextureFormat);
         var normal = normalTextureAssets.Texture(normalTextureFile);
-        global::Assets highlightTextureAssets = Assets.Instance;
+        global::AAReborn.AssetLoading.Assets highlightTextureAssets = Assets.Instance;
         global::System.FormattableString highlightTextureFormat = $"sp_05_{artGroup:D2}_{artIndex + 1:D2}.tga";
         string highlightTextureFile = FormattableString.Invariant(highlightTextureFormat);
         var highlight = highlightTextureAssets.Texture(highlightTextureFile);
@@ -230,7 +238,7 @@ internal sealed partial class CampusConversation
 
             return;
         }
-        global::CampusConversationLine[] replyLines = _dialogue.IncomingReply(
+        global::AAReborn.Gameplay.Actions.Dialogue.CampusConversationLine[] replyLines = _dialogue.IncomingReply(
             _actionId,
             _partner,
             _subject,

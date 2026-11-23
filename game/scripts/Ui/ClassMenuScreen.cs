@@ -1,4 +1,7 @@
 using Godot;
+using AAReborn.AssetLoading;
+
+namespace AAReborn.Ui;
 
 public partial class ClassMenuScreen : Control
 {

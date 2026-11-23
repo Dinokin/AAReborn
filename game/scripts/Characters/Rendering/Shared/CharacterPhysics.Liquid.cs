@@ -1,4 +1,7 @@
 using Godot;
+using AAReborn.Formats.Original.Models;
+
+namespace AAReborn.Characters.Rendering.Shared;
 
 internal partial class CharacterPhysics
 {

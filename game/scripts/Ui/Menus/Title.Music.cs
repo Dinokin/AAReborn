@@ -1,4 +1,10 @@
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Audio;
+using AAReborn.Settings;
+using AAReborn.Ui.Campus;
+
+namespace AAReborn.Ui.Menus;
 
 public partial class Title
 {
@@ -12,14 +18,16 @@ public partial class Title
     private float _musicGain = 1;
     private double _musicMillisecondFraction;
 
+    private static bool CustomBgmEnabled => GameSettings.Instance?.GetValue("additional", "custom_bgm_enabled").AsBool() ?? false;
+
     private void PlayMusic(string name)
     {
-        global::NativeMusicTransition musicTransition = _musicTransition;
+        global::AAReborn.Audio.NativeMusicTransition musicTransition = _musicTransition;
         int trackId = MusicId(name);
         musicTransition.Adopt(trackId);
         _queuedMusic = null;
         ApplyMusicGain(1);
-        global::Godot.AudioStream? trackStream = Assets.Instance.Music(name);
+        global::Godot.AudioStream? trackStream = Assets.Instance.Music(name, CustomBgmEnabled);
         PlayMusicTrack(trackStream);
     }
 
@@ -50,14 +58,14 @@ public partial class Title
         if (_musicTransition.CurrentTrack >= 0 && _music.Stream is not null)
         {
             string name = $"Bgm{_musicTransition.CurrentTrack:00}.ogg";
-            var track = Assets.Instance.Music(name);
+            var track = Assets.Instance.Music(name, CustomBgmEnabled);
             PlayMusicTrack(track);
         }
 
         if (_musicTransition.QueuedTrack >= 0)
         {
             string name = $"Bgm{_musicTransition.QueuedTrack:00}.ogg";
-            _queuedMusic = Assets.Instance.Music(name);
+            _queuedMusic = Assets.Instance.Music(name, CustomBgmEnabled);
         }
     }
 
@@ -92,7 +100,7 @@ public partial class Title
         }
 
         string fileName = $"Bgm{trackId:00}.ogg";
-        AudioStream? track = Assets.Instance.Music(fileName);
+        AudioStream? track = Assets.Instance.Music(fileName, CustomBgmEnabled);
         if (track is null)
         {
             return;

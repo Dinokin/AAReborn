@@ -1,4 +1,10 @@
 using System.Globalization;
+using AAReborn.AssetLoading;
+using AAReborn.Audio.Encounter;
+using AAReborn.Content.Original;
+using AAReborn.Gameplay.AI;
+
+namespace AAReborn.Characters.Rendering.HighDetail;
 
 internal enum EncounterEyeTiming
 {
@@ -47,13 +53,13 @@ internal sealed class EncounterEyeOpenness
 
     internal EncounterEyeOpenness()
     {
-        foreach (var row in OriginalEncounterCatalog.ReadRows("H_EyeNeck_Intro.lst"))
+        foreach (var row in OriginalEncounterCatalog.ReadRows("H_EyeNeck_Intro.lst", Assets.Instance.ReadMember))
         {
             if (row.Length > PartnerEyeColumn && row[0] == IntroMotion)
                 _intro.TryAdd(ReadInteger(row[TimingColumn]), ReadEyeChoices(row));
         }
 
-        foreach (var row in OriginalEncounterCatalog.ReadRows("H_EyeNeck_Act.lst").Concat(OriginalEncounterCatalog.ReadRows("H_EyeNeck_Xtc.lst")))
+        foreach (var row in OriginalEncounterCatalog.ReadRows("H_EyeNeck_Act.lst", Assets.Instance.ReadMember).Concat(OriginalEncounterCatalog.ReadRows("H_EyeNeck_Xtc.lst", Assets.Instance.ReadMember)))
         {
             if (row.Length <= PartnerEyeColumn)
                 continue;
@@ -72,7 +78,7 @@ internal sealed class EncounterEyeOpenness
             _positions.TryAdd(new(row[0], timing), ReadEyeChoices(row));
         }
 
-        _weights = OriginalEncounterCatalog.ReadRows("H_EyeOpenRatio.lst")
+        _weights = OriginalEncounterCatalog.ReadRows("H_EyeOpenRatio.lst", Assets.Instance.ReadMember)
             .Where(row => row.Length >= WeightColumns)
             .Select(ReadWeights)
             .ToArray();

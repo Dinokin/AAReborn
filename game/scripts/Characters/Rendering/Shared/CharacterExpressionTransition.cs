@@ -1,3 +1,5 @@
+namespace AAReborn.Characters.Rendering.Shared;
+
 // Native expression indices have independent linear clocks. This deliberately
 // retains indices rather than a pose snapshot: interrupting a transition uses
 // its last target as the next previous index (60F0A0/60F110/60F180).

@@ -1,5 +1,7 @@
 using Godot;
 
+namespace AAReborn.Characters.Rendering.Shared;
+
 internal static class EncounterSimpleBody
 {
     private const string ShaderPath = "res://game/shaders/encounter_simple_body.gdshader";

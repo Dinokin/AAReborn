@@ -1,3 +1,10 @@
+using AAReborn.Formats.AA2U;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Settings;
+
+namespace AAReborn.Modules.Compatibility.AA2U;
+
 internal sealed partial class AauModuleRuntime
 {
     private enum WorldAction
@@ -61,7 +68,7 @@ internal sealed partial class AauModuleRuntime
             case WorldAction.ChangePlayer:
                 int seat = arguments[0].Integer;
                 if (_cards.ContainsKey(seat))
-                    session?.SwitchModulePlayer(seat);
+                    sessionCallbacks?.SwitchPlayer(seat);
                 break;
             case WorldAction.SetAutoPlayer:
                 GameSettings.Instance?.SetClassAutoPlayer(arguments[0].Boolean);
@@ -70,7 +77,7 @@ internal sealed partial class AauModuleRuntime
                 SetModulePeriodTimer(arguments[0].Integer);
                 break;
             case WorldAction.Notification:
-                session?.ShowModuleNotification(arguments[0].String, arguments[1].Boolean);
+                sessionCallbacks?.Notify(arguments[0].String, arguments[1].Boolean);
                 break;
             case WorldAction.SetGust:
                 if (eventId is AauEventId.HighDetailInitializing or AauEventId.PlayerConversationState or AauEventId.PlayerConversationLine)

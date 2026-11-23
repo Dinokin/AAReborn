@@ -1,3 +1,8 @@
+using AAReborn.Content.Original;
+using AAReborn.Characters.Rendering.HighDetail;
+
+namespace AAReborn.Gameplay.Encounters;
+
 internal enum EncounterAiStage
 {
     Intro,
@@ -44,6 +49,12 @@ internal sealed class EncounterAiSequence
     private SpeedTransition? _speedTransition;
 
     private readonly record struct SpeedTransition(float Start, float Target, double StartedAt, double EndsAt);
+
+    internal sealed class WardrobeAdjustments
+    {
+        internal bool Outfit { get; set; }
+        internal bool Underwear { get; set; }
+    }
 
     internal EncounterAiStage Stage
     {
@@ -105,6 +116,44 @@ internal sealed class EncounterAiSequence
         });
 
         return true;
+    }
+
+    internal void ApplyWardrobeAfterTransition(EncounterAiStage previous, WardrobeAdjustments adjustments, Func<EncounterWardrobeControl, bool> apply)
+    {
+        if (previous == EncounterAiStage.Finish && FinishRepeats == 1)
+            adjustments.Outfit |= apply(EncounterWardrobeControl.Outfit);
+    }
+
+    internal void ApplyWardrobe(WardrobeAdjustments adjustments, Func<EncounterWardrobeControl, bool> apply)
+    {
+        switch (Stage)
+        {
+            case EncounterAiStage.Opening:
+                if (Repetition == 0)
+                    apply(EncounterWardrobeControl.Shoes);
+                else if (Repetition == 1)
+                    AdjustUnderwear(adjustments, apply);
+                break;
+            case EncounterAiStage.Main:
+                if (Repetition != 0)
+                    break;
+
+                if (!adjustments.Outfit)
+                    adjustments.Outfit = apply(EncounterWardrobeControl.Outfit);
+
+                AdjustUnderwear(adjustments, apply);
+                break;
+            case EncounterAiStage.Intro or EncounterAiStage.Mixed or EncounterAiStage.Finish or EncounterAiStage.End:
+                break;
+            default:
+                throw new InvalidOperationException("Unknown encounter AI wardrobe stage.");
+        }
+    }
+
+    private static void AdjustUnderwear(WardrobeAdjustments adjustments, Func<EncounterWardrobeControl, bool> apply)
+    {
+        if (!adjustments.Underwear)
+            adjustments.Underwear = apply(EncounterWardrobeControl.Underwear);
     }
 
     internal EncounterStyle? ChoosePosition(Func<EncounterStyle, bool> canSelect)

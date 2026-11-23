@@ -1,3 +1,7 @@
+using AAReborn.Gameplay.Events;
+
+namespace AAReborn.Gameplay.Class.Social;
+
 internal sealed record CampusSpecialRemoval(int Seat, int Reason)
 {
     internal CampusSpecialAttackRequest? Attack

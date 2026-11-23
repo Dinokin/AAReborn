@@ -1,3 +1,7 @@
+using AAReborn.Gameplay.Actions;
+
+namespace AAReborn.Gameplay.AI;
+
 internal readonly record struct NpcReactionChoice(
     int Category,
     int Token,

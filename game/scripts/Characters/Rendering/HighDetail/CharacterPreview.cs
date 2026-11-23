@@ -1,8 +1,19 @@
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Audio;
+using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Creator.Rendering;
+using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Formats.Original;
+using AAReborn.Modules.Compatibility.AA2U;
+using AAReborn.Rendering;
+using AAReborn.Settings;
+
+namespace AAReborn.Characters.Rendering.HighDetail;
 
 public partial class CharacterPreview : TextureRect
 {
-    private const float NativeVerticalFovRadians = 0.4f;
+    internal const float NativeVerticalFovRadians = 0.4f;
     private const int PreviewViewportWidth = 629;
     private const int PreviewViewportHeight = 584;
     private const float CameraYawSensitivity = 0.01f;
@@ -13,15 +24,14 @@ public partial class CharacterPreview : TextureRect
     private const int CameraWheelStep = 2;
     private const float MaximumFocusHeight = 22;
     private const float MaximumFocusRadius = 1.6f;
-    private const float CameraNearPlane = 0.1f;
-    private const float CameraFarPlane = 200;
-    private const float CreatorFocusHeight = 10.5f;
-    private const float CreatorCameraDistance = 58;
+    internal const float CameraNearPlane = 0.1f;
+    internal const float CameraFarPlane = 200;
+    internal const float CreatorFocusHeight = 10.5f;
+    internal const float CreatorCameraDistance = 58;
     private const float HeadFocusHeight = 18;
     private const float HeadCameraDistance = 10;
     private const int MinimumViewportDimension = 2;
     private const float InitialBlinkDelay = 0.85f;
-    private const float ThumbnailFrameScale = 0.6f;
     private const int EyeTargetFrame = 19;
     private const float BlinkClosingSeconds = 0.08f;
     private const float BlinkOpeningSeconds = 0.14f;
@@ -32,15 +42,6 @@ public partial class CharacterPreview : TextureRect
     private const float DefaultFocusHeight = 11;
     private const float ConversationCameraDistance = 29;
     private const float DefaultCameraDistance = 60;
-
-    private enum CatalogFrame
-    {
-        Bounds = -1,
-        Creator = -2,
-        Eyes = -3,
-        Brows = -4
-    }
-
 
     private readonly SubViewport _viewport = new()
     {
@@ -327,11 +328,11 @@ public partial class CharacterPreview : TextureRect
             var lighting = PrepareLighting(resetCamera);
             if (catalogThumbnailKind is { } selectedCatalogThumbnailKind)
             {
-                _model = CharacterModel.BuildThumbnail(selected, selectedCatalogThumbnailKind, lighting);
+                _model = CreatorThumbnailRenderer.BuildCatalogModel(selected, (CatalogThumbnailKind)selectedCatalogThumbnailKind, lighting);
             }
             else
             {
-                global::CharacterCard selectedCard = selected;
+                global::AAReborn.Characters.CharacterCard selectedCard = selected;
                 int modelUseCase = useCase;
                 bool useOutdoorShoes = outdoorShoes;
                 var wardrobeMode = (EditorInput || WardrobeEditor, resetCamera) switch
@@ -343,9 +344,9 @@ public partial class CharacterPreview : TextureRect
                 int? conversationClipIndex = conversationClip;
                 global::System.Action<global::System.Action<float, float, double>>? bindFaceAnimator = animate => _animateFace = animate;
                 global::System.Action<global::System.Action<global::System.Func<int, global::Godot.Vector3?>?>>? bindGazeTargetSetter = setter => _setGazeTarget = setter;
-                global::CharacterLightingBinding? lightingBinding = lighting;
+                global::AAReborn.Characters.Rendering.Shared.CharacterLightingBinding? lightingBinding = lighting;
                 global::System.Action<global::System.Action<byte[]>>? bindPaletteUpdater = update => _updatePalette = update;
-                global::CharacterModel.EncounterOutfit? encounterOutfit = previewOutfit;
+                global::AAReborn.Characters.Rendering.CharacterModel.EncounterOutfit? encounterOutfit = previewOutfit;
                 global::System.Action<global::System.Action<byte[]>>? bindShapeUpdater = EditorInput ? update => _updateShape = update : null;
                 var built = CharacterModel.Build(
                     selectedCard,
@@ -451,70 +452,15 @@ public partial class CharacterPreview : TextureRect
         SetConversationVoice(null);
     }
 
-    internal void FrameCatalogThumbnail(int catalogFramingKind = (int)CatalogFrame.Bounds)
+    internal void FrameCatalogThumbnail(int catalogFramingKind = (int)CatalogThumbnailKind.General)
     {
-        if (_model is not null && CatalogFraming(_model, catalogFramingKind) is { } framing)
+        if (_model is not null && CreatorThumbnailRenderer.CatalogFraming(_model, (CatalogThumbnailKind)catalogFramingKind) is { } framing)
         {
             _focus = framing.Focus;
             _distance = framing.Distance;
             _yaw = _pitch = 0;
             UpdateCamera();
         }
-    }
-
-    internal readonly record struct CatalogCameraFrame(Vector3 Focus, float Distance);
-
-    internal static Camera3D CreateCatalogCamera(Node3D model, int catalogFramingKind)
-    {
-        var framing = CatalogFraming(model, catalogFramingKind)!.Value;
-        var position = framing.Focus + Vector3.Back * framing.Distance;
-
-        return new Camera3D
-        {
-            Fov = Mathf.RadToDeg(NativeVerticalFovRadians),
-            Near = CameraNearPlane,
-            Far = CameraFarPlane,
-            Transform = new Transform3D(Basis.Identity, position)
-        };
-    }
-
-    private static CatalogCameraFrame? CatalogFraming(Node3D model, int catalogFramingKind)
-    {
-        var frame = (CatalogFrame)catalogFramingKind;
-        if (frame == CatalogFrame.Creator)
-        {
-            var creatorFocus = new Vector3(0, CreatorFocusHeight, 0);
-
-            return new CatalogCameraFrame(creatorFocus, CreatorCameraDistance);
-        }
-        var meshes = model.GetChildren().OfType<MeshInstance3D>().ToArray();
-        if (meshes.Length == 0)
-        {
-            return null;
-        }
-
-        if (frame is CatalogFrame.Eyes or CatalogFrame.Brows)
-        {
-            var details = meshes.Where(
-                mesh => frame == CatalogFrame.Brows
-                ? mesh.Name.ToString().Contains("_mayu", StringComparison.Ordinal)
-                : mesh.Name.ToString().Contains("_meL", StringComparison.Ordinal) || mesh.Name.ToString().Contains("_meR", StringComparison.Ordinal)).ToArray();
-            if (details.Length > 0)
-            {
-                meshes = details;
-            }
-        }
-        var bounds = meshes[0].GetAabb();
-        foreach (var mesh in meshes.Skip(1))
-        {
-            var meshBounds = mesh.GetAabb();
-            bounds = bounds.Merge(meshBounds);
-        }
-
-        var focus = bounds.GetCenter();
-        float distance = Mathf.Max(bounds.Size.X, bounds.Size.Y) * ThumbnailFrameScale / Mathf.Tan(NativeVerticalFovRadians * 0.5f) + bounds.Size.Z * 0.5f;
-
-        return new CatalogCameraFrame(focus, distance);
     }
 
     internal void FreezeAnimation()

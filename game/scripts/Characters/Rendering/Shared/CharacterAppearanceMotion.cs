@@ -1,5 +1,8 @@
 using System.Text;
 using Godot;
+using AAReborn.Formats.Original.Models;
+
+namespace AAReborn.Characters.Rendering.Shared;
 
 internal readonly record struct EncounterHighlightMotion(int Revision, bool Enabled);
 
@@ -461,7 +464,7 @@ internal static class CharacterAppearanceMotion
                 morph[j] = reader.ReadUInt16();
             }
 
-            global::System.Collections.Generic.Dictionary<string, global::CharacterAppearanceMotion.MorphIndices> indexSets = sets;
+            global::System.Collections.Generic.Dictionary<string, global::AAReborn.Characters.Rendering.Shared.CharacterAppearanceMotion.MorphIndices> indexSets = sets;
             string declaredIndexSetName = ReadName(reader);
             var indices = new MorphIndices(mesh, morph);
             indexSets.TryAdd(declaredIndexSetName, indices);
@@ -473,7 +476,7 @@ internal static class CharacterAppearanceMotion
             global::System.IO.BinaryReader morphPayloadReader = reader;
             int morphPayloadBytes = 24 * vertexCount;
             Skip(morphPayloadReader, morphPayloadBytes);
-            global::System.Collections.Generic.Dictionary<string, global::CharacterAppearanceMotion.MorphKey> morphKeys = keys;
+            global::System.Collections.Generic.Dictionary<string, global::AAReborn.Characters.Rendering.Shared.CharacterAppearanceMotion.MorphKey> morphKeys = keys;
             string declaredMorphKeyName = ReadName(reader);
             morphKeys.TryAdd(declaredMorphKeyName, morphKey);
         }
@@ -806,12 +809,12 @@ internal static class CharacterAppearanceMotion
                     rotationZ,
                     rotationW);
                 Skip(reader, 8);
-                global::System.Collections.Generic.Dictionary<int, global::CharacterAppearanceMotion.BoneKey> boneKeys = track;
+                global::System.Collections.Generic.Dictionary<int, global::AAReborn.Characters.Rendering.Shared.CharacterAppearanceMotion.BoneKey> boneKeys = track;
                 int storedCoordinate = keyCoordinate;
                 global::Godot.Quaternion normalizedRotation = rotation.Normalized();
                 global::Godot.Vector3 localPosition = ReadVector(reader);
                 global::Godot.Vector3 localScale = ReadVector(reader);
-                global::CharacterAppearanceMotion.BoneKey boneKey = new BoneKey(normalizedRotation, localPosition, localScale);
+                global::AAReborn.Characters.Rendering.Shared.CharacterAppearanceMotion.BoneKey boneKey = new BoneKey(normalizedRotation, localPosition, localScale);
                 boneKeys.TryAdd(storedCoordinate, boneKey);
             }
             tracks.TryAdd(name, track);

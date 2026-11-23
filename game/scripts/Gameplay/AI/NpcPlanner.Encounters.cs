@@ -1,3 +1,10 @@
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Encounters;
+
+namespace AAReborn.Gameplay.AI;
+
 internal sealed partial class NpcPlanner
 {
     // The native planner reads history type 48. Its gameplay meaning and producer remain unknown.
@@ -223,11 +230,7 @@ internal sealed partial class NpcPlanner
             bool targetHasOtherLover = social.HasOtherLover(recipient, actorSeat);
             bool actorHasLover = lover || social.HasOtherLover(actorSeat, recipient);
             bool singleMinded = social.HasTrait(actorSeat, 25);
-            var (rank, previousRank) = LoveRankMembership(
-                details,
-                social,
-                actorSeat,
-                recipient);
+            var (rank, previousRank) = LoveRanks(actorSeat, recipient, details, social);
             bool recipientSentAcceptedReprimandToActorToday = social.DailyConversation(recipient, actorSeat, (int)CampusAction.Reprimand).Acceptances != 0;
 
             Multiply(279, recipientSentAcceptedReprimandToActorToday);

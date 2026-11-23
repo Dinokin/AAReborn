@@ -1,3 +1,9 @@
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Modules.Compatibility.AA2U;
+
+namespace AAReborn.Gameplay.Class.Social;
+
 internal readonly record struct CampusPendingMeeting(int Requester, int Room);
 
 internal sealed class CampusSocialRelation
@@ -86,7 +92,7 @@ internal sealed class CampusSocialRelation
             return;
         }
 
-        CampusSocialState.Shuffle(
+        CampusRandom.Shuffle(
             batch,
             draw);
         _tokens.AddRange(batch);
@@ -194,7 +200,7 @@ internal sealed class CampusSocialMood
             }
             else
             {
-                CampusSocialState.Shuffle(
+                CampusRandom.Shuffle(
                     _baseline,
                     CampusSocialState.Draw);
                 global::System.Collections.Generic.List<int> baselineTokens = _baseline;
@@ -322,13 +328,13 @@ internal sealed class CampusSocialMood
         }
 
         Changed = true;
-        CampusSocialState.Shuffle(
+        CampusRandom.Shuffle(
             generated,
             draw);
         int addedTokenCount = Math.Min(MoodAxisCount, generated.Count);
         if (generated.Count > MoodAxisCount)
         {
-            CampusSocialState.Shuffle(
+            CampusRandom.Shuffle(
                 generated,
                 draw);
             global::System.Collections.Generic.List<int> overflowHistory = _removed;
@@ -391,7 +397,7 @@ internal sealed class CampusSocialMood
             .Where(
                 axis => counts[axis] == maximum)
             .ToArray();
-        CampusSocialState.Shuffle(
+        CampusRandom.Shuffle(
             tied,
             draw);
 
@@ -1014,10 +1020,10 @@ internal sealed partial class CampusSocialStatus
             item => item.ActionId == actionId);
         if (index < 0)
         {
-            global::System.Collections.Generic.List<global::CampusSocialStatus.StoredAction> recordedActions = seatActions.Actions;
+            global::System.Collections.Generic.List<global::AAReborn.Gameplay.Class.Social.CampusSocialStatus.StoredAction> recordedActions = seatActions.Actions;
             int storedActionId = actionId;
-            global::CampusActionRecord initialCounts = default(CampusActionRecord).Add(response);
-            global::CampusSocialStatus.StoredAction storedAction = new(storedActionId, initialCounts);
+            global::AAReborn.Gameplay.Class.Social.CampusActionRecord initialCounts = default(CampusActionRecord).Add(response);
+            global::AAReborn.Gameplay.Class.Social.CampusSocialStatus.StoredAction storedAction = new(storedActionId, initialCounts);
             recordedActions.Add(storedAction);
         }
         else
@@ -1053,9 +1059,9 @@ internal sealed partial class CampusSocialStatus
 
         if (!_events.TryGetValue(eventType, out var events))
         {
-            global::System.Collections.Generic.Dictionary<int, global::System.Collections.Generic.List<global::CampusSocialEvent>> eventHistory = _events;
+            global::System.Collections.Generic.Dictionary<int, global::System.Collections.Generic.List<global::AAReborn.Gameplay.Class.Social.CampusSocialEvent>> eventHistory = _events;
             int eventTypeKey = eventType;
-            global::System.Collections.Generic.List<global::CampusSocialEvent> newEvents = events = new();
+            global::System.Collections.Generic.List<global::AAReborn.Gameplay.Class.Social.CampusSocialEvent> newEvents = events = new();
             eventHistory.Add(eventTypeKey, newEvents);
         }
 
@@ -1070,7 +1076,7 @@ internal sealed partial class CampusSocialStatus
         int historyLimit = (historyPolicy & HistoryPolicy.LimitRoster) != HistoryPolicy.None ? MemoryRosterHistoryLimit : (historyPolicy & HistoryPolicy.LimitTwo) != HistoryPolicy.None ? 2 : int.MaxValue;
         if (events.Count > historyLimit)
         {
-            global::System.Collections.Generic.List<global::CampusSocialEvent> trimmedEvents = events;
+            global::System.Collections.Generic.List<global::AAReborn.Gameplay.Class.Social.CampusSocialEvent> trimmedEvents = events;
             int excessEventCount = events.Count - historyLimit;
             trimmedEvents.RemoveRange(0, excessEventCount);
         }
@@ -1111,12 +1117,12 @@ internal sealed partial class CampusSocialStatus
 
                 int firstAgedEventIndex = events.FindIndex(
                     entry => entry.Class > 0);
-                global::System.Collections.Generic.List<global::CampusSocialEvent> insertionEvents = events;
+                global::System.Collections.Generic.List<global::AAReborn.Gameplay.Class.Social.CampusSocialEvent> insertionEvents = events;
                 int insertionIndex = firstAgedEventIndex < 0 ? events.Count : firstAgedEventIndex;
                 int storedValue = eventPayload;
                 byte[] storedSeats = tuple;
                 byte eventKind = (byte)eventType;
-                global::CampusSocialEvent socialEvent = new(
+                global::AAReborn.Gameplay.Class.Social.CampusSocialEvent socialEvent = new(
                     storedValue,
                     0,
                     storedSeats,

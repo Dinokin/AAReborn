@@ -1,4 +1,12 @@
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Characters;
+using AAReborn.Characters.Creator;
+using AAReborn.Characters.Creator.Rendering;
+using AAReborn.Content.Original;
+using AAReborn.Storage.Cards;
+
+namespace AAReborn.Ui.Creator;
 
 public partial class CreatorScreen
 {
@@ -61,7 +69,7 @@ public partial class CreatorScreen
         {
             try
             {
-                global::CreatorDocument newDocument = CreatorDocument.New(gender);
+                global::AAReborn.Characters.Creator.CreatorDocument newDocument = CreatorDocument.New(gender);
                 LoadDocument(newDocument, null);
                 dialog.QueueFree();
             }
@@ -371,7 +379,7 @@ public partial class CreatorScreen
                 document.Id = Guid.NewGuid().ToString("N");
             }
 
-            global::CreatorDocument storedDocument = document;
+            global::AAReborn.Characters.Creator.CreatorDocument storedDocument = document;
             string cardDirectory = directory;
             string? overwritePath = asNew || changedGenderFolder ? null : _savePath;
             string path = CreatorCardFile.Save(storedDocument, cardDirectory, overwritePath);

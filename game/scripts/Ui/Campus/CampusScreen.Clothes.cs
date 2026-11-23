@@ -1,4 +1,7 @@
 using Godot;
+using AAReborn.Gameplay.Campus;
+
+namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
@@ -51,7 +54,7 @@ public partial class CampusScreen
         {
             Name = "ClothesSelector"
         };
-        int outfit = _population.SchoolDay.Outfit(_details.PlayerSeat);
+        int outfit = _world.SchoolDay.Outfit(_details.PlayerSeat);
         selector.Configure(outfit);
         selector.OutfitSelected += ApplyClothes;
         selector.Closed += CloseClothesSelector;
@@ -68,7 +71,7 @@ public partial class CampusScreen
             return;
         }
 
-        if (_autonomy?.ChangePlayerOutfit(outfit) == true)
+        if (_autonomy is not null && _world.SchoolDay.ChangeOutfit(_details.PlayerSeat, outfit))
         {
             // 4D95E0 reloads even when the selected outfit equals the current one.
             RefreshPlayerAppearance(force: true);

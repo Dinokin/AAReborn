@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text;
 
+namespace AAReborn.Content.Original;
+
 internal enum PersonalityResourceKind
 {
     Audition,
@@ -61,6 +63,8 @@ internal sealed record OriginalPersonality(int Id, int Gender, string VoiceCode,
     }
 }
 
+internal readonly record struct OriginalCampusClips(int Standing, int Walking, int Running);
+
 internal sealed class OriginalPersonalityCatalog
 {
     internal const int BasePersonalityCount = 25;
@@ -68,6 +72,17 @@ internal sealed class OriginalPersonalityCatalog
     private const int BaseColumnCount = 17;
     private const int RegisteredColumnCount = 21;
     private const int MaximumGaitGroup = 4;
+    private const int DefaultStanding = 59;
+    private const int DefaultGaitOffset = 0;
+    private const int MaleRestrainedGaitOffset = 1;
+    private const int MaleHeavyGaitOffset = 2;
+    private const int MaleHeavyBodyVariant = 3;
+    private const int WalkBase = 1;
+    private const int RunBase = 6;
+    private const int FirstMaleRunRow = RunBase - 1;
+    private const int LastMaleRunRow = FirstMaleRunRow + MaleHeavyGaitOffset;
+    private const int MaleRunRowShift = 2;
+    private const float DefaultCampusMovementCoefficient = 1;
     private const int RegistrationFileColumn = 4;
     private const float DefaultOpenness = 9;
     private const string BaseMakerPack = "jg2e00_00_00";
@@ -78,6 +93,12 @@ internal sealed class OriginalPersonalityCatalog
     private const string Registry = "jg2p_00_00_00_00.lst";
     private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
     internal static readonly OriginalPersonalityCatalog Empty = new();
+    internal static readonly OriginalCampusClips DefaultCampusClips = new(DefaultStanding, WalkBase, RunBase);
+
+    private readonly record struct MovementCoefficientKey(bool Female, int BodyVariant, int Row);
+
+    private readonly Func<string, string, byte[]?>? _read;
+    private readonly Dictionary<MovementCoefficientKey, float> _movementCoefficients = [];
 
     private readonly Dictionary<int, OriginalPersonality> _definitions = [];
     private readonly Dictionary<int, PersonalityResource> _stockRosterBadges = [];
@@ -92,6 +113,7 @@ internal sealed class OriginalPersonalityCatalog
 
     internal OriginalPersonalityCatalog(Func<string, string, IEnumerable<string>> memberPacks, Func<string, string, byte[]?> read)
     {
+        _read = read;
         AddDefinitions(read(BaseMakerPack, "jg2e_00_01_00_00.lst"), null);
         foreach (string pack in memberPacks("jg2p05_", Registry))
             AddDefinitions(read(pack, Registry), pack);
@@ -109,6 +131,66 @@ internal sealed class OriginalPersonalityCatalog
     internal OriginalPersonality? Find(int id)
     {
         return _definitions.GetValueOrDefault(id);
+    }
+
+    internal int MotionGroup(int personality)
+    {
+        return Find(personality)?.GaitGroup ?? DefaultGaitOffset;
+    }
+
+    internal OriginalCampusClips CampusClips(int personality, bool female, int bodyVariant)
+    {
+        var definition = Find(personality);
+        int gait = CampusGaitOffset(definition?.GaitGroup ?? DefaultGaitOffset, female, bodyVariant);
+
+        return new(definition?.StandingClip ?? DefaultStanding, WalkBase + gait, RunBase + gait);
+    }
+
+    internal float CampusMovementCoefficient(int personality, bool female, int bodyVariant, bool running)
+    {
+        int gait = CampusGaitOffset(MotionGroup(personality), female, bodyVariant);
+        int movementRow = (running ? RunBase : WalkBase) + gait - 1;
+        if (!female && movementRow is >= FirstMaleRunRow and <= LastMaleRunRow)
+            movementRow -= MaleRunRowShift;
+
+        var key = new MovementCoefficientKey(female, bodyVariant, movementRow);
+        if (_movementCoefficients.TryGetValue(key, out float cached))
+            return cached;
+
+        // 56C460 loads female then male tables; 56CAA0 selects the height column after the ID.
+        string name = female ? "jg2_00_00_00.lst" : "jg2_00_00_01.lst";
+        var movementTableBytes = _read?.Invoke(BaseDialoguePack, name);
+        if (movementTableBytes is null)
+            throw new InvalidDataException($"Missing campus movement table '{name}'.");
+
+        var rows = Encoding.ASCII.GetString(movementTableBytes).Split('\n');
+        float coefficient = DefaultCampusMovementCoefficient;
+        if ((uint)movementRow < rows.Length)
+        {
+            var columns = rows[movementRow].TrimEnd('\r', '\0').Split('\t');
+            if (bodyVariant + 1 < columns.Length && float.TryParse(columns[bodyVariant + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out float parsed))
+                coefficient = parsed;
+        }
+
+        _movementCoefficients[key] = coefficient;
+
+        return coefficient;
+    }
+
+    private static int CampusGaitOffset(int group, bool female, int bodyVariant)
+    {
+        // Native selectors 0x56CBF0 and 0x56CC50 give the explicit male gait priority over height.
+        if (female || group is MaleRestrainedGaitOffset or MaleHeavyGaitOffset)
+            return group;
+
+        return bodyVariant == MaleHeavyBodyVariant ? MaleHeavyGaitOffset : DefaultGaitOffset;
+    }
+
+    internal static string VoicePack(int personality, string voiceCode)
+    {
+        string version = personality < BasePersonalityCount ? "00" : "01";
+
+        return $"jg2p05_{voiceCode}_{version}";
     }
 
     internal string DisplayName(int id)

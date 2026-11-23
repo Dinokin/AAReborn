@@ -1,3 +1,11 @@
+using AAReborn.Characters;
+using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Rendering;
+using AAReborn.Formats.AA2U;
+using AAReborn.Formats.Original.Cards;
+
+namespace AAReborn.Modules.Compatibility.AA2U;
+
 internal sealed partial class AauModuleRuntime
 {
     private const int DefaultStyle = 0;
@@ -254,7 +262,7 @@ internal sealed partial class AauModuleRuntime
         internal int? StyleBodyByte(int nativeOffset)
         {
             if (_styleSwitched && (uint)StyleIndex < (uint)Styles().Count && Styles()[StyleIndex].Data is { } fields)
-                return CardModelOverrides.StyleBodyByte(fields, nativeOffset);
+                return AauCardMetadata.StyleBodyByte(fields, nativeOffset);
 
             return null;
         }
@@ -275,7 +283,7 @@ internal sealed partial class AauModuleRuntime
                 };
 
             byte[] native = (byte[])card.Clone();
-            CardModelOverrides.ApplyStyle(fields, native.AsSpan(RosterCard.PreviewLength(native)));
+            AauCardMetadata.ApplyStyle(fields, native.AsSpan(RosterCard.PreviewLength(native)));
 
             return member with
             {

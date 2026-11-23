@@ -1,16 +1,12 @@
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Characters.Creator;
+using AAReborn.Characters.Creator.Rendering;
+
+namespace AAReborn.Ui.Creator;
 
 public partial class CreatorScreen
 {
-    private enum CatalogThumbnailKind
-    {
-        General = -1,
-        Outfit = -2,
-        Eye = -3,
-        Eyebrow = -4,
-    }
-
-    private const int HairFieldPrefixLength = 4;
     private const int NearbyThumbnailScreens = 1;
     private const int MaximumThumbnailUploadsPerFrame = 8;
     private const int MaximumPropertyScrollPages = 64;
@@ -29,32 +25,6 @@ public partial class CreatorScreen
         internal int PatternSlot
         {
             get; init;
-        }
-
-        internal int RenderKind
-        {
-            get
-            {
-                return CatalogField switch
-                {
-                    "outfit" => (int)CatalogThumbnailKind.Outfit,
-                    "irisShape" or "eyeTexture" or CreatorCatalog.RightIrisField or "eyeHighlight" => (int)CatalogThumbnailKind.Eye,
-                    "eyebrow" => (int)CatalogThumbnailKind.Eyebrow,
-                    _ => ReadHairKind(CatalogField)
-                };
-            }
-        }
-
-        private static int ReadHairKind(string catalogField)
-        {
-            if (!catalogField.StartsWith("hair", StringComparison.Ordinal))
-            {
-                return (int)CatalogThumbnailKind.General;
-            }
-
-            string suffix = catalogField[HairFieldPrefixLength..];
-
-            return int.Parse(suffix);
         }
 
         internal string CacheKey
@@ -240,7 +210,6 @@ public partial class CreatorScreen
                 thumbnail.Gender,
                 thumbnail.UseCase,
                 thumbnail.Choice.FileName,
-                thumbnail.RenderKind,
                 _thumbnailGeneration,
                 renderSize)
             {
@@ -327,7 +296,7 @@ public partial class CreatorScreen
         // Searching can create many distinct pages; keep the browsing history bounded.
         while (_propertyScrollStates.Count > MaximumPropertyScrollPages)
         {
-            global::System.Collections.Generic.Dictionary<string, global::CreatorScreen.PropertyScrollState> scrollStates = _propertyScrollStates;
+            global::System.Collections.Generic.Dictionary<string, global::AAReborn.Ui.Creator.CreatorScreen.PropertyScrollState> scrollStates = _propertyScrollStates;
             string oldestPageKey = _propertyScrollStates.Keys.First();
             scrollStates.Remove(oldestPageKey);
         }

@@ -1,4 +1,7 @@
 using Godot;
+using AAReborn.Gameplay.Class;
+
+namespace AAReborn.Ui.Menus;
 
 internal sealed partial class ClubPicker : ClassMenuScreen
 {

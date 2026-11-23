@@ -1,5 +1,8 @@
-using System.Buffers.Binary;
 using Godot;
+using AAReborn.Characters.Appearance;
+using AAReborn.Content.Original;
+
+namespace AAReborn.Ui.Wardrobe;
 
 public partial class WardrobeScreen
 {
@@ -34,9 +37,6 @@ public partial class WardrobeScreen
         13,
         138);
     private const int ExpandedEditingPanelOffset = 128;
-    private const int WardrobeSocksOffset = 5;
-    private const int WardrobeSkirtLengthOffset = 4;
-    private const int WardrobePaletteOffset = 8;
     private const int MaleSockChoiceCount = 2;
     private const int FemaleSockChoiceCount = 5;
     private const int SocksPanelTop = 240;
@@ -203,7 +203,7 @@ public partial class WardrobeScreen
             var button = AddButton(
                 socksNodeName,
                 socksButtonBounds,
-                () => SetSelection(WardrobeSocksOffset, choice),
+                () => SetSelection(choice, skirtLength: false),
                 _socksPanel);
             string socksArt = $"sp_00_01_{(Member.Gender == 0 ? MaleStyleIconGroup : FemaleStyleIconGroup):D2}_{socksIndex:D2}.tga";
             button.TextureNormal = Texture(socksArt);
@@ -232,7 +232,7 @@ public partial class WardrobeScreen
             var button = AddButton(
                 lengthLabel,
                 lengthButtonBounds,
-                () => SetSelection(WardrobeSkirtLengthOffset, choice),
+                () => SetSelection(choice, skirtLength: true),
                 _lengthPanel);
             AddSelection(button);
             _lengthButtons.Add(button);
@@ -378,16 +378,15 @@ public partial class WardrobeScreen
 
     private void RefreshEditingPanels()
     {
-        var wardrobeRecord = CurrentRecord();
-        int useCase = (int)_useCase;
-        int styleId = WardrobeFile.StyleId(_wardrobe, useCase);
+        var wardrobeOutfit = CurrentOutfit;
+        int styleId = wardrobeOutfit.Style;
         var style = _styles.Find(
             choice => choice.Style.Id == styleId).Style;
         int parts = style?.EditableParts ?? 0;
         _socksPanel.Visible = style?.SelectableSocks == true;
         _lengthPanel.Visible = Member.Gender == 1 && style?.Skirt == true;
-        UpdateChoice(_socksButtons, wardrobeRecord[WardrobeSocksOffset]);
-        UpdateChoice(_lengthButtons, wardrobeRecord[WardrobeSkirtLengthOffset]);
+        UpdateChoice(_socksButtons, wardrobeOutfit.Socks);
+        UpdateChoice(_lengthButtons, wardrobeOutfit.SkirtLength);
 
         _partsPanel.Visible = parts != 0;
         if ((int)_part < 0 || (parts & (1 << (int)_part)) == 0)
@@ -409,7 +408,7 @@ public partial class WardrobeScreen
         if (_patternPanel.Visible)
         {
             bool skirt = _part == WardrobePart.BottomOne;
-            selected = WardrobePatterns.Read(wardrobeRecord, skirt).Id;
+            selected = wardrobeOutfit.Pattern(skirt).Id;
         }
         if (_patternPanel.Visible && (_patternStyle != styleId || _patternPart != _part))
         {
@@ -447,23 +446,23 @@ public partial class WardrobeScreen
         }
     }
 
-    private void SetSelection(int selectionOffset, int choice)
+    private void SetSelection(int choice, bool skirtLength)
     {
-        var wardrobeRecord = CurrentRecord();
-        if (wardrobeRecord[selectionOffset] == choice)
+        var wardrobeOutfit = CurrentOutfit;
+        if ((skirtLength ? wardrobeOutfit.SkirtLength : wardrobeOutfit.Socks) == choice)
         {
             return;
         }
 
-        wardrobeRecord[selectionOffset] = (byte)choice;
+        CurrentOutfit = skirtLength ? wardrobeOutfit with { SkirtLength = (byte)choice } : wardrobeOutfit with { Socks = (byte)choice };
         RefreshEditingPanels();
-        if (selectionOffset == WardrobeSkirtLengthOffset)
+        if (skirtLength)
         {
             _preview.ChangeSkirtLength();
         }
         else
         {
-            global::CharacterPreview characterPreview = _preview;
+            global::AAReborn.Characters.Rendering.HighDetail.CharacterPreview characterPreview = _preview;
             bool showOutdoorShoes = _part == WardrobePart.OutdoorShoes;
             characterPreview.ChangeLegwear(showOutdoorShoes);
         }
@@ -485,12 +484,12 @@ public partial class WardrobeScreen
         RefreshEditingPanels();
         if (shoeChanged)
         {
-            global::CharacterPreview legwearPreview = _preview;
+            global::AAReborn.Characters.Rendering.HighDetail.CharacterPreview legwearPreview = _preview;
             bool showOutdoorShoes = _part == WardrobePart.OutdoorShoes;
             legwearPreview.ChangeLegwear(showOutdoorShoes);
         }
 
-        global::CharacterPreview posePreview = _preview;
+        global::AAReborn.Characters.Rendering.HighDetail.CharacterPreview posePreview = _preview;
         bool isUnderwearPart = part == WardrobePart.Underwear;
         posePreview.ChangeWardrobePose(underwear: isUnderwearPart);
         SelectionChanged?.Invoke();
@@ -498,17 +497,12 @@ public partial class WardrobeScreen
 
     private uint ReadPartColor()
     {
-        var wardrobeRecord = CurrentRecord();
-        var color = wardrobeRecord[(WardrobePaletteOffset + (int)_part * sizeof(uint))..];
-
-        return BinaryPrimitives.ReadUInt32LittleEndian(color);
+        return CurrentOutfit.Palette[(int)_part];
     }
 
     private void WritePartColor(uint color)
     {
-        var wardrobeRecord = CurrentRecord();
-        var colorBytes = wardrobeRecord[(WardrobePaletteOffset + (int)_part * sizeof(uint))..];
-        BinaryPrimitives.WriteUInt32LittleEndian(colorBytes, color);
+        CurrentOutfit = CurrentOutfit.WithColor((int)_part, color);
     }
 
     private void SetColor(Vector3 hsv)
@@ -521,7 +515,7 @@ public partial class WardrobeScreen
         {
             uint updatedColor = (currentColor & 0xff000000) | rgb;
             WritePartColor(updatedColor);
-            global::CharacterPreview characterPreview = _preview;
+            global::AAReborn.Characters.Rendering.HighDetail.CharacterPreview characterPreview = _preview;
             int partIndex = (int)_part;
             characterPreview.OutfitPartChanged(partIndex);
         }
@@ -598,7 +592,7 @@ public partial class WardrobeScreen
 
         WritePartColor(color);
         LoadColor();
-        global::CharacterPreview characterPreview = _preview;
+        global::AAReborn.Characters.Rendering.HighDetail.CharacterPreview characterPreview = _preview;
         int partIndex = (int)_part;
         characterPreview.OutfitPartChanged(partIndex);
         SelectionChanged?.Invoke();
@@ -606,9 +600,9 @@ public partial class WardrobeScreen
 
     private void RefreshPatterns()
     {
-        var wardrobeRecord = CurrentRecord();
+        var wardrobeOutfit = CurrentOutfit;
         bool skirt = _part == WardrobePart.BottomOne;
-        int selected = WardrobePatterns.Read(wardrobeRecord, skirt).Id;
+        int selected = wardrobeOutfit.Pattern(skirt).Id;
         for (int rowIndex = 0; rowIndex < _patternButtons.Count; rowIndex++)
         {
             var button = _patternButtons[rowIndex];
@@ -646,22 +640,21 @@ public partial class WardrobeScreen
         }
 
         bool skirt = _part == WardrobePart.BottomOne;
-        var wardrobeRecord = CurrentRecord();
-        var patternSettings = WardrobePatterns.Read(wardrobeRecord, skirt);
+        var wardrobeOutfit = CurrentOutfit;
+        var patternSettings = wardrobeOutfit.Pattern(skirt);
         int patternId = _patterns[patternIndex].Id;
         if (patternSettings.Id == patternId)
         {
             return;
         }
 
-        var targetRecord = CurrentRecord();
         var edited = patternSettings with
         {
             Id = patternId
         };
-        WardrobePatterns.Write(targetRecord, skirt, edited);
+        CurrentOutfit = wardrobeOutfit.WithPattern(skirt, edited);
         RefreshEditingPanels();
-        global::CharacterPreview characterPreview = _preview;
+        global::AAReborn.Characters.Rendering.HighDetail.CharacterPreview characterPreview = _preview;
         int partIndex = (int)_part;
         characterPreview.OutfitPartChanged(partIndex);
         _preview.ChangeWardrobePose();
@@ -677,16 +670,16 @@ public partial class WardrobeScreen
 
     private void RefreshAdjustment()
     {
-        var wardrobeRecord = CurrentRecord();
+        var wardrobeOutfit = CurrentOutfit;
         bool skirt = _part == WardrobePart.BottomOne;
-        var patternSettings = WardrobePatterns.Read(wardrobeRecord, skirt);
+        var patternSettings = wardrobeOutfit.Pattern(skirt);
         int hue = _adjustShadow ? patternSettings.ShadowHue : patternSettings.Hue;
         int lightness = _adjustShadow ? patternSettings.ShadowLightness : patternSettings.Lightness;
-        float normalizedHue = (hue + WardrobePatterns.MaxHue) / HueAdjustmentRange;
+        float normalizedHue = (hue + WardrobePattern.MaxHue) / HueAdjustmentRange;
         float huePosition = Mathf.Clamp(normalizedHue, 0, 1);
         float hueX = AdjustmentCursorLeft + AdjustmentCursorTravel * huePosition;
         _hueCursor.Position = new Vector2(hueX, HueCursorTop);
-        float normalizedLightness = (lightness + WardrobePatterns.MaxLightness) / LightnessAdjustmentRange;
+        float normalizedLightness = (lightness + WardrobePattern.MaxLightness) / LightnessAdjustmentRange;
         float lightnessPosition = Mathf.Clamp(normalizedLightness, 0, 1);
         float lightnessX = AdjustmentCursorLeft + AdjustmentCursorTravel * lightnessPosition;
         _lightnessCursor.Position = new Vector2(lightnessX, LightnessCursorTop);
@@ -697,11 +690,11 @@ public partial class WardrobeScreen
     private void SetAdjustment(float position, bool hue)
     {
         bool skirt = _part == WardrobePart.BottomOne;
-        var wardrobeRecord = CurrentRecord();
-        var patternSettings = WardrobePatterns.Read(wardrobeRecord, skirt);
+        var wardrobeOutfit = CurrentOutfit;
+        var patternSettings = wardrobeOutfit.Pattern(skirt);
         float interpolated = hue
-            ? Mathf.Lerp(WardrobePatterns.MinHue, WardrobePatterns.MaxHue, position)
-            : Mathf.Lerp(WardrobePatterns.MinLightness, WardrobePatterns.MaxLightness, position);
+            ? Mathf.Lerp(WardrobePattern.MinHue, WardrobePattern.MaxHue, position)
+            : Mathf.Lerp(WardrobePattern.MinLightness, WardrobePattern.MaxLightness, position);
         int adjustmentValue = Mathf.RoundToInt(interpolated);
         var edited = (hue, _adjustShadow) switch
         {
@@ -724,10 +717,9 @@ public partial class WardrobeScreen
         };
         if (edited != patternSettings)
         {
-            var targetRecord = CurrentRecord();
-            WardrobePatterns.Write(targetRecord, skirt, edited);
+            CurrentOutfit = wardrobeOutfit.WithPattern(skirt, edited);
             RefreshAdjustment();
-            global::CharacterPreview characterPreview = _preview;
+            global::AAReborn.Characters.Rendering.HighDetail.CharacterPreview characterPreview = _preview;
             int partIndex = (int)_part;
             characterPreview.OutfitPartChanged(partIndex);
         }
@@ -736,8 +728,8 @@ public partial class WardrobeScreen
     private void ResetAdjustment()
     {
         bool skirt = _part == WardrobePart.BottomOne;
-        var wardrobeRecord = CurrentRecord();
-        var patternSettings = WardrobePatterns.Read(wardrobeRecord, skirt);
+        var wardrobeOutfit = CurrentOutfit;
+        var patternSettings = wardrobeOutfit.Pattern(skirt);
         patternSettings = _adjustShadow ? patternSettings with
         {
             ShadowHue = 0,
@@ -747,10 +739,9 @@ public partial class WardrobeScreen
             Hue = 0,
             Lightness = 0
         };
-        var targetRecord = CurrentRecord();
-        WardrobePatterns.Write(targetRecord, skirt, patternSettings);
+        CurrentOutfit = wardrobeOutfit.WithPattern(skirt, patternSettings);
         RefreshAdjustment();
-        global::CharacterPreview characterPreview = _preview;
+        global::AAReborn.Characters.Rendering.HighDetail.CharacterPreview characterPreview = _preview;
         int partIndex = (int)_part;
         characterPreview.OutfitPartChanged(partIndex);
         SelectionChanged?.Invoke();

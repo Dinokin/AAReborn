@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text;
 
+namespace AAReborn.Formats.Original;
+
 internal static class OriginalTableFormat
 {
     private const int ShiftJisCodePage = 932;
@@ -19,6 +21,15 @@ internal static class OriginalTableFormat
         var lines = Encoding.ASCII.GetString(bytes).Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
         return Array.ConvertAll(lines, ReadCoefficientRow);
+    }
+
+    internal static int[] ReadCommandCosts(byte[] costTableBytes)
+    {
+        return Encoding.ASCII.GetString(costTableBytes)
+            .Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Select(
+                costText => int.Parse(costText, CultureInfo.InvariantCulture))
+            .ToArray();
     }
 
     private static float[] ReadCoefficientRow(string line)

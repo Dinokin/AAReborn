@@ -1,0 +1,217 @@
+using AAReborn.Formats.AA2U;
+using System.Buffers.Binary;
+using System.Text;
+using AAReborn.Characters;
+using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Personalities;
+
+namespace AAReborn.Formats.Original.Cards;
+
+public static partial class RosterCard
+{
+    private const int CreatorDescriptionBytes = 512;
+    private const int CreatorChestFieldCount = 9;
+    private const int CreatorChestShapeOffset = 0x431;
+    private const int CreatorChestRoundnessOffset = 0x432;
+    private const int CreatorChestSoftnessOffset = 0x437;
+    private const int CreatorTanOpacityOffset = 0x446;
+    private const int DefaultCreatorSlider = 50;
+    private const int DefaultCreatorTanOpacity = 10;
+    private const byte MaleLegacyPersonality = 22;
+    private const byte FemaleLegacyPersonality = 11;
+    private const int CreatorItemCount = 3;
+    private const int CreatorItemStart = 0x74b;
+
+    internal sealed record CreatorCardField(
+        string Key,
+        string Label,
+        int Offset,
+        int Maximum = 100,
+        int Width = 1);
+
+    internal sealed record CreatorCardSnapshot
+    {
+        internal required RosterMember Member { get; init; }
+        internal required string Description { get; init; }
+        internal required byte[] Cover { get; init; }
+        internal required byte[] Portrait { get; init; }
+        internal required Dictionary<string, uint> Values { get; init; }
+        internal Dictionary<CreatorItem, string> ItemEdits { get; init; } = [];
+        internal NativeEyeTexturePaths EyeEdits { get; init; }
+        internal NativeEyeTexturePaths NativeEyes { get; init; }
+    }
+
+    internal static CreatorCardSnapshot ReadCreator(byte[] card, string filename, IReadOnlyList<CreatorCardField> fields)
+    {
+        var decoded = ReadNative(card, filename);
+        int previewLength = PreviewLength(card);
+        var payload = card.AsSpan(previewLength);
+        var values = new Dictionary<string, uint>(StringComparer.Ordinal);
+        foreach (var field in fields)
+            values[field.Key] = field.Offset == NativePersonalityOffset ? (uint)decoded.Member.Personality : ReadCreatorField(payload, field);
+
+        return new CreatorCardSnapshot
+        {
+            Member = decoded.Member with { Wardrobe = WardrobeFile.Read(decoded.Member) },
+            Description = ReadCreatorText(payload.Slice(NativeDescriptionOffset, CreatorDescriptionBytes)),
+            Cover = card[..previewLength],
+            Portrait = decoded.Member.Portrait.Length == 0 ? [] : Convert.FromBase64String(decoded.Member.Portrait),
+            Values = values,
+            NativeEyes = ReadEyeTexturePaths(payload)
+        };
+    }
+
+    internal static RosterMember WriteCreator(CreatorCardSnapshot snapshot, IReadOnlyList<CreatorCardField> fields, byte[] importedCard, byte[]? selectedStyle)
+    {
+        var member = snapshot.Member;
+        if (member.Gender is not (0 or 1) || member.Wardrobe!.Length != WardrobeFile.SlotCount)
+            throw new InvalidDataException("Invalid character data.");
+
+        byte[] payload;
+        if (importedCard.Length > 0)
+        {
+            ReadNative(importedCard, "");
+            payload = NativeFields(importedCard)[..NativePortraitLengthOffset].ToArray();
+            if (selectedStyle is not null)
+                AauCardMetadata.ApplyStyle(selectedStyle, payload);
+        }
+        else
+        {
+            payload = DefaultCreatorPayload();
+        }
+
+        payload[NativeGenderOffset] = (byte)member.Gender;
+        int personality = member.Personality;
+        // DEVIATION: original stores one byte; AAReborn also stores extended IDs in arAp. Reason: larger IDs round-trip while AA2 receives a valid fallback.
+        payload[NativePersonalityOffset] = personality <= byte.MaxValue ? (byte)personality : member.Gender == 0 ? MaleLegacyPersonality : FemaleLegacyPersonality;
+        foreach (var field in fields)
+        {
+            if (field.Offset == NativePersonalityOffset)
+                continue;
+
+            WriteCreatorField(payload, field, snapshot.Values[field.Key]);
+        }
+
+        WriteCreatorText(payload.AsSpan(NativeFamilyNameOffset, NativeNameBytes), member.Family);
+        WriteCreatorText(payload.AsSpan(NativeGivenNameOffset, NativeNameBytes), member.Given);
+        WriteCreatorText(payload.AsSpan(NativeDescriptionOffset, CreatorDescriptionBytes), snapshot.Description);
+        foreach (var item in snapshot.ItemEdits)
+            WriteCreatorText(payload.AsSpan(CreatorItemOffset(item.Key), NativeNameBytes), item.Value);
+
+        WriteEyeTexturePaths(payload, snapshot.EyeEdits);
+        WardrobeFile.Encode(member.Wardrobe, payload.AsSpan(WardrobeFile.Offset, WardrobeFile.Size));
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        writer.Write(snapshot.Cover);
+        writer.Write(payload);
+        writer.Write((uint)snapshot.Portrait.Length);
+        writer.Write(snapshot.Portrait);
+        writer.Write((uint)(V103HeaderSize + snapshot.Portrait.Length + NativeLengthBytes));
+
+        return member with
+        {
+            Club = payload[NativeClubOffset],
+            Portrait = Convert.ToBase64String(snapshot.Portrait),
+            NativeCard = stream.ToArray(),
+            ImportedCardData = importedCard.Length > 0 && CardGender(importedCard) == member.Gender ? importedCard : null
+        };
+    }
+
+    private static byte[] DefaultCreatorPayload()
+    {
+        var payload = new byte[NativePortraitLengthOffset];
+        NativeMarker.CopyTo(payload, 0);
+        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(NativeVersionOffset), NativeCardVersion);
+        // AA2Edit 0x529080: defaults for fields not yet exposed.
+        payload.AsSpan(NativeChestSizeOffset, CreatorChestFieldCount).Fill(DefaultCreatorSlider);
+        payload[CreatorChestShapeOffset] = 1;
+        payload[CreatorChestRoundnessOffset] = 0;
+        payload[CreatorChestSoftnessOffset] = 1;
+        payload[CreatorTanOpacityOffset] = DefaultCreatorTanOpacity;
+        payload.AsSpan(NativeEyeNameOffset, NativeNameBytes * NativeEyePathCount).Fill(byte.MaxValue);
+        payload.AsSpan(CreatorItemStart, NativeNameBytes * CreatorItemCount).Fill(byte.MaxValue);
+
+        return payload;
+    }
+
+    internal static ReadOnlySpan<byte> NativeFields(ReadOnlySpan<byte> card)
+    {
+        return card[PreviewLength(card)..];
+    }
+
+    internal static byte CardGender(ReadOnlySpan<byte> card)
+    {
+        return NativeFields(card)[NativeGenderOffset];
+    }
+
+    internal static uint ReadCreatorField(ReadOnlySpan<byte> payload, CreatorCardField field)
+    {
+        return field.Width == sizeof(uint) ? BinaryPrimitives.ReadUInt32LittleEndian(payload[field.Offset..]) : payload[field.Offset];
+    }
+
+    private static void WriteCreatorField(Span<byte> payload, CreatorCardField field, uint number)
+    {
+        if (field.Width == sizeof(uint))
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(payload[field.Offset..], number);
+        }
+        else if (number <= byte.MaxValue)
+        {
+            payload[field.Offset] = (byte)number;
+        }
+        else
+        {
+            throw new InvalidDataException($"Invalid {field.Label}.");
+        }
+    }
+
+    internal static string ReadCreatorItem(ReadOnlySpan<byte> card, CreatorItem item)
+    {
+        return ReadCreatorText(NativeFields(card).Slice(CreatorItemOffset(item), NativeNameBytes));
+    }
+
+    internal static Span<byte> CreatorItemField(Span<byte> card, CreatorItem item)
+    {
+        return card.Slice(PreviewLength(card) + CreatorItemOffset(item), NativeNameBytes);
+    }
+
+    private static int CreatorItemOffset(CreatorItem item)
+    {
+        if (!Enum.IsDefined(item))
+            throw new ArgumentOutOfRangeException(nameof(item));
+
+        return CreatorItemStart + (int)item * NativeNameBytes;
+    }
+
+    private static void WriteCreatorText(Span<byte> target, string unicodeText)
+    {
+        target.Fill(byte.MaxValue);
+        // Unicode lives losslessly in the editor document; this is only the legacy runtime adapter.
+        int writtenByteCount = 0;
+        foreach (var rune in unicodeText.EnumerateRunes())
+        {
+            byte[] bytes = ShiftJis.GetBytes(rune.ToString());
+            if (writtenByteCount + bytes.Length >= target.Length)
+            {
+                break;
+            }
+
+            foreach (byte b in bytes)
+            {
+                target[writtenByteCount++] = (byte)(b ^ byte.MaxValue);
+            }
+        }
+    }
+
+    private static string ReadCreatorText(ReadOnlySpan<byte> bytes)
+    {
+        var decoded = bytes.ToArray()
+            .Select(
+                b => (byte)(b ^ byte.MaxValue))
+            .TakeWhile(
+                b => b != 0)
+            .ToArray();
+
+        return ShiftJis.GetString(decoded);
+    }
+}

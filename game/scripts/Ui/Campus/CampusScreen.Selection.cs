@@ -1,4 +1,7 @@
 using Godot;
+using AAReborn.Gameplay.Campus;
+
+namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
@@ -47,13 +50,13 @@ public partial class CampusScreen
         bool IsRoomClassmate(int seat)
         {
             return seat != _details.PlayerSeat && _autonomy?.IsLunchWithdrawn(seat) != true &&
-                _population.TryGetLocation(seat, out var location) && location.Room == _currentRoom && _population.IsVisibleClassmate(seat);
+                _world.Location(seat) is { } location && location.Room == _currentRoom && _population.IsVisibleClassmate(seat);
         }
     }
 
     private int? SelectedRoomClassmate()
     {
-        if (_selectedRoomSeat is { } seat && _autonomy?.IsLunchWithdrawn(seat) != true && _population.TryGetLocation(seat, out var location) &&
+        if (_selectedRoomSeat is { } seat && _autonomy?.IsLunchWithdrawn(seat) != true && _world.Location(seat) is { } location &&
             location.Room is not (>= (int)CampusRoom.Karaoke and <= LastPrivateRosterRoom))
         {
             return seat;

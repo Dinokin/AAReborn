@@ -1,5 +1,9 @@
 using System.Buffers.Binary;
 using System.Text;
+using AAReborn.Characters;
+using AAReborn.Formats.Original.Cards;
+
+namespace AAReborn.Gameplay.Class.Social;
 
 internal sealed partial class CampusSocialState
 {
@@ -38,7 +42,7 @@ internal sealed partial class CampusSocialState
 
         bool HasFlag(int displayOpinionIndex)
         {
-            global::CampusSocialState.Actor opinionOwner = owner;
+            global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor opinionOwner = owner;
             int opinionSubjectSeat = subjectSeat;
             int opinionField = displayOpinionIndex + OpinionFlagOffset;
 
@@ -82,9 +86,16 @@ internal sealed partial class CampusSocialState
 
     internal IndividualRecord ReadIndividualRecord(int seat, RosterMember member, MemberProgress? saved)
     {
-        // Runtime status 0x1dc..0x208 is the twelve-word fixed section of 0x518540.
-        int[] counters = [0x1e8, 0x208, 0x1ec, 0x1dc, 0x1e4, 0x1e0];
-        int[] grades = [0x1f0, 0x1f4, 0x1f8];
+        MemberStatusCounter[] counters =
+        [
+            MemberStatusCounter.PartnerCount,
+            MemberStatusCounter.EncounterPartnerCount,
+            MemberStatusCounter.Rejections,
+            MemberStatusCounter.FightVictories,
+            MemberStatusCounter.WinsOverOthers,
+            MemberStatusCounter.ClassesSkipped,
+        ];
+        MemberStatusCounter[] grades = [MemberStatusCounter.AcademicGrade, MemberStatusCounter.SportsGrade, MemberStatusCounter.ClubGrade];
         Span<byte> cardFields = Span<byte>.Empty;
         if (member.NativeCard is { } card)
         {
@@ -110,23 +121,18 @@ internal sealed partial class CampusSocialState
             string partner = saved?.Memory.EncounterPartners.ElementAtOrDefault(index)?.Trim() ?? "";
             targetPartners[partnerIndex] = partner;
         }
-        var counterValues = counters.Select(
-            counterOffset => RecordWord(saved, counterOffset, 0) & 0xffff).ToArray();
-        if (LiveActor(seat, member) is { } actor)
+        var counterValues = Array.ConvertAll(counters, SavedDisplayCounter);
+        var actor = LiveActor(seat, member);
+        if (actor is not null)
         {
-            counterValues[1] = actor.Status.EncounterWord(0x208) & 0xffff;
+            counterValues[1] = actor.Status.Counter(MemberStatusCounter.EncounterPartnerCount);
             for (int partnerSlot = 0; partnerSlot < partners.Length; partnerSlot++)
             {
                 partners[partnerSlot] = actor.Status.EncounterPartner(partnerSlot) ?? partners[partnerSlot];
             }
         }
 
-        int[] recordCounters = counterValues;
-        int[] assessmentOutcomes = grades.Select(
-            assessmentOffset => LiveActor(seat, member)?.Status.EncounterWord(assessmentOffset) ??
-                RecordWord(saved, assessmentOffset, -1)).ToArray();
-        string[] recordPartners = partners;
-        string[] recordItems = items;
+        int[] assessmentOutcomes = Array.ConvertAll(grades, ReadGrade);
         string recordNotes = "";
         if (cardFields.Length >= RecordNotesEnd)
         {
@@ -134,12 +140,22 @@ internal sealed partial class CampusSocialState
             recordNotes = ReadRecordText(noteData, inverted: true).Trim();
         }
 
-        return new IndividualRecord(
-            recordCounters,
-            assessmentOutcomes,
-            recordPartners,
-            recordItems,
-            recordNotes);
+        counterValues[0] = RomanceCounter(seat, 0) ?? counterValues[0];
+        counterValues[2] = RomanceCounter(seat, 1) ?? counterValues[2];
+        counterValues[3] = LiveVictoryCount(seat);
+        counterValues[5] = LiveClassesSkipped(seat);
+
+        return new IndividualRecord(counterValues, assessmentOutcomes, partners, items, recordNotes);
+
+        int SavedDisplayCounter(MemberStatusCounter counter)
+        {
+            return saved is null ? 0 : CampusSocialStatus.SavedCounter(saved.Memory, counter) & ushort.MaxValue;
+        }
+
+        int ReadGrade(MemberStatusCounter grade)
+        {
+            return actor?.Status.Counter(grade) ?? (saved is null ? -1 : CampusSocialStatus.SavedCounter(saved.Memory, grade));
+        }
     }
 
     internal PairRecord ReadPairRecord(

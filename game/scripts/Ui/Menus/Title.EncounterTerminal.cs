@@ -1,4 +1,7 @@
 using Godot;
+using AAReborn.Gameplay;
+
+namespace AAReborn.Ui.Menus;
 
 public partial class Title
 {

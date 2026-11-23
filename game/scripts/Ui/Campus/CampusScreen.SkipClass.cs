@@ -1,4 +1,14 @@
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Actions.Dialogue;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Encounters;
+using AAReborn.Settings;
+
+namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
@@ -143,6 +153,6 @@ public partial class CampusScreen
 
     private CampusPeriod NextRequestedPeriod()
     {
-        return _skipClassNextPeriod ?? CampusSchedule.NextPeriod(_period, _details.Weekday, _details.CycleDay, _population.SchoolDay.IsAbsentFromOuting(_details.PlayerSeat));
+        return _skipClassNextPeriod ?? CampusSchedule.NextPeriod(_period, _details.Weekday, _details.CycleDay, _world.SchoolDay.IsAbsentFromOuting(_details.PlayerSeat));
     }
 }

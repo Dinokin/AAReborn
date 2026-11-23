@@ -1,4 +1,9 @@
 using Godot;
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Gameplay.Actions;
 
 internal sealed partial class CampusAutonomy
 {
@@ -10,7 +15,7 @@ internal sealed partial class CampusAutonomy
             return PrepareOrdinaryLink(routine);
         }
 
-        if (!_actors.TryGetLocation(routine.Seat, out var location))
+        if (_world.Location(routine.Seat) is not { } location)
         {
             return false;
         }
@@ -39,16 +44,16 @@ internal sealed partial class CampusAutonomy
         if (location.Room != destination)
         {
             if (routine.FollowsActivityLeader && plan.Action is (int)CampusAction.GoHome or PromisedDateAction && location.Room == (int)CampusRoom.Station && destination == plan.Room)
-                return QueueLeg(routine, RoutineStage.Departing, _rooms.PathToStationExit(startPosition, destination, StationTransferVariant));
+                return QueueLeg(routine, RoutineStage.Departing, _world.Routes.PathToStationExit(startPosition, destination, StationTransferVariant));
 
-            var route = _rooms.GetRoute(location.Room, destination);
+            var route = _world.Routes.GetRoute(location.Room, destination);
             if (route.Count < 2)
             {
                 return false;
             }
 
             routine.NextRoom = route[1];
-            var path = _rooms.PathToDoor(
+            var path = _world.Routes.PathToDoor(
                 location.Room,
                 startPosition,
                 routine.NextRoom);
@@ -78,8 +83,8 @@ internal sealed partial class CampusAutonomy
 
         if (leaving)
         {
-            global::CampusAutonomy.Routine departingRoutine = routine;
-            global::System.Collections.Generic.IReadOnlyList<global::Godot.Vector3> stationExitPath = _rooms.PathToStationExit(startPosition, plan.Room, StationTransferVariant);
+            global::AAReborn.Gameplay.Actions.CampusAutonomy.Routine departingRoutine = routine;
+            global::System.Collections.Generic.IReadOnlyList<global::Godot.Vector3> stationExitPath = _world.Routes.PathToStationExit(startPosition, plan.Room, StationTransferVariant);
 
             return QueueLeg(departingRoutine, RoutineStage.Departing, stationExitPath);
         }
@@ -91,7 +96,7 @@ internal sealed partial class CampusAutonomy
                 // 4E1590 sends the initiator to the private exit after reaching the public staging room.
                 int privateRoom = (int)CampusSpecialDoorRules.PrivateRoom((CampusRoom)location.Room);
 
-                return QueueLeg(routine, RoutineStage.Departing, _rooms.PathToSpecialDoor(location.Room, startPosition, privateRoom));
+                return QueueLeg(routine, RoutineStage.Departing, _world.Routes.PathToSpecialDoor(location.Room, startPosition, privateRoom));
             }
             if (UsesGroupRoomPlacement(gathering) && PrepareLocalLeg(routine, location.Room, startPosition))
                 return true;
@@ -119,7 +124,7 @@ internal sealed partial class CampusAutonomy
         Vector3 targetPosition,
         float clearance)
     {
-        var points = _rooms.PathToClassmate(room, startPosition, targetPosition).ToArray();
+        var points = _world.Routes.PathToClassmate(room, startPosition, targetPosition).ToArray();
         if (points.Length == 0)
         {
             return points;
@@ -147,7 +152,7 @@ internal sealed partial class CampusAutonomy
         Vector3 startPosition,
         Vector3? inward = null)
     {
-        var anchors = _actors.WalkableAnchors(room);
+        var anchors = _world.Anchors(room);
         if (anchors.Count == 0)
         {
             return false;
@@ -162,10 +167,9 @@ internal sealed partial class CampusAutonomy
                 continue;
             }
 
-            global::CampusRoomView roomView = _rooms;
             int pathRoom = room;
             global::Godot.Vector3 pathStart = inward ?? startPosition;
-            var path = roomView.PathInRoom(pathRoom, pathStart, goal);
+            var path = _world.Routes.PathInRoom(pathRoom, pathStart, goal);
             if (inward is { } entryPoint && path.Count > 0)
             {
                 path = new[]
@@ -236,7 +240,7 @@ internal sealed partial class CampusAutonomy
             routine.Points.Enqueue(point);
         }
 
-        _actors.TryGetLocation(routine.Seat, out var location);
+        var location = _world.Location(routine.Seat).GetValueOrDefault();
         bool moving = points.Any(
             point => FlatDistance(location.Pose.Origin, point) > MovementFacingTolerance);
         SetMovementMotion(routine, moving);
@@ -246,7 +250,7 @@ internal sealed partial class CampusAutonomy
 
     private void SetMovementMotion(Routine routine, bool moving)
     {
-        if (!moving && _actors.NativeGesture(routine.Seat) is not null)
+        if (!moving && _world.NativeGesture(routine.Seat) is not null)
         {
             return;
         }
@@ -254,13 +258,12 @@ internal sealed partial class CampusAutonomy
         bool running = moving && routine.Running;
         int partner = routine.Gathering?.Partner(routine.Seat) ?? NoActivitySeat;
         float animationRate = routine.AnimationRate * MovementScaleFor(routine.Seat);
-        _actors.SetMotion(
-            routine.Seat,
-            moving,
-            running,
-            routine.MotionActionId,
-            partner,
-            animationRate: animationRate);
+        _world.SetMotion(routine.Seat, new(moving, running)
+        {
+            Action = routine.MotionActionId,
+            Partner = partner,
+            Rate = animationRate
+        });
     }
 
     private void UpdateActionMotion(double delta)
@@ -279,7 +282,7 @@ internal sealed partial class CampusAutonomy
             {
                 if (!IsManualRoutineHeld(routine))
                 {
-                    if (routine.GroupProposalTurn is { Progress: < 1 } turn && _actors.TryGetLocation(actorSeat, out var attendee))
+                    if (routine.GroupProposalTurn is { Progress: < 1 } turn && _world.Location(actorSeat) is { } attendee)
                         AdvanceLookOnlyTurn(turn, actorSeat, attendee);
                     else
                         AdvanceMotion(routine, (float)delta * MovementScaleFor(actorSeat));

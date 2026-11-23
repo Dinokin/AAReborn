@@ -1,4 +1,14 @@
+using AAReborn.Formats.AA2U;
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Audio;
+using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Creator;
+using AAReborn.Characters.Rendering;
+using AAReborn.Formats.Original;
+using AAReborn.Settings;
+
+namespace AAReborn.Ui.Creator;
 
 public partial class CreatorScreen
 {
@@ -32,7 +42,7 @@ public partial class CreatorScreen
     {
         var styles = Document.AauStyles();
         _stylePicker.Clear();
-        string defaultName = styles.Count > 0 ? styles[0].Name : CardModelOverrides.DefaultStyle;
+        string defaultName = styles.Count > 0 ? styles[0].Name : AauCardMetadata.DefaultStyle;
         _stylePicker.AddItem(defaultName, 0);
         bool canSwitchStyles = Document.CanSelectAauStyle(0);
         for (int index = 1; index < styles.Count; index++)
@@ -144,7 +154,7 @@ public partial class CreatorScreen
         string prefix = Document.Gender == 0 ? "S00" : "A00";
         string heightKey = Document.Gender == 0 ? "maleHeight" : "height";
         int bodyType = (int)Document.Get(heightKey);
-        int slot = WardrobeFile.StyleId(Document.Wardrobe, _useCase);
+        int slot = Document.Wardrobe[_useCase].Style;
         var outfitKey = (Document.Gender, bodyType, slot);
         if (_clothingStatesCache.TryGetValue(outfitKey, out var cached))
         {

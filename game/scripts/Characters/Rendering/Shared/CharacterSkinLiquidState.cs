@@ -1,3 +1,5 @@
+namespace AAReborn.Characters.Rendering.Shared;
+
 internal sealed class CharacterSkinLiquidState
 {
     private const int RegionCount = 5;

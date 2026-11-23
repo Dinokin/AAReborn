@@ -1,4 +1,9 @@
 using System.Buffers.Binary;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Modules.Compatibility.AA2U;
+
+namespace AAReborn.Gameplay.Class.Social;
 
 internal sealed partial class CampusSocialState
 {
@@ -535,13 +540,13 @@ internal sealed partial class CampusSocialState
                     towardResponder,
                     draw);
             }
-            global::CampusSocialRules recipientMoodRules = rules;
+            global::AAReborn.Gameplay.Class.Social.CampusSocialRules recipientMoodRules = rules;
             int recipientMoodRow = PromisedDateMoodRow + activityOutcomeTier;
             recipientMoodRules.ApplyTrainingMood(
                 recipientMoodRow,
                 responder,
                 draw);
-            global::CampusSocialRules initiatorMoodRules = rules;
+            global::AAReborn.Gameplay.Class.Social.CampusSocialRules initiatorMoodRules = rules;
             int initiatorMoodRow = PromisedDateMoodRow + activityOutcomeTier;
             initiatorMoodRules.ApplyTrainingMood(
                 initiatorMoodRow,
@@ -606,6 +611,12 @@ internal sealed partial class CampusSocialState
         }
     }
 
+    internal static void RecordDate(Actor asker, Actor responder)
+    {
+        asker.Status.AddDate(responder.Seat, outgoing: true);
+        responder.Status.AddDate(asker.Seat, outgoing: false);
+    }
+
     // 455760 records the ordinary outcomes, and 45B360 updates club membership after recruitment.
     private static void ApplyRomanceOutcome(
         int actionId,
@@ -619,8 +630,7 @@ internal sealed partial class CampusSocialState
                 responder.Club = asker.Club;
                 break;
             case (int)CampusAction.InviteOnDate when response == (int)CampusResponse.Accepted:
-                asker.Status.AddDate(responder.Seat, outgoing: true);
-                responder.Status.AddDate(asker.Seat, outgoing: false);
+                RecordDate(asker, responder);
                 break;
             case (int)CampusAction.AskToBeLovers:
                 ApplyLoverResponse(response, asker, responder);

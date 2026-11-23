@@ -1,4 +1,8 @@
 using Godot;
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Gameplay.Actions;
 
 internal sealed partial class CampusAutonomy
 {
@@ -53,11 +57,11 @@ internal sealed partial class CampusAutonomy
             return false;
         }
         routine.Stage = RoutineStage.PlayerPrompt;
-        _actors.SetMotion(
-            routine.Seat,
-            false,
-            actionId: routine.Plan.Action,
-            partner: selected);
+        _world.SetMotion(routine.Seat, new(false)
+        {
+            Action = routine.Plan.Action,
+            Partner = selected
+        });
 
         return true;
     }
@@ -111,7 +115,7 @@ internal sealed partial class CampusAutonomy
             roles.OtherSeat
         })
         {
-            _actors.SetMotion(participantSeat, false);
+            _world.SetMotion(participantSeat, new(false));
             if (_class.Roster.ContainsKey(participantSeat))
             {
                 _ready[participantSeat] = _clock + IdleDelay(participantSeat, suppressTurn: true);

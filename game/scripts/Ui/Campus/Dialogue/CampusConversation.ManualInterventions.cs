@@ -1,4 +1,10 @@
 using Godot;
+using AAReborn.Characters;
+using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Ui.Campus.Dialogue;
 
 internal sealed partial class CampusConversation
 {
@@ -88,7 +94,7 @@ internal sealed partial class CampusConversation
         int interventionDialogueRow = task.ActionId == (int)CampusAction.ConversationIntervention ? _manualInterventionPhase == ManualInterventionPhase.Observer ? ConversationInterventionOpeningRow :
             ConversationInterventionResponseRow + (_manualInterventionPhase == ManualInterventionPhase.Selected ? task.SelectedResponse : task.OtherResponse) :
             _manualInterventionPhase == ManualInterventionPhase.Observer ? FightInterventionOpeningRow : FightInterventionResponseRow;
-        global::CampusConversationLine[] interventionLines = _dialogue.Interruption(_manualInterventionSpeaker, interventionDialogueRow);
+        global::AAReborn.Gameplay.Actions.Dialogue.CampusConversationLine[] interventionLines = _dialogue.Interruption(_manualInterventionSpeaker, interventionDialogueRow);
         BeginLines(Phase.ManualInterventionReply, interventionLines);
     }
 

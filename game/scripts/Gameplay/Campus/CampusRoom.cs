@@ -1,3 +1,5 @@
+namespace AAReborn.Gameplay.Campus;
+
 // Confirmed 2DMap and activity-controller IDs.
 internal enum CampusRoom
 {

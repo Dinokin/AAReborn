@@ -1,4 +1,12 @@
 using Godot;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Ui.Campus.Dialogue;
+
+namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
@@ -8,7 +16,7 @@ public partial class CampusScreen
     {
         if (plan.Action is not (>= (int)CampusAction.ContestConversation and <= (int)CampusAction.FightIntervention) || plan.TargetSeat is not { } selected || plan.AboutSeat is not { } otherParticipantSeat ||
             _autonomy is null || _map.Visible || InDoorway || HasActiveEncounter ||
-            !_population.TryGetLocation(observer, out var actor) || actor.Room != _currentRoom ||
+            _world.Location(observer) is not { } actor || actor.Room != _currentRoom ||
             !GameSession.Instance.Social.CanBeginManualIntervention(
                 plan.Action,
                 observer,
@@ -19,7 +27,7 @@ public partial class CampusScreen
         }
 
         int npc = selected == _details.PlayerSeat ? otherParticipantSeat : selected;
-        if (!_population.TryGetLocation(npc, out var partner) || partner.Room != _currentRoom)
+        if (_world.Location(npc) is not { } partner || partner.Room != _currentRoom)
         {
             return false;
         }
@@ -63,7 +71,7 @@ public partial class CampusScreen
             }
             _manualFightEffect = null;
             _avatar?.ClearGesture();
-            _population.SetMotion(npc, false);
+            _world.SetMotion(npc, new(false));
             _playerActivity = false;
         }
         StopNpcVoice();

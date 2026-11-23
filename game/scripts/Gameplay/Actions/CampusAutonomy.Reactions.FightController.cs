@@ -1,3 +1,12 @@
+using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Actions.Dialogue;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Modules.Compatibility.AA2U;
+
+namespace AAReborn.Gameplay.Actions;
+
 internal sealed partial class CampusAutonomy
 {
     private const int PublicFightDefaultPhaseMilliseconds = 1000;
@@ -8,7 +17,6 @@ internal sealed partial class CampusAutonomy
     private const float PublicFightMinimumAnimationRate = 0.9f;
     private const float PublicFightAnimationRateRange = 2.1f;
     private const int PublicFightParticipantCount = 2;
-    private const int PublicFightStyleStride = 2;
     private const int AllOutFightStyle = 0;
     private const int OneBlowFightStyle = 1;
     private const int ExoticFightStyle = 2;
@@ -54,7 +62,7 @@ internal sealed partial class CampusAutonomy
     private bool BeginPublicFight(Routine routine)
     {
         if (routine.Plan.TargetSeat is not { } recipientSeat ||
-            !_actors.TryGetLocation(routine.Seat, out var actor) || !TryTargetLocation(recipientSeat, out var partner) ||
+            _world.Location(routine.Seat) is not { } actor || !TryTargetLocation(recipientSeat, out var partner) ||
             HasConversationPartner(routine.Seat) || HasConversationPartner(recipientSeat))
         {
             return false;
@@ -74,7 +82,11 @@ internal sealed partial class CampusAutonomy
                 return false;
 
             routine.Stage = RoutineStage.PlayerPrompt;
-            _actors.SetMotion(routine.Seat, false, actionId: routine.Plan.Action, partner: recipientSeat);
+            _world.SetMotion(routine.Seat, new(false)
+            {
+                Action = routine.Plan.Action,
+                Partner = recipientSeat
+            });
 
             return true;
         }
@@ -117,16 +129,14 @@ internal sealed partial class CampusAutonomy
         routine.Stage = RoutineStage.Acting;
         routine.Accepted = outcome.Conversation.Response == (int)CampusResponse.Accepted;
         routine.RefusalGesture = outcome.Conversation is { Action: (int)CampusAction.Fight, Response: (int)CampusResponse.Refused };
-        global::CampusPopulation initiatorPopulation = _actors;
         int initiatorFacingSeat = routine.Seat;
         int initiatorRoom = actor.Room;
         global::Godot.Transform3D initiatorFacingPose = Face(actor.Pose, partner.Pose.Origin);
-        initiatorPopulation.Move(initiatorFacingSeat, initiatorRoom, initiatorFacingPose);
-        global::CampusPopulation recipientPopulation = _actors;
+        _world.Move(initiatorFacingSeat, initiatorRoom, initiatorFacingPose);
         int recipientFacingSeat = recipientSeat;
         int recipientRoom = partner.Room;
         global::Godot.Transform3D recipientFacingPose = Face(partner.Pose, actor.Pose.Origin);
-        recipientPopulation.Move(recipientFacingSeat, recipientRoom, recipientFacingPose);
+        _world.Move(recipientFacingSeat, recipientRoom, recipientFacingPose);
         if (outcome.Winner is null)
         {
             foreach (var line in _lowTalk.Select(outcome.Conversation, _class, _social))
@@ -134,16 +144,16 @@ internal sealed partial class CampusAutonomy
                 routine.Speech.Enqueue(line);
             }
 
-            _actors.SetMotion(
-                routine.Seat,
-                false,
-                actionId: (int)CampusAction.Fight,
-                partner: recipientSeat);
-            _actors.SetMotion(
-                recipientSeat,
-                false,
-                actionId: (int)CampusAction.Fight,
-                partner: routine.Seat);
+            _world.SetMotion(routine.Seat, new(false)
+            {
+                Action = (int)CampusAction.Fight,
+                Partner = recipientSeat
+            });
+            _world.SetMotion(recipientSeat, new(false)
+            {
+                Action = (int)CampusAction.Fight,
+                Partner = routine.Seat
+            });
             PlayNextLine(routine);
 
             return true;
@@ -169,17 +179,17 @@ internal sealed partial class CampusAutonomy
         var fightGesture = selector switch
         {
             PublicFightMotionSelector.Fall => CampusGesture.FightFall,
-            PublicFightMotionSelector.Receive => (CampusGesture)((int)CampusGesture.FightReceive0 + PublicFightStyleStride * _social.FightStyle(actor)),
-            PublicFightMotionSelector.Stance => (CampusGesture)((int)CampusGesture.FightStance0 + PublicFightStyleStride * _social.FightStyle(actor)),
-            _ => (CampusGesture)((int)CampusGesture.FightStance0 + PublicFightStyleStride * _social.FightStyle(actor)),
+            PublicFightMotionSelector.Receive => CampusMotion.FightReceive(_social.FightStyle(actor)),
+            PublicFightMotionSelector.Stance => CampusMotion.FightStance(_social.FightStyle(actor)),
+            _ => CampusMotion.FightStance(_social.FightStyle(actor)),
         };
-        _actors.SetMotion(
-            actor,
-            false,
-            actionId: (int)CampusAction.Fight,
-            partner: partner,
-            gesture: fightGesture,
-            animationRate: animationRate);
+        _world.SetMotion(actor, new(false)
+        {
+            Action = (int)CampusAction.Fight,
+            Partner = partner,
+            Gesture = fightGesture,
+            Rate = animationRate
+        });
     }
 
     private void StartFightVoice(
@@ -227,7 +237,7 @@ internal sealed partial class CampusAutonomy
             if (voiceLine.Load(variant) is { } stream && stream.GetLength() > 0)
             {
                 routine.Until = _clock + stream.GetLength();
-                if (_actors.TryGetLocation(line.SpeakerSeat, out var speaker))
+                if (_world.Location(line.SpeakerSeat) is { } speaker)
                 {
                     SpeechStarted?.Invoke(line.SpeakerSeat, speaker.Room, stream);
                 }
@@ -247,7 +257,7 @@ internal sealed partial class CampusAutonomy
         }
 
         int recipientSeat = fightController.Outcome.Conversation.RecipientSeat;
-        if (!_actors.TryGetLocation(routine.Seat, out _) || !TryTargetLocation(recipientSeat, out _))
+        if (_world.Location(routine.Seat) is null || !TryTargetLocation(recipientSeat, out _))
         {
             TryCancelPublicFight(routine);
 
@@ -338,7 +348,7 @@ internal sealed partial class CampusAutonomy
 
         if (fightController.Phase == PublicFightPhase.LoserVoice)
         {
-            global::CampusAutonomy.Routine loserVoiceRoutine = routine;
+            global::AAReborn.Gameplay.Actions.CampusAutonomy.Routine loserVoiceRoutine = routine;
             int loserSpeakerSeat = fightController.Outcome.Winner == routine.Seat ? recipientSeat : routine.Seat;
             int winnerListenerSeat = fightController.Outcome.Winner!.Value;
             StartFightVoice(
@@ -350,7 +360,7 @@ internal sealed partial class CampusAutonomy
 
         if (fightController.Phase == PublicFightPhase.WinnerVoice)
         {
-            global::CampusAutonomy.Routine winnerVoiceRoutine = routine;
+            global::AAReborn.Gameplay.Actions.CampusAutonomy.Routine winnerVoiceRoutine = routine;
             int winnerSpeakerSeat = fightController.Outcome.Winner!.Value;
             int loserListenerSeat = fightController.Outcome.Winner == routine.Seat ? recipientSeat : routine.Seat;
             StartFightVoice(
@@ -403,7 +413,7 @@ internal sealed partial class CampusAutonomy
             bool fallen = winner.HasValue && participantSeat != winner;
             double until = _clock + IdleDelay(participantSeat, fallen: fallen, suppressTurn: !fallen);
             _ready[participantSeat] = until;
-            if (fallen && _actors.TryGetLocation(participantSeat, out var location))
+            if (fallen && _world.Location(participantSeat) is { } location)
             {
                 var fallenRecoveryPlan = new NpcPlan((int)CampusAction.PublicSlap, null, location.Room);
                 var idle = new Routine(participantSeat, fallenRecoveryPlan, running: false)
@@ -416,7 +426,7 @@ internal sealed partial class CampusAutonomy
             }
             else
             {
-                _actors.SetMotion(participantSeat, false);
+                _world.SetMotion(participantSeat, new(false));
             }
         }
     }

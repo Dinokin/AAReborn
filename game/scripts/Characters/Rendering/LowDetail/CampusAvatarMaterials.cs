@@ -1,6 +1,14 @@
 using System.Buffers.Binary;
 using System.Text;
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Formats.Original.Cards;
+using AAReborn.Formats.Original.Models;
+using AAReborn.Formats.Original.Textures;
+
+namespace AAReborn.Characters.Rendering.LowDetail;
 
 internal sealed class CampusAvatarMaterials : IDisposable
 {
@@ -12,8 +20,6 @@ internal sealed class CampusAvatarMaterials : IDisposable
     private const int GlassesColorOffset = 0x676;
     private const int IrisTextureOffset = 0x452;
     private const int HighlightTextureOffset = 0x453;
-    private const int OutfitColorCount = 10;
-    private const int OutfitColorsOffset = 8;
     private const int IndoorShoeChannel = 8;
     private const int OutdoorShoeChannel = 9;
     private const int MaterialSeparatorLength = 3;
@@ -36,7 +42,7 @@ internal sealed class CampusAvatarMaterials : IDisposable
     private readonly Color _leftEye;
     private readonly Color _rightEye;
     private readonly Color _glasses;
-    private readonly Color[] _outfit = new Color[OutfitColorCount];
+    private readonly Color[] _outfit = new Color[WardrobeOutfit.PaletteColorCount];
     private readonly string _irisTexture;
     private readonly string _highlightTexture;
     private readonly int _shoeChannel;
@@ -52,7 +58,7 @@ internal sealed class CampusAvatarMaterials : IDisposable
 
     internal CampusAvatarMaterials(
         ReadOnlySpan<byte> card,
-        ReadOnlySpan<byte> outfit,
+        WardrobeOutfit outfit,
         bool male,
         bool outdoorShoes,
         CardModelOverrides? overrides)
@@ -69,13 +75,12 @@ internal sealed class CampusAvatarMaterials : IDisposable
         _highlightTexture = FormattableString.Invariant(highlightName);
         _shoeChannel = outdoorShoes ? OutdoorShoeChannel : IndoorShoeChannel;
         _overrides = overrides;
-        _externalTextures = CharacterExternalTextures.Read(card, overrides);
+        _externalTextures = CharacterExternalTextures.Resolve(RosterCard.ReadEyeTexturePaths(card), overrides);
         _male = male;
         _tanOpacity = card[TanOpacityOffset] / 100f;
         for (int outfitColorIndex = 0; outfitColorIndex < _outfit.Length; outfitColorIndex++)
         {
-            int colorOffset = OutfitColorsOffset + sizeof(uint) * outfitColorIndex;
-            _outfit[outfitColorIndex] = ReadColor(outfit, colorOffset);
+            _outfit[outfitColorIndex] = OpaqueColor(outfit.Palette[outfitColorIndex]);
         }
     }
 
@@ -315,14 +320,7 @@ internal sealed class CampusAvatarMaterials : IDisposable
             textureBytes[0] = (byte)'B';
             textureBytes[1] = (byte)'M';
         }
-        var status = extension switch
-        {
-            ".bmp" => CharacterBitmap.Load(image, textureBytes),
-            ".tga" => image.LoadTgaFromBuffer(textureBytes),
-            ".dds" => image.LoadDdsFromBuffer(textureBytes),
-            ".png" => image.LoadPngFromBuffer(textureBytes),
-            _ => Error.FileUnrecognized,
-        };
+        var status = CharacterTextureFormat.Load(image, extension, textureBytes);
         if (status == Error.Ok)
         {
             return image;
@@ -377,8 +375,11 @@ internal sealed class CampusAvatarMaterials : IDisposable
     private static Color ReadColor(ReadOnlySpan<byte> colorBytes, int colorByteOffset)
     {
         var colorFieldBytes = colorBytes[colorByteOffset..];
-        uint argb = BinaryPrimitives.ReadUInt32LittleEndian(colorFieldBytes);
+        return OpaqueColor(BinaryPrimitives.ReadUInt32LittleEndian(colorFieldBytes));
+    }
 
+    private static Color OpaqueColor(uint argb)
+    {
         uint opaqueRgba = (argb << 8) | 0xffu;
 
         return new Color(opaqueRgba);

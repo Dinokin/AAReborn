@@ -1,5 +1,7 @@
 using Godot;
 
+namespace AAReborn.Characters.Rendering.HighDetail;
+
 internal sealed class AauSliderTransform(Transform3D transform)
 {
     private readonly record struct FrameSlot(ulong Skeleton, int Bone, Transform3D Origin);

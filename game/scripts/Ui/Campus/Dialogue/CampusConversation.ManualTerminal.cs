@@ -1,3 +1,8 @@
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Ui.Campus.Dialogue;
+
 internal sealed partial class CampusConversation
 {
     private bool _manualTerminalCompleted;

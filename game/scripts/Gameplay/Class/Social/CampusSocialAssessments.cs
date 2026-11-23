@@ -1,3 +1,5 @@
+namespace AAReborn.Gameplay.Class.Social;
+
 internal sealed partial class CampusSocialState
 {
     private const int AssessmentTicketCount = 100;
@@ -64,10 +66,10 @@ internal sealed partial class CampusSocialState
                         actor => actor.Seat))
                 {
                     rankings[actor.Seat] = rankings.Count;
-                    global::CampusSocialStatus pupilStatus = actor.Status;
+                    global::AAReborn.Gameplay.Class.Social.CampusSocialStatus pupilStatus = actor.Status;
                     int rankingOffset = 0x1fc + assessmentKind * 4;
                     pupilStatus.SetEncounterWord(rankingOffset, rankings[actor.Seat]);
-                    global::CampusSocialRules assessmentRules = rules;
+                    global::AAReborn.Gameplay.Class.Social.CampusSocialRules assessmentRules = rules;
                     int moodRow = bucket.Key < 2 ? 7 : bucket.Key < 4 ? 6 : 5;
                     assessmentRules.ApplySpecialMood(
                         moodRow,
@@ -90,7 +92,7 @@ internal sealed partial class CampusSocialState
                     3);
                 int gain = outcomes.Values.Sum(
                     pupilOutcome => pupilOutcome switch { 0 => -3, 1 => -1, 4 => 2, 5 => 4, _ => 0 });
-                global::CampusSocialState.Actor examTeacher = teacher;
+                global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor examTeacher = teacher;
                 int intelligenceGain = assessmentKind == 0 ? gain : 0;
                 int strengthGain = assessmentKind == 1 ? gain : 0;
                 int teacherClubCategory = AssessmentClubCategory(teacher);
@@ -141,7 +143,7 @@ internal sealed partial class CampusSocialState
                         6 => 40,
                         _ => 0
                     };
-                    global::CampusSocialState.Actor clubTeacher = teacher;
+                    global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor clubTeacher = teacher;
                     int clubIntelligenceGain = gain;
                     int clubStrengthGain = gain;
                     int clubTrainingCategory = AssessmentClubCategory(teacher);
@@ -154,7 +156,7 @@ internal sealed partial class CampusSocialState
         {
             if (actor.Seat != GameSession.TeacherSeat || assessmentKind == 2)
             {
-                global::CampusSocialStatus assessedStatus = actor.Status;
+                global::AAReborn.Gameplay.Class.Social.CampusSocialStatus assessedStatus = actor.Status;
                 int outcomeOffset = 0x1f0 + assessmentKind * 4;
                 assessedStatus.SetEncounterWord(outcomeOffset, outcomes[actor.Seat]);
             }
@@ -172,7 +174,7 @@ internal sealed partial class CampusSocialState
             {
                 if (actor != otherActor)
                 {
-                    global::CampusSocialState.Actor opinionOwner = actor;
+                    global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor opinionOwner = actor;
                     int counterpartSeat = otherActor.Seat;
                     bool hasAgreement = actor.Status.EncounterAgreement(0, otherActor.Seat) is not null ||
                         actor.Status.EncounterAgreement(1, otherActor.Seat) is not null;

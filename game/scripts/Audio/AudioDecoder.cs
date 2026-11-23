@@ -3,6 +3,8 @@ using System.Buffers.Binary;
 using Concentus;
 using Godot;
 
+namespace AAReborn.Audio;
+
 internal static class AudioDecoder
 {
     private enum OggPageFlags : byte
