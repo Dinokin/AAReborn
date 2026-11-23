@@ -101,6 +101,7 @@ internal enum CampusAction
     UnpromptedEncounter = 99,
     // Native DebugRoom request; normal play joins through JoinThreeCharacterEncounter.
     DebugThreeCharacterEncounter = 100,
+    EncounterEnding = 101,
     SpecialDoorEncounter = 102,
     PromisedDate = 103,
     ResumeMeeting = 104,
