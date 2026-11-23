@@ -1,8 +1,6 @@
 using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
-using AAReborn.Characters.Appearance;
-using AAReborn.Formats.Original;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Class.Social;
@@ -12,21 +10,13 @@ namespace AAReborn.Ui.Campus.Dialogue;
 
 internal sealed partial class CampusConversation
 {
-    private const int GustChance = 10;
-    private const int GustDrawRange = 100;
-    private const int GustDelayChoices = 1001;
-    private const int GustMinimumDelayMilliseconds = 1000;
-    private const double GustMillisecondsPerSecond = 1000;
     private const double GustMinimumOpeningSeconds = 1;
     private const double GustMaximumOpeningSeconds = 3;
     private const int GustOpeningClip = 14;
     private const int GustQuestionRow = 406;
     private const int GustChoiceSprite = 0;
-    private double? _gustDelay;
-    private double _gustElapsed;
     private double _gustStageElapsed;
     private bool _gustAdvanceRequested;
-    private bool? _moduleGust;
     private AudioStreamPlayer? _gustEffect;
     private Control? _gustChoices;
 
@@ -41,43 +31,13 @@ internal sealed partial class CampusConversation
         if (_phase is Phase.GustOpening or Phase.GustQuestion or Phase.GustChoice or Phase.GustReply)
             return;
 
-        _moduleGust = enabled;
-        _gustDelay = enabled ? 0d : null;
-        _gustElapsed = 0;
+        _session.SetModuleGust(enabled);
     }
 
-    private bool TryArmGust(Func<int> draw)
+    private void StartGust()
     {
-        int roll = draw() % GustDrawRange;
-        if (_moduleGust is { } forced)
-            return forced;
-
-        var member = _details.Roster[_session.Partner];
-        int outfitSlot = _social.SchoolDay?.Outfit(_session.Partner) ?? (int)WardrobeSlot.Uniform;
-        if (roll >= GustChance || _session.Action is < (int)CampusAction.Encourage or > (int)CampusAction.GoToKaraoke || !IsOutdoorWindRoom || member.Gender == 0 || _social.GustOccurred(_session.Partner) || !CharacterAppearanceState.HasSkirt(member, outfitSlot))
-        {
-            return false;
-        }
-
-        _gustDelay = (GustMinimumDelayMilliseconds + draw() % GustDelayChoices) / GustMillisecondsPerSecond;
-        _gustElapsed = 0;
-
-        return true;
-    }
-
-    private bool TryStartGust()
-    {
-        if (_gustDelay is not { } delay || _gustElapsed < delay || _voice.Playing)
-        {
-            return false;
-        }
-
-        _gustDelay = null;
-        _moduleGust = null;
         _gustStageElapsed = 0;
         _gustAdvanceRequested = false;
-        _session.Action = (int)CampusAction.GustOfWind;
-        _social.MarkGustOccurred(_session.Partner);
         string? prefix = CampusLowTalk.VoiceCode(_details.Roster[_session.Partner].Personality);
         var opening = new CampusConversationLine("", prefix is null ? "" : prefix + "_k0_110_00_00.wav", GustOpeningClip)
         {
@@ -94,19 +54,15 @@ internal sealed partial class CampusConversation
             AddChild(_gustEffect);
             _gustEffect.Play();
         }
-
-        return true;
     }
 
     private bool AdvanceGust(double delta)
     {
-        if (_gustDelay.HasValue && (_phase == Phase.IncomingQuestion || _moduleGust == true && _phase == Phase.Reply))
+        if (_session.AdvancePendingGust(delta, _phase == Phase.IncomingQuestion, _phase == Phase.Reply, _remaining <= 0 && !_voice.Playing))
         {
-            _gustElapsed += delta;
-            if (_remaining <= 0 && TryStartGust())
-            {
-                return true;
-            }
+            StartGust();
+
+            return true;
         }
 
         if (_phase is not (Phase.GustOpening or Phase.GustQuestion or Phase.GustChoice or Phase.GustReply))
@@ -130,8 +86,7 @@ internal sealed partial class CampusConversation
                 _gustStageElapsed += delta;
                 if (_gustStageElapsed >= CampusConversationSession.IncomingTimeout)
                 {
-                    int choice = _social.HasTrait(_details.PlayerSeat, DeafInterruptionTrait) ? 2 : 1;
-                    ResolveGustChoice(choice);
+                    ResolveGustChoice(_session.DefaultGustResponse());
                 }
                 break;
             case Phase.GustQuestion:
@@ -190,15 +145,15 @@ internal sealed partial class CampusConversation
             MouseFilter = MouseFilterEnum.Ignore
         };
         AddChild(_gustChoices);
-        AddGustChoice("Yes", 0, InterruptionFirstChoiceGroup, InterruptionFirstChoiceBounds);
-        AddGustChoice("No", 1, InterruptionSecondChoiceGroup, InterruptionSecondChoiceBounds);
-        if (_social.HasTrait(_details.PlayerSeat, DeafInterruptionTrait))
+        AddGustChoice("Yes", CampusResponse.Accepted, InterruptionFirstChoiceGroup, InterruptionFirstChoiceBounds);
+        AddGustChoice("No", CampusResponse.Refused, InterruptionSecondChoiceGroup, InterruptionSecondChoiceBounds);
+        if (_session.CanPardon)
         {
-            AddGustChoice("Pardon", 2, InterruptionThirdChoiceGroup, InterruptionThirdChoiceBounds);
+            AddGustChoice("Pardon", CampusResponse.Pardon, InterruptionThirdChoiceGroup, InterruptionThirdChoiceBounds);
         }
     }
 
-    private void AddGustChoice(string name, int choice, int group, Rect2 bounds)
+    private void AddGustChoice(string name, CampusResponse choice, int group, Rect2 bounds)
     {
         AddDialogueChoice(
             _gustChoices!,
@@ -208,20 +163,13 @@ internal sealed partial class CampusConversation
             bounds).Pressed += () => ResolveGustChoice(choice);
     }
 
-    private void ResolveGustChoice(int choice)
+    private void ResolveGustChoice(CampusResponse response)
     {
         if (_phase != Phase.GustChoice)
         {
             return;
         }
 
-        var response = choice switch
-        {
-            0 => CampusResponse.Accepted,
-            1 => CampusResponse.Refused,
-            2 => CampusResponse.Pardon,
-            _ => throw new ArgumentOutOfRangeException(nameof(choice))
-        };
         _gustChoices!.Hide();
         var answer = _session.ResolveGust(response, RoomId);
         GustReaction = answer.WantsReaction;

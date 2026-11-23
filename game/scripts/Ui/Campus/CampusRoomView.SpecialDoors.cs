@@ -1,5 +1,5 @@
 using Godot;
-using AAReborn.Gameplay.Campus;
+using AAReborn.Content.Original;
 
 namespace AAReborn.Ui.Campus;
 
@@ -68,53 +68,15 @@ public partial class CampusRoomView
         return true;
     }
 
-    // MP43..52 contain only their backdrop rows; unlike public room tables they
-    // do not have navigation carriers between END_2D and END_3D.
     private void AddPrivateBackdrop(Control backdropParent, int destination, bool evening)
     {
-        bool isHomeRoom = destination is (int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome;
-        if (!isHomeRoom && destination is < FirstPrivateBackdropRoom or > LastPrivateBackdropRoom)
+        foreach (var backdrop in OriginalCampusRooms.ReadPrivateBackdrops(destination))
         {
-            return;
-        }
-
-        var registration = ReadRows("js_map_00_00_00.lst").FirstOrDefault(
-            registrationRow =>
-            registrationRow.Length >= 3 && int.TryParse(registrationRow[0], out int registeredRoomId) && registeredRoomId == destination);
-        if (registration is null)
-        {
-            return;
-        }
-
-        foreach (var backdropRow in ReadRows(registration[2]))
-        {
-            if (backdropRow[0] == "END_2D")
-            {
-                break;
-            }
-
-            if (!ReadNumbers(
-                backdropRow,
-                1,
-                BackdropValueCount,
-                out var backdropValues) || backdropValues[0] <= 0 || backdropValues[1] <= 0 ||
-                backdropValues[4] is not ((int)BackdropMode.Base or (int)BackdropMode.Additive or (int)BackdropMode.Foreground) || LoadBackdrop(backdropRow[0], evening) is not { } texture)
-            {
+            if (LoadBackdrop(backdrop.File, evening) is not { } texture)
                 continue;
-            }
 
-            global::Godot.Control backdropContainer = backdropParent;
-            string backdropFile = backdropRow[0];
-            global::Godot.Rect2 backdropBounds = new Rect2(
-                backdropValues[2],
-                backdropValues[3],
-                backdropValues[0],
-                backdropValues[1]);
-            BackdropMode backdropMode = (BackdropMode)(int)backdropValues[4];
-            global::AAReborn.Ui.Campus.CampusRoomView.Backdrop backdropDefinition = new Backdrop(backdropFile,
-                backdropBounds, backdropMode);
-            var image = AddBackdrop(backdropContainer, backdropDefinition, texture);
-            if (backdropValues[4] == (int)BackdropMode.Additive)
+            var image = AddBackdrop(backdropParent, backdrop, texture);
+            if (backdrop.Mode == OriginalCampusRooms.BackdropMode.Additive)
             {
                 image.Material = new CanvasItemMaterial
                 {

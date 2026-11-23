@@ -7,6 +7,13 @@ namespace AAReborn.Gameplay;
 
 public partial class GameSession
 {
+    internal int SelectTeacherDismissalTableSeat(ClassData details)
+    {
+        int selected = Social.SelectNewcomer(CampusSocialState.Draw);
+
+        return details.Roster.ContainsKey(selected) ? selected : TeacherSeat;
+    }
+
     internal int PrepareCampusPeriod(ClassData details, CampusPeriod period, CampusAutonomy? autonomy, bool retainAutomaticDate)
     {
         // 448000 advances the clock before calling settlement at 55EF10.

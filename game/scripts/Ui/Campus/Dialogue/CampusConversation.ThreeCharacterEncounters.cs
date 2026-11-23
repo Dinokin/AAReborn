@@ -1,4 +1,6 @@
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Audio;
 using AAReborn.Characters;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Gameplay.Actions;
@@ -136,7 +138,7 @@ internal sealed partial class CampusConversation
         _caption.Text = _encounterPhaseCaption;
         int speakerSeat = _encounterInterruptionSpeaker;
         var member = _details.Roster[speakerSeat];
-        if (_lines[_lineIndex].LoadVoice(member.Personality) is not { } voice)
+        if (CharacterVoice.LoadClip(Assets.Instance, _lines[_lineIndex].Voice(member.Personality)) is not { } voice)
             return;
 
         _remaining = 0;

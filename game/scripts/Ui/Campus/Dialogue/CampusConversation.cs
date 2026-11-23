@@ -1236,7 +1236,7 @@ internal sealed partial class CampusConversation : Control
             }
         }
         _caption.Text = caption;
-        var voice = _encounterInterruption is null ? line.LoadVoice(member.Personality) : null;
+        var voice = _encounterInterruption is null ? CharacterVoice.LoadClip(Assets.Instance, line.Voice(member.Personality)) : null;
         bool nativePlayback = UsesNativeDialoguePlayback();
         if (nativePlayback && voice is null)
         {

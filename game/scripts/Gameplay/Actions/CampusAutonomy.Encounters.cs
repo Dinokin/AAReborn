@@ -220,14 +220,15 @@ internal sealed partial class CampusAutonomy
             var stems = NpcEncounterVoiceStems[group];
             string stem = stems[Draw() % stems.Length];
             string suffix = "_" + stem;
-            if (CharacterVoice.LoadLine(Assets.Instance, member.Personality, suffix) is not { } stream ||
+            var voice = new CharacterVoiceClip(member.Personality, new(suffix, CharacterVoiceSource.Suffix));
+            if (VoiceDuration(voice) is not { } duration ||
                 _world.Location(speakerSeat) is not { } actor)
             {
                 continue;
             }
 
-            encounter.VoiceUntil[speakerSeat] = _clock + stream.GetLength();
-            SpeechStarted?.Invoke(speakerSeat, actor.Room, stream);
+            encounter.VoiceUntil[speakerSeat] = _clock + duration;
+            SpeechStarted?.Invoke(speakerSeat, actor.Room, voice);
         }
     }
 

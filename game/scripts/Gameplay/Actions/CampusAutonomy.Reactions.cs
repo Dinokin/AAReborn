@@ -335,7 +335,7 @@ internal sealed partial class CampusAutonomy
         int personality = _class.Roster[escapingSeat].Personality;
         // 592D80 requests background voice row0 through 4E1610 when escape starts.
         if (choice.Category != (int)NpcReactionCategory.EncounterContinuation &&
-            currentRoom == _callbacks.PlayerLocation().Room && CampusLowTalk.PublicVoice(personality, CampusLowTalk.PublicVoiceCue.Escape) is { } voice)
+            currentRoom == _callbacks.PlayerLocation().Room && CampusLowTalk.PublicVoice(personality, CampusLowTalk.PublicVoiceCue.Escape) is { } voice && VoiceDuration(voice).HasValue)
         {
             PublicVoiceStarted?.Invoke(escapingSeat, currentRoom, voice);
         }

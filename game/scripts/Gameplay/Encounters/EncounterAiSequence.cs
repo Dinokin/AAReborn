@@ -47,14 +47,11 @@ internal sealed class EncounterAiSequence
     private double _repeatChance;
     private double _finishRepeatChance = InitialRepeatChance;
     private SpeedTransition? _speedTransition;
+    private bool _wardrobePending;
+    private bool _outfitAdjusted;
+    private bool _underwearAdjusted;
 
     private readonly record struct SpeedTransition(float Start, float Target, double StartedAt, double EndsAt);
-
-    internal sealed class WardrobeAdjustments
-    {
-        internal bool Outfit { get; set; }
-        internal bool Underwear { get; set; }
-    }
 
     internal EncounterAiStage Stage
     {
@@ -118,30 +115,43 @@ internal sealed class EncounterAiSequence
         return true;
     }
 
-    internal void ApplyWardrobeAfterTransition(EncounterAiStage previous, WardrobeAdjustments adjustments, Func<EncounterWardrobeControl, bool> apply)
+    internal void ApplyTransitionWardrobe(EncounterAiStage previous, Func<EncounterWardrobeControl, bool> apply)
     {
         if (previous == EncounterAiStage.Finish && FinishRepeats == 1)
-            adjustments.Outfit |= apply(EncounterWardrobeControl.Outfit);
+            _outfitAdjusted |= apply(EncounterWardrobeControl.Outfit);
     }
 
-    internal void ApplyWardrobe(WardrobeAdjustments adjustments, Func<EncounterWardrobeControl, bool> apply)
+    internal void ScheduleStageWardrobe(bool playbackLocked, Func<EncounterWardrobeControl, bool> apply)
     {
+        if (Stage is not (EncounterAiStage.Opening or EncounterAiStage.Main))
+            return;
+
+        _wardrobePending = true;
+        ApplyPendingWardrobe(playbackLocked, apply);
+    }
+
+    internal void ApplyPendingWardrobe(bool playbackLocked, Func<EncounterWardrobeControl, bool> apply)
+    {
+        if (!_wardrobePending || playbackLocked)
+            return;
+
+        _wardrobePending = false;
         switch (Stage)
         {
             case EncounterAiStage.Opening:
                 if (Repetition == 0)
                     apply(EncounterWardrobeControl.Shoes);
                 else if (Repetition == 1)
-                    AdjustUnderwear(adjustments, apply);
+                    AdjustUnderwear(apply);
                 break;
             case EncounterAiStage.Main:
                 if (Repetition != 0)
                     break;
 
-                if (!adjustments.Outfit)
-                    adjustments.Outfit = apply(EncounterWardrobeControl.Outfit);
+                if (!_outfitAdjusted)
+                    _outfitAdjusted = apply(EncounterWardrobeControl.Outfit);
 
-                AdjustUnderwear(adjustments, apply);
+                AdjustUnderwear(apply);
                 break;
             case EncounterAiStage.Intro or EncounterAiStage.Mixed or EncounterAiStage.Finish or EncounterAiStage.End:
                 break;
@@ -150,10 +160,10 @@ internal sealed class EncounterAiSequence
         }
     }
 
-    private static void AdjustUnderwear(WardrobeAdjustments adjustments, Func<EncounterWardrobeControl, bool> apply)
+    private void AdjustUnderwear(Func<EncounterWardrobeControl, bool> apply)
     {
-        if (!adjustments.Underwear)
-            adjustments.Underwear = apply(EncounterWardrobeControl.Underwear);
+        if (!_underwearAdjusted)
+            _underwearAdjusted = apply(EncounterWardrobeControl.Underwear);
     }
 
     internal EncounterStyle? ChoosePosition(Func<EncounterStyle, bool> canSelect)

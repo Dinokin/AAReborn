@@ -255,10 +255,11 @@ internal sealed partial class CampusAutonomy
         {
             var member = _class.Roster[gathering.Initiator];
             var voice = CampusLowTalk.EncounterGroupProposalVoice(member);
-            gathering.GroupSpeechUntil = _clock + (voice?.GetLength() ?? 0);
-            if (voice is not null)
+            double? duration = VoiceDuration(voice);
+            gathering.GroupSpeechUntil = _clock + (duration ?? 0);
+            if (duration.HasValue)
             {
-                SpeechStarted?.Invoke(gathering.Initiator, gathering.DestinationRoom, voice);
+                SpeechStarted?.Invoke(gathering.Initiator, gathering.DestinationRoom, voice!.Value);
             }
         }
 

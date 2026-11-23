@@ -1,5 +1,6 @@
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
+using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
@@ -92,9 +93,20 @@ internal sealed class CampusPeriodClock(CampusSocialState social, ClassData deta
         if (timed || outcome is not { Response: (int)CampusResponse.Accepted } accepted || accepted.InitiatorSeat != playerSeat)
             return;
 
+        ChargeCommand(accepted.Action, playerSeat);
+    }
+
+    internal void ChargeGroupEncounter(bool timed)
+    {
+        if (!timed)
+            ChargeCommand((int)CampusAction.GroupEncounter, details.PlayerSeat);
+    }
+
+    private void ChargeCommand(int action, int seat)
+    {
         _commandCosts ??= readMember("jg2p00_00_00", "jg2_00_00_05.lst") is { } costs ? OriginalTableFormat.ReadCommandCosts(costs) : [];
-        if (CampusSchedule.CommandCost(accepted.Action, _commandCosts) is { } cost)
-            social.SpendPeriodStamina(playerSeat, cost);
+        if (CampusSchedule.CommandCost(action, _commandCosts) is { } cost)
+            social.SpendPeriodStamina(seat, cost);
     }
 
     internal void ChargeEncounterStyle(EncounterStyle style, CampusEncounterSession session, bool timed)

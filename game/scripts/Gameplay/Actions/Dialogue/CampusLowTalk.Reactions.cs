@@ -1,5 +1,4 @@
 using System.Text;
-using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Gameplay.Class;
@@ -19,7 +18,7 @@ internal sealed partial class CampusLowTalk
         FollowTimeout = 3,
     }
 
-    internal static AudioStream? PublicVoice(int personality, PublicVoiceCue cue)
+    internal static CharacterVoiceClip? PublicVoice(int personality, PublicVoiceCue cue)
     {
         if (VoiceCode(personality) is null ||
             ReadVoiceCueTable() is not { } voiceTableData)
@@ -40,10 +39,10 @@ internal sealed partial class CampusLowTalk
         string stem = Path.GetFileNameWithoutExtension(file).ToLowerInvariant();
         string suffix = "_" + stem;
 
-        return CharacterVoice.LoadLine(Assets.Instance, personality, suffix);
+        return new(personality, new(suffix, CharacterVoiceSource.Suffix));
     }
 
-    internal static AudioStream? EncounterGroupProposalVoice(RosterMember member)
+    internal static CharacterVoiceClip? EncounterGroupProposalVoice(RosterMember member)
     {
         const int proposalRow = 8;
         const int MaleProposalGender = 0;
@@ -63,13 +62,11 @@ internal sealed partial class CampusLowTalk
         }
 
         string suffix = "_" + rows[proposalRow][..^VoiceExtensionLength];
-        var voice = CharacterVoice.LoadLine(Assets.Instance, member.Personality, suffix);
-        if (voice is not null || member.Gender != MaleProposalGender)
-            return voice;
+        CharacterVoiceAddress? fallback = member.Gender != MaleProposalGender ? null : member.Personality == alternateMalePersonality
+            ? new(alternateMaleFile, CharacterVoiceSource.Member)
+            : new(maleFallbackSuffix, CharacterVoiceSource.Suffix);
 
-        return member.Personality == alternateMalePersonality
-            ? CharacterVoice.LoadMember(Assets.Instance, member.Personality, alternateMaleFile)
-            : CharacterVoice.LoadLine(Assets.Instance, member.Personality, maleFallbackSuffix);
+        return new(member.Personality, new(suffix, CharacterVoiceSource.Suffix), fallback);
     }
 
     private static byte[]? ReadVoiceCueTable()

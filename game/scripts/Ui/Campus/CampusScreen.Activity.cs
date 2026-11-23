@@ -2,6 +2,7 @@ using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Content.Original;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
@@ -23,16 +24,6 @@ public partial class CampusScreen
         Complete = 3
     }
 
-    private enum ActivityResultRow
-    {
-        Chat = 118,
-        Study = 122,
-        MassageGiver = 134,
-        MassageReceiver = 138,
-        Lunch = 142,
-        Special = 162
-    }
-
     private const double FightFadeDuration = 0.5;
     private const double FightFadeRate = 2;
     private const int FightEffectSlot = 6;
@@ -40,9 +31,6 @@ public partial class CampusScreen
     private const int FirstEffortArtIndex = 10;
     private const double EffortChoiceTimeoutSeconds = 10;
     private const double ActivityResultHoldSeconds = 2;
-    private const int ActivityResultRowsPerAction = 4;
-    private const int FirstSpecialResultAction = (int)CampusAction.GroupStudyTogether;
-    private const int LastSpecialResultAction = (int)CampusAction.GroupTakeRest;
 
     private static readonly (string Label, Rect2 Bounds)[] EffortChoices =
     [
@@ -461,22 +449,8 @@ public partial class CampusScreen
 
     private bool ShowActivityResult(int actionId, int initiator, int outcomeTier)
     {
-        // Native result table starts at the per-action row in 59E550.
-        int resultBaseRow = actionId switch
-        {
-            >= (int)CampusAction.ChatDailyLife and <= (int)CampusAction.ChatLewdTopics => (int)ActivityResultRow.Chat,
-            >= (int)CampusAction.StudyTogether and <= (int)CampusAction.DoClubActivity => (int)ActivityResultRow.Study + (actionId - (int)CampusAction.StudyTogether) * ActivityResultRowsPerAction,
-            (int)CampusAction.StudyAtHome => (int)ActivityResultRow.Study,
-            (int)CampusAction.Massage => initiator == _details.PlayerSeat ? (int)ActivityResultRow.MassageGiver : (int)ActivityResultRow.MassageReceiver,
-            (int)CampusAction.RequestMassage => initiator == _details.PlayerSeat ? (int)ActivityResultRow.MassageReceiver : (int)ActivityResultRow.MassageGiver,
-            (int)CampusAction.HaveLunch or (int)CampusAction.TakeRest => (int)ActivityResultRow.Lunch + (actionId - (int)CampusAction.HaveLunch) * ActivityResultRowsPerAction,
-            >= FirstSpecialResultAction and <= LastSpecialResultAction => (int)ActivityResultRow.Special + (actionId - FirstSpecialResultAction) * ActivityResultRowsPerAction,
-            _ => -1,
-        };
-        if (resultBaseRow < 0)
-        {
+        if (OriginalActivityResults.ActivityRow(actionId, initiator == _details.PlayerSeat, outcomeTier) is not { } resultTextRow)
             return false;
-        }
 
         BeginActivityPresentation();
         var panel = new Control
@@ -488,9 +462,7 @@ public partial class CampusScreen
         _activityResultRemaining = ActivityResultHoldSeconds;
         _activityPresentation!.AddChild(panel);
         panel.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        global::Godot.Control resultPanel = panel;
-        int resultTextRow = resultBaseRow + outcomeTier;
-        AddActivityResultText(resultPanel, resultTextRow);
+        AddActivityResultText(panel, resultTextRow);
         _activityResultCue = outcomeTier + CampusEvents.ActivityResultEffectBaseSlot;
 
         return true;

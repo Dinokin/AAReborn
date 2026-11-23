@@ -1,4 +1,6 @@
 using Godot;
+using AAReborn.AssetLoading;
+using AAReborn.Audio;
 using AAReborn.Characters;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Actions.Dialogue;
@@ -209,7 +211,7 @@ internal sealed partial class CampusConversation
         SetContestGaze(script.Lines);
         var line = script.Lines[0];
         _interruptionPreview!.SetConversationPose(line.Clip, line.Face);
-        if (line.LoadVoice(member.Personality) is not { } voice)
+        if (CharacterVoice.LoadClip(Assets.Instance, line.Voice(member.Personality)) is not { } voice)
             return;
 
         _manualContestChallengeVoice = new()

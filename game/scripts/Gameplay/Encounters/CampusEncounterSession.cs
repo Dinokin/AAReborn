@@ -53,6 +53,7 @@ internal sealed class CampusEncounterSession
     internal const int ReversedOriginalOrderFlag = 0x80000;
     private const int MaximumCompatibility = 999;
     private const int MaximumInitialEnergy = 999;
+    private const int ViolentTrait = 18;
     private const float MaximumPreferenceWeight = 4f;
     private const float SimulationRankBonusRate = 0.05f;
     private const float MaximumSimulationDraw = 32767f;
@@ -66,6 +67,8 @@ internal sealed class CampusEncounterSession
     private bool _aftermathResolved;
     private EncounterPositionId? _pendingClimax;
     private int _simulationEnergy;
+
+    internal bool HasViolentInitiator => Initiator.Actor.HasTrait(ViolentTrait);
 
     internal CampusEncounterSession(
         CampusEncounterRequest request,

@@ -1,5 +1,6 @@
 using Godot;
 using AAReborn.AssetLoading;
+using AAReborn.Audio;
 using AAReborn.Characters;
 using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Gameplay;
@@ -15,11 +16,9 @@ public partial class CampusScreen
     private const double CaptionSecondsPerCharacter = 0.045;
     private const double MinimumCaptionDurationSeconds = 0.8;
     private const double MaximumCaptionDurationSeconds = 4;
-    private const double IncomingGroupAnswerSeconds = 10;
     private const float IncomingGroupPromptOpacity = 0.5f;
     private const int GroupBefriendLineRow = 47;
     private const int FirstGroupInvitationRow = 39;
-    private const int IncomingGroupPardonTrait = 34;
     private static readonly Rect2 IncomingGroupYesBounds = new(
         112,
         312,
@@ -43,10 +42,8 @@ public partial class CampusScreen
         Pardon = 12,
     }
 
-    private CampusGroupTask? _incomingGroup;
     private Control? _incomingGroupChoices;
-    private double _incomingGroupTime;
-    private int? _incomingGroupResponse;
+    private double _incomingGroupCaptionRemaining;
 
     private bool CanOpenIncomingGroup(int actionId, int roomId)
     {
@@ -59,9 +56,8 @@ public partial class CampusScreen
 
     private void OpenIncomingGroup(CampusGroupTask group)
     {
-        _incomingGroup = group;
-        _incomingGroupResponse = null;
-        _incomingGroupTime = 0;
+        _activities.OpenGroupInvitation(group);
+        _incomingGroupCaptionRemaining = 0;
         _playerActivity = true;
         StopWalking();
         if (group.ActionId != (int)CampusAction.GroupEncounter)
@@ -89,11 +85,11 @@ public partial class CampusScreen
             invitationRow,
             group.SubjectSeat) is { } line)
         {
-            var voice = line.LoadVoice(member.Personality);
+            var voice = CharacterVoice.LoadClip(Assets.Instance, line.Voice(member.Personality));
             double captionDuration = line.Caption.Length * CaptionSecondsPerCharacter;
             double readingDuration = Math.Clamp(captionDuration, MinimumCaptionDurationSeconds, MaximumCaptionDurationSeconds);
             double voiceDuration = voice?.GetLength() ?? 0;
-            _incomingGroupTime = Math.Max(readingDuration, voiceDuration);
+            _incomingGroupCaptionRemaining = Math.Max(readingDuration, voiceDuration);
             ShowPlayerGroupLine(initiatorSeat, line.Caption, voice);
         }
     }
@@ -106,59 +102,41 @@ public partial class CampusScreen
 
     private void SpendPlayerEncounterGroupCost()
     {
-        const int unusedRecipient = -1;
-        const int unusedScore = 0;
-        const int unusedEffect = -1;
-        var costOutcome = new CampusSocialOutcome(
-            (int)CampusAction.GroupEncounter,
-            _details.PlayerSeat,
-            unusedRecipient,
-            (int)CampusResponse.Accepted,
-            unusedScore,
-            unusedEffect);
-        ApplyConversationCost(costOutcome);
+        _periodClock.ChargeGroupEncounter(TimedPeriod);
     }
 
     private bool ProcessIncomingGroup(double delta)
     {
-        if (_incomingGroup is not { } group)
-        {
+        if (_activities.IncomingGroup is not { } invitation)
             return false;
-        }
 
-        _incomingGroupTime -= delta;
         if (_incomingGroupChoices is null)
         {
-            if (_incomingGroupTime <= 0)
-            {
-                ShowIncomingGroupChoices();
-            }
+            _incomingGroupCaptionRemaining -= delta;
+            if (_incomingGroupCaptionRemaining <= 0)
+                ShowIncomingGroupChoices(invitation);
 
             return true;
         }
 
-        // 5A0720 gives the timeout priority and uses No even when Pardon is available.
-        int? response = _incomingGroupTime <= 0 ? (int)CampusResponse.Refused : _incomingGroupResponse;
-        if (response is null)
-        {
+        if (invitation.Tick(delta) is not { } reply)
             return true;
-        }
 
-        _incomingGroup = null;
+        _activities.CloseGroupInvitation();
         _incomingGroupChoices.Hide();
         _incomingGroupChoices.QueueFree();
         _incomingGroupChoices = null;
         ClearPlayerGroupLine();
-        if (_incomingGroupTime > 0)
+        if (!reply.TimedOut)
         {
             CueRequested?.Invoke(CampusCue.Confirm);
         }
 
-        if (group.ActionId != (int)CampusAction.GroupEncounter)
+        if (invitation.Task.ActionId != (int)CampusAction.GroupEncounter)
         {
-            _world.SetMotion(group.Initiator, new(false));
+            _world.SetMotion(invitation.Task.Initiator, new(false));
         }
-        _playerActivity = _autonomy?.AnswerIncomingGroup(group, response.Value) == true;
+        _playerActivity = _autonomy?.AnswerIncomingGroup(invitation.Task, (int)reply.Response) == true;
         _hud.Show();
         RefreshHud();
 
@@ -182,9 +160,9 @@ public partial class CampusScreen
         return true;
     }
 
-    private void ShowIncomingGroupChoices()
+    private void ShowIncomingGroupChoices(CampusGroupInvitation invitation)
     {
-        _incomingGroupTime = IncomingGroupAnswerSeconds;
+        invitation.BeginReply();
         var prompt = new ColorRect
         {
             Name = "IncomingGroupChoices",
@@ -204,26 +182,26 @@ public partial class CampusScreen
 
         AddChoice(
             "Yes",
-            (int)CampusResponse.Accepted,
+            CampusResponse.Accepted,
             IncomingGroupChoiceArt.Yes,
             IncomingGroupYesBounds);
         AddChoice(
             "No",
-            (int)CampusResponse.Refused,
+            CampusResponse.Refused,
             IncomingGroupChoiceArt.No,
             IncomingGroupNoBounds);
-        if (GameSession.Instance.Social.HasTrait(_details.PlayerSeat, IncomingGroupPardonTrait))
+        if (_activities.CanPardonGroupInvitation(_details.PlayerSeat))
         {
             AddChoice(
                 "Pardon",
-                (int)CampusResponse.Pardon,
+                CampusResponse.Pardon,
                 IncomingGroupChoiceArt.Pardon,
                 IncomingGroupPardonBounds);
         }
 
         void AddChoice(
             string label,
-            int answer,
+            CampusResponse answer,
             IncomingGroupChoiceArt art,
             Rect2 bounds)
         {
@@ -246,7 +224,7 @@ public partial class CampusScreen
                 Size = bounds.Size,
             };
             prompt.AddChild(button);
-            button.Pressed += () => _incomingGroupResponse ??= answer;
+            button.Pressed += () => invitation.Choose(answer);
         }
     }
 }

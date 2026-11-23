@@ -57,8 +57,9 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        var voice = line.LoadVoice(speaker.Personality);
-        double duration = voice?.GetLength() ?? 0;
+        var voice = line.Voice(speaker.Personality);
+        double? voiceDuration = VoiceDuration(voice);
+        double duration = voiceDuration ?? 0;
         // 59DCD0 starts in-campus voice playback; the 59D960 introduction draws captions.
         bool captioned = !IsManualPlayer(gathering.Initiator) || gathering.ActionId == (int)CampusAction.GroupBefriend;
         if (captioned)
@@ -68,7 +69,7 @@ internal sealed partial class CampusAutonomy
         }
 
         gathering.GroupSpeechUntil = _clock + duration;
-        PlayerGroupLineStarted?.Invoke(speakerSeat, captioned ? line.Caption : null, voice);
+        PlayerGroupLineStarted?.Invoke(speakerSeat, captioned ? line.Caption : null, voiceDuration.HasValue ? voice : null);
 
         return true;
     }

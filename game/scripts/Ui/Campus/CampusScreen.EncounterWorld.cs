@@ -45,7 +45,7 @@ public partial class CampusScreen
     private bool CanCommitEncounterTerminal()
     {
         return !_encounterTerminalActive && !_terminalRequestPending && RoomAvailable && !HasActiveEncounter && _conversation is null &&
-            _periodTransition is null && ActiveFight is null && _incomingGroup is null && _groupSubject is null && !_goingHome;
+            _periodTransition is null && ActiveFight is null && _activities.IncomingGroup is null && _groupSubject is null && !_goingHome;
     }
 
     internal void CompleteEncounterInterruption()

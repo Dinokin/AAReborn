@@ -90,7 +90,7 @@ public partial class CampusScreen
     private void BeginPlayerEnding(CampusEndingKind endingKind, int? subject)
     {
         // 448930 also shuffles the newcomer vector before the plain player-ending message.
-        CampusConversation.SelectTeacherDismissalTableSeat(_details);
+        GameSession.Instance.SelectTeacherDismissalTableSeat(_details);
         SetScheduledPresentation(true);
         _scheduledPresentation!.Show();
         _scheduledViewBlend = 1;
