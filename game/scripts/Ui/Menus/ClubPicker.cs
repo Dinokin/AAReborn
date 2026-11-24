@@ -75,8 +75,7 @@ internal sealed partial class ClubPicker : ClassMenuScreen
             focus.AddThemeStyleboxOverride("panel", focusStyle);
             row.AddChild(focus);
             focus.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-            row.FocusEntered += focus.Show;
-            row.FocusExited += focus.Hide;
+            row.Draw += () => focus.Visible = row.HasFocus(ignoreHiddenFocus: true);
             row.Pressed += () => ChooseClub(clubIndex);
             _rows.Add(row);
         }

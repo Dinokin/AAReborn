@@ -232,19 +232,19 @@ public partial class CampusHud : ClassMenuScreen
             _targetName.Text = name;
     }
 
-    internal void RestoreMapFocus()
+    internal void RestoreMapFocus(bool hideFocus)
     {
         if (_mapButton.Visible && !_mapButton.Disabled)
         {
-            _mapButton.GrabFocus();
+            _mapButton.GrabFocus(hideFocus);
         }
     }
 
-    internal void RestoreRosterFocus()
+    internal void RestoreRosterFocus(bool hideFocus)
     {
         if (_roster.IsVisibleInTree() && !_roster.Disabled)
         {
-            _roster.GrabFocus();
+            _roster.GrabFocus(hideFocus);
         }
     }
 

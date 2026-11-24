@@ -37,7 +37,7 @@ public partial class CampusMap : Control
     private float _markerTime;
 
     internal event Action<int>? RoomSelected;
-    internal event Action? Closed;
+    internal event Action<bool>? Closed;
 
     public override void _Ready()
     {
@@ -102,7 +102,7 @@ public partial class CampusMap : Control
         }
 
         GetViewport().SetInputAsHandled();
-        Cancel();
+        Cancel(inputEvent is InputEventMouse);
     }
 
     public override void _Process(double delta)
@@ -139,7 +139,7 @@ public partial class CampusMap : Control
                 Size = new Vector2(FallbackBackWidth, FallbackBackHeight)
             };
             AddChild(close);
-            close.Pressed += Cancel;
+            close.Pressed += CancelFromButton;
 
             return;
         }
@@ -170,10 +170,7 @@ public partial class CampusMap : Control
             var rooms = _rooms;
             var tile = new RoomTile(button, shade, sprite);
             rooms.Add(room, tile);
-            button.MouseEntered += RefreshRoomPreview;
-            button.MouseExited += RefreshRoomPreview;
-            button.FocusEntered += RefreshRoomPreview;
-            button.FocusExited += RefreshRoomPreview;
+            button.Draw += RefreshRoomPreview;
             button.Pressed += () =>
             {
                 if (IsVisibleInTree() && !button.Disabled)
@@ -185,7 +182,7 @@ public partial class CampusMap : Control
 
         var backButton = AddButton("Back", back.Bounds);
         backButton.AccessibilityName = "Back";
-        backButton.Pressed += Cancel;
+        backButton.Pressed += CancelFromButton;
         var glow = new CanvasItemMaterial
         {
             BlendMode = CanvasItemMaterial.BlendModeEnum.Add
@@ -193,17 +190,7 @@ public partial class CampusMap : Control
         var backGlow = AddArt("BackGlow", back.Bounds);
         backGlow.Texture = Assets.Instance.Texture(back.File);
         backGlow.Material = glow;
-        backGlow.Hide();
-
-        void RefreshBack()
-        {
-            backGlow.Visible = backButton.IsHovered() || backButton.HasFocus();
-        }
-
-        backButton.MouseEntered += RefreshBack;
-        backButton.MouseExited += RefreshBack;
-        backButton.FocusEntered += RefreshBack;
-        backButton.FocusExited += RefreshBack;
+        ButtonHighlight.Bind(backButton, backGlow);
 
         var emptyBounds = new Rect2();
         _focusBackground = AddArt("FocusBackground", emptyBounds);
@@ -240,7 +227,12 @@ public partial class CampusMap : Control
         }
     }
 
-    private void Cancel()
+    private void CancelFromButton()
+    {
+        Cancel(hideFocus: GetViewport().GuiGetFocusOwner()?.HasFocus(ignoreHiddenFocus: true) != true);
+    }
+
+    private void Cancel(bool hideFocus)
     {
         if (!IsVisibleInTree())
         {
@@ -248,7 +240,7 @@ public partial class CampusMap : Control
         }
 
         Close();
-        Closed?.Invoke();
+        Closed?.Invoke(hideFocus);
     }
 
     private void RefreshRoomPreview()
@@ -261,7 +253,7 @@ public partial class CampusMap : Control
         var tile = _rooms.Values.FirstOrDefault(
             tile => tile.Button.IsHovered()) ??
             _rooms.Values.FirstOrDefault(
-                tile => tile.Button.HasFocus());
+                tile => tile.Button.HasFocus(ignoreHiddenFocus: true));
         _focusBackground!.Visible = tile is not null;
         _roomName.Visible = tile is not null;
         _focusGlow!.Visible = tile is not null && !tile.Shade.Visible;

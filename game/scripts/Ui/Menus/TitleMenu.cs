@@ -73,16 +73,8 @@ public partial class TitleMenu : Control
             Visible = false
         };
         button.AddChild(glow);
+        ButtonHighlight.Bind(button, glow);
 
-        void Highlight()
-        {
-            glow.Visible = button.IsHovered() || button.HasFocus();
-        }
-
-        button.MouseEntered += Highlight;
-        button.MouseExited += Highlight;
-        button.FocusEntered += Highlight;
-        button.FocusExited += Highlight;
         button.Pressed += () => Choose(TitleChoice.Creator, button);
     }
 

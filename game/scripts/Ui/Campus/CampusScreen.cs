@@ -161,11 +161,11 @@ public partial class CampusScreen : Control
         AddChild(_map);
         _map.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _map.RoomSelected += WalkTo;
-        _map.Closed += () =>
+        _map.Closed += hideFocus =>
         {
             CueRequested?.Invoke(CampusCue.Back);
             PauseRoomActors(false);
-            _controls.MapClosed();
+            _controls.MapClosed(hideFocus);
             RefreshHud();
         };
 
@@ -335,9 +335,9 @@ public partial class CampusScreen : Control
         }
     }
 
-    internal void RestoreRosterFocus()
+    internal void RestoreRosterFocus(bool hideFocus)
     {
-        _hud.RestoreRosterFocus();
+        _hud.RestoreRosterFocus(hideFocus);
     }
 
     private void RequestHudRoster()

@@ -299,11 +299,11 @@ public partial class GameRoot : Control
         SetMenuActive(true);
         if (origin is not null && IsInstanceValid(origin))
         {
-            origin.GrabFocus();
+            origin.GrabFocus(hideFocus: _mouseNavigation);
         }
         else
         {
-            _campus?.RestoreRosterFocus();
+            _campus?.RestoreRosterFocus(hideFocus: _mouseNavigation);
         }
 
         PlayClick(cue);
@@ -846,13 +846,13 @@ public partial class GameRoot : Control
         }
         if (_classScreen is { Visible: true } && _settings is null && _clubSetup is not { Visible: true })
         {
-            _classScreen.RestoreActionFocus();
+            _classScreen.RestoreActionFocus(hideFocus: _mouseNavigation);
 
             return;
         }
         if (_promptAction == PromptAction.TransferOut && _roster is not null)
         {
-            _roster.RestoreActionFocus();
+            _roster.RestoreActionFocus(hideFocus: _mouseNavigation);
         }
         else
         {

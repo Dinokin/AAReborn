@@ -112,7 +112,7 @@ public partial class ClassMenuScreen : Control
         EmitClosed();
     }
 
-    public virtual void RestoreActionFocus()
+    public virtual void RestoreActionFocus(bool hideFocus = false)
     {
     }
 
@@ -144,6 +144,7 @@ public partial class ClassMenuScreen : Control
             "DisabledShade",
             disabledArt,
             Shade);
+        ButtonHighlight.Bind(button, button.GetNode<TextureRect>("HoverGlow"));
 
         void Refresh()
         {
@@ -164,7 +165,6 @@ public partial class ClassMenuScreen : Control
     protected virtual void RefreshButtonArt(TextureButton button)
     {
         button.GetNode<TextureRect>("DisabledShade").Visible = button.Disabled;
-        button.GetNode<TextureRect>("HoverGlow").Visible = !button.Disabled && (button.IsHovered() || button.HasFocus());
     }
 
     protected void Overlay(

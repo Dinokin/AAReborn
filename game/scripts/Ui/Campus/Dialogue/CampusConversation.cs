@@ -875,7 +875,7 @@ internal sealed partial class CampusConversation : Control
                 CloseMeetingMap();
                 StartAction(actionId, null);
             };
-            meetingMap.Closed += CloseMeetingMap;
+            meetingMap.Closed += _ => CloseMeetingMap();
         }
         else if (actionId == (int)CampusAction.NeverMind || CanChoose(actionId))
         {
@@ -1385,17 +1385,8 @@ internal sealed partial class CampusConversation : Control
             hoverFile,
             hoverBounds);
         hover.Material = _glow;
-        button.MouseEntered += RefreshHover;
-        button.MouseExited += RefreshHover;
-        button.FocusEntered += RefreshHover;
-        button.FocusExited += RefreshHover;
-        RefreshHover();
+        ButtonHighlight.Bind(button, hover);
 
         return button;
-
-        void RefreshHover()
-        {
-            hover.Visible = button.IsHovered() || button.HasFocus();
-        }
     }
 }
