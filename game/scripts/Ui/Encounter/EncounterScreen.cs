@@ -444,6 +444,8 @@ public partial class EncounterScreen : Control
 
         if (sequence.Length > 0)
             BeginEndingSequence(sequence);
+        else
+            RefreshPlayerEndButton();
 
         RefreshPreferenceHearts();
         EncounterAudioPositionChanged(previousStyle, _style!);
@@ -582,13 +584,17 @@ public partial class EncounterScreen : Control
 
     private void AddEndButton(Texture2D art)
     {
+        using var originalArt = art.GetImage();
+        using var disabledArt = (Image)originalArt.Duplicate();
+        disabledArt.AdjustBcs(1f, 1f, 0f);
+
         float buttonY = FrameSize.Y - EndButtonInset - art.GetHeight();
         _endButton = new TextureButton
         {
             Name = "End",
             AccessibilityName = "End",
             TextureNormal = art,
-            TextureDisabled = art,
+            TextureDisabled = ImageTexture.CreateFromImage(disabledArt),
             Position = new Vector2(EndButtonInset, buttonY),
         };
         AddChild(_endButton);
@@ -597,14 +603,16 @@ public partial class EncounterScreen : Control
 
         void EndFromPlayer()
         {
-            if (!PlayerExitDisabled())
+            if (!Session.InterruptionPending && _encounterInterruptionOverlay is null && !PlayerExitDisabled())
                 RequestEnd();
         }
     }
 
     private bool PlayerExitDisabled()
     {
-        return Session.Ending || Session.Finishing || Session.InterruptionPending || _encounterInterruptionOverlay is not null
+        // 496310 unlocks End at the outside-finish handoff. 496910 unlocks it after ordinary completion.
+        return Session.Finishing
+            || (!OutsideFinishEffectActive && Session.EndingPhase == EncounterEndingPhase.Completion && _style is { Category: >= (int)EncounterStyleCategory.CaressClimax })
             || CurrentEncounterInputMode() == EncounterInputMode.AiExitLocked;
     }
 
@@ -620,7 +628,6 @@ public partial class EncounterScreen : Control
 
         _encounterAi = null;
         StopEncounterAudio();
-        _endButton.Disabled = true;
         GameSession.Instance.EndRenderedEncounter(Session, _modules);
         EndRequested?.Invoke();
     }

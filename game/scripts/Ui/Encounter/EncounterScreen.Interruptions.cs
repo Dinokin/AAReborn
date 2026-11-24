@@ -20,7 +20,6 @@ public partial class EncounterScreen
 
         _encounterAi = null;
         StopEncounterAudio();
-        _endButton.Disabled = true;
         GameSession.Instance.InterruptRenderedEncounter(Session, _modules);
         ShowInterruptionBackdrop();
         GetNode<CanvasItem>("Models").Hide();
@@ -42,7 +41,7 @@ public partial class EncounterScreen
         }
 
         StopEncounterAudio();
-        _endButton.Disabled = true;
+        _endButton.Hide();
         Session.InterruptionControlsPresented();
         _refreshEncounterControls?.Invoke();
         GameSession.Instance.InterruptRenderedEncounter(Session, _modules);
@@ -77,7 +76,6 @@ public partial class EncounterScreen
             _encounterInterruptionOverlay = null;
             Session.CompleteInterruption();
             StopEncounterAudio();
-            _endButton.Disabled = true;
             conversation.Hide();
             conversation.QueueFree();
             finished(interruptionResult);

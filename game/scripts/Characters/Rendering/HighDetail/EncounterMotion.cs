@@ -123,11 +123,7 @@ internal sealed class EncounterMotion
         get
         {
             if (_style is { Category: >= (int)EncounterStyleCategory.CaressClimax })
-            {
-                var secondary = _primary == _initiator ? _recipient : _initiator;
-
-                return _primary.EndFrame < secondary.EndFrame ? double.PositiveInfinity : _primary.Duration;
-            }
+                return _primary.Duration;
 
             return Math.Max(_initiator.Duration, _recipient.Duration);
         }
@@ -918,8 +914,6 @@ internal sealed class EncounterMotion
                 return initial.Duration * Math.Max(1, initial.Cycles);
             }
         }
-
-        internal float EndFrame => _motions.Main.EndFrame;
 
         internal bool HasRecoveryVariations
         {

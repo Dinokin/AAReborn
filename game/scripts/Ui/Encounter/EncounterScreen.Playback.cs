@@ -480,7 +480,7 @@ public partial class EncounterScreen
         _paused = false;
         // 495D60 uses 4x for the pre-climax clip until its dialogue ends.
         _speed = InitialEndingPlaybackSpeed;
-        _endButton.Disabled = true;
+        RefreshPlayerEndButton();
         Func<bool>? outsideFinishChoice = offerOutsideFinish ? TryOutsideFinish : null;
         SetEncounterTerminalChoice(
             outsideFinishChoice);
