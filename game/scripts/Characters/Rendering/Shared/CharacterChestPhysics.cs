@@ -1,5 +1,6 @@
 using AAReborn.Formats.Original.Models;
-using static AAReborn.Formats.Original.Models.TtyChestPreset;
+using static AAReborn.Formats.Original.Models.TtyPreset;
+using static AAReborn.Characters.Rendering.Shared.TtySpring;
 using Godot;
 
 namespace AAReborn.Characters.Rendering.Shared;
@@ -19,7 +20,6 @@ internal partial class CharacterChestPhysics : Node
     private const int PhysicsPriority = 10;
     private const double MaximumStepSeconds = 0.1;
     private const double MotionDelaySeconds = 0.035;
-    private const float MassScale = 0.5f;
     private const int GroupValueCount = 36;
     private sealed class Chain(int bone, Group group, Transform3D pose)
     {
@@ -78,7 +78,7 @@ internal partial class CharacterChestPhysics : Node
 
         try
         {
-            if (TtyChestPreset.Decode(presetBytes) is not { } descriptor)
+            if (TtyPreset.Decode(presetBytes, ChainCount) is not { } descriptor)
                 return null;
 
             var names = descriptor.Names;
@@ -300,32 +300,15 @@ internal partial class CharacterChestPhysics : Node
     {
         var springParameters = chain.Group.Parameters;
         var anchor = ReadAnchor(chain);
-        float mass = springParameters[31] * MassScale;
-        if (mass <= 0 || !anchor.IsFinite() || Mathf.IsZeroApprox(anchor.Basis.Determinant()))
+        if (!CanAdvance(anchor, springParameters))
         {
             return;
         }
 
         var motion = PastOrigin(chain, anchor.Origin) - anchor.Origin;
-        var inverse = anchor.Basis.Inverse();
-        var gravity = new Vector3(0, springParameters[24], 0);
-        float maximumMotionSquared = Mathf.Max(0, springParameters[22]);
-        float maximumMotion = Mathf.Sqrt(maximumMotionSquared);
-        var limitedMotion = motion.LimitLength(maximumMotion);
-        var acceleration = inverse * (gravity + limitedMotion * (springParameters[21] / mass));
-
-        // The installed TTY uses a zero-length spring with a fixed second particle.
-        acceleration -= chain.Displacement * (springParameters[28] / mass) + chain.Velocity * (springParameters[25] / mass);
-        if (!chain.Displacement.IsZeroApprox())
-        {
-            var direction = chain.Displacement.Normalized();
-            acceleration -= direction * (chain.Velocity.Dot(direction) * springParameters[30] / mass);
-        }
-        chain.Velocity += acceleration * delta;
-        var displacement = chain.Displacement + chain.Velocity * delta;
-        var minimumDisplacement = Vector(springParameters, 3);
-        var maximumDisplacement = Vector(springParameters, 0);
-        chain.Displacement = displacement.Clamp(minimumDisplacement, maximumDisplacement);
+        var spring = new TtySpring(chain.Displacement, chain.Velocity).Advance(anchor, springParameters, motion, delta);
+        chain.Displacement = spring.Displacement;
+        chain.Velocity = spring.Velocity;
     }
 
     private Transform3D ReadAnchor(Chain chain)
@@ -365,7 +348,6 @@ internal partial class CharacterChestPhysics : Node
     {
         var outputGroup = chain.Group;
         var springParameters = spring.Group.Parameters;
-        var displacement = spring.Displacement;
         var anchor = AnchorLocal(chain, springParameters);
         var pose = outputGroup.Mode == PoseMode.Rest ? chain.BasePose : OutputLocal(chain, spring.Group);
         switch (outputGroup.Mode)
@@ -374,12 +356,7 @@ internal partial class CharacterChestPhysics : Node
                 pose.Origin = anchor.Origin;
                 break;
             case PoseMode.Spring:
-                pose = SpringPose(
-                    outputGroup,
-                    springParameters,
-                    displacement,
-                    anchor,
-                    pose);
+                pose = new TtySpring(spring.Displacement, spring.Velocity).Evaluate(outputGroup, springParameters, anchor, pose);
                 break;
             case PoseMode.Rest:
             default:
@@ -397,71 +374,6 @@ internal partial class CharacterChestPhysics : Node
         }
 
         return pose;
-    }
-
-    private static Transform3D SpringPose(
-        Group outputGroup,
-        float[] springParameters,
-        Vector3 displacement,
-        Transform3D anchor,
-        Transform3D pose)
-    {
-        var scale = Vector(springParameters, 18);
-        switch (outputGroup.Response)
-        {
-            case SpringResponse.Combined:
-                Translate();
-                Rotate();
-                break;
-            case SpringResponse.RotationOnly:
-                Rotate();
-                break;
-            case SpringResponse.TranslationOnly:
-                Translate();
-                break;
-            default:
-                Translate();
-                Rotate();
-                break;
-        }
-        pose.Basis = pose.Basis.ScaledLocal(scale);
-
-        return pose;
-
-        void Translate()
-        {
-            var translationOffsetLocal = displacement * outputGroup.Translation;
-            if (displacement.Y > 0)
-            {
-                translationOffsetLocal.Y = displacement.Y * outputGroup.UpwardTranslation;
-            }
-
-            pose.Origin = anchor * translationOffsetLocal;
-            float zDisplacementLimit = translationOffsetLocal.Z > 0 ? springParameters[2] : springParameters[5];
-            float ratio = zDisplacementLimit == 0 ? 0 : translationOffsetLocal.Z / zDisplacementLimit;
-            float targetXyScale = springParameters[translationOffsetLocal.Z > 0 ? 35 : 34];
-            float xy = Mathf.Lerp(1, targetXyScale, ratio);
-            float targetZScale = springParameters[translationOffsetLocal.Z > 0 ? 32 : 33];
-            float zScale = Mathf.Lerp(1, targetZScale, ratio);
-            scale *= new Vector3(xy, xy, zScale);
-        }
-
-        void Rotate()
-        {
-            float pitch = -Angle(
-                displacement.Y,
-                springParameters[1],
-                springParameters[4],
-                springParameters[6],
-                springParameters[9]) * outputGroup.Rotation;
-            float yaw = Angle(
-                displacement.X,
-                springParameters[0],
-                springParameters[3],
-                springParameters[7],
-                springParameters[10]) * outputGroup.Rotation;
-            pose.Basis *= new Basis(Vector3.Up, yaw) * new Basis(Vector3.Right, pitch);
-        }
     }
 
     private void WritePose(Chain chain, Transform3D pose)
@@ -521,27 +433,6 @@ internal partial class CharacterChestPhysics : Node
         }
 
         return translation;
-    }
-
-    private static float Angle(
-        float position,
-        float upper,
-        float lower,
-        float upperAngle,
-        float lowerAngle)
-    {
-        float limit = position < 0 ? lower : upper;
-
-        return limit == 0 ? 0 : position / limit * (position < 0 ? lowerAngle : upperAngle);
-    }
-
-    private static Vector3 Vector(float[] parameters, int firstComponentIndex)
-    {
-        float x = parameters[firstComponentIndex];
-        float y = parameters[firstComponentIndex + 1];
-        float z = parameters[firstComponentIndex + 2];
-
-        return new(x, y, z);
     }
 
     private static Group BlendGroup(

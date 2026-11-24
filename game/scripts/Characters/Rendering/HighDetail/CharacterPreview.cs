@@ -179,6 +179,7 @@ public partial class CharacterPreview : TextureRect
         _editorBreathing = enabled;
         _editorAnimation?.SetBreathing(enabled);
         _model?.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics")?.ApplyPose();
+        _model?.GetNodeOrNull<CharacterGlutePhysics>("GlutePhysics")?.ApplyPose();
     }
 
     internal void SetEditorLookAtCamera(bool enabled)
