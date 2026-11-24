@@ -22,10 +22,10 @@ config/windows_native_icon="res://game/icon.ico"
 
 [autoload]
 
-GameInstance="*res://game/scripts/Scenes/GameInstance.cs"
 Assets="*res://game/scripts/AssetLoading/Assets.cs"
 GameSettings="*res://game/scripts/Settings/GameSettings.cs"
 GameSession="*res://game/scripts/Gameplay/GameSession.cs"
+GameInstance="*res://game/scripts/Scenes/GameInstance.cs"
 
 [display]
 
@@ -54,4 +54,5 @@ menu_back={
 [rendering]
 
 rendering_device/fallback_to_opengl3=false
+renderer/rendering_method.mobile="forward_plus"
 anti_aliasing/quality/msaa_3d=3
