@@ -649,7 +649,7 @@ internal sealed class CampusEncounterSession
         EncounterEndingPhase? next = previous switch
         {
             EncounterEndingPhase.Initial when voicesFinished => EncounterEndingPhase.Climax,
-            EncounterEndingPhase.Climax when voicesFinished => EncounterEndingPhase.Recovery,
+            EncounterEndingPhase.Climax when motionFinished && voicesFinished => EncounterEndingPhase.Recovery,
             EncounterEndingPhase.Climax when motionFinished => EncounterEndingPhase.Completion,
             EncounterEndingPhase.Completion when voicesFinished => EncounterEndingPhase.Recovery,
             EncounterEndingPhase.Initial or EncounterEndingPhase.Climax or EncounterEndingPhase.Completion or EncounterEndingPhase.Recovery => null,
