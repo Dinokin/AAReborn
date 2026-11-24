@@ -283,6 +283,8 @@ internal sealed class EncounterMotion
             secondaryMotionSet,
             secondaryPositionOutfit,
             playback.FadeSeconds);
+        primary.SetGluteAnimationSides(style.ReadGluteAnimationSides(primary: true));
+        secondary.SetGluteAnimationSides(style.ReadGluteAnimationSides(primary: false));
         if (style.Category is (int)EncounterStyleCategory.Vaginal or (int)EncounterStyleCategory.VaginalClimax)
         {
             bool primaryExperienced = primary == _initiator ? playback.InitiatorExperienced : playback.RecipientExperienced;
@@ -777,6 +779,7 @@ internal sealed class EncounterMotion
         private float? _variationFrame;
         private bool _bloodVisible;
         private bool _wornCondom;
+        private GluteAnimationSides _gluteAnimationSides;
         private bool _useUpperCollisionLayers;
         private int _footwearMode = (int)FootwearMode.Default;
         private int _outerwearMode = (int)OuterwearMode.Dressed;
@@ -1108,6 +1111,7 @@ internal sealed class EncounterMotion
                     prior.Model.Free();
                 }
                 _visual = prepared.Visual;
+                _visual.SetGluteAnimationSides(_gluteAnimationSides);
                 _visual.Physics.UseUpperCollisionLayers = _useUpperCollisionLayers;
                 Model.AddChild(_visual.Model);
                 if (_gameplayAppearance is { } boundAppearance)
@@ -1142,6 +1146,12 @@ internal sealed class EncounterMotion
         {
             _bloodVisible = true;
             CharacterBodyVisibility.SetBloodVisible(_visual.Model, true);
+        }
+
+        internal void SetGluteAnimationSides(GluteAnimationSides sides)
+        {
+            _gluteAnimationSides = sides;
+            _visual.SetGluteAnimationSides(sides);
         }
 
         private void QueueModuleClothing(ClothingPreviewState clothing)
@@ -1361,6 +1371,7 @@ internal sealed class EncounterMotion
         private Action<float, float, double>? _animateFace;
         private readonly Action<int, CharacterFaceExpression?>? _changeFace;
         private readonly CharacterChestPhysics? _chestPhysics;
+        private readonly CharacterGlutePhysics? _glutePhysics;
         private CharacterFaceExpression? _faceExpression;
         private Skeleton3D _rig = null!;
         private Node3D[] _attachments = [];
@@ -1414,6 +1425,7 @@ internal sealed class EncounterMotion
             SelectModuleSkirt = built.SelectModuleSkirt;
             Physics = Model.GetNode<CharacterPhysics>("CharacterPhysics");
             _chestPhysics = Model.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics");
+            _glutePhysics = Model.GetNodeOrNull<CharacterGlutePhysics>("GlutePhysics");
             _changeFace = built.ChangeConversationPose;
 
             void BindFace(Action<float, float, double> animate)
@@ -1452,6 +1464,11 @@ internal sealed class EncounterMotion
                     }
                 }
             }
+        }
+
+        internal void SetGluteAnimationSides(GluteAnimationSides sides)
+        {
+            _glutePhysics?.SetAnimatedSides(sides);
         }
 
         internal RosterMember Member
@@ -1601,6 +1618,9 @@ internal sealed class EncounterMotion
                 }
                 Blend(_firstVariationTracks, firstFrame, firstWeight);
                 Blend(_secondVariationTracks, secondFrame, secondWeight);
+                if (Model.IsInsideTree())
+                    _glutePhysics?.ApplyPose();
+
                 var headDelta = _rig.GetBoneGlobalPose(_neck) * _neckInverse;
                 CharacterModel.MoveHead(_attachments, headDelta, resetPoses: resetPhysics);
             }

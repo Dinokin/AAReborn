@@ -2,10 +2,9 @@ using System.Text;
 
 namespace AAReborn.Formats.Original.Models;
 
-internal sealed record TtyChestPreset(string[,][] Names, Dictionary<int, TtyChestPreset.Preset> Presets)
+internal sealed record TtyPreset(string[,][] Names, Dictionary<int, TtyPreset.Preset> Presets)
 {
     private const int SideCount = 2;
-    private const int ChainCount = 4;
     private const uint PresetVersion = 6;
     private const int MaximumChainBones = 64;
     private const int MaximumPresets = 64;
@@ -40,26 +39,26 @@ internal sealed record TtyChestPreset(string[,][] Names, Dictionary<int, TtyChes
 
     internal sealed record Preset(bool PerChain, Group[] Groups);
 
-    internal static TtyChestPreset? Decode(byte[] presetBytes)
+    internal static TtyPreset? Decode(byte[] presetBytes, int chainCount)
     {
         using var stream = new MemoryStream(presetBytes, writable: false);
         using var reader = new BinaryReader(stream);
-        if (reader.ReadUInt32() != PresetVersion || reader.ReadByte() != ChainCount)
+        if (reader.ReadUInt32() != PresetVersion || reader.ReadByte() != chainCount)
         {
             return null;
         }
 
-        var chainCounts = reader.ReadBytes(ChainCount);
-        if (chainCounts.Length != ChainCount || chainCounts.Any(
+        var chainCounts = reader.ReadBytes(chainCount);
+        if (chainCounts.Length != chainCount || chainCounts.Any(
             chainBoneCount => chainBoneCount is 0 or > MaximumChainBones))
         {
             return null;
         }
 
-        var names = new string[SideCount, ChainCount][];
+        var names = new string[SideCount, chainCount][];
         for (int side = 0; side < SideCount; side++)
         {
-            for (int chain = 0; chain < ChainCount; chain++)
+            for (int chain = 0; chain < chainCount; chain++)
             {
                 var frames = new string[chainCounts[chain]];
                 for (int frameNameIndex = 0; frameNameIndex < frames.Length; frameNameIndex++)
@@ -87,7 +86,7 @@ internal sealed record TtyChestPreset(string[,][] Names, Dictionary<int, TtyChes
             bool perChain = reader.ReadByte() == 0;
             int groupCount = reader.ReadByte();
             reader.ReadUInt32();
-            if (groupCount is < ChainCount or > MaximumGroups)
+            if (groupCount < chainCount || groupCount > MaximumGroups)
             {
                 return null;
             }

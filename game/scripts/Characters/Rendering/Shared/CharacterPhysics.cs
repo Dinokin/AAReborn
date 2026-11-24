@@ -16,14 +16,17 @@ internal partial class CharacterPhysics : Node3D
     private const int AxisCount = 3;
     private const int NoBone = -1;
     private const int SupportedJointType = 0;
-    private const float InertiaScale = 0.4f;
-    private const float MinimumInertia = 0.001f;
     private const int BpsCollisionLayerCount = 16;
     private const float BulletLimitErrorReduction = 0.2f;
 
-    // Firmer accessory motion; only hair/clothing carriers opt in.
-    private const float MotionStiffnessScale = 1.10f;
-    private const float MotionDampingScale = 1.15f;
+    private const float LinearSpringStabilityScale = 0.20f;
+    // Leave a margin below the isolated-axis limit of 2 with the damping step below.
+    private const float AngularSpringStabilityScale = 1.60f;
+    private const float MaximumPivotInertiaRatio = 128f;
+
+    private readonly record struct SpringMotion(Vector3 Displacement, Vector3 Speed, float Step);
+    private readonly record struct SpringInertia(Vector3 EffectiveMass, Vector3 VelocityRetention);
+    private readonly record struct AngularDynamics(Basis InverseInertia, Basis CenterInertia, Vector3 WeightedPivotOffset, float VelocityRetention);
     private sealed record Body(
         CharacterRig Rig,
         int Bone,
@@ -32,8 +35,17 @@ internal partial class CharacterPhysics : Node3D
         Transform3D BoneRest,
         Transform3D RigidRest,
         int ParentBone,
-        Vector3 ParentRestOrigin,
-        float Inertia);
+        Vector3 ParentRestOrigin)
+    {
+        internal Vector3? FixedPivot
+        {
+            get; set;
+        }
+        internal double TotalAngularStiffness
+        {
+            get; set;
+        }
+    }
     private sealed record Joint(
         Rid Rid,
         Body BodyA,
@@ -41,11 +53,13 @@ internal partial class CharacterPhysics : Node3D
         BpsJoint Definition,
         Transform3D FrameA,
         Transform3D FrameB,
-        Vector3 AngularRest);
-    private readonly List<(CharacterRig Rig, BpsModel Model, bool FloorGravity, bool TuneMotion)> _carriers = [];
+        Vector3 AngularRest,
+        float MaximumAngularStiffness);
+    private readonly List<(CharacterRig Rig, BpsModel Model)> _carriers = [];
     private readonly List<Body> _bodies = [];
     private readonly List<Joint> _joints = [];
     private Body[] _writeback = [];
+    private bool _inertiaSynchronized;
 
     internal bool UseUpperCollisionLayers
     {
@@ -67,17 +81,10 @@ internal partial class CharacterPhysics : Node3D
         return false;
     }
 
-    public void AddCarrier(
-        CharacterRig rig,
-        BpsModel? model,
-        bool floorGravity = false,
-        bool tuneMotion = false)
+    public void AddCarrier(CharacterRig rig, BpsModel? model)
     {
         if (model is not null)
-        {
-            var carrier = (rig, model, floorGravity, tuneMotion);
-            _carriers.Add(carrier);
-        }
+            _carriers.Add((rig, model));
     }
 
     internal void RemoveCarrier(CharacterRig rig)
@@ -108,8 +115,9 @@ internal partial class CharacterPhysics : Node3D
 
     private void BindBodies()
     {
+        _inertiaSynchronized = false;
         _liquidAttachmentBones.Clear();
-        foreach (var (rig, model, floorGravity, tuneMotion) in _carriers)
+        foreach (var (rig, model) in _carriers)
         {
             var bodies = new Body?[model.Bodies.Length];
             for (int bodyIndex = 0; bodyIndex < bodies.Length; bodyIndex++)
@@ -118,16 +126,7 @@ internal partial class CharacterPhysics : Node3D
                 if (boneIndex >= 0)
                 {
                     var bodyDefinition = model.Bodies[bodyIndex];
-                    var bodyData = floorGravity ? bodyDefinition with
-                    {
-                        LocalGravity = false
-                    } : bodyDefinition;
-                    float dampingScale = tuneMotion ? MotionDampingScale : 1;
-                    bodies[bodyIndex] = CreateBody(
-                        rig,
-                        boneIndex,
-                        bodyData,
-                        dampingScale);
+                    bodies[bodyIndex] = CreateBody(rig, boneIndex, bodyDefinition);
                     if (ReferenceEquals(model, _bodyCollisionAsset) && bodies[bodyIndex] is { } target)
                         _liquidAttachmentBones.Add(target.RigidBody, target.Definition.Name);
                 }
@@ -135,16 +134,7 @@ internal partial class CharacterPhysics : Node3D
             foreach (var joint in model.Joints)
             {
                 if (joint.Type == SupportedJointType && bodies[joint.BodyAIndex] is { } bodyA && bodies[joint.BodyBIndex] is { } bodyB && !(bodyA.RigidBody.Freeze && bodyB.RigidBody.Freeze))
-                {
-                    global::AAReborn.Characters.Rendering.Shared.CharacterPhysics.Body jointBodyA = bodyA;
-                    global::AAReborn.Characters.Rendering.Shared.CharacterPhysics.Body jointBodyB = bodyB;
-                    global::AAReborn.Formats.Original.Models.BpsJoint jointDefinition = tuneMotion ? joint with
-                    {
-                        LinearStiffness = joint.LinearStiffness * MotionStiffnessScale,
-                        AngularStiffness = joint.AngularStiffness * MotionStiffnessScale,
-                    } : joint;
-                    CreateJoint(jointBodyA, jointBodyB, jointDefinition);
-                }
+                    CreateJoint(bodyA, bodyB, joint);
             }
         }
         // Bullet's BPS masks require permission from both bodies. Godot can collide on a one-way match.
@@ -269,11 +259,10 @@ internal partial class CharacterPhysics : Node3D
             }
         }
         foreach (var joint in _joints)
-        {
-            global::AAReborn.Characters.Rendering.Shared.CharacterPhysics.Joint springJoint = joint;
-            float stepSeconds = (float)delta;
-            ApplySpring(springJoint, stepSeconds);
-        }
+            ApplySpring(joint, (float)delta, _inertiaSynchronized);
+
+        // The new bodies receive their inertia tensors at the first physics synchronization.
+        _inertiaSynchronized = true;
 
         foreach (var body in _writeback)
         {
@@ -281,11 +270,7 @@ internal partial class CharacterPhysics : Node3D
         }
     }
 
-    private Body? CreateBody(
-        CharacterRig rig,
-        int bone,
-        BpsBody bodyDefinition,
-        float dampingScale)
+    private Body? CreateBody(CharacterRig rig, int bone, BpsBody bodyDefinition)
     {
         var pose = rig.Skeleton.GetBoneGlobalPose(bone);
         if (!pose.IsFinite() || Mathf.IsZeroApprox(pose.Basis.Determinant()))
@@ -322,8 +307,8 @@ internal partial class CharacterPhysics : Node3D
             GravityScale = bodyDefinition.LocalGravity ? 0 : -bodyDefinition.Gravity / StandardGravity,
             LinearDampMode = RigidBody3D.DampMode.Replace,
             AngularDampMode = RigidBody3D.DampMode.Replace,
-            LinearDamp = DampingRate(bodyDefinition.LinearDamping) * dampingScale,
-            AngularDamp = DampingRate(bodyDefinition.AngularDamping) * dampingScale,
+            LinearDamp = DampingRate(bodyDefinition.LinearDamping),
+            AngularDamp = DampingRate(bodyDefinition.AngularDamping),
             CollisionLayer = (uint)bodyDefinition.Group << collisionLayerOffset,
             CollisionMask = (uint)bodyDefinition.CollidesWith << collisionLayerOffset,
             AxisLockLinearX = bodyDefinition.LinearFactor.X == 0,
@@ -348,16 +333,6 @@ internal partial class CharacterPhysics : Node3D
         };
         rigidBody.AddChild(collisionShape);
         AddChild(rigidBody);
-        float width;
-        if (bodyDefinition.Shape == BpsShape.Box)
-        {
-            width = boundedShapeDimensions.Length();
-        }
-        else
-        {
-            float halfHeight = boundedShapeDimensions.Y * 0.5f;
-            width = Mathf.Max(radius, halfHeight);
-        }
         int parentBoneIndex = rig.Skeleton.GetBoneParent(bone);
         var parentOrigin = parentBoneIndex >= 0 && bodyDefinition.Revision && bodyDefinition.CopyTranslation
             ? rig.Skeleton.GetBoneGlobalPose(parentBoneIndex).AffineInverse() * initial.Origin : Vector3.Zero;
@@ -369,8 +344,6 @@ internal partial class CharacterPhysics : Node3D
         global::Godot.Transform3D rigidRestTransform = initial;
         int storedParentBoneIndex = parentBoneIndex;
         global::Godot.Vector3 parentLocalRestOrigin = parentOrigin;
-        float estimatedInertia = rigidBody.Mass * width * width * InertiaScale;
-        float boundedInertia = Mathf.Max(MinimumInertia, estimatedInertia);
         var boundBody = new Body(
             bodyRig,
             bodyBoneIndex,
@@ -379,8 +352,7 @@ internal partial class CharacterPhysics : Node3D
             boneRestTransform,
             rigidRestTransform,
             storedParentBoneIndex,
-            parentLocalRestOrigin,
-            boundedInertia);
+            parentLocalRestOrigin);
         _bodies.Add(boundBody);
 
         return boundBody;
@@ -439,6 +411,15 @@ internal partial class CharacterPhysics : Node3D
             bodyBRid,
             jointDefinition.Local);
         PhysicsServer3D.JointDisableCollisionsBetweenBodies(rid, true);
+        if (jointDefinition.LinearLower == Vector3.Zero && jointDefinition.LinearUpper == Vector3.Zero)
+        {
+            if (bodyA.RigidBody.Freeze)
+                bodyB.FixedPivot ??= jointDefinition.Local.Origin;
+            else if (bodyB.RigidBody.Freeze)
+                bodyA.FixedPivot ??= frameA.Origin;
+        }
+
+        float maximumAngularStiffness = 0f;
         for (int axisIndex = 0; axisIndex < AxisCount; axisIndex++)
         {
             var axis = (Vector3.Axis)axisIndex;
@@ -481,7 +462,12 @@ internal partial class CharacterPhysics : Node3D
                 angularLimitAxis,
                 SixDofJointAxisFlag.EnableAngularLimit,
                 enableAngularLimit);
+            if (jointDefinition.AngularLower[axisIndex] != jointDefinition.AngularUpper[axisIndex])
+                maximumAngularStiffness = Mathf.Max(maximumAngularStiffness, jointDefinition.AngularStiffness[axisIndex]);
         }
+        bodyA.TotalAngularStiffness += maximumAngularStiffness;
+        bodyB.TotalAngularStiffness += maximumAngularStiffness;
+
         var initialA = bodyA.RigidRest * frameA;
         var initialB = bodyB.RigidRest * jointDefinition.Local;
         var rest = (initialA.Basis.Inverse() * initialB.Basis).GetEuler(EulerOrder.Zyx);
@@ -492,11 +478,12 @@ internal partial class CharacterPhysics : Node3D
             jointDefinition,
             frameA,
             jointDefinition.Local,
-            rest);
+            rest,
+            maximumAngularStiffness);
         _joints.Add(joint);
     }
 
-    private static void ApplySpring(Joint joint, float delta)
+    private static void ApplySpring(Joint joint, float delta, bool inertiaSynchronized)
     {
         var bodyA = joint.BodyA.RigidBody;
         var bodyB = joint.BodyB.RigidBody;
@@ -516,37 +503,24 @@ internal partial class CharacterPhysics : Node3D
         var velocityA = bodyA.LinearVelocity + bodyA.AngularVelocity.Cross(offsetA);
         var velocityB = bodyB.LinearVelocity + bodyB.AngularVelocity.Cross(offsetB);
         var velocity = inverse * (velocityB - velocityA);
-        var rotation = (inverse * frameB.Basis).GetEuler(EulerOrder.Zyx) - joint.AngularRest;
-        var angularVelocity = inverse * (bodyB.AngularVelocity - bodyA.AngularVelocity);
         float mass = Reduced(
             bodyA.Freeze,
             bodyA.Mass,
             bodyB.Freeze,
             bodyB.Mass);
-        float inertia = Reduced(
-            bodyA.Freeze,
-            joint.BodyA.Inertia,
-            bodyB.Freeze,
-            joint.BodyB.Inertia);
-        var jointDefinition = joint.Definition;
-        var force = frameA.Basis * Response(
-            separation,
-            velocity,
-            jointDefinition.LinearLower,
-            jointDefinition.LinearUpper,
-            jointDefinition.LinearStiffness,
-            jointDefinition.LinearDamping,
-            mass,
-            delta);
-        var torque = frameA.Basis * Response(
-            rotation,
-            angularVelocity,
-            jointDefinition.AngularLower,
-            jointDefinition.AngularUpper,
-            jointDefinition.AngularStiffness,
-            jointDefinition.AngularDamping,
-            inertia,
-            delta);
+        var force = frameA.Basis * SpringResponse(joint.Definition, new(separation, velocity, delta), new(Vector3.One * mass, Vector3.One), angular: false);
+        var torque = Vector3.Zero;
+        AngularDynamics dynamicsA = default;
+        AngularDynamics dynamicsB = default;
+        if (inertiaSynchronized && joint.MaximumAngularStiffness > 0)
+        {
+            var rotation = (inverse * frameB.Basis).GetEuler(EulerOrder.Zyx) - joint.AngularRest;
+            var angularVelocity = inverse * (bodyB.AngularVelocity - bodyA.AngularVelocity);
+            dynamicsA = GetAngularDynamics(joint.BodyA, delta);
+            dynamicsB = GetAngularDynamics(joint.BodyB, delta);
+            torque = frameA.Basis * SpringResponse(joint.Definition, new(rotation, angularVelocity, delta), AngularInertia(joint, frameA.Basis, dynamicsA, dynamicsB), angular: true);
+        }
+
         if (!bodyA.Freeze)
         {
             if (!force.IsZeroApprox())
@@ -557,11 +531,7 @@ internal partial class CharacterPhysics : Node3D
             }
 
             if (!torque.IsZeroApprox())
-            {
-                global::Godot.RigidBody3D torqueBodyA = bodyA;
-                global::Godot.Vector3 reactionTorque = -torque;
-                torqueBodyA.ApplyTorque(reactionTorque);
-            }
+                ApplyAngularTorque(bodyA, -torque, dynamicsA);
         }
         if (!bodyB.Freeze)
         {
@@ -571,9 +541,7 @@ internal partial class CharacterPhysics : Node3D
             }
 
             if (!torque.IsZeroApprox())
-            {
-                bodyB.ApplyTorque(torque);
-            }
+                ApplyAngularTorque(bodyB, torque, dynamicsB);
         }
     }
 
@@ -595,35 +563,111 @@ internal partial class CharacterPhysics : Node3D
         return (1 - velocityRetention) * ticksPerSecond;
     }
 
-    private static Vector3 Response(
-        Vector3 displacement,
-        Vector3 speed,
-        Vector3 lower,
-        Vector3 upper,
-        Vector3 stiffness,
-        Vector3 damping,
-        float mass,
-        float step)
+    private static void ApplyAngularTorque(RigidBody3D body, Vector3 torque, AngularDynamics dynamics)
     {
+        if (dynamics.WeightedPivotOffset == Vector3.Zero)
+        {
+            body.ApplyTorque(torque);
+            return;
+        }
+
+        // Together the force and torque preserve the spring's moment about the attachment.
+        var angularAcceleration = dynamics.InverseInertia * torque;
+        body.ApplyCentralForce(dynamics.WeightedPivotOffset.Cross(angularAcceleration));
+        body.ApplyTorque(dynamics.CenterInertia * angularAcceleration);
+    }
+
+    private static AngularDynamics GetAngularDynamics(Body body, float step)
+    {
+        var rigidBody = body.RigidBody;
+        if (rigidBody.Freeze)
+            return default;
+
+        var inverseCenter = rigidBody.GetInverseInertiaTensor();
+        float angularRetention = Mathf.Max(0f, 1f - rigidBody.AngularDamp * step);
+        if (body.FixedPivot is not { } pivot || pivot.IsZeroApprox() || rigidBody.AxisLockLinearX || rigidBody.AxisLockLinearY || rigidBody.AxisLockLinearZ)
+            return new AngularDynamics(inverseCenter, default, Vector3.Zero, angularRetention);
+
+        var lever = rigidBody.GlobalBasis * pivot;
+        var crossX = lever.Cross(Vector3.Right);
+        var crossY = lever.Cross(Vector3.Up);
+        var crossZ = lever.Cross(Vector3.Back);
+        float inertiaRatio = rigidBody.Mass * (crossX.Dot(inverseCenter * crossX) + crossY.Dot(inverseCenter * crossY) + crossZ.Dot(inverseCenter * crossZ));
+        // Godot resolves the remainder when a long lever would make the projected response ill-conditioned.
+        float pivotMass = rigidBody.Mass * Mathf.Min(1f, MaximumPivotInertiaRatio / inertiaRatio);
+        var centerInertia = inverseCenter.Inverse();
+        float radiusSquared = lever.LengthSquared();
+        var pivotInertia = new Basis(
+            centerInertia.X + (Vector3.Right * radiusSquared - lever * lever.X) * pivotMass,
+            centerInertia.Y + (Vector3.Up * radiusSquared - lever * lever.Y) * pivotMass,
+            centerInertia.Z + (Vector3.Back * radiusSquared - lever * lever.Z) * pivotMass);
+        float linearRetention = Mathf.Max(0f, 1f - rigidBody.LinearDamp * step);
+
+        return new AngularDynamics(pivotInertia.Inverse(), centerInertia, lever * pivotMass, Mathf.Min(angularRetention, linearRetention));
+    }
+
+    private static SpringInertia AngularInertia(Joint joint, Basis axes, AngularDynamics dynamicsA, AngularDynamics dynamicsB)
+    {
+        var definition = joint.Definition;
+        for (int axisIndex = 0; axisIndex < AxisCount; axisIndex++)
+        {
+            if (definition.AngularLower[axisIndex] == definition.AngularUpper[axisIndex] || definition.AngularStiffness[axisIndex] <= 0)
+                axes[axisIndex] = Vector3.Zero;
+        }
+
+        var axisProjection = axes.Transposed();
+        var effectiveMass = Vector3.Zero;
+        var retention = Vector3.One;
+        for (int axisIndex = 0; axisIndex < AxisCount; axisIndex++)
+        {
+            var axis = axes[axisIndex];
+            if (axis == Vector3.Zero)
+                continue;
+
+            var angularResponseA = axisProjection * (dynamicsA.InverseInertia * axis);
+            var angularResponseB = axisProjection * (dynamicsB.InverseInertia * axis);
+            // A body shares its inertia across connected springs and across their active axes.
+            double inverseBudgetA = angularResponseA.Abs().Dot(Vector3.One) * joint.BodyA.TotalAngularStiffness;
+            double inverseBudgetB = angularResponseB.Abs().Dot(Vector3.One) * joint.BodyB.TotalAngularStiffness;
+            double inverseBudget = inverseBudgetA + inverseBudgetB;
+            if (inverseBudget <= 0)
+                continue;
+
+            effectiveMass[axisIndex] = (float)(joint.MaximumAngularStiffness / inverseBudget);
+            // The stable impulse bound scales with 1 + retention because Godot damps velocity before adding torque.
+            double dampedInverseBudget = inverseBudgetA / (1d + dynamicsA.VelocityRetention) + inverseBudgetB / (1d + dynamicsB.VelocityRetention);
+            retention[axisIndex] = (float)(inverseBudget / dampedInverseBudget - 1d);
+        }
+
+        return new SpringInertia(effectiveMass, retention);
+    }
+
+    private static Vector3 SpringResponse(BpsJoint joint, SpringMotion motion, SpringInertia inertia, bool angular)
+    {
+        var lower = angular ? joint.AngularLower : joint.LinearLower;
+        var upper = angular ? joint.AngularUpper : joint.LinearUpper;
+        var stiffness = angular ? joint.AngularStiffness : joint.LinearStiffness;
+        var damping = angular ? joint.AngularDamping : joint.LinearDamping;
+        // DEVIATION: AA2 applies springs in its constraint solver; Reborn applies forces and torques with a timestep-dependent stiffness bound. Reason: keep the Godot response stable without weakening ordinary angular springs.
+        float stabilityScale = angular ? AngularSpringStabilityScale : LinearSpringStabilityScale;
         var response = Vector3.Zero;
         for (int axisIndex = 0; axisIndex < AxisCount; axisIndex++)
         {
             if (lower[axisIndex] == upper[axisIndex] || stiffness[axisIndex] <= 0)
-            {
                 continue;
-            }
-            // Apply the BPS spring separately from the engine's hard joint limits.
-            float axisStiffness = stiffness[axisIndex];
-            const float springMassScale = 0.20f;
-            float stabilityStiffnessLimit = mass * springMassScale / (step * step);
-            float rate = Mathf.Min(axisStiffness, stabilityStiffnessLimit);
-            float nonnegativeDamping = Mathf.Max(damping[axisIndex], 0);
-            float cappedDamping = Mathf.Min(nonnegativeDamping, 1);
-            float doubledDamping = cappedDamping * 2;
-            float rateMass = rate * mass;
-            float dampingFrequency = Mathf.Sqrt(rateMass);
-            float drag = doubledDamping * dampingFrequency;
-            response[axisIndex] = -rate * displacement[axisIndex] - drag * speed[axisIndex];
+
+            float mass = inertia.EffectiveMass[axisIndex];
+            float stiffnessLimit = mass * stabilityScale / (motion.Step * motion.Step);
+            float rate = Mathf.Min(stiffness[axisIndex], stiffnessLimit);
+            if (rate <= 0)
+                continue;
+
+            float dampingRatio = 2 * Mathf.Clamp(damping[axisIndex], 0, 1);
+            float drag = angular
+                ? (1f - Mathf.Exp(-dampingRatio * Mathf.Sqrt(rate / mass) * motion.Step)) * mass / motion.Step * inertia.VelocityRetention[axisIndex]
+                : dampingRatio * Mathf.Sqrt(rate * mass);
+
+            response[axisIndex] = -rate * motion.Displacement[axisIndex] - drag * motion.Speed[axisIndex];
         }
 
         return response;

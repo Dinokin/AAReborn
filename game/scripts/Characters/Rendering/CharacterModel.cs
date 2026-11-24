@@ -48,6 +48,7 @@ internal static partial class CharacterModel
     private const int LastMaleStockOutfit = 3;
     private const int LastFemaleStockOutfit = 7;
     private const int NakedFemaleOutfitSlot = 5;
+    private const string GlutePreset = "A00_01_00_00.tty";
     private const int NoConversationClip = -1;
     private const float WaistDepthMinimum = 0.75f;
     private const float SlimWaistDepthMaximum = 1.10f;
@@ -413,6 +414,7 @@ internal static partial class CharacterModel
             string legsModelName = FormattableString.Invariant(legsNameFormat);
             var legs = ReadModel(Maker, legsModelName, overrides: overrides);
             CharacterChestPhysics? chestPhysics = null;
+            CharacterGlutePhysics? glutePhysics = null;
             if (!male && figure < FigureCount)
             {
                 FormattableString bodyPhysicsName = $"A00_00_{figure:D2}_00.bps";
@@ -432,6 +434,14 @@ internal static partial class CharacterModel
                 chestPhysics = CharacterChestPhysics.Create(bodyRig.Skeleton, chestPresetBytes, figure, chest, clothed, fit);
                 if (chestPhysics is not null)
                     model.AddChild(chestPhysics);
+
+                // Native presets 0 and 2 pass the authored pose through. A bare rig starts with preset 1.
+                if ((displayOutfit?.BodyVariant ?? (int)conversationClothing) == (int)ClothingPreviewState.Naked)
+                {
+                    glutePhysics = CharacterGlutePhysics.Create(bodyRig.Skeleton, ReadModelBytes(Maker, GlutePreset, null, overrides), rest);
+                    if (glutePhysics is not null)
+                        model.AddChild(glutePhysics);
+                }
 
                 string suffix = BodyFigureSuffix(figure);
                 int figureSlot = bodyVariant == 0 ? 5 : slot;
@@ -785,7 +795,7 @@ internal static partial class CharacterModel
                             model.SetMeta(ModuleSkirtMetadata, skirtLengthIndex);
                             FormattableString skirtPhysicsName = $"A02_{slot:D2}_00_01.bps";
                             var carrier = ReadPhysics(skirtArchive, FormattableString.Invariant(skirtPhysicsName), "jg2p01_", overrides);
-                            physics.AddAccessoryCarrier(bodyRig, carrier, ignoresLiquidProjectiles: true, floorGravity: true);
+                            physics.AddAccessoryCarrier(bodyRig, carrier, ignoresLiquidProjectiles: true);
 
                             if (wardrobe is not null)
                             {
@@ -1114,7 +1124,7 @@ internal static partial class CharacterModel
                     mesh.Show();
                 }
                 if (part.Rig is not null)
-                    physics.AddAccessoryCarrier(part.Rig, part.Physics, ignoresLiquidProjectiles: male || hairPartIndex == FrontHairPartIndex, floorGravity: false);
+                    physics.AddAccessoryCarrier(part.Rig, part.Physics, ignoresLiquidProjectiles: male || hairPartIndex == FrontHairPartIndex);
 
                 return part;
             }
@@ -1616,6 +1626,8 @@ internal static partial class CharacterModel
                     // The preview refresh reapplies the authored rig before the next physics tick.
                     if (rigChanged || changes.Face || changes.Glasses || !male && changes.ChestFit)
                         chestPhysics?.ApplyPose();
+                    if (rigChanged)
+                        glutePhysics?.ApplyPose();
 
                     currentShape = updatedCardFields.ToArray();
                 });
@@ -1678,6 +1690,7 @@ internal static partial class CharacterModel
                     {
                         editorAnimation.RefreshPose();
                         chestPhysics?.ApplyPose();
+                        glutePhysics?.ApplyPose();
                     }
                     else
                     {

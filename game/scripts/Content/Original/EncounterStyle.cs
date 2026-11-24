@@ -4,6 +4,15 @@ using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Content.Original;
 
+[Flags]
+internal enum GluteAnimationSides
+{
+    None = 0,
+    Left = 1,
+    Right = 2,
+    Both = Left | Right
+}
+
 internal enum EncounterEndingOption
 {
     Default = 0,
@@ -38,6 +47,7 @@ internal sealed record EncounterStyle
     private const int PrimaryPartsColumn = 3;
     private const int SecondaryPartsColumn = 4;
     private const int PrimaryGenderColumn = 5;
+    private const int GluteAnimationColumn = 7;
     private const int FirstPreferenceColumn = 12;
     private const int PreferenceCount = 10;
     private const int EndingColumn = 22;
@@ -104,6 +114,23 @@ internal sealed record EncounterStyle
     internal string Parts(bool primary)
     {
         return Fields[primary ? PrimaryPartsColumn : SecondaryPartsColumn];
+    }
+
+    internal GluteAnimationSides ReadGluteAnimationSides(bool primary)
+    {
+        string field = Fields[GluteAnimationColumn];
+        int roleIndex = field.IndexOf(primary ? 'S' : 'U');
+        if (roleIndex < 0 || roleIndex + 1 >= field.Length)
+            return GluteAnimationSides.None;
+
+        // The position loader at 0x477340 maps the character following each role to the two sides.
+        return field[roleIndex + 1] switch
+        {
+            'L' => GluteAnimationSides.Left,
+            'R' => GluteAnimationSides.Right,
+            'W' => GluteAnimationSides.Both,
+            _ => GluteAnimationSides.None
+        };
     }
 
     internal string Name
