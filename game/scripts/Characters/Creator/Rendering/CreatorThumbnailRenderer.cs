@@ -26,6 +26,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
     {
         _waitForFrame = waitForFrame;
         RenderingServer.ViewportSetTransparentBackground(_viewport, true);
+        RenderingServer.ViewportSetUseHdr2D(_viewport, true);
         RenderingServer.ViewportSetMsaa3D(_viewport, msaa);
         RenderingServer.ViewportSetScenario(_viewport, _scenario);
         RenderingServer.ViewportSetUpdateMode(_viewport, RenderingServer.ViewportUpdateMode.Disabled);
@@ -65,6 +66,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
 
             RenderingServer.ViewportSetSize(_viewport, request.RenderSize.X, request.RenderSize.Y);
             AttachCamera(_viewport, camera);
+            CharacterDrawOrder.PrepareThumbnail(model, camera);
             AttachModel(model, Transform3D.Identity);
             light = CharacterShadows.CreateLight();
             var shadowTransform = CharacterShadows.DirectionalTransform(direction);

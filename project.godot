@@ -53,4 +53,5 @@ menu_back={
 
 [rendering]
 
+rendering_device/fallback_to_opengl3=false
 anti_aliasing/quality/msaa_3d=3

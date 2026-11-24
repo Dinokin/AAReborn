@@ -1,0 +1,19 @@
+render_mode unshaded, fog_disabled, cull_disabled;
+
+uniform vec4 tint = vec4(1.0);
+uniform sampler2D decal : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform sampler2D sharp_decal : hint_default_white, filter_linear, repeat_enable;
+uniform bool use_sharp_decal;
+uniform bool two_sided;
+uniform float alpha_cutoff;
+uniform bool alpha_blend;
+
+void fragment() {
+	vec4 pixel = use_sharp_decal ? texture(sharp_decal, UV) : texture(decal, UV);
+	float alpha = pixel.a * tint.a;
+	if ((!two_sided && FRONT_FACING) || alpha < alpha_cutoff) {
+		discard;
+	}
+	ALBEDO = pixel.rgb * tint.rgb;
+	ALPHA = alpha_blend ? alpha : 1.0;
+}

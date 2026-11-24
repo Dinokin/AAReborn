@@ -152,7 +152,7 @@ internal static class CreatorCardRenderer
             string backgroundArt = $"sp_04_{(portrait ? "03" : "01")}_{background:00}.bmp";
             AddArt(backgroundArt, renderSize);
             global::Godot.Texture2D modelTexture = ImageTexture.CreateFromImage(model);
-            AddTexture(modelTexture, renderSize);
+            AddTexture(modelTexture, renderSize, CharacterPreview.CreateCompositeMaterial(viewport));
             if (!portrait)
             {
                 if (Assets.Instance.PersonalityBadge(document.Personality, PersonalityResourceKind.CoverBadge) is { } badge)
@@ -189,11 +189,12 @@ internal static class CreatorCardRenderer
             AddTexture(artTexture, dimensions);
         }
 
-        void AddTexture(Texture2D texture, Vector2 dimensions)
+        void AddTexture(Texture2D texture, Vector2 dimensions, Material? material = null)
         {
             var textureRect = new TextureRect
             {
                 Texture = texture,
+                Material = material,
                 Size = dimensions,
                 ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
                 MouseFilter = Control.MouseFilterEnum.Ignore

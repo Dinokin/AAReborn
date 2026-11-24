@@ -1,0 +1,128 @@
+using Godot;
+using AAReborn.Formats.Original.Models;
+
+namespace AAReborn.Characters.Rendering.Shared;
+
+internal enum CharacterDrawPass
+{
+    Early,
+    OrderedEarly,
+    SortByCamera,
+    SortWithoutDepthTest
+}
+
+internal sealed partial class CharacterDrawOrder : Node
+{
+    private readonly List<DrawFrame> _frames = [];
+
+    private readonly record struct DrawFrame(OrderedCharacterMesh Mesh, float CameraDistance, float RendererDepth, int RegistrationOrder);
+    private readonly record struct DrawView(Transform3D Transform, float? OrthographicNear);
+
+    public override void _Ready()
+    {
+        // Keep the native display RGB values through Forward+'s viewport resolve.
+        GetViewport().UseHdr2D = true;
+        RenderingServer.FramePreDraw += UpdateOrder;
+    }
+
+    public override void _ExitTree()
+    {
+        RenderingServer.FramePreDraw -= UpdateOrder;
+        _frames.Clear();
+    }
+
+    internal static void PrepareThumbnail(Node3D model, Camera3D camera)
+    {
+        List<DrawFrame> frames = [];
+        CollectFrames(model, Transform3D.Identity, View(camera), frames);
+        Apply(frames);
+    }
+
+    internal static void EncodeBackdrop(Camera3D camera)
+    {
+        camera.AddChild(new MeshInstance3D
+        {
+            Mesh = new QuadMesh { Size = new Vector2(2, 2) },
+            Position = Vector3.Forward * (camera.Near + 1f),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            MaterialOverride = new ShaderMaterial
+            {
+                Shader = GD.Load<Shader>("res://game/shaders/character_backdrop_color.gdshader"),
+                RenderPriority = (int)Material.RenderPriorityMin
+            }
+        });
+    }
+
+    private void UpdateOrder()
+    {
+        var viewport = GetViewport();
+        if (viewport is SubViewport { RenderTargetUpdateMode: SubViewport.UpdateMode.Disabled } || viewport.GetCamera3D() is not { } camera)
+            return;
+
+        _frames.Clear();
+        var view = View(camera);
+        foreach (var child in viewport.GetChildren().OfType<Node3D>())
+            CollectFrames(child, Transform3D.Identity, view, _frames);
+
+        Apply(_frames);
+    }
+
+    private static DrawView View(Camera3D camera)
+    {
+        return new(camera.IsInsideTree() ? camera.GetCameraTransform() : camera.Transform, camera.Projection == Camera3D.ProjectionType.Orthogonal ? camera.Near : null);
+    }
+
+    private static void CollectFrames(Node node, Transform3D parent, DrawView view, List<DrawFrame> frames)
+    {
+        if (node is Viewport || node is Node3D { Visible: false })
+            return;
+
+        var world = node is Node3D spatial ? parent * spatial.Transform : parent;
+        if (node is OrderedCharacterMesh mesh)
+        {
+            var displacement = world.Origin - view.Transform.Origin;
+            float rendererDepth = view.OrthographicNear is { } near ? -view.Transform.Basis.Z.Dot(displacement) - near : displacement.Length();
+            frames.Add(new(mesh, mesh.DistanceToBounds(world, view.Transform.Origin), rendererDepth, frames.Count));
+
+            return;
+        }
+
+        foreach (var child in node.GetChildren())
+            CollectFrames(child, world, view, frames);
+    }
+
+    private static void Apply(List<DrawFrame> frames)
+    {
+        frames.Sort(CompareFrames);
+        int drawIndex = 0;
+        foreach (var frame in frames)
+            drawIndex = frame.Mesh.SubmitDraws(frame.RendererDepth, drawIndex);
+    }
+
+    private static int CompareFrames(DrawFrame left, DrawFrame right)
+    {
+        byte? leftPriority = left.Mesh.SortedDraw?.Priority;
+        byte? rightPriority = right.Mesh.SortedDraw?.Priority;
+        if (!leftPriority.HasValue || !rightPriority.HasValue)
+        {
+            int queue = leftPriority.HasValue.CompareTo(rightPriority.HasValue);
+
+            if (queue != 0)
+                return queue;
+
+            bool leftReadsStencil = left.Mesh.Stencil.Operation(outline: false) == XxStencilOperation.Read;
+            bool rightReadsStencil = right.Mesh.Stencil.Operation(outline: false) == XxStencilOperation.Read;
+            int stencil = leftReadsStencil.CompareTo(rightReadsStencil);
+
+            return stencil == 0 ? left.RegistrationOrder.CompareTo(right.RegistrationOrder) : stencil;
+        }
+
+        int priority = rightPriority.Value.CompareTo(leftPriority.Value);
+        if (priority != 0)
+            return priority;
+
+        int distance = right.CameraDistance.CompareTo(left.CameraDistance);
+
+        return distance == 0 ? right.RegistrationOrder.CompareTo(left.RegistrationOrder) : distance;
+    }
+}

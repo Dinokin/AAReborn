@@ -2158,7 +2158,7 @@ internal static partial class CharacterModel
         }
     }
 
-    private readonly record struct FilteredShadowMaterialKey(Color Color, float Facing, float Blur, bool Receiver);
+    private readonly record struct SurfaceShadowMaterialKey(Color Color, float Facing, float Blur, bool Receiver);
 
     private static Func<string, bool> ModelVisibility(XxModel source, Func<string, bool> stock, Func<string, bool>? replacement = null)
     {
@@ -2209,7 +2209,7 @@ internal static partial class CharacterModel
             shared,
             closedPose);
         skinRig?.AddFrames(rootFrame, frames, origin);
-        var materials = new Dictionary<(int, bool, bool, byte, XxOutline?, bool, XxHairGloss?, byte, XxMeshStencil, bool, FilteredShadowMaterialKey?), Material>();
+        var materials = new Dictionary<(int, bool, bool, byte, XxOutline?, bool, XxHairGloss?, byte, XxMeshStencil, bool, SurfaceShadowMaterialKey, CharacterDrawPass), Material>();
         var visibility = editableMeshes is null ? new Dictionary<XxFrame, bool>() : CharacterMeshVisibility.Resolve(sourceModel, appearance.AppearanceSettings, appearance.UseCase);
         HashSet<XxFrame>? genitalAccessoryFrames = null;
         foreach (var frame in Frames(rootFrame))
@@ -2278,10 +2278,16 @@ internal static partial class CharacterModel
             }
             var hiddenSurfaces = new List<int>();
             bool originalSurface = false;
-            foreach (var originalSurfaceData in frame.Surfaces)
+            var drawPass = frame.SortedDraw switch
+            {
+                { DisableDepthTest: true } => CharacterDrawPass.SortWithoutDepthTest,
+                not null => CharacterDrawPass.SortByCamera,
+                null => CharacterDrawPass.OrderedEarly
+            };
+            foreach (var originalSurfaceData in frame.Surfaces.OrderBy(surface => surface.DrawPriority))
             {
                 var surface = originalSurfaceData;
-                if (surface.MaterialIndex < 0)
+                if (surface.MaterialIndex < 0 || surface.Disabled)
                 {
                     continue;
                 }
@@ -2302,22 +2308,14 @@ internal static partial class CharacterModel
                 }
 
                 var outline = native.Color.A == 1 ? surface.Outline : null;
-                FilteredShadowMaterialKey? shadow = null;
-                if (surface.HasShadowOverride || IsFaceSkinMaterial(native.Name))
-                {
-                    bool receivesShadow = frame.ShadowReceiver && surface.ShadowReceiver;
+                if (!frame.ShadowReceiver)
                     surface = surface with
                     {
-                        ShadowReceiver = receivesShadow
+                        ShadowReceiver = false
                     };
-                    shadow = new FilteredShadowMaterialKey(
-                        surface.ShadowColor,
-                        surface.ShadowFacing,
-                        surface.ShadowBlur,
-                        receivesShadow);
-                }
+                var shadow = new SurfaceShadowMaterialKey(surface.ShadowColor, surface.ShadowFacing, surface.ShadowBlur, surface.ShadowReceiver);
                 var materialKey = (surface.MaterialIndex, frame.Toon, surface.TwoSided, surface.AlphaCutoff,
-                    outline, surface.Gloss, surface.SphericalGloss, surface.Flags, surface.Stencil, surface.HasShadowOverride, shadow);
+                    outline, surface.Gloss, surface.SphericalGloss, surface.Flags, surface.Stencil, surface.HasShadowOverride, shadow, drawPass);
                 if (!materials.TryGetValue(materialKey, out var material))
                 {
                     var glossFrame = surface.SphericalGloss is { } gloss
@@ -2332,11 +2330,8 @@ internal static partial class CharacterModel
                     {
                         material = appearance.Material(
                             native,
-                            sourceModel.Textures,
-                            frame.Toon,
-                            surface,
-                            outline,
-                            glossFrame);
+                            new(sourceModel.Textures, surface),
+                            new(frame.Toon, outline, glossFrame, drawPass));
                     }
                     materials.Add(materialKey, material);
                     if (skinRig is not null && surface.SphericalGloss is { } spherical)
@@ -2363,10 +2358,17 @@ internal static partial class CharacterModel
             }
             if (mesh.GetSurfaceCount() > 0)
             {
-                var instance = new MeshInstance3D
+                var instance = new OrderedCharacterMesh
                 {
                     Name = frame.Name,
-                    Mesh = mesh
+                    Mesh = mesh,
+                    SortingUseAabbCenter = false,
+                    SortedDraw = frame.SortedDraw,
+                    FrameTransform = openFrame,
+                    RigFrame = skin is null ? -1 : skinRig!.Find(frame.Name),
+                    DrawPass = drawPass,
+                    Stencil = frame.Surfaces[0].Stencil,
+                    CastsNativeShadow = frame.CastsShadow
                 };
                 // Retained Creator meshes must keep their base visibility when display settings are applied.
                 bool applyAccessorySettings = frame.Name switch

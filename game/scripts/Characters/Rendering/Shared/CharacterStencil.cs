@@ -9,28 +9,48 @@ internal static class CharacterStencil
     private const int ReadPriority = -1;
     private const string SpatialDeclaration = "shader_type spatial;";
     private const string SourcePathMetadata = "stencil_source_path";
-    private static readonly Dictionary<(Shader Shader, XxStencilOperation Operation, int Reference), Shader> Shaders = [];
+    private static readonly Dictionary<StencilShaderKey, Shader> Shaders = [];
+
+    private readonly record struct StencilShaderKey(Shader Shader, XxStencilOperation Operation, int Reference, CharacterDrawPass Pass);
 
     internal static void Apply(Material material, XxMeshStencil stencil, bool outline = false)
     {
         var operation = stencil.Operation(outline);
-        if (operation == XxStencilOperation.None)
-            return;
+        if (operation != XxStencilOperation.None)
+            Apply(material, operation, stencil.Reference, CharacterDrawPass.Early);
+    }
 
-        // The mask must exist before Godot draws the transparent pass that reads it.
+    internal static void ApplyCharacterPass(Material material, XxMeshStencil stencil, CharacterDrawPass pass, bool outline = false)
+    {
+        // AA2Edit 0x401ac1 and AA2Play 0x401b5a enable stencil on the shared character renderer.
+        var operation = stencil.Operation(outline);
+        int reference = operation == XxStencilOperation.None ? 0 : stencil.Reference;
+        Apply(material, operation, reference, pass);
+    }
+
+    private static void Apply(Material material, XxStencilOperation operation, int reference, CharacterDrawPass pass)
+    {
         bool read = operation == XxStencilOperation.Read;
-        material.RenderPriority = read ? ReadPriority : WritePriority;
+        material.RenderPriority = pass switch
+        {
+            CharacterDrawPass.Early or CharacterDrawPass.OrderedEarly => read ? ReadPriority : WritePriority,
+            CharacterDrawPass.SortByCamera or CharacterDrawPass.SortWithoutDepthTest => (int)Material.RenderPriorityMax,
+            _ => throw new ArgumentOutOfRangeException(nameof(pass))
+        };
 
         if (material is ShaderMaterial custom)
         {
-            custom.Shader = ShaderVariant(custom.Shader, operation, stencil.Reference);
+            custom.Shader = ShaderVariant(new(custom.Shader, operation, reference, pass));
         }
         else if (material is BaseMaterial3D standard)
         {
+            if (pass == CharacterDrawPass.SortWithoutDepthTest)
+                standard.NoDepthTest = true;
+
             standard.StencilMode = BaseMaterial3D.StencilModeEnum.Custom;
             standard.StencilFlags = (int)(read ? BaseMaterial3D.StencilFlagsEnum.Read : BaseMaterial3D.StencilFlagsEnum.Write);
             standard.StencilCompare = read ? BaseMaterial3D.StencilCompareEnum.NotEqual : BaseMaterial3D.StencilCompareEnum.Always;
-            standard.StencilReference = stencil.Reference;
+            standard.StencilReference = reference;
             if (read && standard.Transparency == BaseMaterial3D.TransparencyEnum.Disabled)
             {
                 standard.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
@@ -48,19 +68,20 @@ internal static class CharacterStencil
         return shader.ResourcePath.Length == 0 && shader.HasMeta(SourcePathMetadata) ? shader.GetMeta(SourcePathMetadata).AsString() : shader.ResourcePath;
     }
 
-    private static Shader ShaderVariant(Shader shader, XxStencilOperation operation, int reference)
+    private static Shader ShaderVariant(StencilShaderKey key)
     {
-        var key = (shader, operation, reference);
         lock (Shaders)
         {
             if (Shaders.TryGetValue(key, out var cached))
                 return cached;
 
-            string stencilMode = operation == XxStencilOperation.Read ? "read, compare_not_equal" : "write, compare_always";
-            string define = operation == XxStencilOperation.Read ? "\n#define CHARACTER_STENCIL_READ" : "";
-            string header = FormattableString.Invariant($"{SpatialDeclaration}\nstencil_mode {stencilMode}, {reference};{define}");
-            var variant = new Shader { Code = shader.Code.Replace(SpatialDeclaration, header, StringComparison.Ordinal) };
-            variant.SetMeta(SourcePathMetadata, shader.ResourcePath);
+            string stencilMode = key.Operation == XxStencilOperation.Read ? "read, compare_not_equal" : "write, compare_always";
+            string stencilRead = key.Operation == XxStencilOperation.Read ? "\n#define CHARACTER_STENCIL_READ" : "";
+            string orderedDraw = key.Pass == CharacterDrawPass.Early ? "" : "\n#define CHARACTER_ORDERED_DRAW";
+            string depthTest = key.Pass == CharacterDrawPass.SortWithoutDepthTest ? "\nrender_mode depth_test_disabled;" : "";
+            string header = FormattableString.Invariant($"{SpatialDeclaration}\nstencil_mode {stencilMode}, {key.Reference};{stencilRead}{orderedDraw}{depthTest}");
+            var variant = new Shader { Code = key.Shader.Code.Replace(SpatialDeclaration, header, StringComparison.Ordinal) };
+            variant.SetMeta(SourcePathMetadata, key.Shader.ResourcePath);
             Shaders.Add(key, variant);
 
             return variant;

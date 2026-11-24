@@ -1,10 +1,10 @@
 render_mode unshaded, fog_disabled, cull_back;
-#ifdef CHARACTER_STENCIL_READ
+#if defined(CHARACTER_STENCIL_READ) || defined(CHARACTER_ORDERED_DRAW)
 render_mode depth_draw_always;
 #endif
 
 uniform sampler2D decal : hint_default_white, filter_linear_mipmap, repeat_enable;
-uniform vec4 edge_color : source_color;
+uniform vec4 edge_color;
 uniform vec2 edge_limits;
 uniform float edge_rate;
 uniform float alpha_cutoff;
@@ -37,7 +37,7 @@ void vertex() {
 }
 
 void fragment() {
-#ifdef CHARACTER_STENCIL_READ
+#if defined(CHARACTER_STENCIL_READ) || defined(CHARACTER_ORDERED_DRAW)
 	ALPHA = 1.0;
 #endif
 	if (!outline_enabled || texture(decal, UV).a < alpha_cutoff) {
