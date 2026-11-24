@@ -24,7 +24,6 @@ public partial class GameSettings : Node
     private const int MaximumRelationshipRate = 10;
     internal const string AutoPlayerKey = "pc_auto_mode";
     internal static readonly string[] SoundChannels = ["bgm", "voice", "effects", "intimate_effects"];
-    private static bool _startupEnabled;
     internal static readonly string[] RelationshipRates =
     [
         "pc_to_npc_love", "pc_to_npc_hate", "npc_to_pc_love", "npc_to_pc_hate",
@@ -158,18 +157,8 @@ public partial class GameSettings : Node
     private readonly Dictionary<string, GodotDictionary> _values = new();
     private readonly HashSet<(string Group, string Key)> _dirty = [];
 
-    internal static void ConfigureStartup(bool enabled)
-    {
-        _startupEnabled = enabled;
-    }
-
     public override void _Ready()
     {
-        if (!_startupEnabled)
-        {
-            return;
-        }
-
         foreach (string channel in SoundChannels)
         {
             AddSoundPair(channel, DefaultChannelVolumePercent);

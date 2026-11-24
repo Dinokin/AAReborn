@@ -1,9 +1,7 @@
 using System.Text.Json;
 using Godot;
 using File = System.IO.File;
-using Mutex = System.Threading.Mutex;
 using AAReborn.AssetLoading;
-using AAReborn.Settings;
 
 namespace AAReborn.Scenes;
 
@@ -12,33 +10,12 @@ internal sealed record InstallationLocation(string? Directory, string Error);
 public partial class GameInstance : Node
 {
     private const string ConfigFileName = "config.json";
-    private const string LeaseName = "AAReborn.Game.5384f5c3";
-    private Mutex? _lease;
 
     public override void _EnterTree()
     {
-        var lease = new Mutex(false, LeaseName, out bool firstInstance);
-        GameSettings.ConfigureStartup(firstInstance);
-        if (!firstInstance)
-        {
-            lease.Dispose();
-            Assets.ConfigureInstallation(null, "");
-            GD.Print("AAReborn is already running.");
-            GetTree().Quit();
-
-            return;
-        }
-
-        _lease = lease;
         string executableDirectory = Path.GetDirectoryName(OS.GetExecutablePath())!;
         var location = ResolveInstallation(executableDirectory);
         Assets.ConfigureInstallation(location.Directory, location.Error);
-    }
-
-    public override void _ExitTree()
-    {
-        _lease?.Dispose();
-        _lease = null;
     }
 
     internal static InstallationLocation ResolveInstallation(string executableDirectory)
