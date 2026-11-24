@@ -5,12 +5,8 @@ namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
-    private const double ClothesFadeSeconds = 0.5;
-    private const int ClothesFadeLegCount = 2;
     private Transform3D? _clothesArrival;
     private CampusClothesSelector? _clothesSelector;
-    private ColorRect? _clothesFade;
-    private double _clothesFadeElapsed;
 
     private bool CanChangeClothes()
     {
@@ -66,10 +62,8 @@ public partial class CampusScreen
 
     private void ApplyClothes(int outfit)
     {
-        if (_clothesSelector is null || _clothesFade is not null || AutoPlayer)
-        {
+        if (_clothesSelector is null || AutoPlayer)
             return;
-        }
 
         if (_autonomy is not null && _world.SchoolDay.ChangeOutfit(_details.PlayerSeat, outfit))
         {
@@ -82,63 +76,14 @@ public partial class CampusScreen
 
     private void CloseClothesSelector()
     {
-        if (_clothesSelector is null || _clothesFade is not null)
-        {
+        if (_clothesSelector is not { } selector)
             return;
-        }
 
-        _clothesFadeElapsed = 0;
-        _clothesFade = new ColorRect
-        {
-            Name = "ClothesFade",
-            Color = Colors.Transparent,
-            MouseFilter = MouseFilterEnum.Stop,
-        };
-        AddChild(_clothesFade);
-        _clothesFade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-    }
-
-    private bool ProcessClothes(double delta)
-    {
-        if (_clothesSelector is null)
-        {
-            return false;
-        }
-
-        if (AutoPlayer)
-        {
-            CloseClothesSelector();
-        }
-        if (_clothesFade is not { } fade)
-        {
-            return true;
-        }
-
-        // 4D9811 requests 500 ms out and 500 ms back in; campus time stays paused.
-        _clothesFadeElapsed += delta;
-        double opacity = _clothesFadeElapsed / ClothesFadeSeconds;
-        if (_clothesFadeElapsed >= ClothesFadeSeconds)
-        {
-            _clothesSelector.Hide();
-            opacity = ClothesFadeLegCount - opacity;
-        }
-        float alpha = (float)Math.Clamp(opacity, 0, 1);
-        fade.Color = new Color(
-            0,
-            0,
-            0,
-            alpha);
-        if (_clothesFadeElapsed >= ClothesFadeSeconds * ClothesFadeLegCount)
-        {
-            _clothesSelector.QueueFree();
-            _clothesSelector = null;
-            fade.QueueFree();
-            _clothesFade = null;
-            _playerActivity = false;
-            PauseRoomActors(false);
-            RefreshHud();
-        }
-
-        return true;
+        selector.QueueFree();
+        RemoveChild(selector);
+        _clothesSelector = null;
+        _playerActivity = false;
+        PauseRoomActors(false);
+        RefreshHud();
     }
 }
