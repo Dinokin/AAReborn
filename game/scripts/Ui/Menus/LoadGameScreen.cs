@@ -461,9 +461,9 @@ public partial class LoadGameScreen : ClassMenuScreen
         }
     }
 
-    public override void RestoreActionFocus()
+    public override void RestoreActionFocus(bool hideFocus = false)
     {
-        GetNode<TextureButton>("Delete").GrabFocus();
+        GetNode<TextureButton>("Delete").GrabFocus(hideFocus);
     }
 
     private static string ClassNameText(ClassData classDetails)

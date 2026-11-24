@@ -31,7 +31,7 @@ public partial class CreatorScreen
         {
             if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left or MouseButton.Right or MouseButton.Middle })
             {
-                CloseCreatorPopover();
+                CloseCreatorPopover(hideFocus: true);
                 GetViewport().SetInputAsHandled();
             }
         };
@@ -67,7 +67,7 @@ public partial class CreatorScreen
         return content;
     }
 
-    private void CloseCreatorPopover(bool restoreFocus = true)
+    private void CloseCreatorPopover(bool restoreFocus = true, bool hideFocus = false)
     {
         if (_creatorPopover is not { } overlay)
         {
@@ -97,7 +97,7 @@ public partial class CreatorScreen
             trigger.SetPressedNoSignal(false);
             if (restoreFocus)
             {
-                trigger.GrabFocus();
+                trigger.GrabFocus(hideFocus);
             }
         }
     }

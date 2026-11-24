@@ -468,16 +468,8 @@ public partial class EncounterScreen
             return null;
         }
 
-        button.MouseEntered += Refresh;
-        button.MouseExited += Refresh;
-        button.FocusEntered += Refresh;
-        button.FocusExited += Refresh;
+        ButtonHighlight.Bind(button, highlight);
 
         return highlight;
-
-        void Refresh()
-        {
-            highlight.Visible = !button.Disabled && (button.IsHovered() || button.HasFocus());
-        }
     }
 }

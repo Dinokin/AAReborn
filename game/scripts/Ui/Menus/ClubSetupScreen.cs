@@ -128,17 +128,7 @@ public partial class ClubSetupScreen : ClassMenuScreen
             MouseFilter = MouseFilterEnum.Ignore
         };
         button.AddChild(glow);
-
-        void Refresh()
-        {
-            glow.Visible = button.IsHovered() || button.HasFocus();
-        }
-
-        button.MouseEntered += Refresh;
-        button.MouseExited += Refresh;
-        button.FocusEntered += Refresh;
-        button.FocusExited += Refresh;
-        Refresh();
+        ButtonHighlight.Bind(button, glow);
     }
 
     private void SelectRow(int clubIndex)

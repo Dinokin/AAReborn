@@ -595,11 +595,11 @@ public partial class RosterScreen : ClassMenuScreen
         MemberChanged?.Invoke();
     }
 
-    public override void RestoreActionFocus()
+    public override void RestoreActionFocus(bool hideFocus = false)
     {
         if (_selected >= 0)
         {
-            _seats[_selected].Button.GrabFocus();
+            _seats[_selected].Button.GrabFocus(hideFocus);
         }
     }
 }

@@ -21,20 +21,20 @@ internal readonly record struct CampusControlAvailability(bool RoomReady, bool M
 
 internal sealed class CampusUi
 {
-    private bool _restoreMapFocus;
+    private bool? _hideRestoredMapFocus;
 
-    internal void MapClosed()
+    internal void MapClosed(bool hideFocus)
     {
-        _restoreMapFocus = true;
+        _hideRestoredMapFocus = hideFocus;
     }
 
     internal void Refresh(CampusHud hud, CampusControlAvailability controls, CampusPeriod period, bool forcedTravel)
     {
         hud.Refresh(period, controls.CanUseNavigationButtons, controls.CanAdvance, forcedTravel);
-        if (_restoreMapFocus && controls.CanUseNavigationButtons)
+        if (_hideRestoredMapFocus is bool hideFocus && controls.CanUseNavigationButtons)
         {
-            _restoreMapFocus = false;
-            hud.RestoreMapFocus();
+            _hideRestoredMapFocus = null;
+            hud.RestoreMapFocus(hideFocus);
         }
     }
 }

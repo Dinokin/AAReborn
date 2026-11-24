@@ -534,6 +534,7 @@ public partial class WardrobeScreen
     {
         PresetCue?.Invoke(MenuSound.List);
         var focus = GetViewport().GuiGetFocusOwner();
+        bool hideFocus = focus?.HasFocus(ignoreHiddenFocus: true) != true;
         var controls = GetChildren()
             .OfType<Control>()
             .Select(
@@ -556,7 +557,7 @@ public partial class WardrobeScreen
                 control.ProcessMode = previousProcessMode;
             }
 
-            focus?.GrabFocus();
+            focus?.GrabFocus(hideFocus);
         }
         _presetBack = () => CancelPreset(
             Close);
@@ -572,6 +573,7 @@ public partial class WardrobeScreen
         Control focus,
         Action confirm)
     {
+        bool hideFocus = !focus.HasFocus(ignoreHiddenFocus: true);
         var panelBack = _presetBack;
         var prompt = AddPresetBackdrop(this, "ConfirmCostume");
         panel.ProcessMode = ProcessModeEnum.Disabled;
@@ -615,7 +617,7 @@ public partial class WardrobeScreen
             }
             else
             {
-                focus.GrabFocus();
+                focus.GrabFocus(hideFocus);
             }
         }
     }

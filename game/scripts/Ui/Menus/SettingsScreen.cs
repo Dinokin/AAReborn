@@ -797,9 +797,8 @@ public partial class SettingsScreen : Control
             StretchMode = TextureButton.StretchModeEnum.Scale,
             TextureNormal = _textures[normal],
             TextureHover = _textures[hover],
+            TextureFocused = _textures[hover],
         };
-        button.FocusEntered += () => button.TextureNormal = _textures[hover];
-        button.FocusExited += () => button.TextureNormal = _textures[normal];
         Place(page, button, bounds);
 
         return button;
@@ -865,11 +864,7 @@ public partial class SettingsScreen : Control
         var bounds = new Rect2(Vector2.Zero, button.Size);
         var highlight = AddSprite(button, bounds, art);
         highlight.Material = _highlightMaterial;
-        highlight.Hide();
-        button.MouseEntered += highlight.Show;
-        button.MouseExited += () => highlight.Visible = button.HasFocus();
-        button.FocusEntered += highlight.Show;
-        button.FocusExited += () => highlight.Visible = button.IsHovered();
+        ButtonHighlight.Bind(button, highlight);
     }
 
     private void AddCheckRows(Control page, string group, (string Key, string Label, int X, int Y)[] rows)
