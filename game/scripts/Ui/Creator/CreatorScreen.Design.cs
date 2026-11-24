@@ -108,23 +108,24 @@ public partial class CreatorScreen
         };
         AddChild(background);
         background.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        var gradient = new Gradient
+        _previewBackdropFallback = new GradientTexture2D
         {
-            Colors = [new Color("b5afb3"), new Color("928f98")]
+            Gradient = new Gradient
+            {
+                Colors = [new Color("b5afb3"), new Color("928f98")]
+            },
+            Width = StageGradientDimension,
+            Height = StageGradientDimension,
+            Fill = GradientTexture2D.FillEnum.Radial,
+            FillFrom = StageGradientStart,
+            FillTo = new(1, 1)
         };
         _previewBackdrop = new TextureRect
         {
             MouseFilter = MouseFilterEnum.Ignore,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            Texture = new GradientTexture2D
-            {
-                Gradient = gradient,
-                Width = StageGradientDimension,
-                Height = StageGradientDimension,
-                Fill = GradientTexture2D.FillEnum.Radial,
-                FillFrom = StageGradientStart,
-                FillTo = new(1, 1)
-            }
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            Texture = _previewBackdropFallback
         };
         AddChild(_previewBackdrop);
         _preview = new CharacterPreview

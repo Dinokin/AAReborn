@@ -75,6 +75,13 @@ internal sealed class OriginalSkinTextures
         return materialColumn < 0 ? 0 : ReadIntegerCell(3, materialColumn);
     }
 
+    internal string? Ramp(string materialName)
+    {
+        int materialColumn = FindMaterialColumn(MaterialPart(materialName));
+
+        return materialColumn < 0 || _rows[2][materialColumn] == "0" ? null : _rows[2][materialColumn];
+    }
+
     internal string? Tan(string part, int slot)
     {
         int materialColumn = FindMaterialColumn(part);
@@ -107,14 +114,19 @@ internal sealed class OriginalSkinTextures
     {
         for (int candidateColumn = 1; candidateColumn <= MaterialColumns; candidateColumn++)
         {
-            string material = _rows[0][candidateColumn];
-            int separator = material.IndexOf("_M_", StringComparison.Ordinal);
-            string name = separator >= 0 ? material[(separator + 3)..] : material;
-            if (name == part)
+            if (MaterialPart(_rows[0][candidateColumn]) == part)
                 return candidateColumn;
         }
 
         return -1;
+    }
+
+    private static string MaterialPart(string materialName)
+    {
+        const string separator = "_M_";
+        int separatorOffset = materialName.IndexOf(separator, StringComparison.Ordinal);
+
+        return separatorOffset < 0 ? materialName : materialName[(separatorOffset + separator.Length)..];
     }
 
     private int ReadIntegerCell(int tableRow, int tableColumn)

@@ -61,6 +61,7 @@ public partial class CharacterPreview : TextureRect
         Far = CameraFarPlane,
         Current = true,
     };
+    private TextureRect? _backdrop;
     private readonly Label _unavailable = new()
     {
         Text = "3D preview unavailable",
@@ -199,9 +200,50 @@ public partial class CharacterPreview : TextureRect
         _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
     }
 
+    internal void SetBackdrop(Texture2D texture)
+    {
+        if (_backdrop is null)
+        {
+            const int backdropLayer = -1;
+            var canvas = new CanvasLayer { Layer = backdropLayer };
+            _viewport.AddChild(canvas);
+            _backdrop = new TextureRect
+            {
+                ExpandMode = ExpandModeEnum.IgnoreSize,
+                StretchMode = StretchModeEnum.Scale,
+                MouseFilter = MouseFilterEnum.Ignore
+            };
+            canvas.AddChild(_backdrop);
+            _backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+            _viewport.AddChild(new WorldEnvironment
+            {
+                Environment = new Godot.Environment
+                {
+                    BackgroundMode = Godot.Environment.BGMode.Canvas,
+                    BackgroundCanvasMaxLayer = backdropLayer
+                }
+            });
+            _viewport.TransparentBg = false;
+            CharacterDrawOrder.EncodeBackdrop(_camera);
+        }
+
+        _backdrop.Texture = texture;
+    }
+
     internal Image Capture()
     {
         return _viewport.GetTexture().GetImage();
+    }
+
+    internal static ShaderMaterial CreateCompositeMaterial(Viewport canvas)
+    {
+        var material = new ShaderMaterial
+        {
+            Shader = GD.Load<Shader>("res://game/shaders/character_preview_composite.gdshader")
+        };
+        material.SetShaderParameter("linear_canvas", canvas.UseHdr2D || canvas is Window { HdrOutputRequested: true });
+
+        return material;
     }
 
     public override void _Ready()
@@ -219,12 +261,14 @@ public partial class CharacterPreview : TextureRect
         }
 
         _viewport.AddChild(_camera);
+        _viewport.AddChild(new CharacterDrawOrder());
         if (CameraCenterMarker is { } marker)
         {
             marker.Texture = LoadCameraCenter();
         }
 
         _viewport.AddChild(_lightingPass);
+        Material = CreateCompositeMaterial(GetViewport());
         Texture = _viewport.GetTexture();
         _unavailable.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(_unavailable);

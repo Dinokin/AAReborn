@@ -142,6 +142,10 @@ void light() {
 		vec3 lighting_rgb = shaded * vertex_lighting + vertex_specular;
 		vec3 minimum_rgb = vec3(0.0);
 		vec3 rgb = clamp(lighting_rgb, minimum_rgb, maximum_rgb);
+#ifdef PROP_ALPHA_BLEND
+		DIFFUSE_LIGHT += rgb;
+#else
 		DIFFUSE_LIGHT += srgb_to_linear(rgb);
+#endif
 	}
 }

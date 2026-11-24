@@ -43,7 +43,7 @@ internal sealed partial class CharacterDisplaySettings : Node
 
             for (int surface = 0; surface < mesh.Mesh.GetSurfaceCount(); surface++)
             {
-                if (EncounterSimpleBody.OrdinaryMaterial(mesh, surface)?.NextPass is ShaderMaterial pass &&
+                if (OrderedCharacterMesh.Outline(EncounterSimpleBody.OrdinaryMaterial(mesh, surface)) is { } pass &&
                     CharacterStencil.SourceShaderPath(pass.Shader) is "res://game/shaders/character_outline.gdshader" or "res://game/shaders/character_torso_outline.gdshader")
                 {
                     pass.SetShaderParameter("outline_enabled", outlines);

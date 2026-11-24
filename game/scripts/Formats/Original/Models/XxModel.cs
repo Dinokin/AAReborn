@@ -55,7 +55,6 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
         private const int MinimumTextureBytes = 41;
         private const int TextureMetadataBytes = 33;
         private const int FooterBytes = 10;
-        private const int BoundsBytes = 24;
         private const int MinimumBoneBytes = 72;
         private const int TriangleIndices = 3;
         private const int VertexExtraBytes = 20;
@@ -64,8 +63,16 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
         private const int MaterialTextureCount = 4;
         private const int MaterialSlotBytes = 88;
         private const int SecondaryTextureSlot = 1;
+        private const int ToonRampTextureSlot = 2;
         private const int TextureCoordinateFlagOffset = 3;
         private const int MeshStencilOffset = 14;
+        private const int FrameSortedDrawOffset = 1;
+        private const int FrameDrawPriorityOffset = 4;
+        private const int MeshDisableSortedDepthTestOffset = 3;
+        private const int MeshShadowFlagsOffset = 9;
+        private const byte MeshCastsShadow = 2;
+        private const byte MeshReceivesShadow = 4;
+        private const int SurfaceDrawPriorityOffset = 1;
         private const float OutlineRateScale = 0.5f;
         private const int NoMaterial = -1;
         private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
@@ -165,7 +172,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
             int childCount = ReadCount("child frames", minimumChildFrameBytes);
             var transform = ReadTransform();
             int postTransformByteCount = _format >= 7 ? 32 : 16;
-            Skip(postTransformByteCount);
+            var frameFlags = Take(postTransformByteCount);
             int minimumSurfaceBytes = _format switch
             {
                 1 => 28,
@@ -176,12 +183,19 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                 _ => throw new InvalidDataException("Unsupported AA2 model format.")
             };
             int surfaceCount = ReadCount("surfaces", minimumSurfaceBytes);
-            Skip(BoundsBytes); // Bounds.
+            var boundsMin = ReadVector3();
+            var boundsMax = ReadVector3();
             int meshFlagByteCount = _format >= 7 ? 64 : 16;
             var meshFlags = Take(meshFlagByteCount);
+            XxSortedDraw? sortedDraw = frameFlags[FrameSortedDrawOffset] == 0 ? null : new(
+                frameFlags[FrameDrawPriorityOffset],
+                boundsMin,
+                boundsMax,
+                meshFlags[MeshDisableSortedDepthTestOffset] == 1);
             bool hidden = meshFlags[0] != 0;
             bool toon = meshFlags[4] == 1;
-            bool shadowReceiver = (meshFlags[9] & 4) != 0;
+            bool castsShadow = (meshFlags[MeshShadowFlagsOffset] & MeshCastsShadow) != 0;
+            bool shadowReceiver = (meshFlags[MeshShadowFlagsOffset] & MeshReceivesShadow) != 0;
             if (_format >= 6)
             {
                 SkipName();
@@ -226,7 +240,9 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                 {
                     Hidden = hidden,
                     Toon = toon,
-                    ShadowReceiver = shadowReceiver
+                    CastsShadow = castsShadow,
+                    ShadowReceiver = shadowReceiver,
+                    SortedDraw = sortedDraw
                 };
             }
 
@@ -255,7 +271,9 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
             {
                 Hidden = hidden,
                 Toon = toon,
-                ShadowReceiver = shadowReceiver
+                CastsShadow = castsShadow,
+                ShadowReceiver = shadowReceiver,
+                SortedDraw = sortedDraw
             };
         }
 
@@ -382,6 +400,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                 MorphNormals = (flags[11] & 0x10) == 0,
                 AlphaCutoff = (flags[0] & 0x40) != 0 ? flags[8] : (byte)0,
                 Outline = outline,
+                DrawPriority = flags[SurfaceDrawPriorityOffset],
                 Gloss = (flags[10] & 1) != 0,
                 SphericalGloss = sphericalGloss,
                 ShadowReceiver = surfaceData.Length >= ShadowSurfaceBytes && surfaceData[280] != 0,
@@ -454,7 +473,8 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                 specularPower,
                 glossTextureName)
             {
-                SecondaryLayer = ReadSecondaryLayer()
+                SecondaryLayer = ReadSecondaryLayer(),
+                ToonRamp = Slot(slots[ToonRampTextureSlot])
             };
 
             XxTextureLayer? ReadSecondaryLayer()
@@ -648,6 +668,10 @@ internal sealed record XxFrame(
     {
         get; init;
     }
+    internal XxSortedDraw? SortedDraw
+    {
+        get; init;
+    }
     public bool Hidden
     {
         get; init;
@@ -657,6 +681,10 @@ internal sealed record XxFrame(
         get; init;
     }
     public bool ShadowReceiver
+    {
+        get; init;
+    }
+    internal bool CastsShadow
     {
         get; init;
     }
@@ -672,6 +700,14 @@ internal sealed record XxSurface(
     XxVertex[] Vertices,
     byte Flags)
 {
+    private const byte DisabledFlag = 1;
+
+    internal bool Disabled => (Flags & DisabledFlag) != 0;
+
+    internal byte DrawPriority
+    {
+        get; init;
+    }
     internal XxMeshStencil Stencil
     {
         get; init;
@@ -721,6 +757,8 @@ internal sealed record XxSurface(
         get; init;
     }
 }
+
+internal readonly record struct XxSortedDraw(byte Priority, Vector3 BoundsMin, Vector3 BoundsMax, bool DisableDepthTest);
 
 internal enum XxStencilOperation
 {
@@ -807,6 +845,10 @@ internal readonly record struct XxMaterial(
     string? Gloss)
 {
     internal XxTextureLayer? SecondaryLayer
+    {
+        get; init;
+    }
+    internal string? ToonRamp
     {
         get; init;
     }

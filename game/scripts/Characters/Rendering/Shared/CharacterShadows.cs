@@ -28,7 +28,6 @@ internal sealed partial class CharacterShadows : Node
     private const uint RandomMask = 0x7fff;
     private const float RandomMaximum = 32767f;
     private const float SignedChannelScale = 127.5f;
-    private const string CharacterShader = "res://game/shaders/character_toon.gdshader";
     private enum CasterRegion
     {
         Other = 0, Torso = 1, Head
@@ -221,7 +220,7 @@ internal sealed partial class CharacterShadows : Node
 
                     continue;
                 }
-                var outline = sourceMaterial.NextPass as ShaderMaterial;
+                var outline = OrderedCharacterMesh.Outline(sourceMaterial);
                 if (!shadowsEnabled && outline is null)
                 {
                     continue;
@@ -232,7 +231,15 @@ internal sealed partial class CharacterShadows : Node
                 {
                     var depthOutline = (ShaderMaterial)outline.Duplicate();
                     depthOutline.Shader = GD.Load<Shader>("res://game/shaders/character_torso_outline.gdshader");
-                    material.NextPass = depthOutline;
+                    if (mesh is OrderedCharacterMesh { DrawPass: not CharacterDrawPass.Early } ordered)
+                    {
+                        CharacterStencil.ApplyCharacterPass(depthOutline, ordered.Stencil, ordered.DrawPass, outline: true);
+                        OrderedCharacterMesh.SetOutline(material, depthOutline);
+                    }
+                    else
+                    {
+                        material.NextPass = depthOutline;
+                    }
                 }
                 EncounterSimpleBody.SetOrdinaryMaterial(mesh, surface, material);
                 var appearanceCopy = (sourceMaterial, material);
@@ -342,6 +349,9 @@ internal sealed partial class CharacterShadows : Node
         skipSurface.SetShaderParameter("skip_surface", true);
         foreach (var sourceMesh in meshes)
         {
+            if (sourceMesh is OrderedCharacterMesh { CastsNativeShadow: false })
+                continue;
+
             if (!_casters.TryGetValue(sourceMesh, out var caster))
             {
                 caster = new MeshInstance3D
@@ -444,7 +454,7 @@ internal sealed partial class CharacterShadows : Node
     private static ShaderMaterial? ToonMaterial(MeshInstance3D mesh, int surface)
     {
         return EncounterSimpleBody.OrdinaryMaterial(mesh, surface) is ShaderMaterial material &&
-        CharacterStencil.SourceShaderPath(material.Shader) == CharacterShader ? material : null;
+            CharacterLighting.IsToonShader(CharacterStencil.SourceShaderPath(material.Shader)) ? material : null;
     }
 
     private static bool IsTorsoSkin(ShaderMaterial material)

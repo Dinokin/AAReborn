@@ -188,6 +188,7 @@ public partial class EncounterScreen : Control
             RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible,
         };
         AddChild(viewport);
+        viewport.AddChild(new CharacterDrawOrder());
         ViewportResolution.FitWindow(viewport, FrameSize);
         // Native additive meshes blend against the room already in the frame.
         // A transparent intermediate instead turns their alpha into an opaque gray overlay.
@@ -236,6 +237,7 @@ public partial class EncounterScreen : Control
         _resetCamera = camera;
         ApplyCamera(_resetCamera);
         viewport.AddChild(_camera);
+        CharacterDrawOrder.EncodeBackdrop(_camera);
         _lightingPass = CharacterShadows.CreateLight();
         viewport.AddChild(_lightingPass);
         _lighting.Source.Changed += ApplyShadowLight;
@@ -247,6 +249,7 @@ public partial class EncounterScreen : Control
             MouseFilter = MouseFilterEnum.Ignore,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             Texture = viewport.GetTexture(),
+            Material = CharacterPreview.CreateCompositeMaterial(GetViewport())
         };
         AddChild(viewportTexture);
         viewportTexture.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);

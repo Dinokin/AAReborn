@@ -16,9 +16,15 @@ namespace AAReborn.Characters.Rendering;
 
 internal static partial class CharacterModel
 {
-    private static bool IsFaceSkinMaterial(string name)
+    internal const string OrderedUnlitShader = "res://game/shaders/character_ordered_unlit.gdshader";
+    internal const string OrderedUnlitNoDepthShader = "res://game/shaders/character_ordered_unlit_no_depth.gdshader";
+    internal const string OrderedUnlitAdditiveShader = "res://game/shaders/character_ordered_unlit_additive.gdshader";
+
+    private readonly record struct MaterialSource(Dictionary<string, byte[]> Textures, XxSurface Surface);
+
+    private readonly record struct MaterialOptions(bool Toon, XxOutline? Outline, Transform3D GlossFrame, CharacterDrawPass DrawPass)
     {
-        return name.EndsWith("_M_kao", StringComparison.Ordinal);
+        internal bool Track { get; init; } = true;
     }
 
     internal static void ComposeLowSkin(Image image, Color skin, float tanStrength)
@@ -50,6 +56,17 @@ internal static partial class CharacterModel
             Reflection = 2
         }
 
+        private enum UnlitDrawMode
+        {
+            Opaque,
+            OpaqueWithoutDepth,
+            Alpha,
+            AlphaWithDepth,
+            Additive
+        }
+
+        private readonly record struct UnlitOptions(UnlitDrawMode DrawMode, bool SharpDecal, bool TwoSided, float AlphaCutoff);
+
         private const int MaximumPatternId = 999;
         private const float DefaultCutoutThreshold = 0.5f;
         private const byte SurfaceBlendMask = 0x1c;
@@ -57,6 +74,8 @@ internal static partial class CharacterModel
         private const byte SurfaceAdditiveBlend = 0x04;
         private const byte SurfaceScreenBlend = 0x08;
         private const byte SurfaceAlphaBlend = 0x0c;
+        private const byte SurfaceDisableDepthWrites = 0x80;
+
         private const float MinimumGlossDeterminant = 0.00001f;
         private const float MinimumGlossPower = 0.001f;
         private const string CreatorHairGlossMetadata = "creator_hair_gloss";
@@ -77,7 +96,7 @@ internal static partial class CharacterModel
         private const float RampSaturationOffset = 0.01f;
         private const float RampSaturationScale = 3.448276f;
         private const float MinimumShadowByte = 20;
-        private const float SkinMaximumHueDegrees = 40;
+        private const int SkinMaximumHueDegrees = 359;
         private const float SkinMaximumSaturation = 0.3f;
         private const float SkinMinimumValueByte = 100;
         private const int DegreesPerRevolution = 360;
@@ -489,15 +508,11 @@ internal static partial class CharacterModel
             }
         }
 
-        public Material Material(
-            XxMaterial native,
-            Dictionary<string, byte[]> textures,
-            bool toon,
-            XxSurface surface,
-            XxOutline? outline,
-            Transform3D glossFrame,
-            bool track = true)
+        public Material Material(XxMaterial native, MaterialSource source, MaterialOptions options)
         {
+            var (textures, surface) = source;
+            var (toon, outline, glossFrame, drawPass) = options;
+            bool track = options.Track;
             if (CharacterFaceEffects.IsEffectMaterial(native.Name))
             {
                 ImageTexture? effectTexture = null;
@@ -510,7 +525,7 @@ internal static partial class CharacterModel
                 }
 
                 var effect = CharacterFaceEffects.CreateMaterial(native, effectTexture, surface);
-                CharacterStencil.Apply(effect, surface.Stencil);
+                CharacterStencil.ApplyCharacterPass(effect, surface.Stencil, drawPass);
 
                 return effect;
             }
@@ -535,6 +550,7 @@ internal static partial class CharacterModel
                     detailTextureName,
                     selectedDetailTint,
                     hair);
+                CharacterStencil.ApplyCharacterPass(detail, surface.Stencil, drawPass);
                 if (track)
                 {
                     var properties = surface with
@@ -558,27 +574,11 @@ internal static partial class CharacterModel
                             name,
                             detailTint,
                             hair);
-                        if (detail is ShaderMaterial shader && fresh is ShaderMaterial updatedDetailShader)
+                        string[] uniforms = hair ? ["hair_mask", "sharp_hair_mask", "use_sharp_hair_mask", "card_tint", "two_sided"] : ["decal", "tint"];
+                        foreach (string uniform in uniforms)
                         {
-                            foreach (string shaderParameterName in new[]
-                            {
-                                "hair_mask",
-                                "sharp_hair_mask",
-                                "use_sharp_hair_mask",
-                                "card_tint",
-                                "two_sided"
-                            })
-                            {
-                                global::Godot.ShaderMaterial detailShader = shader;
-                                global::Godot.StringName detailParameterName = shaderParameterName;
-                                global::Godot.Variant detailParameterValue = updatedDetailShader.GetShaderParameter(shaderParameterName);
-                                detailShader.SetShaderParameter(detailParameterName, detailParameterValue);
-                            }
-                        }
-                        else if (detail is StandardMaterial3D standard && fresh is StandardMaterial3D nextStandard)
-                        {
-                            standard.AlbedoColor = nextStandard.AlbedoColor;
-                            standard.AlbedoTexture = nextStandard.AlbedoTexture;
+                            using StringName parameter = uniform;
+                            detail.SetShaderParameter(parameter, fresh.GetShaderParameter(parameter));
                         }
                     });
                 }
@@ -703,7 +703,7 @@ internal static partial class CharacterModel
             int surfaceBlend = surface.Flags & SurfaceBlendMask;
             bool materialAlpha = surfaceBlend == SurfaceDefaultBlend && native.Color.A != 1f;
             bool alphaBlend = materialAlpha || surfaceBlend == SurfaceAlphaBlend;
-            float cutoff = surface.AlphaCutoff > 0 ? surface.AlphaCutoff / (float)byte.MaxValue : cutout ? DefaultCutoutThreshold : 0f;
+            float cutoff = surface.AlphaCutoff > 0 ? surface.AlphaCutoff / (float)byte.MaxValue : cutout && !alphaBlend ? DefaultCutoutThreshold : 0f;
             bool cardShadowReceiver = surface.HasShadowOverride && surface.ShadowReceiver;
             bool additive = part == "mehi" || surfaceBlend == SurfaceAdditiveBlend;
             Material? layered = (part == "meref" && additive) || surfaceBlend == SurfaceScreenBlend ? ReflectionMaterial(native, surface, texture, textures) : null;
@@ -712,7 +712,7 @@ internal static partial class CharacterModel
             {
                 A = native.Color.A
             };
-            Material material = layered ?? (toon && (layer.Palette is Palette.Skin or Palette.Hair || garment >= 0 || cardShadowReceiver)
+            Material material = layered ?? (toon && (layer.Palette is Palette.Skin or Palette.Hair || garment >= 0 || cardShadowReceiver || native.ToonRamp is { Length: > 0 })
                 ? ToonMaterial(
                     native,
                     texture,
@@ -725,24 +725,13 @@ internal static partial class CharacterModel
                     textures,
                     glossFrame,
                     track)
-                : new StandardMaterial3D
-                {
-                    ResourceName = native.Name,
-                    AlbedoColor = part == "kutibil" ? new Color(1, 1, 1, _lipOpacity) : albedo,
-                    AlbedoTexture = texture,
-                    TextureFilter = part is "meL" or "meR" or "mehi" or "meref" || (GarmentPart)garment == GarmentPart.Socks
-                        ? BaseMaterial3D.TextureFilterEnum.Linear : BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps,
-                    ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-                    CullMode = surface.TwoSided ? BaseMaterial3D.CullModeEnum.Disabled : BaseMaterial3D.CullModeEnum.Front,
-                    BlendMode = additive ? BaseMaterial3D.BlendModeEnum.Add : BaseMaterial3D.BlendModeEnum.Mix,
-                    DepthDrawMode = additive || materialAlpha ? BaseMaterial3D.DepthDrawModeEnum.Disabled : BaseMaterial3D.DepthDrawModeEnum.OpaqueOnly,
-                    AlphaScissorThreshold = cutoff,
-                    Transparency = additive || alphaBlend || part == "kutibil" ? BaseMaterial3D.TransparencyEnum.Alpha
-                        : cutout ? BaseMaterial3D.TransparencyEnum.AlphaScissor : BaseMaterial3D.TransparencyEnum.Disabled,
-                });
+                : UnlitMaterial());
 
-            CharacterStencil.Apply(material, surface.Stencil);
-            if (outline is { } edge && (edge.Rate > 0 || edge.Limits.X > 0))
+            CharacterStencil.ApplyCharacterPass(material, surface.Stencil, drawPass);
+            if (OrderedCharacterMesh.ScreenSource(material) is { } screenSource)
+                CharacterStencil.ApplyCharacterPass(screenSource, surface.Stencil, drawPass);
+
+            if (outline is { } edge && native.Color.A == 1f && (edge.Rate > 0 || edge.Limits.X > 0))
             {
                 var pass = new ShaderMaterial
                 {
@@ -756,11 +745,11 @@ internal static partial class CharacterModel
                 pass.SetShaderParameter("alpha_cutoff", cutoff);
                 bool outlinesEnabled = GameSettings.Instance?.GetValue("system", "show_outlines").AsBool() ?? true;
                 pass.SetShaderParameter("outline_enabled", outlinesEnabled);
-                pass.SetShaderParameter("edge_color", edge.Color);
+                pass.SetShaderParameter("edge_color", new Vector4(edge.Color.R, edge.Color.G, edge.Color.B, edge.Color.A));
                 pass.SetShaderParameter("edge_rate", edge.Rate);
                 pass.SetShaderParameter("edge_limits", edge.Limits);
-                CharacterStencil.Apply(pass, surface.Stencil, outline: true);
-                material.NextPass = pass;
+                CharacterStencil.ApplyCharacterPass(pass, surface.Stencil, drawPass, outline: true);
+                OrderedCharacterMesh.SetOutline(material, pass);
             }
             if (track && garment >= 0 && _garmentUpdates is not null)
             {
@@ -781,11 +770,8 @@ internal static partial class CharacterModel
                     () => RefreshMaterial(
                         material,
                         native,
-                        textures,
-                        toon,
-                        properties,
-                        outline,
-                        glossFrame));
+                        new(textures, properties),
+                        options));
             }
             if (track && part == "Smoza_00" && _garmentUpdates is not null)
             {
@@ -798,11 +784,8 @@ internal static partial class CharacterModel
                     () => RefreshMaterial(
                         material,
                         native,
-                        textures,
-                        toon,
-                        properties,
-                        outline,
-                        glossFrame));
+                        new(textures, properties),
+                        options));
             }
             if (track && part == "kutibil" && _garmentUpdates is not null)
             {
@@ -815,11 +798,8 @@ internal static partial class CharacterModel
                     () => RefreshMaterial(
                         material,
                         native,
-                        textures,
-                        toon,
-                        properties,
-                        outline,
-                        glossFrame));
+                        new(textures, properties),
+                        options));
             }
             if (track && _garmentUpdates is not null)
             {
@@ -852,11 +832,8 @@ internal static partial class CharacterModel
                     Action update = () => RefreshMaterial(
                             material,
                             native,
-                            textures,
-                            toon,
-                            properties,
-                            outline,
-                            glossFrame);
+                            new(textures, properties),
+                            options);
                     updates.Add(update);
                     if (!_paletteMaterialUpdates.TryGetValue(material, out var materialUpdates))
                     {
@@ -868,28 +845,65 @@ internal static partial class CharacterModel
             }
 
             return material;
+
+            ShaderMaterial UnlitMaterial()
+            {
+                bool useAlpha = alphaBlend || part == "kutibil";
+                bool disableDepth = materialAlpha || (surface.Flags & SurfaceDisableDepthWrites) != 0;
+                var mode = (additive, useAlpha, disableDepth) switch
+                {
+                    (true, _, _) => UnlitDrawMode.Additive,
+                    (_, true, false) when surfaceBlend == SurfaceAlphaBlend => UnlitDrawMode.AlphaWithDepth,
+                    (_, true, _) => UnlitDrawMode.Alpha,
+                    (_, _, true) => UnlitDrawMode.OpaqueWithoutDepth,
+                    _ => UnlitDrawMode.Opaque
+                };
+                bool sharp = part is "meL" or "meR" or "mehi" or "meref" || (GarmentPart)garment == GarmentPart.Socks;
+                var color = part == "kutibil" ? new Color(1, 1, 1, _lipOpacity) : albedo;
+
+                return OrderedUnlitMaterial(native.Name, texture, color, new(mode, sharp, surface.TwoSided, useAlpha || additive || !cutout ? 0f : cutoff));
+            }
         }
 
         private static readonly string[] GarmentShaderParameters =
-            ["toon_ramp", "base_color", "sharp_decal", "decal", "use_sharp_decal", "alpha_cutoff"];
+            ["toon_ramp", "base_color", "sharp_decal", "decal", "use_sharp_decal", "alpha_cutoff", "tint"];
+
+        private static ShaderMaterial OrderedUnlitMaterial(string name, Texture2D? texture, Color tint, UnlitOptions options)
+        {
+            string shader = options.DrawMode switch
+            {
+                UnlitDrawMode.Opaque or UnlitDrawMode.AlphaWithDepth => OrderedUnlitShader,
+                UnlitDrawMode.OpaqueWithoutDepth or UnlitDrawMode.Alpha => OrderedUnlitNoDepthShader,
+                UnlitDrawMode.Additive => OrderedUnlitAdditiveShader,
+                _ => throw new ArgumentOutOfRangeException(nameof(options))
+            };
+            var material = new ShaderMaterial
+            {
+                ResourceName = name,
+                Shader = GD.Load<Shader>(shader)
+            };
+            material.SetShaderParameter("use_sharp_decal", options.SharpDecal);
+            if (texture is not null)
+                material.SetShaderParameter(options.SharpDecal ? "sharp_decal" : "decal", texture);
+
+            material.SetShaderParameter("tint", new Vector4(tint.R, tint.G, tint.B, tint.A));
+            material.SetShaderParameter("two_sided", options.TwoSided);
+            material.SetShaderParameter("alpha_cutoff", options.AlphaCutoff);
+            material.SetShaderParameter("alpha_blend", options.DrawMode is UnlitDrawMode.Alpha or UnlitDrawMode.AlphaWithDepth or UnlitDrawMode.Additive);
+
+            return material;
+        }
 
         private void RefreshMaterial(
             Material currentMaterial,
             XxMaterial native,
-            Dictionary<string, byte[]> textures,
-            bool toon,
-            XxSurface surface,
-            XxOutline? outline,
-            Transform3D glossFrame)
+            MaterialSource source,
+            MaterialOptions options)
         {
-            using var updated = Material(
-                native,
-                textures,
-                toon,
-                surface,
-                outline,
-                glossFrame,
-                track: false);
+            using var updated = Material(native, source, options with
+            {
+                Track = false
+            });
             if (currentMaterial is ShaderMaterial shader && updated is ShaderMaterial replacement)
             {
                 foreach (var parameter in GarmentShaderParameters)
@@ -900,17 +914,10 @@ internal static partial class CharacterModel
                     currentShader.SetShaderParameter(shaderParameterName, replacementParameterValue);
                 }
             }
-            else if (currentMaterial is StandardMaterial3D standard && updated is StandardMaterial3D fresh)
-            {
-                standard.AlbedoColor = fresh.AlbedoColor;
-                standard.AlbedoTexture = fresh.AlbedoTexture;
-                standard.AlphaScissorThreshold = fresh.AlphaScissorThreshold;
-                standard.Transparency = fresh.Transparency;
-            }
-            currentMaterial.NextPass = updated.NextPass;
+            OrderedCharacterMesh.SetOutline(currentMaterial, OrderedCharacterMesh.Outline(updated));
         }
 
-        private Material BodyDetailMaterial(
+        private ShaderMaterial BodyDetailMaterial(
             XxMaterial native,
             Dictionary<string, byte[]> textures,
             XxSurface surface,
@@ -931,15 +938,18 @@ internal static partial class CharacterModel
                 texture = Decode(embeddedDetailTextureName, embeddedDetailTextureBytes);
             }
 
-            if (hair && texture is not null)
+            if (hair)
             {
                 var material = new ShaderMaterial
                 {
                     ResourceName = native.Name,
                     Shader = GD.Load<Shader>("res://game/shaders/character_body_hair.gdshader"),
                 };
-                material.SetShaderParameter("hair_mask", texture);
-                material.SetShaderParameter("sharp_hair_mask", texture);
+                if (texture is not null)
+                {
+                    material.SetShaderParameter("hair_mask", texture);
+                    material.SetShaderParameter("sharp_hair_mask", texture);
+                }
                 global::Godot.ShaderMaterial bodyHairMaterial = material;
                 global::Godot.StringName sharpHairMaskParameter = "use_sharp_hair_mask";
                 global::Godot.Variant useSharpHairMask = (surface.Flags & 0x02) != 0;
@@ -974,17 +984,7 @@ internal static partial class CharacterModel
                 };
             }
 
-            return new StandardMaterial3D
-            {
-                ResourceName = native.Name,
-                AlbedoColor = texture is null ? Colors.Transparent : tint,
-                AlbedoTexture = texture,
-                TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps,
-                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-                CullMode = surface.TwoSided ? BaseMaterial3D.CullModeEnum.Disabled : BaseMaterial3D.CullModeEnum.Front,
-                DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.Disabled,
-                Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-            };
+            return OrderedUnlitMaterial(native.Name, texture, texture is null ? Colors.Transparent : tint, new(UnlitDrawMode.Alpha, false, surface.TwoSided, 0f));
         }
 
         private ImageTexture ApplySkinLiquid(string part, ImageTexture texture, float opacity = 1)
@@ -1026,7 +1026,14 @@ internal static partial class CharacterModel
             material.SetShaderParameter("opacity", native.Color.A);
             material.SetShaderParameter("two_sided", surface.TwoSided);
             material.SetShaderParameter("alpha_cutoff", surface.AlphaCutoff / (float)byte.MaxValue);
-            material.SetShaderParameter("screen_blend", (surface.Flags & SurfaceBlendMask) == SurfaceScreenBlend);
+            if ((surface.Flags & SurfaceBlendMask) == SurfaceScreenBlend)
+            {
+                // ONE / INVSRCCOLOR in the native pass is destination multiplication followed by source addition.
+                material.SetShaderParameter("screen_blend", true);
+                var blendSource = (ShaderMaterial)material.Duplicate();
+                material.Shader = GD.Load<Shader>("res://game/shaders/character_reflection_multiply.gdshader");
+                OrderedCharacterMesh.SetScreenSource(material, blendSource);
+            }
 
             return material;
         }
@@ -1063,17 +1070,41 @@ internal static partial class CharacterModel
             Transform3D glossFrame,
             bool applyGloss)
         {
+            string shaderPath = (surface.Flags & SurfaceBlendMask) switch
+            {
+                SurfaceAlphaBlend when (surface.Flags & SurfaceDisableDepthWrites) == 0 => CharacterLighting.ToonTransparentShader,
+                SurfaceAlphaBlend => CharacterLighting.ToonTransparentNoDepthShader,
+                SurfaceDefaultBlend when native.Color.A != 1f => CharacterLighting.ToonTransparentNoDepthShader,
+                _ => CharacterLighting.ToonShader
+            };
             var material = new ShaderMaterial
             {
                 ResourceName = native.Name,
-                Shader = GD.Load<Shader>("res://game/shaders/character_toon.gdshader"),
+                Shader = GD.Load<Shader>(shaderPath),
             };
+            if (shaderPath != CharacterLighting.ToonShader)
+                material.SetShaderParameter("opacity", native.Color.A);
+
+            if (native.SecondaryLayer is { Blend: XxTextureBlend.Add, Coordinates: XxTextureCoordinates.CameraReflection } layer &&
+                ModelTexture(layer.Name, textures) is { } reflection)
+            {
+                material.SetShaderParameter("reflection_map", reflection);
+                material.SetShaderParameter("use_reflection_map", true);
+            }
+            else if (native.SecondaryLayer is { Blend: XxTextureBlend.Multiply, Coordinates: XxTextureCoordinates.Uv } multiplier &&
+                ModelTexture(multiplier.Name, textures) is { } multiplyTexture)
+            {
+                // The ordinary AA2 toon pass multiplies this layer into the decal.
+                material.SetShaderParameter("multiply_map", multiplyTexture);
+                material.SetShaderParameter("use_multiply_map", true);
+            }
+
             var rampPrefix = _prefix == "s00" ? "ss00" : "aa00";
             ImageTexture? ramp = null;
             switch (palette)
             {
                 case Palette.Skin:
-                    ramp = SkinRamp(material, rampPrefix);
+                    ramp = SkinRamp(material, native.Name);
                     break;
                 case Palette.Hair:
                     var hairTint = RampFloor(_hair);
@@ -1091,6 +1122,9 @@ internal static partial class CharacterModel
                     ramp = GarmentOrPatternRamp(pattern, garment, rampPrefix);
                     break;
             }
+
+            if (ramp is null && native.ToonRamp is { Length: > 0 } authoredRamp)
+                ramp = ModelTexture(authoredRamp, textures);
 
             if (ramp is not null)
             {
@@ -1132,13 +1166,11 @@ internal static partial class CharacterModel
                 surface.ShadowColor.A);
             material.SetShaderParameter("native_shadow_tint", shadowTint);
             material.SetShaderParameter("native_shadow_facing", surface.ShadowFacing);
+            material.SetShaderParameter("native_shadow_receiver", surface.ShadowReceiver);
             material.SetShaderParameter("has_card_shadow", surface.HasShadowOverride);
-            // The native face pass filters the depth map using the submesh's authored radius.
-            if (surface.HasShadowOverride || IsFaceSkinMaterial(native.Name))
-            {
-                material.SetShaderParameter("receive_filtered_shadow", surface.ShadowReceiver);
-                material.SetShaderParameter("filtered_shadow_radius", surface.ShadowBlur);
-            }
+            // AA2Edit 0x605440 binds the submesh's filter radius for every receiver.
+            material.SetShaderParameter("receive_filtered_shadow", surface.ShadowReceiver);
+            material.SetShaderParameter("filtered_shadow_radius", surface.ShadowBlur);
             if (applyGloss)
             {
                 ApplyGloss(
@@ -1153,20 +1185,14 @@ internal static partial class CharacterModel
             return material;
         }
 
-        private ImageTexture? SkinRamp(ShaderMaterial material, string rampPrefix)
+        private ImageTexture? SkinRamp(ShaderMaterial material, string materialName)
         {
-            string rampName = $"{rampPrefix}_00_00_00.bmp";
-            var tint = RampFloor(_skin, true);
-            var ramp = ArchiveTexture(
-                MakerTextures,
-                rampName,
-                Palette.Ramp,
-                tint);
+            var tint = RampFloor(_skin, skin: true);
             var shadowTint = new Vector3(100f, 30f, 30f) / (float)byte.MaxValue;
             material.SetShaderParameter("shadow_tint", shadowTint);
             material.SetShaderParameter("skin_lighting", true);
 
-            return ramp;
+            return _skinTextures.Ramp(materialName) is { } rampName ? ArchiveTexture(MakerTextures, rampName, Palette.Ramp, tint) : null;
         }
 
         private ImageTexture? GarmentOrPatternRamp(Pattern? pattern, int garment, string rampPrefix)
@@ -1330,9 +1356,7 @@ internal static partial class CharacterModel
             }
 
             if (skin)
-            {
                 color = SkinColor(color);
-            }
 
             if (color.S <= ChromaticSaturationThreshold)
             {
@@ -1577,10 +1601,8 @@ internal static partial class CharacterModel
             if (image is null)
                 return null;
 
+            // AA2Unlimited hirestex.lua uses the source dimensions for the generated skin.
             image.ClearMipmaps();
-            int atlasSizePixels = _skinTextures.AtlasSize(part);
-            if (atlasSizePixels > 0 && (image.GetWidth() != atlasSizePixels || image.GetHeight() != atlasSizePixels))
-                image.Resize(atlasSizePixels, atlasSizePixels, Image.Interpolation.Bilinear);
 
             string? tanName = _skinTextures.Tan(part, _tanSlot);
             var tanFile = tanName is null ? null : ReadArchiveTextureFile(MakerTextures, tanName);
@@ -1922,11 +1944,12 @@ internal static partial class CharacterModel
 
         private static Color SkinColor(Color color)
         {
-            float skinHue = Mathf.Clamp(color.H, 0, SkinMaximumHueDegrees / DegreesPerRevolution);
+            // AA2Unlimited unlocks.lua raises the AA2Edit and AA2Play skin hue limit to 359 degrees.
+            int skinHueDegrees = Mathf.Min(Mathf.PosMod(Mathf.RoundToInt(color.H * DegreesPerRevolution), DegreesPerRevolution), SkinMaximumHueDegrees);
             float skinSaturation = Mathf.Min(color.S, SkinMaximumSaturation);
             float skinBrightness = Mathf.Max(color.V, SkinMinimumValueByte / byte.MaxValue);
 
-            return Color.FromHsv(skinHue, skinSaturation, skinBrightness);
+            return Color.FromHsv(skinHueDegrees / (float)DegreesPerRevolution, skinSaturation, skinBrightness);
         }
 
         private static Color ReadColor(ReadOnlySpan<byte> card, int colorByteOffset)

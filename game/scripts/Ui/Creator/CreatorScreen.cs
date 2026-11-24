@@ -1,4 +1,5 @@
 using Godot;
+using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
@@ -77,6 +78,7 @@ public partial class CreatorScreen : Control
     private Panel _top = null!, _nav = null!, _inspectorPanel = null!, _bottom = null!;
     private VBoxContainer _properties = null!;
     private TextureRect _previewBackdrop = null!;
+    private GradientTexture2D _previewBackdropFallback = null!;
     private Label _name = null!, _status = null!;
     private Button _undo = null!, _redo = null!;
     private readonly List<BaseButton> _documentButtons = [];
@@ -141,6 +143,8 @@ public partial class CreatorScreen : Control
         }
 
         _preview.MouseFilter = MouseFilterEnum.Stop;
+        _previewBackdrop.Texture = Assets.Instance.Texture("jg2e06_00_00", $"e_back_{document.Gender:00}.bmp") ?? _previewBackdropFallback;
+        _preview.SetBackdrop(_previewBackdrop.Texture);
         BuildProperties();
         RefreshHistory();
         RefreshPreview(true);
