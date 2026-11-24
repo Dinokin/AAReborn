@@ -449,8 +449,11 @@ public partial class CampusScreen : Control
 
             return;
         }
-        if (ProcessClothes(delta))
+        if (_clothesSelector is not null)
         {
+            if (AutoPlayer)
+                CloseClothesSelector();
+
             return;
         }
         if (ProcessScheduledPeriod(delta))
