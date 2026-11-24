@@ -60,7 +60,7 @@ Godot initializes `GameInstance`, `Assets`, `GameSettings`, and `GameSession` in
 
 | Folder under `game/scripts` | Responsibility |
 | --- | --- |
-| `Scenes` | `GameInstance` owns startup configuration and the instance lease. `GameRoot` composes screens, handles scene transitions and global shortcuts, and coordinates music, save prompts, and encounter presentation. |
+| `Scenes` | `GameInstance` owns startup configuration. `GameRoot` composes screens, handles scene transitions and global shortcuts, and coordinates music, save prompts, and encounter presentation. |
 | `Ui` | Shared menu controls and input helpers, sounds, modal handling, and the notification queue. |
 | `Ui/Menus` | Startup and title menus, class setup, club and roster screens, load and settings screens, and the bedroom interface. |
 | `Ui/Campus` | Campus input, HUD, map, room and population views, and presentation of travel, scheduled periods, and activities. |
