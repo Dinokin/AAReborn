@@ -53,10 +53,10 @@ internal static class CharacterBodyVisibility
         return OriginalBodyVisibility.TransparentMaterials(male);
     }
 
-    internal static HashSet<string> HiddenPreviewFrames(XxFrame root, bool male, bool hideAccessory = true, HashSet<string>? accessoryFrames = null)
+    internal static HashSet<string> HiddenPreviewFrames(XxFrame root, IEnumerable<OriginalBodyVisibility.Branch> branches, HashSet<string>? accessoryFrames)
     {
         var hidden = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var branch in OriginalBodyVisibility.HiddenFrames(male, hideAccessory))
+        foreach (var branch in branches)
             Hide(branch.Name, branch.Accessory ? accessoryFrames : null);
 
         return hidden;

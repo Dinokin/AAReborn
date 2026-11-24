@@ -5,6 +5,7 @@ using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
+using AAReborn.Formats.Original.Cards;
 
 namespace AAReborn.Ui.Creator;
 
@@ -22,7 +23,7 @@ public partial class CreatorScreen
     private const int NippleTypeChoiceCount = 4;
     private const int NippleColorChoiceCount = 8;
     private const int PubicShapeChoiceCount = 4;
-    private const int MosaicChoiceCount = 6;
+    private const int MosaicChoiceCount = OriginalCardFields.LastStockMosaicSlot + 1;
     private const int ChestShapeChoiceCount = 4;
     private const int DescriptionEditHeight = 170;
     private const int CreatorDescriptionMaximumCharacters = 4096;

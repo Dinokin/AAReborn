@@ -9,12 +9,14 @@ internal static class OriginalBodyVisibility
     {
         Accessory = 2,
         FemaleOverlay = 4,
+        MosaicSkinCover = 9,
         BodyEffects = 10
     }
 
     private const string OverlayMaterialRow = "2";
     private const int OverlayMaterialCount = 2;
     private const int FemaleOverlayCount = 5;
+    private const int MosaicSkinCoverCount = 2;
     private const int BodyEffectCount = 6;
     private const int BloodOverlayColumn = 4;
     internal sealed record Branch(string Name, bool Accessory);
@@ -65,7 +67,7 @@ internal static class OriginalBodyVisibility
         return names;
     }
 
-    internal static IEnumerable<Branch> HiddenFrames(bool male, bool hideAccessory)
+    internal static IEnumerable<Branch> HiddenFrames(bool male, bool hideAccessory, bool showStockFemaleMosaic)
     {
         string table = male ? "jg2p_00_00_00_00.lst" : "jg2p_00_01_00_00.lst";
         if (Assets.Instance.ReadMember("jg2e00_00_00", table) is not { } frameTableBytes)
@@ -99,6 +101,10 @@ internal static class OriginalBodyVisibility
                         foreach (string name in columns.Skip(1).Take(FemaleOverlayCount))
                             yield return new(name, false);
                     }
+                    break;
+                case PreviewFrameRow.MosaicSkinCover when showStockFemaleMosaic:
+                    foreach (string name in columns.Skip(1).Take(MosaicSkinCoverCount))
+                        yield return new(name, false);
                     break;
                 case PreviewFrameRow.BodyEffects:
                     foreach (string name in columns.Skip(1).Take(BodyEffectCount))

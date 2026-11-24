@@ -48,6 +48,7 @@ internal static partial class CharacterModel
     private const int LastMaleStockOutfit = 3;
     private const int LastFemaleStockOutfit = 7;
     private const int NakedFemaleOutfitSlot = 5;
+    private const string StockFemaleMosaicFrame = "A00_O_Smoza00";
     private const string GlutePreset = "A00_01_00_00.tty";
     private const int NoConversationClip = -1;
     private const float WaistDepthMinimum = 0.75f;
@@ -477,6 +478,8 @@ internal static partial class CharacterModel
             var meshParts = CharacterMeshVisibility.Describe(bodyModel);
             meshParts.AddRange(CharacterMeshVisibility.Describe(legs));
 
+            var mosaicAnimation = new CharacterMosaicAnimation();
+            model.AddChild(mosaicAnimation);
             var colors = new Appearance(
                 appearance,
                 outfit,
@@ -488,6 +491,7 @@ internal static partial class CharacterModel
                 wardrobe is not null)
             {
                 UseCase = (WardrobeSlot)useCase,
+                MosaicAnimation = mosaicAnimation,
                 KeepHiddenMeshes = bindShape is not null,
                 KeepMouthLiquid = !male && (encounter is not null || selected.PreserveModuleDecalLayers)
             };
@@ -511,7 +515,10 @@ internal static partial class CharacterModel
             if (encounter is null)
             {
                 bool hideAccessory = !male || (slot != 3 && bodyVariant != 0);
-                hiddenPreviewFrames = CharacterBodyVisibility.HiddenPreviewFrames(bodyModel.Root, male, hideAccessory: hideAccessory, conversationAccessoryFrames);
+                // DEVIATION: original AA2Edit hides the skin cover when editing the mosaic texture (0x504AD0); now the naked preview hides it too. Reason: the overlapping skin covers the mosaic in Forward+.
+                bool showStockFemaleMosaic = !male && slot == NakedFemaleOutfitSlot && HasStockFemaleMosaic(bodyModel);
+                var hiddenBranches = OriginalBodyVisibility.HiddenFrames(male, hideAccessory, showStockFemaleMosaic);
+                hiddenPreviewFrames = CharacterBodyVisibility.HiddenPreviewFrames(bodyModel.Root, hiddenBranches, conversationAccessoryFrames);
             }
             else
             {
@@ -703,6 +710,7 @@ internal static partial class CharacterModel
                         editWardrobe: true)
                     {
                         UseCase = colors.UseCase,
+                        MosaicAnimation = mosaicAnimation,
                         KeepHiddenMeshes = colors.KeepHiddenMeshes
                     }, []);
                     choice.Colors.SkinLiquid = colors.SkinLiquid;
@@ -2320,6 +2328,15 @@ internal static partial class CharacterModel
                     originalSurface = true;
                 }
 
+                if (!sourceModel.IsReplacement && !frame.IsObjectReplacement && frame.Name == StockFemaleMosaicFrame && IsStockFemaleMosaicMaterial(native))
+                {
+                    // DEVIATION: original culls the reverse side of the stock female mosaic; now both sides draw. Reason: keep the mosaic visible when its reverse side is exposed.
+                    surface = surface with
+                    {
+                        TwoSided = true
+                    };
+                }
+
                 var outline = native.Color.A == 1 ? surface.Outline : null;
                 if (!frame.ShadowReceiver)
                     surface = surface with
@@ -2483,7 +2500,7 @@ internal static partial class CharacterModel
                 name,
                 prefix,
                 male,
-                slot) || (encounter && male && name is "S00_O_dan0" or "S00_O_dan1" or "S00_O_dan01") :
+                slot) || (encounter && male && name is "S00_O_dan0" or "S00_O_dan1" or "S00_O_dan00" or "S00_O_dan01") :
                 EncounterBodyFrame(
                     name,
                     prefix,
@@ -2621,7 +2638,25 @@ internal static partial class CharacterModel
     private static bool IsNudeDetailFrame(ReadOnlySpan<char> part, bool male)
     {
         return part is "tikubi00" or "Kmoza00" or "Kmoza01" ||
-        (male ? part is "dan0" or "dan1" or "dan01" : part is "Smoza00" or "Smoza01");
+        (male ? part is "dan0" or "dan1" or "dan00" or "dan01" : part is "Smoza00" or "Smoza01");
+    }
+
+    private static bool HasStockFemaleMosaic(XxModel model)
+    {
+        if (model.IsReplacement || Frames(model.Root).FirstOrDefault(frame => frame.Name == StockFemaleMosaicFrame) is not { IsObjectReplacement: false } mosaic)
+            return false;
+
+        return mosaic.Surfaces.Any(IsStockMosaicSurface);
+
+        bool IsStockMosaicSurface(XxSurface surface)
+        {
+            return !surface.Disabled && surface.MaterialIndex >= 0 && IsStockFemaleMosaicMaterial(model.Materials[surface.MaterialIndex]);
+        }
+    }
+
+    private static bool IsStockFemaleMosaicMaterial(XxMaterial material)
+    {
+        return material.Name == "A00_M_Smoza_00" && material.Texture.EndsWith(".bmp", StringComparison.OrdinalIgnoreCase);
     }
 
     private static HashSet<string>[] SkirtBranches(XxFrame root)
