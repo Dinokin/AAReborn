@@ -249,7 +249,6 @@ public partial class EncounterScreen : Control
             MouseFilter = MouseFilterEnum.Ignore,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             Texture = viewport.GetTexture(),
-            Material = CharacterPreview.CreateCompositeMaterial(GetViewport())
         };
         AddChild(viewportTexture);
         viewportTexture.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -265,6 +264,7 @@ public partial class EncounterScreen : Control
 
     public override void _Ready()
     {
+        GetNode<TextureRect>("Models").Material = CharacterPreview.CreateCompositeMaterial(GetViewport());
         _motion.Sample(0);
         GameSettings.Instance.ValueChanged += ApplyLiveSettings;
     }
