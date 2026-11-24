@@ -712,7 +712,7 @@ internal static partial class CharacterModel
             {
                 A = native.Color.A
             };
-            Material material = layered ?? (toon && (layer.Palette is Palette.Skin or Palette.Hair || garment >= 0 || cardShadowReceiver || native.ToonRamp is { Length: > 0 })
+            Material material = layered ?? (toon && part != "kutibil" && (layer.Palette is Palette.Skin or Palette.Hair || garment >= 0 || cardShadowReceiver || native.ToonRamp is { Length: > 0 })
                 ? ToonMaterial(
                     native,
                     texture,
