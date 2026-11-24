@@ -170,6 +170,10 @@ internal static partial class CharacterModel
         {
             get; set;
         }
+        internal CharacterMosaicAnimation? MosaicAnimation
+        {
+            get; init;
+        }
         internal bool KeepHiddenMeshes
         {
             get; init;
@@ -626,23 +630,10 @@ internal static partial class CharacterModel
             if (part == "Smoza_00" && native.Texture.StartsWith("AS00_03_00_", StringComparison.OrdinalIgnoreCase))
             {
                 // AA2Play 0x52D180 uses card+0x469 for this texture family. AAU changes its extension.
-                global::System.FormattableString bodyTextureStemFormat = $"AS00_03_00_{_bodyTextureSlot:D2}_00";
-                string stem = FormattableString.Invariant(bodyTextureStemFormat);
-                string tgaName = stem + ".tga";
-                texture = ArchiveTexture(
-                    MakerTextures,
-                    tgaName,
-                    Palette.None,
-                    Colors.White);
-                if (texture is null)
-                {
-                    string bmpName = stem + ".bmp";
-                    texture = ArchiveTexture(
-                        MakerTextures,
-                        bmpName,
-                        Palette.None,
-                        Colors.White);
-                }
+                texture = MosaicTexture(_bodyTextureSlot);
+                // DEVIATION: original AA2Edit clamps the mosaic value on load (0x4210C0); now missing textures render with slot 0. Reason: preserve saved selections across installations.
+                if (texture is null && _bodyTextureSlot != OriginalCardFields.DefaultMosaicSlot)
+                    texture = MosaicTexture(OriginalCardFields.DefaultMosaicSlot);
             }
             Color tint = texture is null || part == "mayu" ? layer.Tint : Colors.White;
             int garment = OutfitColor(part);
@@ -867,6 +858,31 @@ internal static partial class CharacterModel
 
         private static readonly string[] GarmentShaderParameters =
             ["toon_ramp", "base_color", "sharp_decal", "decal", "use_sharp_decal", "alpha_cutoff", "tint"];
+
+        private ImageTexture? MosaicTexture(int slot)
+        {
+            string stem = FormattableString.Invariant($"AS00_03_00_{slot:D2}");
+
+            return ArchiveTexture(MakerTextures, stem + "_00.tga", Palette.None, Colors.White) ?? StockMosaicTexture(stem);
+        }
+
+        private ImageTexture? StockMosaicTexture(string stem)
+        {
+            return MosaicAnimation?.Select(stem, ReadFrame) ?? ArchiveTexture(MakerTextures, stem + "_00.bmp", Palette.None, Colors.White);
+
+            Image? ReadFrame(int phase)
+            {
+                string member = FormattableString.Invariant($"{stem}_{phase:D2}.bmp");
+                if (ReadTextureFile(MakerTextures, member) is not { } file)
+                    return null;
+
+                var image = CharacterTextureFormat.DecodeImage(file);
+                image?.FixAlphaEdges();
+                image?.GenerateMipmaps();
+
+                return image;
+            }
+        }
 
         private static ShaderMaterial OrderedUnlitMaterial(string name, Texture2D? texture, Color tint, UnlitOptions options)
         {

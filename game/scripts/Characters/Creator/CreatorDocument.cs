@@ -164,7 +164,7 @@ internal sealed partial class CreatorDocument
             "mosaic",
             "Mosaic texture",
             OriginalCardFields.Mosaic,
-            5),
+            OriginalCardFields.LastStockMosaicSlot),
         new(
             "face",
             "Face",
