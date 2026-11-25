@@ -85,7 +85,7 @@ internal sealed partial class CampusAutonomy
                 !wanderingRoutine.Plan.TargetSeat.HasValue &&
                 wanderingRoutine.Stage is RoutineStage.Door or RoutineStage.RoomEntry or RoutineStage.Local or RoutineStage.Acting;
             bool unpairedLink = _routines.TryGetValue(actorSeat, out var observationLink) && OrdinaryLinkCanReact(observationLink);
-            if ((!busy.Contains(actorSeat) || unpairedWander || unpairedLink) &&
+            if ((!busy.Contains(actorSeat) || unpairedWander || unpairedLink || CanReactDuringContactPursuit(ReadAiActivity(actorSeat))) &&
                 (PlanEncounterContinuation(actorSeat, busy) || PlanEncounterObservation(actorSeat, busy)))
             {
                 continue;
@@ -151,6 +151,19 @@ internal sealed partial class CampusAutonomy
             InitializePendingOrdinaryLink(actorSeat);
         }
         _social.UpdatePopularityCache();
+    }
+
+    private static bool CanReactDuringContactPursuit(CampusAiActivity activity)
+    {
+        // 517B60 lets an ordinary contact approach yield to a reaction.
+        return activity is
+        {
+            AiState: (int)CampusAiState.ContactPursuit,
+            ActionId: not ((int)CampusAction.SpecialDoorEncounter or (int)CampusAction.PromisedDate),
+            HasGroupEncounterPairContext: false,
+            PreserveActivity: false,
+            InteractionLocked: false
+        };
     }
 
     private bool Plan(
