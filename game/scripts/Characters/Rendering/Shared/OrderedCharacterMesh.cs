@@ -205,6 +205,9 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
             draw.Skeleton = new NodePath($"../{Skeleton}");
 
         AddChild(draw);
+        // FramePreDraw creates these instances after the scene tree flushes transforms.
+        if (draw.IsInsideTree())
+            draw.ForceUpdateTransform();
 
         return draw;
     }
