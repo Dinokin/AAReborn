@@ -21,6 +21,15 @@ internal partial class CharacterConversationAnimation : Node
     private const float DegreesPerRevolution = 360f;
     private const float RadiansPerDegree = 0.01745329238474369f;
 
+    // The stock item XA makes the unopened package opaque during these two poses.
+    private enum CondomPackageClip
+    {
+        Show = 31,
+        ShowAlternate = 32
+    }
+
+    private sealed record CondomPackage(Node3D Model, string MotionFrame, CharacterAppearanceMotion.BoneAnimation Motion);
+
     private Timeline _timeline = null!;
     private Node3D _model = null!;
     private Skeleton3D _rig = null!;
@@ -33,6 +42,7 @@ internal partial class CharacterConversationAnimation : Node
     private CharacterPhysics _physics = null!;
     private Func<Dictionary<string, Transform3D>, Dictionary<string, Transform3D>, double, bool>? _constraints;
     private int _appliedClip;
+    private CondomPackage? _condomPackage;
     private readonly Dictionary<string, Transform3D> _locals = new(StringComparer.Ordinal);
     // Conversation setup 0x4498D4..0x44992E draws period and initial clock
     // independently as rand()%2001+3000; the native CRT rand returns 15 bits.
@@ -108,6 +118,12 @@ internal partial class CharacterConversationAnimation : Node
         _PhysicsProcess(0);
     }
 
+    internal void BindCondomPackage(Node3D package, string motionFrame, CharacterAppearanceMotion.BoneAnimation motion)
+    {
+        _condomPackage = new(package, motionFrame, motion);
+        UpdateCondomPackage();
+    }
+
     public override void _PhysicsProcess(double delta)
     {
         _timeline.Advance(delta);
@@ -136,10 +152,30 @@ internal partial class CharacterConversationAnimation : Node
         {
             ApplyFrames(frames, resetPoses: false);
         }
+        UpdateCondomPackage();
 
         _appliedClip = _timeline.CurrentClip;
         _model.SetMeta("animation_clip", _timeline.CurrentClip);
         _model.SetMeta("animation_frame", _timeline.Frame);
+    }
+
+    private void UpdateCondomPackage()
+    {
+        if (_condomPackage is not { } package)
+            return;
+
+        if ((CondomPackageClip)_timeline.CurrentClip is CondomPackageClip.Show or CondomPackageClip.ShowAlternate)
+        {
+            package.Motion.Sample(_timeline.Frame, _locals);
+            if (_locals.TryGetValue(package.MotionFrame, out var pose))
+            {
+                package.Model.Transform = pose;
+                package.Model.Show();
+                return;
+            }
+        }
+
+        package.Model.Hide();
     }
 
     private void ApplyFrames(Dictionary<string, Transform3D> frames, bool resetPoses)

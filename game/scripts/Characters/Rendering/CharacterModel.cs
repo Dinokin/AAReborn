@@ -1304,6 +1304,8 @@ internal static partial class CharacterModel
                         mapFrames,
                         physics,
                         constraints: constraints);
+                    if (!male)
+                        AttachConversationCondomPackage(bodyAnimation, bodyRig, colors);
                 }
                 byte[] faceCard = appearance.ToArray();
                 CharacterFaceExpression? activeFace = null;
@@ -2139,6 +2141,37 @@ internal static partial class CharacterModel
             waistDepthScale);
         var basis = Basis.FromScale(scale);
         frames[bone] = frame * new Transform3D(basis, Vector3.Zero);
+    }
+
+    private static void AttachConversationCondomPackage(CharacterConversationAnimation animation, CharacterRig bodyRig, Appearance colors)
+    {
+        const string handFrame = "null_handR";
+        const string packageFrame = "null_gomMidou";
+        const string modelName = "item_00_00_00.xx";
+        const string motionName = "HIK00_00_01_00.xa";
+        if (bodyRig.Find(handFrame) < 0 ||
+            Assets.Instance.ReadMember(Clothing, modelName) is not { } modelBytes ||
+            Assets.Instance.ReadMember(Clothing, motionName) is not { } motionBytes)
+            return;
+
+        var source = Assets.Instance.ReadModel(modelBytes, modelName: modelName);
+        if (Frames(source.Root).FirstOrDefault(frame => frame.Name == packageFrame) is not { } frame)
+            return;
+
+        // AA2 attaches null_item to the right-hand marker, leaving the package's own track local to it.
+        var mount = new BoneAttachment3D
+        {
+            Name = "CondomPackageMount",
+            BoneName = handFrame
+        };
+        var package = new Node3D
+        {
+            Name = "CondomPackage"
+        };
+        AddMeshes(package, source, frame, Transform3D.Identity, colors, _ => true);
+        mount.AddChild(package);
+        bodyRig.Skeleton.AddChild(mount);
+        animation.BindCondomPackage(package, frame.Name, CharacterAppearanceMotion.ReadBoneAnimation([frame], motionBytes));
     }
 
     private static Dictionary<string, Transform3D> FrameTransforms(
