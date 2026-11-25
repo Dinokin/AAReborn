@@ -15,37 +15,19 @@ internal sealed class NativeMusicTransition
         CurrentTrack = initialTrack;
     }
 
-    internal int CurrentTrack
-    {
-        get; private set;
-    }
+    internal int CurrentTrack { get; private set; }
     internal int QueuedTrack
-    {
-        get;
-        private set;
-    } = NoTrack;
-    internal float Gain
-    {
-        get;
-        private set;
-    } = 1;
-    internal bool IsActive
-    {
-        get; private set;
-    }
-    internal bool IsFadingIn
-    {
-        get; private set;
-    }
+    { get; private set; } = NoTrack;
+    internal float Gain { get; private set; } = 1;
+    internal bool IsActive { get; private set; }
+    internal bool IsFadingIn { get; private set; }
 
     // Resolve the asset before requesting it. Same-current/queued requests do not
     // interrupt an existing fade. A stopped track can restart only while idle.
     internal bool Request(int trackId, uint durationMs = DefaultDurationMilliseconds, bool isPlaying = true)
     {
         if ((trackId == CurrentTrack || trackId == QueuedTrack) && (isPlaying || IsActive))
-        {
             return false;
-        }
 
         QueuedTrack = trackId;
         _durationMs = durationMs;
@@ -61,18 +43,19 @@ internal sealed class NativeMusicTransition
     internal int? Update(uint deltaMs)
     {
         if (!IsActive)
-        {
             return null;
-        }
 
         _elapsedMs = unchecked(_elapsedMs + deltaMs);
         double progress = 0;
+        
         if (_durationMs != 0)
         {
             double fraction = (double)_elapsedMs / _durationMs;
             progress = Math.Clamp(fraction, 0, 1);
         }
+        
         Gain = (float)(IsFadingIn ? progress : 1 - progress);
+        
         if (!IsFadingIn && Gain == 0)
         {
             _elapsedMs = 0;
@@ -82,10 +65,9 @@ internal sealed class NativeMusicTransition
 
             return CurrentTrack;
         }
+        
         if (IsFadingIn && Gain == 1)
-        {
             IsActive = false;
-        }
 
         return null;
     }
