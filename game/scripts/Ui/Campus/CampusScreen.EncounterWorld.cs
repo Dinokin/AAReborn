@@ -73,11 +73,11 @@ public partial class CampusScreen
         }
     }
 
-    internal void UpdateEncounterStyle(EncounterStyle style, bool initiatorIsPrimary)
+    internal void UpdateEncounterStyle(EncounterStyle style, bool initiatorPlaysFirstClip)
     {
         if (_worldEncounter is { } request)
         {
-            _autonomy?.UpdateEncounterStyle(request, style, initiatorIsPrimary);
+            _autonomy?.UpdateEncounterStyle(request, style, initiatorPlaysFirstClip);
         }
     }
 
@@ -91,11 +91,11 @@ public partial class CampusScreen
         return _worldEncounter == session.Request && _autonomy?.PublicReactionStopsEncounter(session, delta) == true;
     }
 
-    internal void UpdateEncounterIntro(bool initiatorIsPrimary)
+    internal void UpdateEncounterIntro(bool initiatorPlaysFirstClip)
     {
         if (_worldEncounter is { } request)
         {
-            _autonomy?.UpdateEncounterIntro(request, initiatorIsPrimary);
+            _autonomy?.UpdateEncounterIntro(request, initiatorPlaysFirstClip);
         }
     }
 

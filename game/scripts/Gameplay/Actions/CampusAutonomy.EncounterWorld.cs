@@ -68,18 +68,18 @@ internal sealed partial class CampusAutonomy
     };
 
     // 56D5E0 maps H_Style's selector to two distinct native gesture IDs.
-    internal static CampusGesture? EncounterGesture(int selector, bool isPrimary, int secondGender)
+    internal static CampusGesture? EncounterGesture(int selector, bool playsFirstClip, int secondGender)
     {
         if (selector == TouchEncounterSelector)
         {
             return secondGender == 0
-                ? isPrimary ? CampusGesture.TouchMaleGive : CampusGesture.TouchMaleReceive
-                : isPrimary ? CampusGesture.TouchFemaleGive : CampusGesture.TouchFemaleReceive;
+                ? playsFirstClip ? CampusGesture.TouchMaleGive : CampusGesture.TouchMaleReceive
+                : playsFirstClip ? CampusGesture.TouchFemaleGive : CampusGesture.TouchFemaleReceive;
         }
 
         int gesturePairIndex = selector - FirstPairedEncounterSelector;
 
-        return (uint)gesturePairIndex < EncounterGestures.GetLength(0) ? EncounterGestures[gesturePairIndex, isPrimary ? 0 : 1] : null;
+        return (uint)gesturePairIndex < EncounterGestures.GetLength(0) ? EncounterGestures[gesturePairIndex, playsFirstClip ? 0 : 1] : null;
     }
 
     private const double EncounterObservationDelaySeconds = 10;
@@ -113,35 +113,31 @@ internal sealed partial class CampusAutonomy
         _observedEncounter = request;
     }
 
-    internal void UpdateEncounterStyle(CampusEncounterRequest request, EncounterStyle style, bool initiatorIsPrimary)
+    internal void UpdateEncounterStyle(CampusEncounterRequest request, EncounterStyle style, bool initiatorPlaysFirstClip)
     {
-        int selector = style.MotionVoiceSelector;
-        SetEncounterPairMotion(request, selector, initiatorIsPrimary);
+        SetEncounterPairMotion(request, style.MotionVoiceSelector, initiatorPlaysFirstClip);
     }
 
-    internal void UpdateEncounterIntro(CampusEncounterRequest request, bool initiatorIsPrimary)
+    internal void UpdateEncounterIntro(CampusEncounterRequest request, bool initiatorPlaysFirstClip)
     {
-        SetEncounterPairMotion(request, NativeIntroMotionSelector, initiatorIsPrimary);
+        SetEncounterPairMotion(request, NativeIntroMotionSelector, initiatorPlaysFirstClip);
     }
 
-    private void SetEncounterPairMotion(CampusEncounterRequest request, int selector, bool initiatorIsPrimary)
+    private void SetEncounterPairMotion(CampusEncounterRequest request, int selector, bool initiatorPlaysFirstClip)
     {
-        int originalSecondSeat = initiatorIsPrimary ? request.RecipientSeat : request.InitiatorSeat;
-        int secondGender = _class.Roster[originalSecondSeat].Gender;
-        bool recipientIsPrimary = !initiatorIsPrimary;
-        var firstGesture = EncounterGesture(selector, initiatorIsPrimary, secondGender);
-        var secondGesture = EncounterGesture(selector, recipientIsPrimary, secondGender);
+        int secondSeat = initiatorPlaysFirstClip ? request.RecipientSeat : request.InitiatorSeat;
+        int secondGender = _class.Roster[secondSeat].Gender;
         _world.SetMotion(request.InitiatorSeat, new(false)
         {
             Action = request.ActionId,
             Partner = request.RecipientSeat,
-            Gesture = firstGesture
+            Gesture = EncounterGesture(selector, initiatorPlaysFirstClip, secondGender)
         });
         _world.SetMotion(request.RecipientSeat, new(false)
         {
             Action = request.ActionId,
             Partner = request.InitiatorSeat,
-            Gesture = secondGesture
+            Gesture = EncounterGesture(selector, !initiatorPlaysFirstClip, secondGender)
         });
     }
 

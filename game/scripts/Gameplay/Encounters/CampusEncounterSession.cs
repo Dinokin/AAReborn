@@ -130,6 +130,13 @@ internal sealed class CampusEncounterSession
     {
         get; private set;
     }
+    internal bool InitiatorPlaysFirstCampusClip
+    {
+        get
+        {
+            return !InitiatorHasNativeRoleOne(PlaybackRoles.InitiatorFeminine, PlaybackRoles.Swapped);
+        }
+    }
     internal bool RequestedRoleSwap
     {
         get; private set;
@@ -295,9 +302,7 @@ internal sealed class CampusEncounterSession
         bool changesRoles = swapped != PlaybackRoles.Swapped;
         bool primary = PlaybackRoles.InitiatorPrimary ^ changesRoles;
         bool feminine = PlaybackRoles.InitiatorFeminine ^ (changesRoles && !mixed);
-        // The swap exchanges the native role codes independently of the models' gender.
-        bool roleOne = feminine ^ (swapped && mixed);
-        if (style.ForcedPrimaryGender is { } role && (primary == roleOne) != (role == 1))
+        if (style.ForcedPrimaryGender is { } role && (primary == InitiatorHasNativeRoleOne(feminine, swapped)) != (role == 1))
             primary = !primary;
 
         return new(primary, feminine, swapped);
@@ -308,6 +313,12 @@ internal sealed class CampusEncounterSession
         bool mixed = PairMode == (int)EncounterPairMode.Mixed;
 
         return new(PlaybackRoles.InitiatorPrimary ^ (!intro || !mixed), PlaybackRoles.InitiatorFeminine ^ !mixed, !PlaybackRoles.Swapped);
+    }
+
+    private bool InitiatorHasNativeRoleOne(bool initiatorFeminine, bool swapped)
+    {
+        // 0x481EB0 assigns campus clips by this role code, independently of the detailed animation order.
+        return initiatorFeminine ^ (swapped && PairMode == (int)EncounterPairMode.Mixed);
     }
 
     internal CampusEncounterRequest Request
