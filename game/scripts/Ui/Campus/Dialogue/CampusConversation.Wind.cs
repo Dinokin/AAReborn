@@ -9,6 +9,7 @@ internal sealed partial class CampusConversation
     private const float WindVerticalRange = 0.2f;
     private const float WindStrengthScale = 0.5f;
     private const float WindStrengthStep = 0.025f;
+    private const float GustOpeningWindStrength = 3f;
     private const double WindIntervalSeconds = 0.5;
     private Vector3 _windDirection;
     private float _previousWindStrength;
@@ -63,7 +64,18 @@ internal sealed partial class CampusConversation
 
     public override void _PhysicsProcess(double delta)
     {
-        if (!AmbientWindActive || IsQueuedForDeletion())
+        if (IsQueuedForDeletion())
+            return;
+
+        if (_phase == Phase.GustOpening)
+        {
+            // AA2's 472290 replaces the ambient wind sample with upward wind for this clip.
+            _preview.ApplyConversationWind(Vector3.Up, GustOpeningWindStrength);
+
+            return;
+        }
+
+        if (!AmbientWindActive)
             return;
 
         _preview.ApplyConversationWind(_windDirection, _windStrength);

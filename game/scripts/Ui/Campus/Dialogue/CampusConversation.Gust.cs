@@ -12,7 +12,8 @@ internal sealed partial class CampusConversation
 {
     private const double GustMinimumOpeningSeconds = 1;
     private const double GustMaximumOpeningSeconds = 3;
-    private const int GustOpeningClip = 14;
+    private const int GustOpeningClip = 36;
+    private const int GustOpeningCameraPreset = 14;
     private const int GustQuestionRow = 406;
     private const int GustChoiceSprite = 0;
     private double _gustStageElapsed;
@@ -33,7 +34,7 @@ internal sealed partial class CampusConversation
         string? prefix = CampusLowTalk.VoiceCode(_details.Roster[_session.Partner].Personality);
         var opening = new CampusConversationLine("", prefix is null ? "" : prefix + "_k0_110_00_00.wav", GustOpeningClip)
         {
-            CameraMode = 6
+            CameraMode = GustOpeningCameraPreset
         };
         BeginLines(Phase.GustOpening, [opening]);
         if (Assets.Instance.Sound("dse_00_13.wav") is { } sound)
