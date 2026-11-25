@@ -159,8 +159,8 @@ internal sealed partial class CampusAutonomy
 
         _routines.TryGetValue(observerSeat, out var previousRoutine);
         bool preparing = previousRoutine is { Plan.Action: PrepareForPeriodAction, Plan.TargetSeat: null, Stage: RoutineStage.Door or RoutineStage.RoomEntry or RoutineStage.Local };
-        if (previousRoutine is not null && !preparing &&
-            !OrdinaryLinkCanReact(previousRoutine) && (previousRoutine.Plan.Action != (int)CampusAction.None || previousRoutine.Plan.TargetSeat.HasValue ||
+        if (previousRoutine is not null && !preparing && !OrdinaryLinkCanReact(previousRoutine) && !CanReactDuringContactPursuit(activity) &&
+            (previousRoutine.Plan.Action != (int)CampusAction.None || previousRoutine.Plan.TargetSeat.HasValue ||
              previousRoutine.Stage is not (RoutineStage.Door or RoutineStage.RoomEntry or RoutineStage.Local or RoutineStage.Acting)))
         {
             return false;
