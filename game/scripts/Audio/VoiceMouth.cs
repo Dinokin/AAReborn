@@ -35,6 +35,7 @@ internal sealed class VoiceMouth
         {
             var eightBitSamples = eight.Data;
             _pcm = new byte[eightBitSamples.Length * PcmSampleBytes];
+            
             for (int sampleIndex = 0; sampleIndex < eightBitSamples.Length; sampleIndex++)
             {
                 int widenedSampleOffset = sampleIndex * PcmSampleBytes;
@@ -51,11 +52,14 @@ internal sealed class VoiceMouth
             // Godot decodes compressed alternatives without touching audible playback.
             _rate = (int)AudioServer.GetMixRate();
             _channels = StereoChannels;
+            
             using var playback = stream.InstantiatePlayback();
             playback.Start();
+            
             double sampleCount = stream.GetLength() * _rate;
             int frameCount = checked((int)Math.Ceiling(sampleCount));
             var samples = playback.MixAudio(1, frameCount);
+            
             _pcm = new byte[samples.Length * StereoFrameBytes];
             for (int frameIndex = 0; frameIndex < samples.Length; frameIndex++)
             {
@@ -76,12 +80,11 @@ internal sealed class VoiceMouth
     internal float Sample(double seconds, bool playing)
     {
         if (!playing)
-        {
             return 0;
-        }
 
         long cursor = (long)(Math.Max(0, seconds) * _rate * _channels) * PcmSampleBytes;
         int amplitude = 0;
+        
         if (cursor < _pcm.LongLength - SamplingTailBytes)
         {
             int sum = 0;
@@ -97,8 +100,10 @@ internal sealed class VoiceMouth
             amplitude = sum / AmplitudeDivisor;
         }
         float targetMouthLevel = (amplitude / MouthAmplitudeStep) * MouthAmplitudeScale;
-        float respondedLevel = targetMouthLevel > _previousLevel ? targetMouthLevel - (targetMouthLevel - _previousLevel) * MouthResponseWeight
+        float respondedLevel = targetMouthLevel > _previousLevel 
+            ? targetMouthLevel - (targetMouthLevel - _previousLevel) * MouthResponseWeight 
             : targetMouthLevel + (_previousLevel - targetMouthLevel) * MouthResponseWeight;
+        
         _previousLevel = Math.Min(MaximumMouthLevel, respondedLevel);
 
         return _previousLevel;
