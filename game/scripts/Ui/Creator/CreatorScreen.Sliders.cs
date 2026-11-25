@@ -20,10 +20,6 @@ public partial class CreatorScreen
             return;
         }
 
-        var styles = Document.AauStyles();
-        if (styles.Count > 1)
-            Hint($"Editing {styles[Document.AauStyleIndex].Name}");
-
         foreach (var control in CreatorAauSliders.Controls)
             BuildAauSlider(control, control.ReadAmount(records));
 

@@ -437,7 +437,7 @@ public partial class CreatorScreen
         BeginSaveProgress();
         try
         {
-            var document = Document.CreateSaveSnapshot();
+            var document = Document.Clone();
             var images = await CreatorCardRenderer.Render(
                 this,
                 document,

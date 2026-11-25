@@ -3,22 +3,12 @@ using AAReborn.Gameplay.Class;
 
 namespace AAReborn.Storage.Saves;
 
-internal enum ClassSaveOwner
-{
-    Original = 0,
-    AAReborn = 1
-}
-
 public sealed record ClassSave(
     string Id,
     long SavedAt,
     long PlaytimeMs,
     ClassData SavedClass)
 {
-    internal ClassSaveOwner Owner
-    {
-        get; init;
-    }
     internal ClassSaveResume? Resume
     {
         get; init;

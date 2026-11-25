@@ -1,4 +1,3 @@
-using AAReborn.Formats.AA2U;
 using System.Buffers.Binary;
 using System.Text;
 using AAReborn.Characters;
@@ -84,7 +83,7 @@ public static partial class RosterCard
         };
     }
 
-    internal static RosterMember WriteCreator(CreatorCardSnapshot snapshot, IReadOnlyList<CreatorCardField> fields, byte[] importedCard, byte[]? selectedStyle)
+    internal static RosterMember WriteCreator(CreatorCardSnapshot snapshot, IReadOnlyList<CreatorCardField> fields, byte[] importedCard)
     {
         var member = snapshot.Member;
         if (member.Gender is not (0 or 1) || member.Wardrobe!.Length != WardrobeFile.SlotCount)
@@ -95,8 +94,6 @@ public static partial class RosterCard
         {
             ReadNative(importedCard, "");
             payload = NativeFields(importedCard)[..NativePortraitLengthOffset].ToArray();
-            if (selectedStyle is not null)
-                AauCardMetadata.ApplyStyle(selectedStyle, payload);
         }
         else
         {

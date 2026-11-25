@@ -1,9 +1,7 @@
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
-using System.Text.Json;
 using AAReborn.Characters;
-using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
@@ -63,13 +61,6 @@ internal static partial class ClassSaveFile
     private const int MaximumCycleDay = 42;
     private const int MaximumClassNumber = 9;
     private const int ShiftJisCodePage = 932;
-    private enum ResumeVersion : byte
-    {
-        ResumeOnly = 1,
-        CardStyles = 2
-    }
-
-    private sealed record SaveTrailer(ClassSaveResume Resume, Dictionary<int, RosterMember> Roster);
     private const byte MorningBedroom = 0;
     private static ReadOnlySpan<byte> ResumeTag => "arSv"u8;
 
@@ -159,12 +150,12 @@ internal static partial class ClassSaveFile
             freeSeats[index] = reader.Seat();
 
         int player = reader.Seat();
-        var trailer = ReadTrailer(ref reader, roster);
+        var resume = ReadTrailer(ref reader);
 
         var native = new NativeClassState(header, members, removedBytes, freeSeats, player);
         var classDetails = new ClassData(university, year, classNumber, clubs)
         {
-            Roster = trailer?.Roster ?? roster,
+            Roster = roster,
             NativeState = native,
             RemovedMembers = DecodeRemovedMembers(removed),
             CycleDay = header[^2] is >= 1 and <= MaximumCycleDay ? header[^2] : 1,
@@ -178,12 +169,11 @@ internal static partial class ClassSaveFile
             Progress = NativeClassProgress.Read(classDetails, native)
         })
         {
-            Resume = trailer?.Resume,
-            Owner = trailer is null ? ClassSaveOwner.Original : ClassSaveOwner.AAReborn
+            Resume = resume
         };
     }
 
-    private static SaveTrailer? ReadTrailer(ref SaveReader reader, Dictionary<int, RosterMember> roster)
+    private static ClassSaveResume? ReadTrailer(ref SaveReader reader)
     {
         if (reader.Remaining == 0)
             return null;
@@ -191,7 +181,6 @@ internal static partial class ClassSaveFile
         if (!reader.Take(ResumeTag.Length).SequenceEqual(ResumeTag))
             throw new InvalidDataException("Unsupported class save extension.");
 
-        var version = (ResumeVersion)reader.Byte();
         byte periodId = reader.Byte();
         var period = (CampusPeriod)periodId;
         byte resultShown = reader.Byte();
@@ -202,37 +191,10 @@ internal static partial class ClassSaveFile
             throw new InvalidDataException("Invalid class save resume point.");
         }
 
-        var styledRoster = version switch
-        {
-            ResumeVersion.ResumeOnly => roster,
-            ResumeVersion.CardStyles => ReadCardStyles(ref reader, roster),
-            _ => throw new InvalidDataException("Unsupported class save extension.")
-        };
         if (reader.Remaining != 0)
             throw new InvalidDataException("Trailing data in class save extension.");
 
-        return new(new(periodId == MorningBedroom ? null : period, resultShown != 0), styledRoster);
-    }
-
-    private static Dictionary<int, RosterMember> ReadCardStyles(ref SaveReader reader, Dictionary<int, RosterMember> roster)
-    {
-        int length = reader.Int32();
-        if (length <= 0 || length != reader.Remaining)
-            throw new InvalidDataException("Invalid embedded card style storage length.");
-
-        try
-        {
-            using var json = JsonDocument.Parse(reader.Take(length).ToArray());
-
-            if (json.RootElement.ValueKind != JsonValueKind.Object)
-                throw new InvalidDataException("Expected a card style storage object.");
-
-            return AauStorageFormat.ApplyStyles(json.RootElement, roster);
-        }
-        catch (Exception error) when (error is JsonException or InvalidOperationException)
-        {
-            throw new InvalidDataException("Invalid embedded card style storage.", error);
-        }
+        return new(periodId == MorningBedroom ? null : period, resultShown != 0);
     }
 
     private static NativeMemberState ReadMemberState(ref SaveReader reader, int version, RosterMember member)
@@ -374,19 +336,10 @@ internal static partial class ClassSaveFile
             writer.Write(seat);
 
         writer.Write(!rosterChanged && classDetails.SelectedPlayer is null ? native!.PlayerSeat : classDetails.PlayerSeat);
-        // DEVIATION: AAU remembers the period in its external settings; AAReborn stores it in a versioned trailer. Reason: the class file owns its resume point even when saved at night.
         resume ??= new(CampusPeriod.Home);
-        byte[] cardStyles = AauStorageFormat.WriteStyles(classDetails.Roster);
         writer.Write(ResumeTag);
-        writer.Write((byte)(cardStyles.Length == 0 ? ResumeVersion.ResumeOnly : ResumeVersion.CardStyles));
         writer.Write(resume.Period is { } period ? (byte)period : MorningBedroom);
         writer.Write(resume.ScheduledResultShown);
-        if (cardStyles.Length != 0)
-        {
-            // DEVIATION: original saves AA2U card styles to a sidecar; AAReborn bundles them here. Reason: the class save is portable and replaces the slot as a single file.
-            writer.Write(cardStyles.Length);
-            writer.Write(cardStyles);
-        }
 
         return stream.ToArray();
     }

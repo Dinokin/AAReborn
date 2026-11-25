@@ -1,9 +1,7 @@
-using System.Text.Json;
 using Godot;
 using File = System.IO.File;
 using GodotFile = Godot.FileAccess;
 using AAReborn.AssetLoading;
-using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.ClassSaves;
 using AAReborn.Gameplay.Class;
 
@@ -138,36 +136,11 @@ internal static class ClassSaveStore
             byte[] bytes = File.ReadAllBytes(path);
             long savedAt = new DateTimeOffset(file.LastWriteTimeUtc).ToUnixTimeSeconds();
 
-            var save = ClassSaveFile.Read(bytes, id, savedAt);
-            return save.Owner == ClassSaveOwner.Original ? RestoreSidecarStyles(path, save) : save;
+            return ClassSaveFile.Read(bytes, id, savedAt);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
         {
             return null;
-        }
-    }
-
-    private static ClassSave RestoreSidecarStyles(string path, ClassSave save)
-    {
-        try
-        {
-            var file = new FileInfo(Path.ChangeExtension(path, ".json"));
-            if (!file.Exists || file.Length > MaxSaveBytes || (file.Attributes & FileAttributes.ReparsePoint) != 0)
-                return save;
-
-            var roster = AauStorageFormat.ReadSidecar(File.ReadAllBytes(file.FullName), save.SavedClass.Roster);
-
-            return ReferenceEquals(roster, save.SavedClass.Roster) ? save : save with
-            {
-                SavedClass = save.SavedClass with
-                {
-                    Roster = roster
-                }
-            };
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
-        {
-            return save;
         }
     }
 

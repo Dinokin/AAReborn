@@ -79,29 +79,20 @@ internal sealed partial class EncounterVoiceTable
     internal const float MinimumMediumSpeed = 1;
     internal const float MaximumMediumSpeed = 2.5f;
     private const int AccumulatedConditionBits = 0xFFDF;
-    internal sealed record Entry(int Id, string Stem, int Kind, bool Loop, int PartMask, int Priority, bool EqualPriorityInterrupt, int Kiss,
-        int PublicSpace, int Preference, int Expression, int Unwilling, int Speed, bool Once, string[] Conditions)
+    internal sealed record Entry(int Id, string Stem, int Kind, bool Loop, int PartMask, int Priority, bool EqualPriorityInterrupt,
+        int Kiss, int PublicSpace, int Preference, int Expression, int Unwilling, int Speed, bool Once, string[] Conditions)
     {
         internal int SourceRecord { get; init; } = -1;
 
-        internal EncounterVoiceCondition? NativeConditions
-        {
-            get; init;
-        }
+        internal EncounterVoiceCondition? NativeConditions { get; init; }
     }
 
-    internal sealed record Context(int PartMask, int Speed, bool Kiss, bool? PublicSpace, bool? Preference, bool Expression, bool? Unwilling,
-        IReadOnlyDictionary<string, bool> Conditions, EncounterVoiceCondition EventFlags = EncounterVoiceCondition.None);
+    internal sealed record Context(int PartMask, int Speed, bool Kiss, bool? PublicSpace, bool? Preference, bool Expression,
+        bool? Unwilling, IReadOnlyDictionary<string, bool> Conditions, EncounterVoiceCondition EventFlags = EncounterVoiceCondition.None);
 
-    internal IReadOnlyList<Entry> Entries
-    {
-        get;
-    }
+    internal IReadOnlyList<Entry> Entries { get; }
 
-    internal EncounterVoiceTable(byte[] voiceTableBytes)
-    {
-        Entries = OriginalEncounterVoiceCatalog.Read(voiceTableBytes);
-    }
+    internal EncounterVoiceTable(byte[] voiceTableBytes) => Entries = OriginalEncounterVoiceCatalog.Read(voiceTableBytes);
 
     internal Entry? Select(int voiceKindCode, Context context, ISet<int> played, Entry? previousVoiceEntry, Func<int> draw)
     {
@@ -125,11 +116,10 @@ internal sealed partial class EncounterVoiceTable
 
     internal static SelectionTier GetTier(Entry entry, Context context, ISet<int> played)
     {
-        bool matchesOrdinaryRequirements = (entry.PartMask == -1 || (entry.PartMask & context.PartMask) != 0) &&
-        Match(entry.Kiss, context.Kiss) && Match(entry.PublicSpace, context.PublicSpace) &&
-        Match(entry.Preference, context.Preference) && Match(entry.Expression, context.Expression) &&
-        Match(entry.Unwilling, context.Unwilling) && (entry.Speed == (int)EncounterVoiceSpeed.Any || entry.Speed == context.Speed) &&
-        (!entry.Once || !played.Contains(entry.SourceRecord));
+        bool matchesOrdinaryRequirements = (entry.PartMask == -1 || (entry.PartMask & context.PartMask) != 0) && Match(entry.Kiss, context.Kiss) && Match(entry.PublicSpace, context.PublicSpace)
+                                           && Match(entry.Preference, context.Preference) && Match(entry.Expression, context.Expression) && Match(entry.Unwilling, context.Unwilling)
+                                           && (entry.Speed == (int)EncounterVoiceSpeed.Any || entry.Speed == context.Speed) && (!entry.Once || !played.Contains(entry.SourceRecord));
+        
         if (!matchesOrdinaryRequirements)
             return SelectionTier.Ineligible;
 
@@ -160,13 +150,7 @@ internal sealed partial class EncounterVoiceTable
     }
 
     // 49B590 uses <1, 1..2.5 and >2.5 (float at 73656C).
-    internal static int SpeedClass(float speed)
-    {
-        return speed < MinimumMediumSpeed ? (int)EncounterVoiceSpeed.Slow : speed <= MaximumMediumSpeed ? (int)EncounterVoiceSpeed.Medium : (int)EncounterVoiceSpeed.Fast;
-    }
+    internal static int SpeedClass(float speed) => speed < MinimumMediumSpeed ? (int)EncounterVoiceSpeed.Slow : speed <= MaximumMediumSpeed ? (int)EncounterVoiceSpeed.Medium : (int)EncounterVoiceSpeed.Fast;
 
-    private static bool Match(int expected, bool? actualValue)
-    {
-        return expected == (int)OptionalFlag.Unspecified || actualValue.HasValue && (expected != (int)OptionalFlag.Disabled) == actualValue.Value;
-    }
+    private static bool Match(int expected, bool? actualValue) => expected == (int)OptionalFlag.Unspecified || actualValue.HasValue && (expected != (int)OptionalFlag.Disabled) == actualValue.Value;
 }

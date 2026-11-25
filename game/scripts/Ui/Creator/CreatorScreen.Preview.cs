@@ -1,4 +1,3 @@
-using AAReborn.Formats.AA2U;
 using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Audio;
@@ -12,52 +11,6 @@ namespace AAReborn.Ui.Creator;
 
 public partial class CreatorScreen
 {
-    private const int StylePickerWidth = 130;
-    private OptionButton _stylePicker = null!;
-
-    private void BuildPreviewStylePicker(HBoxContainer footer)
-    {
-        var label = Text(footer, "Style", ChromeLabelFontSize);
-        label.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        label.Modulate = Muted;
-        _stylePicker = new OptionButton
-        {
-            CustomMinimumSize = new(StylePickerWidth, CreatorControlHeight),
-            SizeFlagsVertical = SizeFlags.ShrinkCenter,
-            FitToLongestItem = false,
-            AccessibilityName = "Card style"
-        };
-        _stylePicker.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
-        footer.AddChild(_stylePicker);
-        _stylePicker.ItemSelected += index =>
-        {
-            int style = _stylePicker.GetItemId((int)index);
-            Change(
-                document => document.SelectAauStyle(style),
-                rebuild: true);
-        };
-    }
-
-    private void RefreshPreviewStyles()
-    {
-        var styles = Document.AauStyles();
-        _stylePicker.Clear();
-        string defaultName = styles.Count > 0 ? styles[0].Name : AauCardMetadata.DefaultStyle;
-        _stylePicker.AddItem(defaultName, 0);
-        bool canSwitchStyles = Document.CanSelectAauStyle(0);
-        for (int index = 1; index < styles.Count; index++)
-        {
-            _stylePicker.AddItem(styles[index].Name, index);
-            bool unavailable = !canSwitchStyles || !Document.CanSelectAauStyle(index);
-            _stylePicker.SetItemDisabled(index, unavailable);
-        }
-
-        int selected = _stylePicker.GetItemIndex(Document.AauStyleIndex);
-        _stylePicker.Select(selected);
-        _stylePicker.TooltipText = _stylePicker.GetItemText(selected);
-        _stylePicker.Disabled = _saving || _stylePicker.ItemCount <= 1;
-    }
-
     private void BuildPreviewMotionControls(HBoxContainer footer)
     {
         AddPreviewToggle(

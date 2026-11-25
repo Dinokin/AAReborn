@@ -12,14 +12,6 @@ internal sealed partial class CreatorDocument
 {
     internal bool HasSaveName => !string.IsNullOrWhiteSpace(Family) || !string.IsNullOrWhiteSpace(Given);
 
-    internal CreatorDocument CreateSaveSnapshot()
-    {
-        var snapshot = Clone();
-        snapshot.SelectAauStyle(DefaultAauStyle);
-
-        return snapshot;
-    }
-
     internal static CreatorDocument Import(byte[] cardBytes, string name)
     {
         var snapshot = RosterCard.ReadCreator(cardBytes, name, Fields);
@@ -49,10 +41,9 @@ internal sealed partial class CreatorDocument
         var member = new RosterMember(Family, Given, Gender, 0, "", filename)
         {
             Wardrobe = Wardrobe.ToArray(),
-            AauStyleIndex = AauStyleIndex,
             EditedAauSliders = EditedAauSliders,
             Personality = Personality,
-            EditedAauEyes = SelectedEyeEdits,
+            EditedAauEyes = EyeEdits,
             Appearance = Appearance,
             EmbeddedAssets = EmbeddedAssets
         };
@@ -78,10 +69,10 @@ internal sealed partial class CreatorDocument
             Portrait = Portrait,
             Values = values,
             ItemEdits = itemEdits,
-            EyeEdits = new(SelectedEyeEdits?.LeftIris, SelectedEyeEdits?.Highlight)
+            EyeEdits = new(EyeEdits?.LeftIris, EyeEdits?.Highlight)
         };
 
-        return RosterCard.WriteCreator(snapshot, Fields, ImportedCard, ImportedCard.Length > 0 ? SelectedAauStyleData() : null);
+        return RosterCard.WriteCreator(snapshot, Fields, ImportedCard);
     }
 
     internal ComposedCreatorCard ComposeSavedCard(Func<string, byte[]?> readAsset, Func<string, byte[]?> readPackedIris, byte[]? existingCard)
@@ -89,14 +80,13 @@ internal sealed partial class CreatorDocument
         AauCardMetadata.ValidateCardAssets(Appearance, EmbeddedAssets);
         if (AauAssetReferencesEdited)
         {
-            foreach (var rule in AauFileRules(allStyles: true))
+            foreach (var rule in AauFileRules())
             {
                 if (string.IsNullOrWhiteSpace(rule.InputPath) || string.IsNullOrWhiteSpace(rule.OutputPath))
                     throw new InvalidDataException("Each AA2U file override needs an input and replacement.");
             }
         }
-        var styleSave = WriteAauStyleData(ToMember());
-        var member = styleSave.Member;
+        var member = ToMember();
         byte[] native = member.NativeCard!;
         int preview = RosterCard.PreviewLength(native);
         byte[] sourceCardBytes = ImportedCard;
@@ -107,13 +97,13 @@ internal sealed partial class CreatorDocument
             sourcePreview = 0;
         }
         var aauChunk = RosterCard.AauChunk(sourceCardBytes.AsSpan(0, sourcePreview));
-        if (styleSave.UpdatedChunk is not null)
-            aauChunk = styleSave.UpdatedChunk;
         aauChunk = WriteAauSliderEdits(aauChunk);
-        aauChunk = WriteAauEyeEdits(aauChunk);
+        if (EyeEdits is { } eyeEdits)
+            aauChunk = AauCardMetadata.WriteEyeTextures(aauChunk, eyeEdits);
+
         var blob = RosterCard.CompressedAssets(sourceCardBytes, sourcePreview);
         bool unchangedBlob = EmbedCharacterAssets && !blob.IsEmpty && EmbeddedAssets.Length == 0 &&
-            Appearance is null && !HasAauEyeEdits && !AauAssetReferencesEdited;
+            Appearance is null && EyeEdits is null && !AauAssetReferencesEdited;
         CharacterEmbeddedAsset[] looseAssets = [];
         if (!unchangedBlob)
         {
@@ -128,7 +118,7 @@ internal sealed partial class CreatorDocument
             var assets = overrides.EmbeddedAssets().ToDictionary(
                 asset => asset.Path,
                 StringComparer.OrdinalIgnoreCase);
-            var references = HasAauEyeEdits ? AauCardMetadata.ReadReferencedAssetPaths(aauChunk) : originalReferences;
+            var references = EyeEdits is not null ? AauCardMetadata.ReadReferencedAssetPaths(aauChunk) : originalReferences;
             if (EmbedCharacterAssets)
             {
                 int originalAssetCount = assets.Count;

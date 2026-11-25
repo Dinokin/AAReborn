@@ -32,14 +32,4 @@ public static partial class RosterCard
             WriteCreatorText(payload.Slice(NativeHighlightNameOffset, NativeNameBytes), highlight);
         }
     }
-
-    internal static void RestoreDisabledEyePaths(ReadOnlySpan<byte> original, Span<byte> payload)
-    {
-        // Native card saves open on the default style. Disabled eye buffers retain their imported padding.
-        if (payload[NativeEyeEnabledOffset] == 0)
-            original.Slice(NativeEyeNameOffset, NativeNameBytes).CopyTo(payload[NativeEyeNameOffset..]);
-
-        if (payload[NativeHighlightEnabledOffset] == 0)
-            original.Slice(NativeHighlightNameOffset, NativeNameBytes).CopyTo(payload[NativeHighlightNameOffset..]);
-    }
 }

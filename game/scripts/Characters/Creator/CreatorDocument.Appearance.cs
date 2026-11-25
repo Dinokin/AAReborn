@@ -1,5 +1,7 @@
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Formats.AA2U;
+using AAReborn.Formats.Original.Cards;
 
 namespace AAReborn.Characters.Creator;
 
@@ -19,6 +21,25 @@ internal sealed partial class CreatorDocument
     {
         get;
         set;
+    }
+
+    internal bool AauAssetReferencesEdited
+    {
+        get; private set;
+    }
+
+    internal IReadOnlyList<AauFileOverride> AauFileRules()
+    {
+        if (ImportedCard.Length == 0)
+            return [];
+
+        return AauCardMetadata.Read(ImportedCard, RosterCard.PreviewLength(ImportedCard), loadAssets: false)?.ImportedFileOverrides ?? [];
+    }
+
+    internal void UpdateAauFileRules(AauFileOverrideKind kind, IReadOnlyList<AauFileOverride> rules)
+    {
+        ImportedCard = AauCardMetadata.RewriteFileRules(ImportedCard, kind, rules);
+        AauAssetReferencesEdited = true;
     }
 
     internal void CopyOutfit(WardrobeSlot sourceSlot, WardrobeSlot destination)

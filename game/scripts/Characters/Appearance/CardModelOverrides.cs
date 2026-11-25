@@ -1,6 +1,3 @@
-using System.Buffers.Binary;
-using System.Text;
-using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Original.Models;
@@ -17,11 +14,9 @@ internal enum AauFileOverrideKind
 }
 
 internal sealed record AauFileOverride(
-    string Style,
     AauFileOverrideKind Kind,
     string InputPath,
-    string OutputPath,
-    int StyleIndex = 0);
+    string OutputPath);
 
 internal sealed partial class CardModelOverrides
 {
@@ -39,19 +34,10 @@ internal sealed partial class CardModelOverrides
         ApplySliderValues(metadata.SliderRecords);
     }
 
-    public static CardModelOverrides? Read(byte[] card, int previewLength)
+    public static CardModelOverrides? Read(byte[] card, int previewLength, bool loadAssets = true)
     {
-        return ReadStyle(card, previewLength, 0);
+        return AauCardMetadata.Read(card, previewLength, loadAssets) is { } metadata ? new(metadata) : null;
     }
-
-    internal static CardModelOverrides? ReadStyle(byte[] card, int previewLength, int styleIndex, bool loadAssets = true)
-    {
-        return AauCardMetadata.ReadStyle(card, previewLength, styleIndex, loadAssets) is { } metadata ? new(metadata) : null;
-    }
-
-    internal IReadOnlyList<AauStyle> Styles => _metadata.Styles;
-
-    internal IReadOnlyList<AauFileOverride> ImportedFileOverrides => _metadata.ImportedFileOverrides;
 
     internal bool HasObjectOverrides => _metadata.Objects.Count > 0;
 

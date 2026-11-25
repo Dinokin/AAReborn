@@ -24,28 +24,9 @@ internal sealed class EncounterPreferenceVoices
     internal sealed record Entry(string Key, int VoiceId, string[] Links, int RestrictedVocabulary, int Expression, int SelfParts, int PartnerParts, int FirstExperience, int FemalePair, string Stem)
     {
         // 497E80 creates a non-looping type-12 record with native priority B (4).
-        internal EncounterVoiceTable.Entry Voice
-        {
-            get
-            {
-                return new(
-                    VoiceId,
-                    Stem,
-                    (int)EncounterVoiceKind.Preference,
-                    false,
-                    -1,
-                    PreferenceVoicePriority,
-                    false,
-                    -1,
-                    -1,
-                    -1,
-                    -1,
-                    -1,
-                    -1,
-                    false,
-                    []);
-            }
-        }
+        internal EncounterVoiceTable.Entry Voice =>
+            new(VoiceId, Stem, (int)EncounterVoiceKind.Preference, false, -1, PreferenceVoicePriority, false,
+                -1, -1, -1, -1, -1, -1, false, []);
     }
 
     internal sealed record Context(int SelfParts, int PartnerParts, int Compatibility, bool Expression, bool FirstExperience, bool FemalePair);
@@ -86,22 +67,17 @@ internal sealed class EncounterPreferenceVoices
 
     private static bool Matches(Entry entry, Context context)
     {
-        return !(entry.RestrictedVocabulary == (int)OptionalFlag.Enabled && context.Compatibility > MaximumRestrictedVocabularyBand) &&
-        Match(entry.Expression, context.Expression) &&
-        (entry.SelfParts == -1 || (entry.SelfParts & context.SelfParts) != 0) &&
-        (entry.PartnerParts == -1 || (entry.PartnerParts & context.PartnerParts) != 0) &&
-        Match(entry.FirstExperience, context.FirstExperience) &&
-        ((FemalePairRequirement)entry.FemalePair switch
-        {
-            FemalePairRequirement.Any => true,
-            FemalePairRequirement.FemaleOnly => context.FemalePair,
-            FemalePairRequirement.OppositeOnly => !context.FemalePair,
-            _ => false,
-        });
+        return !(entry.RestrictedVocabulary == (int)OptionalFlag.Enabled && context.Compatibility > MaximumRestrictedVocabularyBand)
+               && Match(entry.Expression, context.Expression) && (entry.SelfParts == -1 || (entry.SelfParts & context.SelfParts) != 0)
+               && (entry.PartnerParts == -1 || (entry.PartnerParts & context.PartnerParts) != 0) && Match(entry.FirstExperience, context.FirstExperience)
+               && (FemalePairRequirement) entry.FemalePair switch
+               {
+                   FemalePairRequirement.Any => true,
+                   FemalePairRequirement.FemaleOnly => context.FemalePair,
+                   FemalePairRequirement.OppositeOnly => !context.FemalePair,
+                   _ => false,
+               };
     }
 
-    private static bool Match(int expected, bool actualValue)
-    {
-        return expected == (int)OptionalFlag.Unspecified || (expected != (int)OptionalFlag.Disabled) == actualValue;
-    }
+    private static bool Match(int expected, bool actualValue) => expected == (int)OptionalFlag.Unspecified || (expected != (int)OptionalFlag.Disabled) == actualValue;
 }

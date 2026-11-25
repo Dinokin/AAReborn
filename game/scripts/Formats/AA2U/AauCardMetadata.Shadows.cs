@@ -24,15 +24,12 @@ internal sealed partial class AauCardMetadata
     private readonly List<SubmeshOutlineRule> _submeshOutlines = [];
     private readonly List<SubmeshShadowRule> _submeshShadows = [];
 
-    private void ReadSubmeshRules(BinaryReader reader, bool selectedStyle, bool shadow)
+    private void ReadSubmeshRules(BinaryReader reader, bool shadow)
     {
-        if (selectedStyle)
-        {
-            if (shadow)
-                _submeshShadows.Clear();
-            else
-                _submeshOutlines.Clear();
-        }
+        if (shadow)
+            _submeshShadows.Clear();
+        else
+            _submeshOutlines.Clear();
 
         foreach (int _ in Rows(reader))
         {
@@ -40,7 +37,7 @@ internal sealed partial class AauCardMetadata
             string frame = ReadText(reader);
             string material = ReadText(reader);
             int words = ReadCount(reader);
-            if (!selectedStyle || words < OutlineWordCount)
+            if (words < OutlineWordCount)
             {
                 int payloadBytes = words * sizeof(uint);
                 Skip(reader, payloadBytes);

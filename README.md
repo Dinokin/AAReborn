@@ -6,9 +6,7 @@ We're open to anything, from tiny quality-of-life changes to new mechanics or id
 
 ## Where things stand
 
-You can already run AAReborn and try parts of the game. It's early days, so expect bugs and unfinished features. Character AI and compatibility with AA2Unlimited cards, class saves, and appearance mods are still in progress.
-
-AAReborn ignores AA2Unlimited scripts and modules. Saving over an existing card in Creator preserves its embedded modules. Save as New creates a card without them. Resaving a class keeps selected card styles and drops module variables.
+You can already run AAReborn and try parts of the game. It's early days, so expect bugs and unfinished features.
 
 ## A note on AI
 
@@ -17,8 +15,6 @@ We used AI tools for a substantial share of the research into how AA2 works and 
 ## Getting started
 
 AAReborn loads the original archives and assets from your AA2 `data` folder. For the default setup, place that folder next to the AAReborn executable and launch the game.
-
-You can get the original game [here](https://tsukiyo.me/AAA/AA2MiniPPX.xml).
 
 ## Get involved
 

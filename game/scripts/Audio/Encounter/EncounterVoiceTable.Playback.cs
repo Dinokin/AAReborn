@@ -17,10 +17,7 @@ internal sealed partial class EncounterVoiceTable
 
     internal readonly record struct PlaybackState(EncounterStyle? Style, bool InitiatorIsPrimary, float Speed, int PlayerSeat)
     {
-        internal bool OutsideFinishEffectActive
-        {
-            get; init;
-        }
+        internal bool OutsideFinishEffectActive { get; init; }
     }
 
     internal readonly record struct SpeakerState(bool Initiator, bool Expression, int Seat, int PartnerSeat);
@@ -64,8 +61,7 @@ internal sealed partial class EncounterVoiceTable
         }
 
         bool unwilling = (selfRoute & CampusEncounterSession.UnwillingForcedRouteFlag) != 0;
-        bool? preference = playback.Style is { } currentStyle && session.CurrentPreferenceMatches(currentStyle) is var matches
-            ? (speaker.Initiator ? matches.Initiator : matches.Recipient) > 0 : null;
+        bool? preference = playback.Style is { } currentStyle && session.CurrentPreferenceMatches(currentStyle) is var matches ? (speaker.Initiator ? matches.Initiator : matches.Recipient) > 0 : null;
         int speakerPartMask = playback.Style is { } styleForParts ? PartMask(styleForParts, primary, self.Gender) : 0;
         int speedClass = SpeedClass(playback.Speed);
         bool allowsKiss = playback.Style?.AllowsKiss == true;
@@ -78,7 +74,7 @@ internal sealed partial class EncounterVoiceTable
         if (self.Gender != 1 || style is null)
             return 0;
 
-        int contactPartMask = (EncounterStyleCategory)style.Category switch
+        int contactPartMask = (EncounterStyleCategory) style.Category switch
         {
             EncounterStyleCategory.Vaginal or EncounterStyleCategory.VaginalClimax => VaginalVoicePart,
             EncounterStyleCategory.Anal or EncounterStyleCategory.AnalClimax => AnalVoicePart,

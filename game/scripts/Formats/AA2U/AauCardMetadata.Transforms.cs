@@ -20,13 +20,10 @@ internal sealed partial class AauCardMetadata
         }
     }
 
-    private void ReadBoneTransforms(BinaryReader reader, bool active)
+    private void ReadBoneTransforms(BinaryReader reader)
     {
-        if (active)
-        {
-            _frameTransformRules.Clear();
-            _boneTransformRules.Clear();
-        }
+        _frameTransformRules.Clear();
+        _boneTransformRules.Clear();
         foreach (int _ in Rows(reader))
         {
             var target = (AauTransformTarget)reader.ReadInt32();
@@ -35,7 +32,7 @@ internal sealed partial class AauCardMetadata
             var scale = ReadTransformVector(reader);
             var rotation = ReadTransformVector(reader);
             var translation = ReadTransformVector(reader);
-            if (!active || !scale.IsFinite() || !rotation.IsFinite() || !translation.IsFinite())
+            if (!scale.IsFinite() || !rotation.IsFinite() || !translation.IsFinite())
             {
                 continue;
             }

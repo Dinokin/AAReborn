@@ -50,7 +50,7 @@ internal sealed partial class AauCardMetadata
         }
 
         byte[] existing = aauChunk.IsEmpty ? [] : aauChunk[TagPrefixBytes..^TagBytes].ToArray();
-        int styleStart = existing.Length == 0 ? 0 : EndOfBlobList(existing);
+        int appearanceStart = existing.Length == 0 ? 0 : EndOfBlobList(existing);
         using var metadata = new MemoryStream();
         using var blob = new MemoryStream();
         using var writer = new BinaryWriter(metadata);
@@ -79,7 +79,7 @@ internal sealed partial class AauCardMetadata
             writer.Write(asset.Bytes.Length);
             blob.Write(asset.Bytes);
         }
-        writer.Write(existing.AsSpan(styleStart));
+        writer.Write(existing.AsSpan(appearanceStart));
 
         int payloadBytes = (int)metadata.Length - TagPrefixBytes;
         var contents = metadata.GetBuffer().AsSpan(0, (int)metadata.Length);
