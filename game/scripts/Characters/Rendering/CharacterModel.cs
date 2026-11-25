@@ -803,7 +803,7 @@ internal static partial class CharacterModel
                             model.SetMeta(ModuleSkirtMetadata, skirtLengthIndex);
                             FormattableString skirtPhysicsName = $"A02_{slot:D2}_00_01.bps";
                             var carrier = ReadPhysics(skirtArchive, FormattableString.Invariant(skirtPhysicsName), "jg2p01_", overrides);
-                            physics.AddAccessoryCarrier(bodyRig, carrier, ignoresLiquidProjectiles: true);
+                            physics.AddAccessoryCarrier(bodyRig, carrier, ignoresLiquidProjectiles: true, isSkirt: true);
 
                             if (wardrobe is not null)
                             {
@@ -1243,7 +1243,6 @@ internal static partial class CharacterModel
                     return frames;
                 };
                 Func<Dictionary<string, Transform3D>, Dictionary<string, Transform3D>, double, bool>? constraints = faceController is null ? null : faceController.ConstrainNeck;
-                Action<Action> rebuildPhysics = physics.RebuildForPose;
                 editorAnimation = CharacterConversationAnimation.Create(
                     model,
                     bodyRig.Skeleton,
@@ -1252,8 +1251,8 @@ internal static partial class CharacterModel
                     poseBytes,
                     initialClip,
                     mapEditorFrames,
+                    physics,
                     constraints: constraints,
-                    rebuildPhysics: rebuildPhysics,
                     editorAnimation: true);
                 faceController?.SetEditorCameraTracking(false);
                 bindFaceAnimation?.Invoke(
@@ -1310,7 +1309,6 @@ internal static partial class CharacterModel
                         return frames;
                     };
                     Func<Dictionary<string, Transform3D>, Dictionary<string, Transform3D>, double, bool>? constraints = faceController is null ? null : faceController.ConstrainNeck;
-                    Action<Action> rebuildPhysics = physics.RebuildForPose;
                     bodyAnimation = CharacterConversationAnimation.Create(
                         model,
                         bodyRig.Skeleton,
@@ -1319,8 +1317,8 @@ internal static partial class CharacterModel
                         dialoguePoses,
                         initialClip,
                         mapFrames,
-                        constraints: constraints,
-                        rebuildPhysics: rebuildPhysics);
+                        physics,
+                        constraints: constraints);
                 }
                 byte[] faceCard = appearance.ToArray();
                 CharacterFaceExpression? activeFace = null;

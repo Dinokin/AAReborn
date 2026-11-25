@@ -30,9 +30,8 @@ internal partial class CharacterConversationAnimation : Node
     private bool _breathingEnabled = true;
     private bool _editorAnimation;
     private Func<Dictionary<string, Transform3D>, Dictionary<string, Transform3D>> _mapFrames = null!;
-    private Func<int, bool>? _isDynamicBone;
+    private CharacterPhysics _physics = null!;
     private Func<Dictionary<string, Transform3D>, Dictionary<string, Transform3D>, double, bool>? _constraints;
-    private Action<Action>? _rebuildPhysics;
     private int _appliedClip;
     private readonly Dictionary<string, Transform3D> _locals = new(StringComparer.Ordinal);
     // Conversation setup 0x4498D4..0x44992E draws period and initial clock
@@ -48,9 +47,8 @@ internal partial class CharacterConversationAnimation : Node
         byte[] xa,
         int initialClip,
         Func<Dictionary<string, Transform3D>, Dictionary<string, Transform3D>> mapFrames,
-        Func<int, bool>? isDynamicBone = null,
+        CharacterPhysics physics,
         Func<Dictionary<string, Transform3D>, Dictionary<string, Transform3D>, double, bool>? constraints = null,
-        Action<Action>? rebuildPhysics = null,
         bool editorAnimation = false)
     {
         var animation = new CharacterConversationAnimation
@@ -64,9 +62,8 @@ internal partial class CharacterConversationAnimation : Node
             _attachments = attachments,
             _initialNeckInverse = initialNeck.AffineInverse(),
             _mapFrames = mapFrames,
-            _isDynamicBone = isDynamicBone,
+            _physics = physics,
             _constraints = constraints,
-            _rebuildPhysics = rebuildPhysics,
             _appliedClip = initialClip,
             _editorAnimation = editorAnimation,
         };
@@ -123,12 +120,12 @@ internal partial class CharacterConversationAnimation : Node
             frames = _mapFrames(_locals);
         }
 
-        if (_appliedClip != _timeline.CurrentClip && _rebuildPhysics is { } rebuild)
+        if (_appliedClip != _timeline.CurrentClip)
         {
             // 472290 -> 50B770 resets secondary bodies on a body-clip change.
             // Rebind in the completed pose so old velocities/joint anchors cannot
             // keep colliding after a crossfade. Ordinary motion keeps simulating.
-            rebuild(
+            _physics.RebuildForPose(
                 () =>
             {
                 _rig.ResetBonePoses();
@@ -149,12 +146,6 @@ internal partial class CharacterConversationAnimation : Node
     {
         for (int bone = 0; bone < _rig.GetBoneCount(); bone++)
         {
-            // Preserve BPS output between ticks; the simulation owns these local poses.
-            // TTY bones still receive the authored base pose and are solved afterwards.
-            if (!resetPoses && _isDynamicBone?.Invoke(bone) == true)
-            {
-                continue;
-            }
             string boneName = _rig.GetBoneName(bone);
             if (!frames.TryGetValue(boneName, out var bonePose))
             {
@@ -172,8 +163,9 @@ internal partial class CharacterConversationAnimation : Node
 
                 bonePose = parentPose.AffineInverse() * bonePose;
             }
-            _rig.SetBonePose(bone, bonePose);
+            _physics.SetAnimationBonePose(_rig, bone, bonePose, writePhysicsBone: true);
         }
+
         if (frames.TryGetValue("a01_J_Neck_03", out var neck))
         {
             global::Godot.Node3D[] headAttachments = _attachments;
