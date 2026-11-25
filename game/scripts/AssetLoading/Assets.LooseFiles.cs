@@ -11,10 +11,7 @@ internal sealed record AssetFile(string Name, byte[] Bytes)
 
 public partial class Assets
 {
-    internal IReadOnlyList<string> DataFileNames(string relative)
-    {
-        return _installation?.DataFileNames(relative) ?? [];
-    }
+    internal IReadOnlyList<string> DataFileNames(string relative) => _installation?.DataFileNames(relative) ?? [];
 
     internal byte[]? ReadDataFile(string relative)
     {
@@ -41,10 +38,8 @@ public partial class Assets
             model = overrides.ApplySubmeshRules(model with { Root = overrides.ApplyTransforms(model.Root, modelName) });
 
         foreach (string name in model.Textures.Keys.ToArray())
-        {
             if (ReadGlobalTexture(name) is { } replacement)
                 model.Textures[name] = replacement;
-        }
 
         return model;
     }
@@ -81,26 +76,21 @@ public partial class Assets
             string relativePath = Path.Combine(parts);
             string combined = Path.Combine(root, relativePath);
             if (File.Exists(combined) || Directory.Exists(combined))
-            {
                 return combined;
-            }
 
             if (OperatingSystem.IsWindows())
-            {
                 return null;
-            }
 
             string resolvedPath = root;
             foreach (string part in parts)
             {
                 if (!Directory.Exists(resolvedPath))
-                {
                     return null;
-                }
 
                 string? match = Directory.EnumerateFileSystemEntries(resolvedPath)
                     .Order(StringComparer.Ordinal)
                     .FirstOrDefault(entry => Path.GetFileName(entry).Equals(part, StringComparison.OrdinalIgnoreCase));
+                
                 if (match is null)
                     return null;
 

@@ -18,41 +18,19 @@ public partial class Assets : Node
     private static string? _dataDirectory;
 
     private static Assets _instance = null!;
-    [ThreadStatic]
-    private static Assets? _backgroundAssets;
+    [ThreadStatic] private static Assets? _backgroundAssets;
 
     public static Assets Instance
     {
         get => _backgroundAssets ?? _instance;
-        private set
-        {
-            _instance = value;
-        }
+        private set => _instance = value;
     }
-    internal static string DataDirectory
-    {
-        get
-        {
-            return _dataDirectory ?? "";
-        }
-    }
-
-    public string? InstallationPath
-    {
-        get
-        {
-            return _installation?.Root;
-        }
-    }
-
-    internal OriginalPersonalityCatalog Personalities
-    {
-        get
-        {
-            return _installation?.Personalities.Value ?? OriginalPersonalityCatalog.Empty;
-        }
-    }
-
+    
+    internal static string DataDirectory => _dataDirectory ?? "";
+    public string? InstallationPath => _installation?.Root;
+    
+    internal OriginalPersonalityCatalog Personalities => _installation?.Personalities.Value ?? OriginalPersonalityCatalog.Empty;
+    
     public string LastError { get; private set; } = "";
 
     private readonly Dictionary<string, Texture2D?> _textures = new(StringComparer.OrdinalIgnoreCase);
@@ -62,10 +40,7 @@ public partial class Assets : Node
 
     internal event Action? Closing;
 
-    public override void _EnterTree()
-    {
-        Instance = this;
-    }
+    public override void _EnterTree() => Instance = this;
 
     internal static void ConfigureInstallation(string? directory, string error)
     {
@@ -92,33 +67,23 @@ public partial class Assets : Node
             Instance = null!;
     }
 
-    public Texture2D? Texture(string name)
-    {
-        return Texture(UiPack, name);
-    }
+    public Texture2D? Texture(string name) => Texture(UiPack, name);
 
-    internal Texture2D? Texture(string pack, string name)
-    {
-        return Texture(pack, name, _textures);
-    }
+    internal Texture2D? Texture(string pack, string name) => Texture(pack, name, _textures);
 
     internal Texture2D? Texture(string pack, string name, Dictionary<string, Texture2D?> textureCache)
     {
         string textureCacheKey = $"{pack}/{name}";
 
-        return GetAsset(textureCache, textureCacheKey,
-            installation =>
-            {
-                byte[]? textureBytes = installation.Read(pack, name);
-
-                return DecodeTexture(textureBytes, name);
-            });
+        return GetAsset(textureCache, textureCacheKey,installation =>
+        { 
+            byte[]? textureBytes = installation.Read(pack, name);
+            
+            return DecodeTexture(textureBytes, name); 
+        });
     }
 
-    internal void ClearDecodedArchiveCache()
-    {
-        _installation?.ClearDecodedArchiveCache();
-    }
+    internal void ClearDecodedArchiveCache() => _installation?.ClearDecodedArchiveCache();
 
     internal Texture2D? PersonalityBadge(int personality, PersonalityResourceKind kind = PersonalityResourceKind.RosterBadge)
     {
@@ -130,23 +95,21 @@ public partial class Assets : Node
         Dictionary<string, Texture2D?> textureCache = _textures;
         string cardArtCacheKey = $"creator-card/{name}";
 
-        return GetAsset(textureCache, cardArtCacheKey,
-            installation =>
-            {
-                byte[]? cardArtBytes = installation.Read("jg2e06_00_00", name) ?? installation.ReadRegisteredMember("jg2p05_", name);
-
-                return DecodeTexture(cardArtBytes, name);
-            });
+        return GetAsset(textureCache, cardArtCacheKey, installation => 
+        { 
+            byte[]? cardArtBytes = installation.Read("jg2e06_00_00", name) ?? installation.ReadRegisteredMember("jg2p05_", name);
+            
+            return DecodeTexture(cardArtBytes, name); 
+        });
     }
 
     internal byte[]? ReadFaceNames()
     {
         if (_installation is null)
-        {
             return null;
-        }
 
         string path = Path.Combine(_installation.Root, "data", "aaface-items.txt");
+        
         try
         {
             return File.Exists(path) && new FileInfo(path).Length <= MaximumFaceNamesBytes ? File.ReadAllBytes(path) : null;
@@ -211,40 +174,35 @@ public partial class Assets : Node
 
     public AudioStream? Sound(string name)
     {
-        return GetAsset(_sounds, name, installation =>
-            {
-                Installation soundInstallation = installation;
-                byte[]? soundBytes = installation.Read(AudioPack, name) ?? installation.ReadRegisteredMember("jg2p07_", name);
-
-                return soundInstallation.Decode(soundBytes, name);
-            });
+        return GetAsset(_sounds, name, installation => 
+        { 
+            Installation soundInstallation = installation; 
+            byte[]? soundBytes = installation.Read(AudioPack, name) ?? installation.ReadRegisteredMember("jg2p07_", name);
+            
+            return soundInstallation.Decode(soundBytes, name); 
+        });
     }
 
     public AudioStream? Music(string name, bool custom)
     {
         string key = $"music/{custom}/{name}";
 
-        return GetAsset(_sounds, key,
-            installation =>
-            {
-                if (custom && installation.ReadCustomMusic(name) is { } replacement)
-                {
-                    return replacement;
-                }
+        return GetAsset(_sounds, key, installation =>
+        {
+            if (custom && installation.ReadCustomMusic(name) is { } replacement)
+                return replacement;
 
-                var bytes = installation.Read(AudioPack, name);
-                var music = installation.Decode(bytes, name);
-                if (music is not null)
-                {
-                    return music;
-                }
+            var bytes = installation.Read(AudioPack, name);
+            var music = installation.Decode(bytes, name);
+            if (music is not null)
+                return music;
 
-                string waveReadName = Path.ChangeExtension(name, ".wav");
-                var waveBytes = installation.Read(AudioPack, waveReadName);
-                string waveDecodeName = Path.ChangeExtension(name, ".wav");
+            string waveReadName = Path.ChangeExtension(name, ".wav");
+            var waveBytes = installation.Read(AudioPack, waveReadName);
+            string waveDecodeName = Path.ChangeExtension(name, ".wav");
 
-                return installation.Decode(waveBytes, waveDecodeName);
-            });
+            return installation.Decode(waveBytes, waveDecodeName);
+        });
     }
 
     internal AudioStream? LoadKaraokeTrack(int personality, Func<int, int> chooseTrackIndex)
@@ -272,16 +230,14 @@ public partial class Assets : Node
 
     internal AudioStream? VoiceAsset(string pack, string member)
     {
-        return GetAsset(
-            _sounds, $"{pack}/{member}",
-            installation =>
-            {
-                byte[]? bytes = installation.Read(pack, member);
-                if (bytes is null && member.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
-                    bytes = installation.Read(pack, Path.ChangeExtension(member, ".ogg"));
+        return GetAsset(_sounds, $"{pack}/{member}", installation =>
+        {
+            byte[]? bytes = installation.Read(pack, member);
+            if (bytes is null && member.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
+                bytes = installation.Read(pack, Path.ChangeExtension(member, ".ogg"));
 
-                return installation.Decode(bytes, member);
-            });
+            return installation.Decode(bytes, member);
+        });
     }
 
     private void Open(string dataDirectory)
@@ -312,7 +268,7 @@ public partial class Assets : Node
 
             _installation = candidate;
             candidate = null;
-            Dictionary<string, global::Godot.Texture2D?> textureCache = _textures;
+            Dictionary<string, Texture2D?> textureCache = _textures;
             string backgroundCacheKey = $"{UiPack}/{background.ResourceName}";
             textureCache.Add(backgroundCacheKey, background);
             _sounds.Add(cue.ResourceName, cue);
@@ -331,14 +287,10 @@ public partial class Assets : Node
     private T? GetAsset<T>(Dictionary<string, T?> cache, string name, Func<Installation, T?> load) where T : Resource
     {
         if (_installation is null)
-        {
             return null;
-        }
 
         if (cache.TryGetValue(name, out var asset))
-        {
             return asset;
-        }
 
         try
         {
@@ -377,6 +329,7 @@ public partial class Assets : Node
             return null;
 
         var image = new Image();
+        
         try
         {
             string extension = Path.GetExtension(name).ToLowerInvariant();
@@ -407,17 +360,11 @@ public partial class Assets : Node
 
     private sealed partial class Installation : IDisposable
     {
-        public string Root
-        {
-            get;
-        }
+        public string Root { get; }
         private readonly string _dataDirectory;
         private readonly PpxAssetIndex _packed;
         private readonly PpAssetIndex _retail;
-        internal Lazy<OriginalPersonalityCatalog> Personalities
-        {
-            get;
-        }
+        internal Lazy<OriginalPersonalityCatalog> Personalities { get; }
 
         public Installation(string root) : this(root, new PpxAssetIndex(root))
         {
@@ -439,43 +386,32 @@ public partial class Assets : Node
         public byte[]? Read(string pack, string member)
         {
             if (!IsLeaf(pack) || !IsLeaf(member))
-            {
                 throw new ArgumentException("Invalid AA2 archive or member name.");
-            }
 
             string unpackedPath = $"{pack}/{member}";
             var bytes = ReadDataFile(unpackedPath);
             if (bytes is not null)
-            {
                 return bytes;
-            }
 
             foreach (string directory in EnabledSets())
             {
                 string path = $"{pack}/{member}";
                 string? resolved = ResolveLoosePath(directory, path);
                 if (resolved is not null && ReadLoose(resolved) is { } shadowed)
-                {
                     return shadowed;
-                }
             }
 
             return _packed.Read(pack, member) ?? _retail.Read(pack, member);
         }
 
-        private static bool IsLeaf(string name)
-        {
-            return name.Length > 0 && name is not ("." or "..") && name.IndexOfAny(['/', '\\', ':']) < 0;
-        }
+        private static bool IsLeaf(string name) => name.Length > 0 && name is not ("." or "..") && name.IndexOfAny(['/', '\\', ':']) < 0;
 
         public byte[]? ReadRegisteredMember(string packPrefix, string name)
         {
             foreach (string pack in MemberPacks(packPrefix, name))
             {
                 if (Read(pack, name) is { } bytes)
-                {
                     return bytes;
-                }
             }
 
             return null;
@@ -503,10 +439,7 @@ public partial class Assets : Node
             return ResolveLoosePath(dataDirectory, relative) ?? Path.Combine(dataDirectory, "texture", patternDirectoryName);
         }
 
-        private static string ClothingPatternPrefix(bool skirt)
-        {
-            return skirt ? "スカート_" : "下着_";
-        }
+        private static string ClothingPatternPrefix(bool skirt) => skirt ? "スカート_" : "下着_";
 
         public byte[]? ReadClothingPattern(int slot, int pattern, bool skirt)
         {
@@ -521,17 +454,13 @@ public partial class Assets : Node
             {
                 string path = Path.Combine(directory, name);
                 if (File.Exists(path))
-                {
                     return ReadLoose(path);
-                }
 
                 if (!OperatingSystem.IsWindows() && Directory.Exists(directory))
                 {
                     var match = Directory.EnumerateFiles(directory).FirstOrDefault(file => Path.GetFileName(file).Equals(name, StringComparison.OrdinalIgnoreCase));
                     if (match is not null)
-                    {
                         return ReadLoose(match);
-                    }
                 }
             }
 
@@ -542,9 +471,7 @@ public partial class Assets : Node
         {
             var directory = ClothingPatternDirectory(slot, skirt);
             if (!Directory.Exists(directory))
-            {
                 return [];
-            }
 
             var ids = new SortedSet<int>();
             foreach (var path in Directory.EnumerateFiles(directory))
@@ -566,15 +493,8 @@ public partial class Assets : Node
                 if (stem.Length == prefix.Length + PatternIdDigits && stem.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 {
                     var digits = stem.AsSpan(prefix.Length);
-                    if (int.TryParse(
-                        digits,
-                        NumberStyles.None,
-                        CultureInfo.InvariantCulture,
-                        out var id) &&
-                    id is > 0 and <= MaximumPatternId)
-                    {
+                    if (int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id is > 0 and <= MaximumPatternId)
                         ids.Add(id);
-                    }
                 }
             }
 
@@ -584,9 +504,7 @@ public partial class Assets : Node
         private static byte[]? ReadLoose(string path)
         {
             if (!File.Exists(path))
-            {
                 return null;
-            }
 
             using var stream = File.OpenRead(path);
             if (stream.Length > MaximumLooseBytes)
@@ -601,10 +519,7 @@ public partial class Assets : Node
             return bytes;
         }
 
-        public AudioStream? Decode(byte[]? bytes, string name)
-        {
-            return bytes is null ? null : AudioDecoder.Decode(bytes, name);
-        }
+        public AudioStream? Decode(byte[]? bytes, string name) => bytes is null ? null : AudioDecoder.Decode(bytes, name);
 
         public AudioStream? ReadKaraokeTrack(string personality, Func<int, int> chooseTrackIndex)
         {
@@ -612,19 +527,14 @@ public partial class Assets : Node
             string relative = $"sound/{personality}";
             var directory = ResolveLoosePath(_dataDirectory, relative);
             if (directory is null || !Directory.Exists(directory))
-            {
                 return null;
-            }
 
             var songs = Directory.EnumerateFiles(directory)
-                .Where(
-                    path => Path.GetExtension(path).Equals(".wav", StringComparison.OrdinalIgnoreCase) ||
-                    Path.GetExtension(path).Equals(".ogg", StringComparison.OrdinalIgnoreCase))
+                .Where(path => Path.GetExtension(path).Equals(".wav", StringComparison.OrdinalIgnoreCase) || Path.GetExtension(path).Equals(".ogg", StringComparison.OrdinalIgnoreCase))
                 .ToArray();
+            
             if (songs.Length == 0)
-            {
                 return null;
-            }
 
             string song = songs[chooseTrackIndex(songs.Length)];
 
@@ -634,14 +544,8 @@ public partial class Assets : Node
             return Decode(songBytes, songFileName);
         }
 
-        public void Dispose()
-        {
-            _packed.Dispose();
-        }
+        public void Dispose() => _packed.Dispose();
 
-        public void ClearDecodedArchiveCache()
-        {
-            _packed.ClearDecodedCache();
-        }
+        public void ClearDecodedArchiveCache() => _packed.ClearDecodedCache();
     }
 }
