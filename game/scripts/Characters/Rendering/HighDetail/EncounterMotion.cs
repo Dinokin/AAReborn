@@ -1557,8 +1557,7 @@ internal sealed class EncounterMotion
             {
                 foreach (var track in previousTracks)
                 {
-                    if (!Physics.WritesBone(_rig, track.Bone))
-                        _rig.SetBonePose(track.Bone, _baseline[track.Bone]);
+                    Physics.SetAnimationBonePose(_rig, track.Bone, _baseline[track.Bone]);
                 }
             }
         }
@@ -1606,15 +1605,12 @@ internal sealed class EncounterMotion
 
                 foreach (var (bone, track, fit) in _tracks)
                 {
-                    if (!resetPhysics && Physics.WritesBone(_rig, bone))
-                        continue;
-
                     var pose = track.At(frame);
                     var sampledLocalPose = fit is { } correction ? pose * correction : pose;
                     if (_fadingPose.TryGetValue(bone, out var fading))
                         sampledLocalPose = fading.InterpolateWith(sampledLocalPose, fadeWeight);
 
-                    _rig.SetBonePose(bone, sampledLocalPose);
+                    Physics.SetAnimationBonePose(_rig, bone, sampledLocalPose, writePhysicsBone: resetPhysics);
                 }
                 Blend(_firstVariationTracks, firstFrame, firstWeight);
                 Blend(_secondVariationTracks, secondFrame, secondWeight);
@@ -1634,14 +1630,12 @@ internal sealed class EncounterMotion
 
                 foreach (var (bone, track, fit) in tracks)
                 {
-                    if (!resetPhysics && Physics.WritesBone(_rig, bone))
-                        continue;
-
                     var pose = track.At(overlayFrame);
                     if (fit is { } correction)
                         pose *= correction;
 
-                    _rig.SetBonePose(bone, _rig.GetBonePose(bone).InterpolateWith(pose, variationWeight));
+                    var basePose = resetPhysics ? _rig.GetBonePose(bone) : Physics.GetAnimationBonePose(_rig, bone);
+                    Physics.SetAnimationBonePose(_rig, bone, basePose.InterpolateWith(pose, variationWeight), writePhysicsBone: resetPhysics);
                 }
             }
         }

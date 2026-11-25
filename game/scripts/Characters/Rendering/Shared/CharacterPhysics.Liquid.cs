@@ -19,7 +19,7 @@ internal partial class CharacterPhysics
         AddCarrier(rig, bodyCollisionAsset);
     }
 
-    internal void AddAccessoryCarrier(CharacterRig rig, BpsModel? model, bool ignoresLiquidProjectiles)
+    internal void AddAccessoryCarrier(CharacterRig rig, BpsModel? model, bool ignoresLiquidProjectiles, bool isSkirt = false)
     {
         if (model is null)
             return;
@@ -31,7 +31,7 @@ internal partial class CharacterPhysics
                 Bodies = Array.ConvertAll(model.Bodies, ExcludeLiquidGroup)
             };
 
-        AddCarrier(rig, model);
+        AddCarrier(rig, model, isSkirt);
     }
 
     private static BpsBody ExcludeLiquidGroup(BpsBody body)

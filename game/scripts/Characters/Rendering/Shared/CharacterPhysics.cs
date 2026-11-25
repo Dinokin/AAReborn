@@ -28,6 +28,7 @@ internal partial class CharacterPhysics : Node3D
     private readonly record struct SpringInertia(Vector3 EffectiveMass, Vector3 VelocityRetention);
     private readonly record struct AngularDynamics(Basis InverseInertia, Basis CenterInertia, Vector3 WeightedPivotOffset, float VelocityRetention);
     private readonly record struct GravityReference(int RootBone, Vector3 BoneUpInRootSpace);
+    private readonly record struct Carrier(CharacterRig Rig, BpsModel Model, bool IsSkirt);
 
     private sealed record Body(
         CharacterRig Rig,
@@ -53,6 +54,12 @@ internal partial class CharacterPhysics : Node3D
             get;
             set;
         }
+
+        internal bool IsSkirt
+        {
+            get;
+            init;
+        }
     }
     private sealed record Joint(
         Rid Rid,
@@ -63,10 +70,13 @@ internal partial class CharacterPhysics : Node3D
         Transform3D FrameB,
         Vector3 AngularRest,
         float MaximumAngularStiffness);
-    private readonly List<(CharacterRig Rig, BpsModel Model)> _carriers = [];
+    private readonly List<Carrier> _carriers = [];
     private readonly List<Body> _bodies = [];
     private readonly List<Joint> _joints = [];
+    private readonly Dictionary<int, Transform3D> _skirtAnimationPoses = [];
+    private readonly Dictionary<int, Basis> _skirtAnimationBases = [];
     private Body[] _writeback = [];
+    private Skeleton3D? _skirtRig;
     private bool _inertiaSynchronized;
 
     internal bool UseUpperCollisionLayers
@@ -78,7 +88,7 @@ internal partial class CharacterPhysics : Node3D
         get; init;
     }
 
-    internal bool WritesBone(Skeleton3D rig, int bone)
+    private bool WritesBone(Skeleton3D rig, int bone)
     {
         foreach (var body in _writeback)
         {
@@ -89,10 +99,50 @@ internal partial class CharacterPhysics : Node3D
         return false;
     }
 
-    public void AddCarrier(CharacterRig rig, BpsModel? model)
+    internal Transform3D GetAnimationBonePose(Skeleton3D rig, int bone)
+    {
+        return rig == _skirtRig && _skirtAnimationPoses.TryGetValue(bone, out var pose) ? pose : rig.GetBonePose(bone);
+    }
+
+    internal void SetAnimationBonePose(Skeleton3D rig, int bone, Transform3D pose, bool writePhysicsBone = false)
+    {
+        // Skirt gravity reads the animated pose while BPS owns the visible pose of these bones.
+        if (rig == _skirtRig && _skirtAnimationPoses.ContainsKey(bone))
+            _skirtAnimationPoses[bone] = pose;
+
+        if (writePhysicsBone || !WritesBone(rig, bone))
+            rig.SetBonePose(bone, pose);
+    }
+
+    private void CaptureSkirtAnimationPose()
+    {
+        if (_skirtRig is not { } rig)
+            return;
+
+        foreach (var body in _writeback)
+        {
+            if (body.Rig.Skeleton == rig)
+                _skirtAnimationPoses[body.Bone] = rig.GetBonePose(body.Bone);
+        }
+    }
+
+    private Basis SkirtAnimationBasis(Skeleton3D rig, int bone)
+    {
+        if (_skirtAnimationBases.TryGetValue(bone, out var basis))
+            return basis;
+
+        int parent = rig.GetBoneParent(bone);
+        var local = GetAnimationBonePose(rig, bone).Basis;
+        basis = parent >= 0 ? SkirtAnimationBasis(rig, parent) * local : local;
+        _skirtAnimationBases.Add(bone, basis);
+
+        return basis;
+    }
+
+    public void AddCarrier(CharacterRig rig, BpsModel? model, bool isSkirt = false)
     {
         if (model is not null)
-            _carriers.Add((rig, model));
+            _carriers.Add(new(rig, model, isSkirt));
     }
 
     internal void RemoveCarrier(CharacterRig rig)
@@ -112,6 +162,13 @@ internal partial class CharacterPhysics : Node3D
             body.RigidBody.QueueFree();
         }
         _bodies.Clear();
+        // An accessory rebuild can leave the current skirt animation in place.
+        if (_skirtRig is { } rig)
+        {
+            foreach (var (bone, pose) in _skirtAnimationPoses)
+                rig.SetBonePose(bone, pose);
+        }
+
         setPose();
         BindBodies();
     }
@@ -125,7 +182,9 @@ internal partial class CharacterPhysics : Node3D
     {
         _inertiaSynchronized = false;
         _liquidAttachmentBones.Clear();
-        foreach (var (rig, model) in _carriers)
+        _skirtRig = null;
+        _skirtAnimationPoses.Clear();
+        foreach (var (rig, model, isSkirt) in _carriers)
         {
             var bodies = new Body?[model.Bodies.Length];
             for (int bodyIndex = 0; bodyIndex < bodies.Length; bodyIndex++)
@@ -134,9 +193,16 @@ internal partial class CharacterPhysics : Node3D
                 if (boneIndex >= 0)
                 {
                     var bodyDefinition = model.Bodies[bodyIndex];
-                    bodies[bodyIndex] = CreateBody(rig, boneIndex, bodyDefinition);
-                    if (ReferenceEquals(model, _bodyCollisionAsset) && bodies[bodyIndex] is { } target)
-                        _liquidAttachmentBones.Add(target.RigidBody, target.Definition.Name);
+                    var body = CreateBody(rig, boneIndex, bodyDefinition, isSkirt);
+                    bodies[bodyIndex] = body;
+                    if (body is null)
+                        continue;
+
+                    if (isSkirt && bodyDefinition.LocalGravity && !body.RigidBody.Freeze)
+                        _skirtRig = rig.Skeleton;
+
+                    if (ReferenceEquals(model, _bodyCollisionAsset))
+                        _liquidAttachmentBones.Add(body.RigidBody, bodyDefinition.Name);
                 }
             }
             foreach (var joint in model.Joints)
@@ -168,6 +234,7 @@ internal partial class CharacterPhysics : Node3D
             .OrderBy(
                 body => body.Bone)
             .ToArray();
+        CaptureSkirtAnimationPose();
         SetMeta("dynamic_bodies", _writeback.Length);
         SetMeta("constraints", _joints.Count);
         bool hasBodies = _bodies.Count != 0;
@@ -247,6 +314,7 @@ internal partial class CharacterPhysics : Node3D
 
     public override void _PhysicsProcess(double delta)
     {
+        _skirtAnimationBases.Clear();
         foreach (var body in _bodies)
         {
             if (body.RigidBody.Freeze)
@@ -262,9 +330,11 @@ internal partial class CharacterPhysics : Node3D
             {
                 var skeleton = body.Rig.Skeleton;
                 // AA2 rebuilds the animated frame matrices before it samples the bone Y axis for gravity (0x60CCE0, 0x62C5E0).
-                var boneUp = body.AnimatedGravity is { } reference
-                    ? skeleton.GetBoneGlobalPose(reference.RootBone).Basis * reference.BoneUpInRootSpace
-                    : skeleton.GetBoneGlobalPose(body.Bone).Basis.Y;
+                var boneUp = body.IsSkirt
+                    ? SkirtAnimationBasis(skeleton, body.Bone).Y
+                    : body.AnimatedGravity is { } reference
+                        ? skeleton.GetBoneGlobalPose(reference.RootBone).Basis * reference.BoneUpInRootSpace
+                        : skeleton.GetBoneGlobalPose(body.Bone).Basis.Y;
                 global::Godot.RigidBody3D rigidBody = body.RigidBody;
                 global::Godot.Vector3 worldGravityForce = (GlobalBasis * boneUp).Normalized() * (body.Definition.Gravity * body.RigidBody.Mass);
                 rigidBody.ApplyCentralForce(worldGravityForce);
@@ -282,7 +352,7 @@ internal partial class CharacterPhysics : Node3D
         }
     }
 
-    private Body? CreateBody(CharacterRig rig, int bone, BpsBody bodyDefinition)
+    private Body? CreateBody(CharacterRig rig, int bone, BpsBody bodyDefinition, bool isSkirt)
     {
         var pose = rig.Skeleton.GetBoneGlobalPose(bone);
         if (!pose.IsFinite() || Mathf.IsZeroApprox(pose.Basis.Determinant()))
@@ -364,7 +434,10 @@ internal partial class CharacterPhysics : Node3D
             boneRestTransform,
             rigidRestTransform,
             storedParentBoneIndex,
-            parentLocalRestOrigin);
+            parentLocalRestOrigin)
+        {
+            IsSkirt = isSkirt
+        };
 
         if (bodyDefinition.LocalGravity && rig.UseAnimatedGravity)
         {
