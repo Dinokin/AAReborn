@@ -27,6 +27,8 @@ internal partial class CharacterPhysics : Node3D
     private readonly record struct SpringMotion(Vector3 Displacement, Vector3 Speed, float Step);
     private readonly record struct SpringInertia(Vector3 EffectiveMass, Vector3 VelocityRetention);
     private readonly record struct AngularDynamics(Basis InverseInertia, Basis CenterInertia, Vector3 WeightedPivotOffset, float VelocityRetention);
+    private readonly record struct GravityReference(int RootBone, Vector3 BoneUpInRootSpace);
+
     private sealed record Body(
         CharacterRig Rig,
         int Bone,
@@ -44,6 +46,12 @@ internal partial class CharacterPhysics : Node3D
         internal double TotalAngularStiffness
         {
             get; set;
+        }
+
+        internal GravityReference? AnimatedGravity
+        {
+            get;
+            set;
         }
     }
     private sealed record Joint(
@@ -252,9 +260,13 @@ internal partial class CharacterPhysics : Node3D
             }
             else if (body.Definition.LocalGravity && !body.RigidBody.Sleeping)
             {
-                var bone = body.Rig.Skeleton.GetBoneGlobalPose(body.Bone);
+                var skeleton = body.Rig.Skeleton;
+                // AA2 rebuilds the animated frame matrices before it samples the bone Y axis for gravity (0x60CCE0, 0x62C5E0).
+                var boneUp = body.AnimatedGravity is { } reference
+                    ? skeleton.GetBoneGlobalPose(reference.RootBone).Basis * reference.BoneUpInRootSpace
+                    : skeleton.GetBoneGlobalPose(body.Bone).Basis.Y;
                 global::Godot.RigidBody3D rigidBody = body.RigidBody;
-                global::Godot.Vector3 worldGravityForce = (GlobalBasis * bone.Basis.Y).Normalized() * (body.Definition.Gravity * body.RigidBody.Mass);
+                global::Godot.Vector3 worldGravityForce = (GlobalBasis * boneUp).Normalized() * (body.Definition.Gravity * body.RigidBody.Mass);
                 rigidBody.ApplyCentralForce(worldGravityForce);
             }
         }
@@ -353,6 +365,17 @@ internal partial class CharacterPhysics : Node3D
             rigidRestTransform,
             storedParentBoneIndex,
             parentLocalRestOrigin);
+
+        if (bodyDefinition.LocalGravity && rig.UseAnimatedGravity)
+        {
+            int rootBone = bone;
+            while (rig.Skeleton.GetBoneParent(rootBone) >= 0)
+                rootBone = rig.Skeleton.GetBoneParent(rootBone);
+
+            var boneUpInRootSpace = rig.Skeleton.GetBoneRest(rootBone).Basis.Inverse() * rig.Skeleton.GetBoneGlobalRest(bone).Basis.Y;
+            boundBody.AnimatedGravity = new(rootBone, boneUpInRootSpace);
+        }
+
         _bodies.Add(boundBody);
 
         return boundBody;

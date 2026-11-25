@@ -1094,7 +1094,12 @@ internal static partial class CharacterModel
                 var hairRoot = Attachment(hair.Model, "AS00_N_kami");
                 var frames = Frames(hairRoot);
                 var hairPose = CharacterAppearanceMotion.AdjustHair(frames, hair.Motion, adjustment);
-                var hairRig = hair.Physics is not null || liveSliders ? new CharacterRig(model, rigName) : null;
+                var hairRig = hair.Physics is not null || liveSliders
+                    ? new CharacterRig(model, rigName)
+                    {
+                        UseAnimatedGravity = true
+                    }
+                    : null;
                 var hairMeshes = new List<MeshInstance3D>();
                 var hairVisibility = ModelVisibility(
                     hair.Model,

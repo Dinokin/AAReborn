@@ -14,6 +14,12 @@ internal sealed class CharacterRig(Node3D model, string name)
         get;
     } = Create(model, name);
 
+    internal bool UseAnimatedGravity
+    {
+        get;
+        init;
+    }
+
     public int Find(string bone)
     {
         return _indices.GetValueOrDefault(bone, NoBone);
