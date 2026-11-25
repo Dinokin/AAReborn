@@ -33,15 +33,16 @@ internal readonly record struct CharacterConversationCamera(
         // Original member names are ASCII even when the table itself uses CP932.
         string tableText = Encoding.ASCII.GetString(table);
         using var reader = new StringReader(tableText);
-        int cameraTableRowIndex = preset * HeightCount + speakerHeight;
+        // 4F2EF0 selects the row by listener height and the column by speaker height.
+        int cameraTableRowIndex = preset * HeightCount + listenerHeight;
         for (int tableRowIndex = 0; reader.ReadLine() is { } line; tableRowIndex++)
         {
             if (tableRowIndex == cameraTableRowIndex)
             {
                 var columns = line.TrimEnd('\0').Split('\t');
 
-                return listenerHeight < columns.Length && columns[listenerHeight].Length > 0
-                    ? columns[listenerHeight] : null;
+                return speakerHeight < columns.Length && columns[speakerHeight].Length > 0
+                    ? columns[speakerHeight] : null;
             }
         }
 
