@@ -8,6 +8,7 @@ namespace AAReborn.Formats.Original.Cards;
 public static partial class RosterCard
 {
     internal readonly record struct NativeCardRead(RosterMember Member, int ConsumedBytes);
+    internal readonly record struct RosterName(byte Gender, string Family, string Given);
 
     private const int MaxPortraitBytes = 4 * 1024 * 1024;
     private const int V103HeaderSize = 0xbc7;
@@ -38,7 +39,6 @@ public static partial class RosterCard
     private const int MinimumPngBytes = 33;
     private const int PngWidthOffset = 16;
     private const int PngHeightOffset = 20;
-    private const int MaximumFilenameChunkBytes = 1024;
     private const int NativeNameBytes = 260;
     private const int MaximumNameRunes = 64;
     private const int FirstPrintableAscii = 0x20;
@@ -128,6 +128,13 @@ public static partial class RosterCard
         return ReadAppearance(card.AsSpan(0, header))?.ExtendedPersonalityId ?? card[header + NativePersonalityOffset];
     }
 
+    internal static RosterName ReadRosterName(RosterMember member)
+    {
+        var native = NativeFields(member.NativeCard!);
+
+        return new(native[NativeGenderOffset], ReadCreatorText(native.Slice(NativeFamilyNameOffset, NativeNameBytes)), ReadCreatorText(native.Slice(NativeGivenNameOffset, NativeNameBytes)));
+    }
+
     internal static NativeCardRead ReadNative(ReadOnlySpan<byte> bytes, string filename)
     {
         int header = PreviewLength(bytes);
@@ -147,12 +154,6 @@ public static partial class RosterCard
         if (gender > 1)
         {
             throw new InvalidDataException("Invalid character card gender.");
-        }
-
-        if (filename.Length == 0)
-        {
-            var preview = bytes[..header];
-            filename = ReadFilename(preview);
         }
 
         var familyField = nativeFields[NativeFamilyNameOffset..];
@@ -269,68 +270,6 @@ public static partial class RosterCard
         }
 
         return Encoding.Latin1.GetString(name[..length]);
-    }
-
-    private static ReadOnlySpan<byte> FilenameTag
-    {
-        get
-        {
-            return "AAReborn Card Filename\0\0\0\0\0"u8;
-        }
-    }
-
-    private static string ReadFilename(ReadOnlySpan<byte> preview)
-    {
-        for (int chunkLengthOffset = PngSignatureBytes; chunkLengthOffset < preview.Length;)
-        {
-            var lengthField = preview[chunkLengthOffset..];
-            int chunkPayloadBytes = BinaryPrimitives.ReadInt32BigEndian(lengthField);
-            int chunkOffset = chunkLengthOffset + sizeof(int);
-            int chunkBytes = chunkPayloadBytes + PngChunkTypeBytes;
-            var chunk = preview.Slice(chunkOffset, chunkBytes);
-            if (chunk.StartsWith("iTXt"u8) && chunk[PngChunkTypeBytes..].StartsWith(FilenameTag) && chunkPayloadBytes <= MaximumFilenameChunkBytes)
-            {
-                var nameField = chunk[(PngChunkTypeBytes + FilenameTag.Length)..];
-                string name = Encoding.UTF8.GetString(nameField);
-                if (name.Length > 0 && name.IndexOfAny(['/', '\\', '\0', '\r', '\n']) < 0 &&
-                    Path.GetExtension(name).Equals(".png", StringComparison.OrdinalIgnoreCase))
-                {
-                    return name;
-                }
-            }
-            chunkLengthOffset += chunkPayloadBytes + PngChunkOverheadBytes;
-        }
-
-        return "";
-    }
-
-    private static void WriteFilename(BinaryWriter writer, string filename)
-    {
-        byte[] name = Encoding.UTF8.GetBytes(filename);
-        Span<byte> word = stackalloc byte[sizeof(uint)];
-        int payloadBytes = FilenameTag.Length + name.Length;
-        BinaryPrimitives.WriteInt32BigEndian(word, payloadBytes);
-        writer.Write(word);
-        var chunk = new byte[PngChunkTypeBytes + FilenameTag.Length + name.Length];
-        "iTXt"u8.CopyTo(chunk);
-        var tagDestination = chunk.AsSpan(PngChunkTypeBytes);
-        FilenameTag.CopyTo(tagDestination);
-        int nameOffset = PngChunkTypeBytes + FilenameTag.Length;
-        var nameDestination = chunk.AsSpan(nameOffset);
-        name.CopyTo(nameDestination);
-        writer.Write(chunk);
-        uint crc = uint.MaxValue;
-        foreach (byte chunkByte in chunk)
-        {
-            crc ^= chunkByte;
-            for (int bit = 0; bit < BitsPerByte; bit++)
-            {
-                crc = (crc >> 1) ^ ((crc & 1) == 0 ? 0 : CrcPolynomial);
-            }
-        }
-        uint checksum = ~crc;
-        BinaryPrimitives.WriteUInt32BigEndian(word, checksum);
-        writer.Write(word);
     }
 
     private static string ReadName(ReadOnlySpan<byte> encodedNameSpan)
