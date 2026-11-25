@@ -1,7 +1,6 @@
 using System.Buffers.Binary;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Modules.Compatibility.AA2U;
 
 namespace AAReborn.Gameplay.Class.Social;
 
@@ -133,12 +132,6 @@ internal sealed partial class CampusSocialState
 
         var rules = GetRules()!;
         int response = playerResponseOverride ?? RollResponse();
-        var reply = playerResponseOverride.HasValue ? null : Modules?.DispatchNpcResponse(new((CampusAction)actionId, initiator, recipient, null), response, score, draw);
-        if (reply is not null)
-        {
-            response = reply.EffectiveResponse;
-            score = reply.EffectiveChance;
-        }
 
         if (playerResponseOverride.HasValue)
         {
@@ -189,8 +182,6 @@ internal sealed partial class CampusSocialState
             Mood(asker, InitiatorMoodBlock);
             Mood(responder, RecipientMoodBlock);
         }
-
-        Modules?.DispatchNpcAfterResponse(recipient, reply, draw);
 
         if (!playerResponseOverride.HasValue)
         {

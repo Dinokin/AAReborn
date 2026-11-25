@@ -1,12 +1,9 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Godot;
 using File = System.IO.File;
 using GodotFile = Godot.FileAccess;
 using AAReborn.AssetLoading;
-using AAReborn.Characters;
 using AAReborn.Formats.AA2U;
-using AAReborn.Formats.Original.Cards;
 using AAReborn.Formats.Original.ClassSaves;
 using AAReborn.Gameplay.Class;
 
@@ -77,26 +74,9 @@ internal static class ClassSaveStore
         return overwrite ? Error.Ok : Error.AlreadyExists;
     }
 
-    internal static EncodedClassSave Encode(ClassData classDetails, long playtimeMs, ClassSaveResume? resume, JsonObject? moduleStorageSnapshot)
+    internal static EncodedClassSave Encode(ClassData classDetails, long playtimeMs, ClassSaveResume? resume)
     {
-        moduleStorageSnapshot ??= new JsonObject();
-        foreach (var (seat, member) in classDetails.Roster)
-        {
-            string key = RosterCard.AauStorageKey(member, seat);
-            if (member.AauStyleIndex == 0)
-                continue;
-
-            if (moduleStorageSnapshot[key] is not JsonObject card)
-            {
-                card = new JsonObject();
-                moduleStorageSnapshot[key] = card;
-            }
-
-            if (!card.ContainsKey(AauStorageFormat.StyleKey))
-                card[AauStorageFormat.StyleKey] = (double)member.AauStyleIndex;
-        }
-
-        var snapshot = ClassSaveFile.Encode(classDetails, playtimeMs, resume, moduleStorageSnapshot);
+        var snapshot = ClassSaveFile.Encode(classDetails, playtimeMs, resume);
         foreach (var (seat, member) in classDetails.Roster)
             snapshot.NativeState.Members[seat] = snapshot.NativeState.Members[seat] with
             {
@@ -147,38 +127,6 @@ internal static class ClassSaveStore
             id.All(character => !char.IsControl(character));
     }
 
-    internal static ClassSave RestoreStyles(ClassSave save)
-    {
-        if (save.ModuleStorage is not { } storage)
-            return save;
-
-        var members = save.SavedClass.Roster;
-        Dictionary<int, RosterMember>? restored = null;
-        foreach (var (seat, member) in members)
-        {
-            string key = RosterCard.AauStorageKey(member, seat);
-            if (AauStorageFormat.ReadStyle(storage, key) is not { } style || style == member.AauStyleIndex)
-                continue;
-
-            restored ??= new(members);
-            restored[seat] = member with
-            {
-                AauStyleIndex = style
-            };
-        }
-
-        if (restored is null)
-            return save;
-
-        return save with
-        {
-            SavedClass = save.SavedClass with
-            {
-                Roster = restored
-            }
-        };
-    }
-
     private static ClassSave? ReadPath(string path, string id)
     {
         try
@@ -191,12 +139,7 @@ internal static class ClassSaveStore
             long savedAt = new DateTimeOffset(file.LastWriteTimeUtc).ToUnixTimeSeconds();
 
             var save = ClassSaveFile.Read(bytes, id, savedAt);
-            var storage = save.Owner == ClassSaveOwner.Original ? ReadAauSidecar(path) : save.ModuleStorage;
-
-            return RestoreStyles(save with
-            {
-                ModuleStorage = storage
-            });
+            return save.Owner == ClassSaveOwner.Original ? RestoreSidecarStyles(path, save) : save;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
         {
@@ -204,19 +147,27 @@ internal static class ClassSaveStore
         }
     }
 
-    private static JsonObject? ReadAauSidecar(string path)
+    private static ClassSave RestoreSidecarStyles(string path, ClassSave save)
     {
         try
         {
             var file = new FileInfo(Path.ChangeExtension(path, ".json"));
             if (!file.Exists || file.Length > MaxSaveBytes || (file.Attributes & FileAttributes.ReparsePoint) != 0)
-                return null;
+                return save;
 
-            return AauStorageFormat.ReadSidecar(File.ReadAllBytes(file.FullName));
+            var roster = AauStorageFormat.ReadSidecar(File.ReadAllBytes(file.FullName), save.SavedClass.Roster);
+
+            return ReferenceEquals(roster, save.SavedClass.Roster) ? save : save with
+            {
+                SavedClass = save.SavedClass with
+                {
+                    Roster = roster
+                }
+            };
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
         {
-            return null;
+            return save;
         }
     }
 

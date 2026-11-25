@@ -14,7 +14,7 @@ public partial class EncounterScreen
 
     private EncounterInputMode CurrentEncounterInputMode()
     {
-        return Session.InputMode(_modules);
+        return Session.InputMode();
     }
 
     private void SynchronizeEncounterAi()

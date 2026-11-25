@@ -8,7 +8,6 @@ using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
-using AAReborn.Modules.Compatibility.AA2U;
 
 namespace AAReborn.Gameplay.Actions;
 
@@ -178,7 +177,6 @@ internal sealed partial class CampusAutonomy
     {
         internal readonly int Seat = actorSeat;
         internal NpcPlan Plan = plan;
-        internal AauNpcIntent? ActiveAauConversation;
         internal bool Running = running;
         internal OrdinaryLinkState? OrdinaryLink;
         internal LookOnlyTurn? GroupProposalTurn;
@@ -440,7 +438,6 @@ internal sealed partial class CampusAutonomy
         var returningDate = retainAutomaticDate ? _gatherings.Find(gathering => gathering is { ActionId: PromisedDateAction, PresentingResult: true }) : null;
         _specialAttackPending = false;
         _manualAiActivities.Clear();
-        _changedByModules.Clear();
         _manualGreetingRoutines.Clear();
         _promisedDateActivity = null;
         _idleGreetingPoses.Clear();
@@ -524,14 +521,11 @@ internal sealed partial class CampusAutonomy
 
     private bool ExecutePlan(NpcPlan plan, PlanExecution execution)
     {
-        return ExecuteNpcPlan(plan, execution, queuedByAau: false);
-    }
-
-    private bool CommitNpcPlan(NpcPlan plan, PlanExecution execution)
-    {
         var (actor, period, candidates, busy) = execution;
         int actorSeat = actor.Seat;
         int actorRoom = actor.Room;
+        if (plan.TargetSeat == actorSeat)
+            return false;
 
         if (plan.Action == EncounterGroupAction)
         {
@@ -606,191 +600,8 @@ internal sealed partial class CampusAutonomy
         return false;
     }
 
-    private bool? ExecuteQueuedAauPlan(PlanExecution execution)
-    {
-        if (_social.Modules is not { } modules)
-            return null;
-
-        int seat = execution.Actor.Seat;
-        // DEVIATION: original clears a forced action when selecting it; now waits for the target's recovery routine to release it. Reason: recovery temporarily blocks contact.
-        if (modules.QueuedNpcIntentTarget(seat) is { } target && _publicSlapRecovery.TryGetValue(target, out var recovery) && _routines.GetValueOrDefault(target) == recovery.Routine)
-            return false;
-
-        if (modules.TakeQueuedNpcIntent(seat) is not { } intent || ResolveAauIntent(intent, execution) is not { } plan)
-            return null;
-
-        return ExecuteNpcPlan(plan, execution, queuedByAau: true);
-    }
-
-    private bool ExecuteNpcPlan(NpcPlan plan, PlanExecution execution, bool queuedByAau)
-    {
-        int seat = execution.Actor.Seat;
-        int previousRoom = _social.Modules?.NpcDestination(seat) ?? _routines.GetValueOrDefault(seat)?.Plan.Room ?? NoRoutineRoom;
-        var resolved = PrepareNpcIntent(seat, plan, previousRoom, queuedByAau);
-
-        return resolved is { } resolvedPlan && resolvedPlan.TargetSeat != seat && CommitNpcPlan(resolvedPlan, execution);
-    }
-
-    private NpcPlan? ResolveAauIntent(AauNpcIntent intent, PlanExecution execution)
-    {
-        var actor = execution.Actor;
-        if (intent.TargetSeat is { } target)
-        {
-            // DEVIATION: original publishes a forced self-target intent before movement; now also declines self-contact after publication. Reason: the contact controller needs two actors.
-            if (target == actor.Seat)
-                return new(intent.Action, target, actor.Room, intent.AboutSeat);
-
-            if (!execution.Candidates.Any(candidate => candidate.Seat == target) || !IsAvailableOrdinaryTarget(target, execution.ReservedSeats) ||
-                !TryTargetLocation(target, out var location) || !CanStartAauTalk(intent, actor, new(target, location.Room)))
-                return null;
-
-            if (actor.Room != location.Room && _world.Routes.GetRoute(actor.Room, location.Room).Count < 2)
-                return null;
-
-            return new(intent.Action, target, location.Room, intent.AboutSeat);
-        }
-
-        int room = intent.Room ?? AauSoloDestination(intent.Action, actor);
-        int routeRoom = room is AutomaticMaleHomeRoom or AutomaticFemaleHomeRoom ? (int)CampusRoom.Station : room;
-        if (room < 0 || actor.Room != routeRoom && _world.Routes.GetRoute(actor.Room, routeRoom).Count < 2)
-            return null;
-
-        return new(intent.Action, null, room);
-    }
-
-    private int AauSoloDestination(int action, NpcCandidate actor)
-    {
-        return action switch
-        {
-            PrepareForPeriodAction => (int)CampusRoom.MaleLockerRoom + _class.Roster[actor.Seat].Gender,
-            SoloIntelligenceTrainingAction => (int)CampusRoom.Library,
-            SoloStrengthTrainingAction => (int)CampusRoom.AthleticField,
-            SoloClubTrainingAction => CampusSchedule.ClubRoomId(actor.Seat, _class),
-            _ => CampusGroupRules.Destination(action, actor.Seat, _class, actor.Room)
-        };
-    }
-
-    private bool CanStartAauTalk(AauNpcIntent intent, NpcCandidate actor, NpcCandidate target)
-    {
-        return (CampusAction)intent.Action switch
-        {
-            CampusAction.PublicSlap => IsManualPlayer(target.Seat)
-                ? PublicSlapPrompt is not null && _social.CanBeginManualPublicSlap(actor.Seat, target.Seat)
-                : _social.CanResolvePublicSlap(actor.Seat, target.Seat),
-            CampusAction.Insult => _social.CanResolveConflict(intent.Action, actor.Seat, target.Seat) && !_social.HasFightIgnoreHistory(target.Seat, actor.Seat),
-            CampusAction.AskToIgnore or CampusAction.AskToWear => !IsManualPlayer(target.Seat) && _social.CanPlanPublicCommand(intent.Action, actor.Seat, target.Seat) &&
-                _social.CanResolveConflict(intent.Action, actor.Seat, target.Seat, intent.AboutSeat),
-            CampusAction.Confess => _social.CanResolveRomance(intent.Action, actor.Seat, target.Seat, _class, target.Room),
-            CampusAction.RecruitToClub or CampusAction.InviteOnDate or CampusAction.AskToBeLovers or CampusAction.BreakUp =>
-                _social.CanResolveNpcRomance(intent.Action, actor.Seat, target.Seat, _class, target.Room),
-            CampusAction.ReportSeeingDate or CampusAction.ReportSeeingSex => intent.AboutSeat is { } topic && _social.CanResolveConcernReport(intent.Action, actor.Seat, target.Seat, topic),
-            >= CampusAction.Caress and <= CampusAction.Kiss => _social.CanResolvePublicAffection(intent.Action, actor.Seat, target.Seat),
-            CampusAction.Fight or CampusAction.FollowMe or CampusAction.MeetLater or CampusAction.AskAboutSexWithSomeone => _social.CanResolveConflict(intent.Action, actor.Seat, target.Seat, intent.AboutSeat),
-            _ when CampusSocialState.IsRequestConversation(intent.Action) || CampusSocialState.IsEncounterConversation(intent.Action) =>
-                _social.CanResolveConflict(intent.Action, actor.Seat, target.Seat, intent.AboutSeat),
-            >= CampusAction.GoHome and <= CampusAction.GoToKaraoke => !IsManualPlayer(target.Seat) && _social.CanAttempt(intent.Action, actor.Seat, target.Seat),
-            _ => intent.AboutSeat is { } about
-                ? _social.CanAttemptAbout(intent.Action, actor.Seat, target.Seat, about)
-                : _social.CanAttempt(intent.Action, actor.Seat, target.Seat)
-        };
-    }
-
-    private void PublishAauReactionIntent(int seat, Routine? previousRoutine)
-    {
-        if (!_routines.TryGetValue(seat, out var reaction) || reaction == previousRoutine)
-            return;
-
-        var resolved = reaction.ObservingFight && _social.Modules is { } modules
-            ? ResolveLuaMovement(modules, seat, reaction.Plan, observing: true)
-            : PrepareNpcIntent(seat, reaction.Plan, previousRoutine?.Plan.Room ?? NoRoutineRoom, queuedByAau: false);
-        if (resolved is not { } plan)
-            Finish(reaction);
-        else
-        {
-            if (plan.ModuleDestination is { } room)
-                ChangeModuleDestination(seat, room);
-
-            reaction.Plan = plan;
-        }
-    }
-
-    private NpcPlan? PrepareNpcIntent(int seat, NpcPlan plan, int previousRoom, bool queuedByAau)
-    {
-        if (plan.Action == (int)CampusAction.MeetLater && _social.ActorAt(seat)?.NpcMeetingRoomOverride is { } topic)
-        {
-            plan = plan with
-            {
-                OrderRoom = topic
-            };
-        }
-
-        if (_social.Modules is not { } modules)
-            return plan;
-
-        if (ResolveLuaMovement(modules, seat, plan, observing: false) is not { } adjusted)
-            return null;
-        plan = adjusted;
-
-        var id = plan.TargetSeat is null ? (plan.Action == (int)CampusAction.None ? AauEventId.NpcMovesToRoom : AauEventId.NpcSoloIntent) :
-            plan.AboutSeat is null ? AauEventId.NpcTalkIntent : AauEventId.NpcTalkAboutIntent;
-        if (!modules.HasSubscribers(id))
-            return plan;
-
-        // DEVIATION: original reads the actor's native activity room target for talk; now reads its current routine destination. Reason: AAReborn stores the previous destination on the routine.
-        int room = id switch
-        {
-            AauEventId.NpcMovesToRoom => plan.Room,
-            AauEventId.NpcSoloIntent => queuedByAau ? NoRoutineRoom : plan.Room,
-            AauEventId.NpcTalkIntent or AauEventId.NpcTalkAboutIntent => previousRoom,
-            _ => throw new InvalidDataException($"Invalid AA2U NPC intent event {id}.")
-        };
-        var changes = new AauNpcIntentChanges();
-        modules.Dispatch(new(id, seat)
-        {
-            Intent = new(plan.Action, plan.TargetSeat, plan.AboutSeat, room),
-            IntentChanges = changes,
-            Draw = Draw
-        });
-        if (changes.Cancelled)
-            return null;
-
-        return plan with
-        {
-            Room = plan.TargetSeat is null ? changes.Destination ?? plan.Room : plan.Room,
-            ModuleDestination = changes.Destination,
-            OrderRoom = plan.Action == (int)CampusAction.MeetLater ? changes.TopicRoom ?? plan.OrderRoom : plan.OrderRoom
-        };
-    }
-
-    private NpcPlan? ResolveLuaMovement(AauModuleRuntime modules, int seat, NpcPlan plan, bool observing)
-    {
-        var initial = new AauNpcIntent(plan.Action, plan.TargetSeat, plan.AboutSeat, plan.Room);
-        if (modules.ApplyLuaMovement(seat, initial, observing) is not { } proposed)
-            return null;
-        if (proposed == initial)
-            return plan;
-
-        int destination = proposed.Room ?? plan.Room;
-        if (proposed.TargetSeat is { } target && target != plan.TargetSeat)
-        {
-            if (target == seat || !TryTargetLocation(target, out var targetLocation))
-                return null;
-
-            destination = targetLocation.Room;
-        }
-
-        return plan with
-        {
-            Action = proposed.Action,
-            TargetSeat = proposed.TargetSeat,
-            AboutSeat = proposed.AboutSeat,
-            Room = destination
-        };
-    }
-
     private Routine StartPlanRoutine(int actorSeat, int actorRoom, NpcPlan plan)
     {
-        _social.Modules?.BeginNpcActivity(actorSeat, plan.ModuleDestination ?? (plan.TargetSeat is null ? plan.Room : null));
         var routine = new Routine(actorSeat, plan, ShouldRun(actorSeat, actorRoom, plan));
         if (!PrepareLeg(routine))
         {
@@ -916,7 +727,6 @@ internal sealed partial class CampusAutonomy
 
                     return;
                 }
-                EndOrdinaryAauConversation(routine);
                 bool continuing = routine.Accepted && (StartNpcFollowAgreement(routine) || StartPairedActivity(routine));
                 if (routine.Accepted && routine.Plan.Action is (int)CampusAction.LewdPromise or (int)CampusAction.LewdReward && routine.Plan.TargetSeat is { } promisePartner)
                 {
@@ -1433,7 +1243,6 @@ internal sealed partial class CampusAutonomy
             return;
         }
 
-        EndOrdinaryAauConversation(routine);
         CancelEncounterGroupApproach(routine);
         ClearIdleGreetingPose(routine.Seat);
         CancelNpcEncounter(routine);
@@ -1480,7 +1289,6 @@ internal sealed partial class CampusAutonomy
             actor.NpcInteractionLock = default;
         }
 
-        _social.Modules?.EndNpcActivity(routine.Seat, _world.Location(routine.Seat) is { } finishingLocation ? finishingLocation.Room : NoRoutineRoom);
         if (_class.Roster.ContainsKey(routine.Seat))
         {
             _world.SetMotion(routine.Seat, new(false));

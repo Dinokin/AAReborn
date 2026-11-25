@@ -9,7 +9,6 @@ using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
-using AAReborn.Modules.Compatibility.AA2U;
 using AAReborn.Rendering;
 using AAReborn.Settings;
 
@@ -30,7 +29,6 @@ public partial class EncounterScreen : Control
     private const float BackgroundDimOpacity = 0.6f;
     private const int BackgroundCanvasLayer = -1;
     private EncounterMotion _motion = null!;
-    private AauModuleRuntime? _modules;
     private IReadOnlyList<EncounterStyle> _styles = [];
     private CampusEncounterRequest _request = null!;
     private int _playerSeat;
@@ -71,7 +69,6 @@ public partial class EncounterScreen : Control
         Texture2D endButtonTexture;
         GameCameraPose camera;
         EncounterLighting lightingState;
-        var modules = GameSession.Instance?.Modules;
         try
         {
             initiator.Liquid.Skin.Clear();
@@ -81,13 +78,10 @@ public partial class EncounterScreen : Control
             // Native original slot zero is the context player, unless flag 0x80000
             // reverses the initial ordering. Role swaps do not change this identity.
             bool initiatorFirst = session.OriginalFirstIsInitiator(playerSeat);
-            modules?.SetEncounterActorSlots(initiatorFirst
-                ? new(request.InitiatorSeat, request.RecipientSeat)
-                : new(request.RecipientSeat, request.InitiatorSeat));
             lightingState = new EncounterLighting(period, initiatorFirst);
             motion = EncounterMotion.Build(
-                new(initiator, lightingState.InitiatorBinding, modules?.ModelAppearance(request.InitiatorSeat, initiator)),
-                new(recipient, lightingState.RecipientBinding, modules?.ModelAppearance(request.RecipientSeat, recipient)),
+                new(initiator, lightingState.InitiatorBinding),
+                new(recipient, lightingState.RecipientBinding),
                 new(session.PlaybackRoles, request.Route));
             motion.SetProtection(session.Condom);
             FormattableString cameraName = $"cam_intro_{motion.IntroMotionSlot:00}.icf";
@@ -96,8 +90,6 @@ public partial class EncounterScreen : Control
         }
         catch
         {
-            modules?.SetEncounterActorSlots(null);
-            motion?.DespawnModels();
             motion?.Initiator.Free();
             motion?.Recipient.Free();
             backdrop.Free();
@@ -108,7 +100,6 @@ public partial class EncounterScreen : Control
         {
             Name = "EncounterScreen",
             _motion = motion,
-            _modules = modules,
             _styles = styles,
             _request = request,
             _playerSeat = playerSeat,
@@ -349,13 +340,6 @@ public partial class EncounterScreen : Control
             return;
         }
 
-        if (_modules?.ConsumeEncounterSwap() == true)
-        {
-            TrySwapRoles();
-            if (Session.Ending)
-                return;
-        }
-
         UpdateEndingPlaybackSpeed(delta);
         _elapsed += delta * _speed;
         if (!OutsideFinishEffectActive && _style is { Category: < (int)EncounterStyleCategory.CaressClimax })
@@ -372,7 +356,7 @@ public partial class EncounterScreen : Control
         TickOutsideFinishEffect(delta);
         UpdateEndingSequence();
         TickEncounterQueuedAudio();
-        if (!Session.Ending && GameSession.Instance.StartRenderedEncounter(Session, _modules))
+        if (!Session.Ending && GameSession.Instance.StartRenderedEncounter(Session))
             SynchronizeEncounterAi();
 
         if (_appliedInputMode != EncounterInputMode.Manual)
@@ -385,7 +369,7 @@ public partial class EncounterScreen : Control
             return ChangePosition(style, !Session.RequestedRoleSwap, recordStyle: false);
 
         bool intro = _style is null;
-        if (!Session.TrySwapRenderedRoles(intro, LoadSwapMotion, RefreshSwapPresentation, _modules))
+        if (!Session.TrySwapRenderedRoles(intro, LoadSwapMotion, RefreshSwapPresentation))
             return false;
 
         ApplyBodyVisibility();
@@ -435,7 +419,7 @@ public partial class EncounterScreen : Control
         var previousStyle = _style;
         var command = new EncounterPositionCommand(style, previousStyle, swapped, recordStyle);
         var playback = new EncounterPositionPlayback(LoadMotion, CancelOutsideFinishEffect, PresentPosition, ReportLoadFailure);
-        var result = Session.ChangeRenderedPosition(command, playback, _modules, _styles);
+        var result = Session.ChangeRenderedPosition(command, playback);
         if (result == EncounterPositionResult.Refused)
             RequestEnd();
 
@@ -628,7 +612,7 @@ public partial class EncounterScreen : Control
 
         _encounterAi = null;
         StopEncounterAudio();
-        GameSession.Instance.EndRenderedEncounter(Session, _modules);
+        GameSession.Instance.EndRenderedEncounter(Session);
         EndRequested?.Invoke();
     }
 

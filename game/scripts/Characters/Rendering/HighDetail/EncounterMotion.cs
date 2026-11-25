@@ -7,7 +7,6 @@ using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.Encounters;
-using AAReborn.Modules.Compatibility.AA2U;
 using AAReborn.Rendering;
 using AAReborn.Settings;
 
@@ -15,7 +14,7 @@ namespace AAReborn.Characters.Rendering.HighDetail;
 
 internal sealed class EncounterMotion
 {
-    internal sealed record ParticipantModel(RosterMember Member, CharacterLightingBinding? Lighting, AauModuleRuntime.AppearanceActor? Appearance);
+    internal sealed record ParticipantModel(RosterMember Member, CharacterLightingBinding? Lighting);
     internal readonly record struct IntroSetup(EncounterPlaybackRoles Roles, CampusEncounterRoute Route, int UseCase = 0);
     internal readonly record struct PositionPlayback(EncounterPlaybackRoles Roles, float FadeSeconds = 0, bool InitiatorExperienced = true, bool RecipientExperienced = true);
 
@@ -193,16 +192,9 @@ internal sealed class EncounterMotion
         }
         catch
         {
-            primaryRole.Despawn();
             primaryRole.Model.Free();
             throw;
         }
-    }
-
-    internal void DespawnModels()
-    {
-        _initiator.Despawn();
-        _recipient.Despawn();
     }
 
     private static IntroPlayback LoadIntro(RosterMember primary, RosterMember secondary, int initiatorGender, CampusEncounterRoute route)
@@ -765,14 +757,10 @@ internal sealed class EncounterMotion
 
     private sealed class Role
     {
-        private readonly AauModuleRuntime.AppearanceActor? _gameplayAppearance;
-        private bool _gameplayModelLoaded;
-        private AauRenderedModel? _gameplayModelBinding;
         private readonly int _useCase;
         private readonly CharacterLightingBinding? _lighting;
         private Visual _visual = null!;
         private MotionSet _motions = null!;
-        private ClothingPreviewState? _pendingModuleClothing;
         private double _elapsed;
         private float _firstWeight;
         private float _secondWeight;
@@ -832,7 +820,6 @@ internal sealed class EncounterMotion
             Member = participant.Member;
             _useCase = useCase;
             _lighting = participant.Lighting;
-            _gameplayAppearance = participant.Appearance;
             Model = new Node3D
             {
                 Name = "EncounterParticipant"
@@ -845,20 +832,9 @@ internal sealed class EncounterMotion
             }
             catch
             {
-                Despawn();
                 Model.Free();
                 throw;
             }
-        }
-
-        internal void Despawn()
-        {
-            if (!_gameplayModelLoaded)
-                return;
-
-            _gameplayModelLoaded = false;
-            _gameplayAppearance?.Despawning(_gameplayModelBinding);
-            _gameplayModelBinding = null;
         }
 
         internal RosterMember Member
@@ -1028,30 +1004,9 @@ internal sealed class EncounterMotion
             // Rebuilding clothing midway through a chained cycle must retain
             // the position's original fitting anchor, rather than refitting the
             // body against whichever half happens to be active at that instant.
-            var visualMember = Member;
-            if (_gameplayAppearance is { } appearance)
-            {
-                if (RequiresNativeModelLoad(outfit))
-                {
-                    if (appearance.Initializing() is { } clothing)
-                        outfit = outfit with
-                        {
-                            BodyVariant = (int)clothing
-                        };
-                    visualMember = appearance.BuildMember(Member);
-                }
-                else
-                {
-                    visualMember = _visual.Member;
-                }
-            }
-
             int visualWardrobeUseCase = _useCase;
             global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.Motion fittingReferenceMotion = motions.Sequence?.Initial ?? motions.Main;
-            var card = new CharacterRenderCard(visualMember) with
-            {
-                PreserveModuleSkirtBranches = _gameplayAppearance?.RequiresModelSkirtBranches == true
-            };
+            var card = new CharacterRenderCard(Member);
             var visual = new Visual(
                 card,
                 visualWardrobeUseCase,
@@ -1106,7 +1061,6 @@ internal sealed class EncounterMotion
 
                 if (_visual is { } prior)
                 {
-                    _gameplayAppearance?.ReleaseModel(prior.Model.GetInstanceId());
                     Model.RemoveChild(prior.Model);
                     prior.Model.Free();
                 }
@@ -1114,11 +1068,6 @@ internal sealed class EncounterMotion
                 _visual.SetGluteAnimationSides(_gluteAnimationSides);
                 _visual.Physics.UseUpperCollisionLayers = _useUpperCollisionLayers;
                 Model.AddChild(_visual.Model);
-                if (_gameplayAppearance is { } boundAppearance)
-                {
-                    _gameplayModelBinding = CharacterModel.ReadModuleBinding(_visual.Model, _useCase, QueueModuleClothing, _visual.SelectModuleSkirt);
-                    boundAppearance.AttachModel(_gameplayModelBinding);
-                }
                 if (Member.Gender == 1 && RestoreMouthLiquidOnReload)
                     ShowMouthLiquid();
             }
@@ -1134,12 +1083,6 @@ internal sealed class EncounterMotion
             Model.SetMeta("native_encounter_member", _motions.Main.Member);
             Model.SetMeta("native_encounter_slot", _motions.Main.Slot);
             Model.SetMeta("native_encounter_body_variant", Outfit.BodyVariant);
-            if (nativeLoad && _gameplayAppearance is { } appearance)
-            {
-                bool initial = !_gameplayModelLoaded;
-                _gameplayModelLoaded = true;
-                appearance.Loaded(initial);
-            }
         }
 
         internal void ShowBlood()
@@ -1152,30 +1095,6 @@ internal sealed class EncounterMotion
         {
             _gluteAnimationSides = sides;
             _visual.SetGluteAnimationSides(sides);
-        }
-
-        private void QueueModuleClothing(ClothingPreviewState clothing)
-        {
-            if (_pendingModuleClothing is null)
-                Callable.From(ApplyModuleClothing).CallDeferred();
-
-            _pendingModuleClothing = clothing;
-        }
-
-        private void ApplyModuleClothing()
-        {
-            if (_pendingModuleClothing is not { } clothing)
-                return;
-
-            _pendingModuleClothing = null;
-            if (!_gameplayModelLoaded || _visual.Outfit.BodyVariant == (int)clothing)
-                return;
-
-            var outfit = _visual.Outfit with
-            {
-                BodyVariant = (int)clothing
-            };
-            Commit(Prepare(_motions, outfit));
         }
 
         internal void ShowMouthLiquid()
@@ -1389,11 +1308,6 @@ internal sealed class EncounterMotion
         private int _neck;
         private Transform3D _neckInverse;
 
-        internal Action<int>? SelectModuleSkirt
-        {
-            get;
-        }
-
         internal Visual(
             CharacterRenderCard card,
             int useCase,
@@ -1422,7 +1336,6 @@ internal sealed class EncounterMotion
                 lighting: lighting,
                 bindFaceAnimation: BindFace);
             Model = built.Model;
-            SelectModuleSkirt = built.SelectModuleSkirt;
             Physics = Model.GetNode<CharacterPhysics>("CharacterPhysics");
             _chestPhysics = Model.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics");
             _glutePhysics = Model.GetNodeOrNull<CharacterGlutePhysics>("GlutePhysics");

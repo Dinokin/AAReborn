@@ -8,7 +8,6 @@ namespace AAReborn.Ui.Campus;
 public partial class CampusScreen
 {
     private bool _autoPlayerControl;
-    private bool _listeningForPlayerStyle;
     private bool RoomProjectionPending => RoomAvailable && _currentRoom != _room.PresentedRoom;
 
     private void SyncAutoPlayerControl()
@@ -17,15 +16,6 @@ public partial class CampusScreen
         {
             return;
         }
-
-        if (!_listeningForPlayerStyle)
-        {
-            _listeningForPlayerStyle = true;
-            _population.PlayerStyleChanged += RefreshPlayerStyle;
-            if (!ReferenceEquals(_player, _population.LowDetailMember(_details.PlayerSeat, _player)))
-                RefreshPlayerStyle();
-        }
-
 
         bool changed = _autoPlayerControl != AutoPlayer;
         if (AutoPlayer && !_autoPlayerControl)
@@ -50,12 +40,6 @@ public partial class CampusScreen
     private void RefreshAutoPlayerPopulationPose()
     {
         _autonomy?.RefreshAutoPlayerPose();
-    }
-
-    private void RefreshPlayerStyle()
-    {
-        RefreshPlayerAppearance(force: true);
-        _population.SetAutoPlayerAvatar(_avatar);
     }
 
     private void ProjectPlayerLocation()
@@ -104,7 +88,7 @@ public partial class CampusScreen
 
         try
         {
-            var replacement = CampusAvatar.Build(_population.LowDetailMember(_details.PlayerSeat, _player), appearance);
+            var replacement = CampusAvatar.Build(_player, appearance);
             _avatar?.QueueFree();
             _avatar = replacement;
             _actor.AddChild(replacement);

@@ -3,7 +3,6 @@ using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
-using AAReborn.Modules.Compatibility.AA2U;
 
 namespace AAReborn.Gameplay.Actions;
 
@@ -134,9 +133,6 @@ internal sealed partial class CampusAutonomy
         {
             return false;
         }
-
-        if (outcome.Conversation.Action == (int)CampusAction.Fight && social.Modules?.HasSubscribers(AauEventId.ConversationEnded) == true)
-            routine.ActiveAauConversation = new((int)CampusAction.Fight, recipient);
 
         routine.Stage = RoutineStage.Acting;
         routine.Accepted = outcome.Conversation.Response == (int)CampusResponse.Accepted;
@@ -405,7 +401,6 @@ internal sealed partial class CampusAutonomy
     {
         var fightController = _publicFights[routine];
         _publicFights.Remove(routine);
-        EndOrdinaryAauConversation(routine);
         _routines.Remove(routine.Seat);
         routine.Speech.Clear();
         foreach (int participantSeat in new[]

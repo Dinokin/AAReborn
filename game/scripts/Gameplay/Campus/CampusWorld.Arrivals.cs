@@ -95,7 +95,7 @@ internal sealed partial class CampusWorld
 
             if (arrivalRoomId >= PopulationPublicRoomCount)
             {
-                PlaceAtHome(seat, new(arrivalRoomId, Transform3D.Identity));
+                Enter(seat, new(arrivalRoomId, Transform3D.Identity));
             }
             else
             {

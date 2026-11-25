@@ -2,7 +2,6 @@ using AAReborn.Gameplay.AI;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Modules.Compatibility.AA2U;
 
 namespace AAReborn.Gameplay.Class.Social;
 
@@ -125,12 +124,6 @@ internal sealed partial class CampusSocialState
             if (responseRules.Ignores(action, ignoreDraw))
                 response = (int)CampusResponse.Pardon;
         }
-
-        var reply = Modules?.DispatchNpcResponse(new((CampusAction)action, initiatorSeat, participantSeat, null), response, score, draw);
-        if (reply is not null)
-            response = reply.EffectiveResponse;
-
-        Modules?.DispatchNpcAfterResponse(participantSeat, reply, draw);
 
         // 59FA70 records the recipient-side answer and keeps only an acceptance.
         recipient.Status.RecordAction(

@@ -6,11 +6,6 @@ namespace AAReborn.Formats.Original.Cards;
 
 public static partial class RosterCard
 {
-    internal static byte ReadBodyByte(byte[] card, OriginalCardFields.BodyField field)
-    {
-        return card[PreviewLength(card) + (int)field];
-    }
-
     internal static byte ReadFightingStyle(byte[] card)
     {
         return card[PreviewLength(card) + OriginalCardFields.FightingStyle];
@@ -67,64 +62,14 @@ public static partial class RosterCard
 
     internal static void WriteCampusAbilities(Span<byte> fields, int[] tiers, int[] grades, int[] values)
     {
-        fields[NativeIntelligenceTier] = (byte)tiers[(int)AauAbility.Intelligence];
-        fields[NativeStrengthTier] = (byte)tiers[(int)AauAbility.Strength];
-        fields[NativeIntelligenceGrade] = (byte)grades[(int)AauAbility.Intelligence];
-        fields[NativeStrengthGradeOffset] = (byte)grades[(int)AauAbility.Strength];
-        fields[NativeClubGrade] = (byte)grades[(int)AauAbility.Club];
-        BinaryPrimitives.WriteInt32LittleEndian(fields[NativeIntelligenceValue..], values[(int)AauAbility.Intelligence]);
-        BinaryPrimitives.WriteInt32LittleEndian(fields[NativeStrengthValue..], values[(int)AauAbility.Strength]);
-        BinaryPrimitives.WriteInt32LittleEndian(fields[NativeClubValue..], values[(int)AauAbility.Club]);
-    }
-
-    internal static void WriteCampusAbility(byte[] card, AauAbility ability, AauAbilityField field, int scalar)
-    {
-        int offset = (ability, field) switch
-        {
-            (AauAbility.Intelligence, AauAbilityField.Tier) => NativeIntelligenceTier,
-            (AauAbility.Strength, AauAbilityField.Tier) => NativeStrengthTier,
-            (AauAbility.Intelligence, AauAbilityField.Rank) => NativeIntelligenceGrade,
-            (AauAbility.Strength, AauAbilityField.Rank) => NativeStrengthGradeOffset,
-            (AauAbility.Club, AauAbilityField.Rank) => NativeClubGrade,
-            (AauAbility.Intelligence, AauAbilityField.Value) => NativeIntelligenceValue,
-            (AauAbility.Strength, AauAbilityField.Value) => NativeStrengthValue,
-            (AauAbility.Club, AauAbilityField.Value) => NativeClubValue,
-            _ => throw new ArgumentOutOfRangeException(nameof(ability))
-        };
-        var target = card.AsSpan(PreviewLength(card) + offset);
-        if (field == AauAbilityField.Value)
-            BinaryPrimitives.WriteInt32LittleEndian(target, scalar);
-        else
-            target[0] = unchecked((byte)scalar);
-    }
-
-    internal static byte ReadCampusCharacterField(byte[] card, AauCharacterField field)
-    {
-        return NativeFields(card)[CampusCharacterOffset(field)];
-    }
-
-    internal static void WriteCampusCharacterField(byte[] card, AauCharacterField field, byte scalar)
-    {
-        WriteCardByte(card, CampusCharacterOffset(field), scalar);
-    }
-
-    private static int CampusCharacterOffset(AauCharacterField field)
-    {
-        return field switch
-        {
-            AauCharacterField.Virtue => NativeVirtue,
-            AauCharacterField.Sociability => NativeSociability,
-            AauCharacterField.Personality => NativePersonalityOffset,
-            AauCharacterField.Pitch => NativeVoicePitchOffset,
-            AauCharacterField.Orientation => NativeOrientation,
-            AauCharacterField.Club => NativeClubOffset,
-            _ => throw new ArgumentOutOfRangeException(nameof(field))
-        };
-    }
-
-    internal static void WriteCampusTrait(byte[] card, int trait, byte flag)
-    {
-        WriteCardByte(card, NativeTraits + trait, flag);
+        fields[NativeIntelligenceTier] = (byte)tiers[(int)CampusAbility.Intelligence];
+        fields[NativeStrengthTier] = (byte)tiers[(int)CampusAbility.Strength];
+        fields[NativeIntelligenceGrade] = (byte)grades[(int)CampusAbility.Intelligence];
+        fields[NativeStrengthGradeOffset] = (byte)grades[(int)CampusAbility.Strength];
+        fields[NativeClubGrade] = (byte)grades[(int)CampusAbility.Club];
+        BinaryPrimitives.WriteInt32LittleEndian(fields[NativeIntelligenceValue..], values[(int)CampusAbility.Intelligence]);
+        BinaryPrimitives.WriteInt32LittleEndian(fields[NativeStrengthValue..], values[(int)CampusAbility.Strength]);
+        BinaryPrimitives.WriteInt32LittleEndian(fields[NativeClubValue..], values[(int)CampusAbility.Club]);
     }
 
     internal static bool ReadEncounterExperience(byte[] card, bool anal)
@@ -170,19 +115,9 @@ public static partial class RosterCard
         return NativeFields(card).Slice(NativePreferences, NativePreferenceCount).Contains(preference);
     }
 
-    internal static void WriteEncounterPreference(byte[] card, int preference, bool enabled)
-    {
-        WriteCardByte(card, NativePreferences + preference, enabled ? (byte)1 : (byte)0);
-    }
-
     internal static int ReadCycleRisk(byte[] card, int dayIndex)
     {
         return NativeFields(card)[NativeCycleRisk + dayIndex];
-    }
-
-    internal static void WriteCycleRisk(byte[] card, int dayIndex, byte risk)
-    {
-        WriteCardByte(card, NativeCycleRisk + dayIndex, risk);
     }
 
     internal static int ReadCompatibility(ReadOnlySpan<byte> card, int seat)
@@ -229,10 +164,5 @@ public static partial class RosterCard
     private static int ReadInt32(ReadOnlySpan<byte> fields, int offset)
     {
         return BinaryPrimitives.ReadInt32LittleEndian(fields[offset..]);
-    }
-
-    private static void WriteCardByte(byte[] card, int offset, byte scalar)
-    {
-        card[PreviewLength(card) + offset] = scalar;
     }
 }

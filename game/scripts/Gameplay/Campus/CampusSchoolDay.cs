@@ -26,8 +26,6 @@ internal sealed class CampusSchoolDay(ClassData details)
     private readonly Dictionary<int, Student> _students = details.Roster.Keys.ToDictionary(
         seat => seat,
         _ => new Student());
-    internal event Action<int, int>? RoomEntered;
-    internal event Action<int, int>? HomePlaced;
     internal event Action<int>? AppearanceChanged;
 
     internal CampusPeriod Period
@@ -62,21 +60,6 @@ internal sealed class CampusSchoolDay(ClassData details)
     {
         _students[actorSeat].Clothing = clothing;
         AppearanceChanged?.Invoke(actorSeat);
-    }
-
-    internal ClothingPreviewState? ReadModuleClothing(int actorSeat)
-    {
-        return _students.GetValueOrDefault(actorSeat)?.Clothing;
-    }
-
-    internal bool SetModuleClothing(int actorSeat, ClothingPreviewState clothing)
-    {
-        if (!_students.TryGetValue(actorSeat, out var student))
-            return false;
-
-        student.Clothing = clothing;
-
-        return true;
     }
 
     internal void RestoreRoomClothing(int actorSeat)
@@ -140,7 +123,7 @@ internal sealed class CampusSchoolDay(ClassData details)
         student.Bag = details.Weekday != DayOfWeek.Sunday && actorSeat != GameSession.TeacherSeat &&
             outfit == (int)WardrobeSlot.Uniform;
         student.Ready = ExpectedOutfit(actorSeat) is not { } expected || expected == outfit;
-        EnterRoom(actorSeat, roomId);
+        UpdateRoom(actorSeat, roomId);
     }
 
     internal void BeginPeriod(CampusPeriod period)
@@ -181,18 +164,6 @@ internal sealed class CampusSchoolDay(ClassData details)
 
             student.Ready = ExpectedOutfit(seat) is not { } expected || student.Outfit == expected;
         }
-    }
-
-    internal void EnterRoom(int actorSeat, int roomId)
-    {
-        UpdateRoom(actorSeat, roomId);
-        RoomEntered?.Invoke(actorSeat, roomId);
-    }
-
-    internal void PlaceAtHome(int actorSeat, int roomId)
-    {
-        UpdateRoom(actorSeat, roomId);
-        HomePlaced?.Invoke(actorSeat, roomId);
     }
 
     internal void UpdateRoom(int actorSeat, int roomId)

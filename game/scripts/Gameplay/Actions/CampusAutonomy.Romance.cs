@@ -83,7 +83,6 @@ internal sealed partial class CampusAutonomy
             if (member is not null)
                 ClubMembershipChanged?.Invoke(targetSeat, member);
         }
-        BeginAauConversation(routine, outcome.Action, targetSeat);
         routine.Accepted = outcome.Response == (int)CampusResponse.Accepted;
         routine.RefusalGesture = outcome.Response == (int)CampusResponse.Refused && HasRefusal(routine.Plan.Action);
         routine.Stage = RoutineStage.Acting;

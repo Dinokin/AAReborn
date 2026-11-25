@@ -44,6 +44,7 @@ public partial class CampusScreen
         GameSession.Instance.DetachCampusClock(_periodClock);
         ClearAssetPreparation();
         _events.Cancel();
+        GameSettings.Instance.ValueChanged -= ApplyAutoPlayerSettings;
         GameSettings.Instance.ValueChanged -= ApplyEncounterBackgroundSettings;
         _autonomy?.DetachCampusSources();
     }

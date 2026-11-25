@@ -3,11 +3,7 @@ using AAReborn.Formats.Original.Cards;
 
 namespace AAReborn.Characters.Rendering;
 
-internal sealed record CharacterRenderCard(RosterMember Member)
-{
-    internal bool PreserveModuleDecalLayers { get; init; }
-    internal bool PreserveModuleSkirtBranches { get; init; }
-}
+internal sealed record CharacterRenderCard(RosterMember Member);
 
 internal static class CharacterCardImages
 {

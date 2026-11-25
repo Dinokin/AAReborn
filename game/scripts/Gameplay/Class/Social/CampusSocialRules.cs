@@ -4,7 +4,6 @@ using AAReborn.Characters.Appearance;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Modules.Compatibility.AA2U;
 using AAReborn.Settings;
 
 namespace AAReborn.Gameplay.Class.Social;
@@ -91,12 +90,10 @@ internal sealed partial class CampusSocialRules
     private readonly float[][] _trainingMood;
     private readonly float[][] _traits;
     private readonly Action<Actor, Actor> _refreshRelationshipOpinions;
-    private readonly Func<AauModuleRuntime?> _getModules;
 
-    private CampusSocialRules(Func<string, string, byte[]?> read, Action<Actor, Actor> refreshRelationshipOpinions, Func<AauModuleRuntime?> getModules)
+    private CampusSocialRules(Func<string, string, byte[]?> read, Action<Actor, Actor> refreshRelationshipOpinions)
     {
         _refreshRelationshipOpinions = refreshRelationshipOpinions;
-        _getModules = getModules;
         _reassurance = OriginalSocialTables.Read(read, new("jg2_01_00_00.lst", ReassuranceRows, OrdinaryResponseColumns, SkipIndex: true));
         _suggestions = OriginalSocialTables.Read(read, new("jg2_01_00_01.lst", SuggestionRows, OrdinaryResponseColumns, SkipIndex: true));
         _about = OriginalSocialTables.Read(read, new("jg2_01_00_02.lst", AboutResponseRows, OrdinaryResponseColumns, SkipIndex: true));
@@ -119,14 +116,11 @@ internal sealed partial class CampusSocialRules
         return action is >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHomeWithEncounter;
     }
 
-    internal static CampusSocialRules? Load(Func<string, string, byte[]?> read, Action<Actor, Actor> refreshRelationshipOpinions, Func<AauModuleRuntime?> getModules)
+    internal static CampusSocialRules? Load(Func<string, string, byte[]?> read, Action<Actor, Actor> refreshRelationshipOpinions)
     {
         try
         {
-            return new(
-                read,
-                refreshRelationshipOpinions,
-                getModules);
+            return new(read, refreshRelationshipOpinions);
         }
         catch (Exception error) when (error is IOException or InvalidDataException)
         {
@@ -1109,17 +1103,6 @@ internal sealed partial class CampusSocialRules
         }
 
         Span<int> transformedPoints = [love, like, dislike, hate];
-        if (_getModules() is { } modules && modules.HasSubscribers(AauEventId.RelationshipPointsChanged))
-        {
-            var change = new AauRelationshipChange(relationshipTarget.Seat, transformedPoints.ToArray());
-            modules.Dispatch(new(AauEventId.RelationshipPointsChanged, relationshipOwner.Seat)
-            {
-                Relationship = change,
-                Draw = draw
-            });
-            change.Points.CopyTo(transformedPoints);
-        }
-
         relation.Apply(
             transformedPoints,
             draw,

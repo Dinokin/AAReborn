@@ -1,9 +1,7 @@
 using Godot;
 using AAReborn.Gameplay;
-using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
-using AAReborn.Modules.Compatibility.AA2U;
 
 namespace AAReborn.Ui.Campus;
 
@@ -32,36 +30,12 @@ public partial class CampusScreen
 
     private void ApplySpecialRemoval(CampusSpecialRemoval removal)
     {
-        if (!GameSession.Instance.CompleteCampusSpecialRemoval(removal, _details, _autonomy))
+        if (!GameSession.Instance.CompleteSpecialRemoval(removal))
         {
             return;
         }
 
         RemoveCampusMember(removal.Seat);
-    }
-
-    private void QueueModuleMemberRemoval(int seat, Guid character, bool playerRemoved)
-    {
-        Callable.From(Complete).CallDeferred();
-
-        void Complete()
-        {
-            if (!IsInsideTree() || _details.Roster.GetValueOrDefault(seat)?.CharacterId != character)
-                return;
-
-            if (!playerRemoved)
-            {
-                RemoveCampusMember(seat);
-                return;
-            }
-
-            if (!_goingHome)
-            {
-                // DEVIATION: original clears the live player pointer; now closes the campus view. Reason: its movement controller requires a player.
-                _goingHome = true;
-                HomeRequested?.Invoke();
-            }
-        }
     }
 
     private void RemoveCampusMember(int seat)

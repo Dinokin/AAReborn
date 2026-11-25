@@ -108,7 +108,7 @@ internal sealed partial class AauCardMetadata
         }
     }
 
-    private int ReadTags(BinaryReader reader, int styleIndex, AauCardPrograms? programs = null)
+    private int ReadTags(BinaryReader reader, int styleIndex)
     {
         var stream = reader.BaseStream;
         int decodedSize = 0;
@@ -127,7 +127,7 @@ internal sealed partial class AauCardMetadata
             {
                 case "Vers":
                     _assetVersion = reader.ReadInt32();
-                    if (_assetVersion != SupportedVersion && (programs is null || _assetVersion != LegacyProgramVersion))
+                    if (_assetVersion != SupportedVersion)
                     {
                         return 0;
                     }
@@ -263,16 +263,6 @@ internal sealed partial class AauCardMetadata
                     _hasInlineAssets |= fileBytes > 0;
                     Skip(reader, fileBytes);
                     break;
-                case "TrGv":
-                case "Trgs":
-                case "TrMd":
-                case "TrAt":
-                    if (programs is null || _assetVersion is not (LegacyProgramVersion or SupportedVersion))
-                        return decodedSize;
-
-                    _programBlocks.Add(AauModuleFormat.ReadCardProgramTag(reader, tag, programs));
-                    continue;
-
                 case "File":
                     SkipFiles(reader);
                     break;

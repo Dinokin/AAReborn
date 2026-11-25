@@ -32,7 +32,6 @@ internal sealed partial class CampusConversation
 
     internal void StopForManualIntervention()
     {
-        EndAauPlayerDialogue();
         _voice.Stop();
         _preview.SetConversationVoice(null);
         _interruptionPreview?.SetConversationVoice(null);
@@ -47,9 +46,9 @@ internal sealed partial class CampusConversation
 
         int secondPreviewSeat = task.Selected == _details.PlayerSeat ? task.OtherSeat : task.Selected;
         CharacterPreview observerPreview = _preview;
-        CharacterRenderCard observerCard = GameplayCard(observerPreview, task.Observer);
+        CharacterRenderCard observerCard = GameplayCard(task.Observer);
         observerPreview.Display(observerCard, conversationClip: NoInterruptionClip);
-        var interruptionMember = GameplayCard(_interruptionPreview!, secondPreviewSeat);
+        var interruptionMember = GameplayCard(secondPreviewSeat);
         _interruptionPreview!.Display(interruptionMember, conversationClip: NoInterruptionClip);
         _preview.PlaceConversationModel(InterruptionModelOffset, 0);
         _interruptionPreview.PlaceConversationModel(-InterruptionModelOffset, 0);

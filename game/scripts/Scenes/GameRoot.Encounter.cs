@@ -27,14 +27,7 @@ public partial class GameRoot
         var saves = GameSession.Instance;
         if (_campus is not { } campus || (!campus.Visible && !campus.HasActiveEncounter) ||
             !campus.CanProcess() || saves.ActiveDetails() is not { } details)
-        {
-            foreach (var request in requests)
-            {
-                saves.RejectCampusEncounter(request);
-            }
-
             return;
-        }
 
         IReadOnlyList<EncounterStyle> styles;
         try
@@ -48,7 +41,7 @@ public partial class GameRoot
             campus.ShowNotice("This encounter scene is unavailable.");
             foreach (var request in requests)
             {
-                RejectEncounter(campus, request);
+                campus.EncounterFinished(request);
             }
 
             return;
@@ -76,12 +69,6 @@ public partial class GameRoot
         }
     }
 
-    private static void RejectEncounter(CampusScreen campus, CampusEncounterRequest request)
-    {
-        GameSession.Instance.RejectCampusEncounter(request);
-        campus.EncounterFinished(request);
-    }
-
     private sealed record EncounterPresentation(CampusEncounterRequest Request, CampusEncounterSession Session, CampusEncounterActors Actors, IReadOnlyList<EncounterStyle> Styles);
 
     private void ShowEncounter(CampusScreen campus, EncounterPresentation presentation, bool coveredByFade = false)
@@ -92,19 +79,14 @@ public partial class GameRoot
         var styles = presentation.Styles;
         var saves = GameSession.Instance;
         if (!campus.BeginEncounterWorld(request))
-        {
-            if (request.AauScripted)
-                RejectEncounter(campus, request);
-
             return;
-        }
 
         void LoadEncounter()
         {
             if (!saves.Social.IsCurrentEncounter(session))
             {
                 campus.EndEncounterWorld(request);
-                RejectEncounter(campus, request);
+                campus.EncounterFinished(request);
 
                 return;
             }
@@ -129,7 +111,7 @@ public partial class GameRoot
                 GD.PushWarning(encounterLoadWarning);
                 campus.EndEncounterWorld(request);
                 campus.ShowNotice("This encounter scene is unavailable.");
-                RejectEncounter(campus, request);
+                campus.EncounterFinished(request);
 
                 return;
             }

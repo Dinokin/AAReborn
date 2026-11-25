@@ -17,25 +17,18 @@ public partial class GameSession
     private void ResetCampusCheckpoint()
     {
         _campusClock = null;
-        _pendingCampusPlayer = null;
         _loadedCampusResume = null;
     }
 
     internal void AttachCampusClock(CampusPeriodClock clock)
     {
-        if (!ReferenceEquals(_campusClock, clock))
-            _pendingCampusPlayer = null;
-
         _campusClock = clock;
     }
 
     internal void DetachCampusClock(CampusPeriodClock clock)
     {
         if (ReferenceEquals(_campusClock, clock))
-        {
-            _pendingCampusPlayer = null;
             _campusClock = null;
-        }
     }
 
     internal static bool RequiresSundayStation(DayOfWeek weekday, CampusPeriod period)
@@ -43,20 +36,9 @@ public partial class GameSession
         return weekday == DayOfWeek.Sunday && period == CampusPeriod.Evening;
     }
 
-    internal bool StartCampusPeriod(CampusPeriodClock clock, ClassData details, CampusPeriod period)
+    internal bool StartCampusPeriod(CampusPeriodClock clock, CampusPeriod period)
     {
-        if (!ReferenceEquals(_campusClock, clock) || !clock.Start(period))
-            return false;
-
-        ChangeCampusTimingPeriod(details, period);
-
-        return true;
-    }
-
-    internal void ChangeCampusTimingPeriod(ClassData details, CampusPeriod period)
-    {
-        Social.BeginPeriodTiming(period);
-        Modules?.ChangeTimingPeriod(details, period);
+        return ReferenceEquals(_campusClock, clock) && clock.Start(period);
     }
 
     internal int SelectTeacherDismissalTableSeat(ClassData details)
@@ -68,8 +50,6 @@ public partial class GameSession
 
     internal int PrepareCampusPeriod(ClassData details, CampusPeriod period, CampusAutonomy? autonomy, bool retainAutomaticDate)
     {
-        // 448000 advances the clock before calling settlement at 55EF10.
-        ChangeCampusTimingPeriod(details, period);
         int[] loadedSeats = details.Roster.Keys.ToArray();
         Social.SettlePeriod(period, details.Weekday, loadedSeats);
         int newcomer = period is CampusPeriod.BeforeClass or CampusPeriod.Home ? -1 : Social.SelectNewcomer(CampusSocialState.Draw);

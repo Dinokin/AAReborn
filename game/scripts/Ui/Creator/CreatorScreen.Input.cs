@@ -45,9 +45,6 @@ public partial class CreatorScreen
             return;
         }
 
-        if (HandleModuleVariableInput(input))
-            return;
-
         if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left } mouse)
         {
             if (mouse.Pressed)

@@ -69,9 +69,9 @@ internal static class CharacterCardAssets
         };
     }
 
-    internal static ComposedCreatorCard BuildCard(CreatorDocument document, string directory)
+    internal static ComposedCreatorCard BuildCard(CreatorDocument document, string directory, byte[]? existingCard)
     {
-        return document.ComposeSavedCard(ReadLooseAsset, CharacterExternalTextures.ReadPackedIris);
+        return document.ComposeSavedCard(ReadLooseAsset, CharacterExternalTextures.ReadPackedIris, existingCard);
 
         byte[]? ReadLooseAsset(string asset)
         {

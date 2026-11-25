@@ -83,10 +83,6 @@ internal static partial class CharacterModel
 
     internal readonly record struct BuildResult(Node3D Model, WardrobeActions? WardrobeActions, Action<int, CharacterFaceExpression?>? ChangeConversationPose)
     {
-        internal Action<int>? SelectModuleSkirt
-        {
-            get; init;
-        }
         internal IReadOnlyList<CharacterMeshPart> MeshParts { get; init; } = [];
         internal Func<int, bool>? ChangeUseCase
         {
@@ -267,7 +263,6 @@ internal static partial class CharacterModel
     {
         WardrobeActions? wardrobeActions = null;
         Action<int, CharacterFaceExpression?>? changeConversationPose = null;
-        Action<int>? selectModuleSkirt = null;
         var member = selected.Member;
         var wardrobe = encounter is null && wardrobeMode != WardrobePreviewMode.ReadOnly ? member.Wardrobe : null;
         byte[] card = member.NativeCard ?? throw new InvalidDataException("Character card data is missing.");
@@ -493,10 +488,10 @@ internal static partial class CharacterModel
                 UseCase = (WardrobeSlot)useCase,
                 MosaicAnimation = mosaicAnimation,
                 KeepHiddenMeshes = bindShape is not null,
-                KeepMouthLiquid = !male && (encounter is not null || selected.PreserveModuleDecalLayers)
+                KeepMouthLiquid = !male && encounter is not null
             };
             colors.KeepLip = bindShape is not null || cardPose is not null;
-            if (!male && (encounter is not null || preserveSkinLiquid || selected.PreserveModuleDecalLayers))
+            if (!male && (encounter is not null || preserveSkinLiquid))
             {
                 var skinLiquid = new CharacterSkinLiquidTextures();
                 skinLiquid.Configure(member.Liquid.Skin, colors.SkinTextures, overrides);
@@ -780,7 +775,7 @@ internal static partial class CharacterModel
                             name => !controlled.Contains(name) || selectedBranch.Contains(name));
                         bool conversationSkirt = wardrobe is null && conversationClip.HasValue && encounter is null && branches[MaximumSkirtLength].Count > 0;
                         var buildVisibility = skirtVisibility;
-                        if (wardrobe is not null || selected.PreserveModuleSkirtBranches)
+                        if (wardrobe is not null)
                             buildVisibility = ModelVisibility(skirt, controlled.Contains);
                         else if (conversationSkirt)
                             buildVisibility = ModelVisibility(skirt, ConversationSkirtFrame);
@@ -800,7 +795,6 @@ internal static partial class CharacterModel
                             skinRigidFrames: liveSliders);
                         if (meshes.Count > 0)
                         {
-                            model.SetMeta(ModuleSkirtMetadata, skirtLengthIndex);
                             FormattableString skirtPhysicsName = $"A02_{slot:D2}_00_01.bps";
                             var carrier = ReadPhysics(skirtArchive, FormattableString.Invariant(skirtPhysicsName), "jg2p01_", overrides);
                             physics.AddAccessoryCarrier(bodyRig, carrier, ignoresLiquidProjectiles: true, isSkirt: true);
@@ -814,11 +808,6 @@ internal static partial class CharacterModel
                             {
                                 SelectSkirtBranch(skirtLengthIndex);
                                 selectConversationSkirt = () => SelectSkirtBranch(MaximumSkirtLength);
-                            }
-                            if (selected.PreserveModuleSkirtBranches)
-                            {
-                                SelectSkirtBranch(skirtLengthIndex);
-                                selectModuleSkirt = SelectSkirtBranch;
                             }
                         }
 
@@ -834,9 +823,7 @@ internal static partial class CharacterModel
 
                         void SelectSkirtBranch(int branch)
                         {
-                            bool available = (uint)branch < branches.Length;
-                            selectedBranch = available ? branches[branch] : [];
-                            model.SetMeta(ModuleSkirtMetadata, available ? branch : -1);
+                            selectedBranch = (uint)branch < branches.Length ? branches[branch] : [];
                             foreach (var mesh in meshes)
                             {
                                 bool original = skirtVisibility(mesh.GetMeta(CreatorSourceFrameMetadata).AsString());
@@ -1185,8 +1172,6 @@ internal static partial class CharacterModel
                         glassesVisibility,
                         created: meshes);
                     creatorGlasses.Add(slot, meshes);
-                    foreach (var mesh in meshes)
-                        mesh.SetMeta(ModuleGlassesMesh, true);
                     var offset = UpdateGlassesOffset(meshes);
                     foreach (var mesh in meshes)
                     {
@@ -1738,7 +1723,6 @@ internal static partial class CharacterModel
             {
                 MeshParts = CharacterMeshVisibility.Capture(meshParts, model),
                 ChangeUseCase = bindShape is null || wardrobe is null ? null : ChangeUseCase,
-                SelectModuleSkirt = selectModuleSkirt,
                 EditorAnimation = editorAnimation,
                 SetEditorLookAtCamera = editorAnimation is null || faceController is null ? null : faceController.SetEditorCameraTracking,
                 UpdateCardGaze = cardPose is null || faceController is null ? null : faceController.ApplyEyeGaze,

@@ -1,17 +1,11 @@
 using AAReborn.Storage.Cards;
-using System.Text;
 using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
-using AAReborn.Formats.AA2U;
-using AAReborn.Formats.Original;
-using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
-using AAReborn.Modules.Compatibility.AA2U;
-using AAReborn.Modules.Compatibility.AA2U.Lua;
 using AAReborn.Settings;
 using AAReborn.Storage.Saves;
 
@@ -38,8 +32,6 @@ public partial class GameSession : Node
     private string _savedId = "";
     private double _elapsedMs;
     private ClassPhase _phase;
-    private AauLuaHost? _luaHost;
-    private string? _luaStartupProblem;
 
     public static GameSession Instance
     {
@@ -50,7 +42,7 @@ public partial class GameSession : Node
     {
         get;
     } = new();
-    internal AauModuleRuntime? Modules => Social.Modules;
+    internal static bool EffectiveAutoPlayer => GameSettings.StoredAutoPlayer;
     public event Action? CatalogChanged;
     internal bool IsMorning
     {
@@ -91,34 +83,13 @@ public partial class GameSession : Node
 
     public override void _ExitTree()
     {
-        if (GameSettings.Instance is { } settings)
-            settings.AutoPlayerPreferenceWritten -= ClearAutoPlayerOverride;
-
-        _luaHost?.Dispose();
-        _luaHost = null;
         if (Instance == this)
-        {
             Instance = null!;
-        }
-    }
-
-    public override void _Ready()
-    {
-        if (GameSettings.Instance is { } settings)
-            settings.AutoPlayerPreferenceWritten += ClearAutoPlayerOverride;
-    }
-
-    public override void _Process(double delta)
-    {
-        Modules?.TickTiming();
     }
 
     public void BeginClass(ClassData details)
     {
         ResetCampusCheckpoint();
-        ClearScriptedEncounter();
-        SetClassAutoPlayer(null);
-        PrepareLuaClass();
         _active = details with
         {
             Clubs = details.Clubs.ToArray(),
@@ -129,11 +100,6 @@ public partial class GameSession : Node
             SelectedPlayer = null
         };
         Social.Load(_active);
-        Social.BeginPeriodTiming(CampusPeriod.Home);
-        Social.Modules = CreateModuleRuntime(new());
-        Social.Modules.InitializeTiming(_active, CampusPeriod.Home);
-        Social.Modules.ConnectLua(_luaHost, _luaStartupProblem);
-        _luaHost?.Emit("load_class", new AauValue(true));
         _phase = ClassPhase.Night;
         _savedId = "";
         _elapsedMs = 0;
@@ -141,32 +107,13 @@ public partial class GameSession : Node
 
     public void ResumeClass(ClassSave record)
     {
-        ClearScriptedEncounter();
-        SetClassAutoPlayer(null);
-        PrepareLuaClass();
-        var loaded = CharacterCardAssets.InstallClass(ClassSaveStore.RestoreStyles(record).SavedClass, Assets.DataDirectory);
+        var loaded = CharacterCardAssets.InstallClass(record.SavedClass, Assets.DataDirectory);
         ResetCampusCheckpoint();
         if (record.Resume is { Period: not null and not CampusPeriod.Home } campusResume)
             _loadedCampusResume = campusResume;
 
         _active = loaded;
         Social.Load(_active);
-        var resumePeriod = record.Resume?.Period ?? CampusPeriod.Home;
-        Social.BeginPeriodTiming(resumePeriod);
-        Social.Modules = CreateModuleRuntime(new(record.ModuleStorage));
-        Social.Modules.InitializeTiming(_active, resumePeriod);
-        Social.Modules.ConnectLua(_luaHost, _luaStartupProblem);
-        if (record.Resume is { Period: null })
-        {
-            Social.BeginPeriodTiming(null);
-            Social.Modules.BeginTimingMorning(_active);
-        }
-
-        foreach (var (seat, member) in _active.Roster.ToArray())
-            if (_active.Roster.GetValueOrDefault(seat)?.CharacterId == member.CharacterId)
-                Social.Modules.AddMember(seat, member, transferred: false);
-
-        _luaHost?.Emit("load_class", new AauValue(true));
 
         _phase = record.Resume is { Period: not CampusPeriod.Home } ? ClassPhase.Morning : ClassPhase.Night;
         _savedId = record.Id;
@@ -181,32 +128,10 @@ public partial class GameSession : Node
     public void EndClass()
     {
         ResetCampusCheckpoint();
-        ClearScriptedEncounter();
-        _luaHost?.Detach();
-        Social.Modules = null;
         _active = null;
         Social.Load(null);
         _phase = ClassPhase.Night;
         _savedId = "";
-        SetClassAutoPlayer(null);
-    }
-
-    private void PrepareLuaClass()
-    {
-        if (_luaHost is null)
-        {
-            try
-            {
-                _luaHost = AauLuaHost.Open(Assets.DataDirectory);
-                _luaStartupProblem = null;
-            }
-            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or DllNotFoundException or BadImageFormatException or EntryPointNotFoundException)
-            {
-                _luaStartupProblem = $"Could not initialize AA2U Lua: {error.Message}";
-            }
-        }
-
-        _luaHost?.Emit("load_class", new AauValue(false));
     }
 
     internal bool TrySleep()
@@ -216,19 +141,12 @@ public partial class GameSession : Node
             return false;
         }
 
-        Social.BeginPeriodTiming(null);
-        Modules?.BeginTimingSleep(active);
-
-        // PeriodEnded handlers can change the selected player and class roster.
-        var endingDay = _active!;
-        _active = endingDay with
+        _active = active with
         {
-            CycleDay = endingDay.CycleDay % CycleDays + 1,
-            Weekday = (DayOfWeek)(((int)endingDay.Weekday + 1) % DaysPerWeek),
+            CycleDay = active.CycleDay % CycleDays + 1,
+            Weekday = (DayOfWeek)(((int)active.Weekday + 1) % DaysPerWeek),
         };
         Social.AdvanceDay(_active.Weekday);
-        Social.BeginPeriodTiming(null);
-        Modules?.BeginTimingMorning(_active);
         _phase = ClassPhase.Morning;
 
         return true;
@@ -249,7 +167,6 @@ public partial class GameSession : Node
         }
 
         int[] loadedSeats = _active!.Roster.Keys.ToArray();
-        ChangeCampusTimingPeriod(_active, CampusPeriod.BeforeClass);
         Social.SettlePeriod(CampusPeriod.BeforeClass, _active.Weekday, loadedSeats);
 
         return true;
@@ -314,12 +231,7 @@ public partial class GameSession : Node
             };
 
         var installed = CharacterCardAssets.Install(normalized, Assets.DataDirectory);
-        var previous = _active.Roster.GetValueOrDefault(seat);
-        bool rosterChanged = previous?.CharacterId != installed.CharacterId;
-        if (rosterChanged && previous is not null)
-            Modules?.RemoveMember(seat);
-
-        if (rosterChanged)
+        if (_active.Roster.GetValueOrDefault(seat)?.CharacterId != installed.CharacterId)
         {
             var roster = new Dictionary<int, RosterMember>(_active.Roster.Count + 1);
             foreach (var (memberSeat, memberInSeat) in _active.Roster)
@@ -338,8 +250,6 @@ public partial class GameSession : Node
         }
         bool newcomers = _phase == ClassPhase.Night;
         Social.SyncRoster(_active, newcomers);
-        if (rosterChanged)
-            Modules?.AddMember(seat, installed, transferred: true);
 
         return true;
     }
@@ -349,51 +259,40 @@ public partial class GameSession : Node
         if (_active is not { } active || !active.Roster.ContainsKey(seat))
             return;
 
-        Modules?.RemoveMember(seat);
-        if (_active is { } current)
-        {
-            current.Roster.Remove(seat);
-            Social.SyncRoster(current);
-        }
+        active.Roster.Remove(seat);
+        Social.SyncRoster(active);
     }
 
-    internal bool CompleteSpecialRemoval(CampusSpecialRemoval removal, AauCardExpulsion? expulsion = null)
+    internal bool CompleteSpecialRemoval(CampusSpecialRemoval removal)
     {
         var playerAttack = removal.PlayerAttack;
         if (_active is not { } active || removal.Reason is < 0 or > MaximumRemovalReason ||
             !active.Roster.TryGetValue(removal.Seat, out var victim) ||
             playerAttack is not null && victim.CharacterId != playerAttack.InjuredCharacterId ||
-            playerAttack is null && removal.Seat == active.PlayerSeat && !GameSession.EffectiveAutoPlayer ||
-            Modules?.IsRemovingMember(removal.Seat) == true)
+            playerAttack is null && removal.Seat == active.PlayerSeat && !EffectiveAutoPlayer)
         {
             return false;
         }
 
-        if (removal.Attack is { } attack && attack.ActivityFor(removal.Seat) is { } attackActivity)
-        {
-            int target = attackActivity.ControllerTargetSeat is { } seat && active.Roster.ContainsKey(seat) ? seat : -1;
-            expulsion = new(target, attackActivity.ActionId, attack);
-        }
+        // Original removal keeps the first record associated with a seat.
+        if (!active.RemovedMembers.ContainsKey(removal.Seat))
+            active.RemovedMembers.Add(removal.Seat, new(RemovalIdentity(removal.Seat), removal.Reason, victim.Club, victim.Portrait));
 
-        if (Modules is { } modules)
-            modules.RemoveMember(removal.Seat, expulsion ?? new(-1, (int)CampusAction.None), RecordExpulsion);
-        else
-            RecordExpulsion();
-        bool removedPlayer = removal.Seat == _active!.PlayerSeat;
-        _active.Roster.Remove(removal.Seat);
+        bool removedPlayer = removal.Seat == active.PlayerSeat;
+        active.Roster.Remove(removal.Seat);
         if (removedPlayer)
         {
             SelectedPlayerIdentity? selected = null;
-            if (playerAttack is { Survivor: var survivor } && _active.Roster.GetValueOrDefault(survivor.Seat)?.CharacterId == survivor.CharacterId)
+            if (playerAttack is { Survivor: var survivor } && active.Roster.GetValueOrDefault(survivor.Seat)?.CharacterId == survivor.CharacterId)
             {
                 selected = survivor;
             }
-            else if (_active.Roster.Count > 0)
+            else if (active.Roster.Count > 0)
             {
-                var replacementPlayerEntry = _active.Roster.First();
+                var replacementPlayerEntry = active.Roster.First();
                 selected = new(replacementPlayerEntry.Key, replacementPlayerEntry.Value.CharacterId);
             }
-            _active = _active with
+            _active = active with
             {
                 SelectedPlayer = selected
             };
@@ -403,17 +302,6 @@ public partial class GameSession : Node
             Social.RecordPlayerSpecialAttackRemoval(removal);
 
         return true;
-
-        void RecordExpulsion()
-        {
-            var current = _active!;
-            // Original removal keeps the first record associated with a seat.
-            if (current.RemovedMembers.ContainsKey(removal.Seat))
-                return;
-
-            var removed = current.Roster[removal.Seat];
-            current.RemovedMembers.Add(removal.Seat, new(RemovalIdentity(removal.Seat), removal.Reason, removed.Club, removed.Portrait));
-        }
     }
 
     internal string? RemovedMemberName(int seat)
@@ -481,18 +369,9 @@ public partial class GameSession : Node
             return false;
         }
 
-        var installed = CharacterCardAssets.InstallClass(normalized, Assets.DataDirectory);
-        var previous = _active.Roster;
-        foreach (var (seat, member) in previous)
-            if (installed.Roster.GetValueOrDefault(seat)?.CharacterId != member.CharacterId)
-                Modules?.RemoveMember(seat);
-
-        _active = installed;
+        _active = CharacterCardAssets.InstallClass(normalized, Assets.DataDirectory);
         bool newcomers = _phase == ClassPhase.Night;
         Social.SyncRoster(_active, newcomers);
-        foreach (var (seat, member) in installed.Roster)
-            if (previous.GetValueOrDefault(seat)?.CharacterId != member.CharacterId)
-                Modules?.AddMember(seat, member, transferred: true);
 
         return true;
     }

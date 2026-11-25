@@ -39,7 +39,6 @@ internal sealed partial class CampusAutonomy
         _movementScale = movementScale;
         _clock += delta;
         _publicContactFrameMilliseconds = delta * CampusMillisecondsPerSecond;
-        ApplyAauRoutineChanges();
         UpdateActionMotion(delta);
 
         int player = _class.PlayerSeat;
@@ -101,13 +100,11 @@ internal sealed partial class CampusAutonomy
             var idleReaction = SelectIdleObservationReaction(actorSeat, location.Room, busy);
             if (idleReaction.HasValue)
                 _publicReactionPromptOpened = false;
-            var previousRoutine = _routines.GetValueOrDefault(actorSeat);
             bool reacted = idleReaction is { } idleToken
                 ? DispatchIdleObservationReaction(actorSeat, location.Room, idleToken, busy)
                 : TryPlanPublicReaction(actorSeat, delta, busy);
             if (reacted)
             {
-                PublishAauReactionIntent(actorSeat, previousRoutine);
                 InitializePendingOrdinaryLink(actorSeat);
                 if (_publicReactionPromptOpened)
                 {
@@ -168,10 +165,6 @@ internal sealed partial class CampusAutonomy
             (!IsManualPlayer(candidate.Seat) || PlayerPrompt is not null) &&
             IsAvailableOrdinaryTarget(candidate.Seat, busy)).ToList();
         var execution = new PlanExecution(new(actorSeat, actorRoom), period, candidates, busy);
-        // DEVIATION: original consumes a queued request after reactive failure, before checking ordinary eligibility; now also applies the actor's readiness and reservation checks. Reason: a queued action must not interrupt a held AAReborn routine.
-        if (ExecuteQueuedAauPlan(execution) is { } queuedPrompt)
-            return queuedPrompt;
-
         if (_planner.Plan(
             actorSeat,
             actorRoom,

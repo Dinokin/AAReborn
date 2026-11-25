@@ -81,13 +81,13 @@ internal sealed partial class CampusConversation
         _categories.Hide();
         _actions.Hide();
         CharacterPreview partnerPreview = _preview;
-        CharacterRenderCard partnerCard = GameplayCard(partnerPreview, _session.Partner);
+        CharacterRenderCard partnerCard = GameplayCard(_session.Partner);
         bool preservePartnerLiquid = _session.Action == (int)CampusAction.ContestEncounter && _session.Partner != _encounterInterruption.ObserverSeat;
         partnerPreview.Display(
             partnerCard,
             conversationClip: NoInterruptionClip,
             preserveSkinLiquid: preservePartnerLiquid);
-        var interruptionMember = GameplayCard(_interruptionPreview!, _session.InterruptedPartner!.Value);
+        var interruptionMember = GameplayCard(_session.InterruptedPartner!.Value);
         bool preserveOtherLiquid = _session.Action == (int)CampusAction.ContestEncounter && _session.InterruptedPartner != _encounterInterruption.ObserverSeat;
         _interruptionPreview!.Display(
             interruptionMember,

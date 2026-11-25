@@ -835,7 +835,7 @@ internal sealed class CampusConflictRules
         byte[] card = (byte[])actor.Card.Clone();
         RosterCard.WriteFightingStyle(card, unchecked((byte)(style % FightStyleCount)));
         actor.Card = card;
-        actor.AauCardChanged = true;
+        actor.CardChanged = true;
     }
 
     // The original applies different private-room modifiers by recipient gender (0x445220).

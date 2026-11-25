@@ -84,7 +84,7 @@ internal sealed partial class CreatorDocument
         return RosterCard.WriteCreator(snapshot, Fields, ImportedCard, ImportedCard.Length > 0 ? SelectedAauStyleData() : null);
     }
 
-    internal ComposedCreatorCard ComposeSavedCard(Func<string, byte[]?> readAsset, Func<string, byte[]?> readPackedIris)
+    internal ComposedCreatorCard ComposeSavedCard(Func<string, byte[]?> readAsset, Func<string, byte[]?> readPackedIris, byte[]? existingCard)
     {
         AauCardMetadata.ValidateCardAssets(Appearance, EmbeddedAssets);
         if (AauAssetReferencesEdited)
@@ -165,6 +165,9 @@ internal sealed partial class CreatorDocument
                 blob = [];
             }
         }
+
+        if (AauCardMetadata.CreatorSaveChunk(aauChunk, existingCard) is { } rewritten)
+            aauChunk = rewritten;
 
         return new(RosterCard.WriteStandalone(member, native.AsSpan(0, preview), aauChunk, blob), looseAssets);
     }
