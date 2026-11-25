@@ -22,17 +22,13 @@ public partial class Assets
             _previous = assets._creatorCapture;
             assets._creatorCapture = this;
         }
-        internal CreatorAssetDependency[] Dependencies
-        {
-            get
-            {
-                return _reads.Values.ToArray();
-            }
-        }
+        
+        internal CreatorAssetDependency[] Dependencies => _reads.Values.ToArray();
 
         internal void Record(string kind, string pack, string member, byte[]? bytes)
         {
             var query = (kind, pack, member);
+            
             if (!_reads.ContainsKey(query))
             {
                 string hash = CreatorAssetDependency.Hash(bytes);
@@ -40,16 +36,10 @@ public partial class Assets
             }
         }
 
-        public void Dispose()
-        {
-            _assets._creatorCapture = _previous;
-        }
+        public void Dispose() => _assets._creatorCapture = _previous;
     }
 
-    internal CreatorDependencyCapture CaptureCreatorDependencies()
-    {
-        return new(this);
-    }
+    internal CreatorDependencyCapture CaptureCreatorDependencies() => new(this);
 
     internal OriginalPersonality? ReadCreatorPersonality(int id)
     {
@@ -92,9 +82,7 @@ public partial class Assets
     private IEnumerable<string> TrackCreatorPacks(string prefix, string member, IEnumerable<string> packs)
     {
         if (_creatorCapture is null)
-        {
             return packs;
-        }
 
         var matchedPacks = packs.ToArray();
         CreatorDependencyCapture dependencyCapture = _creatorCapture;
@@ -143,9 +131,7 @@ public partial class Assets
     {
         var installation = _installation;
         if (installation is null)
-        {
             return null;
-        }
 
         int slot = int.Parse(dependency.Pack);
         string patternName = dependency.Member[..^1];
