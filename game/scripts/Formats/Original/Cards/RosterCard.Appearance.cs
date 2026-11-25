@@ -159,7 +159,6 @@ public static partial class RosterCard
         ReadOnlySpan<byte> preview,
         ReadOnlySpan<byte> aauChunk)
     {
-        bool needsFilename = member.CardFilename.Length > 0 && ReadFilename(preview) != member.CardFilename;
         writer.Write(preview[..PngSignatureBytes]);
         int endChunkOffset = preview.Length - PngChunkOverheadBytes;
         for (int chunkOffset = PngSignatureBytes; chunkOffset < endChunkOffset;)
@@ -169,17 +168,12 @@ public static partial class RosterCard
             var chunkType = preview.Slice(typeOffset, PngChunkTypeBytes);
             int chunkBytes = chunkPayloadBytes + PngChunkOverheadBytes;
             bool replacedChunk = chunkType.SequenceEqual("arAp"u8) || chunkType.SequenceEqual("aaUd"u8);
-            bool oldFilename = needsFilename && chunkType.SequenceEqual("iTXt"u8) && preview.Slice(typeOffset + PngChunkTypeBytes, chunkPayloadBytes).StartsWith(FilenameTag);
-            if (!replacedChunk && !oldFilename)
-            {
+            if (!replacedChunk)
                 writer.Write(preview.Slice(chunkOffset, chunkBytes));
-            }
+
             chunkOffset += chunkBytes;
         }
-        if (needsFilename)
-        {
-            WriteFilename(writer, member.CardFilename);
-        }
+
         if (member.Appearance is { FileOverrides: not null } or { MeshVisibility: not null } || member.Personality > byte.MaxValue)
             WriteAppearance(writer, member);
 
