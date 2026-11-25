@@ -6,27 +6,20 @@ namespace AAReborn.Characters.Creator;
 internal sealed partial class CreatorDocument
 {
     private sealed record AauSliderEdit(AauSliderValue[] Original, AauSliderValue[] Updated);
-    private Dictionary<int, AauSliderEdit> _aauSliderEdits = [];
+    private AauSliderEdit? _aauSliderEdit;
 
-    internal AauSliderValue[]? EditedAauSliders
-    {
-        get
-        {
-            return _aauSliderEdits.GetValueOrDefault(AauStyleIndex)?.Updated;
-        }
-    }
+    internal AauSliderValue[]? EditedAauSliders => _aauSliderEdit?.Updated;
 
     internal AauSliderValue[]? AauSliderValues()
     {
-        return EditedAauSliders ?? AauCardMetadata.ReadSliderValues(ImportedCard, AauStyleIndex);
+        return EditedAauSliders ?? AauCardMetadata.ReadSliderValues(ImportedCard);
     }
 
     internal void SetAauSlider(IReadOnlyList<AauSliderId> sliders, float amount)
     {
-        var previous = _aauSliderEdits.GetValueOrDefault(AauStyleIndex);
-        var original = previous?.Original ?? AauCardMetadata.ReadSliderValues(ImportedCard, AauStyleIndex) ??
+        var original = _aauSliderEdit?.Original ?? AauCardMetadata.ReadSliderValues(ImportedCard) ??
             throw new InvalidDataException("Could not read this card's AA2U sliders.");
-        var current = previous?.Updated ?? original;
+        var current = _aauSliderEdit?.Updated ?? original;
         var records = new List<AauSliderValue>(current);
         foreach (var id in sliders)
         {
@@ -50,37 +43,20 @@ internal sealed partial class CreatorDocument
         if (updated.AsSpan().SequenceEqual(current))
             return;
 
-        var edits = new Dictionary<int, AauSliderEdit>(_aauSliderEdits);
-        if (updated.AsSpan().SequenceEqual(original))
-            edits.Remove(AauStyleIndex);
-        else
-            edits[AauStyleIndex] = new(original, updated);
-
-        _aauSliderEdits = edits;
+        _aauSliderEdit = updated.AsSpan().SequenceEqual(original) ? null : new(original, updated);
     }
 
-    private bool HasSameAauSliderEdits(CreatorDocument other)
+    internal bool HasSameAauSliderEdits(CreatorDocument other)
     {
-        if (ReferenceEquals(_aauSliderEdits, other._aauSliderEdits))
+        if (ReferenceEquals(_aauSliderEdit, other._aauSliderEdit))
             return true;
-        if (_aauSliderEdits.Count != other._aauSliderEdits.Count)
-            return false;
-        foreach (var (index, edit) in _aauSliderEdits)
-        {
-            if (!other._aauSliderEdits.TryGetValue(index, out var compared) || !edit.Updated.AsSpan().SequenceEqual(compared.Updated))
-                return false;
-        }
 
-        return true;
+        return _aauSliderEdit is not null && other._aauSliderEdit is not null &&
+            _aauSliderEdit.Updated.AsSpan().SequenceEqual(other._aauSliderEdit.Updated);
     }
 
     internal ReadOnlySpan<byte> WriteAauSliderEdits(ReadOnlySpan<byte> sourceChunk)
     {
-        if (_aauSliderEdits.Count == 0)
-            return sourceChunk;
-
-        return AauCardMetadata.WriteSliders(sourceChunk, _aauSliderEdits.ToDictionary(
-            style => style.Key,
-            style => style.Value.Updated));
+        return EditedAauSliders is { } records ? AauCardMetadata.WriteSliders(sourceChunk, records) : sourceChunk;
     }
 }

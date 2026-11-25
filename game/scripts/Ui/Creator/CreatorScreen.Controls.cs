@@ -198,7 +198,6 @@ public partial class CreatorScreen
         _properties.AddThemeConstantOverride("separation", PropertiesSeparation);
         BuildSections();
         _propertyScroll.FollowFocus = _category == CreatorCategory.Overrides && Section == CreatorSection.Sliders;
-        RefreshPreviewStyles();
         RefreshClothingStates();
         switch (_category)
         {
@@ -284,7 +283,6 @@ public partial class CreatorScreen
             case CreatorSection.Preferences:
             case CreatorSection.Meshes:
             case CreatorSection.FileOverrides:
-            case CreatorSection.Styles:
             case CreatorSection.Sliders:
             default:
                 return;
@@ -321,7 +319,6 @@ public partial class CreatorScreen
             case CreatorSection.Preferences:
             case CreatorSection.Meshes:
             case CreatorSection.FileOverrides:
-            case CreatorSection.Styles:
             case CreatorSection.Sliders:
             default:
                 BuildBodyFigure();
@@ -358,7 +355,6 @@ public partial class CreatorScreen
             case CreatorSection.Traits:
             case CreatorSection.Meshes:
             case CreatorSection.FileOverrides:
-            case CreatorSection.Styles:
             case CreatorSection.Sliders:
             default:
                 BuildPersonalityTraits();
@@ -1320,7 +1316,6 @@ public partial class CreatorScreen
         _properties.AddChild(rainbow);
         _properties.AddChild(new HSeparator());
 
-        Hint("Choose any number of traits.");
         var grid = new GridContainer
         {
             Columns = TraitGridColumns

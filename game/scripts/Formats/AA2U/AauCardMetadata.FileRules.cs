@@ -8,35 +8,31 @@ namespace AAReborn.Formats.AA2U;
 internal sealed partial class AauCardMetadata
 {
     private readonly record struct FileRuleBlock(int Start, int End);
-    private readonly record struct FileRuleGroup(int Style, AauFileOverrideKind Kind);
     private readonly record struct ArchiveRulePath(string Archive, string Member);
-    private readonly Dictionary<FileRuleGroup, FileRuleBlock> _fileRuleBlocks = [];
+    private readonly Dictionary<AauFileOverrideKind, FileRuleBlock> _fileRuleBlocks = [];
 
     private void TrackFileRules(
         BinaryReader reader,
-        int style,
         AauFileOverrideKind kind,
         int start)
     {
-        _fileRuleBlocks[new FileRuleGroup(style, kind)] = new(start, (int)reader.BaseStream.Position);
+        _fileRuleBlocks[kind] = new(start, (int)reader.BaseStream.Position);
     }
 
     internal static byte[] RewriteFileRules(
         byte[] card,
-        int style,
         AauFileOverrideKind kind,
         IReadOnlyList<AauFileOverride> rules)
     {
         int preview = RosterCard.PreviewLength(card);
         var original = RosterCard.AauChunk(card.AsSpan(0, preview));
-        var parsed = original.IsEmpty ? new AauCardMetadata() : ReadStyle(card, preview, style, loadAssets: false);
-        if (parsed is null || style < 0 || style >= parsed.Styles.Count || rules.Count > MaximumRows)
+        var parsed = original.IsEmpty ? new AauCardMetadata() : Read(card, preview, loadAssets: false);
+        if (parsed is null || rules.Count > MaximumRows)
             throw new InvalidDataException("Could not edit AA2U file rules.");
 
         byte[] metadata = original.IsEmpty ? NewMetadata() : original[TagPrefixBytes..^TagBytes].ToArray();
-        int insert = parsed._styleInsertionOffsets.GetValueOrDefault(style, metadata.Length);
-        var group = new FileRuleGroup(style, kind);
-        var block = parsed._fileRuleBlocks.GetValueOrDefault(group, new(insert, insert));
+        int insert = parsed._appearanceEnd == 0 ? metadata.Length : parsed._appearanceEnd;
+        var block = parsed._fileRuleBlocks.GetValueOrDefault(kind, new(insert, insert));
 
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
@@ -108,14 +104,14 @@ internal sealed partial class AauCardMetadata
         using var reader = new BinaryReader(stream);
         try
         {
-            parsed.ReadTags(reader, 0);
+            parsed.ReadTags(reader);
         }
         catch (Exception error) when (error is InvalidDataException or EndOfStreamException)
         {
             // Only the successfully read prefix can be carried into a new card.
         }
 
-        return parsed._styleInsertionOffsets.Values.DefaultIfEmpty().Max();
+        return parsed._appearanceEnd;
     }
 
     private static void WriteMetadataChunk(Span<byte> chunk, ReadOnlySpan<byte> metadata)

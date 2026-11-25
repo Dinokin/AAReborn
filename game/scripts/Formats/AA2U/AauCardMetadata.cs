@@ -12,8 +12,8 @@ internal sealed partial class AauCardMetadata
     private const int MaximumDecodedBytes = 256 * 1024 * 1024;
     private const int MaximumTextCharacters = 8192;
     internal const int TagBytes = sizeof(uint);
-    internal const string DefaultStyle = "(default)";
-    private const int DefaultStyleBytes = 64;
+    private const string DefaultStyleName = "(default)\0";
+    private const int StyleNameBytes = 64;
     private const int StyleDataBytes = 982;
     private const int MinimumTagStart = 16;
     internal const int TagPrefixBytes = 8;
@@ -41,18 +41,14 @@ internal sealed partial class AauCardMetadata
     private readonly Dictionary<string, List<string>> _textures = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<string>> _objects = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Blob> _blobs = new(StringComparer.OrdinalIgnoreCase);
+    private int _appearanceEnd;
     private byte[] _decoded = [];
     private string _hairHighlight = "";
     private string _leftEye = "";
     private string _rightEye = "";
     private string _eyeHighlight = "";
 
-    internal static AauCardMetadata? Read(byte[] card, int previewLength)
-    {
-        return ReadStyle(card, previewLength, 0);
-    }
-
-    internal static AauCardMetadata? ReadStyle(byte[] card, int previewLength, int styleIndex, bool loadAssets = true)
+    internal static AauCardMetadata? Read(byte[] card, int previewLength, bool loadAssets = true)
     {
         int tagStart = RosterCard.FindAauTags(card, previewLength);
         if (tagStart < MinimumTagStart)
@@ -80,9 +76,7 @@ internal sealed partial class AauCardMetadata
                 tagLength,
                 writable: false);
             using var reader = new BinaryReader(stream);
-            int decodedSize = overrides.ReadTags(reader, styleIndex);
-            if (styleIndex < 0 || styleIndex >= overrides.Styles.Count)
-                return Read(card, previewLength);
+            int decodedSize = overrides.ReadTags(reader);
 
             if (loadAssets && footer is { } layout && layout.CompressedLength > 0)
             {
@@ -108,15 +102,13 @@ internal sealed partial class AauCardMetadata
         }
     }
 
-    private int ReadTags(BinaryReader reader, int styleIndex)
+    private int ReadTags(BinaryReader reader)
     {
         var stream = reader.BaseStream;
         int decodedSize = 0;
-        int currentStyle = 0;
         while (stream.Length - stream.Position >= TagBytes)
         {
             int tagStart = (int)stream.Position;
-            bool selectedStyle = currentStyle == styleIndex;
             // AAUnlimited writes DWORD tags in little-endian byte order.
             global::System.Text.Encoding asciiEncoding = Encoding.ASCII;
             byte[] tagBytes = reader.ReadBytes(TagBytes)
@@ -131,94 +123,54 @@ internal sealed partial class AauCardMetadata
                     {
                         return 0;
                     }
-                    AdvanceStylePreamble(currentStyle, tagStart, (int)stream.Position);
-
                     break;
                 case "AUSS":
-                    byte[] styleBytes = ReadBytes(reader, DefaultStyleBytes);
-                    string name = ReadStyleName(styleBytes);
-                    int contentStart = (int)stream.Position;
-                    if (name != DefaultStyle)
-                    {
-                        _styles.Add(new AauStyle(name, ContentOffset: contentStart));
-                        currentStyle = _styles.Count - 1;
-                    }
-                    else if (currentStyle == 0)
-                    {
-                        _styles[0] = _styles[0] with
-                        {
-                            ContentOffset = contentStart
-                        };
-                    }
+                    // DEVIATION: AAU reads every appearance set; AAReborn stops at the first alternate. Reason: preserve alternate and script data as opaque card metadata.
+                    if (!Encoding.Unicode.GetString(ReadBytes(reader, StyleNameBytes)).StartsWith(DefaultStyleName, StringComparison.Ordinal))
+                        return decodedSize;
+
                     break;
                 case "AUDS":
-                    int position = (int)stream.Position;
-                    byte[] data = ReadBytes(reader, StyleDataBytes);
-                    _styles[currentStyle] = _styles[currentStyle] with
-                    {
-                        Data = data,
-                        MetadataOffset = position
-                    };
+                    Skip(reader, StyleDataBytes);
                     break;
                 case "Blob":
                     decodedSize = ReadBlobs(reader, decodedSize);
-                    AdvanceStylePreamble(currentStyle, tagStart, (int)stream.Position);
                     break;
                 case "AOvT":
-                    ReadModelRules(reader, currentStyle, selectedStyle);
-                    TrackFileRules(reader, currentStyle, AauFileOverrideKind.ArchiveReplacement, tagStart);
+                    ReadModelRules(reader);
+                    TrackFileRules(reader, AauFileOverrideKind.ArchiveReplacement, tagStart);
                     break;
                 case "HrHl":
-                    ReadHairHighlight(reader, selectedStyle);
+                    ReadHairHighlight(reader);
                     break;
                 case "EtLN":
-                    string leftEye = ReadText(reader);
-                    _eyeTextureBlocks.Add(new(currentStyle, ExternalTextureKind.LeftEye, tagStart, (int)stream.Position));
-                    ReferenceAsset(BlobKind.Eye, leftEye);
-                    if (selectedStyle)
-                    {
-                        _leftEye = leftEye;
-                    }
+                    _leftEye = ReadText(reader);
+                    _eyeTextureBlocks.Add(new(ExternalTextureKind.LeftEye, tagStart, (int)stream.Position));
+                    ReferenceAsset(BlobKind.Eye, _leftEye);
                     break;
                 case "EtRN":
-                    string rightEye = ReadText(reader);
-                    _eyeTextureBlocks.Add(new(currentStyle, ExternalTextureKind.RightEye, tagStart, (int)stream.Position));
-                    ReferenceAsset(BlobKind.Eye, rightEye);
-                    if (selectedStyle)
-                    {
-                        _rightEye = rightEye;
-                    }
+                    _rightEye = ReadText(reader);
+                    _eyeTextureBlocks.Add(new(ExternalTextureKind.RightEye, tagStart, (int)stream.Position));
+                    ReferenceAsset(BlobKind.Eye, _rightEye);
                     break;
                 case "EhXN":
-                    string eyeHighlight = ReadText(reader);
-                    _eyeTextureBlocks.Add(new(currentStyle, ExternalTextureKind.Highlight, tagStart, (int)stream.Position));
-                    ReferenceAsset(BlobKind.Highlight, eyeHighlight);
-                    if (selectedStyle)
-                    {
-                        _eyeHighlight = eyeHighlight;
-                    }
+                    _eyeHighlight = ReadText(reader);
+                    _eyeTextureBlocks.Add(new(ExternalTextureKind.Highlight, tagStart, (int)stream.Position));
+                    ReferenceAsset(BlobKind.Highlight, _eyeHighlight);
                     break;
                 case "TnRd":
-                    string tan = ReadText(reader);
-                    ReferenceTan(tan);
-                    if (selectedStyle)
-                    {
-                        _tan = tan;
-                    }
+                    _tan = ReadText(reader);
+                    ReferenceTan(_tan);
                     break;
                 case "TanS":
                     Skip(reader, 1);
                     break;
                 case "OlCl":
-                    ReadOutlineColor(reader, selectedStyle);
+                    ReadOutlineColor(reader);
                     break;
                 case "TnCl":
-                    uint tanColor = reader.ReadUInt32();
-                    if (selectedStyle)
-                    {
-                        _tanColor = tanColor;
-                        _hasTanColor = true;
-                    }
+                    _tanColor = reader.ReadUInt32();
+                    _hasTanColor = true;
                     break;
                 case "HrRd":
                     Skip(reader, sizeof(uint));
@@ -227,34 +179,34 @@ internal sealed partial class AauCardMetadata
                 case "HrA1":
                 case "HrA2":
                 case "HrA3":
-                    ReadExtraHair(reader, tag[3] - '0', selectedStyle);
+                    ReadExtraHair(reader, tag[3] - '0');
                     break;
                 case "Slds":
-                    ReadSliders(reader, currentStyle, selectedStyle, tagStart);
+                    ReadSliders(reader, tagStart);
                     break;
                 case "OvrT":
-                    ReadNamedFileRules(reader, currentStyle, selectedStyle, AauFileOverrideKind.TextureReplacement);
-                    TrackFileRules(reader, currentStyle, AauFileOverrideKind.TextureReplacement, tagStart);
+                    ReadNamedFileRules(reader, AauFileOverrideKind.TextureReplacement);
+                    TrackFileRules(reader, AauFileOverrideKind.TextureReplacement, tagStart);
                     break;
                 case "OOvr":
-                    ReadNamedFileRules(reader, currentStyle, selectedStyle, AauFileOverrideKind.ObjectReplacement);
-                    TrackFileRules(reader, currentStyle, AauFileOverrideKind.ObjectReplacement, tagStart);
+                    ReadNamedFileRules(reader, AauFileOverrideKind.ObjectReplacement);
+                    TrackFileRules(reader, AauFileOverrideKind.ObjectReplacement, tagStart);
                     break;
                 case "ARdr":
-                    ReadRedirects(reader, currentStyle, selectedStyle);
-                    TrackFileRules(reader, currentStyle, AauFileOverrideKind.ArchiveRedirect, tagStart);
+                    ReadRedirects(reader);
+                    TrackFileRules(reader, AauFileOverrideKind.ArchiveRedirect, tagStart);
                     break;
                 case "BnTr":
                     ReadLegacyBoneTransforms(reader);
                     break;
                 case "BnT2":
-                    ReadBoneTransforms(reader, selectedStyle);
+                    ReadBoneTransforms(reader);
                     break;
                 case "SMOL":
-                    ReadSubmeshRules(reader, selectedStyle, shadow: false);
+                    ReadSubmeshRules(reader, shadow: false);
                     break;
                 case "SMSH":
-                    ReadSubmeshRules(reader, selectedStyle, shadow: true);
+                    ReadSubmeshRules(reader, shadow: true);
                     break;
                 case "EtLF":
                 case "EtRF":
@@ -270,7 +222,7 @@ internal sealed partial class AauCardMetadata
                     return decodedSize;
             }
 
-            _styleInsertionOffsets[currentStyle] = (int)stream.Position;
+            _appearanceEnd = (int)stream.Position;
         }
 
         return decodedSize;
@@ -302,7 +254,7 @@ internal sealed partial class AauCardMetadata
         return decodedSize;
     }
 
-    private void ReadModelRules(BinaryReader reader, int styleIndex, bool selectedStyle)
+    private void ReadModelRules(BinaryReader reader)
     {
         foreach (int _ in Rows(reader))
         {
@@ -312,13 +264,11 @@ internal sealed partial class AauCardMetadata
             ReferenceAsset(BlobKind.Override, replacement);
             string input = ArchiveMemberPath(archive, member);
             var imported = new AauFileOverride(
-                _styles[styleIndex].Name,
                 AauFileOverrideKind.ArchiveReplacement,
                 input,
-                replacement,
-                styleIndex);
+                replacement);
             _importedFileOverrides.Add(imported);
-            if (selectedStyle && member.Length > 0 && replacement.Length > 0)
+            if (member.Length > 0 && replacement.Length > 0)
             {
                 var rule = new Rule(archive, member, replacement);
                 _rules.Add(rule);
@@ -326,7 +276,7 @@ internal sealed partial class AauCardMetadata
         }
     }
 
-    private void ReadHairHighlight(BinaryReader reader, bool selectedStyle)
+    private void ReadHairHighlight(BinaryReader reader)
     {
         string highlight = ReadText(reader);
         if (highlight.Length > 0)
@@ -334,34 +284,19 @@ internal sealed partial class AauCardMetadata
             string path = "hair_highlights/" + highlight;
             ReferenceAsset(BlobKind.Override, path);
         }
-        if (selectedStyle)
-        {
-            _hairHighlight = highlight;
-        }
+        _hairHighlight = highlight;
     }
 
-    private void ReadOutlineColor(BinaryReader reader, bool selectedStyle)
+    private void ReadOutlineColor(BinaryReader reader)
     {
         uint outline = reader.ReadUInt32();
-        if (selectedStyle)
-        {
-            global::System.Collections.Generic.List<OutlineRule> outlineRules = _outlines;
-            float outlineRed = (byte)outline / (float)byte.MaxValue;
-            float outlineGreen = (byte)(outline >> 8) / (float)byte.MaxValue;
-            float outlineBlue = (byte)(outline >> 16) / (float)byte.MaxValue;
-            global::Godot.Color outlineColor = new Color(outlineRed,
-                outlineGreen, outlineBlue);
-            OutlineRule globalOutlineRule = new(
-                "",
-                "",
-                "",
-                outlineColor,
-                OutlineRateScale);
-            outlineRules.Add(globalOutlineRule);
-        }
+        float outlineRed = (byte)outline / (float)byte.MaxValue;
+        float outlineGreen = (byte)(outline >> 8) / (float)byte.MaxValue;
+        float outlineBlue = (byte)(outline >> 16) / (float)byte.MaxValue;
+        _outlines.Add(new("", "", "", new Color(outlineRed, outlineGreen, outlineBlue), OutlineRateScale));
     }
 
-    private void ReadNamedFileRules(BinaryReader reader, int styleIndex, bool selectedStyle, AauFileOverrideKind kind)
+    private void ReadNamedFileRules(BinaryReader reader, AauFileOverrideKind kind)
     {
         foreach (int _ in Rows(reader))
         {
@@ -369,13 +304,11 @@ internal sealed partial class AauCardMetadata
             string target = ReadText(reader);
             ReferenceAsset(BlobKind.Override, target);
             var imported = new AauFileOverride(
-                _styles[styleIndex].Name,
                 kind,
                 source,
-                target,
-                styleIndex);
+                target);
             _importedFileOverrides.Add(imported);
-            if (!selectedStyle || source.Length == 0 || target.Length == 0)
+            if (source.Length == 0 || target.Length == 0)
             {
                 continue;
             }
@@ -390,7 +323,7 @@ internal sealed partial class AauCardMetadata
         }
     }
 
-    private void ReadRedirects(BinaryReader reader, int styleIndex, bool selectedStyle)
+    private void ReadRedirects(BinaryReader reader)
     {
         foreach (int _ in Rows(reader))
         {
@@ -401,13 +334,11 @@ internal sealed partial class AauCardMetadata
             string input = ArchiveMemberPath(sourceArchive, sourceMember);
             string output = ArchiveMemberPath(targetArchive, targetMember);
             var imported = new AauFileOverride(
-                _styles[styleIndex].Name,
                 AauFileOverrideKind.ArchiveRedirect,
                 input,
-                output,
-                styleIndex);
+                output);
             _importedFileOverrides.Add(imported);
-            if (selectedStyle && sourceMember.Length > 0)
+            if (sourceMember.Length > 0)
             {
                 var redirect = new Redirect(
                     sourceArchive,

@@ -1,4 +1,3 @@
-using AAReborn.Formats.AA2U;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Original.Cards;
@@ -8,10 +7,11 @@ namespace AAReborn.Characters.Creator;
 internal sealed partial class CreatorDocument
 {
     private NativeEyeTexturePaths _importedEyeTextures;
-    private NativeEyeTexturePaths _styledEyeTextures;
 
-    internal AauEyeEdits? SelectedEyeEdits => _aauEyeEdits.GetValueOrDefault(AauStyleIndex);
-    internal bool HasAauEyeEdits => _aauEyeEdits.Count > 0;
+    internal AauEyeEdits? EyeEdits
+    {
+        get; private set;
+    }
 
     internal string IrisTextureFile(ExternalTextureKind kind)
     {
@@ -28,7 +28,7 @@ internal sealed partial class CreatorDocument
         if (!hasCardAssets && EmbeddedAssets.Length == 0)
             return [];
 
-        var overrides = hasCardAssets ? CardModelOverrides.ReadStyle(ImportedCard, RosterCard.PreviewLength(ImportedCard), AauStyleIndex) : null;
+        var overrides = hasCardAssets ? CardModelOverrides.Read(ImportedCard, RosterCard.PreviewLength(ImportedCard)) : null;
 
         return (overrides ?? new CardModelOverrides()).WithEmbeddedAssets(EmbeddedAssets).EmbeddedAssets(CharacterExternalTextures.IrisDirectory);
     }
@@ -57,16 +57,16 @@ internal sealed partial class CreatorDocument
         }
 
         // AA2U only applies split textures when both names are present and AA2Edit reads the left one from the native slot.
-        StoreEyeEdits((SelectedEyeEdits ?? new AauEyeEdits()) with
+        EyeEdits = (EyeEdits ?? new AauEyeEdits()) with
         {
             LeftIris = left,
             RightIris = right
-        });
+        };
     }
 
     internal string GetEyeTextureFile(ExternalTextureKind kind)
     {
-        string? edited = SelectedEyeEdits?.Texture(kind);
+        string? edited = EyeEdits?.Texture(kind);
         if (edited is not null)
             return edited;
 
@@ -74,41 +74,25 @@ internal sealed partial class CreatorDocument
             return "";
 
         int preview = RosterCard.PreviewLength(ImportedCard);
-        var overrides = CardModelOverrides.ReadStyle(ImportedCard, preview, AauStyleIndex, loadAssets: false);
+        var overrides = CardModelOverrides.Read(ImportedCard, preview, loadAssets: false);
         string? overrideName = overrides?.EyeTextureName(kind);
         if (!string.IsNullOrEmpty(overrideName))
             return overrideName;
         if (kind == ExternalTextureKind.RightEye)
             return "";
 
-        var selections = AauStyleIndex == DefaultAauStyle ? _importedEyeTextures : _styledEyeTextures;
-
-        return (kind == ExternalTextureKind.Highlight ? selections.Highlight : selections.Iris) ?? "";
+        return (kind == ExternalTextureKind.Highlight ? _importedEyeTextures.Highlight : _importedEyeTextures.Iris) ?? "";
     }
 
     internal void SetEyeTextureFile(ExternalTextureKind kind, string filename)
     {
-        var previous = SelectedEyeEdits ?? new AauEyeEdits();
-        var updated = kind switch
+        var previous = EyeEdits ?? new AauEyeEdits();
+        EyeEdits = kind switch
         {
             ExternalTextureKind.LeftEye => previous with { LeftIris = filename },
             ExternalTextureKind.RightEye => previous with { RightIris = filename },
             ExternalTextureKind.Highlight => previous with { Highlight = filename },
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
-        StoreEyeEdits(updated);
-    }
-
-    private void StoreEyeEdits(AauEyeEdits edits)
-    {
-        _aauEyeEdits = new(_aauEyeEdits)
-        {
-            [AauStyleIndex] = edits
-        };
-    }
-
-    internal ReadOnlySpan<byte> WriteAauEyeEdits(ReadOnlySpan<byte> chunk)
-    {
-        return HasAauEyeEdits ? AauCardMetadata.WriteEyeTextures(chunk, _aauEyeEdits) : chunk;
     }
 }

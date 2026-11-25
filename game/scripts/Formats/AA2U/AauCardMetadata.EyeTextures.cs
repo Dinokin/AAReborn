@@ -5,39 +5,31 @@ namespace AAReborn.Formats.AA2U;
 
 internal sealed partial class AauCardMetadata
 {
-    private readonly record struct EyeTextureBlock(int Style, ExternalTextureKind Kind, int Start, int End);
+    private readonly record struct EyeTextureBlock(ExternalTextureKind Kind, int Start, int End);
 
     private readonly List<EyeTextureBlock> _eyeTextureBlocks = [];
 
-    internal static byte[] WriteEyeTextures(ReadOnlySpan<byte> originalChunk, IReadOnlyDictionary<int, AauEyeEdits> edits)
+    internal static byte[] WriteEyeTextures(ReadOnlySpan<byte> originalChunk, AauEyeEdits edits)
     {
         byte[] metadata = originalChunk.IsEmpty ? NewMetadata() : originalChunk[TagPrefixBytes..^TagBytes].ToArray();
         var parsed = ReadMetadata(metadata);
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
         int copied = 0;
-        foreach (var style in edits.OrderBy(entry => entry.Key))
+        foreach (var block in parsed._eyeTextureBlocks)
         {
-            if (!parsed._styleInsertionOffsets.TryGetValue(style.Key, out int insertion))
-                throw new InvalidDataException("Could not edit this AA2U style's eye textures.");
+            if (edits.Texture(block.Kind) is null)
+                continue;
 
-            foreach (var block in parsed._eyeTextureBlocks)
-            {
-                if (block.Style != style.Key || style.Value.Texture(block.Kind) is null)
-                    continue;
-
-                writer.Write(metadata.AsSpan(copied, block.Start - copied));
-                copied = block.End;
-            }
-
-            writer.Write(metadata.AsSpan(copied, insertion - copied));
-            WriteEyeTexture(writer, "NLtE"u8, style.Value.LeftIris);
-            WriteEyeTexture(writer, "NRtE"u8, style.Value.RightIris);
-            WriteEyeTexture(writer, "NXhE"u8, style.Value.Highlight);
-            copied = insertion;
+            writer.Write(metadata.AsSpan(copied, block.Start - copied));
+            copied = block.End;
         }
 
-        writer.Write(metadata.AsSpan(copied));
+        writer.Write(metadata.AsSpan(copied, parsed._appearanceEnd - copied));
+        WriteEyeTexture(writer, "NLtE"u8, edits.LeftIris);
+        WriteEyeTexture(writer, "NRtE"u8, edits.RightIris);
+        WriteEyeTexture(writer, "NXhE"u8, edits.Highlight);
+        writer.Write(metadata.AsSpan(parsed._appearanceEnd));
         int metadataLength = (int)stream.Length;
         if (metadataLength == VersionTagBytes)
             return [];
@@ -57,9 +49,9 @@ internal sealed partial class AauCardMetadata
     {
         using var reader = new BinaryReader(new MemoryStream(metadata, writable: false));
         var parsed = new AauCardMetadata();
-        parsed.ReadTags(reader, 0);
+        parsed.ReadTags(reader);
         if (parsed._assetVersion != SupportedVersion)
-            throw new InvalidDataException("Could not edit this card's AA2U eye textures.");
+            throw new InvalidDataException("Could not read this card's AA2U appearance metadata.");
 
         return parsed;
     }

@@ -138,7 +138,6 @@ public partial class CreatorScreen
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.Scale
         };
-        _preview.TooltipText = "Drag to rotate / Scroll to zoom";
         AddChild(_preview);
         _top = PanelAt();
         _nav = PanelAt();
@@ -316,7 +315,6 @@ public partial class CreatorScreen
         footer.OffsetLeft = FooterHorizontalPadding;
         footer.OffsetRight = -FooterHorizontalPadding;
         footer.AddThemeConstantOverride("separation", FooterControlSeparation);
-        BuildPreviewStylePicker(footer);
         var previewLabel = Text(footer, "Clothing", ChromeLabelFontSize);
         previewLabel.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         previewLabel.Modulate = Muted;
@@ -461,7 +459,7 @@ public partial class CreatorScreen
             CreatorCategory.Body => Document.Gender == 1 ? [CreatorSection.Figure, CreatorSection.Chest, CreatorSection.Skin, CreatorSection.Details] : [CreatorSection.Figure, CreatorSection.Skin, CreatorSection.Details],
             CreatorCategory.Clothing => [CreatorSection.Outfit, CreatorSection.Colors, CreatorSection.Meshes],
             CreatorCategory.Personality => [CreatorSection.Character, CreatorSection.Voice, CreatorSection.Traits, CreatorSection.Preferences],
-            CreatorCategory.Overrides => [CreatorSection.Sliders, CreatorSection.FileOverrides, CreatorSection.Styles],
+            CreatorCategory.Overrides => [CreatorSection.Sliders, CreatorSection.FileOverrides],
             CreatorCategory.Identity => [CreatorSection.Profile],
             _ => [CreatorSection.Profile]
         };

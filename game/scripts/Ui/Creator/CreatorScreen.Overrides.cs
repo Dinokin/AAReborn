@@ -8,15 +8,11 @@ namespace AAReborn.Ui.Creator;
 public partial class CreatorScreen
 {
     private const int MaximumOverridePathCharacters = 8192;
-    private static readonly Vector2I AddStyleDialogSize = new(340, 130);
 
     private void BuildOverrides()
     {
         switch (Section)
         {
-            case CreatorSection.Styles:
-                BuildStyleManagement();
-                break;
             case CreatorSection.Sliders:
                 BuildSliders();
                 break;
@@ -24,122 +20,6 @@ public partial class CreatorScreen
                 BuildAssetOverrides();
                 break;
         }
-    }
-
-    private void BuildStyleManagement()
-    {
-        var styles = Document.AauStyles();
-        if (styles.Count == 0)
-            BuildStyleRow(0, AauCardMetadata.DefaultStyle);
-        for (int index = 0; index < styles.Count; index++)
-            BuildStyleRow(index, styles[index].Name);
-
-        var add = new Button
-        {
-            Text = "Add style",
-            CustomMinimumSize = new(0, CreatorControlHeight),
-            SizeFlagsHorizontal = SizeFlags.ShrinkBegin
-        };
-        _properties.AddChild(add);
-        add.Pressed += OpenAddStyle;
-    }
-
-    private void BuildStyleRow(int index, string name)
-    {
-        var row = new HBoxContainer();
-        row.AddThemeConstantOverride("separation", PropertiesSeparation);
-        _properties.AddChild(row);
-
-        var entry = OverridePathEdit("StyleName", name, "");
-        entry.Editable = false;
-        entry.AccessibilityName = "Style name";
-        entry.TooltipText = name;
-        row.AddChild(entry);
-
-        bool isDefault = index == 0;
-        var remove = new Button
-        {
-            Text = "Remove",
-            AccessibilityName = $"Remove {name}",
-            Disabled = isDefault,
-            TooltipText = isDefault ? "The default style is required." : $"Remove {name}",
-            CustomMinimumSize = new(0, CreatorControlHeight)
-        };
-        row.AddChild(remove);
-        remove.Pressed += () =>
-        {
-            try
-            {
-                Change(
-                    document => document.RemoveAauStyle(index),
-                    rebuild: true);
-            }
-            catch (InvalidDataException error)
-            {
-                ShowError(error.Message);
-            }
-        };
-    }
-
-    private void OpenAddStyle()
-    {
-        var dialog = new ConfirmationDialog
-        {
-            Title = "Add style",
-            OkButtonText = "Add style",
-            DialogHideOnOk = false,
-            Theme = Theme
-        };
-        AddChild(dialog);
-        var fields = new VBoxContainer();
-        fields.AddThemeConstantOverride("separation", PropertiesSeparation);
-        dialog.AddChild(fields);
-        var name = new LineEdit
-        {
-            PlaceholderText = "New style name",
-            AccessibilityName = "New style name",
-            MaxLength = AauCardMetadata.MaximumStyleNameLength,
-            CustomMinimumSize = new(0, CreatorControlHeight)
-        };
-        fields.AddChild(name);
-        var errorLabel = Text(fields, "");
-        errorLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        errorLabel.Visible = false;
-        var add = dialog.GetOkButton();
-        add.Disabled = true;
-
-        void AddStyle()
-        {
-            if (add.Disabled)
-                return;
-
-            try
-            {
-                string styleName = name.Text;
-                Change(
-                    document => document.AddAauStyle(styleName),
-                    rebuild: true);
-                dialog.Hide();
-                dialog.QueueFree();
-            }
-            catch (InvalidDataException error)
-            {
-                errorLabel.Text = error.Message;
-                errorLabel.Visible = true;
-                name.GrabFocus();
-            }
-        }
-
-        name.TextChanged += text =>
-        {
-            add.Disabled = string.IsNullOrWhiteSpace(text);
-            errorLabel.Visible = false;
-        };
-        dialog.Confirmed += AddStyle;
-        dialog.RegisterTextEnter(name);
-        dialog.Canceled += dialog.QueueFree;
-        ModalDialogInput.PopupCentered(dialog, AddStyleDialogSize);
-        name.GrabFocus();
     }
 
     private void BuildAssetOverrides()
@@ -154,13 +34,6 @@ public partial class CreatorScreen
         _properties.AddChild(embed);
         embed.Toggled += enabled => Change(
             document => document.EmbedCharacterAssets = enabled);
-
-        var styles = Document.AauStyles();
-        if (styles.Count > 1)
-        {
-            string activeStyle = styles[Document.AauStyleIndex].Name;
-            Hint($"Rules for {activeStyle}");
-        }
 
         var rules = Document.AauFileRules();
         foreach (var kind in Enum.GetValues<AauFileOverrideKind>())
@@ -210,9 +83,7 @@ public partial class CreatorScreen
         group.AddChild(add);
         add.Pressed += () =>
         {
-            int index = Document.AauStyleIndex;
-            string style = Document.AauStyles().Count > 0 ? Document.AauStyles()[index].Name : AauCardMetadata.DefaultStyle;
-            rules.Add(new AauFileOverride(style, kind, "", "", index));
+            rules.Add(new AauFileOverride(kind, "", ""));
             Change(
                 document => document.UpdateAauFileRules(kind, rules));
             BuildAauFileRules(group, kind, rules);

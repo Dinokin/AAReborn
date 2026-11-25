@@ -18,10 +18,6 @@ public sealed record RosterMember(
         get; init;
     }
     internal CharacterLiquidState Liquid { get; } = new();
-    internal int AauStyleIndex
-    {
-        get; init;
-    }
     internal AauSliderValue[]? EditedAauSliders
     {
         get; init;

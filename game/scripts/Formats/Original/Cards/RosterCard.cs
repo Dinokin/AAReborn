@@ -2,7 +2,6 @@ using System.Buffers.Binary;
 using System.Text;
 using Godot;
 using AAReborn.Characters;
-using AAReborn.Formats.AA2U;
 
 namespace AAReborn.Formats.Original.Cards;
 
@@ -255,15 +254,6 @@ public static partial class RosterCard
         }
 
         writer.Write(native[afterClub..]);
-    }
-
-    internal static string AauStorageKey(RosterMember member, int seat)
-    {
-        byte[] card = member.NativeCard!;
-        var native = card.AsSpan(PreviewLength(card));
-        var names = new AauCardNames(ReadStorageName(native[NativeFamilyNameOffset..]), ReadStorageName(native[NativeGivenNameOffset..]));
-
-        return names.StorageKey(seat);
     }
 
     internal static string ReadStorageName(ReadOnlySpan<byte> field)

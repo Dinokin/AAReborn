@@ -28,7 +28,7 @@ internal sealed partial class CreatorDocument
 
     internal CreatorPreviewChanges? PreviewChangesFrom(CreatorDocument previous)
     {
-        if (Gender != previous.Gender || AauStyleIndex != previous.AauStyleIndex || !previous.HasSameImportedAppearance(this) ||
+        if (Gender != previous.Gender || !previous.HasSameImportedAppearance(this) ||
             !ReferenceEquals(previous.Appearance?.FileOverrides, Appearance?.FileOverrides))
             return null;
 
@@ -37,7 +37,7 @@ internal sealed partial class CreatorDocument
                 !NonVisualFields.Contains(field.Key) && Changed(field.Key))
                 return null;
 
-        return new(PaletteFields.Any(Changed), ShapeFields.Any(Changed), previous.SelectedEyeEdits != SelectedEyeEdits || EyeTextureFields.Any(Changed));
+        return new(PaletteFields.Any(Changed), ShapeFields.Any(Changed), previous.EyeEdits != EyeEdits || EyeTextureFields.Any(Changed));
 
         bool Changed(string key)
         {
