@@ -201,7 +201,7 @@ public partial class EncounterScreen
         PositionChanged += RefreshCommittedPosition;
         Refresh();
 
-        void RefreshCommittedPosition(EncounterStyle position, bool initiatorIsPrimary)
+        void RefreshCommittedPosition(EncounterStyle position)
         {
             openCategoryIndex = -1;
             drawerOpen = position.Category < (int)EncounterStyleCategory.CaressClimax;

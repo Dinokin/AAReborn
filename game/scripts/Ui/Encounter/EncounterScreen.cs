@@ -46,9 +46,8 @@ public partial class EncounterScreen : Control
 
     internal event Action? EndRequested;
     internal event Action? SelectCueRequested;
-    internal event Action<EncounterStyle, bool>? PositionChanged;
+    internal event Action<EncounterStyle>? PositionChanged;
     internal event Action<CampusThreeCharacterEncounter>? ThreeCharacterEncounterStarted;
-    internal bool InitiatorIsPrimary => Session.PlaybackRoles.InitiatorPrimary;
     internal CampusEncounterSession Session
     {
         get;
@@ -433,7 +432,7 @@ public partial class EncounterScreen : Control
 
         RefreshPreferenceHearts();
         EncounterAudioPositionChanged(previousStyle, _style!);
-        PositionChanged?.Invoke(_style!, Session.PlaybackRoles.InitiatorPrimary);
+        PositionChanged?.Invoke(_style!);
 
         return true;
 
