@@ -457,6 +457,14 @@ internal sealed partial class CampusConversation : Control
             selected.Hide();
             button.Pressed += () => ShowActions(selectedCategoryIndex);
         }
+
+        StartDialogue();
+        _preview.SampleConversationOpeningPose();
+        _interruptionPreview?.SampleConversationOpeningPose();
+    }
+
+    private void StartDialogue()
+    {
         if (StartGameEnding() || StartTeacherDismissal() || StartManualIntervention() || StartPublicSlap() || StartEncounterInterruption() || StartInterruption() || StartIncoming())
         {
             return;

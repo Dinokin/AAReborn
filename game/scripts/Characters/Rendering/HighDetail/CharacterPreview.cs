@@ -269,6 +269,7 @@ public partial class CharacterPreview : TextureRect
         AddChild(_unavailable);
         _unavailable.Hide();
         Hide();
+        VisibilityChanged += UpdateConversationViewport;
         SetProcess(false);
         if (GameSettings.Instance is { } settings)
         {
@@ -294,6 +295,13 @@ public partial class CharacterPreview : TextureRect
         {
             CameraCenterMarker?.Hide();
         }
+    }
+
+    private void UpdateConversationViewport()
+    {
+        // The dialogue can be drawn before the parent has ever sampled the close-up texture.
+        if (_conversation && PreviewAvailable)
+            _viewport.RenderTargetUpdateMode = IsVisibleInTree() ? SubViewport.UpdateMode.WhenParentVisible : SubViewport.UpdateMode.WhenVisible;
     }
 
     internal void Display(
@@ -417,6 +425,7 @@ public partial class CharacterPreview : TextureRect
             _unavailable.Show();
         }
         Show();
+        UpdateConversationViewport();
     }
 
     private void ClearModel()
@@ -565,6 +574,12 @@ public partial class CharacterPreview : TextureRect
         _changeConversationPose?.Invoke(clip, face);
         // Expression variants replace face meshes and their materials.
         CharacterLighting.ForModel(model)?.Refresh();
+    }
+
+    internal void SampleConversationOpeningPose()
+    {
+        if (PreviewAvailable)
+            _model!.GetNodeOrNull<CharacterConversationAnimation>("ConversationAnimation")?.RefreshPose();
     }
 
     internal void SetConversationCamera(int cameraPresetIndex, int speakerHeight, int listenerHeight)
