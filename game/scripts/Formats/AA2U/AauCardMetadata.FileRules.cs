@@ -68,6 +68,56 @@ internal sealed partial class AauCardMetadata
         return rewritten;
     }
 
+    internal static byte[]? CreatorSaveChunk(ReadOnlySpan<byte> chunk, byte[]? existingCard)
+    {
+        ReadOnlySpan<byte> existingChunk = existingCard is null ? [] : RosterCard.AauChunk(existingCard.AsSpan(0, RosterCard.PreviewLength(existingCard)));
+        if (chunk.SequenceEqual(existingChunk))
+            return null;
+
+        ReadOnlySpan<byte> metadata = chunk.IsEmpty ? [] : chunk[TagPrefixBytes..^TagBytes];
+        ReadOnlySpan<byte> existingMetadata = existingChunk.IsEmpty ? [] : existingChunk[TagPrefixBytes..^TagBytes];
+        int appearanceEnd = ReadAppearanceEnd(metadata);
+        int existingAppearanceEnd = ReadAppearanceEnd(existingMetadata);
+        ReadOnlySpan<byte> existingOpaque = existingMetadata[existingAppearanceEnd..];
+        if (metadata[appearanceEnd..].SequenceEqual(existingOpaque))
+            return null;
+
+        if (existingAppearanceEnd == 0 && existingMetadata.StartsWith("sreV"u8))
+            return existingChunk.ToArray();
+
+        int metadataLength = appearanceEnd + existingOpaque.Length;
+        if (metadataLength == 0)
+            return [];
+
+        byte[] rewritten = new byte[TagPrefixBytes + metadataLength + TagBytes];
+        var payload = rewritten.AsSpan(TagPrefixBytes, metadataLength);
+        metadata[..appearanceEnd].CopyTo(payload);
+        existingOpaque.CopyTo(payload[appearanceEnd..]);
+        WriteMetadataChunk(rewritten, payload);
+
+        return rewritten;
+    }
+
+    private static int ReadAppearanceEnd(ReadOnlySpan<byte> metadata)
+    {
+        if (metadata.IsEmpty)
+            return 0;
+
+        var parsed = new AauCardMetadata();
+        using var stream = new MemoryStream(metadata.ToArray(), writable: false);
+        using var reader = new BinaryReader(stream);
+        try
+        {
+            parsed.ReadTags(reader, 0);
+        }
+        catch (Exception error) when (error is InvalidDataException or EndOfStreamException)
+        {
+            // Only the successfully read prefix can be carried into a new card.
+        }
+
+        return parsed._styleInsertionOffsets.Values.DefaultIfEmpty().Max();
+    }
+
     private static void WriteMetadataChunk(Span<byte> chunk, ReadOnlySpan<byte> metadata)
     {
         BinaryPrimitives.WriteInt32BigEndian(chunk, metadata.Length);

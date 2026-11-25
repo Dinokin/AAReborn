@@ -34,7 +34,7 @@ public partial class CampusScreen
 
     private void StartPeriod(CampusPeriod period)
     {
-        if (GameSession.Instance.StartCampusPeriod(_periodClock, _details, period))
+        if (GameSession.Instance.StartCampusPeriod(_periodClock, period))
             PeriodStarted?.Invoke(period);
     }
 

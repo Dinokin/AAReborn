@@ -101,7 +101,7 @@ internal sealed partial class CampusSocialState
         internal void SetItemStorageName(CreatorItem item, string storageName)
         {
             Card = RosterCard.WithCreatorItemStorageName(Card, item, storageName);
-            AauCardChanged = true;
+            CardChanged = true;
         }
     }
 }
@@ -110,12 +110,6 @@ internal sealed partial class CampusSocialStatus
 {
     private const int AgreementExamInterval = 14;
     private const int AgreementAssessmentKindCount = 3;
-
-    internal bool HasAauOutgoingPromise(int counterpart)
-    {
-        // AA2U's promise expression checks that the assessment kind is zero.
-        return _agreements[1].Any(entry => entry.CounterpartSeat == counterpart && entry.AssessmentKind == 0);
-    }
 
     internal void RecordEncounterAgreement(int counterpartSeat, bool outgoing, int cycleDay, CampusPeriod period)
     {

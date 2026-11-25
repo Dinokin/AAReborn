@@ -23,8 +23,7 @@ internal static class CampusIntrusionReactionRules
     private const int FemaleToiletStallRoom = 48;
     private const string PlayerInterruptionPreference = "disable_npc_to_pc_interruption";
 
-    private static bool ScriptedInterruptionSuppressed => GameSession.Instance?.SuppressScriptedEncounterInterruption == true;
-    internal static bool PlayerInterruptionDisabled => ScriptedInterruptionSuppressed || CampusSocialRules.AdditionalFlag(PlayerInterruptionPreference);
+    internal static bool PlayerInterruptionDisabled => CampusSocialRules.AdditionalFlag(PlayerInterruptionPreference);
 
     // 595BC0 mode0=contact,1=interruption,2=both. AutoPC owner replaces the
     // NPC-owned settings branch; PC target settings are checked independently.
@@ -38,7 +37,7 @@ internal static class CampusIntrusionReactionRules
         bool contact = (InteractionMode)interactionMode != InteractionMode.Interruption;
         bool interruption = (InteractionMode)interactionMode != InteractionMode.Contact;
         if (targetIsPlayer && (contact && readSettingFlag("disable_npc_to_pc_action") ||
-            interruption && (ScriptedInterruptionSuppressed || readSettingFlag(PlayerInterruptionPreference))))
+            interruption && readSettingFlag(PlayerInterruptionPreference)))
         {
             return false;
         }

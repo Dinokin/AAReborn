@@ -1,6 +1,5 @@
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Modules.Compatibility.AA2U;
 
 namespace AAReborn.Gameplay.Class.Social;
 
@@ -24,8 +23,7 @@ internal sealed partial class CampusSocialState
         int occupants,
         Func<int>? draw = null)
     {
-        // 587FB0 scores action 102 before 565750 writes a new action to the initiator's activity.
-        var request = new CampusConversationRequest((CampusAction)AiActivity(initiator).ActionId, initiator, follower, null);
+        var request = new CampusConversationRequest(CampusAction.SpecialDoorEncounter, initiator, follower, null);
         var context = new CampusConversationContext(details, period, currentRoom, occupants);
 
         return ResolveSpecialDoor(request, context, draw ?? Draw, beforeNpcTally: null);
@@ -145,13 +143,6 @@ internal sealed partial class CampusSocialState
             recipient.HasTrait(PardonTraitIndex) && rules.Ignores(SpecialDoorEncounterAction, draw()))
             response = CampusResponse.Pardon;
 
-        var reply = Modules?.DispatchNpcResponse(request, (int)response, score, draw);
-        if (reply is not null)
-        {
-            response = (CampusResponse)reply.EffectiveResponse;
-            score = reply.EffectiveChance;
-        }
-
         // 588A80 passes its response to both relationship/mood owners. The action102
         // cases in 543A10/53C7A0 select 131/136 on refusal and -1 on acceptance.
         // Their common earlier repeated-refusal gate still takes priority.
@@ -202,8 +193,6 @@ internal sealed partial class CampusSocialState
                 draw,
                 asker);
         }
-
-        Modules?.DispatchNpcAfterResponse(follower, reply, draw);
 
         // This decision does not consume the ordinary 38/48 pending requests.
         var outcome = new CampusSocialOutcome(

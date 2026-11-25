@@ -116,9 +116,7 @@ public partial class CampusScreen : Control
     {
         var session = GameSession.Instance;
         session.AttachCampusClock(_periodClock);
-        session.AauMemberRemoved += QueueModuleMemberRemoval;
-        session.EffectiveAutoPlayerChanged += RefreshAutoPlayerHud;
-        TreeExiting += DisconnectModuleRoster;
+        GameSettings.Instance.ValueChanged += ApplyAutoPlayerSettings;
         GameSettings.Instance.ValueChanged += ApplyEncounterBackgroundSettings;
         GameSettings.Instance.ValueChanged += ApplyVoiceSettings;
         TreeExiting += DisconnectVoiceSettings;
@@ -172,13 +170,8 @@ public partial class CampusScreen : Control
         RoomAvailable = ShowRoom((int)CampusRoom.Station);
         if (RoomAvailable)
         {
-            if (_initialPregnancyExpulsion is null)
-                session.ChangeCampusTimingPeriod(_details, Period);
-
             _world = new CampusWorld(_details, _room.Routes, _room.CampusRooms.ClassmateSpawns, new(() => Assets.Instance.Personalities, GameSettings.CampusPlayerSpeedMultiplier));
             _population.Configure(_details, _world);
-            _world.SchoolDay.RoomEntered += (seat, room) => session.Modules?.EnterTimingRoom(seat, room);
-            _world.SchoolDay.HomePlaced += (seat, room) => session.Modules?.SetTimingRoom(seat, room);
             bool beginMorning = _initialPregnancyExpulsion is null && Period == CampusPeriod.BeforeClass;
             session.InitializeCampusWorld(_world, new(_currentRoom, _actor.Transform), beginMorning);
 
@@ -250,11 +243,6 @@ public partial class CampusScreen : Control
                     SetPeriodAppearance(Period);
             }
 
-            if (session.Modules is { } timingModules)
-            {
-                foreach (var (seat, location) in _world.Locations)
-                    timingModules.SetTimingRoom(seat, location.Room);
-            }
             if (Period != CampusPeriod.BeforeClass && !CampusSchedule.IsFreeTime(Period))
                 ResumeScheduledPeriod(_resumeScheduledResult);
         }
@@ -265,44 +253,12 @@ public partial class CampusScreen : Control
 
         SyncAutoPlayerControl();
         RefreshHud();
-        if (GameSession.Instance.Modules is { } modules)
-        {
-            var moduleSocial = GameSession.Instance.Social;
-            modules.ConnectPlayerTarget(ReadModulePlayerTarget, SetModulePlayerTarget);
-            modules.ConnectWorldConversation(ReadModulePlayerDestination, SetModuleConversationGust);
-            moduleSocial.AauRosterMemberChanged += UpdateModuleMember;
-            TreeExiting += DisconnectModulePlayerTarget;
-
-            void DisconnectModulePlayerTarget()
-            {
-                modules.DisconnectPlayerTarget(SetModulePlayerTarget);
-                modules.DisconnectWorldConversation(ReadModulePlayerDestination);
-                moduleSocial.AauRosterMemberChanged -= UpdateModuleMember;
-            }
-        }
-
-        void DisconnectModuleRoster()
-        {
-            session.AauMemberRemoved -= QueueModuleMemberRemoval;
-            session.EffectiveAutoPlayerChanged -= RefreshAutoPlayerHud;
-        }
-
-        void RefreshAutoPlayerHud()
-        {
-            if (RoomAvailable)
-                RefreshHud();
-        }
     }
 
-    private void UpdateModuleMember(int seat, RosterMember member)
+    private void ApplyAutoPlayerSettings(string group, string key)
     {
-        if (!GameSession.UpdateLiveCampusMember(_details, seat, member))
-            return;
-
-        if (seat == _details.PlayerSeat)
-            _player = member;
-        if (seat == _selectedRoomSeat)
-            ShowTarget(seat);
+        if ((group, key) is ("additional", GameSettings.AutoPlayerKey) && RoomAvailable)
+            RefreshHud();
     }
 
     internal CampusRosterStatus ReadRosterStatus(int seat)
@@ -438,7 +394,6 @@ public partial class CampusScreen : Control
             return;
         }
 
-        SwitchModulePlayerWhenIdle();
         SyncAutoPlayerControl();
         if (RoomProjectionPending && !CampusSchedule.IsFreeTime(Period))
             ProjectPlayerLocation();
@@ -472,9 +427,6 @@ public partial class CampusScreen : Control
         {
             return;
         }
-
-        if (TryLaunchModuleEncounter())
-            return;
 
         bool periodExpired = TickPeriodClock(delta);
         TickCampusSimulation(delta);
@@ -944,7 +896,6 @@ public partial class CampusScreen : Control
         }
 
         StopPairedGesture();
-        conversation.EndOrdinaryAauConversation();
         _conversation = null;
         _autonomy?.CloseConversationInterruption(conversation.InterruptedEncounter, conversation.EncounterResult, conversation.PartnerSeat, conversation.ResolvedInterruptionPartner);
 

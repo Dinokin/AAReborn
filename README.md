@@ -6,7 +6,9 @@ We're open to anything, from tiny quality-of-life changes to new mechanics or id
 
 ## Where things stand
 
-You can already run AAReborn and try parts of the game. It's early days, so expect bugs and unfinished features. Character AI, AA2 Unlimited compatibility, and mod support are still in progress.
+You can already run AAReborn and try parts of the game. It's early days, so expect bugs and unfinished features. Character AI and compatibility with AA2Unlimited cards, class saves, and appearance mods are still in progress.
+
+AAReborn ignores AA2Unlimited scripts and modules. Saving over an existing card in Creator preserves its embedded modules. Save as New creates a card without them. Resaving a class keeps selected card styles and drops module variables.
 
 ## A note on AI
 

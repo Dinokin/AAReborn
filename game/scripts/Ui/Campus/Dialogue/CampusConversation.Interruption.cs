@@ -6,7 +6,6 @@ using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
-using AAReborn.Modules.Compatibility.AA2U;
 
 namespace AAReborn.Ui.Campus.Dialogue;
 
@@ -41,7 +40,6 @@ internal sealed partial class CampusConversation
     private CharacterPreview? _interruptionPreview;
     private Control? _interruptionChoices;
     private int _interruptionSpeaker;
-    private AauPlayerConversationPhase _interruptionDialoguePhase;
     private bool? _pendingContest;
     private double _interruptionElapsed;
     private bool _pendingJoinEncounter;
@@ -76,9 +74,9 @@ internal sealed partial class CampusConversation
         _categories.Hide();
         _actions.Hide();
         CharacterPreview partnerPreview = _preview;
-        CharacterRenderCard partnerCard = GameplayCard(partnerPreview, _session.Partner);
+        CharacterRenderCard partnerCard = GameplayCard(_session.Partner);
         partnerPreview.Display(partnerCard, conversationClip: NoInterruptionClip);
-        var interruptionMember = GameplayCard(_interruptionPreview!, otherParticipantSeat);
+        var interruptionMember = GameplayCard(otherParticipantSeat);
         _interruptionPreview!.Display(interruptionMember, conversationClip: NoInterruptionClip);
         // 0x449810 spaces the two models at +/-3.5 units and 0x45BF50 turns them inward by 30 degrees.
         float leftModelOffset = -InterruptionModelOffset;
@@ -89,10 +87,8 @@ internal sealed partial class CampusConversation
         _interruptionPreview.SetConversationPartner(_preview);
         _phase = Phase.InterruptionChoice;
         if (_session.InterruptedEncounter is null)
-        {
             _session.Action = (int)CampusAction.EndInterruptedConversation;
-            PublishAauPlayerDialogue(AauPlayerConversationPhase.Opening, 0);
-        }
+
         _interruptionChoices = new Control
         {
             Name = "InterruptionChoices",
@@ -190,7 +186,6 @@ internal sealed partial class CampusConversation
     {
         while (_interruptionReplies.TryDequeue(out var reply))
         {
-            _interruptionDialoguePhase++;
             var lines = _dialogue.Interruption(reply.SpeakerSeat, reply.DialogueRow);
             if (lines.Length == 0)
             {

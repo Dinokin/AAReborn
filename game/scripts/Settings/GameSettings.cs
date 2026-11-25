@@ -36,7 +36,6 @@ public partial class GameSettings : Node
         private set;
     } = null!;
     public event Action<string, string>? ValueChanged;
-    internal event Action<bool>? AutoPlayerPreferenceWritten;
 
     internal static bool StoredAutoPlayer => Instance?.GetValue("additional", AutoPlayerKey).AsBool() == true;
 
@@ -256,9 +255,6 @@ public partial class GameSettings : Node
                     break;
             }
         }
-
-        if ((group, key) is ("additional", AutoPlayerKey))
-            AutoPlayerPreferenceWritten?.Invoke(previous.AsBool());
 
         if (changed)
             ValueChanged?.Invoke(group, key);

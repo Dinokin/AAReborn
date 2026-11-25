@@ -22,11 +22,6 @@ internal sealed class CampusManualFight(CampusSocialState social, CampusSocialOu
         InProgress = false;
     }
 
-    internal void EndWithoutReply()
-    {
-        social.Modules?.EndConversation(outcome.InitiatorSeat, outcome.RecipientSeat, outcome.Action, CampusSocialState.Draw);
-    }
-
     internal bool CanInterrupt(int selected, int other)
     {
         return InProgress && Winner is null &&

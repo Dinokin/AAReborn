@@ -90,7 +90,7 @@ internal sealed partial class CampusWorld
             else
             {
                 int homeRoomId = (int)CampusRoom.MaleHome + member.Gender;
-                PlaceAtHome(seat, new(homeRoomId, Transform3D.Identity));
+                Enter(seat, new(homeRoomId, Transform3D.Identity));
                 _morningArrivals[seat] = (ArrivalMinimumMilliseconds + draw() % ArrivalDelayChoices) / ArrivalMillisecondsPerSecond;
             }
         }

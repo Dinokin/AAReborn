@@ -44,8 +44,7 @@ internal enum CreatorSection
     Meshes = 17,
     FileOverrides = 18,
     Styles = 19,
-    Sliders = 20,
-    Modules = 21
+    Sliders = 20
 }
 
 public partial class CreatorScreen : Control

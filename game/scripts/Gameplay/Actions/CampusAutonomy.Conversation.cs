@@ -4,33 +4,15 @@ using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
-using AAReborn.Modules.Compatibility.AA2U;
 
 namespace AAReborn.Gameplay.Actions;
 
 internal sealed partial class CampusAutonomy
 {
-    private void BeginAauConversation(Routine routine, int action, int recipient)
-    {
-        if (_social.Modules?.HasSubscribers(AauEventId.ConversationEnded) == true)
-            routine.ActiveAauConversation = new(action, recipient);
-    }
-
-    private void EndOrdinaryAauConversation(Routine routine)
-    {
-        if (routine.ActiveAauConversation is not { TargetSeat: { } recipient } conversation)
-            return;
-
-        routine.ActiveAauConversation = null;
-        _social.Modules?.EndConversation(routine.Seat, recipient, conversation.Action, Draw);
-    }
-
     private void BeginNpcContact(int seat)
     {
         if (_social.ActorAt(seat) is { IsNpcInteractionLocked: true } actor)
             actor.NpcInteractionLock = default;
-
-        _social.Modules?.BeginNpcContact(seat);
     }
 
     private bool BeginOrdinaryActivity(Routine routine)
@@ -141,8 +123,6 @@ internal sealed partial class CampusAutonomy
             {
                 return false;
             }
-
-            BeginAauConversation(routine, plan.Action, targetSeat);
 
             routine.Accepted = outcome.Response == (int)CampusResponse.Accepted;
             if (plan.Action == (int)CampusAction.FollowMe)

@@ -3,7 +3,6 @@ using AAReborn.AssetLoading;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Class.Social;
-using AAReborn.Modules.Compatibility.AA2U;
 using AAReborn.Settings;
 
 namespace AAReborn.Ui.Campus.Dialogue;
@@ -77,7 +76,6 @@ internal sealed partial class CampusConversation
 
         _voice.Stop();
         _phase = Phase.IncomingChoice;
-        PublishAauPlayerDialogue(AauPlayerConversationPhase.Choice, _lineIndex);
         // 458210 -> 4582D1, category1 slot5 when the NPC finishes its question.
         if (Assets.Instance.Sound("dse_00_05.wav") is { } cue)
         {

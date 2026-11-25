@@ -175,8 +175,6 @@ public partial class CreatorScreen
     private void BuildProperties()
     {
         CloseCreatorPopover(false);
-        CloseModuleVariables();
-        _moduleVariableDrafts.Clear();
         SavePropertyScroll();
         _history.EndGesture();
         _commitFocusedAauSliderAmount = null;
@@ -288,7 +286,6 @@ public partial class CreatorScreen
             case CreatorSection.FileOverrides:
             case CreatorSection.Styles:
             case CreatorSection.Sliders:
-            case CreatorSection.Modules:
             default:
                 return;
         }
@@ -326,7 +323,6 @@ public partial class CreatorScreen
             case CreatorSection.FileOverrides:
             case CreatorSection.Styles:
             case CreatorSection.Sliders:
-            case CreatorSection.Modules:
             default:
                 BuildBodyFigure();
                 break;
@@ -364,7 +360,6 @@ public partial class CreatorScreen
             case CreatorSection.FileOverrides:
             case CreatorSection.Styles:
             case CreatorSection.Sliders:
-            case CreatorSection.Modules:
             default:
                 BuildPersonalityTraits();
                 break;

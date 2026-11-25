@@ -3,21 +3,7 @@ using AAReborn.Gameplay.Campus;
 
 namespace AAReborn.Gameplay.Class.Social;
 
-internal sealed record CampusSpecialAttackRequest(CampusAction Action, int Initiator, int Recipient)
-{
-    internal CampusAiActivity? RecipientActivity
-    {
-        get; init;
-    }
-
-    internal CampusAiActivity? ActivityFor(int seat)
-    {
-        if (seat == Initiator)
-            return new CampusAiActivity(ActionId: (int)Action, ControllerTargetSeat: Recipient);
-
-        return seat == Recipient ? RecipientActivity : null;
-    }
-}
+internal sealed record CampusSpecialAttackRequest(CampusAction Action, int Initiator, int Recipient);
 
 internal sealed record CampusSpecialAttackResolution(bool ReturnToTitle, CampusSpecialRemoval? Removal);
 
@@ -56,18 +42,12 @@ internal sealed partial class CampusSocialState
         var removals = new List<CampusSpecialRemoval>();
         if (!firstExempt)
         {
-            removals.Add(new(attack.Initiator, (int)NoticeRemovalReason.Initiator)
-            {
-                Attack = attack
-            });
+            removals.Add(new(attack.Initiator, (int)NoticeRemovalReason.Initiator));
         }
 
         if (!secondExempt)
         {
-            removals.Add(new(attack.Recipient, (int)NoticeRemovalReason.Recipient)
-            {
-                Attack = attack
-            });
+            removals.Add(new(attack.Recipient, (int)NoticeRemovalReason.Recipient));
         }
 
         return removals.ToArray();
@@ -104,7 +84,6 @@ internal sealed partial class CampusSocialState
         int counterpartSeat = request.Initiator == _playerSeat ? request.Recipient : request.Initiator;
         var counterpartRemoval = new CampusSpecialRemoval(counterpartSeat, (int)NoticeRemovalReason.Initiator)
         {
-            Attack = request,
             PlayerAttack = new(new(_playerSeat, _actors[_playerSeat].CharacterId), _actors[counterpartSeat].CharacterId)
         };
 

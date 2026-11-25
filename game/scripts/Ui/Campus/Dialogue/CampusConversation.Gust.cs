@@ -26,14 +26,6 @@ internal sealed partial class CampusConversation
     }
     internal event Action<int>? GustReactionRequested;
 
-    internal void SetModuleGust(bool enabled)
-    {
-        if (_phase is Phase.GustOpening or Phase.GustQuestion or Phase.GustChoice or Phase.GustReply)
-            return;
-
-        _session.SetModuleGust(enabled);
-    }
-
     private void StartGust()
     {
         _gustStageElapsed = 0;
@@ -58,7 +50,7 @@ internal sealed partial class CampusConversation
 
     private bool AdvanceGust(double delta)
     {
-        if (_session.AdvancePendingGust(delta, _phase == Phase.IncomingQuestion, _phase == Phase.Reply, _remaining <= 0 && !_voice.Playing))
+        if (_session.AdvancePendingGust(delta, _phase == Phase.IncomingQuestion, _remaining <= 0 && !_voice.Playing))
         {
             StartGust();
 

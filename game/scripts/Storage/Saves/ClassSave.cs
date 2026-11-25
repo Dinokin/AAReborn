@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 
@@ -17,10 +16,6 @@ public sealed record ClassSave(
     ClassData SavedClass)
 {
     internal ClassSaveOwner Owner
-    {
-        get; init;
-    }
-    internal JsonObject? ModuleStorage
     {
         get; init;
     }

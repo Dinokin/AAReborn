@@ -96,19 +96,4 @@ public partial class CampusScreen
         _selectedRoomSeat = seat;
         ShowTarget(seat);
     }
-
-    private int ReadModulePlayerTarget()
-    {
-        return _conversation?.PlayerTargetSeat ?? _selectedRoomSeat ?? -1;
-    }
-
-    private void SetModulePlayerTarget(int seat)
-    {
-        if (!_details.Roster.ContainsKey(seat))
-            return;
-
-        _conversation?.SetPlayerTarget(seat);
-        SelectRoomClassmate(seat);
-        UpdateClassmateRing();
-    }
 }

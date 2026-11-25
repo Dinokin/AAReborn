@@ -189,7 +189,7 @@ internal sealed partial class CampusWorld
     internal float PlayerAnimationRate(CampusSocialState social)
     {
         int playerSeat = details.PlayerSeat;
-        int strength = social.AbilityGrade(playerSeat, (int)AauAbility.Strength);
+        int strength = social.AbilityGrade(playerSeat, (int)CampusAbility.Strength);
         // 56C6A0: strength rank and Rainbow; the PC bypasses teacher/mood scaling.
         float rate = (1 + strength * StrengthRatePerGrade) * (social.HasTrait(playerSeat, RainbowMovementTrait) ? RainbowMovementRate : 1);
         if (movement.ReadPlayerSpeedMultiplier() is { } multiplier)

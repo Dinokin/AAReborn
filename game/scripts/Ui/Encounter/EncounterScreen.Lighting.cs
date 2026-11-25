@@ -1,7 +1,6 @@
 using Godot;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Characters.Rendering.Shared;
-using AAReborn.Gameplay;
 using AAReborn.Settings;
 
 namespace AAReborn.Ui.Encounter;
@@ -27,8 +26,6 @@ public partial class EncounterScreen
 
     public override void _ExitTree()
     {
-        GameSession.Instance.DetachRenderedEncounter(Session, _modules);
-        _motion.DespawnModels();
         GameSettings.Instance.ValueChanged -= ApplyLiveSettings;
         // 483F70 unloads the actor rigs through 514810, which clears their hit effects.
         _liquidMember.Liquid.Clear();

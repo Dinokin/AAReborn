@@ -1,4 +1,3 @@
-using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Class.Social;
 
 namespace AAReborn.Gameplay.Actions;
@@ -22,10 +21,7 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        var request = new CampusSpecialAttackRequest((CampusAction)plan.Action, routine.Seat, targetSeat)
-        {
-            RecipientActivity = ReadAiActivity(targetSeat)
-        };
+        var request = new CampusSpecialAttackRequest((CampusAction)plan.Action, routine.Seat, targetSeat);
         if (IsManualPlayer(targetSeat))
         {
             if (PlayerSpecialAttackRequested?.Invoke(request) != true)

@@ -3,8 +3,6 @@ using System.Text;
 using Godot;
 using AAReborn.Characters;
 using AAReborn.Formats.AA2U;
-using AAReborn.Gameplay.Class.Social;
-using AAReborn.Modules.Compatibility.AA2U;
 
 namespace AAReborn.Formats.Original.Cards;
 
@@ -261,51 +259,11 @@ public static partial class RosterCard
 
     internal static string AauStorageKey(RosterMember member, int seat)
     {
-        return AauNames(member).StorageKey(seat);
-    }
-
-    internal static AauCardNames AauNames(RosterMember member)
-    {
-        return AauNames(member.NativeCard!);
-    }
-
-    internal static AauCardNames AauNames(byte[] card)
-    {
+        byte[] card = member.NativeCard!;
         var native = card.AsSpan(PreviewLength(card));
+        var names = new AauCardNames(ReadStorageName(native[NativeFamilyNameOffset..]), ReadStorageName(native[NativeGivenNameOffset..]));
 
-        return new(ReadStorageName(native[NativeFamilyNameOffset..]), ReadStorageName(native[NativeGivenNameOffset..]));
-    }
-
-    internal static string AauDescription(byte[] card)
-    {
-        return ReadStorageName(card.AsSpan(PreviewLength(card) + NativeDescriptionOffset));
-    }
-
-    internal static byte[] WriteAauText(byte[] card, AauCardText field, string text)
-    {
-        int offset = field switch
-        {
-            AauCardText.Family => NativeFamilyNameOffset,
-            AauCardText.Given => NativeGivenNameOffset,
-            AauCardText.Description => NativeDescriptionOffset,
-            _ => throw new ArgumentOutOfRangeException(nameof(field))
-        };
-        byte[] updated = (byte[])card.Clone();
-        var destination = updated.AsSpan(PreviewLength(updated) + offset, NativeNameBytes);
-        int terminator = text.IndexOf('\0');
-        Span<byte> encoded = stackalloc byte[NativeNameBytes - 1];
-        // DEVIATION: original uses the process locale for wide input; now uses the native card encoding. Reason: authored names must round trip on Windows and Linux.
-        ShiftJis.GetEncoder().Convert(text.AsSpan(0, terminator < 0 ? text.Length : terminator), encoded, true, out _, out int written, out _);
-        for (int index = 0; index < written; index++)
-            destination[index] = (byte)(encoded[index] ^ byte.MaxValue);
-        destination[written] = byte.MaxValue;
-
-        return updated;
-    }
-
-    internal static string AauDisplayName(string narrow)
-    {
-        return ShiftJis.GetString(Encoding.Latin1.GetBytes(narrow));
+        return names.StorageKey(seat);
     }
 
     internal static string ReadStorageName(ReadOnlySpan<byte> field)

@@ -6,11 +6,6 @@ internal sealed record CampusPlayerAttackParticipants(SelectedPlayerIdentity Sur
 
 internal sealed record CampusSpecialRemoval(int Seat, int Reason)
 {
-    internal CampusSpecialAttackRequest? Attack
-    {
-        get;
-        init;
-    }
     internal CampusPlayerAttackParticipants? PlayerAttack
     {
         get;

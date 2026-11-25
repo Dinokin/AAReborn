@@ -3,10 +3,8 @@ using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.LowDetail;
-using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
-using AAReborn.Modules.Compatibility.AA2U;
 
 namespace AAReborn.Ui.Campus;
 
@@ -15,7 +13,6 @@ public partial class CampusPopulation : Node3D
     private sealed record AvatarRequest(RosterMember Member, CharacterAppearanceState Appearance);
 
     private CampusWorld _world = null!;
-    private AauModuleRuntime? _appearanceModules;
     private readonly Dictionary<int, CampusAvatar?> _avatars = [];
     private readonly Dictionary<int, AvatarRequest> _avatarRequests = [];
     private ClassData _details = null!;
@@ -29,7 +26,6 @@ public partial class CampusPopulation : Node3D
     {
         get; set;
     }
-    internal event Action? PlayerStyleChanged;
 
     internal void RemoveClassmate(int actorSeat)
     {
@@ -49,13 +45,6 @@ public partial class CampusPopulation : Node3D
 
     internal void Configure(ClassData details, CampusWorld world)
     {
-        if (_appearanceModules is not null)
-            _appearanceModules.LowDetailAppearanceChanged -= RefreshAauStyle;
-
-        _appearanceModules = GameSession.Instance?.Modules;
-        if (_appearanceModules is not null)
-            _appearanceModules.LowDetailAppearanceChanged += RefreshAauStyle;
-
         _details = details;
         _world = world;
         world.ActorMoved += RefreshMovedAvatar;
@@ -76,9 +65,6 @@ public partial class CampusPopulation : Node3D
             SchoolDay.AppearanceChanged -= RefreshAppearance;
         }
 
-        if (_appearanceModules is not null)
-            _appearanceModules.LowDetailAppearanceChanged -= RefreshAauStyle;
-
         foreach (var avatar in _avatars.Values)
         {
             if (avatar is null || avatar.GetParent() is not null)
@@ -88,28 +74,6 @@ public partial class CampusPopulation : Node3D
         }
         _avatars.Clear();
         _avatarRequests.Clear();
-    }
-
-    internal RosterMember LowDetailMember(int actorSeat, RosterMember member)
-    {
-        return _appearanceModules?.ApplyLowDetailStyle(actorSeat, member) ?? member;
-    }
-
-    private void RefreshAauStyle(int actorSeat)
-    {
-        _avatarRequests.Remove(actorSeat);
-        if (actorSeat == _details.PlayerSeat)
-        {
-            PlayerStyleChanged?.Invoke();
-
-            return;
-        }
-
-        if (_avatars.Remove(actorSeat, out var avatar))
-            avatar?.QueueFree();
-
-        if (_world.Locations.ContainsKey(actorSeat))
-            SyncAvatar(actorSeat);
     }
 
     internal int? PickVisibleClassmate(Vector3 origin, Vector3 direction, float nearest)
@@ -202,8 +166,7 @@ public partial class CampusPopulation : Node3D
                 continue;
 
             var request = new AvatarRequest(member, appearance);
-            var styled = LowDetailMember(seat, member);
-            if (!worker.TryPrepare(() => CampusAvatar.Prepare(styled, appearance), prepared => CachePreparedAvatar(seat, request, prepared)))
+            if (!worker.TryPrepare(() => CampusAvatar.Prepare(member, appearance), prepared => CachePreparedAvatar(seat, request, prepared)))
                 return false;
 
             _avatarRequests[seat] = request;
@@ -329,7 +292,7 @@ public partial class CampusPopulation : Node3D
         try
         {
             var avatar = prepared is null
-                ? CampusAvatar.Build(LowDetailMember(actorSeat, _details.Roster[actorSeat]), SchoolDay.Appearance(actorSeat), controlled: false)
+                ? CampusAvatar.Build(_details.Roster[actorSeat], SchoolDay.Appearance(actorSeat), controlled: false)
                 : CampusAvatar.Build(prepared, controlled: false);
             avatar.Name = $"Classmate{actorSeat}";
             avatar.SetMeta("seat", actorSeat);

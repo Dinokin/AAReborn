@@ -1,6 +1,8 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using AAReborn.Characters;
+using AAReborn.Formats.Original.Cards;
 
 namespace AAReborn.Formats.AA2U;
 
@@ -14,72 +16,54 @@ internal sealed record AauCardNames(string Family, string Given)
 
 internal static class AauStorageFormat
 {
-    internal const string StyleKey = "m_currCardStyle";
+    private const string StyleKey = "m_currCardStyle";
 
-    internal static JsonObject? ReadSidecar(ReadOnlySpan<byte> bytes)
+    internal static Dictionary<int, RosterMember> ReadSidecar(ReadOnlySpan<byte> bytes, Dictionary<int, RosterMember> roster)
     {
-        // AAU serializes the original narrow name and storage bytes without converting them to UTF-8.
+        // AAU stores the original narrow name bytes without converting them to UTF-8.
         using var json = JsonDocument.Parse(Encoding.Latin1.GetString(bytes));
 
-        return ReadObject(json.RootElement);
+        return ApplyStyles(json.RootElement, roster);
     }
 
-    internal static JsonObject? ReadObject(JsonElement element)
+    internal static Dictionary<int, RosterMember> ApplyStyles(JsonElement storage, Dictionary<int, RosterMember> roster)
     {
-        if (element.ValueKind != JsonValueKind.Object)
-            return null;
+        if (storage.ValueKind != JsonValueKind.Object)
+            return roster;
 
-        // Picojson keeps the last value for each repeated property, including in nested objects.
-        var stored = new JsonObject();
-        foreach (var property in element.EnumerateObject())
-            stored[property.Name] = ReadNode(property.Value);
-
-        return stored;
-    }
-
-    internal static JsonNode? ReadNode(JsonElement element)
-    {
-        switch (element.ValueKind)
+        Dictionary<int, RosterMember>? styled = null;
+        foreach (var (seat, member) in roster)
         {
-            case JsonValueKind.Object:
-                return ReadObject(element);
-            case JsonValueKind.Array:
-                var items = new JsonArray();
-                foreach (var item in element.EnumerateArray())
-                    items.Add(ReadNode(item));
+            if (!storage.TryGetProperty(RosterCard.AauStorageKey(member, seat), out var card) || card.ValueKind != JsonValueKind.Object ||
+                !card.TryGetProperty(StyleKey, out var style) || style.ValueKind != JsonValueKind.Number ||
+                !style.TryGetDouble(out double index) || index <= 0 || index > int.MaxValue || (int)index == member.AauStyleIndex)
+                continue;
 
-                return items;
-            case JsonValueKind.String:
-                return JsonValue.Create(element.GetString());
-            case JsonValueKind.Null:
-                return null;
-            default:
-                return JsonValue.Create(element.Clone());
-        }
-    }
-
-    internal static int? ReadStyle(JsonObject storage, string cardKey)
-    {
-        if (storage[cardKey] is JsonObject card && card[StyleKey] is JsonValue style &&
-            Number(style) is double number && number > 0 && number <= int.MaxValue)
-        {
-            return (int)number;
+            styled ??= new(roster);
+            styled[seat] = member with
+            {
+                AauStyleIndex = (int)index
+            };
         }
 
-        return null;
+        return styled ?? roster;
     }
 
-    internal static double? Number(JsonValue scalar)
+    internal static byte[] WriteStyles(IReadOnlyDictionary<int, RosterMember> roster)
     {
-        if (scalar.TryGetValue<double>(out double number))
-            return number;
+        JsonObject? storage = null;
+        foreach (var (seat, member) in roster)
+        {
+            if (member.AauStyleIndex == 0)
+                continue;
 
-        if (scalar.TryGetValue<int>(out int integer))
-            return integer;
+            storage ??= new();
+            storage[RosterCard.AauStorageKey(member, seat)] = new JsonObject
+            {
+                [StyleKey] = member.AauStyleIndex
+            };
+        }
 
-        if (scalar.TryGetValue<long>(out long largeInteger))
-            return largeInteger;
-
-        return scalar.TryGetValue<float>(out float fraction) ? fraction : null;
+        return storage is null ? [] : JsonSerializer.SerializeToUtf8Bytes(storage);
     }
 }

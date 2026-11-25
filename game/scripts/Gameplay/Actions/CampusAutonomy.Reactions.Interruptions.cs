@@ -426,9 +426,6 @@ internal sealed partial class CampusAutonomy
             outcome.OtherSeat
         })
         {
-            // 438D10 passes the opposite actor for the first two slots and no partner for the third.
-            int partner = participantSeat == outcome.Observer ? outcome.Selected : participantSeat == outcome.Selected ? outcome.Observer : NoActivitySeat;
-            _social.Modules?.EndConversationParticipant(participantSeat, partner, outcome.ActionId, Draw);
             if (outcome.ActionId != (int)CampusAction.ContestEncounter)
             {
                 _encounterRoleFlags.Remove(participantSeat);

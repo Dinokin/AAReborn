@@ -12,7 +12,6 @@ namespace AAReborn.Gameplay.Campus;
 
 internal readonly record struct CampusActorLocation(int Room, Transform3D Pose);
 internal readonly record struct CampusControllerMotion(bool Walking, bool Running, float Rate);
-internal sealed record CampusPlayerSwitch(int Previous, SelectedPlayerIdentity Selection, RosterMember Member);
 
 internal readonly record struct CampusActorMotion(bool Walking, bool Running = false)
 {
@@ -99,7 +98,7 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
     internal void EnterPlayerRoom(int room, Transform3D pose)
     {
         PlayerLocation = new(room, pose);
-        SchoolDay.EnterRoom(details.PlayerSeat, room);
+        SchoolDay.UpdateRoom(details.PlayerSeat, room);
     }
 
     internal void PreservePlayerPositionForPeriod()
@@ -156,31 +155,13 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
         if (enabled)
         {
             _locations.TryAdd(details.PlayerSeat, location);
-            SchoolDay.EnterRoom(details.PlayerSeat, location.Room);
+            SchoolDay.UpdateRoom(details.PlayerSeat, location.Room);
         }
         else if (Remove(details.PlayerSeat))
         {
             PlayerTravel.ResetManualMotion();
             AutoPlayerRemoved?.Invoke();
         }
-    }
-
-    internal CampusPlayerSwitch? ValidatePlayerSwitch(SelectedPlayerIdentity selected)
-    {
-        return details.PlayerSeat != selected.Seat && details.Roster.TryGetValue(selected.Seat, out var member) && member.CharacterId == selected.CharacterId
-            ? new(details.PlayerSeat, selected, member) : null;
-    }
-
-    internal void TransferPlayerControl(CampusPlayerSwitch playerSwitch)
-    {
-        var previousLocation = PlayerLocation;
-        var nextLocation = _locations.GetValueOrDefault(playerSwitch.Selection.Seat, previousLocation);
-        PlayerTravel.Stop();
-        PlaceTemporarily(playerSwitch.Previous, previousLocation);
-        _motions[playerSwitch.Previous] = new(false);
-        Remove(playerSwitch.Selection.Seat);
-        details.SelectedPlayer = playerSwitch.Selection;
-        PlayerLocation = nextLocation;
     }
 
     private IEnumerable<KeyValuePair<int, RosterMember>> Classmates()
@@ -193,18 +174,7 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
     private void Enter(int seat, CampusActorLocation location)
     {
         _locations[seat] = location;
-        SchoolDay.EnterRoom(seat, location.Room);
-    }
-
-    private void PlaceTemporarily(int seat, CampusActorLocation location)
-    {
-        _locations[seat] = location;
-    }
-
-    private void PlaceAtHome(int seat, CampusActorLocation location)
-    {
-        _locations[seat] = location;
-        SchoolDay.PlaceAtHome(seat, location.Room);
+        SchoolDay.UpdateRoom(seat, location.Room);
     }
 
     internal bool Remove(int seat)

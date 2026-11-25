@@ -6,7 +6,6 @@ using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
-using AAReborn.Modules.Compatibility.AA2U;
 using AAReborn.Ui.Menus;
 
 namespace AAReborn.Ui.Wardrobe;
@@ -89,11 +88,6 @@ public partial class WardrobeScreen : ClassMenuScreen
         get;
         init;
     } = null!;
-    internal AauModuleRuntime.AppearanceActor? GameplayAppearance
-    {
-        get;
-        init;
-    }
     internal event Action? SelectionChanged;
     internal event Action<WardrobeOutfit[], bool>? Applied;
 
@@ -142,7 +136,6 @@ public partial class WardrobeScreen : ClassMenuScreen
             CameraCenterMarker = marker,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
         };
-        _preview.BindGameplayAppearance(GameplayAppearance);
         global::Godot.Rect2 headerBounds = WardrobeTopBounds;
         global::Godot.Texture2D? headerTexture = Texture("sp_00_08_00_02.bmp");
         AddArt(headerBounds, headerTexture);

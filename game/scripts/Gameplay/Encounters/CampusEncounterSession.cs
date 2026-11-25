@@ -3,7 +3,6 @@ using System.Numerics;
 using AAReborn.Characters.Personalities;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
-using AAReborn.Modules.Compatibility.AA2U;
 using AAReborn.Settings;
 
 namespace AAReborn.Gameplay.Encounters;
@@ -27,7 +26,6 @@ internal enum EncounterPositionResult
 internal enum EncounterInputMode
 {
     Manual,
-    Ai,
     AiExitLocked
 }
 
@@ -140,10 +138,6 @@ internal sealed class CampusEncounterSession
     {
         get; set;
     }
-    internal bool RenderedEnded
-    {
-        get; set;
-    }
     internal bool InterruptionStarted
     {
         get; set;
@@ -168,11 +162,7 @@ internal sealed class CampusEncounterSession
     {
         get; private set;
     }
-    internal AauEncounterRoles ModuleRoles => PlaybackRoles.InitiatorPrimary
-        ? new(Request.InitiatorSeat, Request.RecipientSeat)
-        : new(Request.RecipientSeat, Request.InitiatorSeat);
-
-    internal bool TrySwapRenderedRoles(bool intro, Action<EncounterPlaybackRoles> loadMotion, Action present, AauModuleRuntime? modules)
+    internal bool TrySwapRenderedRoles(bool intro, Action<EncounterPlaybackRoles> loadMotion, Action present)
     {
         var roles = PlanRoleSwap(intro);
         try
@@ -187,7 +177,6 @@ internal sealed class CampusEncounterSession
         }
 
         RequestedRoleSwap = !RequestedRoleSwap;
-        modules?.UpdateEncounterRoles(ModuleRoles);
 
         return true;
     }
@@ -249,12 +238,12 @@ internal sealed class CampusEncounterSession
         return !Ending && !Finishing && !ControlsLocked && !InterruptionPending;
     }
 
-    internal EncounterInputMode InputMode(AauModuleRuntime? modules)
+    internal EncounterInputMode InputMode()
     {
-        if (!EncounterAiOptions.MasterEnabled || (!UsesEncounterAi && modules?.EncounterAiRequested != true))
+        if (!EncounterAiOptions.MasterEnabled || !UsesEncounterAi)
             return EncounterInputMode.Manual;
 
-        return modules?.EncounterExitLocked == false ? EncounterInputMode.Ai : EncounterInputMode.AiExitLocked;
+        return EncounterInputMode.AiExitLocked;
     }
 
     internal bool CanApplyWardrobe(bool visible, bool enabled)
@@ -272,7 +261,7 @@ internal sealed class CampusEncounterSession
         return true;
     }
 
-    internal EncounterPositionResult ChangeRenderedPosition(EncounterPositionCommand command, EncounterPositionPlayback playback, AauModuleRuntime? modules, IReadOnlyList<EncounterStyle> choices)
+    internal EncounterPositionResult ChangeRenderedPosition(EncounterPositionCommand command, EncounterPositionPlayback playback)
     {
         var style = command.Style;
         if (!CanChangeRenderedPosition() || command.RecordStyle && !CanSelectPosition(style))
@@ -281,25 +270,10 @@ internal sealed class CampusEncounterSession
         if (TryRefuseStyle(style, PlanPositionRoles(style, command.SwapRoles).InitiatorPrimary))
             return EncounterPositionResult.Refused;
 
-        // Both button paths reach 0x48197F after refusal. The swap updates the native role pointers before selecting the position.
-        if (modules is not null)
-        {
-            var roles = ModuleRoles;
-            if (command.SwapRoles != RequestedRoleSwap)
-            {
-                roles = new(roles.Passive, roles.Active);
-                modules.UpdateEncounterRoles(roles);
-            }
-
-            if (modules.DispatchEncounterPosition(style.NativeOrder, roles) is { } replacementOrder)
-                style = ResolveRequestedPosition(style, choices, replacementOrder);
-        }
-
         var previous = CapturePreviousPosition(command.Previous, PlaybackRoles.InitiatorPrimary);
         var playbackRoles = PlanPositionRoles(style, command.SwapRoles);
         if (playback.LoadMotion(style, playbackRoles) is { } failure)
         {
-            modules?.UpdateEncounterRoles(ModuleRoles);
             playback.ReportLoadFailure(style, failure);
 
             return EncounterPositionResult.Unavailable;
@@ -307,24 +281,12 @@ internal sealed class CampusEncounterSession
 
         PlaybackRoles = playbackRoles;
         RequestedRoleSwap = command.SwapRoles;
-        modules?.UpdateEncounterRoles(ModuleRoles);
         playback.ReleaseOutsideFinish();
         PositionMotionReady(previous, style, EndingPhase == EncounterEndingPhase.Completion);
         playback.Present(style);
         CommitRenderedPosition(style, command.Previous, playbackRoles.InitiatorPrimary, command.RecordStyle);
 
         return EncounterPositionResult.Changed;
-    }
-
-    private EncounterStyle ResolveRequestedPosition(EncounterStyle style, IReadOnlyList<EncounterStyle> choices, int replacementOrder)
-    {
-        // DEVIATION: original indexes the replacement directly; now retains the candidate for invalid or unavailable rows. Reason: keep playback valid for the current pair.
-        if ((uint)replacementOrder >= (uint)choices.Count)
-            return style;
-
-        var replacement = choices[replacementOrder];
-
-        return replacement.NativeOrder == replacementOrder && replacement.IsAvailableForPair(PairMode) ? replacement : style;
     }
 
     internal EncounterPlaybackRoles PlanPositionRoles(EncounterStyle style, bool swapped)
@@ -460,7 +422,7 @@ internal sealed class CampusEncounterSession
     }
     internal int RouteFlags
     {
-        get; set;
+        get;
     }
     internal int ContactPartMask
     {

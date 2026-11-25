@@ -151,7 +151,6 @@ public partial class CampusScreen
         if (fight.PartnerWon is not { } won || !OpenConversation(fight.Partner, fightResult: new(fight.Outcome, won)))
         {
             _manualFight = null;
-            fight.EndWithoutReply();
             _avatar?.ClearGesture();
             _world.SetMotion(fight.Partner, new(false));
         }

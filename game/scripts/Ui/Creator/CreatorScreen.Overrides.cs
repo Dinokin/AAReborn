@@ -20,9 +20,6 @@ public partial class CreatorScreen
             case CreatorSection.Sliders:
                 BuildSliders();
                 break;
-            case CreatorSection.Modules:
-                BuildModules();
-                break;
             default:
                 BuildAssetOverrides();
                 break;

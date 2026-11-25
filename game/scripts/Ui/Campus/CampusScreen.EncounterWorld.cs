@@ -214,8 +214,6 @@ public partial class CampusScreen
         _activities.RememberHomeEncounter(request);
         var ending = session.EndingForPlayer(_details.PlayerSeat);
         bool showsEnding = ending.Result is { } endingResult && OpenConversation(ending.Partner, encounterEndingResult: endingResult);
-        if (!showsEnding)
-            GameSession.Instance.EndUnshownEncounterDialogue(_details.PlayerSeat, ending.Partner);
 
         if (session.RetreatingCompanionSeat is not { } retreatingCompanion)
             return;

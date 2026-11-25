@@ -93,25 +93,21 @@ internal static class CreatorCardFile
             throw new IOException("Cannot overwrite a linked character card.");
         }
 
-        if (overwrite is not null && File.Exists(path))
-        {
-            Read(path);
-        }
-
         ValidatePreview(document.Cover);
         if (document.Cover.Length == 0)
         {
             throw new InvalidDataException("A card preview image is required before saving.");
         }
 
-        var composed = CharacterCardAssets.BuildCard(document, Assets.DataDirectory);
-        if (composed.Bytes.Length > MaximumBytes)
-        {
-            throw new InvalidDataException("Character card is too large.");
-        }
-
         lock (CharacterCardAssets.PublicationLock)
+        {
+            byte[]? existingCard = overwrite is not null && File.Exists(path) ? Read(path).ImportedCard : null;
+            var composed = CharacterCardAssets.BuildCard(document, Assets.DataDirectory, existingCard);
+            if (composed.Bytes.Length > MaximumBytes)
+                throw new InvalidDataException("Character card is too large.");
+
             Publish(composed, path, overwrite is not null);
+        }
 
         return path;
     }
