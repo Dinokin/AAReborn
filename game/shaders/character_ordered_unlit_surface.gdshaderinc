@@ -11,7 +11,8 @@ uniform bool alpha_blend;
 void fragment() {
 	vec4 pixel = use_sharp_decal ? texture(sharp_decal, UV) : texture(decal, UV);
 	float alpha = pixel.a * tint.a;
-	if ((!two_sided && FRONT_FACING) || alpha < alpha_cutoff) {
+	// A zero-opacity blend can still write depth and stencil.
+	if ((alpha_blend && tint.a == 0.0) || (!two_sided && FRONT_FACING) || alpha < alpha_cutoff) {
 		discard;
 	}
 	ALBEDO = pixel.rgb * tint.rgb;
