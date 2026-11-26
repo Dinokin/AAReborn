@@ -1,5 +1,6 @@
 using Godot;
 using AAReborn.Gameplay;
+using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Encounters;
@@ -60,7 +61,8 @@ public partial class EncounterScreen
         {
             Name = "EncounterInterruption",
             RoomId = _request.EncounterRoom,
-            Period = period
+            Period = period,
+            PreviousEncounterAppearance = interruption.ActionId == (int)CampusAction.ContestEncounter ? PartnerAppearanceForDialogue() : null
         };
         conversation.Configure(details, GameSession.Instance.Social, interruption.ObserverSeat);
         conversation.ConfigureEncounterInterruption(

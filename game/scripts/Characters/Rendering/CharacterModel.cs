@@ -137,7 +137,30 @@ internal static partial class CharacterModel
         bool LiftSkirt,
         bool HideSkirt = false,
         int? Socks = null,
-        int? Shoes = null);
+        int? Shoes = null)
+    {
+        internal static EncounterOutfit ForCampus(ClothingPreviewState clothing, CampusFootwearMode footwear, WardrobeOutfit outfit)
+        {
+            bool barefoot = clothing == ClothingPreviewState.Naked || footwear == CampusFootwearMode.Barefoot;
+            // 50D7D0 and 491C20 retain integrated socks in the high-detail model.
+            return new((int)clothing, false,
+                HideSkirt: clothing is ClothingPreviewState.Naked or ClothingPreviewState.Underwear or ClothingPreviewState.ReducedUnderwear,
+                Socks: barefoot && outfit.Socks != OriginalLegSelection.IntegratedSockSelection ? 0 : null,
+                Shoes: barefoot || footwear == CampusFootwearMode.SocksOnly ? 0 : null);
+        }
+    }
+
+    internal readonly record struct ConversationClothing(ClothingPreviewState State, CampusFootwearMode Footwear, bool? HideSkirt)
+    {
+        internal EncounterOutfit Resolve(WardrobeOutfit wardrobe)
+        {
+            var outfit = EncounterOutfit.ForCampus(State, Footwear, wardrobe);
+
+            return outfit with { HideSkirt = HideSkirt ?? outfit.HideSkirt };
+        }
+    }
+
+    internal sealed record ConversationLiquid(CharacterSkinLiquidState? Skin, bool MouthVisible);
 
     internal sealed record EncounterBinding(IReadOnlyDictionary<string, Transform3D> Pose,
         Action<Skeleton3D, Node3D[], Transform3D> Bind, EncounterOutfit Outfit, Func<float> RelativeMotionFrame);
@@ -257,9 +280,9 @@ internal static partial class CharacterModel
         EncounterOutfit? previewOutfit = null,
         Action<Action<byte[]>>? bindShape = null,
         CardRenderPose? cardPose = null,
-        bool preserveSkinLiquid = false,
+        ConversationLiquid? conversationLiquid = null,
         Action<Action<CharacterAppearanceSettings?>>? bindAppearance = null,
-        ClothingPreviewState conversationClothing = ClothingPreviewState.Dressed)
+        ConversationClothing? conversationClothing = null)
     {
         WardrobeActions? wardrobeActions = null;
         Action<int, CharacterFaceExpression?>? changeConversationPose = null;
@@ -372,7 +395,7 @@ internal static partial class CharacterModel
 
             var bodyRig = new CharacterRig(model, "BodyRig");
             bodyRig.AddFrames(skeleton.Root, rig);
-            var displayOutfit = encounter?.Outfit ?? previewOutfit;
+            var displayOutfit = encounter?.Outfit ?? conversationClothing?.Resolve(outfit) ?? previewOutfit;
             int bodyVariant = displayOutfit?.BodyVariant ?? 1;
             // Creator Naked uses the same patched outfit model as the wardrobe.
             // The encounter base-body path intentionally remains separate.
@@ -421,7 +444,7 @@ internal static partial class CharacterModel
             {
                 FormattableString chestPresetName = $"A00_00_00_{appearance[OriginalCardFields.ChestSoftness]:D2}.tty";
                 // Native 0x52D9F0 uses the clothed bank for the full dressed and underwear variants.
-                bool clothed = slot != NakedFemaleOutfitSlot && (encounter is null
+                bool clothed = slot != NakedFemaleOutfitSlot && (encounter is null && conversationClothing is null
                     ? previewOutfit is not { BodyVariant: 0 }
                     : (EncounterMotion.BodyVariant)bodyVariant is EncounterMotion.BodyVariant.Dressed or EncounterMotion.BodyVariant.Underwear);
                 var rest = new Dictionary<string, Transform3D>(StringComparer.Ordinal);
@@ -435,7 +458,7 @@ internal static partial class CharacterModel
                     model.AddChild(chestPhysics);
 
                 // Native presets 0 and 2 pass the authored pose through. A bare rig starts with preset 1.
-                if ((displayOutfit?.BodyVariant ?? (int)conversationClothing) == (int)ClothingPreviewState.Naked)
+                if (displayOutfit is { BodyVariant: (int)ClothingPreviewState.Naked })
                 {
                     glutePhysics = CharacterGlutePhysics.Create(bodyRig.Skeleton, ReadModelBytes(Maker, GlutePreset, null, overrides), rest);
                     if (glutePhysics is not null)
@@ -478,6 +501,7 @@ internal static partial class CharacterModel
 
             var mosaicAnimation = new CharacterMosaicAnimation();
             model.AddChild(mosaicAnimation);
+            bool showMouthLiquid = conversationLiquid is { MouthVisible: true };
             var colors = new Appearance(
                 appearance,
                 outfit,
@@ -491,13 +515,14 @@ internal static partial class CharacterModel
                 UseCase = (WardrobeSlot)useCase,
                 MosaicAnimation = mosaicAnimation,
                 KeepHiddenMeshes = bindShape is not null,
-                KeepMouthLiquid = !male && encounter is not null
+                KeepMouthLiquid = !male && (encounter is not null || showMouthLiquid)
             };
             colors.KeepLip = bindShape is not null || cardPose is not null;
-            if (!male && (encounter is not null || preserveSkinLiquid))
+            var skinLiquidState = encounter is null ? conversationLiquid?.Skin : member.Liquid.Skin;
+            if (!male && skinLiquidState is not null)
             {
                 var skinLiquid = new CharacterSkinLiquidTextures();
-                skinLiquid.Configure(member.Liquid.Skin, colors.SkinTextures, overrides);
+                skinLiquid.Configure(skinLiquidState, colors.SkinTextures, overrides);
                 model.AddChild(skinLiquid);
                 colors.SkinLiquid = skinLiquid;
             }
@@ -507,7 +532,7 @@ internal static partial class CharacterModel
             // The native male initializer also hides the table's accessory subtree.
             // A mod may add meshes below it that are not in the stock name whitelist.
             bool preparedMaleConversation = male && encounter is null && conversationClip.HasValue && wardrobe is null &&
-                originalOutfitSlot != 3 && bodyVariant != 0 && conversationClothing != ClothingPreviewState.Naked;
+                originalOutfitSlot != 3 && bodyVariant != 0;
             var conversationAccessoryFrames = preparedMaleConversation ? new HashSet<string>(StringComparer.Ordinal) : null;
             HashSet<string> hiddenPreviewFrames;
             if (encounter is null)
@@ -956,7 +981,7 @@ internal static partial class CharacterModel
                 overrides,
                 initialTongueState);
             if (colors.KeepMouthLiquid)
-                SetMouthLiquidVisible(model, false);
+                SetMouthLiquidVisible(model, showMouthLiquid);
 
             CharacterConversationFace? faceController = null;
             if (faceRenderRig is not null && faceMeshes is not null)

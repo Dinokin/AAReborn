@@ -14,7 +14,7 @@ namespace AAReborn.Characters.Rendering.HighDetail;
 
 internal sealed class EncounterMotion
 {
-    internal sealed record ParticipantModel(RosterMember Member, WardrobeSlot OutfitSlot, CharacterLightingBinding? Lighting);
+    internal sealed record ParticipantModel(RosterMember Member, CharacterAppearanceState Appearance, CampusFootwearMode Footwear, CharacterLightingBinding? Lighting);
     internal readonly record struct IntroSetup(EncounterPlaybackRoles Roles, CampusEncounterRoute Route);
     internal readonly record struct PositionPlayback(EncounterPlaybackRoles Roles, float FadeSeconds = 0, bool InitiatorExperienced = true, bool RecipientExperienced = true)
     {
@@ -187,10 +187,10 @@ internal sealed class EncounterMotion
         var primary = initiatorPrimary ? initiator : recipient;
         var secondary = initiatorPrimary ? recipient : initiator;
         var intro = LoadIntro(primary.Member, secondary.Member, initiator.Member.Gender, setup.Route);
-        var primaryRole = new Role(primary, intro.PrimaryMotion, intro.PrimaryOutfit);
+        var primaryRole = new Role(primary, intro.PrimaryMotion, InitialOutfit(primary, intro.Selection, secondary: false));
         try
         {
-            var secondaryRole = new Role(secondary, intro.SecondaryMotion, intro.SecondaryOutfit);
+            var secondaryRole = new Role(secondary, intro.SecondaryMotion, InitialOutfit(secondary, intro.Selection, secondary: true));
             var encounter = new EncounterMotion(primaryRole, secondaryRole, initiatorPrimary);
             encounter.ApplyDisplaySettings(true);
 
@@ -212,9 +212,25 @@ internal sealed class EncounterMotion
         int secondaryHeight = (heightMask & SecondaryRoleFlag) == 0 ? DefaultMotionHeight : Height(secondary);
         string suffix = FormattableString.Invariant($"{stem}{primaryHeight}{secondaryHeight}.xa");
 
-        return new(Motion.Read(Archive, "S" + suffix, intro.Slot), Motion.Read(Archive, "U" + suffix, intro.Slot),
-            new(BodyVariant: (int)BodyVariant.Dressed, LiftSkirt: intro.LiftSkirt),
-            new(BodyVariant: (int)(intro.HalfDress ? BodyVariant.ReducedDressed : BodyVariant.Dressed), LiftSkirt: intro.LiftSkirt));
+        return new(Motion.Read(Archive, "S" + suffix, intro.Slot), Motion.Read(Archive, "U" + suffix, intro.Slot), intro);
+    }
+
+    private static CharacterModel.EncounterOutfit InitialOutfit(ParticipantModel participant, Intro intro, bool secondary)
+    {
+        var appearance = participant.Appearance;
+        var outfit = CharacterModel.EncounterOutfit.ForCampus(appearance.Clothing, participant.Footwear, appearance.ReadOutfit(participant.Member));
+
+        return ApplyIntroOutfit(outfit, intro, secondary);
+    }
+
+    private static CharacterModel.EncounterOutfit ApplyIntroOutfit(CharacterModel.EncounterOutfit outfit, Intro intro, bool secondary)
+    {
+        // 494EE0 reduces the second actor's current dressed or underwear variant when the intro requests it.
+        int bodyVariant = outfit.BodyVariant;
+        if (secondary && intro.HalfDress && bodyVariant is (int)BodyVariant.Dressed or (int)BodyVariant.Underwear)
+            bodyVariant++;
+
+        return outfit with { BodyVariant = bodyVariant, LiftSkirt = intro.LiftSkirt };
     }
 
     internal void SwapIntro(CampusEncounterRoute route, EncounterPlaybackRoles roles)
@@ -222,7 +238,7 @@ internal sealed class EncounterMotion
         var primary = roles.InitiatorPrimary ? _initiator : _recipient;
         var secondary = Opposite(primary);
         var intro = LoadIntro(primary.Member, secondary.Member, _initiator.Member.Gender, route);
-        SetPairMotion(new(primary, new(intro.PrimaryMotion), intro.PrimaryOutfit), new(secondary, new(intro.SecondaryMotion), intro.SecondaryOutfit));
+        SetPairMotion(new(primary, new(intro.PrimaryMotion), ApplyIntroOutfit(primary.Outfit, intro.Selection, secondary: false)), new(secondary, new(intro.SecondaryMotion), ApplyIntroOutfit(secondary.Outfit, intro.Selection, secondary: true)));
         IntroMotionSlot = primary.Slot;
         CompleteRoleSwap(roles);
     }
@@ -247,7 +263,19 @@ internal sealed class EncounterMotion
         return role == _initiator ? _recipient : _initiator;
     }
 
-    private sealed record IntroPlayback(Motion PrimaryMotion, Motion SecondaryMotion, CharacterModel.EncounterOutfit PrimaryOutfit, CharacterModel.EncounterOutfit SecondaryOutfit);
+    private sealed record IntroPlayback(Motion PrimaryMotion, Motion SecondaryMotion, Intro Selection);
+
+    internal CharacterModel.EncounterOutfit ParticipantOutfit(bool initiator)
+    {
+        return (initiator ? _initiator : _recipient).Outfit;
+    }
+
+    internal CharacterModel.ConversationLiquid ParticipantLiquid(bool initiator)
+    {
+        var role = initiator ? _initiator : _recipient;
+
+        return new(role.Member.Liquid.Skin.Snapshot(), CharacterModel.HasVisibleMouthLiquid(role.Model.GetNode<Node3D>("CharacterModel")));
+    }
 
     internal void StartPosition(
         EncounterStyle style,
@@ -754,8 +782,8 @@ internal sealed class EncounterMotion
         private bool _wornCondom;
         private GluteAnimationSides _gluteAnimationSides;
         private bool _useUpperCollisionLayers;
-        private int _footwearMode = (int)FootwearMode.Default;
-        private int _outerwearMode = (int)OuterwearMode.Dressed;
+        private int _footwearMode;
+        private int _outerwearMode;
         private LoopSequence? _loopSequence;
         private double _loopAbsolute;
         private double _loopElapsed;
@@ -802,6 +830,20 @@ internal sealed class EncounterMotion
             CharacterModel.EncounterOutfit outfit)
         {
             _participant = participant;
+            _footwearMode = (int)(outfit.BodyVariant == (int)BodyVariant.Naked ? FootwearMode.RemoveSocks : participant.Footwear switch
+            {
+                CampusFootwearMode.Indoor or CampusFootwearMode.Outdoor => FootwearMode.Default,
+                CampusFootwearMode.SocksOnly => FootwearMode.KeepSocks,
+                CampusFootwearMode.Barefoot => FootwearMode.RemoveSocks,
+                _ => throw new ArgumentOutOfRangeException(nameof(participant))
+            });
+            _outerwearMode = (int)((BodyVariant)outfit.BodyVariant switch
+            {
+                BodyVariant.Naked => OuterwearMode.Naked,
+                BodyVariant.Dressed or BodyVariant.ReducedDressed => OuterwearMode.Dressed,
+                BodyVariant.Underwear or BodyVariant.ReducedUnderwear => OuterwearMode.FirstUnderwear,
+                _ => throw new ArgumentOutOfRangeException(nameof(outfit))
+            });
             Model = new Node3D
             {
                 Name = "EncounterParticipant"
@@ -1105,7 +1147,7 @@ internal sealed class EncounterMotion
             var wardrobeOutfit = MemberOutfit();
             int defaultSocks = wardrobeOutfit.Socks;
             int socks = Outfit.Socks ?? defaultSocks;
-            int shoes = Outfit.Shoes ?? wardrobeOutfit.IndoorShoes;
+            int shoes = Outfit.Shoes ?? (_participant.Footwear == CampusFootwearMode.Outdoor ? wardrobeOutfit.OutdoorShoes : wardrobeOutfit.IndoorShoes);
             int nextFootwearMode = _footwearMode;
             while ((nextFootwearMode = (nextFootwearMode + 1) % FootwearModeCount) != (int)FootwearMode.Default)
             {
@@ -1140,9 +1182,7 @@ internal sealed class EncounterMotion
 
         private WardrobeOutfit MemberOutfit()
         {
-            var appearance = new CharacterAppearanceState(_participant.OutfitSlot, ClothingPreviewState.Dressed);
-
-            return appearance.ReadOutfit(Member);
+            return _participant.Appearance.ReadOutfit(Member);
         }
 
         internal void CycleOutfit()
@@ -1305,8 +1345,8 @@ internal sealed class EncounterMotion
                 () => RelativeMotionFrame);
             var built = CharacterModel.Build(
                 new CharacterRenderCard(Member),
-                (int)participant.OutfitSlot,
-                outdoorShoes: false,
+                (int)participant.Appearance.Outfit,
+                outdoorShoes: participant.Footwear == CampusFootwearMode.Outdoor,
                 wardrobeMode: CharacterModel.WardrobePreviewMode.ReadOnly,
                 conversationClip: null,
                 encounter,

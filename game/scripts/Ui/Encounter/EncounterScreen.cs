@@ -1,5 +1,6 @@
 using Godot;
 using AAReborn.AssetLoading;
+using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
@@ -11,6 +12,7 @@ using AAReborn.Gameplay.Encounters;
 using AAReborn.Rendering;
 using AAReborn.Settings;
 using AAReborn.Ui.Campus;
+using AAReborn.Ui.Campus.Dialogue;
 
 namespace AAReborn.Ui.Encounter;
 
@@ -58,7 +60,7 @@ public partial class EncounterScreen : Control
 
     internal static EncounterScreen Build(
         CampusEncounterActors actors,
-        CampusScreen.EncounterOutfits outfits,
+        CampusScreen.EncounterAppearances appearances,
         Control backdrop,
         BuildContext context)
     {
@@ -80,9 +82,10 @@ public partial class EncounterScreen : Control
             // reverses the initial ordering. Role swaps do not change this identity.
             bool initiatorFirst = session.OriginalFirstIsInitiator(actors.PlayerSeat);
             lightingState = new EncounterLighting(context.Period, initiatorFirst);
+            var footwear = OriginalCampusAvatarTables.FootwearInRoom(request.EncounterRoom);
             motion = EncounterMotion.Build(
-                new(initiator, outfits.Initiator, lightingState.InitiatorBinding),
-                new(recipient, outfits.Recipient, lightingState.RecipientBinding),
+                new(initiator, appearances.Initiator, footwear, lightingState.InitiatorBinding),
+                new(recipient, appearances.Recipient, footwear, lightingState.RecipientBinding),
                 new(session.PlaybackRoles, request.Route));
             motion.SetProtection(session.Condom);
             FormattableString cameraName = $"cam_intro_{motion.IntroMotionSlot:00}.icf";
@@ -122,6 +125,15 @@ public partial class EncounterScreen : Control
         screen.SynchronizeEncounterAi();
 
         return screen;
+    }
+
+    internal CampusConversation.ParticipantAppearance PartnerAppearanceForDialogue()
+    {
+        // 4839D0 saves the other participant's clothing, skin coverage and mouth overlay for the dialogue rebuild.
+        bool initiator = _request.InitiatorSeat != _playerSeat;
+        var outfit = _motion.ParticipantOutfit(initiator);
+
+        return new(initiator ? _request.InitiatorSeat : _request.RecipientSeat, (ClothingPreviewState)outfit.BodyVariant, outfit.HideSkirt, _motion.ParticipantLiquid(initiator));
     }
 
     private static void AddBackgroundPresentation(Control background)

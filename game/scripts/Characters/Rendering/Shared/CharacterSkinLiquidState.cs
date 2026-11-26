@@ -10,6 +10,17 @@ internal sealed class CharacterSkinLiquidState
 
     internal byte this[CharacterLiquidRegion region] => _tiers[(int)region];
 
+    internal CharacterSkinLiquidState? Snapshot()
+    {
+        if (_tiers.All(tier => tier == 0))
+            return null;
+
+        var snapshot = new CharacterSkinLiquidState();
+        _tiers.CopyTo(snapshot._tiers, 0);
+
+        return snapshot;
+    }
+
     internal void SetHitCount(CharacterLiquidRegion region, int hits)
     {
         SetTier(region, (byte)(hits / HitsPerTier));

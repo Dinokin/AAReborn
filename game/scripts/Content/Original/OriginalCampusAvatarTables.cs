@@ -4,10 +4,32 @@ using AAReborn.Characters.Appearance;
 
 namespace AAReborn.Content.Original;
 
+internal enum CampusFootwearMode
+{
+    Indoor = 0,
+    Outdoor = 1,
+    SocksOnly = 2,
+    Barefoot = 3,
+}
+
 internal static class OriginalCampusAvatarTables
 {
     private const int LowSkinColumns = 3;
+    // Native 0x4E0DC0 maps rooms to indoor, outdoor, sock-only or barefoot footwear.
+    private static readonly byte[] RoomFootwear =
+    [
+        1, 1, 1, 1, 2, 2, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 3, 1, 1, 3,
+        0, 0, 0, 2, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 3, 0,
+        0, 0, 0, 2, 1,
+    ];
+
     internal sealed record SkinPart(string Material, string Texture);
+
+    internal static CampusFootwearMode FootwearInRoom(int room)
+    {
+        return (uint)room < RoomFootwear.Length ? (CampusFootwearMode)RoomFootwear[room] : CampusFootwearMode.Indoor;
+    }
 
     internal static SkinPart[] ReadSkinTable(bool male, CardModelOverrides? overrides)
     {

@@ -1,4 +1,3 @@
-using AAReborn.Characters.Rendering;
 using Godot;
 using AAReborn.Characters;
 using AAReborn.Characters.Rendering.HighDetail;
@@ -73,16 +72,13 @@ internal sealed partial class CampusConversation
 
         _categories.Hide();
         _actions.Hide();
-        CharacterPreview partnerPreview = _preview;
-        CharacterRenderCard partnerCard = GameplayCard(_session.Partner);
-        partnerPreview.Display(partnerCard, conversationClip: NoInterruptionClip);
-        var interruptionMember = GameplayCard(otherParticipantSeat);
-        _interruptionPreview!.Display(interruptionMember, conversationClip: NoInterruptionClip);
+        DisplayParticipant(_preview, _session.Partner, NoInterruptionClip);
+        DisplayParticipant(_interruptionPreview!, otherParticipantSeat, NoInterruptionClip);
         // 0x449810 spaces the two models at +/-3.5 units and 0x45BF50 turns them inward by 30 degrees.
         float leftModelOffset = -InterruptionModelOffset;
         _preview.PlaceConversationModel(leftModelOffset, InterruptionModelYawDegrees);
         float rightModelYaw = -InterruptionModelYawDegrees;
-        _interruptionPreview.PlaceConversationModel(InterruptionModelOffset, rightModelYaw);
+        _interruptionPreview!.PlaceConversationModel(InterruptionModelOffset, rightModelYaw);
         _preview.SetConversationPartner(_interruptionPreview);
         _interruptionPreview.SetConversationPartner(_preview);
         _phase = Phase.InterruptionChoice;

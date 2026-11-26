@@ -1,7 +1,5 @@
-using AAReborn.Characters.Rendering;
 using Godot;
 using AAReborn.Characters;
-using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Class.Social;
 
@@ -44,11 +42,7 @@ internal sealed partial class CampusConversation
         }
         //460CF0:83+153h selects the original one-shot row422. It has no menu.
         var lines = _dialogue.Interruption(_session.Partner, PublicSlapReplyRow);
-        CharacterPreview slapReplyPreview = _preview;
-        CharacterRenderCard slapInitiatorCard = GameplayCard(_session.Partner);
-        int? slapReplyClip = lines.FirstOrDefault().Clip;
-        slapReplyPreview.Display(slapInitiatorCard,
-            conversationClip: slapReplyClip);
+        DisplayParticipant(_preview, _session.Partner, lines.FirstOrDefault().Clip);
         BeginLines(Phase.PublicReactionReply, lines);
 
         return true;
