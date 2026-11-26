@@ -118,7 +118,8 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
 
     internal static Basis AffectionFacing(int action, Basis initiator, Basis recipient)
     {
-        return action == (int)CampusAction.Caress ? initiator : recipient;
+        // 56DAD0 uses the second clip actor's facing. Request Kiss passes the requester second.
+        return action == (int)CampusAction.RequestKiss ? initiator : recipient;
     }
 
     internal void ApplyPeriod(CampusPeriod period, int playerRoomId, Vector3 playerPosition)
