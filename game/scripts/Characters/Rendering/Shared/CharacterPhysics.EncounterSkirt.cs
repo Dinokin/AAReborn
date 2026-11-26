@@ -7,7 +7,7 @@ internal partial class CharacterPhysics
 {
     private const float SkirtClearanceTolerance = 0.02f;
     private const int SkirtOpeningStepDegrees = 2;
-    private const int MaximumSkirtOpeningDegrees = 90;
+    private const int MaximumSkirtOpeningDegrees = 45;
     private const int SkirtOpeningSideAngleDegrees = 45;
 
     private readonly record struct ClearanceCapsule(Vector3 Start, Vector3 End, float Radius);
