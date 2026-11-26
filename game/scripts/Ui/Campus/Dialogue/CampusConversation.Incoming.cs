@@ -76,13 +76,8 @@ internal sealed partial class CampusConversation
 
         _voice.Stop();
         _phase = Phase.IncomingChoice;
-        // 458210 -> 4582D1, category1 slot5 when the NPC finishes its question.
-        if (Assets.Instance.Sound("dse_00_05.wav") is { } cue)
-        {
-            PlayEffect(cue);
-        }
-
         _session.ResetIncomingTimer();
+
         bool deaf = _session.CanPardon;
         _incomingChoices = new Control
         {
