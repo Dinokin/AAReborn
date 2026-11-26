@@ -201,15 +201,10 @@ public partial class EncounterScreen : Control
         AddBackgroundPresentation(background);
         viewport.SizeChanged += ResizeBackground;
         ResizeBackground();
-        var environment = new WorldEnvironment
-        {
-            Environment = new Godot.Environment
-            {
-                BackgroundMode = Godot.Environment.BGMode.Canvas,
-                BackgroundCanvasMaxLayer = BackgroundCanvasLayer,
-            },
-        };
-        viewport.AddChild(environment);
+        var environment = CharacterDrawOrder.CreateDisplayEnvironment();
+        environment.BackgroundMode = Godot.Environment.BGMode.Canvas;
+        environment.BackgroundCanvasMaxLayer = BackgroundCanvasLayer;
+        viewport.AddChild(new WorldEnvironment { Environment = environment });
         _stage = new Node3D
         {
             Name = "Stage"
@@ -254,7 +249,6 @@ public partial class EncounterScreen : Control
 
     public override void _Ready()
     {
-        GetNode<TextureRect>("Models").Material = CharacterPreview.CreateCompositeMaterial(GetViewport());
         _motion.Sample(0);
         GameSettings.Instance.ValueChanged += ApplyLiveSettings;
     }

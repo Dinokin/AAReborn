@@ -217,7 +217,6 @@ void fragment() {
 			highlight = gloss.rgb * color * base.a * native_gloss_weight;
 		}
 	}
-	ALBEDO = vec3(1.0);
 }
 
 void light() {

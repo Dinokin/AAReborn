@@ -13,6 +13,8 @@ internal enum CharacterDrawPass
 
 internal sealed partial class CharacterDrawOrder : Node
 {
+    private const int DisplayColorSamples = 4096;
+    private static readonly Lazy<ImageTexture> DisplayColorCorrection = new(CreateDisplayColorCorrection);
     private readonly List<DrawFrame> _frames = [];
 
     private readonly record struct DrawFrame(OrderedCharacterMesh Mesh, float CameraDistance, float RendererDepth, int RegistrationOrder);
@@ -20,8 +22,6 @@ internal sealed partial class CharacterDrawOrder : Node
 
     public override void _Ready()
     {
-        // Keep the native display RGB values through Forward+'s viewport resolve.
-        GetViewport().UseHdr2D = true;
         RenderingServer.FramePreDraw += UpdateOrder;
     }
 
@@ -29,6 +29,28 @@ internal sealed partial class CharacterDrawOrder : Node
     {
         RenderingServer.FramePreDraw -= UpdateOrder;
         _frames.Clear();
+    }
+
+    internal static Godot.Environment CreateDisplayEnvironment()
+    {
+        return new Godot.Environment
+        {
+            AdjustmentEnabled = true,
+            AdjustmentColorCorrection = DisplayColorCorrection.Value
+        };
+    }
+
+    private static ImageTexture CreateDisplayColorCorrection()
+    {
+        // Ordered passes already blend display RGB. Cancel the SDR conversion at the final resolve.
+        using var image = Image.CreateEmpty(DisplayColorSamples, 1, false, Image.Format.Rgbf);
+        for (int sample = 0; sample < DisplayColorSamples; sample++)
+        {
+            float level = (sample + 0.5f) / DisplayColorSamples;
+            image.SetPixel(sample, 0, new Color(level, level, level).SrgbToLinear());
+        }
+
+        return ImageTexture.CreateFromImage(image);
     }
 
     internal static void PrepareThumbnail(Node3D model, Camera3D camera)

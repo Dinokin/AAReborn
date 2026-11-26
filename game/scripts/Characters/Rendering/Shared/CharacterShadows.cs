@@ -268,7 +268,6 @@ internal sealed partial class CharacterShadows : Node
         {
             Name = "ContactShadowMap",
             Size = new Vector2I(ShadowMapSize, ShadowMapSize),
-            UseHdr2D = true,
             RenderTargetUpdateMode = SubViewport.UpdateMode.WhenParentVisible,
         };
         model.AddChild(shadowMapViewport);

@@ -6,7 +6,7 @@ uniform vec3 character_shadow_direction;
 uniform vec3 character_shadow_up;
 uniform vec3 character_shadow_right = vec3(1.0, 0.0, 0.0);
 
-const float CONTACT_SHADOW_DEPTH_PACK_SCALE = 1024.0;
+const float CONTACT_SHADOW_DEPTH_PACK_SCALE = 255.0;
 const float CONTACT_SHADOW_CLEAR_DEPTH = 0.995;
 const float CONTACT_SHADOW_HEAD_REGION_THRESHOLD = 0.6;
 const float CONTACT_SHADOW_HEAD_FADE_START = 0.022;

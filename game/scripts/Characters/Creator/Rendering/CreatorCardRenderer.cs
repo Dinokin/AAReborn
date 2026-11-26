@@ -152,7 +152,7 @@ internal static class CreatorCardRenderer
             string backgroundArt = $"sp_04_{(portrait ? "03" : "01")}_{background:00}.bmp";
             AddArt(backgroundArt, renderSize);
             global::Godot.Texture2D modelTexture = ImageTexture.CreateFromImage(model);
-            AddTexture(modelTexture, renderSize, CharacterPreview.CreateCompositeMaterial(viewport));
+            AddTexture(modelTexture, renderSize, CharacterPreview.CreateCompositeMaterial());
             if (!portrait)
             {
                 if (Assets.Instance.PersonalityBadge(document.Personality, PersonalityResourceKind.CoverBadge) is { } badge)
