@@ -4,6 +4,7 @@ using AAReborn.Audio;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Content.Original;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Actions;
@@ -29,7 +30,6 @@ internal enum CampusCue
 public partial class CampusScreen : Control
 {
     private const int MinimumBefriendGroupSize = 3;
-    private const int LastPrivateRosterRoom = 60;
     private const float VolumePercentScale = 100f;
     private const float OverheardVoiceGain = 0.95f;
     private sealed record NpcVoice(AudioStreamPlayer Player)
@@ -270,7 +270,7 @@ public partial class CampusScreen : Control
             return new(false, false);
 
         bool isAtHome = location.Room is (int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome;
-        bool isPrivateRoom = location.Room is >= (int)CampusRoom.Karaoke and <= LastPrivateRosterRoom;
+        bool isPrivateRoom = CampusRoomId.IsPrivateRoom(location.Room);
         bool track = seat != _details.PlayerSeat && !isPrivateRoom;
 
         return new(isAtHome, track);
@@ -416,6 +416,9 @@ public partial class CampusScreen : Control
         }
         if (ProcessScheduledPeriod(delta))
         {
+            if (_periodTransition is not null)
+                UpdateClassmateRing();
+
             return;
         }
 
@@ -487,13 +490,13 @@ public partial class CampusScreen : Control
         }
     }
 
-    private CampusControlAvailability ReadControlAvailability()
+    private CampusControlAvailability ReadControlAvailability(bool ignorePeriodTransition = false)
     {
         bool ready = RoomAvailable && CampusSchedule.IsFreeTime(Period) && !_goingHome;
         bool forcedTravel = ForcedTravel;
         bool manual = !AutoPlayer && !RoomProjectionPending && !forcedTravel && _autonomy?.IsPlayerSlapRecovering != true;
         var locks = CampusControlLock.None;
-        if (_encounterTerminalActive || _periodTransition is not null || HasActiveEncounter || _conversation is not null || _groupSubject is not null || _playerActivity && !forcedTravel)
+        if (_encounterTerminalActive || !ignorePeriodTransition && _periodTransition is not null || HasActiveEncounter || _conversation is not null || _groupSubject is not null || _playerActivity && !forcedTravel)
             locks |= CampusControlLock.Event;
 
         if (_map?.Visible == true)
@@ -515,8 +518,7 @@ public partial class CampusScreen : Control
 
     private void UpdateClassmateRing()
     {
-        // Native 55C0B0 shows an availability circle for the selected NPC only.
-        if (!CanNavigate || InDoorway)
+        if (!CanSelectRoomClassmate)
         {
             _population.MarkClassmate(null);
 
@@ -524,15 +526,29 @@ public partial class CampusScreen : Control
         }
 
         int? selectedSeat = SelectedRoomClassmate();
-        if (selectedSeat is not { } seat ||
-            _world.Location(seat) is not { } location || location.Room != _currentRoom)
+        if (selectedSeat is not { } seat || _autonomy?.IsLunchWithdrawn(seat) == true ||
+            _world.Location(seat) is not { } location || location.Room != _currentRoom || !_population.IsVisibleClassmate(seat))
         {
             _population.MarkClassmate(null);
 
             return;
         }
-        var ring = _autonomy?.InterruptiblePartner(seat, _currentRoom) is not null ? CampusRing.Busy :
-            _autonomy?.CanStartPlayerConversation(seat) == false ? CampusRing.Unavailable : CampusRing.Available;
+
+        if (PeriodContactLocked)
+        {
+            _population.MarkClassmate(seat, CampusRing.Unavailable);
+
+            return;
+        }
+
+        var ring = _autonomy?.ReadPlayerContactStatus(seat) switch
+        {
+            CampusPlayerContactStatus.Unavailable => CampusRing.Unavailable,
+            CampusPlayerContactStatus.Available => CampusRing.Available,
+            CampusPlayerContactStatus.Interruptible => CampusRing.Busy,
+            null => CampusRing.None,
+            _ => throw new InvalidOperationException("Unknown player contact status."),
+        };
         _population.MarkClassmate(seat, ring);
     }
 
@@ -600,6 +616,16 @@ public partial class CampusScreen : Control
     {
         if (_world.Location(seat) is not { } targetLocation)
         {
+            return;
+        }
+
+        if (_autonomy?.IsLunchWithdrawn(seat) == true)
+        {
+            _autonomy.TakeManualPlayerControl();
+            StopWalking();
+            SelectRoomClassmate(seat);
+            UpdateClassmateRing();
+
             return;
         }
 
@@ -732,7 +758,7 @@ public partial class CampusScreen : Control
 
     private bool TrySelectClassmate(Vector2 position)
     {
-        if (!CanNavigate || _map.Visible || InDoorway || ClassmateAt(position) is not { } seat || _autonomy?.IsLunchWithdrawn(seat) == true)
+        if (!CanNavigate || _map.Visible || InDoorway || ClassmateAt(position) is not { } seat)
         {
             return false;
         }
@@ -783,19 +809,17 @@ public partial class CampusScreen : Control
             return false;
         }
 
-        int? interruptedPartner = null;
-        if (incoming is null && fightResult is null && initialReply is null && encounterEndingResult is null && homeContinuation is null && _autonomy?.CanStartPlayerConversation(partnerSeat) == false)
+        bool ordinaryContact = !publicSlap && incoming is null && fightResult is null && initialReply is null && encounterEndingResult is null && homeContinuation is null;
+        CampusPlayerContact? contact = ordinaryContact ? _autonomy!.ResolvePlayerContact(partnerSeat, _currentRoom) : null;
+        if (contact is { Status: CampusPlayerContactStatus.Unavailable } || publicSlap && _autonomy?.CanStartPlayerActivity(partnerSeat) == false)
         {
-            interruptedPartner = _autonomy.InterruptiblePartner(partnerSeat, _currentRoom);
-            if (interruptedPartner is null)
-            {
-                ShowNotice("That classmate is busy.");
+            ShowNotice("That classmate is busy.");
 
-                return false;
-            }
+            return false;
         }
 
-        bool ordinaryGreeting = !publicSlap && interruptedPartner is null && incoming is null && fightResult is null && initialReply is null && encounterEndingResult is null && homeContinuation is null;
+        int? interruptedPartner = contact?.PartnerSeat;
+        bool ordinaryGreeting = ordinaryContact && interruptedPartner is null;
         bool manualPromisedDate = ordinaryGreeting && _autonomy!.IsPromisedDateContact(_details.PlayerSeat, partnerSeat);
         bool isPromisedDate = manualPromisedDate || incoming is { Action: (int)CampusAction.PromisedDate };
         var greetingContext = ordinaryGreeting && !manualPromisedDate ? _autonomy!.BeginManualGreetingContact(partnerSeat) : null;

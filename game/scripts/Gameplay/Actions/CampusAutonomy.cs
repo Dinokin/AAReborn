@@ -303,29 +303,10 @@ internal sealed partial class CampusAutonomy
         return ActiveConversation(participantSeat) is not null;
     }
 
-    internal bool CanStartPlayerConversation(int partnerSeat)
-    {
-        return CanStartPlayerActivity(partnerSeat) && !HasConversationPartner(partnerSeat);
-    }
-
     internal bool IsChangingRooms(int actorSeat)
     {
         return _routines.TryGetValue(actorSeat, out var routine) &&
             routine.Stage is RoutineStage.Door or RoutineStage.RoomEntry;
-    }
-
-    internal int? InterruptiblePartner(int participantSeat, int currentRoom)
-    {
-        if (ActiveConversation(participantSeat) is not { } routine || !CanStartPlayerActivity(participantSeat) ||
-            CampusSocialState.IsEncounterConversation(routine.Plan.Action) && !_npcEncounters.ContainsKey(routine))
-        {
-            return null;
-        }
-
-        int partner = routine.Seat == participantSeat ? routine.Plan.TargetSeat!.Value : routine.Seat;
-
-        return partner != _class.PlayerSeat && CanStartPlayerActivity(partner) &&
-            _world.Location(partner) is { } location && location.Room == currentRoom ? partner : null;
     }
 
     internal void CompleteInterruption(int participantSeat, int partner)

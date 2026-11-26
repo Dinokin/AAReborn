@@ -34,6 +34,7 @@ public partial class CampusScreen
     private double _periodBellElapsed;
     private ulong _periodBellStarted;
     private bool _periodBellCoversTransition;
+    private bool PeriodContactLocked => _periodTransition is not null && _events.Phase is CampusEventPhase.FadingOut or CampusEventPhase.Revealing;
 
     private bool OffersScheduledEffort => CampusEvents.OffersEffort(Period) && !_world.SchoolDay.IsAbsentFromOuting(_details.PlayerSeat);
 
@@ -77,6 +78,7 @@ public partial class CampusScreen
         _events.BeginPeriod(manual);
         ShowPeriodTransition().MouseFilter = MouseFilterEnum.Stop;
         RefreshHud();
+        UpdateClassmateRing();
     }
 
     private ColorRect ShowPeriodTransition()
@@ -179,6 +181,7 @@ public partial class CampusScreen
                     fade.QueueFree();
                     _periodTransition = null;
                     RefreshHud();
+                    UpdateClassmateRing();
 
                     return true;
                 }
