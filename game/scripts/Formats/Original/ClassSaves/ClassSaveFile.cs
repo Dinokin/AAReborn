@@ -62,6 +62,7 @@ internal static partial class ClassSaveFile
     private const int MaximumClassNumber = 9;
     private const int ShiftJisCodePage = 932;
     private const byte MorningBedroom = 0;
+    private const int ResumePayloadBytes = sizeof(byte) + sizeof(bool);
     private static ReadOnlySpan<byte> ResumeTag => "arSv"u8;
 
     private const int RelationshipPrefixBytes = 16;
@@ -175,11 +176,8 @@ internal static partial class ClassSaveFile
 
     private static ClassSaveResume? ReadTrailer(ref SaveReader reader)
     {
-        if (reader.Remaining == 0)
+        if (reader.Remaining != ResumeTag.Length + ResumePayloadBytes || !reader.Take(ResumeTag.Length).SequenceEqual(ResumeTag))
             return null;
-
-        if (!reader.Take(ResumeTag.Length).SequenceEqual(ResumeTag))
-            throw new InvalidDataException("Unsupported class save extension.");
 
         byte periodId = reader.Byte();
         var period = (CampusPeriod)periodId;
@@ -187,12 +185,7 @@ internal static partial class ClassSaveFile
         if (resultShown > 1 ||
             (periodId != MorningBedroom && !Enum.IsDefined(period)) ||
             (resultShown != 0 && (periodId == MorningBedroom || period == CampusPeriod.Home || CampusSchedule.IsFreeTime(period))))
-        {
-            throw new InvalidDataException("Invalid class save resume point.");
-        }
-
-        if (reader.Remaining != 0)
-            throw new InvalidDataException("Trailing data in class save extension.");
+            return null;
 
         return new(periodId == MorningBedroom ? null : period, resultShown != 0);
     }
