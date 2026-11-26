@@ -104,8 +104,8 @@ public partial class GameSettings : Node
         [ExtendedSaveOptions.Group] = new(),
         [EncounterAiOptions.Group] = new()
         {
-            [EncounterAiOptions.MasterKey] = new(true),
-            [EncounterAiOptions.EvilLoversKey] = new(true),
+            [EncounterAiOptions.MasterKey] = new(false),
+            [EncounterAiOptions.EvilLoversKey] = new(false),
         },
         ["additional"] = new()
         {
@@ -173,7 +173,7 @@ public partial class GameSettings : Node
         }
 
         foreach (var period in ExtendedSaveOptions.AutosavePeriods)
-            _schema[ExtendedSaveOptions.Group][ExtendedSaveOptions.AutosavePeriodSetting(period)] = new(true);
+            _schema[ExtendedSaveOptions.Group][ExtendedSaveOptions.AutosavePeriodSetting(period)] = new(false);
 
         LoadSettings();
         Instance = this;

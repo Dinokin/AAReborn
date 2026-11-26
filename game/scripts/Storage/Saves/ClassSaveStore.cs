@@ -23,17 +23,16 @@ internal static class ClassSaveStore
         return folder is null || folder.GetFiles().Any(file => IsSaveFile(file) && !folder.IsLink(file));
     }
 
-    internal static ClassCatalog Catalog()
+    internal static IReadOnlyList<ClassSave> Catalog()
     {
         if (!DirAccess.DirExistsAbsolute(Folder))
-            return new([], GodotFile.FileExists(Folder) ? 1 : 0);
+            return [];
 
         using var folder = DirAccess.Open(Folder);
         if (folder is null)
-            return new([], 1);
+            return [];
 
         var records = new List<ClassSave>();
-        int unreadable = 0;
         foreach (string file in folder.GetFiles())
         {
             if (!IsSaveFile(file) || folder.IsLink(file))
@@ -42,11 +41,9 @@ internal static class ClassSaveStore
             string path = Path.Combine(Folder, file);
             if (ReadPath(path, file.GetBaseName()) is { } record)
                 records.Add(record);
-            else
-                unreadable++;
         }
 
-        return new(records, unreadable);
+        return records;
     }
 
     internal static ClassSave? Read(string id)

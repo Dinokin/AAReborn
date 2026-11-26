@@ -16,5 +16,3 @@ public sealed record ClassSave(
 }
 
 internal sealed record ClassSaveResume(CampusPeriod? Period, bool ScheduledResultShown = false);
-
-public sealed record ClassCatalog(IReadOnlyList<ClassSave> Records, int Unreadable);

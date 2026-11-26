@@ -49,17 +49,6 @@ offset_right = 872.0
 offset_bottom = 488.0
 mouse_filter = 2
 
-[node name="Unreadable" type="Label" parent="."]
-visible = false
-offset_left = 410.0
-offset_top = 523.0
-offset_right = 625.0
-offset_bottom = 564.0
-theme_override_colors/font_color = Color(0.13, 0.15, 0.36, 1)
-theme_override_font_sizes/font_size = 14
-text = "Some saves could not be read."
-vertical_alignment = 1
-
 [node name="Delete" type="TextureButton" parent="."]
 layout_mode = 0
 offset_left = 632.0
