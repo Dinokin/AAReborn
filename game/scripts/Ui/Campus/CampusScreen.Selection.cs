@@ -1,4 +1,5 @@
 using Godot;
+using AAReborn.Content.Original;
 using AAReborn.Gameplay.Campus;
 
 namespace AAReborn.Ui.Campus;
@@ -7,10 +8,11 @@ public partial class CampusScreen
 {
     private int? _selectedRoomSeat;
     private int _roomSelectionIndex = -1;
+    private bool CanSelectRoomClassmate => ReadControlAvailability(ignorePeriodTransition: PeriodContactLocked).CanNavigate && !_map.Visible && !InDoorway;
 
     private bool HandleRoomSelectionInput(InputEvent input)
     {
-        if (!CanNavigate || _map.Visible || InDoorway || input is not InputEventMouseButton { Pressed: true } mouse)
+        if (!CanSelectRoomClassmate || input is not InputEventMouseButton { Pressed: true } mouse)
         {
             return false;
         }
@@ -18,6 +20,9 @@ public partial class CampusScreen
         switch (mouse.ButtonIndex)
         {
             case MouseButton.Middle:
+                if (!CanNavigate)
+                    return false;
+
                 if (SelectedRoomClassmate() is { } seat)
                 {
                     StartPursuit(seat);
@@ -39,7 +44,7 @@ public partial class CampusScreen
 
     private int[] RoomClassmates()
     {
-        if (_currentRoom is >= (int)CampusRoom.Karaoke and <= LastPrivateRosterRoom)
+        if (CampusRoomId.IsPrivateRoom(_currentRoom))
         {
             return [];
         }
@@ -56,8 +61,8 @@ public partial class CampusScreen
 
     private int? SelectedRoomClassmate()
     {
-        if (_selectedRoomSeat is { } seat && _autonomy?.IsLunchWithdrawn(seat) != true && _world.Location(seat) is { } location &&
-            location.Room is not (>= (int)CampusRoom.Karaoke and <= LastPrivateRosterRoom))
+        if (_selectedRoomSeat is { } seat && _world.Location(seat) is { } location &&
+            !CampusRoomId.IsPrivateRoom(location.Room))
         {
             return seat;
         }
