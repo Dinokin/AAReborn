@@ -1076,18 +1076,6 @@ internal sealed partial class CampusConversation : Control
         return new(_details, Period, RoomId, RoomOccupants);
     }
 
-    private void PlayEffect(AudioStream stream)
-    {
-        var cue = new AudioStreamPlayer
-        {
-            Stream = stream,
-            VolumeDb = GameSettings.Instance.ChannelVolumeDb("effects")
-        };
-        cue.Finished += cue.QueueFree;
-        AddChild(cue);
-        cue.Play();
-    }
-
     private void BeginLines(Phase phase, CampusConversationLine[] lines)
     {
         _phase = phase;
