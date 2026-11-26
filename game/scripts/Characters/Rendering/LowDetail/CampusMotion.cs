@@ -307,8 +307,7 @@ internal sealed class CampusMotion
     private void ApplyPose(uint milliseconds)
     {
         var clip = _clips[_current.Slot];
-        // DEVIATION: original applies its spine offset to every standing slot; now animated custom standing clips keep their own motion. Reason: preserve authored spine motion.
-        bool breathes = _current.Slot is >= FirstStandingSlot and <= LastStandingSlot && !HasMotion(clip);
+        bool breathes = _current.Slot is >= FirstStandingSlot and <= LastStandingSlot;
         if (breathes)
         {
             StandingPhaseDegrees += milliseconds * DegreesPerMillisecond;

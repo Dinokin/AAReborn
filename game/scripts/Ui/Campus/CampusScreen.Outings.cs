@@ -359,10 +359,12 @@ public partial class CampusScreen
             return false;
         }
 
-        _world.PlaceKaraokeParty(_room.CampusRooms.KaraokeSeat);
+        bool playerSeated = _world.PlaceKaraokeParty(_room.CampusRooms.KaraokeSeat);
         _actor.Transform = _world.PlayerLocation.Pose;
         ShowClassmates();
-        PlayPlayerGesture(CampusGesture.KaraokeSeated);
+        if (playerSeated)
+            PlayPlayerGesture(CampusGesture.KaraokeSeated);
+
         _outingRemaining = OutingResultHoldSeconds;
         AudioStream? song = null;
         foreach (int companion in _world.KaraokeCompanions)
