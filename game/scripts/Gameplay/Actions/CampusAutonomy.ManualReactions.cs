@@ -31,7 +31,8 @@ internal sealed partial class CampusAutonomy
         _world.SetMotion(routine.Seat, new(false)
         {
             Action = (int)CampusAction.PublicSlap,
-            Partner = targetSeat
+            Partner = targetSeat,
+            Gesture = FightReceive(_social.FightStyle(routine.Seat))
         });
 
         return true;
@@ -47,19 +48,23 @@ internal sealed partial class CampusAutonomy
         //439510/5775D0: no extra ordinary response/tally; actor idle then
         //fallen recipient idle, each with its secondary timer.
         Finish(routine);
+        BeginManualFallRecovery(CampusAction.PublicSlap);
+    }
+
+    internal void BeginManualFallRecovery(CampusAction action)
+    {
         int player = _class.PlayerSeat;
         double until = _clock + IdleDelay(player, fallen: true);
         _ready[player] = until;
-        int recoveringPlayerSeat = player;
-        int recoveryRoom = _callbacks.PlayerLocation().Room;
-        global::AAReborn.Gameplay.AI.NpcPlan recoveryPlan = new NpcPlan((int)CampusAction.PublicSlap, null, recoveryRoom);
-        var fallen = new Routine(recoveringPlayerSeat, recoveryPlan, running: false)
+        var recoveryPlan = new NpcPlan((int)action, null, _callbacks.PlayerLocation().Room);
+        var fallen = new Routine(player, recoveryPlan, running: false)
         {
             Stage = RoutineStage.Acting,
             Until = until
         };
         _routines[player] = fallen;
         _publicSlapRecovery[player] = (fallen, until);
+        _world.SetMotion(player, new(false) { Gesture = CampusGesture.FightFall });
     }
 
     internal void CompleteManualFight(CampusSocialOutcome outcome, int winner)

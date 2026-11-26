@@ -3,6 +3,7 @@ using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Characters;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
 
@@ -45,13 +46,15 @@ internal sealed partial class CampusWorld
         {
             Action = actionId,
             Partner = partnerSeat,
-            Gesture = playerGesture
+            Gesture = playerGesture,
+            EyeExpression = playerInitiated ? gestures.InitiatorEyes : gestures.RecipientEyes,
         });
         SetMotion(partnerSeat, new(false)
         {
             Action = actionId,
             Partner = playerSeat,
-            Gesture = partnerGesture
+            Gesture = partnerGesture,
+            EyeExpression = playerInitiated ? gestures.RecipientEyes : gestures.InitiatorEyes,
         });
 
         return playerGesture;
@@ -94,10 +97,11 @@ internal sealed partial class CampusWorld
             _locations[seat] = location;
     }
 
-    private const int MaximumKaraokeCompanions = 5;
+    private const int MaximumKaraokePartySize = 6;
     private Transform3D? _stationPlayerPose;
+    private readonly List<int> _karaokeParty = [];
     private readonly Dictionary<int, Transform3D> _stationCompanionPoses = [];
-    internal IEnumerable<int> KaraokeCompanions => _stationCompanionPoses.Keys;
+    internal IEnumerable<int> KaraokeCompanions => _karaokeParty.Where(seat => seat != details.PlayerSeat);
 
     internal void PlaceDateReturn(int companion)
     {
@@ -120,25 +124,51 @@ internal sealed partial class CampusWorld
         Move(partner, (int)CampusRoom.Station, anchor);
     }
 
-    internal void RememberKaraokeParty(StationDeparture outing)
+    internal void RememberKaraokeParty(StationDeparture outing, Func<int> draw)
     {
         _stationPlayerPose = PlayerLocation.Room == (int)CampusRoom.Station ? PlayerLocation.Pose : null;
+        _karaokeParty.Clear();
         _stationCompanionPoses.Clear();
-        foreach (int companion in outing.Participants.Prepend(outing.Initiator))
+
+        var candidates = new List<int>();
+        foreach (int seat in outing.Participants.Distinct())
         {
-            if (companion != details.PlayerSeat && Location(companion) is { Room: (int)CampusRoom.Station } location && _stationCompanionPoses.Count < MaximumKaraokeCompanions)
-                _stationCompanionPoses.Add(companion, location.Pose);
+            if (seat == outing.Initiator)
+                continue;
+
+            if (seat == details.PlayerSeat ? _stationPlayerPose.HasValue : Location(seat) is { Room: (int)CampusRoom.Station })
+                candidates.Add(seat);
+        }
+        if (candidates.Contains(details.PlayerSeat))
+            _karaokeParty.Add(details.PlayerSeat);
+
+        // 59F2E0 shuffles the candidates before the cap and the entire selected party before assigning chairs.
+        CampusRandom.Shuffle(candidates, draw);
+        _karaokeParty.AddRange(candidates.Where(seat => seat != details.PlayerSeat).Take(MaximumKaraokePartySize - _karaokeParty.Count));
+        CampusRandom.Shuffle(_karaokeParty, draw);
+        foreach (int seat in _karaokeParty)
+        {
+            if (seat != details.PlayerSeat)
+                _stationCompanionPoses.Add(seat, _locations[seat].Pose);
         }
     }
 
-    internal void PlaceKaraokeParty(Transform3D playerSeat, Func<int, Transform3D?> readChair)
+    internal void PlaceKaraokeParty(Func<int, Transform3D?> readChair)
     {
-        SetPlayerPose(playerSeat);
-        int chair = 1;
-        foreach (int companion in KaraokeCompanions)
+        // DEVIATION: original seats the selected invitees only; now the manual caller keeps the seated presentation at a free chair or the room spawn. Reason: preserve the player presentation without changing either shuffle.
+        if (!_karaokeParty.Contains(details.PlayerSeat) && readChair(_karaokeParty.Count) is { } freeChair)
+            SetPlayerPose(freeChair);
+
+        for (int chair = 0; chair < _karaokeParty.Count; chair++)
         {
-            if (readChair(chair++) is { } pose)
-                Move(companion, (int)CampusRoom.Karaoke, pose);
+            if (readChair(chair) is not { } pose)
+                continue;
+
+            int seat = _karaokeParty[chair];
+            if (seat == details.PlayerSeat)
+                SetPlayerPose(pose);
+            else
+                Move(seat, (int)CampusRoom.Karaoke, pose);
         }
     }
 
@@ -156,6 +186,7 @@ internal sealed partial class CampusWorld
             SetMotion(companion, new(false));
         }
         _stationCompanionPoses.Clear();
+        _karaokeParty.Clear();
     }
 
     internal Transform3D GroupOutingStationArrival(int actionId, Transform3D fallback)

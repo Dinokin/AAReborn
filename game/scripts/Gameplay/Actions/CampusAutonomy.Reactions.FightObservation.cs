@@ -52,11 +52,7 @@ internal sealed partial class CampusAutonomy
         if (_publicFightObservations[routine].ReactInitially)
         {
             _publicFightObservations[routine].PoseActive = true;
-            _world.SetMotion(observer, new(false)
-            {
-                Partner = choice.TargetSeat,
-                Gesture = CampusGesture.EncounterObservation
-            });
+            SetPublicFightObservationMotion(observer, choice.TargetSeat, playsSoloPose: true);
         }
 
         _routines[observer] = routine;
@@ -150,10 +146,10 @@ internal sealed partial class CampusAutonomy
         }
 
         var activity = ReadAiActivity(observedSeat);
+        bool wasPosing = observationController.PoseActive;
         if (!activity.IsEncounterActive)
-        {
             observationController.PoseActive = false;
-        }
+
         bool moving = !observationController.MovementExpired && (actor.Room != partner.Room ||
             FlatDistance(actor.Pose.Origin, partner.Pose.Origin) > ConversationSpacing + PublicReactionSpacingTolerance);
         if (!moving)
@@ -162,16 +158,7 @@ internal sealed partial class CampusAutonomy
             routine.MotionPending = false;
             routine.Stage = RoutineStage.Approach;
             if (!activity.IsEncounterActive)
-            {
                 _ = AnimationRate(routine);
-            }
-
-            CampusGesture? gesture = activity.IsEncounterActive && observationController.ReactsToEncounter ? CampusGesture.EncounterObservation : null;
-            _world.SetMotion(routine.Seat, new(false)
-            {
-                Partner = observedSeat,
-                Gesture = gesture
-            });
         }
 
         if (activity.AiState is (int)CampusAiState.TargetTracking or (int)CampusAiState.Executing && activity.PartnerSeat == routine.Seat)
@@ -188,40 +175,31 @@ internal sealed partial class CampusAutonomy
                 //554BC0 retains chasing4 when its path preparation fails.
                 //Do not enter an old Door handler with stale NextRoom data.
                 routine.Stage = RoutineStage.PendingRoute;
-                _world.SetMotion(routine.Seat, new(false)
-                {
-                    Partner = observedSeat
-                });
+                SetPublicFightObservationMotion(routine.Seat, observedSeat, playsSoloPose: false);
 
                 return true;
             }
 
+            // A moving observer takes the 5709C0 path. An in-room chase can keep a clip until its movement is reinitialized.
+            if (wasPosing && (actor.Room != partner.Room || !activity.IsEncounterActive))
+                SetMovementMotion(routine, moving: true);
+
             return false;
         }
+        // 5707A0 sets the pose flag even when passive 5706E0 then restores standing.
+        observationController.PoseActive = activity.IsEncounterActive;
         observationController.WaitingElapsedMs += deltaMs;
         bool react = activity.IsEncounterActive && observationController.ReactsToEncounter;
         bool passiveObservationActive = (activity.ActionId == (int)CampusAction.Fight || activity.IsEncounterActive) && !observationController.ReactsToEncounter;
+        float rate = 1;
         if (react)
         {
-            observationController.PoseActive = true;
             const float minimumRate = .7f;
             const int rateRangeBits = 0x3f000001;
             float range = BitConverter.Int32BitsToSingle(rateRangeBits);
-            float rate = CampusRandom.ToUnit(Draw()) * range + minimumRate;
-            _world.SetMotion(routine.Seat, new(false)
-            {
-                Partner = observedSeat,
-                Gesture = CampusGesture.EncounterObservation,
-                Rate = rate
-            });
+            rate = CampusRandom.ToUnit(Draw()) * range + minimumRate;
         }
-        else if (passiveObservationActive)
-        {
-            _world.SetMotion(routine.Seat, new(false)
-            {
-                Partner = observedSeat
-            });
-        }
+        SetPublicFightObservationMotion(routine.Seat, observedSeat, react, rate);
 
         if (!react && !passiveObservationActive ||
             observationController.WaitingElapsedMs >= routine.ApproachWaitMilliseconds)
@@ -232,5 +210,16 @@ internal sealed partial class CampusAutonomy
         }
 
         return true;
+    }
+
+    private void SetPublicFightObservationMotion(int observerSeat, int targetSeat, bool playsSoloPose, float rate = 1f)
+    {
+        _world.SetMotion(observerSeat, new(false)
+        {
+            Partner = targetSeat,
+            Gesture = playsSoloPose ? CampusGesture.SoloEncounter : null,
+            Rate = rate,
+            EyeExpression = playsSoloPose ? CampusEyeExpression.Closed : CampusEyeExpression.Neutral,
+        });
     }
 }

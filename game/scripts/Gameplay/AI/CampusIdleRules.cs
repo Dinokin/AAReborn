@@ -38,7 +38,7 @@ internal static class CampusIdleRules
                 _ => -1,
             };
             if (roll <= maximumVirtueRollInclusive)
-                return new(IdleGreetingPhase.Observation, CampusGesture.EncounterObservation, IdlePoseMinimumMilliseconds + draw() % IdlePoseDelayChoices);
+                return new(IdleGreetingPhase.Observation, CampusGesture.SoloEncounter, IdlePoseMinimumMilliseconds + draw() % IdlePoseDelayChoices);
         }
 
         return angryAwayFromPlayer() && draw() % IdlePoseAlternativeRollChoices < IdlePoseAlternativeThreshold

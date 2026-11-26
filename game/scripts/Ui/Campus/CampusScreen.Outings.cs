@@ -348,18 +348,18 @@ public partial class CampusScreen
 
     private bool ShowKaraoke(StationDeparture outing)
     {
-        if (_room.CampusRooms.KaraokeSeat(0) is not { } playerSeat)
+        if (!_room.CampusRooms.KaraokeSeat(0).HasValue)
         {
             return false;
         }
 
-        _world.RememberKaraokeParty(outing);
+        _world.RememberKaraokeParty(outing, CampusRandom.Draw);
         if (!ShowRoom((int)CampusRoom.Karaoke))
         {
             return false;
         }
 
-        _world.PlaceKaraokeParty(playerSeat, _room.CampusRooms.KaraokeSeat);
+        _world.PlaceKaraokeParty(_room.CampusRooms.KaraokeSeat);
         _actor.Transform = _world.PlayerLocation.Pose;
         ShowClassmates();
         PlayPlayerGesture(CampusGesture.KaraokeSeated);
@@ -367,6 +367,9 @@ public partial class CampusScreen
         AudioStream? song = null;
         foreach (int companion in _world.KaraokeCompanions)
         {
+            if (_world.Location(companion) is not { Room: (int)CampusRoom.Karaoke })
+                continue;
+
             var candidate = song is null ? KaraokeAudio.LoadRandomTrack(Assets.Instance, _details.Roster[companion].Personality) : null;
             var gesture = candidate is null ? CampusGesture.KaraokeSeated : CampusGesture.KaraokeSinging;
             _world.SetMotion(companion, new(false)

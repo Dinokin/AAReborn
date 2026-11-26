@@ -5,13 +5,16 @@ using AAReborn.Formats.Original;
 
 namespace AAReborn.Characters.Rendering.LowDetail;
 
-internal readonly record struct CampusAffectionGestures(CampusGesture Initiator, CampusGesture Recipient);
+internal readonly record struct CampusAffectionGestures(CampusGesture Initiator, CampusGesture Recipient)
+{
+    internal CampusEyeExpression InitiatorEyes { get; init; }
+    internal CampusEyeExpression RecipientEyes { get; init; }
+}
 
 
 internal enum CampusGesture
 {
-    LunchWithdrawal = 4,
-    EncounterObservation = 8,
+    StalkFallbackWalk = 1,
     KissReceiveEqual = 11,
     KissGiveEqual = 12,
     KissReceiveTaller = 13,
@@ -62,148 +65,144 @@ internal enum CampusGesture
     EncounterPrimarySelector25 = 42,
 }
 
-internal static class CampusMotion
+internal sealed class CampusMotion
 {
-    private const int BreathingSampleCount = 73;
-    private const float BreathingSampleIntervals = 72f;
+    private const int FirstStandingSlot = 59;
+    private const int LastStandingSlot = 80;
+    private const double MillisecondsPerSecond = 1000;
+    private const float DegreesPerMillisecond = 0.1f;
+    private const float FullRotationDegrees = 360f;
     private const float BreathingAmplitude = 0.05f;
-    private const float StandingPeriod = 3.6f;
     private const float StaticPosePeriod = 0.001f;
 
-    private readonly record struct Clip(
-        int Slot,
-        float Duration,
-        float StartFrame,
-        float EndFrame,
-        bool Loop)
+    private enum FadeEasing : byte
     {
-        internal bool IsStanding
-        {
-            get
-            {
-                return Duration >= 0 && StartFrame >= 0 && StartFrame == EndFrame && (StartFrame > 0 || Duration > 0);
-            }
-        }
-
-        internal bool HasMotion
-        {
-            get
-            {
-                return Duration > 0 && StartFrame >= 0 && EndFrame > StartFrame;
-            }
-        }
-
-        internal bool IsStatic
-        {
-            get
-            {
-                return Duration == 0 && StartFrame > 0;
-            }
-        }
-    }
-    private readonly record struct AnimationKeyframe(
-        int FrameIndex,
-        Quaternion Rotation,
-        Vector3 Position,
-        Vector3 Scale);
-
-    internal static string GestureName(CampusGesture gesture)
-    {
-        return gesture.ToString();
+        Linear = 0,
+        QuadraticIn = 1,
+        QuadraticOut = 2,
+        Cosine = 3
     }
 
-    internal static AnimationLibrary Read(
-        byte[] animationBytes,
-        IReadOnlySet<string> boneNames,
-        RosterMember member,
-        int height)
+    private readonly record struct Playback(int Slot, float Frame, int Loops = 0);
+    private sealed record BoneTrack(string Name, CharacterPose.QuaternionKey[] Keys);
+
+    private readonly CharacterPose.ClipFields[] _clips;
+    private readonly BoneTrack[] _tracks;
+    private Skeleton3D _rig = null!;
+    private int[] _bones = [];
+    private int _spineIndex;
+    private Playback _current;
+    private Playback? _pending;
+    private uint _fadeElapsedMilliseconds;
+    internal float StandingPhaseDegrees { get; set; }
+
+    private CampusMotion(CharacterPose.ClipFields[] clips, OriginalCampusClips locomotion, BoneTrack[] tracks)
+    {
+        _clips = clips;
+        _tracks = tracks;
+        Locomotion = locomotion;
+        _current = Start(locomotion.Standing);
+    }
+
+    internal OriginalCampusClips Locomotion { get; }
+    internal int CurrentSlot => _current.Slot;
+
+    internal static CampusMotion Read(byte[] animationBytes, IReadOnlySet<string> boneNames, RosterMember member, int height)
     {
         if (!CharacterPose.IsAnimationOnly(animationBytes))
-        {
             throw new InvalidDataException("Unsupported campus avatar animation format.");
-        }
 
-        var locomotion = Assets.Instance.Personalities.CampusClips(member.Personality, member.Gender != 0, height);
-        var standing = CharacterPose.IsClipIndex(locomotion.Standing) ? ReadClip(animationBytes, locomotion.Standing, allowInvalid: true) : default;
-        if (!standing.IsStanding && !standing.HasMotion)
-            standing = ReadClip(animationBytes, OriginalPersonalityCatalog.DefaultCampusClips.Standing);
+        var clips = new CharacterPose.ClipFields[CharacterPose.ClipCount];
+        for (int slot = 0; slot < clips.Length; slot++)
+            clips[slot] = CharacterPose.ReadClip(animationBytes, slot);
 
-        var walking = ReadClip(animationBytes, locomotion.Walking);
-        if (!walking.HasMotion)
-            walking = ReadClip(animationBytes, OriginalPersonalityCatalog.DefaultCampusClips.Walking);
-
-        if ((!standing.IsStanding && !standing.HasMotion) || !walking.HasMotion)
-        {
+        var requested = Assets.Instance.Personalities.CampusClips(member.Personality, member.Gender != 0, height);
+        var defaults = OriginalPersonalityCatalog.DefaultCampusClips;
+        int standing = CharacterPose.IsClipIndex(requested.Standing) && CanStand(clips[requested.Standing]) ? requested.Standing : defaults.Standing;
+        int walking = HasMotion(clips[requested.Walking]) ? requested.Walking : defaults.Walking;
+        int running = HasMotion(clips[requested.Running]) ? requested.Running : defaults.Running;
+        if (!CanStand(clips[standing]) || !HasMotion(clips[walking]))
             throw new InvalidDataException("Invalid campus idle or walk animation bounds.");
-        }
 
-        var clips = new List<(string Name, Clip Clip, Animation Animation)>
-        {
-            ("idle", standing, MakeAnimation(standing, breathing: standing.IsStanding)),
-            ("walk", walking, MakeAnimation(walking)),
-        };
-        var running = ReadClip(animationBytes, locomotion.Running);
-        if (!running.HasMotion)
-            running = ReadClip(animationBytes, OriginalPersonalityCatalog.DefaultCampusClips.Running);
+        if (!HasMotion(clips[running]))
+            running = walking;
 
-        if (running.HasMotion)
-        {
-            var animation = MakeAnimation(running);
-            var runningClipEntry = (Name: "run", Clip: running, Animation: animation);
-            clips.Add(runningClipEntry);
-        }
-
-        foreach (var gesture in Enum.GetValues<CampusGesture>())
-        {
-            byte[] gestureAnimationBytes = animationBytes;
-            int gestureClipSlot = (int)gesture;
-            var clip = ReadClip(gestureAnimationBytes, gestureClipSlot);
-            if (clip.HasMotion || clip.IsStatic)
-            {
-                string name = GestureName(gesture);
-                var animation = MakeAnimation(clip);
-                var gestureClipEntry = (Name: name, Clip: clip, Animation: animation);
-                clips.Add(gestureClipEntry);
-            }
-        }
-
+        var tracks = new List<BoneTrack>();
         foreach (var track in CharacterPose.ReadTracks(animationBytes, 0, "Invalid campus animation track count."))
         {
-            string bone = track.Name;
-            if (!boneNames.Contains(bone))
+            if (!boneNames.Contains(track.Name))
                 continue;
 
             if (track.TransformEncoding != CharacterPose.TrackMode.Quaternion)
+                throw new InvalidDataException($"Unsupported campus animation track mode for '{track.Name}'.");
+
+            var keys = new CharacterPose.QuaternionKey[track.KeyCount];
+            for (int index = 0; index < keys.Length; index++)
             {
-                string unsupportedTrackModeMessage = $"Unsupported campus animation track mode for '{bone}'.";
-                throw new InvalidDataException(unsupportedTrackModeMessage);
+                var key = CharacterPose.ReadQuaternionKey(animationBytes.AsSpan(track.KeyOffset(index)));
+                keys[index] = key with { Rotation = key.Rotation.Normalized() };
             }
 
-            var keys = new AnimationKeyframe[track.KeyCount];
-            for (int sourceKeyIndex = 0; sourceKeyIndex < track.KeyCount; sourceKeyIndex++)
-            {
-                var key = CharacterPose.ReadQuaternionKey(animationBytes.AsSpan(track.KeyOffset(sourceKeyIndex)));
-                keys[sourceKeyIndex] = new(key.Frame, key.Rotation.Normalized(), key.Position, key.Scale);
-            }
-            foreach (var (name, clip, animation) in clips)
-            {
-                // DEVIATION: original applies the standing spine offset by clip slot; now only single-frame idles get the offset. Reason: animated personality idles supply authored spine motion.
-                bool breathing = name == "idle" && clip.IsStanding && (bone is "LPA_N_spin" or "LPS_N_spin");
-                AddTrack(animation, bone, keys, clip, breathing);
-            }
+            tracks.Add(new(track.Name, keys));
         }
-        if (clips[0].Animation.GetTrackCount() == 0)
-        {
+
+        if (tracks.Count == 0)
             throw new InvalidDataException("The campus animation does not match its body rig.");
-        }
 
-        var library = new AnimationLibrary();
-        foreach (var (name, _, animation) in clips)
+        return new(clips, new(standing, walking, running), [.. tracks]);
+    }
+
+    internal void Bind(Skeleton3D rig, string rigPrefix)
+    {
+        _rig = rig;
+        _bones = new int[_tracks.Length];
+        for (int index = 0; index < _tracks.Length; index++)
+            _bones[index] = rig.FindBone(_tracks[index].Name);
+
+        _spineIndex = rig.FindBone(rigPrefix + "_N_spin");
+    }
+
+    internal bool Select(int slot)
+    {
+        // 0x557FF0 leaves a current or already queued clip at its existing phase.
+        if (_current.Slot == slot || _pending?.Slot == slot)
+            return false;
+
+        _current = Start(slot);
+        _pending = null;
+
+        return true;
+    }
+
+    internal void KeepStandingPhase(CampusMotion previous)
+    {
+        StandingPhaseDegrees = previous.StandingPhaseDegrees;
+    }
+
+    internal void Advance(uint milliseconds, float rate)
+    {
+        if (_pending is { } pending)
         {
-            library.AddAnimation(name, animation);
+            _current = ClampToEndpoint(AdvanceFrame(_current, milliseconds, rate));
+            _pending = ClampToEndpoint(AdvanceFrame(pending, milliseconds, rate));
+            _fadeElapsedMilliseconds += milliseconds;
+            if (_fadeElapsedMilliseconds >= _clips[_current.Slot].FadeMilliseconds)
+            {
+                _current = _pending.Value;
+                _pending = null;
+            }
+        }
+        else
+        {
+            AdvanceCurrent(milliseconds, rate);
         }
 
-        return library;
+        ApplyPose(milliseconds);
+    }
+
+    internal float GestureDuration(CampusGesture gesture)
+    {
+        return GestureDuration(_clips[(int)gesture]);
     }
 
     internal static float ReadGestureDuration(byte[]? animationBytes, CampusGesture gesture)
@@ -211,130 +210,164 @@ internal static class CampusMotion
         if (animationBytes is null || !CharacterPose.IsAnimationOnly(animationBytes))
             return 0;
 
-        var clip = ReadClip(animationBytes, (int)gesture, allowInvalid: true);
-
-        return GestureDuration(clip);
+        return GestureDuration(CharacterPose.ReadClip(animationBytes, (int)gesture));
     }
 
-    private static float GestureDuration(Clip clip)
+    private static bool HasBounds(CharacterPose.ClipFields clip)
     {
-        return clip.IsStatic ? StaticPosePeriod : clip.HasMotion ? clip.Duration : 0;
+        return float.IsFinite(clip.Duration) && float.IsFinite(clip.StartFrame) && float.IsFinite(clip.EndFrame) &&
+            clip.Duration >= 0 && clip.StartFrame >= 0 && clip.EndFrame >= clip.StartFrame;
     }
 
-    private static Animation MakeAnimation(Clip clip, bool breathing = false)
+    private static bool HasMotion(CharacterPose.ClipFields clip)
     {
-        var animation = new Animation
+        return HasBounds(clip) && clip.Duration > 0 && clip.EndFrame > clip.StartFrame;
+    }
+
+    private static bool CanStand(CharacterPose.ClipFields clip)
+    {
+        return HasMotion(clip) || HasBounds(clip) && clip.StartFrame == clip.EndFrame && (clip.StartFrame > 0 || clip.Duration > 0);
+    }
+
+    private static float GestureDuration(CharacterPose.ClipFields clip)
+    {
+        if (HasMotion(clip))
+            return clip.Duration;
+
+        return HasBounds(clip) && clip.Duration == 0 && clip.StartFrame > 0 ? StaticPosePeriod : 0;
+    }
+
+    private Playback Start(int slot)
+    {
+        var clip = _clips[slot];
+
+        return new(slot, clip.Reverse ? clip.EndFrame : clip.StartFrame);
+    }
+
+    private Playback AdvanceFrame(Playback playback, uint milliseconds, float rate)
+    {
+        var clip = _clips[playback.Slot];
+        if (clip.Duration == 0)
+            return playback;
+
+        double advance = (clip.EndFrame - clip.StartFrame) * (milliseconds / (clip.Duration * MillisecondsPerSecond)) * rate;
+
+        return playback with { Frame = (float)(playback.Frame + (clip.Reverse ? -advance : advance)) };
+    }
+
+    private void AdvanceCurrent(uint milliseconds, float rate)
+    {
+        _current = AdvanceFrame(_current, milliseconds, rate);
+        var clip = _clips[_current.Slot];
+        if (clip.Reverse ? _current.Frame >= clip.StartFrame : _current.Frame <= clip.EndFrame)
+            return;
+
+        if (clip.LoopFlag == 1)
         {
-            Length = breathing ? StandingPeriod : GestureDuration(clip),
-            LoopMode = breathing || clip.Loop ? Animation.LoopModeEnum.Linear : Animation.LoopModeEnum.None,
-        };
-        animation.SetMeta("native_clip", clip.Slot);
+            if (clip.HasSuccessor)
+                _current = _current with { Loops = _current.Loops + 1 };
 
-        return animation;
-    }
-
-    private static Clip ReadClip(byte[] animationBytes, int clipSlot, bool allowInvalid = false)
-    {
-        var fields = CharacterPose.ReadClip(animationBytes, clipSlot);
-        var (duration, startFrame, endFrame) = fields;
-        if (!float.IsFinite(duration) || !float.IsFinite(startFrame) || !float.IsFinite(endFrame))
-        {
-            if (allowInvalid)
-                return default;
-
-            throw new InvalidDataException("The campus animation has a non-finite clip boundary.");
-        }
-
-        int nativeClipSlot = clipSlot;
-        float durationSeconds = duration;
-        float clipStartFrame = startFrame;
-        float clipEndFrame = endFrame;
-        bool loop = fields.LoopFlag != 0;
-
-        return new Clip(
-            nativeClipSlot,
-            durationSeconds,
-            clipStartFrame,
-            clipEndFrame,
-            loop);
-    }
-
-    private static void AddTrack(
-        Animation animation,
-        string bone,
-        AnimationKeyframe[] keys,
-        Clip clip,
-        bool breathing)
-    {
-        string boneTrackPath = $"Rig:{bone}";
-        using var path = new NodePath(boneTrackPath);
-        int position = animation.AddTrack(Animation.TrackType.Position3D);
-        int rotation = animation.AddTrack(Animation.TrackType.Rotation3D);
-        int scale = animation.AddTrack(Animation.TrackType.Scale3D);
-        animation.TrackSetPath(position, path);
-        animation.TrackSetPath(rotation, path);
-        animation.TrackSetPath(scale, path);
-        IEnumerable<float> fractions = breathing ? Enumerable.Range(0, BreathingSampleCount).Select(
-            sampleIndex => sampleIndex / BreathingSampleIntervals)
-            : clip.IsStatic || clip.IsStanding ? [0f]
-            : keys.Where(
-                key => key.FrameIndex > clip.StartFrame && key.FrameIndex < clip.EndFrame)
-                .Select(
-                    key => (key.FrameIndex - clip.StartFrame) / (clip.EndFrame - clip.StartFrame))
-                .Prepend(0)
-                .Append(1);
-        int upperKeyIndex = 0;
-        float previousFrame = float.NegativeInfinity;
-        foreach (float fraction in fractions)
-        {
-            float sampleFrame = Mathf.Lerp(clip.StartFrame, clip.EndFrame, fraction);
-            // Start over if a track's authored key order sends the sample backward.
-            if (!(sampleFrame >= previousFrame))
-                upperKeyIndex = 0;
-
-            previousFrame = sampleFrame;
-            while (upperKeyIndex < keys.Length && !(keys[upperKeyIndex].FrameIndex >= sampleFrame))
-                upperKeyIndex++;
-
-            var sampledKeyframe = Sample(keys, sampleFrame, upperKeyIndex);
-            var localPosition = sampledKeyframe.Position;
-            if (breathing)
+            if (!clip.HasSuccessor || _current.Loops < clip.LoopLimit)
             {
-                // Native activity 0x55d6e0 adds a 0.05-unit local Y cosine while standing.
-                float angle = Mathf.Tau * fraction;
-                localPosition += sampledKeyframe.Rotation * (Vector3.Up * (sampledKeyframe.Scale.Y * BreathingAmplitude * Mathf.Cos(angle)));
+                float width = clip.EndFrame - clip.StartFrame;
+                float overflow = clip.Reverse ? clip.StartFrame - _current.Frame : _current.Frame - clip.EndFrame;
+                float distance = MathF.Ceiling(overflow / width) * width;
+                _current = _current with { Frame = _current.Frame + (clip.Reverse ? distance : -distance) };
+
+                return;
             }
-            double time = fraction * animation.Length;
-            animation.PositionTrackInsertKey(position, time, localPosition);
-            animation.RotationTrackInsertKey(rotation, time, sampledKeyframe.Rotation);
-            animation.ScaleTrackInsertKey(scale, time, sampledKeyframe.Scale);
+        }
+
+        if (clip.HasSuccessor && CharacterPose.IsClipIndex(clip.Successor) && HasBounds(_clips[clip.Successor]))
+        {
+            if (clip.FadeMilliseconds == 0)
+            {
+                _current = Start(clip.Successor);
+            }
+            else
+            {
+                _pending = Start(clip.Successor);
+                _fadeElapsedMilliseconds = 0;
+            }
+
+            return;
+        }
+
+        _current = ClampToEndpoint(_current);
+    }
+
+    private Playback ClampToEndpoint(Playback playback)
+    {
+        var clip = _clips[playback.Slot];
+
+        return clip.Reverse ? playback with { Frame = Math.Max(playback.Frame, clip.StartFrame) }
+            : playback with { Frame = Math.Min(playback.Frame, clip.EndFrame) };
+    }
+
+    private void ApplyPose(uint milliseconds)
+    {
+        var clip = _clips[_current.Slot];
+        // DEVIATION: original applies its spine offset to every standing slot; now animated custom standing clips keep their own motion. Reason: preserve authored spine motion.
+        bool breathes = _current.Slot is >= FirstStandingSlot and <= LastStandingSlot && !HasMotion(clip);
+        if (breathes)
+        {
+            StandingPhaseDegrees += milliseconds * DegreesPerMillisecond;
+            if (StandingPhaseDegrees > FullRotationDegrees)
+                StandingPhaseDegrees = 0;
+        }
+
+        float spineOffset = breathes ? BreathingAmplitude * Mathf.Cos(Mathf.DegToRad(StandingPhaseDegrees)) : 0;
+        float weight = _pending is null ? 0 : FadeWeight(clip);
+        for (int index = 0; index < _bones.Length; index++)
+        {
+            if (_bones[index] < 0)
+                continue;
+
+            var keys = _tracks[index].Keys;
+            var pose = Sample(keys, _current.Frame);
+            if (_pending is { } pending)
+                pose = pose.InterpolateWith(Sample(keys, pending.Frame), weight);
+
+            if (breathes && _bones[index] == _spineIndex)
+                pose = pose.TranslatedLocal(Vector3.Up * spineOffset);
+
+            _rig.SetBonePose(_bones[index], pose);
         }
     }
 
-    private static AnimationKeyframe Sample(AnimationKeyframe[] keys, float frame, int upperKeyIndex)
+    private float FadeWeight(CharacterPose.ClipFields outgoing)
     {
-        if (upperKeyIndex == keys.Length)
-            return keys[^1];
+        float fraction = _fadeElapsedMilliseconds / (float)outgoing.FadeMilliseconds;
 
-        var after = keys[upperKeyIndex];
-        var before = keys[Math.Max(0, upperKeyIndex - 1)];
-        if (before.FrameIndex == after.FrameIndex)
+        return (FadeEasing)outgoing.Easing switch
         {
-            return after;
+            FadeEasing.Linear => fraction,
+            FadeEasing.QuadraticIn => fraction * fraction,
+            FadeEasing.QuadraticOut => (2 - fraction) * fraction,
+            FadeEasing.Cosine => (1 - Mathf.Cos(Mathf.Pi * fraction)) * 0.5f,
+            _ => fraction,
+        };
+    }
+
+    private static Transform3D Sample(CharacterPose.QuaternionKey[] keys, float frame)
+    {
+        int lower = 0;
+        int upper = keys.Length - 1;
+        while (lower + 1 < upper)
+        {
+            int middle = (lower + upper) / 2;
+            if (keys[middle].Frame < frame)
+                lower = middle;
+            else
+                upper = middle;
         }
 
-        float frameFraction = (frame - before.FrameIndex) / (after.FrameIndex - before.FrameIndex);
-        float blend = Mathf.Clamp(frameFraction, 0, 1);
+        var first = keys[lower];
+        var last = keys[upper];
+        float blend = first.Frame == last.Frame ? 0 : Mathf.Clamp((frame - first.Frame) / (last.Frame - first.Frame), 0, 1);
+        var rotation = first.Rotation.Slerp(last.Rotation, blend).Normalized();
+        var scale = first.Scale.Lerp(last.Scale, blend);
 
-        int upperFrameIndex = after.FrameIndex;
-        global::Godot.Quaternion interpolatedRotation = before.Rotation.Slerp(after.Rotation, blend).Normalized();
-        global::Godot.Vector3 interpolatedPosition = before.Position.Lerp(after.Position, blend);
-        global::Godot.Vector3 interpolatedScale = before.Scale.Lerp(after.Scale, blend);
-
-        return new AnimationKeyframe(
-            upperFrameIndex,
-            interpolatedRotation,
-            interpolatedPosition,
-            interpolatedScale);
+        return new(new Basis(rotation) * Basis.FromScale(scale), first.Position.Lerp(last.Position, blend));
     }
 }

@@ -26,10 +26,15 @@ internal sealed partial class CampusAutonomy
 
     private void ClearIdleGreetingPose(int seat)
     {
-        if (_idleGreetingPoses.TryGetValue(seat, out var pose))
-        {
-            pose.Phase = IdleGreetingPhase.None;
-        }
+        if (!_idleGreetingPoses.TryGetValue(seat, out var pose) || pose.Phase == IdleGreetingPhase.None)
+            return;
+
+        var ownedGesture = pose.Phase == IdleGreetingPhase.Observation ? CampusGesture.SoloEncounter : CampusGesture.FightReceive0;
+        var motion = _world.Motion(seat);
+        pose.Phase = IdleGreetingPhase.None;
+
+        if (motion is { Action: (int)CampusAction.None, Partner: NoActivitySeat } && motion.Gesture == ownedGesture)
+            _world.SetMotion(seat, motion with { Gesture = null });
     }
 
     private bool UpdateIdleGreetingPose(int seat)
@@ -47,16 +52,14 @@ internal sealed partial class CampusAutonomy
         }
 
         if (pose.Phase != IdleGreetingPhase.None && _clock >= pose.Until)
-        {
-            pose.Phase = IdleGreetingPhase.None;
-            _world.SetMotion(seat, new(false));
-        }
+            ClearIdleGreetingPose(seat);
 
         return pose.Phase != IdleGreetingPhase.None;
     }
 
     private int InitializeIdleGreetingPose(int seat, int duration)
     {
+        ClearIdleGreetingPose(seat);
         if (!TryTargetLocation(seat, out var location))
         {
             return duration;
@@ -67,7 +70,6 @@ internal sealed partial class CampusAutonomy
             pose = new();
             _idleGreetingPoses.Add(seat, pose);
         }
-        pose.Phase = IdleGreetingPhase.None;
         if (pose.LastSuccessfulPoseRoom == location.Room || IsManualPlayer(seat))
         {
             return duration;

@@ -79,6 +79,10 @@ internal sealed partial class CampusAutonomy
             {
                 continue;
             }
+
+            // AA2 expires idle in 56E430 before 517C80 can extend it, after the perception pass.
+            bool idlePoseActive = UpdateIdleGreetingPose(actorSeat);
+
             // An unoccupied wanderer can notice a pair without first finishing
             // its walk (553220 excludes paired state 7, not locomotion).
             bool unpairedWander = _routines.TryGetValue(actorSeat, out var wanderingRoutine) && !wanderingRoutine.AutomaticPartingDeparture && !wanderingRoutine.PublicReactionEscape && wanderingRoutine.Plan.Action == (int)CampusAction.None &&
@@ -114,7 +118,7 @@ internal sealed partial class CampusAutonomy
                 continue;
             }
             bool linkedOrdinary = _routines.TryGetValue(actorSeat, out var linked) && OrdinaryLinkCanPlan(linked);
-            if (UpdateIdleGreetingPose(actorSeat))
+            if (idlePoseActive)
             {
                 InitializePendingOrdinaryLink(actorSeat);
 

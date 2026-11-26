@@ -33,6 +33,10 @@ internal sealed record CampusAutonomyCallbacks(
     {
         get; init;
     }
+    internal Func<int?>? ReadManualPlayerBodySlot
+    {
+        get; init;
+    }
 }
 
 internal sealed partial class CampusAutonomy
@@ -721,7 +725,7 @@ internal sealed partial class CampusAutonomy
         {
             if (_clock >= routine.Until)
             {
-                if (routine.Speech.Count > 0)
+                if (routine.Speech.Count > 0 || routine.RefusalGesture)
                 {
                     PlayNextLine(routine);
 

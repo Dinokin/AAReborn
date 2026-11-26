@@ -22,6 +22,7 @@ internal readonly record struct CampusActorMotion(bool Walking, bool Running = f
         get; init;
     }
     internal float Rate { get; init; } = 1f;
+    internal CampusEyeExpression EyeExpression { get; init; }
 }
 
 internal sealed record CampusMovementSources(Func<OriginalPersonalityCatalog> ReadPersonalities, Func<float?> ReadPlayerSpeedMultiplier);
@@ -47,7 +48,7 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
     }
 
     internal event Action<int, CampusActorLocation, bool>? ActorMoved;
-    internal event Action<int>? MotionChanged;
+    internal event Action<int, bool>? MotionChanged;
     internal event Action? PeriodAppearanceChanged;
     internal event Action? AutoPlayerRemoved;
 
@@ -205,10 +206,10 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
             social.SchoolDay = null;
     }
 
-    internal void SetMotion(int seat, CampusActorMotion motion)
+    internal void SetMotion(int seat, CampusActorMotion motion, bool selectGesture = false)
     {
         _motions[seat] = motion;
-        MotionChanged?.Invoke(seat);
+        MotionChanged?.Invoke(seat, selectGesture);
     }
 
     internal CampusActorMotion Motion(int seat)

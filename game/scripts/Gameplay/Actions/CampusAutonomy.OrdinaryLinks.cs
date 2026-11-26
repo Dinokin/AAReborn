@@ -12,6 +12,10 @@ internal sealed partial class CampusAutonomy
     private const float OrdinaryLinkCatchupMovementRate = 10;
     private const int OrdinaryLinkMinimumRouteRooms = 2;
     private const int MaleOrdinaryLinkGender = 0;
+    private const int FirstRunningBodySlot = 6;
+    private const int LastGaitBodySlot = 10;
+    private const int FirstStandingBodySlot = 59;
+    private const int LastStandingBodySlot = 80;
 
     private enum OrdinaryLinkTask
     {
@@ -58,7 +62,7 @@ internal sealed partial class CampusAutonomy
         routine.OrdinaryLink is not null;
     }
 
-    private bool PrepareOrdinaryLink(Routine routine)
+    private bool PrepareOrdinaryLink(Routine routine, bool publishMovement = true)
     {
         if (routine.Plan.TargetSeat is not { } targetSeat || !TryTargetLocation(targetSeat, out var recipient) ||
             _world.Location(routine.Seat) is not { } actor)
@@ -100,7 +104,7 @@ internal sealed partial class CampusAutonomy
             linkState.Destination = recipient.Room;
             if (actor.Room == recipient.Room)
             {
-                float distance = FlatDistance(actor.Pose.Origin, recipient.Pose.Origin);
+                float distance = actor.Pose.Origin.DistanceTo(recipient.Pose.Origin);
                 if (distance < FollowContactDistance)
                 {
                     routine.Stage = RoutineStage.Following;
@@ -119,7 +123,7 @@ internal sealed partial class CampusAutonomy
 
                 routine.AnimationRate = AnimationRate(routine);
 
-                return Queue(routine, RoutineStage.Approach, path);
+                return Queue(routine, RoutineStage.Approach, path, publishMovement);
             }
         }
         else if (linkState.Task == (int)OrdinaryLinkTask.Facing)
@@ -422,7 +426,7 @@ internal sealed partial class CampusAutonomy
         }
         if (routine.Stage is RoutineStage.Approach or RoutineStage.Following)
         {
-            if (!PrepareOrdinaryLink(routine))
+            if (!PrepareOrdinaryLink(routine, publishMovement: false))
             {
                 routine.Stage = RoutineStage.PendingRoute;
 
@@ -433,12 +437,16 @@ internal sealed partial class CampusAutonomy
                 return true;
             }
         }
-        float distance = actor.Room == recipient.Room ? FlatDistance(actor.Pose.Origin, recipient.Pose.Origin) : float.PositiveInfinity;
+        float distance = actor.Room == recipient.Room ? actor.Pose.Origin.DistanceTo(recipient.Pose.Origin) : float.PositiveInfinity;
         float speed;
-        if (distance is >= FollowContactDistance and < FollowMaximumMatchingDistance)
+        if (distance is >= FollowContactDistance and <= FollowMaximumMatchingDistance)
         {
-            var motion = IsManualPlayer(targetSeat) ? _world.PlayerTravel.ManualMotion : _world.ControllerMotion(targetSeat);
-            routine.Running = motion.Running;
+            bool manualLeader = IsManualPlayer(targetSeat);
+            var motion = manualLeader ? _world.PlayerTravel.ManualMotion : _world.ControllerMotion(targetSeat);
+            int? bodySlot = (manualLeader ? _callbacks.ReadManualPlayerBodySlot?.Invoke() : null) ?? (int?)_world.Motion(targetSeat).Gesture;
+            bool walking = bodySlot.HasValue ? bodySlot is >= (int)CampusGesture.StalkFallbackWalk and <= LastGaitBodySlot : motion.Walking;
+            bool gestureFallback = bodySlot.HasValue && !walking && bodySlot is not (>= FirstStandingBodySlot and <= LastStandingBodySlot);
+            routine.Running = bodySlot.HasValue ? bodySlot is >= FirstRunningBodySlot and <= LastGaitBodySlot : motion.Running;
             routine.AnimationRate = motion.Rate;
             if (motion.Walking)
             {
@@ -449,9 +457,10 @@ internal sealed partial class CampusAutonomy
             {
                 speed = 0;
             }
-            _world.SetMotion(routine.Seat, new(motion.Walking, motion.Running)
+            _world.SetMotion(routine.Seat, new(walking, routine.Running)
             {
                 Partner = targetSeat,
+                Gesture = gestureFallback ? CampusGesture.StalkFallbackWalk : null,
                 Rate = motion.Rate
             });
         }

@@ -226,7 +226,7 @@ internal sealed partial class CampusAutonomy
         return Queue(routine, nextStage, points);
     }
 
-    private bool Queue(Routine routine, RoutineStage nextStage, IReadOnlyList<Vector3> points)
+    private bool Queue(Routine routine, RoutineStage nextStage, IReadOnlyList<Vector3> points, bool publishMovement = true)
     {
         if (points.Count == 0)
         {
@@ -240,10 +240,13 @@ internal sealed partial class CampusAutonomy
             routine.Points.Enqueue(point);
         }
 
-        var location = _world.Location(routine.Seat).GetValueOrDefault();
-        bool moving = points.Any(
-            point => FlatDistance(location.Pose.Origin, point) > MovementFacingTolerance);
-        SetMovementMotion(routine, moving);
+        if (publishMovement)
+        {
+            var location = _world.Location(routine.Seat).GetValueOrDefault();
+            bool moving = points.Any(
+                point => FlatDistance(location.Pose.Origin, point) > MovementFacingTolerance);
+            SetMovementMotion(routine, moving);
+        }
 
         return true;
     }

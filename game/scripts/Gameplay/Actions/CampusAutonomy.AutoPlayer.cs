@@ -66,6 +66,9 @@ internal sealed partial class CampusAutonomy
         if (enabled && !AutoPlayerActive && _gatherings.Any(gathering => gathering.ManualPlayerFollowsInitiator || gathering.ManualSpecialDoorTrip || gathering.ActionId == (int)CampusAction.FollowMe))
             CancelPlayerActivity();
 
+        if (!enabled && AutoPlayerActive)
+            ClearIdleGreetingPose(_class.PlayerSeat);
+
         AutoPlayerActive = enabled && _class.Roster.ContainsKey(_class.PlayerSeat);
         int player = _class.PlayerSeat;
         bool inFlight = _routines.Values.Any(
