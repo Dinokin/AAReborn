@@ -153,12 +153,9 @@ internal sealed partial class CampusWorld
         }
     }
 
-    internal void PlaceKaraokeParty(Func<int, Transform3D?> readChair)
+    internal bool PlaceKaraokeParty(Func<int, Transform3D?> readChair)
     {
-        // DEVIATION: original seats the selected invitees only; now the manual caller keeps the seated presentation at a free chair or the room spawn. Reason: preserve the player presentation without changing either shuffle.
-        if (!_karaokeParty.Contains(details.PlayerSeat) && readChair(_karaokeParty.Count) is { } freeChair)
-            SetPlayerPose(freeChair);
-
+        bool playerSeated = false;
         for (int chair = 0; chair < _karaokeParty.Count; chair++)
         {
             if (readChair(chair) is not { } pose)
@@ -166,10 +163,17 @@ internal sealed partial class CampusWorld
 
             int seat = _karaokeParty[chair];
             if (seat == details.PlayerSeat)
+            {
                 SetPlayerPose(pose);
+                playerSeated = true;
+            }
             else
+            {
                 Move(seat, (int)CampusRoom.Karaoke, pose);
+            }
         }
+
+        return playerSeated;
     }
 
     internal void RestoreKaraokePlayer()
