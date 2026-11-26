@@ -13,11 +13,18 @@ internal static partial class CharacterModel
 
     internal static void SetMouthLiquidVisible(Node3D model, bool visible)
     {
-        foreach (var mesh in Meshes(model))
-        {
-            if (mesh.Name.ToString() is MouthLiquidFrame or TongueLiquidFrame)
-                mesh.Visible = visible;
-        }
+        foreach (var mesh in MouthLiquidMeshes(model))
+            mesh.Visible = visible;
+    }
+
+    internal static bool HasVisibleMouthLiquid(Node3D model)
+    {
+        return MouthLiquidMeshes(model).Any(mesh => mesh.Visible);
+    }
+
+    private static IEnumerable<MeshInstance3D> MouthLiquidMeshes(Node3D model)
+    {
+        return Meshes(model).Where(mesh => mesh.Name.ToString() is MouthLiquidFrame or TongueLiquidFrame);
     }
 
     private static CharacterTongue? BuildTongue(

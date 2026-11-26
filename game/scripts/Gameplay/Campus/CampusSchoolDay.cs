@@ -46,6 +46,11 @@ internal sealed class CampusSchoolDay(ClassData details)
         return new((WardrobeSlot)student.Outfit, student.Clothing);
     }
 
+    internal int Room(int actorSeat)
+    {
+        return _students[actorSeat].Room;
+    }
+
     internal bool Ready(int actorSeat)
     {
         return _students.GetValueOrDefault(actorSeat)?.Ready ?? true;

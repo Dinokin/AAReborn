@@ -7,12 +7,13 @@ using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Settings;
+using AAReborn.Ui.Campus.Dialogue;
 
 namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
-    internal sealed record EncounterOutfits(WardrobeSlot Initiator, WardrobeSlot Recipient);
+    internal sealed record EncounterAppearances(CharacterAppearanceState Initiator, CharacterAppearanceState Recipient);
 
     private CampusEncounterRequest? _worldEncounter;
     private readonly List<(Node3D Actor, bool Visible)> _encounterBackgroundActors = [];
@@ -102,13 +103,13 @@ public partial class CampusScreen
         }
     }
 
-    internal EncounterOutfits? BeginEncounterWorld(CampusEncounterRequest request)
+    internal EncounterAppearances? BeginEncounterWorld(CampusEncounterRequest request)
     {
         if (_worldEncounter is not null || _autonomy is null ||
             request.InitiatorSeat != _details.PlayerSeat && request.RecipientSeat != _details.PlayerSeat)
             return null;
 
-        var outfits = new EncounterOutfits(_world.SchoolDay.Appearance(request.InitiatorSeat).Outfit, _world.SchoolDay.Appearance(request.RecipientSeat).Outfit);
+        var appearances = new EncounterAppearances(_world.SchoolDay.Appearance(request.InitiatorSeat), _world.SchoolDay.Appearance(request.RecipientSeat));
         _worldEncounter = request;
         Travel.Stop();
         _statueArrival = null;
@@ -123,7 +124,7 @@ public partial class CampusScreen
         RefreshEncounterBackground();
         RefreshHud();
 
-        return outfits;
+        return appearances;
     }
 
     private void ApplyEncounterBackgroundSettings(string group, string settingKey)
@@ -207,7 +208,7 @@ public partial class CampusScreen
         RefreshHud();
     }
 
-    internal void ShowEncounterEnding(CampusEncounterSession session)
+    internal void ShowEncounterEnding(CampusEncounterSession session, CampusConversation.ParticipantAppearance? appearance = null)
     {
         if (!GameSession.Instance.Social.IsCurrentEncounter(session))
             return;
@@ -215,7 +216,7 @@ public partial class CampusScreen
         var request = session.Request;
         _activities.RememberHomeEncounter(request);
         var ending = session.EndingForPlayer(_details.PlayerSeat);
-        bool showsEnding = ending.Result is { } endingResult && OpenConversation(ending.Partner, encounterEndingResult: endingResult);
+        bool showsEnding = ending.Result is { } endingResult && OpenConversation(ending.Partner, encounterEnding: new(endingResult, appearance));
 
         if (session.RetreatingCompanionSeat is not { } retreatingCompanion)
             return;

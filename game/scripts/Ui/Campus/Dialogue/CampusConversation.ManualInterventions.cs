@@ -1,7 +1,5 @@
-using AAReborn.Characters.Rendering;
 using Godot;
 using AAReborn.Characters;
-using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Class.Social;
 
@@ -45,13 +43,10 @@ internal sealed partial class CampusConversation
         }
 
         int secondPreviewSeat = task.Selected == _details.PlayerSeat ? task.OtherSeat : task.Selected;
-        CharacterPreview observerPreview = _preview;
-        CharacterRenderCard observerCard = GameplayCard(task.Observer);
-        observerPreview.Display(observerCard, conversationClip: NoInterruptionClip);
-        var interruptionMember = GameplayCard(secondPreviewSeat);
-        _interruptionPreview!.Display(interruptionMember, conversationClip: NoInterruptionClip);
+        DisplayParticipant(_preview, task.Observer, NoInterruptionClip);
+        DisplayParticipant(_interruptionPreview!, secondPreviewSeat, NoInterruptionClip);
         _preview.PlaceConversationModel(InterruptionModelOffset, 0);
-        _interruptionPreview.PlaceConversationModel(-InterruptionModelOffset, 0);
+        _interruptionPreview!.PlaceConversationModel(-InterruptionModelOffset, 0);
         _preview.SetConversationPartner(_interruptionPreview);
         _interruptionPreview.SetConversationPartner(_preview);
         _manualInterventionPhase = ManualInterventionPhase.Observer;

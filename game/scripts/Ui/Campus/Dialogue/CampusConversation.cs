@@ -5,6 +5,7 @@ using AAReborn.Audio;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Actions;
@@ -221,7 +222,6 @@ internal sealed partial class CampusConversation : Control
     private double _remaining;
     private ConversationCategory _category = ConversationCategory.None;
     private double _replyElapsed;
-    internal CharacterAppearanceState PartnerAppearance { get; init; } = CharacterAppearanceState.Uniform;
     private int _dateOutcomeTier;
     private bool _greetingFinished;
 
@@ -302,6 +302,8 @@ internal sealed partial class CampusConversation : Control
         get; init;
     }
     internal sealed record DoorReply(CampusSocialOutcome Outcome, CampusEncounterRequest? Encounter = null);
+    internal sealed record ParticipantAppearance(int Seat, ClothingPreviewState Clothing, bool HideSkirt, CharacterModel.ConversationLiquid Liquid);
+    internal sealed record EncounterEnding(int Result, ParticipantAppearance? Appearance);
 
     internal DoorReply? InitialReply
     {
@@ -316,6 +318,10 @@ internal sealed partial class CampusConversation : Control
         get; init;
     }
     internal int? EncounterEndingResult
+    {
+        get; init;
+    }
+    internal ParticipantAppearance? PreviousEncounterAppearance
     {
         get; init;
     }
@@ -477,9 +483,7 @@ internal sealed partial class CampusConversation : Control
             _session.Incoming = home.InitiatorSeat != _details.PlayerSeat;
             _social.RecordConversationContact(home.InitiatorSeat, home.RecipientSeat);
             var lines = _dialogue.HomeContinuation(home);
-            var selected = GameplayCard(_session.Partner);
-            int? clip = lines.FirstOrDefault().Clip;
-            _preview.Display(selected, conversationClip: clip);
+            DisplayParticipant(_preview, _session.Partner, lines.FirstOrDefault().Clip);
             BeginLines(Phase.Reply, lines);
 
             return;
@@ -490,7 +494,7 @@ internal sealed partial class CampusConversation : Control
             _session.Outcome = reply.Outcome;
             _session.Action = reply.Outcome.Action;
             var lines = _dialogue.SpecialDoorReply(_session.Partner, (CampusResponse)reply.Outcome.Response);
-            DisplayOrdinaryPartner();
+            DisplayParticipant(_preview, _session.Partner, NoInterruptionClip);
             BeginLines(Phase.Reply, lines);
 
             return;
@@ -498,9 +502,7 @@ internal sealed partial class CampusConversation : Control
         if (EncounterEndingResult is { } encounterResult)
         {
             var lines = _dialogue.EncounterEnding(_session.Partner, encounterResult);
-            var selected = GameplayCard(_session.Partner);
-            int? clip = lines.FirstOrDefault().Clip;
-            _preview.Display(selected, conversationClip: clip);
+            DisplayParticipant(_preview, _session.Partner, lines.FirstOrDefault().Clip);
             BeginLines(Phase.Reply, lines);
 
             return;
@@ -510,10 +512,7 @@ internal sealed partial class CampusConversation : Control
             _session.Action = fight.Outcome.Action;
 
             var lines = _dialogue.FightResult(_session.Partner, fight.PartnerWon);
-            CharacterPreview fightResultPreview = _preview;
-            CharacterRenderCard fightResultCard = GameplayCard(_session.Partner);
-            int? fightResultClip = lines.FirstOrDefault().Clip;
-            fightResultPreview.Display(fightResultCard, conversationClip: fightResultClip);
+            DisplayParticipant(_preview, _session.Partner, lines.FirstOrDefault().Clip);
             BeginLines(Phase.Reply, lines);
 
             return;
@@ -525,10 +524,8 @@ internal sealed partial class CampusConversation : Control
             {
                 CompletedDate = true;
                 _dateOutcomeTier = dateOutcomeTier;
-                var returnedMember = GameplayCard(_session.Partner);
                 var returnedLines = _dialogue.DateResult(_session.Partner, dateOutcomeTier);
-                int? returnedClip = returnedLines.FirstOrDefault().Clip;
-                _preview.Display(returnedMember, conversationClip: returnedClip);
+                DisplayParticipant(_preview, _session.Partner, returnedLines.FirstOrDefault().Clip);
                 ShowDateResultReply();
 
                 return;
@@ -539,29 +536,26 @@ internal sealed partial class CampusConversation : Control
             InitializeConversationContact(initiator, recipient);
             bool initiatedGreeting = DateInitiatorSeat == _session.Partner;
             var lines = _dialogue.DateGreeting(_session.Partner, initiatedGreeting);
-            global::AAReborn.Characters.Rendering.HighDetail.CharacterPreview dateGreetingPreview = _preview;
-            global::AAReborn.Characters.Rendering.CharacterRenderCard dateGreetingCard = GameplayCard(_session.Partner);
-            int? dateGreetingClip = lines.FirstOrDefault().Clip;
-            dateGreetingPreview.Display(dateGreetingCard, conversationClip: dateGreetingClip);
+            DisplayParticipant(_preview, _session.Partner, lines.FirstOrDefault().Clip);
             BeginLines(Phase.DateGreeting, lines);
 
             return;
         }
         var greeting = BeginOrdinaryGreeting();
-        DisplayOrdinaryPartner();
+        DisplayParticipant(_preview, _session.Partner, NoInterruptionClip);
         BeginLines(Phase.Greeting, greeting);
     }
 
-    private CharacterRenderCard GameplayCard(int seat)
+    private void DisplayParticipant(CharacterPreview preview, int seat, int clip, bool preserveSkinLiquid = false)
     {
-        return new(_details.Roster[seat]);
-    }
-
-    private void DisplayOrdinaryPartner()
-    {
-        var card = GameplayCard(_session.Partner);
-        _preview.Display(card, useCase: (int)PartnerAppearance.Outfit,
-            conversationClip: NoInterruptionClip, conversationClothing: PartnerAppearance.Clothing);
+        var member = _details.Roster[seat];
+        var schoolDay = _social.SchoolDay;
+        var appearance = schoolDay?.Appearance(seat) ?? CharacterAppearanceState.Uniform;
+        var footwear = OriginalCampusAvatarTables.FootwearInRoom(schoolDay?.Room(seat) ?? RoomId);
+        var previous = PreviousEncounterAppearance is { } saved && saved.Seat == seat ? saved : null;
+        var liquid = previous?.Liquid ?? (preserveSkinLiquid ? new CharacterModel.ConversationLiquid(member.Liquid.Skin, MouthVisible: false) : null);
+        preview.Display(new(member), (int)appearance.Outfit, outdoorShoes: footwear == CampusFootwearMode.Outdoor, conversationClip: clip, conversationLiquid: liquid,
+            conversationClothing: new CharacterModel.ConversationClothing(previous?.Clothing ?? appearance.Clothing, footwear, previous?.HideSkirt));
     }
 
     private CampusConversationLine[] BeginOrdinaryGreeting()

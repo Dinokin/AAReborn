@@ -1,7 +1,5 @@
-using AAReborn.Characters.Rendering;
 using Godot;
 using AAReborn.Characters;
-using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
@@ -80,25 +78,16 @@ internal sealed partial class CampusConversation
 
         _categories.Hide();
         _actions.Hide();
-        CharacterPreview partnerPreview = _preview;
-        CharacterRenderCard partnerCard = GameplayCard(_session.Partner);
         bool preservePartnerLiquid = _session.Action == (int)CampusAction.ContestEncounter && _session.Partner != _encounterInterruption.ObserverSeat;
-        partnerPreview.Display(
-            partnerCard,
-            conversationClip: NoInterruptionClip,
-            preserveSkinLiquid: preservePartnerLiquid);
-        var interruptionMember = GameplayCard(_session.InterruptedPartner!.Value);
+        DisplayParticipant(_preview, _session.Partner, NoInterruptionClip, preservePartnerLiquid);
         bool preserveOtherLiquid = _session.Action == (int)CampusAction.ContestEncounter && _session.InterruptedPartner != _encounterInterruption.ObserverSeat;
-        _interruptionPreview!.Display(
-            interruptionMember,
-            conversationClip: NoInterruptionClip,
-            preserveSkinLiquid: preserveOtherLiquid);
+        DisplayParticipant(_interruptionPreview!, _session.InterruptedPartner!.Value, NoInterruptionClip, preserveOtherLiquid);
         float leftModelOffset = -InterruptionModelOffset;
         // 44C860 leaves both NPCs facing forward when the PC is approached.
         float leftModelYaw = _session.Action == (int)CampusAction.ContestConversation && _encounterInterruption.TargetSeat == _details.PlayerSeat ? 0 : InterruptionModelYawDegrees;
         _preview.PlaceConversationModel(leftModelOffset, leftModelYaw);
         float rightModelYaw = -leftModelYaw;
-        _interruptionPreview.PlaceConversationModel(InterruptionModelOffset, rightModelYaw);
+        _interruptionPreview!.PlaceConversationModel(InterruptionModelOffset, rightModelYaw);
         _preview.SetConversationPartner(_interruptionPreview);
         _interruptionPreview.SetConversationPartner(_preview);
         if (_session.Action == (int)CampusAction.ContestConversation)

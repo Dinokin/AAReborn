@@ -42,7 +42,7 @@ internal sealed partial class CampusConversation
             _session.Partner,
             _details.PlayerSeat,
             _session.Subject);
-        DisplayOrdinaryPartner();
+        DisplayParticipant(_preview, _session.Partner, NoInterruptionClip);
         BeginLines(Phase.IncomingQuestion, question);
 
         return true;

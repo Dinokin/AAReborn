@@ -8,6 +8,7 @@ using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Gameplay.Campus;
+using FootwearMode = AAReborn.Content.Original.CampusFootwearMode;
 
 namespace AAReborn.Characters.Rendering.LowDetail;
 
@@ -43,14 +44,6 @@ public partial class CampusAvatar : Node3D
     private const int AlternateShoeGroup = 20;
     private const int MaximumBodyDetail = 5;
     private const int SecondaryMotionProcessPriority = 1;
-
-    private enum FootwearMode
-    {
-        Indoor = 0,
-        Outdoor = 1,
-        SocksOnly = 2,
-        Barefoot = 3,
-    }
 
     private sealed record BodyVisibility(HashSet<string> HiddenBody, HashSet<string> HiddenShoes, bool RequestedShoesAvailable);
     internal readonly record struct FootwearVisibility(int RoomModes, int ShoeModes, bool? OutdoorShoePalette = null);
@@ -122,14 +115,6 @@ public partial class CampusAvatar : Node3D
         }
     }
 
-    // Native 0x4e0dc0 maps rooms to indoor, outdoor, sock-only or barefoot footwear.
-    private static readonly byte[] RoomFootwear =
-    [
-        1, 1, 1, 1, 2, 2, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 3, 1, 1, 3,
-        0, 0, 0, 2, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 3, 0,
-        0, 0, 0, 2, 1,
-    ];
     private CampusMotion _motion = null!;
     private readonly List<FootwearMesh> _footwearMeshes = [];
     private readonly Dictionary<CampusRing, Node3D> _rings = [];
@@ -729,7 +714,7 @@ public partial class CampusAvatar : Node3D
     {
         _roomId = roomId;
         RefreshBag();
-        FootwearMode footwear = (uint)roomId < RoomFootwear.Length ? (FootwearMode)RoomFootwear[roomId] : FootwearMode.Indoor;
+        var footwear = OriginalCampusAvatarTables.FootwearInRoom(roomId);
         if (_footwear == footwear)
             return;
 

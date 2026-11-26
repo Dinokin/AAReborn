@@ -798,18 +798,18 @@ public partial class CampusScreen : Control
         CampusConversation.FightReply? fightResult = null,
         CampusConversation.DoorReply? initialReply = null,
         bool publicSlap = false,
-        int? encounterEndingResult = null,
+        CampusConversation.EncounterEnding? encounterEnding = null,
         CampusSocialOutcome? homeContinuation = null,
         int? dateReturnOutcome = null,
         int? dateInitiatorSeat = null)
     {
         if (!CanNavigate || _world.Location(partnerSeat) is not { } partner ||
-            partner.Room != _currentRoom && initialReply is null && encounterEndingResult is null)
+            partner.Room != _currentRoom && initialReply is null && encounterEnding is null)
         {
             return false;
         }
 
-        bool ordinaryContact = !publicSlap && incoming is null && fightResult is null && initialReply is null && encounterEndingResult is null && homeContinuation is null;
+        bool ordinaryContact = !publicSlap && incoming is null && fightResult is null && initialReply is null && encounterEnding is null && homeContinuation is null;
         CampusPlayerContact? contact = ordinaryContact ? _autonomy!.ResolvePlayerContact(partnerSeat, _currentRoom) : null;
         if (contact is { Status: CampusPlayerContactStatus.Unavailable } || publicSlap && _autonomy?.CanStartPlayerActivity(partnerSeat) == false)
         {
@@ -877,12 +877,12 @@ public partial class CampusScreen : Control
             InitialReply = initialReply,
             EntryBackdrop = initialReply?.Encounter is { } entryEncounter ? EncounterBackdrop(entryEncounter) : null,
             HomeContinuation = homeContinuation,
-            EncounterEndingResult = encounterEndingResult,
+            EncounterEndingResult = encounterEnding?.Result,
+            PreviousEncounterAppearance = encounterEnding?.Appearance,
             IsPromisedDate = isPromisedDate,
             DateInitiatorSeat = isPromisedDate ? dateInitiatorSeat ?? (manualPromisedDate ? _details.PlayerSeat : partnerSeat) : null,
             DateReturnOutcomeTier = dateReturnOutcome,
             GreetingContext = greetingContext,
-            PartnerAppearance = _world.SchoolDay.Appearance(partnerSeat),
         };
         _conversation.Configure(_details, social, partnerSeat);
         if (publicSlap)

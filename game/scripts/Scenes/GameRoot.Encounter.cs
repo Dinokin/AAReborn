@@ -78,7 +78,7 @@ public partial class GameRoot
         var actors = presentation.Actors;
         var styles = presentation.Styles;
         var saves = GameSession.Instance;
-        if (campus.BeginEncounterWorld(request) is not { } outfits)
+        if (campus.BeginEncounterWorld(request) is not { } appearances)
             return;
 
         void LoadEncounter()
@@ -97,7 +97,7 @@ public partial class GameRoot
                 global::Godot.Control encounterBackdrop = campus.EncounterBackdrop(request);
                 screen = EncounterScreen.Build(
                     actors,
-                    outfits,
+                    appearances,
                     encounterBackdrop,
                     new(session, styles, campus.EncounterPeriod));
             }
@@ -179,12 +179,13 @@ public partial class GameRoot
 
                 closing = true;
                 campus.EncounterInterruptionRequested -= PresentInterruption;
+                var appearance = screen.PartnerAppearanceForDialogue();
                 FadeTo(
                     () =>
                 {
                     saves.CommitRenderedEncounterExit(screen.Session);
                     CloseScreen();
-                    campus.ShowEncounterEnding(screen.Session);
+                    campus.ShowEncounterEnding(screen.Session, appearance);
                 },
                     _cancelSound,
                     revealDuration: EncounterRevealSeconds);

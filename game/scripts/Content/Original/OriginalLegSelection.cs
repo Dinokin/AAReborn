@@ -7,6 +7,7 @@ internal static class OriginalLegSelection
 {
     internal const int SockCount = 6;
     internal const int ShoeCount = 5;
+    internal const int IntegratedSockSelection = 5;
     private const int FirstShoeRow = 12;
 
     internal sealed record Branch(int Shoes, int Socks, string Name);
