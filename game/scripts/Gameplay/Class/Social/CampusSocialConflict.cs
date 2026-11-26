@@ -179,10 +179,11 @@ internal sealed partial class CampusSocialState
             if (responseScore > 0 && roll <= responseScore)
             {
                 response = (int)CampusResponse.Accepted;
-                if (!followerCrossing && responseScore < GuaranteedResponseChance && responder.HasTrait(PardonTraitIndex))
+                if (responseScore < GuaranteedResponseChance && responder.HasTrait(PardonTraitIndex))
                 {
+                    // 587EA0 keeps the accepted crossing after consuming the Pardon roll.
                     int ignoreDraw = draw();
-                    if (rules.Ignores(action, ignoreDraw))
+                    if (!followerCrossing && rules.Ignores(action, ignoreDraw))
                     {
                         response = (int)CampusResponse.Pardon;
                     }
