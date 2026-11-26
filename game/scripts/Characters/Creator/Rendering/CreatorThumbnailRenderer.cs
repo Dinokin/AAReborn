@@ -26,7 +26,6 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
     {
         _waitForFrame = waitForFrame;
         RenderingServer.ViewportSetTransparentBackground(_viewport, true);
-        RenderingServer.ViewportSetUseHdr2D(_viewport, true);
         RenderingServer.ViewportSetMsaa3D(_viewport, msaa);
         RenderingServer.ViewportSetScenario(_viewport, _scenario);
         RenderingServer.ViewportSetUpdateMode(_viewport, RenderingServer.ViewportUpdateMode.Disabled);
@@ -131,6 +130,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
             Fov = Mathf.RadToDeg(CharacterPreview.NativeVerticalFovRadians),
             Near = CharacterPreview.CameraNearPlane,
             Far = CharacterPreview.CameraFarPlane,
+            Environment = CharacterDrawOrder.CreateDisplayEnvironment(),
             Transform = new Transform3D(Basis.Identity, position)
         };
     }

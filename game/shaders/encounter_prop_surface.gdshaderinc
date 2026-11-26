@@ -33,7 +33,6 @@ const int ENCOUNTER_PROP_SCREEN = 4;
 const int ENCOUNTER_PROP_ADD = 5;
 const int ENCOUNTER_PROP_SUBTRACT = 6;
 const int ENCOUNTER_PROP_REVERSE_SUBTRACT = 7;
-const int ENCOUNTER_PROP_TEXTURE_DISABLED = 255;
 const float ENCOUNTER_PROP_TEXTURE_MIDPOINT = 0.5;
 const float ENCOUNTER_PROP_TEXTURE_DOUBLE = 2.0;
 
@@ -101,7 +100,6 @@ void fragment() {
 	}
 	decal_rgb = base.rgb;
 	secondary_rgb = texture(secondary_decal, secondary_uv).rgb;
-	ALBEDO = vec3(1.0);
 #ifdef PROP_ALPHA_BLEND
 	ALPHA = base.a * diffuse_alpha;
 #endif
