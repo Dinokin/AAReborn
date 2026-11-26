@@ -92,6 +92,7 @@ public partial class CampusAvatar : Node3D
         {
             get; init;
         }
+        internal required Dictionary<string, FaceShapes> FaceMorphs { get; init; }
         internal required HeadPart?[] Hair
         {
             get; init;
@@ -108,7 +109,7 @@ public partial class CampusAvatar : Node3D
         {
             get; init;
         }
-        internal required AnimationLibrary? Motion
+        internal required CampusMotion? Motion
         {
             get; set;
         }
@@ -117,7 +118,6 @@ public partial class CampusAvatar : Node3D
         {
             Palette.Dispose();
             OutdoorPalette.Dispose();
-            Motion?.Dispose();
             Motion = null;
         }
     }
@@ -130,15 +130,14 @@ public partial class CampusAvatar : Node3D
         0, 0, 0, 2, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 3, 0,
         0, 0, 0, 2, 1,
     ];
-    private readonly AnimationPlayer _motion = new()
-    {
-        Name = "AnimationPlayer"
-    };
+    private CampusMotion _motion = null!;
     private readonly List<FootwearMesh> _footwearMeshes = [];
     private readonly Dictionary<CampusRing, Node3D> _rings = [];
     private readonly List<Node3D> _bagMeshes = [];
     private readonly List<CampusHairPhysics> _hairPhysics = [];
-    private double _hairTimeRemainder;
+    private double _motionTimeRemainder;
+    internal bool UsesRosterClock { get; set; }
+    private float _animationRate = 1;
     private bool _carryingBag;
     private int _roomId = -1;
     private int _gender;
@@ -163,7 +162,7 @@ public partial class CampusAvatar : Node3D
 
     internal IReadOnlyList<CharacterMeshPart> MeshParts { get; private set; } = [];
 
-    internal void ApplyMotion(CampusActorMotion motion)
+    internal void ApplyMotion(CampusActorMotion motion, bool selectGesture = false)
     {
         SetAnimationRate(motion.Rate);
         if (motion.Walking && motion.Running)
@@ -177,13 +176,15 @@ public partial class CampusAvatar : Node3D
 
         if (motion.Gesture is { } gesture)
         {
-            PlayGesture(gesture);
+            if (selectGesture || _gesture != gesture)
+                PlayGesture(gesture);
         }
         else
         {
             ClearGesture();
         }
 
+        SetEyeExpression(motion.EyeExpression);
         SetMeta("activity", motion.Action);
         SetMeta("partner_seat", motion.Partner);
     }
@@ -331,6 +332,7 @@ public partial class CampusAvatar : Node3D
             if (faceBytes is null)
             {
                 faceName = $"{meshPrefix}_10_00_00.xx";
+                faceArchivePrefix = null;
                 faceBytes = CharacterModel.ReadModelBytes(
                     PlayPack,
                     faceName,
@@ -353,6 +355,7 @@ public partial class CampusAvatar : Node3D
             }
 
             var facePart = PrepareHeadPart(face, headName, palette);
+            var faceAnimation = CharacterModel.ReadModelBytes(PlayPack, Path.ChangeExtension(faceName, ".xa"), faceArchivePrefix, overrides);
             var hairParts = new HeadPart?[HairKindCount];
             for (int hairKindIndex = 0; hairKindIndex < HairKindCount; hairKindIndex++)
             {
@@ -415,6 +418,7 @@ public partial class CampusAvatar : Node3D
                 BodyMeshes = bodyMeshes,
                 SupportedShoeModes = supportedShoeModes,
                 Face = facePart,
+                FaceMorphs = ReadFaceShapes(facePart, faceAnimation),
                 Hair = hairParts,
                 Glasses = glassesPart,
                 Palette = palette,
@@ -448,7 +452,6 @@ public partial class CampusAvatar : Node3D
                 Appearance = prepared.Appearance,
                 MeshParts = CharacterMeshVisibility.Describe(prepared.Body),
             };
-            avatar.AddChild(avatar._motion);
             avatar.SetMeta("body_asset", prepared.Body.Name);
             avatar.SetMeta("outfit_index", (int)prepared.Appearance.Outfit);
             avatar.SetMeta("clothing_state", (int)prepared.Appearance.Clothing);
@@ -460,6 +463,9 @@ public partial class CampusAvatar : Node3D
             };
             avatar.AddChild(rig);
             avatar.AddBody(rig, prepared);
+            avatar._motion = prepared.Motion!;
+            avatar._motion.Bind(rig, prepared.RigPrefix);
+            prepared.Motion = null;
             avatar.SetRing(controlled ? CampusRing.Player : CampusRing.None);
 
             var head = new BoneAttachment3D
@@ -469,7 +475,7 @@ public partial class CampusAvatar : Node3D
             };
             rig.AddChild(head);
             avatar._head = head;
-            var faceNode = StaticBranch(prepared.Face.Model, prepared.Face.Frame, prepared.Palette, true);
+            var faceNode = StaticBranch(prepared.Face, prepared.Palette, frame => avatar.BuildFaceMesh(prepared, frame));
             faceNode.Name = "Face";
             head.AddChild(faceNode);
             for (int hairKindIndex = 0; hairKindIndex < prepared.Hair.Length; hairKindIndex++)
@@ -477,7 +483,7 @@ public partial class CampusAvatar : Node3D
                 if (prepared.Hair[hairKindIndex] is not { } hair)
                     continue;
 
-                var part = StaticBranch(hair.Model, hair.Frame, prepared.Palette, true);
+                var part = StaticBranch(hair, prepared.Palette);
                 part.Name = $"Hair{hairKindIndex}";
                 head.AddChild(part);
                 // The female navigation update calls KYS after the body and head are posed.
@@ -485,10 +491,8 @@ public partial class CampusAvatar : Node3D
                     avatar._hairPhysics.Add(physics);
             }
             if (prepared.Glasses is { } glasses && faceNode.FindChild("LP_N_megane", owned: false) is Node3D mount)
-                mount.AddChild(StaticBranch(glasses.Model, glasses.Frame, prepared.Palette, true));
+                mount.AddChild(StaticBranch(glasses, prepared.Palette));
 
-            avatar._motion.AddAnimationLibrary("", prepared.Motion!);
-            prepared.Motion = null;
             avatar.MeshParts = CharacterMeshVisibility.Capture(avatar.MeshParts, avatar);
 
             return avatar;
@@ -525,21 +529,49 @@ public partial class CampusAvatar : Node3D
     public override void _Ready()
     {
         PlayMotion();
-        _motion.Advance(0);
+        AdvanceBodyMotion(0);
         foreach (var physics in _hairPhysics)
             physics.Initialize();
 
         ProcessPriority = SecondaryMotionProcessPriority;
-        SetProcess(_hairPhysics.Count != 0);
     }
 
     public override void _Process(double delta)
     {
-        _hairTimeRemainder += delta * 1000;
-        uint milliseconds = (uint)_hairTimeRemainder;
-        _hairTimeRemainder -= milliseconds;
+        if (UsesRosterClock)
+            return;
+
+        _motionTimeRemainder += delta * 1000;
+        uint milliseconds = (uint)_motionTimeRemainder;
+        _motionTimeRemainder -= milliseconds;
+        AdvanceBodyMotion(milliseconds);
+        AdvanceHairMotion(milliseconds);
+    }
+
+    internal void AdvanceHairMotion(uint elapsedMilliseconds)
+    {
         foreach (var physics in _hairPhysics)
-            physics.Step(milliseconds);
+            physics.Step(elapsedMilliseconds);
+    }
+
+    internal int BodyAnimationSlot => _motion.CurrentSlot;
+
+    internal float StandingPhaseDegrees
+    {
+        get => _motion.StandingPhaseDegrees;
+        set => _motion.StandingPhaseDegrees = value;
+    }
+
+    internal void AdvanceBodyMotion(uint elapsedMilliseconds)
+    {
+        _motion.Advance(elapsedMilliseconds, _animationRate);
+        // Godot's deferred attachment update would leave KYS a frame behind the body.
+        _head.OnSkeletonUpdate();
+    }
+
+    internal void KeepStandingPhase(CampusAvatar previous)
+    {
+        _motion.KeepStandingPhase(previous._motion);
     }
 
     internal float PickDistance(Vector3 origin, Vector3 direction)
@@ -615,19 +647,17 @@ public partial class CampusAvatar : Node3D
 
     internal bool HasGesture(CampusGesture gesture)
     {
-        return _motion.HasAnimation(CampusMotion.GestureName(gesture));
+        return GestureDuration(gesture) > 0;
     }
 
     internal void SetAnimationRate(float rate)
     {
-        _motion.SpeedScale = rate;
+        _animationRate = rate;
     }
 
     internal double GestureDuration(CampusGesture gesture)
     {
-        string name = CampusMotion.GestureName(gesture);
-
-        return _motion.HasAnimation(name) ? _motion.GetAnimation(name).Length : 0;
+        return _motion.GestureDuration(gesture);
     }
 
     internal static double ReadGestureDuration(RosterMember member, CampusGesture gesture)
@@ -651,32 +681,25 @@ public partial class CampusAvatar : Node3D
 
     internal void PlayGesture(CampusGesture gesture)
     {
-        if (_gesture == gesture)
-
-            return;
-
         if (!HasGesture(gesture))
-        {
             return;
-        }
 
         _gesture = gesture;
         _gait = Gait.Idle;
-        if (_motion.IsInsideTree())
-        {
+        if (IsInsideTree())
             PlayMotion();
-        }
     }
 
     internal void ClearGesture()
     {
+        SetEyeExpression(CampusEyeExpression.Neutral);
         if (_gesture is null)
         {
             return;
         }
 
         _gesture = null;
-        if (_motion.IsInsideTree())
+        if (IsInsideTree())
         {
             PlayMotion();
         }
@@ -690,12 +713,13 @@ public partial class CampusAvatar : Node3D
         }
 
         _gait = gait;
+        SetEyeExpression(CampusEyeExpression.Neutral);
         if (gait != Gait.Idle)
         {
             _gesture = null;
         }
 
-        if (_motion.IsInsideTree())
+        if (IsInsideTree())
         {
             PlayMotion();
         }
@@ -750,16 +774,16 @@ public partial class CampusAvatar : Node3D
 
     private void PlayMotion()
     {
-        string name = _gait switch
+        int slot = _gait switch
         {
-            Gait.Run when _motion.HasAnimation("run") => "run",
-            Gait.Run or Gait.Walk => "walk",
-            Gait.Idle when _gesture is { } idleGesture => CampusMotion.GestureName(idleGesture),
-            Gait.Idle => "idle",
-            _ when _gesture is { } gesture => CampusMotion.GestureName(gesture),
-            _ => "idle",
+            Gait.Run => _motion.Locomotion.Running,
+            Gait.Walk => _motion.Locomotion.Walking,
+            Gait.Idle when _gesture is { } gesture => (int)gesture,
+            Gait.Idle => _motion.Locomotion.Standing,
+            _ => throw new InvalidOperationException($"Unknown campus gait '{_gait}'."),
         };
-        _motion.Play(name);
+        if (_motion.Select(slot))
+            AdvanceBodyMotion(0);
     }
 
     private static XxFrame FindFrame(XxModel model, string name)
@@ -864,8 +888,7 @@ public partial class CampusAvatar : Node3D
                     prepared.Body,
                     frame,
                     colors,
-                    slots,
-                    fallback);
+                    new(slots, fallback));
                 mesh.Name = frame.Name + suffix;
                 mesh.Skin = skin;
                 mesh.Skeleton = new NodePath("..");
@@ -929,27 +952,38 @@ public partial class CampusAvatar : Node3D
         }
     }
 
-    private static Node3D StaticBranch(
-        XxModel model,
-        XxFrame frame,
-        CampusAvatarMaterials palette,
-        bool attachmentRoot = false)
+    private static Node3D StaticBranch(HeadPart part, CampusAvatarMaterials palette, Func<XxFrame, MeshInstance3D>? buildMesh = null)
     {
-        Node3D frameNode = frame.Surfaces.Length == 0 ? new Node3D() : Mesh(model, frame, palette);
-        frameNode.Name = frame.Name;
-        frameNode.Transform = attachmentRoot ? Transform3D.Identity : frame.Transform;
-        foreach (var childFrame in frame.Children)
-            frameNode.AddChild(StaticBranch(model, childFrame, palette));
+        return BuildFrame(part.Frame, isAttachment: true);
 
-        return frameNode;
+        Node3D BuildFrame(XxFrame frame, bool isAttachment)
+        {
+            Node3D frameNode = frame.Surfaces.Length == 0 ? new Node3D() : buildMesh?.Invoke(frame) ?? Mesh(part.Model, frame, palette);
+            frameNode.Name = frame.Name;
+            frameNode.Transform = isAttachment ? Transform3D.Identity : frame.Transform;
+            foreach (var childFrame in frame.Children)
+                frameNode.AddChild(BuildFrame(childFrame, isAttachment: false));
+
+            return frameNode;
+        }
     }
 
-    private static MeshInstance3D Mesh(
-        XxModel model,
-        XxFrame frame,
-        CampusAvatarMaterials palette,
-        Dictionary<int, int>? slots = null,
-        int fallback = 0)
+    private readonly record struct MeshBones(Dictionary<int, int>? Slots, int Fallback);
+
+    private static MeshInstance3D Mesh(XxModel model, XxFrame frame, CampusAvatarMaterials palette, MeshBones bones = default)
+    {
+        var instance = new MeshInstance3D
+        {
+            Name = frame.Name,
+            Mesh = BuildStaticMesh(model, frame, palette, bones),
+        };
+        if (frame.Name.StartsWith("LP_O_circle_", StringComparison.Ordinal))
+            instance.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+
+        return instance;
+    }
+
+    private static ArrayMesh BuildStaticMesh(XxModel model, XxFrame frame, CampusAvatarMaterials palette, MeshBones bones = default)
     {
         var mesh = new ArrayMesh();
         var noTransforms = new Dictionary<int, Transform3D>();
@@ -967,23 +1001,13 @@ public partial class CampusAvatar : Node3D
                 noTransforms,
                 Transform3D.Identity,
                 material,
-                slots,
-                fallback,
+                bones.Slots,
+                bones.Fallback,
                 null,
                 null,
                 Transform3D.Identity);
         }
-        var instance = new MeshInstance3D
-        {
-            Name = frame.Name,
-            Mesh = mesh
-        };
-        if (frame.Name.StartsWith("LP_O_circle_", StringComparison.Ordinal))
-        {
-            instance.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
-        }
-
-        return instance;
+        return mesh;
     }
 
     private static BodyVisibility HiddenBodyFrames(

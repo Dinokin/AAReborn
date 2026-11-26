@@ -7,7 +7,10 @@ internal static class XaAppearance
 {
     private const int MaximumNameBytes = 4096;
     private const int VectorBytes = 3 * sizeof(float);
-    internal readonly record struct MorphIndices(ushort[] Mesh, ushort[] Morph);
+    internal readonly record struct MorphIndices(ushort[] Mesh, ushort[] Morph)
+    {
+        internal byte Surface { get; init; }
+    }
     internal readonly record struct MorphKey(long DataOffset, int VertexCount);
     internal readonly record struct BoneKey(Quaternion Rotation, Vector3 Position, Vector3 Scale);
 
@@ -34,7 +37,7 @@ internal static class XaAppearance
         var keys = new Dictionary<string, MorphKey>(StringComparer.Ordinal);
         for (int remainingIndexSets = ReadCount(reader, 9); remainingIndexSets > 0; remainingIndexSets--)
         {
-            reader.ReadByte();
+            byte surface = reader.ReadByte();
             int indexCount = ReadCount(reader, 4);
             var mesh = new ushort[indexCount];
             var morph = new ushort[indexCount];
@@ -48,7 +51,7 @@ internal static class XaAppearance
                 morph[j] = reader.ReadUInt16();
             }
             string declaredIndexSetName = ReadName(reader);
-            var indices = new MorphIndices(mesh, morph);
+            var indices = new MorphIndices(mesh, morph) { Surface = surface };
             sets.TryAdd(declaredIndexSetName, indices);
         }
         for (int remainingMorphKeys = ReadCount(reader, 8); remainingMorphKeys > 0; remainingMorphKeys--)

@@ -96,7 +96,8 @@ internal sealed partial class CampusAutonomy
             _world.SetMotion(routine.Seat, new(false)
             {
                 Action = routine.Plan.Action,
-                Partner = recipientSeat
+                Partner = recipientSeat,
+                Gesture = FightStance(_social.FightStyle(routine.Seat))
             });
 
             return true;
@@ -152,23 +153,40 @@ internal sealed partial class CampusAutonomy
                 routine.Speech.Enqueue(line);
             }
 
-            _world.SetMotion(routine.Seat, new(false)
-            {
-                Action = (int)CampusAction.Fight,
-                Partner = recipientSeat
-            });
             _world.SetMotion(recipientSeat, new(false)
             {
                 Action = (int)CampusAction.Fight,
                 Partner = routine.Seat
             });
-            PlayNextLine(routine);
+            if (routine.RefusalGesture)
+            {
+                FightMotion(routine.Seat, recipientSeat, PublicFightMotionSelector.Stance);
+                // 43E600 leaves the opening stance until the first 43EBE0 update, even if the voice is missing.
+                if (!routine.Speech.TryPeek(out var opening) || !TryStartTimedSpeech(routine, opening))
+                {
+                    routine.VoiceVariant = 0;
+                    routine.Until = _clock;
+                }
+            }
+            else
+            {
+                _world.SetMotion(routine.Seat, new(false)
+                {
+                    Action = (int)CampusAction.Fight,
+                    Partner = recipientSeat
+                });
+                PlayNextLine(routine);
+            }
 
             return true;
         }
         _publicFights[routine] = new(outcome, _clock);
         FightMotion(routine.Seat, recipientSeat, PublicFightMotionSelector.Stance);
-        FightMotion(recipientSeat, routine.Seat, PublicFightMotionSelector.Stance);
+        _world.SetMotion(recipientSeat, new(false)
+        {
+            Action = (int)CampusAction.Fight,
+            Partner = routine.Seat
+        });
         StartFightVoice(
             routine,
             PublicFightVoicePhase.Opening,
@@ -197,7 +215,7 @@ internal sealed partial class CampusAutonomy
             Partner = partner,
             Gesture = fightGesture,
             Rate = animationRate
-        });
+        }, selectGesture: true);
     }
 
     private void StartFightVoice(

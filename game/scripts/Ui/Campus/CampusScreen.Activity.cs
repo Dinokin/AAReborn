@@ -266,7 +266,7 @@ public partial class CampusScreen
     {
         var playerGesture = _world.StagePairedGesture(actionId, partner, gestures, playerInitiated);
         _actor.Transform = _world.PlayerLocation.Pose;
-        PlayPlayerGesture(playerGesture);
+        PlayPlayerGesture(playerGesture, _world.Motion(_details.PlayerSeat).EyeExpression);
     }
 
     private static int HeightCategory(RosterMember member)
@@ -304,7 +304,7 @@ public partial class CampusScreen
                 AlignPairedGesture(
                     actionId,
                     partner,
-                    new(CampusGesture.MassageGive, CampusGesture.MassageReceive),
+                    new(CampusGesture.MassageGive, CampusGesture.MassageReceive) { RecipientEyes = CampusEyeExpression.Closed },
                     playerIsGiver);
             }
         }

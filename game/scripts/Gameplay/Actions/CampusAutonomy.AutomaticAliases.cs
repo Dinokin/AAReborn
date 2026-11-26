@@ -146,13 +146,15 @@ internal sealed partial class CampusAutonomy
             {
                 Action = routine.Plan.Action,
                 Partner = targetSeat,
-                Gesture = gestures.Initiator
+                Gesture = gestures.Initiator,
+                EyeExpression = gestures.InitiatorEyes,
             });
             _world.SetMotion(targetSeat, new(false)
             {
                 Action = routine.Plan.Action,
                 Partner = routine.Seat,
-                Gesture = gestures.Recipient
+                Gesture = gestures.Recipient,
+                EyeExpression = gestures.RecipientEyes,
             });
         }
     }

@@ -89,7 +89,12 @@ public partial class CampusScreen
         try
         {
             var replacement = CampusAvatar.Build(_player, appearance);
-            _avatar?.QueueFree();
+            replacement.UsesRosterClock = true;
+            if (_avatar is { } prior)
+            {
+                replacement.KeepStandingPhase(prior);
+                prior.QueueFree();
+            }
             _avatar = replacement;
             _actor.AddChild(replacement);
             replacement.SetRoomFootwear(_currentRoom);

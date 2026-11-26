@@ -20,8 +20,8 @@ public partial class CampusPopulation
         }
     }
 
-    private void ApplyPlayerMotion(CampusAvatar avatar)
+    private void ApplyPlayerMotion(CampusAvatar avatar, bool selectGesture = false)
     {
-        avatar.ApplyMotion(_world.Motion(_details.PlayerSeat));
+        avatar.ApplyMotion(_world.Motion(_details.PlayerSeat), selectGesture);
     }
 }

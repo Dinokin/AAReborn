@@ -13,6 +13,8 @@ internal sealed partial class CampusAutonomy
 {
     private const int TouchEncounterSelector = 15;
     private const int FirstPairedEncounterSelector = 16;
+    private const int FirstBothEyesClosedStyle = 19;
+    private const int LastBothEyesClosedStyle = 24;
     private static readonly CampusGesture[,] EncounterGestures =
     {
 
@@ -82,6 +84,15 @@ internal sealed partial class CampusAutonomy
         return (uint)gesturePairIndex < EncounterGestures.GetLength(0) ? EncounterGestures[gesturePairIndex, playsFirstClip ? 0 : 1] : null;
     }
 
+    private static CampusEyeExpression EncounterEyes(int selector, bool playsFirstClip)
+    {
+        if (selector < TouchEncounterSelector || selector >= FirstPairedEncounterSelector + EncounterGestures.GetLength(0))
+            return CampusEyeExpression.Neutral;
+
+        return !playsFirstClip || selector is FirstPairedEncounterSelector or >= FirstBothEyesClosedStyle and <= LastBothEyesClosedStyle
+            ? CampusEyeExpression.Closed : CampusEyeExpression.Neutral;
+    }
+
     private const double EncounterObservationDelaySeconds = 10;
     private const float ConcealedEncounterNearDistance = 2;
     private const float PublicEncounterNearDistance = 50;
@@ -131,13 +142,15 @@ internal sealed partial class CampusAutonomy
         {
             Action = request.ActionId,
             Partner = request.RecipientSeat,
-            Gesture = EncounterGesture(selector, initiatorPlaysFirstClip, secondGender)
+            Gesture = EncounterGesture(selector, initiatorPlaysFirstClip, secondGender),
+            EyeExpression = EncounterEyes(selector, initiatorPlaysFirstClip),
         });
         _world.SetMotion(request.RecipientSeat, new(false)
         {
             Action = request.ActionId,
             Partner = request.InitiatorSeat,
-            Gesture = EncounterGesture(selector, !initiatorPlaysFirstClip, secondGender)
+            Gesture = EncounterGesture(selector, !initiatorPlaysFirstClip, secondGender),
+            EyeExpression = EncounterEyes(selector, !initiatorPlaysFirstClip),
         });
     }
 

@@ -171,7 +171,7 @@ public partial class CampusScreen : Control
         if (RoomAvailable)
         {
             _world = new CampusWorld(_details, _room.Routes, _room.CampusRooms.ClassmateSpawns, new(() => Assets.Instance.Personalities, GameSettings.CampusPlayerSpeedMultiplier));
-            _population.Configure(_details, _world);
+            _population.Configure(_details, _world, ReadAnimationPresentation);
             bool beginMorning = _initialPregnancyExpulsion is null && Period == CampusPeriod.BeforeClass;
             session.InitializeCampusWorld(_world, new(_currentRoom, _actor.Transform), beginMorning);
 
@@ -185,7 +185,8 @@ public partial class CampusScreen : Control
                     ReadMember = Assets.Instance.ReadMember,
                     ChangeClub = session.ChangeCampusClub,
                     Ambience = _musicTiming,
-                    ReadVoiceDuration = ReadCampusVoiceDuration
+                    ReadVoiceDuration = ReadCampusVoiceDuration,
+                    ReadManualPlayerBodySlot = () => _avatar?.BodyAnimationSlot
                 });
             _autonomy.SpeechStarted += (seat, room, clip) => PlayNpcVoiceCue(seat, room, clip, background: true);
             _autonomy.PublicVoiceStarted += (seat, room, clip) => PlayNpcVoiceCue(seat, room, clip, background: false);
@@ -221,6 +222,7 @@ public partial class CampusScreen : Control
                 _avatar = TakePreparedPlayer() is { } prepared
                     ? CampusAvatar.Build(prepared, outdoorShoes: true)
                     : CampusAvatar.Build(_player, CharacterAppearanceState.Uniform, outdoorShoes: true);
+                _avatar.UsesRosterClock = true;
                 _actor.AddChild(_avatar);
                 _avatar.SetRoomFootwear((int)CampusRoom.Station);
                 global::AAReborn.Characters.Rendering.LowDetail.CampusAvatar playerAvatar = _avatar;
@@ -918,7 +920,8 @@ public partial class CampusScreen : Control
         PauseRoomActors(false);
         if (conversation.GustReaction)
         {
-            PlayPlayerGesture(CampusGesture.FightFall);
+            _autonomy?.BeginManualFallRecovery(CampusAction.GustOfWind);
+            ShowFallenPlayer();
         }
         RefreshSimulationReservations();
         _hud.SetTarget("");
@@ -1071,7 +1074,7 @@ public partial class CampusScreen : Control
 
             return;
         }
-        if (initiator == _details.PlayerSeat && actionId is >= (int)CampusAction.GroupStudyTogether and <= (int)CampusAction.GroupGoToKaraoke or (int)CampusAction.GroupEncounter)
+        if (initiator == _details.PlayerSeat && actionId is >= (int)CampusAction.GroupStudyTogether and <= (int)CampusAction.GatherAround or (int)CampusAction.GroupEncounter)
         {
             ClearPlayerGroupCall();
         }

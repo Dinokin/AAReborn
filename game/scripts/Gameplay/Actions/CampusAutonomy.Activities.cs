@@ -541,6 +541,12 @@ internal sealed partial class CampusAutonomy
                     group.SubjectSeat);
             }
 
+            if (IsManualPlayer(group.Initiator) && (group.ActionId == (int)CampusAction.GatherAround || group.SubjectSeat.HasValue))
+            {
+                // 5A5440 calls immediately. 5A4F80 calls once the subject has been selected.
+                PlayerGroupCall?.Invoke();
+            }
+
             if (!IsNpcGather(gathering))
             {
                 _social.BeginSocialGathering(
@@ -1088,7 +1094,8 @@ internal sealed partial class CampusAutonomy
         {
             Action = waitingAction,
             Partner = waitingPartnerSeat,
-            Gesture = gesture
+            Gesture = gesture,
+            EyeExpression = gesture == CampusGesture.MassageReceive ? CampusEyeExpression.Closed : CampusEyeExpression.Neutral,
         });
     }
 }

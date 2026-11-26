@@ -28,20 +28,20 @@ internal sealed partial class CampusAutonomy
         switch (action)
         {
             case (int)CampusAction.Caress:
-                return new(CampusGesture.HeadPatGive, CampusGesture.HeadPatReceive);
+                return new(CampusGesture.HeadPatGive, CampusGesture.HeadPatReceive) { RecipientEyes = CampusEyeExpression.Closed };
             case (int)CampusAction.Hug:
             case (int)CampusAction.RequestHug:
-                return new(CampusGesture.HugGive, CampusGesture.HugReceive);
+                return new(CampusGesture.HugGive, CampusGesture.HugReceive) { InitiatorEyes = CampusEyeExpression.Closed, RecipientEyes = CampusEyeExpression.Closed };
             case (int)CampusAction.RequestKiss:
                 // 56CCB0 measures the height difference from the character performing the kiss.
                 var kiss = KissGestures(-heightDifference);
 
-                return new(kiss.Recipient, kiss.Initiator);
+                return new(kiss.Recipient, kiss.Initiator) { InitiatorEyes = kiss.RecipientEyes, RecipientEyes = kiss.InitiatorEyes };
             case (int)CampusAction.Touch:
                 // 56D010 mode 15 selects both Touch slots using the recipient's gender.
                 return recipientGender == 0
-                    ? new(CampusGesture.TouchMaleGive, CampusGesture.TouchMaleReceive)
-                    : new(CampusGesture.TouchFemaleGive, CampusGesture.TouchFemaleReceive);
+                    ? new(CampusGesture.TouchMaleGive, CampusGesture.TouchMaleReceive) { RecipientEyes = CampusEyeExpression.Closed }
+                    : new(CampusGesture.TouchFemaleGive, CampusGesture.TouchFemaleReceive) { RecipientEyes = CampusEyeExpression.Closed };
             case (int)CampusAction.Kiss:
             default:
                 return KissGestures(heightDifference);
@@ -56,7 +56,7 @@ internal sealed partial class CampusAutonomy
         var initiator = (CampusGesture)((int)CampusGesture.KissGiveEqual + PairedGestureStride * heightPairIndex);
         var recipient = (CampusGesture)((int)CampusGesture.KissReceiveEqual + PairedGestureStride * heightPairIndex);
 
-        return new(initiator, recipient);
+        return new(initiator, recipient) { InitiatorEyes = CampusEyeExpression.Closed, RecipientEyes = CampusEyeExpression.Closed };
     }
 
     private const double AffectionPostVoiceSeconds = 1;
@@ -282,13 +282,15 @@ internal sealed partial class CampusAutonomy
         {
             Action = routine.Plan.Action,
             Partner = targetSeat,
-            Gesture = gestures.Initiator
+            Gesture = gestures.Initiator,
+            EyeExpression = gestures.InitiatorEyes,
         });
         _world.SetMotion(targetSeat, new(false)
         {
             Action = routine.Plan.Action,
             Partner = routine.Seat,
-            Gesture = gestures.Recipient
+            Gesture = gestures.Recipient,
+            EyeExpression = gestures.RecipientEyes,
         });
     }
 

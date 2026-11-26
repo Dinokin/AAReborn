@@ -101,10 +101,9 @@ internal sealed partial class CampusSocialState
     internal void ObserveSoloEncounterWitnesses(int observer, IReadOnlyList<int> perceived)
     {
         var activity = AiActivity(observer);
-        if (activity.AiState == (int)CampusAiState.Executing || activity.IsEncounterActive)
-        {
+        // 552FF0 excludes both task-4 observer modes through the reaction-active byte.
+        if (activity.AiState == (int)CampusAiState.Executing || activity.IsEncounterActive || activity.ObservationMode != CampusObservationMode.None)
             return;
-        }
 
         foreach (int visible in perceived)
         {
@@ -114,13 +113,13 @@ internal sealed partial class CampusSocialState
                 continue;
             }
 
-            if (visibleActivity.PartnerSeat is { } partner && partner != visible)
+            if (visibleActivity.ControllerTargetSeat is { } target && target != visible)
             {
                 _actors[observer].RecordEvent(
                     SoloEncounterWitnessEvent,
                     0,
                     visible,
-                    partner);
+                    target);
             }
             else
             {

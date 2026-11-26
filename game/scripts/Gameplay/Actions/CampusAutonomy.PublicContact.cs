@@ -247,7 +247,7 @@ internal sealed partial class CampusAutonomy
             contact.TurnTo = Face(recipient.Pose, actor.Pose.Origin).Basis.GetRotationQuaternion();
             contact.PendingMover = null;
             contact.RecipientInitialized = true;
-            _world.SetMotion(actorSeat, new(false)
+            _world.SetMotion(actorSeat, new(true)
             {
                 Action = contact.RecipientPreviousActionId,
                 Partner = contact.Initiator.Seat,

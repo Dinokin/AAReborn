@@ -95,11 +95,19 @@ public partial class CampusScreen
         _avatar?.SetRunning(Travel.ManualMotion.Running);
     }
 
-    private void PlayPlayerGesture(CampusGesture gesture)
+    private CampusAnimationPresentation ReadAnimationPresentation()
+    {
+        return new(_avatar, _conversation is not null && _map?.Visible != true);
+    }
+
+    private void PlayPlayerGesture(CampusGesture gesture, CampusEyeExpression eyes = CampusEyeExpression.Neutral)
     {
         Travel.SetRunning(false);
         if (_avatar is { } avatar && avatar.HasGesture(gesture))
+        {
             avatar.PlayGesture(gesture);
+            avatar.SetEyeExpression(eyes);
+        }
     }
 
     private CampusActorLocation ReadPlayerLocation()

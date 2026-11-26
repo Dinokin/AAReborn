@@ -402,7 +402,8 @@ internal sealed partial class CampusAutonomy
         {
             Action = request.ActionId,
             Partner = partner,
-            Gesture = gesture
+            Gesture = gesture,
+            EyeExpression = EncounterEyes(selector, isOriginalFirstParticipant),
         });
     }
 
@@ -509,7 +510,8 @@ internal sealed partial class CampusAutonomy
         {
             Action = (int)CampusAction.Touch,
             Partner = outcome.InitiatorSeat,
-            Gesture = receive
+            Gesture = receive,
+            EyeExpression = CampusEyeExpression.Closed,
         });
         routine.Until = _clock + duration;
 
