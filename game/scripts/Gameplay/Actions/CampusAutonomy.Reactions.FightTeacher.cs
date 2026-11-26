@@ -22,15 +22,13 @@ internal sealed partial class CampusAutonomy
         {
             return new(true, null);
         }
-        //595310 admits normal0/1/2, explicitly exempts106 from its task4
-        //exclusion, and allows107's look-only task8. Typed eligibility retains
-        //the independently verified physical/desired-state and flag gates.
-        bool teacherActivitySupported = activity.AiState is (int)CampusAiState.Idle or (int)CampusAiState.LocalRoute or (int)CampusAiState.RoomTravel ||
-            activity is { AiState: (int)CampusAiState.TargetTracking, ActionId: StalkAction } or { AiState: (int)CampusAiState.LookOnly, ActionId: StalkFromAfarAction };
-        if (activity.CanBeContacted != true || !teacherActivitySupported || activity.IsEncounterActive)
-        {
+        // 595310 admits task 3 under the ordinary approach interruption guards.
+        bool canRedirectApproach = CanReactDuringContactPursuit(activity) && activity.RoomId is >= 0 and < PublicActivityRoomLimit;
+        bool canRedirectContactableTeacher = activity.CanBeContacted == true &&
+            (activity.AiState is (int)CampusAiState.Idle or (int)CampusAiState.LocalRoute or (int)CampusAiState.RoomTravel ||
+             activity is { AiState: (int)CampusAiState.TargetTracking, ActionId: StalkAction } or { AiState: (int)CampusAiState.LookOnly, ActionId: StalkFromAfarAction });
+        if (activity.IsEncounterActive || !(canRedirectApproach || canRedirectContactableTeacher))
             return new(false, null);
-        }
 
         var teacherTravelPlan = new NpcPlan((int)CampusAction.None, null, observerRoom);
         var teacher = new Routine(GameSession.TeacherSeat, teacherTravelPlan, running: true);

@@ -274,7 +274,7 @@ internal sealed partial class CampusAutonomy
             var summons = PrepareFightTeacherSummons(observer, observerRoom, choice);
             if (!summons.Accepted)
             {
-                return BlockPublicReaction(choice, "native595310 moving teacher eligibility unresolved");
+                return BlockPublicReaction(choice, "native595310 teacher eligibility unresolved");
             }
 
             if (!FinalizeFightReaction())
