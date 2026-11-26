@@ -35,7 +35,6 @@ internal sealed partial class CampusWorld
         var initiatorFacing = playerInitiated ? playerPose.Basis : partner.Pose.Basis;
         var recipientFacing = playerInitiated ? partner.Pose.Basis : playerPose.Basis;
         var facing = refused ? recipientFacing : AffectionFacing(actionId, initiatorFacing, recipientFacing);
-        // 56DAD0 uses one midpoint. Action 44 takes the initiator's facing. Other paired gestures take the recipient's facing.
         var pose = new Transform3D(facing, playerPose.Origin.Lerp(partner.Pose.Origin, PairedGestureMidpointWeight));
         _pairedGesture = new(new(playerSeat, details.Roster[playerSeat].CharacterId), PlayerLocation, new(partnerSeat, details.Roster[partnerSeat].CharacterId), partner);
 

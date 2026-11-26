@@ -28,13 +28,13 @@ internal sealed partial class CampusAutonomy
         switch (action)
         {
             case (int)CampusAction.Caress:
-                return new(CampusGesture.HeadPatReceive, CampusGesture.HeadPatGive);
+                return new(CampusGesture.HeadPatGive, CampusGesture.HeadPatReceive);
             case (int)CampusAction.Hug:
-                return new(CampusGesture.HugGive, CampusGesture.HugReceive);
             case (int)CampusAction.RequestHug:
-                return new(CampusGesture.HugReceive, CampusGesture.HugGive);
+                return new(CampusGesture.HugGive, CampusGesture.HugReceive);
             case (int)CampusAction.RequestKiss:
-                var kiss = KissGestures(heightDifference);
+                // 56CCB0 measures the height difference from the character performing the kiss.
+                var kiss = KissGestures(-heightDifference);
 
                 return new(kiss.Recipient, kiss.Initiator);
             case (int)CampusAction.Touch:
