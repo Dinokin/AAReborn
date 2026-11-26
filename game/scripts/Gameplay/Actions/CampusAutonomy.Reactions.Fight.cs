@@ -271,18 +271,13 @@ internal sealed partial class CampusAutonomy
 
         bool DispatchTeacher()
         {
-            var summons = PrepareFightTeacherSummons(observer, observerRoom, choice);
-            if (!summons.Accepted)
-            {
-                return BlockPublicReaction(choice, "native595310 teacher eligibility unresolved");
-            }
-
+            var teacher = PrepareFightTeacherSummons(observer, observerRoom, choice);
             if (!FinalizeFightReaction())
             {
                 return BlockPublicReaction(choice, "original fight reaction effect tables unavailable");
             }
 
-            if (summons.Teacher is { } teacher)
+            if (teacher is not null)
             {
                 //The native teacher command is written before the common
                 //tail, but its task's route initialization runs afterwards.
