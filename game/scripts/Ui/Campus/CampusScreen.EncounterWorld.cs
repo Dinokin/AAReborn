@@ -1,3 +1,4 @@
+using AAReborn.Characters.Appearance;
 using AAReborn.Content.Original;
 using Godot;
 using AAReborn.Gameplay;
@@ -11,6 +12,8 @@ namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
+    internal sealed record EncounterOutfits(WardrobeSlot Initiator, WardrobeSlot Recipient);
+
     private CampusEncounterRequest? _worldEncounter;
     private readonly List<(Node3D Actor, bool Visible)> _encounterBackgroundActors = [];
 
@@ -99,14 +102,13 @@ public partial class CampusScreen
         }
     }
 
-    internal bool BeginEncounterWorld(CampusEncounterRequest request)
+    internal EncounterOutfits? BeginEncounterWorld(CampusEncounterRequest request)
     {
         if (_worldEncounter is not null || _autonomy is null ||
             request.InitiatorSeat != _details.PlayerSeat && request.RecipientSeat != _details.PlayerSeat)
-        {
-            return false;
-        }
+            return null;
 
+        var outfits = new EncounterOutfits(_world.SchoolDay.Appearance(request.InitiatorSeat).Outfit, _world.SchoolDay.Appearance(request.RecipientSeat).Outfit);
         _worldEncounter = request;
         Travel.Stop();
         _statueArrival = null;
@@ -121,7 +123,7 @@ public partial class CampusScreen
         RefreshEncounterBackground();
         RefreshHud();
 
-        return true;
+        return outfits;
     }
 
     private void ApplyEncounterBackgroundSettings(string group, string settingKey)

@@ -14,8 +14,8 @@ namespace AAReborn.Characters.Rendering.HighDetail;
 
 internal sealed class EncounterMotion
 {
-    internal sealed record ParticipantModel(RosterMember Member, CharacterLightingBinding? Lighting);
-    internal readonly record struct IntroSetup(EncounterPlaybackRoles Roles, CampusEncounterRoute Route, int UseCase = 0);
+    internal sealed record ParticipantModel(RosterMember Member, WardrobeSlot OutfitSlot, CharacterLightingBinding? Lighting);
+    internal readonly record struct IntroSetup(EncounterPlaybackRoles Roles, CampusEncounterRoute Route);
     internal readonly record struct PositionPlayback(EncounterPlaybackRoles Roles, float FadeSeconds = 0, bool InitiatorExperienced = true, bool RecipientExperienced = true)
     {
         internal Action? PlaceActors
@@ -187,10 +187,10 @@ internal sealed class EncounterMotion
         var primary = initiatorPrimary ? initiator : recipient;
         var secondary = initiatorPrimary ? recipient : initiator;
         var intro = LoadIntro(primary.Member, secondary.Member, initiator.Member.Gender, setup.Route);
-        var primaryRole = new Role(primary, setup.UseCase, intro.PrimaryMotion, intro.PrimaryOutfit);
+        var primaryRole = new Role(primary, intro.PrimaryMotion, intro.PrimaryOutfit);
         try
         {
-            var secondaryRole = new Role(secondary, setup.UseCase, intro.SecondaryMotion, intro.SecondaryOutfit);
+            var secondaryRole = new Role(secondary, intro.SecondaryMotion, intro.SecondaryOutfit);
             var encounter = new EncounterMotion(primaryRole, secondaryRole, initiatorPrimary);
             encounter.ApplyDisplaySettings(true);
 
@@ -743,8 +743,7 @@ internal sealed class EncounterMotion
 
     private sealed class Role
     {
-        private readonly int _useCase;
-        private readonly CharacterLightingBinding? _lighting;
+        private readonly ParticipantModel _participant;
         private Visual _visual = null!;
         private MotionSet _motions = null!;
         private double _elapsed;
@@ -799,13 +798,10 @@ internal sealed class EncounterMotion
 
         internal Role(
             ParticipantModel participant,
-            int useCase,
             Motion motion,
             CharacterModel.EncounterOutfit outfit)
         {
-            Member = participant.Member;
-            _useCase = useCase;
-            _lighting = participant.Lighting;
+            _participant = participant;
             Model = new Node3D
             {
                 Name = "EncounterParticipant"
@@ -823,10 +819,7 @@ internal sealed class EncounterMotion
             }
         }
 
-        internal RosterMember Member
-        {
-            get;
-        }
+        internal RosterMember Member => _participant.Member;
         internal Node3D Model
         {
             get;
@@ -990,15 +983,7 @@ internal sealed class EncounterMotion
             // Rebuilding clothing midway through a chained cycle must retain
             // the position's original fitting anchor, rather than refitting the
             // body against whichever half happens to be active at that instant.
-            int visualWardrobeUseCase = _useCase;
-            global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.Motion fittingReferenceMotion = motions.Sequence?.Initial ?? motions.Main;
-            var card = new CharacterRenderCard(Member);
-            var visual = new Visual(
-                card,
-                visualWardrobeUseCase,
-                fittingReferenceMotion,
-                outfit,
-                _lighting);
+            var visual = new Visual(_participant, motions.Sequence?.Initial ?? motions.Main, outfit);
             try
             {
                 return Bind(visual);
@@ -1112,7 +1097,7 @@ internal sealed class EncounterMotion
 
         internal void ResetLighting()
         {
-            _lighting?.Actor.Reset();
+            _participant.Lighting?.Actor.Reset();
         }
 
         internal void CycleFootwear()
@@ -1155,7 +1140,7 @@ internal sealed class EncounterMotion
 
         private WardrobeOutfit MemberOutfit()
         {
-            var appearance = new CharacterAppearanceState((WardrobeSlot)_useCase, ClothingPreviewState.Dressed);
+            var appearance = new CharacterAppearanceState(_participant.OutfitSlot, ClothingPreviewState.Dressed);
 
             return appearance.ReadOutfit(Member);
         }
@@ -1303,13 +1288,11 @@ internal sealed class EncounterMotion
         private Transform3D _neckInverse;
 
         internal Visual(
-            CharacterRenderCard card,
-            int useCase,
+            ParticipantModel participant,
             Motion motion,
-            CharacterModel.EncounterOutfit outfit,
-            CharacterLightingBinding? lighting)
+            CharacterModel.EncounterOutfit outfit)
         {
-            Member = card.Member;
+            Member = participant.Member;
             Outfit = outfit;
             var pose = motion.Tracks.ToDictionary(
                 track => track.Name,
@@ -1321,13 +1304,13 @@ internal sealed class EncounterMotion
                 outfit,
                 () => RelativeMotionFrame);
             var built = CharacterModel.Build(
-                card,
-                useCase,
+                new CharacterRenderCard(Member),
+                (int)participant.OutfitSlot,
                 outdoorShoes: false,
                 wardrobeMode: CharacterModel.WardrobePreviewMode.ReadOnly,
                 conversationClip: null,
                 encounter,
-                lighting: lighting,
+                lighting: participant.Lighting,
                 bindFaceAnimation: BindFace);
             Model = built.Model;
             Physics = Model.GetNode<CharacterPhysics>("CharacterPhysics");
