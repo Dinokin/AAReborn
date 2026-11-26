@@ -1,6 +1,5 @@
 using Godot;
 using AAReborn.AssetLoading;
-using AAReborn.Characters;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
@@ -11,11 +10,14 @@ using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Rendering;
 using AAReborn.Settings;
+using AAReborn.Ui.Campus;
 
 namespace AAReborn.Ui.Encounter;
 
 public partial class EncounterScreen : Control
 {
+    internal sealed record BuildContext(CampusEncounterSession Session, IReadOnlyList<EncounterStyle> Styles, CampusPeriod Period);
+
     internal Func<double, bool>? PublicReactionStopsEncounter
     {
         get; set;
@@ -55,15 +57,15 @@ public partial class EncounterScreen : Control
     } = null!;
 
     internal static EncounterScreen Build(
-        CampusEncounterRequest request,
-        RosterMember initiator,
-        RosterMember recipient,
-        int playerSeat,
+        CampusEncounterActors actors,
+        CampusScreen.EncounterOutfits outfits,
         Control backdrop,
-        CampusEncounterSession session,
-        IReadOnlyList<EncounterStyle> styles,
-        CampusPeriod period = CampusPeriod.BeforeClass)
+        BuildContext context)
     {
+        var initiator = actors.Initiator;
+        var recipient = actors.Recipient;
+        var session = context.Session;
+        var request = session.Request;
         EncounterMotion? motion = null;
         Texture2D endButtonTexture;
         GameCameraPose camera;
@@ -76,11 +78,11 @@ public partial class EncounterScreen : Control
                 throw new InvalidDataException("The original End button artwork is missing.");
             // Native original slot zero is the context player, unless flag 0x80000
             // reverses the initial ordering. Role swaps do not change this identity.
-            bool initiatorFirst = session.OriginalFirstIsInitiator(playerSeat);
-            lightingState = new EncounterLighting(period, initiatorFirst);
+            bool initiatorFirst = session.OriginalFirstIsInitiator(actors.PlayerSeat);
+            lightingState = new EncounterLighting(context.Period, initiatorFirst);
             motion = EncounterMotion.Build(
-                new(initiator, lightingState.InitiatorBinding),
-                new(recipient, lightingState.RecipientBinding),
+                new(initiator, outfits.Initiator, lightingState.InitiatorBinding),
+                new(recipient, outfits.Recipient, lightingState.RecipientBinding),
                 new(session.PlaybackRoles, request.Route));
             motion.SetProtection(session.Condom);
             FormattableString cameraName = $"cam_intro_{motion.IntroMotionSlot:00}.icf";
@@ -99,9 +101,9 @@ public partial class EncounterScreen : Control
         {
             Name = "EncounterScreen",
             _motion = motion,
-            _styles = styles,
+            _styles = context.Styles,
             _request = request,
-            _playerSeat = playerSeat,
+            _playerSeat = actors.PlayerSeat,
             Session = session,
             _male = initiator.Gender == 0 ? motion.Initiator : recipient.Gender == 0 ? motion.Recipient : null,
             _liquidMember = initiator.Gender == 1 ? initiator : recipient,
@@ -112,7 +114,7 @@ public partial class EncounterScreen : Control
         var prop = OriginalEncounterCatalog.IntroProp(request.EncounterRoom, motion.IntroMotionSlot, Assets.Instance.ReadMember);
         screen.SetProp(prop);
         screen.AddEndButton(endButtonTexture);
-        screen.AddEncounterControls(styles);
+        screen.AddEncounterControls(context.Styles);
         screen.InitializeEncounterAudio(initiator, recipient);
         screen.InitializeEncounterFeedback(initiator, recipient);
         screen.InitializePreferenceHearts();

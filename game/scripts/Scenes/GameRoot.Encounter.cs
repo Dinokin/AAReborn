@@ -78,7 +78,7 @@ public partial class GameRoot
         var actors = presentation.Actors;
         var styles = presentation.Styles;
         var saves = GameSession.Instance;
-        if (!campus.BeginEncounterWorld(request))
+        if (campus.BeginEncounterWorld(request) is not { } outfits)
             return;
 
         void LoadEncounter()
@@ -96,14 +96,10 @@ public partial class GameRoot
             {
                 global::Godot.Control encounterBackdrop = campus.EncounterBackdrop(request);
                 screen = EncounterScreen.Build(
-                    request,
-                    actors.Initiator,
-                    actors.Recipient,
-                    actors.PlayerSeat,
+                    actors,
+                    outfits,
                     encounterBackdrop,
-                    session,
-                    styles,
-                    campus.EncounterPeriod);
+                    new(session, styles, campus.EncounterPeriod));
             }
             catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
             {
