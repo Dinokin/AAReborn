@@ -196,8 +196,7 @@ public partial class LoadGameScreen : ClassMenuScreen
 
     private void ReloadCatalog()
     {
-        var catalog = GameSession.Instance.Catalog();
-        _saveRecords = catalog.Records.ToList();
+        _saveRecords = GameSession.Instance.Catalog().ToList();
         OrderRecords();
         if (SelectedIndex() < 0)
         {
@@ -206,7 +205,6 @@ public partial class LoadGameScreen : ClassMenuScreen
 
         _firstRow = Math.Clamp(_firstRow, 0, MaxOffset);
         KeepSelectionVisible();
-        GetNode<Label>("Unreadable").Visible = catalog.Unreadable > 0;
         Refresh();
     }
 

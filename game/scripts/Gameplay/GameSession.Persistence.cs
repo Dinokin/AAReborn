@@ -16,7 +16,7 @@ public partial class GameSession
         return ClassSaveStore.HasSaves();
     }
 
-    public ClassCatalog Catalog()
+    public IReadOnlyList<ClassSave> Catalog()
     {
         return ClassSaveStore.Catalog();
     }
