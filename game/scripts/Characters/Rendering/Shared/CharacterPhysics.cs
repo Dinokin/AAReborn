@@ -12,6 +12,8 @@ internal partial class CharacterPhysics : Node3D
     private const float MaximumBodySize = 30;
     private const float MinimumBodyMass = 0.01f;
     private const float MaximumBodyMass = 1000;
+    private const float SphereInertiaFactor = 0.4f;
+    private const float BoxInertiaDivisor = 12f;
     private const float StandardGravity = 9.8f;
     private const int AxisCount = 3;
     private const int NoBone = -1;
@@ -88,6 +90,11 @@ internal partial class CharacterPhysics : Node3D
         get; init;
     }
 
+    internal bool? ConversationSkirtFrontWriteback
+    {
+        get; set;
+    }
+
     private bool WritesBone(Skeleton3D rig, int bone)
     {
         foreach (var body in _writeback)
@@ -151,7 +158,7 @@ internal partial class CharacterPhysics : Node3D
             carrier => ReferenceEquals(carrier.Rig, rig));
     }
 
-    internal void RebuildForPose(Action setPose)
+    internal void RebuildForPose(Action setPose, bool clearEncounterSkirt = false)
     {
         // The old joints are anchored to the old pose. Recreate them with the new bodies
         // instead of teleporting the existing colliders and carrying their velocities across.
@@ -171,6 +178,8 @@ internal partial class CharacterPhysics : Node3D
 
         setPose();
         BindBodies();
+        if (clearEncounterSkirt)
+            ReduceEncounterSkirtOverlap();
     }
 
     public override void _Ready()
@@ -229,8 +238,7 @@ internal partial class CharacterPhysics : Node3D
         foreach (var source in _liquidSources)
             SetLiquidContactExceptions(source, ignore: true);
 
-        _writeback = _bodies.Where(
-            body => body.Definition.Writeback && !body.RigidBody.Freeze)
+        _writeback = _bodies.Where(HasBoneWriteback)
             .OrderBy(
                 body => body.Bone)
             .ToArray();
@@ -239,6 +247,18 @@ internal partial class CharacterPhysics : Node3D
         SetMeta("constraints", _joints.Count);
         bool hasBodies = _bodies.Count != 0;
         SetPhysicsProcess(hasBodies);
+    }
+
+    private bool HasBoneWriteback(Body body)
+    {
+        if (body.RigidBody.Freeze)
+            return false;
+
+        // 0x472290 switches only the front skirt tags during conversation clips 36–38.
+        if (body.IsSkirt && body.Definition.SkirtChain != BpsSkirtChain.Other && ConversationSkirtFrontWriteback is { } enabled)
+            return enabled;
+
+        return body.Definition.Writeback;
     }
 
     private static bool HasOneWayCollision(BpsBody bodyA, BpsBody bodyB)
@@ -409,6 +429,9 @@ internal partial class CharacterPhysics : Node3D
                     ? 0 : Mathf.Clamp(bodyDefinition.Restitution, 0, 1),
             },
         };
+        if (!rigidBody.Freeze)
+            rigidBody.Inertia = ScaledBodyInertia(shape, rigidBody.Mass, bodyDefinition.AngularFactor);
+
         var collisionShape = new CollisionShape3D
         {
             Shape = shape
@@ -452,6 +475,32 @@ internal partial class CharacterPhysics : Node3D
         _bodies.Add(boundBody);
 
         return boundBody;
+    }
+
+    private static Vector3 ScaledBodyInertia(Shape3D shape, float mass, Vector3 angularFactor)
+    {
+        var freeAxisFactor = new Vector3(
+            angularFactor.X > 0 ? angularFactor.X : 1f,
+            angularFactor.Y > 0 ? angularFactor.Y : 1f,
+            angularFactor.Z > 0 ? angularFactor.Z : 1f);
+        if (freeAxisFactor == Vector3.One)
+            return Vector3.Zero;
+
+        // DEVIATION: Bullet scales angular response per world axis; Godot uses scaled local inertia. Reason: apply the factor to both springs and contacts from the first step.
+        if (shape is SphereShape3D sphere)
+            return Vector3.One * (SphereInertiaFactor * mass * sphere.Radius * sphere.Radius) / freeAxisFactor;
+
+        // GodotPhysics3D uses the capsule's bounding box to compute its automatic inertia.
+        var size = shape switch
+        {
+            CapsuleShape3D capsule => new Vector3(2f * capsule.Radius, capsule.Height, 2f * capsule.Radius),
+            BoxShape3D box => box.Size,
+            _ => throw new ArgumentOutOfRangeException(nameof(shape))
+        };
+        var squaredSize = size * size;
+        var perpendicularSquares = new Vector3(squaredSize.Y + squaredSize.Z, squaredSize.X + squaredSize.Z, squaredSize.X + squaredSize.Y);
+
+        return perpendicularSquares * (mass / BoxInertiaDivisor) / freeAxisFactor;
     }
 
     private static Transform3D RigidTransform(Transform3D bone, Transform3D local)

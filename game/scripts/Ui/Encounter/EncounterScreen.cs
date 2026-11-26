@@ -444,13 +444,26 @@ public partial class EncounterScreen : Control
                 sequence = selected.Category >= (int)EncounterStyleCategory.CaressClimax
                     ? OriginalEncounterCatalog.LoadMotionSlots("【絶頂】", Assets.Instance.ReadMember) : [];
                 int? slot = sequence.Length > 0 ? sequence[0] : null;
-                _motion.StartPosition(selected, slot, new(roles, InitiatorExperienced: Session.Initiator.Experienced, RecipientExperienced: Session.Recipient.Experienced));
+                _motion.StartPosition(
+                    selected,
+                    slot,
+                    new EncounterMotion.PositionPlayback(roles, InitiatorExperienced: Session.Initiator.Experienced, RecipientExperienced: Session.Recipient.Experienced)
+                    {
+                        PlaceActors = PlaceActors
+                    });
 
                 return null;
             }
             catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
             {
                 return error;
+            }
+
+            void PlaceActors()
+            {
+                var basis = new Basis(Vector3.Up, Mathf.DegToRad(selected.YawDegrees));
+                _stage.Transform = new Transform3D(basis, selected.Placement);
+                _stage.ForceUpdateTransform();
             }
         }
 
@@ -464,8 +477,6 @@ public partial class EncounterScreen : Control
             _style = selected;
             _elapsed = 0;
             ResetLoopVariation();
-            var basis = new Basis(Vector3.Up, Mathf.DegToRad(selected.YawDegrees));
-            _stage.Transform = new Transform3D(basis, selected.Placement);
             _motion.Sample(0);
             ApplyBodyVisibility();
             if (camera is { } pose)

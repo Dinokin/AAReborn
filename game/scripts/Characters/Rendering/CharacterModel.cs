@@ -411,11 +411,14 @@ internal static partial class CharacterModel
             var legs = ReadModel(Maker, legsModelName, overrides: overrides);
             CharacterChestPhysics? chestPhysics = null;
             CharacterGlutePhysics? glutePhysics = null;
+            if (male || figure < FigureCount)
+            {
+                FormattableString bodyPhysicsName = $"{prefix}_00_{(male ? height : figure):D2}_00.bps";
+                physics.AddBodyCarrier(bodyRig, ReadPhysics(Maker, FormattableString.Invariant(bodyPhysicsName), null, overrides), ignoresLiquidProjectiles: male);
+            }
+
             if (!male && figure < FigureCount)
             {
-                FormattableString bodyPhysicsName = $"A00_00_{figure:D2}_00.bps";
-                physics.AddBodyCarrier(bodyRig, ReadPhysics(Maker, FormattableString.Invariant(bodyPhysicsName), null, overrides));
-
                 FormattableString chestPresetName = $"A00_00_00_{appearance[OriginalCardFields.ChestSoftness]:D2}.tty";
                 // Native 0x52D9F0 uses the clothed bank for the full dressed and underwear variants.
                 bool clothed = slot != NakedFemaleOutfitSlot && (encounter is null
@@ -746,6 +749,7 @@ internal static partial class CharacterModel
 
             Action selectSkirt = static () => { };
             Action? selectConversationSkirt = null;
+            byte[]? conversationSkirtMotion = null;
             model.SetMeta("encounter_skirt_available", false);
             if (!male && bodyVariant != 0 &&
                 (slot is 0 or 3 || slot >= 4 && outfit.SkirtFlag != 0))
@@ -798,6 +802,13 @@ internal static partial class CharacterModel
                             FormattableString skirtPhysicsName = $"A02_{slot:D2}_00_01.bps";
                             var carrier = ReadPhysics(skirtArchive, FormattableString.Invariant(skirtPhysicsName), "jg2p01_", overrides);
                             physics.AddAccessoryCarrier(bodyRig, carrier, ignoresLiquidProjectiles: true, isSkirt: true);
+
+                            if (dialoguePoses is not null && encounter is null)
+                            {
+                                // 0x449F1B selects skirt motion by figure; the body XA uses height.
+                                FormattableString skirtMotionName = $"HAK02_00_00_{figure:D2}.xa";
+                                conversationSkirtMotion = ReadModelBytes(Clothing, FormattableString.Invariant(skirtMotionName), null, overrides);
+                            }
 
                             if (wardrobe is not null)
                             {
@@ -1304,6 +1315,9 @@ internal static partial class CharacterModel
                         mapFrames,
                         physics,
                         constraints: constraints);
+                    if (conversationSkirtMotion is not null)
+                        bodyAnimation.BindSkirtAnimation(conversationSkirtMotion);
+
                     if (!male)
                         AttachConversationCondomPackage(bodyAnimation, bodyRig, colors);
                 }

@@ -18,6 +18,14 @@ internal enum BpsMotionState : byte
     Revision = 2
 }
 
+internal enum BpsSkirtChain
+{
+    Other,
+    Front,
+    FrontRight,
+    FrontLeft
+}
+
 internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
 {
     private const int MaximumRecords = 2048;
@@ -198,7 +206,16 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
 
                 if (version == 7)
                 {
-                    ReadName(reader);
+                    body = body with
+                    {
+                        SkirtChain = ReadName(reader).Trim() switch
+                        {
+                            "0" => BpsSkirtChain.Front,
+                            "1" => BpsSkirtChain.FrontRight,
+                            "2" => BpsSkirtChain.FrontLeft,
+                            _ => BpsSkirtChain.Other
+                        }
+                    };
                     Read(reader, AttachmentReservedBytes);
                 }
                 bodies[i] = body;
@@ -296,6 +313,10 @@ internal sealed record BpsBody(
     bool Writeback)
 {
     public bool CopyTranslation
+    {
+        get; init;
+    }
+    public BpsSkirtChain SkirtChain
     {
         get; init;
     }
