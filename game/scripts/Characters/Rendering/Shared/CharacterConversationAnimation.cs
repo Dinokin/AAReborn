@@ -28,9 +28,17 @@ internal partial class CharacterConversationAnimation : Node
         ShowAlternate = 32
     }
 
+    private enum SkirtAnimationClip
+    {
+        HoldAgainstGust = 36,
+        Lift = 37,
+        Fidget = 38
+    }
+
     private sealed record CondomPackage(Node3D Model, string MotionFrame, CharacterAppearanceMotion.BoneAnimation Motion);
 
     private Timeline _timeline = null!;
+    private Timeline? _skirtTimeline;
     private Node3D _model = null!;
     private Skeleton3D _rig = null!;
     private Node3D[] _attachments = [];
@@ -44,6 +52,7 @@ internal partial class CharacterConversationAnimation : Node
     private int _appliedClip;
     private CondomPackage? _condomPackage;
     private readonly Dictionary<string, Transform3D> _locals = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Transform3D> _skirtLocals = new(StringComparer.Ordinal);
     // Conversation setup 0x4498D4..0x44992E draws period and initial clock
     // independently as rand()%2001+3000; the native CRT rand returns 15 bits.
     private int _breathingPeriodMilliseconds = MinimumBreathingPeriodMilliseconds + CampusRandom.Draw() % BreathingPeriodRange;
@@ -77,13 +86,23 @@ internal partial class CharacterConversationAnimation : Node
             _appliedClip = initialClip,
             _editorAnimation = editorAnimation,
         };
+        if (!editorAnimation)
+            physics.ConversationSkirtFrontWriteback = WritesFrontSkirt(initialClip);
+
         model.AddChild(animation);
 
         return animation;
     }
 
+    internal void BindSkirtAnimation(byte[] xa)
+    {
+        _skirtTimeline = new Timeline(xa, _timeline.CurrentClip);
+        ApplySkirtFrames(resetPoses: true);
+    }
+
     internal void SelectClip(int clip)
     {
+        _skirtTimeline?.SelectClip(clip);
         if (_timeline.SelectClip(clip, immediate: _editorAnimation))
         {
             _model.SetMeta("preview_clip", clip);
@@ -127,6 +146,7 @@ internal partial class CharacterConversationAnimation : Node
     public override void _PhysicsProcess(double delta)
     {
         _timeline.Advance(delta);
+        _skirtTimeline?.Advance(delta);
         _timeline.Sample(_locals);
         // The owner applies figure fitting before composing the original XX frame tree.
         var frames = _mapFrames(_locals);
@@ -138,9 +158,10 @@ internal partial class CharacterConversationAnimation : Node
 
         if (_appliedClip != _timeline.CurrentClip)
         {
-            // 472290 -> 50B770 resets secondary bodies on a body-clip change.
-            // Rebind in the completed pose so old velocities/joint anchors cannot
-            // keep colliding after a crossfade. Ordinary motion keeps simulating.
+            if (!_editorAnimation)
+                _physics.ConversationSkirtFrontWriteback = WritesFrontSkirt(_timeline.CurrentClip);
+
+            // DEVIATION: 0x472290 resets skirt bodies by tag when restoring write-back; Reborn uses its full BPS rebuild after the crossfade. Reason: rebind joints and reset velocities in the completed pose.
             _physics.RebuildForPose(
                 () =>
             {
@@ -202,12 +223,32 @@ internal partial class CharacterConversationAnimation : Node
             _physics.SetAnimationBonePose(_rig, bone, bonePose, writePhysicsBone: true);
         }
 
+        ApplySkirtFrames(resetPoses);
         if (frames.TryGetValue("a01_J_Neck_03", out var neck))
         {
             global::Godot.Node3D[] headAttachments = _attachments;
             global::Godot.Transform3D headDelta = neck * _initialNeckInverse * _headAdjustment;
             CharacterModel.MoveHead(headAttachments, headDelta, resetPoses);
         }
+    }
+
+    private void ApplySkirtFrames(bool resetPoses)
+    {
+        if (_skirtTimeline is not { } skirtTimeline)
+            return;
+
+        skirtTimeline.Sample(_skirtLocals);
+        foreach (var (name, pose) in _skirtLocals)
+        {
+            int bone = _rig.FindBone(name);
+            if (bone >= 0)
+                _physics.SetAnimationBonePose(_rig, bone, pose, writePhysicsBone: resetPoses);
+        }
+    }
+
+    private static bool WritesFrontSkirt(int clip)
+    {
+        return (SkirtAnimationClip)clip is not (SkirtAnimationClip.HoldAgainstGust or SkirtAnimationClip.Lift or SkirtAnimationClip.Fidget);
     }
 
     private Dictionary<string, Transform3D> ApplyBreathing(double delta, Dictionary<string, Transform3D> frames)

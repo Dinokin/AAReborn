@@ -13,25 +13,26 @@ internal partial class CharacterPhysics
     private readonly Dictionary<RigidBody3D, string> _liquidAttachmentBones = [];
     private readonly HashSet<CharacterPhysics> _liquidSources = [];
 
-    internal void AddBodyCarrier(CharacterRig rig, BpsModel? bodyCollisionAsset)
+    internal void AddBodyCarrier(CharacterRig rig, BpsModel? bodyCollisionAsset, bool ignoresLiquidProjectiles)
     {
-        _bodyCollisionAsset = bodyCollisionAsset;
-        AddCarrier(rig, bodyCollisionAsset);
+        _bodyCollisionAsset = ignoresLiquidProjectiles ? WithoutLiquidProjectiles(bodyCollisionAsset) : bodyCollisionAsset;
+        AddCarrier(rig, _bodyCollisionAsset);
     }
 
     internal void AddAccessoryCarrier(CharacterRig rig, BpsModel? model, bool ignoresLiquidProjectiles, bool isSkirt = false)
     {
+        AddCarrier(rig, ignoresLiquidProjectiles ? WithoutLiquidProjectiles(model) : model, isSkirt);
+    }
+
+    private static BpsModel? WithoutLiquidProjectiles(BpsModel? model)
+    {
         if (model is null)
-            return;
+            return null;
 
-        // The native skirt and hair loaders can exclude group 14 in addition to the authored BPS mask.
-        if (ignoresLiquidProjectiles)
-            model = model with
-            {
-                Bodies = Array.ConvertAll(model.Bodies, ExcludeLiquidGroup)
-            };
-
-        AddCarrier(rig, model, isSkirt);
+        return model with
+        {
+            Bodies = Array.ConvertAll(model.Bodies, ExcludeLiquidGroup)
+        };
     }
 
     private static BpsBody ExcludeLiquidGroup(BpsBody body)

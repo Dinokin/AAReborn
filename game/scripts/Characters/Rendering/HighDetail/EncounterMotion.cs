@@ -16,7 +16,13 @@ internal sealed class EncounterMotion
 {
     internal sealed record ParticipantModel(RosterMember Member, CharacterLightingBinding? Lighting);
     internal readonly record struct IntroSetup(EncounterPlaybackRoles Roles, CampusEncounterRoute Route, int UseCase = 0);
-    internal readonly record struct PositionPlayback(EncounterPlaybackRoles Roles, float FadeSeconds = 0, bool InitiatorExperienced = true, bool RecipientExperienced = true);
+    internal readonly record struct PositionPlayback(EncounterPlaybackRoles Roles, float FadeSeconds = 0, bool InitiatorExperienced = true, bool RecipientExperienced = true)
+    {
+        internal Action? PlaceActors
+        {
+            get; init;
+        }
+    }
 
     private enum BodyRoleDisplayMode
     {
@@ -216,7 +222,7 @@ internal sealed class EncounterMotion
         var primary = roles.InitiatorPrimary ? _initiator : _recipient;
         var secondary = Opposite(primary);
         var intro = LoadIntro(primary.Member, secondary.Member, _initiator.Member.Gender, route);
-        SetPairMotion(primary, new(intro.PrimaryMotion), intro.PrimaryOutfit, secondary, new(intro.SecondaryMotion), intro.SecondaryOutfit);
+        SetPairMotion(new(primary, new(intro.PrimaryMotion), intro.PrimaryOutfit), new(secondary, new(intro.SecondaryMotion), intro.SecondaryOutfit));
         IntroMotionSlot = primary.Slot;
         CompleteRoleSwap(roles);
     }
@@ -261,20 +267,10 @@ internal sealed class EncounterMotion
         var primaryMotion = ReadPosition(primaryMotionMember);
         string secondaryMotionMember = "U" + suffix;
         var secondaryMotion = ReadPosition(secondaryMotionMember, primaryMotion);
-        global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.Role preparedPrimaryRole = primary;
-        global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.MotionSet primaryMotionSet = primaryMotion;
-        global::AAReborn.Characters.Rendering.CharacterModel.EncounterOutfit primaryPositionOutfit = Outfit(primary, PrimaryRoleFlag, style);
-        global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.Role preparedSecondaryRole = secondary;
-        global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.MotionSet secondaryMotionSet = secondaryMotion;
-        global::AAReborn.Characters.Rendering.CharacterModel.EncounterOutfit secondaryPositionOutfit = Outfit(secondary, SecondaryRoleFlag, style);
         SetPairMotion(
-            preparedPrimaryRole,
-            primaryMotionSet,
-            primaryPositionOutfit,
-            preparedSecondaryRole,
-            secondaryMotionSet,
-            secondaryPositionOutfit,
-            playback.FadeSeconds);
+            new(primary, primaryMotion, Outfit(primary, PrimaryRoleFlag, style)),
+            new(secondary, secondaryMotion, Outfit(secondary, SecondaryRoleFlag, style)),
+            playback);
         primary.SetGluteAnimationSides(style.ReadGluteAnimationSides(primary: true));
         secondary.SetGluteAnimationSides(style.ReadGluteAnimationSides(primary: false));
         if (style.Category is (int)EncounterStyleCategory.Vaginal or (int)EncounterStyleCategory.VaginalClimax)
@@ -407,30 +403,17 @@ internal sealed class EncounterMotion
         string member = FormattableString.Invariant(outsideFinishNameFormat);
         global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.Motion outsideFinishMotion = Motion.Read("jg2p09_03_00", member, slot);
         var motions = new MotionSet(outsideFinishMotion);
-        SetPairMotion(
-            primary,
-            motions,
-            primary.Outfit,
-            secondary,
-            motions,
-            secondary.Outfit);
+        SetPairMotion(new(primary, motions, primary.Outfit), new(secondary, motions, secondary.Outfit));
         ApplyBodyRoleDisplay();
     }
 
-    private void SetPairMotion(
-        Role primary,
-        MotionSet primaryMotion,
-        CharacterModel.EncounterOutfit primaryOutfit,
-        Role secondary,
-        MotionSet secondaryMotion,
-        CharacterModel.EncounterOutfit secondaryOutfit,
-        float fadeSeconds = 0)
+    private void SetPairMotion(RoleMotion primary, RoleMotion secondary, PositionPlayback playback = default)
     {
-        var preparedPrimary = primary.Prepare(primaryMotion, primaryOutfit);
+        var preparedPrimary = primary.Role.Prepare(primary.Motion, primary.Outfit);
         Prepared preparedSecondary;
         try
         {
-            preparedSecondary = secondary.Prepare(secondaryMotion, secondaryOutfit);
+            preparedSecondary = secondary.Role.Prepare(secondary.Motion, secondary.Outfit);
         }
         catch
         {
@@ -441,11 +424,14 @@ internal sealed class EncounterMotion
 
             throw;
         }
-        primary.Commit(preparedPrimary, fadeSeconds);
-        secondary.Commit(preparedSecondary, fadeSeconds);
-        primary.ResetLoopSequence(primaryMotion.Sequence);
-        secondary.ResetLoopSequence(secondaryMotion.Sequence);
-        _primary = primary;
+        // Move the stage after both models are ready and before either one's BPS bodies are registered.
+        playback.PlaceActors?.Invoke();
+        var reset = playback.PlaceActors is not null ? PhysicsReset.ClearSkirt : PhysicsReset.Rebuild;
+        primary.Role.Commit(preparedPrimary, playback.FadeSeconds, reset);
+        secondary.Role.Commit(preparedSecondary, playback.FadeSeconds, reset);
+        primary.Role.ResetLoopSequence(primary.Motion.Sequence);
+        secondary.Role.ResetLoopSequence(secondary.Motion.Sequence);
+        _primary = primary.Role;
         Sample(0);
     }
 
@@ -990,7 +976,7 @@ internal sealed class EncounterMotion
                 SlapBoundary = following.Main.Slot == _loopSequence.VoiceSlot;
                 // 6010F0 -> 600FF0 changes the clip on the existing model and preserves its physics bodies.
                 global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.Prepared successorPreparedMotion = Prepare(following, Outfit);
-                Commit(successorPreparedMotion, resetPhysics: false);
+                Commit(successorPreparedMotion, reset: PhysicsReset.Keep);
                 _loopElapsed = 0;
             }
         }
@@ -1045,7 +1031,7 @@ internal sealed class EncounterMotion
             return _visual is null || _visual.Outfit.BodyVariant != outfit.BodyVariant;
         }
 
-        internal void Commit(Prepared prepared, float fadeSeconds = 0, bool resetPhysics = true)
+        internal void Commit(Prepared prepared, float fadeSeconds = 0, PhysicsReset reset = PhysicsReset.Rebuild)
         {
             bool replacingVisual = _visual != prepared.Visual;
             bool nativeLoad = replacingVisual && RequiresNativeModelLoad(prepared.Visual.Outfit);
@@ -1079,7 +1065,7 @@ internal sealed class EncounterMotion
                 prepared.Tracks,
                 prepared.FirstVariationTracks,
                 prepared.SecondVariationTracks,
-                new(outgoing, _elapsed, fadeSeconds, replacingVisual || resetPhysics));
+                new(outgoing, _elapsed, fadeSeconds, replacingVisual && reset == PhysicsReset.Keep ? PhysicsReset.Rebuild : reset));
             Model.SetMeta("native_encounter_member", _motions.Main.Member);
             Model.SetMeta("native_encounter_slot", _motions.Main.Slot);
             Model.SetMeta("native_encounter_body_variant", Outfit.BodyVariant);
@@ -1270,7 +1256,15 @@ internal sealed class EncounterMotion
         } = [];
     }
 
-    private readonly record struct TrackTransition(Motion? Outgoing, double Elapsed, float FadeSeconds, bool ResetPhysics);
+    private enum PhysicsReset
+    {
+        Keep,
+        Rebuild,
+        ClearSkirt
+    }
+
+    private readonly record struct TrackTransition(Motion? Outgoing, double Elapsed, float FadeSeconds, PhysicsReset Reset);
+    private readonly record struct RoleMotion(Role Role, MotionSet Motion, CharacterModel.EncounterOutfit Outfit);
 
     private sealed record MotionSet(
         Motion Main,
@@ -1303,7 +1297,7 @@ internal sealed class EncounterMotion
         private Motion? _fadingMotion;
         private float _fadingFrame;
         private float _fadeSeconds;
-        private bool _rebuildPhysics;
+        private PhysicsReset _pendingPhysicsReset;
         private readonly Dictionary<int, Transform3D> _fadingPose = [];
         private int _neck;
         private Transform3D _neckInverse;
@@ -1464,7 +1458,8 @@ internal sealed class EncounterMotion
             _tracks = tracks;
             _firstVariationTracks = firstVariationTracks;
             _secondVariationTracks = secondVariationTracks;
-            _rebuildPhysics |= transition.ResetPhysics;
+            if (transition.Reset != PhysicsReset.Keep)
+                _pendingPhysicsReset = transition.Reset;
 
             void ResetTracks(BoundTrack[] previousTracks)
             {
@@ -1498,14 +1493,14 @@ internal sealed class EncounterMotion
                 }
             }
 
-            bool resetPhysics = _rebuildPhysics && (_fadingTracks.Length == 0 || elapsed >= _fadeSeconds);
+            bool resetPhysics = _pendingPhysicsReset != PhysicsReset.Keep && (_fadingTracks.Length == 0 || elapsed >= _fadeSeconds);
             if (resetPhysics && Model.IsInsideTree())
-                Physics.RebuildForPose(ApplyPose);
+                Physics.RebuildForPose(ApplyPose, clearEncounterSkirt: _pendingPhysicsReset == PhysicsReset.ClearSkirt);
             else
                 ApplyPose();
 
             if (resetPhysics)
-                _rebuildPhysics = false;
+                _pendingPhysicsReset = PhysicsReset.Keep;
 
             // Render-frame samples can run after the physics tick. Apply its current result to the fresh pose.
             if (Model.IsInsideTree())
