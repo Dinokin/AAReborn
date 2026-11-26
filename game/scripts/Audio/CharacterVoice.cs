@@ -1,6 +1,8 @@
 using Godot;
 using AAReborn.AssetLoading;
+using AAReborn.Characters;
 using AAReborn.Content.Original;
+using AAReborn.Formats.Original.Cards;
 
 namespace AAReborn.Audio;
 
@@ -60,5 +62,10 @@ internal static class CharacterVoice
         };
 
         return BitConverter.Int32BitsToSingle(pitchBits);
+    }
+
+    internal static float PitchScale(RosterMember member)
+    {
+        return member.NativeCard is { } card ? PitchScale(RosterCard.ReadVoicePitchSelector(card.AsSpan(RosterCard.PreviewLength(card)))) : 1f;
     }
 }

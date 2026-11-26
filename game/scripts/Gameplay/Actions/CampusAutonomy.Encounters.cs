@@ -219,7 +219,7 @@ internal sealed partial class CampusAutonomy
             string stem = stems[Draw() % stems.Length];
             string suffix = "_" + stem;
             var voice = new CharacterVoiceClip(member.Personality, new(suffix, CharacterVoiceSource.Suffix));
-            if (VoiceDuration(voice) is not { } duration ||
+            if (VoiceDuration(speakerSeat, voice) is not { } duration ||
                 _world.Location(speakerSeat) is not { } actor)
             {
                 continue;

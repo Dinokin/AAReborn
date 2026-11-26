@@ -254,6 +254,18 @@ public partial class GameSession : Node
         return true;
     }
 
+    internal RosterMember? TransferOutMember(int seat)
+    {
+        if (_active is not { } active || !active.Roster.TryGetValue(seat, out var departing))
+            return null;
+
+        bool playFarewell = active.SelectedPlayer is { } selected && active.Roster.TryGetValue(selected.Seat, out var player) &&
+            selected.CharacterId == player.CharacterId && Social.HasStrongLove(seat, selected.Seat);
+        RemoveMember(seat);
+
+        return playFarewell ? departing : null;
+    }
+
     public void RemoveMember(int seat)
     {
         if (_active is not { } active || !active.Roster.ContainsKey(seat))

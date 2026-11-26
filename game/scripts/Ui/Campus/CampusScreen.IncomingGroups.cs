@@ -88,9 +88,8 @@ public partial class CampusScreen
             var voice = CharacterVoice.LoadClip(Assets.Instance, line.Voice(member.Personality));
             double captionDuration = line.Caption.Length * CaptionSecondsPerCharacter;
             double readingDuration = Math.Clamp(captionDuration, MinimumCaptionDurationSeconds, MaximumCaptionDurationSeconds);
-            double voiceDuration = voice?.GetLength() ?? 0;
+            double voiceDuration = ShowPlayerGroupLine(initiatorSeat, line.Caption, voice);
             _incomingGroupCaptionRemaining = Math.Max(readingDuration, voiceDuration);
-            ShowPlayerGroupLine(initiatorSeat, line.Caption, voice);
         }
     }
 

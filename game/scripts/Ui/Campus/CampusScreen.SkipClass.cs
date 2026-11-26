@@ -76,10 +76,9 @@ public partial class CampusScreen
                 if (line is { } authored)
                 {
                     var voice = CharacterVoice.LoadClip(Assets.Instance, authored.Voice(personality));
-                    ShowPlayerGroupLine(speaker, authored.Caption, voice);
+                    double voiceDuration = ShowPlayerGroupLine(speaker, authored.Caption, voice);
                     double captionSeconds = authored.Caption.Length * SkipClassCaptionSecondsPerCharacter;
                     double captionDuration = Math.Clamp(captionSeconds, SkipClassMinimumCaptionSeconds, SkipClassMaximumCaptionSeconds);
-                    double voiceDuration = voice?.GetLength() ?? 0;
                     activity.Remaining = Math.Max(captionDuration, voiceDuration);
                 }
                 activity.Phase = SkipClassPhase.Speech;

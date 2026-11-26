@@ -254,17 +254,9 @@ internal sealed partial class CampusAutonomy
     private void AnnounceEncounterGroup(Gathering gathering, EncounterGroupState groupState)
     {
         _encounterReactionActors.Remove(gathering.Initiator);
-        if (groupState.Route != EncounterGroupRoute.NonChat)
-        {
-            var member = _class.Roster[gathering.Initiator];
-            var voice = _lowTalk.EncounterGroupProposalVoice(member);
-            double? duration = VoiceDuration(voice);
-            gathering.GroupSpeechUntil = _clock + (duration ?? 0);
-            if (duration.HasValue)
-            {
-                SpeechStarted?.Invoke(gathering.Initiator, gathering.DestinationRoom, voice!.Value);
-            }
-        }
+        // Convert the audio slot's real seconds to the scaled campus clock.
+        if (groupState.Route != EncounterGroupRoute.NonChat && _lowTalk.EncounterGroupProposalVoice(_class.Roster[gathering.Initiator]) is { } voice)
+            gathering.GroupSpeechUntil = _clock + Engine.TimeScale * (_callbacks.PlayPublicVoice?.Invoke(gathering.Initiator, gathering.DestinationRoom, voice) ?? 0);
 
         if (groupState.Route == EncounterGroupRoute.PlayerInitiator)
         {

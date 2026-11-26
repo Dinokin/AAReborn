@@ -13,12 +13,17 @@ internal sealed partial class CampusLowTalk
     internal enum PublicVoiceCue
     {
         Escape = 0,
+        ContestApproach = 1,
+        EveningAcknowledgement = 2,
         FollowTimeout = 3,
+        InterventionApproach = 4,
+        JoinOrAlternateApproach = 6,
+        TransferFarewell = 7,
     }
 
-    internal CharacterVoiceClip? PublicVoice(int personality, PublicVoiceCue cue)
+    internal static CharacterVoiceClip? PublicVoice(int personality, PublicVoiceCue cue, Func<string, string, byte[]?> readMember)
     {
-        if (VoiceCode(personality) is null || OriginalConversationTables.ReadPublicVoiceFile((int)cue, _readMember) is not { } file)
+        if (VoiceCode(personality) is null || OriginalConversationTables.ReadPublicVoiceFile((int)cue, readMember) is not { } file)
             return null;
 
         string stem = Path.GetFileNameWithoutExtension(file).ToLowerInvariant();

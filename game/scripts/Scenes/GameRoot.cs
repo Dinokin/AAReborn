@@ -4,6 +4,7 @@ using AAReborn.Audio;
 using AAReborn.Characters;
 using AAReborn.Formats.Original.ClassSaves;
 using AAReborn.Gameplay;
+using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Events;
@@ -948,7 +949,8 @@ public partial class GameRoot : Control
                 return true;
             case PromptAction.TransferOut:
                 DismissPrompt();
-                _roster?.TransferOut();
+                if (_roster?.TransferOut() is { } departing)
+                    PlayTransferOutFarewell(departing);
 
                 return true;
             case PromptAction.Quit:
@@ -956,6 +958,26 @@ public partial class GameRoot : Control
             default:
                 return false;
         }
+    }
+
+    private void PlayTransferOutFarewell(RosterMember member)
+    {
+        var assets = Assets.Instance;
+        if (CampusLowTalk.PublicVoice(member.Personality, CampusLowTalk.PublicVoiceCue.TransferFarewell, assets.ReadMember) is not { } clip ||
+            CharacterVoice.LoadClip(assets, clip) is not { } stream)
+            return;
+
+        var settings = GameSettings.Instance;
+        var player = new AudioStreamPlayer
+        {
+            Name = "TransferOutFarewell",
+            Stream = stream,
+            PitchScale = CharacterVoice.PitchScale(member),
+            VolumeDb = settings.ChannelVolumeDb("voice", settings.PersonalityVoiceGain(member.Personality)),
+        };
+        player.Finished += player.QueueFree;
+        AddChild(player);
+        player.Play();
     }
 
     private void PlayClick(AudioStream? stream)
