@@ -1,3 +1,4 @@
+using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
@@ -82,6 +83,7 @@ internal sealed partial class CampusAutonomy
 
             // AA2 expires idle in 56E430 before 517C80 can extend it, after the perception pass.
             bool idlePoseActive = UpdateIdleGreetingPose(actorSeat);
+            TryEveningAcknowledgement(actorSeat, location.Room);
 
             // An unoccupied wanderer can notice a pair without first finishing
             // its walk (553220 excludes paired state 7, not locomotion).
@@ -155,6 +157,22 @@ internal sealed partial class CampusAutonomy
             InitializePendingOrdinaryLink(actorSeat);
         }
         _social.UpdatePopularityCache();
+    }
+
+    private void TryEveningAcknowledgement(int actorSeat, int room)
+    {
+        if (_period != CampusPeriod.Evening || !_routines.TryGetValue(actorSeat, out var routine) ||
+            routine.Plan is not { Action: (int)CampusAction.None, TargetSeat: null, Room: AutomaticMaleHomeRoom or AutomaticFemaleHomeRoom } ||
+            routine.Stage is not (RoutineStage.Door or RoutineStage.RoomEntry or RoutineStage.Departing) ||
+            !_aggregatePerceivedSeats.TryGetValue(actorSeat, out var perceived) || !perceived.Contains(_class.PlayerSeat))
+            return;
+
+        var activity = ReadControllerActivity(actorSeat);
+        // The final station exit is still part of the home-bound travel.
+        bool travellingHome = activity.AiState == (int)CampusAiState.RoomTravel ||
+            routine.Stage == RoutineStage.Departing && room == (int)CampusRoom.Station && activity.AiState == (int)CampusAiState.Unknown;
+        if (activity.ActionId == (int)CampusAction.None && travellingHome && _social.TryRecordEveningAcknowledgement(actorSeat, _class.PlayerSeat))
+            PlayPublicVoiceCue(actorSeat, room, CampusLowTalk.PublicVoiceCue.EveningAcknowledgement);
     }
 
     private static bool CanReactDuringContactPursuit(CampusAiActivity activity)

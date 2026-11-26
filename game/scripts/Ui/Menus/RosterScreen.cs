@@ -587,11 +587,13 @@ public partial class RosterScreen : ClassMenuScreen
         }
     }
 
-    public void TransferOut()
+    internal RosterMember? TransferOut()
     {
-        GameSession.Instance.RemoveMember(_selected);
+        var farewell = GameSession.Instance.TransferOutMember(_selected);
         ReloadRoster();
         MemberChanged?.Invoke();
+
+        return farewell;
     }
 
     public override void RestoreActionFocus(bool hideFocus = false)

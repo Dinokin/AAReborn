@@ -288,6 +288,16 @@ internal sealed partial class CampusSocialState
         };
     }
 
+    internal bool TryRecordEveningAcknowledgement(int speakerSeat, int playerSeat)
+    {
+        if (IsNeutral(speakerSeat, playerSeat) || HasHistorySeat(speakerSeat, AutomaticPartingHistoryType, int.MaxValue, playerSeat))
+            return false;
+
+        RecordAutomaticParting(speakerSeat, playerSeat);
+
+        return true;
+    }
+
     internal void RecordAutomaticParting(int initiator, int recipient)
     {
         //439510→51AE00: only the departing sender owns event3.

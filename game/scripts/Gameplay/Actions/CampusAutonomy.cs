@@ -29,7 +29,11 @@ internal sealed record CampusAutonomyCallbacks(
     {
         get; init;
     }
-    internal Func<CharacterVoiceClip, double?>? ReadVoiceDuration
+    internal Func<int, CharacterVoiceClip, double?>? ReadVoiceDuration
+    {
+        get; init;
+    }
+    internal Func<int, int, CharacterVoiceClip, double>? PlayPublicVoice
     {
         get; init;
     }
@@ -261,7 +265,6 @@ internal sealed partial class CampusAutonomy
     }
 
     internal event Action<int, int, CharacterVoiceClip>? SpeechStarted;
-    internal event Action<int, int, CharacterVoiceClip>? PublicVoiceStarted;
     internal event Action<int>? SpeechStopped;
     internal event Action<int, int, IReadOnlyList<int>, bool, int?>? PlayerActivityFinished;
     internal event Action<int, int, Func<int?>, Action>? PlayerActivityResultRequested;
@@ -1190,15 +1193,21 @@ internal sealed partial class CampusAutonomy
         return true;
     }
 
-    private double? VoiceDuration(CharacterVoiceClip? clip)
+    private double? VoiceDuration(int speakerSeat, CharacterVoiceClip? clip)
     {
-        return clip is { } request ? _callbacks.ReadVoiceDuration?.Invoke(request) : null;
+        return clip is { } request ? _callbacks.ReadVoiceDuration?.Invoke(speakerSeat, request) : null;
+    }
+
+    private void PlayPublicVoiceCue(int speakerSeat, int room, CampusLowTalk.PublicVoiceCue cue)
+    {
+        if (_callbacks.PlayPublicVoice is { } play && CampusLowTalk.PublicVoice(_class.Roster[speakerSeat].Personality, cue, _callbacks.ReadMember) is { } voice)
+            play(speakerSeat, room, voice);
     }
 
     private bool TryStartTimedSpeech(Routine routine, CampusSpeechLine line)
     {
         var voice = line.Voice(routine.VoiceVariant++);
-        if (VoiceDuration(voice) is not { } duration || !(duration > 0))
+        if (VoiceDuration(line.SpeakerSeat, voice) is not { } duration || !(duration > 0))
             return false;
 
         routine.Until = _clock + duration;

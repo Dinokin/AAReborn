@@ -238,7 +238,7 @@ internal sealed partial class CampusSocialState
         };
     }
 
-    private bool HasStrongLove(int ownerSeat, int targetSeat)
+    internal bool HasStrongLove(int ownerSeat, int targetSeat)
     {
         return RelationshipLevel(ownerSeat, targetSeat, 0) == 0;
     }

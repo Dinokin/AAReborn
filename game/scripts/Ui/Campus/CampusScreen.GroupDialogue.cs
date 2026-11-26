@@ -1,5 +1,6 @@
 using Godot;
 using AAReborn.AssetLoading;
+using AAReborn.Audio;
 using AAReborn.Characters;
 using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Ui.Campus.Dialogue;
@@ -22,7 +23,7 @@ public partial class CampusScreen
         84);
     private Control? _groupDialogue;
     private AudioStreamPlayer? _groupVoice;
-    private int _groupVoicePersonality;
+    private int _groupVoiceSpeakerSeat;
 
     private double PlayPlayerGroupCall()
     {
@@ -36,27 +37,31 @@ public partial class CampusScreen
         _avatar?.ClearGesture();
     }
 
-    private void ShowPlayerGroupLine(int speakerSeat, string? caption, AudioStream? voice)
+    private double ShowPlayerGroupLine(int speakerSeat, string? caption, AudioStream? voice)
     {
         ClearPlayerGroupLine();
         if (!_details.Roster.TryGetValue(speakerSeat, out var member))
-            return;
+            return 0;
 
+        double duration = 0;
         if (voice is not null)
         {
-            _groupVoicePersonality = member.Personality;
+            float pitch = CharacterVoice.PitchScale(member);
+            _groupVoiceSpeakerSeat = speakerSeat;
             _groupVoice = new AudioStreamPlayer
             {
                 Name = "GroupVoice",
+                PitchScale = pitch,
                 Stream = voice,
             };
             AddChild(_groupVoice);
             RefreshGroupVoiceVolume();
             _groupVoice.Play();
+            duration = voice.GetLength() / pitch;
         }
 
         if (caption is null)
-            return;
+            return duration;
 
         var panel = new Control
         {
@@ -85,6 +90,8 @@ public partial class CampusScreen
         text.VerticalAlignment = VerticalAlignment.Top;
         text.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         text.AddThemeConstantOverride("line_spacing", CampusConversation.CaptionLineSpacing);
+
+        return duration;
 
         void AddArt(string name, string file, Rect2 bounds)
         {
@@ -126,8 +133,8 @@ public partial class CampusScreen
 
     private void RefreshGroupVoiceVolume()
     {
-        if (_groupVoice is not null)
-            _groupVoice.VolumeDb = NpcVoiceVolume(_groupVoicePersonality, background: false);
+        if (_groupVoice is not null && _details.Roster.TryGetValue(_groupVoiceSpeakerSeat, out var speaker))
+            _groupVoice.VolumeDb = NpcVoiceVolume(speaker.Personality, background: false);
     }
 
     private void ClearPlayerGroupLine()

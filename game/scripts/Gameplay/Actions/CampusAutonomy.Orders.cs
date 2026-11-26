@@ -158,9 +158,8 @@ internal sealed partial class CampusAutonomy
             return;
 
         EndPlayerFollowing(seat);
-        if (_world.Location(seat) is { } follower && follower.Room == _callbacks.PlayerLocation().Room &&
-            _lowTalk.PublicVoice(_class.Roster[seat].Personality, CampusLowTalk.PublicVoiceCue.FollowTimeout) is { } refusal && VoiceDuration(refusal).HasValue)
-            PublicVoiceStarted?.Invoke(seat, follower.Room, refusal);
+        if (_world.Location(seat) is { } follower && follower.Room == _callbacks.PlayerLocation().Room)
+            PlayPublicVoiceCue(seat, follower.Room, CampusLowTalk.PublicVoiceCue.FollowTimeout);
     }
 
     private bool StartTravel(int travelerSeat, int travelActionId, int destination)
@@ -253,8 +252,8 @@ internal sealed partial class CampusAutonomy
         if (routine.FollowElapsed < routine.Until)
             return false;
 
-        if (followerRoom == _callbacks.PlayerLocation().Room && _lowTalk.PublicVoice(_class.Roster[routine.Seat].Personality, CampusLowTalk.PublicVoiceCue.FollowTimeout) is { } voice && VoiceDuration(voice).HasValue)
-            PublicVoiceStarted?.Invoke(routine.Seat, followerRoom, voice);
+        if (followerRoom == _callbacks.PlayerLocation().Room)
+            PlayPublicVoiceCue(routine.Seat, followerRoom, CampusLowTalk.PublicVoiceCue.FollowTimeout);
 
         _social.RecordFollowTimeout(routine.Seat, _class.PlayerSeat);
         Finish(routine);

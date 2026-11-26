@@ -58,7 +58,7 @@ internal sealed partial class CampusAutonomy
         }
 
         var voice = line.Voice(speaker.Personality);
-        double? voiceDuration = VoiceDuration(voice);
+        double? voiceDuration = VoiceDuration(speakerSeat, voice);
         double duration = voiceDuration ?? 0;
         // 59DCD0 starts in-campus voice playback; the 59D960 introduction draws captions.
         bool captioned = !IsManualPlayer(gathering.Initiator) || gathering.ActionId == (int)CampusAction.GroupBefriend;

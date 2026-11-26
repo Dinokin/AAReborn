@@ -57,6 +57,7 @@ internal sealed partial class CampusAutonomy
             _routines[observerSeat] = manual;
             int[] manualParticipants = [observerSeat, choice.TargetSeat, manualOther];
             busy.UnionWith(manualParticipants);
+            PlayApproachVoice(choice.Action.Value);
 
             return true;
         }
@@ -94,8 +95,20 @@ internal sealed partial class CampusAutonomy
         _routines[observerSeat] = routine;
         int[] participants = [observerSeat, choice.TargetSeat, otherParticipantSeat];
         busy.UnionWith(participants);
+        PlayApproachVoice(interventionAction);
 
         return true;
+
+        void PlayApproachVoice(int action)
+        {
+            var cue = (CampusAction)action switch
+            {
+                CampusAction.ContestConversation => CampusLowTalk.PublicVoiceCue.ContestApproach,
+                CampusAction.ConversationIntervention or CampusAction.FightIntervention => CampusLowTalk.PublicVoiceCue.InterventionApproach,
+                _ => throw new ArgumentOutOfRangeException(nameof(action)),
+            };
+            PlayPublicVoiceCue(observerSeat, observerRoom, cue);
+        }
     }
 
     private bool BeginPublicConversationReaction(Routine routine)

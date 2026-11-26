@@ -332,13 +332,8 @@ internal sealed partial class CampusAutonomy
 
         QueueEscapeTravel(escapingSeat, destination);
         busy.Add(escapingSeat);
-        int personality = _class.Roster[escapingSeat].Personality;
-        // 592D80 requests background voice row0 through 4E1610 when escape starts.
-        if (choice.Category != (int)NpcReactionCategory.EncounterContinuation &&
-            currentRoom == _callbacks.PlayerLocation().Room && _lowTalk.PublicVoice(personality, CampusLowTalk.PublicVoiceCue.Escape) is { } voice && VoiceDuration(voice).HasValue)
-        {
-            PublicVoiceStarted?.Invoke(escapingSeat, currentRoom, voice);
-        }
+        if (choice.Category != (int)NpcReactionCategory.EncounterContinuation && currentRoom == _callbacks.PlayerLocation().Room)
+            PlayPublicVoiceCue(escapingSeat, currentRoom, CampusLowTalk.PublicVoiceCue.Escape);
 
         return true;
     }

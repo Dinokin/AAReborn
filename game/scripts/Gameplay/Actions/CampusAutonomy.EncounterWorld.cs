@@ -2,6 +2,7 @@ using AAReborn.Content.Original;
 using Godot;
 using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
@@ -102,6 +103,7 @@ internal sealed partial class CampusAutonomy
     private const float PublicEncounterViewAngle = Mathf.Pi / 2;
     private const int FemaleEncounterGender = 1;
     private const int StopEncounterAction = 67;
+    private readonly record struct EncounterObserverApproach(CampusAction Action, CampusLowTalk.PublicVoiceCue Cue);
     private const int NativeIntroMotionSelector = 16;
     private readonly HashSet<int> _encounterParticipants = [];
     private readonly Dictionary<int, double> _encounterObservationTime = [];
@@ -649,17 +651,17 @@ internal sealed partial class CampusAutonomy
 
         bool BeginEncounterObserverRoutine()
         {
-            int observerActionId = (NpcReactionToken)reactionToken switch
+            EncounterObserverApproach approach = (NpcReactionToken)reactionToken switch
             {
-                NpcReactionToken.ContestEncounter => (int)CampusAction.ContestEncounter,
-                NpcReactionToken.StopEncounter => StopEncounterAction,
-                NpcReactionToken.JoinThreeCharacter => (int)CampusAction.JoinThreeCharacterEncounter,
-                NpcReactionToken.AlternatePartner => (int)CampusAction.InviteToEncounter,
+                NpcReactionToken.ContestEncounter => new(CampusAction.ContestEncounter, CampusLowTalk.PublicVoiceCue.ContestApproach),
+                NpcReactionToken.StopEncounter => new(CampusAction.EncounterObserved, CampusLowTalk.PublicVoiceCue.InterventionApproach),
+                NpcReactionToken.JoinThreeCharacter => new(CampusAction.JoinThreeCharacterEncounter, CampusLowTalk.PublicVoiceCue.JoinOrAlternateApproach),
+                NpcReactionToken.AlternatePartner => new(CampusAction.InviteToEncounter, CampusLowTalk.PublicVoiceCue.JoinOrAlternateApproach),
                 NpcReactionToken.None or NpcReactionToken.NoneAlternate or NpcReactionToken.Escape or NpcReactionToken.FightIntervention or NpcReactionToken.ContestConversation or NpcReactionToken.ConversationIntervention or NpcReactionToken.Observe or NpcReactionToken.ObserveAlternate or NpcReactionToken.Gather or NpcReactionToken.OutgoingSummons or NpcReactionToken.IncomingSummons or NpcReactionToken.SummonTeacher or NpcReactionToken.GoAway or NpcReactionToken.Insult or NpcReactionToken.Fight or NpcReactionToken.PublicSlap or NpcReactionToken.Remember or NpcReactionToken.EncounterGroup => throw new InvalidOperationException("Unknown native encounter observer operation."),
                 _ => throw new InvalidOperationException("Unknown native encounter observer operation."),
             };
             var plan = new NpcPlan(
-                observerActionId,
+                (int)approach.Action,
                 reactionTargetSeat,
                 actor.Room,
                 reactionToken == (int)NpcReactionToken.AlternatePartner ? null : originalOtherSeat);
@@ -676,6 +678,7 @@ internal sealed partial class CampusAutonomy
             _routines[observer] = routine;
             busy.Add(observer);
             _encounterObservationTime[observer] = 0;
+            PlayPublicVoiceCue(observer, actor.Room, approach.Cue);
 
             return true;
         }

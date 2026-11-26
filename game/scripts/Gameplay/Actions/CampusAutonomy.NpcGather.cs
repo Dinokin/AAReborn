@@ -71,7 +71,7 @@ internal sealed partial class CampusAutonomy
                 null) is { } line)
         {
             var voice = line.Voice(member.Personality);
-            double? voiceDuration = VoiceDuration(voice);
+            double? voiceDuration = VoiceDuration(gathering.Initiator, voice);
             double startedAt = _clock;
             double captionDuration = line.Caption.Length * CaptionSecondsPerCharacter;
             double readingDuration = Math.Clamp(captionDuration, MinimumCaptionDurationSeconds, MaximumCaptionDurationSeconds);

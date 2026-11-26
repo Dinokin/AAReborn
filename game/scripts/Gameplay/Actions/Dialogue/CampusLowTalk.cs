@@ -184,6 +184,7 @@ internal sealed partial class CampusLowTalk
             "初キス" => !social.History(speaker, FirstKissHistoryEvent).Any(),
             "発情" => effectiveMoodAxis == ArousedSpeechMood,
             "H未経験" => social.IsEncounterInexperienced(speaker),
+            "相手H未経験" => social.IsEncounterInexperienced(listener),
             "自慰を見られた" => social.HasHistorySeat(
                 listener,
                 WitnessedSoloHistoryEvent,
