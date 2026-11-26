@@ -151,7 +151,7 @@ internal static class CreatorCardRenderer
         {
             string backgroundArt = $"sp_04_{(portrait ? "03" : "01")}_{background:00}.bmp";
             AddArt(backgroundArt, renderSize);
-            global::Godot.Texture2D modelTexture = ImageTexture.CreateFromImage(model);
+            Texture2D modelTexture = ImageTexture.CreateFromImage(model);
             AddTexture(modelTexture, renderSize, CharacterPreview.CreateCompositeMaterial());
             if (!portrait)
             {
@@ -171,7 +171,7 @@ internal static class CreatorCardRenderer
             viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
             await owner.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             using var compositeImage = viewport.GetTexture().GetImage();
-            global::Godot.Image outputImage = compositeImage;
+            Image outputImage = compositeImage;
             int outputWidth = portrait ? PortraitOutputSize.X : CoverOutputSize.X;
             int outputHeight = portrait ? PortraitOutputSize.Y : CoverOutputSize.Y;
             outputImage.Resize(outputWidth, outputHeight, Image.Interpolation.Lanczos);
@@ -220,8 +220,8 @@ internal static class CreatorCardRenderer
             float nameScale = Math.Min(1, widthRatio);
             int scaledFontSize = (int)(NameFontSize * nameScale);
             int fontSize = Math.Min(NameFontSize, scaledFontSize);
-            global::Godot.Label nameLabel = label;
-            global::Godot.StringName fontSizeName = "font_size";
+            Label nameLabel = label;
+            StringName fontSizeName = "font_size";
             int boundedFontSize = Math.Max(MinimumFontSize, fontSize);
             nameLabel.AddThemeFontSizeOverride(fontSizeName, boundedFontSize);
             label.AddThemeColorOverride("font_color", Colors.White);
