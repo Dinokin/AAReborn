@@ -1,5 +1,6 @@
 using Godot;
 using AAReborn.AssetLoading;
+using AAReborn.Gameplay.Class.Social;
 
 namespace AAReborn.Ui.Campus;
 
@@ -20,15 +21,19 @@ public partial class CampusScreen
     private Control? _activityChrome;
     private double _activityFadeElapsed;
     private bool _activityRevealing;
+    private bool _groupArrivalPresentation;
     private Action? _activityCovered;
     private Action? _activityRevealFinished;
     private Action? _releasePresentedActivity;
 
     private void PresentPlayerActivityResult(int action, int initiator, Func<int?> resolve, Action release)
     {
-        BeginActivityPresentation();
-        _activityCovered = ResolveResult;
+        BeginActivityPresentation(groupArrival: CampusGroupRules.UsesRoomArrival(action));
         _releasePresentedActivity = release;
+        if (ActivityBlack)
+            ResolveResult();
+        else
+            _activityCovered = ResolveResult;
 
         void ResolveResult()
         {
@@ -37,7 +42,7 @@ public partial class CampusScreen
         }
     }
 
-    private void BeginActivityPresentation(bool showDialogueChrome = true)
+    private void BeginActivityPresentation(bool showDialogueChrome = true, bool groupArrival = false)
     {
         if (_activityPresentation is not null)
         {
@@ -50,6 +55,7 @@ public partial class CampusScreen
         ClearPlayerGroupLine();
         _activityFadeElapsed = 0;
         _activityRevealing = false;
+        _groupArrivalPresentation = groupArrival;
         _activityPresentation = new ColorRect
         {
             Name = "ActivityPresentation",
@@ -98,8 +104,28 @@ public partial class CampusScreen
     private void RevealActivity(Action? finished = null)
     {
         // 59D790 reverses the fade only after the result/message gates finish.
+        if (_groupArrivalPresentation && ActivityBlack)
+            HoldGroupAtCover();
+
+        if (_effortPrompt is { } effort)
+        {
+            _effortPrompt = null;
+            effort.Hide();
+            effort.QueueFree();
+            _activities.CancelEffort();
+            StopPairedGesture();
+        }
+        if (_activityResult is { } result)
+        {
+            _activityResult = null;
+            _activityResultCue = null;
+            result.Hide();
+            result.QueueFree();
+        }
+
         _activityRevealing = true;
-        _activityFadeElapsed = 0;
+        _groupArrivalPresentation = false;
+        _activityFadeElapsed = ActivityFadeSeconds * (1 - (_activityPresentation?.Color.A ?? 0));
         _activityCovered = null;
         _activityRevealFinished = finished;
         _activityChrome?.Hide();
@@ -111,6 +137,9 @@ public partial class CampusScreen
         {
             return false;
         }
+
+        if (_groupArrivalPresentation && CanAdvanceManualTravel)
+            AdvanceManualTravel(Math.Min(delta, ActivityFadeSeconds - _activityFadeElapsed));
 
         double elapsed = _activityFadeElapsed + delta;
         _activityFadeElapsed = Math.Min(ActivityFadeSeconds, elapsed);
@@ -129,6 +158,9 @@ public partial class CampusScreen
 
         if (!_activityRevealing)
         {
+            if (_groupArrivalPresentation)
+                HoldGroupAtCover();
+
             _activityChrome?.Show();
             var covered = _activityCovered;
             _activityCovered = null;
@@ -158,5 +190,13 @@ public partial class CampusScreen
         }
 
         return true;
+    }
+
+    private void HoldGroupAtCover()
+    {
+        _autonomy?.StopGroupArrival();
+        StopWalking();
+        ClearPlayerGroupCall();
+        _actor.Transform = _world.PlayerLocation.Pose;
     }
 }

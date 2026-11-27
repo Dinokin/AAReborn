@@ -271,22 +271,16 @@ internal sealed partial class CampusAutonomy
 
         bool DispatchTeacher()
         {
-            var teacher = PrepareFightTeacherSummons(observer, observerRoom, choice);
+            bool summonTeacher = PrepareFightTeacherSummons(observer, choice);
             if (!FinalizeFightReaction())
             {
                 return BlockPublicReaction(choice, "original fight reaction effect tables unavailable");
             }
 
-            if (teacher is not null)
+            if (summonTeacher)
             {
-                //The native teacher command is written before the common
-                //tail, but its task's route initialization runs afterwards.
-                if (!PrepareLeg(teacher))
-                {
-                    teacher.Stage = RoutineStage.PendingRoute;
-                }
-
-                _routines[GameSession.TeacherSeat] = teacher;
+                // The native summons is recorded before the reaction tail and dispatched afterwards.
+                QueueRoomSummons(GameSession.TeacherSeat, observerRoom, prepareRoute: true);
                 busy.Add(GameSession.TeacherSeat);
             }
 

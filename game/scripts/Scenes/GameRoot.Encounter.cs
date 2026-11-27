@@ -57,7 +57,7 @@ public partial class GameRoot
                     campus.EncounterFinished(request);
                     break;
                 case { Mode: CampusEncounterMode.Skipped, Session: { } simulated }:
-                    campus.EncounterFinished(request);
+                    campus.EncounterFinished(request, completed: true);
                     campus.ShowEncounterEnding(simulated);
                     break;
                 case { Mode: CampusEncounterMode.Interactive, Session: { } session, Actors: { } actors }:
@@ -184,7 +184,7 @@ public partial class GameRoot
                     () =>
                 {
                     saves.CommitRenderedEncounterExit(screen.Session);
-                    CloseScreen();
+                    CloseScreen(completed: true);
                     campus.ShowEncounterEnding(screen.Session, appearance);
                 },
                     _cancelSound,
@@ -204,13 +204,13 @@ public partial class GameRoot
                 campus.ApplyEncounterStyleCost(style, session);
             }
 
-            void CloseScreen()
+            void CloseScreen(bool completed = false)
             {
                 screen.Hide();
                 screen.QueueFree();
                 campus.EndEncounterWorld(request);
                 campus.Show();
-                campus.EncounterFinished(request);
+                campus.EncounterFinished(request, completed);
                 campus.RefreshMusic();
             }
         }

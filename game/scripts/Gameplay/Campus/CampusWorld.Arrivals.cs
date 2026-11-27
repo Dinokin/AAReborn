@@ -37,6 +37,7 @@ internal sealed partial class CampusWorld
 
     internal void PlaceMorningArrival(CampusSocialState social, Func<int> draw)
     {
+        _roomPoints.Clear();
         var station = PlayerLocation;
         if (details.Weekday == DayOfWeek.Sunday)
             BeginSunday(social, draw, station.Room, station.Pose.Origin);

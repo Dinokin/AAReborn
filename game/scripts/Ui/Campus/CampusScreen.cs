@@ -217,7 +217,6 @@ public partial class CampusScreen : Control
             _autonomy.OpenIncomingGroup = OpenIncomingGroup;
             _autonomy.MovePlayerForGroup = MovePlayerForGroup;
             _autonomy.ContinuePlayerGroupStationExit = ContinuePlayerGroupStationExit;
-            _autonomy.PlayerGroupTravelExpired += StopWalking;
             try
             {
                 _avatar = TakePreparedPlayer() is { } prepared
@@ -453,16 +452,10 @@ public partial class CampusScreen : Control
             return;
         }
 
-        if (!AutoPlayer && !RoomProjectionPending && _autonomy?.ManualPlayerFollowingActivity != true)
+        if (CanAdvanceManualTravel)
         {
             RefreshPursuit(delta);
-            var motion = Travel.ManualMotion;
-            _avatar?.SetAnimationRate(motion.Rate);
-            if (Travel.Walking)
-            {
-                float travelDistance = (float)delta * _world.MovementSpeed(_player, running: true, motion.Rate);
-                FollowRoute(travelDistance);
-            }
+            AdvanceManualTravel(delta);
         }
         if (_conversation is not null)
         {
@@ -478,6 +471,8 @@ public partial class CampusScreen : Control
     }
 
     private readonly CampusUi _controls = new();
+
+    private bool CanAdvanceManualTravel => !AutoPlayer && !RoomProjectionPending && _autonomy?.ManualPlayerFollowingActivity != true;
 
     private bool CanNavigate => ReadControlAvailability().CanNavigate;
 
@@ -496,7 +491,7 @@ public partial class CampusScreen : Control
         bool forcedTravel = ForcedTravel;
         bool manual = !AutoPlayer && !RoomProjectionPending && !forcedTravel && _autonomy?.IsPlayerSlapRecovering != true;
         var locks = CampusControlLock.None;
-        if (_encounterTerminalActive || !ignorePeriodTransition && _periodTransition is not null || HasActiveEncounter || _conversation is not null || _groupSubject is not null || _playerActivity && !forcedTravel)
+        if (_encounterTerminalActive || !ignorePeriodTransition && _periodTransition is not null || HasActiveEncounter || _conversation is not null || _groupSubject is not null || _groupArrivalPresentation || _playerActivity && !forcedTravel)
             locks |= CampusControlLock.Event;
 
         if (_map?.Visible == true)
@@ -1050,7 +1045,10 @@ public partial class CampusScreen : Control
         if (route.FollowsInitiator)
             StopWalking();
         else if (route.Destination != _currentRoom)
+        {
             Travel.ActivityDestination = route.Destination;
+            Travel.WalkInsideOnArrival = route.WalkInside;
+        }
 
         _playerActivity = true;
         autonomy.StartPlayerActivity(outcome, route.Destination);
@@ -1120,8 +1118,7 @@ public partial class CampusScreen : Control
             }
 
             int stationExitRoom = _autonomy!.PairStationExitRoom(actionId, initiator);
-            const int variant = 0;
-            var path = _room.Routes.PathToStationExit(PlayerPosition, stationExitRoom, variant);
+            var path = _room.Routes.PathToActivityStationExit(PlayerPosition, stationExitRoom, CampusRandom.Draw);
             if (path.Count != 0)
             {
                 foreach (int companion in participants)
@@ -1160,6 +1157,7 @@ public partial class CampusScreen : Control
 
     private void CompleteStationDeparture(StationDeparture departure)
     {
+        _autonomy?.ReleaseStationDeparture(departure);
         SetPlayerRunning(false);
         RefreshHud();
         if (departure.ActionId == (int)CampusAction.GoHome)
@@ -1353,8 +1351,11 @@ public partial class CampusScreen : Control
         CancelSpecialDoor();
         Travel.ActivityDestination = null;
         _walkingGroupOutingExit = false;
-        if (_activities.TakeDeparture() is not null)
+        if (_activities.TakeDeparture() is { } departure)
+        {
+            _autonomy?.ReleaseStationDeparture(departure);
             _playerActivity = false;
+        }
         _clothesArrival = null;
         _clubDeskArrival = null;
         Travel.Stop();
@@ -1363,6 +1364,14 @@ public partial class CampusScreen : Control
         SetPlayerRunning(false);
         if (wasForced)
             RefreshHud();
+    }
+
+    private void AdvanceManualTravel(double delta)
+    {
+        var motion = Travel.ManualMotion;
+        _avatar?.SetAnimationRate(motion.Rate);
+        if (Travel.Walking)
+            FollowRoute((float)delta * _world.MovementSpeed(_player, running: true, motion.Rate));
     }
 
     private void FollowRoute(float distance)
@@ -1431,6 +1440,22 @@ public partial class CampusScreen : Control
                 return;
             }
             ShowClassmates();
+            if (crossing.WalkInside)
+            {
+                if (_autonomy?.PlanPlayerRoomWalk() is { Count: > 0 } roomWalk)
+                {
+                    SetWaypoints(roomWalk);
+                }
+                else
+                {
+                    Travel.CompleteActivityArrival(_currentRoom);
+                    SetPlayerRunning(false);
+                    RefreshHud();
+                }
+
+                return;
+            }
+
             arrived = true;
             SetWaypoints(_room.ArrivalPath);
             if (Travel.Walking)

@@ -14,7 +14,7 @@ internal enum CampusPursuitUpdate
 }
 
 internal readonly record struct CampusTravelStep(Vector3 Position, float? Yaw, float? RemainingDistance);
-internal readonly record struct CampusRoomCrossing(int Destination, string ExitFrame);
+internal readonly record struct CampusRoomCrossing(int Destination, string ExitFrame, bool WalkInside);
 
 internal sealed class CampusPlayerTravel(CampusRoomRoutes routes)
 {
@@ -88,6 +88,10 @@ internal sealed class CampusPlayerTravel(CampusRoomRoutes routes)
     {
         get; set;
     }
+    internal bool WalkInsideOnArrival
+    {
+        get; set;
+    }
     internal int? NextRoom => _rooms.TryPeek(out int room) ? room : null;
     internal int? DestinationRoom => _rooms.Count == 0 ? null : _rooms.Last();
     internal bool Walking => _waypoints.Count > 0;
@@ -144,8 +148,12 @@ internal sealed class CampusPlayerTravel(CampusRoomRoutes routes)
             return null;
 
         _exitFrame = null;
+        int destination = _rooms.Dequeue();
+        bool walkInside = DismissalDestination == destination || !HasRoute && WalkInsideOnArrival;
+        if (!HasRoute)
+            WalkInsideOnArrival = false;
 
-        return new(_rooms.Dequeue(), exitFrame);
+        return new(destination, exitFrame, walkInside);
     }
 
     internal void BeginArrival()
@@ -299,6 +307,7 @@ internal sealed class CampusPlayerTravel(CampusRoomRoutes routes)
         QueuedPursuitSeat = null;
         _approachGoal = null;
         _arriving = false;
+        WalkInsideOnArrival = false;
         SetRunning(false);
     }
 

@@ -142,7 +142,7 @@ public partial class CampusScreen
         return true;
     }
 
-    private bool MovePlayerForGroup(int destination)
+    private bool MovePlayerForGroup(int destination, bool walkInsideOnArrival)
     {
         ClearPlayerGroupLine();
         ClearPlayerGroupCall();
@@ -153,6 +153,7 @@ public partial class CampusScreen
             return false;
 
         Travel.ActivityDestination = destination;
+        Travel.WalkInsideOnArrival = walkInsideOnArrival;
         _hud.Show();
         RefreshHud();
 

@@ -46,8 +46,9 @@ internal sealed partial class CampusAutonomy
 
     private static bool IsOrdinaryLink(Routine routine)
     {
-        return routine.Plan.Action is StalkAction or StalkFromAfarAction &&
-        routine.Plan.TargetSeat.HasValue && routine.Gathering is null && !routine.TravelOnly;
+        return routine.Gathering is null && !routine.TravelOnly &&
+            (routine.Plan.Action is StalkAction or StalkFromAfarAction && routine.Plan.TargetSeat.HasValue ||
+             routine.Plan.Action == (int)CampusAction.None && routine.OrdinaryLink is { ActualTask: (int)OrdinaryLinkTask.Facing });
     }
 
     private bool OrdinaryLinkCanPlan(Routine routine)
@@ -59,7 +60,7 @@ internal sealed partial class CampusAutonomy
     private bool OrdinaryLinkCanReact(Routine routine)
     {
         return IsOrdinaryLink(routine) &&
-        routine.OrdinaryLink is not null;
+        routine.Plan.Action != (int)CampusAction.None && routine.OrdinaryLink is not null;
     }
 
     private bool PrepareOrdinaryLink(Routine routine, bool publishMovement = true)
@@ -143,8 +144,12 @@ internal sealed partial class CampusAutonomy
                 linkState.ActualTask = (int)OrdinaryLinkTask.Local;
                 linkState.EntryWaypoint = null;
             }
+            else
+            {
+                routine.Stage = RoutineStage.PendingIdle;
+            }
 
-            return local;
+            return true;
         }
         var route = _world.Routes.GetRoute(actor.Room, linkState.Destination);
         if (route.Count < OrdinaryLinkMinimumRouteRooms)
@@ -172,6 +177,15 @@ internal sealed partial class CampusAutonomy
         if (!IsOrdinaryLink(routine))
         {
             return false;
+        }
+
+        if (routine.Plan.Action == (int)CampusAction.None)
+        {
+            // 5764C0 keeps the existing look controller while its target is still linked.
+            if (routine.OrdinaryLink!.ControllerTarget is not { } controllerTarget || !TryTargetLocation(controllerTarget, out _))
+                Finish(routine);
+
+            return true;
         }
 
         if (routine.Plan.TargetSeat is not { } targetSeat || !TryTargetLocation(targetSeat, out var recipient) ||

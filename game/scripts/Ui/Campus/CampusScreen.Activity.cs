@@ -308,7 +308,7 @@ public partial class CampusScreen
                     playerIsGiver);
             }
         }
-        BeginActivityPresentation();
+        BeginActivityPresentation(groupArrival: CampusGroupRules.UsesRoomArrival(actionId));
         _effortPrompt = new Control
         {
             Name = "ActivityEffort",

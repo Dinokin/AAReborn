@@ -167,7 +167,7 @@ internal sealed partial class CampusAutonomy
 
                 return false;
             case NpcOutingPhase.Activity:
-                ResolveNpcOuting(gathering, venue);
+                ResolveNpcOuting(gathering);
                 outingState.Phase = NpcOutingPhase.Complete;
 
                 return false;
@@ -217,7 +217,7 @@ internal sealed partial class CampusAutonomy
             case NpcOutingPhase.Complete:
             default:
                 // Unlike the paired task, group phase3 resolves and finalizes together.
-                ResolveNpcOuting(gathering, venue);
+                ResolveNpcOuting(gathering);
                 _npcOutings.Remove(gathering);
 
                 return true;
@@ -293,9 +293,8 @@ internal sealed partial class CampusAutonomy
             {
                 continue;
             }
-            // 4E13B0 first walks the matching MP39_TO_MPxx_00 anchor. Keeping the
-            // plan at MP39 lets Stage.Departing signal readiness without teleporting.
-            var path = _world.Routes.PathToStationExit(location.Pose.Origin, venue, StationTransferVariant);
+            // 4E13B0 walks to a matching station exit before reporting departure readiness.
+            var path = _world.Routes.PathToActivityStationExit(location.Pose.Origin, venue, Draw);
             routine.Points.Clear();
             if (QueueLeg(routine, RoutineStage.Departing, path))
             {
@@ -335,12 +334,12 @@ internal sealed partial class CampusAutonomy
         }
     }
 
-    private void ResolveNpcOuting(Gathering gathering, int venue)
+    private void ResolveNpcOuting(Gathering gathering)
     {
         // The daytime native result leaves actors off campus until the period reset.
         if (_period == CampusPeriod.Evening || _class.Weekday == DayOfWeek.Sunday)
         {
-            ReturnNpcOuting(gathering, venue);
+            ReturnNpcOuting(gathering);
         }
 
         if (gathering.Group is { PlayerResponded: true } group)
@@ -427,17 +426,16 @@ internal sealed partial class CampusAutonomy
         return true;
     }
 
-    private void ReturnNpcOuting(Gathering gathering, int venue)
+    private void ReturnNpcOuting(Gathering gathering)
     {
-        // 59F8A0 uses the exit's ordinal 0 for the whole group on return.
-        Transform3D? anchor = _world.Routes.DoorExitAnchor((int)CampusRoom.Station, venue, StationTransferVariant);
+        // 59EF20 transfers every task member, including anyone still en route when the deadline wins.
+        _world.PlaceOutingStationReturn(new(gathering.ActionId, gathering.Initiator, gathering.Invitees), shared: true, Draw);
         foreach (int returningSeat in gathering.Seats)
         {
-            if (_world.Location(returningSeat) is { } location && location.Room == venue)
+            if (_routines.TryGetValue(returningSeat, out var routine))
             {
-                int returningParticipantSeat = returningSeat;
-                global::Godot.Transform3D stationArrivalPose = anchor ?? location.Pose;
-                _world.Move(returningParticipantSeat, (int)CampusRoom.Station, stationArrivalPose);
+                routine.Points.Clear();
+                WaitAtDestination(routine);
             }
         }
     }

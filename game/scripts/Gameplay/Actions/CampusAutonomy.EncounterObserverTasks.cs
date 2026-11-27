@@ -115,17 +115,54 @@ internal sealed partial class CampusAutonomy
                 continue;
             }
 
-            _routines.Remove(candidate);
-            var summonedTravelPlan = new NpcPlan((int)CampusAction.None, null, destinationRoom);
-            var routine = new Routine(candidate, summonedTravelPlan, running: true)
-            {
-                Stage = RoutineStage.PendingRoute,
-            };
             _social.RecordEncounterObserverSummons(candidate);
-
-            _routines[candidate] = routine;
+            QueueRoomSummons(candidate, destinationRoom, prepareRoute: false);
             busy.Add(candidate);
         }
+    }
+
+    private void QueueRoomSummons(int seat, int destinationRoom, bool prepareRoute)
+    {
+        _encounterRoleFlags.Remove(seat);
+        _encounterContinuations.Remove(seat);
+        if (_world.Location(seat) is { } location && location.Room == destinationRoom)
+        {
+            AcceptSameRoomSummons(seat);
+
+            return;
+        }
+
+        var routine = new Routine(seat, new((int)CampusAction.None, null, destinationRoom), running: true);
+        if (!prepareRoute || !PrepareLeg(routine))
+            routine.Stage = RoutineStage.PendingRoute;
+
+        _routines[seat] = routine;
+    }
+
+    private void AcceptSameRoomSummons(int seat)
+    {
+        // 573E20 consumes a request for the current room without initializing a path.
+        if (!_routines.TryGetValue(seat, out var routine))
+        {
+            _ready[seat] = _clock;
+            if (_idleGreetingPoses.TryGetValue(seat, out var pose))
+                pose.Until = _clock;
+
+            return;
+        }
+
+        routine.SummonsEndsMovement = routine.Stage is RoutineStage.Local or RoutineStage.Approach or RoutineStage.Following or RoutineStage.PendingRoute ||
+            UsesPublicContactPursuit(routine) || routine.OrdinaryLink is { ActualTask: (int)OrdinaryLinkTask.Following };
+        if (routine.OrdinaryLink is { ActualTask: (int)OrdinaryLinkTask.Travel } travel)
+            routine.Plan = new((int)CampusAction.None, null, travel.Destination);
+        else
+            routine.Plan = new((int)CampusAction.None, routine.Plan.TargetSeat, routine.Plan.Room);
+
+        routine.MotionActionId = (int)CampusAction.None;
+        routine.RoomReaction = false;
+        var motion = _world.Motion(seat);
+        if (motion.Action != (int)CampusAction.None)
+            _world.SetMotion(seat, motion with { Action = (int)CampusAction.None });
     }
 
     private bool CanSummonEncounterObserver(int candidateSeat)

@@ -98,45 +98,35 @@ internal sealed partial class CampusWorld
     }
 
     private const int MaximumKaraokePartySize = 6;
-    private Transform3D? _stationPlayerPose;
     private readonly List<int> _karaokeParty = [];
-    private readonly Dictionary<int, Transform3D> _stationCompanionPoses = [];
+    private int? _karaokeCaller;
     internal IEnumerable<int> KaraokeCompanions => _karaokeParty.Where(seat => seat != details.PlayerSeat);
 
-    internal void PlaceDateReturn(int companion)
+    internal bool IsKaraokeActorVisible(int seat)
     {
-        const int playerExitVariant = 0;
-        const int companionExitVariant = 1;
-        if (routes.DoorExitAnchor((int)CampusRoom.Station, (int)CampusRoom.MaleHome, playerExitVariant) is { } playerAnchor)
-            SetPlayerPose(playerAnchor);
-
-        if (routes.DoorExitAnchor((int)CampusRoom.Station, (int)CampusRoom.MaleHome, companionExitVariant) is { } companionAnchor)
-            Move(companion, (int)CampusRoom.Station, companionAnchor);
+        return seat == _karaokeCaller || _karaokeParty.Contains(seat);
     }
 
-    internal void PlaceHomeReturn(int home, int partner)
+    internal void PlacePairedReturn(int room, int sourceRoom, int partner)
     {
+        // 59F8A0 with shared=1 applies the same authored return anchor to both actors.
         const int returnAnchorVariant = 0;
-        if (routes.DoorExitAnchor((int)CampusRoom.Station, home, returnAnchorVariant) is not { } anchor)
+        if (routes.DoorExitAnchor(room, sourceRoom, returnAnchorVariant) is not { } anchor)
             return;
 
-        SetPlayerPose(anchor);
-        Move(partner, (int)CampusRoom.Station, anchor);
+        PlaceOutingActor(details.PlayerSeat, room, anchor);
+        PlaceOutingActor(partner, room, anchor);
     }
 
-    internal void RememberKaraokeParty(StationDeparture outing, Func<int> draw)
+    internal void SelectKaraokeSeats(StationDeparture outing, Func<int> draw)
     {
-        _stationPlayerPose = PlayerLocation.Room == (int)CampusRoom.Station ? PlayerLocation.Pose : null;
         _karaokeParty.Clear();
-        _stationCompanionPoses.Clear();
+        _karaokeCaller = outing.Initiator;
 
         var candidates = new List<int>();
         foreach (int seat in outing.Participants.Distinct())
         {
-            if (seat == outing.Initiator)
-                continue;
-
-            if (seat == details.PlayerSeat ? _stationPlayerPose.HasValue : Location(seat) is { Room: (int)CampusRoom.Station })
+            if (seat != outing.Initiator && (seat == details.PlayerSeat || Location(seat) is not null))
                 candidates.Add(seat);
         }
         if (candidates.Contains(details.PlayerSeat))
@@ -146,54 +136,81 @@ internal sealed partial class CampusWorld
         CampusRandom.Shuffle(candidates, draw);
         _karaokeParty.AddRange(candidates.Where(seat => seat != details.PlayerSeat).Take(MaximumKaraokePartySize - _karaokeParty.Count));
         CampusRandom.Shuffle(_karaokeParty, draw);
-        foreach (int seat in _karaokeParty)
-        {
-            if (seat != details.PlayerSeat)
-                _stationCompanionPoses.Add(seat, _locations[seat].Pose);
-        }
     }
 
-    internal bool PlaceKaraokeParty(Func<int, Transform3D?> readChair)
+    internal bool PlaceKaraokeParty(StationDeparture outing, Func<int, Transform3D?> readChair)
     {
-        bool playerSeated = false;
+        var occupiedChairs = new Dictionary<int, Transform3D>();
         for (int chair = 0; chair < _karaokeParty.Count; chair++)
         {
-            if (readChair(chair) is not { } pose)
-                continue;
+            if (readChair(chair) is { } pose)
+                occupiedChairs.Add(_karaokeParty[chair], pose);
+        }
+        _karaokeParty.RemoveAll(seat => !occupiedChairs.ContainsKey(seat));
 
-            int seat = _karaokeParty[chair];
+        bool playerSeated = false;
+        // 59F2E0 transfers the whole party before putting the selected actors in chairs.
+        foreach (int seat in outing.Participants.Prepend(outing.Initiator).Distinct())
+        {
+            Transform3D? seatPose = occupiedChairs.TryGetValue(seat, out var chairPose) ? chairPose : null;
             if (seat == details.PlayerSeat)
             {
-                SetPlayerPose(pose);
-                playerSeated = true;
+                playerSeated = seatPose.HasValue;
+                PlaceOutingActor(seat, (int)CampusRoom.Karaoke, seatPose ?? PlayerLocation.Pose);
             }
-            else
+            else if (Location(seat) is { } location)
             {
-                Move(seat, (int)CampusRoom.Karaoke, pose);
+                PlaceOutingActor(seat, (int)CampusRoom.Karaoke, seatPose ?? location.Pose);
             }
         }
 
         return playerSeated;
     }
 
-    internal void RestoreKaraokePlayer()
+    internal void PlaceOutingStationReturn(StationDeparture outing, bool shared, Func<int> draw)
     {
-        if ((_stationPlayerPose ?? routes.DoorExitAnchor((int)CampusRoom.Station, (int)CampusRoom.Karaoke, GroupOutingStationExitVariant)) is { } pose)
-            SetPlayerPose(pose);
-    }
+        // 59F8A0 stages the caller at the venue exit. Karaoke first allocates separate points to the invitees.
+        int station = (int)CampusRoom.Station;
+        var arrival = OutingStationArrival(outing.ActionId, (Location(outing.Initiator) ?? PlayerLocation).Pose);
+        PlaceOutingActor(outing.Initiator, station, arrival);
+        var invitees = outing.Participants.Where(IsPresentInvitee).Distinct();
 
-    internal void RestoreKaraokeCompanions()
-    {
-        foreach (var (companion, pose) in _stationCompanionPoses)
+        if (shared)
         {
-            Move(companion, (int)CampusRoom.Station, pose);
-            SetMotion(companion, new(false));
+            foreach (int seat in invitees)
+                PlaceOutingActor(seat, station, arrival);
         }
-        _stationCompanionPoses.Clear();
-        _karaokeParty.Clear();
+        else
+        {
+            foreach (int seat in invitees)
+            {
+                var pose = ReserveRoomPoint(seat, station, draw) is { } anchor ? CampusRoomRoutes.Upright(anchor.Pose) : arrival;
+                PlaceOutingActor(seat, station, pose);
+            }
+
+            _karaokeParty.Clear();
+            _karaokeCaller = null;
+        }
+
+        bool IsPresentInvitee(int seat)
+        {
+            return seat != outing.Initiator && (seat == details.PlayerSeat || Location(seat) is not null);
+        }
     }
 
-    internal Transform3D GroupOutingStationArrival(int actionId, Transform3D fallback)
+    private void PlaceOutingActor(int seat, int room, Transform3D pose)
+    {
+        if (Location(seat) is not null)
+            Move(seat, room, pose);
+        else if (seat == details.PlayerSeat)
+            EnterPlayerRoom(room, pose);
+        else
+            return;
+
+        SetMotion(seat, new(false));
+    }
+
+    internal Transform3D OutingStationArrival(int actionId, Transform3D fallback)
     {
         int venue = CampusAutonomy.OutingVenueRoom(actionId);
 

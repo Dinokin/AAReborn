@@ -12,16 +12,11 @@ internal sealed partial class CampusWorld
     private int _arrivalPlayerRoom = (int)CampusRoom.Station;
     private readonly Dictionary<int, int> _sundayReturnees = [];
 
-    internal void MarkSundayDateReturn(int seat, int stationVariant = 0)
-    {
-        _sundayReturnees[seat] = stationVariant;
-    }
-
-    internal void MarkAutomaticSundayDateReturn(int companion)
+    internal void MarkSundayDatePartyReturn(int companion)
     {
         // 55E800 chooses a home-exit anchor separately for each returnee.
-        MarkSundayDateReturn(details.PlayerSeat, CampusSocialState.Draw() % SundayDateStationAnchorCount);
-        MarkSundayDateReturn(companion, CampusSocialState.Draw() % SundayDateStationAnchorCount);
+        _sundayReturnees[details.PlayerSeat] = CampusSocialState.Draw() % SundayDateStationAnchorCount;
+        _sundayReturnees[companion] = CampusSocialState.Draw() % SundayDateStationAnchorCount;
     }
 
     internal Transform3D? SundayDateStationPose(int seat)

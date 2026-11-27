@@ -51,11 +51,13 @@ internal sealed class CampusRoomNavigation
         return (uint)seat < _seats.Length ? _seats[seat].Pose : null;
     }
 
+    internal IEnumerable<CampusRoomAnchor> WanderAnchors => _anchors.Take(_wanderCount);
+
     internal IEnumerable<Transform3D> WanderPoints
     {
         get
         {
-            return _anchors.Take(_wanderCount).Select(
+            return WanderAnchors.Select(
                 anchor => anchor.Pose);
         }
     }

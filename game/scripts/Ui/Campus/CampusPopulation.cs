@@ -281,7 +281,8 @@ public partial class CampusPopulation : Node3D
 
         var location = _world.Locations[actorSeat];
         var actorRoot = _visibleActors;
-        if (actorRoot is null || location.Room != _visibleRoom)
+        if (actorRoot is null || location.Room != _visibleRoom ||
+            _visibleRoom == (int)CampusRoom.Karaoke && !_world.IsKaraokeActorVisible(actorSeat))
         {
             if (_avatars.GetValueOrDefault(actorSeat) is not { } hidden)
                 return;

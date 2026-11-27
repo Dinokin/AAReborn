@@ -35,6 +35,7 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
     private readonly Dictionary<int, CampusActorLocation> _locations = [];
     private readonly Dictionary<int, IReadOnlyList<Transform3D>> _anchors = [];
     private readonly Dictionary<int, CampusActorMotion> _motions = [];
+    private readonly Dictionary<int, RoomPointReservation> _roomPoints = [];
     private Vector3? _preservedPlayerPosition;
 
     internal IReadOnlyDictionary<int, CampusActorLocation> Locations => _locations;
@@ -69,7 +70,7 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
             SchoolDay.InitializeActorState(seat, (int)WardrobeSlot.Uniform, seat == details.PlayerSeat ? playerLocation.Room : -1);
 
         var placements = Classmates().Select(InitialPlacement);
-        Stage(placements, playerLocation.Room, playerLocation.Pose.Origin);
+        Place(placements, playerLocation.Room, playerLocation.Pose.Origin);
 
         Placement InitialPlacement(KeyValuePair<int, RosterMember> classmate, int ordinal)
         {
@@ -137,6 +138,8 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
 
     internal void SetPeriod(CampusPeriod period)
     {
+        // 55E8E0 releases the roster's old point reservations before period placement.
+        _roomPoints.Clear();
         SchoolDay.BeginPeriod(period);
         PeriodAppearanceChanged?.Invoke();
     }
@@ -192,6 +195,7 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
         details.Roster.Remove(seat);
         autonomy?.ForgetRemovedClassmate(seat);
         SchoolDay.Remove(seat);
+        _roomPoints.Remove(seat);
         Remove(seat);
     }
 
@@ -220,20 +224,48 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
     private void Place(IEnumerable<Placement> assignments, int playerRoomId, Vector3 playerPosition, Func<int>? draw = null)
     {
         foreach (var placement in FindPlacements(assignments, playerRoomId, playerPosition, draw))
-            Enter(placement.Seat, placement.Location);
-    }
-
-    private void Stage(IEnumerable<Placement> assignments, int playerRoomId, Vector3 playerPosition)
-    {
-        foreach (var placement in FindPlacements(assignments, playerRoomId, playerPosition, null))
         {
-            _locations[placement.Seat] = placement.Location;
-            SchoolDay.UpdateRoom(placement.Seat, placement.Location.Room);
+            Enter(placement.Seat, placement.Location);
+            ReservePlacementPoint(placement);
         }
     }
 
     private sealed record Placement(int Seat, int Room);
     private sealed record LocatedPlacement(int Seat, CampusActorLocation Location);
+    private readonly record struct RoomPointReservation(int Room, string Anchor);
+
+    internal CampusRoomAnchor? ReserveRoomPoint(int seat, int room, Func<int> draw)
+    {
+        // 558420 releases the previous point before 505F70 filters and shuffles the authored URO list.
+        _roomPoints.Remove(seat);
+        var occupied = _roomPoints.Values.Where(reservation => reservation.Room == room).Select(reservation => reservation.Anchor).ToHashSet();
+        var candidates = routes.WanderAnchors(room).Where(anchor => !occupied.Contains(anchor.Name)).ToArray();
+        if (candidates.Length == 0)
+            return null;
+
+        CampusRandom.Shuffle(candidates, draw);
+        _roomPoints.Add(seat, new(room, candidates[0].Name));
+
+        return candidates[0];
+    }
+
+    private void ReservePlacementPoint(LocatedPlacement placement)
+    {
+        // Sampled spawn poses project onto the floor without changing the authored point's X/Z.
+        _roomPoints.Remove(placement.Seat);
+        var position = placement.Location.Pose.Origin;
+        foreach (var anchor in routes.WanderAnchors(placement.Location.Room))
+        {
+            if (!Mathf.IsEqualApprox(anchor.Pose.Origin.X, position.X) || !Mathf.IsEqualApprox(anchor.Pose.Origin.Z, position.Z))
+                continue;
+
+            var reservation = new RoomPointReservation(placement.Location.Room, anchor.Name);
+            if (!_roomPoints.ContainsValue(reservation))
+                _roomPoints.Add(placement.Seat, reservation);
+
+            return;
+        }
+    }
 
     private IEnumerable<LocatedPlacement> FindPlacements(IEnumerable<Placement> assignments, int playerRoomId, Vector3 playerPosition, Func<int>? draw)
     {

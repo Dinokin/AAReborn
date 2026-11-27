@@ -3,7 +3,7 @@ using AAReborn.Gameplay.Class.Social;
 
 namespace AAReborn.Gameplay.Actions;
 
-internal readonly record struct CampusPlayerActivityRoute(int Destination, bool FollowsInitiator);
+internal readonly record struct CampusPlayerActivityRoute(int Destination, bool FollowsInitiator, bool WalkInside);
 
 internal sealed partial class CampusAutonomy
 {
@@ -21,6 +21,6 @@ internal sealed partial class CampusAutonomy
         };
         bool followsInitiator = ManualPlayerFollowsInvitation(outcome);
 
-        return destination >= 0 && CanStartPlayerActivity(partner) ? new(destination, followsInitiator) : null;
+        return destination >= 0 && CanStartPlayerActivity(partner) ? new(destination, followsInitiator, UsesPairedRoomPlacement(outcome.Action)) : null;
     }
 }

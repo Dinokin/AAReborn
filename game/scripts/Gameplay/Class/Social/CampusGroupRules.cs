@@ -61,6 +61,11 @@ internal sealed class CampusGroupRules
         return Supports(action);
     }
 
+    internal static bool UsesRoomArrival(int action)
+    {
+        return action is >= (int)CampusAction.GroupStudyTogether and <= (int)CampusAction.GroupTakeRest;
+    }
+
     internal static bool IsOuting(int action)
     {
         return action is >= FirstGroupOutingAction and <= LastGroupOutingAction;

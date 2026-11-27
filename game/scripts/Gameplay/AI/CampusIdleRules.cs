@@ -13,7 +13,7 @@ internal static class CampusIdleRules
     private const int FallenDelayChoices = 4001;
     private const int StandingMinimumMilliseconds = 3000;
     private const int StandingDelayChoices = 3001;
-    private const int TurnStepChoices = 8;
+    internal const int TurnStepChoices = 8;
     private const int SecondaryMinimumMilliseconds = 3000;
     private const int SecondaryDelayChoices = 2001;
 

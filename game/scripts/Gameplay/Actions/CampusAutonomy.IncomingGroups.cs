@@ -16,7 +16,7 @@ internal sealed partial class CampusAutonomy
     {
         get; set;
     }
-    internal Func<int, bool>? MovePlayerForGroup
+    internal Func<int, bool, bool>? MovePlayerForGroup
     {
         get; set;
     }
@@ -24,7 +24,6 @@ internal sealed partial class CampusAutonomy
     {
         get; set;
     }
-    internal event Action? PlayerGroupTravelExpired;
 
     internal bool AnswerIncomingGroup(CampusGroupTask invitation, int responseCode)
     {
@@ -38,7 +37,8 @@ internal sealed partial class CampusAutonomy
             return false;
 
         int player = _class.PlayerSeat;
-        bool playerJoined = responseCode == (int)CampusResponse.Accepted && MovePlayerForGroup?.Invoke(invitation.DestinationRoom) == true;
+        bool playerJoined = responseCode == (int)CampusResponse.Accepted &&
+            MovePlayerForGroup?.Invoke(invitation.DestinationRoom, invitation.ActionId == (int)CampusAction.GatherAround) == true;
         var participants = invitation.Participants.Where(
             seat => _class.Roster.ContainsKey(seat) && (playerJoined || seat != player)).ToArray();
         if (participants.Length == 0)
