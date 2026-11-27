@@ -203,6 +203,11 @@ internal sealed class CampusPlayerActivities(CampusSocialState social)
         _effort = resolve;
     }
 
+    internal void CancelEffort()
+    {
+        _effort = null;
+    }
+
     internal void ChooseEffort(int choice)
     {
         var resolve = _effort;

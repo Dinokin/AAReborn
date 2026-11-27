@@ -113,18 +113,26 @@ internal sealed partial class CampusAutonomy
             allowIdleTurn,
             fallen);
         _idleSecondaryMilliseconds[seat] = choice.SecondaryMs;
-        if (choice.TurnStep is > 0 and var step && _world.Location(seat) is { } location)
-        {
-            // 577460 uses float32 degrees[0,45,..315] * float32(7364A8),
-            // and retains translation when composing the character matrix.
-            float radians = step * IdleTurnStepDegrees * IdleRadiansPerDegree;
-            var basis = location.Pose.Basis * new Basis(Vector3.Up, radians);
-            var pose = new Transform3D(basis, location.Pose.Origin);
-            _world.Move(seat, location.Room, pose);
-        }
+        if (choice.TurnStep is { } step)
+            TurnActorInPlace(seat, step);
 
         int duration = InitializeIdleGreetingPose(seat, choice.DurationMs);
 
         return duration / CampusMillisecondsPerSecond;
+    }
+
+    private void TurnActorInPlace(int seat, int step)
+    {
+        if (step == 0 || !TryTargetLocation(seat, out var location))
+            return;
+
+        // 577460 composes the turn with the actor's current basis and keeps their position.
+        float radians = step * IdleTurnStepDegrees * IdleRadiansPerDegree;
+        var basis = location.Pose.Basis * new Basis(Vector3.Up, radians);
+        var pose = new Transform3D(basis, location.Pose.Origin);
+        if (_world.Location(seat).HasValue)
+            _world.Move(seat, location.Room, pose);
+        else
+            _world.SetPlayerPose(pose);
     }
 }

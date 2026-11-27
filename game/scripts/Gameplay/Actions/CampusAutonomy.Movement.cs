@@ -98,9 +98,7 @@ internal sealed partial class CampusAutonomy
 
                 return QueueLeg(routine, RoutineStage.Departing, _world.Routes.PathToSpecialDoor(location.Room, startPosition, privateRoom));
             }
-            if (UsesGroupRoomPlacement(gathering) && PrepareLocalLeg(routine, location.Room, startPosition))
-                return true;
-
+            // A group room command at its destination is consumed by 573E20 without a new path.
             WaitAtDestination(routine);
 
             return true;
@@ -110,12 +108,27 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        return PrepareLocalLeg(routine, location.Room, startPosition);
+        if (!PrepareLocalLeg(routine, location.Room, startPosition))
+            routine.Stage = RoutineStage.PendingIdle; // 56E590 requests idle when no local point is available.
+
+        return true;
     }
 
     private static bool UsesGroupRoomPlacement(Gathering? gathering)
     {
-        return gathering?.Group is { ActionId: >= (int)CampusAction.GroupStudyTogether and <= (int)CampusAction.GroupTakeRest };
+        return gathering?.Group is { } group && CampusGroupRules.UsesRoomArrival(group.ActionId);
+    }
+
+    private static bool UsesPairedRoomPlacement(int action)
+    {
+        return (CampusAction)action is >= CampusAction.StudyTogether and <= CampusAction.DoClubActivity or
+            CampusAction.GoToClass or CampusAction.HaveLunch or CampusAction.TakeRest;
+    }
+
+    private static bool UsesActivityRoomPlacement(Gathering? gathering)
+    {
+        return UsesGroupRoomPlacement(gathering) || gathering is { ActionId: (int)CampusAction.GatherAround } ||
+            gathering is { Group: null } && UsesPairedRoomPlacement(gathering.ActionId);
     }
 
     private Vector3[] ApproachPath(
@@ -152,39 +165,24 @@ internal sealed partial class CampusAutonomy
         Vector3 startPosition,
         Vector3? inward = null)
     {
-        var anchors = _world.Anchors(room);
-        if (anchors.Count == 0)
-        {
-            return false;
-        }
+        return QueueLeg(routine, RoutineStage.Local, FindLocalRoomPath(routine.Seat, room, startPosition, inward));
+    }
 
-        int firstAnchorIndex = Draw() % anchors.Count;
-        for (int anchorOffset = 0; anchorOffset < anchors.Count; anchorOffset++)
-        {
-            var goal = anchors[(firstAnchorIndex + anchorOffset) % anchors.Count].Origin;
-            if (FlatDistance(startPosition, goal) < MinimumLocalRouteDistance)
-            {
-                continue;
-            }
+    internal IReadOnlyList<Vector3> PlanPlayerRoomWalk()
+    {
+        var location = _callbacks.PlayerLocation();
 
-            int pathRoom = room;
-            global::Godot.Vector3 pathStart = inward ?? startPosition;
-            var path = _world.Routes.PathInRoom(pathRoom, pathStart, goal);
-            if (inward is { } entryPoint && path.Count > 0)
-            {
-                path = new[]
-                {
-                    entryPoint
-                }.Concat(path).ToArray();
-            }
+        return FindLocalRoomPath(_class.PlayerSeat, location.Room, location.Pose.Origin);
+    }
 
-            if (QueueLeg(routine, RoutineStage.Local, path))
-            {
-                return true;
-            }
-        }
+    private IReadOnlyList<Vector3> FindLocalRoomPath(int seat, int room, Vector3 startPosition, Vector3? inward = null)
+    {
+        if (_world.ReserveRoomPoint(seat, room, Draw) is not { } anchor)
+            return [];
 
-        return false;
+        var path = _world.Routes.PathToRoomPoint(room, inward ?? startPosition, anchor);
+
+        return inward is { } entryPoint && path.Count > 0 ? [entryPoint, .. path] : path;
     }
 
     private bool QueueLeg(Routine routine, RoutineStage nextStage, IReadOnlyList<Vector3> points)

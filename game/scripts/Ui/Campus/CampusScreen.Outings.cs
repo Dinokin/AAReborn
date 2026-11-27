@@ -38,19 +38,6 @@ public partial class CampusScreen
     private double _outingRemaining;
     private Control? _outingResult;
 
-    private void ShowDateReturn(int companion)
-    {
-        if (_currentRoom != (int)CampusRoom.Station && !ShowRoom((int)CampusRoom.Station, evening: true))
-        {
-            return;
-        }
-
-        _world.PlaceDateReturn(companion);
-        _actor.Transform = _world.PlayerLocation.Pose;
-        ShowClassmates();
-        PauseRoomActors(_conversation is not null);
-    }
-
     private void BeginOuting(StationDeparture departure)
     {
         _activities.BeginOuting(departure);
@@ -92,7 +79,7 @@ public partial class CampusScreen
             if (playerOutsideStation && !ShowRoom((int)CampusRoom.Station))
                 return;
 
-            var arrival = _world.GroupOutingStationArrival(actionId, _room.SpawnTransform);
+            var arrival = _world.OutingStationArrival(actionId, _room.SpawnTransform);
             if (playerOutsideStation)
                 PlayerTransform = arrival;
 
@@ -122,7 +109,7 @@ public partial class CampusScreen
             using var entry = resolve() is not null ? PreparePeriodRoom(CampusPeriod.Evening) : null;
             if (entry is not null)
             {
-                _world.MarkAutomaticSundayDateReturn(companion);
+                _world.MarkSundayDatePartyReturn(companion);
                 PreparePeriodState(CampusPeriod.Evening, retainAutomaticDate: true);
                 ApplyPeriodRoom(CampusPeriod.Evening, entry);
                 StartPeriod(CampusPeriod.Evening);
@@ -157,11 +144,10 @@ public partial class CampusScreen
         bool ready = entry is not null;
         if (entry is not null)
         {
-            _world.MarkSundayDateReturn(companion);
+            _world.MarkSundayDatePartyReturn(companion);
             PreparePeriodState(CampusPeriod.Evening);
             ApplyPeriodRoom(CampusPeriod.Evening, entry);
             StartPeriod(CampusPeriod.Evening);
-            ShowDateReturn(companion);
         }
         _activities.FinishPromisedDate(_autonomy!, companion, storedDateOutcomeTier);
         RevealActivity(
@@ -268,6 +254,9 @@ public partial class CampusScreen
         _activities.EndOuting();
         _outingResult?.Hide();
         _outingResult = null;
+        if (!CampusPlayerActivities.AdvanceAfterOuting(_details.Weekday, Period))
+            PlaceOutingReturn(outing, shared: true);
+
         RevealActivity(
             CompleteOutingReturn);
 
@@ -327,7 +316,7 @@ public partial class CampusScreen
             return;
         }
 
-        _world.PlaceHomeReturn(home, partner);
+        _world.PlacePairedReturn((int)CampusRoom.Station, home, partner);
         _actor.Transform = _world.PlayerLocation.Pose;
         ShowClassmates();
         RevealActivity();
@@ -354,13 +343,13 @@ public partial class CampusScreen
             return false;
         }
 
-        _world.RememberKaraokeParty(outing, CampusRandom.Draw);
         if (!ShowRoom((int)CampusRoom.Karaoke))
         {
             return false;
         }
 
-        bool playerSeated = _world.PlaceKaraokeParty(_room.CampusRooms.KaraokeSeat);
+        _world.SelectKaraokeSeats(outing, CampusRandom.Draw);
+        bool playerSeated = _world.PlaceKaraokeParty(outing, _room.CampusRooms.KaraokeSeat);
         _actor.Transform = _world.PlayerLocation.Pose;
         _hideKaraokePlayer = !playerSeated;
         _actor.Visible = playerSeated;
@@ -405,15 +394,17 @@ public partial class CampusScreen
     private void ReturnFromKaraoke(StationDeparture outing)
     {
         _hideKaraokePlayer = false;
-        if (!ShowRoom((int)CampusRoom.Station))
-        {
-            return;
-        }
-
-        _world.RestoreKaraokePlayer();
-        _actor.Transform = _world.PlayerLocation.Pose;
+        PlaceOutingReturn(outing, shared: false);
         _avatar?.ClearGesture();
-        _world.RestoreKaraokeCompanions();
+    }
+
+    private void PlaceOutingReturn(StationDeparture outing, bool shared)
+    {
+        if (_currentRoom != (int)CampusRoom.Station && !ShowRoom((int)CampusRoom.Station))
+            return;
+
+        _world.PlaceOutingStationReturn(outing, shared, CampusRandom.Draw);
+        _actor.Transform = _world.PlayerLocation.Pose;
         ShowClassmates();
     }
 

@@ -82,6 +82,20 @@ internal sealed partial class CampusAutonomy
         };
     }
 
+    internal void ReleaseStationDeparture(StationDeparture departure)
+    {
+        if (departure.Initiator != _class.PlayerSeat)
+            return;
+
+        foreach (int seat in departure.Participants)
+        {
+            if (_routines.TryGetValue(seat, out var routine) &&
+                routine is { TravelOnly: true, Gathering: null, Plan.Room: (int)CampusRoom.Station } &&
+                routine.Plan.Action == departure.ActionId && routine.Plan.TargetSeat == departure.Initiator)
+                Finish(routine);
+        }
+    }
+
     private bool StartNpcFollowAgreement(Routine routine)
     {
         if (routine.Plan.Action != (int)CampusAction.FollowMe || routine.Plan.TargetSeat is not { } partner ||
@@ -217,6 +231,11 @@ internal sealed partial class CampusAutonomy
             (IsManualPlayer(leaderSeat) ? _callbacks.PlayerArrived(follower.Room) :
                 _routines.TryGetValue(leaderSeat, out var leaderRoutine) && leaderRoutine.Gathering == gathering && leaderRoutine.Stage == RoutineStage.Gathering))
         {
+            // 5709C0 keeps closing distance to a stationary target outside the matching range.
+            if (UsesActivityRoomPlacement(gathering) && routine.Points.Count > 0 && TryTargetLocation(leaderSeat, out var stationaryLeader) &&
+                follower.Pose.Origin.DistanceTo(stationaryLeader.Pose.Origin) > FollowMaximumMatchingDistance)
+                return false;
+
             routine.Points.Clear();
             WaitAtDestination(routine);
 

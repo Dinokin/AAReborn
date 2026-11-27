@@ -63,7 +63,7 @@ internal sealed partial class CampusAutonomy
     // roster pass as everybody else. There is no separate player planner.
     internal void SyncAutoPlayer(bool enabled)
     {
-        if (enabled && !AutoPlayerActive && _gatherings.Any(gathering => gathering.ManualPlayerFollowsInitiator || gathering.ManualSpecialDoorTrip || gathering.ActionId == (int)CampusAction.FollowMe))
+        if (enabled && !AutoPlayerActive && _gatherings.Any(HasManualPlayer))
             CancelPlayerActivity();
 
         if (!enabled && AutoPlayerActive)

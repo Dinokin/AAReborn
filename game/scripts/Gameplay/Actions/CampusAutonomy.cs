@@ -66,18 +66,14 @@ internal sealed partial class CampusAutonomy
     private const int NativeFirstGroupAction = 53;
     private const int NativeLastGroupAction = 60;
     private const int NativeLastGroupTrainingAction = 55;
-    private const int GroupHaveLunchAction = 56;
-    private const int GroupTakeRestAction = 57;
     private const int NativeFriendIntroductionAction = 61;
     private const int FriendIntroductionAnnouncementRow = 47;
-    private const double GroupBreakResultDelaySeconds = 2;
     private const int PrepareForPeriodAction = 105;
     private const int SoloIntelligenceTrainingAction = 108;
     private const int SoloStrengthTrainingAction = 109;
     private const int SoloClubTrainingAction = 110;
     private const int TogetherForeverAction = 81;
     private const int MurderAction = 82;
-    private const float MinimumLocalRouteDistance = 25;
     private const float MovementFacingTolerance = .001f;
     private const int NearbyInviteRouteRoomCount = 2;
     private const int WanderRunRollChoices = 100;
@@ -129,6 +125,7 @@ internal sealed partial class CampusAutonomy
         PendingRoute = 9,
         ContactWaiting = 10,
         LinkedFacing = 11,
+        PendingIdle = 12,
     }
 
     private sealed record TemporaryVisitPose(int Seat, Transform3D Pose);
@@ -159,8 +156,7 @@ internal sealed partial class CampusAutonomy
         internal double GroupSpeechUntil;
         internal bool GroupReplyStarted;
         internal bool WaitingToGather;
-        internal bool PlayerTravelExpired;
-        internal double? GroupResultAt;
+        internal bool GroupTravelComplete;
         internal bool WaitingForPlayerGroupProposal;
         internal double? PlayerGroupCallUntil;
         internal int? GroupReplySeat;
@@ -191,6 +187,7 @@ internal sealed partial class CampusAutonomy
         internal float AnimationRate = 1;
         internal bool MotionAdvanced;
         internal bool MotionPending;
+        internal bool SummonsEndsMovement;
         internal int? ContactTarget;
         internal readonly Queue<Vector3> Points = [];
         internal int MotionActionId = plan.Action;
@@ -635,6 +632,13 @@ internal sealed partial class CampusAutonomy
             return;
         }
 
+        if (routine.SummonsEndsMovement || routine.Stage == RoutineStage.PendingIdle)
+        {
+            EndMovement(routine);
+
+            return;
+        }
+
         if (!IsRoomReactionCurrent(routine))
         {
             Finish(routine);
@@ -818,7 +822,7 @@ internal sealed partial class CampusAutonomy
 
                 goto case RoutineStage.Local;
             case RoutineStage.Local:
-                if (UsesGroupRoomPlacement(routine.Gathering) || routine.Gathering is { ActionId: (int)CampusAction.FollowMe })
+                if (UsesActivityRoomPlacement(routine.Gathering) || routine.Gathering is { ActionId: (int)CampusAction.FollowMe })
                 {
                     WaitAtDestination(routine);
 
@@ -836,6 +840,7 @@ internal sealed partial class CampusAutonomy
             case RoutineStage.PlayerPrompt:
             case RoutineStage.Following:
             case RoutineStage.PendingRoute:
+            case RoutineStage.PendingIdle:
             case RoutineStage.ContactWaiting:
             case RoutineStage.LinkedFacing:
                 break;
@@ -866,6 +871,13 @@ internal sealed partial class CampusAutonomy
             if (routine.NextRoom == routine.Plan.Room)
             {
                 routine.PublicReactionEscape = false;
+                if (routine is { TravelOnly: true, Plan.Action: (int)CampusAction.GoAway })
+                {
+                    // 5A8670 releases GetOut on room entry, while 574B80 queues independent local movement.
+                    routine.TravelOnly = false;
+                    routine.Plan = routine.Plan with { Action = (int)CampusAction.None };
+                    routine.MotionActionId = (int)CampusAction.None;
+                }
             }
             // 574F83 leaves state 4 tracking its target after the doorway crossing.
             if (routine.TracksLeader)
@@ -878,7 +890,7 @@ internal sealed partial class CampusAutonomy
             // Include the authored doorway entry in that same local
             // route rather than delaying its timer behind another state.
             if (routine.NextRoom == routine.Plan.Room && routine.Plan.TargetSeat is null &&
-                !routine.TravelOnly && (UsesGroupRoomPlacement(routine.Gathering) || routine.Gathering is null &&
+                !routine.TravelOnly && (UsesActivityRoomPlacement(routine.Gathering) || routine.Gathering is null &&
                     routine.Plan.Action is (int)CampusAction.None or PrepareForPeriodAction or >= SoloIntelligenceTrainingAction and <= SoloClubTrainingAction))
             {
                 if (PrepareLocalLeg(
@@ -890,11 +902,10 @@ internal sealed partial class CampusAutonomy
                     return true;
                 }
 
-                routine.Stage = RoutineStage.PendingRoute;
-                _world.SetMotion(routine.Seat, new(false)
-                {
-                    Action = routine.Plan.Action
-                });
+                if (UsesActivityRoomPlacement(routine.Gathering))
+                    WaitAtDestination(routine);
+                else
+                    EndMovement(routine);
 
                 return true;
             }

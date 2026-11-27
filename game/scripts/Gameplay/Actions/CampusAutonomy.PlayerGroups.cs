@@ -166,7 +166,7 @@ internal sealed partial class CampusAutonomy
                 attendee.GroupProposalTurn = null;
         }
 
-        if (group.Participants.Count == 0 || MovePlayerForGroup?.Invoke(group.DestinationRoom) != true)
+        if (group.Participants.Count == 0 || MovePlayerForGroup?.Invoke(group.DestinationRoom, UsesGroupRoomPlacement(gathering)) != true)
         {
             return true;
         }

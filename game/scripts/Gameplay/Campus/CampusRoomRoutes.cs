@@ -1,5 +1,6 @@
 using Godot;
 using AAReborn.Content.Original;
+using AAReborn.Gameplay.AI;
 
 namespace AAReborn.Gameplay.Campus;
 
@@ -40,9 +41,14 @@ internal sealed class CampusRoomRoutes(Func<int, CampusRoomRouteData?> readRoom,
         return Navigation(roomId)?.PathTo(start, destination, actorGoal: true) ?? [];
     }
 
-    internal IReadOnlyList<Vector3> PathInRoom(int roomId, Vector3 start, Vector3 destination)
+    internal IEnumerable<CampusRoomAnchor> WanderAnchors(int roomId)
     {
-        return Navigation(roomId)?.PathTo(start, destination) ?? [];
+        return Navigation(roomId)?.WanderAnchors ?? [];
+    }
+
+    internal IReadOnlyList<Vector3> PathToRoomPoint(int roomId, Vector3 start, CampusRoomAnchor anchor)
+    {
+        return Navigation(roomId)?.PathTo(start, anchor.Pose.Origin, anchor.Name) ?? [];
     }
 
     internal bool CrossesWall(int roomId, Vector3 start, Vector3 finish)
@@ -79,6 +85,26 @@ internal sealed class CampusRoomRoutes(Func<int, CampusRoomRouteData?> readRoom,
         string anchorName = $"MP39_TO_MP{destination:00}_{variant:00}";
 
         return navigation.PathTo(start, anchor.Origin, anchorName);
+    }
+
+    internal IReadOnlyList<Vector3> PathToActivityStationExit(Vector3 start, int destination, Func<int> draw)
+    {
+        const int firstExit = 0;
+        const int secondExit = 1;
+        if (DoorExitAnchor((int)CampusRoom.Station, destination, secondExit) is null)
+            return PathToStationExit(start, destination, firstExit);
+
+        // 4E13B0 requests an unspecific exit ordinal and 5028B0 shuffles the matching anchors.
+        int[] exits = [firstExit, secondExit];
+        CampusRandom.Shuffle(exits, draw);
+        foreach (int exit in exits)
+        {
+            var path = PathToStationExit(start, destination, exit);
+            if (path.Count != 0)
+                return path;
+        }
+
+        return [];
     }
 
     internal Transform3D? DoorExitAnchor(int room, int destination, int variant)

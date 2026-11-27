@@ -55,6 +55,23 @@ internal static class CampusSpecialDoorRules
         };
     }
 
+    internal static CampusRoom PublicRoom(CampusRoom privateRoom)
+    {
+        // 5A0A90 looks up the public room by the private room ID.
+        return privateRoom switch
+        {
+            CampusRoom.MaleShowerPrivateRoom => CampusRoom.MaleShower,
+            CampusRoom.FemaleShowerPrivateRoom => CampusRoom.FemaleShower,
+            CampusRoom.MaleRestroomPrivateRoom => CampusRoom.MaleRestroom,
+            CampusRoom.FemaleRestroomPrivateRoom => CampusRoom.FemaleRestroom,
+            CampusRoom.GuidanceRoomPrivateRoom => CampusRoom.GuidanceRoomFront,
+            CampusRoom.GymnasiumPrivateRoom => CampusRoom.Gymnasium,
+            CampusRoom.StationPrivateRoom => CampusRoom.Station,
+            CampusRoom.AthleticFieldPrivateRoom => CampusRoom.AthleticField,
+            _ => throw new ArgumentOutOfRangeException(nameof(privateRoom))
+        };
+    }
+
     internal sealed record DoorResponseContext
     {
         internal int Love
