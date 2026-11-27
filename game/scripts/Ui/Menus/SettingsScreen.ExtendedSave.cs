@@ -24,7 +24,6 @@ public partial class SettingsScreen
     private static readonly Rect2 SaveHeadingBackground = new(566, 98, 462, 40);
     private static readonly Rect2 SaveHeadingCover = new(97, 98, 462, 40);
     private static readonly Rect2 SaveHeadingBounds = new(110, 101, 400, 40);
-    private static readonly Rect2 EncounterAiHeadingBounds = new(EncounterAiLabelLeft, 101, 360, 40);
     private static readonly Rect2 SavePanelArt = new(63, 265, 1155, 343);
     private static readonly Rect2 SavePeriodsBounds = new(63, 140, 1155, 468);
     private static readonly Rect2 SaveDividerSource = new(107, 225, 502, 3);
@@ -46,8 +45,7 @@ public partial class SettingsScreen
             BaseFont = page.GetThemeFont("font"),
             VariationEmbolden = SaveHeadingEmbolden,
         };
-        AddSaveLabel(page, "AUTOSAVE PERIODS", SaveHeadingBounds, SaveSettingsTitleFontSize).AddThemeFontOverride("font", headingFont);
-        AddSaveLabel(page, "ENCOUNTER AI", EncounterAiHeadingBounds, SaveSettingsTitleFontSize).AddThemeFontOverride("font", headingFont);
+        AddSaveLabel(page, "Additional Functions 4", SaveHeadingBounds, SaveSettingsTitleFontSize).AddThemeFontOverride("font", headingFont);
 
         var focusStyle = new StyleBoxFlat { DrawCenter = false, BorderColor = SaveFocusColor };
         focusStyle.SetBorderWidthAll(SaveFocusWidth);
@@ -58,11 +56,11 @@ public partial class SettingsScreen
         {
             var period = ExtendedSaveOptions.AutosavePeriods[index];
             int top = SavePeriodsTop + index * AdditionalToggleRowStep;
-            AddOption(ExtendedSaveOptions.Group, ExtendedSaveOptions.AutosavePeriodSetting(period), period.ToString().Capitalize(), new(SaveLabelLeft, top));
+            AddOption(ExtendedSaveOptions.Group, ExtendedSaveOptions.AutosavePeriodSetting(period), $"Autosave: {period.ToString().Capitalize()}", new(SaveLabelLeft, top));
         }
 
         var master = AddOption(EncounterAiOptions.Group, EncounterAiOptions.MasterKey, "H AI", new(EncounterAiLabelLeft, SavePeriodsTop));
-        var evilLovers = AddOption(EncounterAiOptions.Group, EncounterAiOptions.EvilLoversKey, "Evil Lovers H-AI", new(EncounterAiLabelLeft, SavePeriodsTop + AdditionalToggleRowStep));
+        var evilLovers = AddOption(EncounterAiOptions.Group, EncounterAiOptions.EvilLoversKey, "H AI: Evil lover", new(EncounterAiLabelLeft, SavePeriodsTop + AdditionalToggleRowStep));
         Bind(EncounterAiOptions.Group, EncounterAiOptions.MasterKey, UpdateEvilLoversAvailability);
 
         Button AddOption(string group, string key, string label, Vector2 position)
