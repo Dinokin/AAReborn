@@ -97,7 +97,7 @@ internal sealed class CampusPlayerTravel(CampusRoomRoutes routes)
     internal bool Walking => _waypoints.Count > 0;
     internal bool HasRoute => _rooms.Count > 0;
     internal bool AdvanceRequested => _advanceRequested;
-    internal bool InDoorway => _arriving || PursuitSeat is null && FinalDoorwaySegment;
+    internal bool InDoorway => _arriving;
     internal bool CanRefreshPursuit => PursuitSeat.HasValue && !_arriving && !FinalDoorwaySegment;
     internal bool Approaching => _approachGoal.HasValue;
     internal CampusControllerMotion ManualMotion { get; private set; } = StationaryMotion;

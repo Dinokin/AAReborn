@@ -336,35 +336,23 @@ public partial class CampusScreen : Control
             return;
         }
 
-        if (_groupSubject is null || !input.IsActionPressed("menu_back"))
+        if (!input.IsActionPressed("menu_back"))
+            return;
+
+        if (_groupSubject is not null)
         {
+            GetViewport().SetInputAsHandled();
+            CloseGroupSubject();
+
             return;
         }
 
-        GetViewport().SetInputAsHandled();
-        CloseGroupSubject();
-    }
-
-    public override void _UnhandledInput(InputEvent input)
-    {
-        if (_autonomy?.DoorTrip is not null && input.IsActionPressed("menu_back"))
+        if (_autonomy?.DoorTrip is not null)
         {
             StopWalking();
             RefreshHud();
-            GetViewport().SetInputAsHandled();
-
-            return;
         }
-        if (!CanNavigate || _map.Visible || InDoorway)
-        {
-            return;
-        }
-
-        if (input is InputEventKey { Pressed: true, Echo: false, Keycode: Key.M })
-        {
-            OpenMap();
-        }
-        else if (input.IsActionPressed("menu_back") && _world?.PlayerTravel.Walking == true)
+        else if (CanNavigate && !_map.Visible && !InDoorway && _world?.PlayerTravel is { } travel && (travel.Walking || travel.PursuitSeat.HasValue))
         {
             StopWalking();
         }
@@ -373,6 +361,15 @@ public partial class CampusScreen : Control
             return;
         }
 
+        GetViewport().SetInputAsHandled();
+    }
+
+    public override void _UnhandledInput(InputEvent input)
+    {
+        if (input is not InputEventKey { Pressed: true, Echo: false, Keycode: Key.M } || !CanNavigate || _map.Visible || InDoorway)
+            return;
+
+        OpenMap();
         GetViewport().SetInputAsHandled();
     }
 
@@ -778,11 +775,8 @@ public partial class CampusScreen : Control
 
     private bool OpenIncomingConversation(int seat, NpcPlan plan)
     {
-        if (_map.Visible || InDoorway || Travel.PursuitSeat is not null ||
-            (Travel.Walking && CampusIntrusionReactionRules.PlayerInterruptionDisabled))
-        {
+        if (_map.Visible || InDoorway)
             return false;
-        }
 
         return OpenConversation(seat, plan);
     }

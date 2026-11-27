@@ -33,6 +33,7 @@ internal sealed partial class CampusAutonomy
         if (ReadPlayerContactActivity(seat) is not { } activity || activity.RoomId != currentRoom ||
             !CanStartPlayerActivity(seat) ||
             _routines.GetValueOrDefault(seat)?.OrdinaryLink is { PendingInitialization: true } ||
+            activity.AiState == (int)CampusAiState.ContactPursuit && !CanReceiveOrdinaryContact(seat, activity) ||
             (CampusAction)activity.ActionId is CampusAction.RevealPregnancy or CampusAction.GustOfWind or CampusAction.ThreeCharacterEncounter)
         {
             return new(CampusPlayerContactStatus.Unavailable);

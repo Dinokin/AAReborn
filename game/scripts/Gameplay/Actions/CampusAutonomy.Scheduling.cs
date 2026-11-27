@@ -195,11 +195,18 @@ internal sealed partial class CampusAutonomy
         List<NpcCandidate> subjects,
         HashSet<int> busy)
     {
-        var candidates = subjects.Where(
-            candidate => candidate.Seat != actorSeat &&
-            (!IsManualPlayer(candidate.Seat) || PlayerPrompt is not null) &&
-            IsAvailableOrdinaryTarget(candidate.Seat, busy)).ToList();
-        var execution = new PlanExecution(new(actorSeat, actorRoom), period, candidates, busy);
+        List<NpcCandidate> candidates = [];
+        foreach (var candidate in subjects)
+        {
+            if (candidate.Seat == actorSeat || IsManualPlayer(candidate.Seat) && PlayerPrompt is null)
+                continue;
+
+            if (IsAvailableOrdinaryTarget(candidate.Seat, busy))
+                candidates.Add(candidate);
+            else if (IsAvailableOrdinaryTarget(candidate.Seat, busy, allowPursuit: true))
+                candidates.Add(candidate with { RequiresContactPursuit = true });
+        }
+
         if (_planner.Plan(
             actorSeat,
             actorRoom,
@@ -213,7 +220,10 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        return ExecutePlan(plan, execution);
+        if (CampusGroupRules.Supports(plan.Action))
+            candidates.RemoveAll(candidate => candidate.RequiresContactPursuit);
+
+        return ExecutePlan(plan, new(new(actorSeat, actorRoom), period, candidates, busy));
     }
 
     private int Draw()

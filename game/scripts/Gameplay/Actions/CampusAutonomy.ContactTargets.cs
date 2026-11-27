@@ -1,4 +1,5 @@
 using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
 
 namespace AAReborn.Gameplay.Actions;
 
@@ -20,7 +21,7 @@ internal sealed partial class CampusAutonomy
         return reached || FlatDistance(actor.Pose.Origin, target.Pose.Origin) <= ConversationSpacing + tolerance;
     }
 
-    private bool IsAvailableOrdinaryTarget(int seat, HashSet<int> busy)
+    private bool IsAvailableOrdinaryTarget(int seat, HashSet<int> busy, bool allowPursuit = false)
     {
         if (_social.ActorAt(seat)?.IsNpcInteractionLocked == true)
             return false;
@@ -29,18 +30,41 @@ internal sealed partial class CampusAutonomy
         {
             return true;
         }
-        // A solo physical1 wander may be approached while it keeps walking.
-        // Its own routine is not a paired reservation; other owners still are.
-        if (!_routines.ContainsKey(seat) || ReadAiActivity(seat).CanBeContacted != true)
-        {
+        if (!_routines.ContainsKey(seat))
             return false;
-        }
 
-        return !_routines.Values.Any(
-            routine => routine.Seat != seat &&
-            !routine.FollowingPlayer && !routine.ObservingFight && !IsOrdinaryLink(routine) &&
-            (routine.Plan.TargetSeat == seat ||
-                routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction && routine.Plan.AboutSeat == seat));
+        var activity = ReadAiActivity(seat);
+        if (!(allowPursuit ? CanReceiveOrdinaryContact(seat, activity) : activity.CanBeContacted == true))
+            return false;
+
+        return !_routines.Values.Any(ReservesTarget);
+
+        bool ReservesTarget(Routine routine)
+        {
+            return routine.Seat != seat && !routine.FollowingPlayer && !routine.ObservingFight && !IsOrdinaryLink(routine) &&
+                (routine.Plan.TargetSeat == seat || routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction && routine.Plan.AboutSeat == seat);
+        }
+    }
+
+    private bool CanReceiveOrdinaryContact(int seat, CampusAiActivity activity)
+    {
+        // 5745E0 admits active task 3 with physical mover 2 after its pending request clears.
+        return activity.CanBeContacted == true || activity is
+        {
+            AiState: (int)CampusAiState.ContactPursuit,
+            CanBeContacted: null,
+            RoomId: >= 0 and < PublicActivityRoomLimit,
+            PreserveActivity: false,
+            InteractionLocked: false,
+            IsEncounterActive: false,
+            HasGroupEncounterPairContext: false,
+            IsLunchWithdrawn: false,
+            ActionId: not (PromisedDateAction or >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction)
+        } && _routines.GetValueOrDefault(seat) is
+        {
+            PublicPursuitInitialized: true,
+            Stage: RoutineStage.Door or RoutineStage.RoomEntry or RoutineStage.Approach
+        };
     }
 
     //572A40 takes over the recipient at contact;570E60 then enters talk7.
