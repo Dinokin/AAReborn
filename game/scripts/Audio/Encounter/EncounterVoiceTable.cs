@@ -85,6 +85,8 @@ internal sealed partial class EncounterVoiceTable
         internal int SourceRecord { get; init; } = -1;
 
         internal EncounterVoiceCondition? NativeConditions { get; init; }
+
+        internal bool IsVariant { get; init; }
     }
 
     internal sealed record Context(int PartMask, int Speed, bool Kiss, bool? PublicSpace, bool? Preference, bool Expression,
@@ -119,7 +121,7 @@ internal sealed partial class EncounterVoiceTable
         bool matchesOrdinaryRequirements = (entry.PartMask == -1 || (entry.PartMask & context.PartMask) != 0) && Match(entry.Kiss, context.Kiss) && Match(entry.PublicSpace, context.PublicSpace)
                                            && Match(entry.Preference, context.Preference) && Match(entry.Expression, context.Expression) && Match(entry.Unwilling, context.Unwilling)
                                            && (entry.Speed == (int)EncounterVoiceSpeed.Any || entry.Speed == context.Speed) && (!entry.Once || !played.Contains(entry.SourceRecord));
-        
+
         if (!matchesOrdinaryRequirements)
             return SelectionTier.Ineligible;
 

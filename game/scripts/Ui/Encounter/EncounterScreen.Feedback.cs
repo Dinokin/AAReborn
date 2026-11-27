@@ -76,10 +76,8 @@ public partial class EncounterScreen
         {
             bool primary = face.Initiator == Session.PlaybackRoles.InitiatorPrimary;
             var self = face.Initiator ? Session.Initiator : Session.Recipient;
-            var speaker = _encounterSpeakers.FirstOrDefault(
-                candidateSpeaker => candidateSpeaker.Initiator == face.Initiator);
             var conditions = EncounterExpressionCondition.None;
-            var matches = _style is null ? default : Session.CurrentPreferenceMatches(_style);
+            var matches = _style is null ? default : Session.CurrentPreferenceMatches;
             int matched = face.Initiator ? matches.Initiator : matches.Recipient;
             if (matched > 0)
                 conditions |= EncounterExpressionCondition.Preference;
@@ -90,7 +88,7 @@ public partial class EncounterScreen
             int receivingRoute = Session.ReceivingRouteFlags(face.Initiator, _playerSeat);
             if ((receivingRoute & CampusEncounterSession.UnwillingForcedRouteFlag) != 0)
                 conditions |= EncounterExpressionCondition.Unwilling;
-            if (speaker?.Expression == true)
+            if (self.ExpressionActive)
                 conditions |= EncounterExpressionCondition.Expression;
 
             var action = EncounterExpressionAction.None;
@@ -217,7 +215,7 @@ public partial class EncounterScreen
         var face = _encounterFaces.First(candidate => candidate.Initiator == speaker.Initiator);
         var self = face.Initiator ? Session.Initiator : Session.Recipient;
         bool primary = face.Initiator == Session.PlaybackRoles.InitiatorPrimary;
-        RefreshEncounterEyeOpenness(face, EncounterExpressionState.Action, EncounterContactPain(style, primary, self), speaker.Expression);
+        RefreshEncounterEyeOpenness(face, EncounterExpressionState.Action, EncounterContactPain(style, primary, self), self.ExpressionActive);
     }
 
     private void TickEncounterFaces(double delta)
@@ -345,7 +343,7 @@ public partial class EncounterScreen
             int variant = (inside ? 1 : 0) + (climax ? 2 : 0);
             int randomVariant = Random.Shared.Next(EncounterEffectVariantCount);
             int slot = 1 + variant * EncounterEffectVariantCount + randomVariant;
-            var matches = Session.CurrentPreferenceMatches(style);
+            var matches = Session.CurrentPreferenceMatches;
             bool preferred = matches.Initiator + matches.Recipient > 0;
             float gain = !preferred && variant == 0 ? DryEffectGain : 1;
             PlayEncounterEffect(slot, gain: gain);
@@ -371,16 +369,18 @@ public partial class EncounterScreen
 
     private void EncounterEffectsClimaxCompleted()
     {
-        if (OutsideFinishEffectActive || _style?.Ending == EncounterEndingOption.Outside)
+        if (OutsideFinishEffectActive || _style is not { } style || style.Ending == EncounterEndingOption.Outside)
             return;
 
-        foreach (var speaker in _encounterSpeakers)
+        PlayForParticipant(Session.Initiator, Session.PlaybackRoles.InitiatorPrimary);
+        PlayForParticipant(Session.Recipient, !Session.PlaybackRoles.InitiatorPrimary);
+
+        void PlayForParticipant(CampusEncounterSession.Participant participant, bool primary)
         {
-            if (!speaker.Expression || _style is not { } style)
-                continue;
+            if (participant.Gender != 1 || !participant.ExpressionActive)
+                return;
 
             string roles = style.ClimaxRoles;
-            bool primary = speaker.Initiator == Session.PlaybackRoles.InitiatorPrimary;
             bool climax = roles.Contains('両') || (primary ? roles.Contains('責') : roles.Contains('受'));
             if (climax)
                 PlayEncounterEffect(PreferredClimaxEffectSlot);

@@ -486,20 +486,19 @@ public partial class EncounterScreen
             outsideFinishChoice);
     }
 
-    private void UpdateEndingSequence()
+    private void UpdateEndingSequence(double delta)
     {
         if (_style is not { Category: >= (int)EncounterStyleCategory.CaressClimax } style || OutsideFinishEffectActive)
         {
             return;
         }
 
-        var advance = Session.ObserveEndingPlayback(style, EncounterVoicesFinished(), _elapsed >= _motion.Duration);
+        bool voicesFinished = Session.EndingPhase == EncounterEndingPhase.Initial ? PreClimaxVoicesFinished(style, delta) : EncounterVoicesFinished();
+        var advance = Session.ObserveEndingPlayback(style, voicesFinished, _elapsed >= _motion.Duration);
         if (advance is null)
             return;
 
-        var previousEndingPhase = advance.Previous;
         var nextEndingPhase = advance.Current;
-        EncounterAudioPhaseChanged((int)nextEndingPhase);
         if (nextEndingPhase == EncounterEndingPhase.Climax)
         {
             _speed = StandardPlaybackSpeed;
@@ -507,14 +506,16 @@ public partial class EncounterScreen
             _endingSpeed.Remaining = 0;
             SetEncounterTerminalChoice(
                 null);
-            if (Session.UsesAutomaticOutsideFinish(style) && TryOutsideFinish())
+            if (Session.UsesAutomaticOutsideFinish(style))
             {
+                if (!TryOutsideFinish())
+                    SkipUnavailableFinish();
+
                 return;
             }
         }
-        if (previousEndingPhase == EncounterEndingPhase.Climax && _elapsed >= _motion.Duration)
+        if (advance.ClimaxRecorded)
         {
-            Session.CompleteClimax(style, Session.PlaybackRoles.InitiatorPrimary);
             _motion.RememberOralFinishes(Session.Initiator.Oral != 0, Session.Recipient.Oral != 0);
             EncounterEffectsClimaxCompleted();
         }
@@ -527,6 +528,7 @@ public partial class EncounterScreen
             EncounterEndingPhase.Recovery => RecoverySlotIndex,
             _ => throw new InvalidOperationException("Unknown encounter ending phase.")
         };
+        bool motionLoaded = false;
         if (endingSlotIndex >= 0 && endingSlotIndex < _endingSlots.Length)
         {
             try
@@ -539,22 +541,15 @@ public partial class EncounterScreen
                     new(roles, fadeSeconds));
                 Session.MotionLoaded(roles);
                 if (nextEndingPhase == EncounterEndingPhase.Climax)
+                {
                     ShowEncounterMouthLiquid(style);
+                    var mode = style.Ending == EncounterEndingOption.InternalOrOutside ? EncounterClimaxMode.Internal : EncounterClimaxMode.None;
+                    Session.EnterRenderedFinish(style, mode);
+                    RefreshPreferenceHearts();
+                }
 
                 _elapsed = 0;
-                if (nextEndingPhase == EncounterEndingPhase.Recovery)
-                {
-                    _speed = StandardPlaybackSpeed;
-                    ResetLoopVariation();
-                    ReleaseEndingControls();
-                }
-                else if (nextEndingPhase == EncounterEndingPhase.Completion)
-                {
-                    // 4967D0 -> 497A90 enables position changes before speech ends.
-                    ReleaseEndingControls();
-                }
-
-                return;
+                motionLoaded = true;
             }
             catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
             {
@@ -563,6 +558,30 @@ public partial class EncounterScreen
             }
         }
 
+        if (nextEndingPhase == EncounterEndingPhase.Climax && !motionLoaded)
+        {
+            SkipUnavailableFinish();
+
+            return;
+        }
+
+        EncounterAudioPhaseChanged((int)nextEndingPhase);
+        if (nextEndingPhase == EncounterEndingPhase.Recovery)
+        {
+            _speed = StandardPlaybackSpeed;
+            ResetLoopVariation();
+        }
+
+        // 4967D0 enables position changes at the motion boundary while speech can still play.
+        if (nextEndingPhase != EncounterEndingPhase.Climax)
+            ReleaseEndingControls();
+    }
+
+    private void SkipUnavailableFinish()
+    {
+        // DEVIATION: original enters the authored finish; now a missing finish reopens controls. Reason: the interrupted animation cannot produce a result.
+        Session.SkipUnavailableFinish();
+        StopEncounterLoopEffects();
         ReleaseEndingControls();
     }
 
@@ -610,7 +629,11 @@ public partial class EncounterScreen
             string cameraMember = FormattableString.Invariant(cameraName);
             var camera = LoadCamera(cameraMember);
             var placement = EncounterProps.FinishPlacement(slot);
-            _motion.StartOutsideFinish(slot);
+            var emitter = PrepareLiquidEmitter(condom: false);
+            var condomEmitter = Session.Condom && style.Category == (int)EncounterStyleCategory.VaginalClimax ? PrepareLiquidEmitter(condom: true) : null;
+            var roles = Session.PlanOutsideFinishRoles();
+            _motion.StartOutsideFinish(slot, roles);
+            Session.MotionLoaded(roles);
             _male?.Hide();
             if (placement is { } position)
             {
@@ -629,7 +652,7 @@ public partial class EncounterScreen
             {
                 SetProp(null);
             }
-            BeginOutsideFinishEffect();
+            BeginOutsideFinishEffect(style, initiatorWasPrimary, emitter, condomEmitter);
             _speed = StandardPlaybackSpeed;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
@@ -639,7 +662,6 @@ public partial class EncounterScreen
 
             return false;
         }
-        Session.CompleteClimax(style, initiatorWasPrimary, climaxMode: (int)EncounterClimaxMode.Outside);
         _elapsed = 0;
 
         return true;

@@ -243,13 +243,6 @@ internal sealed class EncounterMotion
         CompleteRoleSwap(roles);
     }
 
-    internal void SwapDuringTerminal(EncounterPlaybackRoles roles)
-    {
-        // The branch at 0x47EF31 reloads playback only for intro and ordinary modes.
-        _primary = roles.InitiatorPrimary ? _initiator : _recipient;
-        CompleteRoleSwap(roles);
-    }
-
     private void CompleteRoleSwap(EncounterPlaybackRoles roles)
     {
         _feminineRole = roles.InitiatorFeminine ? _initiator : _recipient;
@@ -412,16 +405,10 @@ internal sealed class EncounterMotion
         }
     }
 
-    internal void StartOutsideFinish(int slot)
+    internal void StartOutsideFinish(int slot, EncounterPlaybackRoles roles)
     {
-        _outsideFinish = true;
-        ApplyProtection();
-        var primary = _primary;
-        var secondary = primary == _initiator ? _recipient : _initiator;
-        if (primary == _feminineRole)
-        {
-            (primary, secondary) = (secondary, primary);
-        }
+        var primary = roles.InitiatorPrimary ? _initiator : _recipient;
+        var secondary = Opposite(primary);
 
         var (stem, heightMask) = OriginalEncounterMotion.ReadFilename("【ブッカケ】");
         int primaryHeight = (heightMask & PrimaryRoleFlag) == 0 ? DefaultMotionHeight : Height(primary.Member);
@@ -432,6 +419,9 @@ internal sealed class EncounterMotion
         global::AAReborn.Characters.Rendering.HighDetail.EncounterMotion.Motion outsideFinishMotion = Motion.Read("jg2p09_03_00", member, slot);
         var motions = new MotionSet(outsideFinishMotion);
         SetPairMotion(new(primary, motions, primary.Outfit), new(secondary, motions, secondary.Outfit));
+        _primary = primary;
+        _outsideFinish = true;
+        ApplyProtection();
         ApplyBodyRoleDisplay();
     }
 

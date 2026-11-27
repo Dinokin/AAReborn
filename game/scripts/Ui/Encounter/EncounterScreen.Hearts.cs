@@ -55,13 +55,13 @@ public partial class EncounterScreen
     private void RefreshPreferenceHearts()
     {
         _preferenceHeartIndex = 0;
-        if (_style is not { } style)
+        if (_style is null)
         {
             _preferenceHeartCycle = [];
 
             return;
         }
-        var matches = Session.CurrentPreferenceMatches(style, OutsideFinishEffectActive ? EncounterClimaxMode.Outside : null);
+        var matches = Session.CurrentPreferenceMatches;
         bool initiatorFirst = Session.PlaybackRoles.InitiatorPrimary;
         int firstMatches = initiatorFirst ? matches.Initiator : matches.Recipient;
         int secondMatches = initiatorFirst ? matches.Recipient : matches.Initiator;

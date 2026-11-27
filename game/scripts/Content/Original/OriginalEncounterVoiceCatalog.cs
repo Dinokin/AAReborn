@@ -115,6 +115,7 @@ internal static class OriginalEncounterVoiceCatalog
                     {
                         SourceRecord = sourceRecord + variantIndex,
                         NativeConditions = nativeConditions,
+                        IsVariant = variants != 0,
                     };
                     expandedEntries.Add(expandedVoiceEntry);
                 }
