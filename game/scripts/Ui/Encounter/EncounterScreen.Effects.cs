@@ -30,17 +30,18 @@ public partial class EncounterScreen
 
     private bool OutsideFinishEffectActive => _outsideFinishEffectActive;
 
-    private void BeginOutsideFinishEffect()
+    private void BeginOutsideFinishEffect(EncounterStyle style, bool initiatorWasPrimary, LiquidEmitter emitter, LiquidEmitter? condomEmitter)
     {
-        _liquidEmitter = PrepareLiquidEmitter(condom: false);
-        _condomEmitter = Session.Condom && _style?.Category == (int)EncounterStyleCategory.VaginalClimax
-            ? PrepareLiquidEmitter(condom: true) : null;
+        _liquidEmitter = emitter;
+        _condomEmitter = condomEmitter;
         _liquidSpeaker = _encounterSpeakers.FirstOrDefault(
             speaker => speaker.Member.Gender == 1);
         var participant = Session.Initiator.Gender == 1 ? _motion.Initiator : _motion.Recipient;
         _liquidTarget = participant.GetNode<Node3D>("CharacterModel");
         _liquidShotIndex = 0;
         _liquidTime = 0;
+        Session.EnterRenderedFinish(style, EncounterClimaxMode.Outside);
+        Session.CompleteClimax(style, initiatorWasPrimary);
         _outsideFinishEffectActive = true;
         RefreshPreferenceHearts();
         EncounterAudioOutsideFinish();
@@ -93,7 +94,7 @@ public partial class EncounterScreen
         if (!_outsideFinishCovered && _liquidMember.Liquid.Covered)
         {
             _outsideFinishCovered = true;
-            _motion.StartOutsideFinish(_outsideFinishAlternateSlot);
+            _motion.StartOutsideFinish(_outsideFinishAlternateSlot, Session.PlaybackRoles);
             _elapsed = 0;
         }
         var shots = _liquidEmitter.Definition.Shots;

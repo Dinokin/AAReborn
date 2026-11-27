@@ -20,7 +20,7 @@ internal sealed partial class EncounterVoiceTable
         internal bool OutsideFinishEffectActive { get; init; }
     }
 
-    internal readonly record struct SpeakerState(bool Initiator, bool Expression, int Seat, int PartnerSeat);
+    internal readonly record struct SpeakerState(bool Initiator, int Seat, int PartnerSeat);
 
     internal static Context ContextForPlayback(CampusEncounterSession session, PlaybackState playback, SpeakerState speaker, CampusSocialState relationships)
     {
@@ -61,12 +61,13 @@ internal sealed partial class EncounterVoiceTable
         }
 
         bool unwilling = (selfRoute & CampusEncounterSession.UnwillingForcedRouteFlag) != 0;
-        bool? preference = playback.Style is { } currentStyle && session.CurrentPreferenceMatches(currentStyle) is var matches ? (speaker.Initiator ? matches.Initiator : matches.Recipient) > 0 : null;
+        var matches = session.CurrentPreferenceMatches;
+        bool? preference = playback.Style is not null ? (speaker.Initiator ? matches.Initiator : matches.Recipient) > 0 : null;
         int speakerPartMask = playback.Style is { } styleForParts ? PartMask(styleForParts, primary, self.Gender) : 0;
         int speedClass = SpeedClass(playback.Speed);
         bool allowsKiss = playback.Style?.AllowsKiss == true;
 
-        return new(speakerPartMask, speedClass, allowsKiss, false, preference, speaker.Expression, unwilling, voiceConditions);
+        return new(speakerPartMask, speedClass, allowsKiss, false, preference, self.ExpressionActive, unwilling, voiceConditions);
     }
 
     internal static int InitialContact(EncounterStyle? style, bool primary, CampusEncounterSession.Participant self)
@@ -74,7 +75,7 @@ internal sealed partial class EncounterVoiceTable
         if (self.Gender != 1 || style is null)
             return 0;
 
-        int contactPartMask = (EncounterStyleCategory) style.Category switch
+        int contactPartMask = (EncounterStyleCategory)style.Category switch
         {
             EncounterStyleCategory.Vaginal or EncounterStyleCategory.VaginalClimax => VaginalVoicePart,
             EncounterStyleCategory.Anal or EncounterStyleCategory.AnalClimax => AnalVoicePart,

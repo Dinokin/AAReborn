@@ -235,8 +235,9 @@ public partial class EncounterScreen
             }
             if (swap is not null)
             {
-                swap.Visible = _controlsLooping && !Session.ControlsLocked;
-                SetEncounterButtonEnabled(swap, !UsesEncounterAi);
+                // 47BB50 shows the button for female pairs. The ordinary state disables it on exit.
+                swap.Visible = Session.PairMode == (int)EncounterPairMode.Female;
+                SetEncounterButtonEnabled(swap, !UsesEncounterAi && Session.CanSwapRenderedRoles(_style));
             }
 
             if (terminal is not null)
@@ -252,7 +253,7 @@ public partial class EncounterScreen
                 return;
 
             SelectCueRequested?.Invoke();
-            ChangePosition(candidate, Session.RequestedRoleSwap, recordStyle: true);
+            ChangePosition(candidate, Session.RequestedRoleSwap, checkAvailability: true);
         }
 
         void RefreshPositions()

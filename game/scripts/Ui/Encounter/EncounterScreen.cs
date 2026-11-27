@@ -361,7 +361,7 @@ public partial class EncounterScreen : Control
 
         TickEncounterFaces(delta);
         TickOutsideFinishEffect(delta);
-        UpdateEndingSequence();
+        UpdateEndingSequence(delta);
         TickEncounterQueuedAudio();
         if (!Session.Ending && GameSession.Instance.StartRenderedEncounter(Session))
             SynchronizeEncounterAi();
@@ -372,11 +372,13 @@ public partial class EncounterScreen : Control
 
     private bool TrySwapRoles()
     {
-        if (_style is { Category: < (int)EncounterStyleCategory.CaressClimax } style)
-            return ChangePosition(style, !Session.RequestedRoleSwap, recordStyle: false);
+        if (!Session.CanSwapRenderedRoles(_style))
+            return false;
 
-        bool intro = _style is null;
-        if (!Session.TrySwapRenderedRoles(intro, LoadSwapMotion, RefreshSwapPresentation))
+        if (_style is { } style)
+            return ChangePosition(style, !Session.RequestedRoleSwap, checkAvailability: false);
+
+        if (!Session.TrySwapRenderedIntroRoles(roles => _motion.SwapIntro(_request.Route, roles), RefreshSwapPresentation))
             return false;
 
         ApplyBodyVisibility();
@@ -384,19 +386,8 @@ public partial class EncounterScreen : Control
 
         return true;
 
-        void LoadSwapMotion(EncounterPlaybackRoles roles)
-        {
-            if (intro)
-                _motion.SwapIntro(_request.Route, roles);
-            else
-                _motion.SwapDuringTerminal(roles);
-        }
-
         void RefreshSwapPresentation()
         {
-            if (!intro)
-                return;
-
             _elapsed = 0;
             if (LoadCamera(FormattableString.Invariant($"cam_intro_{_motion.IntroMotionSlot:00}.icf")) is { } camera)
             {
@@ -419,12 +410,12 @@ public partial class EncounterScreen : Control
         return Session.CanChangeRenderedPosition();
     }
 
-    private bool ChangePosition(EncounterStyle style, bool swapped, bool recordStyle)
+    private bool ChangePosition(EncounterStyle style, bool swapped, bool checkAvailability)
     {
         GameCameraPose? camera = null;
         int[] sequence = [];
         var previousStyle = _style;
-        var command = new EncounterPositionCommand(style, previousStyle, swapped, recordStyle);
+        var command = new EncounterPositionCommand(style, previousStyle, swapped, checkAvailability);
         var playback = new EncounterPositionPlayback(LoadMotion, CancelOutsideFinishEffect, PresentPosition, ReportLoadFailure);
         var result = Session.ChangeRenderedPosition(command, playback);
         if (result == EncounterPositionResult.Refused)
