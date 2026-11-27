@@ -62,7 +62,7 @@ public partial class CampusScreen
         }
 
         _actor.Transform = location.Pose;
-        _actor.Visible = _room.PresentedRoom == location.Room;
+        _actor.Visible = _room.PresentedRoom == location.Room && (location.Room != (int)CampusRoom.Karaoke || !_hideKaraokePlayer);
         RefreshPlayerAppearance();
         _avatar?.SetRoomFootwear(location.Room);
         if (_avatar is { } avatar)
