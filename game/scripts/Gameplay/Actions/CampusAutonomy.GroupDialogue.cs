@@ -69,7 +69,7 @@ internal sealed partial class CampusAutonomy
         }
 
         gathering.GroupSpeechUntil = _clock + duration;
-        PlayerGroupLineStarted?.Invoke(speakerSeat, captioned ? line.Caption : null, voiceDuration.HasValue ? voice : null);
+        PlayerGroupLineStarted?.Invoke(speakerSeat, captioned ? line.Caption : null, voiceDuration.HasValue ? voice : null, subject);
 
         return true;
     }

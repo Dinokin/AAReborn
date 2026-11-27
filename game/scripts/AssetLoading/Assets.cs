@@ -30,6 +30,7 @@ public partial class Assets : Node
     public string? InstallationPath => _installation?.Root;
     
     internal OriginalPersonalityCatalog Personalities => _installation?.Personalities.Value ?? OriginalPersonalityCatalog.Empty;
+    internal SubtitleCatalog Subtitles => _installation?.Subtitles.Value ?? SubtitleCatalog.Empty;
     
     public string LastError { get; private set; } = "";
 
@@ -365,6 +366,7 @@ public partial class Assets : Node
         private readonly PpxAssetIndex _packed;
         private readonly PpAssetIndex _retail;
         internal Lazy<OriginalPersonalityCatalog> Personalities { get; }
+        internal Lazy<SubtitleCatalog> Subtitles { get; }
 
         public Installation(string root) : this(root, new PpxAssetIndex(root))
         {
@@ -381,6 +383,7 @@ public partial class Assets : Node
             _packed = packed;
             _retail = new PpAssetIndex(root);
             Personalities = new(() => new OriginalPersonalityCatalog(MemberPacks, Read));
+            Subtitles = new(() => SubtitleCatalog.Load(root));
         }
 
         public byte[]? Read(string pack, string member)

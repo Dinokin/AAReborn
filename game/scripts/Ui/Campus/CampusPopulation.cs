@@ -14,7 +14,7 @@ internal readonly record struct CampusAnimationPresentation(CampusAvatar? Player
 public partial class CampusPopulation : Node3D
 {
     private sealed record AvatarRequest(RosterMember Member, CharacterAppearanceState Appearance);
-    private const int RosterAnimationPriority = 1;
+    internal const int RosterAnimationPriority = 1;
 
     private CampusWorld _world = null!;
     private readonly Dictionary<int, CampusAvatar?> _avatars = [];
@@ -140,9 +140,19 @@ public partial class CampusPopulation : Node3D
 
     internal bool IsVisibleClassmate(int actorSeat)
     {
+        return VisibleClassmate(actorSeat) is not null;
+    }
+
+    internal Vector3? SubtitleHeadPosition(int actorSeat)
+    {
+        return VisibleClassmate(actorSeat)?.SubtitleHeadPosition;
+    }
+
+    private CampusAvatar? VisibleClassmate(int actorSeat)
+    {
         var avatar = _avatars.GetValueOrDefault(actorSeat);
 
-        return avatar is not null && avatar.GetParent() == _visibleActors && avatar.IsVisibleInTree();
+        return avatar is not null && avatar.GetParent() == _visibleActors && avatar.IsVisibleInTree() ? avatar : null;
     }
 
     internal void MarkClassmate(int? markedSeat, CampusRing ring = CampusRing.None)

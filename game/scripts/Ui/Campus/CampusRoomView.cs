@@ -225,6 +225,17 @@ public partial class CampusRoomView : Control
         return navigation.FloorAt(ray.Origin, ray.Direction) is { } point ? navigation.PathTo(start, point) : [];
     }
 
+    internal Vector2? ProjectSubtitleAnchor(Vector3 worldPoint)
+    {
+        if (_camera is not { } camera || !camera.IsPositionInFrustum(worldPoint))
+            return null;
+
+        var renderRect = camera.GetViewport().GetVisibleRect();
+        var projected = camera.UnprojectPosition(worldPoint);
+
+        return renderRect.HasPoint(projected) ? (projected - renderRect.Position) / renderRect.Size * Size : null;
+    }
+
     internal CampusPointerRay? PointerRay(Vector2 position)
     {
         if (_camera is null || Size.X <= 0 || Size.Y <= 0)

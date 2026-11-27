@@ -1,0 +1,82 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using AAReborn.Formats;
+
+namespace AAReborn.AssetLoading;
+
+internal sealed class SubtitleCatalog
+{
+    private static readonly UTF8Encoding SubtitleEncoding = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+    internal static SubtitleCatalog Empty { get; } = new(new(StringComparer.OrdinalIgnoreCase));
+
+    private readonly Dictionary<string, string> _entries;
+
+    private SubtitleCatalog(Dictionary<string, string> entries)
+    {
+        _entries = entries;
+    }
+
+    internal static SubtitleCatalog Load(string installationRoot)
+    {
+        string[] files;
+        try
+        {
+            files = Directory.GetFiles(Path.Combine(installationRoot, "AAReborn", "subtitles"));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return Empty;
+        }
+
+        // DEVIATION: original used filesystem order and case-sensitive keys; now uses ordinal order and case-insensitive keys. Reason: stable precedence and the voice resolver's casing rules.
+        Array.Sort(files, StringComparer.Ordinal);
+        var entries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string file in files)
+        {
+            if (!Path.GetExtension(file).Equals(".txt", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            string text;
+            try
+            {
+                text = SubtitleEncoding.GetString(File.ReadAllBytes(file));
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or DecoderFallbackException)
+            {
+                continue;
+            }
+
+            using var reader = new StringReader(text);
+            while (reader.ReadLine() is { } line)
+            {
+                if (SubtitleFile.ParseLine(line) is { } subtitle)
+                    entries[subtitle.VoiceMemberName] = subtitle.Text;
+            }
+        }
+
+        return new(entries);
+    }
+
+    internal string? Find(string voiceMemberName, string? subjectName = null, string? initiatorItem = null, string? recipientItem = null)
+    {
+        if (!_entries.TryGetValue(voiceMemberName, out string? text))
+            return null;
+
+        // DEVIATION: original reused the last resolved subject; now uses the current line's subject. Reason: concurrent speakers have independent topics.
+        // DEVIATION: original only substituted the subject marker; now also fills trade markers. Reason: display the items offered in campus trade requests.
+        string caption = Regex.Replace(text, "[@$#]", ResolveMarker);
+
+        return string.IsNullOrWhiteSpace(caption) ? null : caption;
+
+        string ResolveMarker(Match marker)
+        {
+            return marker.ValueSpan[0] switch
+            {
+                '@' => subjectName ?? "",
+                '$' => initiatorItem ?? "$",
+                '#' => recipientItem ?? "#",
+                _ => marker.Value
+            };
+        }
+    }
+}

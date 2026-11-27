@@ -13,6 +13,7 @@ public partial class SettingsScreen
     private const int SavePeriodsTop = 212;
     private const int SaveLabelLeft = 110;
     private const int EncounterAiLabelLeft = 664;
+    private const int SubtitlesRowTop = SavePeriodsTop + 2 * AdditionalToggleRowStep;
     private const int SaveCheckboxOffset = 462;
     private const int SaveDividerOffset = 34;
     private const int SavePanelBorder = 10;
@@ -61,6 +62,7 @@ public partial class SettingsScreen
 
         var master = AddOption(EncounterAiOptions.Group, EncounterAiOptions.MasterKey, "H AI", new(EncounterAiLabelLeft, SavePeriodsTop));
         var evilLovers = AddOption(EncounterAiOptions.Group, EncounterAiOptions.EvilLoversKey, "H AI: Evil lover", new(EncounterAiLabelLeft, SavePeriodsTop + AdditionalToggleRowStep));
+        AddOption("additional", GameSettings.SubtitlesEnabledKey, "Subtitles", new(EncounterAiLabelLeft, SubtitlesRowTop));
         Bind(EncounterAiOptions.Group, EncounterAiOptions.MasterKey, UpdateEvilLoversAvailability);
 
         Button AddOption(string group, string key, string label, Vector2 position)

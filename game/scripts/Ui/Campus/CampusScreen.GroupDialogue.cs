@@ -37,7 +37,7 @@ public partial class CampusScreen
         _avatar?.ClearGesture();
     }
 
-    private double ShowPlayerGroupLine(int speakerSeat, string? caption, AudioStream? voice)
+    private double ShowPlayerGroupLine(int speakerSeat, string? caption, AudioStream? voice, int? aboutSeat = null)
     {
         ClearPlayerGroupLine();
         if (!_details.Roster.TryGetValue(speakerSeat, out var member))
@@ -57,6 +57,9 @@ public partial class CampusScreen
             AddChild(_groupVoice);
             RefreshGroupVoiceVolume();
             _groupVoice.Play();
+            if (caption is null && _world.Location(speakerSeat) is { } speaker && speaker.Room == _currentRoom)
+                ShowCampusSubtitle(speakerSeat, _groupVoice, aboutSeat);
+
             duration = voice.GetLength() / pitch;
         }
 
@@ -142,6 +145,7 @@ public partial class CampusScreen
         if (_groupVoice is { } voice)
         {
             _groupVoice = null;
+            _speechBubbles?.Clear(voice);
             RemoveChild(voice);
             voice.QueueFree();
         }

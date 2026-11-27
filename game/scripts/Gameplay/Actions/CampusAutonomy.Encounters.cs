@@ -226,7 +226,7 @@ internal sealed partial class CampusAutonomy
             }
 
             encounter.VoiceUntil[speakerSeat] = _clock + duration;
-            SpeechStarted?.Invoke(speakerSeat, actor.Room, voice);
+            SpeechStarted?.Invoke(new(speakerSeat, actor.Room, voice));
         }
     }
 
