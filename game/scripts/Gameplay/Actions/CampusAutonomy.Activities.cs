@@ -63,7 +63,15 @@ internal sealed partial class CampusAutonomy
         ProduceGreetingStartled(partner);
         var greetingContext = CaptureGreetingContext(partner, _class.PlayerSeat);
         var routine = _routines.GetValueOrDefault(partner);
-        bool retainDeparture = ReadAiActivity(partner).PreserveActivity || routine is { FollowingPlayer: true } && _doorFollower == partner;
+        var activity = ReadAiActivity(partner);
+        bool retainDeparture = activity.PreserveActivity || routine is { FollowingPlayer: true } && _doorFollower == partner;
+        if (activity.AiState == (int)CampusAiState.ContactPursuit && !retainDeparture)
+        {
+            _routines.Remove(partner);
+            _world.SetMotion(partner, new(false));
+            routine = null;
+        }
+
         _manualGreetingRoutines[partner] = new(routine, retainDeparture);
         ClearIdleGreetingPose(partner);
 

@@ -8,7 +8,13 @@ using AAReborn.Settings;
 
 namespace AAReborn.Gameplay.AI;
 
-internal readonly record struct NpcCandidate(int Seat, int Room);
+internal readonly record struct NpcCandidate(int Seat, int Room)
+{
+    internal bool RequiresContactPursuit
+    {
+        get; init;
+    }
+}
 internal readonly record struct NpcPlan(
     int Action,
     int? TargetSeat,
@@ -445,6 +451,9 @@ internal sealed partial class NpcPlanner(
         CampusSocialState social)
     {
         // 579A30 draws a group, an action, and a recipient. Action and recipient have separate acceptance rolls.
+        var availableTargets = Array.Exists(targets, candidate => candidate.RequiresContactPursuit)
+            ? Array.FindAll(targets, candidate => !candidate.RequiresContactPursuit)
+            : targets;
         // 57A090 weighs every group before57A3E0 filters its actions. An empty
         // selected group fails its action draw and participates in the retry loop.
         global::System.Collections.Generic.IEnumerable<(int groupIndex, float)> weightedGroups = Enumerable.Range(0, _groups.Length)
@@ -503,13 +512,10 @@ internal sealed partial class NpcPlanner(
 
         var columns = _columns[actionId];
         bool groupAction = CampusGroupRules.Supports(actionId);
-        var recipientTargets = actionId is PlannerStalkAction or PlannerStalkFromAfarAction ? subjects.Where(
-            candidate => candidate.Seat != actorSeat &&
-            candidate.Room is >= 0 and < PlannerPublicRoomCount && details.Roster.ContainsKey(candidate.Seat) &&
-            MaySelectOrdinaryCandidate(actorSeat, candidate.Seat, details))
-            .OrderBy(
-                candidate => candidate.Seat)
-            .ToArray() : targets;
+        var recipientTargets = CampusAutonomy.IsPublicContactPursuitAction(actionId) ? targets : availableTargets;
+        if (actionId is PlannerStalkAction or PlannerStalkFromAfarAction)
+            recipientTargets = subjects.Where(CanObserveTarget).OrderBy(candidate => candidate.Seat).ToArray();
+
         var recipientWeights = recipientTargets.Where(
             candidate => groupAction || CanTarget(candidate))
             .Select(
@@ -548,7 +554,7 @@ internal sealed partial class NpcPlanner(
         {
             int destination = CampusGroupRules.Destination(actionId, actorSeat, details);
 
-            return destination is >= 0 and < PlannerPublicRoomCount && targets.Any(
+            return destination is >= 0 and < PlannerPublicRoomCount && recipientTargets.Any(
                 groupCandidate =>
                 {
                     int groupActionId = actionId;
@@ -638,6 +644,12 @@ internal sealed partial class NpcPlanner(
         {
             OrdinaryGroup = group
         };
+
+        bool CanObserveTarget(NpcCandidate candidate)
+        {
+            return candidate.Seat != actorSeat && candidate.Room is >= 0 and < PlannerPublicRoomCount &&
+                details.Roster.ContainsKey(candidate.Seat) && MaySelectOrdinaryCandidate(actorSeat, candidate.Seat, details);
+        }
 
         bool CanSelectAbout(int chosen)
         {
@@ -750,7 +762,7 @@ internal sealed partial class NpcPlanner(
 
                     return closeContactEnabled && departureEnabled;
                 case PlannerTogetherForeverAction or PlannerMurderAction:
-                    foreach (var candidate in targets)
+                    foreach (var candidate in availableTargets)
                     {
                         if (social.CanPlanSpecialAttack(
                             candidateActionId,
@@ -765,7 +777,7 @@ internal sealed partial class NpcPlanner(
 
                     return false;
                 case PlannerPregnancyRevealAction:
-                    return CanPlanPregnancyReveal(actorSeat, targets, social);
+                    return CanPlanPregnancyReveal(actorSeat, availableTargets, social);
                 case (int)CampusAction.InviteOnDate or (int)CampusAction.Confess or (int)CampusAction.ResumeMeeting or PlannerStopFollowingAction or PlannerStalkAction or PlannerStalkFromAfarAction:
                     return true;
                 case var forced when CampusSocialState.IsForcedConversation(forced):

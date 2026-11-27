@@ -38,13 +38,15 @@ internal sealed partial class CampusAutonomy
 
     //579A30 emits desired3 for these ordinary/public operations. Follow Me49
     //and reaction8 use56FF40's separate desired4 controller and clocks.
+    internal static bool IsPublicContactPursuitAction(int actionId)
+    {
+        return actionId is >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHome or (int)CampusAction.Insult or (int)CampusAction.Fight or (int)CampusAction.AskToIgnore or >= (int)CampusAction.AskToWear and <= (int)CampusAction.InviteToEncounter or (int)CampusAction.GoAway or
+            NeverMindConversationAction or PromisedDateAction or >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction or (int)CampusAction.PublicSlap or GoodMorningKissAction or GoodbyeKissAction or UnpromptedKissAction or StopFollowingAction;
+    }
+
     private static bool UsesPublicContactPursuit(Routine routine)
     {
-        int actionId = routine.Plan.Action;
-        bool isPublicPursuitAction = actionId is >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHome or (int)CampusAction.Insult or (int)CampusAction.Fight or (int)CampusAction.AskToIgnore or >= (int)CampusAction.AskToWear and <= (int)CampusAction.InviteToEncounter or (int)CampusAction.GoAway or
-            NeverMindConversationAction or PromisedDateAction or >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction or (int)CampusAction.PublicSlap or GoodMorningKissAction or GoodbyeKissAction or UnpromptedKissAction or StopFollowingAction;
-
-        return isPublicPursuitAction && routine.Plan.TargetSeat.HasValue && !routine.FollowingPlayer &&
+        return IsPublicContactPursuitAction(routine.Plan.Action) && routine.Plan.TargetSeat.HasValue && !routine.FollowingPlayer &&
             !routine.ObservingFight && routine.Gathering is null;
     }
 
@@ -120,8 +122,9 @@ internal sealed partial class CampusAutonomy
 
         var previousRecipientActivity = ReadAiActivity(targetSeat);
         var previousMover = _routines.GetValueOrDefault(targetSeat);
-        if (previousRecipientActivity.CanBeContacted != true || _manualInteractionSeats.Contains(targetSeat) ||
-            _encounterParticipants.Contains(targetSeat) || !TryDetachContactTarget(targetSeat))
+        // Priority reaction commands lack an ordinary selection group and keep their own admission rules.
+        bool recipientAvailable = routine.Plan.OrdinaryGroup.HasValue ? CanReceiveOrdinaryContact(targetSeat, previousRecipientActivity) : previousRecipientActivity.CanBeContacted == true;
+        if (!recipientAvailable || _manualInteractionSeats.Contains(targetSeat) || _encounterParticipants.Contains(targetSeat))
         {
             //5745E0 can reject a reached target without ending task3.
             _world.SetMotion(routine.Seat, new(false)
@@ -133,6 +136,7 @@ internal sealed partial class CampusAutonomy
             return true;
         }
 
+        _routines.Remove(targetSeat);
         CheckOrdinaryContact(routine, actor.Room);
         var contact = new PublicContact(routine, targetSeat, previousRecipientActivity)
         {
@@ -158,6 +162,13 @@ internal sealed partial class CampusAutonomy
         _world.Move(initiatorSeat, initiatorRoom, initiatorFacingPose);
         if (previousMover is not null)
         {
+            if (previousRecipientActivity.AiState == (int)CampusAiState.ContactPursuit)
+            {
+                // The old physical mover reads the replacement target before the recipient initializes task 5.
+                previousMover.Plan = previousMover.Plan with { TargetSeat = routine.Seat };
+                previousMover.Stage = RoutineStage.Approach;
+                previousMover.Points.Clear();
+            }
             //15 suppresses the old task handler, not55BF20's physical pass.
             //The cached mover loses translation ownership only at5init.
             int pendingMoverSeat = targetSeat;
