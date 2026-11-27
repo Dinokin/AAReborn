@@ -381,6 +381,7 @@ internal static class OriginalSettingsFormat
             Scale.Boolean,
             (EncounterAiOptions.MasterKey, "HAI"),
             (EncounterAiOptions.EvilLoversKey, "EvilLoversHAI"));
+        Add("additional", "AARebornSubtitles", Scale.Boolean, (GameSettings.SubtitlesEnabledKey, "Enabled"));
 
         return fields.ToArray();
     }

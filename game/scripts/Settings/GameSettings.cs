@@ -23,6 +23,7 @@ public partial class GameSettings : Node
     private const int MaximumPregnancyChance = 2;
     private const int MaximumRelationshipRate = 10;
     internal const string AutoPlayerKey = "pc_auto_mode";
+    internal const string SubtitlesEnabledKey = "subtitles_enabled";
     internal static readonly string[] SoundChannels = ["bgm", "voice", "effects", "intimate_effects"];
     internal static readonly string[] RelationshipRates =
     [
@@ -38,6 +39,7 @@ public partial class GameSettings : Node
     public event Action<string, string>? ValueChanged;
 
     internal static bool StoredAutoPlayer => Instance?.GetValue("additional", AutoPlayerKey).AsBool() == true;
+    internal bool SubtitlesEnabled => GetValue("additional", SubtitlesEnabledKey).AsBool();
 
     internal static float? CampusPlayerSpeedMultiplier()
     {
@@ -109,6 +111,7 @@ public partial class GameSettings : Node
         },
         ["additional"] = new()
         {
+            [SubtitlesEnabledKey] = new(false),
             ["background_voices_enabled"] = new(false),
             ["background_voice_volume"] = new(DefaultBackgroundVoiceVolumePercent, 0, MaximumVolumePercent),
             ["custom_bgm_enabled"] = new(false),
@@ -176,6 +179,8 @@ public partial class GameSettings : Node
             _schema[ExtendedSaveOptions.Group][ExtendedSaveOptions.AutosavePeriodSetting(period)] = new(false);
 
         LoadSettings();
+        if (SubtitlesEnabled)
+            _ = Assets.Instance.Subtitles;
         Instance = this;
         ApplyCursorMode();
         ApplyWorldSpeed();
@@ -250,6 +255,9 @@ public partial class GameSettings : Node
                 case ("additional", "global_speed_enabled"):
                 case ("additional", "global_speed"):
                     ApplyWorldSpeed();
+                    break;
+                case ("additional", SubtitlesEnabledKey) when normalized.AsBool():
+                    _ = Assets.Instance.Subtitles;
                     break;
                 default:
                     break;

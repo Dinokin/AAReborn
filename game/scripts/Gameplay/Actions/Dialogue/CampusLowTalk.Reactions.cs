@@ -110,7 +110,7 @@ internal sealed partial class CampusLowTalk
             {
                 string normalizedSuffix = suffix.ToLowerInvariant();
 
-                return new CampusSpeechLine(speaker, member.Personality, normalizedSuffix);
+                return new CampusSpeechLine(speaker, member.Personality, normalizedSuffix, about);
             }
 
             return null;

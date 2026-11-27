@@ -33,9 +33,17 @@ public partial class EncounterScreen
     }
 
     private readonly List<EncounterSpeaker> _encounterSpeakers = [];
+    private EncounterSubtitles _subtitles = null!;
     private EncounterVoiceTable? _encounterVoices;
     private EncounterPreferenceVoices? _preferenceVoices;
     private double _preClimaxVoiceElapsed;
+
+    private void AddEncounterSubtitles()
+    {
+        _subtitles = new() { Name = "EncounterSubtitles" };
+        AddChild(_subtitles);
+        _subtitles.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+    }
 
     private void InitializeEncounterAudio(RosterMember initiator, RosterMember recipient)
     {
@@ -93,7 +101,7 @@ public partial class EncounterScreen
             ApplyEncounterVoiceVolume(speaker);
             if (Session.Ending)
             {
-                speaker.Player.Stop();
+                StopEncounterVoice(speaker);
                 continue;
             }
             if (!OutsideFinishEffectActive && _style is { Category: >= (int)EncounterStyleCategory.CaressClimax } &&
@@ -145,7 +153,7 @@ public partial class EncounterScreen
 
         // 4818F0 stops the previous position's voices before its next dispatch.
         foreach (var speaker in _encounterSpeakers)
-            speaker.Player.Stop();
+            StopEncounterVoice(speaker);
 
         if (currentStyle.Category >= (int)EncounterStyleCategory.CaressClimax)
         {
@@ -282,10 +290,16 @@ public partial class EncounterScreen
         foreach (var speaker in _encounterSpeakers)
         {
             speaker.Queued.Clear();
-            speaker.Player.Stop();
+            StopEncounterVoice(speaker);
         }
         foreach (var effect in _encounterEffects.Values)
             effect.Stop();
+    }
+
+    private void StopEncounterVoice(EncounterSpeaker speaker)
+    {
+        speaker.Player.Stop();
+        _subtitles.Clear(speaker.Player);
     }
 
     private bool PlayEncounterVoice(
@@ -331,12 +345,13 @@ public partial class EncounterScreen
         string suffix = "_" + voiceEntry.Stem;
         if (CharacterVoice.LoadLine(Assets.Instance, speaker.Member.Personality, suffix) is not { } stream)
         {
-            speaker.Player.Stop();
+            StopEncounterVoice(speaker);
             speaker.Mouth = null;
 
             return;
         }
 
+        string voiceMemberName = stream.ResourceName;
         if (voiceEntry.Loop)
         {
             stream = (AudioStream)stream.Duplicate();
@@ -370,6 +385,8 @@ public partial class EncounterScreen
         player.PitchScale = pitch;
         ApplyEncounterVoiceVolume(speaker);
         speaker.Player.Play();
+        if (GameSettings.Instance.SubtitlesEnabled)
+            _subtitles.Begin(player, Assets.Instance.Subtitles.Find(voiceMemberName), $"{speaker.Member.Family} {speaker.Member.Given}".Trim(), voiceEntry.Loop);
     }
 
     private bool PlayEncounterPreference(EncounterSpeaker speaker)

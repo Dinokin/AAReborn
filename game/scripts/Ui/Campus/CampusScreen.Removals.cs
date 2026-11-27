@@ -50,6 +50,7 @@ public partial class CampusScreen
         if (_npcVoices.Remove(seat, out var voice))
         {
             voice.Player.Stop();
+            _speechBubbles?.Clear(voice.Player);
             voice.Player.QueueFree();
         }
         if (removal.StopPursuit)

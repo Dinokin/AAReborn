@@ -10,8 +10,15 @@ using AAReborn.Audio;
 
 namespace AAReborn.Gameplay.Actions.Dialogue;
 
-internal readonly record struct CampusSpeechLine(int SpeakerSeat, int Personality, string Suffix)
+internal readonly record struct CampusSpeechCue(int SpeakerSeat, int Room, CharacterVoiceClip Clip, int? AboutSeat = null)
 {
+    internal CampusExchangeItemNames? ExchangeItemNames { get; init; }
+}
+
+internal readonly record struct CampusSpeechLine(int SpeakerSeat, int Personality, string Suffix, int? AboutSeat = null)
+{
+    internal CampusExchangeItemNames? ExchangeItemNames { get; init; }
+
     internal CharacterVoiceClip Voice(int variant)
     {
         return new(Personality, new(FormattableString.Invariant($"_{Suffix}{variant:D2}"), CharacterVoiceSource.Suffix));
@@ -72,6 +79,10 @@ internal sealed partial class CampusLowTalk
 
     internal IEnumerable<CampusSpeechLine> Select(CampusSocialOutcome outcome, ClassData details, CampusSocialState social)
     {
+        // An accepted trade updates both cards before the queued dialogue plays.
+        CampusExchangeItemNames? exchangeItemNames = outcome.Action == (int)CampusAction.ExchangeItems
+            ? social.ReadExchangeItemNames(outcome.InitiatorSeat, outcome.RecipientSeat)
+            : null;
         var rows = _rows[outcome.Action];
         foreach (string role in rows.Select(
             conditionRow => conditionRow.Role).Distinct())
@@ -135,7 +146,10 @@ internal sealed partial class CampusLowTalk
                         character => char.IsAsciiLetterOrDigit(character) || character == '_'))
                 {
                     string normalizedSuffix = suffix.ToLowerInvariant();
-                    yield return new(speaker, member.Personality, normalizedSuffix);
+                    yield return new(speaker, member.Personality, normalizedSuffix, outcome.AboutSeat)
+                    {
+                        ExchangeItemNames = exchangeItemNames
+                    };
                 }
 
                 break;

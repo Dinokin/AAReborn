@@ -118,6 +118,7 @@ public partial class EncounterScreen : Control
         screen.SetProp(prop);
         screen.AddEndButton(endButtonTexture);
         screen.AddEncounterControls(context.Styles);
+        screen.AddEncounterSubtitles();
         screen.InitializeEncounterAudio(initiator, recipient);
         screen.InitializeEncounterFeedback(initiator, recipient);
         screen.InitializePreferenceHearts();
@@ -269,6 +270,9 @@ public partial class EncounterScreen : Control
 
     private void ApplyLiveSettings(string group, string settingKey)
     {
+        if (group == "additional" && settingKey == GameSettings.SubtitlesEnabledKey && !GameSettings.Instance.SubtitlesEnabled)
+            _subtitles.Clear();
+
         if (group == "sound")
         {
             foreach (var speaker in _encounterSpeakers)

@@ -78,7 +78,7 @@ internal sealed partial class CampusAutonomy
             gathering.GroupSpeechUntil = startedAt + Math.Max(readingDuration, voiceDuration ?? 0);
             if (voiceDuration.HasValue)
             {
-                SpeechStarted?.Invoke(gathering.Initiator, caller.Room, voice!.Value);
+                SpeechStarted?.Invoke(new(gathering.Initiator, caller.Room, voice!.Value));
             }
         }
         _world.SetMotion(gathering.Initiator, new(false)

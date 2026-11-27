@@ -261,13 +261,13 @@ internal sealed partial class CampusAutonomy
             _social.AttachAmbience(ambience);
     }
 
-    internal event Action<int, int, CharacterVoiceClip>? SpeechStarted;
+    internal event Action<CampusSpeechCue>? SpeechStarted;
     internal event Action<int>? SpeechStopped;
     internal event Action<int, int, IReadOnlyList<int>, bool, int?>? PlayerActivityFinished;
     internal event Action<int, int, Func<int?>, Action>? PlayerActivityResultRequested;
     internal event Action<int, Func<int?>, Action>? AutomaticDateReturnRequested;
     internal event Action<int, int, int>? PlayerEffortRequested;
-    internal event Action<int, string?, CharacterVoiceClip?>? PlayerGroupLineStarted;
+    internal event Action<int, string?, CharacterVoiceClip?, int?>? PlayerGroupLineStarted;
     internal event Action<IReadOnlyList<CampusEncounterRequest>>? EncountersReady;
     internal Func<int, NpcPlan, bool>? PlayerPrompt
     {
@@ -1204,7 +1204,12 @@ internal sealed partial class CampusAutonomy
 
         routine.Until = _clock + duration;
         if (_world.Location(line.SpeakerSeat) is { } speaker)
-            SpeechStarted?.Invoke(line.SpeakerSeat, speaker.Room, voice);
+        {
+            SpeechStarted?.Invoke(new(line.SpeakerSeat, speaker.Room, voice, line.AboutSeat)
+            {
+                ExchangeItemNames = line.ExchangeItemNames
+            });
+        }
 
         return true;
     }

@@ -8,6 +8,7 @@ using AAReborn.Content.Original;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
@@ -139,6 +140,7 @@ public partial class CampusScreen : Control
             DeferVisibleAvatarAssembly = _preparingDeparture
         };
         AddChild(_population);
+        AddCampusSubtitles();
 
         _hud = new CampusHud
         {
@@ -1580,10 +1582,10 @@ public partial class CampusScreen : Control
         return stream.GetLength() / CharacterVoice.PitchScale(speaker);
     }
 
-    private void PlayOverheardVoice(int seat, int room, CharacterVoiceClip clip)
+    private void PlayOverheardVoice(CampusSpeechCue cue)
     {
-        if (CharacterVoice.LoadClip(Assets.Instance, clip) is { } stream)
-            PlayNpcLine(seat, room, stream, background: true);
+        if (CharacterVoice.LoadClip(Assets.Instance, cue.Clip) is { } stream)
+            PlayNpcLine(cue, stream, background: true);
     }
 
     private double PlayPublicVoiceCue(int speakerSeat, int speakerRoom, CharacterVoiceClip clip)
@@ -1597,7 +1599,7 @@ public partial class CampusScreen : Control
         if (_groupVoiceSpeakerSeat == speakerSeat && _groupVoice is { Playing: true } groupVoice)
             return RemainingVoiceTime(groupVoice);
 
-        return CharacterVoice.LoadClip(Assets.Instance, clip) is { } stream ? PlayNpcLine(speakerSeat, speakerRoom, stream, background: false) : 0;
+        return CharacterVoice.LoadClip(Assets.Instance, clip) is { } stream ? PlayNpcLine(new(speakerSeat, speakerRoom, clip), stream, background: false) : 0;
 
         static double RemainingVoiceTime(AudioStreamPlayer player)
         {
@@ -1605,28 +1607,24 @@ public partial class CampusScreen : Control
         }
     }
 
-    private void ShowAutonomyGroupLine(int seat, string? caption, CharacterVoiceClip? clip)
+    private void ShowAutonomyGroupLine(int seat, string? caption, CharacterVoiceClip? clip, int? aboutSeat)
     {
-        ShowPlayerGroupLine(seat, caption, CharacterVoice.LoadClip(Assets.Instance, clip));
+        ShowPlayerGroupLine(seat, caption, CharacterVoice.LoadClip(Assets.Instance, clip), aboutSeat);
     }
 
-    private double PlayNpcLine(
-        int speakerSeat,
-        int speakerRoom,
-        AudioStream stream,
-        bool background)
+    private double PlayNpcLine(CampusSpeechCue cue, AudioStream stream, bool background)
     {
-        if (speakerRoom != _currentRoom || !_details.Roster.TryGetValue(speakerSeat, out var speaker))
+        if (cue.Room != _currentRoom || !_details.Roster.TryGetValue(cue.SpeakerSeat, out var speaker))
             return 0;
 
-        if (!_npcVoices.TryGetValue(speakerSeat, out var voice))
+        if (!_npcVoices.TryGetValue(cue.SpeakerSeat, out var voice))
         {
             var player = new AudioStreamPlayer
             {
-                Name = $"NpcVoice{speakerSeat:D2}"
+                Name = $"NpcVoice{cue.SpeakerSeat:D2}"
             };
             voice = new(player);
-            _npcVoices.Add(speakerSeat, voice);
+            _npcVoices.Add(cue.SpeakerSeat, voice);
             AddChild(player);
         }
 
@@ -1635,6 +1633,7 @@ public partial class CampusScreen : Control
         voice.Player.PitchScale = CharacterVoice.PitchScale(speaker);
         voice.Player.Stream = stream;
         voice.Player.Play();
+        ShowCampusSubtitle(cue.SpeakerSeat, voice.Player, cue.AboutSeat, cue.ExchangeItemNames);
 
         return stream.GetLength() / voice.Player.PitchScale;
     }
@@ -1652,6 +1651,9 @@ public partial class CampusScreen : Control
 
     private void ApplyVoiceSettings(string group, string key)
     {
+        if (group == "additional" && key == GameSettings.SubtitlesEnabledKey && !GameSettings.Instance.SubtitlesEnabled)
+            _speechBubbles?.Clear();
+
         if (group != "sound" && (group != "additional" || key is not ("background_voices_enabled" or "background_voice_volume")))
             return;
 
@@ -1673,13 +1675,18 @@ public partial class CampusScreen : Control
     private void StopNpcLine(int speakerSeat)
     {
         if (_npcVoices.TryGetValue(speakerSeat, out var voice))
+        {
             voice.Player.Stop();
+            _speechBubbles?.Clear(voice.Player);
+        }
     }
 
     private void StopNpcVoice()
     {
         foreach (var voice in _npcVoices.Values)
             voice.Player.Stop();
+
+        _speechBubbles?.Clear();
     }
 
     private void Advance(bool manual)

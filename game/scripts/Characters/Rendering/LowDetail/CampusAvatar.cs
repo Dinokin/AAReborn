@@ -34,6 +34,7 @@ public partial class CampusAvatar : Node3D
     private const float BodyPickPadding = 0.10f;
     private const float HeadPickBottom = 0.62f;
     private const float HeadPickPadding = 0.14f;
+    private const float SubtitleClearanceAboveFace = 2.5f;
     private const int AllFootwearModesMask = 15;
     private const int SockGroupStart = 8;
     private const int SockGroupCount = 6;
@@ -558,6 +559,8 @@ public partial class CampusAvatar : Node3D
     {
         _motion.KeepStandingPhase(previous._motion);
     }
+
+    internal Vector3 SubtitleHeadPosition => _head.GlobalPosition + Vector3.Up * SubtitleClearanceAboveFace;
 
     internal float PickDistance(Vector3 origin, Vector3 direction)
     {
