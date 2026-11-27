@@ -33,6 +33,7 @@ public partial class CampusScreen
     }
 
     private bool _walkingGroupOutingExit;
+    private bool _hideKaraokePlayer;
     private OutingPhase _outingPhase;
     private double _outingRemaining;
     private Control? _outingResult;
@@ -361,6 +362,8 @@ public partial class CampusScreen
 
         bool playerSeated = _world.PlaceKaraokeParty(_room.CampusRooms.KaraokeSeat);
         _actor.Transform = _world.PlayerLocation.Pose;
+        _hideKaraokePlayer = !playerSeated;
+        _actor.Visible = playerSeated;
         ShowClassmates();
         if (playerSeated)
             PlayPlayerGesture(CampusGesture.KaraokeSeated);
@@ -401,6 +404,7 @@ public partial class CampusScreen
 
     private void ReturnFromKaraoke(StationDeparture outing)
     {
+        _hideKaraokePlayer = false;
         if (!ShowRoom((int)CampusRoom.Station))
         {
             return;
