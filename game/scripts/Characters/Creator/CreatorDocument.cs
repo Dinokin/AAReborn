@@ -21,8 +21,6 @@ internal sealed partial class CreatorDocument
     private const uint SliderDefault = 50;
     private const string PersonalityField = "personality";
     internal const int NativeTanChoiceCount = 6;
-    private byte[] _importedCard = [];
-    private object? _importedAppearanceVersion;
 
     public string Id
     {
@@ -44,22 +42,8 @@ internal sealed partial class CreatorDocument
         get;
         set;
     } = "";
-    public int Gender
-    {
-        get;
-        set;
-    } = 1;
-    public byte[] ImportedCard
-    {
-        get => _importedCard;
-        set
-        {
-            if (!ReferenceEquals(_importedCard, value))
-                _importedAppearanceVersion = new object();
-
-            _importedCard = value;
-        }
-    }
+    public int Gender => CurrentLook.Gender;
+    public byte[] ImportedCard => _defaultLook.Card;
     public byte[] Cover
     {
         get;
@@ -70,16 +54,7 @@ internal sealed partial class CreatorDocument
         get;
         set;
     } = [];
-    public WardrobeOutfit[] Wardrobe
-    {
-        get;
-        set;
-    } = [];
-    public Dictionary<string, uint> Values
-    {
-        get;
-        set;
-    } = new(StringComparer.Ordinal);
+    public WardrobeOutfit[] Wardrobe => CurrentLook.Wardrobe;
     internal int Personality
     {
         get => (int)Get(PersonalityField);
@@ -369,6 +344,8 @@ internal sealed partial class CreatorDocument
             })
     ];
 
+    private static readonly Dictionary<string, RosterCard.CreatorCardField> FieldsByKey = Fields.ToDictionary(field => field.Key, StringComparer.Ordinal);
+
     private static RosterCard.CreatorCardField CreatePreferenceField((CreatorPreference Preference, string Label) preference)
     {
         string preferenceKey = CreatorPersonality.PreferenceKey(preference.Preference);
@@ -383,17 +360,16 @@ internal sealed partial class CreatorDocument
 
     internal uint Get(string key)
     {
-        if (Values.TryGetValue(key, out var editedFieldContents))
-        {
-            return editedFieldContents;
-        }
+        return GetField(CurrentLook, FieldsByKey[key]);
+    }
 
-        var field = Fields.First(
-            f => f.Key == key);
-        if (ImportedCard.Length > 0)
-        {
-            return RosterCard.ReadCreatorField(RosterCard.NativeFields(ImportedCard), field);
-        }
+    private uint GetField(CreatorLook look, RosterCard.CreatorCardField field)
+    {
+        var source = IsStyleField(field) ? look : _defaultLook;
+        if (source.Fields.TryGetValue(field.Key, out uint edited))
+            return edited;
+        if (source.Card.Length > 0)
+            return RosterCard.ReadCreatorField(RosterCard.NativeFields(source.Card), field);
 
         return DefaultValue(field);
     }
@@ -448,19 +424,19 @@ internal sealed partial class CreatorDocument
 
     internal void Set(string key, uint fieldContents)
     {
-        var field = Fields.First(
-            f => f.Key == key);
+        var field = FieldsByKey[key];
         if (field.Width == sizeof(byte) && fieldContents > field.Maximum)
         {
             string invalidFieldValueMessage = $"Invalid {field.Label} value.";
             throw new InvalidDataException(invalidFieldValueMessage);
         }
 
-        Values[key] = fieldContents;
+        var look = IsStyleField(field) ? CurrentLook : _defaultLook;
+        look.Fields[key] = fieldContents;
         if (key == "maleHeight" && Gender == 0)
         {
-            Values["height"] = ((fieldContents >> 1) & 1) + 1;
-            Values["figure"] = fieldContents switch
+            look.Fields["height"] = ((fieldContents >> 1) & 1) + 1;
+            look.Fields["figure"] = fieldContents switch
             {
                 MaximumMaleBodyType => 2u,
                 0 => 0u,
@@ -471,7 +447,7 @@ internal sealed partial class CreatorDocument
 
     internal bool HasSameImportedAppearance(CreatorDocument other)
     {
-        return ReferenceEquals(_importedAppearanceVersion, other._importedAppearanceVersion);
+        return StyleIndex == other.StyleIndex && ReferenceEquals(AppearanceCard, other.AppearanceCard);
     }
 
     internal CreatorDocument Clone()
@@ -488,18 +464,20 @@ internal sealed partial class CreatorDocument
             Appearance = Appearance,
             EmbedCharacterAssets = EmbedCharacterAssets,
             EmbeddedAssets = EmbeddedAssets,
-            Gender = Gender,
-            AauAssetReferencesEdited = AauAssetReferencesEdited,
-            EyeEdits = EyeEdits,
-            _importedEyeTextures = _importedEyeTextures,
-            _aauSliderEdit = _aauSliderEdit,
-            _importedCard = _importedCard,
-            _importedAppearanceVersion = _importedAppearanceVersion,
+            StyleIndex = StyleIndex,
+            _defaultLook = _defaultLook.Clone(),
+            _alternateStyles = _alternateStyles.Select(CloneStyle).ToArray(),
+            _importedAssets = _importedAssets,
+            _importedPrograms = _importedPrograms,
+            _editedPrograms = _editedPrograms,
             Cover = Cover,
-            Portrait = Portrait,
-            Wardrobe = Wardrobe.ToArray(),
-            Values = new(Values, StringComparer.Ordinal)
+            Portrait = Portrait
         };
+
+        static CreatorStyle CloneStyle(CreatorStyle style)
+        {
+            return style with { Look = style.Look.Clone() };
+        }
     }
 
     internal static CreatorDocument New(int gender)

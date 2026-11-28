@@ -50,11 +50,11 @@ internal sealed partial class AauCardMetadata
             copied = block.End;
         }
 
-        writer.Write(metadata.AsSpan(copied, parsed._appearanceEnd - copied));
+        writer.Write(metadata.AsSpan(copied, parsed._parsedEnd - copied));
         WriteEyeTexture(writer, "NLtE"u8, edits.LeftIris);
         WriteEyeTexture(writer, "NRtE"u8, edits.RightIris);
         WriteEyeTexture(writer, "NXhE"u8, edits.Highlight);
-        writer.Write(metadata.AsSpan(parsed._appearanceEnd));
+        writer.Write(metadata.AsSpan(parsed._parsedEnd));
         var metadataLength = (int)stream.Length;
         if (metadataLength == VersionTagBytes)
             return [];
@@ -67,7 +67,21 @@ internal sealed partial class AauCardMetadata
 
     internal static IReadOnlyList<string> ReadReferencedAssetPaths(ReadOnlySpan<byte> chunk)
     {
-        return chunk.IsEmpty ? [] : ReadMetadata(chunk[TagPrefixBytes..^TagBytes].ToArray())._assetReferences.ToArray();
+        if (chunk.IsEmpty)
+            return [];
+
+        var parsed = new AauCardMetadata();
+        using var reader = new BinaryReader(new MemoryStream(chunk[TagPrefixBytes..^TagBytes].ToArray(), false));
+        try
+        {
+            parsed.ReadTags(reader);
+
+            return parsed._assetReferences.ToArray();
+        }
+        catch (Exception error) when (error is InvalidDataException or EndOfStreamException)
+        {
+            return [];
+        }
     }
 
     private static AauCardMetadata ReadMetadata(byte[] metadata)
@@ -75,7 +89,7 @@ internal sealed partial class AauCardMetadata
         using var reader = new BinaryReader(new MemoryStream(metadata, false));
         var parsed = new AauCardMetadata();
         parsed.ReadTags(reader);
-        if (parsed._assetVersion != SupportedVersion)
+        if (parsed._assetVersion is not (LegacyModuleVersion or SupportedVersion))
             throw new InvalidDataException("Could not read this card's AA2U appearance metadata.");
 
         return parsed;

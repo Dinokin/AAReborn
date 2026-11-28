@@ -142,29 +142,10 @@ internal sealed class CreatorHistory
             return a.GetItem(item.Item) == b.GetItem(item.Item);
         }
 
-        return a.Id == b.Id && a.Family == b.Family && a.Given == b.Given && a.Description == b.Description && a.Gender == b.Gender &&
-        a.EyeEdits == b.EyeEdits && a.HasSameAauSliderEdits(b) &&
+        return a.Id == b.Id && a.Family == b.Family && a.Given == b.Given && a.Description == b.Description &&
         a.Appearance == b.Appearance &&
         a.EmbedCharacterAssets == b.EmbedCharacterAssets && ReferenceEquals(a.EmbeddedAssets, b.EmbeddedAssets) &&
-        a.ImportedCard.AsSpan().SequenceEqual(b.ImportedCard) && a.Cover.AsSpan().SequenceEqual(b.Cover) &&
-        a.Portrait.AsSpan().SequenceEqual(b.Portrait) && SameWardrobe(a, b) &&
-        CreatorPersonality.Items.All(
-            SameItem) &&
-        a.Values.Count == b.Values.Count && a.Values.All(
-            editedValue => b.Values.TryGetValue(editedValue.Key, out uint otherValue) && otherValue == editedValue.Value);
-    }
-
-    private static bool SameWardrobe(CreatorDocument first, CreatorDocument second)
-    {
-        if (first.Wardrobe.Length != second.Wardrobe.Length)
-            return false;
-
-        for (int slot = 0; slot < first.Wardrobe.Length; slot++)
-        {
-            if (!first.Wardrobe[slot].HasSameValues(second.Wardrobe[slot]))
-                return false;
-        }
-
-        return true;
+        a.Cover.AsSpan().SequenceEqual(b.Cover) && a.Portrait.AsSpan().SequenceEqual(b.Portrait) &&
+        a.HasSameLooks(b) && a.HasSamePrograms(b) && CreatorPersonality.Items.All(SameItem);
     }
 }

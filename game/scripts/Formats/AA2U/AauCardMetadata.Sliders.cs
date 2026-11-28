@@ -43,7 +43,7 @@ internal sealed partial class AauCardMetadata
 
         var parsed = Read(card, preview, false);
 
-        return parsed?._assetVersion == SupportedVersion ? parsed._sliderRecords : null;
+        return parsed?._assetVersion is LegacyModuleVersion or SupportedVersion ? parsed._sliderRecords : null;
     }
 
     internal static byte[] WriteSliders(ReadOnlySpan<byte> originalChunk, AauSliderValue[] records)
@@ -62,7 +62,7 @@ internal sealed partial class AauCardMetadata
             position = block.End;
         }
 
-        var insertion = parsed._sliderBlocks.Count == 0 ? parsed._appearanceEnd : position;
+        var insertion = parsed._sliderBlocks.Count == 0 ? parsed._parsedEnd : position;
         writer.Write(metadata.AsSpan(position, insertion - position));
         if (records.Length > 0)
             WriteSliderBlock(writer, records);

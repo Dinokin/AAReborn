@@ -28,7 +28,7 @@ internal sealed partial class AauCardMetadata
             throw new InvalidDataException("Could not edit AA2U file rules.");
 
         var metadata = original.IsEmpty ? NewMetadata() : original[TagPrefixBytes..^TagBytes].ToArray();
-        var insert = parsed._appearanceEnd == 0 ? metadata.Length : parsed._appearanceEnd;
+        var insert = parsed._parsedEnd == 0 ? metadata.Length : parsed._parsedEnd;
         var block = parsed._fileRuleBlocks.GetValueOrDefault(kind, new FileRuleBlock(insert, insert));
 
         using var stream = new MemoryStream();
@@ -67,8 +67,8 @@ internal sealed partial class AauCardMetadata
 
         var metadata = chunk.IsEmpty ? [] : chunk[TagPrefixBytes..^TagBytes];
         var existingMetadata = existingChunk.IsEmpty ? [] : existingChunk[TagPrefixBytes..^TagBytes];
-        var appearanceEnd = ReadAppearanceEnd(metadata);
-        var existingAppearanceEnd = ReadAppearanceEnd(existingMetadata);
+        var appearanceEnd = ReadRecognizedEnd(metadata);
+        var existingAppearanceEnd = ReadRecognizedEnd(existingMetadata);
         var existingOpaque = existingMetadata[existingAppearanceEnd..];
         if (metadata[appearanceEnd..].SequenceEqual(existingOpaque))
             return null;
@@ -89,24 +89,34 @@ internal sealed partial class AauCardMetadata
         return rewritten;
     }
 
-    private static int ReadAppearanceEnd(ReadOnlySpan<byte> metadata)
+    private static int ReadRecognizedEnd(ReadOnlySpan<byte> metadata)
     {
         if (metadata.IsEmpty)
             return 0;
 
-        var parsed = new AauCardMetadata();
-        using var stream = new MemoryStream(metadata.ToArray(), false);
-        using var reader = new BinaryReader(stream);
+        using var reader = new BinaryReader(new MemoryStream(metadata.ToArray(), false));
+        var parsed = new AauCardMetadata { _moduleReader = new AauModuleReader(reader) };
         try
         {
             parsed.ReadTags(reader);
         }
         catch (Exception error) when (error is InvalidDataException or EndOfStreamException)
         {
-            // Only the successfully read prefix can be carried into a new card.
+            // Keep the unread tail opaque.
         }
 
-        return parsed._appearanceEnd;
+        return parsed._parsedEnd;
+    }
+
+    private static byte[] CreateMetadataChunk(ReadOnlySpan<byte> metadata)
+    {
+        if (metadata.Length == VersionTagBytes)
+            return [];
+
+        var chunk = new byte[metadata.Length + PngChunkOverheadBytes];
+        WriteMetadataChunk(chunk, metadata);
+
+        return chunk;
     }
 
     private static void WriteMetadataChunk(Span<byte> chunk, ReadOnlySpan<byte> metadata)

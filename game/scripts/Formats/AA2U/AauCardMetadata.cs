@@ -12,9 +12,8 @@ internal sealed partial class AauCardMetadata
     private const int MaximumDecodedBytes = 256 * 1024 * 1024;
     private const int MaximumTextCharacters = 8192;
     internal const int TagBytes = sizeof(uint);
-    private const string DefaultStyleName = "(default)\0";
+    internal const string DefaultStyleName = "(default)";
     private const int StyleNameBytes = 64;
-    private const int StyleDataBytes = 982;
     private const int MinimumTagStart = 16;
     internal const int TagPrefixBytes = 8;
     internal const int SupportedVersion = 3;
@@ -41,7 +40,7 @@ internal sealed partial class AauCardMetadata
     private readonly Dictionary<string, List<string>> _textures = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<string>> _objects = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Blob> _blobs = new(StringComparer.OrdinalIgnoreCase);
-    private int _appearanceEnd;
+    private int _parsedEnd;
     private byte[] _decoded = [];
     private string _hairHighlight = "";
     private string _leftEye = "";
@@ -49,7 +48,6 @@ internal sealed partial class AauCardMetadata
     private string _eyeHighlight = "";
     private AauModuleReader? _moduleReader;
     private AauModuleCardData? _moduleData;
-    private static readonly AauModuleCardData EmptyModuleData = new([], [], new Dictionary<string, AauValue>());
     private StyleWalk? _styleWalk;
 
     private bool SkipAppearance => _moduleReader is not null || (_styleWalk is { } walk && walk.RequestedIndex != walk.Index);
@@ -103,32 +101,19 @@ internal sealed partial class AauCardMetadata
     {
         try
         {
-            using var reader = OpenVersionedData(card);
-            if (reader is null)
+            int preview = RosterCard.PreviewLength(card);
+            var chunk = RosterCard.AauChunk(card.AsSpan(0, preview));
+            if (chunk.IsEmpty)
                 return null;
 
-            var metadata = new AauCardMetadata { _moduleReader = new AauModuleReader(reader) };
-            metadata.ReadTags(reader);
+            var parsed = ReadProgramMetadata(chunk[TagPrefixBytes..^TagBytes]);
 
-            return metadata._assetVersion is LegacyModuleVersion or SupportedVersion ? metadata._moduleData : null;
+            return parsed._assetVersion is LegacyModuleVersion or SupportedVersion ? parsed._moduleData : null;
         }
         catch (Exception error) when (error is InvalidDataException or EndOfStreamException)
         {
             return null;
         }
-    }
-
-    private static BinaryReader? OpenVersionedData(byte[] card)
-    {
-        var previewLength = RosterCard.PreviewLength(card);
-        var preview = card.AsSpan(0, previewLength);
-        var chunk = RosterCard.AauChunk(preview);
-        if (chunk.IsEmpty || !chunk[TagPrefixBytes..^TagBytes].StartsWith("sreV"u8))
-            return null;
-
-        preview.Overlaps(chunk, out var chunkStart);
-
-        return new BinaryReader(new MemoryStream(card, chunkStart + TagPrefixBytes, chunk.Length - PngChunkOverheadBytes, false));
     }
 
     private int ReadTags(BinaryReader reader)
@@ -148,25 +133,25 @@ internal sealed partial class AauCardMetadata
             {
                 case "Vers":
                     _assetVersion = reader.ReadInt32();
-                    if (_assetVersion != SupportedVersion && (_assetVersion != LegacyModuleVersion || (_moduleReader is null && _styleWalk is null)))
+                    if (_assetVersion is not (LegacyModuleVersion or SupportedVersion))
                         return 0;
 
                     break;
                 case "AUSS":
-                    // DEVIATION: AAU applies every appearance set; AAReborn's default appearance reader stops at the first alternate. Reason: preserve alternate styles as opaque card metadata in Creator.
+                    // DEVIATION: original walks every style; the default view stops at the first alternate. Reason: rendering the default only needs its own appearance data.
                     if (_moduleReader is not null)
                         Skip(reader, StyleNameBytes);
                     else if (_styleWalk is { } styles)
-                        styles.ReadName(Encoding.Unicode.GetString(ReadBytes(reader, StyleNameBytes)));
-                    else if (!Encoding.Unicode.GetString(ReadBytes(reader, StyleNameBytes)).StartsWith(DefaultStyleName, StringComparison.Ordinal))
+                        styles.ReadName(ReadStyleName(reader), tagStart);
+                    else if (ReadStyleName(reader) != DefaultStyleName)
                         return decodedSize;
 
                     break;
                 case "AUDS":
                     if (_styleWalk is { RequestedIndex: EnumerateStyles } catalog)
-                        catalog.ReadNativeData(ReadBytes(reader, StyleDataBytes));
+                        catalog.ReadNativeData(ReadBytes(reader, AauCardStyle.PackedBytes), tagStart);
                     else
-                        Skip(reader, StyleDataBytes);
+                        Skip(reader, AauCardStyle.PackedBytes);
 
                     break;
                 case "Blob":
@@ -259,23 +244,24 @@ internal sealed partial class AauCardMetadata
                     SkipFiles(reader);
                     break;
                 case "TrGv" when _moduleReader is not null:
-                    _moduleData = (_moduleData ?? EmptyModuleData) with { Globals = _moduleReader.ReadGlobals() };
+                    _moduleData = (_moduleData ?? AauModuleCardData.Empty) with { Globals = _moduleReader.ReadGlobals() };
+                    TrackProgramTag(tagStart, stream);
                     break;
                 case "Trgs" when _moduleReader is not null:
                     _moduleReader.SkipStandaloneTriggers();
                     break;
                 case "TrMd" when _moduleReader is not null:
-                    _moduleData = (_moduleData ?? EmptyModuleData) with { Modules = _moduleReader.ReadModules() };
+                    _moduleData = (_moduleData ?? AauModuleCardData.Empty) with { Modules = _moduleReader.ReadModules() };
+                    TrackProgramTag(tagStart, stream);
                     break;
                 case "TrAt" when _moduleReader is not null:
-                    _moduleData = (_moduleData ?? EmptyModuleData) with { CardStorage = _moduleReader.ReadCardStorage() };
+                    _moduleData = (_moduleData ?? AauModuleCardData.Empty) with { CardStorage = _moduleReader.ReadCardStorage() };
                     break;
                 default:
                     return decodedSize;
             }
 
-            if (_moduleReader is null)
-                _appearanceEnd = (int)stream.Position;
+            _parsedEnd = (int)stream.Position;
         }
 
         return decodedSize;

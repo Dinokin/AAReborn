@@ -75,6 +75,7 @@ internal sealed record AauVariable(AauValueKind Type, string Name, AauExpression
 internal sealed record AauGlobal(AauValueKind Type, string Name, AauValue Default, AauValue Current)
 {
     internal bool Initialized { get; init; }
+    internal AauValue InitialValue => Current.Type is AauValueKind.Invalid ? Default : Current;
 }
 
 internal sealed record AauTrigger(string Name, IReadOnlyList<AauEventBinding> Events, IReadOnlyList<AauVariable> Locals, IReadOnlyList<AauAction> Actions);
@@ -84,4 +85,7 @@ internal sealed record AauModule(string Name, string Description, IReadOnlyList<
     internal IReadOnlyList<string> Dependencies { get; init; } = [];
 }
 
-internal sealed record AauModuleCardData(IReadOnlyList<AauModule> Modules, IReadOnlyList<AauGlobal> Globals, IReadOnlyDictionary<string, AauValue> CardStorage);
+internal sealed record AauModuleCardData(IReadOnlyList<AauModule> Modules, IReadOnlyList<AauGlobal> Globals, IReadOnlyDictionary<string, AauValue> CardStorage)
+{
+    internal static AauModuleCardData Empty { get; } = new([], [], new Dictionary<string, AauValue>());
+}

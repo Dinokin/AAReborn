@@ -6,12 +6,7 @@ namespace AAReborn.Characters.Creator;
 
 internal sealed partial class CreatorDocument
 {
-    private NativeEyeTexturePaths _importedEyeTextures;
-
-    internal AauEyeEdits? EyeEdits
-    {
-        get; private set;
-    }
+    internal AauEyeEdits? EyeEdits => CurrentLook.EyeEdits;
 
     internal string IrisTextureFile(ExternalTextureKind kind)
     {
@@ -57,7 +52,7 @@ internal sealed partial class CreatorDocument
         }
 
         // AA2U only applies split textures when both names are present and AA2Edit reads the left one from the native slot.
-        EyeEdits = (EyeEdits ?? new AauEyeEdits()) with
+        CurrentLook.EyeEdits = (EyeEdits ?? new AauEyeEdits()) with
         {
             LeftIris = left,
             RightIris = right
@@ -70,24 +65,24 @@ internal sealed partial class CreatorDocument
         if (edited is not null)
             return edited;
 
-        if (ImportedCard.Length == 0)
+        if (AppearanceCard.Length == 0)
             return "";
 
-        int preview = RosterCard.PreviewLength(ImportedCard);
-        var overrides = CardModelOverrides.Read(ImportedCard, preview, loadAssets: false);
+        int preview = RosterCard.PreviewLength(AppearanceCard);
+        var overrides = CardModelOverrides.Read(AppearanceCard, preview, loadAssets: false);
         string? overrideName = overrides?.EyeTextureName(kind);
         if (!string.IsNullOrEmpty(overrideName))
             return overrideName;
         if (kind == ExternalTextureKind.RightEye)
             return "";
 
-        return (kind == ExternalTextureKind.Highlight ? _importedEyeTextures.Highlight : _importedEyeTextures.Iris) ?? "";
+        return (kind == ExternalTextureKind.Highlight ? CurrentLook.ImportedEyes.Highlight : CurrentLook.ImportedEyes.Iris) ?? "";
     }
 
     internal void SetEyeTextureFile(ExternalTextureKind kind, string filename)
     {
         var previous = EyeEdits ?? new AauEyeEdits();
-        EyeEdits = kind switch
+        CurrentLook.EyeEdits = kind switch
         {
             ExternalTextureKind.LeftEye => previous with { LeftIris = filename },
             ExternalTextureKind.RightEye => previous with { RightIris = filename },

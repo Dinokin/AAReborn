@@ -175,6 +175,8 @@ public partial class CreatorScreen
     private void BuildProperties()
     {
         CloseCreatorPopover(false);
+        CloseModuleVariables();
+        _moduleVariableDrafts.Clear();
         SavePropertyScroll();
         _history.EndGesture();
         _commitFocusedAauSliderAmount = null;
@@ -198,6 +200,7 @@ public partial class CreatorScreen
         _properties.AddThemeConstantOverride("separation", PropertiesSeparation);
         BuildSections();
         _propertyScroll.FollowFocus = _category == CreatorCategory.AAU && Section == CreatorSection.Sliders;
+        RefreshPreviewStyles();
         RefreshClothingStates();
         switch (_category)
         {
@@ -228,18 +231,18 @@ public partial class CreatorScreen
 
     private void BuildIdentity()
     {
-        string genderLabel = Document.Gender == 0 ? "Male" : "Female";
+        string genderLabel = Document.BaseGender == 0 ? "Male" : "Female";
         Hint(genderLabel);
         EditName(
             "Name",
             Document.Given,
             (d, givenName) => d.Given = givenName,
-            () => CreatorNames.RandomGiven(Document.Gender));
+            () => CreatorNames.RandomGiven(Document.BaseGender));
         EditName(
             "Surname",
             Document.Family,
             (d, familyName) => d.Family = familyName,
-            () => CreatorNames.RandomFamily(Document.Gender));
+            () => CreatorNames.RandomFamily(Document.BaseGender));
         Text(_properties, "Description");
         var description = new TextEdit
         {
@@ -283,6 +286,8 @@ public partial class CreatorScreen
             case CreatorSection.Meshes:
             case CreatorSection.FileOverrides:
             case CreatorSection.Sliders:
+            case CreatorSection.Styles:
+            case CreatorSection.Modules:
             default:
                 return;
         }
@@ -318,6 +323,8 @@ public partial class CreatorScreen
             case CreatorSection.Meshes:
             case CreatorSection.FileOverrides:
             case CreatorSection.Sliders:
+            case CreatorSection.Styles:
+            case CreatorSection.Modules:
             default:
                 BuildBodyFigure();
                 break;
@@ -351,6 +358,8 @@ public partial class CreatorScreen
             case CreatorSection.Meshes:
             case CreatorSection.FileOverrides:
             case CreatorSection.Sliders:
+            case CreatorSection.Styles:
+            case CreatorSection.Modules:
             default:
                 BuildPersonalityTraits();
                 break;
@@ -1176,7 +1185,7 @@ public partial class CreatorScreen
 
     private void BuildVoiceControls()
     {
-        global::System.Collections.Generic.List<global::AAReborn.Characters.Creator.CreatorCatalog.Choice> personalityChoices = CreatorCatalog.Personalities(Document.Gender);
+        global::System.Collections.Generic.List<global::AAReborn.Characters.Creator.CreatorCatalog.Choice> personalityChoices = CreatorCatalog.Personalities(Document.BaseGender);
         int selectedPersonalityId = (int)Document.Get("personality");
         Choice(
             "Personality",

@@ -2,6 +2,7 @@ using AAReborn.Characters;
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Reborn;
 using AAReborn.Gameplay.Class;
+using AAReborn.Storage.Modules;
 
 namespace AAReborn.Gameplay.Modules;
 
@@ -47,7 +48,6 @@ internal sealed record AauHighDetailContext(int Seat, int OriginalClothing) : Aa
 
 internal sealed partial class AauModuleSession(GameSession game, string dataDirectory, AauModuleSave? loaded)
 {
-    private const int MaximumLooseModuleBytes = 16 * 1024 * 1024;
     private const int MaximumNestedEvents = 64;
     private readonly GameSession _game = game;
     private readonly Dictionary<int, ModuleMember> _members = [];
@@ -182,7 +182,7 @@ internal sealed partial class AauModuleSession(GameSession game, string dataDire
 
     private static void AddGlobal(ModuleMember member, AauGlobal global)
     {
-        member.Globals.TryAdd(global.Name, global.Current.Type is AauValueKind.Invalid ? global.Default : global.Current);
+        member.Globals.TryAdd(global.Name, global.InitialValue);
     }
 
     private static void ExcludeDependentAttachments(Attachment[] attachments)
@@ -210,60 +210,13 @@ internal sealed partial class AauModuleSession(GameSession game, string dataDire
 
     private AauModule? LooseReplacement(string name)
     {
-        if (dataDirectory.Length == 0 || name.Length == 0 || name.IndexOfAny(['/', '\\', ':', '\0']) >= 0)
-            return null;
-
-        switch (name)
-        {
-            case ".":
-            case "..":
-                return null;
-        }
-
         if (_looseModules.TryGetValue(name, out var cached))
             return cached;
 
-        var directory = Path.Combine(dataDirectory, "override", "module");
-        AauModule? replacement = null;
-        if (Directory.Exists(directory))
-        {
-            try
-            {
-                string? path = ResolveModulePath(directory, name);
-                if (path is not null)
-                {
-                    using var stream = File.OpenRead(path);
-                    if (stream.Length is > 0 and <= MaximumLooseModuleBytes)
-                    {
-                        var bytes = new byte[(int)stream.Length];
-                        stream.ReadExactly(bytes);
-                        replacement = AauModuleReader.ReadLoose(bytes);
-                    }
-                }
-            }
-            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
-            {
-                replacement = null;
-            }
-        }
-
+        var replacement = AauModuleFiles.Find(dataDirectory, name);
         _looseModules.Add(name, replacement);
 
         return replacement;
-    }
-
-    private static string? ResolveModulePath(string directory, string name)
-    {
-        string exact = Path.Combine(directory, name);
-        if (File.Exists(exact))
-            return exact;
-
-        return Directory.EnumerateFiles(directory).Where(MatchesName).Order(StringComparer.Ordinal).FirstOrDefault();
-
-        bool MatchesName(string path)
-        {
-            return string.Equals(Path.GetFileName(path), name, StringComparison.OrdinalIgnoreCase);
-        }
     }
 
     private void Register(int seat, ModuleMember member, Attachment attachment, AauBoundTrigger trigger)

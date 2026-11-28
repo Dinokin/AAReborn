@@ -23,23 +23,18 @@ internal sealed partial class CreatorDocument
         set;
     }
 
-    internal bool AauAssetReferencesEdited
-    {
-        get; private set;
-    }
-
     internal IReadOnlyList<AauFileOverride> AauFileRules()
     {
-        if (ImportedCard.Length == 0)
+        if (AppearanceCard.Length == 0)
             return [];
 
-        return AauCardMetadata.Read(ImportedCard, RosterCard.PreviewLength(ImportedCard), loadAssets: false)?.ImportedFileOverrides ?? [];
+        return AauCardMetadata.Read(AppearanceCard, RosterCard.PreviewLength(AppearanceCard), loadAssets: false)?.ImportedFileOverrides ?? [];
     }
 
     internal void UpdateAauFileRules(AauFileOverrideKind kind, IReadOnlyList<AauFileOverride> rules)
     {
-        ImportedCard = AauCardMetadata.RewriteFileRules(ImportedCard, kind, rules);
-        AauAssetReferencesEdited = true;
+        CurrentLook.Card = AauCardMetadata.RewriteFileRules(AppearanceCard, kind, rules);
+        CurrentLook.FileRulesEdited = true;
     }
 
     internal void CopyOutfit(WardrobeSlot sourceSlot, WardrobeSlot destination)

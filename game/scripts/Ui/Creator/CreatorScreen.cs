@@ -42,7 +42,9 @@ internal enum CreatorSection
     Preferences = 15,
     Meshes = 16,
     FileOverrides = 17,
-    Sliders = 18
+    Sliders = 18,
+    Styles = 19,
+    Modules = 20
 }
 
 public partial class CreatorScreen : Control
@@ -140,8 +142,6 @@ public partial class CreatorScreen : Control
         }
 
         _preview.MouseFilter = MouseFilterEnum.Stop;
-        _previewBackdrop.Texture = Assets.Instance.Texture("jg2e06_00_00", $"e_back_{document.Gender:00}.bmp") ?? _previewBackdropFallback;
-        _preview.SetBackdrop(_previewBackdrop.Texture);
         BuildProperties();
         RefreshHistory();
         RefreshPreview(true);
@@ -234,6 +234,11 @@ public partial class CreatorScreen : Control
             return;
         }
         RefreshClothingStates();
+        if (reset || _renderedDocument?.Gender != Document.Gender)
+        {
+            _previewBackdrop.Texture = Assets.Instance.Texture("jg2e06_00_00", $"e_back_{Document.Gender:00}.bmp") ?? _previewBackdropFallback;
+            _preview.SetBackdrop(_previewBackdrop.Texture);
+        }
         _previewMember = Document.ToMember();
         global::AAReborn.Characters.Rendering.HighDetail.CharacterPreview characterPreview = _preview;
         global::AAReborn.Characters.Rendering.CharacterRenderCard previewCard = new(_previewMember);
