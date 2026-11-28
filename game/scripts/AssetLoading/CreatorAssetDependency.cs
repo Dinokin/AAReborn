@@ -10,7 +10,7 @@ internal sealed record CreatorAssetDependency(string Kind, string Pack, string M
         if (bytes is null)
             return "missing";
 
-        byte[] digest = SHA256.HashData(bytes);
+        var digest = SHA256.HashData(bytes);
 
         return Convert.ToHexString(digest);
     }

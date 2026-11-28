@@ -27,7 +27,9 @@ internal sealed class CampusAssetWorker : IDisposable
         get
         {
             lock (_gate)
+            {
                 return _busy;
+            }
         }
     }
 
@@ -131,7 +133,7 @@ internal sealed class CampusAssetWorker : IDisposable
         {
             if (!_closed)
             {
-                _prepared = new(asset, () => install(asset));
+                _prepared = new PreparedAsset(asset, () => install(asset));
 
                 return;
             }

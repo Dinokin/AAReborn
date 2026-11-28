@@ -11,7 +11,10 @@ internal sealed record AssetFile(string Name, byte[] Bytes)
 
 public partial class Assets
 {
-    internal IReadOnlyList<string> DataFileNames(string relative) => _installation?.DataFileNames(relative) ?? [];
+    internal IReadOnlyList<string> DataFileNames(string relative)
+    {
+        return _installation?.DataFileNames(relative) ?? [];
+    }
 
     internal byte[]? ReadDataFile(string relative)
     {
@@ -22,7 +25,7 @@ public partial class Assets
 
     internal byte[]? ReadGlobalTexture(string name)
     {
-        string path = $"override/Global/{name}";
+        var path = $"override/Global/{name}";
 
         return ReadDataFile(path);
     }
@@ -37,7 +40,7 @@ public partial class Assets
         if (overrides is not null)
             model = overrides.ApplySubmeshRules(model with { Root = overrides.ApplyTransforms(model.Root, modelName) });
 
-        foreach (string name in model.Textures.Keys.ToArray())
+        foreach (var name in model.Textures.Keys.ToArray())
             if (ReadGlobalTexture(name) is { } replacement)
                 model.Textures[name] = replacement;
 
@@ -48,49 +51,49 @@ public partial class Assets
     {
         public IReadOnlyList<string> DataFileNames(string relative)
         {
-            string? directory = ResolveLoosePath(_dataDirectory, relative);
+            var directory = ResolveLoosePath(_dataDirectory, relative);
             if (directory is null || !Directory.Exists(directory))
                 return [];
 
             return Directory.EnumerateFiles(directory)
-                .Select(path => Path.GetFileName(path))
+                .Select(static path => Path.GetFileName(path))
                 .Order(StringComparer.OrdinalIgnoreCase)
                 .ToArray();
         }
 
         public byte[]? ReadDataFile(string relative)
         {
-            string? path = ResolveLoosePath(_dataDirectory, relative);
+            var path = ResolveLoosePath(_dataDirectory, relative);
 
             return path is null ? null : ReadLoose(path);
         }
 
         private static string? ResolveLoosePath(string root, string relative)
         {
-            string normalized = relative.Replace('\\', '/');
-            string[] parts = normalized.Split('/');
-            foreach (string part in parts)
+            var normalized = relative.Replace('\\', '/');
+            var parts = normalized.Split('/');
+            foreach (var part in parts)
                 if (!IsLeaf(part) || part.IndexOfAny(['\0', '*', '?', '"', '<', '>', '|']) >= 0)
                     return null;
 
-            string relativePath = Path.Combine(parts);
-            string combined = Path.Combine(root, relativePath);
+            var relativePath = Path.Combine(parts);
+            var combined = Path.Combine(root, relativePath);
             if (File.Exists(combined) || Directory.Exists(combined))
                 return combined;
 
             if (OperatingSystem.IsWindows())
                 return null;
 
-            string resolvedPath = root;
-            foreach (string part in parts)
+            var resolvedPath = root;
+            foreach (var part in parts)
             {
                 if (!Directory.Exists(resolvedPath))
                     return null;
 
-                string? match = Directory.EnumerateFileSystemEntries(resolvedPath)
+                var match = Directory.EnumerateFileSystemEntries(resolvedPath)
                     .Order(StringComparer.Ordinal)
                     .FirstOrDefault(entry => Path.GetFileName(entry).Equals(part, StringComparison.OrdinalIgnoreCase));
-                
+
                 if (match is null)
                     return null;
 
@@ -102,31 +105,29 @@ public partial class Assets
 
         private IEnumerable<string> EnabledSets()
         {
-            string? directory = ResolveLoosePath(_dataDirectory, "sets");
+            var directory = ResolveLoosePath(_dataDirectory, "sets");
 
             return directory is null ? [] : Directory.EnumerateDirectories(directory)
-                .Where(path => Path.GetFileName(path).StartsWith('!'))
-                .OrderBy(path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase);
+                .Where(static path => Path.GetFileName(path).StartsWith('!'))
+                .OrderBy(static path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase);
         }
 
         private IEnumerable<string> LooseMemberPacks(string prefix, string name)
         {
             IEnumerable<string> roots = [_dataDirectory, .. EnabledSets()];
-            foreach (string root in roots)
+            foreach (var root in roots)
+            foreach (var directory in Directory.EnumerateDirectories(root).Order(StringComparer.OrdinalIgnoreCase))
             {
-                foreach (string directory in Directory.EnumerateDirectories(root).Order(StringComparer.OrdinalIgnoreCase))
-                {
-                    string pack = Path.GetFileName(directory);
-                    if (pack.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && ResolveLoosePath(directory, name) is { } member && System.IO.File.Exists(member))
-                        yield return pack;
-                }
+                var pack = Path.GetFileName(directory);
+                if (pack.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && ResolveLoosePath(directory, name) is { } member && File.Exists(member))
+                    yield return pack;
             }
         }
 
         public AudioStream? ReadCustomMusic(string name)
         {
-            string stem = Path.GetFileNameWithoutExtension(name);
-            string relative = $"CustomBgm/AA2{stem}.wav";
+            var stem = Path.GetFileNameWithoutExtension(name);
+            var relative = $"CustomBgm/AA2{stem}.wav";
             try
             {
                 var bytes = ReadDataFile(relative);
