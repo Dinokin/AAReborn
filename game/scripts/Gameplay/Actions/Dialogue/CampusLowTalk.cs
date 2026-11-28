@@ -13,6 +13,7 @@ namespace AAReborn.Gameplay.Actions.Dialogue;
 internal readonly record struct CampusSpeechCue(int SpeakerSeat, int Room, CharacterVoiceClip Clip, int? AboutSeat = null)
 {
     internal CampusExchangeItemNames? ExchangeItemNames { get; init; }
+    internal CampusRoom? MeetingRoom { get; init; }
 }
 
 internal readonly record struct CampusSpeechLine(int SpeakerSeat, int Personality, string Suffix, int? AboutSeat = null)

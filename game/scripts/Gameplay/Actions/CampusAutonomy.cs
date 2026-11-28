@@ -1207,7 +1207,8 @@ internal sealed partial class CampusAutonomy
         {
             SpeechStarted?.Invoke(new(line.SpeakerSeat, speaker.Room, voice, line.AboutSeat)
             {
-                ExchangeItemNames = line.ExchangeItemNames
+                ExchangeItemNames = line.ExchangeItemNames,
+                MeetingRoom = routine.Plan.Action == (int)CampusAction.MeetLater ? (CampusRoom?)routine.Plan.OrderRoom : null
             });
         }
 

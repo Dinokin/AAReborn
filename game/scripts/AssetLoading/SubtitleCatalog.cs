@@ -4,6 +4,8 @@ using AAReborn.Formats;
 
 namespace AAReborn.AssetLoading;
 
+internal readonly record struct SubtitleSubstitutions(string? SubjectName = null, string? InitiatorItem = null, string? RecipientItem = null, string? MeetingRoomName = null);
+
 internal sealed class SubtitleCatalog
 {
     private static readonly UTF8Encoding SubtitleEncoding = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
@@ -57,14 +59,14 @@ internal sealed class SubtitleCatalog
         return new(entries);
     }
 
-    internal string? Find(string voiceMemberName, string? subjectName = null, string? initiatorItem = null, string? recipientItem = null)
+    internal string? Find(string voiceMemberName, SubtitleSubstitutions substitutions = default)
     {
         if (!_entries.TryGetValue(voiceMemberName, out string? text))
             return null;
 
         // DEVIATION: original reused the last resolved subject; now uses the current line's subject. Reason: concurrent speakers have independent topics.
-        // DEVIATION: original only substituted the subject marker; now also fills trade markers. Reason: display the items offered in campus trade requests.
-        string caption = Regex.Replace(text, "[@$#]", ResolveMarker);
+        // DEVIATION: original only substituted the subject marker; now also fills trade and meeting markers. Reason: show the selected items and room in campus requests.
+        string caption = Regex.Replace(text, "[@$#*]", ResolveMarker);
 
         return string.IsNullOrWhiteSpace(caption) ? null : caption;
 
@@ -72,9 +74,10 @@ internal sealed class SubtitleCatalog
         {
             return marker.ValueSpan[0] switch
             {
-                '@' => subjectName ?? "",
-                '$' => initiatorItem ?? "$",
-                '#' => recipientItem ?? "#",
+                '@' => substitutions.SubjectName ?? "",
+                '$' => substitutions.InitiatorItem ?? "$",
+                '#' => substitutions.RecipientItem ?? "#",
+                '*' => substitutions.MeetingRoomName ?? "*",
                 _ => marker.Value
             };
         }
