@@ -16,8 +16,7 @@ internal sealed class NativeMusicTransition
     }
 
     internal int CurrentTrack { get; private set; }
-    internal int QueuedTrack
-    { get; private set; } = NoTrack;
+    internal int QueuedTrack { get; private set; } = NoTrack;
     internal float Gain { get; private set; } = 1;
     internal bool IsActive { get; private set; }
     internal bool IsFadingIn { get; private set; }
@@ -47,15 +46,15 @@ internal sealed class NativeMusicTransition
 
         _elapsedMs = unchecked(_elapsedMs + deltaMs);
         double progress = 0;
-        
+
         if (_durationMs != 0)
         {
-            double fraction = (double)_elapsedMs / _durationMs;
+            var fraction = (double)_elapsedMs / _durationMs;
             progress = Math.Clamp(fraction, 0, 1);
         }
-        
+
         Gain = (float)(IsFadingIn ? progress : 1 - progress);
-        
+
         if (!IsFadingIn && Gain == 0)
         {
             _elapsedMs = 0;
@@ -65,7 +64,7 @@ internal sealed class NativeMusicTransition
 
             return CurrentTrack;
         }
-        
+
         if (IsFadingIn && Gain == 1)
             IsActive = false;
 

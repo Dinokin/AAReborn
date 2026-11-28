@@ -35,12 +35,12 @@ internal sealed class VoiceMouth
         {
             var eightBitSamples = eight.Data;
             _pcm = new byte[eightBitSamples.Length * PcmSampleBytes];
-            
-            for (int sampleIndex = 0; sampleIndex < eightBitSamples.Length; sampleIndex++)
+
+            for (var sampleIndex = 0; sampleIndex < eightBitSamples.Length; sampleIndex++)
             {
-                int widenedSampleOffset = sampleIndex * PcmSampleBytes;
+                var widenedSampleOffset = sampleIndex * PcmSampleBytes;
                 var widenedSampleBytes = _pcm.AsSpan(widenedSampleOffset, PcmSampleBytes);
-                short sample = (short)((sbyte)eightBitSamples[sampleIndex] << EightBitPcmShift);
+                var sample = (short)((sbyte)eightBitSamples[sampleIndex] << EightBitPcmShift);
                 BinaryPrimitives.WriteInt16LittleEndian(widenedSampleBytes, sample);
             }
 
@@ -52,25 +52,23 @@ internal sealed class VoiceMouth
             // Godot decodes compressed alternatives without touching audible playback.
             _rate = (int)AudioServer.GetMixRate();
             _channels = StereoChannels;
-            
+
             using var playback = stream.InstantiatePlayback();
             playback.Start();
-            
-            double sampleCount = stream.GetLength() * _rate;
-            int frameCount = checked((int)Math.Ceiling(sampleCount));
+
+            var sampleCount = stream.GetLength() * _rate;
+            var frameCount = checked((int)Math.Ceiling(sampleCount));
             var samples = playback.MixAudio(1, frameCount);
-            
+
             _pcm = new byte[samples.Length * StereoFrameBytes];
-            for (int frameIndex = 0; frameIndex < samples.Length; frameIndex++)
+            for (var frameIndex = 0; frameIndex < samples.Length; frameIndex++)
+            for (var channel = 0; channel < StereoChannels; channel++)
             {
-                for (int channel = 0; channel < StereoChannels; channel++)
-                {
-                    int channelSampleOffset = frameIndex * StereoFrameBytes + channel * PcmSampleBytes;
-                    var channelSampleBytes = _pcm.AsSpan(channelSampleOffset, PcmSampleBytes);
-                    int scaledSample = (int)(samples[frameIndex][channel] * PcmAmplitudeScale);
-                    short sample = (short)Math.Clamp(scaledSample, short.MinValue, short.MaxValue);
-                    BinaryPrimitives.WriteInt16LittleEndian(channelSampleBytes, sample);
-                }
+                var channelSampleOffset = frameIndex * StereoFrameBytes + channel * PcmSampleBytes;
+                var channelSampleBytes = _pcm.AsSpan(channelSampleOffset, PcmSampleBytes);
+                var scaledSample = (int)(samples[frameIndex][channel] * PcmAmplitudeScale);
+                var sample = (short)Math.Clamp(scaledSample, short.MinValue, short.MaxValue);
+                BinaryPrimitives.WriteInt16LittleEndian(channelSampleBytes, sample);
             }
 
             playback.Stop();
@@ -82,28 +80,27 @@ internal sealed class VoiceMouth
         if (!playing)
             return 0;
 
-        long cursor = (long)(Math.Max(0, seconds) * _rate * _channels) * PcmSampleBytes;
-        int amplitude = 0;
-        
+        var cursor = (long)(Math.Max(0, seconds) * _rate * _channels) * PcmSampleBytes;
+        var amplitude = 0;
+
         if (cursor < _pcm.LongLength - SamplingTailBytes)
         {
-            int sum = 0;
-            for (int windowSampleIndex = 0; windowSampleIndex < SamplingWindowSamples; windowSampleIndex++)
+            var sum = 0;
+            for (var windowSampleIndex = 0; windowSampleIndex < SamplingWindowSamples; windowSampleIndex++)
             {
-                int sampleByteOffset = (int)cursor + windowSampleIndex * PcmSampleBytes;
+                var sampleByteOffset = (int)cursor + windowSampleIndex * PcmSampleBytes;
                 var sampleBytes = _pcm.AsSpan(sampleByteOffset, PcmSampleBytes);
-                short sample = BinaryPrimitives.ReadInt16LittleEndian(sampleBytes);
+                var sample = BinaryPrimitives.ReadInt16LittleEndian(sampleBytes);
                 int signedSample = sample;
                 sum += Math.Abs(signedSample);
             }
 
             amplitude = sum / AmplitudeDivisor;
         }
-        float targetMouthLevel = (amplitude / MouthAmplitudeStep) * MouthAmplitudeScale;
-        float respondedLevel = targetMouthLevel > _previousLevel 
-            ? targetMouthLevel - (targetMouthLevel - _previousLevel) * MouthResponseWeight 
-            : targetMouthLevel + (_previousLevel - targetMouthLevel) * MouthResponseWeight;
-        
+
+        var targetMouthLevel = (amplitude / MouthAmplitudeStep) * MouthAmplitudeScale;
+        var respondedLevel = targetMouthLevel > _previousLevel ? targetMouthLevel - (targetMouthLevel - _previousLevel) * MouthResponseWeight : targetMouthLevel + (_previousLevel - targetMouthLevel) * MouthResponseWeight;
+
         _previousLevel = Math.Min(MaximumMouthLevel, respondedLevel);
 
         return _previousLevel;
