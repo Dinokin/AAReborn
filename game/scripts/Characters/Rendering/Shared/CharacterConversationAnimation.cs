@@ -12,12 +12,15 @@ internal partial class CharacterConversationAnimation : Node
     private const int BreathingPeriodRange = 2001;
     private const int MillisecondsPerSecond = 1000;
     private const int PhysicsPriority = -20;
+    private const int EditorBreathingPeriodMilliseconds = 3000;
+    private const int EditorBreathingSuppressedClip = 2;
     private const int FirstSuppressedBreathingClip = 1;
     private const int LastSuppressedBreathingClip = 42;
     private const int ExtraSuppressedBreathingClip = 44;
     private const float BreathingAmplitude = 0.03f;
     private const float BreathingNearDistance = 5;
     private const float BreathingDistanceRange = 15;
+    private const string BreathingSpineBone = "a01_J_Spin_020";
     private const float DegreesPerRevolution = 360f;
     private const float RadiansPerDegree = 0.01745329238474369f;
 
@@ -53,10 +56,8 @@ internal partial class CharacterConversationAnimation : Node
     private CondomPackage? _condomPackage;
     private readonly Dictionary<string, Transform3D> _locals = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Transform3D> _skirtLocals = new(StringComparer.Ordinal);
-    // Conversation setup 0x4498D4..0x44992E draws period and initial clock
-    // independently as rand()%2001+3000; the native CRT rand returns 15 bits.
-    private int _breathingPeriodMilliseconds = MinimumBreathingPeriodMilliseconds + CampusRandom.Draw() % BreathingPeriodRange;
-    private double _breathingClockMilliseconds = MinimumBreathingPeriodMilliseconds + CampusRandom.Draw() % BreathingPeriodRange;
+    private int _breathingPeriodMilliseconds = EditorBreathingPeriodMilliseconds;
+    private double _breathingClockMilliseconds;
 
     internal static CharacterConversationAnimation Create(
         Node3D model,
@@ -87,7 +88,12 @@ internal partial class CharacterConversationAnimation : Node
             _editorAnimation = editorAnimation,
         };
         if (!editorAnimation)
+        {
+            // Conversation setup 0x4498D4 draws the period and initial clock independently.
+            animation._breathingPeriodMilliseconds = MinimumBreathingPeriodMilliseconds + CampusRandom.Draw() % BreathingPeriodRange;
+            animation._breathingClockMilliseconds = MinimumBreathingPeriodMilliseconds + CampusRandom.Draw() % BreathingPeriodRange;
             physics.ConversationSkirtFrontWriteback = WritesFrontSkirt(initialClip);
+        }
 
         model.AddChild(animation);
 
@@ -261,14 +267,15 @@ internal partial class CharacterConversationAnimation : Node
 
     private Dictionary<string, Transform3D> ApplyBreathing(double delta, Dictionary<string, Transform3D> frames)
     {
-        // 0x44A710 disables its mode-2 extra matrix for these native body clips.
+        // AA2Edit 0x41B500 suppresses clip 2. The conversation routine 0x44A710 uses its own clip range.
         int clip = _timeline.CurrentClip;
-        if (!_breathingEnabled || (!_editorAnimation && SuppressesBreathing(clip)) || !frames.TryGetValue("Null_kao", out var reference))
+        bool suppressBreathing = _editorAnimation ? clip == EditorBreathingSuppressedClip : SuppressesBreathing(clip);
+        if (!_breathingEnabled || suppressBreathing || !frames.TryGetValue("Null_kao", out var reference))
         {
             return frames;
         }
 
-        int bone = _rig.FindBone("a01_J_Spin_020");
+        int bone = _rig.FindBone(BreathingSpineBone);
         if (bone < 0 || !_model.IsInsideTree() || _model.GetViewport().GetCamera3D() is not { } camera)
         {
             return frames;
@@ -288,11 +295,11 @@ internal partial class CharacterConversationAnimation : Node
             distance,
             suppressForClip: !_editorAnimation);
         var rest = _rig.GetBoneRest(bone);
-        var spine = _locals.GetValueOrDefault("a01_J_Spin_020", rest);
+        var spine = _locals.GetValueOrDefault(BreathingSpineBone, rest);
         // Native row-vector G=A*(L*P) becomes parent*local*extra in Godot.
         // Apply the extra local Y translation through the authored local basis.
         spine.Origin += spine.Basis * new Vector3(0, breathingYOffset, 0);
-        _locals["a01_J_Spin_020"] = spine;
+        _locals[BreathingSpineBone] = spine;
 
         return _mapFrames(_locals);
     }

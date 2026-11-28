@@ -389,7 +389,7 @@ internal static partial class CharacterModel
             var physics = new CharacterPhysics
             {
                 Name = "CharacterPhysics",
-                UseRigScaleForWriteback = liveSliders
+                IsCreatorPreview = liveSliders
             };
             model.AddChild(physics);
 
