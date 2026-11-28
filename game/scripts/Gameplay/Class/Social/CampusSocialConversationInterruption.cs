@@ -181,11 +181,14 @@ internal sealed partial class CampusSocialState
             Contact((int)EncounterInterruptionRole.Target, (int)EncounterInterruptionRole.Other);
             //43CF30..3E/5882E0: response owner is role2 (+24). Preserve the
             //native roles even though the subsequent Ans voice belongs to1.
-            challenge = ResolveConversationChallenge(
+            if (ResolveConversationChallenge(
                 observer,
                 selected,
                 otherSeat,
-                draw);
+                draw) is not { } resolvedChallenge)
+                return null;
+
+            challenge = resolvedChallenge;
             switch ((CampusResponse)challenge)
             {
                 case CampusResponse.Accepted:
@@ -332,7 +335,7 @@ internal sealed partial class CampusSocialState
         }
     }
 
-    private int ResolveConversationChallenge(
+    private int? ResolveConversationChallenge(
         int observer,
         int selected,
         int otherSeat,
@@ -346,6 +349,7 @@ internal sealed partial class CampusSocialState
         var rules = _rules!;
         var sender = _actors[observer];
         var responder = _actors[otherSeat];
+        var subject = _actors[selected];
         int score = ConversationChallengeScore(observer, selected, otherSeat);
         int roll = draw() % ResponseLotterySize;
         int challengeResponse = (int)CampusResponse.Refused;
@@ -361,6 +365,18 @@ internal sealed partial class CampusSocialState
                 }
             }
         }
+
+        var moduleReply = Modules is { WatchesNpcReply: true }
+            ? ApplyModuleNpcReply(null, new(observer, actionId, challengeResponse, score), otherSeat, draw)
+            : null;
+        if (moduleReply is not null)
+        {
+            if (!ModuleReplyParticipantsCurrent(sender, responder, subject))
+                return null;
+
+            challengeResponse = moduleReply.Response;
+        }
+
         bool repeatedRefusal = challengeResponse == (int)CampusResponse.Refused && RecentAttempts(observer, otherSeat, actionId) >= challengeRepeatThreshold;
         int relationshipEffectRow = challengeResponse == (int)CampusResponse.Pardon ? PardonRelationshipRow : repeatedRefusal ? RepeatedRelationshipRow : -1;
         if (relationshipEffectRow >= 0)
@@ -407,6 +423,13 @@ internal sealed partial class CampusSocialState
             {
                 responder.RecordEvent(repeatedRefusalHistoryType, 0, observer);
             }
+        }
+
+        if (moduleReply is not null)
+        {
+            CompleteModuleNpcReply(otherSeat, moduleReply, draw);
+            if (!ModuleReplyParticipantsCurrent(sender, responder, subject))
+                return null;
         }
 
         return challengeResponse;

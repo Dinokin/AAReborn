@@ -101,12 +101,14 @@ internal sealed partial class CampusSocialState
         if (actionId == (int)CampusAction.ContestEncounter)
         {
             //43CE70 keeps5882E0's provisional effects and draws, then forces acceptance.
-            ResolveConversationChallenge(
+            if (ResolveConversationChallenge(
                 observer,
                 selected,
                 otherSeat,
                 draw,
-                actionId);
+                actionId) is null)
+                return null;
+
             contestResult = ConversationContestResult(
                 observer,
                 selected,

@@ -4,6 +4,7 @@ using AAReborn.Characters;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Modules;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Encounters;
 
@@ -58,6 +59,17 @@ internal sealed partial class CampusSocialState
     private bool _loadedRules;
     private int _playerSeat = -1;
     private IReadOnlyList<Club> _clubs = [];
+    private AauModuleSession? _modules;
+    internal AauModuleSession? Modules
+    {
+        get => _modules;
+        set
+        {
+            _modules = value;
+            if (_rules is not null)
+                _rules.Modules = value;
+        }
+    }
     internal CampusSchoolDay? SchoolDay
     {
         get; set;
@@ -361,6 +373,18 @@ internal sealed partial class CampusSocialState
             _ = draw();
         }
 
+        var moduleReply = playerResponse is null && Modules is { WatchesNpcReply: true }
+            ? ApplyModuleNpcReply(null, new(initiatorSeat, action, response, score), recipientSeat, draw)
+            : null;
+        if (moduleReply is not null)
+        {
+            if (!ModuleReplyParticipantsCurrent(initiator, recipient))
+                return null;
+
+            response = moduleReply.Response;
+            score = moduleReply.Chance;
+        }
+
         int completedAction = action;
         bool manualPlayerPair = !GameSession.EffectiveAutoPlayer && (initiator.IsPlayer || recipient.IsPlayer);
         if (manualPlayerPair && action is (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter)
@@ -411,6 +435,9 @@ internal sealed partial class CampusSocialState
             score,
             relationshipEffectRow,
             aboutSeat);
+        CompleteModuleNpcReply(recipientSeat, moduleReply, draw);
+        if (moduleReply is not null && !ModuleReplyParticipantsCurrent(initiator, recipient))
+            return null;
         beforeEffects?.Invoke(outcome);
         if (!playerResponse.HasValue)
         {
@@ -730,6 +757,25 @@ internal sealed partial class CampusSocialState
 
         return _relationships.TryGetValue(relationshipKey, out var relationship) && (uint)axis < OrdinaryRelationshipAxisCount
             ? relationship.Counts[axis] : 0;
+    }
+
+    internal int ModuleRelationshipPoints(int owner, int target, int axis)
+    {
+        return _relationships.TryGetValue((owner, target), out var relation) ? relation.Points(axis) : 0;
+    }
+
+    internal void ApplyModuleRelationship(CampusDirectedPair pair, ReadOnlySpan<int> points, bool replace, Func<int> draw)
+    {
+        if (!_relationships.TryGetValue((pair.Owner, pair.Target), out var relation))
+            return;
+
+        var owner = _actors[pair.Owner];
+        var target = _actors[pair.Target];
+        if (replace)
+            relation.ResetPoints();
+
+        relation.Apply(points, draw);
+        RefreshRelationshipOpinions(owner, target);
     }
 
     internal bool HasRecentAction(int actorSeat, int recipientSeat, int action)
@@ -1145,6 +1191,8 @@ internal sealed partial class CampusSocialState
         {
             _loadedRules = true;
             _rules = CampusSocialRules.Load(_read, RefreshRelationshipOpinions);
+            if (_rules is not null)
+                _rules.Modules = Modules;
         }
 
         return _rules;
@@ -1288,6 +1336,10 @@ internal sealed partial class CampusSocialState
             get; set;
         }
         internal byte NpcInteractionLock
+        {
+            get; set;
+        }
+        internal IdleGreetingPhase? RequestedIdlePose
         {
             get; set;
         }

@@ -14,6 +14,8 @@ using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
+using AAReborn.Gameplay.Modules;
+using AAReborn.Gameplay;
 using AAReborn.Settings;
 using AAReborn.Ui.Menus;
 
@@ -204,6 +206,9 @@ internal sealed partial class CampusConversation : Control
     };
     private ClassData _details = null!;
     private CampusSocialState _social = null!;
+    private sealed record LoadedConversationModel(int Seat, Guid Character);
+
+    private readonly Dictionary<CharacterPreview, LoadedConversationModel> _modulePreviews = [];
     private CampusConversationSession _session = null!;
 
     internal CampusReplyResult ResolveReplyContinuation(int room)
@@ -344,6 +349,7 @@ internal sealed partial class CampusConversation : Control
 
     public override void _Ready()
     {
+        _session.BeginTalk();
         InitializeWind();
         MouseFilter = MouseFilterEnum.Stop;
         _shade.Shader = GD.Load<Shader>("res://game/shaders/class_button_dim.gdshader");
@@ -501,6 +507,7 @@ internal sealed partial class CampusConversation : Control
         }
         if (EncounterEndingResult is { } encounterResult)
         {
+            _session.Action = (int)CampusAction.EncounterEnding;
             var lines = _dialogue.EncounterEnding(_session.Partner, encounterResult);
             DisplayParticipant(_preview, _session.Partner, lines.FirstOrDefault().Clip);
             BeginLines(Phase.Reply, lines);
@@ -554,8 +561,29 @@ internal sealed partial class CampusConversation : Control
         var footwear = OriginalCampusAvatarTables.FootwearInRoom(schoolDay?.Room(seat) ?? RoomId);
         var previous = PreviousEncounterAppearance is { } saved && saved.Seat == seat ? saved : null;
         var liquid = previous?.Liquid ?? (preserveSkinLiquid ? new CharacterModel.ConversationLiquid(member.Liquid.Skin, MouthVisible: false) : null);
+        var game = GameSession.Instance;
+        if (_modulePreviews.Remove(preview, out var prior))
+            game?.EndModuleHighDetail(prior.Seat, prior.Character);
+
+        appearance = appearance with { Clothing = previous?.Clothing ?? appearance.Clothing };
+        if (game?.Modules is not null)
+        {
+            _modulePreviews[preview] = new(seat, member.CharacterId);
+            appearance = game.BeginModuleHighDetail(seat, member.CharacterId, appearance);
+        }
         preview.Display(new(member), (int)appearance.Outfit, outdoorShoes: footwear == CampusFootwearMode.Outdoor, conversationClip: clip, conversationLiquid: liquid,
-            conversationClothing: new CharacterModel.ConversationClothing(previous?.Clothing ?? appearance.Clothing, footwear, previous?.HideSkirt));
+            conversationClothing: new CharacterModel.ConversationClothing(appearance.Clothing, footwear, previous?.HideSkirt, appearance.Skirt));
+        if (preview.PreviewAvailable)
+            game?.ModuleHighDetailLoaded(seat, member.CharacterId);
+    }
+
+    public override void _ExitTree()
+    {
+        _session?.EndTalk();
+        foreach (var preview in _modulePreviews.Values)
+            GameSession.Instance?.EndModuleHighDetail(preview.Seat, preview.Character);
+
+        _modulePreviews.Clear();
     }
 
     private CampusConversationLine[] BeginOrdinaryGreeting()
@@ -901,6 +929,7 @@ internal sealed partial class CampusConversation : Control
     {
         _session.Action = actionId;
         _session.Subject = subject;
+        _session.SelectTalkAction();
         CueRequested?.Invoke(CampusCue.Confirm);
         CampusConversationLine[]? reply = null;
         _session.ResolvePlayer(ActionContext(),
@@ -1041,6 +1070,7 @@ internal sealed partial class CampusConversation : Control
     {
         _voice.Stop();
         _phase = Phase.Choices;
+        _session.WaitForTalkChoice();
         _categories.Show();
         _actions.Show();
     }
@@ -1178,6 +1208,25 @@ internal sealed partial class CampusConversation : Control
         _interruptionPreview?.SetConversationVoice(_manualContestChallengeVoice);
         var member = _details.Roster[speakerSeat];
         _speaker.Text = $"{member.Family} {member.Given}".Trim();
+        AauPlayerTalkState? talkState = _phase switch
+        {
+            Phase.EncounterInterruptionReply or Phase.InterruptionReply => _interruptionTalkState,
+            Phase.Reply when _gameEndingActionId.HasValue || IsPromisedDate || EncounterEndingResult.HasValue || HomeContinuation is not null => AauPlayerTalkState.Opening,
+            Phase.DateGreeting or Phase.Greeting or Phase.IncomingQuestion or Phase.GustOpening or Phase.PublicReactionReply => AauPlayerTalkState.Opening,
+            Phase.GustQuestion => AauPlayerTalkState.Choosing,
+            Phase.IncomingReply => AauPlayerTalkState.Reply,
+            Phase.GustReply or Phase.Reply => AauPlayerTalkState.Finished,
+            Phase.ManualInterventionReply => (AauPlayerTalkState)_manualInterventionPhase,
+            _ => null
+        };
+        if (talkState is { } state)
+        {
+            if (lineIndex == 0)
+                _session.ObserveTalk(state, 0);
+            // The gust's first sound is a direct voice cue and never advances the dialogue-record cursor.
+            if (lineIndex < _lines.Length && _phase != Phase.GustOpening)
+                _session.ObserveTalk(state, lineIndex + 1);
+        }
         var line = lineIndex < _lines.Length ? _lines[lineIndex] : new CampusConversationLine("…", "", NoInterruptionClip);
         string caption = line.SharedCaption ?? line.Caption;
         if (_session.Action == (int)CampusAction.MeetLater && _session.MeetingRoom is { } meetingRoom)

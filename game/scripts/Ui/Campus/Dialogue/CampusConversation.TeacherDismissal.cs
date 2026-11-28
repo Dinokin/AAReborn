@@ -8,6 +8,8 @@ using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Audio;
 
+using AAReborn.Gameplay.Modules;
+
 namespace AAReborn.Ui.Campus.Dialogue;
 
 internal sealed partial class CampusConversation
@@ -113,6 +115,7 @@ internal sealed partial class CampusConversation
 
     private void DisplayTeacherDismissalLine()
     {
+        _session.ObserveTalk(AauPlayerTalkState.DismissalOrContestEnd, _lineIndex + 1);
         _voice.Stop();
         _speaker.Text = $"{_teacherDismissalIdentity.Family} {_teacherDismissalIdentity.Given}".Trim();
         _caption.Text = _teacherDismissalCaption;

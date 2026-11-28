@@ -21,12 +21,17 @@ internal sealed class CampusSchoolDay(ClassData details)
         internal bool OutingAbsent;
         internal int Room = -1;
         internal ClothingPreviewState Clothing = ClothingPreviewState.Dressed;
+        internal int? Skirt;
+        internal DeferredStyle? PendingStyle;
     }
+
+    private sealed record DeferredStyle(AauMemberAppearance? Style);
 
     private readonly Dictionary<int, Student> _students = details.Roster.Keys.ToDictionary(
         seat => seat,
         _ => new Student());
     internal event Action<int>? AppearanceChanged;
+    internal event Action<int>? ModuleAppearanceChanged;
 
     internal CampusPeriod Period
     {
@@ -39,11 +44,18 @@ internal sealed class CampusSchoolDay(ClassData details)
         return _students.GetValueOrDefault(actorSeat)?.Outfit ?? (int)WardrobeSlot.Uniform;
     }
 
+    internal bool HasStudent(int actorSeat)
+    {
+        return _students.ContainsKey(actorSeat);
+    }
+
     internal CharacterAppearanceState Appearance(int actorSeat)
     {
         var student = _students[actorSeat];
+        if (student.PendingStyle is { } pending)
+            return new((WardrobeSlot)student.Outfit, student.Clothing, pending.Style, student.Skirt) { UseStoredStyle = true };
 
-        return new((WardrobeSlot)student.Outfit, student.Clothing);
+        return new((WardrobeSlot)student.Outfit, student.Clothing, details.Roster[actorSeat].ActiveAauAppearance, student.Skirt);
     }
 
     internal int Room(int actorSeat)
@@ -61,16 +73,45 @@ internal sealed class CampusSchoolDay(ClassData details)
         return _students[actorSeat].Clothing;
     }
 
-    internal void SetClothingState(int actorSeat, ClothingPreviewState clothing)
+    internal void SetClothingState(int actorSeat, ClothingPreviewState clothing, bool fromModule = false)
     {
-        _students[actorSeat].Clothing = clothing;
+        var student = _students[actorSeat];
+        student.Clothing = clothing;
+        student.Skirt = null;
         AppearanceChanged?.Invoke(actorSeat);
+        if (fromModule)
+            ModuleAppearanceChanged?.Invoke(actorSeat);
+    }
+
+    internal void SetSkirtState(int actorSeat, int skirt)
+    {
+        _students[actorSeat].Skirt = skirt;
+        AppearanceChanged?.Invoke(actorSeat);
+        ModuleAppearanceChanged?.Invoke(actorSeat);
+    }
+
+    internal void RefreshAppearance(int actorSeat)
+    {
+        if (!_students.TryGetValue(actorSeat, out var student))
+            return;
+
+        student.Skirt = null;
+        student.PendingStyle = null;
+        AppearanceChanged?.Invoke(actorSeat);
+        ModuleAppearanceChanged?.Invoke(actorSeat);
+    }
+
+    internal void DeferStyle(int actorSeat, AauMemberAppearance? previous)
+    {
+        if (_students.TryGetValue(actorSeat, out var student))
+            student.PendingStyle ??= new(previous);
     }
 
     internal void RestoreRoomClothing(int actorSeat)
     {
         var student = _students[actorSeat];
         student.Clothing = RoomClothing(actorSeat, student.Room);
+        student.Skirt = null;
         AppearanceChanged?.Invoke(actorSeat);
     }
 
@@ -125,6 +166,7 @@ internal sealed class CampusSchoolDay(ClassData details)
         student.Outfit = outfit;
         student.Room = -1;
         student.Clothing = ClothingPreviewState.Dressed;
+        student.Skirt = null;
         student.Bag = details.Weekday != DayOfWeek.Sunday && actorSeat != GameSession.TeacherSeat &&
             outfit == (int)WardrobeSlot.Uniform;
         student.Ready = ExpectedOutfit(actorSeat) is not { } expected || expected == outfit;
@@ -178,6 +220,7 @@ internal sealed class CampusSchoolDay(ClassData details)
         {
             student.Room = roomId;
             student.Clothing = RoomClothing(actorSeat, roomId);
+            student.Skirt = null;
         }
 
         // 55C0B0/55C5C0 permanently put the morning bag away on classroom entry.
@@ -202,6 +245,7 @@ internal sealed class CampusSchoolDay(ClassData details)
         var student = _students[actorSeat];
         student.Outfit = outfit;
         student.Clothing = RoomClothing(actorSeat, roomId);
+        student.Skirt = null;
         student.Ready = true;
         // 56E980 action105, shared with the manual wardrobe handler 4D95E0.
         student.Bag = outfit == (int)WardrobeSlot.Uniform && Period == CampusPeriod.Evening &&
@@ -222,6 +266,7 @@ internal sealed class CampusSchoolDay(ClassData details)
         //4D95E0 selects a wardrobe record without changing the readiness latch.
         student.Outfit = outfit;
         student.Clothing = ClothingPreviewState.Dressed;
+        student.Skirt = null;
         if (outfit != (int)WardrobeSlot.Uniform)
         {
             student.Bag = false;

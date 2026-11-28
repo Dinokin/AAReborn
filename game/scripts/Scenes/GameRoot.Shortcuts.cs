@@ -26,7 +26,10 @@ public partial class GameRoot
         if (input is not InputEventKey { Keycode: Key.Z, Pressed: false, CtrlPressed: false, AltPressed: false, MetaPressed: false, ShiftPressed: false } || GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit)
             return false;
 
-        return GameSettings.Instance.SetValue("additional", GameSettings.AutoPlayerKey, !GameSession.EffectiveAutoPlayer);
+        bool enabled = !GameSession.EffectiveAutoPlayer;
+        bool clearedModuleOverride = GameSession.Instance.Modules?.ClearAutoPlayer() == true;
+
+        return GameSettings.Instance.SetValue("additional", GameSettings.AutoPlayerKey, enabled) || clearedModuleOverride;
     }
 
     private bool HandleGlobalShortcut(InputEvent input)

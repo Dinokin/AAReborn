@@ -105,16 +105,18 @@ public partial class CampusScreen
 
     internal EncounterAppearances? BeginEncounterWorld(CampusEncounterRequest request)
     {
-        if (_worldEncounter is not null || _autonomy is null ||
-            request.InitiatorSeat != _details.PlayerSeat && request.RecipientSeat != _details.PlayerSeat)
+        if (_worldEncounter is not null || _autonomy is null || !request.ModuleStarted && !request.Includes(_details.PlayerSeat))
             return null;
 
         var appearances = new EncounterAppearances(_world.SchoolDay.Appearance(request.InitiatorSeat), _world.SchoolDay.Appearance(request.RecipientSeat));
         _worldEncounter = request;
-        Travel.Stop();
-        _statueArrival = null;
-        _hud.SetTarget("");
-        SetPlayerRunning(false);
+        if (!request.ModuleStarted)
+        {
+            Travel.Stop();
+            _statueArrival = null;
+            _hud.SetTarget("");
+            SetPlayerRunning(false);
+        }
         _autonomy.StageRenderedEncounter(request);
         _actor.Transform = _world.PlayerLocation.Pose;
 
@@ -210,13 +212,23 @@ public partial class CampusScreen
 
     internal void ShowEncounterEnding(CampusEncounterSession session, CampusConversation.ParticipantAppearance? appearance = null)
     {
-        if (!GameSession.Instance.Social.IsCurrentEncounter(session))
+        var game = GameSession.Instance;
+        if (!game.Social.IsCurrentEncounter(session))
+        {
+            game.Modules?.CompleteModuleEncounter(session);
             return;
+        }
 
         var request = session.Request;
-        _activities.RememberHomeEncounter(request);
-        var ending = session.EndingForPlayer(_details.PlayerSeat);
-        bool showsEnding = ending.Result is { } endingResult && OpenConversation(ending.Partner, encounterEnding: new(endingResult, appearance));
+        bool showsEnding = false;
+        if (request.Includes(_details.PlayerSeat))
+        {
+            _activities.RememberHomeEncounter(request);
+            var ending = session.EndingForPlayer(_details.PlayerSeat);
+            showsEnding = ending.Result is { } endingResult && OpenConversation(ending.Partner, encounterEnding: new(endingResult, appearance));
+        }
+
+        game.Modules?.CompleteModuleEncounter(session, waitForEndingTalk: showsEnding);
 
         if (session.RetreatingCompanionSeat is not { } retreatingCompanion)
             return;

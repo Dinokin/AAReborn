@@ -1,11 +1,10 @@
-using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Gameplay.Class.Social;
 
 namespace AAReborn.Gameplay.AI;
 
 internal readonly record struct CampusIdleChoice(int DurationMs, int SecondaryMs, int? TurnStep);
 
-internal readonly record struct CampusIdlePoseChoice(IdleGreetingPhase Phase, CampusGesture Gesture, int? DurationMs);
+internal readonly record struct CampusIdlePoseChoice(IdleGreetingPhase Phase, int? DurationMs);
 
 internal static class CampusIdleRules
 {
@@ -38,11 +37,16 @@ internal static class CampusIdleRules
                 _ => -1,
             };
             if (roll <= maximumVirtueRollInclusive)
-                return new(IdleGreetingPhase.Observation, CampusGesture.SoloEncounter, IdlePoseMinimumMilliseconds + draw() % IdlePoseDelayChoices);
+                return new(IdleGreetingPhase.Observation, SoloPoseDuration(draw));
         }
 
         return angryAwayFromPlayer() && draw() % IdlePoseAlternativeRollChoices < IdlePoseAlternativeThreshold
-            ? new(IdleGreetingPhase.Alternative, CampusGesture.FightReceive0, null) : null;
+            ? new(IdleGreetingPhase.Alternative, null) : null;
+    }
+
+    internal static int SoloPoseDuration(Func<int> draw)
+    {
+        return IdlePoseMinimumMilliseconds + draw() % IdlePoseDelayChoices;
     }
 
     // 5775D0 -> 577580/577460. Constants are instruction-owned, not PPX coefficients.

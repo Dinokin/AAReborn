@@ -8,31 +8,28 @@ namespace AAReborn.Formats.AA2U;
 internal sealed partial class AauCardMetadata
 {
     private readonly record struct FileRuleBlock(int Start, int End);
+
     private readonly record struct ArchiveRulePath(string Archive, string Member);
+
     private readonly Dictionary<AauFileOverrideKind, FileRuleBlock> _fileRuleBlocks = [];
 
-    private void TrackFileRules(
-        BinaryReader reader,
-        AauFileOverrideKind kind,
-        int start)
+    private void TrackFileRules(BinaryReader reader, AauFileOverrideKind kind, int start)
     {
-        _fileRuleBlocks[kind] = new(start, (int)reader.BaseStream.Position);
+        if (!SkipAppearance)
+            _fileRuleBlocks[kind] = new FileRuleBlock(start, (int)reader.BaseStream.Position);
     }
 
-    internal static byte[] RewriteFileRules(
-        byte[] card,
-        AauFileOverrideKind kind,
-        IReadOnlyList<AauFileOverride> rules)
+    internal static byte[] RewriteFileRules(byte[] card, AauFileOverrideKind kind, IReadOnlyList<AauFileOverride> rules)
     {
-        int preview = RosterCard.PreviewLength(card);
+        var preview = RosterCard.PreviewLength(card);
         var original = RosterCard.AauChunk(card.AsSpan(0, preview));
-        var parsed = original.IsEmpty ? new AauCardMetadata() : Read(card, preview, loadAssets: false);
+        var parsed = original.IsEmpty ? new AauCardMetadata() : Read(card, preview, false);
         if (parsed is null || rules.Count > MaximumRows)
             throw new InvalidDataException("Could not edit AA2U file rules.");
 
-        byte[] metadata = original.IsEmpty ? NewMetadata() : original[TagPrefixBytes..^TagBytes].ToArray();
-        int insert = parsed._appearanceEnd == 0 ? metadata.Length : parsed._appearanceEnd;
-        var block = parsed._fileRuleBlocks.GetValueOrDefault(kind, new(insert, insert));
+        var metadata = original.IsEmpty ? NewMetadata() : original[TagPrefixBytes..^TagBytes].ToArray();
+        var insert = parsed._appearanceEnd == 0 ? metadata.Length : parsed._appearanceEnd;
+        var block = parsed._fileRuleBlocks.GetValueOrDefault(kind, new FileRuleBlock(insert, insert));
 
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
@@ -47,45 +44,43 @@ internal sealed partial class AauCardMetadata
     internal static byte[] ReplaceMetadata(byte[] card, int preview, ReadOnlySpan<byte> metadata)
     {
         var original = RosterCard.AauChunk(card.AsSpan(0, preview));
-        int tagStart = RosterCard.FindAauTags(card, preview);
-        int start = original.IsEmpty ? preview - PngChunkOverheadBytes : tagStart - TagPrefixBytes;
-        int after = start + original.Length;
-        int chunkLength = metadata.Length + PngChunkOverheadBytes;
-        int delta = chunkLength - original.Length;
-        byte[] rewritten = new byte[card.Length + delta];
+        var tagStart = RosterCard.FindAauTags(card, preview);
+        var start = original.IsEmpty ? preview - PngChunkOverheadBytes : tagStart - TagPrefixBytes;
+        var after = start + original.Length;
+        var chunkLength = metadata.Length + PngChunkOverheadBytes;
+        var delta = chunkLength - original.Length;
+        var rewritten = new byte[card.Length + delta];
         WriteMetadataChunk(rewritten.AsSpan(start, chunkLength), metadata);
         card.AsSpan(0, start).CopyTo(rewritten);
         card.AsSpan(after).CopyTo(rewritten.AsSpan(after + delta));
         if (RosterCard.ReadAssetFooter(card, preview) is not null)
-        {
             RosterCard.UpdateAssetFooterAauOffset(rewritten, start + TagPrefixBytes);
-        }
 
         return rewritten;
     }
 
     internal static byte[]? CreatorSaveChunk(ReadOnlySpan<byte> chunk, byte[]? existingCard)
     {
-        ReadOnlySpan<byte> existingChunk = existingCard is null ? [] : RosterCard.AauChunk(existingCard.AsSpan(0, RosterCard.PreviewLength(existingCard)));
+        var existingChunk = existingCard is null ? [] : RosterCard.AauChunk(existingCard.AsSpan(0, RosterCard.PreviewLength(existingCard)));
         if (chunk.SequenceEqual(existingChunk))
             return null;
 
-        ReadOnlySpan<byte> metadata = chunk.IsEmpty ? [] : chunk[TagPrefixBytes..^TagBytes];
-        ReadOnlySpan<byte> existingMetadata = existingChunk.IsEmpty ? [] : existingChunk[TagPrefixBytes..^TagBytes];
-        int appearanceEnd = ReadAppearanceEnd(metadata);
-        int existingAppearanceEnd = ReadAppearanceEnd(existingMetadata);
-        ReadOnlySpan<byte> existingOpaque = existingMetadata[existingAppearanceEnd..];
+        var metadata = chunk.IsEmpty ? [] : chunk[TagPrefixBytes..^TagBytes];
+        var existingMetadata = existingChunk.IsEmpty ? [] : existingChunk[TagPrefixBytes..^TagBytes];
+        var appearanceEnd = ReadAppearanceEnd(metadata);
+        var existingAppearanceEnd = ReadAppearanceEnd(existingMetadata);
+        var existingOpaque = existingMetadata[existingAppearanceEnd..];
         if (metadata[appearanceEnd..].SequenceEqual(existingOpaque))
             return null;
 
         if (existingAppearanceEnd == 0 && existingMetadata.StartsWith("sreV"u8))
             return existingChunk.ToArray();
 
-        int metadataLength = appearanceEnd + existingOpaque.Length;
+        var metadataLength = appearanceEnd + existingOpaque.Length;
         if (metadataLength == 0)
             return [];
 
-        byte[] rewritten = new byte[TagPrefixBytes + metadataLength + TagBytes];
+        var rewritten = new byte[TagPrefixBytes + metadataLength + TagBytes];
         var payload = rewritten.AsSpan(TagPrefixBytes, metadataLength);
         metadata[..appearanceEnd].CopyTo(payload);
         existingOpaque.CopyTo(payload[appearanceEnd..]);
@@ -100,7 +95,7 @@ internal sealed partial class AauCardMetadata
             return 0;
 
         var parsed = new AauCardMetadata();
-        using var stream = new MemoryStream(metadata.ToArray(), writable: false);
+        using var stream = new MemoryStream(metadata.ToArray(), false);
         using var reader = new BinaryReader(stream);
         try
         {
@@ -119,13 +114,13 @@ internal sealed partial class AauCardMetadata
         BinaryPrimitives.WriteInt32BigEndian(chunk, metadata.Length);
         "aaUd"u8.CopyTo(chunk[TagBytes..]);
         metadata.CopyTo(chunk[TagPrefixBytes..]);
-        uint checksum = RosterCard.AppearanceChecksum(chunk[TagBytes..^TagBytes]);
+        var checksum = RosterCard.AppearanceChecksum(chunk[TagBytes..^TagBytes]);
         BinaryPrimitives.WriteUInt32LittleEndian(chunk[^TagBytes..], checksum);
     }
 
     internal static byte[] NewMetadata()
     {
-        byte[] version = new byte[VersionTagBytes];
+        var version = new byte[VersionTagBytes];
         "sreV"u8.CopyTo(version);
         BinaryPrimitives.WriteInt32LittleEndian(version.AsSpan(TagBytes), SupportedVersion);
 
@@ -134,7 +129,7 @@ internal sealed partial class AauCardMetadata
 
     private static void WriteFileRules(BinaryWriter writer, AauFileOverrideKind kind, IReadOnlyList<AauFileOverride> rules)
     {
-        ReadOnlySpan<byte> tag = kind switch
+        var tag = kind switch
         {
             AauFileOverrideKind.ArchiveReplacement => "TvOA"u8,
             AauFileOverrideKind.TextureReplacement => "TrvO"u8,
@@ -145,7 +140,6 @@ internal sealed partial class AauCardMetadata
         writer.Write(tag);
         writer.Write(rules.Count);
         foreach (var rule in rules)
-        {
             switch (kind)
             {
                 case AauFileOverrideKind.ArchiveReplacement:
@@ -162,7 +156,6 @@ internal sealed partial class AauCardMetadata
                     WriteAauText(writer, rule.OutputPath);
                     break;
             }
-        }
     }
 
     private static void WriteArchivePath(BinaryWriter writer, string text)
@@ -174,14 +167,14 @@ internal sealed partial class AauCardMetadata
 
     private static ArchiveRulePath SplitArchivePath(string text)
     {
-        int separator = text.LastIndexOf('/');
+        var separator = text.LastIndexOf('/');
 
-        return separator < 0 ? new("", text) : new(text[..separator], text[(separator + 1)..]);
+        return separator < 0 ? new ArchiveRulePath("", text) : new ArchiveRulePath(text[..separator], text[(separator + 1)..]);
     }
 
     private static void WriteAauText(BinaryWriter writer, string text)
     {
-        byte[] bytes = Encoding.Unicode.GetBytes(text);
+        var bytes = Encoding.Unicode.GetBytes(text);
         writer.Write(text.Length);
         writer.Write(bytes);
     }

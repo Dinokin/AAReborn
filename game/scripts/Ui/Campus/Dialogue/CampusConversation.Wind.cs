@@ -1,4 +1,5 @@
 using Godot;
+using AAReborn.Gameplay;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Actions;
 
@@ -67,7 +68,8 @@ internal sealed partial class CampusConversation
         if (IsQueuedForDeletion())
             return;
 
-        if (_phase == Phase.GustOpening)
+        // DEVIATION: original sets the native conversation gust flag; now the flag applies the existing gust wind sample. Reason: use the managed conversation physics controller.
+        if (_phase == Phase.GustOpening || GameSession.Instance.Modules?.GustEnabled == true)
         {
             // AA2's 472290 replaces the ambient wind sample with upward wind for this clip.
             _preview.ApplyConversationWind(Vector3.Up, GustOpeningWindStrength);

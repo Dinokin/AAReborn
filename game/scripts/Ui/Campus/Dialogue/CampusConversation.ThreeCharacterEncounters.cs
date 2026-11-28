@@ -8,6 +8,8 @@ using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 
+using AAReborn.Gameplay.Modules;
+
 namespace AAReborn.Ui.Campus.Dialogue;
 
 internal sealed partial class CampusConversation
@@ -37,21 +39,26 @@ internal sealed partial class CampusConversation
         switch ((ThreeCharacterEncounterStep)step)
         {
             case ThreeCharacterEncounterStep.Opening:
+                // 460CF0 chooses rows 371..374 from the real controller state. The player's opener is skipped.
+                _interruptionTalkState = playerJoins ? AauPlayerTalkState.Choosing : AauPlayerTalkState.Opening;
                 int firstSpeaker = playerJoins ? task.TargetSeat : task.ObserverSeat;
                 int firstRow = playerJoins ? playerJoinReplyRow : npcJoinOpeningRow;
                 say(firstSpeaker, firstRow);
                 break;
             case ThreeCharacterEncounterStep.Reply:
+                _interruptionTalkState = playerJoins ? AauPlayerTalkState.Reply : AauPlayerTalkState.Choosing;
                 int secondSpeaker = playerJoins ? task.OtherSeat : task.TargetSeat;
                 int secondRow = playerJoins ? playerJoinOtherRow : npcJoinReplyRow;
                 say(secondSpeaker, secondRow);
                 break;
             case ThreeCharacterEncounterStep.Begin:
+                _interruptionTalkState = AauPlayerTalkState.Opening;
                 BeginThreeCharacterEncounter(
                     say,
                     additionalOutroRow);
                 break;
             case ThreeCharacterEncounterStep.Outro:
+                _interruptionTalkState = AauPlayerTalkState.Choosing;
                 say(task.TargetSeat, partnerOutroRow);
                 break;
             default:

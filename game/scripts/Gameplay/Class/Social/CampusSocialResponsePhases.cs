@@ -1,3 +1,5 @@
+using AAReborn.Gameplay.Modules;
+
 namespace AAReborn.Gameplay.Class.Social;
 
 internal enum CampusResponse
@@ -25,4 +27,26 @@ internal sealed partial class CampusSocialState
     private const int InitiatorMoodBlock = 0;
     private const int RecipientMoodBlock = 9;
     private const int RomanceMoodRowOffset = 5;
+
+    private AauNpcReplyContext? ApplyModuleNpcReply(int? playerResponse, AauNpcReplyContext reply, int recipient, Func<int> draw)
+    {
+        if (playerResponse.HasValue || Modules is not { WatchesNpcReply: true } modules)
+            return null;
+
+        modules.BeforeNpcReply(recipient, reply, draw);
+
+        return reply;
+    }
+
+    private void CompleteModuleNpcReply(int recipient, AauNpcReplyContext? reply, Func<int> draw)
+    {
+        if (reply is not null)
+            Modules?.AfterNpcReply(recipient, reply, draw);
+    }
+
+    private bool ModuleReplyParticipantsCurrent(Actor initiator, Actor recipient, Actor? subject = null)
+    {
+        return _actors.GetValueOrDefault(initiator.Seat) == initiator && _actors.GetValueOrDefault(recipient.Seat) == recipient &&
+            (subject is null || _actors.GetValueOrDefault(subject.Seat) == subject);
+    }
 }

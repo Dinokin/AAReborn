@@ -1,0 +1,452 @@
+using AAReborn.Characters;
+using AAReborn.Formats.AA2U;
+using AAReborn.Formats.Reborn;
+using AAReborn.Gameplay.Class;
+
+namespace AAReborn.Gameplay.Modules;
+
+internal enum AauEventId
+{
+    ClothesChanged = 1,
+    CardInitialized = 2,
+    CardDestroyed = 3,
+    HighDetailInitializing = 4,
+    HighDetailLoaded = 5,
+    CardAdded = 6,
+    PeriodEnded = 7,
+    NpcResponse = 8,
+    NpcWalkToRoom = 9,
+    NpcSoloIntent = 10,
+    NpcTalkIntent = 11,
+    NpcTalkAboutIntent = 12,
+    PlayerConversationState = 13,
+    PlayerResponse = 14,
+    PlayerConversationLine = 15,
+    RoomChanged = 16,
+    KeyPressed = 17,
+    EncounterPositionChanged = 18,
+    PlayerAfterResponse = 19,
+    NpcAfterResponse = 20,
+    HighDetailDespawning = 21,
+    EncounterEnded = 22,
+    EncounterStarted = 23,
+    CardExpelled = 24,
+    ConversationEnded = 25,
+    RelationshipChanging = 26,
+    DelayedExecution = 27
+}
+
+internal abstract record AauEventContext;
+
+internal sealed record AauTriggerEvent(AauEventId Id, int Seat, AauEventContext? Context = null, Func<int>? Draw = null);
+
+internal sealed record AauHighDetailContext(int Seat, int OriginalClothing) : AauEventContext
+{
+    internal int Clothing { get; set; } = OriginalClothing;
+}
+
+internal sealed partial class AauModuleSession(GameSession game, string dataDirectory, AauModuleSave? loaded)
+{
+    private const int MaximumLooseModuleBytes = 16 * 1024 * 1024;
+    private const int MaximumNestedEvents = 64;
+    private readonly GameSession _game = game;
+    private readonly Dictionary<int, ModuleMember> _members = [];
+    private readonly Dictionary<AauEventId, List<Subscription>> _subscriptions = [];
+    private readonly Dictionary<string, AauModule?> _looseModules = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<int, AauModuleMemberSave> _restoring = loaded is null ? [] : new(loaded.Members);
+    private AauEncounterResume? _restoringEncounter = loaded?.Encounter;
+    private readonly Dictionary<int, Guid> _openingRoster = [];
+    private readonly Dictionary<string, AauStoredValue> _classStorage = loaded is null ? new(StringComparer.Ordinal) : new(loaded.ClassStorage, StringComparer.Ordinal);
+    private AauExecutionBudget? _eventBudget;
+    private int _dispatchDepth;
+    private bool _limitAttributed;
+    private bool _closed;
+
+    private readonly record struct ModuleActorIdentity(int Seat, Guid CharacterId);
+
+    private ModuleActorIdentity? CurrentActor(int? seat)
+    {
+        return seat is { } occupied && _game.ModuleMemberAt(occupied) is { } member ? new(occupied, member.CharacterId) : null;
+    }
+
+    private bool IsCurrentActor(ModuleActorIdentity actor)
+    {
+        return _game.ModuleMemberAt(actor.Seat)?.CharacterId == actor.CharacterId;
+    }
+
+    internal bool HasListeners(AauEventId eventId)
+    {
+        return _subscriptions.TryGetValue(eventId, out var subscriptions) && subscriptions.Count != 0;
+    }
+
+    internal void OpenRoster(ClassData details)
+    {
+        var incoming = details.Roster.ToArray();
+        foreach (var (seat, member) in incoming)
+            _openingRoster.Add(seat, member.CharacterId);
+
+        foreach (var (seat, member) in incoming)
+        {
+            if (_closed)
+                return;
+            _openingRoster.Remove(seat);
+            if (_game.ModuleMemberAt(seat)?.CharacterId == member.CharacterId)
+                Attach(seat, member, false);
+        }
+        _restoring.Clear();
+        if (!_closed && _restoringEncounter is { } encounter)
+        {
+            _restoringEncounter = null;
+            ResumeScriptedEncounter(encounter);
+        }
+
+        RestoreRosterReturns(_game.ModuleCurrentPeriod);
+    }
+
+    internal void Attach(int seat, RosterMember member, bool transfer)
+    {
+        if (_closed || member.NativeCard is null || _members.ContainsKey(seat))
+            return;
+
+        var card = AauCardMetadata.ReadModuleData(member.NativeCard);
+        AauModuleMemberSave? saved = null;
+        if (!transfer)
+        {
+            _restoring.Remove(seat, out saved);
+        }
+        else
+        {
+            saved = TakeRosterReturn(seat, member.CharacterId);
+        }
+
+        var state = new ModuleMember(member.CharacterId, saved ?? new(StoreScalars(card?.CardStorage), new Dictionary<string, AauValue>(), 0), saved is not null);
+        _members.Add(seat, state);
+        var modules = new List<AauModule>();
+        foreach (var global in card?.Globals ?? [])
+            AddGlobal(state, global);
+
+        foreach (var embedded in card?.Modules ?? [])
+        {
+            var replacement = LooseReplacement(embedded.Name);
+            modules.Add(replacement ?? embedded);
+            if (replacement is not null)
+            {
+                foreach (var global in replacement.Globals)
+                    AddGlobal(state, global);
+            }
+        }
+
+        var attachments = modules.Select(BindAttachment).ToArray();
+        ExcludeDependentAttachments(attachments);
+        if (saved is not null)
+            foreach (var (name, savedValue) in saved.Globals)
+                if (state.Globals.TryGetValue(name, out var initial) &&
+                    (savedValue.Type == AauValueKind.Invalid || initial.Type == savedValue.Type || AauValue.IsNumeric(initial.Type) && AauValue.IsNumeric(savedValue.Type)))
+                    state.Globals[name] = savedValue;
+
+        foreach (var attachment in attachments)
+        {
+            if (attachment.Failure is not AauBindingFailure.None)
+                continue;
+
+            state.HasPrograms = true;
+            foreach (var trigger in attachment.Triggers)
+                Register(seat, state, attachment, trigger);
+        }
+
+        RestoreAppearance(seat, state.Style);
+        if (transfer && _members.Values.Any(attached => attached.HasPrograms))
+            _classStorage["LastCardFileName"] = new AauValue(member.CardFilename);
+        if (transfer && member.CardFilename.Length != 0 && _subscriptions.TryGetValue(AauEventId.CardExpelled, out var expelled) && expelled.Any(listener => listener.Member == state))
+            state.Store(SourceFingerprintKey, new AauValue(SourceCardFingerprint(member.NativeCard)));
+        Dispatch(new(AauEventId.CardInitialized, seat));
+        if (transfer && _members.GetValueOrDefault(seat) == state)
+            Dispatch(new(AauEventId.CardAdded, seat));
+
+        Attachment BindAttachment(AauModule module)
+        {
+            var binding = AauTriggerInterpreter.Bind(module, state.Globals, SupportsOperation);
+            return new(module, binding.Triggers) { Failure = binding.Failure };
+        }
+    }
+
+    private static Dictionary<string, AauStoredValue> StoreScalars(IReadOnlyDictionary<string, AauValue>? scalars)
+    {
+        var storage = new Dictionary<string, AauStoredValue>(StringComparer.Ordinal);
+        if (scalars is not null)
+            foreach (var (key, stored) in scalars)
+                storage.Add(key, stored);
+
+        return storage;
+    }
+
+    private static void AddGlobal(ModuleMember member, AauGlobal global)
+    {
+        member.Globals.TryAdd(global.Name, global.Current.Type is AauValueKind.Invalid ? global.Default : global.Current);
+    }
+
+    private static void ExcludeDependentAttachments(Attachment[] attachments)
+    {
+        var excluded = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var attachment in attachments)
+            if (attachment.Failure is not AauBindingFailure.None)
+                excluded.Add(attachment.Program.Name);
+
+        bool changed;
+        do
+        {
+            changed = false;
+            foreach (var attachment in attachments)
+            {
+                if (attachment.Failure is not AauBindingFailure.None || !attachment.Program.Dependencies.Any(excluded.Contains))
+                    continue;
+
+                attachment.Failure = AauBindingFailure.UnavailableOperation;
+                changed |= excluded.Add(attachment.Program.Name);
+            }
+        }
+        while (changed);
+    }
+
+    private AauModule? LooseReplacement(string name)
+    {
+        if (dataDirectory.Length == 0 || name.Length == 0 || name.IndexOfAny(['/', '\\', ':', '\0']) >= 0)
+            return null;
+
+        switch (name)
+        {
+            case ".":
+            case "..":
+                return null;
+        }
+
+        if (_looseModules.TryGetValue(name, out var cached))
+            return cached;
+
+        var directory = Path.Combine(dataDirectory, "override", "module");
+        AauModule? replacement = null;
+        if (Directory.Exists(directory))
+        {
+            try
+            {
+                string? path = ResolveModulePath(directory, name);
+                if (path is not null)
+                {
+                    using var stream = File.OpenRead(path);
+                    if (stream.Length is > 0 and <= MaximumLooseModuleBytes)
+                    {
+                        var bytes = new byte[(int)stream.Length];
+                        stream.ReadExactly(bytes);
+                        replacement = AauModuleReader.ReadLoose(bytes);
+                    }
+                }
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+            {
+                replacement = null;
+            }
+        }
+
+        _looseModules.Add(name, replacement);
+
+        return replacement;
+    }
+
+    private static string? ResolveModulePath(string directory, string name)
+    {
+        string exact = Path.Combine(directory, name);
+        if (File.Exists(exact))
+            return exact;
+
+        return Directory.EnumerateFiles(directory).Where(MatchesName).Order(StringComparer.Ordinal).FirstOrDefault();
+
+        bool MatchesName(string path)
+        {
+            return string.Equals(Path.GetFileName(path), name, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    private void Register(int seat, ModuleMember member, Attachment attachment, AauBoundTrigger trigger)
+    {
+        var subscription = new Subscription(seat, member, attachment, trigger);
+        foreach (var binding in trigger.Trigger.Events)
+        {
+            var eventId = (AauEventId)binding.Id;
+            if (!_subscriptions.TryGetValue(eventId, out var listeners))
+                _subscriptions.Add(eventId, listeners = []);
+
+            listeners.Add(subscription);
+        }
+    }
+
+    internal bool Retire(int seat, Guid characterId)
+    {
+        if (!_members.TryGetValue(seat, out var state) || state.CharacterId != characterId)
+            return true;
+        if (state.Retiring)
+            return false;
+
+        state.Retiring = true;
+        try
+        {
+            Dispatch(new(AauEventId.CardDestroyed, seat));
+            RemoveState(seat, state);
+
+            return !_closed;
+        }
+        finally
+        {
+            state.Retiring = false;
+        }
+    }
+
+    internal void Synchronize(ClassData details)
+    {
+        foreach (var (seat, state) in _members.ToArray())
+            if (details.Roster.GetValueOrDefault(seat)?.CharacterId != state.CharacterId)
+                RemoveState(seat, state);
+
+        foreach (var (seat, member) in details.Roster.ToArray())
+        {
+            if (_closed)
+                return;
+            if (_game.ModuleMemberAt(seat)?.CharacterId == member.CharacterId &&
+                (!_openingRoster.TryGetValue(seat, out var openingIdentity) || openingIdentity != member.CharacterId))
+                Attach(seat, member, true);
+        }
+    }
+
+    private void RemoveState(int seat, ModuleMember state)
+    {
+        if (_members.GetValueOrDefault(seat) != state)
+            return;
+
+        _members.Remove(seat);
+        foreach (var listeners in _subscriptions.Values)
+            listeners.RemoveAll(subscription => subscription.Member == state);
+        _highDetailAppearance.RemoveAll(WasRenderedMember);
+
+        bool WasRenderedMember(HighDetailAppearance appearance)
+        {
+            return appearance.Seat == seat && appearance.Character == state.CharacterId;
+        }
+    }
+
+    internal void Dispatch(AauTriggerEvent signal)
+    {
+        if (_closed || !_subscriptions.TryGetValue(signal.Id, out var subscribers) || subscribers.Count == 0)
+            return;
+        if (_dispatchDepth >= MaximumNestedEvents)
+            throw new AauExecutionLimitException();
+
+        bool topLevel = _eventBudget is null;
+        var budget = _eventBudget ??= new();
+        _dispatchDepth++;
+        try
+        {
+            foreach (var subscription in subscribers.ToArray())
+            {
+                if (_closed || subscription.Attachment.Faulted || _members.GetValueOrDefault(subscription.Seat) != subscription.Member)
+                    continue;
+
+                try
+                {
+                    var invocation = new Invocation(this, subscription.Seat, subscription.Member.CharacterId, signal);
+                    AauTriggerInterpreter.Execute(subscription.Trigger, new(budget, invocation.Apply, invocation.Evaluate));
+                }
+                catch (AauExecutionLimitException)
+                {
+                    if (!_limitAttributed)
+                    {
+                        subscription.Attachment.Faulted = true;
+                        _limitAttributed = true;
+                    }
+                    throw;
+                }
+            }
+        }
+        catch (AauExecutionLimitException) when (topLevel)
+        {
+        }
+        finally
+        {
+            _dispatchDepth--;
+            if (topLevel)
+            {
+                _eventBudget = null;
+                _limitAttributed = false;
+                CloseScriptedEncounter();
+            }
+        }
+    }
+
+    internal AauModuleSave? Capture(ClassData details)
+    {
+        var members = new Dictionary<int, AauModuleMemberSave>();
+        foreach (var (seat, member) in _members)
+        {
+            if (details.Roster.GetValueOrDefault(seat)?.CharacterId != member.CharacterId || !member.HasState)
+                continue;
+
+            members.Add(seat, CaptureMemberState(member));
+        }
+
+        var encounter = CaptureScriptedEncounter();
+
+        if (members.Count == 0 && _classStorage.Count == 0 && encounter is null)
+            return null;
+
+        return new(new Dictionary<string, AauStoredValue>(_classStorage, StringComparer.Ordinal), members) { Encounter = encounter };
+    }
+
+    private static AauModuleMemberSave CaptureMemberState(ModuleMember member)
+    {
+        return new(new Dictionary<string, AauStoredValue>(member.Storage, StringComparer.Ordinal), new Dictionary<string, AauValue>(member.Globals, StringComparer.Ordinal), member.Style)
+        {
+            Modifiers = new Dictionary<string, AauValue>(member.Modifiers, StringComparer.Ordinal)
+        };
+    }
+
+    internal void Close()
+    {
+        _closed = true;
+        CloseWorld();
+        _members.Clear();
+        _subscriptions.Clear();
+        _restoring.Clear();
+        _openingRoster.Clear();
+        _classStorage.Remove(RosterReturnsStorageKey);
+    }
+
+    private sealed class ModuleMember(Guid characterId, AauModuleMemberSave initial, bool wasSaved)
+    {
+        internal Guid CharacterId { get; } = characterId;
+        internal Dictionary<string, AauStoredValue> Storage { get; } = new(initial.CardStorage, StringComparer.Ordinal);
+        internal Dictionary<string, AauValue> Globals { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, AauValue> Modifiers { get; } = new(initial.Modifiers, StringComparer.Ordinal);
+        internal ForcedNpcPlan? ForcedPlan { get; set; }
+        internal int ActionAboutRoom { get; set; } = NoRoom;
+        internal int? NpcRoomTarget { get; set; }
+        internal bool Retiring { get; set; }
+        internal bool HasPrograms { get; set; }
+        internal bool StorageChanged { get; set; }
+        internal int Style { get; set; } = initial.ActiveStyle;
+        internal bool HasState => wasSaved || StorageChanged || Style > 0 || HasPrograms && (Globals.Count != 0 || Storage.Count != 0);
+
+        internal void Store(string key, AauStoredValue stored)
+        {
+            Storage[key] = stored;
+            StorageChanged = true;
+        }
+    }
+
+    private sealed record Attachment(AauModule Program, IReadOnlyList<AauBoundTrigger> Triggers)
+    {
+        internal AauBindingFailure Failure { get; set; }
+        internal bool Faulted { get; set; }
+    }
+
+    private sealed record Subscription(int Seat, ModuleMember Member, Attachment Attachment, AauBoundTrigger Trigger);
+
+    partial void RestoreAppearance(int seat, int style);
+}

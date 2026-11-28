@@ -5,22 +5,31 @@ namespace AAReborn.Formats.AA2U;
 
 internal sealed partial class AauCardMetadata
 {
+    private const int SliderRecordBytes = 2 * sizeof(int) + sizeof(float);
+
     private readonly record struct SliderBlock(int Start, int End);
+
     private readonly List<SliderBlock> _sliderBlocks = [];
     private AauSliderValue[] _sliderRecords = [];
 
     private void ReadSliders(BinaryReader reader, int start)
     {
-        int count = ReadCount(reader);
+        var count = ReadCount(reader);
+        if (SkipAppearance)
+        {
+            Skip(reader, count * SliderRecordBytes);
+            return;
+        }
+
         var records = new AauSliderValue[count];
-        for (int index = 0; index < count; index++)
+        for (var index = 0; index < count; index++)
         {
             var id = new AauSliderId((AauModelGroup)reader.ReadInt32(), reader.ReadInt32());
-            records[index] = new(id, reader.ReadSingle());
+            records[index] = new AauSliderValue(id, reader.ReadSingle());
         }
 
         _sliderRecords = records;
-        _sliderBlocks.Add(new(start, (int)reader.BaseStream.Position));
+        _sliderBlocks.Add(new SliderBlock(start, (int)reader.BaseStream.Position));
     }
 
     internal static AauSliderValue[]? ReadSliderValues(byte[] card)
@@ -28,11 +37,11 @@ internal sealed partial class AauCardMetadata
         if (card.Length == 0)
             return [];
 
-        int preview = RosterCard.PreviewLength(card);
+        var preview = RosterCard.PreviewLength(card);
         if (RosterCard.AauChunk(card.AsSpan(0, preview)).IsEmpty)
             return [];
 
-        var parsed = Read(card, preview, loadAssets: false);
+        var parsed = Read(card, preview, false);
 
         return parsed?._assetVersion == SupportedVersion ? parsed._sliderRecords : null;
     }
@@ -42,25 +51,25 @@ internal sealed partial class AauCardMetadata
         if (records.Length > MaximumRows)
             throw new InvalidDataException("Could not save this card's AA2U sliders.");
 
-        byte[] metadata = originalChunk.IsEmpty ? NewMetadata() : originalChunk[TagPrefixBytes..^TagBytes].ToArray();
+        var metadata = originalChunk.IsEmpty ? NewMetadata() : originalChunk[TagPrefixBytes..^TagBytes].ToArray();
         var parsed = ReadMetadata(metadata);
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
-        int position = 0;
+        var position = 0;
         foreach (var block in parsed._sliderBlocks)
         {
             writer.Write(metadata.AsSpan(position, block.Start - position));
             position = block.End;
         }
 
-        int insertion = parsed._sliderBlocks.Count == 0 ? parsed._appearanceEnd : position;
+        var insertion = parsed._sliderBlocks.Count == 0 ? parsed._appearanceEnd : position;
         writer.Write(metadata.AsSpan(position, insertion - position));
         if (records.Length > 0)
             WriteSliderBlock(writer, records);
 
         writer.Write(metadata.AsSpan(insertion));
-        int length = (int)stream.Length;
-        byte[] chunk = new byte[length + PngChunkOverheadBytes];
+        var length = (int)stream.Length;
+        var chunk = new byte[length + PngChunkOverheadBytes];
         WriteMetadataChunk(chunk, stream.GetBuffer().AsSpan(0, length));
 
         return chunk;

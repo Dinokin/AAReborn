@@ -60,6 +60,7 @@ internal sealed partial class CampusConversation
         _session.CancelPendingGust();
         if (_phase == Phase.IncomingReply)
         {
+            _session.FinishIncomingTalk();
             _session.CompleteManualTerminal(HomeContinuation, RoomId);
             Closed?.Invoke();
 
@@ -76,6 +77,7 @@ internal sealed partial class CampusConversation
 
         _voice.Stop();
         _phase = Phase.IncomingChoice;
+        _session.WaitForTalkChoice();
         _session.ResetIncomingTimer();
 
         bool deaf = _session.CanPardon;

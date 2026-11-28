@@ -9,13 +9,38 @@ internal sealed partial class AauCardMetadata
 
     private readonly List<EyeTextureBlock> _eyeTextureBlocks = [];
 
+    private void ReadEyeTexture(BinaryReader reader, ExternalTextureKind kind, int start)
+    {
+        var texture = ReadAppearanceText(reader);
+        if (SkipAppearance)
+            return;
+
+        switch (kind)
+        {
+            case ExternalTextureKind.LeftEye:
+                _leftEye = texture;
+                break;
+            case ExternalTextureKind.RightEye:
+                _rightEye = texture;
+                break;
+            case ExternalTextureKind.Highlight:
+                _eyeHighlight = texture;
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(kind));
+        }
+
+        _eyeTextureBlocks.Add(new EyeTextureBlock(kind, start, (int)reader.BaseStream.Position));
+        ReferenceAsset(kind == ExternalTextureKind.Highlight ? BlobKind.Highlight : BlobKind.Eye, texture);
+    }
+
     internal static byte[] WriteEyeTextures(ReadOnlySpan<byte> originalChunk, AauEyeEdits edits)
     {
-        byte[] metadata = originalChunk.IsEmpty ? NewMetadata() : originalChunk[TagPrefixBytes..^TagBytes].ToArray();
+        var metadata = originalChunk.IsEmpty ? NewMetadata() : originalChunk[TagPrefixBytes..^TagBytes].ToArray();
         var parsed = ReadMetadata(metadata);
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
-        int copied = 0;
+        var copied = 0;
         foreach (var block in parsed._eyeTextureBlocks)
         {
             if (edits.Texture(block.Kind) is null)
@@ -30,11 +55,11 @@ internal sealed partial class AauCardMetadata
         WriteEyeTexture(writer, "NRtE"u8, edits.RightIris);
         WriteEyeTexture(writer, "NXhE"u8, edits.Highlight);
         writer.Write(metadata.AsSpan(parsed._appearanceEnd));
-        int metadataLength = (int)stream.Length;
+        var metadataLength = (int)stream.Length;
         if (metadataLength == VersionTagBytes)
             return [];
 
-        byte[] chunk = new byte[metadataLength + PngChunkOverheadBytes];
+        var chunk = new byte[metadataLength + PngChunkOverheadBytes];
         WriteMetadataChunk(chunk, stream.GetBuffer().AsSpan(0, metadataLength));
 
         return chunk;
@@ -47,7 +72,7 @@ internal sealed partial class AauCardMetadata
 
     private static AauCardMetadata ReadMetadata(byte[] metadata)
     {
-        using var reader = new BinaryReader(new MemoryStream(metadata, writable: false));
+        using var reader = new BinaryReader(new MemoryStream(metadata, false));
         var parsed = new AauCardMetadata();
         parsed.ReadTags(reader);
         if (parsed._assetVersion != SupportedVersion)

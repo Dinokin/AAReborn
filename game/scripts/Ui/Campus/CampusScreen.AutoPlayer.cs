@@ -42,11 +42,22 @@ public partial class CampusScreen
         _autonomy?.RefreshAutoPlayerPose();
     }
 
-    private void ProjectPlayerLocation()
+    private void RefreshModulePlayerAppearance(int seat)
+    {
+        if (seat == _details.PlayerSeat && _avatar is not null)
+            RefreshPlayerAppearance();
+    }
+
+    private void DisconnectModulePlayerAppearance()
+    {
+        _world.SchoolDay.ModuleAppearanceChanged -= RefreshModulePlayerAppearance;
+    }
+
+    private void ProjectPlayerLocation(bool force = false)
     {
         var location = _world.PlayerLocation;
         bool wasPending = RoomProjectionPending;
-        if (_autonomy?.AutoPlayerControlled != true && !wasPending && location.Room == _room.PresentedRoom)
+        if (!force && _autonomy?.AutoPlayerControlled != true && !wasPending && location.Room == _room.PresentedRoom)
             return;
 
         // DEVIATION: original AAReborn acknowledged entry before the room could be shown. The view now confirms entry. Reason: missing art needs a retry.

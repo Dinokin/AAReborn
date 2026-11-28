@@ -1,3 +1,4 @@
+using AAReborn.Formats.Reborn;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 
@@ -9,10 +10,15 @@ public sealed record ClassSave(
     long PlaytimeMs,
     ClassData SavedClass)
 {
-    internal ClassSaveResume? Resume
+    internal ClassSaveTrailer? Trailer
     {
         get; init;
     }
+
+    internal ClassSaveResume? Resume => Trailer?.Resume;
+    internal AauModuleSave? ModuleState => Trailer?.ModuleState;
 }
 
 internal sealed record ClassSaveResume(CampusPeriod? Period, bool ScheduledResultShown = false);
+
+internal sealed record ClassSaveTrailer(ClassSaveResume? Resume, AauModuleSave? ModuleState);

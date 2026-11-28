@@ -22,6 +22,11 @@ public partial class GameRoot
     private const double EncounterInterruptionFadeSeconds = 0.5;
     private const double EncounterInterruptionRevealSeconds = 0.8;
 
+    private void OpenModuleEncounter(CampusEncounterRequest request)
+    {
+        OpenEncounter([request]);
+    }
+
     private void OpenEncounter(IReadOnlyList<CampusEncounterRequest> requests)
     {
         var saves = GameSession.Instance;
@@ -79,12 +84,16 @@ public partial class GameRoot
         var styles = presentation.Styles;
         var saves = GameSession.Instance;
         if (campus.BeginEncounterWorld(request) is not { } appearances)
+        {
+            saves.Modules?.EndRenderedEncounter(session);
             return;
+        }
 
         void LoadEncounter()
         {
             if (!saves.Social.IsCurrentEncounter(session))
             {
+                saves.Modules?.EndRenderedEncounter(session);
                 campus.EndEncounterWorld(request);
                 campus.EncounterFinished(request);
 
@@ -103,6 +112,7 @@ public partial class GameRoot
             }
             catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
             {
+                saves.Modules?.EndRenderedEncounter(session);
                 string encounterLoadWarning = $"Could not load the original encounter data. {error.Message}";
                 GD.PushWarning(encounterLoadWarning);
                 campus.EndEncounterWorld(request);
@@ -183,7 +193,7 @@ public partial class GameRoot
                 FadeTo(
                     () =>
                 {
-                    saves.CommitRenderedEncounterExit(screen.Session);
+                    saves.CommitRenderedEncounterExit(screen.Session, deferModuleClose: true);
                     CloseScreen(completed: true);
                     campus.ShowEncounterEnding(screen.Session, appearance);
                 },

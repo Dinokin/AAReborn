@@ -99,8 +99,11 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
 
     internal void EnterPlayerRoom(int room, Transform3D pose)
     {
+        int previousRoom = PlayerLocation.Room;
         PlayerLocation = new(room, pose);
         SchoolDay.UpdateRoom(details.PlayerSeat, room);
+        if (room != previousRoom)
+            ActorMoved?.Invoke(details.PlayerSeat, PlayerLocation, true);
     }
 
     internal void PreservePlayerPositionForPeriod()
@@ -197,6 +200,24 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
         SchoolDay.Remove(seat);
         _roomPoints.Remove(seat);
         Remove(seat);
+    }
+
+    internal void AddModuleClassmate(int seat, RosterMember member, CampusPeriod period)
+    {
+        details.Roster.Add(seat, member);
+        int room = CampusSchedule.ActivityRoomId(period, details, member) ?? (int)(seat == GameSession.TeacherSeat ? CampusRoom.StaffRoom : CampusRoom.Classroom);
+        SchoolDay.InitializeActorState(seat, (int)WardrobeSlot.Uniform, room);
+        Place([new(seat, room)], PlayerLocation.Room, PlayerLocation.Pose.Origin);
+    }
+
+    internal void SelectModulePlayer(int previousSeat, SelectedPlayerIdentity selected)
+    {
+        if (previousSeat != selected.Seat && details.Roster.ContainsKey(previousSeat))
+            _locations.TryAdd(previousSeat, PlayerLocation);
+
+        details.SelectedPlayer = selected;
+        if (_locations.TryGetValue(selected.Seat, out var location))
+            PlayerLocation = location;
     }
 
     internal void AttachSchoolDay(CampusSocialState social)

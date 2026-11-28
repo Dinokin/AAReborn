@@ -4,6 +4,7 @@ using AAReborn.Gameplay.Actions;
 namespace AAReborn.Gameplay.Class.Social;
 
 internal readonly record struct CampusPendingMeeting(int Requester, int Room);
+internal readonly record struct CampusDirectedPair(int Owner, int Target);
 
 internal sealed class CampusSocialRelation
 {
@@ -48,6 +49,22 @@ internal sealed class CampusSocialRelation
     internal bool Changed
     {
         get; private set;
+    }
+
+    internal int Points(int axis)
+    {
+        return _pending[axis] + Counts[axis] * Threshold;
+    }
+
+    internal void ResetPoints()
+    {
+        _tokens.Clear();
+        _tiedAxes = [];
+        _maxCount = 0;
+        Array.Clear(_pending);
+        Array.Clear(Counts);
+        Array.Fill(Levels, 2);
+        Changed = true;
     }
 
     internal bool Dominates(int axis)
@@ -210,6 +227,66 @@ internal sealed class CampusSocialMood
     internal bool Changed
     {
         get; private set;
+    }
+
+    internal void AppendCurrentMood(int axis, int strength)
+    {
+        if ((uint)axis >= MoodAxisCount)
+            return;
+
+        int replaced = Math.Clamp(strength, 0, Math.Min(MoodAxisCount, _currentTokens.Count));
+        if (replaced == 0)
+            return;
+
+        _currentTokens.RemoveRange(0, replaced);
+        for (int index = 0; index < replaced; index++)
+            _currentTokens.Add(axis);
+
+        Changed = true;
+    }
+
+    internal void ReplaceCurrentMood(int source, int replacement, int count)
+    {
+        if ((uint)source >= MoodAxisCount || (uint)replacement >= MoodAxisCount)
+            return;
+
+        for (int index = _currentTokens.Count - 1; index >= 0 && count > 0; index--)
+        {
+            if (_currentTokens[index] != source)
+                continue;
+
+            _currentTokens[index] = replacement;
+            count--;
+            Changed = true;
+        }
+    }
+
+    internal int ModuleStrength(int axis)
+    {
+        // AAU builds twelve tokens but indexes the first nine modulo nine, counting the first three twice.
+        int current = CurrentCount(axis);
+        for (int index = 0; index < Math.Min(BaselineTokenCount, _currentTokens.Count); index++)
+            if (_currentTokens[index] == axis)
+                current++;
+
+        return current;
+    }
+
+    internal int StrongestModuleMood()
+    {
+        int strongest = 0;
+        int maximum = ModuleStrength(strongest);
+        for (int axis = 1; axis < MoodAxisCount; axis++)
+        {
+            int strength = ModuleStrength(axis);
+            if (strength <= maximum)
+                continue;
+
+            strongest = axis;
+            maximum = strength;
+        }
+
+        return strongest;
     }
 
     internal int CurrentCount(int axis)

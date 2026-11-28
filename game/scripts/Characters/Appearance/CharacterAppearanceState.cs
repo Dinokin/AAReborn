@@ -1,15 +1,34 @@
 using AAReborn.Formats.Original;
+using AAReborn.Formats.Original.Cards;
 
 namespace AAReborn.Characters.Appearance;
 
-internal readonly record struct CharacterAppearanceState(WardrobeSlot Outfit, ClothingPreviewState Clothing)
+internal sealed record AauMemberAppearance(int Index, byte[] NativeCard);
+
+internal readonly record struct CharacterAppearanceState(WardrobeSlot Outfit, ClothingPreviewState Clothing, AauMemberAppearance? Style = null, int? Skirt = null)
 {
     internal const int OutfitSlotCount = (int)WardrobeSlot.Club + 1;
     internal static readonly CharacterAppearanceState Uniform = new(WardrobeSlot.Uniform, ClothingPreviewState.Dressed);
+    internal bool UseStoredStyle { get; init; }
+
+    internal AauMemberAppearance? ResolveStyle(RosterMember member)
+    {
+        return UseStoredStyle ? Style : Style ?? member.ActiveAauAppearance;
+    }
 
     internal WardrobeOutfit ReadOutfit(RosterMember member)
     {
-        return member.Wardrobe?[(int)Outfit] ?? WardrobeFile.ReadOutfit(member, Outfit);
+        var outfit = ResolveStyle(member) is { } styled ? ReadStyleOutfit(styled) : member.Wardrobe?[(int)Outfit] ?? WardrobeFile.ReadOutfit(member, Outfit);
+
+        return Skirt is >= 0 ? outfit with { SkirtLength = (byte)Skirt.Value } : outfit;
+    }
+
+    private WardrobeOutfit ReadStyleOutfit(AauMemberAppearance appearance)
+    {
+        var fields = RosterCard.NativeFields(appearance.NativeCard);
+        var offset = WardrobeFile.Offset + (int)Outfit * WardrobeFile.RecordSize;
+
+        return WardrobeFile.DecodeOutfit(fields.Slice(offset, WardrobeFile.RecordSize));
     }
 
     internal static bool HasSkirt(RosterMember member, int useCase)
@@ -17,6 +36,6 @@ internal readonly record struct CharacterAppearanceState(WardrobeSlot Outfit, Cl
         var slot = (uint)useCase < OutfitSlotCount ? (WardrobeSlot)useCase : WardrobeSlot.Club;
         var appearance = new CharacterAppearanceState(slot, ClothingPreviewState.Dressed);
 
-        return appearance.ReadOutfit(member).HasSkirt(member.Gender);
+        return appearance.ReadOutfit(member).HasSkirt(member.ModelGender);
     }
 }

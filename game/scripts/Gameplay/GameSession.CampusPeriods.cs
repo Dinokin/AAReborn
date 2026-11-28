@@ -8,14 +8,24 @@ namespace AAReborn.Gameplay;
 
 public partial class GameSession
 {
+    private const int MorningBedroomPeriod = 0;
     private CampusPeriodClock? _campusClock;
     private ClassSaveResume? _loadedCampusResume;
 
     internal ClassSaveResume? CampusResume => _phase == ClassPhase.Campus && _campusClock is { } clock
         ? new(clock.Period, clock.ScheduledResultShown) : _loadedCampusResume;
+    internal CampusPeriodClock? ModuleCampusClock => _phase == ClassPhase.Campus ? _campusClock : null;
+    internal int ModuleCurrentPeriod => _phase switch
+    {
+        ClassPhase.Night => (int)CampusPeriod.Home,
+        ClassPhase.Morning => (int?)_loadedCampusResume?.Period ?? MorningBedroomPeriod,
+        ClassPhase.Campus => (int)(_campusClock?.Period ?? CampusPeriod.BeforeClass),
+        _ => throw new ArgumentOutOfRangeException(nameof(_phase))
+    };
 
     private void ResetCampusCheckpoint()
     {
+        Modules?.DetachWorld();
         _campusClock = null;
         _loadedCampusResume = null;
     }
@@ -27,8 +37,11 @@ public partial class GameSession
 
     internal void DetachCampusClock(CampusPeriodClock clock)
     {
-        if (ReferenceEquals(_campusClock, clock))
-            _campusClock = null;
+        if (!ReferenceEquals(_campusClock, clock))
+            return;
+
+        Modules?.DetachWorld();
+        _campusClock = null;
     }
 
     internal static bool RequiresSundayStation(DayOfWeek weekday, CampusPeriod period)
@@ -38,7 +51,34 @@ public partial class GameSession
 
     internal bool StartCampusPeriod(CampusPeriodClock clock, CampusPeriod period)
     {
-        return ReferenceEquals(_campusClock, clock) && clock.Start(period);
+        if (!ReferenceEquals(_campusClock, clock))
+            return false;
+
+        var previous = clock.Period;
+        if (!clock.Start(period))
+            return false;
+
+        Modules?.ChangeWorldPeriod((int)previous, (int)period);
+
+        return true;
+    }
+
+    private void BeginModuleMorning()
+    {
+        // DEVIATION: original has a separate Sleep period; now the evening-to-morning change is committed together. Reason: the bedroom advances the day atomically.
+        Modules?.ChangeWorldPeriod((int)CampusPeriod.Home, MorningBedroomPeriod);
+    }
+
+    private void BeginModuleCampusPeriod(bool resuming)
+    {
+        if (!resuming && _campusClock is { } clock)
+            Modules?.ChangeWorldPeriod(MorningBedroomPeriod, (int)clock.Period);
+    }
+
+    private void CompleteModuleCampusPeriod()
+    {
+        if (_campusClock is { Period: not CampusPeriod.Home } clock)
+            Modules?.ChangeWorldPeriod((int)clock.Period, (int)CampusPeriod.Home);
     }
 
     internal int SelectTeacherDismissalTableSeat(ClassData details)
@@ -64,6 +104,8 @@ public partial class GameSession
         world.Initialize(station);
         if (beginMorning)
             world.PlaceMorningArrival(Social, CampusSocialState.Draw);
+
+        Modules?.AttachWorld(world);
     }
 
     internal void PlaceCampusPeriod(CampusWorld world, CampusAutonomy? autonomy, CampusPeriod period, bool sundayStation)

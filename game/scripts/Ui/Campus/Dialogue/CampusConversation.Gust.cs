@@ -2,6 +2,7 @@ using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Modules;
 using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Settings;
@@ -131,6 +132,7 @@ internal sealed partial class CampusConversation
     {
         _voice.Stop();
         _phase = Phase.GustChoice;
+        _session.ObserveTalk(AauPlayerTalkState.Reply, 0);
         _gustStageElapsed = 0;
         _gustChoices = new Control
         {

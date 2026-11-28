@@ -115,6 +115,7 @@ internal sealed partial class CampusConversation
             return;
         }
 
+        _session.WaitForTalkChoice();
         _voice.Stop();
         Closed?.Invoke();
     }

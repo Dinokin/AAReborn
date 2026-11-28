@@ -69,9 +69,9 @@ internal static class ClassSaveStore
         return overwrite ? Error.Ok : Error.AlreadyExists;
     }
 
-    internal static EncodedClassSave Encode(ClassData classDetails, long playtimeMs, ClassSaveResume? resume)
+    internal static EncodedClassSave Encode(ClassData classDetails, long playtimeMs, ClassSaveTrailer trailer)
     {
-        var snapshot = ClassSaveFile.Encode(classDetails, playtimeMs, resume);
+        var snapshot = ClassSaveFile.Encode(classDetails, playtimeMs, trailer);
         foreach (var (seat, member) in classDetails.Roster)
             snapshot.NativeState.Members[seat] = snapshot.NativeState.Members[seat] with
             {

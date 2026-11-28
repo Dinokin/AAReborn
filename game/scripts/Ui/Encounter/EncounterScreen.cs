@@ -47,6 +47,7 @@ public partial class EncounterScreen : Control
     private string? _propMember;
     private EncounterStyle? _style;
     private double _elapsed;
+    private bool _renderedProtection;
 
     internal event Action? EndRequested;
     internal event Action? SelectCueRequested;
@@ -68,6 +69,9 @@ public partial class EncounterScreen : Control
         var recipient = actors.Recipient;
         var session = context.Session;
         var request = session.Request;
+        var game = GameSession.Instance;
+        var initiatorAppearance = new ParticipantAppearance(game, request.InitiatorSeat, initiator.CharacterId);
+        var recipientAppearance = new ParticipantAppearance(game, request.RecipientSeat, recipient.CharacterId);
         EncounterMotion? motion = null;
         Texture2D endButtonTexture;
         GameCameraPose camera;
@@ -84,9 +88,20 @@ public partial class EncounterScreen : Control
             lightingState = new EncounterLighting(context.Period, initiatorFirst);
             var footwear = OriginalCampusAvatarTables.FootwearInRoom(request.EncounterRoom);
             motion = EncounterMotion.Build(
-                new(initiator, appearances.Initiator, footwear, lightingState.InitiatorBinding),
-                new(recipient, appearances.Recipient, footwear, lightingState.RecipientBinding),
+                new(initiator, appearances.Initiator, footwear, lightingState.InitiatorBinding)
+                {
+                    InitializeAppearance = initiatorAppearance.Initialize,
+                    AppearanceLoaded = initiatorAppearance.Loaded
+                },
+                new(recipient, appearances.Recipient, footwear, lightingState.RecipientBinding)
+                {
+                    InitializeAppearance = recipientAppearance.Initialize,
+                    AppearanceLoaded = recipientAppearance.Loaded
+                },
                 new(session.PlaybackRoles, request.Route));
+            if (session.PairMode == (int)EncounterPairMode.Mixed)
+                session.Condom = game.Modules?.EncounterProtection(session.DefaultProtection) ?? session.Condom;
+
             motion.SetProtection(session.Condom);
             FormattableString cameraName = $"cam_intro_{motion.IntroMotionSlot:00}.icf";
             string member = FormattableString.Invariant(cameraName);
@@ -94,6 +109,8 @@ public partial class EncounterScreen : Control
         }
         catch
         {
+            initiatorAppearance.Dispose();
+            recipientAppearance.Dispose();
             motion?.Initiator.Free();
             motion?.Recipient.Free();
             backdrop.Free();
@@ -107,11 +124,13 @@ public partial class EncounterScreen : Control
             _styles = context.Styles,
             _request = request,
             _playerSeat = actors.PlayerSeat,
+            _renderedProtection = session.Condom,
             Session = session,
             _male = initiator.Gender == 0 ? motion.Initiator : recipient.Gender == 0 ? motion.Recipient : null,
             _liquidMember = initiator.Gender == 1 ? initiator : recipient,
             _lighting = lightingState,
         };
+        screen.TreeExiting += CloseAppearance;
         screen.AddModels(camera, backdrop);
         screen.ApplyBodyVisibility();
         var prop = OriginalEncounterCatalog.IntroProp(request.EncounterRoom, motion.IntroMotionSlot, Assets.Instance.ReadMember);
@@ -126,6 +145,38 @@ public partial class EncounterScreen : Control
         screen.SynchronizeEncounterAi();
 
         return screen;
+
+        void CloseAppearance()
+        {
+            game.Modules?.EndRenderedEncounter(session);
+            initiatorAppearance.Dispose();
+            recipientAppearance.Dispose();
+        }
+    }
+
+    private sealed class ParticipantAppearance(GameSession game, int seat, Guid character)
+    {
+        private bool _initialized;
+
+        internal CharacterAppearanceState Initialize(CharacterAppearanceState appearance)
+        {
+            _initialized = true;
+
+            return game.BeginModuleHighDetail(seat, character, appearance);
+        }
+
+        internal void Loaded()
+        {
+            game.ModuleHighDetailLoaded(seat, character);
+        }
+
+        internal void Dispose()
+        {
+            if (_initialized)
+                game.EndModuleHighDetail(seat, character);
+
+            _initialized = false;
+        }
     }
 
     internal CampusConversation.ParticipantAppearance PartnerAppearanceForDialogue()
@@ -330,6 +381,13 @@ public partial class EncounterScreen : Control
         }
 
         SynchronizeEncounterAi();
+        ApplyModuleWardrobe();
+        if (_renderedProtection != Session.Condom)
+        {
+            _renderedProtection = Session.Condom;
+            _motion.SetProtection(_renderedProtection);
+        }
+
         TickEncounterAudio(delta);
         TickEncounterEffects();
         TickPreferenceHearts(delta);
@@ -367,11 +425,40 @@ public partial class EncounterScreen : Control
         TickOutsideFinishEffect(delta);
         UpdateEndingSequence(delta);
         TickEncounterQueuedAudio();
-        if (!Session.Ending && GameSession.Instance.StartRenderedEncounter(Session))
+        if (!Session.Ending && GameSession.Instance.StartRenderedEncounter(Session, ApplyModuleRoleSwap))
             SynchronizeEncounterAi();
 
         if (_appliedInputMode != EncounterInputMode.Manual)
             TickEncounterAi(Time.GetTicksMsec() / AiMillisecondsPerSecond);
+    }
+
+    private void ApplyModuleRoleSwap()
+    {
+        TrySwapRoles();
+    }
+
+    private void ApplyModuleWardrobe()
+    {
+        if (GameSession.Instance.Modules is not { } modules)
+            return;
+
+        Apply(_request.InitiatorSeat, initiator: true);
+        Apply(_request.RecipientSeat, initiator: false);
+
+        void Apply(int seat, bool initiator)
+        {
+            if (modules.TakeHighDetailWardrobe(seat) is not { } change)
+                return;
+
+            try
+            {
+                _motion.ApplyModuleWardrobe(initiator, change);
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
+            {
+                // Role.ChangeOutfit keeps the previous rig when the requested asset cannot be prepared.
+            }
+        }
     }
 
     private bool TrySwapRoles()
@@ -420,7 +507,10 @@ public partial class EncounterScreen : Control
         int[] sequence = [];
         var previousStyle = _style;
         var command = new EncounterPositionCommand(style, previousStyle, swapped, checkAvailability);
-        var playback = new EncounterPositionPlayback(LoadMotion, CancelOutsideFinishEffect, PresentPosition, ReportLoadFailure);
+        var playback = new EncounterPositionPlayback(LoadMotion, CancelOutsideFinishEffect, PresentPosition, ReportLoadFailure)
+        {
+            ResolveModulePosition = ResolveModulePosition
+        };
         var result = Session.ChangeRenderedPosition(command, playback);
         if (result == EncounterPositionResult.Refused)
             RequestEnd();
@@ -438,6 +528,11 @@ public partial class EncounterScreen : Control
         PositionChanged?.Invoke(_style!);
 
         return true;
+
+        EncounterPositionCommand ResolveModulePosition(EncounterPositionCommand proposed)
+        {
+            return GameSession.Instance.ResolveModuleEncounterPosition(Session, proposed, _styles);
+        }
 
         Exception? LoadMotion(EncounterStyle selected, EncounterPlaybackRoles roles)
         {

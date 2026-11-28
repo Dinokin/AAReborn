@@ -1,11 +1,13 @@
-using AAReborn.Characters.Rendering;
 using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Rendering;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.Modules;
 using AAReborn.Ui.Menus;
 
 namespace AAReborn.Ui.Wardrobe;
@@ -88,6 +90,7 @@ public partial class WardrobeScreen : ClassMenuScreen
         get;
         init;
     } = null!;
+    internal int Seat { get; init; }
     internal event Action? SelectionChanged;
     internal event Action<WardrobeOutfit[], bool>? Applied;
 
@@ -103,6 +106,7 @@ public partial class WardrobeScreen : ClassMenuScreen
     private WardrobeSlot _useCase = WardrobeSlot.Uniform;
     private int _page;
     private bool _expandedClothes;
+    private AauModuleSession? _modulePreview;
 
     public override void _Ready()
     {
@@ -187,6 +191,12 @@ public partial class WardrobeScreen : ClassMenuScreen
             EndWardrobeButtonX,
             Back);
         RefreshOutfit(resetCamera: true);
+    }
+
+    public override void _ExitTree()
+    {
+        EndModulePreview();
+        base._ExitTree();
     }
 
     private void BuildClothesPanel()
@@ -320,20 +330,36 @@ public partial class WardrobeScreen : ClassMenuScreen
     {
         RefreshSelection();
         RefreshEditingPanels();
-        global::AAReborn.Characters.Rendering.HighDetail.CharacterPreview characterPreview = _preview;
-        global::AAReborn.Characters.Rendering.CharacterRenderCard previewCard = _card;
-        int previewUseCase = (int)_useCase;
-        bool shouldResetCamera = resetCamera;
+        EndModulePreview();
+        var previewCard = _card;
         bool showOutdoorShoes = _part == WardrobePart.OutdoorShoes;
-        characterPreview.Display(
-            previewCard,
-            previewUseCase,
-            shouldResetCamera,
-            showOutdoorShoes);
+        CharacterModel.ConversationClothing? clothing = null;
+        var game = GameSession.Instance;
+        if (game?.Modules is { } modules && game.ModuleMemberAt(Seat)?.CharacterId == Member.CharacterId)
+        {
+            _modulePreview = modules;
+            var appearance = game.BeginModuleHighDetail(Seat, Member.CharacterId, CharacterAppearanceState.Uniform with { Outfit = _useCase });
+            if (game.ModuleMemberAt(Seat) is { } member && member.CharacterId == Member.CharacterId && !ReferenceEquals(member, Member))
+                previewCard = new(member with { Wardrobe = _wardrobe });
+            if (appearance.Clothing != ClothingPreviewState.Dressed || appearance.Skirt.HasValue)
+                clothing = new(appearance.Clothing, showOutdoorShoes ? CampusFootwearMode.Outdoor : CampusFootwearMode.Indoor, null, appearance.Skirt);
+        }
+
+        _preview.Display(previewCard, (int)_useCase, resetCamera, showOutdoorShoes, conversationClothing: clothing);
+        if (_modulePreview is not null && _preview.PreviewAvailable)
+            game?.ModuleHighDetailLoaded(Seat, Member.CharacterId);
         bool male = Member.Gender == 0;
         int style = CurrentOutfit.Style;
         _reset.Disabled = OriginalWardrobeCatalog.DefaultPalette(male, style, Assets.Instance.ReadMember, Assets.Instance.ReadRegisteredMember) is null;
         RefreshButtonArt(_reset);
+    }
+
+    private void EndModulePreview()
+    {
+        if (_modulePreview is not null && GameSession.Instance is { } game && ReferenceEquals(game.Modules, _modulePreview))
+            game.EndModuleHighDetail(Seat, Member.CharacterId);
+
+        _modulePreview = null;
     }
 
     private void ChangePage(int step)

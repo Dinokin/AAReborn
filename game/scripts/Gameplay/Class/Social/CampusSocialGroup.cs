@@ -125,7 +125,21 @@ internal sealed partial class CampusSocialState
                 response = (int)CampusResponse.Pardon;
         }
 
-        // 59FA70 records the recipient-side answer and keeps only an acceptance.
+        var moduleReply = Modules is { WatchesNpcReply: true }
+            ? ApplyModuleNpcReply(null, new(initiatorSeat, action, response, score), participantSeat, draw)
+            : null;
+        if (moduleReply is not null)
+        {
+            if (!ModuleReplyParticipantsCurrent(initiator, recipient))
+                return false;
+
+            response = moduleReply.Response;
+            CompleteModuleNpcReply(participantSeat, moduleReply, draw);
+            if (!ModuleReplyParticipantsCurrent(initiator, recipient))
+                return false;
+        }
+
+        // 59FA70 records the recipient-side answer after 587C00 returns and keeps only an acceptance.
         recipient.Status.RecordAction(
             initiatorSeat,
             action,

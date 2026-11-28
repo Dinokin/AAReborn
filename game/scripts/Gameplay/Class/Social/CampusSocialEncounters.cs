@@ -67,9 +67,15 @@ internal sealed partial class CampusSocialState
         var woman = initiator.Gender == 1 ? initiator : recipient;
         int risk = initiator.Gender != recipient.Gender ? woman.CycleRisk(cycleDay) : -1;
         int routeFlags = CampusEncounterLaunch.RouteFlags(request, initiator.IsPlayer, recipient.IsPlayer, routeFlagsOverride);
-        bool protection = CampusEncounterLaunch.SelectProtection(initiator, recipient, risk, routeFlags);
+        routeFlags = Modules?.TakeEncounterRouteFlags(routeFlags) ?? routeFlags;
+        bool protection = request.ModuleStarted
+            ? initiator.Gender != recipient.Gender && CampusEncounterLaunch.UseProtection(recipient, risk, routeFlags)
+            : CampusEncounterLaunch.SelectProtection(initiator, recipient, risk, routeFlags);
 
-        return new CampusEncounterSession(request, initiator, recipient, risk, routeFlags, protection);
+        return new CampusEncounterSession(request, initiator, recipient, risk, routeFlags, protection)
+        {
+            Condom = initiator.Gender != recipient.Gender ? Modules?.EncounterProtection(protection) ?? protection : protection
+        };
     }
 
     private readonly record struct EncounterActorPair(Actor Initiator, Actor Recipient);
@@ -312,13 +318,15 @@ internal sealed partial class CampusSocialState
             status.AddEncounterCounter(EncounterCounterKind.InternalFinishes, internalAndProtectedFinishCount, counterpart.Seat);
         }
 
-        int ownerRouteMask = !session.Simulated && owner.IsPlayer ? playerOwnershipFlags : otherOwnershipFlags;
+        bool ownerIsPlayer = session.Request.ModuleStarted ? owner.Seat == session.Request.InitiatorSeat : owner.IsPlayer;
+        int ownerRouteMask = !session.Simulated && ownerIsPlayer ? playerOwnershipFlags : otherOwnershipFlags;
         if ((session.RouteFlags & ownerRouteMask) != 0)
         {
             status.SetEncounterCounter(EncounterCounterKind.OwnerRouteFlags, 1, counterpart.Seat);
         }
 
-        if (!session.Simulated && owner.Gender == 1 && counterpart.IsPlayer && session.CycleRisk == dangerousCyclePhase)
+        bool counterpartIsPlayer = session.Request.ModuleStarted ? counterpart.Seat == session.Request.InitiatorSeat : counterpart.IsPlayer;
+        if (!session.Simulated && owner.Gender == 1 && counterpartIsPlayer && session.CycleRisk == dangerousCyclePhase)
         {
             status.AddEncounterCounter(EncounterCounterKind.RiskyInternalFinishes, ownerState.Internal, counterpart.Seat);
             if ((session.RouteFlags & (ownerRouteMask == playerOwnershipFlags ? otherOwnershipFlags : playerOwnershipFlags)) != 0)

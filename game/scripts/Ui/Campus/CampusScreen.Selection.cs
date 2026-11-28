@@ -10,6 +10,8 @@ public partial class CampusScreen
     private int _roomSelectionIndex = -1;
     private bool CanSelectRoomClassmate => ReadControlAvailability(ignorePeriodTransition: PeriodContactLocked).CanNavigate && !_map.Visible && !InDoorway;
 
+    internal int? ModuleKeyTarget => Visible && CanSelectRoomClassmate ? _selectedRoomSeat : null;
+
     private bool HandleRoomSelectionInput(InputEvent input)
     {
         if (!CanSelectRoomClassmate || input is not InputEventMouseButton { Pressed: true } mouse)

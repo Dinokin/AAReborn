@@ -3,6 +3,7 @@ using AAReborn.Content.Original;
 using AAReborn.Characters.Appearance;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Modules;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Settings;
 
@@ -10,6 +11,7 @@ namespace AAReborn.Gameplay.Class.Social;
 
 internal sealed partial class CampusSocialRules
 {
+    internal AauModuleSession? Modules { get; set; }
     private const int MoodAxisCount = 9;
     private const int ReassuranceRows = 40;
     private const int SuggestionRows = 41;
@@ -1103,6 +1105,7 @@ internal sealed partial class CampusSocialRules
         }
 
         Span<int> transformedPoints = [love, like, dislike, hate];
+        Modules?.RewriteRelationship(relationshipOwner.Seat, relationshipTarget.Seat, transformedPoints, draw);
         relation.Apply(
             transformedPoints,
             draw,
