@@ -211,6 +211,8 @@ internal sealed partial class CampusAutonomy
             case NpcOutingPhase.Transition:
                 return ContinueNpcGroupDeparture(gathering, outingState, venue);
             case NpcOutingPhase.Activity:
+                // 574B80 still starts the station exit leg for NPCs who reach the station during the evening hold.
+                QueueNpcOutingStationLegs(gathering, outingState, venue);
                 AdvanceNpcOutingAtDeadline(outingState, NpcOutingPhase.Complete);
 
                 return false;
