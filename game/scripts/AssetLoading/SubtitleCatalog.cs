@@ -8,8 +8,8 @@ internal readonly record struct SubtitleSubstitutions(string? SubjectName = null
 
 internal sealed class SubtitleCatalog
 {
-    private static readonly UTF8Encoding SubtitleEncoding = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
-    internal static SubtitleCatalog Empty { get; } = new(new(StringComparer.OrdinalIgnoreCase));
+    private static readonly UTF8Encoding SubtitleEncoding = new(false, true);
+    internal static SubtitleCatalog Empty { get; } = new(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
 
     private readonly Dictionary<string, string> _entries;
 
@@ -33,7 +33,7 @@ internal sealed class SubtitleCatalog
         // DEVIATION: original used filesystem order and case-sensitive keys; now uses ordinal order and case-insensitive keys. Reason: stable precedence and the voice resolver's casing rules.
         Array.Sort(files, StringComparer.Ordinal);
         var entries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string file in files)
+        foreach (var file in files)
         {
             if (!Path.GetExtension(file).Equals(".txt", StringComparison.OrdinalIgnoreCase))
                 continue;
@@ -50,23 +50,21 @@ internal sealed class SubtitleCatalog
 
             using var reader = new StringReader(text);
             while (reader.ReadLine() is { } line)
-            {
                 if (SubtitleFile.ParseLine(line) is { } subtitle)
                     entries[subtitle.VoiceMemberName] = subtitle.Text;
-            }
         }
 
-        return new(entries);
+        return new SubtitleCatalog(entries);
     }
 
     internal string? Find(string voiceMemberName, SubtitleSubstitutions substitutions = default)
     {
-        if (!_entries.TryGetValue(voiceMemberName, out string? text))
+        if (!_entries.TryGetValue(voiceMemberName, out var text))
             return null;
 
         // DEVIATION: original reused the last resolved subject; now uses the current line's subject. Reason: concurrent speakers have independent topics.
         // DEVIATION: original only substituted the subject marker; now also fills trade and meeting markers. Reason: show the selected items and room in campus requests.
-        string caption = Regex.Replace(text, "[@$#*]", ResolveMarker);
+        var caption = Regex.Replace(text, "[@$#*]", ResolveMarker);
 
         return string.IsNullOrWhiteSpace(caption) ? null : caption;
 

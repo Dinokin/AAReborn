@@ -22,24 +22,30 @@ public partial class Assets
             _previous = assets._creatorCapture;
             assets._creatorCapture = this;
         }
-        
+
         internal CreatorAssetDependency[] Dependencies => _reads.Values.ToArray();
 
         internal void Record(string kind, string pack, string member, byte[]? bytes)
         {
             var query = (kind, pack, member);
-            
+
             if (!_reads.ContainsKey(query))
             {
-                string hash = CreatorAssetDependency.Hash(bytes);
-                _reads[query] = new(kind, pack, member, hash);
+                var hash = CreatorAssetDependency.Hash(bytes);
+                _reads[query] = new CreatorAssetDependency(kind, pack, member, hash);
             }
         }
 
-        public void Dispose() => _assets._creatorCapture = _previous;
+        public void Dispose()
+        {
+            _assets._creatorCapture = _previous;
+        }
     }
 
-    internal CreatorDependencyCapture CaptureCreatorDependencies() => new(this);
+    internal CreatorDependencyCapture CaptureCreatorDependencies()
+    {
+        return new CreatorDependencyCapture(this);
+    }
 
     internal OriginalPersonality? ReadCreatorPersonality(int id)
     {
@@ -85,13 +91,11 @@ public partial class Assets
             return packs;
 
         var matchedPacks = packs.ToArray();
-        CreatorDependencyCapture dependencyCapture = _creatorCapture;
-        string packPrefix = prefix;
-        string memberName = member;
-        Encoding utf8Encoding = Encoding.UTF8;
-        string packListing = string.Join("\n", matchedPacks);
-        byte[] packListingBytes = utf8Encoding.GetBytes(packListing);
-        dependencyCapture.Record("packs", packPrefix, memberName, packListingBytes);
+        var dependencyCapture = _creatorCapture;
+        var utf8Encoding = Encoding.UTF8;
+        var packListing = string.Join("\n", matchedPacks);
+        var packListingBytes = utf8Encoding.GetBytes(packListing);
+        dependencyCapture.Record("packs", prefix, member, packListingBytes);
 
         return matchedPacks;
     }
@@ -111,7 +115,7 @@ public partial class Assets
             case "loose":
                 return _installation?.ReadDataFile(dependency.Member);
             case CreatorPersonalityDependency:
-                return int.TryParse(dependency.Member, NumberStyles.None, CultureInfo.InvariantCulture, out int personality)
+                return int.TryParse(dependency.Member, NumberStyles.None, CultureInfo.InvariantCulture, out var personality)
                     ? CreatorPersonalityBytes(Personalities.Find(personality)) : null;
             default:
                 return null;
@@ -122,7 +126,7 @@ public partial class Assets
     {
         var encoding = Encoding.UTF8;
         var packs = _installation?.MemberPacks(dependency.Pack, dependency.Member) ?? [];
-        string listing = string.Join("\n", packs);
+        var listing = string.Join("\n", packs);
 
         return encoding.GetBytes(listing);
     }
@@ -133,12 +137,11 @@ public partial class Assets
         if (installation is null)
             return null;
 
-        int slot = int.Parse(dependency.Pack);
-        string patternName = dependency.Member[..^1];
-        int pattern = int.Parse(patternName);
-        bool skirt = dependency.Member[^1] == 's';
+        var slot = int.Parse(dependency.Pack);
+        var patternName = dependency.Member[..^1];
+        var pattern = int.Parse(patternName);
+        var skirt = dependency.Member[^1] == 's';
 
         return installation.ReadClothingPattern(slot, pattern, skirt);
     }
-
 }
