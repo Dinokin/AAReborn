@@ -20,7 +20,7 @@ internal static class CreatorCardFile
 
     internal static SavedCreatorCard SaveFromEditor(CreatorDocument document, string? previousPath, bool asNew)
     {
-        string directory = CharacterCards.SaveDirectoryForGender(document.Gender);
+        string directory = CharacterCards.SaveDirectoryForGender(document.BaseGender);
         bool changedFolder = previousPath is not null &&
             !string.Equals(Path.GetFullPath(Path.GetDirectoryName(previousPath)!), Path.GetFullPath(directory), StringComparison.OrdinalIgnoreCase);
         if (asNew || changedFolder)
@@ -63,7 +63,7 @@ internal static class CreatorCardFile
         string path;
         if (overwrite is null)
         {
-            path = NewCardPath(directory, document.Gender);
+            path = NewCardPath(directory, document.BaseGender);
         }
         else
         {

@@ -120,21 +120,32 @@ public static partial class RosterCard
 
         WriteEyeTexturePaths(payload, snapshot.EyeEdits);
         WardrobeFile.Encode(member.Wardrobe, payload.AsSpan(WardrobeFile.Offset, WardrobeFile.Size));
-        using var stream = new MemoryStream();
-        using var writer = new BinaryWriter(stream);
-        writer.Write(snapshot.Cover);
-        writer.Write(payload);
-        writer.Write((uint)snapshot.Portrait.Length);
-        writer.Write(snapshot.Portrait);
-        writer.Write((uint)(V103HeaderSize + snapshot.Portrait.Length + NativeLengthBytes));
 
         return member with
         {
             Club = payload[NativeClubOffset],
             Portrait = Convert.ToBase64String(snapshot.Portrait),
-            NativeCard = stream.ToArray(),
+            NativeCard = WriteCreatorCardBytes(snapshot.Cover, payload, snapshot.Portrait),
             ImportedCardData = importedCard.Length > 0 && CardGender(importedCard) == member.Gender ? importedCard : null
         };
+    }
+
+    internal static byte[] CreateStyleProjectionBase(byte[] nativeCard, byte[] preview)
+    {
+        return WriteCreatorCardBytes(preview, NativeFields(nativeCard)[..NativePortraitLengthOffset], []);
+    }
+
+    private static byte[] WriteCreatorCardBytes(ReadOnlySpan<byte> cover, ReadOnlySpan<byte> nativeFields, ReadOnlySpan<byte> portrait)
+    {
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        writer.Write(cover);
+        writer.Write(nativeFields);
+        writer.Write((uint)portrait.Length);
+        writer.Write(portrait);
+        writer.Write((uint)(V103HeaderSize + portrait.Length + NativeLengthBytes));
+
+        return stream.ToArray();
     }
 
     private static byte[] DefaultCreatorPayload()

@@ -315,6 +315,7 @@ public partial class CreatorScreen
         footer.OffsetLeft = FooterHorizontalPadding;
         footer.OffsetRight = -FooterHorizontalPadding;
         footer.AddThemeConstantOverride("separation", FooterControlSeparation);
+        BuildPreviewStylePicker(footer);
         var previewLabel = Text(footer, "Clothing", ChromeLabelFontSize);
         previewLabel.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         previewLabel.Modulate = Muted;
@@ -443,6 +444,7 @@ public partial class CreatorScreen
         int logicalHeight = (int)viewHeight;
         var logicalSize = new Vector2I(logicalWidth, logicalHeight);
         _preview.ResizeEditorViewport(logicalSize);
+        LayoutModuleVariables();
     }
 
     private void BuildSections()
@@ -459,7 +461,7 @@ public partial class CreatorScreen
             CreatorCategory.Body => Document.Gender == 1 ? [CreatorSection.Figure, CreatorSection.Chest, CreatorSection.Skin, CreatorSection.Details] : [CreatorSection.Figure, CreatorSection.Skin, CreatorSection.Details],
             CreatorCategory.Clothing => [CreatorSection.Outfit, CreatorSection.Colors, CreatorSection.Meshes],
             CreatorCategory.Personality => [CreatorSection.Character, CreatorSection.Traits, CreatorSection.Preferences],
-            CreatorCategory.AAU => [CreatorSection.Sliders, CreatorSection.FileOverrides],
+            CreatorCategory.AAU => [CreatorSection.Sliders, CreatorSection.FileOverrides, CreatorSection.Styles, CreatorSection.Modules],
             CreatorCategory.Identity => [CreatorSection.Profile],
             _ => [CreatorSection.Profile]
         };

@@ -96,19 +96,20 @@ internal sealed partial class AauCardMetadata
         return new(metadata.ToArray(), compressed);
     }
 
-    private static int EndOfBlobList(byte[] payload)
+    private static int EndOfBlobList(ReadOnlySpan<byte> payload, bool allowLegacy = false)
     {
-        if (payload.Length < VersionTagBytes || !payload.AsSpan().StartsWith("sreV"u8) ||
-            BinaryPrimitives.ReadInt32LittleEndian(payload.AsSpan(TagBytes)) != SupportedVersion)
-        {
+        if (payload.Length < VersionTagBytes || !payload.StartsWith("sreV"u8))
+            throw new InvalidDataException("Could not read the AAU metadata header.");
+
+        int version = BinaryPrimitives.ReadInt32LittleEndian(payload[TagBytes..]);
+        if (version != SupportedVersion && (!allowLegacy || version != LegacyModuleVersion))
             throw new InvalidDataException("The AAU metadata cannot be rewritten with embedded assets.");
-        }
-        if (!payload.AsSpan(VersionTagBytes).StartsWith("bolB"u8))
+        if (!payload[VersionTagBytes..].StartsWith("bolB"u8))
         {
             return VersionTagBytes;
         }
 
-        using var stream = new MemoryStream(payload);
+        using var stream = new MemoryStream(payload.ToArray(), false);
         stream.Position = VersionTagBytes + TagBytes;
         using var reader = new BinaryReader(stream);
         int count = ReadCount(reader);

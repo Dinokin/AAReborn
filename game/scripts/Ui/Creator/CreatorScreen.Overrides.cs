@@ -16,9 +16,17 @@ public partial class CreatorScreen
             case CreatorSection.Sliders:
                 BuildSliders();
                 break;
-            default:
+            case CreatorSection.FileOverrides:
                 BuildAssetOverrides();
                 break;
+            case CreatorSection.Styles:
+                BuildStyles();
+                break;
+            case CreatorSection.Modules:
+                BuildModules();
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(Section));
         }
     }
 
@@ -34,6 +42,9 @@ public partial class CreatorScreen
         _properties.AddChild(embed);
         embed.Toggled += enabled => Change(
             document => document.EmbedCharacterAssets = enabled);
+
+        if (Document.StyleCount > 1)
+            Hint($"Rules for {Document.StyleName(Document.StyleIndex)}");
 
         var rules = Document.AauFileRules();
         foreach (var kind in Enum.GetValues<AauFileOverrideKind>())

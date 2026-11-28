@@ -15,43 +15,79 @@ internal sealed partial class CreatorDocument
     internal static CreatorDocument Import(byte[] cardBytes, string name)
     {
         var snapshot = RosterCard.ReadCreator(cardBytes, name, Fields);
+        var imported = cardBytes.ToArray();
+        var styles = AauCardMetadata.ReadStyles(imported);
+        var projectionBase = styles.Count > 1 ? RosterCard.CreateStyleProjectionBase(snapshot.Member.NativeCard!, BlankPreview()) : [];
 
         return new CreatorDocument
         {
             Family = snapshot.Member.Family,
             Given = snapshot.Member.Given,
-            Gender = snapshot.Member.Gender,
             Appearance = snapshot.Member.Appearance,
-            ImportedCard = cardBytes.ToArray(),
-            EmbedCharacterAssets = RosterCard.HasEmbeddedAssets(cardBytes),
+            EmbedCharacterAssets = RosterCard.HasEmbeddedAssets(imported),
             Cover = snapshot.Cover,
             Portrait = snapshot.Portrait,
-            Wardrobe = snapshot.Member.Wardrobe!,
             Description = snapshot.Description,
-            Values = snapshot.Values,
-            _importedEyeTextures = snapshot.NativeEyes
+            _defaultLook = ReadLook(snapshot, imported),
+            _alternateStyles = styles.Skip(1).Select(ImportStyle).ToArray(),
+            _importedAssets = new(ReadEmbeddedAssets),
+            _importedPrograms = new(ReadPrograms)
         };
+
+        CreatorStyle ImportStyle(AauCardStyle style)
+        {
+            return ReadStyle(imported, projectionBase, style);
+        }
+
+        CharacterEmbeddedAsset[] ReadEmbeddedAssets()
+        {
+            if (!RosterCard.HasEmbeddedAssets(imported))
+                return [];
+
+            var overrides = CardModelOverrides.Read(imported, RosterCard.PreviewLength(imported));
+
+            return overrides?.EmbeddedAssets().ToArray() ?? [];
+        }
+
+        AauModuleCardData ReadPrograms()
+        {
+            return AauCardMetadata.ReadEditablePrograms(imported);
+        }
     }
 
     internal RosterMember ToMember(string filename = "")
     {
-        if (Gender is not (0 or 1) || Wardrobe.Length != CharacterAppearanceState.OutfitSlotCount)
+        return ToMember(CurrentLook, filename);
+    }
+
+    internal RosterMember ToBaseMember()
+    {
+        return ToMember(_defaultLook);
+    }
+
+    private RosterMember ToMember(CreatorLook look, string filename = "")
+    {
+        if (look.Gender is not (0 or 1) || look.Wardrobe.Length != CharacterAppearanceState.OutfitSlotCount)
             throw new InvalidDataException("Invalid character data.");
 
-        var member = new RosterMember(Family, Given, Gender, 0, "", filename)
+        var assets = EmbeddedAssets;
+        if (look != _defaultLook && _importedAssets?.Value is { Length: > 0 } packed)
+            assets = assets.Length == 0 ? packed : [.. packed, .. assets];
+
+        var member = new RosterMember(Family, Given, look.Gender, 0, "", filename)
         {
-            Wardrobe = Wardrobe.ToArray(),
-            EditedAauSliders = EditedAauSliders,
+            Wardrobe = look.Wardrobe.ToArray(),
+            EditedAauSliders = look.Sliders?.Updated,
             Personality = Personality,
-            EditedAauEyes = EyeEdits,
+            EditedAauEyes = look.EyeEdits,
             Appearance = Appearance,
-            EmbeddedAssets = EmbeddedAssets
+            EmbeddedAssets = assets
         };
         var values = new Dictionary<string, uint>(StringComparer.Ordinal);
         foreach (var field in Fields)
         {
             if (field.Key != PersonalityField)
-                values[field.Key] = Get(field.Key);
+                values[field.Key] = GetField(look, field);
         }
 
         var itemEdits = new Dictionary<CreatorItem, string>();
@@ -69,60 +105,62 @@ internal sealed partial class CreatorDocument
             Portrait = Portrait,
             Values = values,
             ItemEdits = itemEdits,
-            EyeEdits = new(EyeEdits?.LeftIris, EyeEdits?.Highlight)
+            EyeEdits = new(look.EyeEdits?.LeftIris, look.EyeEdits?.Highlight)
         };
 
-        return RosterCard.WriteCreator(snapshot, Fields, ImportedCard);
+        return RosterCard.WriteCreator(snapshot, Fields, look.Card);
     }
 
     internal ComposedCreatorCard ComposeSavedCard(Func<string, byte[]?> readAsset, Func<string, byte[]?> readPackedIris, byte[]? existingCard)
     {
         AauCardMetadata.ValidateCardAssets(Appearance, EmbeddedAssets);
-        if (AauAssetReferencesEdited)
-        {
-            foreach (var rule in AauFileRules())
-            {
-                if (string.IsNullOrWhiteSpace(rule.InputPath) || string.IsNullOrWhiteSpace(rule.OutputPath))
-                    throw new InvalidDataException("Each AA2U file override needs an input and replacement.");
-            }
-        }
-        var member = ToMember();
+        var member = ToBaseMember();
         byte[] native = member.NativeCard!;
         int preview = RosterCard.PreviewLength(native);
-        byte[] sourceCardBytes = ImportedCard;
-        int sourcePreview = sourceCardBytes.Length == 0 ? 0 : RosterCard.PreviewLength(sourceCardBytes);
-        if (sourceCardBytes.Length > 0 && RosterCard.CardGender(sourceCardBytes) != Gender)
+        int sourcePreview = ImportedCard.Length == 0 ? 0 : RosterCard.PreviewLength(ImportedCard);
+        var baseChunk = AppearanceChunk(_defaultLook);
+        var references = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        AddReferences(baseChunk, native);
+        var alternates = new List<AauStyleWrite>(_alternateStyles.Length);
+        bool editedAssetReferences = _defaultLook.EyeEdits is not null || _defaultLook.FileRulesEdited;
+        foreach (var alternate in _alternateStyles)
         {
-            sourceCardBytes = [];
-            sourcePreview = 0;
+            var appearanceChunk = AppearanceChunk(alternate.Look);
+            var styleCard = ToMember(alternate.Look).NativeCard!;
+            AddReferences(appearanceChunk, styleCard);
+            alternates.Add(new(alternate.Name, AauCardStyle.CaptureNative(styleCard, alternate.PackedNative), appearanceChunk));
+            editedAssetReferences |= alternate.Look.EyeEdits is not null || alternate.Look.FileRulesEdited;
         }
-        var aauChunk = RosterCard.AauChunk(sourceCardBytes.AsSpan(0, sourcePreview));
-        aauChunk = WriteAauSliderEdits(aauChunk);
-        if (EyeEdits is { } eyeEdits)
-            aauChunk = AauCardMetadata.WriteEyeTextures(aauChunk, eyeEdits);
 
-        var blob = RosterCard.CompressedAssets(sourceCardBytes, sourcePreview);
+        var aauChunk = AauCardMetadata.WriteStyles(baseChunk, native, alternates);
+        if (_editedPrograms is { } programs)
+            aauChunk = AauCardMetadata.WritePrograms(aauChunk, programs);
+        foreach (var rule in Appearance?.FileOverrides ?? [])
+            references.Add("override/" + rule.OutputPath.Replace('\\', '/'));
+
+        var blob = RosterCard.CompressedAssets(ImportedCard, sourcePreview);
         bool unchangedBlob = EmbedCharacterAssets && !blob.IsEmpty && EmbeddedAssets.Length == 0 &&
-            Appearance is null && EyeEdits is null && !AauAssetReferencesEdited;
+            Appearance is null && !editedAssetReferences;
         CharacterEmbeddedAsset[] looseAssets = [];
         if (!unchangedBlob)
         {
-            var overrides = CardModelOverrides.Read(sourceCardBytes, sourcePreview);
+            var overrides = CardModelOverrides.Read(ImportedCard, sourcePreview);
             if (overrides is null && !blob.IsEmpty)
             {
                 throw new InvalidDataException("Could not read embedded AAU assets.");
             }
             overrides ??= new CardModelOverrides();
             var originalReferences = overrides.ReferencedAssetPaths();
-            overrides.WithEmbeddedAssets(EmbeddedAssets);
-            var assets = overrides.EmbeddedAssets().ToDictionary(
-                asset => asset.Path,
-                StringComparer.OrdinalIgnoreCase);
-            var references = EyeEdits is not null ? AauCardMetadata.ReadReferencedAssetPaths(aauChunk) : originalReferences;
+            var assets = new Dictionary<string, CharacterEmbeddedAsset>(StringComparer.OrdinalIgnoreCase);
+            if (!blob.IsEmpty)
+                foreach (var asset in overrides.EmbeddedAssets())
+                    assets[asset.Path] = asset;
+            foreach (var asset in EmbeddedAssets)
+                assets[asset.Path] = asset;
             if (EmbedCharacterAssets)
             {
                 int originalAssetCount = assets.Count;
-                foreach (string path in ReferencedPaths(references))
+                foreach (string path in references)
                 {
                     if (!assets.ContainsKey(path))
                     {
@@ -156,33 +194,37 @@ internal sealed partial class CreatorDocument
             }
         }
 
-        if (AauCardMetadata.CreatorSaveChunk(aauChunk, existingCard) is { } rewritten)
-            aauChunk = rewritten;
+        var finalChunk = AauCardMetadata.CreatorSaveChunk(aauChunk, existingCard) ?? aauChunk;
 
-        return new(RosterCard.WriteStandalone(member, native.AsSpan(0, preview), aauChunk, blob), looseAssets);
+        return new(RosterCard.WriteStandalone(member, native.AsSpan(0, preview), finalChunk, blob), looseAssets);
+
+        void AddReferences(ReadOnlySpan<byte> chunk, byte[] card)
+        {
+            foreach (string path in AauCardMetadata.ReadReferencedAssetPaths(chunk))
+                references.Add(EffectiveTexturePath(path, Appearance));
+
+            var eyes = RosterCard.ReadEyeTexturePaths(RosterCard.NativeFields(card));
+            foreach (string path in CharacterExternalTextures.ReferencedPaths(eyes))
+                references.Add(EffectiveTexturePath(path, Appearance));
+        }
     }
 
-    private IEnumerable<string> ReferencedPaths(IReadOnlyList<string> references)
+    private static byte[] AppearanceChunk(CreatorLook look)
     {
-        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string path in references)
+        int preview = look.Card.Length == 0 ? 0 : RosterCard.PreviewLength(look.Card);
+        var chunk = RosterCard.AauChunk(look.Card.AsSpan(0, preview));
+        if (look.FileRulesEdited)
         {
-            string effective = EffectiveTexturePath(path, Appearance);
-            paths.Add(effective);
-        }
-        foreach (var rule in Appearance?.FileOverrides ?? [])
-        {
-            paths.Add("override/" + rule.OutputPath.Replace('\\', '/'));
-        }
-        var member = ToMember();
-        var selections = RosterCard.ReadEyeTexturePaths(RosterCard.NativeFields(member.NativeCard!));
-        foreach (string path in CharacterExternalTextures.ReferencedPaths(selections))
-        {
-            string effective = EffectiveTexturePath(path, Appearance);
-            paths.Add(effective);
+            var rules = AauCardMetadata.Read(look.Card, preview, loadAssets: false)?.ImportedFileOverrides ?? [];
+            foreach (var rule in rules)
+                if (string.IsNullOrWhiteSpace(rule.InputPath) || string.IsNullOrWhiteSpace(rule.OutputPath))
+                    throw new InvalidDataException("Each AA2U file override needs an input and replacement.");
         }
 
-        return paths;
+        if (look.Sliders is { } sliders)
+            chunk = AauCardMetadata.WriteSliders(chunk, sliders.Updated);
+
+        return look.EyeEdits is { } eyes ? AauCardMetadata.WriteEyeTextures(chunk, eyes) : chunk.ToArray();
     }
 
     private static string EffectiveTexturePath(string path, CharacterAppearanceSettings? appearance)

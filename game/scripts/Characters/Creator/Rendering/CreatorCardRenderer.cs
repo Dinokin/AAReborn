@@ -50,7 +50,7 @@ internal static class CreatorCardRenderer
         int orientation = Math.Clamp(orientationValue, 0, MaximumOrientation);
         // DEVIATION: original rolled a 1% Rainbow chance on save; now the Traits checkbox selects the Rainbow flag and cover. Reason: save the selected Rainbow state.
         int background = document.Get("rainbowCard") != 0 ? RainbowBackground : orientation;
-        global::AAReborn.Characters.RosterMember renderMember = document.ToMember();
+        global::AAReborn.Characters.RosterMember renderMember = document.ToBaseMember();
         var selected = new CharacterRenderCard(renderMember);
         var preview = new CharacterPreview
         {
