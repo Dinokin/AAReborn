@@ -1633,7 +1633,12 @@ public partial class CampusScreen : Control
         voice.Player.PitchScale = CharacterVoice.PitchScale(speaker);
         voice.Player.Stream = stream;
         voice.Player.Play();
-        ShowCampusSubtitle(cue.SpeakerSeat, voice.Player, cue.AboutSeat, cue.ExchangeItemNames);
+        ShowCampusSubtitle(cue.SpeakerSeat, voice.Player, cue.AboutSeat, new()
+        {
+            InitiatorItem = cue.ExchangeItemNames?.InitiatorItem,
+            RecipientItem = cue.ExchangeItemNames?.RecipientItem,
+            MeetingRoomName = cue.MeetingRoom is { } meetingRoom ? CampusRoomNames.Format(meetingRoom) : null
+        });
 
         return stream.GetLength() / voice.Player.PitchScale;
     }

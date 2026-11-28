@@ -1185,7 +1185,7 @@ internal sealed partial class CampusConversation : Control
             int marker = caption.IndexOf('*');
             if (marker > 0 && caption[marker - 1] != '\n')
             {
-                string roomName = System.Text.RegularExpressions.Regex.Replace(((CampusRoom)meetingRoom).ToString(), "(?<=[a-z])(?=[A-Z])", " ");
+                string roomName = CampusRoomNames.Format((CampusRoom)meetingRoom);
                 caption = string.Concat(caption.AsSpan(0, marker), roomName, caption.AsSpan(marker + 1));
             }
         }

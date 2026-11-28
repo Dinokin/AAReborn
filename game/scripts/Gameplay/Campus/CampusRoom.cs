@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace AAReborn.Gameplay.Campus;
 
 // Confirmed 2DMap and activity-controller IDs.
@@ -54,4 +56,12 @@ internal enum CampusRoom
     StationPrivateRoom = 51,
     AthleticFieldPrivateRoom = 52,
     Karaoke = 40,
+}
+
+internal static class CampusRoomNames
+{
+    internal static string Format(CampusRoom room)
+    {
+        return Regex.Replace(room.ToString(), "(?<=[a-z])(?=[A-Z])", " ");
+    }
 }

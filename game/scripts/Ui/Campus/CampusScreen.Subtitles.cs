@@ -1,5 +1,4 @@
 using AAReborn.AssetLoading;
-using AAReborn.Gameplay.Class.Social;
 using AAReborn.Settings;
 using Godot;
 
@@ -17,7 +16,7 @@ public partial class CampusScreen
         _speechBubbles.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
     }
 
-    private void ShowCampusSubtitle(int seat, AudioStreamPlayer player, int? aboutSeat, CampusExchangeItemNames? exchangeItemNames = null)
+    private void ShowCampusSubtitle(int seat, AudioStreamPlayer player, int? aboutSeat, SubtitleSubstitutions substitutions = default)
     {
         if (_speechBubbles is null || !GameSettings.Instance.SubtitlesEnabled)
             return;
@@ -25,7 +24,10 @@ public partial class CampusScreen
         string? subjectName = aboutSeat is { } subject && _details.Roster.TryGetValue(subject, out var member)
             ? $"{member.Family} {member.Given}".Trim()
             : null;
-        string? caption = Assets.Instance.Subtitles.Find(player.Stream.ResourceName, subjectName, exchangeItemNames?.InitiatorItem, exchangeItemNames?.RecipientItem);
+        string? caption = Assets.Instance.Subtitles.Find(player.Stream.ResourceName, substitutions with
+        {
+            SubjectName = subjectName
+        });
         _speechBubbles.Begin(seat, player, caption);
     }
 
