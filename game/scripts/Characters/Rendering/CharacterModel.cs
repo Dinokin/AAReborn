@@ -1720,24 +1720,36 @@ internal static partial class CharacterModel
 
                 void UpdateAauSliders(AauSliderValue[] records)
                 {
-                    overrides!.UpdateLiveSliders(records);
+                    bool rigChanged = overrides!.UpdateLiveSliders(records);
                     foreach (var meshes in creatorGlasses.Values)
                         UpdateGlassesOffset(meshes);
+
+                    if (rigChanged)
+                        physics.RebuildForPose(RefreshPose);
+                    else
+                        RefreshPose();
+
                     if (editorAnimation is not null)
                     {
-                        editorAnimation.RefreshPose();
                         chestPhysics?.ApplyPose();
                         glutePhysics?.ApplyPose();
                     }
-                    else
+
+                    colors.UpdateHairGlossProjections();
+
+                    void RefreshPose()
                     {
+                        if (editorAnimation is not null)
+                        {
+                            editorAnimation.RefreshPose(resetPoses: rigChanged);
+                            return;
+                        }
+
                         var attachments = model.GetChildren().Skip(headAttachmentStart).OfType<Node3D>().ToArray();
                         int headBone = bodyRig.Find("a01_J_Neck_03");
                         var delta = bodyRig.Skeleton.GetBoneGlobalPose(headBone) * rig["a01_J_Neck_03"].AffineInverse();
-                        MoveHead(attachments, delta * creatorHeadDelta, resetPoses: false);
+                        MoveHead(attachments, delta * creatorHeadDelta, resetPoses: rigChanged);
                     }
-
-                    colors.UpdateHairGlossProjections();
                 }
             }
             if (lighting is not null)

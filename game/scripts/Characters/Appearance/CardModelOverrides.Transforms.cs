@@ -30,15 +30,18 @@ internal sealed partial class CardModelOverrides
         _liveSliderTransforms = [];
     }
 
-    internal void UpdateLiveSliders(AauSliderValue[] records)
+    internal bool UpdateLiveSliders(AauSliderValue[] records)
     {
         ApplySliderValues(records);
+        bool rigChanged = false;
         foreach (var (target, transforms) in _liveSliderTransforms!)
         {
             var modifiers = GetModifiers(target);
             foreach (var (name, transform) in transforms)
-                transform.Update(modifiers.GetValueOrDefault(name, Transform3D.Identity));
+                rigChanged |= transform.Update(modifiers.GetValueOrDefault(name, Transform3D.Identity));
         }
+
+        return rigChanged;
     }
 
     private Dictionary<string, AauSliderTransform>? GetLiveTransforms(ModelTransform model, Dictionary<string, Transform3D> modifiers)

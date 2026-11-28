@@ -827,6 +827,9 @@ internal partial class CharacterPhysics : Node3D
         {
             return;
         }
+
+        var parentPose = body.ParentBone >= 0 ? skeleton.GetBoneGlobalPose(body.ParentBone) : Transform3D.Identity;
+
         // AA2 revises the active rigid transform before removing the local BPS offset.
         // Its writeback reads the settled transform directly once Bullet puts the body to sleep.
         if (body.Definition.Revision && !body.RigidBody.Sleeping)
@@ -837,20 +840,28 @@ internal partial class CharacterPhysics : Node3D
             rigid.Basis = basis * Basis.FromEuler(revisedAngles, EulerOrder.Zyx);
             if (body.Definition.CopyTranslation && body.ParentBone >= 0)
             {
-                var parentBonePose = skeleton.GetBoneGlobalPose(body.ParentBone);
-                var parentLocalDisplacement = parentBonePose.AffineInverse() * rigid.Origin - body.ParentRestOrigin;
-                rigid.Origin = parentBonePose * (body.ParentRestOrigin + Clamp(parentLocalDisplacement, body.Definition.PositionLower, body.Definition.PositionUpper));
+                var parentLocalDisplacement = parentPose.AffineInverse() * rigid.Origin - body.ParentRestOrigin;
+                rigid.Origin = parentPose * (body.ParentRestOrigin + Clamp(parentLocalDisplacement, body.Definition.PositionLower, body.Definition.PositionUpper));
             }
         }
+
         var pose = rigid * body.Definition.Local.AffineInverse();
-        var scaleBasis = body.BoneRest.Basis;
-        if (UseRigScaleForWriteback)
+        if (!IsConformal(parentPose.Basis))
         {
-            // Keep the slider's parent scale while physics supplies the bone's rotation.
-            scaleBasis = skeleton.GetBoneRest(body.Bone).Basis;
-            if (body.ParentBone >= 0)
-                scaleBasis = skeleton.GetBoneGlobalPose(body.ParentBone).Basis * scaleBasis;
+            // DEVIATION: original writes a scaled world matrix; now write local rotation and retain local scale. Reason: decomposing the sheared transform would accumulate scale down the chain.
+            var localPose = parentPose.AffineInverse() * pose;
+            skeleton.SetBonePoseRotation(body.Bone, localPose.Basis.GetRotationQuaternion());
+            if (body.Definition.CopyTranslation)
+                skeleton.SetBonePosePosition(body.Bone, localPose.Origin);
+
+            return;
         }
+
+        var scaleBasis = body.BoneRest.Basis;
+        // Keep the slider's parent scale while physics supplies the bone's rotation.
+        if (UseRigScaleForWriteback)
+            scaleBasis = parentPose.Basis * skeleton.GetBoneRest(body.Bone).Basis;
+
         var boneScale = AxisLengths(scaleBasis);
         pose.Basis *= Basis.FromScale(boneScale);
         if (!body.Definition.CopyTranslation)
@@ -859,6 +870,17 @@ internal partial class CharacterPhysics : Node3D
         }
 
         skeleton.SetBoneGlobalPose(body.Bone, pose);
+    }
+
+    private static bool IsConformal(Basis basis)
+    {
+        var x = basis.X;
+        var y = basis.Y;
+        var z = basis.Z;
+        float xLengthSquared = x.LengthSquared();
+
+        return Mathf.IsEqualApprox(xLengthSquared, y.LengthSquared()) && Mathf.IsEqualApprox(xLengthSquared, z.LengthSquared()) &&
+            Mathf.IsZeroApprox(x.Dot(y)) && Mathf.IsZeroApprox(x.Dot(z)) && Mathf.IsZeroApprox(y.Dot(z));
     }
 
     private static Vector3 Clamp(Vector3 components, Vector3 lower, Vector3 upper)

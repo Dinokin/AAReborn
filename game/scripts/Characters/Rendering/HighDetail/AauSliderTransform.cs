@@ -45,10 +45,10 @@ internal sealed class AauSliderTransform(Transform3D transform)
         _binds.Add(new(skin.GetInstanceId(), index, bind));
     }
 
-    internal void Update(Transform3D modifier)
+    internal bool Update(Transform3D modifier)
     {
         if (Transform == modifier)
-            return;
+            return false;
 
         Transform = modifier;
         for (int index = _frames.Count - 1; index >= 0; index--)
@@ -75,5 +75,7 @@ internal sealed class AauSliderTransform(Transform3D transform)
 
             skin.SetBindPose(bind.Index, bind.Bind * modifier);
         }
+
+        return _frames.Count > 0;
     }
 }

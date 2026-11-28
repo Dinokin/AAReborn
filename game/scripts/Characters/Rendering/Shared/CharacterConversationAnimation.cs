@@ -125,9 +125,9 @@ internal partial class CharacterConversationAnimation : Node
         _breathingClockMilliseconds = previous._breathingClockMilliseconds;
     }
 
-    internal void RefreshPose()
+    internal void RefreshPose(bool resetPoses = false)
     {
-        _PhysicsProcess(0);
+        AdvancePose(0, resetPoses);
     }
 
     internal void RefreshAttachments(Node3D[] attachments, Transform3D headAdjustment)
@@ -144,6 +144,11 @@ internal partial class CharacterConversationAnimation : Node
     }
 
     public override void _PhysicsProcess(double delta)
+    {
+        AdvancePose(delta, resetPoses: false);
+    }
+
+    private void AdvancePose(double delta, bool resetPoses)
     {
         _timeline.Advance(delta);
         _skirtTimeline?.Advance(delta);
@@ -171,7 +176,10 @@ internal partial class CharacterConversationAnimation : Node
         }
         else
         {
-            ApplyFrames(frames, resetPoses: false);
+            if (resetPoses)
+                _rig.ResetBonePoses();
+
+            ApplyFrames(frames, resetPoses);
         }
         UpdateCondomPackage();
 
