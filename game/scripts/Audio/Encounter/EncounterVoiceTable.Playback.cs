@@ -24,12 +24,12 @@ internal sealed partial class EncounterVoiceTable
 
     internal static Context ContextForPlayback(CampusEncounterSession session, PlaybackState playback, SpeakerState speaker, CampusSocialState relationships)
     {
-        bool primary = speaker.Initiator == playback.InitiatorIsPrimary;
+        var primary = speaker.Initiator == playback.InitiatorIsPrimary;
         var self = speaker.Initiator ? session.Initiator : session.Recipient;
         var partner = speaker.Initiator ? session.Recipient : session.Initiator;
-        int selfRoute = session.ReceivingRouteFlags(speaker.Initiator, playback.PlayerSeat);
-        bool sameGender = self.Gender == partner.Gender;
-        int orientationIndex = self.Actor.Orientation * 2 + (sameGender ? 1 : 0);
+        var selfRoute = session.ReceivingRouteFlags(speaker.Initiator, playback.PlayerSeat);
+        var sameGender = self.Gender == partner.Gender;
+        var orientationIndex = self.Actor.Orientation * 2 + (sameGender ? 1 : 0);
         var voiceConditions = new Dictionary<string, bool>
         {
             [OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.FirstInsertionDestination]] = InitialContact(playback.Style, primary, self) != 0,
@@ -60,14 +60,14 @@ internal sealed partial class EncounterVoiceTable
             voiceConditions[OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.SimultaneousClimax]] = style.ClimaxRoles.Contains('両');
         }
 
-        bool unwilling = (selfRoute & CampusEncounterSession.UnwillingForcedRouteFlag) != 0;
+        var unwilling = (selfRoute & CampusEncounterSession.UnwillingForcedRouteFlag) != 0;
         var matches = session.CurrentPreferenceMatches;
         bool? preference = playback.Style is not null ? (speaker.Initiator ? matches.Initiator : matches.Recipient) > 0 : null;
-        int speakerPartMask = playback.Style is { } styleForParts ? PartMask(styleForParts, primary, self.Gender) : 0;
-        int speedClass = SpeedClass(playback.Speed);
-        bool allowsKiss = playback.Style?.AllowsKiss == true;
+        var speakerPartMask = playback.Style is { } styleForParts ? PartMask(styleForParts, primary, self.Gender) : 0;
+        var speedClass = SpeedClass(playback.Speed);
+        var allowsKiss = playback.Style?.AllowsKiss == true;
 
-        return new(speakerPartMask, speedClass, allowsKiss, false, preference, self.ExpressionActive, unwilling, voiceConditions);
+        return new Context(speakerPartMask, speedClass, allowsKiss, false, preference, self.ExpressionActive, unwilling, voiceConditions);
     }
 
     internal static int InitialContact(EncounterStyle? style, bool primary, CampusEncounterSession.Participant self)
@@ -75,21 +75,21 @@ internal sealed partial class EncounterVoiceTable
         if (self.Gender != 1 || style is null)
             return 0;
 
-        int contactPartMask = (EncounterStyleCategory)style.Category switch
+        var contactPartMask = (EncounterStyleCategory)style.Category switch
         {
             EncounterStyleCategory.Vaginal or EncounterStyleCategory.VaginalClimax => VaginalVoicePart,
             EncounterStyleCategory.Anal or EncounterStyleCategory.AnalClimax => AnalVoicePart,
             _ => 0,
         };
-        int parts = PartMask(style, primary, self.Gender);
-        int inexperienced = (self.Experienced ? 0 : VaginalVoicePart) | (self.AnalExperience ? 0 : AnalVoicePart);
+        var parts = PartMask(style, primary, self.Gender);
+        var inexperienced = (self.Experienced ? 0 : VaginalVoicePart) | (self.AnalExperience ? 0 : AnalVoicePart);
 
         return contactPartMask & parts & inexperienced;
     }
 
     internal static int PartMask(EncounterStyle style, bool primary, int gender)
     {
-        int parts = EncounterStyle.PartsMask(style.Parts(primary));
+        var parts = EncounterStyle.PartsMask(style.Parts(primary));
         if (gender == 1 && (parts & PenileVoicePart) != 0)
             parts = (parts & ~PenileVoicePart) | BreathingVoicePart;
 
