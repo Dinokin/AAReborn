@@ -997,7 +997,8 @@ internal sealed partial class CampusAutonomy
             if (!TryTargetLocation(inviteeSeat, out var location) || location.Room != gathering.DestinationRoom)
                 continue;
 
-            if (IsManualPlayer(inviteeSeat) && !gathering.ManualPlayerFollowsInitiator)
+            bool startingManualArrival = IsManualPlayer(inviteeSeat) && !gathering.ManualPlayerFollowsInitiator;
+            if (startingManualArrival)
             {
                 RegisterManualFollower(gathering);
                 var plan = new NpcPlan(gathering.ActionId, null, gathering.DestinationRoom);
@@ -1020,7 +1021,11 @@ internal sealed partial class CampusAutonomy
             if (!leaderReady)
             {
                 if (invitee.Stage == RoutineStage.Gathering)
+                {
+                    // 574B80 carries the travel gait through the door. 59D0B0 requests walking for subsequent local legs.
+                    invitee.Running = startingManualArrival && invitee.Running;
                     PrepareLocalLeg(invitee, location.Room, location.Pose.Origin);
+                }
 
                 continue;
             }
