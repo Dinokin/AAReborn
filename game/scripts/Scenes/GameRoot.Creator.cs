@@ -11,6 +11,7 @@ public partial class GameRoot
     {
         _music.Stop();
         _menu.Hide();
+        Input.SetCustomMouseCursor(null);
         _creator = new CreatorScreen
         {
             Name = "CharacterCreator"
@@ -29,6 +30,7 @@ public partial class GameRoot
         RemoveChild(_creator);
         _creator.QueueFree();
         _creator = null;
+        Input.SetCustomMouseCursor(_cursor, Input.CursorShape.Arrow, Vector2.Zero);
         PlayMusic(TitleMusic);
         _menu.Show();
         SetMenuActive(true);
