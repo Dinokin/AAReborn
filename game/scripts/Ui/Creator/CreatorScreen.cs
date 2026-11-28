@@ -19,7 +19,7 @@ internal enum CreatorCategory
     Body = 3,
     Clothing = 4,
     Personality = 5,
-    Overrides = 6
+    AAU = 6
 }
 
 internal enum CreatorSection
@@ -38,12 +38,11 @@ internal enum CreatorSection
     Outfit = 11,
     Colors = 12,
     Character = 13,
-    Voice = 14,
-    Traits = 15,
-    Preferences = 16,
-    Meshes = 17,
-    FileOverrides = 18,
-    Sliders = 19
+    Traits = 14,
+    Preferences = 15,
+    Meshes = 16,
+    FileOverrides = 17,
+    Sliders = 18
 }
 
 public partial class CreatorScreen : Control

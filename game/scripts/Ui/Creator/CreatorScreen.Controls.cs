@@ -197,7 +197,7 @@ public partial class CreatorScreen
 
         _properties.AddThemeConstantOverride("separation", PropertiesSeparation);
         BuildSections();
-        _propertyScroll.FollowFocus = _category == CreatorCategory.Overrides && Section == CreatorSection.Sliders;
+        _propertyScroll.FollowFocus = _category == CreatorCategory.AAU && Section == CreatorSection.Sliders;
         RefreshClothingStates();
         switch (_category)
         {
@@ -219,7 +219,7 @@ public partial class CreatorScreen
             case CreatorCategory.Personality:
                 BuildPersonality();
                 break;
-            case CreatorCategory.Overrides:
+            case CreatorCategory.AAU:
                 BuildOverrides();
                 break;
         }
@@ -278,7 +278,6 @@ public partial class CreatorScreen
             case CreatorSection.Outfit:
             case CreatorSection.Colors:
             case CreatorSection.Character:
-            case CreatorSection.Voice:
             case CreatorSection.Traits:
             case CreatorSection.Preferences:
             case CreatorSection.Meshes:
@@ -314,7 +313,6 @@ public partial class CreatorScreen
             case CreatorSection.Outfit:
             case CreatorSection.Colors:
             case CreatorSection.Character:
-            case CreatorSection.Voice:
             case CreatorSection.Traits:
             case CreatorSection.Preferences:
             case CreatorSection.Meshes:
@@ -332,9 +330,6 @@ public partial class CreatorScreen
         {
             case CreatorSection.Preferences:
                 BuildPreferences();
-                break;
-            case CreatorSection.Voice:
-                BuildPersonalityVoice();
                 break;
             case CreatorSection.Character:
                 BuildPersonalityCharacter();
@@ -1179,7 +1174,7 @@ public partial class CreatorScreen
         }
     }
 
-    private void BuildPersonalityVoice()
+    private void BuildVoiceControls()
     {
         global::System.Collections.Generic.List<global::AAReborn.Characters.Creator.CreatorCatalog.Choice> personalityChoices = CreatorCatalog.Personalities(Document.Gender);
         int selectedPersonalityId = (int)Document.Get("personality");
@@ -1221,6 +1216,9 @@ public partial class CreatorScreen
 
     private void BuildPersonalityCharacter()
     {
+        BuildVoiceControls();
+        _properties.AddChild(new HSeparator());
+
         foreach (string key in new[]
         {
         "intelligence",
