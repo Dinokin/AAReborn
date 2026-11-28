@@ -982,34 +982,48 @@ internal sealed partial class CampusAutonomy
 
     private void RegroupAtDestination(Gathering gathering)
     {
-        // 59D0E0 switches invitees to 59D010 once the leader is local to their destination.
-        if (!TryTargetLocation(gathering.Initiator, out var leader) || leader.Room != gathering.DestinationRoom ||
-            !IsManualPlayer(gathering.Initiator) && _routines[gathering.Initiator].Stage is not (RoutineStage.Local or RoutineStage.Gathering))
+        if (!TryTargetLocation(gathering.Initiator, out var leader))
+            return;
+
+        bool manualLeader = IsManualPlayer(gathering.Initiator);
+        bool leaderReady = leader.Room == gathering.DestinationRoom &&
+            (manualLeader || _routines[gathering.Initiator].Stage is RoutineStage.Local or RoutineStage.Gathering);
+        bool npcRoomArrival = !manualLeader && UsesGroupRoomPlacement(gathering);
+        if (!leaderReady && !npcRoomArrival)
             return;
 
         foreach (int inviteeSeat in gathering.Invitees)
         {
-            if (!TryTargetLocation(inviteeSeat, out var location) || location.Room != leader.Room)
+            if (!TryTargetLocation(inviteeSeat, out var location) || location.Room != gathering.DestinationRoom)
                 continue;
 
-            if (IsManualPlayer(inviteeSeat))
+            if (IsManualPlayer(inviteeSeat) && !gathering.ManualPlayerFollowsInitiator)
             {
-                if (!gathering.ManualPlayerFollowsInitiator)
+                RegisterManualFollower(gathering);
+                var plan = new NpcPlan(gathering.ActionId, null, gathering.DestinationRoom);
+                _routines[inviteeSeat] = new Routine(inviteeSeat, plan, running: !leaderReady && ShouldRun(inviteeSeat, location.Room, plan))
                 {
-                    RegisterManualFollower(gathering);
-                    _routines[inviteeSeat] = new Routine(inviteeSeat, new(gathering.ActionId, gathering.Initiator, gathering.DestinationRoom), running: false)
-                    {
-                        Gathering = gathering,
-                        Stage = RoutineStage.Following
-                    };
-                }
-
-                continue;
+                    Gathering = gathering,
+                    Stage = RoutineStage.Gathering
+                };
             }
 
             var invitee = _routines[inviteeSeat];
             if (invitee.Plan.TargetSeat.HasValue || invitee.Stage is not (RoutineStage.Local or RoutineStage.Gathering or RoutineStage.Departing))
                 continue;
+
+            // 59D0E0 leaves an active local walk in progress. When ready for a new
+            // command, invitees pick a local point or follow the caller.
+            if (npcRoomArrival && invitee is { Stage: RoutineStage.Local, MotionPending: true })
+                continue;
+
+            if (!leaderReady)
+            {
+                if (invitee.Stage == RoutineStage.Gathering)
+                    PrepareLocalLeg(invitee, location.Room, location.Pose.Origin);
+
+                continue;
+            }
 
             invitee.Plan = invitee.Plan with
             {
