@@ -48,7 +48,7 @@ public partial class GameSession
             classToSave = CaptureClass(classToSave);
             // DEVIATION: AAU skips its morning bedroom period on restore; AAReborn restores it. Reason: resume the saved morning without another sleep and date change.
             var resume = campusResume ?? (_phase == ClassPhase.Morning ? new ClassSaveResume(null) : null);
-            snapshot = ClassSaveStore.Encode(classToSave, (long)_elapsedMs, resume);
+            snapshot = ClassSaveStore.Encode(classToSave, (long)_elapsedMs, new ClassSaveTrailer(resume, Modules?.Capture(classToSave)));
         }
         catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or EncoderFallbackException)
         {

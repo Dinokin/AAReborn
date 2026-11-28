@@ -26,12 +26,16 @@ internal enum EncounterPositionResult
 internal enum EncounterInputMode
 {
     Manual,
+    AiExitAllowed,
     AiExitLocked
 }
 
 internal sealed record EncounterPositionCommand(EncounterStyle Style, EncounterStyle? Previous, bool SwapRoles, bool CheckAvailability);
 internal sealed record EncounterPositionPlayback(Func<EncounterStyle, EncounterPlaybackRoles, Exception?> LoadMotion, Action ReleaseOutsideFinish,
-    Action<EncounterStyle> Present, Action<EncounterStyle, Exception> ReportLoadFailure);
+    Action<EncounterStyle> Present, Action<EncounterStyle, Exception> ReportLoadFailure)
+{
+    internal Func<EncounterPositionCommand, EncounterPositionCommand>? ResolveModulePosition { get; init; }
+}
 internal sealed record EncounterEndingAdvance(EncounterEndingPhase Current, bool ClimaxRecorded);
 
 internal enum EncounterClimaxMode
@@ -110,7 +114,7 @@ internal sealed class CampusEncounterSession
         Request = request;
         Initiator = new(initiator);
         Recipient = new(recipient);
-        InitiatorIsFirst = InitiatorComesFirst(initiator, recipient);
+        InitiatorIsFirst = request.ModuleStarted || InitiatorComesFirst(initiator, recipient);
         var firstOrderedActor = InitiatorIsFirst ? initiator : recipient;
         var secondOrderedActor = InitiatorIsFirst ? recipient : initiator;
         _compatibility = firstOrderedActor.CompatibilityWith(secondOrderedActor.Seat);
@@ -121,6 +125,7 @@ internal sealed class CampusEncounterSession
         int averageEnergy = (firstOrderedActor.AbilityValues[0] + firstOrderedActor.AbilityValues[1]) / 2;
         InitialEnergy = Math.Clamp(averageEnergy, 0, MaximumInitialEnergy);
         _simulationEnergy = InitialEnergy;
+        DefaultProtection = protection;
         Condom = protection;
         CycleRisk = cycleRisk;
         RouteFlags = routeFlags;
@@ -254,10 +259,10 @@ internal sealed class CampusEncounterSession
 
     internal EncounterInputMode InputMode()
     {
-        if (!EncounterAiOptions.MasterEnabled || !UsesEncounterAi)
+        if (!EncounterAiOptions.MasterEnabled || (!UsesEncounterAi && !ModuleEncounterAi))
             return EncounterInputMode.Manual;
 
-        return EncounterInputMode.AiExitLocked;
+        return ModuleEncounterExitLocked ? EncounterInputMode.AiExitLocked : EncounterInputMode.AiExitAllowed;
     }
 
     internal bool CanApplyWardrobe(bool visible, bool enabled)
@@ -280,6 +285,12 @@ internal sealed class CampusEncounterSession
         var style = command.Style;
         if (!CanChangeRenderedPosition() || command.CheckAvailability && !CanSelectPosition(style))
             return EncounterPositionResult.Blocked;
+
+        if (playback.ResolveModulePosition?.Invoke(command) is { } resolved && CanSelectPosition(resolved.Style))
+        {
+            command = resolved;
+            style = command.Style;
+        }
 
         var playbackRoles = PlanPositionRoles(style, command.SwapRoles);
         if (TryRefuseStyle(style, playbackRoles.InitiatorPrimary))
@@ -439,8 +450,11 @@ internal sealed class CampusEncounterSession
     }
     internal int RouteFlags
     {
-        get;
+        get; set;
     }
+    internal bool DefaultProtection { get; }
+    internal bool ModuleEncounterAi { get; set; }
+    internal bool ModuleEncounterExitLocked { get; set; } = true;
     internal int ContactPartMask
     {
         get; private set;
@@ -539,7 +553,7 @@ internal sealed class CampusEncounterSession
             return false;
         }
 
-        var self = Initiator.Actor.IsPlayer ? Recipient : Initiator;
+        var self = Request.ModuleStarted || Initiator.Actor.IsPlayer ? Recipient : Initiator;
         var partner = self == Initiator ? Recipient : Initiator;
         if (self.Gender == 0)
         {

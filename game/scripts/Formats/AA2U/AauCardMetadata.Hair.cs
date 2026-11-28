@@ -4,6 +4,7 @@ namespace AAReborn.Formats.AA2U;
 
 internal sealed partial class AauCardMetadata
 {
+    private const int ExtraHairRecordBytes = 4;
     private readonly Dictionary<int, AauExtraHair[]> _extraHair = [];
 
     internal IReadOnlyList<AauExtraHair> ExtraHair(int kind)
@@ -13,15 +14,21 @@ internal sealed partial class AauCardMetadata
 
     private void ReadExtraHair(BinaryReader reader, int kind)
     {
-        int count = ReadCount(reader);
+        var count = ReadCount(reader);
+        if (SkipAppearance)
+        {
+            Skip(reader, count * ExtraHairRecordBytes);
+            return;
+        }
+
         var parts = new AauExtraHair[count];
-        for (int index = 0; index < count; index++)
+        for (var index = 0; index < count; index++)
         {
             // AAUnlimited selects the hair kind from the enclosing tag.
             reader.ReadByte();
-            byte slot = reader.ReadByte();
-            byte flip = reader.ReadByte();
-            byte adjustment = reader.ReadByte();
+            var slot = reader.ReadByte();
+            var flip = reader.ReadByte();
+            var adjustment = reader.ReadByte();
             parts[index] = new AauExtraHair(slot, flip, adjustment);
         }
 

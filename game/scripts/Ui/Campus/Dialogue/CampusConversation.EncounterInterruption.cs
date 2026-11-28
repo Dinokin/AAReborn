@@ -4,6 +4,8 @@ using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 
+using AAReborn.Gameplay.Modules;
+
 namespace AAReborn.Ui.Campus.Dialogue;
 
 internal sealed partial class CampusConversation
@@ -48,6 +50,7 @@ internal sealed partial class CampusConversation
     private CampusEncounterInterruption? _encounterInterruption;
     private Action<CampusEncounterInterruptionResult>? _encounterInterruptionFinished;
     private int _encounterInterruptionStep;
+    private AauPlayerTalkState _interruptionTalkState;
     private int _encounterInterruptionSpeaker;
     private int _encounterInterruptionResponse = (int)CampusResponse.Accepted;
     private EncounterPartnerSelection _encounterInterruptionChoice = EncounterPartnerSelection.Unmade;
@@ -133,6 +136,7 @@ internal sealed partial class CampusConversation
         }
 
         int step = _encounterInterruptionStep++;
+        _interruptionTalkState = (AauPlayerTalkState)step;
         switch (task.ActionId)
         {
             case (int)CampusAction.ContestConversation:
@@ -321,6 +325,7 @@ internal sealed partial class CampusConversation
     {
         _voice.Stop();
         _phase = Phase.EncounterInterruptionChoice;
+        _session.ObserveTalk(_interruptionTalkState, 0);
         _caption.Text = "";
         _encounterChoiceHandler = answered;
         _session.BeginContestChoice(fight);

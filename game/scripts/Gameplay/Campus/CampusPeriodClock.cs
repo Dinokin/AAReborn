@@ -12,6 +12,7 @@ internal readonly record struct CampusPeriodTiming(bool Timed, double DeadlineSe
 internal sealed class CampusPeriodClock(CampusSocialState social, ClassData details, Func<string, string, byte[]?> readMember)
 {
     internal const int SecondsPerMinute = 60;
+    private const int MillisecondsPerSecond = 1000;
     private const float IdleStaminaFraction = 0.03f;
     private double _elapsed;
     private double _idleElapsed;
@@ -25,6 +26,13 @@ internal sealed class CampusPeriodClock(CampusSocialState social, ClassData deta
     internal bool ScheduledResultShown
     {
         get; set;
+    }
+    internal int ElapsedSeconds => (int)_elapsed;
+
+    internal void SetElapsedSeconds(int seconds)
+    {
+        int milliseconds = unchecked(seconds * MillisecondsPerSecond);
+        _elapsed = (double)milliseconds / MillisecondsPerSecond;
     }
 
     internal void Reset(CampusPeriod period)
@@ -114,7 +122,7 @@ internal sealed class CampusPeriodClock(CampusSocialState social, ClassData deta
 
     internal void ChargeEncounterStyle(EncounterStyle style, CampusEncounterSession session, bool timed)
     {
-        int playerSeat = details.PlayerSeat;
+        int playerSeat = session.Request.ScenePlayerSeat(details.PlayerSeat);
         if (timed || social.Stamina(playerSeat) <= 0)
             return;
 

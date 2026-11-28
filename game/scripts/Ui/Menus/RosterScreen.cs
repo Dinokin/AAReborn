@@ -430,6 +430,7 @@ public partial class RosterScreen : ClassMenuScreen
         {
             Name = "Wardrobe",
             Member = member,
+            Seat = seat,
             ProcessMode = ProcessModeEnum.Always
         };
         _wardrobe.SelectionChanged += () => CardSelected?.Invoke();
@@ -440,7 +441,8 @@ public partial class RosterScreen : ClassMenuScreen
         _wardrobe.Applied += (clothes, all) => WardrobeClosing?.Invoke(
             () =>
         {
-            GameSession.Instance.ApplyWardrobe(seat, clothes, all);
+            if (GameSession.Instance.ModuleMemberAt(seat)?.CharacterId == member.CharacterId)
+                GameSession.Instance.ApplyWardrobe(seat, clothes, all);
             ReloadRoster();
             CloseWardrobe();
         },

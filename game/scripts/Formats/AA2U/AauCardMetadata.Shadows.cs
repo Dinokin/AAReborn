@@ -12,13 +12,12 @@ internal sealed partial class AauCardMetadata
     {
         public bool Matches(string model, string frame, string material)
         {
-            return (Model.Length == 0 || Model == model) &&
-                (Frame.Length == 0 || Frame == frame) &&
-                (Material.Length == 0 || Material == material);
+            return (Model.Length == 0 || Model == model) && (Frame.Length == 0 || Frame == frame) && (Material.Length == 0 || Material == material);
         }
     }
 
     internal readonly record struct SubmeshOutlineRule(SubmeshSelector Selector, Color Color, float Rate);
+
     internal readonly record struct SubmeshShadowRule(SubmeshSelector Selector, Color Color, float? Facing, float? Blur);
 
     private readonly List<SubmeshOutlineRule> _submeshOutlines = [];
@@ -26,30 +25,33 @@ internal sealed partial class AauCardMetadata
 
     private void ReadSubmeshRules(BinaryReader reader, bool shadow)
     {
-        if (shadow)
-            _submeshShadows.Clear();
-        else
-            _submeshOutlines.Clear();
-
-        foreach (int _ in Rows(reader))
+        if (!SkipAppearance)
         {
-            string model = ReadText(reader);
-            string frame = ReadText(reader);
-            string material = ReadText(reader);
-            int words = ReadCount(reader);
-            if (words < OutlineWordCount)
+            if (shadow)
+                _submeshShadows.Clear();
+            else
+                _submeshOutlines.Clear();
+        }
+
+        foreach (var _ in Rows(reader))
+        {
+            var model = ReadAppearanceText(reader);
+            var frame = ReadAppearanceText(reader);
+            var material = ReadAppearanceText(reader);
+            var words = ReadCount(reader);
+            if (SkipAppearance || words < OutlineWordCount)
             {
-                int payloadBytes = words * sizeof(uint);
+                var payloadBytes = words * sizeof(uint);
                 Skip(reader, payloadBytes);
                 continue;
             }
 
-            float red = reader.ReadUInt32() / (float)byte.MaxValue;
-            float green = reader.ReadUInt32() / (float)byte.MaxValue;
-            float blue = reader.ReadUInt32() / (float)byte.MaxValue;
-            float alphaOrThickness = reader.ReadSingle();
+            var red = reader.ReadUInt32() / (float)byte.MaxValue;
+            var green = reader.ReadUInt32() / (float)byte.MaxValue;
+            var blue = reader.ReadUInt32() / (float)byte.MaxValue;
+            var alphaOrThickness = reader.ReadSingle();
             var selector = new SubmeshSelector(model, frame, material);
-            int usedWords = OutlineWordCount;
+            var usedWords = OutlineWordCount;
             if (shadow)
             {
                 float? facing = words >= ShadowFacingWordCount ? reader.ReadSingle() : null;
@@ -57,28 +59,20 @@ internal sealed partial class AauCardMetadata
                 usedWords = Math.Min(words, ShadowBlurWordCount);
                 if (float.IsFinite(alphaOrThickness) && (facing is null || float.IsFinite(facing.Value)) && (blur is null || float.IsFinite(blur.Value)))
                 {
-                    var color = new Color(
-                        red,
-                        green,
-                        blue,
-                        alphaOrThickness);
-                    var rule = new SubmeshShadowRule(
-                        selector,
-                        color,
-                        facing,
-                        blur);
+                    var color = new Color(red, green, blue, alphaOrThickness);
+                    var rule = new SubmeshShadowRule(selector, color, facing, blur);
                     _submeshShadows.Add(rule);
                 }
             }
             else if (float.IsFinite(alphaOrThickness))
             {
                 var color = new Color(red, green, blue);
-                float rate = alphaOrThickness * OutlineRateScale;
+                var rate = alphaOrThickness * OutlineRateScale;
                 var rule = new SubmeshOutlineRule(selector, color, rate);
                 _submeshOutlines.Add(rule);
             }
 
-            int remainingBytes = (words - usedWords) * sizeof(uint);
+            var remainingBytes = (words - usedWords) * sizeof(uint);
             Skip(reader, remainingBytes);
         }
     }

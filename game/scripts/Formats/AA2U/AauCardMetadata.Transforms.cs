@@ -6,55 +6,61 @@ namespace AAReborn.Formats.AA2U;
 internal sealed partial class AauCardMetadata
 {
     private const int LegacyTransformMatrixBytes = 16 * sizeof(float);
+    private const int TransformVectorBytes = 3 * sizeof(float);
+    private const int BoneTransformBytes = 3 * TransformVectorBytes;
 
     private readonly Dictionary<AauTransformSelector, AauSrt> _frameTransformRules = [];
     private readonly Dictionary<AauTransformSelector, AauSrt> _boneTransformRules = [];
 
-    private static void ReadLegacyBoneTransforms(BinaryReader reader)
+    private void ReadLegacyBoneTransforms(BinaryReader reader)
     {
         // The AA2Unlimited hook that used BnTr matrices was retired.
-        foreach (int _ in Rows(reader))
+        foreach (var _ in Rows(reader))
         {
-            ReadText(reader);
+            ReadAppearanceText(reader);
             Skip(reader, LegacyTransformMatrixBytes);
         }
     }
 
     private void ReadBoneTransforms(BinaryReader reader)
     {
-        _frameTransformRules.Clear();
-        _boneTransformRules.Clear();
-        foreach (int _ in Rows(reader))
+        if (!SkipAppearance)
+        {
+            _frameTransformRules.Clear();
+            _boneTransformRules.Clear();
+        }
+
+        foreach (var _ in Rows(reader))
         {
             var target = (AauTransformTarget)reader.ReadInt32();
-            string model = ReadText(reader);
-            string name = ReadText(reader);
+            var model = ReadAppearanceText(reader);
+            var name = ReadAppearanceText(reader);
+            if (SkipAppearance)
+            {
+                Skip(reader, BoneTransformBytes);
+                continue;
+            }
+
             var scale = ReadTransformVector(reader);
             var rotation = ReadTransformVector(reader);
             var translation = ReadTransformVector(reader);
             if (!scale.IsFinite() || !rotation.IsFinite() || !translation.IsFinite())
-            {
                 continue;
-            }
 
             var selector = new AauTransformSelector(model, name);
             var adjustment = new AauSrt(scale, rotation, translation);
             if ((target & AauTransformTarget.Frame) != 0)
-            {
                 _frameTransformRules.TryAdd(selector, adjustment);
-            }
             if ((target & AauTransformTarget.Bone) != 0)
-            {
                 _boneTransformRules.TryAdd(selector, adjustment);
-            }
         }
     }
 
     private static Vector3 ReadTransformVector(BinaryReader reader)
     {
-        float x = reader.ReadSingle();
-        float y = reader.ReadSingle();
-        float z = reader.ReadSingle();
+        var x = reader.ReadSingle();
+        var y = reader.ReadSingle();
+        var z = reader.ReadSingle();
 
         return new Vector3(x, y, z);
     }

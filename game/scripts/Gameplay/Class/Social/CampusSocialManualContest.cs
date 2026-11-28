@@ -17,7 +17,7 @@ internal sealed partial class CampusSocialState
     internal CampusResponse ResolveManualContestChallenge(CampusManualIntervention task, Func<int> draw)
     {
         // 44CD80 supplies the approached NPC as 5882E0's responder.
-        return (CampusResponse)ResolveConversationChallenge(task.Observer, task.OtherSeat, task.Selected, draw);
+        return (CampusResponse?)ResolveConversationChallenge(task.Observer, task.OtherSeat, task.Selected, draw) ?? CampusResponse.Refused;
     }
 
     internal CampusConversationContestResult SelectManualContestResult(CampusManualIntervention task, Func<int> draw)

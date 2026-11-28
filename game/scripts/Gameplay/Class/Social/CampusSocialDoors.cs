@@ -143,6 +143,18 @@ internal sealed partial class CampusSocialState
             recipient.HasTrait(PardonTraitIndex) && rules.Ignores(SpecialDoorEncounterAction, draw()))
             response = CampusResponse.Pardon;
 
+        var moduleReply = Modules is { WatchesNpcReply: true }
+            ? ApplyModuleNpcReply(null, new(initiator, SpecialDoorEncounterAction, (int)response, score), follower, draw)
+            : null;
+        if (moduleReply is not null)
+        {
+            if (!ModuleReplyParticipantsCurrent(asker, recipient))
+                return null;
+
+            response = (CampusResponse)moduleReply.Response;
+            score = moduleReply.Chance;
+        }
+
         // 588A80 passes its response to both relationship/mood owners. The action102
         // cases in 543A10/53C7A0 select 131/136 on refusal and -1 on acceptance.
         // Their common earlier repeated-refusal gate still takes priority.
@@ -192,6 +204,13 @@ internal sealed partial class CampusSocialState
                 recipient,
                 draw,
                 asker);
+        }
+
+        if (moduleReply is not null)
+        {
+            CompleteModuleNpcReply(follower, moduleReply, draw);
+            if (!ModuleReplyParticipantsCurrent(asker, recipient))
+                return null;
         }
 
         // This decision does not consume the ordinary 38/48 pending requests.

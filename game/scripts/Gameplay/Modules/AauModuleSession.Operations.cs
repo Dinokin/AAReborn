@@ -1,0 +1,210 @@
+using AAReborn.Formats.AA2U;
+using AAReborn.Formats.Reborn;
+using AAReborn.Gameplay.AI;
+
+namespace AAReborn.Gameplay.Modules;
+
+internal sealed partial class AauModuleSession
+{
+    private static readonly Operations Catalog = BuildOperations();
+
+    private static Operations BuildOperations()
+    {
+        var operations = new Operations();
+        AddStorageOperations(operations);
+        AddInputOperations(operations);
+        operations.Action(AauActionOpcode.SetPC, static (invocation, operands) => invocation.Session.SelectScriptPlayer(invocation.Signal, operands[0].Integer));
+        operations.Action(AauActionOpcode.KickOut, static (invocation, operands) => invocation.Session._game.KickModuleMember(invocation.Signal, operands[0].Integer));
+        operations.Action(AauActionOpcode.AddToClass, static (invocation, operands) => invocation.Session._game.AddModuleMember(invocation.Signal, operands[0].Integer, unchecked((byte)operands[1].Integer) != 0, operands[2].String));
+        AddRelationshipOperations(operations);
+        AddWorldOperations(operations);
+        AddNpcOperations(operations);
+        AddConversationOperations(operations);
+        AddCharacterOperations(operations);
+        AddAppearanceOperations(operations);
+        AddEncounterOperations(operations);
+        AddSupplementalOperations(operations);
+
+        return operations;
+    }
+
+    static partial void AddWorldOperations(Operations operations);
+    static partial void AddNpcOperations(Operations operations);
+    static partial void AddConversationOperations(Operations operations);
+    static partial void AddCharacterOperations(Operations operations);
+    static partial void AddAppearanceOperations(Operations operations);
+    static partial void AddEncounterOperations(Operations operations);
+
+    private static void AddStorageOperations(Operations operations)
+    {
+        operations.Action(AauActionOpcode.SetCardStorageInt, static (invocation, operands) => invocation.WriteCard(operands));
+        operations.Action(AauActionOpcode.SetCardStorageFloat, static (invocation, operands) => invocation.WriteCard(operands));
+        operations.Action(AauActionOpcode.SetCardStorageString, static (invocation, operands) => invocation.WriteCard(operands));
+        operations.Action(AauActionOpcode.SetCardStorageBool, static (invocation, operands) => invocation.WriteCard(operands));
+        operations.Action(AauActionOpcode.RemoveCardStorageInt, static (invocation, operands) => invocation.RemoveCard(operands, AauValueKind.Integer));
+        operations.Action(AauActionOpcode.RemoveCardStorageFloat, static (invocation, operands) => invocation.RemoveCard(operands, AauValueKind.Float));
+        operations.Action(AauActionOpcode.RemoveCardStorageString, static (invocation, operands) => invocation.RemoveCard(operands, AauValueKind.String));
+        operations.Action(AauActionOpcode.RemoveCardStorageBool, static (invocation, operands) => invocation.RemoveCard(operands, AauValueKind.Boolean));
+        operations.Action(AauActionOpcode.SetClassStorageInt, static (invocation, operands) => invocation.WriteClass(operands));
+        operations.Action(AauActionOpcode.SetClassStorageFloat, static (invocation, operands) => invocation.WriteClass(operands));
+        operations.Action(AauActionOpcode.SetClassStorageString, static (invocation, operands) => invocation.WriteClass(operands));
+        operations.Action(AauActionOpcode.SetClassStorageBool, static (invocation, operands) => invocation.WriteClass(operands));
+        operations.Expression(AauIntegerOpcode.GetCardStorageInt, static (invocation, operands) => invocation.ReadCard(operands));
+        operations.Expression(AauFloatOpcode.GetCardStorageFloat, static (invocation, operands) => invocation.ReadCard(operands));
+        operations.Expression(AauStringOpcode.GetCardStorageString, static (invocation, operands) => invocation.ReadCard(operands));
+        operations.Expression(AauBooleanOpcode.GetCardStorageBool, static (invocation, operands) => invocation.ReadCard(operands));
+        operations.Expression(AauIntegerOpcode.GetClassStorageInt, static (invocation, operands) => invocation.ReadClass(operands));
+        operations.Expression(AauFloatOpcode.GetClassStorageFloat, static (invocation, operands) => invocation.ReadClass(operands));
+        operations.Expression(AauStringOpcode.GetClassStorageString, static (invocation, operands) => invocation.ReadClass(operands));
+        operations.Expression(AauBooleanOpcode.GetClassStorageBool, static (invocation, operands) => invocation.ReadClass(operands));
+        operations.Expression(AauIntegerOpcode.GetTriggeringCard, static (invocation, _) => invocation.TriggeringCard());
+        operations.Expression(AauIntegerOpcode.GetThisCard, static (invocation, _) => new(invocation.Owner));
+        operations.Expression(AauIntegerOpcode.GetEventID, static (invocation, _) => new((int)invocation.Signal.Id));
+        operations.Expression(AauIntegerOpcode.GetPC, static (invocation, _) => new(invocation.Session.ScriptPlayerSeat));
+        operations.Expression(AauBooleanOpcode.IsSeatFilled, static (invocation, operands) => invocation.HasMember(operands[0].Integer));
+        operations.Expression(AauIntegerOpcode.GetRandomInt, static (invocation, operands) => invocation.RandomInteger(operands));
+        operations.Expression(AauFloatOpcode.GetRandomFloat, static (invocation, operands) => new(invocation.RandomFloat(operands[0].Float, operands[1].Float)));
+        operations.Expression(AauBooleanOpcode.RollInt, static (invocation, operands) => invocation.RollChance(operands[0]));
+        operations.Expression(AauBooleanOpcode.RollFloat, static (invocation, operands) => invocation.RollChance(operands[0]));
+    }
+
+    internal static bool SupportsOperation(AauOperationKey operation)
+    {
+        return operation.Kind switch
+        {
+            AauOperationKind.Event => Enum.IsDefined((AauEventId)operation.Id),
+            AauOperationKind.Action => Catalog.Actions.ContainsKey((AauActionOpcode)operation.Id),
+            AauOperationKind.Expression => Catalog.Expressions.ContainsKey(operation),
+            _ => false
+        };
+    }
+
+    private sealed record Invocation(AauModuleSession Session, int Owner, Guid OwnerId, AauTriggerEvent Signal)
+    {
+        internal AauValue TriggeringCard()
+        {
+            return new(Signal.Id is AauEventId.KeyPressed or AauEventId.EncounterPositionChanged or AauEventId.EncounterEnded
+                ? Session.ScriptPlayerSeat : Signal.Seat);
+        }
+
+        internal void Apply(int opcode, AauValue[] operands)
+        {
+            Catalog.Actions[(AauActionOpcode)opcode](this, operands);
+        }
+
+        internal AauValue Evaluate(AauOperationKey opcode, AauValue[] operands)
+        {
+            return Catalog.Expressions[opcode](this, operands);
+        }
+
+        internal int Draw()
+        {
+            return Signal.Draw?.Invoke() ?? CampusRandom.Draw();
+        }
+
+        internal float RandomFloat(float minimum, float maximum)
+        {
+            return minimum + Draw() / (short.MaxValue / (maximum - minimum));
+        }
+
+        internal AauValue RandomInteger(AauValue[] operands)
+        {
+            int width = unchecked(operands[1].Integer - operands[0].Integer + 1);
+
+            return width == 0 ? default : new(unchecked(operands[0].Integer + Draw() % width));
+        }
+
+        internal AauValue RollChance(AauValue chance)
+        {
+            return new(chance.Type == AauValueKind.Integer
+                ? chance.Integer > 0 && 1 + Draw() % 100 <= chance.Integer
+                : chance.Float > 0 && RandomFloat(0, 1) <= chance.Float);
+        }
+
+        internal AauValue HasMember(int seat)
+        {
+            return new(Session._members.ContainsKey(seat));
+        }
+
+        internal AauValue ReadCard(AauValue[] operands)
+        {
+            return Session._members.TryGetValue(operands[0].Integer, out var member)
+                ? ReadStoredValue(member.Storage, operands[1].String, operands[2]) : operands[2];
+        }
+
+        internal void WriteCard(AauValue[] operands)
+        {
+            if (!Session._members.TryGetValue(operands[0].Integer, out var member))
+                return;
+
+            member.Store(operands[1].String, operands[2]);
+        }
+
+        internal void RemoveCard(AauValue[] operands, AauValueKind kind)
+        {
+            if (!Session._members.TryGetValue(operands[0].Integer, out var member))
+                return;
+            if (!member.Storage.TryGetValue(operands[1].String, out var existing) || existing.Type != kind)
+                return;
+
+            member.Storage.Remove(operands[1].String);
+            member.StorageChanged = true;
+        }
+
+        internal AauValue ReadClass(AauValue[] operands)
+        {
+            return ReadStoredValue(Session._classStorage, operands[0].String, operands[1]);
+        }
+
+        internal void WriteClass(AauValue[] operands)
+        {
+            Session._classStorage[operands[0].String] = operands[1];
+        }
+
+        private static AauValue ReadStoredValue(Dictionary<string, AauStoredValue> storage, string key, AauValue fallback)
+        {
+            if (!storage.TryGetValue(key, out var stored))
+                return fallback;
+
+            return (stored.Type, fallback.Type) switch
+            {
+                (AauValueKind.Integer, AauValueKind.Float) => new((float)stored.Integer),
+                (AauValueKind.Float, AauValueKind.Integer) => new(unchecked((int)stored.Float)),
+                _ => stored.Type == fallback.Type ? stored.Scalar : fallback
+            };
+        }
+    }
+
+    private sealed class Operations
+    {
+        internal Dictionary<AauActionOpcode, Action<Invocation, AauValue[]>> Actions { get; } = [];
+        internal Dictionary<AauOperationKey, Func<Invocation, AauValue[], AauValue>> Expressions { get; } = [];
+        internal Dictionary<string, Action<Invocation, string[]>> Procedures { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, Func<Invocation, string[], int>> IntegerFunctions { get; } = new(StringComparer.Ordinal);
+
+        internal void Action(AauActionOpcode opcode, Action<Invocation, AauValue[]> handler)
+        {
+            Actions.Add(opcode, handler);
+        }
+
+        internal void Expression(AauIntegerOpcode opcode, Func<Invocation, AauValue[], AauValue> handler)
+        {
+            Expressions.Add(new(AauOperationKind.Expression, AauValueKind.Integer, (int)opcode), handler);
+        }
+
+        internal void Expression(AauBooleanOpcode opcode, Func<Invocation, AauValue[], AauValue> handler)
+        {
+            Expressions.Add(new(AauOperationKind.Expression, AauValueKind.Boolean, (int)opcode), handler);
+        }
+
+        internal void Expression(AauFloatOpcode opcode, Func<Invocation, AauValue[], AauValue> handler)
+        {
+            Expressions.Add(new(AauOperationKind.Expression, AauValueKind.Float, (int)opcode), handler);
+        }
+
+        internal void Expression(AauStringOpcode opcode, Func<Invocation, AauValue[], AauValue> handler)
+        {
+            Expressions.Add(new(AauOperationKind.Expression, AauValueKind.String, (int)opcode), handler);
+        }
+    }
+}

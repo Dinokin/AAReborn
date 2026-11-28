@@ -8,6 +8,7 @@ using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Events;
+using AAReborn.Gameplay.Modules;
 using AAReborn.Settings;
 using AAReborn.Storage.Saves;
 using AAReborn.Ui;
@@ -102,6 +103,8 @@ public partial class GameRoot : Control
         _menu.AddCreatorLauncher();
         _menu.Show();
         GameSession.Instance.CatalogChanged += _menu.RefreshLoadAvailability;
+        GameSession.Instance.ModuleNotice += _notifications.ShowNotice;
+        GameSession.Instance.ModuleEncounterRequested += OpenModuleEncounter;
         GameSettings.Instance.ValueChanged += ApplySoundSettings;
         _subscribed = true;
         _menu.RefreshLoadAvailability();
@@ -117,6 +120,8 @@ public partial class GameRoot : Control
         if (_subscribed)
         {
             GameSession.Instance.CatalogChanged -= _menu.RefreshLoadAvailability;
+            GameSession.Instance.ModuleNotice -= _notifications.ShowNotice;
+            GameSession.Instance.ModuleEncounterRequested -= OpenModuleEncounter;
             GameSettings.Instance.ValueChanged -= ApplySoundSettings;
         }
         if (_cursor is not null)
@@ -1041,6 +1046,9 @@ public partial class GameRoot : Control
 
     public override void _Input(InputEvent input)
     {
+        if (input is InputEventKey { Pressed: true } pressed && GameSession.Instance.Modules is { } modules && modules.HasListeners(AauEventId.KeyPressed))
+            modules.ReceiveKey(pressed.Keycode == Key.None ? pressed.PhysicalKeycode : pressed.Keycode, _campus?.ModuleKeyTarget);
+
         if (input is InputEventMouse mouse)
         {
             _mouseNavigation = true;

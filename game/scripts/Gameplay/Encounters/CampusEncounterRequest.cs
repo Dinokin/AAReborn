@@ -46,7 +46,20 @@ internal sealed record CampusEncounterRequest(
     int EncounterRoom,
     CampusEncounterRoute Route,
     int? GroupActionId = null,
-    CampusEncounterReplyFlags ReplyFlags = CampusEncounterReplyFlags.None);
+    CampusEncounterReplyFlags ReplyFlags = CampusEncounterReplyFlags.None)
+{
+    internal bool ModuleStarted { get; init; }
+
+    internal bool Includes(int seat)
+    {
+        return InitiatorSeat == seat || RecipientSeat == seat;
+    }
+
+    internal int ScenePlayerSeat(int classPlayerSeat)
+    {
+        return ModuleStarted ? InitiatorSeat : classPlayerSeat;
+    }
+}
 
 internal enum CampusEncounterMode
 {
@@ -102,12 +115,12 @@ internal static class CampusEncounterLaunch
         var firstParticipant = initiatorFirst ? initiator : recipient;
         var secondParticipant = initiatorFirst ? recipient : initiator;
 
-        return initiator.Gender != recipient.Gender && UseProtection(firstParticipant, secondParticipant, risk, routeFlags);
+        // 0x478C00 reads the participant other than the PC, or the first participant offscreen.
+        return initiator.Gender != recipient.Gender && UseProtection(firstParticipant.IsPlayer ? secondParticipant : firstParticipant, risk, routeFlags);
     }
 
-    private static bool UseProtection(
-        CampusSocialState.Actor initiator,
-        CampusSocialState.Actor recipient,
+    internal static bool UseProtection(
+        CampusSocialState.Actor partner,
         int risk,
         int routeFlags)
     {
@@ -125,8 +138,6 @@ internal static class CampusEncounterLaunch
         {
             return CampusSocialRules.AdditionalFlag("force_condom");
         }
-        // 0x478C00 reads the participant other than the PC, or the first participant offscreen.
-        var partner = initiator.IsPlayer ? recipient : initiator;
         if ((routeFlags & requiredProtectionFlags) != 0)
         {
             return true;
@@ -153,7 +164,7 @@ internal static class CampusEncounterLaunch
 
     internal static CampusEncounterMode SelectMode(CampusEncounterRequest request, ClassData details, bool autoPlayer, bool skip)
     {
-        if (autoPlayer || request.InitiatorSeat != details.PlayerSeat && request.RecipientSeat != details.PlayerSeat)
+        if (!request.ModuleStarted && (autoPlayer || !request.Includes(details.PlayerSeat)))
             return CampusEncounterMode.Npc;
 
         // 0x47A170 also runs the simulation when both participants use the male rig.

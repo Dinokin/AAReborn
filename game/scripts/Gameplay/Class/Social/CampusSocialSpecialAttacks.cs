@@ -5,6 +5,8 @@ namespace AAReborn.Gameplay.Class.Social;
 
 internal sealed record CampusSpecialAttackRequest(CampusAction Action, int Initiator, int Recipient);
 
+internal sealed record CampusSpecialAttackIncident(CampusSpecialAttackRequest Request, Guid InitiatorId, Guid RecipientId);
+
 internal sealed record CampusSpecialAttackResolution(bool ReturnToTitle, CampusSpecialRemoval? Removal);
 
 internal sealed partial class CampusSocialState
@@ -40,15 +42,11 @@ internal sealed partial class CampusSocialState
             InjurySeatB = firstExempt ? PendingHomeroomNotices.InjurySeatB : attack.Initiator,
         };
         var removals = new List<CampusSpecialRemoval>();
+        var incident = new CampusSpecialAttackIncident(attack, initiatorActor.CharacterId, recipientActor.CharacterId);
         if (!firstExempt)
-        {
-            removals.Add(new(attack.Initiator, (int)NoticeRemovalReason.Initiator));
-        }
-
+            removals.Add(new(attack.Initiator, (int)NoticeRemovalReason.Initiator) { Attack = incident });
         if (!secondExempt)
-        {
-            removals.Add(new(attack.Recipient, (int)NoticeRemovalReason.Recipient));
-        }
+            removals.Add(new(attack.Recipient, (int)NoticeRemovalReason.Recipient) { Attack = incident });
 
         return removals.ToArray();
     }
@@ -84,6 +82,7 @@ internal sealed partial class CampusSocialState
         int counterpartSeat = request.Initiator == _playerSeat ? request.Recipient : request.Initiator;
         var counterpartRemoval = new CampusSpecialRemoval(counterpartSeat, (int)NoticeRemovalReason.Initiator)
         {
+            Attack = new(request, _actors[request.Initiator].CharacterId, _actors[request.Recipient].CharacterId),
             PlayerAttack = new(new(_playerSeat, _actors[_playerSeat].CharacterId), _actors[counterpartSeat].CharacterId)
         };
 

@@ -118,6 +118,8 @@ public partial class CampusScreen : Control
     {
         var session = GameSession.Instance;
         session.AttachCampusClock(_periodClock);
+        session.ModuleCharacterChanged += ApplyModuleCharacter;
+        TreeExiting += DisconnectModuleCharacters;
         GameSettings.Instance.ValueChanged += ApplyAutoPlayerSettings;
         GameSettings.Instance.ValueChanged += ApplyEncounterBackgroundSettings;
         GameSettings.Instance.ValueChanged += ApplyVoiceSettings;
@@ -175,6 +177,8 @@ public partial class CampusScreen : Control
         {
             _world = new CampusWorld(_details, _room.Routes, _room.CampusRooms.ClassmateSpawns, new(() => Assets.Instance.Personalities, GameSettings.CampusPlayerSpeedMultiplier));
             _population.Configure(_details, _world, ReadAnimationPresentation);
+            _world.SchoolDay.ModuleAppearanceChanged += RefreshModulePlayerAppearance;
+            TreeExiting += DisconnectModulePlayerAppearance;
             bool beginMorning = _initialPregnancyExpulsion is null && Period == CampusPeriod.BeforeClass;
             session.InitializeCampusWorld(_world, new(_currentRoom, _actor.Transform), beginMorning);
 
@@ -395,6 +399,7 @@ public partial class CampusScreen : Control
             return;
         }
 
+        ApplyModuleRoster();
         SyncAutoPlayerControl();
         if (RoomProjectionPending && !CampusSchedule.IsFreeTime(Period))
             ProjectPlayerLocation();
@@ -1023,6 +1028,20 @@ public partial class CampusScreen : Control
     {
         if (GameSession.Instance.ChangeCampusClub(_details, seat, club) is { } member)
             RefreshClubMember(seat, member);
+    }
+
+    private void ApplyModuleCharacter(int seat, RosterMember member)
+    {
+        if (_details.Roster.GetValueOrDefault(seat)?.CharacterId != member.CharacterId)
+            return;
+
+        _details.Roster[seat] = member;
+        RefreshClubMember(seat, member);
+    }
+
+    private void DisconnectModuleCharacters()
+    {
+        GameSession.Instance.ModuleCharacterChanged -= ApplyModuleCharacter;
     }
 
     private void RefreshClubMember(int seat, RosterMember member)

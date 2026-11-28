@@ -6,6 +6,8 @@ using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 
+using AAReborn.Gameplay.Modules;
+
 namespace AAReborn.Ui.Campus.Dialogue;
 
 internal sealed partial class CampusConversation
@@ -85,6 +87,7 @@ internal sealed partial class CampusConversation
         if (_session.InterruptedEncounter is null)
             _session.Action = (int)CampusAction.EndInterruptedConversation;
 
+        _session.ObserveTalk(AauPlayerTalkState.Opening, 0);
         _interruptionChoices = new Control
         {
             Name = "InterruptionChoices",
@@ -156,6 +159,7 @@ internal sealed partial class CampusConversation
 
         _interruptionChoices!.Hide();
         CueRequested?.Invoke(CampusCue.Confirm);
+        _interruptionTalkState = AauPlayerTalkState.Opening;
         foreach (var reply in _session.ResolveConversationInterruption(contest))
             _interruptionReplies.Enqueue(reply);
 
@@ -182,6 +186,11 @@ internal sealed partial class CampusConversation
     {
         while (_interruptionReplies.TryDequeue(out var reply))
         {
+            _interruptionTalkState++;
+            // For a player-initiated contest the observer result has no NPC speaker.
+            if (_session.Action == (int)CampusAction.ContestConversation && _interruptionTalkState == AauPlayerTalkState.ObserverResult)
+                _interruptionTalkState = AauPlayerTalkState.TargetResult;
+
             var lines = _dialogue.Interruption(reply.SpeakerSeat, reply.DialogueRow);
             if (lines.Length == 0)
             {

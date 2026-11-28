@@ -5,6 +5,7 @@ using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Encounters;
+using AAReborn.Gameplay.Modules;
 using AAReborn.Settings;
 
 namespace AAReborn.Gameplay.Class.Social;
@@ -191,6 +192,20 @@ internal sealed partial class CampusSocialState
             }
         }
 
+        AauNpcReplyContext? moduleReply = null;
+        Actor? replySubject = null;
+        // 587C00 exits before 588A80 for Gust of Wind.
+        if (playerResponse is null && action != (int)CampusAction.GustOfWind && Modules is { WatchesNpcReply: true })
+        {
+            replySubject = subject is { } about ? _actors[about] : null;
+            moduleReply = ApplyModuleNpcReply(null, new(initiator, action, response, responseScore), recipient, draw);
+            if (!ModuleReplyParticipantsCurrent(asker, responder, replySubject))
+                return null;
+
+            response = moduleReply!.Response;
+            responseScore = moduleReply.Chance;
+        }
+
         if (playerResponse.HasValue)
         {
             RecordOutcome();
@@ -240,6 +255,13 @@ internal sealed partial class CampusSocialState
                 RecipientRelationshipBlock);
             Mood(asker, InitiatorMoodBlock);
             Mood(responder, RecipientMoodBlock);
+        }
+
+        if (moduleReply is not null)
+        {
+            CompleteModuleNpcReply(recipient, moduleReply, draw);
+            if (!ModuleReplyParticipantsCurrent(asker, responder, replySubject))
+                return null;
         }
 
         if (!playerResponse.HasValue)

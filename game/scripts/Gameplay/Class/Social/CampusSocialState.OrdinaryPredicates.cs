@@ -224,6 +224,11 @@ internal sealed partial class CampusSocialState
         {
             return ReadLoverProgress(other).Flag;
         }
+
+        internal void SetModuleLoverFlag(int other, bool lover)
+        {
+            _lovers[other] = ReadLoverProgress(other) with { Flag = (byte)(lover ? 1 : 0) };
+        }
     }
 
     // 57B1E0/57E960 read these fixed status words, not card ability grades.
