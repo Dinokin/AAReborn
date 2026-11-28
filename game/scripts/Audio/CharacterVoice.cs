@@ -13,6 +13,7 @@ internal enum CharacterVoiceSource
 }
 
 internal readonly record struct CharacterVoiceAddress(string Name, CharacterVoiceSource Source);
+
 internal readonly record struct CharacterVoiceClip(int Personality, CharacterVoiceAddress Address, CharacterVoiceAddress? Fallback = null);
 
 // AA2Play 0x4EF800: changing the buffer frequency changes pitch and duration together.
@@ -38,7 +39,7 @@ internal static class CharacterVoice
 
     internal static AudioStream? LoadMember(Assets assets, int personality, string file, string? archivedVoiceCode = null)
     {
-        string? voiceCode = string.IsNullOrEmpty(archivedVoiceCode) ? assets.Personalities.Find(personality)?.VoiceCode : archivedVoiceCode;
+        var voiceCode = string.IsNullOrEmpty(archivedVoiceCode) ? assets.Personalities.Find(personality)?.VoiceCode : archivedVoiceCode;
         if (voiceCode is null || Path.GetExtension(file).ToLowerInvariant() is not (".wav" or ".ogg"))
             return null;
 
@@ -52,7 +53,7 @@ internal static class CharacterVoice
 
     internal static float PitchScale(int selector)
     {
-        int pitchBits = selector switch
+        var pitchBits = selector switch
         {
             0 => 0x3f7139eb,
             1 => 0x3f78811b,

@@ -56,10 +56,10 @@ internal static class AudioDecoder
         {
             ReadOnlySpan<byte> encodedAudioSpan = bytes;
             AudioStream? stream;
-            
+
             if (encodedAudioSpan.Length >= WaveHeaderBytes && encodedAudioSpan.StartsWith("RIFF"u8) && encodedAudioSpan[RiffPrefixBytes..].StartsWith("WAVE"u8))
             {
-                byte[] normalizedWaveBytes = NormalizeWave(bytes);
+                var normalizedWaveBytes = NormalizeWave(bytes);
                 stream = AudioStreamWav.LoadFromBuffer(normalizedWaveBytes);
             }
             else if (encodedAudioSpan.StartsWith("OggS"u8))
@@ -67,7 +67,7 @@ internal static class AudioDecoder
                 var firstPacket = encodedAudioSpan.Length > OggHeaderBytes && encodedAudioSpan.Length >= OggHeaderBytes + encodedAudioSpan[OggSegmentCountOffset]
                     ? encodedAudioSpan[(OggHeaderBytes + encodedAudioSpan[OggSegmentCountOffset])..]
                     : ReadOnlySpan<byte>.Empty;
-                
+
                 if (firstPacket.StartsWith("OpusHead"u8))
                     stream = DecodeOpus(encodedAudioSpan);
                 else if (firstPacket.StartsWith("\x01vorbis"u8))
@@ -89,7 +89,7 @@ internal static class AudioDecoder
         }
         catch (Exception error) when (error is InvalidDataException or OpusException)
         {
-            string decodeFailureMessage = $"Could not decode '{name}'. {error.Message}";
+            var decodeFailureMessage = $"Could not decode '{name}'. {error.Message}";
             throw new InvalidDataException(decodeFailureMessage, error);
         }
     }
@@ -105,16 +105,16 @@ internal static class AudioDecoder
 
         // Some original effects underreport the RIFF size or omit the final chunk's pad byte.
         // Validate the chunk boundaries before repairing the container in memory.
-        bool needsPadding = false;
-        for (int chunkOffset = WaveHeaderBytes; chunkOffset < bytes.Length;)
+        var needsPadding = false;
+        for (var chunkOffset = WaveHeaderBytes; chunkOffset < bytes.Length;)
         {
             var chunk = bytes.AsSpan(chunkOffset);
             if (chunk.Length < WaveChunkHeaderBytes)
                 throw new InvalidDataException("Truncated WAV chunk header.");
 
             var chunkLengthField = chunk[WaveChunkLengthOffset..];
-            uint chunkPayloadLength = BinaryPrimitives.ReadUInt32LittleEndian(chunkLengthField);
-            
+            var chunkPayloadLength = BinaryPrimitives.ReadUInt32LittleEndian(chunkLengthField);
+
             if (chunkPayloadLength > chunk.Length - WaveChunkHeaderBytes)
                 throw new InvalidDataException("Truncated WAV chunk payload.");
 
@@ -131,7 +131,7 @@ internal static class AudioDecoder
         var normalized = new byte[checked(bytes.Length + (needsPadding ? 1 : 0))];
         bytes.CopyTo(normalized, 0);
         var riffLengthField = normalized.AsSpan(RiffLengthOffset);
-        int riffPayloadLength = normalized.Length - RiffPrefixBytes;
+        var riffPayloadLength = normalized.Length - RiffPrefixBytes;
         BinaryPrimitives.WriteInt32LittleEndian(riffLengthField, riffPayloadLength);
 
         return normalized;
@@ -139,63 +139,61 @@ internal static class AudioDecoder
 
     private static AudioStreamWav DecodeOpus(ReadOnlySpan<byte> oggOpusBytes)
     {
-        int pageOffset = 0;
-        int sequence = 0;
-        int headerSequence = sequence++;
+        var pageOffset = 0;
+        var sequence = 0;
+        var headerSequence = sequence++;
         var headPacket = ReadOpusPacket(oggOpusBytes, ref pageOffset, headerSequence);
         var head = headPacket.EncodedPayload;
         var flags = headPacket.Flags;
         if (flags != OggPageFlags.Beginning || head.Length != OpusHeaderBytes || !head.StartsWith("OpusHead"u8) ||
             head[OpusVersionOffset] != OpusVersion || head[OpusChannelsOffset] is not (1 or StereoChannels) ||
             head[OpusGainOffset] != 0 || head[OpusGainOffset + 1] != 0 || head[OpusMappingFamilyOffset] != 0)
-        {
             throw new InvalidDataException("Unsupported MiniPPX Opus identification packet.");
-        }
 
         int channels = head[OpusChannelsOffset];
         var preSkipBytes = head[OpusPreSkipOffset..];
         int skip = BinaryPrimitives.ReadUInt16LittleEndian(preSkipBytes);
-        int tagsSequence = sequence++;
+        var tagsSequence = sequence++;
         var tagsPacket = ReadOpusPacket(oggOpusBytes, ref pageOffset, tagsSequence);
         var tags = tagsPacket.EncodedPayload;
-        
+
         flags = tagsPacket.Flags;
         if (flags != OggPageFlags.None || !tags.StartsWith("OpusTags"u8))
             throw new InvalidDataException("Missing MiniPPX Opus tags.");
 
         using var decoder = OpusCodecFactory.CreateDecoder(OpusRate, channels);
-        int initialCapacity = Math.Min(oggOpusBytes.Length, MaxPacketFrames) * PcmFrameBytes;
+        var initialCapacity = Math.Min(oggOpusBytes.Length, MaxPacketFrames) * PcmFrameBytes;
         var pcmOutput = new ArrayBufferWriter<byte>(initialCapacity);
         var samples = new short[MaxPacketFrames * channels];
         while (pageOffset < oggOpusBytes.Length)
         {
-            int packetSequence = sequence++;
+            var packetSequence = sequence++;
             var packet = ReadOpusPacket(oggOpusBytes, ref pageOffset, packetSequence);
-            
+
             flags = packet.Flags;
             if (flags is not (OggPageFlags.None or OggPageFlags.End) || (flags == OggPageFlags.End) != (pageOffset == oggOpusBytes.Length))
             {
-                string invalidPageFlagsMessage = $"Invalid Opus page flags at page {sequence - 1}.";
+                var invalidPageFlagsMessage = $"Invalid Opus page flags at page {sequence - 1}.";
                 throw new InvalidDataException(invalidPageFlagsMessage);
             }
 
-            int frames = decoder.Decode(packet.EncodedPayload, samples, MaxPacketFrames);
-            int sampleCount = frames * channels;
-            
+            var frames = decoder.Decode(packet.EncodedPayload, samples, MaxPacketFrames);
+            var sampleCount = frames * channels;
+
             if (sampleCount <= skip || skip % channels != 0)
             {
-                string invalidAudioSamplesMessage = $"Invalid Opus audio at page {sequence - 1} ({frames} frames, preskip {skip}).";
+                var invalidAudioSamplesMessage = $"Invalid Opus audio at page {sequence - 1} ({frames} frames, preskip {skip}).";
                 throw new InvalidDataException(invalidAudioSamplesMessage);
             }
 
             // MiniPPX skips scalar samples only at the start and keeps the encoded tail padding.
             // This also preserves the length of clips with the original encoder's short granule clock.
-            int byteCount = (sampleCount - skip) * sizeof(short);
+            var byteCount = (sampleCount - skip) * sizeof(short);
             var pcmBytes = pcmOutput.GetSpan(byteCount);
-            
-            for (int i = skip; i < sampleCount; i++)
+
+            for (var i = skip; i < sampleCount; i++)
             {
-                int sampleOffset = (i - skip) * sizeof(short);
+                var sampleOffset = (i - skip) * sizeof(short);
                 var sampleBytes = pcmBytes[sampleOffset..];
                 BinaryPrimitives.WriteInt16LittleEndian(sampleBytes, samples[i]);
             }
@@ -203,6 +201,7 @@ internal static class AudioDecoder
             pcmOutput.Advance(byteCount);
             skip = 0;
         }
+
         if (flags != OggPageFlags.End || pcmOutput.WrittenCount == 0)
             throw new InvalidDataException("Missing MiniPPX Opus end page.");
 
@@ -219,13 +218,13 @@ internal static class AudioDecoder
     private static OpusPacket ReadOpusPacket(ReadOnlySpan<byte> oggOpusBytes, ref int pageOffset, int sequence)
     {
         var page = oggOpusBytes[pageOffset..];
-        bool invalidPage = page.Length < OggMinimumPageBytes || !page.StartsWith("OggS\0"u8);
-        
+        var invalidPage = page.Length < OggMinimumPageBytes || !page.StartsWith("OggS\0"u8);
+
         if (!invalidPage)
         {
             var sequenceField = page[OggSequenceOffset..];
             invalidPage = BinaryPrimitives.ReadInt32LittleEndian(sequenceField) != sequence;
-            
+
             if (!invalidPage)
             {
                 var pageSerial = page.Slice(OggSerialOffset, sizeof(uint));
@@ -233,36 +232,35 @@ internal static class AudioDecoder
                 invalidPage = !pageSerial.SequenceEqual(streamSerial);
             }
         }
+
         if (invalidPage)
         {
-            string invalidOggPageMessage = $"Invalid Ogg page {sequence}.";
+            var invalidOggPageMessage = $"Invalid Ogg page {sequence}.";
             throw new InvalidDataException(invalidOggPageMessage);
         }
 
         var flags = (OggPageFlags)page[OggFlagsOffset];
         int segments = page[OggSegmentCountOffset];
-        int header = OggHeaderBytes + segments;
-        
+        var header = OggHeaderBytes + segments;
+
         if (segments == 0 || page.Length < header)
         {
-            string truncatedLacingMessage = $"Truncated Ogg lacing at page {sequence}.";
+            var truncatedLacingMessage = $"Truncated Ogg lacing at page {sequence}.";
             throw new InvalidDataException(truncatedLacingMessage);
         }
 
-        for (int i = OggHeaderBytes; i < header - 1; i++)
-        {
+        for (var i = OggHeaderBytes; i < header - 1; i++)
             if (page[i] != OggFullSegmentBytes)
             {
-                string singlePacketRequiredMessage = $"Expected one MiniPPX Opus packet at page {sequence}.";
+                var singlePacketRequiredMessage = $"Expected one MiniPPX Opus packet at page {sequence}.";
                 throw new InvalidDataException(singlePacketRequiredMessage);
             }
-        }
 
         int tail = page[header - 1];
-        int packetLength = (segments - 1) * OggFullSegmentBytes + tail;
+        var packetLength = (segments - 1) * OggFullSegmentBytes + tail;
         if (tail == OggFullSegmentBytes || packetLength == 0 || page.Length - header < packetLength)
         {
-            string truncatedPacketMessage = $"Truncated Opus packet at page {sequence}.";
+            var truncatedPacketMessage = $"Truncated Opus packet at page {sequence}.";
             throw new InvalidDataException(truncatedPacketMessage);
         }
 
@@ -270,6 +268,6 @@ internal static class AudioDecoder
 
         var packet = page.Slice(header, packetLength);
 
-        return new(packet, flags);
+        return new OpusPacket(packet, flags);
     }
 }
