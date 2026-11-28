@@ -206,7 +206,7 @@ public partial class CreatorScreen
             CreatorCategory.Body,
             CreatorCategory.Clothing,
             CreatorCategory.Personality,
-            CreatorCategory.Overrides
+            CreatorCategory.AAU
         })
         {
             string name = category.ToString();
@@ -458,8 +458,8 @@ public partial class CreatorScreen
             CreatorCategory.Hair => [CreatorSection.Style, CreatorSection.Color],
             CreatorCategory.Body => Document.Gender == 1 ? [CreatorSection.Figure, CreatorSection.Chest, CreatorSection.Skin, CreatorSection.Details] : [CreatorSection.Figure, CreatorSection.Skin, CreatorSection.Details],
             CreatorCategory.Clothing => [CreatorSection.Outfit, CreatorSection.Colors, CreatorSection.Meshes],
-            CreatorCategory.Personality => [CreatorSection.Character, CreatorSection.Voice, CreatorSection.Traits, CreatorSection.Preferences],
-            CreatorCategory.Overrides => [CreatorSection.Sliders, CreatorSection.FileOverrides],
+            CreatorCategory.Personality => [CreatorSection.Character, CreatorSection.Traits, CreatorSection.Preferences],
+            CreatorCategory.AAU => [CreatorSection.Sliders, CreatorSection.FileOverrides],
             CreatorCategory.Identity => [CreatorSection.Profile],
             _ => [CreatorSection.Profile]
         };
