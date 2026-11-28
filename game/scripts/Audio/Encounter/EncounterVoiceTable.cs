@@ -1,6 +1,4 @@
 using AAReborn.Content.Original;
-using System.Globalization;
-using System.Text;
 
 namespace AAReborn.Audio.Encounter;
 
@@ -79,8 +77,8 @@ internal sealed partial class EncounterVoiceTable
     internal const float MinimumMediumSpeed = 1;
     internal const float MaximumMediumSpeed = 2.5f;
     private const int AccumulatedConditionBits = 0xFFDF;
-    internal sealed record Entry(int Id, string Stem, int Kind, bool Loop, int PartMask, int Priority, bool EqualPriorityInterrupt,
-        int Kiss, int PublicSpace, int Preference, int Expression, int Unwilling, int Speed, bool Once, string[] Conditions)
+
+    internal sealed record Entry(int Id, string Stem, int Kind, bool Loop, int PartMask, int Priority, bool EqualPriorityInterrupt, int Kiss, int PublicSpace, int Preference, int Expression, int Unwilling, int Speed, bool Once, string[] Conditions)
     {
         internal int SourceRecord { get; init; } = -1;
 
@@ -89,12 +87,14 @@ internal sealed partial class EncounterVoiceTable
         internal bool IsVariant { get; init; }
     }
 
-    internal sealed record Context(int PartMask, int Speed, bool Kiss, bool? PublicSpace, bool? Preference, bool Expression,
-        bool? Unwilling, IReadOnlyDictionary<string, bool> Conditions, EncounterVoiceCondition EventFlags = EncounterVoiceCondition.None);
+    internal sealed record Context(int PartMask, int Speed, bool Kiss, bool? PublicSpace, bool? Preference, bool Expression, bool? Unwilling, IReadOnlyDictionary<string, bool> Conditions, EncounterVoiceCondition EventFlags = EncounterVoiceCondition.None);
 
     internal IReadOnlyList<Entry> Entries { get; }
 
-    internal EncounterVoiceTable(byte[] voiceTableBytes) => Entries = OriginalEncounterVoiceCatalog.Read(voiceTableBytes);
+    internal EncounterVoiceTable(byte[] voiceTableBytes)
+    {
+        Entries = OriginalEncounterVoiceCatalog.Read(voiceTableBytes);
+    }
 
     internal Entry? Select(int voiceKindCode, Context context, ISet<int> played, Entry? previousVoiceEntry, Func<int> draw)
     {
@@ -113,14 +113,14 @@ internal sealed partial class EncounterVoiceTable
 
     internal static bool CanInterrupt(Entry nextVoice, Entry currentVoice)
     {
-        return nextVoice.Priority > currentVoice.Priority || nextVoice.Priority == currentVoice.Priority && nextVoice.EqualPriorityInterrupt;
+        return nextVoice.Priority > currentVoice.Priority || (nextVoice.Priority == currentVoice.Priority && nextVoice.EqualPriorityInterrupt);
     }
 
     internal static SelectionTier GetTier(Entry entry, Context context, ISet<int> played)
     {
-        bool matchesOrdinaryRequirements = (entry.PartMask == -1 || (entry.PartMask & context.PartMask) != 0) && Match(entry.Kiss, context.Kiss) && Match(entry.PublicSpace, context.PublicSpace)
-                                           && Match(entry.Preference, context.Preference) && Match(entry.Expression, context.Expression) && Match(entry.Unwilling, context.Unwilling)
-                                           && (entry.Speed == (int)EncounterVoiceSpeed.Any || entry.Speed == context.Speed) && (!entry.Once || !played.Contains(entry.SourceRecord));
+        var matchesOrdinaryRequirements = (entry.PartMask == -1 || (entry.PartMask & context.PartMask) != 0) &&
+                                          Match(entry.Kiss, context.Kiss) && Match(entry.PublicSpace, context.PublicSpace) && Match(entry.Preference, context.Preference) && Match(entry.Expression, context.Expression) &&
+                                          Match(entry.Unwilling, context.Unwilling) && (entry.Speed == (int)EncounterVoiceSpeed.Any || entry.Speed == context.Speed) && (!entry.Once || !played.Contains(entry.SourceRecord));
 
         if (!matchesOrdinaryRequirements)
             return SelectionTier.Ineligible;
@@ -131,17 +131,14 @@ internal sealed partial class EncounterVoiceTable
 
         // Native event flags are sign-extended from a word before mask overlap.
         int signExtendedEventFlags = unchecked((short)context.EventFlags);
-        if (((int)required & signExtendedEventFlags) != 0)
-        {
-            return SelectionTier.Once;
-        }
+        if (((int)required & signExtendedEventFlags) != 0) return SelectionTier.Once;
 
         foreach (var condition in OriginalEncounterVoiceCatalog.ConditionNames)
         {
             if ((required & condition.Key) == EncounterVoiceCondition.None || condition.Key == EncounterVoiceCondition.SimultaneousClimax)
                 continue;
 
-            if (condition.Key == EncounterVoiceCondition.ExpressionEvent || !context.Conditions.TryGetValue(condition.Value, out bool conditionSatisfied) || !conditionSatisfied)
+            if (condition.Key == EncounterVoiceCondition.ExpressionEvent || !context.Conditions.TryGetValue(condition.Value, out var conditionSatisfied) || !conditionSatisfied)
                 return SelectionTier.Ineligible;
         }
 
@@ -152,7 +149,13 @@ internal sealed partial class EncounterVoiceTable
     }
 
     // 49B590 uses <1, 1..2.5 and >2.5 (float at 73656C).
-    internal static int SpeedClass(float speed) => speed < MinimumMediumSpeed ? (int)EncounterVoiceSpeed.Slow : speed <= MaximumMediumSpeed ? (int)EncounterVoiceSpeed.Medium : (int)EncounterVoiceSpeed.Fast;
+    internal static int SpeedClass(float speed)
+    {
+        return speed < MinimumMediumSpeed ? (int)EncounterVoiceSpeed.Slow : speed <= MaximumMediumSpeed ? (int)EncounterVoiceSpeed.Medium : (int)EncounterVoiceSpeed.Fast;
+    }
 
-    private static bool Match(int expected, bool? actualValue) => expected == (int)OptionalFlag.Unspecified || actualValue.HasValue && (expected != (int)OptionalFlag.Disabled) == actualValue.Value;
+    private static bool Match(int expected, bool? actualValue)
+    {
+        return expected == (int)OptionalFlag.Unspecified || (actualValue.HasValue && (expected != (int)OptionalFlag.Disabled) == actualValue.Value);
+    }
 }

@@ -1,5 +1,4 @@
 using AAReborn.Content.Original;
-using System.Text;
 
 namespace AAReborn.Audio.Encounter;
 
@@ -21,12 +20,12 @@ internal sealed class EncounterPreferenceVoices
 
     private const int PreferenceVoicePriority = 4;
     private const int MaximumRestrictedVocabularyBand = 2;
+
     internal sealed record Entry(string Key, int VoiceId, string[] Links, int RestrictedVocabulary, int Expression, int SelfParts, int PartnerParts, int FirstExperience, int FemalePair, string Stem)
     {
         // 497E80 creates a non-looping type-12 record with native priority B (4).
         internal EncounterVoiceTable.Entry Voice =>
-            new(VoiceId, Stem, (int)EncounterVoiceKind.Preference, false, -1, PreferenceVoicePriority, false,
-                -1, -1, -1, -1, -1, -1, false, []);
+            new(VoiceId, Stem, (int)EncounterVoiceKind.Preference, false, -1, PreferenceVoicePriority, false, -1, -1, -1, -1, -1, -1, false, []);
     }
 
     internal sealed record Context(int SelfParts, int PartnerParts, int Compatibility, bool Expression, bool FirstExperience, bool FemalePair);
@@ -39,7 +38,7 @@ internal sealed class EncounterPreferenceVoices
     internal EncounterPreferenceVoices(byte[] tableBytes)
     {
         _entries = OriginalPreferenceVoiceCatalog.Read(tableBytes);
-        _byKey = _entries.ToDictionary(preferenceEntry => preferenceEntry.Key, StringComparer.OrdinalIgnoreCase);
+        _byKey = _entries.ToDictionary(static preferenceEntry => preferenceEntry.Key, StringComparer.OrdinalIgnoreCase);
     }
 
     // 498E20 selects an eligible A entry, then one of its eligible linked B entries.
@@ -62,7 +61,7 @@ internal sealed class EncounterPreferenceVoices
 
         var secondEntry = linked[(int)((uint)draw() % (uint)linked.Length)];
 
-        return new(firstEntry, secondEntry);
+        return new VoicePair(firstEntry, secondEntry);
     }
 
     private static bool Matches(Entry entry, Context context)
@@ -70,7 +69,7 @@ internal sealed class EncounterPreferenceVoices
         return !(entry.RestrictedVocabulary == (int)OptionalFlag.Enabled && context.Compatibility > MaximumRestrictedVocabularyBand)
                && Match(entry.Expression, context.Expression) && (entry.SelfParts == -1 || (entry.SelfParts & context.SelfParts) != 0)
                && (entry.PartnerParts == -1 || (entry.PartnerParts & context.PartnerParts) != 0) && Match(entry.FirstExperience, context.FirstExperience)
-               && (FemalePairRequirement) entry.FemalePair switch
+               && (FemalePairRequirement)entry.FemalePair switch
                {
                    FemalePairRequirement.Any => true,
                    FemalePairRequirement.FemaleOnly => context.FemalePair,
@@ -79,5 +78,8 @@ internal sealed class EncounterPreferenceVoices
                };
     }
 
-    private static bool Match(int expected, bool actualValue) => expected == (int)OptionalFlag.Unspecified || (expected != (int)OptionalFlag.Disabled) == actualValue;
+    private static bool Match(int expected, bool actualValue)
+    {
+        return expected == (int)OptionalFlag.Unspecified || (expected != (int)OptionalFlag.Disabled) == actualValue;
+    }
 }
