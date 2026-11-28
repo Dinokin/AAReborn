@@ -20,6 +20,8 @@ internal partial class CharacterPhysics : Node3D
     private const int SupportedJointType = 0;
     private const int BpsCollisionLayerCount = 16;
     private const float BulletLimitErrorReduction = 0.2f;
+    private const float BulletLinearSleepThreshold = 0.8f;
+    private const float BulletAngularSleepThreshold = 1f;
 
     private const float LinearSpringStabilityScale = 0.20f;
     // Leave a margin below the isolated-axis limit of 2 with the damping step below.
@@ -77,6 +79,8 @@ internal partial class CharacterPhysics : Node3D
     private readonly List<Joint> _joints = [];
     private readonly Dictionary<int, Transform3D> _skirtAnimationPoses = [];
     private readonly Dictionary<int, Basis> _skirtAnimationBases = [];
+    private readonly List<RigidBody3D> _movedCreatorAnchors = [];
+    private readonly List<Rid> _sleepingCreatorBodies = [];
     private Body[] _writeback = [];
     private Skeleton3D? _skirtRig;
     private bool _inertiaSynchronized;
@@ -85,7 +89,7 @@ internal partial class CharacterPhysics : Node3D
     {
         get; set;
     }
-    internal bool UseRigScaleForWriteback
+    internal bool IsCreatorPreview
     {
         get; init;
     }
@@ -335,16 +339,25 @@ internal partial class CharacterPhysics : Node3D
     public override void _PhysicsProcess(double delta)
     {
         _skirtAnimationBases.Clear();
+        _movedCreatorAnchors.Clear();
+        float step = (float)delta;
+        bool preserveSleep = IsCreatorPreview && CaptureCreatorSleep();
         foreach (var body in _bodies)
         {
             if (body.RigidBody.Freeze)
             {
                 var bone = body.Rig.Skeleton.GetBoneGlobalPose(body.Bone);
                 var boundTransform = RigidTransform(bone, body.Definition.Local);
-                if (!body.RigidBody.Transform.IsEqualApprox(boundTransform))
-                {
-                    body.RigidBody.Transform = boundTransform;
-                }
+                var previousTransform = body.RigidBody.Transform;
+                if (previousTransform.IsEqualApprox(boundTransform))
+                    continue;
+
+                body.RigidBody.Transform = boundTransform;
+                if (!IsCreatorPreview)
+                    continue;
+
+                _movedCreatorAnchors.Add(body.RigidBody);
+                preserveSleep = preserveSleep && IsSlowAnchorMotion(previousTransform, boundTransform, step);
             }
             else if (body.Definition.LocalGravity && !body.RigidBody.Sleeping)
             {
@@ -360,8 +373,9 @@ internal partial class CharacterPhysics : Node3D
                 rigidBody.ApplyCentralForce(worldGravityForce);
             }
         }
+
         foreach (var joint in _joints)
-            ApplySpring(joint, (float)delta, _inertiaSynchronized);
+            ApplySpring(joint, step, _inertiaSynchronized);
 
         // The new bodies receive their inertia tensors at the first physics synchronization.
         _inertiaSynchronized = true;
@@ -370,6 +384,46 @@ internal partial class CharacterPhysics : Node3D
         {
             WriteBone(body);
         }
+
+        foreach (var anchor in _movedCreatorAnchors)
+            anchor.ForceUpdateTransform();
+
+        // DEVIATION: original Bullet keeps activation state when a static BPS anchor moves; now Creator restores sleep after slow anchor updates. Reason: Godot wakes neighbors on static transform changes.
+        if (preserveSleep && _movedCreatorAnchors.Count != 0)
+            RestoreCreatorSleep();
+    }
+
+    private bool CaptureCreatorSleep()
+    {
+        _sleepingCreatorBodies.Clear();
+        foreach (var body in _bodies)
+        {
+            if (body.RigidBody.Freeze)
+                continue;
+
+            var rid = body.RigidBody.GetRid();
+            if (PhysicsServer3D.BodyGetState(rid, PhysicsServer3D.BodyState.Sleeping).AsBool())
+                _sleepingCreatorBodies.Add(rid);
+        }
+
+        return _sleepingCreatorBodies.Count != 0;
+    }
+
+    private void RestoreCreatorSleep()
+    {
+        foreach (var rid in _sleepingCreatorBodies)
+        {
+            if (!PhysicsServer3D.BodyGetState(rid, PhysicsServer3D.BodyState.Sleeping).AsBool())
+                PhysicsServer3D.BodySetState(rid, PhysicsServer3D.BodyState.Sleeping, true);
+        }
+    }
+
+    private static bool IsSlowAnchorMotion(Transform3D previous, Transform3D current, float step)
+    {
+        float maximumTranslation = BulletLinearSleepThreshold * step;
+
+        return previous.Origin.DistanceSquaredTo(current.Origin) < maximumTranslation * maximumTranslation &&
+            previous.Basis.GetRotationQuaternion().AngleTo(current.Basis.GetRotationQuaternion()) < BulletAngularSleepThreshold * step;
     }
 
     private Body? CreateBody(CharacterRig rig, int bone, BpsBody bodyDefinition, bool isSkirt)
@@ -446,7 +500,6 @@ internal partial class CharacterPhysics : Node3D
         global::AAReborn.Formats.Original.Models.BpsBody storedBodyDefinition = bodyDefinition;
         global::Godot.RigidBody3D boundRigidBody = rigidBody;
         global::Godot.Transform3D boneRestTransform = pose;
-        global::Godot.Transform3D rigidRestTransform = initial;
         int storedParentBoneIndex = parentBoneIndex;
         global::Godot.Vector3 parentLocalRestOrigin = parentOrigin;
         var boundBody = new Body(
@@ -455,7 +508,7 @@ internal partial class CharacterPhysics : Node3D
             storedBodyDefinition,
             boundRigidBody,
             boneRestTransform,
-            rigidRestTransform,
+            initial,
             storedParentBoneIndex,
             parentLocalRestOrigin)
         {
@@ -859,7 +912,7 @@ internal partial class CharacterPhysics : Node3D
 
         var scaleBasis = body.BoneRest.Basis;
         // Keep the slider's parent scale while physics supplies the bone's rotation.
-        if (UseRigScaleForWriteback)
+        if (IsCreatorPreview)
             scaleBasis = parentPose.Basis * skeleton.GetBoneRest(body.Bone).Basis;
 
         var boneScale = AxisLengths(scaleBasis);
