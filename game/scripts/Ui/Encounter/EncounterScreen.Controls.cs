@@ -22,7 +22,6 @@ public partial class EncounterScreen
     private static readonly Vector2 WardrobeControlSize = new(32, 32);
     private static readonly Vector2 DrawerControlSize = new(24, 32);
     private static readonly Vector2 PositionControlSize = new(PositionWidth, PositionHeight);
-    private static readonly Vector2 TouchSpeedInset = new(24, 24);
     private static readonly Vector2 TouchSpeedButtonSize = new(54, 48);
     private const int CategoryInset = 68;
     private const int CategoryStep = 58;
@@ -40,22 +39,20 @@ public partial class EncounterScreen
     private Action? _refreshEncounterControls;
     private Action<Func<bool>?>? _setEncounterTerminalChoice;
 
-    private PanelContainer AddTouchSpeedControls(Control layer)
+    private VBoxContainer AddTouchSpeedControls(Control layer)
     {
-        var panel = new PanelContainer
+        var buttons = new VBoxContainer
         {
             Name = "TouchSpeed",
-            Position = TouchSpeedInset,
+            GrowVertical = GrowDirection.Both,
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-        panel.AddChild(row);
-        layer.AddChild(panel);
-        row.AddChild(new Label { Text = "Speed", MouseFilter = MouseFilterEnum.Ignore });
-        AddButton("−", "Decrease animation speed", -PlaybackSpeedStep);
         AddButton("+", "Increase animation speed", PlaybackSpeedStep);
+        AddButton("−", "Decrease animation speed", -PlaybackSpeedStep);
+        layer.AddChild(buttons);
+        buttons.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterLeft, margin: EndButtonInset);
 
-        return panel;
+        return buttons;
 
         void AddButton(string text, string label, float step)
         {
@@ -65,7 +62,7 @@ public partial class EncounterScreen
                 AccessibilityName = label,
                 CustomMinimumSize = TouchSpeedButtonSize,
             };
-            row.AddChild(button);
+            buttons.AddChild(button);
             button.Pressed += Press;
 
             void Press()
