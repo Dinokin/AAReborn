@@ -1,5 +1,6 @@
 uniform bool use_character_contact_shadow = false;
-uniform sampler2D character_shadow_map : filter_nearest, repeat_disable;
+// AA2's R32F shadow pass filters depth before comparison. The packed RG depth decodes linearly.
+uniform sampler2D character_shadow_map : filter_linear, repeat_disable;
 uniform sampler3D character_shadow_jitter : filter_nearest, repeat_enable;
 uniform sampler2D character_shadow_joints : filter_nearest, repeat_disable;
 uniform vec3 character_shadow_direction;
