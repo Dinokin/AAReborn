@@ -1,12 +1,13 @@
 using AAReborn.Formats.AA2U;
 using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
 
 namespace AAReborn.Gameplay.Modules;
 
 internal sealed partial class AauModuleSession
 {
     private const int MillisecondsPerSecond = 1000;
-    private const int UnknownRoom = -1;
+    internal const int UnknownRoom = -1;
     private const int UnknownPeriod = -1;
     private readonly LinkedList<DelayedWorldEvent> _delayedWorldEvents = [];
     private CampusWorld? _moduleWorld;
@@ -50,10 +51,24 @@ internal sealed partial class AauModuleSession
     internal void ChangeWorldPeriod(int previous, int current)
     {
         DispatchDelays(requiredOnly: true);
-        CheckInvestigationsForPeriod();
-        RestoreRosterReturns(current);
+        _compatibility.CheckInvestigationsForPeriod();
+        _compatibility.RestoreRosterReturns(current, this);
         if (HasListeners(AauEventId.PeriodEnded))
             Dispatch(new(AauEventId.PeriodEnded, _game.ModulePlayerSeat, new PeriodChange(previous, current)));
+    }
+
+    internal void RecordInvestigationRemoval(CampusSpecialRemoval removal, Guid departingId)
+    {
+        _compatibility.RecordInvestigationRemoval(removal, departingId);
+    }
+
+    internal void DispatchCardExpelled(int seat)
+    {
+        int previousReturnCount = _compatibility.LegacyReturnCount();
+        var departing = _members.GetValueOrDefault(seat);
+        Dispatch(new(AauEventId.CardExpelled, seat));
+        if (!_closed && departing is not null && _members.GetValueOrDefault(seat) == departing)
+            _compatibility.CaptureRosterReturn(seat, departing, previousReturnCount);
     }
 
     private uint WorldTick()

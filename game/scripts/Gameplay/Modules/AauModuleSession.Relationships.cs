@@ -8,7 +8,7 @@ namespace AAReborn.Gameplay.Modules;
 internal sealed record AauRelationshipContext(int Target, int[] Points) : AauEventContext;
 internal sealed partial class AauModuleSession
 {
-    private const int RelationshipCapacity = 900;
+    internal const int RelationshipCapacity = 900;
     private const int MaximumRelationshipDelta = RelationshipCapacity * 100;
 
     internal void RewriteRelationship(int owner, int target, Span<int> points, Func<int> draw)
@@ -97,7 +97,7 @@ internal sealed partial class AauModuleSession
         ReplaceRelationshipPoints(invocation, new(operands[0].Integer, operands[1].Integer), [operands[2].Float, operands[3].Float, operands[4].Float, operands[5].Float], operands[6].Float);
     }
 
-    private static void ReplaceRelationshipPoints(Invocation invocation, CampusDirectedPair pair, ReadOnlySpan<float> weights, float spare)
+    internal static void ReplaceRelationshipPoints(Invocation invocation, CampusDirectedPair pair, ReadOnlySpan<float> weights, float spare)
     {
         float total = weights[0] + weights[1] + weights[2] + weights[3] + spare;
         float normalizer = total > 0 ? RelationshipCapacity / total : 0;
@@ -108,168 +108,10 @@ internal sealed partial class AauModuleSession
         invocation.Session._game.Social.ApplyModuleRelationship(pair, points, true, invocation.Draw);
     }
 
-    private enum RelationshipSnapshotScope
+    internal static AauRelationshipPoints ReadDirectedRelationshipPoints(CampusSocialState social, CampusDirectedPair pair)
     {
-        Target,
-        OutgoingTarget,
-        Outgoing,
-        BothDirections
-    }
-
-    // Bulk snapshots store the two directions separately from the older flat, single-target snapshots.
-    private const string OutgoingSnapshotPrefix = "to:";
-    private const string IncomingSnapshotPrefix = "from:";
-    private sealed record RelationshipSnapshotRequest(ModuleMember Storage, string Key, int Subject, int? Target);
-    private sealed record RelationshipSnapshotPair(CampusDirectedPair Pair, string Key);
-
-    private static void AddRelationshipSnapshotCalls(Operations operations)
-    {
-        operations.Procedures.Add("storeRelationshipPoints", static (invocation, arguments) => StoreRelationshipSnapshot(invocation, arguments, RelationshipSnapshotScope.Target));
-        operations.Procedures.Add("loadRelationshipPoints", static (invocation, arguments) => LoadRelationshipSnapshot(invocation, arguments, RelationshipSnapshotScope.Target));
-        operations.Procedures.Add("storeOutgoingRelationshipPoints", static (invocation, arguments) => StoreRelationshipSnapshot(invocation, arguments, RelationshipSnapshotScope.Outgoing));
-        operations.Procedures.Add("loadOutgoingRelationshipPoints", static (invocation, arguments) => LoadRelationshipSnapshot(invocation, arguments, RelationshipSnapshotScope.Outgoing));
-        operations.Procedures.Add("loadOutgoingRelationshipPointsIndividual", static (invocation, arguments) => LoadRelationshipSnapshot(invocation, arguments, RelationshipSnapshotScope.OutgoingTarget));
-        operations.Procedures.Add("flushOutgoingIndividualDump", FlushOutgoingRelationshipSnapshot);
-        operations.Procedures.Add("storeAllRelationshipPoints", static (invocation, arguments) => StoreRelationshipSnapshot(invocation, arguments, RelationshipSnapshotScope.BothDirections));
-        operations.Procedures.Add("loadAllRelationshipPoints", static (invocation, arguments) => LoadRelationshipSnapshot(invocation, arguments, RelationshipSnapshotScope.BothDirections));
-    }
-
-    private RelationshipSnapshotRequest? RelationshipSnapshotArguments(string[] arguments, RelationshipSnapshotScope scope)
-    {
-        if (SupplementalInteger(arguments, 1) is not int storageSeat || !_members.TryGetValue(storageSeat, out var storage))
-            return null;
-
-        int? subject = SupplementalInteger(arguments, 2);
-        int? target = SupplementalInteger(arguments, 3);
-        if (scope is RelationshipSnapshotScope.Target or RelationshipSnapshotScope.OutgoingTarget)
-        {
-            if (!subject.HasValue || !target.HasValue || subject == target || SnapshotTargetKey(target.Value) is null)
-                return null;
-        }
-
-        int owner = subject ?? storageSeat;
-
-        return _game.Social.ActorAt(owner) is null ? null : new(storage, arguments[0], owner, target);
-    }
-
-    private string? SnapshotTargetKey(int seat)
-    {
-        return _game.ModuleMemberAt(seat) is { } card ? FormattableString.Invariant($"{seat} {card.Given} {card.Family}") : null;
-    }
-
-    private IEnumerable<RelationshipSnapshotPair> RelationshipSnapshotPairs(RelationshipSnapshotRequest request, RelationshipSnapshotScope scope)
-    {
-        if (scope is RelationshipSnapshotScope.Target or RelationshipSnapshotScope.OutgoingTarget)
-        {
-            int target = request.Target!.Value;
-            string? key = SnapshotTargetKey(target);
-            if (key is not null)
-                yield return new(new(request.Subject, target), scope == RelationshipSnapshotScope.OutgoingTarget ? OutgoingSnapshotPrefix + key : key);
-            yield break;
-        }
-
-        foreach (int target in _members.Keys.Order())
-        {
-            if (target == request.Subject || SnapshotTargetKey(target) is not { } key)
-                continue;
-
-            yield return new(new(request.Subject, target), OutgoingSnapshotPrefix + key);
-            if (scope == RelationshipSnapshotScope.BothDirections)
-                yield return new(new(target, request.Subject), IncomingSnapshotPrefix + key);
-        }
-    }
-
-    private static void StoreRelationshipSnapshot(Invocation invocation, string[] arguments, RelationshipSnapshotScope scope)
-    {
-        var session = invocation.Session;
-        if (session.RelationshipSnapshotArguments(arguments, scope) is not { } request)
-            return;
-        var stored = request.Storage.Storage.GetValueOrDefault(request.Key);
-        if (stored.List is not null || stored.Type != AauValueKind.Invalid && (stored.Type != AauValueKind.Boolean || stored.Boolean))
-            return;
-
-        var points = stored.Table is { } previous ? new Dictionary<string, AauStoredValue>(previous, StringComparer.Ordinal) : new(StringComparer.Ordinal);
-
-        ClearRelationshipSnapshot(points, scope);
-        foreach (var entry in session.RelationshipSnapshotPairs(request, scope))
-            points[entry.Key] = session.ReadDirectedRelationshipPoints(entry.Pair).ToStoredValue();
-
-        request.Storage.Store(request.Key, new(table: points));
-    }
-
-    private AauRelationshipPoints ReadDirectedRelationshipPoints(CampusDirectedPair pair)
-    {
-        var social = _game.Social;
-
         return new(social.ModuleRelationshipPoints(pair.Owner, pair.Target, (int)AauRelationshipAxis.Love), social.ModuleRelationshipPoints(pair.Owner, pair.Target, (int)AauRelationshipAxis.Like),
             social.ModuleRelationshipPoints(pair.Owner, pair.Target, (int)AauRelationshipAxis.Dislike), social.ModuleRelationshipPoints(pair.Owner, pair.Target, (int)AauRelationshipAxis.Hate));
-    }
-
-    private static void LoadRelationshipSnapshot(Invocation invocation, string[] arguments, RelationshipSnapshotScope scope)
-    {
-        var session = invocation.Session;
-        if (session.RelationshipSnapshotArguments(arguments, scope) is not { } request)
-            return;
-        var stored = request.Storage.Storage.GetValueOrDefault(request.Key);
-        if (stored.Type != AauValueKind.Invalid || stored.List is not null)
-            return;
-        if (stored.Table is { Count: > 0 } table && !table.Values.Any(static entry => AauRelationshipPoints.FromStoredValue(entry).HasValue))
-            return;
-
-        var points = stored.Table is { } previous ? new Dictionary<string, AauStoredValue>(previous, StringComparer.Ordinal) : null;
-
-        foreach (var entry in session.RelationshipSnapshotPairs(request, scope))
-        {
-            AauRelationshipPoints saved = default;
-            if (points is not null)
-            {
-                if (!points.TryGetValue(entry.Key, out var snapshot) || AauRelationshipPoints.FromStoredValue(snapshot) is not { } original)
-                    continue;
-
-                saved = original;
-                points[entry.Key] = new AauRelationshipPoints().ToStoredValue();
-            }
-
-            float spare = Math.Max(0, RelationshipCapacity - (float)saved.Love - saved.Like - saved.Dislike - saved.Hate);
-            ReplaceRelationshipPoints(invocation, entry.Pair, [saved.Love, saved.Like, saved.Dislike, saved.Hate], spare);
-        }
-
-        if (points is not null)
-        {
-            ClearRelationshipSnapshot(points, scope);
-            request.Storage.Store(request.Key, new(table: points));
-        }
-    }
-
-    private static void ClearRelationshipSnapshot(Dictionary<string, AauStoredValue> points, RelationshipSnapshotScope scope)
-    {
-        switch (scope)
-        {
-            case RelationshipSnapshotScope.BothDirections:
-                points.Clear();
-                break;
-            case RelationshipSnapshotScope.Outgoing:
-                foreach (string key in points.Keys.Where(static key => key.StartsWith(OutgoingSnapshotPrefix, StringComparison.Ordinal)).ToArray())
-                    points.Remove(key);
-                break;
-            case RelationshipSnapshotScope.Target:
-            case RelationshipSnapshotScope.OutgoingTarget:
-                break;
-            default:
-                throw new ArgumentOutOfRangeException(nameof(scope));
-        }
-    }
-
-    private static void FlushOutgoingRelationshipSnapshot(Invocation invocation, string[] arguments)
-    {
-        var session = invocation.Session;
-        if (SupplementalInteger(arguments, 1) is not int storageSeat || !session._members.TryGetValue(storageSeat, out var storage) ||
-            SupplementalInteger(arguments, 2) is not int target || session.SnapshotTargetKey(target) is not { } key ||
-            storage.Storage.GetValueOrDefault(arguments[0]).Table is not { } previous || !previous.ContainsKey(OutgoingSnapshotPrefix + key))
-            return;
-
-        var points = new Dictionary<string, AauStoredValue>(previous, StringComparer.Ordinal) { [OutgoingSnapshotPrefix + key] = new AauRelationshipPoints().ToStoredValue() };
-        storage.Store(arguments[0], new(table: points));
     }
 
     private static void SetLover(Invocation invocation, AauValue[] operands)

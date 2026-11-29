@@ -2,12 +2,13 @@ using System.Security.Cryptography;
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Reborn;
 using AAReborn.Gameplay.Campus;
+using ModuleMember = AAReborn.Gameplay.Modules.AauModuleSession.ModuleMember;
 
-namespace AAReborn.Gameplay.Modules;
+namespace AAReborn.Gameplay.Modules.Compatibility;
 
 internal sealed record AauRosterReturnCard(Guid CharacterId, string FileName, bool Female, string SourceFingerprint);
 
-internal sealed partial class AauModuleSession
+internal sealed partial class AauModuleCompatibility
 {
     private const string ReturnCountKey = "UndyingCount";
     internal const string RosterReturnsStorageKey = "\0AAReborn.RosterReturns";
@@ -16,14 +17,8 @@ internal sealed partial class AauModuleSession
 
     private IReadOnlyList<AauStoredValue> PendingRosterReturns => _classStorage.GetValueOrDefault(RosterReturnsStorageKey).List ?? [];
 
-    internal void DispatchCardExpelled(int seat)
+    internal void CaptureRosterReturn(int seat, ModuleMember departing, int previous)
     {
-        int previous = LegacyReturnCount();
-        var departing = _members.GetValueOrDefault(seat);
-        Dispatch(new(AauEventId.CardExpelled, seat));
-        if (_closed || departing is null || _members.GetValueOrDefault(seat) != departing)
-            return;
-
         // The supplemental companion's queue is written by the trigger before its card is removed.
         for (int index = LegacyReturnCount(); index > previous; index--)
         {
@@ -39,7 +34,7 @@ internal sealed partial class AauModuleSession
 
     private void QueueRosterReturn(int seat, ModuleMember departing, string fileName, bool female)
     {
-        var state = CaptureMemberState(departing);
+        var state = AauModuleSession.CaptureMemberState(departing);
         var queue = PendingRosterReturns.Where(entry => !IsRosterReturnForSeat(entry, seat)).ToList();
         queue.Add(new(table: new Dictionary<string, AauStoredValue>(StringComparer.Ordinal)
         {
@@ -48,8 +43,8 @@ internal sealed partial class AauModuleSession
             ["file"] = new AauValue(fileName),
             ["female"] = new AauValue(female),
             ["storage"] = new(table: state.CardStorage),
-            ["globals"] = new(table: StoreScalars(state.Globals)),
-            ["modifiers"] = new(table: StoreScalars(state.Modifiers)),
+            ["globals"] = new(table: AauModuleSession.StoreScalars(state.Globals)),
+            ["modifiers"] = new(table: AauModuleSession.StoreScalars(state.Modifiers)),
             ["style"] = new AauValue(state.ActiveStyle)
         }));
         _classStorage[RosterReturnsStorageKey] = new(list: queue);
@@ -74,7 +69,7 @@ internal sealed partial class AauModuleSession
         return new(seat.Integer, card, state);
     }
 
-    private AauModuleMemberSave? TakeRosterReturn(int seat, Guid characterId)
+    internal AauModuleMemberSave? TakeRosterReturn(int seat, Guid characterId)
     {
         foreach (var stored in PendingRosterReturns)
         {
@@ -107,9 +102,14 @@ internal sealed partial class AauModuleSession
         return scalars;
     }
 
-    private int LegacyReturnCount()
+    internal int LegacyReturnCount()
     {
         return _classStorage.GetValueOrDefault(ReturnCountKey) is { Type: AauValueKind.Integer } count ? Math.Clamp(count.Integer, 0, GameSession.SeatCount) : 0;
+    }
+
+    internal static void StoreSourceFingerprint(ModuleMember member, ReadOnlySpan<byte> nativeCard)
+    {
+        member.Store(SourceFingerprintKey, new AauValue(SourceCardFingerprint(nativeCard)));
     }
 
     internal static string SourceCardFingerprint(ReadOnlySpan<byte> nativeCard)
@@ -117,21 +117,26 @@ internal sealed partial class AauModuleSession
         return Convert.ToHexString(SHA256.HashData(nativeCard));
     }
 
-    private void RestoreRosterReturns(int period)
+    internal void RestoreRosterReturns(int period, AauModuleSession session)
     {
         var pending = PendingRosterReturns;
-        if (_closed || period != (int)CampusPeriod.Home || pending.Count == 0)
+        if (session.IsClosed || period != (int)CampusPeriod.Home || pending.Count == 0)
             return;
 
         _classStorage[ReturnCountKey] = new AauValue(0);
         // DEVIATION: original trusts the filename and clears the request after one attempt; now require the original card and keep failed requests. Reason: preserve the saved state across missing files and occupied seats.
         foreach (var stored in pending)
         {
-            if (_closed)
+            if (session.IsClosed)
                 return;
 
             if (ReadRosterReturn(stored) is { } returning)
                 _game.RestoreModuleMember(returning.Seat, returning.Card);
         }
+    }
+
+    internal void ClearRosterReturns()
+    {
+        _classStorage.Remove(RosterReturnsStorageKey);
     }
 }

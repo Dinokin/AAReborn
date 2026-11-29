@@ -37,12 +37,12 @@ internal sealed record AauNpcIntentContext(NpcPlan Plan) : AauEventContext
 
 internal sealed partial class AauModuleSession
 {
-    private const int NoSeat = -1;
+    internal const int NoSeat = -1;
     private const int NoRoom = -1;
     private const int AnswerOptions = 3;
     private const int NativeNpcStatusCount = 9;
 
-    private sealed record ForcedNpcPlan(NpcPlan Plan, ModuleActorIdentity? Target, ModuleActorIdentity? About);
+    internal sealed record ForcedNpcPlan(NpcPlan Plan, ModuleActorIdentity? Target, ModuleActorIdentity? About);
 
     internal bool WatchesNpcReply => HasListeners(AauEventId.NpcResponse) || HasListeners(AauEventId.NpcAfterResponse);
 

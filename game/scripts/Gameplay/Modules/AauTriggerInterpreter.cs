@@ -1,4 +1,5 @@
 using AAReborn.Formats.AA2U;
+using AAReborn.Gameplay.Modules.Compatibility;
 
 namespace AAReborn.Gameplay.Modules;
 
@@ -258,7 +259,7 @@ internal static partial class AauTriggerInterpreter
             }
 
             return definition is { Type: AauValueKind.String, Id: (int)AauStructuralExpression.Constant } &&
-                AauModuleSession.SupportsSupplementalCall(operation, definition.Constant.String);
+                AauModuleCompatibility.SupportsCall(operation, definition.Constant.String);
         }
 
         private static AauExpression CallHead(AauExpression definition)
