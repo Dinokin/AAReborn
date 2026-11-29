@@ -16,6 +16,14 @@ We used AI tools for a substantial share of the research into how AA2 works and 
 
 AAReborn loads the original archives and assets from your AA2 `data` folder. For the default setup, place that folder next to the AAReborn executable and launch the game.
 
+### Android
+
+On your phone, put your AA2 `data` folder inside an `AA2` folder. Open AAReborn, tap **Choose AA2 folder**, and grant access to the parent `AA2` folder. AAReborn saves screenshots under `AA2/AAReborn/screenshots`.
+
+Drag with one finger to orbit the camera in Creator, Wardrobe, and encounters. Drag with two fingers to pan and pinch to zoom. Use **−** and **+** in the encounter HUD to adjust animation speed.
+
+To build the ARM64 APK, open the project in Godot 4.7.2 .NET with the .NET 10 SDK. Configure JDK 17 and the Android SDK in Editor Settings, install the matching .NET export templates, and choose **Project → Install Android Build Template**. The Gradle template uses Android SDK Platform 36, Build Tools 36.1.0, and NDK 29.0.14206865. Create the `build/android/` directory, then export the **Android** preset to `build/android/AAReborn.apk`.
+
 ## Get involved
 
 Anyone can help, whether you've played AA2 for years or just tried your first build.

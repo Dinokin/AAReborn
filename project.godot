@@ -42,6 +42,7 @@ project/assembly_name="AAReborn"
 [gui]
 
 theme/custom_font="res://game/themes/ui_font.tres"
+theme/custom_font.android="res://game/themes/ui_font_android.tres"
 
 [input]
 
@@ -54,5 +55,6 @@ menu_back={
 [rendering]
 
 rendering_device/fallback_to_opengl3=false
-renderer/rendering_method.mobile="forward_plus"
+renderer/rendering_method="mobile"
+textures/vram_compression/import_etc2_astc=true
 anti_aliasing/quality/msaa_3d=3

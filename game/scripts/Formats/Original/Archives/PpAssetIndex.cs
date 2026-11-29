@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
+using AAReborn.Storage.Installation;
 
 namespace AAReborn.Formats.Original.Archives;
 
@@ -17,7 +18,7 @@ internal sealed class PpAssetIndex
 
     private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
 
-    private readonly string dataDirectory;
+    private readonly IInstallationFiles _files;
     private readonly Dictionary<string, Archive> archives = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly record struct Member(long ArchiveOffset, uint Size);
@@ -28,14 +29,19 @@ internal sealed class PpAssetIndex
         bool IsRetail,
         Dictionary<string, Member> Members);
 
-    public PpAssetIndex(string installationRoot)
+    public PpAssetIndex(string installationRoot) : this(new DesktopInstallationFiles(Path.Combine(installationRoot, "data")))
     {
-        dataDirectory = Path.Combine(installationRoot, "data");
+    }
+
+    internal PpAssetIndex(IInstallationFiles files)
+    {
+        _files = files;
     }
 
     internal IEnumerable<string> Packs(string prefix)
     {
-        return Directory.EnumerateFiles(dataDirectory, "*.pp")
+        return _files.FilesIn(_files.DataDirectory)
+            .Where(path => path.EndsWith(".pp", OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
             .Select(
                 path => Path.GetFileNameWithoutExtension(path))
             .Where(
@@ -62,8 +68,8 @@ internal sealed class PpAssetIndex
 
         try
         {
-            string archivePath = Path.Combine(dataDirectory, pack);
-            using var stream = File.OpenRead(archivePath);
+            string archivePath = Path.Combine(_files.DataDirectory, pack);
+            using var stream = _files.OpenRead(archivePath);
             Archive? archive;
             lock (archives)
             {

@@ -24,6 +24,7 @@ public partial class EncounterScreen
     private const float CameraDragScale = 0.1f;
     private const float MinimumCameraDolly = 1.5f;
     private const float MaximumCameraDolly = 200f;
+    private readonly CameraTouchGestures _cameraTouch = new();
     private float _speed = StandardPlaybackSpeed;
     private bool _paused;
     private int[] _endingSlots = [];
@@ -128,13 +129,18 @@ public partial class EncounterScreen
     {
         if (HandleInterruptionInput(inputEvent))
         {
+            _cameraTouch.Reset();
             return;
         }
 
         if (Session.Ending)
         {
+            _cameraTouch.Reset();
             return;
         }
+
+        if (OS.HasFeature("android") && HandleCameraTouch(inputEvent))
+            return;
 
         if (inputEvent is InputEventMouseButton { ButtonIndex: MouseButton.Left or MouseButton.Right } button)
         {
@@ -152,6 +158,30 @@ public partial class EncounterScreen
         {
             AcceptEvent();
         }
+    }
+
+    private bool HandleCameraTouch(InputEvent input)
+    {
+        if (input is InputEventMouseMotion motion && motion.Device == InputEvent.DeviceIdEmulation)
+            return true;
+
+        if (_cameraTouch.Handle(input) is not { } gesture)
+            return false;
+
+        _cameraMarkerActive = _cameraTouch.Active;
+        if (gesture.Orbit != Vector2.Zero)
+            RotateCamera(gesture.Orbit);
+        if (gesture.Pan != Vector2.Zero)
+            PanCamera(gesture.Pan);
+        if (gesture.Scale != 1f)
+        {
+            float dolly = Mathf.Clamp(_cameraPose.Dolly / gesture.Scale, MinimumCameraDolly, MaximumCameraDolly);
+            ApplyCamera(_cameraPose with { Dolly = dolly });
+        }
+        RefreshCameraMarker();
+        AcceptEvent();
+
+        return true;
     }
 
     private bool HandlePlaybackMouse(InputEvent inputEvent)

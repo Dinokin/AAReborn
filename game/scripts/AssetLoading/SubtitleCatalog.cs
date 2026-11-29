@@ -2,6 +2,8 @@ using System.Text;
 using System.Text.RegularExpressions;
 using AAReborn.Formats;
 
+using AAReborn.Storage.Installation;
+
 namespace AAReborn.AssetLoading;
 
 internal readonly record struct SubtitleSubstitutions(string? SubjectName = null, string? InitiatorItem = null, string? RecipientItem = null, string? MeetingRoomName = null);
@@ -18,12 +20,12 @@ internal sealed class SubtitleCatalog
         _entries = entries;
     }
 
-    internal static SubtitleCatalog Load(string installationRoot)
+    internal static SubtitleCatalog Load(IInstallationFiles installation)
     {
         string[] files;
         try
         {
-            files = Directory.GetFiles(Path.Combine(installationRoot, "AAReborn", "subtitles"));
+            files = installation.FilesIn(Path.Combine(Path.GetDirectoryName(installation.DataDirectory) ?? "", "AAReborn", "subtitles")).ToArray();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -41,7 +43,7 @@ internal sealed class SubtitleCatalog
             string text;
             try
             {
-                text = SubtitleEncoding.GetString(File.ReadAllBytes(file));
+                text = SubtitleEncoding.GetString(installation.ReadAllBytes(file));
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or DecoderFallbackException)
             {

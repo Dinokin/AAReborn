@@ -1,9 +1,8 @@
 using Godot;
-using File = System.IO.File;
-using GodotFile = Godot.FileAccess;
 using AAReborn.AssetLoading;
 using AAReborn.Formats.Original.ClassSaves;
 using AAReborn.Gameplay.Class;
+using AAReborn.Storage.Installation;
 
 namespace AAReborn.Storage.Saves;
 
@@ -15,31 +14,28 @@ internal static class ClassSaveStore
 
     internal static bool HasSaves()
     {
-        if (!DirAccess.DirExistsAbsolute(Folder))
-            return GodotFile.FileExists(Folder);
+        try
+        {
+            if (!Assets.Files.DirectoryExists(Folder))
+                return Assets.Files.FileExists(Folder);
 
-        using var folder = DirAccess.Open(Folder);
-
-        return folder is null || folder.GetFiles().Any(file => IsSaveFile(file) && !folder.IsLink(file));
+            return Assets.Files.TryVisibleFilesIn(Folder)?.Any(IsUnlinkedSave) ?? true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     internal static IReadOnlyList<ClassSave> Catalog()
     {
-        if (!DirAccess.DirExistsAbsolute(Folder))
-            return [];
-
-        using var folder = DirAccess.Open(Folder);
-        if (folder is null)
-            return [];
-
         var records = new List<ClassSave>();
-        foreach (string file in folder.GetFiles())
+        foreach (string path in (Assets.Files.TryVisibleFilesIn(Folder) ?? []).Order(StringComparer.Ordinal))
         {
-            if (!IsSaveFile(file) || folder.IsLink(file))
+            if (!IsUnlinkedSave(path))
                 continue;
 
-            string path = Path.Combine(Folder, file);
-            if (ReadPath(path, file.GetBaseName()) is { } record)
+            if (ReadPath(path, Path.GetFileNameWithoutExtension(path)) is { } record)
                 records.Add(record);
         }
 
@@ -59,14 +55,25 @@ internal static class ClassSaveStore
         if (!ValidName(id))
             return Error.InvalidData;
 
-        string path = SavePath(id);
-        if (!File.Exists(path))
-            return Error.Ok;
+        try
+        {
+            string path = SavePath(id);
+            if (!Assets.Files.FileExists(path))
+                return Error.Ok;
 
-        if (ReadPath(path, id) is null)
-            return Error.FileCorrupt;
+            if (ReadPath(path, id) is null)
+                return Error.FileCorrupt;
 
-        return overwrite ? Error.Ok : Error.AlreadyExists;
+            return overwrite ? Error.Ok : Error.AlreadyExists;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Error.FileNoPermission;
+        }
+        catch (IOException)
+        {
+            return Error.FileCantRead;
+        }
     }
 
     internal static EncodedClassSave Encode(ClassData classDetails, long playtimeMs, ClassSaveTrailer trailer)
@@ -90,9 +97,38 @@ internal static class ClassSaveStore
         string pending = $"{path}.{Guid.NewGuid():N}.tmp";
         try
         {
-            Directory.CreateDirectory(Folder);
-            File.WriteAllBytes(pending, snapshot);
-            File.Move(pending, path, overwrite);
+            Assets.Files.CreateDirectory(Folder);
+            Assets.Files.WriteNewFile(pending, snapshot);
+            Assets.Files.MoveFile(pending, path, overwrite);
+
+            return Error.Ok;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Error.FileNoPermission;
+        }
+        catch (IOException) when (!overwrite && Assets.Files.FileExists(path))
+        {
+            return Error.AlreadyExists;
+        }
+        catch (IOException)
+        {
+            return Error.FileCantWrite;
+        }
+        finally
+        {
+            Assets.Files.TryDeleteFile(pending);
+        }
+    }
+
+    internal static Error Erase(string id)
+    {
+        if (Read(id) is null)
+            return Error.FileNotFound;
+
+        try
+        {
+            Assets.Files.DeleteFile(SavePath(id));
 
             return Error.Ok;
         }
@@ -102,18 +138,8 @@ internal static class ClassSaveStore
         }
         catch (IOException)
         {
-            return !overwrite && File.Exists(path) ? Error.AlreadyExists : Error.FileCantWrite;
+            return Error.FileCantWrite;
         }
-        finally
-        {
-            if (File.Exists(pending))
-                DirAccess.RemoveAbsolute(pending);
-        }
-    }
-
-    internal static Error Erase(string id)
-    {
-        return Read(id) is null ? Error.FileNotFound : DirAccess.RemoveAbsolute(SavePath(id));
     }
 
     internal static bool ValidName(string id)
@@ -126,12 +152,16 @@ internal static class ClassSaveStore
     {
         try
         {
-            var file = new FileInfo(path);
-            if (!file.Exists || file.Length > MaxSaveBytes || (file.Attributes & FileAttributes.ReparsePoint) != 0)
+            if (!Assets.Files.FileExists(path) || Assets.Files.IsLink(path))
                 return null;
 
-            byte[] bytes = File.ReadAllBytes(path);
-            long savedAt = new DateTimeOffset(file.LastWriteTimeUtc).ToUnixTimeSeconds();
+            using var stream = Assets.Files.OpenRead(path);
+            if (stream.Length > MaxSaveBytes)
+                return null;
+
+            byte[] bytes = new byte[(int)stream.Length];
+            stream.ReadExactly(bytes);
+            long savedAt = new DateTimeOffset(Assets.Files.ModifiedUtc(path)).ToUnixTimeSeconds();
 
             return ClassSaveFile.Read(bytes, id, savedAt);
         }
@@ -143,17 +173,16 @@ internal static class ClassSaveStore
 
     private static string SavePath(string id)
     {
-        using var folder = DirAccess.Open(Folder);
         string name = id + Extension;
-        var files = folder?.GetFiles();
-        string? existing = files?.FirstOrDefault(file => file.Equals(name, StringComparison.Ordinal))
-            ?? files?.FirstOrDefault(file => file.Equals(name, StringComparison.OrdinalIgnoreCase));
+        var files = Assets.Files.TryVisibleFilesIn(Folder)?.Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray() ?? [];
+        string? existing = files.FirstOrDefault(file => string.Equals(file, name, StringComparison.Ordinal))
+            ?? files.FirstOrDefault(file => string.Equals(file, name, StringComparison.OrdinalIgnoreCase));
 
         return Path.Combine(Folder, existing ?? name);
     }
 
-    private static bool IsSaveFile(string file)
+    private static bool IsUnlinkedSave(string path)
     {
-        return file.EndsWith(Extension, StringComparison.OrdinalIgnoreCase);
+        return path.EndsWith(Extension, StringComparison.OrdinalIgnoreCase) && !Assets.Files.IsLink(path);
     }
 }

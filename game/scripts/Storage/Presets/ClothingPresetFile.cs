@@ -1,6 +1,7 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Formats.Reborn;
+using AAReborn.Storage.Installation;
 
 namespace AAReborn.Storage.Presets;
 
@@ -63,14 +64,10 @@ internal static class ClothingPresetFile
             return presets;
         }
 
-        var options = new EnumerationOptions
-        {
-            AttributesToSkip = FileAttributes.ReparsePoint
-        };
-        foreach (string path in Directory.EnumerateFiles(Folder, "*", options))
+        foreach (string path in Assets.Files.FilesIn(Folder))
         {
             string file = Path.GetFileName(path);
-            if (!ValidFileName(file))
+            if (!ValidFileName(file) || Assets.Files.IsLink(path))
             {
                 continue;
             }
@@ -81,7 +78,7 @@ internal static class ClothingPresetFile
                 {
                     global::System.Collections.Generic.List<global::AAReborn.Storage.Presets.ClothingPresetFile.Preset> presetCatalog = presets;
                     string presetFileName = file;
-                    global::System.DateTime modifiedAt = File.GetLastWriteTime(path);
+                    global::System.DateTime modifiedAt = Assets.Files.ModifiedUtc(path).ToLocalTime();
                     int styleId = record.Style;
                     global::AAReborn.Storage.Presets.ClothingPresetFile.Preset preset = new Preset(presetFileName, modifiedAt, styleId);
                     presetCatalog.Add(preset);
@@ -99,12 +96,12 @@ internal static class ClothingPresetFile
     internal static WardrobeOutfit? Read(string file, byte gender)
     {
         string path = PresetPath(file);
-        if (!PresetFolderExists() || !File.Exists(path) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+        if (!PresetFolderExists() || !Assets.Files.FileExists(path) || Assets.Files.IsLink(path))
         {
             return null;
         }
 
-        using var stream = File.OpenRead(path);
+        using var stream = Assets.Files.OpenRead(path);
         if (stream.Length != ClothingPresetFormat.FileSize)
         {
             return null;
@@ -125,7 +122,7 @@ internal static class ClothingPresetFile
 
         string path = PresetPath(file);
 
-        return File.Exists(path);
+        return Assets.Files.FileExists(path);
     }
 
     internal static void Save(
@@ -135,7 +132,7 @@ internal static class ClothingPresetFile
         bool overwrite)
     {
         string path = PresetPath(file);
-        Directory.CreateDirectory(Folder);
+        Assets.Files.CreateDirectory(Folder);
         if (!PresetFolderExists())
         {
             throw new IOException("The costume folder is a link.");
@@ -148,12 +145,12 @@ internal static class ClothingPresetFile
         {
             string temporaryPath = temporary;
             byte[] packedPresetBytes = ClothingPresetFormat.Encode(outfit, gender);
-            File.WriteAllBytes(temporaryPath, packedPresetBytes);
-            File.Move(temporary, path, overwrite);
+            Assets.Files.WriteNewFile(temporaryPath, packedPresetBytes);
+            Assets.Files.MoveFile(temporary, path, overwrite);
         }
         finally
         {
-            File.Delete(temporary);
+            Assets.Files.TryDeleteFile(temporary);
         }
     }
 
@@ -162,7 +159,7 @@ internal static class ClothingPresetFile
         if (PresetFolderExists())
         {
             string presetPath = PresetPath(file);
-            File.Delete(presetPath);
+            Assets.Files.DeleteFile(presetPath);
         }
     }
 
@@ -175,7 +172,7 @@ internal static class ClothingPresetFile
 
     private static bool PresetFolderExists()
     {
-        return Directory.Exists(Folder) && (File.GetAttributes(Folder) & FileAttributes.ReparsePoint) == 0;
+        return Assets.Files.DirectoryExists(Folder) && !Assets.Files.IsLink(Folder);
     }
 
     private static string PresetPath(string file)

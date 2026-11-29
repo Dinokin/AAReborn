@@ -9,7 +9,9 @@ internal static class CharacterStencil
     private const int ReadPriority = -1;
     private const string SpatialDeclaration = "shader_type spatial;";
     private const string SourcePathMetadata = "stencil_source_path";
+    private const string DirectToonSource = "direct_toon_source";
     private static readonly Dictionary<StencilShaderKey, Shader> Shaders = [];
+    private static readonly Dictionary<Shader, Shader> DirectToonShaders = [];
 
     private readonly record struct StencilShaderKey(Shader Shader, XxStencilOperation Operation, int Reference, CharacterDrawPass Pass);
 
@@ -66,6 +68,36 @@ internal static class CharacterStencil
     internal static string SourceShaderPath(Shader shader)
     {
         return shader.ResourcePath.Length == 0 && shader.HasMeta(SourcePathMetadata) ? shader.GetMeta(SourcePathMetadata).AsString() : shader.ResourcePath;
+    }
+
+    internal static void SetDirectToonLighting(ShaderMaterial material, bool direct)
+    {
+        var source = material.Shader;
+        if (source.HasMeta(DirectToonSource))
+        {
+            if (!direct)
+                material.Shader = source.GetMeta(DirectToonSource).As<Shader>();
+
+            return;
+        }
+        if (!direct)
+            return;
+
+        lock (DirectToonShaders)
+        {
+            if (!DirectToonShaders.TryGetValue(source, out var variant))
+            {
+                variant = new Shader
+                {
+                    Code = source.Code.Replace(SpatialDeclaration, SpatialDeclaration + "\n#define CHARACTER_DIRECT_TOON_LIGHTING", StringComparison.Ordinal)
+                };
+                variant.SetMeta(SourcePathMetadata, SourceShaderPath(source));
+                variant.SetMeta(DirectToonSource, source);
+                DirectToonShaders.Add(source, variant);
+            }
+
+            material.Shader = variant;
+        }
     }
 
     private static Shader ShaderVariant(StencilShaderKey key)

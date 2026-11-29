@@ -1,10 +1,12 @@
 using AAReborn.Characters;
+using AAReborn.AssetLoading;
 using AAReborn.Formats.AA2U;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.Class;
+using AAReborn.Storage.Installation;
 
 namespace AAReborn.Storage.Cards;
 
@@ -83,7 +85,7 @@ internal static class CharacterCardAssets
     {
         string path = AssetPath(directory, relative);
 
-        return File.Exists(path) ? File.ReadAllBytes(path) : null;
+        return Assets.Files.FileExists(path) ? Assets.Files.ReadAllBytes(path) : null;
     }
 
     private static void InstallFiles(string directory, IReadOnlyList<CharacterEmbeddedAsset> assets)
@@ -95,24 +97,21 @@ internal static class CharacterCardAssets
         foreach (var asset in assets)
         {
             string path = AssetPath(directory, asset.Path);
-            if (File.Exists(path))
+            if (Assets.Files.FileExists(path))
             {
                 continue;
             }
             string parentDirectory = Path.GetDirectoryName(path)!;
-            Directory.CreateDirectory(parentDirectory);
+            Assets.Files.CreateDirectory(parentDirectory);
             string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                File.WriteAllBytes(temporary, asset.Bytes);
-                File.Move(temporary, path);
+                Assets.Files.WriteNewFile(temporary, asset.Bytes);
+                Assets.Files.MoveFile(temporary, path);
             }
             finally
             {
-                if (File.Exists(temporary))
-                {
-                    File.Delete(temporary);
-                }
+                Assets.Files.TryDeleteFile(temporary);
             }
         }
     }
@@ -120,22 +119,22 @@ internal static class CharacterCardAssets
     internal static string AssetPath(string directory, string relative)
     {
         string normalized = AauCardMetadata.NormalizeAssetPath(relative);
-        string resolvedPath = Path.GetFullPath(directory);
+        string resolvedPath = directory;
         foreach (string part in normalized.Split('/'))
         {
-            if (new DirectoryInfo(resolvedPath).LinkTarget is not null)
+            if (Assets.Files.IsLink(resolvedPath))
             {
                 throw new InvalidDataException("Character assets cannot use linked folders.");
             }
             string nextPath = Path.Combine(resolvedPath, part);
-            if (!OperatingSystem.IsWindows() && Directory.Exists(resolvedPath))
+            if (!OperatingSystem.IsWindows() && Assets.Files.DirectoryExists(resolvedPath))
             {
-                nextPath = Directory.EnumerateFileSystemEntries(resolvedPath).FirstOrDefault(
+                nextPath = Assets.Files.List(resolvedPath).Select(entry => entry.Path).FirstOrDefault(
                     entry => Path.GetFileName(entry).Equals(part, StringComparison.OrdinalIgnoreCase)) ?? nextPath;
             }
             resolvedPath = nextPath;
         }
-        if (new FileInfo(resolvedPath).LinkTarget is not null)
+        if (Assets.Files.IsLink(resolvedPath))
         {
             throw new InvalidDataException("Character assets cannot use linked files.");
         }

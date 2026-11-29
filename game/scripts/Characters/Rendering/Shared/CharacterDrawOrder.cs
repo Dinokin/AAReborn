@@ -17,6 +17,11 @@ internal sealed partial class CharacterDrawOrder : Node
     private static readonly Lazy<ImageTexture> DisplayColorCorrection = new(CreateDisplayColorCorrection);
     private readonly List<DrawFrame> _frames = [];
 
+    internal DirectionalLight3D? DirectionalShadowLight
+    {
+        get; init;
+    }
+
     private readonly record struct DrawFrame(OrderedCharacterMesh Mesh, float CameraDistance, float RendererDepth, int RegistrationOrder);
     private readonly record struct DrawView(Transform3D Transform, float? OrthographicNear);
 
@@ -86,7 +91,7 @@ internal sealed partial class CharacterDrawOrder : Node
         foreach (var child in viewport.GetChildren().OfType<Node3D>())
             CollectFrames(child, Transform3D.Identity, view, _frames);
 
-        Apply(_frames);
+        Apply(_frames, DirectionalShadowLight?.ShadowEnabled ?? true);
     }
 
     private static DrawView View(Camera3D camera)
@@ -113,12 +118,12 @@ internal sealed partial class CharacterDrawOrder : Node
             CollectFrames(child, world, view, frames);
     }
 
-    private static void Apply(List<DrawFrame> frames)
+    private static void Apply(List<DrawFrame> frames, bool directionalShadows = true)
     {
         frames.Sort(CompareFrames);
         int drawIndex = 0;
         foreach (var frame in frames)
-            drawIndex = frame.Mesh.SubmitDraws(frame.RendererDepth, drawIndex);
+            drawIndex = frame.Mesh.SubmitDraws(frame.RendererDepth, drawIndex, directionalShadows);
     }
 
     private static int CompareFrames(DrawFrame left, DrawFrame right)

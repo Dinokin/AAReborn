@@ -22,6 +22,8 @@ public partial class EncounterScreen
     private static readonly Vector2 WardrobeControlSize = new(32, 32);
     private static readonly Vector2 DrawerControlSize = new(24, 32);
     private static readonly Vector2 PositionControlSize = new(PositionWidth, PositionHeight);
+    private static readonly Vector2 TouchSpeedInset = new(24, 24);
+    private static readonly Vector2 TouchSpeedButtonSize = new(54, 48);
     private const int CategoryInset = 68;
     private const int CategoryStep = 58;
     private const int MenuHalfHeight = 260;
@@ -38,12 +40,50 @@ public partial class EncounterScreen
     private Action? _refreshEncounterControls;
     private Action<Func<bool>?>? _setEncounterTerminalChoice;
 
+    private PanelContainer AddTouchSpeedControls(Control layer)
+    {
+        var panel = new PanelContainer
+        {
+            Name = "TouchSpeed",
+            Position = TouchSpeedInset,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        panel.AddChild(row);
+        layer.AddChild(panel);
+        row.AddChild(new Label { Text = "Speed", MouseFilter = MouseFilterEnum.Ignore });
+        AddButton("−", "Decrease animation speed", -PlaybackSpeedStep);
+        AddButton("+", "Increase animation speed", PlaybackSpeedStep);
+
+        return panel;
+
+        void AddButton(string text, string label, float step)
+        {
+            var button = new Button
+            {
+                Text = text,
+                AccessibilityName = label,
+                CustomMinimumSize = TouchSpeedButtonSize,
+            };
+            row.AddChild(button);
+            button.Pressed += Press;
+
+            void Press()
+            {
+                if (!Session.Ending && !Session.InterruptionPending && CanAdjustPlayback)
+                    ChangeSpeed(step);
+            }
+        }
+    }
+
     private void AddEncounterControls(IReadOnlyList<EncounterStyle> styles)
     {
         var layer = AddControlLayer(this, "EncounterControls");
         var categories = AddControlLayer(layer, "Categories");
         var positions = AddControlLayer(layer, "Positions");
         var wardrobe = AddControlLayer(layer, "Wardrobe");
+        var touchSpeed = OS.HasFeature("android") ? AddTouchSpeedControls(layer) : null;
+        VisibilityChanged += _cameraTouch.Reset;
         var categoryRows = styles.Where(
             style => style.IsAvailableForPair(Session.PairMode)).ToLookup(
                 style => style.Category);
@@ -211,6 +251,9 @@ public partial class EncounterScreen
 
         void Refresh()
         {
+            if (touchSpeed is not null)
+                touchSpeed.Visible = !Session.Ending && CanAdjustPlayback;
+
             int shown = 0;
             int categoryLimit = _controlsLooping ? icons.Length : (int)EncounterStyleCategory.CaressClimax;
 

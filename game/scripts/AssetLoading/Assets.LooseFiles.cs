@@ -1,4 +1,5 @@
 using Godot;
+using AAReborn.Storage.Installation;
 using AAReborn.Characters.Appearance;
 using AAReborn.Formats.Original.Models;
 
@@ -51,11 +52,11 @@ public partial class Assets
     {
         public IReadOnlyList<string> DataFileNames(string relative)
         {
-            var directory = ResolveLoosePath(_dataDirectory, relative);
-            if (directory is null || !Directory.Exists(directory))
+            var directory = ResolveLoosePath(DataPath, relative);
+            if (directory is null || !Files.DirectoryExists(directory))
                 return [];
 
-            return Directory.EnumerateFiles(directory)
+            return Files.FilesIn(directory)
                 .Select(static path => Path.GetFileName(path))
                 .Order(StringComparer.OrdinalIgnoreCase)
                 .ToArray();
@@ -63,12 +64,12 @@ public partial class Assets
 
         public byte[]? ReadDataFile(string relative)
         {
-            var path = ResolveLoosePath(_dataDirectory, relative);
+            var path = ResolveLoosePath(DataPath, relative);
 
             return path is null ? null : ReadLoose(path);
         }
 
-        private static string? ResolveLoosePath(string root, string relative)
+        private string? ResolveLoosePath(string root, string relative)
         {
             var normalized = relative.Replace('\\', '/');
             var parts = normalized.Split('/');
@@ -78,7 +79,7 @@ public partial class Assets
 
             var relativePath = Path.Combine(parts);
             var combined = Path.Combine(root, relativePath);
-            if (File.Exists(combined) || Directory.Exists(combined))
+            if (Files.FileExists(combined) || Files.DirectoryExists(combined))
                 return combined;
 
             if (OperatingSystem.IsWindows())
@@ -87,10 +88,10 @@ public partial class Assets
             var resolvedPath = root;
             foreach (var part in parts)
             {
-                if (!Directory.Exists(resolvedPath))
+                if (!Files.DirectoryExists(resolvedPath))
                     return null;
 
-                var match = Directory.EnumerateFileSystemEntries(resolvedPath)
+                var match = Files.List(resolvedPath).Select(entry => entry.Path)
                     .Order(StringComparer.Ordinal)
                     .FirstOrDefault(entry => Path.GetFileName(entry).Equals(part, StringComparison.OrdinalIgnoreCase));
 
@@ -105,23 +106,23 @@ public partial class Assets
 
         private IEnumerable<string> EnabledSets()
         {
-            var directory = ResolveLoosePath(_dataDirectory, "sets");
+            var directory = ResolveLoosePath(DataPath, "sets");
 
-            return directory is null ? [] : Directory.EnumerateDirectories(directory)
+            return directory is null ? [] : Files.DirectoriesIn(directory)
                 .Where(static path => Path.GetFileName(path).StartsWith('!'))
                 .OrderBy(static path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase);
         }
 
         private IEnumerable<string> LooseMemberPacks(string prefix, string name)
         {
-            IEnumerable<string> roots = [_dataDirectory, .. EnabledSets()];
+            IEnumerable<string> roots = [DataPath, .. EnabledSets()];
             foreach (var root in roots)
-            foreach (var directory in Directory.EnumerateDirectories(root).Order(StringComparer.OrdinalIgnoreCase))
-            {
-                var pack = Path.GetFileName(directory);
-                if (pack.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && ResolveLoosePath(directory, name) is { } member && File.Exists(member))
-                    yield return pack;
-            }
+                foreach (var directory in Files.DirectoriesIn(root).Order(StringComparer.OrdinalIgnoreCase))
+                {
+                    var pack = Path.GetFileName(directory);
+                    if (pack.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && ResolveLoosePath(directory, name) is { } member && Files.FileExists(member))
+                        yield return pack;
+                }
         }
 
         public AudioStream? ReadCustomMusic(string name)

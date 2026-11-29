@@ -1,3 +1,5 @@
+using AAReborn.Storage.Installation;
+
 namespace AAReborn.AssetLoading;
 
 public partial class Assets
@@ -6,7 +8,7 @@ public partial class Assets
     {
         private readonly Assets _assets;
 
-        internal BackgroundReadScope(string installationPath) : this(new Installation(installationPath))
+        internal BackgroundReadScope(IInstallationFiles files) : this(new Installation(files))
         {
         }
 

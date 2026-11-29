@@ -25,9 +25,18 @@ public partial class CreatorScreen
         LastModified
     }
 
+    private sealed record CardSheet(VBoxContainer Content, HBoxContainer Actions, Label Error, Action Close)
+    {
+        internal void ShowError(string message)
+        {
+            Error.Text = message;
+            Error.Show();
+        }
+    }
+
     private const float SaveProgressMaximum = 100;
-    private const float SaveOverlayOpacity = .35f;
-    private const int SaveOverlayLayer = 100;
+    private const float ModalOverlayOpacity = .35f;
+    private const int ModalOverlayZIndex = 100;
     private const int SavePanelHalfWidth = 210;
     private const int SavePanelHalfHeight = 62;
     private const int SaveContentSeparation = 12;
@@ -49,9 +58,20 @@ public partial class CreatorScreen
     private static readonly Vector2 LoadCharacterContentSize = new(448, 390);
     private static readonly Vector2 LoadCharacterSearchSize = new(0, 34);
     private static readonly Vector2 SaveProgressMinimumSize = new(380, 22);
+    private CardSheet? _cardSheet;
 
     private void OpenNew()
     {
+        var choices = new HBoxContainer();
+        if (OS.HasFeature("android"))
+        {
+            var sheet = OpenCardSheet("New character", NewCharacterDialogSize);
+            sheet.Content.AddChild(choices);
+            BuildGenderChoices(choices, sheet.Close, sheet.ShowError);
+
+            return;
+        }
+
         var dialog = new Window
         {
             Title = "New character",
@@ -60,25 +80,30 @@ public partial class CreatorScreen
             Theme = Theme
         };
         AddChild(dialog);
-        var choices = new HBoxContainer();
         dialog.AddChild(choices);
         choices.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         choices.OffsetLeft = PanelHorizontalMargin;
         choices.OffsetRight = -PanelHorizontalMargin;
         choices.OffsetTop = PanelVerticalMargin;
         choices.OffsetBottom = -PanelVerticalMargin;
+        BuildGenderChoices(choices, dialog.QueueFree, message => ShowError(message, dialog));
+        dialog.CloseRequested += dialog.QueueFree;
+        ModalDialogInput.PopupCentered(dialog, NewCharacterDialogSize);
+    }
 
+    private void BuildGenderChoices(HBoxContainer choices, Action close, Action<string> showError)
+    {
         void Create(int gender)
         {
             try
             {
                 global::AAReborn.Characters.Creator.CreatorDocument newDocument = CreatorDocument.New(gender);
                 LoadDocument(newDocument, null);
-                dialog.QueueFree();
+                close();
             }
             catch (Exception e) when (e is IOException or InvalidDataException)
             {
-                ShowError(e.Message, dialog);
+                showError(e.Message);
             }
         }
 
@@ -100,13 +125,21 @@ public partial class CreatorScreen
         choices.AddChild(female);
         male.Pressed += () => Create(0);
         female.Pressed += () => Create(1);
-
-        dialog.CloseRequested += dialog.QueueFree;
-        ModalDialogInput.PopupCentered(dialog, NewCharacterDialogSize);
     }
 
     private void OpenCards()
     {
+        var box = new VBoxContainer
+        {
+            CustomMinimumSize = LoadCharacterContentSize
+        };
+        if (OS.HasFeature("android"))
+        {
+            OpenAndroidCards(box);
+
+            return;
+        }
+
         var dialog = new ConfirmationDialog
         {
             Title = "Load character",
@@ -115,11 +148,88 @@ public partial class CreatorScreen
             MinSize = LoadCharacterMinimumSize
         };
         AddChild(dialog);
-        var box = new VBoxContainer
-        {
-            CustomMinimumSize = LoadCharacterContentSize
-        };
         dialog.AddChild(box);
+        dialog.Confirmed += BuildCardBrowser(box, dialog.GetOkButton(), dialog.QueueFree, message => ShowError(message, dialog));
+        dialog.Canceled += dialog.QueueFree;
+        ModalDialogInput.PopupCentered(dialog, LoadCharacterDialogSize);
+    }
+
+    private void OpenAndroidCards(VBoxContainer box)
+    {
+        var sheet = OpenCardSheet("Load character", LoadCharacterDialogSize);
+        sheet.Content.AddChild(box);
+        var loadButton = new Button
+        {
+            Text = "Load",
+            Disabled = true,
+            CustomMinimumSize = new(0, CreatorControlHeight)
+        };
+        sheet.Actions.AddChild(loadButton);
+        sheet.Actions.MoveChild(loadButton, 0);
+        try
+        {
+            loadButton.Pressed += BuildCardBrowser(box, loadButton, sheet.Close, sheet.ShowError);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            sheet.ShowError(error.Message);
+        }
+    }
+
+    private CardSheet OpenCardSheet(string title, Vector2I minimumSize)
+    {
+        var previousFocusBehavior = FocusBehaviorRecursive;
+        FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Disabled;
+        GetViewport().GuiReleaseFocus();
+
+        var overlay = new ColorRect
+        {
+            Name = "CreatorCardSheet",
+            Color = new Color(Colors.Black, ModalOverlayOpacity),
+            MouseFilter = MouseFilterEnum.Stop,
+            FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled,
+            ZIndex = ModalOverlayZIndex
+        };
+        AddChild(overlay);
+        overlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        var center = new CenterContainer { MouseFilter = MouseFilterEnum.Ignore };
+        overlay.AddChild(center);
+        center.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        var panel = new PanelContainer { CustomMinimumSize = minimumSize };
+        panel.AddThemeStyleboxOverride("panel", Box(Surface));
+        center.AddChild(panel);
+        var stack = new VBoxContainer();
+        stack.AddThemeConstantOverride("separation", PropertiesSeparation);
+        panel.AddChild(stack);
+        Text(stack, title, SaveTitleFontSize);
+
+        var content = new VBoxContainer();
+        stack.AddChild(content);
+        var error = Text(stack, "");
+        error.Name = "CreatorCardSheetError";
+        error.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        error.Hide();
+        var actions = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        stack.AddChild(actions);
+
+        var cancelButton = new Button { Text = "Cancel", CustomMinimumSize = new(0, CreatorControlHeight) };
+        actions.AddChild(cancelButton);
+        cancelButton.Pressed += Close;
+        _cardSheet = new(content, actions, error, Close);
+
+        return _cardSheet;
+
+        void Close()
+        {
+            overlay.Hide();
+            overlay.QueueFree();
+            FocusBehaviorRecursive = previousFocusBehavior;
+            _cardSheet = null;
+        }
+    }
+
+    private Action BuildCardBrowser(VBoxContainer box, Button loadButton, Action close, Action<string> showError)
+    {
         var search = new LineEdit
         {
             PlaceholderText = "Search all cards by name or filename",
@@ -187,7 +297,6 @@ public partial class CreatorScreen
         var cards = CharacterCards.Catalog();
         var cardsByPath = cards.ToDictionary(card => card.Path, StringComparer.Ordinal);
         var personalities = Assets.Instance.Personalities;
-        var loadButton = dialog.GetOkButton();
         CardColumn? sortColumn = null;
         bool sortDescending = false;
         string? previewCardPath = null;
@@ -202,6 +311,12 @@ public partial class CreatorScreen
         {
             if (input is not InputEventMouseMotion motion)
                 return;
+            if (OS.HasFeature("android") && motion.Device == InputEvent.DeviceIdEmulation)
+            {
+                HideCoverPreview();
+
+                return;
+            }
 
             if (cardList.GetColumnAtPosition(motion.Position) != (int)CardColumn.Name ||
                 cardList.GetItemAtPosition(motion.Position) is not { } row ||
@@ -348,17 +463,16 @@ public partial class CreatorScreen
             {
                 var document = CreatorCardFile.LoadForEditor(path);
                 LoadDocument(document, path);
-                dialog.QueueFree();
+                close();
             }
             catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
             {
-                ShowError(e.Message, dialog);
+                showError(e.Message);
             }
         }
-        dialog.Confirmed += Load;
         cardList.ItemActivated += Load;
-        dialog.Canceled += dialog.QueueFree;
-        ModalDialogInput.PopupCentered(dialog, LoadCharacterDialogSize);
+
+        return Load;
     }
 
     private static Vector2 FitCardCover(Vector2 imageSize, Vector2 bounds)
@@ -503,9 +617,9 @@ public partial class CreatorScreen
                 0,
                 0,
                 0,
-                SaveOverlayOpacity),
+                ModalOverlayOpacity),
             MouseFilter = MouseFilterEnum.Stop,
-            ZIndex = SaveOverlayLayer
+            ZIndex = ModalOverlayZIndex
         };
         AddChild(_saveOverlay);
         _saveOverlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);

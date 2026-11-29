@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using AAReborn.Storage.Installation;
 using Godot;
 using FileAccess = Godot.FileAccess;
 
@@ -45,6 +46,7 @@ internal sealed class PpxAssetIndex : IDisposable
     private sealed record ArchiveDirectory(IReadOnlyDictionary<MemberKey, Member> Members, IReadOnlyDictionary<MemberKey, Member> Aliases);
 
     private volatile ArchiveDirectory? archiveDirectory;
+    private readonly IInstallationFiles _files;
     private readonly LinkedList<(Chunk Chunk, byte[] Bytes)> decodedChunks = new();
     private readonly Dictionary<MemberKey, LinkedListNode<CachedMember>> decodedMembers = [];
     private readonly LinkedList<CachedMember> memberUsage = new();
@@ -52,13 +54,16 @@ internal sealed class PpxAssetIndex : IDisposable
     private int cacheBytes;
     private int memberCacheBytes;
 
-    public PpxAssetIndex(string installationRoot)
+    public PpxAssetIndex(string installationRoot) : this(new DesktopInstallationFiles(Path.Combine(installationRoot, "data")))
     {
+    }
+
+    internal PpxAssetIndex(IInstallationFiles files)
+    {
+        _files = files;
         var members = new Dictionary<MemberKey, Member>();
         var aliases = new Dictionary<MemberKey, Member>();
-        string installationPath = Path.GetFullPath(installationRoot);
-        string dataPath = Path.Combine(installationPath, "data");
-        foreach (string archive in Directory.EnumerateFiles(dataPath)
+        foreach (string archive in files.FilesIn(files.DataDirectory)
                      .Where(
                          path => path.EndsWith(".ppx", StringComparison.OrdinalIgnoreCase))
                      .OrderBy(
@@ -83,6 +88,7 @@ internal sealed class PpxAssetIndex : IDisposable
 
     internal PpxAssetIndex(PpxAssetIndex source)
     {
+        _files = source._files;
         archiveDirectory = source.archiveDirectory;
         ObjectDisposedException.ThrowIf(archiveDirectory is null, source);
     }
@@ -204,9 +210,9 @@ internal sealed class PpxAssetIndex : IDisposable
         memberCacheBytes += bytes.Length;
     }
 
-    private static void IndexArchive(string path, Dictionary<MemberKey, Member> members, Dictionary<MemberKey, Member> aliases)
+    private void IndexArchive(string path, Dictionary<MemberKey, Member> members, Dictionary<MemberKey, Member> aliases)
     {
-        using var stream = File.OpenRead(path);
+        using var stream = _files.OpenRead(path);
         using var reader = new BinaryReader(stream, Encoding.Unicode);
         if (!reader.ReadBytes(ArchiveMagicBytes)
             .AsSpan()
@@ -365,9 +371,9 @@ internal sealed class PpxAssetIndex : IDisposable
         return decoded;
     }
 
-    private static byte[] ReadBytes(string path, long archiveOffset, int byteCount)
+    private byte[] ReadBytes(string path, long archiveOffset, int byteCount)
     {
-        using var stream = File.OpenRead(path);
+        using var stream = _files.OpenRead(path);
         if (archiveOffset > stream.Length || byteCount > stream.Length - archiveOffset)
         {
             throw new InvalidDataException("PPX payload no longer fits in its archive.");

@@ -1,8 +1,8 @@
 using Godot;
-using FileAccess = Godot.FileAccess;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Formats.Original.Cards;
+using AAReborn.Storage.Installation;
 
 namespace AAReborn.Storage.Cards;
 
@@ -26,38 +26,23 @@ internal static class CharacterCards
     internal static List<CharacterCard> Catalog()
     {
         var cards = new List<CharacterCard>();
-        using var save = DirAccess.Open(SaveDirectory);
-        if (save is null)
-        {
-            return cards;
-        }
-
         foreach (var directory in new[]
         {
             "Male",
             "Female"
         })
         {
-            if (save.IsLink(directory))
-            {
-                continue;
-            }
-
             var path = Path.Combine(SaveDirectory, directory);
-            using var folder = DirAccess.Open(path);
-            if (folder is null)
-            {
+            if (Assets.Files.IsLink(path))
                 continue;
-            }
 
-            foreach (var name in folder.GetFiles())
+            foreach (var cardPath in (Assets.Files.TryVisibleFilesIn(path) ?? []).Order(StringComparer.Ordinal))
             {
-                if (!name.GetExtension().Equals("png", StringComparison.OrdinalIgnoreCase) || folder.IsLink(name))
+                if (!Path.GetExtension(cardPath).Equals(CreatorCardFile.Extension, StringComparison.OrdinalIgnoreCase) || Assets.Files.IsLink(cardPath))
                 {
                     continue;
                 }
 
-                string cardPath = path.PathJoin(name);
                 if (Read(cardPath) is { } card)
                 {
                     cards.Add(card);
@@ -76,7 +61,7 @@ internal static class CharacterCards
             string filename = path.GetFile();
             var member = RosterCard.ReadNative(bytes, filename).Member;
 
-            ulong modifiedAt = FileAccess.GetModifiedTime(path);
+            ulong modifiedAt = (ulong)new DateTimeOffset(Assets.Files.ModifiedUtc(path)).ToUnixTimeSeconds();
 
             return new(member, path, modifiedAt);
         }
@@ -93,18 +78,14 @@ internal static class CharacterCards
 
         string directory = female ? "Female" : "Male";
         string saveDirectory = Path.Combine(dataDirectory, "save");
-        using var save = DirAccess.Open(saveDirectory);
-        if (save is null || save.IsLink(directory))
-            return null;
-
         string path = Path.Combine(saveDirectory, directory);
-        using var folder = DirAccess.Open(path);
-        if (folder is null)
+        if (Assets.Files.IsLink(path))
             return null;
 
-        string? found = folder.FileExists(filename) ? filename
-            : folder.GetFiles().FirstOrDefault(name => name.Equals(filename, StringComparison.OrdinalIgnoreCase));
+        string exact = Path.Combine(path, filename);
+        string? found = Assets.Files.FileExists(exact) ? exact
+            : Assets.Files.TryVisibleFilesIn(path)?.Order(StringComparer.Ordinal).FirstOrDefault(file => Path.GetFileName(file).Equals(filename, StringComparison.OrdinalIgnoreCase));
 
-        return found is not null && !folder.IsLink(found) ? Read(Path.Combine(path, found)) : null;
+        return found is not null && !Assets.Files.IsLink(found) ? Read(found) : null;
     }
 }

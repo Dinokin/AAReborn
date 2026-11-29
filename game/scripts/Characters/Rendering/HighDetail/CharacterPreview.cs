@@ -76,6 +76,7 @@ public partial class CharacterPreview : TextureRect
     private Func<int, bool>? _changeUseCase;
     private Vector3 _focus;
     private float _yaw;
+    private readonly CameraTouchGestures _cameraTouch = new();
     private float _pitch;
     private float _distance;
     private MeshInstance3D[] _blinkMeshes = [];
@@ -235,6 +236,7 @@ public partial class CharacterPreview : TextureRect
 
     public override void _Ready()
     {
+        VisibilityChanged += _cameraTouch.Reset;
         AddChild(_viewport);
         if (FixedResolution)
         {
@@ -249,7 +251,7 @@ public partial class CharacterPreview : TextureRect
 
         _viewport.AddChild(new WorldEnvironment { Environment = _displayEnvironment });
         _viewport.AddChild(_camera);
-        _viewport.AddChild(new CharacterDrawOrder());
+        _viewport.AddChild(new CharacterDrawOrder { DirectionalShadowLight = _lightingPass });
         if (CameraCenterMarker is { } marker)
         {
             marker.Texture = LoadCameraCenter();
@@ -780,6 +782,9 @@ public partial class CharacterPreview : TextureRect
             return;
         }
 
+        if (OS.HasFeature("android") && (EditorInput || WardrobeEditor) && HandleCameraTouch(inputEvent))
+            return;
+
         if (inputEvent is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown } wheel)
         {
             float wheelDistance = _distance + (wheel.ButtonIndex == MouseButton.WheelUp ? -CameraWheelStep : CameraWheelStep);
@@ -816,8 +821,7 @@ public partial class CharacterPreview : TextureRect
         switch (buttons)
         {
             case MouseButtonMask.Left:
-                _yaw = (_yaw + delta.X * CameraYawSensitivity) % Mathf.Tau;
-                _pitch = (_pitch + delta.Y * CameraPitchSensitivity) % Mathf.Tau;
+                OrbitCamera(delta);
                 break;
             case MouseButtonMask.Right:
                 TranslateCamera(delta);
@@ -832,6 +836,38 @@ public partial class CharacterPreview : TextureRect
         }
         UpdateCamera();
         AcceptEvent();
+    }
+
+    private bool HandleCameraTouch(InputEvent input)
+    {
+        if (input is InputEventMouseMotion motion && motion.Device == InputEvent.DeviceIdEmulation)
+            return true;
+
+        if (_cameraTouch.Handle(input) is not { } gesture)
+            return false;
+
+        if (CameraCenterMarker is { } marker)
+        {
+            bool showFocus = GameSettings.Instance?.GetValue("system", "show_focus_point").AsBool() ?? true;
+            marker.Visible = _cameraTouch.Active && showFocus;
+        }
+        if (gesture.Orbit != Vector2.Zero)
+            OrbitCamera(gesture.Orbit);
+        if (gesture.Pan != Vector2.Zero)
+            TranslateFocus(gesture.Pan);
+        if (gesture.Scale != 1f)
+            _distance = Mathf.Clamp(_distance / gesture.Scale, MinimumCameraDistance, MaximumCameraDistance);
+
+        UpdateCamera();
+        AcceptEvent();
+
+        return true;
+    }
+
+    private void OrbitCamera(Vector2 delta)
+    {
+        _yaw = (_yaw + delta.X * CameraYawSensitivity) % Mathf.Tau;
+        _pitch = (_pitch + delta.Y * CameraPitchSensitivity) % Mathf.Tau;
     }
 
     internal void ResetCamera()

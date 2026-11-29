@@ -1,9 +1,9 @@
 using System.Globalization;
 using Godot;
-using File = System.IO.File;
 using AAReborn.Audio;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Archives;
+using AAReborn.Storage.Installation;
 
 namespace AAReborn.AssetLoading;
 
@@ -15,7 +15,8 @@ public partial class Assets : Node
     private const int MaximumFaceNamesBytes = 1024 * 1024;
     private const int PatternIdDigits = 3;
     private const int MaximumPatternId = 999;
-    private static string? _dataDirectory;
+    private static readonly IInstallationFiles DefaultFiles = new DesktopInstallationFiles("data");
+    private static IInstallationFiles? _configuredFiles;
 
     private static Assets _instance = null!;
     [ThreadStatic] private static Assets? _backgroundAssets;
@@ -26,8 +27,10 @@ public partial class Assets : Node
         private set => _instance = value;
     }
 
-    internal static string DataDirectory => _dataDirectory ?? "";
-    public string? InstallationPath => _installation?.Root;
+    internal static IInstallationFiles Files => Instance?._installation?.Files ?? _configuredFiles ?? DefaultFiles;
+    internal static string DataDirectory => Files.DataDirectory;
+    internal IInstallationFiles? OpenedFiles => _installation?.Files;
+    public string? InstallationPath => OpenedFiles?.Identity;
 
     internal OriginalPersonalityCatalog Personalities => _installation?.Personalities.Value ?? OriginalPersonalityCatalog.Empty;
     internal SubtitleCatalog Subtitles => _installation?.Subtitles.Value ?? SubtitleCatalog.Empty;
@@ -48,15 +51,20 @@ public partial class Assets : Node
 
     internal static void ConfigureInstallation(string? directory, string error)
     {
-        _dataDirectory = directory;
+        ConfigureFiles(directory is null ? null : new DesktopInstallationFiles(directory), error);
+    }
+
+    internal static void ConfigureFiles(IInstallationFiles? files, string error)
+    {
+        _configuredFiles = files;
         _installationConfigurationError = error;
     }
 
     public override void _Ready()
     {
         LastError = _installationConfigurationError;
-        if (_dataDirectory is { } directory)
-            Open(directory);
+        if (_configuredFiles is { } files)
+            Open(files);
     }
 
     public override void _ExitTree()
@@ -64,7 +72,7 @@ public partial class Assets : Node
         Closing?.Invoke();
         _installation?.Dispose();
         _installation = null;
-        _dataDirectory = null;
+        _configuredFiles = null;
         _textures.Clear();
         _sounds.Clear();
         if (Instance == this)
@@ -120,11 +128,22 @@ public partial class Assets : Node
         if (_installation is null)
             return null;
 
-        var path = Path.Combine(_installation.Root, "data", "aaface-items.txt");
+        var files = _installation.Files;
+        var path = Path.Combine(files.DataDirectory, "aaface-items.txt");
 
         try
         {
-            return File.Exists(path) && new FileInfo(path).Length <= MaximumFaceNamesBytes ? File.ReadAllBytes(path) : null;
+            if (!files.FileExists(path))
+                return null;
+
+            using var stream = files.OpenRead(path);
+            if (stream.Length > MaximumFaceNamesBytes)
+                return null;
+
+            var bytes = new byte[(int)stream.Length];
+            stream.ReadExactly(bytes);
+
+            return bytes;
         }
         catch (Exception error) when (IsAssetError(error))
         {
@@ -249,20 +268,20 @@ public partial class Assets : Node
         });
     }
 
-    private void Open(string dataDirectory)
+    internal void Open(IInstallationFiles files)
     {
         Installation? candidate = null;
         try
         {
-            if (!Directory.Exists(dataDirectory) || !Directory.EnumerateFiles(dataDirectory).Any(static file => Path.GetExtension(file).ToLowerInvariant() is ".pp" or ".ppx"))
+            string dataDirectory = files.DataDirectory;
+            if (!files.FilesIn(dataDirectory).Any(static file => Path.GetExtension(file).ToLowerInvariant() is ".pp" or ".ppx"))
             {
                 LastError = $"The configured AA2 data folder is missing or contains no .pp/.ppx archives:\n{dataDirectory}";
 
                 return;
             }
 
-            var root = Directory.GetParent(dataDirectory)?.FullName ?? dataDirectory;
-            candidate = new Installation(root);
+            candidate = new Installation(files);
             var titleBackgroundBytes = candidate.Read(UiPack, "sp_14_00_00.bmp");
             var background = DecodeTexture(titleBackgroundBytes, "sp_14_00_00.bmp");
             var candidateInstallation = candidate;
@@ -274,6 +293,9 @@ public partial class Assets : Node
 
                 return;
             }
+
+            if (files is AndroidInstallationFiles android)
+                android.CompleteMount();
 
             _installation = candidate;
             candidate = null;
@@ -369,29 +391,28 @@ public partial class Assets : Node
 
     private sealed partial class Installation : IDisposable
     {
-        public string Root { get; }
-        private readonly string _dataDirectory;
+        internal IInstallationFiles Files { get; }
+        private string DataPath => Files.DataDirectory;
         private readonly PpxAssetIndex _packed;
         private readonly PpAssetIndex _retail;
         internal Lazy<OriginalPersonalityCatalog> Personalities { get; }
         internal Lazy<SubtitleCatalog> Subtitles { get; }
 
-        public Installation(string root) : this(root, new PpxAssetIndex(root))
+        public Installation(IInstallationFiles files) : this(files, new PpxAssetIndex(files))
         {
         }
 
-        public Installation(Installation source) : this(source.Root, new PpxAssetIndex(source._packed))
+        public Installation(Installation source) : this(source.Files, new PpxAssetIndex(source._packed))
         {
         }
 
-        private Installation(string root, PpxAssetIndex packed)
+        private Installation(IInstallationFiles files, PpxAssetIndex packed)
         {
-            Root = root;
-            _dataDirectory = Path.Combine(root, "data");
+            Files = files;
             _packed = packed;
-            _retail = new PpAssetIndex(root);
+            _retail = new PpAssetIndex(files);
             Personalities = new Lazy<OriginalPersonalityCatalog>(() => new OriginalPersonalityCatalog(MemberPacks, Read));
-            Subtitles = new Lazy<SubtitleCatalog>(() => SubtitleCatalog.Load(root));
+            Subtitles = new Lazy<SubtitleCatalog>(() => SubtitleCatalog.Load(files));
         }
 
         public byte[]? Read(string pack, string member)
@@ -444,7 +465,7 @@ public partial class Assets : Node
 
             var relative = $"texture/{patternDirectoryName}";
 
-            return ResolveLoosePath(_dataDirectory, relative) ?? Path.Combine(_dataDirectory, "texture", patternDirectoryName);
+            return ResolveLoosePath(DataPath, relative) ?? Path.Combine(DataPath, "texture", patternDirectoryName);
         }
 
         private static string ClothingPatternPrefix(bool skirt)
@@ -464,12 +485,12 @@ public partial class Assets : Node
             foreach (var name in names)
             {
                 var path = Path.Combine(directory, name);
-                if (File.Exists(path))
+                if (Files.FileExists(path))
                     return ReadLoose(path);
 
-                if (!OperatingSystem.IsWindows() && Directory.Exists(directory))
+                if (!OperatingSystem.IsWindows() && Files.DirectoryExists(directory))
                 {
-                    var match = Directory.EnumerateFiles(directory).FirstOrDefault(file => Path.GetFileName(file).Equals(name, StringComparison.OrdinalIgnoreCase));
+                    var match = Files.FilesIn(directory).FirstOrDefault(file => Path.GetFileName(file).Equals(name, StringComparison.OrdinalIgnoreCase));
                     if (match is not null)
                         return ReadLoose(match);
                 }
@@ -481,11 +502,11 @@ public partial class Assets : Node
         public IReadOnlyList<int> ClothingPatternIds(int slot, bool skirt)
         {
             var directory = ClothingPatternDirectory(slot, skirt);
-            if (!Directory.Exists(directory))
+            if (!Files.DirectoryExists(directory))
                 return [];
 
             var ids = new SortedSet<int>();
-            foreach (var path in Directory.EnumerateFiles(directory))
+            foreach (var path in Files.FilesIn(directory))
             {
                 var stem = Path.GetFileNameWithoutExtension(path);
                 var extension = Path.GetExtension(path).ToLowerInvariant();
@@ -513,12 +534,12 @@ public partial class Assets : Node
             return ids.ToArray();
         }
 
-        private static byte[]? ReadLoose(string path)
+        private byte[]? ReadLoose(string path)
         {
-            if (!File.Exists(path))
+            if (!Files.FileExists(path))
                 return null;
 
-            using var stream = File.OpenRead(path);
+            using var stream = Files.OpenRead(path);
             if (stream.Length > MaximumLooseBytes)
             {
                 var oversizedAssetMessage = $"Asset exceeds the supported size: {Path.GetFileName(path)}.";
@@ -540,11 +561,11 @@ public partial class Assets : Node
         {
             // 5A01E0 checks WAV and Ogg files in the singer's original sound folder.
             var relative = $"sound/{personality}";
-            var directory = ResolveLoosePath(_dataDirectory, relative);
-            if (directory is null || !Directory.Exists(directory))
+            var directory = ResolveLoosePath(DataPath, relative);
+            if (directory is null || !Files.DirectoryExists(directory))
                 return null;
 
-            var songs = Directory.EnumerateFiles(directory)
+            var songs = Files.FilesIn(directory)
                 .Where(static path => Path.GetExtension(path).Equals(".wav", StringComparison.OrdinalIgnoreCase) || Path.GetExtension(path).Equals(".ogg", StringComparison.OrdinalIgnoreCase))
                 .ToArray();
 

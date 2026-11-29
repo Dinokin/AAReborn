@@ -45,7 +45,7 @@ internal sealed class CreatorThumbnailStore(string recipe)
 
     private string CacheDirectory()
     {
-        string installationPath = Assets.Instance.InstallationPath ?? Assets.DataDirectory;
+        string installationPath = Assets.Files.Identity;
         string installationHash = CreatorAssetDependency.Hash(Encoding.UTF8.GetBytes(installationPath));
 
         return Path.Combine(OS.GetCacheDir(), "AAReborn", "creator", recipe, installationHash);

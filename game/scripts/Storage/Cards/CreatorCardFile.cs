@@ -2,6 +2,7 @@ using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Creator;
 using AAReborn.Formats.Original.Cards;
+using AAReborn.Storage.Installation;
 
 namespace AAReborn.Storage.Cards;
 
@@ -49,17 +50,21 @@ internal static class CreatorCardFile
 
     internal static byte[] ReadBytes(string path)
     {
-        if (new FileInfo(path).Length > MaximumBytes)
+        using var stream = Assets.Files.OpenRead(path);
+        if (stream.Length > MaximumBytes)
         {
             throw new InvalidDataException("Character card is too large.");
         }
 
-        return File.ReadAllBytes(path);
+        var bytes = new byte[(int)stream.Length];
+        stream.ReadExactly(bytes);
+
+        return bytes;
     }
 
     internal static string Save(CreatorDocument document, string directory, string? overwrite = null)
     {
-        Directory.CreateDirectory(directory);
+        Assets.Files.CreateDirectory(directory);
         string path;
         if (overwrite is null)
         {
@@ -83,12 +88,12 @@ internal static class CreatorCardFile
             throw new InvalidDataException("Cards must be saved in the character directory.");
         }
 
-        if (overwrite is null && File.Exists(path))
+        if (overwrite is null && Assets.Files.FileExists(path))
         {
             throw new IOException("A card with this identifier already exists. Use Save as New.");
         }
 
-        if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+        if (Assets.Files.IsLink(path))
         {
             throw new IOException("Cannot overwrite a linked character card.");
         }
@@ -101,7 +106,7 @@ internal static class CreatorCardFile
 
         lock (CharacterCardAssets.PublicationLock)
         {
-            byte[]? existingCard = overwrite is not null && File.Exists(path) ? Read(path).ImportedCard : null;
+            byte[]? existingCard = overwrite is not null && Assets.Files.FileExists(path) ? Read(path).ImportedCard : null;
             var composed = CharacterCardAssets.BuildCard(document, Assets.DataDirectory, existingCard);
             if (composed.Bytes.Length > MaximumBytes)
                 throw new InvalidDataException("Character card is too large.");
@@ -120,47 +125,47 @@ internal static class CreatorCardFile
         string temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.WriteAllBytes(temporaryPath, card.Bytes);
+            Assets.Files.WriteNewFile(temporaryPath, card.Bytes);
             foreach (var asset in card.LooseAssets)
             {
                 string destination = CharacterCardAssets.AssetPath(Assets.DataDirectory, asset.Path);
-                if (!destinations.Add(destination) || File.Exists(destination))
+                if (!destinations.Add(destination) || Assets.Files.FileExists(destination))
                     continue;
 
-                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                Assets.Files.CreateDirectory(Path.GetDirectoryName(destination)!);
                 string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
                 staged.Add(new(temporary, destination));
-                File.WriteAllBytes(temporary, asset.Bytes);
+                Assets.Files.WriteNewFile(temporary, asset.Bytes);
             }
 
             foreach (var asset in staged)
             {
-                File.Move(asset.Temporary, asset.Destination);
+                Assets.Files.MoveFile(asset.Temporary, asset.Destination);
                 published.Add(asset.Destination);
             }
 
-            File.Move(temporaryPath, path, overwrite);
+            Assets.Files.MoveFile(temporaryPath, path, overwrite);
         }
         catch
         {
             foreach (string destination in published)
-                File.Delete(destination);
+                Assets.Files.TryDeleteFile(destination);
 
             throw;
         }
         finally
         {
             foreach (var asset in staged)
-                File.Delete(asset.Temporary);
+                Assets.Files.TryDeleteFile(asset.Temporary);
 
-            File.Delete(temporaryPath);
+            Assets.Files.TryDeleteFile(temporaryPath);
         }
     }
 
     private static string NewCardPath(string directory, int gender)
     {
         string genderCode = gender == 0 ? "m" : "f";
-        var filenames = Directory.EnumerateFiles(directory).Select(
+        var filenames = Assets.Files.FilesIn(directory).Select(
             path => Path.GetFileName(path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         for (int cardNumber = 1; cardNumber <= MaximumCardNumber; cardNumber++)
         {

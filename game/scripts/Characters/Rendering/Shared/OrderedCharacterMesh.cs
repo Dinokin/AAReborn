@@ -11,6 +11,7 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
     private ArrayMesh? _submittedMesh;
     private MeshInstance3D? _shadowCaster;
     private ShaderMaterial?[] _shadowMaterials = [];
+    private float[] _blendWeights = [];
 
     private sealed record SurfaceDraws(MeshInstance3D Color, MeshInstance3D? ScreenSource, MeshInstance3D? Outline);
 
@@ -70,10 +71,17 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
         return eye.DistanceTo(boundsWorld * sorted.BoundsMin) + eye.DistanceTo(boundsWorld * sorted.BoundsMax);
     }
 
-    internal int SubmitDraws(float rendererDepth, int drawIndex)
+    internal int SubmitDraws(float rendererDepth, int drawIndex, bool directionalShadows)
     {
-        if (_submittedMesh != Mesh)
-            SplitSurfaces((ArrayMesh)Mesh);
+        var mesh = (ArrayMesh)Mesh;
+        bool meshChanged = _submittedMesh != mesh;
+        if (meshChanged)
+            SplitSurfaces(mesh);
+
+        UpdateShadowCaster(mesh, meshChanged, directionalShadows);
+        var skin = Skin;
+        for (int shape = 0; shape < _blendWeights.Length; shape++)
+            _blendWeights[shape] = GetBlendShapeValue(shape);
 
         for (int surface = 0; surface < _draws.Count; surface++)
         {
@@ -86,16 +94,16 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
                 SubmitShadow(surface, material);
 
             // Godot sorts alpha instances by decreasing distance minus the sorting offset.
-            PositionDraw(draws.Color, rendererDepth + drawIndex++);
+            PositionDraw(draws.Color, rendererDepth + drawIndex++, skin);
             if (draws.ScreenSource is { } screenSource)
-                SubmitPass(screenSource, ScreenSource(material), rendererDepth + drawIndex++);
+                SubmitPass(screenSource, ScreenSource(material), rendererDepth + drawIndex++, skin);
 
             if (draws.Outline is { } outline)
-                SubmitPass(outline, Outline(material), rendererDepth + drawIndex++);
+                SubmitPass(outline, Outline(material), rendererDepth + drawIndex++, skin);
         }
 
         if (_shadowCaster is { } caster)
-            UpdateDeformation(caster);
+            UpdateDeformation(caster, skin);
 
         return drawIndex;
     }
@@ -110,15 +118,6 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
         }
 
         _draws.Clear();
-        if (DrawPass == CharacterDrawPass.OrderedEarly && Stencil.Operation(outline: false) != XxStencilOperation.Read && CastShadow != ShadowCastingSetting.Off)
-        {
-            // Keep the light's original opaque casters separate from the ordered color draws.
-            _shadowCaster ??= CreateDraw(source);
-            _shadowCaster.Mesh = source;
-            _shadowCaster.CastShadow = ShadowCastingSetting.ShadowsOnly;
-            _shadowMaterials = new ShaderMaterial?[source.GetSurfaceCount()];
-        }
-
         for (int surface = 0; surface < source.GetSurfaceCount(); surface++)
         {
             var geometry = new ArrayMesh { BlendShapeMode = source.BlendShapeMode };
@@ -133,8 +132,36 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
             _draws.Add(new(color, screenSource, outline));
         }
 
+        int blendShapeCount = source.GetBlendShapeCount();
+        if (blendShapeCount != _blendWeights.Length)
+            _blendWeights = new float[blendShapeCount];
+
         Layers = 0;
         _submittedMesh = source;
+    }
+
+    private void UpdateShadowCaster(ArrayMesh source, bool meshChanged, bool directionalShadows)
+    {
+        if (directionalShadows && _shadowCaster is not null && !meshChanged)
+            return;
+
+        if (!directionalShadows || DrawPass != CharacterDrawPass.OrderedEarly || Stencil.Operation(outline: false) == XxStencilOperation.Read || CastShadow == ShadowCastingSetting.Off)
+        {
+            if (_shadowCaster is not null)
+            {
+                RemoveDraw(_shadowCaster);
+                _shadowCaster = null;
+                _shadowMaterials = [];
+            }
+
+            return;
+        }
+
+        // The light uses its own opaque caster alongside the ordered color draws.
+        _shadowCaster ??= CreateDraw(source);
+        _shadowCaster.Mesh = source;
+        _shadowCaster.CastShadow = ShadowCastingSetting.ShadowsOnly;
+        _shadowMaterials = new ShaderMaterial?[source.GetSurfaceCount()];
     }
 
     private static void RemoveDraw(MeshInstance3D? draw)
@@ -146,13 +173,13 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
         draw.QueueFree();
     }
 
-    private void SubmitPass(MeshInstance3D draw, ShaderMaterial? material, float offset)
+    private void SubmitPass(MeshInstance3D draw, ShaderMaterial? material, float offset, Skin? skin)
     {
         draw.Visible = material is not null;
         if (draw.MaterialOverride != material)
             draw.MaterialOverride = material;
 
-        PositionDraw(draw, offset);
+        PositionDraw(draw, offset, skin);
     }
 
     private void SubmitShadow(int surface, Material? material)
@@ -212,24 +239,21 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
         return draw;
     }
 
-    private void PositionDraw(MeshInstance3D draw, float offset)
+    private void PositionDraw(MeshInstance3D draw, float offset, Skin? skin)
     {
         if (draw.SortingOffset != offset)
             draw.SortingOffset = offset;
 
-        UpdateDeformation(draw);
+        UpdateDeformation(draw, skin);
     }
 
-    private void UpdateDeformation(MeshInstance3D draw)
+    private void UpdateDeformation(MeshInstance3D draw, Skin? skin)
     {
-        if (draw.Skin != Skin)
-            draw.Skin = Skin;
+        if (draw.Skin != skin)
+            draw.Skin = skin;
 
-        for (int shape = 0; shape < GetBlendShapeCount(); shape++)
-        {
-            float weight = GetBlendShapeValue(shape);
-            if (draw.GetBlendShapeValue(shape) != weight)
-                draw.SetBlendShapeValue(shape, weight);
-        }
+        for (int shape = 0; shape < _blendWeights.Length; shape++)
+            if (draw.GetBlendShapeValue(shape) != _blendWeights[shape])
+                draw.SetBlendShapeValue(shape, _blendWeights[shape]);
     }
 }

@@ -716,21 +716,40 @@ internal static partial class CharacterModel
             if (!model.GetChildren().Any(static modelChild => modelChild is MeshInstance3D))
                 throw new InvalidDataException("No drawable character meshes were found.");
 
+            Dictionary<string, Transform3D>? fittedChestPose = null;
+            Dictionary<string, Transform3D>? previewFrameBuffer = null;
+            int fittedChestSize = default;
+
+            Dictionary<string, Transform3D> MapPreviewFrames(Dictionary<string, Transform3D> samples)
+            {
+                if (!male && figure < FigureCount)
+                {
+                    if (fittedChestPose is null || fittedChestSize != chest)
+                    {
+                        fittedChestPose ??= new(StringComparer.Ordinal);
+                        fittedChestPose.Clear();
+                        ApplyChestSize(skeleton.Root, fittedChestPose, figure, chest);
+                        fittedChestSize = chest;
+                    }
+
+                    foreach (var (bone, bonePose) in fittedChestPose)
+                        samples[bone] = bonePose;
+                }
+
+                var frames = previewFrameBuffer ??= new(StringComparer.Ordinal);
+                frames.Clear();
+                FillFrameTransforms(skeleton.Root, Transform3D.Identity, frames, new(null, samples));
+                ApplyWaist(frames, male, figure, waist);
+
+                return frames;
+            }
+
             CharacterConversationAnimation? editorAnimation = null;
             if (bindShape is not null && poseBytes is not null)
             {
                 var headAttachments = model.GetChildren().Skip(headAttachmentStart).OfType<Node3D>().ToArray();
-                Func<Dictionary<string, Transform3D>, Dictionary<string, Transform3D>> mapEditorFrames = samples =>
-                {
-                    if (!male && figure < FigureCount)
-                        ApplyChestSize(skeleton.Root, samples, figure, chest);
-                    var frames = FrameTransforms(skeleton.Root, Transform3D.Identity, pose: samples);
-                    ApplyWaist(frames, male, figure, waist);
-
-                    return frames;
-                };
                 Func<Dictionary<string, Transform3D>, Dictionary<string, Transform3D>, double, bool>? constraints = faceController is null ? null : faceController.ConstrainNeck;
-                editorAnimation = CharacterConversationAnimation.Create(model, bodyRig.Skeleton, headAttachments, rig["a01_J_Neck_03"], poseBytes, initialClip, mapEditorFrames, physics, constraints, true);
+                editorAnimation = CharacterConversationAnimation.Create(model, bodyRig.Skeleton, headAttachments, rig["a01_J_Neck_03"], poseBytes, initialClip, MapPreviewFrames, physics, constraints, true);
                 faceController?.SetEditorCameraTracking(false);
                 bindFaceAnimation?.Invoke((eyes, mouth, delta) =>
                 {
@@ -757,18 +776,8 @@ internal static partial class CharacterModel
                         .Skip(headAttachmentStart)
                         .OfType<Node3D>()
                         .ToArray();
-                    Func<Dictionary<string, Transform3D>, Dictionary<string, Transform3D>> mapFrames = samples =>
-                    {
-                        if (!male && figure < FigureCount)
-                            ApplyChestSize(skeleton.Root, samples, figure, chest);
-
-                        var frames = FrameTransforms(skeleton.Root, Transform3D.Identity, pose: samples);
-                        ApplyWaist(frames, male, figure, waist);
-
-                        return frames;
-                    };
                     Func<Dictionary<string, Transform3D>, Dictionary<string, Transform3D>, double, bool>? constraints = faceController is null ? null : faceController.ConstrainNeck;
-                    bodyAnimation = CharacterConversationAnimation.Create(model, bodyRig.Skeleton, headAttachments, rig["a01_J_Neck_03"], dialoguePoses, initialClip, mapFrames, physics, constraints);
+                    bodyAnimation = CharacterConversationAnimation.Create(model, bodyRig.Skeleton, headAttachments, rig["a01_J_Neck_03"], dialoguePoses, initialClip, MapPreviewFrames, physics, constraints);
 
                     if (conversationSkirtMotion is not null)
                         bodyAnimation.BindSkirtAnimation(conversationSkirtMotion);
@@ -1644,17 +1653,24 @@ internal static partial class CharacterModel
         animation.BindCondomPackage(package, frame.Name, CharacterAppearanceMotion.ReadBoneAnimation([frame], motionBytes));
     }
 
+    private readonly record struct FrameTransformSources(IReadOnlyDictionary<string, Transform3D>? Shared, IReadOnlyDictionary<string, Transform3D>? Pose);
+
     private static Dictionary<string, Transform3D> FrameTransforms(XxFrame root, Transform3D origin, IReadOnlyDictionary<string, Transform3D>? shared = null, IReadOnlyDictionary<string, Transform3D>? pose = null)
     {
         var frames = new Dictionary<string, Transform3D>(StringComparer.Ordinal);
-        Register(root, origin, true);
+        FillFrameTransforms(root, origin, frames, new(shared, pose));
 
         return frames;
+    }
+
+    private static void FillFrameTransforms(XxFrame root, Transform3D origin, Dictionary<string, Transform3D> frames, FrameTransformSources sources)
+    {
+        Register(root, origin, true);
 
         void Register(XxFrame frame, Transform3D parentTransform, bool isRoot)
         {
-            var local = pose is not null && pose.TryGetValue(frame.Name, out var animated) ? animated : AauSliderTransform.ForFrame(frame)?.Transform ?? frame.Transform;
-            var transform = shared is not null && shared.TryGetValue(frame.Name, out var sharedFrameTransform) ? sharedFrameTransform : isRoot && !frame.AauTransformParent ? parentTransform : parentTransform * local;
+            var local = sources.Pose is not null && sources.Pose.TryGetValue(frame.Name, out var animated) ? animated : AauSliderTransform.ForFrame(frame)?.Transform ?? frame.Transform;
+            var transform = sources.Shared is not null && sources.Shared.TryGetValue(frame.Name, out var sharedFrameTransform) ? sharedFrameTransform : isRoot && !frame.AauTransformParent ? parentTransform : parentTransform * local;
             frames.TryAdd(frame.Name, transform);
             foreach (var childFrame in frame.Children)
             {
