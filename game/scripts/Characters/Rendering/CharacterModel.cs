@@ -1994,10 +1994,10 @@ internal static partial class CharacterModel
             return BodyFrame(name, prefix, male, nudeOutfitSlot);
         }
 
-        return !BodyFrame(name, prefix, male, slot) && !IsNudeDetailFrame(part, male) && part is not ("bura00" or "bura00U" or "pantu00U" or "KP00") &&
-               !part.StartsWith("body", StringComparison.Ordinal) && !part.StartsWith("vest", StringComparison.Ordinal) &&
-               !part.StartsWith("blazer", StringComparison.Ordinal) && !part.StartsWith("shirt", StringComparison.Ordinal) &&
-               !part.StartsWith("necktie", StringComparison.Ordinal) && !part.StartsWith("suit", StringComparison.Ordinal);
+        return BodyFrame(name, prefix, male, slot) || IsNudeDetailFrame(part, male) || part is "bura00" or "bura00U" or "pantu00U" or "KP00" ||
+               part.StartsWith("body", StringComparison.Ordinal) || part.StartsWith("vest", StringComparison.Ordinal) ||
+               part.StartsWith("blazer", StringComparison.Ordinal) || part.StartsWith("shirt", StringComparison.Ordinal) ||
+               part.StartsWith("necktie", StringComparison.Ordinal) || part.StartsWith("suit", StringComparison.Ordinal);
     }
 
     private static bool IsNudeDetailFrame(ReadOnlySpan<char> part, bool male)
