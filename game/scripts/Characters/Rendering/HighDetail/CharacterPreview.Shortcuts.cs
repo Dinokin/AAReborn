@@ -35,7 +35,7 @@ public partial class CharacterPreview
     private bool CameraShortcutsAvailable(InputEventKey keyEvent)
     {
         return keyEvent.Pressed && !keyEvent.CtrlPressed && !keyEvent.AltPressed && !keyEvent.MetaPressed &&
-            PreviewAvailable && !_cardRender && IsVisibleInTree() && CanProcess() &&
+            HasVisibleModel && !_cardRender && CanProcess() &&
             GetGlobalRect().Intersects(GetViewport().GetVisibleRect()) &&
             GetViewport().GuiGetFocusOwner() is not (LineEdit or TextEdit);
     }

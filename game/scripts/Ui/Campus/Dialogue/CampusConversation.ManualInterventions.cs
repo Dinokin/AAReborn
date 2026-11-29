@@ -47,8 +47,6 @@ internal sealed partial class CampusConversation
         DisplayParticipant(_interruptionPreview!, secondPreviewSeat, NoInterruptionClip);
         _preview.PlaceConversationModel(InterruptionModelOffset, 0);
         _interruptionPreview!.PlaceConversationModel(-InterruptionModelOffset, 0);
-        _preview.SetConversationPartner(_interruptionPreview);
-        _interruptionPreview.SetConversationPartner(_preview);
         _manualInterventionPhase = ManualInterventionPhase.Observer;
         BeginManualInterventionPhase();
         //4571B0 computes588840 after the Act records initialize; it does not

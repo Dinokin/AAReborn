@@ -44,23 +44,12 @@ public partial class CharacterPreview : TextureRect
     private const float ConversationCameraDistance = 29;
     private const float DefaultCameraDistance = 60;
 
-    private readonly SubViewport _viewport = new()
-    {
-        Name = "ModelViewport",
-        Size = new Vector2I(PreviewViewportWidth, PreviewViewportHeight),
-        OwnWorld3D = true,
-        TransparentBg = true,
-        RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled,
-    };
-    private readonly Godot.Environment _displayEnvironment = CharacterDrawOrder.CreateDisplayEnvironment();
-    private readonly Camera3D _camera = new()
-    {
-        Name = "ModelCamera",
-        Fov = Mathf.RadToDeg(NativeVerticalFovRadians),
-        Near = CameraNearPlane,
-        Far = CameraFarPlane,
-        Current = true,
-    };
+    private readonly SubViewport _viewport;
+    private readonly Godot.Environment _displayEnvironment;
+    private readonly Camera3D _camera;
+    private readonly DirectionalLight3D _lightingPass;
+    private readonly CharacterPreview? _conversationView;
+    private CharacterPreview? _secondParticipant;
     private TextureRect? _backdrop;
     private readonly Label _unavailable = new()
     {
@@ -97,6 +86,37 @@ public partial class CharacterPreview : TextureRect
     private uint _dirtyOutfitParts;
 
     private IReadOnlyList<CharacterMeshPart> _meshParts = [];
+
+    public CharacterPreview()
+    {
+        _viewport = new()
+        {
+            Name = "ModelViewport",
+            Size = new Vector2I(PreviewViewportWidth, PreviewViewportHeight),
+            OwnWorld3D = true,
+            TransparentBg = true,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled
+        };
+        _camera = new()
+        {
+            Name = "ModelCamera",
+            Fov = Mathf.RadToDeg(NativeVerticalFovRadians),
+            Near = CameraNearPlane,
+            Far = CameraFarPlane,
+            Current = true
+        };
+        _displayEnvironment = CharacterDrawOrder.CreateDisplayEnvironment();
+        _lightingPass = CharacterShadows.CreateLight();
+    }
+
+    internal CharacterPreview(CharacterPreview conversationView)
+    {
+        _conversationView = conversationView;
+        _viewport = conversationView._viewport;
+        _camera = conversationView._camera;
+        _displayEnvironment = conversationView._displayEnvironment;
+        _lightingPass = conversationView._lightingPass;
+    }
 
     internal IReadOnlyList<CharacterMeshPart> MeshParts
     {
@@ -143,6 +163,9 @@ public partial class CharacterPreview : TextureRect
             return _model is not null && !_unavailable.Visible;
         }
     }
+
+    private bool ShowsActor => IsVisibleInTree() && PreviewAvailable;
+    internal bool HasVisibleModel => ShowsActor || _secondParticipant?.ShowsActor == true;
 
     internal void FrameCreator()
     {
@@ -237,6 +260,29 @@ public partial class CharacterPreview : TextureRect
     public override void _Ready()
     {
         VisibilityChanged += _cameraTouch.Reset;
+        if (_conversationView is { } view)
+        {
+            view._secondParticipant = this;
+            _camera.AddToGroup(CharacterShadows.SharedShadowCameraGroup);
+            Material = view.Material;
+        }
+        else
+        {
+            InitializeViewport();
+            if (GameSettings.Instance is { } settings)
+                settings.ValueChanged += ApplyDisplaySettings;
+        }
+
+        _unavailable.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        AddChild(_unavailable);
+        _unavailable.Hide();
+        Hide();
+        VisibilityChanged += UpdateConversationViewport;
+        SetProcess(false);
+    }
+
+    private void InitializeViewport()
+    {
         AddChild(_viewport);
         if (FixedResolution)
         {
@@ -260,21 +306,27 @@ public partial class CharacterPreview : TextureRect
         _viewport.AddChild(_lightingPass);
         Material = CreateCompositeMaterial();
         Texture = _viewport.GetTexture();
-        _unavailable.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        AddChild(_unavailable);
-        _unavailable.Hide();
-        Hide();
-        VisibilityChanged += UpdateConversationViewport;
-        SetProcess(false);
-        if (GameSettings.Instance is { } settings)
-        {
-            settings.ValueChanged += ApplyDisplaySettings;
-        }
     }
 
     public override void _ExitTree()
     {
-        if (GameSettings.Instance is { } settings)
+        if (_conversationView is { } view)
+        {
+            ClearModel();
+            view.SetConversationPartner(null);
+            view._secondParticipant = null;
+            if (view.PreviewAvailable)
+            {
+                view._model!.Show();
+                view.Texture = _viewport.GetTexture();
+                view.UpdateConversationViewport();
+            }
+            else
+            {
+                _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
+            }
+        }
+        else if (GameSettings.Instance is { } settings)
         {
             settings.ValueChanged -= ApplyDisplaySettings;
         }
@@ -294,6 +346,30 @@ public partial class CharacterPreview : TextureRect
 
     private void UpdateConversationViewport()
     {
+        if (_conversationView is { } view)
+        {
+            view.UpdateConversationViewport();
+
+            return;
+        }
+
+        if (_secondParticipant is { } second)
+        {
+            bool showFirst = ShowsActor;
+            bool showSecond = second.ShowsActor;
+            if (_model is { } model)
+                model.Visible = showFirst;
+            if (second._model is { } secondModel)
+                secondModel.Visible = showSecond;
+
+            // Either speaker can remain on screen alone. Composite their common viewport exactly once.
+            Texture = showFirst ? _viewport.GetTexture() : null;
+            second.Texture = !showFirst && showSecond ? _viewport.GetTexture() : null;
+            _viewport.RenderTargetUpdateMode = showFirst || showSecond ? SubViewport.UpdateMode.WhenParentVisible : SubViewport.UpdateMode.Disabled;
+
+            return;
+        }
+
         // The dialogue can be drawn before the parent has ever sampled the close-up texture.
         if (_conversation && PreviewAvailable)
             _viewport.RenderTargetUpdateMode = IsVisibleInTree() ? SubViewport.UpdateMode.WhenParentVisible : SubViewport.UpdateMode.WhenVisible;
@@ -312,9 +388,10 @@ public partial class CharacterPreview : TextureRect
     {
         var previousAnimation = EditorInput && !resetCamera ? _editorAnimation : null;
         var previousChest = EditorInput && !resetCamera ? _model?.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics") : null;
-        if (resetCamera)
+        bool resetView = resetCamera && (_conversationView ?? _secondParticipant)?.PreviewAvailable != true;
+        if (resetView)
         {
-            _conversationResetCamera = null;
+            (_conversationView ?? this)._conversationResetCamera = null;
             if (EditorInput)
             {
                 _editorEyeOpenness = CharacterFaceAnimation.OpennessCap;
@@ -328,7 +405,7 @@ public partial class CharacterPreview : TextureRect
         CameraCenterMarker?.Hide();
         try
         {
-            var lighting = PrepareLighting(resetCamera);
+            var lighting = _conversationView is { } view ? view.PrepareLighting(false) : PrepareLighting(resetCamera);
             if (catalogThumbnailKind is { } selectedCatalogThumbnailKind)
             {
                 _model = CreatorThumbnailRenderer.BuildCatalogModel(selected, (CatalogThumbnailKind)selectedCatalogThumbnailKind, lighting);
@@ -376,7 +453,14 @@ public partial class CharacterPreview : TextureRect
                 _editorAnimation = built.EditorAnimation;
                 _setEditorLookAtCamera = built.SetEditorLookAtCamera;
             }
+            // In a shared world the two independently animated BPS rigs must still collide only with themselves.
+            if (_conversationView is not null)
+                _model.GetNode<CharacterPhysics>("CharacterPhysics").UseUpperCollisionLayers = true;
+
             _viewport.AddChild(_model);
+            if ((_conversationView ?? _secondParticipant) is { } otherActor)
+                SetConversationPartner(otherActor);
+
             if (EditorInput)
             {
                 if (previousAnimation is not null)
@@ -401,10 +485,8 @@ public partial class CharacterPreview : TextureRect
 
             bool needsAnimationProcessing = EditorInput || _conversation || _blinkMeshes.Length > 0 || _wardrobeActions is not null;
             SetProcess(needsAnimationProcessing);
-            if (resetCamera)
-            {
-                ResetCamera();
-            }
+            if (resetView)
+                (_conversationView ?? this).ResetCamera();
 
             _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible;
             MouseFilter = _conversation ? MouseFilterEnum.Ignore : MouseFilterEnum.Stop;
@@ -563,12 +645,10 @@ public partial class CharacterPreview : TextureRect
 
     internal void SetConversationPose(int clip, CharacterFaceExpression? face)
     {
-        if (!_conversation || _model is not { } model)
+        if (!_conversation || _model is null)
             return;
 
         _changeConversationPose?.Invoke(clip, face);
-        // Expression variants replace face meshes and their materials.
-        CharacterLighting.ForModel(model)?.Refresh();
     }
 
     internal void SampleConversationOpeningPose()
@@ -662,15 +742,9 @@ public partial class CharacterPreview : TextureRect
         PlaceConversationModel(modelOffsetX, yaw);
     }
 
-    internal void SetConversationPartner(CharacterPreview? partnerPreview)
+    private void SetConversationPartner(CharacterPreview? partnerPreview)
     {
-        var setter = _setGazeTarget;
-        if (setter is not null)
-        {
-            Func<int, Vector3?>? partnerTargetResolver = partnerPreview is null ? null : partnerPreview.ConversationTarget;
-            setter.Invoke(
-                partnerTargetResolver);
-        }
+        _setGazeTarget?.Invoke(partnerPreview is null ? null : partnerPreview.ConversationTarget);
     }
 
     private Vector3? ConversationTarget(int frame)
@@ -777,7 +851,7 @@ public partial class CharacterPreview : TextureRect
 
     public override void _GuiInput(InputEvent inputEvent)
     {
-        if (_model is null)
+        if (_model is null && _secondParticipant?.ShowsActor != true)
         {
             return;
         }

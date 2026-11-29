@@ -12,7 +12,6 @@ public partial class CharacterPreview
     {
         get; set;
     }
-    private readonly DirectionalLight3D _lightingPass = CharacterShadows.CreateLight();
     private CharacterLightingState? _lighting;
     private int? _loadedLightingProfile;
 

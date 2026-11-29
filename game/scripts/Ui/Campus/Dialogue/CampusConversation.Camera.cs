@@ -1,5 +1,4 @@
 using Godot;
-using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Rendering;
 
 namespace AAReborn.Ui.Campus.Dialogue;
@@ -20,36 +19,18 @@ internal sealed partial class CampusConversation
         {
             return false;
         }
-        if (!_cameraControl)
-        {
+        if (!_cameraControl || !_preview.HasVisibleModel)
             return false;
-        }
 
-        bool handled = false;
-        foreach (var preview in GetChildren().OfType<CharacterPreview>())
-        {
-            if (!preview.PreviewAvailable || !preview.Visible)
-            {
-                continue;
-            }
+        if (input is InputEventKey keyEvent)
+            return _preview.HandleViewShortcut(keyEvent);
 
-            if (input is InputEventKey keyEvent)
-            {
-                if (preview.HandleRenderingShortcut(keyEvent))
-                {
-                    return true;
-                }
+        if (input is not InputEventMouse)
+            return false;
 
-                handled |= preview.HandleCameraShortcut(keyEvent);
-            }
-            else if (input is InputEventMouse)
-            {
-                preview._GuiInput(input);
-                handled = true;
-            }
-        }
+        _preview._GuiInput(input);
 
-        return handled;
+        return true;
     }
 
     public override void _Notification(int what)

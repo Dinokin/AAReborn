@@ -1282,22 +1282,7 @@ internal sealed partial class CampusConversation : Control
             speakerSeat == _session.InterruptedPartner ? _interruptionPreview! : _preview;
         preview.SetConversationPose(line.Clip, line.Face);
         int listener = speakerSeat == _details.PlayerSeat ? _session.Partner : _details.PlayerSeat;
-        // The native conversation has one camera for both participants. These
-        // separate viewports must receive the same shot, including the listener.
-        global::AAReborn.Characters.Rendering.HighDetail.CharacterPreview primaryPreview = _preview;
-        int primaryCameraMode = line.CameraMode;
-        int speakerHeightCategory = CameraHeight(member);
-        var listenerMember = _details.Roster[listener];
-        int listenerHeightCategory = CameraHeight(listenerMember);
-        primaryPreview.SetConversationCamera(primaryCameraMode, speakerHeightCategory, listenerHeightCategory);
-        if (_interruptionPreview is { } interruptionPreview)
-        {
-            int secondaryCameraMode = line.CameraMode;
-            int speakerHeight = CameraHeight(member);
-            var secondListenerMember = _details.Roster[listener];
-            int listenerHeight = CameraHeight(secondListenerMember);
-            interruptionPreview.SetConversationCamera(secondaryCameraMode, speakerHeight, listenerHeight);
-        }
+        _preview.SetConversationCamera(line.CameraMode, CameraHeight(member), CameraHeight(_details.Roster[listener]));
         _remaining = CaptionDuration(line.Caption);
         if (voice is null)
             return;
