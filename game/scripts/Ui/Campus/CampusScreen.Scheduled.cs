@@ -132,7 +132,6 @@ public partial class CampusScreen
             return true;
         }
 
-        TickCampusSimulation(delta);
         UpdatePeriodBell(delta);
         TickScheduledPresentation(delta);
         switch (_events.Phase)

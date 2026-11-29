@@ -54,6 +54,12 @@ float character_shadow_compare(vec3 packed_depth, float depth, float neck_receiv
 	return packed_depth.b > CONTACT_SHADOW_TORSO_REGION_THRESHOLD ? smoothstep(0.0, CONTACT_SHADOW_TORSO_COVERAGE_FADE, gap) * (1.0 - smoothstep(CONTACT_SHADOW_TORSO_FADE_START, CONTACT_SHADOW_TORSO_FADE_END, gap)) : 0.0;
 }
 
+float character_shadow_filtered_tap(vec2 uv, float depth) {
+	vec2 packed_depth = texture(character_shadow_map, uv).rg;
+	float blocker = packed_depth.r + packed_depth.g / CONTACT_SHADOW_DEPTH_PACK_SCALE;
+	return blocker < CONTACT_SHADOW_CLEAR_DEPTH && blocker < depth ? 1.0 : 0.0;
+}
+
 float character_shadow_tap(
 	vec2 uv,
 	vec2 center,
@@ -68,11 +74,8 @@ float character_shadow_tap(
 	if (any(below_minimum) || any(at_or_above_maximum)) {
 		return 0.0;
 	}
-	if (filtered_shadow_map) {
-		vec2 packed_depth = texture(character_shadow_map, uv).rg;
-		float blocker = packed_depth.r + packed_depth.g / CONTACT_SHADOW_DEPTH_PACK_SCALE;
-		return blocker < CONTACT_SHADOW_CLEAR_DEPTH && blocker < depth ? 1.0 : 0.0;
-	}
+	if (filtered_shadow_map)
+		return character_shadow_filtered_tap(uv, depth);
 	// Interpolate coverage. Interpolating depth and caster identity blends unrelated surfaces at creases.
 	ivec2 map_size = textureSize(character_shadow_map, 0);
 	vec2 map_extent = vec2(map_size);
@@ -128,6 +131,9 @@ float character_contact_shadow(
 	if (depth < CONTACT_SHADOW_MINIMUM_DEPTH || any(below_minimum) || any(at_or_above_maximum)) {
 		return 0.0;
 	}
+	if (filtered_shadow_map && filtered_shadow_radius == 0.0)
+		return character_shadow_filtered_tap(uv, depth);
+
 	float along_light = dot(surface_normal, character_shadow_direction);
 	float absolute_along_light = abs(along_light);
 	float denominator = (along_light < 0.0 ? -1.0 : 1.0) * max(absolute_along_light, CONTACT_SHADOW_NORMAL_EPSILON);

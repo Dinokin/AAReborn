@@ -141,10 +141,7 @@ internal sealed partial class CampusSocialState
             bool neutral = relation.Levels[LoveRelationshipAxis] == NeutralOpinionLevel && relation.Levels[LikeRelationshipAxis] == NeutralOpinionLevel;
             owner.SetOpinion(subject.Seat, ObservedOtherNeutralOpinion, neutral);
         }
-        foreach (var field in RelationshipOpinionFields)
-        {
-            RefreshOpinion(owner, subject.Seat, field);
-        }
+        RefreshOpinions(owner, subject.Seat, RelationshipOpinionFields);
     }
 
     internal void RefreshActivityOpinions(int ownerSeat)
@@ -153,13 +150,9 @@ internal sealed partial class CampusSocialState
         for (int targetSeat = 0; targetSeat < GameSession.SeatCount; targetSeat++)
         {
             if (targetSeat == ownerSeat && !owner.HasSavedOpinionSlot(targetSeat))
-            {
                 continue;
-            }
-            foreach (var field in ActivityOpinionFields)
-            {
-                RefreshOpinion(owner, targetSeat, field);
-            }
+
+            RefreshOpinions(owner, targetSeat, ActivityOpinionFields);
         }
     }
 
@@ -171,10 +164,7 @@ internal sealed partial class CampusSocialState
 
     private void RefreshJoinedLoverOpinions(Actor owner, Actor subject)
     {
-        foreach (var field in RomanceOpinionFields)
-        {
-            RefreshOpinion(owner, subject.Seat, field);
-        }
+        RefreshOpinions(owner, subject.Seat, RomanceOpinionFields);
     }
 
     private void RefreshRomanceOpinionOutcome(CampusSocialOutcome outcome)
@@ -208,26 +198,26 @@ internal sealed partial class CampusSocialState
 
     private void RefreshEncounterInterestOpinion(Actor owner, Actor subject)
     {
-        RefreshOpinion(owner, subject.Seat, OpinionField.EncounterInterest);
-        RefreshOpinion(owner, subject.Seat, OpinionField.InexperiencedInterest);
+        RefreshOpinions(owner, subject.Seat, [OpinionField.EncounterInterest, OpinionField.InexperiencedInterest]);
     }
 
-    private void RefreshOpinion(Actor owner, int targetSeat, OpinionField field)
+    private void RefreshOpinions(Actor owner, int targetSeat, ReadOnlySpan<OpinionField> fields)
     {
         if (!owner.HasOpinion(targetSeat))
-        {
             return;
-        }
 
         var relation = OpinionRelationship(owner, targetSeat);
         var subject = _actors.GetValueOrDefault(targetSeat);
         bool lover = owner.OrdinaryLoverFlag(targetSeat) != 0;
-        int nativeOpinionOffset = (int)field;
-        bool requiresRelation = nativeOpinionOffset is >= (int)OpinionField.ReceivedPositiveCommand and <= (int)OpinionField.LovedStudent;
-        bool opinionEnabled = false;
-        if (!requiresRelation || relation is not null)
+        foreach (var field in fields)
         {
-            opinionEnabled = field switch
+            if (relation is null && field is >= OpinionField.ReceivedPositiveCommand and <= OpinionField.LovedStudent)
+            {
+                owner.SetOpinion(targetSeat, (int)field, false);
+                continue;
+            }
+
+            bool opinionEnabled = field switch
             {
                 OpinionField.TogetherForever => owner.HasTrait(EvilTrait) && lover && owner.Opinion(targetSeat, ObservedLoverOpinion) && owner.Opinion(targetSeat, ObservedLoverLoveOpinion),
                 OpinionField.Revenge => owner.HasTrait(EvilTrait) && owner.Opinion(targetSeat, ObservedOtherOpinion) && owner.Opinion(targetSeat, ObservedOtherNeutralOpinion),
@@ -251,8 +241,7 @@ internal sealed partial class CampusSocialState
                 OpinionField.OneSidedLove => !lover && relation!.Levels[LoveRelationshipAxis] == StrongOpinionLevel && subject is not null && OpinionRelationship(subject, owner.Seat) is { } reverse && !reverse.Dominates(LoveRelationshipAxis),
                 OpinionField.OtherStrongLove => !lover && relation!.Levels[LoveRelationshipAxis] == StrongOpinionLevel && !IsHighestRelationship(owner.Seat, targetSeat, LoveRelationshipAxis),
                 OpinionField.ModerateLove => !lover && relation!.Levels[LoveRelationshipAxis] == ModerateOpinionLevel && relation.Dominates(LoveRelationshipAxis),
-                OpinionField.Shameless => relation!.Levels[LoveRelationshipAxis] != NeutralOpinionLevel && owner.Events(IntrusionHistoryType).Any(
-                entry => entry.Class < DayHistoryClass && entry.Seats.Contains((byte)targetSeat)),
+                OpinionField.Shameless => relation!.Levels[LoveRelationshipAxis] != NeutralOpinionLevel && HasOpinionHistory(owner, targetSeat, IntrusionHistoryType, DayHistoryClass),
                 OpinionField.HateButLove => relation!.Levels[LoveRelationshipAxis] != NeutralOpinionLevel && relation.Dominates(LoveRelationshipAxis) && (relation.Dominates(HateRelationshipAxis) || IsPositiveOpinionComparison(
                 relation,
                 HateRelationshipAxis,
@@ -289,19 +278,21 @@ internal sealed partial class CampusSocialState
                 OpinionField.LovedStudent => !lover && owner.Seat == GameSession.TeacherSeat && relation!.Dominates(LoveRelationshipAxis),
                 OpinionField.TeacherEncounter => !lover && (owner.Seat == GameSession.TeacherSeat || targetSeat == GameSession.TeacherSeat) && owner.Status.PairEncounterCount(targetSeat) != 0,
                 OpinionField.TeacherLover => lover && (owner.Seat == GameSession.TeacherSeat || targetSeat == GameSession.TeacherSeat),
-                OpinionField.ManyPartners => owner.Status.PairEncounterCount(targetSeat) != 0 && subject is not null && CountOpinionPartners(subject) >= OpinionPartnerThreshold,
+                OpinionField.ManyPartners => owner.Status.PairEncounterCount(targetSeat) != 0 && subject is not null && HasManyOpinionPartners(subject),
                 OpinionField.GoodChemistry => !lover && subject is not null && owner.CompatibilityWith(targetSeat) >= OpinionCompatibilityMinimum,
                 _ => throw new ArgumentOutOfRangeException(nameof(field))
             };
+            owner.SetOpinion(targetSeat, (int)field, opinionEnabled);
         }
-
-        owner.SetOpinion(targetSeat, nativeOpinionOffset, opinionEnabled);
     }
 
-    private static bool HasOpinionHistory(Actor owner, int target, int historyType)
+    private static bool HasOpinionHistory(Actor owner, int target, int historyType, int? beforeClass = null)
     {
-        return owner.Events(historyType).Any(
-            entry => entry.Seats.Contains((byte)target));
+        foreach (var entry in owner.Events(historyType))
+            if ((beforeClass is null || entry.Class < beforeClass) && entry.Seats.Contains((byte)target))
+                return true;
+
+        return false;
     }
 
     private static bool HasAcceptedHostileCommand(Actor owner, int target, bool sent)
@@ -342,10 +333,20 @@ internal sealed partial class CampusSocialState
             seat => OrdinaryMatrixLevel(ownerSeat, seat, LoveRelationshipAxis) == StrongOpinionLevel && OrdinaryMatrixLevel(targetSeat, seat, LoveRelationshipAxis) == StrongOpinionLevel);
     }
 
-    private static int CountOpinionPartners(Actor subject)
+    private static bool HasManyOpinionPartners(Actor subject)
     {
-        return Enumerable.Range(0, GameSession.SeatCount).Count(
-            seat => subject.Status.PairEncounterCount(seat) != 0);
+        int partners = 0;
+        for (int seat = 0; seat < GameSession.SeatCount; seat++)
+        {
+            if (subject.Status.PairEncounterCount(seat) == 0)
+                continue;
+
+            partners++;
+            if (partners == OpinionPartnerThreshold)
+                return true;
+        }
+
+        return false;
     }
 
     internal void UpdatePopularityCache()
@@ -359,7 +360,7 @@ internal sealed partial class CampusSocialState
             if (score > highestScore)
             {
                 highestScore = score;
-                _highestPopularityTier = CalculatePopularityTier(seat);
+                _highestPopularityTier = PopularityTierFromScore(score);
                 _mostPopularSeats.Clear();
                 _mostPopularSeats.Add(seat);
             }

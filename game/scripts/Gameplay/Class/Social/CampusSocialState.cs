@@ -324,7 +324,7 @@ internal sealed partial class CampusSocialState
         }
 
         int refusalCount = (int)Math.Min(SocialMaximumRefusals, prior.Refusals);
-        int initiatorPopularityTier = CalculatePopularityTier(initiatorSeat);
+        int initiatorPopularityTier = PopularityTier(initiatorSeat);
         var weekday = details?.Weekday ?? DayOfWeek.Monday;
         int cycleDay = details?.CycleDay ?? 1;
         int priorAttemptCount = (int)Math.Min(int.MaxValue, prior.Total);
@@ -679,7 +679,7 @@ internal sealed partial class CampusSocialState
 
     internal int PopularityTier(int seat)
     {
-        return CalculatePopularityTier(seat);
+        return PopularityTierFromScore(Popularity(seat));
     }
 
     internal int? LeadingRelationshipAxis(int ownerSeat, int otherSeat)
@@ -1161,10 +1161,8 @@ internal sealed partial class CampusSocialState
             ? actor.WithUpdatedCard(member) : member;
     }
 
-    private int CalculatePopularityTier(int seat)
+    private static int PopularityTierFromScore(int score)
     {
-        int score = Popularity(seat);
-
         return score switch
         {
             <= 0 => 0,
@@ -1179,10 +1177,17 @@ internal sealed partial class CampusSocialState
     // 0x56be90 sums incoming Love twice and Like once.
     private int Popularity(int seat)
     {
-        return _actors.Keys.Where(
-            ownerSeat => ownerSeat != seat).Sum(
-                ownerSeat =>
-        RelationshipCount(ownerSeat, seat, 0) * SocialLovePopularityWeight + RelationshipCount(ownerSeat, seat, 1));
+        int score = 0;
+        foreach (int ownerSeat in _actors.Keys)
+        {
+            if (ownerSeat == seat || !_relationships.TryGetValue((ownerSeat, seat), out var relation))
+                continue;
+
+            int contribution = relation.Counts[LoveRelationshipAxis] * SocialLovePopularityWeight + relation.Counts[LikeRelationshipAxis];
+            score = checked(score + contribution);
+        }
+
+        return score;
     }
 
     private CampusSocialRules? GetRules()

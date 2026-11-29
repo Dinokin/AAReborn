@@ -394,13 +394,6 @@ public partial class CampusScreen : Control
             return;
         }
 
-        if (TryBeginCalendarEnding())
-        {
-            return;
-        }
-
-        ApplyModuleRoster();
-        SyncAutoPlayerControl();
         if (RoomProjectionPending && !CampusSchedule.IsFreeTime(Period))
             ProjectPlayerLocation();
         if (_clubPicker is not null)
@@ -438,7 +431,6 @@ public partial class CampusScreen : Control
         }
 
         bool periodExpired = TickPeriodClock(delta);
-        TickCampusSimulation(delta);
         // The native campus controller keeps its clock running while ordinary dialogue is open.
         if (_conversation is not null)
         {

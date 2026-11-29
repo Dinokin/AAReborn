@@ -57,7 +57,7 @@ internal sealed partial class CampusSocialState
 
     internal int IntroductionPopularityTier(int seat)
     {
-        return CalculatePopularityTier(seat);
+        return PopularityTier(seat);
     }
 
     // 57E960 passes [seat, low byte of popularity] records to the stable signed-byte sort at 584F30.
