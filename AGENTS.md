@@ -35,7 +35,7 @@ AAReborn is a Godot .NET recreation of Artificial Academy 2 that runs against an
 
 | Path | Responsibility |
 | --- | --- |
-| `AAReborn.sln` and `AAReborn.csproj` | The game project targets .NET 8 and uses Godot.NET.Sdk 4.7.2. The project compiles `game/scripts/**/*.cs` and copies the Concentus license for the appropriate build or export. |
+| `AAReborn.sln` and `AAReborn.csproj` | The game project targets .NET 10 and uses Godot.NET.Sdk 4.7.2. The project compiles `game/scripts/**/*.cs` and copies the Concentus license for the appropriate build or export. |
 | `project.godot` | Godot entry scene, autoload order, viewport, input actions, and rendering defaults. The entry point is `game/scenes/Startup.tscn`. |
 | `export_presets.cfg` | Standard and compact Windows and Linux desktop export presets. Outputs go under `build/`. |
 | `game/scenes` | Godot scene resources for startup, title, class setup, roster, bedroom, campus, save selection, and settings. Scene scripts resolve through `game/scripts`. |

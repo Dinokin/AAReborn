@@ -588,7 +588,8 @@ public partial class CreatorScreen
             {
                 FontNames = ["Segoe UI", "Noto Sans"],
                 FontWeight = ThemeFontWeight,
-                MultichannelSignedDistanceField = true
+                MultichannelSignedDistanceField = true,
+                Fallbacks = OS.HasFeature("android") ? [ThemeDB.GetDefaultTheme().DefaultFont] : []
             },
             DefaultFontSize = DefaultTextFontSize
         };

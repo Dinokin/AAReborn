@@ -45,6 +45,8 @@ internal partial class CharacterConversationAnimation : Node
     private Node3D _model = null!;
     private Skeleton3D _rig = null!;
     private Node3D[] _attachments = [];
+    private string[] _boneNames = [];
+    private ulong _boneNamesVersion = ulong.MaxValue;
     private Transform3D _initialNeckInverse;
     private Transform3D _headAdjustment = Transform3D.Identity;
     private bool _breathingEnabled = true;
@@ -215,9 +217,10 @@ internal partial class CharacterConversationAnimation : Node
 
     private void ApplyFrames(Dictionary<string, Transform3D> frames, bool resetPoses)
     {
-        for (int bone = 0; bone < _rig.GetBoneCount(); bone++)
+        var boneNames = RigBoneNames();
+        for (int bone = 0; bone < boneNames.Length; bone++)
         {
-            string boneName = _rig.GetBoneName(bone);
+            string boneName = boneNames[bone];
             if (!frames.TryGetValue(boneName, out var bonePose))
             {
                 continue;
@@ -226,7 +229,7 @@ internal partial class CharacterConversationAnimation : Node
             int parentBoneIndex = _rig.GetBoneParent(bone);
             if (parentBoneIndex >= 0)
             {
-                string parentName = _rig.GetBoneName(parentBoneIndex);
+                string parentName = boneNames[parentBoneIndex];
                 if (!frames.TryGetValue(parentName, out var parentPose))
                 {
                     parentPose = _rig.GetBoneGlobalPose(parentBoneIndex);
@@ -244,6 +247,21 @@ internal partial class CharacterConversationAnimation : Node
             global::Godot.Transform3D headDelta = neck * _initialNeckInverse * _headAdjustment;
             CharacterModel.MoveHead(headAttachments, headDelta, resetPoses);
         }
+    }
+
+    private string[] RigBoneNames()
+    {
+        ulong rigVersion = _rig.GetVersion();
+        if (rigVersion != _boneNamesVersion)
+        {
+            _boneNames = new string[_rig.GetBoneCount()];
+            for (int bone = 0; bone < _boneNames.Length; bone++)
+                _boneNames[bone] = _rig.GetBoneName(bone);
+
+            _boneNamesVersion = rigVersion;
+        }
+
+        return _boneNames;
     }
 
     private void ApplySkirtFrames(bool resetPoses)

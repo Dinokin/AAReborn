@@ -166,9 +166,6 @@ public partial class GameSettings : Node
             AddSoundPair(channel, DefaultChannelVolumePercent);
         }
 
-        foreach (var personality in Assets.Instance.Personalities.Entries)
-            AddSoundPair(PersonalitySoundChannel(personality.Id), DefaultChannelVolumePercent);
-
         foreach (string rate in RelationshipRates)
         {
             _schema["additional"][rate + "_enabled"] = new(false);
@@ -178,10 +175,18 @@ public partial class GameSettings : Node
         foreach (var period in ExtendedSaveOptions.AutosavePeriods)
             _schema[ExtendedSaveOptions.Group][ExtendedSaveOptions.AutosavePeriodSetting(period)] = new(false);
 
+        Instance = this;
+        LoadInstallationSettings();
+    }
+
+    internal void LoadInstallationSettings()
+    {
+        foreach (var personality in Assets.Instance.Personalities.Entries)
+            AddSoundPair(PersonalitySoundChannel(personality.Id), DefaultChannelVolumePercent);
+
         LoadSettings();
         if (SubtitlesEnabled)
             _ = Assets.Instance.Subtitles;
-        Instance = this;
         ApplyCursorMode();
         ApplyWorldSpeed();
     }

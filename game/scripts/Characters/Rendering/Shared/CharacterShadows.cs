@@ -53,6 +53,7 @@ internal sealed partial class CharacterShadows : Node
         foreach (var material in _receivers)
         {
             material.SetShaderParameter("use_character_contact_shadow", enabled);
+            CharacterLighting.RefreshToonLighting(material);
         }
     }
 
@@ -307,6 +308,7 @@ internal sealed partial class CharacterShadows : Node
             var lightBasis = lightCamera.IsInsideTree() ? lightCamera.GlobalBasis : lightCamera.Basis;
             material.SetShaderParameter("character_shadow_up", lightBasis.Y);
             material.SetShaderParameter("character_shadow_right", lightBasis.X);
+            CharacterLighting.RefreshToonLighting(material);
         }
     }
 

@@ -1,6 +1,6 @@
 <Project Sdk="Godot.NET.Sdk/4.7.2">
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <EnableDefaultItems>false</EnableDefaultItems>
@@ -17,5 +17,6 @@
     <Compile Include="game/scripts/**/*.cs" />
     <PackageReference Include="Concentus" Version="2.2.2" />
     <None Include="licenses/Concentus-LICENSE.txt" CopyToPublishDirectory="PreserveNewest" Link="Concentus-LICENSE.txt" />
+    <None Include="licenses/MPLUS1p-OFL.txt" CopyToPublishDirectory="PreserveNewest" Link="MPLUS1p-OFL.txt" />
   </ItemGroup>
 </Project>

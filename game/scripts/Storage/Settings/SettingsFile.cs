@@ -1,7 +1,7 @@
 using Godot;
-using File = System.IO.File;
 using AAReborn.AssetLoading;
 using AAReborn.Formats.Original;
+using AAReborn.Storage.Installation;
 
 namespace AAReborn.Storage.Settings;
 
@@ -31,15 +31,16 @@ internal static class SettingsFile
         string pending = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            if (!Directory.Exists(Assets.DataDirectory))
+            if (!Assets.Files.DirectoryExists(Assets.DataDirectory))
                 return Error.FileBadPath;
 
             OriginalSettingsFormat.EncodedSettings encoded;
             using (var source = OpenExisting(path))
                 encoded = OriginalSettingsFormat.Encode(source, dirty, getValue, personalityIds);
 
-            File.WriteAllText(pending, encoded.Contents, encoded.Encoding);
-            File.Move(pending, path, true);
+            using (var writer = new StreamWriter(Assets.Files.CreateNewFile(pending), encoded.Encoding))
+                writer.Write(encoded.Contents);
+            Assets.Files.MoveFile(pending, path, overwrite: true);
 
             return Error.Ok;
         }
@@ -53,13 +54,12 @@ internal static class SettingsFile
         }
         finally
         {
-            if (File.Exists(pending))
-                DirAccess.RemoveAbsolute(pending);
+            Assets.Files.TryDeleteFile(pending);
         }
     }
 
     private static FileStream? OpenExisting(string path)
     {
-        return File.Exists(path) ? File.OpenRead(path) : null;
+        return Assets.Files.FileExists(path) ? Assets.Files.OpenRead(path) : null;
     }
 }

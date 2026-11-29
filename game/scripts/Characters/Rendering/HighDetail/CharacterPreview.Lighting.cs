@@ -36,7 +36,9 @@ public partial class CharacterPreview
             _loadedLightingProfile = selector;
         }
         var shadowTransform = CharacterShadows.DirectionalTransform(_lighting.ShadowDirection);
+        // Authored conversation receivers sample the contact map. The directional map adds a second shadow pass on Android.
         _lightingPass.ShadowEnabled = shadowTransform is not null &&
+            !(_conversation && OS.HasFeature("android")) &&
             (GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true);
         if (shadowTransform is { } transform)
             _lightingPass.Transform = transform;

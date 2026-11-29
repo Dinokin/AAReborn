@@ -143,6 +143,21 @@ internal sealed partial class CharacterLighting : Node
         global::Godot.Variant shadowsEnabled = binding.ShadowSource.ShadowDirection.LengthSquared() > MinimumShadowDirectionSquared &&
             (GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true);
         shadowMaterial.SetShaderParameter(shadowEnabledParameter, shadowsEnabled);
+        RefreshToonLighting(material);
+    }
+
+    internal static void RefreshToonLighting(ShaderMaterial material)
+    {
+        if (!IsToonShader(CharacterStencil.SourceShaderPath(material.Shader)) || !material.GetShaderParameter("native_lighting").AsBool())
+            return;
+
+        bool filteredReceiver = material.GetShaderParameter("receive_filtered_shadow").AsBool();
+        // A filtered contact receiver replaces Godot's light attenuation with its own shadow map.
+        bool usesDirectionalShadows = material.GetShaderParameter("native_shadow_enabled").AsBool() &&
+            material.GetShaderParameter("native_shadow_receiver").AsBool() &&
+            (filteredReceiver || !material.GetShaderParameter("has_card_shadow").AsBool()) &&
+            (!filteredReceiver || !material.GetShaderParameter("use_character_contact_shadow").AsBool());
+        CharacterStencil.SetDirectToonLighting(material, !usesDirectionalShadows);
     }
 
     private static Vector3 Rgb(System.Numerics.Vector4 rgba)

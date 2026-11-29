@@ -3,6 +3,8 @@ using Thread = System.Threading.Thread;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 
+using AAReborn.Storage.Installation;
+
 namespace AAReborn.Characters.Creator.Rendering;
 
 internal enum CatalogThumbnailKind
@@ -79,7 +81,7 @@ internal sealed class CreatorThumbnailWorker
     private readonly HashSet<string> _generationKeys = [];
     private readonly Thread _thread;
     private readonly Thread _cacheThread;
-    private readonly string _installationPath;
+    private readonly IInstallationFiles _installationFiles;
     private readonly RenderingServer.ViewportMsaa _msaa;
     private int _revision;
     private int _assetRevision;
@@ -94,7 +96,7 @@ internal sealed class CreatorThumbnailWorker
             return _shared;
 
         var msaa = (RenderingServer.ViewportMsaa)ProjectSettings.GetSetting("rendering/anti_aliasing/quality/msaa_3d", (int)Viewport.Msaa.Msaa8X).AsInt32();
-        var worker = new CreatorThumbnailWorker(assets.InstallationPath!, msaa);
+        var worker = new CreatorThumbnailWorker(assets.OpenedFiles!, msaa);
         _shared = worker;
         assets.Closing += Release;
 
@@ -108,9 +110,9 @@ internal sealed class CreatorThumbnailWorker
         }
     }
 
-    internal CreatorThumbnailWorker(string installationPath, RenderingServer.ViewportMsaa msaa)
+    internal CreatorThumbnailWorker(IInstallationFiles installationFiles, RenderingServer.ViewportMsaa msaa)
     {
-        _installationPath = installationPath;
+        _installationFiles = installationFiles;
         _msaa = msaa;
         _thread = new Thread(
             Run)
@@ -322,7 +324,7 @@ internal sealed class CreatorThumbnailWorker
                             continue;
                         }
 
-                        assets ??= new Assets.BackgroundReadScope(_installationPath);
+                        assets ??= new Assets.BackgroundReadScope(_installationFiles);
                         CreatorAssetDependency[] dependencies;
                         if (cache.ReadImage(request.Request.CacheKey, checksums) is { } cached)
                         {
@@ -445,7 +447,7 @@ internal sealed class CreatorThumbnailWorker
                         continue;
                     }
 
-                    assets ??= new Assets.BackgroundReadScope(_installationPath);
+                    assets ??= new Assets.BackgroundReadScope(_installationFiles);
                     renderer ??= new CreatorThumbnailRenderer(
                         _msaa,
                         WaitForFrame);

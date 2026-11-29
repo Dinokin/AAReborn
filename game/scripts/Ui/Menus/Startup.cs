@@ -1,5 +1,6 @@
 using Godot;
 using AAReborn.AssetLoading;
+using AAReborn.Scenes;
 
 namespace AAReborn.Ui.Menus;
 
@@ -16,21 +17,66 @@ public partial class Startup : ColorRect
 
     public override void _Ready()
     {
+        if (OS.HasFeature("android"))
+            GetNode<Button>("ChooseAa2Folder").Pressed += ChooseAa2Folder;
+
         var assets = Assets.Instance;
         if (assets.InstallationPath is null)
         {
-            if (assets.LastError.Length == 0)
-                return;
-
-            Color = new Color("#202633");
-            var message = GetNode<Label>("MissingData");
-            message.Text = assets.LastError;
-            message.Show();
+            if (assets.LastError.Length != 0)
+                ShowMissingData(assets.LastError);
 
             return;
         }
 
-        var logo = assets.Texture(LogoName);
+        StartIntro();
+    }
+
+    private void ShowMissingData(string error)
+    {
+        Color = new Color("#202633");
+        var message = GetNode<Label>("MissingData");
+        message.Text = error;
+        message.Show();
+        if (OS.HasFeature("android"))
+            GetNode<Button>("ChooseAa2Folder").Show();
+    }
+
+    private void ChooseAa2Folder()
+    {
+        var button = GetNode<Button>("ChooseAa2Folder");
+        button.Disabled = true;
+        var result = DisplayServer.FileDialogShow("Choose AA2 folder", "", "", false, DisplayServer.FileDialogMode.OpenDir, Array.Empty<string>(),
+            Callable.From<bool, string[], int>(OnFolderSelected));
+        if (result == Error.Ok)
+            return;
+
+        button.Disabled = false;
+        ShowMissingData("Could not open the Android folder picker.");
+    }
+
+    private void OnFolderSelected(bool selected, string[] folders, int filterIndex)
+    {
+        var button = GetNode<Button>("ChooseAa2Folder");
+        button.Disabled = false;
+        if (!selected || folders.Length == 0)
+            return;
+
+        if (GameInstance.OpenAndroidFolder(folders[0]) is { } error)
+        {
+            ShowMissingData(error);
+            return;
+        }
+
+        GetNode<Label>("MissingData").Hide();
+        button.Hide();
+        Color = Colors.White;
+        StartIntro();
+    }
+
+    private void StartIntro()
+    {
+        var logo = Assets.Instance.Texture(LogoName);
         if (logo is null)
         {
             Callable.From(

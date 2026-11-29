@@ -1,4 +1,6 @@
 using AAReborn.Formats.AA2U;
+using AAReborn.AssetLoading;
+using AAReborn.Storage.Installation;
 
 namespace AAReborn.Storage.Modules;
 
@@ -8,10 +10,10 @@ internal static class AauModuleFiles
 
     internal static IReadOnlyList<string> InstalledPaths(string dataDirectory)
     {
-        if (dataDirectory.Length == 0 || !Directory.Exists(ModuleDirectory(dataDirectory)))
+        if (dataDirectory.Length == 0)
             return [];
 
-        return Directory.GetFiles(ModuleDirectory(dataDirectory));
+        return Assets.Files.FilesIn(ModuleDirectory(dataDirectory)).ToArray();
     }
 
     internal static IReadOnlyList<AauModule> ReadInstalled(string dataDirectory)
@@ -34,7 +36,7 @@ internal static class AauModuleFiles
 
     internal static AauModule Read(string path)
     {
-        using var stream = File.OpenRead(path);
+        using var stream = Assets.Files.OpenRead(path);
         if (stream.Length is <= 0 or > MaximumLooseModuleBytes)
             throw new InvalidDataException("Invalid AA2Unlimited module file size.");
 
@@ -52,7 +54,7 @@ internal static class AauModuleFiles
         try
         {
             string exact = Path.Combine(ModuleDirectory(dataDirectory), name);
-            string? path = File.Exists(exact) ? exact : InstalledPaths(dataDirectory).Where(MatchesName).Order(StringComparer.Ordinal).FirstOrDefault();
+            string? path = Assets.Files.FileExists(exact) ? exact : InstalledPaths(dataDirectory).Where(MatchesName).Order(StringComparer.Ordinal).FirstOrDefault();
 
             return path is null ? null : Read(path);
         }

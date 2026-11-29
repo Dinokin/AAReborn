@@ -32,6 +32,16 @@ public partial class CreatorScreen
 
             return;
         }
+        if (_cardSheet is { } sheet)
+        {
+            if (input is InputEventKey { Keycode: Key.Escape, Pressed: true, Echo: false })
+            {
+                sheet.Close();
+                GetViewport().SetInputAsHandled();
+            }
+
+            return;
+        }
         if (_creatorPopover is not null && input is InputEventKey { Keycode: Key.Escape, Pressed: true })
         {
             CloseCreatorPopover();

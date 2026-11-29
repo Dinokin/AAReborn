@@ -244,7 +244,8 @@ public partial class EncounterScreen : Control
             RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible,
         };
         AddChild(viewport);
-        viewport.AddChild(new CharacterDrawOrder());
+        _lightingPass = CharacterShadows.CreateLight();
+        viewport.AddChild(new CharacterDrawOrder { DirectionalShadowLight = _lightingPass });
         ViewportResolution.FitWindow(viewport, FrameSize);
         // Native additive meshes blend against the room already in the frame.
         // A transparent intermediate instead turns their alpha into an opaque gray overlay.
@@ -289,7 +290,6 @@ public partial class EncounterScreen : Control
         ApplyCamera(_resetCamera);
         viewport.AddChild(_camera);
         CharacterDrawOrder.EncodeBackdrop(_camera);
-        _lightingPass = CharacterShadows.CreateLight();
         viewport.AddChild(_lightingPass);
         _lighting.Source.Changed += ApplyShadowLight;
         ApplyShadowLight();
