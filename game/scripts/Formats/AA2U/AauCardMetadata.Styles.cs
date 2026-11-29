@@ -175,6 +175,7 @@ internal sealed record AauCardStyle(string Name, byte[] NativeData)
     private const int BodyColor = 15;
     private const int PubicColor = 23;
     private const int FaceAndEyeGeometry = 33;
+    private const int EyeTextureNames = 47;
     private const int EyeColors = 567;
     private const int EyebrowColor = 575;
     private const int EyebrowShape = 579;
@@ -202,7 +203,7 @@ internal sealed record AauCardStyle(string Name, byte[] NativeData)
         new(FigureAndChest, OriginalCardFields.Height, BodyColor - FigureAndChest),
         new(BodyColor, OriginalCardFields.SkinColor, OriginalCardFields.PubicColor - OriginalCardFields.SkinColor),
         new(PubicColor, OriginalCardFields.PubicColor, FaceAndEyeGeometry - PubicColor),
-        new(FaceAndEyeGeometry, OriginalCardFields.Face, EyeColors - FaceAndEyeGeometry),
+        new(FaceAndEyeGeometry, OriginalCardFields.Face, EyeTextureNames - FaceAndEyeGeometry),
         new(EyeColors, OriginalCardFields.LeftEyeColor, EyebrowColor - EyeColors),
         new(EyebrowColor, OriginalCardFields.EyebrowColor, EyebrowShape - EyebrowColor),
         new(EyebrowShape, OriginalCardFields.Eyebrow, Moles - EyebrowShape),
@@ -243,6 +244,8 @@ internal sealed record AauCardStyle(string Name, byte[] NativeData)
         foreach (var field in StyleFields)
             NativeData.AsSpan(field.Packed, field.Length).CopyTo(fields[field.Native..]);
 
+        RosterCard.ProjectStyleEyeTextureNames(NativeData.AsSpan(EyeTextureNames..EyeColors), fields);
+
         for (var slot = 0; slot < WardrobeFile.SlotCount; slot++)
         {
             var source = NativeData.AsSpan(Clothes + slot * PackedOutfitSize, PackedOutfitSize);
@@ -258,6 +261,8 @@ internal sealed record AauCardStyle(string Name, byte[] NativeData)
         var packed = previous.Length == 0 ? new byte[PackedBytes] : previous.ToArray();
         foreach (var field in StyleFields)
             native.Slice(field.Native, field.Length).CopyTo(packed.AsSpan(field.Packed));
+
+        RosterCard.CaptureStyleEyeTextureNames(native, packed.AsSpan(EyeTextureNames..EyeColors));
 
         for (int slot = 0; slot < WardrobeFile.SlotCount; slot++)
         {
