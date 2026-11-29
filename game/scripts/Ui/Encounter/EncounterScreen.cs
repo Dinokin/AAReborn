@@ -288,6 +288,8 @@ public partial class EncounterScreen : Control
         };
         _resetCamera = camera;
         ApplyCamera(_resetCamera);
+        // Both actors use the same shadow light and caster layer in this viewport.
+        _camera.AddToGroup(CharacterShadows.SharedShadowCameraGroup);
         viewport.AddChild(_camera);
         CharacterDrawOrder.EncodeBackdrop(_camera);
         viewport.AddChild(_lightingPass);

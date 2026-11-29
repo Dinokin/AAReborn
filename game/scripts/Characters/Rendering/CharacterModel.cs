@@ -636,6 +636,7 @@ internal static partial class CharacterModel
             var faceVisibility = FaceVisibility(face, false);
             var faceMotionName = Path.ChangeExtension(faceName, ".xa");
             var faceMotion = ReadModelBytes(Maker, faceMotionName, "jg2e01_", overrides);
+            var faceAnimationMotion = conversationClip.HasValue || encounter is not null || bindShape is not null ? CharacterAppearanceMotion.ReadFaceMotion(faceMotion) : null;
             var faceAssets = Assets.Instance;
             var faceEditMotionName = male ? "SEditFaceParts01.xa" : "AEditFaceParts02.xa";
             var faceEdit = faceAssets.ReadMember(Maker, faceEditMotionName);
@@ -1393,12 +1394,12 @@ internal static partial class CharacterModel
                 var faceAttachmentName = prefix + "_N_kao";
                 var root = Attachment(faceModel, faceAttachmentName);
                 CharacterFaceAnimation? animation = null;
-                if (conversationClip.HasValue || encounter is not null || bindShape is not null)
+                if (faceAnimationMotion is not null)
                 {
                     var animationFrames = Frames(root);
                     int browStyle = cardFields[OriginalCardFields.Eyebrow];
                     var initialExpression = expression ?? new CharacterFaceExpression(0, MaximumOpenness, 0, bindShape is null ? 0 : MaximumOpenness, false);
-                    animation = CharacterAppearanceMotion.ReadFaceAnimation(animationFrames, faceMotion, browStyle, initialExpression);
+                    animation = new CharacterFaceAnimation(animationFrames, faceAnimationMotion, browStyle, initialExpression);
                 }
 
                 var appearanceFrames = Frames(root);

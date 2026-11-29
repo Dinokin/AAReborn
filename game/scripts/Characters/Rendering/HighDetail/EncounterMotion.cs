@@ -261,9 +261,9 @@ internal sealed class EncounterMotion
         FormattableString positionMotionNameFormat = $"{style.Stem}_{Height(primary.Member)}{Height(secondary.Member)}.xa";
         var suffix = FormattableString.Invariant(positionMotionNameFormat);
         var primaryMotionMember = "S" + suffix;
-        var primaryMotion = ReadPosition(primaryMotionMember);
+        var primaryMotion = ReadPosition(primaryMotionMember, primary);
         var secondaryMotionMember = "U" + suffix;
-        var secondaryMotion = ReadPosition(secondaryMotionMember, primaryMotion);
+        var secondaryMotion = ReadPosition(secondaryMotionMember, secondary, primaryMotion);
         SetPairMotion(new RoleMotion(primary, primaryMotion, Outfit(primary, PrimaryRoleFlag, style)), new RoleMotion(secondary, secondaryMotion, Outfit(secondary, SecondaryRoleFlag, style)), playback);
         primary.SetGluteAnimationSides(style.ReadGluteAnimationSides(true));
         secondary.SetGluteAnimationSides(style.ReadGluteAnimationSides(false));
@@ -283,8 +283,11 @@ internal sealed class EncounterMotion
 
         return;
 
-        MotionSet ReadPosition(string member, MotionSet? primaryTiming = null)
+        MotionSet ReadPosition(string member, Role role, MotionSet? primaryTiming = null)
         {
+            if (role.ActiveLoop?.RestartAt(archive, member, motionSlot) is { } loaded)
+                return loaded;
+
             var motionBytes = Motion.ReadMember(archive, member);
             var primaryKeyframeWindow = style.Category >= (int)EncounterStyleCategory.CaressClimax ? primaryTiming?.Main : null;
             var main = Motion.Read(motionBytes, member, motionSlot, primaryKeyframeWindow);
@@ -309,7 +312,7 @@ internal sealed class EncounterMotion
                 return new MotionSet(main, firstEndingVariation, secondEndingVariation);
             }
 
-            var sequence = new LoopSequence(main, actSlots[ActionVoiceMotionIndex]);
+            var sequence = new LoopSequence(archive, main, actSlots[ActionVoiceMotionIndex]);
             var currentClipSlot = motionSlot;
             while (!sequence.Clips.ContainsKey(currentClipSlot))
             {
@@ -767,6 +770,7 @@ internal sealed class EncounterMotion
         }
 
         internal CharacterModel.EncounterOutfit Outfit => _visual.Outfit;
+        internal LoopSequence? ActiveLoop => _loopSequence;
         internal bool HasSkirt => _visual.Model.GetMeta("encounter_skirt_available", false).AsBool();
         internal bool DisplayVisible => Model.IsVisibleInTree() && _visual.Model.Visible;
         internal int WardrobeStyle => MemberOutfit().Style;
@@ -1087,11 +1091,33 @@ internal sealed class EncounterMotion
         }
     }
 
-    private sealed class LoopSequence(Motion initial, int voiceSlot)
+    private sealed class LoopSequence(string archive, Motion initial, int voiceSlot)
     {
         internal int VoiceSlot { get; } = voiceSlot;
         internal Motion Initial { get; } = initial;
         internal Dictionary<int, MotionSet> Clips { get; } = [];
+
+        internal MotionSet? RestartAt(string requestedArchive, string member, int slot)
+        {
+            if (requestedArchive != archive || Initial.Member != member || !Clips.TryGetValue(slot, out var clip))
+                return null;
+
+            if (slot == Initial.Slot)
+                return clip;
+
+            // The starting slot sets the fitting pose and the sound boundary for the restarted sequence.
+            var restarted = new LoopSequence(archive, clip.Main, VoiceSlot);
+            while (!restarted.Clips.ContainsKey(clip.Main.Slot))
+            {
+                restarted.Clips.Add(clip.Main.Slot, clip with { Sequence = restarted });
+                if (clip.Main.Cycles == 0 || clip.Main.NextSlot is not { } next)
+                    break;
+
+                clip = Clips[next];
+            }
+
+            return restarted.Clips[slot];
+        }
     }
 
     private enum PhysicsReset
@@ -1395,31 +1421,30 @@ internal sealed class EncounterMotion
             foreach (var track in CharacterPose.ReadTracks(motionBytes, 1, $"Original encounter animation '{member}' has an invalid track count."))
             {
                 var retained = new List<TransformKeyframe>();
-                TransformKeyframe? before = null;
+                int precedingOffset = -1;
                 for (var keyIndex = 0; keyIndex < track.KeyCount; keyIndex++)
                 {
-                    var key = CharacterPose.ReadQuaternionKey(motionBytes.AsSpan(track.KeyOffset(keyIndex)));
-                    var frame = key.Frame;
-                    var keyframe = new TransformKeyframe(frame, key.Rotation.Normalized(), key.Position, key.Scale);
+                    int keyOffset = track.KeyOffset(keyIndex);
+                    int frame = CharacterPose.ReadKeyFrame(motionBytes.AsSpan(keyOffset));
                     if (frame < sampleStart)
                     {
-                        before = keyframe;
+                        precedingOffset = keyOffset;
                         continue;
                     }
 
-                    if (before is { } precedingKeyframe)
+                    if (precedingOffset >= 0)
                     {
-                        retained.Add(precedingKeyframe);
-                        before = null;
+                        retained.Add(ReadTransform(precedingOffset));
+                        precedingOffset = -1;
                     }
 
-                    retained.Add(keyframe);
+                    retained.Add(ReadTransform(keyOffset));
                     if (frame >= sampleEnd)
                         break;
                 }
 
-                if (before is { } last)
-                    retained.Add(last);
+                if (precedingOffset >= 0)
+                    retained.Add(ReadTransform(precedingOffset));
 
                 if (retained.Count > 0)
                 {
@@ -1441,6 +1466,13 @@ internal sealed class EncounterMotion
             {
                 MouthMotionOrigin = mouthOrigin
             };
+
+            TransformKeyframe ReadTransform(int offset)
+            {
+                var key = CharacterPose.ReadQuaternionKey(motionBytes.AsSpan(offset));
+
+                return new(key.Frame, key.Rotation.Normalized(), key.Position, key.Scale);
+            }
         }
     }
 

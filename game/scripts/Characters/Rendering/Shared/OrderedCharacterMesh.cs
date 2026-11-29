@@ -5,8 +5,15 @@ namespace AAReborn.Characters.Rendering.Shared;
 
 internal sealed partial class OrderedCharacterMesh : MeshInstance3D
 {
-    private const string OrderedOutline = "ordered_outline";
-    private const string ScreenSourcePass = "screen_source_pass";
+    private static readonly StringName OrderedOutline = "ordered_outline";
+    private static readonly StringName ScreenSourcePass = "screen_source_pass";
+    private static readonly StringName SkipSurface = "skip_surface";
+    private static readonly StringName AlphaBlend = "alpha_blend";
+    private static readonly StringName TwoSided = "two_sided";
+    private static readonly StringName AlphaCutoff = "alpha_cutoff";
+    private static readonly StringName UseSharpDecal = "use_sharp_decal";
+    private static readonly StringName SharpDecal = "sharp_decal";
+    private static readonly StringName Decal = "decal";
     private readonly List<SurfaceDraws> _draws = [];
     private ArrayMesh? _submittedMesh;
     private MeshInstance3D? _shadowCaster;
@@ -120,11 +127,7 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
         _draws.Clear();
         for (int surface = 0; surface < source.GetSurfaceCount(); surface++)
         {
-            var geometry = new ArrayMesh { BlendShapeMode = source.BlendShapeMode };
-            for (int shape = 0; shape < source.GetBlendShapeCount(); shape++)
-                geometry.AddBlendShape(source.GetBlendShapeName(shape));
-
-            geometry.AddSurfaceFromArrays(source.SurfaceGetPrimitiveType(surface), source.SurfaceGetArrays(surface), source.SurfaceGetBlendShapeArrays(surface));
+            var geometry = DrawGeometry(source, surface);
             var material = source.SurfaceGetMaterial(surface);
             var color = CreateDraw(geometry);
             var screenSource = ScreenSource(material) is null ? null : CreateDraw(geometry);
@@ -138,6 +141,21 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
 
         Layers = 0;
         _submittedMesh = source;
+    }
+
+    private static ArrayMesh DrawGeometry(ArrayMesh source, int surface)
+    {
+        if (source.GetSurfaceCount() == 1)
+            return source;
+
+        var geometry = new ArrayMesh { BlendShapeMode = source.BlendShapeMode };
+        for (int shape = 0; shape < source.GetBlendShapeCount(); shape++)
+            geometry.AddBlendShape(source.GetBlendShapeName(shape));
+
+        using var arrays = source.SurfaceGetArrays(surface);
+        geometry.AddSurfaceFromArrays(source.SurfaceGetPrimitiveType(surface), arrays, source.SurfaceGetBlendShapeArrays(surface));
+
+        return geometry;
     }
 
     private void UpdateShadowCaster(ArrayMesh source, bool meshChanged, bool directionalShadows)
@@ -193,30 +211,35 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
             caster.SetSurfaceOverrideMaterial(surface, depth);
 
         if (material is not ShaderMaterial shader || CharacterStencil.SourceShaderPath(shader.Shader) is not (CharacterLighting.ToonShader or CharacterModel.OrderedUnlitShader) ||
-            shader.GetShaderParameter("alpha_blend").AsBool())
+            shader.GetShaderParameter(AlphaBlend).AsBool())
         {
-            SetShadowUniform(depth, "skip_surface", true);
+            SetShadowFlag(depth, SkipSurface, true);
 
             return;
         }
 
-        SetShadowUniform(depth, "skip_surface", false);
-        SetShadowUniform(depth, "two_sided", shader.GetShaderParameter("two_sided"));
-        var cutoff = shader.GetShaderParameter("alpha_cutoff");
-        SetShadowUniform(depth, "alpha_cutoff", cutoff);
-        if (cutoff.AsSingle() <= 0f)
+        SetShadowFlag(depth, SkipSurface, false);
+        SetShadowFlag(depth, TwoSided, shader.GetShaderParameter(TwoSided).AsBool());
+        float cutoff = shader.GetShaderParameter(AlphaCutoff).AsSingle();
+        if (depth.GetShaderParameter(AlphaCutoff).AsSingle() != cutoff)
+            depth.SetShaderParameter(AlphaCutoff, cutoff);
+
+        if (cutoff <= 0f)
             return;
 
-        var sharp = shader.GetShaderParameter("use_sharp_decal");
-        SetShadowUniform(depth, "use_sharp_decal", sharp);
-        string decal = sharp.AsBool() ? "sharp_decal" : "decal";
-        SetShadowUniform(depth, decal, shader.GetShaderParameter(decal));
+        bool sharp = shader.GetShaderParameter(UseSharpDecal).AsBool();
+        SetShadowFlag(depth, UseSharpDecal, sharp);
+        var decal = sharp ? SharpDecal : Decal;
+        using var texture = shader.GetShaderParameter(decal);
+        using var casterTexture = depth.GetShaderParameter(decal);
+        if (texture.AsGodotObject() != casterTexture.AsGodotObject())
+            depth.SetShaderParameter(decal, texture);
     }
 
-    private static void SetShadowUniform(ShaderMaterial material, StringName parameter, Variant uniform)
+    private static void SetShadowFlag(ShaderMaterial material, StringName parameter, bool enabled)
     {
-        if (!material.GetShaderParameter(parameter).Equals(uniform))
-            material.SetShaderParameter(parameter, uniform);
+        if (material.GetShaderParameter(parameter).AsBool() != enabled)
+            material.SetShaderParameter(parameter, enabled);
     }
 
     private MeshInstance3D CreateDraw(ArrayMesh geometry)

@@ -88,8 +88,12 @@ internal sealed partial class CharacterDrawOrder : Node
 
         _frames.Clear();
         var view = View(camera);
-        foreach (var child in viewport.GetChildren().OfType<Node3D>())
-            CollectFrames(child, Transform3D.Identity, view, _frames);
+        int childCount = viewport.GetChildCount();
+        for (int index = 0; index < childCount; index++)
+        {
+            if (viewport.GetChild(index) is Node3D child)
+                CollectFrames(child, Transform3D.Identity, view, _frames);
+        }
 
         Apply(_frames, DirectionalShadowLight?.ShadowEnabled ?? true);
     }
@@ -114,8 +118,9 @@ internal sealed partial class CharacterDrawOrder : Node
             return;
         }
 
-        foreach (var child in node.GetChildren())
-            CollectFrames(child, world, view, frames);
+        int childCount = node.GetChildCount();
+        for (int index = 0; index < childCount; index++)
+            CollectFrames(node.GetChild(index), world, view, frames);
     }
 
     private static void Apply(List<DrawFrame> frames, bool directionalShadows = true)
