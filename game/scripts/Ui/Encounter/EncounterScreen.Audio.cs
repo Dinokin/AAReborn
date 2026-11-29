@@ -358,10 +358,7 @@ public partial class EncounterScreen
             switch (stream)
             {
                 case AudioStreamWav wav:
-                    wav.LoopMode = AudioStreamWav.LoopModeEnum.Forward;
-                    wav.LoopBegin = 0;
-                    double sampleCount = wav.GetLength() * wav.MixRate;
-                    wav.LoopEnd = (int)Math.Round(sampleCount);
+                    AudioDecoder.LoopWaveToEnd(wav, 0);
                     break;
                 case AudioStreamOggVorbis vorbis:
                     vorbis.Loop = true;

@@ -27,6 +27,8 @@ internal sealed partial class CharacterDrawOrder : Node
 
     public override void _Ready()
     {
+        // DEVIATION: original AA2 shows color steps across smooth skin; now dither the character view's final color. Reason: reduce visible bands in close-ups.
+        GetViewport().UseDebanding = true;
         RenderingServer.FramePreDraw += UpdateOrder;
     }
 

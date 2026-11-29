@@ -45,7 +45,6 @@ uniform float native_shadow_facing;
 uniform bool native_shadow_receiver = false;
 uniform bool has_card_shadow = false;
 uniform bool receive_filtered_shadow = false;
-uniform float filtered_shadow_radius;
 #include "res://game/shaders/character_lighting.gdshaderinc"
 
 const vec3 KEY = vec3(-0.25479123, 0.64278764, 0.72243029);
@@ -75,7 +74,8 @@ varying vec3 native_gloss_weight;
 // Pack related values to fit the varying slot limit on mobile GPUs.
 varying vec3 gloss_uv_and_weight;
 varying vec4 shadow_position_and_facing;
-varying vec4 shadow_normal_and_neck_weight;
+// Filtered receivers use xy for the extra filter radii. Other receivers use xyz for the normal and w for the neck weight.
+varying vec4 shadow_receiver;
 
 void vertex() {
 	vec3 model_normal = MODEL_NORMAL_MATRIX * NORMAL;
@@ -86,15 +86,17 @@ void vertex() {
 		reflection_uv = reflect(view_position.xyz / length(view_position), view_normal).xy;
 	}
 	vec3 shadow_world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	float shadow_neck_weight = 0.0;
-	if (use_character_contact_shadow && !receive_filtered_shadow) {
-		for (int i = 0; i < CHARACTER_TOON_BONE_INFLUENCES; i++) {
-			if (BONE_WEIGHTS[i] > 0.0) {
-				shadow_neck_weight += character_shadow_neck(BONE_INDICES[i]) * BONE_WEIGHTS[i];
+	shadow_receiver = vec4(n, 0.0);
+	if (use_character_contact_shadow) {
+		if (receive_filtered_shadow) {
+			shadow_receiver.xy = character_shadow_contour_extension(n);
+		} else {
+			for (int i = 0; i < CHARACTER_TOON_BONE_INFLUENCES; i++) {
+				if (BONE_WEIGHTS[i] > 0.0)
+					shadow_receiver.w += character_shadow_neck(BONE_INDICES[i]) * BONE_WEIGHTS[i];
 			}
 		}
 	}
-	shadow_normal_and_neck_weight = vec4(n, shadow_neck_weight);
 	vec3 camera_direction = CAMERA_POSITION_WORLD - shadow_world_position;
 	vec3 eye = normalize(camera_direction);
 	float shadow_facing = dot(n, SHADOW);
@@ -199,13 +201,7 @@ vec3 character_toon_color(float attenuation, vec2 screen_pixel) {
 	float occlusion = filtered_shadow_map ? 0.0 : 1.0 - attenuation;
 	// Contact samples can only increase the shadow up to full occlusion.
 	if (use_character_contact_shadow && receives_shadow && max(occlusion, facing_shadow) < 1.0) {
-		float contact = character_contact_shadow(
-			shadow_position_and_facing.xyz,
-			shadow_normal_and_neck_weight.xyz,
-			screen_pixel,
-			shadow_normal_and_neck_weight.w,
-			filtered_shadow_map,
-			filtered_shadow_radius);
+		float contact = character_contact_shadow(shadow_position_and_facing.xyz, shadow_receiver, screen_pixel, filtered_shadow_map);
 		occlusion = max(occlusion, contact);
 	}
 	float maximum_shadow = max(occlusion, facing_shadow);

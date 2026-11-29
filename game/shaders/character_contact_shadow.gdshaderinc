@@ -6,6 +6,7 @@ uniform sampler2D character_shadow_joints : filter_nearest, repeat_disable;
 uniform vec3 character_shadow_direction;
 uniform vec3 character_shadow_up;
 uniform vec3 character_shadow_right = vec3(1.0, 0.0, 0.0);
+uniform float filtered_shadow_radius;
 
 const float CONTACT_SHADOW_DEPTH_PACK_SCALE = 255.0;
 const float CONTACT_SHADOW_CLEAR_DEPTH = 0.995;
@@ -30,6 +31,9 @@ const float CONTACT_SHADOW_JITTER_LAYER_PERIOD = 32.0;
 const float CONTACT_SHADOW_JITTER_LAYER_OFFSET = 0.096;
 const float CONTACT_SHADOW_JITTER_DIAMETER = 2.0;
 const float CONTACT_SHADOW_SAMPLE_RADIUS = 0.0015;
+const float CONTACT_SHADOW_CONTOUR_RADIUS_TEXELS = 5.0;
+const float CONTACT_SHADOW_MAX_EXTRA_RADII = 2.0;
+const float CONTACT_SHADOW_CONTOUR_FACING_LIMIT = 0.5;
 const int CONTACT_SHADOW_EARLY_PAIRS = 4;
 const float CONTACT_SHADOW_EARLY_TAPS = 8.0;
 const float CONTACT_SHADOW_TOTAL_TAPS = 64.0;
@@ -66,22 +70,35 @@ float character_shadow_filtered_tap(vec2 uv, float depth_limit) {
 	return float(blocker < depth_limit && all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0))));
 }
 
-float character_shadow_filtered_pair(vec3 center, float radius, vec2 jitter_uv, int layer) {
-	vec4 offset = character_shadow_offsets(jitter_uv, layer) * radius;
+vec2 character_shadow_contour_extension(vec3 normal) {
+	// DEVIATION: original AA2 used a round filter; now extend it along the grid axis closest to the surface's equal-depth contour. Reason: smooth stair steps where the light grazes the surface.
+	vec2 tangent = vec2(dot(normal, character_shadow_up), dot(normal, character_shadow_right));
+	float alignment = tangent.x * tangent.x - tangent.y * tangent.y;
+	float facing = dot(normal, character_shadow_direction);
+	float grazing = 1.0 - smoothstep(0.0, CONTACT_SHADOW_CONTOUR_FACING_LIMIT, facing);
+	float contour_radius = CONTACT_SHADOW_CONTOUR_RADIUS_TEXELS / float(textureSize(character_shadow_map, 0).x);
+	float radius = abs(filtered_shadow_radius);
+	float extension = clamp(contour_radius - radius, 0.0, CONTACT_SHADOW_MAX_EXTRA_RADII * radius);
+	return max(vec2(alignment, -alignment), vec2(0.0)) * (sign(filtered_shadow_radius) * extension * grazing);
+}
+
+float character_shadow_filtered_pair(vec3 center, vec2 radii, vec2 jitter_uv, int layer) {
+	vec4 offset = character_shadow_offsets(jitter_uv, layer) * radii.xyxy;
 	return character_shadow_filtered_tap(center.xy + offset.xy, center.z) + character_shadow_filtered_tap(center.xy + offset.zw, center.z);
 }
 
-float character_shadow_filtered(vec3 center, float radius, vec2 jitter_uv) {
-	if (radius == 0.0)
+float character_shadow_filtered(vec3 center, vec2 jitter_uv, vec2 contour_extension) {
+	if (filtered_shadow_radius == 0.0)
 		return character_shadow_filtered_tap(center.xy, center.z);
 
+	vec2 radii = vec2(filtered_shadow_radius) + contour_extension;
 	float occlusion = 0.0;
 	// Group independent reads so the GPU can fetch eight samples before testing coverage.
 	for (int i = 0; i < CONTACT_SHADOW_KERNEL_ITERATIONS; i += CONTACT_SHADOW_EARLY_PAIRS) {
-		occlusion += character_shadow_filtered_pair(center, radius, jitter_uv, i)
-			+ character_shadow_filtered_pair(center, radius, jitter_uv, i + 1)
-			+ character_shadow_filtered_pair(center, radius, jitter_uv, i + 2)
-			+ character_shadow_filtered_pair(center, radius, jitter_uv, i + 3);
+		occlusion += character_shadow_filtered_pair(center, radii, jitter_uv, i)
+			+ character_shadow_filtered_pair(center, radii, jitter_uv, i + 1)
+			+ character_shadow_filtered_pair(center, radii, jitter_uv, i + 2)
+			+ character_shadow_filtered_pair(center, radii, jitter_uv, i + 3);
 		if (i == 0 && (occlusion == 0.0 || occlusion == CONTACT_SHADOW_EARLY_TAPS))
 			return occlusion / CONTACT_SHADOW_EARLY_TAPS;
 	}
@@ -136,14 +153,7 @@ float character_shadow_tap(
 	return mix(top, bottom, fraction.y);
 }
 
-float character_contact_shadow(
-	vec3 world_position,
-	vec3 surface_normal,
-	vec2 pixel,
-	float neck_weight,
-	bool filtered_shadow_map,
-	float filtered_shadow_radius) {
-	float neck_receiver = smoothstep(CONTACT_SHADOW_NECK_WEIGHT_START, CONTACT_SHADOW_NECK_WEIGHT_END, neck_weight);
+float character_contact_shadow(vec3 world_position, vec4 receiver, vec2 pixel, bool filtered_shadow_map) {
 	vec3 relative = world_position - vec3(0.0, 15.0, 0.0);
 	float horizontal = dot(relative, character_shadow_right);
 	float vertical = -dot(relative, character_shadow_up);
@@ -158,13 +168,14 @@ float character_contact_shadow(
 	}
 	vec2 jitter_uv = pixel / CONTACT_SHADOW_JITTER_PIXEL_PERIOD;
 	if (filtered_shadow_map)
-		return character_shadow_filtered(vec3(uv, min(depth, CONTACT_SHADOW_CLEAR_DEPTH)), filtered_shadow_radius, jitter_uv);
+		return character_shadow_filtered(vec3(uv, min(depth, CONTACT_SHADOW_CLEAR_DEPTH)), jitter_uv, receiver.xy);
 
-	float along_light = dot(surface_normal, character_shadow_direction);
+	float neck_receiver = smoothstep(CONTACT_SHADOW_NECK_WEIGHT_START, CONTACT_SHADOW_NECK_WEIGHT_END, receiver.w);
+	float along_light = dot(receiver.xyz, character_shadow_direction);
 	float absolute_along_light = abs(along_light);
 	float denominator = (along_light < 0.0 ? -1.0 : 1.0) * max(absolute_along_light, CONTACT_SHADOW_NORMAL_EPSILON);
-	float horizontal_slope = dot(surface_normal, character_shadow_right);
-	float vertical_slope = -dot(surface_normal, character_shadow_up);
+	float horizontal_slope = dot(receiver.xyz, character_shadow_right);
+	float vertical_slope = -dot(receiver.xyz, character_shadow_up);
 	vec2 slope = vec2(horizontal_slope, vertical_slope) / denominator;
 	vec2 minimum_slope = vec2(-CONTACT_SHADOW_MAXIMUM_SLOPE);
 	vec2 maximum_slope = vec2(CONTACT_SHADOW_MAXIMUM_SLOPE);
