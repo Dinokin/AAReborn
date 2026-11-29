@@ -26,6 +26,7 @@ internal sealed partial class CampusConversation : Control
     private const double CaptionSecondsPerCharacter = 0.045;
     private const double MinimumCaptionDurationSeconds = 0.8;
     private const double MaximumCaptionDurationSeconds = 4;
+    private const double ActionChoiceTimeoutSeconds = 60;
     private const double ReplyAutoAdvanceSeconds = 10;
 
     private const int ConversationWidth = 1280;
@@ -226,6 +227,8 @@ internal sealed partial class CampusConversation : Control
     private int _lineIndex;
     private double _remaining;
     private ConversationCategory _category = ConversationCategory.None;
+    private CampusAction? _pendingActionChoice;
+    private double _actionChoiceElapsed;
     private double _replyElapsed;
     private int _dateOutcomeTier;
     private bool _greetingFinished;
@@ -626,7 +629,7 @@ internal sealed partial class CampusConversation : Control
             RefreshConversationVoiceVolume(challengeVoice, _details.Roster[_session.InterruptedPartner!.Value].Personality);
 
         if (TickGameEnding(delta) || TickTeacherDismissal(delta) || TickManualIntervention(delta) || TickPublicSlap(delta) || TickEncounterInterruption(delta) || TickInterruption(delta) ||
-            AdvanceGust(delta) || TickIncoming(delta) || TickNativeDialoguePlayback(delta) || _phase == Phase.Choices || _remaining <= 0)
+            AdvanceGust(delta) || TickIncoming(delta) || TickNativeDialoguePlayback(delta) || TickActionChoice(delta) || _remaining <= 0)
         {
             return;
         }
@@ -646,7 +649,8 @@ internal sealed partial class CampusConversation : Control
     private bool UsesNativeDialoguePlayback()
     {
         return _phase is Phase.Greeting or Phase.IncomingQuestion or Phase.IncomingReply ||
-            _phase == Phase.Reply && (InitialReply is not null || _session.Outcome is not null && HomeContinuation is null);
+            _phase == Phase.Reply && (InitialReply is not null ||
+                HomeContinuation is null && (_session.Outcome is not null || _session.Action == (int)CampusAction.NeverMind));
     }
 
     private bool TickNativeDialoguePlayback(double delta)
@@ -663,6 +667,27 @@ internal sealed partial class CampusConversation : Control
 
         if (!_voice.Playing && (moreVoices || !result || _replyElapsed >= ReplyAutoAdvanceSeconds))
             AdvanceLine();
+
+        return true;
+    }
+
+    private bool TickActionChoice(double delta)
+    {
+        if (_phase != Phase.Choices)
+            return false;
+
+        if (_subjects is not null || _meetingMap is not null)
+            return true;
+
+        _actionChoiceElapsed += delta;
+
+        // 45AE80 gives the timeout priority over an action selected in the same update.
+        if (_actionChoiceElapsed >= ActionChoiceTimeoutSeconds)
+            StartAction((int)CampusAction.NeverMind, null, playConfirmCue: _pendingActionChoice.HasValue);
+        else if (_pendingActionChoice is { } action)
+            ChooseAction((int)action);
+
+        _pendingActionChoice = null;
 
         return true;
     }
@@ -835,7 +860,7 @@ internal sealed partial class CampusConversation : Control
                 "sp_03_02_00.bmp");
             if (available)
             {
-                button.Pressed += () => ChooseAction(actionId);
+                button.Pressed += () => QueueActionChoice(actionId);
             }
         }
     }
@@ -848,13 +873,14 @@ internal sealed partial class CampusConversation : Control
         return categoryPanel.GetNode<TextureRect>(selectionPath);
     }
 
+    private void QueueActionChoice(int actionId)
+    {
+        if (_phase == Phase.Choices && _subjects is null && _meetingMap is null)
+            _pendingActionChoice ??= (CampusAction)actionId;
+    }
+
     private void ChooseAction(int actionId)
     {
-        if (_phase != Phase.Choices || _subjects is not null || _meetingMap is not null)
-        {
-            return;
-        }
-
         if (NeedsSubject(actionId))
         {
             var roster = GD.Load<PackedScene>("res://game/scenes/RosterScreen.tscn").Instantiate<RosterScreen>();
@@ -925,12 +951,14 @@ internal sealed partial class CampusConversation : Control
         roster.QueueFree();
     }
 
-    private void StartAction(int actionId, int? subject)
+    private void StartAction(int actionId, int? subject, bool playConfirmCue = true)
     {
         _session.Action = actionId;
         _session.Subject = subject;
         _session.SelectTalkAction();
-        CueRequested?.Invoke(CampusCue.Confirm);
+        if (playConfirmCue)
+            CueRequested?.Invoke(CampusCue.Confirm);
+
         CampusConversationLine[]? reply = null;
         _session.ResolvePlayer(ActionContext(),
             resolved =>
