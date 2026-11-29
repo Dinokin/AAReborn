@@ -54,11 +54,9 @@ internal sealed partial class CampusConversation
 
     private void AddInterruptionPreview()
     {
-        _interruptionPreview = new CharacterPreview
+        _interruptionPreview = new CharacterPreview(_preview)
         {
             Name = "InterruptionCloseup",
-            LightingProfile = _preview.LightingProfile,
-            RenderSize = _preview.RenderSize,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             Size = _preview.Size,
         };
@@ -81,8 +79,6 @@ internal sealed partial class CampusConversation
         _preview.PlaceConversationModel(leftModelOffset, InterruptionModelYawDegrees);
         float rightModelYaw = -InterruptionModelYawDegrees;
         _interruptionPreview!.PlaceConversationModel(InterruptionModelOffset, rightModelYaw);
-        _preview.SetConversationPartner(_interruptionPreview);
-        _interruptionPreview.SetConversationPartner(_preview);
         _phase = Phase.InterruptionChoice;
         if (_session.InterruptedEncounter is null)
             _session.Action = (int)CampusAction.EndInterruptedConversation;

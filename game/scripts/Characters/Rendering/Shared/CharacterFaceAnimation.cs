@@ -22,7 +22,7 @@ internal enum CharacterMorphChannel
     Brows = 2
 }
 
-internal sealed class CharacterFaceAnimation
+internal sealed partial class CharacterFaceAnimation
 {
     internal const float OpennessCap = 8.99899959564209f;
     internal const float TimedMouthCycleFrames = 40;
@@ -37,6 +37,7 @@ internal sealed class CharacterFaceAnimation
     private const int TransitionEndpointCount = 2;
     private const int MaximumBoneInfluences = 4;
     private const int BoneIndexBits = 8;
+    private const int MeshExpressionCacheLimit = 32;
     private enum TimedMouthExpression
     {
         FirstCycle = 20,
@@ -45,7 +46,7 @@ internal sealed class CharacterFaceAnimation
     internal readonly record struct EyeTransforms(Dictionary<int, Transform3D> Bones, Transform3D Frame);
     private sealed record MorphInterval(MorphKey First, MorphKey Last, float Blend);
     private sealed record BakedVertices(Vector3[] Positions, Vector3[] Normals);
-    private readonly record struct AnimatedMesh(MeshInstance3D Mesh, CharacterMorphChannel[] Channels);
+    private readonly record struct AnimatedMesh(MeshInstance3D Mesh, CharacterMorphChannel[] Channels, KeyframeMesh? Keyframes = null);
 
     internal sealed record MorphKey(Vector3[] Positions, Vector3[] Normals);
     internal sealed record MorphTrack(
@@ -53,23 +54,31 @@ internal sealed class CharacterFaceAnimation
         ushort[] MeshIndices,
         ushort[] MorphIndices,
         CharacterMorphMode MorphMode,
-        SortedDictionary<int, MorphKey> Keys);
+        SortedDictionary<int, MorphKey> Keys)
+    {
+        internal KeyValuePair<int, MorphKey>[] Samples { get; } = Keys.ToArray();
+        internal Dictionary<int, KeyValuePair<int, MorphKey>[]> ExpressionBlocks { get; } = Keys.GroupBy(pair => pair.Key / ChannelSampleCount).ToDictionary(
+            group => group.Key,
+            group => group.ToArray());
+    }
     internal sealed record Motion(List<MorphTrack> Tracks, KeyValuePair<int, Vector3>[] Brows);
 
     private readonly Dictionary<string, XxSurface[]> _sourceSurfacesByMesh;
     private readonly List<MorphTrack> _tracks;
     private readonly KeyValuePair<int, Vector3>[] _brows;
-    private readonly CharacterFaceExpression _expression;
+    private CharacterFaceExpression _expression;
     private readonly int _browStyle;
-    private readonly float[] _eyeSamples;
-    private readonly float[] _mouthSamples;
+    private float[] _eyeSamples = [];
+    private float[] _mouthSamples = [];
     private readonly List<AnimatedMesh> _meshes = [];
+    private readonly List<SkinnedSurface> _skinnedSurfaces = [];
     private readonly Dictionary<StringName, CharacterMorphChannel[]> _meshChannels = [];
     private float _lastEye = float.NaN;
     private float _lastMouth = float.NaN;
     private float _lastEyeBlend = float.NaN;
     private float _lastMouthBlend = float.NaN;
     private float _lastBrowBlend = float.NaN;
+    internal byte[]? ExpressionMotion { private get; init; }
 
     internal CharacterFaceAnimation(
         IEnumerable<XxFrame> frames,
@@ -87,15 +96,45 @@ internal sealed class CharacterFaceAnimation
                         Vertices = (XxVertex[])surface.Vertices.Clone()
                     }).ToArray(),
                 StringComparer.Ordinal);
-        var unusedMouthMode = expression.TimedMouthStart.HasValue ? CharacterMorphMode.Mouth : CharacterMorphMode.TimedMouth;
-        _tracks = motion.Tracks.Where(track => track.MorphMode != unusedMouthMode).ToList();
+        _tracks = motion.Tracks;
         _brows = motion.Brows;
         _browStyle = browStyle;
+        SelectSamples(expression);
+    }
+
+    private void SelectSamples(CharacterFaceExpression expression)
+    {
+        if (_eyeSamples.Length == 0 || expression.EyeOpenness != _expression.EyeOpenness)
+            _eyeSamples = SampleTimes(expression.EyeOpenness, 0);
+
+        if (_mouthSamples.Length == 0 || expression.TimedMouthStart != _expression.TimedMouthStart || expression.MouthOpenness != _expression.MouthOpenness || expression.MouthMinimum != _expression.MouthMinimum)
+        {
+            _mouthSamples = expression.TimedMouthStart is { } start
+                ? CompleteSampleTimes([start, start + TimedMouthCycleFrames / 2, start + TimedMouthCycleFrames])
+                : SampleTimes(expression.MouthOpenness, expression.MouthMinimum);
+        }
+
         _expression = expression;
-        _eyeSamples = SampleTimes(expression.EyeOpenness, 0);
-        _mouthSamples = expression.TimedMouthStart is { } start
-            ? CompleteSampleTimes([start, start + TimedMouthCycleFrames / 2, start + TimedMouthCycleFrames])
-            : SampleTimes(expression.MouthOpenness, expression.MouthMinimum);
+    }
+
+    public void SelectExpression(CharacterFaceExpression expression)
+    {
+        SelectSamples(expression);
+        _meshes.Clear();
+        foreach (var surface in _skinnedSurfaces)
+            AttachSkinned(surface);
+
+        _lastEye = _lastMouth = _lastEyeBlend = _lastMouthBlend = _lastBrowBlend = float.NaN;
+    }
+
+    private bool UsesTrack(MorphTrack track)
+    {
+        return track.MorphMode switch
+        {
+            CharacterMorphMode.Mouth => !_expression.TimedMouthStart.HasValue,
+            CharacterMorphMode.TimedMouth => _expression.TimedMouthStart.HasValue,
+            _ => true
+        };
     }
 
     internal static float? TimedMouthStart(int expression)
@@ -213,11 +252,27 @@ internal sealed class CharacterFaceAnimation
             return;
         }
 
-        bool morphs = _tracks.Any(
-            track => track.Mesh == frame.Name);
+        var tracks = _tracks.Where(track => track.Mesh == frame.Name).ToArray();
+        if (instance.Skin is not null)
+        {
+            if (tracks.Length > 0)
+            {
+                var surface = new SkinnedSurface(instance, original, surfaces[0], tracks);
+                if (ExpressionMotion is not null)
+                {
+                    surface.Keyframes = KeyframeMesh.Create(surface, _browStyle);
+                    _skinnedSurfaces.Add(surface);
+                }
+
+                AttachSkinned(surface);
+            }
+
+            return;
+        }
+
+        bool morphs = tracks.Any(UsesTrack);
         bool browMoves = false;
-        bool skinned = instance.Skin is not null;
-        if (!skinned && transformsForEye is not null && _brows.Length > 0)
+        if (transformsForEye is not null && _brows.Length > 0)
         {
             var closed = transformsForEye(0);
             browMoves = closed.Frame != openFrame || closed.Bones.Any(
@@ -226,17 +281,6 @@ internal sealed class CharacterFaceAnimation
         }
         if (!morphs && !browMoves)
         {
-            return;
-        }
-
-        if (skinned)
-        {
-            AttachSkinned(
-                instance,
-                frame.Name,
-                original,
-                surfaces[0]);
-
             return;
         }
 
@@ -324,17 +368,17 @@ internal sealed class CharacterFaceAnimation
     private MorphInterval? TransitionKeys(MorphTrack track, float coordinate, bool usePreviousExpression)
     {
         if (track.MorphMode == CharacterMorphMode.TimedMouth)
-            return Interval(track.Keys, null, coordinate);
+            return Interval(track, null, coordinate);
 
         var channel = Channel(track.MorphMode);
         int currentExpressionIndex = ExpressionIndex(channel, false);
         float currentTime = currentExpressionIndex * ChannelSampleCount + coordinate;
-        var interval = Interval(track.Keys, currentExpressionIndex, currentTime);
+        var interval = Interval(track, currentExpressionIndex, currentTime);
         if (interval is null)
         {
             int neutral = channel == CharacterMorphChannel.Brows ? _browStyle * BrowExpressionsPerStyle : 0;
             float neutralTime = neutral * ChannelSampleCount + coordinate;
-            interval = Interval(track.Keys, neutral, neutralTime);
+            interval = Interval(track, neutral, neutralTime);
             if (interval is null)
             {
                 return null;
@@ -349,7 +393,7 @@ internal sealed class CharacterFaceAnimation
         // Native 610B60/610350/60FD00 reuse the CURRENT interval fraction
         // when interpolating the previous expression's pair of keys.
         float previousTime = old * ChannelSampleCount + coordinate;
-        var previousInterval = Interval(track.Keys, old, previousTime);
+        var previousInterval = Interval(track, old, previousTime);
         if (previousInterval is not null)
         {
             interval = interval with
@@ -362,97 +406,235 @@ internal sealed class CharacterFaceAnimation
         return interval;
     }
 
-    private void AttachSkinned(
-        MeshInstance3D instance,
-        string name,
-        ArrayMesh original,
-        XxSurface sourceSurface)
-    {
-        var mesh = new ArrayMesh
-        {
-            BlendShapeMode = Mesh.BlendShapeMode.Normalized
-        };
-        var tracks = _tracks.Where(track => track.Mesh == name).ToArray();
-        var channels = tracks.Select(track => Channel(track.MorphMode)).Distinct().Order().ToArray();
-        foreach (var channel in channels)
-            for (int endpoint = 0; endpoint < TransitionEndpointCount; endpoint++)
-                for (int knot = 0; knot < ChannelSampleCount; knot++)
-                    mesh.AddBlendShape($"NativeChannel{(int)channel}_{endpoint}_{knot}");
+    private readonly record struct ChannelExpression(int Current, int Previous, float Maximum, float Minimum);
+    private readonly record struct MeshExpression(ChannelExpression Eyes, ChannelExpression Mouth, ChannelExpression Brows, bool TimedMouth);
 
-        using var arrays = original.SurfaceGetArrays(0);
-        // With normalized absolute shapes, a channel that only repeats the base contributes zero.
-        var basePositions = sourceSurface.Vertices.Select(vertex => vertex.Position).ToArray();
-        var baseNormals = sourceSurface.Vertices.Select(vertex => vertex.Normal.Normalized()).ToArray();
-        arrays[(int)Mesh.ArrayType.Vertex] = basePositions;
-        arrays[(int)Mesh.ArrayType.Normal] = baseNormals;
-        var vertexChannelOwners = Enumerable.Repeat((int)CharacterMorphChannel.None, sourceSurface.Vertices.Length).ToArray();
-        foreach (var track in tracks)
+    private sealed class ChannelTracks(CharacterMorphChannel channel, MorphTrack[] tracks)
+    {
+        internal CharacterMorphChannel Channel { get; } = channel;
+        internal MorphTrack[] Tracks { get; } = tracks;
+        internal ChannelExpression LastExpression { get; set; }
+        internal Godot.Collections.Array<Godot.Collections.Array>? LastShapes { get; set; }
+    }
+
+    private sealed class MorphLayout
+    {
+        internal CharacterMorphChannel[] Channels { get; }
+        internal ChannelTracks[] Groups { get; }
+        internal CharacterMorphChannel[] VertexOwners { get; }
+
+        internal MorphLayout(MorphTrack[] tracks, int vertexCount)
         {
-            foreach (int vertex in track.MeshIndices)
+            Groups = tracks.GroupBy(track => Channel(track.MorphMode))
+                .OrderBy(group => group.Key)
+                .Select(CreateGroup)
+                .ToArray();
+            Channels = Array.ConvertAll(Groups, group => group.Channel);
+            VertexOwners = new CharacterMorphChannel[vertexCount];
+            Array.Fill(VertexOwners, CharacterMorphChannel.None);
+            foreach (var track in tracks)
+                foreach (int vertex in track.MeshIndices)
+                    if (vertex < vertexCount)
+                        VertexOwners[vertex] = Channel(track.MorphMode);
+
+            static ChannelTracks CreateGroup(IGrouping<CharacterMorphChannel, MorphTrack> group)
             {
-                if (vertex < vertexChannelOwners.Length)
-                {
-                    vertexChannelOwners[vertex] = (int)Channel(track.MorphMode);
-                }
+                return new(group.Key, group.ToArray());
+            }
+        }
+    }
+
+    private sealed class SkinnedSurface
+    {
+        internal MeshInstance3D Instance { get; }
+        internal ArrayMesh Original { get; }
+        internal XxSurface Source { get; }
+        internal string FrameName { get; }
+        internal Vector3[] Positions { get; }
+        internal Vector3[] Normals { get; }
+        internal Godot.Collections.Array Arrays { get; }
+        internal MorphLayout Ordinary { get; }
+        internal MorphLayout Timed { get; }
+        internal KeyframeMesh? Keyframes { get; set; }
+        internal Dictionary<MeshExpression, ArrayMesh> Meshes { get; } = [];
+        internal Queue<MeshExpression> CacheOrder { get; } = [];
+
+        internal SkinnedSurface(MeshInstance3D instance, ArrayMesh original, XxSurface source, MorphTrack[] tracks)
+        {
+            Instance = instance;
+            Original = original;
+            Source = source;
+            FrameName = tracks[0].Mesh;
+            Positions = Array.ConvertAll(source.Vertices, vertex => vertex.Position);
+            Normals = Array.ConvertAll(source.Vertices, vertex => vertex.Normal.Normalized());
+            Arrays = original.SurfaceGetArrays(0);
+            Arrays[(int)Mesh.ArrayType.Vertex] = Positions;
+            Arrays[(int)Mesh.ArrayType.Normal] = Normals;
+            var ordinaryTracks = tracks.Where(track => track.MorphMode != CharacterMorphMode.TimedMouth).ToArray();
+            Ordinary = new(ordinaryTracks, source.Vertices.Length);
+            Timed = tracks.Any(track => track.MorphMode is CharacterMorphMode.Mouth or CharacterMorphMode.TimedMouth)
+                ? new(tracks.Where(track => track.MorphMode != CharacterMorphMode.Mouth).ToArray(), source.Vertices.Length)
+                : Ordinary;
+        }
+    }
+
+    private ChannelExpression ChannelPose(CharacterMorphChannel channel)
+    {
+        if (channel == CharacterMorphChannel.Mouth && _expression.TimedMouthStart is { } start)
+            return new(0, 0, start, 0);
+
+        float maximum = channel == CharacterMorphChannel.Mouth ? _expression.MouthOpenness : _expression.EyeOpenness;
+        float minimum = channel == CharacterMorphChannel.Mouth ? _expression.MouthMinimum : 0;
+
+        return new(ExpressionIndex(channel, false), ExpressionIndex(channel, true), maximum, minimum);
+    }
+
+    private void AttachSkinned(SkinnedSurface surface)
+    {
+        var layout = _expression.TimedMouthStart.HasValue ? surface.Timed : surface.Ordinary;
+        if (surface.Keyframes is { } keyframes && keyframes.Select(this))
+        {
+            if (surface.Instance.Mesh != keyframes.Mesh)
+            {
+                surface.Instance.Mesh = keyframes.Mesh;
+                keyframes.ResetWeights();
+            }
+            _meshes.Add(new(surface.Instance, layout.Channels, keyframes));
+
+            return;
+        }
+
+        bool timed = layout != surface.Ordinary;
+        var mouth = layout.Channels.Contains(CharacterMorphChannel.Mouth) ? ChannelPose(CharacterMorphChannel.Mouth) : default;
+        if (timed && layout.Groups.Length == 0)
+            mouth = new(_expression.Mouth, 0, _expression.MouthOpenness, _expression.MouthMinimum);
+
+        var expression = new MeshExpression(
+            layout.Channels.Contains(CharacterMorphChannel.Eyes) ? ChannelPose(CharacterMorphChannel.Eyes) : default,
+            mouth,
+            layout.Channels.Contains(CharacterMorphChannel.Brows) ? ChannelPose(CharacterMorphChannel.Brows) : default,
+            timed);
+        if (!surface.Meshes.TryGetValue(expression, out var mesh))
+        {
+            mesh = layout.Groups.Length == 0 ? StaticSkinnedMesh(surface, timed) : CompileSkinnedMesh(surface, layout);
+            if (ExpressionMotion is not null)
+            {
+                if (surface.Meshes.Count == MeshExpressionCacheLimit)
+                    surface.Meshes.Remove(surface.CacheOrder.Dequeue());
+
+                surface.Meshes.Add(expression, mesh);
+                surface.CacheOrder.Enqueue(expression);
             }
         }
 
-        var shapes = new Godot.Collections.Array<Godot.Collections.Array>();
-        var positions = new Vector3[basePositions.Length];
-        var normals = new Vector3[baseNormals.Length];
-        foreach (var morphChannel in channels)
+        if (surface.Instance.Mesh != mesh)
+            surface.Instance.Mesh = mesh;
+
+        if (layout.Groups.Length > 0)
         {
-            var channelTracks = tracks.Where(track => Channel(track.MorphMode) == morphChannel).ToArray();
-            for (int endpoint = 0; endpoint < TransitionEndpointCount; endpoint++)
-            {
-                for (int knot = 0; knot < ChannelSampleCount; knot++)
-                {
-                    float openness = (morphChannel == CharacterMorphChannel.Mouth ? _mouthSamples : _eyeSamples)[knot];
-                    float coordinate = morphChannel == CharacterMorphChannel.Mouth
-                        ? MouthCoordinate(openness)
-                        : Coordinate(openness, _expression.EyeOpenness);
-                    basePositions.CopyTo(positions, 0);
-                    baseNormals.CopyTo(normals, 0);
-                    foreach (var track in channelTracks)
-                    {
-                        bool usePreviousExpression = endpoint == 0;
-                        if (TransitionKeys(track, coordinate, usePreviousExpression) is not { } interval)
-                        {
-                            continue;
-                        }
+            _meshes.Add(new(surface.Instance, layout.Channels));
+            _meshChannels[surface.Instance.Name] = layout.Channels;
+        }
+    }
 
-                        var (firstMorphKey, last, blend) = interval;
-                        for (int indexMapEntry = 0; indexMapEntry < track.MeshIndices.Length; indexMapEntry++)
-                        {
-                            int vertex = track.MeshIndices[indexMapEntry], morph = track.MorphIndices[indexMapEntry];
-                            if (vertex >= positions.Length || vertexChannelOwners[vertex] != (int)morphChannel ||
-                                morph >= firstMorphKey.Positions.Length || morph >= last.Positions.Length)
-                            {
-                                continue;
-                            }
+    private ArrayMesh StaticSkinnedMesh(SkinnedSurface surface, bool timed)
+    {
+        if (!timed || ExpressionMotion is null)
+            return surface.Original;
 
-                            positions[vertex] = firstMorphKey.Positions[morph].Lerp(last.Positions[morph], blend);
-                            if (sourceSurface.MorphNormals)
-                                normals[vertex] = firstMorphKey.Normals[morph].Lerp(last.Normals[morph], blend).Normalized();
-                        }
-                    }
-                    using var shape = new Godot.Collections.Array();
-                    shape.Resize((int)Mesh.ArrayType.Max);
-                    shape[(int)Mesh.ArrayType.Vertex] = positions;
-                    shape[(int)Mesh.ArrayType.Normal] = normals;
-                    shapes.Add(shape);
-                }
-            }
+        // A replacement XA can omit the timed track for a mouth mesh. The static face then supplies its ordinary mouth at minimum openness.
+        var vertices = CharacterAppearanceMotion.StaticMouthVertices(ExpressionMotion, surface.FrameName, surface.Source, _expression);
+        using var arrays = surface.Arrays.Duplicate();
+        arrays[(int)Mesh.ArrayType.Vertex] = Array.ConvertAll(vertices, vertex => vertex.Position);
+        arrays[(int)Mesh.ArrayType.Normal] = Array.ConvertAll(vertices, vertex => vertex.Normal.Normalized());
+        var mesh = new ArrayMesh { BlendShapeMode = surface.Original.BlendShapeMode };
+        var shapes = new Godot.Collections.Array<Godot.Collections.Array>();
+        if (surface.Original.GetBlendShapeCount() > 0)
+        {
+            mesh.AddBlendShape(surface.Original.GetBlendShapeName(0));
+            using var blink = new Godot.Collections.Array();
+            blink.Resize((int)Mesh.ArrayType.Max);
+            blink[(int)Mesh.ArrayType.Vertex] = arrays[(int)Mesh.ArrayType.Vertex];
+            blink[(int)Mesh.ArrayType.Normal] = arrays[(int)Mesh.ArrayType.Normal];
+            shapes.Add(blink);
         }
 
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, shapes);
-        global::Godot.ArrayMesh transitionMeshWithSurface = mesh;
-        global::Godot.Material sourceMaterial = original.SurfaceGetMaterial(0);
-        transitionMeshWithSurface.SurfaceSetMaterial(0, sourceMaterial);
-        instance.Mesh = mesh;
-        _meshes.Add(new(instance, channels));
-        _meshChannels[instance.Name] = channels;
-        _lastEye = _lastMouth = _lastEyeBlend = _lastMouthBlend = _lastBrowBlend = float.NaN;
+        mesh.SurfaceSetMaterial(0, surface.Original.SurfaceGetMaterial(0));
+
+        return mesh;
+    }
+
+    private ArrayMesh CompileSkinnedMesh(SkinnedSurface surface, MorphLayout layout)
+    {
+        var mesh = new ArrayMesh { BlendShapeMode = Mesh.BlendShapeMode.Normalized };
+        var shapes = new Godot.Collections.Array<Godot.Collections.Array>();
+        foreach (var group in layout.Groups)
+        {
+            for (int endpoint = 0; endpoint < TransitionEndpointCount; endpoint++)
+                for (int knot = 0; knot < ChannelSampleCount; knot++)
+                    mesh.AddBlendShape($"NativeChannel{(int)group.Channel}_{endpoint}_{knot}");
+
+            var pose = ChannelPose(group.Channel);
+            var targets = group.LastShapes;
+            if (targets is null || group.LastExpression != pose)
+            {
+                targets = CompileChannel(surface, layout, group);
+                if (ExpressionMotion is not null && layout.Groups.Length > 1)
+                {
+                    group.LastExpression = pose;
+                    group.LastShapes = targets;
+                }
+            }
+
+            shapes.AddRange(targets);
+        }
+
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, surface.Arrays, shapes);
+        mesh.SurfaceSetMaterial(0, surface.Original.SurfaceGetMaterial(0));
+
+        return mesh;
+    }
+
+    private Godot.Collections.Array<Godot.Collections.Array> CompileChannel(SkinnedSurface surface, MorphLayout layout, ChannelTracks group)
+    {
+        var shapes = new Godot.Collections.Array<Godot.Collections.Array>();
+        var positions = new Vector3[surface.Positions.Length];
+        var normals = new Vector3[surface.Normals.Length];
+        for (int endpoint = 0; endpoint < TransitionEndpointCount; endpoint++)
+        {
+            for (int knot = 0; knot < ChannelSampleCount; knot++)
+            {
+                float coordinate = group.Channel == CharacterMorphChannel.Mouth ? MouthCoordinate(_mouthSamples[knot]) : Coordinate(_eyeSamples[knot], _expression.EyeOpenness);
+                surface.Positions.CopyTo(positions, 0);
+                surface.Normals.CopyTo(normals, 0);
+                foreach (var track in group.Tracks)
+                {
+                    if (TransitionKeys(track, coordinate, endpoint == 0) is not { } interval)
+                        continue;
+
+                    for (int mapping = 0; mapping < track.MeshIndices.Length; mapping++)
+                    {
+                        int vertex = track.MeshIndices[mapping];
+                        int morph = track.MorphIndices[mapping];
+                        if (vertex >= positions.Length || layout.VertexOwners[vertex] != group.Channel || morph >= interval.First.Positions.Length || morph >= interval.Last.Positions.Length)
+                            continue;
+
+                        positions[vertex] = interval.First.Positions[morph].Lerp(interval.Last.Positions[morph], interval.Blend);
+                        if (surface.Source.MorphNormals)
+                            normals[vertex] = interval.First.Normals[morph].Lerp(interval.Last.Normals[morph], interval.Blend).Normalized();
+                    }
+                }
+
+                using var shape = new Godot.Collections.Array();
+                shape.Resize((int)Mesh.ArrayType.Max);
+                shape[(int)Mesh.ArrayType.Vertex] = positions;
+                shape[(int)Mesh.ArrayType.Normal] = normals;
+                shapes.Add(shape);
+            }
+        }
+
+        return shapes;
     }
 
     // CPU oracle follows native record order and overwrites shared indices.
@@ -467,9 +649,11 @@ internal sealed class CharacterFaceAnimation
     {
         var sourceSurface = _sourceSurfacesByMesh[mesh][surfaceIndex];
         var vertices = (XxVertex[])sourceSurface.Vertices.Clone();
-        foreach (var track in _tracks.Where(
-            track => track.Mesh == mesh))
+        foreach (var track in _tracks)
         {
+            if (track.Mesh != mesh || !UsesTrack(track))
+                continue;
+
             var channel = Channel(track.MorphMode);
             float coordinate = channel == CharacterMorphChannel.Mouth ? MouthCoordinate(mouth)
                 : Coordinate(eyes, _expression.EyeOpenness);
@@ -529,7 +713,7 @@ internal sealed class CharacterFaceAnimation
         var vertices = (XxVertex[])surface.Vertices.Clone();
         foreach (var track in _tracks)
         {
-            if (track.Mesh != mesh)
+            if (track.Mesh != mesh || !UsesTrack(track))
             {
                 continue;
             }
@@ -546,15 +730,15 @@ internal sealed class CharacterFaceAnimation
                 : Coordinate(eyeOpenness, _expression.EyeOpenness);
             float time = expression * ChannelSampleCount + coordinate;
             var interval = track.MorphMode == CharacterMorphMode.TimedMouth
-                ? Interval(track.Keys, null, mouthOpenness)
-                : Interval(track.Keys, expression, time);
+                ? Interval(track, null, mouthOpenness)
+                : Interval(track, expression, time);
             if (interval is null)
             {
                 // Match the static loader's neutral fallback for unsupported expression blocks.
                 int neutral = track.MorphMode == CharacterMorphMode.Brows ? _browStyle * BrowExpressionsPerStyle : 0;
                 int neutralOpenness = track.MorphMode == CharacterMorphMode.Mouth ? 0 : MaximumOpenness;
                 float neutralTime = neutral * ChannelSampleCount + Coordinate(neutralOpenness);
-                interval = Interval(track.Keys, neutral, neutralTime);
+                interval = Interval(track, neutral, neutralTime);
                 if (interval is null)
                 {
                     continue;
@@ -587,17 +771,15 @@ internal sealed class CharacterFaceAnimation
     }
 
     private static MorphInterval? Interval(
-        SortedDictionary<int, MorphKey> keys,
+        MorphTrack track,
         int? expression,
         float time)
     {
         MorphKey firstKey;
         MorphKey last;
         float blend = 0;
-        var block = expression is { } index
-            ? keys.Where(pair => pair.Key / ChannelSampleCount == index).ToArray()
-            : keys.ToArray();
-        if (block.Length == 0)
+        var block = expression is { } index ? track.ExpressionBlocks.GetValueOrDefault(index) : track.Samples;
+        if (block is not { Length: > 0 })
         {
             return null;
         }
@@ -639,46 +821,33 @@ internal sealed class CharacterFaceAnimation
             return;
         }
 
-        foreach (var (mesh, channels) in _meshes)
+        var eyeSample = OpennessBlend(eyes, _eyeSamples);
+        var mouthSample = OpennessBlend(mouth, _mouthSamples);
+        var pose = new FaceBlend(new(eyeSample, Mathf.Clamp(eyeBlend, 0, 1)), new(mouthSample, Mathf.Clamp(mouthBlend, 0, 1)), new(eyeSample, Mathf.Clamp(browBlend, 0, 1)));
+        foreach (var (mesh, channels, keyframes) in _meshes)
         {
+            if (keyframes is not null)
+            {
+                keyframes.Apply(mesh, pose);
+
+                continue;
+            }
             if (channels.Length > 0)
             {
                 for (int slot = 0; slot < channels.Length; slot++)
                 {
-                    var morphChannel = channels[slot];
-                    float channelProgress = morphChannel switch
-                    {
-                        CharacterMorphChannel.Eyes => eyeBlend,
-                        CharacterMorphChannel.Mouth => mouthBlend,
-                        CharacterMorphChannel.None or CharacterMorphChannel.Brows => browBlend,
-                        _ => browBlend
-                    };
-                    float progress = Mathf.Clamp(channelProgress, 0, 1);
-                    float openness = morphChannel == CharacterMorphChannel.Mouth ? mouth : eyes;
-                    float[] times = morphChannel == CharacterMorphChannel.Mouth ? _mouthSamples : _eyeSamples;
+                    var channel = pose.For(channels[slot]);
                     int firstShape = slot * ChannelBlendShapeCount;
-                    SetWeights(mesh, firstShape, openness, times, 1 - progress);
-                    SetWeights(mesh, firstShape + ChannelSampleCount, openness, times, progress);
+                    SetWeights(mesh, firstShape, channel.Openness, 1 - channel.Progress);
+                    SetWeights(mesh, firstShape + ChannelSampleCount, channel.Openness, channel.Progress);
                 }
                 continue;
             }
             if (eyeChanged)
-            {
-                SetWeights(
-                    mesh,
-                    0,
-                    eyes,
-                    _eyeSamples);
-            }
+                SetWeights(mesh, 0, eyeSample);
 
             if (mouthChanged)
-            {
-                SetWeights(
-                    mesh,
-                    ChannelSampleCount,
-                    mouth,
-                    _mouthSamples);
-            }
+                SetWeights(mesh, ChannelSampleCount, mouthSample);
         }
         _lastEye = eyes;
         _lastMouth = mouth;
@@ -687,27 +856,41 @@ internal sealed class CharacterFaceAnimation
         _lastBrowBlend = browBlend;
     }
 
-    private static void SetWeights(
-        MeshInstance3D mesh,
-        int firstBlendShapeIndex,
-        float openness,
-        float[] times,
-        float endpointWeight = 1)
+    private readonly record struct SampleBlend(int Lower, float Fraction);
+    private readonly record struct ChannelBlend(SampleBlend Openness, float Progress);
+
+    private readonly record struct FaceBlend(ChannelBlend Eyes, ChannelBlend Mouth, ChannelBlend Brows)
+    {
+        internal ChannelBlend For(CharacterMorphChannel channel)
+        {
+            return channel switch
+            {
+                CharacterMorphChannel.Eyes => Eyes,
+                CharacterMorphChannel.Mouth => Mouth,
+                CharacterMorphChannel.None or CharacterMorphChannel.Brows => Brows,
+                _ => throw new ArgumentOutOfRangeException(nameof(channel))
+            };
+        }
+    }
+
+    private static SampleBlend OpennessBlend(float openness, float[] times)
     {
         int lowerSampleIndex = 0;
         while (lowerSampleIndex < ChannelSampleCount - 2 && openness > times[lowerSampleIndex + 1])
-        {
             lowerSampleIndex++;
-        }
 
         float range = times[lowerSampleIndex + 1] - times[lowerSampleIndex];
-        float blend = range > 0 ? (openness - times[lowerSampleIndex]) / range : 0;
+
+        return new(lowerSampleIndex, range > 0 ? (openness - times[lowerSampleIndex]) / range : 0);
+    }
+
+    private static void SetWeights(MeshInstance3D mesh, int firstBlendShapeIndex, SampleBlend sample, float endpointWeight = 1)
+    {
         for (int sampleIndex = 0; sampleIndex < ChannelSampleCount; sampleIndex++)
         {
-            global::Godot.MeshInstance3D targetMesh = mesh;
             int blendShapeIndex = firstBlendShapeIndex + sampleIndex;
-            float blendShapeWeight = endpointWeight * (sampleIndex == lowerSampleIndex ? 1 - blend : sampleIndex == lowerSampleIndex + 1 ? blend : 0);
-            targetMesh.SetBlendShapeValue(blendShapeIndex, blendShapeWeight);
+            float blendShapeWeight = endpointWeight * (sampleIndex == sample.Lower ? 1 - sample.Fraction : sampleIndex == sample.Lower + 1 ? sample.Fraction : 0);
+            mesh.SetBlendShapeValue(blendShapeIndex, blendShapeWeight);
         }
     }
 

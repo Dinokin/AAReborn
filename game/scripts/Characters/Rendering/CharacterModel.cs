@@ -31,7 +31,6 @@ internal static partial class CharacterModel
     private const float MaximumHeadWidth = 1.14f;
     private const float MinimumHeadLength = 0.90f;
     private const float MaximumHeadLength = 1.10f;
-    private const int FaceVariantCacheLimit = 32;
     private const int MaximumOpenness = 9;
     private const int MillisecondsPerSecond = 1000;
     private const int MaximumBoneInfluences = 4;
@@ -787,7 +786,6 @@ internal static partial class CharacterModel
                         AttachConversationCondomPackage(bodyAnimation, bodyRig, colors);
                 }
 
-                var faceCard = appearance.ToArray();
                 CharacterFaceExpression? activeFace = null;
                 var eyeTransition = new CharacterExpressionTransition();
                 var mouthTransition = new CharacterExpressionTransition();
@@ -807,8 +805,6 @@ internal static partial class CharacterModel
 
                     tongue?.Apply(mouthSample);
                 });
-                var variants = new Dictionary<CharacterFaceExpression, (Dictionary<StringName, Mesh> Meshes, CharacterFaceAnimation? Animation)>();
-                var variantOrder = new Queue<CharacterFaceExpression>();
                 changeConversationPose = (clip, faceExpression) =>
                 {
                     if (CharacterPose.IsClipIndex(clip))
@@ -833,47 +829,13 @@ internal static partial class CharacterModel
                     eyeTransition.Select(expression.Eyes, faceClock);
                     mouthTransition.Select(expression.Mouth, faceClock);
                     browTransition.Select(expression.Brow, faceClock);
-                    // Non-morph effects must not multiply the cached mesh variants.
-                    var shape = new CharacterFaceExpression(expression.Eyes, expression.EyeOpenness, expression.Mouth, expression.MouthOpenness, false)
+                    var shape = expression with
                     {
-                        Brow = expression.Brow,
-                        MouthMinimum = expression.MouthMinimum,
-                        TimedMouthStart = expression.TimedMouthStart,
                         PreviousEyes = eyeTransition.Sample(faceClock).PreviousExpressionIndex,
                         PreviousMouth = mouthTransition.Sample(faceClock).PreviousExpressionIndex,
                         PreviousBrow = browTransition.Sample(faceClock).PreviousExpressionIndex,
                     };
-
-                    if (!variants.TryGetValue(shape, out var variant))
-                    {
-                        var temporary = new Node3D();
-                        try
-                        {
-                            var generated = new List<MeshInstance3D>();
-                            var variantSource = ParseModelAsset(faceName, faceFile, overrides);
-                            var variantRig = new CharacterRig(temporary, "FaceRig");
-                            var builtVariant = BuildFace(temporary, variantSource, faceCard, shape, generated, variantRig);
-                            variant = (generated.ToDictionary(static mesh => mesh.Name, static mesh => mesh.Mesh), builtVariant.Animation);
-                            variants.Add(shape, variant);
-                            variantOrder.Enqueue(shape);
-                            if (variantOrder.Count > FaceVariantCacheLimit)
-                            {
-                                var oldestFaceShape = variantOrder.Dequeue();
-                                variants.Remove(oldestFaceShape);
-                            }
-                        }
-                        finally
-                        {
-                            temporary.Free();
-                        }
-                    }
-
-                    foreach (var mesh in faceMeshes)
-                        if (variant.Meshes.TryGetValue(mesh.Name, out var replacement))
-                            mesh.Mesh = replacement;
-
-                    activeFaceAnimation = variant.Animation;
-                    activeFaceAnimation?.Retarget(faceMeshes);
+                    activeFaceAnimation?.SelectExpression(shape);
                     activeFaceAnimation?.Apply(MaximumOpenness, 0);
                     faceController?.Select(expression);
                     tongue?.Select(expression);
@@ -1190,8 +1152,8 @@ internal static partial class CharacterModel
 
                 if (visuals.Override(ModuleFacePart.Glasses) is { } glassesVisible)
                     foreach (var meshes in creatorGlasses.Values)
-                    foreach (var mesh in meshes)
-                        mesh.Visible = glassesVisible;
+                        foreach (var mesh in meshes)
+                            mesh.Visible = glassesVisible;
 
                 if (visuals.Override(ModuleFacePart.Tears).HasValue || visuals.Override(ModuleFacePart.Highlights).HasValue)
                     faceController?.RefreshVisuals();
@@ -1399,7 +1361,10 @@ internal static partial class CharacterModel
                     var animationFrames = Frames(root);
                     int browStyle = cardFields[OriginalCardFields.Eyebrow];
                     var initialExpression = expression ?? new CharacterFaceExpression(0, MaximumOpenness, 0, bindShape is null ? 0 : MaximumOpenness, false);
-                    animation = new CharacterFaceAnimation(animationFrames, faceAnimationMotion, browStyle, initialExpression);
+                    animation = new CharacterFaceAnimation(animationFrames, faceAnimationMotion, browStyle, initialExpression)
+                    {
+                        ExpressionMotion = bindShape is null ? faceMotion : null
+                    };
                 }
 
                 var appearanceFrames = Frames(root);

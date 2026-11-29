@@ -317,6 +317,16 @@ internal static class CharacterAppearanceMotion
         return new(tracks, positions);
     }
 
+    internal static XxVertex[] StaticMouthVertices(byte[] motion, string mesh, XxSurface surface, CharacterFaceExpression expression)
+    {
+        var target = surface with { Vertices = (XxVertex[])surface.Vertices.Clone() };
+        var frame = new XxFrame(mesh, Transform3D.Identity, [target], [], []);
+        using var reader = Open(motion);
+        ReadMorphs(reader!, new(StringComparer.Ordinal) { [mesh] = frame }, 0, expressionState: expression);
+
+        return target.Vertices;
+    }
+
     public static Dictionary<string, Transform3D>? AdjustHair(IEnumerable<XxFrame> frames, byte[]? motion, byte lengthPercent)
     {
         if (motion is null)
@@ -376,6 +386,7 @@ internal static class CharacterAppearanceMotion
         float? mouthOpenness = null,
         List<CharacterFaceAnimation.MorphTrack>? collect = null)
     {
+        Dictionary<MorphKey, CharacterFaceAnimation.MorphKey>? animationKeys = collect is null ? null : [];
         foreach (var track in ReadMorphTracks(reader))
         {
             var mode = (CharacterMorphMode)track.Mode;
@@ -401,19 +412,21 @@ internal static class CharacterAppearanceMotion
                         continue;
                     }
 
-                    var positions = new Vector3[sourceKey.VertexCount];
-                    var normals = new Vector3[sourceKey.VertexCount];
-                    for (int k = 0; k < positions.Length; k++)
+                    if (!animationKeys!.TryGetValue(sourceKey, out var animationKey))
                     {
-                        positions[k] = ReadMorphVector(reader, sourceKey, k, false);
+                        var positions = new Vector3[sourceKey.VertexCount];
+                        var normals = new Vector3[sourceKey.VertexCount];
+                        for (int k = 0; k < positions.Length; k++)
+                            positions[k] = ReadMorphVector(reader, sourceKey, k, false);
+
+                        for (int k = 0; k < normals.Length; k++)
+                            normals[k] = ReadMorphVector(reader, sourceKey, k, true);
+
+                        animationKey = new(positions, normals);
+                        animationKeys.Add(sourceKey, animationKey);
                     }
 
-                    for (int k = 0; k < normals.Length; k++)
-                    {
-                        normals[k] = ReadMorphVector(reader, sourceKey, k, true);
-                    }
-
-                    samples[sampleCoordinate] = new(positions, normals);
+                    samples[sampleCoordinate] = animationKey;
                 }
                 var collectedTrack = new CharacterFaceAnimation.MorphTrack(
                     mesh,
