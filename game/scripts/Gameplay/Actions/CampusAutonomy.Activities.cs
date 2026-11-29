@@ -122,8 +122,16 @@ internal sealed partial class CampusAutonomy
         var activity = ReadControllerActivity(actorSeat);
         var roles = _encounterRoleFlags.GetValueOrDefault(actorSeat);
         var continuation = _encounterContinuations.GetValueOrDefault(actorSeat);
-        bool gatheringHeld = _gatherings.Any(
-            gathering => gathering.EncounterGroup is null && gathering.Includes(actorSeat));
+        bool gatheringHeld = false;
+        foreach (var gathering in _gatherings)
+        {
+            if (gathering.EncounterGroup is not null || !gathering.Includes(actorSeat))
+                continue;
+
+            gatheringHeld = true;
+            break;
+        }
+
         int? activityRoom = actorSeat == _class.PlayerSeat ? _callbacks.PlayerLocation().Room : _world.Location(actorSeat) is { } location ? location.Room : null;
         var date = _promisedDateActivity;
         bool dateParticipant = date is not null && (actorSeat == _class.PlayerSeat || actorSeat == date.Companion);

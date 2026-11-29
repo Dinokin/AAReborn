@@ -255,14 +255,12 @@ public partial class CampusScreen
         {
             return;
         }
-        // 43AC30 still calls 55BA10 during the player scene. 448AC0's idle
-        // stamina drain, however, requires PC.F79 == 0 and is not run here.
+        // 448AC0's idle stamina drain requires PC.F79 == 0 and is not run here.
         // The timed period keeps elapsed time, with its transition deferred
         // until control returns to the normal campus controller.
         _periodClock.AdvanceDuringEncounter(delta, TimedPeriod);
 
         UpdateCampusMusic(delta);
-        TickPopulation(delta);
         RefreshEncounterBackground();
     }
 }

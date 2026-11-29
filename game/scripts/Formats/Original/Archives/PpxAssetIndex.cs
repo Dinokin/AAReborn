@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -21,6 +22,7 @@ internal sealed class PpxAssetIndex : IDisposable
     private const int ChunkRecordBytes = 33;
     private const int MaximumMembers = 2_000_000;
     private const int MinimumMemberRecordBytes = 44;
+    private const int StackNameBufferBytes = 256;
     private const byte UncompressedChunk = 0;
     private const byte ZstandardChunk = 2;
     private static readonly StringComparer ArchiveOrder =
@@ -39,11 +41,54 @@ internal sealed class PpxAssetIndex : IDisposable
         MemberKey EmulatedKey,
         Chunk Chunk,
         ushort Type,
-        byte[] Md5,
+        UInt128 Md5,
         ulong ChunkOffset,
         ulong Size);
     private sealed record CachedMember(MemberKey Key, byte[] Bytes);
-    private sealed record ArchiveDirectory(IReadOnlyDictionary<MemberKey, Member> Members, IReadOnlyDictionary<MemberKey, Member> Aliases);
+    private sealed record ArchiveDirectory(IReadOnlyDictionary<MemberKey, Member> Members, IReadOnlyDictionary<MemberKey, Member> Aliases)
+    {
+        private readonly Member[] _membersByName = SortMembers(Members);
+
+        internal IEnumerable<string> FindPacks(string packPrefix, string name)
+        {
+            int start = 0;
+            int end = _membersByName.Length;
+            while (start < end)
+            {
+                int middle = start + (end - start) / 2;
+                if (string.CompareOrdinal(_membersByName[middle].EmulatedKey.Name, name) < 0)
+                    start = middle + 1;
+                else
+                    end = middle;
+            }
+
+            for (int index = start; index < _membersByName.Length && _membersByName[index].EmulatedKey.Name == name; index++)
+            {
+                string pack = _membersByName[index].EmulatedKey.Pack;
+                if (pack.StartsWith(packPrefix, StringComparison.OrdinalIgnoreCase))
+                    yield return pack;
+            }
+        }
+
+        private static Member[] SortMembers(IReadOnlyDictionary<MemberKey, Member> members)
+        {
+            var sorted = members.Values.ToArray();
+            Array.Sort(sorted, CompareMembers);
+
+            return sorted;
+        }
+
+        private static int CompareMembers(Member left, Member right)
+        {
+            int byName = string.CompareOrdinal(left.EmulatedKey.Name, right.EmulatedKey.Name);
+            if (byName != 0)
+                return byName;
+
+            int byArchive = ArchiveOrder.Compare(Path.GetFileName(right.Chunk.ArchivePath), Path.GetFileName(left.Chunk.ArchivePath));
+
+            return byArchive != 0 ? byArchive : string.CompareOrdinal(left.EmulatedKey.Pack, right.EmulatedKey.Pack);
+        }
+    }
 
     private volatile ArchiveDirectory? archiveDirectory;
     private readonly IInstallationFiles _files;
@@ -100,18 +145,7 @@ internal sealed class PpxAssetIndex : IDisposable
         if (directory is null)
             return [];
 
-        return directory.Members.Values
-            .Where(
-                entry => entry.EmulatedKey.Name == name &&
-                entry.EmulatedKey.Pack.StartsWith(packPrefix, StringComparison.OrdinalIgnoreCase))
-            .OrderByDescending(
-                entry => Path.GetFileName(entry.Chunk.ArchivePath),
-                ArchiveOrder)
-            .ThenBy(
-                entry => entry.EmulatedKey.Pack,
-                StringComparer.Ordinal)
-            .Select(
-                entry => entry.EmulatedKey.Pack);
+        return directory.FindPacks(packPrefix, name);
     }
 
     public byte[]? Read(string pack, string member)
@@ -175,7 +209,7 @@ internal sealed class PpxAssetIndex : IDisposable
 
                 Span<byte> hash = stackalloc byte[MD5.HashSizeInBytes];
                 MD5.HashData(memberBytes, hash);
-                if (!hash.SequenceEqual(indexedMember.Md5))
+                if (BinaryPrimitives.ReadUInt128LittleEndian(hash) != indexedMember.Md5)
                 {
                     throw new InvalidDataException("PPX member checksum mismatch.");
                 }
@@ -275,18 +309,22 @@ internal sealed class PpxAssetIndex : IDisposable
             throw new InvalidDataException("Invalid PPX member table size.");
         }
 
+        var packNames = new Dictionary<string, string>(StringComparer.Ordinal);
+        Span<byte> checksum = stackalloc byte[MD5.HashSizeInBytes];
         for (int ordinal = 0; ordinal < memberCount; ordinal++)
         {
             string storedPackName = ReadName(reader);
-            string pack = NormalizePack(storedPackName);
-            string storedMemberName = ReadName(reader);
-            string storedName = NormalizeName(storedMemberName);
-            string emulatedPackName = pack;
-            string storedEmulatedName = ReadName(reader);
-            string emulatedMemberName = NormalizeName(storedEmulatedName);
-            var emulated = new MemberKey(emulatedPackName, emulatedMemberName);
+            if (!packNames.TryGetValue(storedPackName, out var pack))
+            {
+                pack = NormalizePack(storedPackName);
+                packNames.Add(storedPackName, pack);
+            }
+
+            string storedName = NormalizeName(ReadName(reader));
+            var emulated = new MemberKey(pack, NormalizeName(ReadName(reader)));
             ushort type = reader.ReadUInt16();
-            byte[] md5 = ReadExactly(reader, MD5.HashSizeInBytes);
+            ReadExactly(reader, checksum);
+            UInt128 md5 = BinaryPrimitives.ReadUInt128LittleEndian(checksum);
             uint chunkId = reader.ReadUInt32();
             ulong memberChunkOffset = reader.ReadUInt64();
             ulong memberByteCount = reader.ReadUInt64();
@@ -394,20 +432,16 @@ internal sealed class PpxAssetIndex : IDisposable
             throw new InvalidDataException("Invalid PPX UTF-16 name length.");
         }
 
-        byte[] bytes = ReadExactly(reader, nameByteCount);
+        Span<byte> bytes = nameByteCount <= StackNameBufferBytes ? stackalloc byte[nameByteCount] : new byte[nameByteCount];
+        ReadExactly(reader, bytes);
 
         return Encoding.Unicode.GetString(bytes);
     }
 
-    private static byte[] ReadExactly(BinaryReader reader, int byteCount)
+    private static void ReadExactly(BinaryReader reader, Span<byte> destination)
     {
-        var bytes = reader.ReadBytes(byteCount);
-        if (bytes.Length != byteCount)
-        {
+        if (reader.BaseStream.ReadAtLeast(destination, destination.Length, throwOnEndOfStream: false) != destination.Length)
             throw new EndOfStreamException("Unexpected end of PPX archive table.");
-        }
-
-        return bytes;
     }
 
     private static string NormalizePack(string pack)

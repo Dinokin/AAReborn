@@ -13,7 +13,7 @@ internal sealed partial class CharacterShadows : Node
     private const float MaximumShadowDistance = 100;
     private const float ShadowDepthBias = 0.03f;
     private const float ShadowNormalDepthBias = 0.08f;
-    private const int ShadowMapSize = 2048;
+    private const int ShadowMapSize = 1024;
     private const float ShadowNearPlane = 0.1f;
     private const float MinimumDirectionSquared = 0.5f;
     private const float ShadowTargetHeight = 15;
@@ -46,9 +46,16 @@ internal sealed partial class CharacterShadows : Node
     {
         bool enabled = GameSettings.Instance.GetValue("system", "show_shadows").AsBool();
         if (enabled && _lightCamera is null)
-        {
             Initialize();
-        }
+
+        if (_lightCamera is null)
+            return;
+
+        if (enabled)
+            SynchronizeCasters(GetParent<Node3D>());
+
+        _lightCamera.GetParent<SubViewport>().RenderTargetUpdateMode = enabled ? SubViewport.UpdateMode.WhenParentVisible : SubViewport.UpdateMode.Disabled;
+        SetProcess(enabled && _casters.Count > 0);
 
         foreach (var material in _receivers)
         {
@@ -162,11 +169,12 @@ internal sealed partial class CharacterShadows : Node
 
     public override void _Process(double delta)
     {
-        if (GetParent() is not Node3D { } model || !model.IsVisibleInTree())
-        {
-            return;
-        }
+        if (GetParent() is Node3D model && model.IsVisibleInTree())
+            SynchronizeCasters(model);
+    }
 
+    private void SynchronizeCasters(Node3D model)
+    {
         var direction = CharacterLighting.ForModel(model)?.ShadowDirection ?? LightDirection;
         if (!direction.IsEqualApprox(_shadowDirection))
         {

@@ -73,6 +73,7 @@ internal partial class CharacterPhysics : Node3D
         Transform3D FrameA,
         Transform3D FrameB,
         Vector3 AngularRest,
+        bool HasLinearSpring,
         float MaximumAngularStiffness);
     private readonly List<Carrier> _carriers = [];
     private readonly List<Body> _bodies = [];
@@ -617,6 +618,7 @@ internal partial class CharacterPhysics : Node3D
                 bodyA.FixedPivot ??= frameA.Origin;
         }
 
+        bool hasLinearSpring = false;
         float maximumAngularStiffness = 0f;
         for (int axisIndex = 0; axisIndex < AxisCount; axisIndex++)
         {
@@ -660,6 +662,8 @@ internal partial class CharacterPhysics : Node3D
                 angularLimitAxis,
                 SixDofJointAxisFlag.EnableAngularLimit,
                 enableAngularLimit);
+            if (jointDefinition.LinearLower[axisIndex] != jointDefinition.LinearUpper[axisIndex] && jointDefinition.LinearStiffness[axisIndex] > 0)
+                hasLinearSpring = true;
             if (jointDefinition.AngularLower[axisIndex] != jointDefinition.AngularUpper[axisIndex])
                 maximumAngularStiffness = Mathf.Max(maximumAngularStiffness, jointDefinition.AngularStiffness[axisIndex]);
         }
@@ -677,12 +681,17 @@ internal partial class CharacterPhysics : Node3D
             frameA,
             jointDefinition.Local,
             rest,
+            hasLinearSpring,
             maximumAngularStiffness);
         _joints.Add(joint);
     }
 
     private static void ApplySpring(Joint joint, float delta, bool inertiaSynchronized)
     {
+        bool applyAngularSpring = inertiaSynchronized && joint.MaximumAngularStiffness > 0;
+        if (!joint.HasLinearSpring && !applyAngularSpring)
+            return;
+
         var bodyA = joint.BodyA.RigidBody;
         var bodyB = joint.BodyB.RigidBody;
         if ((bodyA.Freeze || bodyA.Sleeping) && (bodyB.Freeze || bodyB.Sleeping))
@@ -695,22 +704,25 @@ internal partial class CharacterPhysics : Node3D
         var frameA = bodyA.GlobalTransform * joint.FrameA;
         var frameB = bodyB.GlobalTransform * joint.FrameB;
         var inverse = frameA.Basis.Inverse();
-        var offsetA = frameA.Origin - bodyA.GlobalPosition;
-        var offsetB = frameB.Origin - bodyB.GlobalPosition;
-        var separation = inverse * (frameB.Origin - frameA.Origin);
-        var velocityA = bodyA.LinearVelocity + bodyA.AngularVelocity.Cross(offsetA);
-        var velocityB = bodyB.LinearVelocity + bodyB.AngularVelocity.Cross(offsetB);
-        var velocity = inverse * (velocityB - velocityA);
-        float mass = Reduced(
-            bodyA.Freeze,
-            bodyA.Mass,
-            bodyB.Freeze,
-            bodyB.Mass);
-        var force = frameA.Basis * SpringResponse(joint.Definition, new(separation, velocity, delta), new(Vector3.One * mass, Vector3.One), angular: false);
+        var offsetA = Vector3.Zero;
+        var offsetB = Vector3.Zero;
+        var force = Vector3.Zero;
+        if (joint.HasLinearSpring)
+        {
+            offsetA = frameA.Origin - bodyA.GlobalPosition;
+            offsetB = frameB.Origin - bodyB.GlobalPosition;
+            var separation = inverse * (frameB.Origin - frameA.Origin);
+            var velocityA = bodyA.LinearVelocity + bodyA.AngularVelocity.Cross(offsetA);
+            var velocityB = bodyB.LinearVelocity + bodyB.AngularVelocity.Cross(offsetB);
+            var velocity = inverse * (velocityB - velocityA);
+            float mass = Reduced(bodyA.Freeze, bodyA.Mass, bodyB.Freeze, bodyB.Mass);
+            force = frameA.Basis * SpringResponse(joint.Definition, new(separation, velocity, delta), new(Vector3.One * mass, Vector3.One), angular: false);
+        }
+
         var torque = Vector3.Zero;
         AngularDynamics dynamicsA = default;
         AngularDynamics dynamicsB = default;
-        if (inertiaSynchronized && joint.MaximumAngularStiffness > 0)
+        if (applyAngularSpring)
         {
             var rotation = (inverse * frameB.Basis).GetEuler(EulerOrder.Zyx) - joint.AngularRest;
             var angularVelocity = inverse * (bodyB.AngularVelocity - bodyA.AngularVelocity);

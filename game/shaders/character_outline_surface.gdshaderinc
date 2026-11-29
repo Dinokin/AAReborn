@@ -28,7 +28,7 @@ void vertex() {
 	float requested_width = depth * edge_rate;
 	float width = clamp(requested_width, edge_limits.x, edge_limits.y);
 #endif
-	POSITION = IN_SHADOW_PASS ? vec4(
+	POSITION = (IN_SHADOW_PASS || !outline_enabled) ? vec4(
 		0.0,
 		0.0,
 		0.0,
@@ -40,8 +40,7 @@ void fragment() {
 #if defined(CHARACTER_STENCIL_READ) || defined(CHARACTER_ORDERED_DRAW)
 	ALPHA = 1.0;
 #endif
-	if (!outline_enabled || texture(decal, UV).a < alpha_cutoff) {
+	if (alpha_cutoff > 0.0 && texture(decal, UV).a < alpha_cutoff)
 		discard;
-	}
 	ALBEDO = edge_color.rgb;
 }

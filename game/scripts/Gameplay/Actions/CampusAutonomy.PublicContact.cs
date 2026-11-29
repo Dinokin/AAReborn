@@ -188,9 +188,11 @@ internal sealed partial class CampusAutonomy
 
     private PublicContact? ContactForSeat(int actorSeat)
     {
-        return _publicContacts.Values.FirstOrDefault(
-            contact =>
-        contact.Initiator.Seat == actorSeat || contact.Recipient == actorSeat);
+        foreach (var contact in _publicContacts.Values)
+            if (contact.Initiator.Seat == actorSeat || contact.Recipient == actorSeat)
+                return contact;
+
+        return null;
     }
 
     private bool IsPublicContactIdlePending(int actorSeat)

@@ -49,9 +49,26 @@ public partial class CampusScreen
         _autonomy?.DetachCampusSources();
     }
 
-    private void TickCampusSimulation(double delta)
+    // DEVIATION: the original updates the roster once per frame; use the physics tick so rendering FPS cannot change how often NPCs perceive or act.
+    public override void _PhysicsProcess(double delta)
     {
-        if (!RoomAvailable || _map.Visible || _goingHome || _groupSubject is not null ||
+        if (_preparingDeparture || !RoomAvailable || _encounterTerminalActive || TryBeginCalendarEnding())
+            return;
+
+        ApplyModuleRoster();
+        SyncAutoPlayerControl();
+        if (_clubPicker is not null || _clothesSelector is not null)
+            return;
+
+        if (HasActiveEncounter && _periodTransition is null)
+        {
+            // 43AC30 continues the roster update (55BA10) during the player's encounter.
+            TickPopulation(delta);
+
+            return;
+        }
+
+        if (_map.Visible || _goingHome || _groupSubject is not null ||
             _periodTransition is not null && (_events.Phase != CampusEventPhase.FadingOut || _events.Prepared) ||
             HasActiveEncounter || !CampusSchedule.IsFreeTime(Period))
         {

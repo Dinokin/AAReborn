@@ -2,7 +2,8 @@
 #include "res://game/shaders/color_space.gdshaderinc"
 uniform sampler2D decal : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform sampler2D secondary_decal : hint_default_white, filter_linear_mipmap, repeat_enable;
-uniform int secondary_blend = 255;
+#define ENCOUNTER_PROP_SECONDARY_DISABLED 255
+uniform int secondary_blend = ENCOUNTER_PROP_SECONDARY_DISABLED;
 uniform int secondary_coordinates = 0;
 uniform vec3 diffuse;
 uniform float diffuse_alpha = 1.0;
@@ -99,7 +100,8 @@ void fragment() {
 		discard;
 	}
 	decal_rgb = base.rgb;
-	secondary_rgb = texture(secondary_decal, secondary_uv).rgb;
+	if (secondary_blend != ENCOUNTER_PROP_SECONDARY_DISABLED)
+		secondary_rgb = texture(secondary_decal, secondary_uv).rgb;
 #ifdef PROP_ALPHA_BLEND
 	ALPHA = base.a * diffuse_alpha;
 #endif
