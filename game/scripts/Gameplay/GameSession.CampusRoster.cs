@@ -5,6 +5,7 @@ using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Modules;
+using AAReborn.Gameplay.Modules.Compatibility;
 using AAReborn.Storage.Cards;
 
 namespace AAReborn.Gameplay;
@@ -60,7 +61,7 @@ public partial class GameSession
             return;
 
         if (CharacterCards.FindTransferCard(Assets.DataDirectory, returning.Female, returning.FileName) is not { Member: { NativeCard: { } nativeCard } member } ||
-            AauModuleSession.SourceCardFingerprint(nativeCard) != returning.SourceFingerprint)
+            AauModuleCompatibility.SourceCardFingerprint(nativeCard) != returning.SourceFingerprint)
             return;
 
         try

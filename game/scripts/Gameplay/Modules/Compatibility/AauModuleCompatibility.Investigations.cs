@@ -4,10 +4,12 @@ using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 using Godot;
+using Invocation = AAReborn.Gameplay.Modules.AauModuleSession.Invocation;
+using ModuleMember = AAReborn.Gameplay.Modules.AauModuleSession.ModuleMember;
 
-namespace AAReborn.Gameplay.Modules;
+namespace AAReborn.Gameplay.Modules.Compatibility;
 
-internal sealed partial class AauModuleSession
+internal sealed partial class AauModuleCompatibility
 {
     private const string InvestigatorFlag = "Detective";
     private const string AssignedInvestigation = "Murder Case";
@@ -57,17 +59,6 @@ internal sealed partial class AauModuleSession
     private readonly record struct InvestigationRelationship(AauRelationshipPoints Points, bool Lovers);
     private sealed record InvestigationReport(string Case, int Detective, int Witness, string Heading);
 
-    private static void AddInvestigationCalls(Operations operations)
-    {
-        operations.Procedures.Add("gatherAlibiReport", static (invocation, args) => GatherInvestigationReport(invocation, args, InvestigationReportKind.Alibi));
-        operations.Procedures.Add("gatherIntrigueReport", static (invocation, args) => GatherInvestigationReport(invocation, args, InvestigationReportKind.Intrigue));
-        operations.Procedures.Add("gatherTriviaReport", static (invocation, args) => GatherInvestigationReport(invocation, args, InvestigationReportKind.Trivia));
-        operations.Procedures.Add("printAlibiReport", static (invocation, args) => invocation.Session.PrintInvestigationReport(args, InvestigationReportKind.Alibi));
-        operations.Procedures.Add("printIntrigueReport", static (invocation, args) => invocation.Session.PrintInvestigationReport(args, InvestigationReportKind.Intrigue));
-        operations.Procedures.Add("printTriviaReport", static (invocation, args) => invocation.Session.PrintInvestigationReport(args, InvestigationReportKind.Trivia));
-        operations.Procedures.Add("closeCase", CloseInvestigationFromCall);
-    }
-
     internal void RecordInvestigationRemoval(CampusSpecialRemoval removal, Guid departingId)
     {
         if (removal.Attack is not { } attack || !_members.Values.Any(IsInvestigator))
@@ -109,13 +100,13 @@ internal sealed partial class AauModuleSession
         {
             var activity = social.AiActivity(seat);
             var snapshot = seat == attack.Initiator
-                ? new InvestigationActivity(activity.RoomId ?? CurrentRoom(seat), attack.Action, CampusAiState.Executing, attack.Recipient)
-                : new InvestigationActivity(activity.RoomId ?? CurrentRoom(seat), (CampusAction)activity.ActionId, (CampusAiState)activity.AiState, activity.ControllerTargetSeat);
+                ? new InvestigationActivity(activity.RoomId ?? _currentRoom(seat), attack.Action, CampusAiState.Executing, attack.Recipient)
+                : new InvestigationActivity(activity.RoomId ?? _currentRoom(seat), (CampusAction)activity.ActionId, (CampusAiState)activity.AiState, activity.ControllerTargetSeat);
             var relationships = new AauStoredValue[GameSession.SeatCount];
             foreach (int target in seats.Keys)
             {
                 if (target != seat)
-                    relationships[target] = new(list: [ReadDirectedRelationshipPoints(new(seat, target)).ToStoredValue(), new AauValue(social.HasLover(seat, target))]);
+                    relationships[target] = new(list: [AauModuleSession.ReadDirectedRelationshipPoints(social, new(seat, target)).ToStoredValue(), new AauValue(social.HasLover(seat, target))]);
             }
 
             members[seat] = new(table: new Dictionary<string, AauStoredValue>(StringComparer.Ordinal)
@@ -124,7 +115,7 @@ internal sealed partial class AauModuleSession
                 ["room"] = new AauValue(snapshot.Room),
                 ["action"] = new AauValue((int)snapshot.Action),
                 ["movement"] = new AauValue((int)snapshot.Movement),
-                ["target"] = new AauValue(snapshot.Target ?? NoSeat),
+                ["target"] = new AauValue(snapshot.Target ?? AauModuleSession.NoSeat),
                 ["relationships"] = new(list: relationships)
             });
         }
@@ -173,12 +164,12 @@ internal sealed partial class AauModuleSession
                 relationships.Add(seat, new(saved, lovers.Boolean));
         }
 
-        var activity = new InvestigationActivity(room.Integer, (CampusAction)action.Integer, (CampusAiState)movement.Integer, target.Integer == NoSeat ? null : target.Integer);
+        var activity = new InvestigationActivity(room.Integer, (CampusAction)action.Integer, (CampusAiState)movement.Integer, target.Integer == AauModuleSession.NoSeat ? null : target.Integer);
 
         return new(card.String, activity, relationships);
     }
 
-    private void CheckInvestigationsForPeriod()
+    internal void CheckInvestigationsForPeriod()
     {
         string latest = _classStorage.GetValueOrDefault(LatestInvestigation).String;
         if (ReadInvestigation(latest) is { } current && (SnapshotTargetKey(current.Victim) == current.Members[current.Victim].NativeKey ||
@@ -201,7 +192,7 @@ internal sealed partial class AauModuleSession
         _classStorage[LatestInvestigation] = new AauValue(ClosedInvestigation);
     }
 
-    private static void CloseInvestigationFromCall(Invocation invocation, string[] arguments)
+    private void CloseInvestigationFromCall(Invocation invocation, string[] arguments)
     {
         if (arguments.Length == 0 || arguments[0].Length == 0)
             return;
@@ -209,7 +200,7 @@ internal sealed partial class AauModuleSession
         if (SupplementalInteger(arguments, 1) is int detective)
             invocation.WriteCard([new(detective), new(AssignedInvestigation), new(ClosedInvestigation)]);
 
-        invocation.Session.CloseInvestigation(arguments[0]);
+        CloseInvestigation(arguments[0]);
     }
 
     private InvestigationReport? InvestigationReportArguments(string[] arguments, InvestigationReportKind kind)
@@ -235,23 +226,22 @@ internal sealed partial class AauModuleSession
                 yield return line.String;
     }
 
-    private static void GatherInvestigationReport(Invocation invocation, string[] arguments, InvestigationReportKind kind)
+    private void GatherInvestigationReport(Invocation invocation, string[] arguments, InvestigationReportKind kind)
     {
-        var session = invocation.Session;
-        if (session.InvestigationReportArguments(arguments, kind) is not { } report || !session._members.TryGetValue(report.Detective, out var detective) ||
-            session.ReadInvestigation(report.Case) is not { } investigation || !investigation.Members.TryGetValue(report.Witness, out var witness) ||
-            witness.NativeKey != session.SnapshotTargetKey(report.Witness))
+        if (InvestigationReportArguments(arguments, kind) is not { } report || !_members.TryGetValue(report.Detective, out var detective) ||
+            ReadInvestigation(report.Case) is not { } investigation || !investigation.Members.TryGetValue(report.Witness, out var witness) ||
+            witness.NativeKey != SnapshotTargetKey(report.Witness))
             return;
 
-        var points = session.ReadDirectedRelationshipPoints(new(report.Witness, report.Detective));
-        float disposition = (DispositionLoveWeight * points.Love + points.Like) / (float)RelationshipCapacity;
+        var points = AauModuleSession.ReadDirectedRelationshipPoints(_game.Social, new(report.Witness, report.Detective));
+        float disposition = (DispositionLoveWeight * points.Love + points.Like) / (float)AauModuleSession.RelationshipCapacity;
         string reportKey = InvestigationReportKey(report);
         var disclosed = new HashSet<string>(ReadInvestigationReport(detective, reportKey), StringComparer.Ordinal);
         var observations = kind switch
         {
             InvestigationReportKind.Alibi => CompileInvestigationAlibi(invocation, investigation, report.Witness),
             InvestigationReportKind.Intrigue => CompileInvestigationIntrigue(investigation, report.Witness),
-            InvestigationReportKind.Trivia => session.CompileInvestigationTrivia(investigation, report.Witness),
+            InvestigationReportKind.Trivia => CompileInvestigationTrivia(investigation, report.Witness),
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
 
@@ -287,11 +277,11 @@ internal sealed partial class AauModuleSession
         }
         else
         {
-            string room = subject.Activity.Room == UnknownRoom ? "an unknown location" : CampusRoomNames.Format((CampusRoom)subject.Activity.Room);
+            string room = subject.Activity.Room == AauModuleSession.UnknownRoom ? "an unknown location" : CampusRoomNames.Format((CampusRoom)subject.Activity.Room);
             yield return $"At the time I was in {room}, {DescribeInvestigationActivity(investigation, witness)}.";
         }
 
-        if (subject.Activity.Room == UnknownRoom)
+        if (subject.Activity.Room == AauModuleSession.UnknownRoom)
             yield break;
 
         foreach (var (seat, member) in investigation.Members)

@@ -2,6 +2,7 @@ using AAReborn.Characters;
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Reborn;
 using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Modules.Compatibility;
 using AAReborn.Storage.Modules;
 
 namespace AAReborn.Gameplay.Modules;
@@ -46,23 +47,37 @@ internal sealed record AauHighDetailContext(int Seat, int OriginalClothing) : Aa
     internal int Clothing { get; set; } = OriginalClothing;
 }
 
-internal sealed partial class AauModuleSession(GameSession game, string dataDirectory, AauModuleSave? loaded)
+internal sealed partial class AauModuleSession
 {
     private const int MaximumNestedEvents = 64;
-    private readonly GameSession _game = game;
+    private readonly GameSession _game;
+    private readonly string _dataDirectory;
+    private readonly AauModuleCompatibility _compatibility;
     private readonly Dictionary<int, ModuleMember> _members = [];
     private readonly Dictionary<AauEventId, List<Subscription>> _subscriptions = [];
     private readonly Dictionary<string, AauModule?> _looseModules = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<int, AauModuleMemberSave> _restoring = loaded is null ? [] : new(loaded.Members);
-    private AauEncounterResume? _restoringEncounter = loaded?.Encounter;
+    private readonly Dictionary<int, AauModuleMemberSave> _restoring;
+    private AauEncounterResume? _restoringEncounter;
     private readonly Dictionary<int, Guid> _openingRoster = [];
-    private readonly Dictionary<string, AauStoredValue> _classStorage = loaded is null ? new(StringComparer.Ordinal) : new(loaded.ClassStorage, StringComparer.Ordinal);
+    private readonly Dictionary<string, AauStoredValue> _classStorage;
     private AauExecutionBudget? _eventBudget;
     private int _dispatchDepth;
     private bool _limitAttributed;
     private bool _closed;
 
-    private readonly record struct ModuleActorIdentity(int Seat, Guid CharacterId);
+    internal AauModuleSession(GameSession game, string dataDirectory, AauModuleSave? loaded)
+    {
+        _game = game;
+        _dataDirectory = dataDirectory;
+        _restoring = loaded is null ? [] : new(loaded.Members);
+        _restoringEncounter = loaded?.Encounter;
+        _classStorage = loaded is null ? new(StringComparer.Ordinal) : new(loaded.ClassStorage, StringComparer.Ordinal);
+        _compatibility = new(game, _members, _classStorage, CurrentRoom);
+    }
+
+    internal readonly record struct ModuleActorIdentity(int Seat, Guid CharacterId);
+
+    internal bool IsClosed => _closed;
 
     private ModuleActorIdentity? CurrentActor(int? seat)
     {
@@ -100,7 +115,7 @@ internal sealed partial class AauModuleSession(GameSession game, string dataDire
             ResumeScriptedEncounter(encounter);
         }
 
-        RestoreRosterReturns(_game.ModuleCurrentPeriod);
+        _compatibility.RestoreRosterReturns(_game.ModuleCurrentPeriod, this);
     }
 
     internal void Attach(int seat, RosterMember member, bool transfer)
@@ -116,7 +131,7 @@ internal sealed partial class AauModuleSession(GameSession game, string dataDire
         }
         else
         {
-            saved = TakeRosterReturn(seat, member.CharacterId);
+            saved = _compatibility.TakeRosterReturn(seat, member.CharacterId);
         }
 
         var state = new ModuleMember(member.CharacterId, saved ?? new(StoreScalars(card?.CardStorage), new Dictionary<string, AauValue>(), 0), saved is not null);
@@ -158,7 +173,7 @@ internal sealed partial class AauModuleSession(GameSession game, string dataDire
         if (transfer && _members.Values.Any(attached => attached.HasPrograms))
             _classStorage["LastCardFileName"] = new AauValue(member.CardFilename);
         if (transfer && member.CardFilename.Length != 0 && _subscriptions.TryGetValue(AauEventId.CardExpelled, out var expelled) && expelled.Any(listener => listener.Member == state))
-            state.Store(SourceFingerprintKey, new AauValue(SourceCardFingerprint(member.NativeCard)));
+            AauModuleCompatibility.StoreSourceFingerprint(state, member.NativeCard);
         Dispatch(new(AauEventId.CardInitialized, seat));
         if (transfer && _members.GetValueOrDefault(seat) == state)
             Dispatch(new(AauEventId.CardAdded, seat));
@@ -170,7 +185,7 @@ internal sealed partial class AauModuleSession(GameSession game, string dataDire
         }
     }
 
-    private static Dictionary<string, AauStoredValue> StoreScalars(IReadOnlyDictionary<string, AauValue>? scalars)
+    internal static Dictionary<string, AauStoredValue> StoreScalars(IReadOnlyDictionary<string, AauValue>? scalars)
     {
         var storage = new Dictionary<string, AauStoredValue>(StringComparer.Ordinal);
         if (scalars is not null)
@@ -213,7 +228,7 @@ internal sealed partial class AauModuleSession(GameSession game, string dataDire
         if (_looseModules.TryGetValue(name, out var cached))
             return cached;
 
-        var replacement = AauModuleFiles.Find(dataDirectory, name);
+        var replacement = AauModuleFiles.Find(_dataDirectory, name);
         _looseModules.Add(name, replacement);
 
         return replacement;
@@ -352,7 +367,7 @@ internal sealed partial class AauModuleSession(GameSession game, string dataDire
         return new(new Dictionary<string, AauStoredValue>(_classStorage, StringComparer.Ordinal), members) { Encounter = encounter };
     }
 
-    private static AauModuleMemberSave CaptureMemberState(ModuleMember member)
+    internal static AauModuleMemberSave CaptureMemberState(ModuleMember member)
     {
         return new(new Dictionary<string, AauStoredValue>(member.Storage, StringComparer.Ordinal), new Dictionary<string, AauValue>(member.Globals, StringComparer.Ordinal), member.Style)
         {
@@ -368,10 +383,10 @@ internal sealed partial class AauModuleSession(GameSession game, string dataDire
         _subscriptions.Clear();
         _restoring.Clear();
         _openingRoster.Clear();
-        _classStorage.Remove(RosterReturnsStorageKey);
+        _compatibility.ClearRosterReturns();
     }
 
-    private sealed class ModuleMember(Guid characterId, AauModuleMemberSave initial, bool wasSaved)
+    internal sealed class ModuleMember(Guid characterId, AauModuleMemberSave initial, bool wasSaved)
     {
         internal Guid CharacterId { get; } = characterId;
         internal Dictionary<string, AauStoredValue> Storage { get; } = new(initial.CardStorage, StringComparer.Ordinal);

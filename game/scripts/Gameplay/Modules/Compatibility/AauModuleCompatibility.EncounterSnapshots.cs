@@ -3,10 +3,11 @@ using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Reborn;
 using AAReborn.Gameplay.Class;
 using Actor = AAReborn.Gameplay.Class.Social.CampusSocialState.Actor;
+using ModuleMember = AAReborn.Gameplay.Modules.AauModuleSession.ModuleMember;
 
-namespace AAReborn.Gameplay.Modules;
+namespace AAReborn.Gameplay.Modules.Compatibility;
 
-internal sealed partial class AauModuleSession
+internal sealed partial class AauModuleCompatibility
 {
     private static readonly EncounterCounterKind[] SnapshotCounterKinds =
     [
@@ -27,12 +28,6 @@ internal sealed partial class AauModuleSession
     private sealed record EncounterSnapshotRequest(ModuleMember Storage, string Key, int SubjectSeat);
     private sealed record EncounterSnapshotTarget(Actor Actor, string Key);
 
-    private static void AddEncounterSnapshotCalls(Operations operations)
-    {
-        operations.Procedures.Add("storeAllHStats", StoreEncounterSnapshot);
-        operations.Procedures.Add("loadAllHStats", LoadEncounterSnapshot);
-    }
-
     private EncounterSnapshotRequest? EncounterSnapshotArguments(string[] arguments)
     {
         if (SupplementalInteger(arguments, 1) is not int storageSeat || !_members.TryGetValue(storageSeat, out var storage))
@@ -50,15 +45,14 @@ internal sealed partial class AauModuleSession
                 yield return new(actor, key);
     }
 
-    private static void StoreEncounterSnapshot(Invocation invocation, string[] arguments)
+    private void StoreEncounterSnapshot(string[] arguments)
     {
-        var session = invocation.Session;
-        if (session.EncounterSnapshotArguments(arguments) is not { } request)
+        if (EncounterSnapshotArguments(arguments) is not { } request)
             return;
 
         var snapshot = new Dictionary<string, AauStoredValue>(StringComparer.Ordinal);
-        var subject = session._game.Social.ActorAt(request.SubjectSeat);
-        foreach (var target in session.EncounterSnapshotTargets(request.SubjectSeat))
+        var subject = _game.Social.ActorAt(request.SubjectSeat);
+        foreach (var target in EncounterSnapshotTargets(request.SubjectSeat))
         {
             snapshot.Add(target.Key, subject is null ? default : new(table: new Dictionary<string, AauStoredValue>(StringComparer.Ordinal)
             {
@@ -70,10 +64,9 @@ internal sealed partial class AauModuleSession
         request.Storage.Store(request.Key, new(table: snapshot));
     }
 
-    private static void LoadEncounterSnapshot(Invocation invocation, string[] arguments)
+    private void LoadEncounterSnapshot(string[] arguments)
     {
-        var session = invocation.Session;
-        if (session.EncounterSnapshotArguments(arguments) is not { } request)
+        if (EncounterSnapshotArguments(arguments) is not { } request)
             return;
 
         var snapshot = request.Storage.Storage.GetValueOrDefault(request.Key);
@@ -81,9 +74,9 @@ internal sealed partial class AauModuleSession
         if (snapshot.Type != AauValueKind.Invalid || snapshot.List is not null || snapshot.Table is { Count: 0 })
             return;
 
-        if (session._game.Social.ActorAt(request.SubjectSeat) is { } subject)
+        if (_game.Social.ActorAt(request.SubjectSeat) is { } subject)
         {
-            foreach (var target in session.EncounterSnapshotTargets(request.SubjectSeat))
+            foreach (var target in EncounterSnapshotTargets(request.SubjectSeat))
             {
                 AauStoredValue pair = default;
                 // The original aborts on a missing roster key and leaves the snapshot available.

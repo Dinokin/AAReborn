@@ -23,7 +23,8 @@ internal sealed partial class AauModuleSession
         AddCharacterOperations(operations);
         AddAppearanceOperations(operations);
         AddEncounterOperations(operations);
-        AddSupplementalOperations(operations);
+        operations.Action(AauActionOpcode.CallLuaProcedure, static (invocation, operands) => invocation.Session._compatibility.InvokeProcedure(invocation, operands[0].String));
+        operations.Expression(AauIntegerOpcode.CallLuaIntFunction, static (invocation, operands) => invocation.Session._compatibility.InvokeInteger(operands[0].String));
 
         return operations;
     }
@@ -79,7 +80,7 @@ internal sealed partial class AauModuleSession
         };
     }
 
-    private sealed record Invocation(AauModuleSession Session, int Owner, Guid OwnerId, AauTriggerEvent Signal)
+    internal sealed record Invocation(AauModuleSession Session, int Owner, Guid OwnerId, AauTriggerEvent Signal)
     {
         internal AauValue TriggeringCard()
         {
@@ -179,8 +180,6 @@ internal sealed partial class AauModuleSession
     {
         internal Dictionary<AauActionOpcode, Action<Invocation, AauValue[]>> Actions { get; } = [];
         internal Dictionary<AauOperationKey, Func<Invocation, AauValue[], AauValue>> Expressions { get; } = [];
-        internal Dictionary<string, Action<Invocation, string[]>> Procedures { get; } = new(StringComparer.Ordinal);
-        internal Dictionary<string, Func<Invocation, string[], int>> IntegerFunctions { get; } = new(StringComparer.Ordinal);
 
         internal void Action(AauActionOpcode opcode, Action<Invocation, AauValue[]> handler)
         {
