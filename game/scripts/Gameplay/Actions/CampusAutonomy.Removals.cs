@@ -6,6 +6,7 @@ internal sealed partial class CampusAutonomy
 {
     internal void ForgetRemovedClassmate(int removedSeat)
     {
+        ClearPlanning();
         foreach (var gathering in _gatherings.Where(
             task => task.Includes(removedSeat)).ToArray())
         {

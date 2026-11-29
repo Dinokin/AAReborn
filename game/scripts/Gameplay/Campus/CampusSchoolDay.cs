@@ -44,6 +44,22 @@ internal sealed class CampusSchoolDay(ClassData details)
         return _students.GetValueOrDefault(actorSeat)?.Outfit ?? (int)WardrobeSlot.Uniform;
     }
 
+    internal CampusSchoolDay CaptureForPlanning(ClassData roster)
+    {
+        var copy = new CampusSchoolDay(roster) { Period = Period };
+        foreach (var (seat, student) in _students)
+        {
+            var captured = copy._students[seat];
+            captured.Outfit = student.Outfit;
+            captured.Ready = student.Ready;
+            captured.VisitedClassroom = student.VisitedClassroom;
+            captured.Clothing = student.Clothing;
+            captured.Room = student.Room;
+        }
+
+        return copy;
+    }
+
     internal bool HasStudent(int actorSeat)
     {
         return _students.ContainsKey(actorSeat);

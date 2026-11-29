@@ -128,12 +128,20 @@ internal sealed partial class CampusAutonomy
             proposalSpeakerSeat,
             proposalDialogueRow,
             null);
-        // The actor variants call 56CDD0 mode 3 (low animation 51) before routing.
-        double motionDuration = PlayerGroupCall?.Invoke() ?? 0;
-        if (group.Participants.Count > 0)
+        if (gathering.PendingVoice is { } voice)
+            voice.WhenStarted(StartCall);
+        else
+            StartCall();
+
+        void StartCall()
         {
-            gathering.PlayerGroupCallUntil = _clock + motionDuration;
-            gathering.GroupSpeechUntil = Math.Max(gathering.GroupSpeechUntil, gathering.PlayerGroupCallUntil.Value);
+            // The actor variants call 56CDD0 mode 3 (low animation 51) before routing.
+            double motionDuration = PlayerGroupCall?.Invoke() ?? 0;
+            if (group.Participants.Count > 0)
+            {
+                gathering.PlayerGroupCallUntil = _clock + motionDuration;
+                gathering.GroupSpeechUntil = Math.Max(gathering.GroupSpeechUntil, gathering.PlayerGroupCallUntil.Value);
+            }
         }
     }
 

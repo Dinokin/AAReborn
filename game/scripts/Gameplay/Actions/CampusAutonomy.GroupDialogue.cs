@@ -58,18 +58,47 @@ internal sealed partial class CampusAutonomy
         }
 
         var voice = line.Voice(speaker.Personality);
-        double? voiceDuration = VoiceDuration(speakerSeat, voice);
-        double duration = voiceDuration ?? 0;
         // 59DCD0 starts in-campus voice playback; the 59D960 introduction draws captions.
         bool captioned = !IsManualPlayer(gathering.Initiator) || gathering.ActionId == (int)CampusAction.GroupBefriend;
-        if (captioned)
-        {
-            double captionDuration = Math.Clamp(line.Caption.Length * CaptionSecondsPerCharacter, MinimumCaptionDurationSeconds, MaximumCaptionDurationSeconds);
-            duration = Math.Max(duration, captionDuration);
-        }
+        var playback = _callbacks.PrepareGroupLine?.Invoke(speakerSeat, captioned ? line.Caption : null, voice, subject);
+        PrepareGroupVoice(gathering, playback, Start);
 
-        gathering.GroupSpeechUntil = _clock + duration;
-        PlayerGroupLineStarted?.Invoke(speakerSeat, captioned ? line.Caption : null, voiceDuration.HasValue ? voice : null, subject);
+        return true;
+
+        void Start(double duration)
+        {
+            double captionDuration = captioned ? Math.Clamp(line.Caption.Length * CaptionSecondsPerCharacter, MinimumCaptionDurationSeconds, MaximumCaptionDurationSeconds) : 0;
+            gathering.GroupSpeechUntil = Math.Max(gathering.PlayerGroupCallUntil ?? 0, _clock + Math.Max(duration, captionDuration));
+        }
+    }
+
+    private void PrepareGroupVoice(Gathering gathering, CampusVoicePlayback? playback, Action<double> start)
+    {
+        gathering.PendingVoice = playback;
+        gathering.StartVoice = start;
+        if (playback is not null)
+            playback.IsPendingForOwner ??= IsPending;
+
+        StartPreparedGroupVoice(gathering);
+
+        bool IsPending()
+        {
+            return _gatherings.Contains(gathering) && gathering.PendingVoice == playback;
+        }
+    }
+
+    private bool StartPreparedGroupVoice(Gathering gathering)
+    {
+        if (gathering.StartVoice is not { } start)
+            return true;
+
+        double? remaining = gathering.PendingVoice is { } playback ? playback.Remaining(_clock) : 0;
+        if (!remaining.HasValue)
+            return false;
+
+        gathering.PendingVoice = null;
+        gathering.StartVoice = null;
+        start(remaining.Value);
 
         return true;
     }

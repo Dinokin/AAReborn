@@ -32,7 +32,7 @@ internal sealed partial class CampusSocialState
     internal CampusPregnancyReveal? PregnancyReveal(int motherSeat, int playerPartnerSeat)
     {
         if (motherSeat == _playerSeat || playerPartnerSeat != _playerSeat ||
-            GameSession.EffectiveAutoPlayer ||
+            (_planningPreferences?.AutoPlayer ?? GameSession.EffectiveAutoPlayer) ||
             !_actors.TryGetValue(motherSeat, out var mother) ||
             !_actors.ContainsKey(playerPartnerSeat) || mother.Gender != 1 ||
             mother.HasTrait(PregnancyAsexualTrait) || !HasPregnancyPartner(mother, playerPartnerSeat))

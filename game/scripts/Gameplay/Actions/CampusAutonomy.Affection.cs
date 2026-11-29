@@ -225,7 +225,10 @@ internal sealed partial class CampusAutonomy
             //43EBE0→43EC40 runs once, on the first completed voice phase,
             //after advancing the next phase. No animation-duration lottery.
             affectionState.GestureProcessed = true;
-            BeginPublicAffectionGesture(routine, affectionState.Outcome.Response);
+            if (routine.PendingVoice is { } pending)
+                pending.Playback.WhenStarted(StartGesture);
+            else
+                StartGesture();
         }
         if (!affectionState.WaitingAfterVoice)
         {
@@ -245,6 +248,11 @@ internal sealed partial class CampusAutonomy
         CompletePublicAffection(routine);
 
         return true;
+
+        void StartGesture()
+        {
+            BeginPublicAffectionGesture(routine, affectionState.Outcome.Response);
+        }
     }
 
     private void BeginPublicAffectionGesture(Routine routine, int responseCode)

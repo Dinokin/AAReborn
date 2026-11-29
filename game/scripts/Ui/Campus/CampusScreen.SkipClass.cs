@@ -1,6 +1,5 @@
 using Godot;
 using AAReborn.AssetLoading;
-using AAReborn.Audio;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Actions.Dialogue;
@@ -32,6 +31,7 @@ public partial class CampusScreen
         internal readonly CampusSocialOutcome Outcome = outcome;
         internal SkipClassPhase Phase;
         internal double Remaining;
+        internal CampusVoicePlayback? Voice;
     }
 
     private SkipClassActivity? _skipClassActivity;
@@ -75,15 +75,17 @@ public partial class CampusScreen
                     null);
                 if (line is { } authored)
                 {
-                    var voice = CharacterVoice.LoadClip(Assets.Instance, authored.Voice(personality));
-                    double voiceDuration = ShowPlayerGroupLine(speaker, authored.Caption, voice);
                     double captionSeconds = authored.Caption.Length * SkipClassCaptionSecondsPerCharacter;
-                    double captionDuration = Math.Clamp(captionSeconds, SkipClassMinimumCaptionSeconds, SkipClassMaximumCaptionSeconds);
-                    activity.Remaining = Math.Max(captionDuration, voiceDuration);
+                    activity.Remaining = Math.Clamp(captionSeconds, SkipClassMinimumCaptionSeconds, SkipClassMaximumCaptionSeconds);
+                    activity.Voice = PreparePlayerGroupLine(speaker, authored.Caption, authored.Voice(personality));
+                    StartVoice();
                 }
                 activity.Phase = SkipClassPhase.Speech;
                 break;
             case SkipClassPhase.Speech:
+                if (!StartVoice())
+                    break;
+
                 activity.Remaining -= delta;
                 if (activity.Remaining <= 0)
                 {
@@ -107,6 +109,20 @@ public partial class CampusScreen
         }
 
         return true;
+
+        bool StartVoice()
+        {
+            if (activity.Voice is not { } voice)
+                return true;
+
+            if (voice.Remaining(_autonomy?.Clock ?? 0) is not { } duration)
+                return false;
+
+            activity.Voice = null;
+            activity.Remaining = Math.Max(activity.Remaining, duration);
+
+            return true;
+        }
     }
 
     private void CompleteSkipClassActivity(CampusSocialOutcome outcome)

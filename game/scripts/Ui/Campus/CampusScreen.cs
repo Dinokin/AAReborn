@@ -53,6 +53,7 @@ public partial class CampusScreen : Control
     private CampusConversation? _conversation;
     private RosterScreen? _groupSubject;
     private readonly Dictionary<int, NpcVoice> _npcVoices = [];
+    private readonly Dictionary<int, WeakReference<CampusVoicePlayback>> _pendingNpcVoices = [];
     private readonly Node3D _actor = new()
     {
         Name = "Player"
@@ -176,6 +177,7 @@ public partial class CampusScreen : Control
         if (RoomAvailable)
         {
             _world = new CampusWorld(_details, _room.Routes, _room.CampusRooms.ClassmateSpawns, new(() => Assets.Instance.Personalities, GameSettings.CampusPlayerSpeedMultiplier));
+            _world.ActorMoved += StopDepartedVoice;
             _population.Configure(_details, _world, ReadAnimationPresentation);
             _world.SchoolDay.ModuleAppearanceChanged += RefreshModulePlayerAppearance;
             TreeExiting += DisconnectModulePlayerAppearance;
@@ -192,11 +194,11 @@ public partial class CampusScreen : Control
                     ReadMember = Assets.Instance.ReadMember,
                     ChangeClub = session.ChangeCampusClub,
                     Ambience = _musicTiming,
-                    ReadVoiceDuration = ReadCampusVoiceDuration,
+                    PrepareSpeech = PrepareOverheardVoice,
                     PlayPublicVoice = PlayPublicVoiceCue,
+                    PrepareGroupLine = PreparePlayerGroupLine,
                     ReadManualPlayerBodySlot = () => _avatar?.BodyAnimationSlot
                 });
-            _autonomy.SpeechStarted += PlayOverheardVoice;
             _autonomy.SpeechStopped += StopNpcLine;
             _autonomy.SpecialNoticeRemovalRequested += QueueSpecialRemoval;
             _autonomy.PlayerSpecialAttackRequested = OpenPlayerSpecialAttack;
@@ -211,7 +213,6 @@ public partial class CampusScreen : Control
             _autonomy.PlayerEncounterGroupCost = SpendPlayerEncounterGroupCost;
             _autonomy.StartPlayerGroupEncounterApproach = StartPlayerGroupEncounterApproach;
             _autonomy.PlayerGroupEncounterApproachCancelled = CancelPlayerGroupEncounterApproach;
-            _autonomy.PlayerGroupLineStarted += ShowAutonomyGroupLine;
             _autonomy.PlayerGroupCall = PlayPlayerGroupCall;
             _autonomy.EncountersReady += RequestEncounters;
             _autonomy.PlayerPrompt = OpenIncomingConversation;
@@ -1589,42 +1590,83 @@ public partial class CampusScreen : Control
         _room.ActorRoot!.ProcessMode = paused ? ProcessModeEnum.Disabled : ProcessModeEnum.Inherit;
     }
 
-    private double? ReadCampusVoiceDuration(int speakerSeat, CharacterVoiceClip clip)
+    private CampusVoicePlayback? PrepareOverheardVoice(CampusSpeechCue cue)
     {
-        if (!_details.Roster.TryGetValue(speakerSeat, out var speaker) || CharacterVoice.LoadClip(Assets.Instance, clip) is not { } stream)
+        if (!_details.Roster.TryGetValue(cue.SpeakerSeat, out var speaker))
             return null;
 
-        return stream.GetLength() / CharacterVoice.PitchScale(speaker);
-    }
+        if (cue.Room == _currentRoom && VoiceSpeakerRoom(cue.SpeakerSeat) == cue.Room)
+            return PrepareNpcVoice(cue, speaker, background: true);
 
-    private void PlayOverheardVoice(CampusSpeechCue cue)
-    {
-        if (CharacterVoice.LoadClip(Assets.Instance, cue.Clip) is { } stream)
-            PlayNpcLine(cue, stream, background: true);
-    }
+        var duration = CharacterVoice.PrepareClip(Assets.Instance, cue.Clip, VoicePreparation.Duration);
+        float pitch = CharacterVoice.PitchScale(speaker);
 
-    private double PlayPublicVoiceCue(int speakerSeat, int speakerRoom, CharacterVoiceClip clip)
-    {
-        if (speakerRoom != _currentRoom)
-            return 0;
+        return new(duration, Remaining);
 
-        if (_npcVoices.TryGetValue(speakerSeat, out var voice) && voice.Player.Playing)
-            return RemainingVoiceTime(voice.Player);
-
-        if (_groupVoiceSpeakerSeat == speakerSeat && _groupVoice is { Playing: true } groupVoice)
-            return RemainingVoiceTime(groupVoice);
-
-        return CharacterVoice.LoadClip(Assets.Instance, clip) is { } stream ? PlayNpcLine(new(speakerSeat, speakerRoom, clip), stream, background: false) : 0;
-
-        static double RemainingVoiceTime(AudioStreamPlayer player)
+        double Remaining(CampusVoicePlayback playback, double elapsed)
         {
-            return Math.Max(0, player.Stream.GetLength() - player.GetPlaybackPosition()) / player.PitchScale;
+            return Math.Max(0, (duration.Result.Duration ?? 0) / pitch - elapsed);
         }
     }
 
-    private void ShowAutonomyGroupLine(int seat, string? caption, CharacterVoiceClip? clip, int? aboutSeat)
+    private CampusVoicePlayback? PlayPublicVoiceCue(int speakerSeat, int speakerRoom, CharacterVoiceClip clip)
     {
-        ShowPlayerGroupLine(seat, caption, CharacterVoice.LoadClip(Assets.Instance, clip), aboutSeat);
+        if (speakerRoom != _currentRoom || VoiceSpeakerRoom(speakerSeat) != speakerRoom || !_details.Roster.TryGetValue(speakerSeat, out var member))
+            return null;
+
+        if (_npcVoices.TryGetValue(speakerSeat, out var voice) && voice.Player.Playing)
+            return PlayingVoice(voice.Player);
+
+        if (_groupVoiceSpeakerSeat == speakerSeat && _groupVoice is { Playing: true } groupVoice)
+            return PlayingVoice(groupVoice);
+
+        if (_pendingNpcVoices.TryGetValue(speakerSeat, out var slot) && slot.TryGetTarget(out var pending) && pending.IsPendingForOwner?.Invoke() != false)
+            return pending;
+
+        if (_groupVoiceSpeakerSeat == speakerSeat && _pendingGroupVoice is { } group && group.IsPendingForOwner?.Invoke() != false)
+            return group;
+
+        return PrepareNpcVoice(new(speakerSeat, speakerRoom, clip), member, background: false);
+
+        static CampusVoicePlayback PlayingVoice(AudioStreamPlayer player)
+        {
+            return new(Task.CompletedTask, Remaining);
+
+            double Remaining(CampusVoicePlayback playback, double elapsed)
+            {
+                return Math.Max(0, player.Stream.GetLength() - player.GetPlaybackPosition()) / player.PitchScale;
+            }
+        }
+    }
+
+    private CampusVoicePlayback PrepareNpcVoice(CampusSpeechCue cue, RosterMember speaker, bool background)
+    {
+        var assets = Assets.Instance;
+        int generation = assets.ClassCacheGeneration;
+        var prepared = CharacterVoice.PrepareClip(assets, cue.Clip, VoicePreparation.Playback);
+        var playback = new CampusVoicePlayback(prepared, Start);
+        _pendingNpcVoices[cue.SpeakerSeat] = new(playback);
+
+        return playback;
+
+        double Start(CampusVoicePlayback playback, double elapsed)
+        {
+            var voice = prepared.Result;
+            bool current = _pendingNpcVoices.TryGetValue(cue.SpeakerSeat, out var slot) && slot.TryGetTarget(out var pending) && pending == playback;
+            if (current)
+                _pendingNpcVoices.Remove(cue.SpeakerSeat);
+
+            if (current && generation == assets.ClassCacheGeneration && cue.Room == _currentRoom && VoiceSpeakerRoom(cue.SpeakerSeat) == cue.Room &&
+                _details.Roster.GetValueOrDefault(cue.SpeakerSeat)?.CharacterId == speaker.CharacterId && voice.Stream is { } stream)
+                return PlayNpcLine(cue, stream, background);
+
+            return background ? Math.Max(0, (voice.Duration ?? 0) / CharacterVoice.PitchScale(speaker) - elapsed) : 0;
+        }
+    }
+
+    private int? VoiceSpeakerRoom(int seat)
+    {
+        return seat == _details.PlayerSeat ? _world.PlayerLocation.Room : _world.Location(seat)?.Room;
     }
 
     private double PlayNpcLine(CampusSpeechCue cue, AudioStream stream, bool background)
@@ -1639,8 +1681,15 @@ public partial class CampusScreen : Control
                 Name = $"NpcVoice{cue.SpeakerSeat:D2}"
             };
             voice = new(player);
+            player.Finished += ReleaseStream;
             _npcVoices.Add(cue.SpeakerSeat, voice);
             AddChild(player);
+
+            void ReleaseStream()
+            {
+                if (!player.Playing)
+                    player.Stream = null;
+            }
         }
 
         voice.Background = background;
@@ -1690,21 +1739,45 @@ public partial class CampusScreen : Control
     private void DisconnectVoiceSettings()
     {
         GameSettings.Instance.ValueChanged -= ApplyVoiceSettings;
+        if (_world is not null)
+            _world.ActorMoved -= StopDepartedVoice;
+
+        _pendingNpcVoices.Clear();
+        _pendingGroupVoice = null;
+    }
+
+    private void StopDepartedVoice(int seat, CampusActorLocation location, bool changedRoom)
+    {
+        if (!changedRoom)
+            return;
+
+        if (location.Room != _currentRoom)
+            StopNpcLine(seat);
+
+        if (_groupVoiceSpeakerSeat == seat && _pendingGroupVoice is not null)
+            _pendingGroupVoice = null;
     }
 
     private void StopNpcLine(int speakerSeat)
     {
+        _pendingNpcVoices.Remove(speakerSeat);
         if (_npcVoices.TryGetValue(speakerSeat, out var voice))
         {
             voice.Player.Stop();
+            voice.Player.Stream = null;
             _speechBubbles?.Clear(voice.Player);
         }
     }
 
     private void StopNpcVoice()
     {
+        _pendingNpcVoices.Clear();
+        _pendingGroupVoice = null;
         foreach (var voice in _npcVoices.Values)
+        {
             voice.Player.Stop();
+            voice.Player.Stream = null;
+        }
 
         _speechBubbles?.Clear();
     }

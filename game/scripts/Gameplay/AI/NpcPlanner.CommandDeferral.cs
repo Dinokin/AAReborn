@@ -10,12 +10,6 @@ namespace AAReborn.Gameplay.AI;
 internal sealed partial class NpcPlanner
 {
     private const int MeetingRoomGenderExemptionTrait = 28;
-    private readonly float[][] _contactChecks = OriginalPlannerTables.Read("05_05", readMember);
-    private readonly float[][] _deferralWeights = OriginalPlannerTables.Read("05_06", readMember);
-    private readonly float[][] _meetingRoomWeights = OriginalPlannerTables.Read("05_07", readMember);
-    private readonly Dictionary<int, OriginalActionColumns> _restorationColumns = OriginalPlannerTables.ReadActionColumns(
-        action => action != (int)CampusAction.ResumeMeeting, readMember, preferLast: true);
-
     private enum DeferralChoice
     {
         MeetLater,
@@ -118,7 +112,7 @@ internal sealed partial class NpcPlanner
                 AboutSeat = null
             };
 
-        (int Id, float Weight) WeightChoice(DeferralChoice candidate)
+        ChoiceWeight WeightChoice(DeferralChoice candidate)
         {
             int column = (int)candidate;
             double weight = (double)Factor(_deferralWeights, 0, column) * Factor(_deferralWeights, group + 1, column) *
@@ -128,7 +122,7 @@ internal sealed partial class NpcPlanner
             if (actionRow >= 0)
                 weight *= Factor(_deferralWeights, actionRow, column);
 
-            return (column, CampusAiMath.RoundWeight(weight));
+            return new(column, CampusAiMath.RoundWeight(weight));
         }
     }
 
@@ -155,7 +149,7 @@ internal sealed partial class NpcPlanner
 
         return Pick(Enumerable.Range(0, PlannerPublicRoomCount).Select(WeightRoom));
 
-        (int Id, float Weight) WeightRoom(int room)
+        ChoiceWeight WeightRoom(int room)
         {
             double weight = Factor(_meetingRoomWeights, 0, room);
             if (applyGender)
@@ -169,7 +163,7 @@ internal sealed partial class NpcPlanner
             if (applyPeriod)
                 weight *= Factor(_meetingRoomWeights, 40, room);
 
-            return (room, CampusAiMath.RoundWeight(weight));
+            return new(room, CampusAiMath.RoundWeight(weight));
         }
     }
 

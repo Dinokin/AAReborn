@@ -115,9 +115,9 @@ internal sealed partial class NpcPlanner
 
     // 57E960: NoContactPC keys off candidate identity; NoContactNPC excludes
     // AutoPC actors, which have their own NoContactAutoPC switch.
-    private static bool MaySelectOrdinaryCandidate(int actor, int candidate, ClassData details)
+    private bool MaySelectOrdinaryCandidate(int actor, int candidate, ClassData details)
     {
-        bool autoActor = actor == details.PlayerSeat && GameSession.EffectiveAutoPlayer;
+        bool autoActor = actor == details.PlayerSeat && AutoPlayer;
 
         return !(candidate == details.PlayerSeat && Setting("disable_npc_to_pc_action")) &&
             !(!autoActor && candidate != details.PlayerSeat && Setting("disable_npc_to_npc_action")) &&

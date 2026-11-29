@@ -70,11 +70,16 @@ public partial class Assets : Node
     public override void _ExitTree()
     {
         Closing?.Invoke();
+        ClassCacheGeneration++;
+        CloseClassVoices();
+        Task.WhenAll(_closingVoiceReaders).GetAwaiter().GetResult();
+        _closingVoiceReaders.Clear();
         _installation?.Dispose();
         _installation = null;
         _configuredFiles = null;
         _textures.Clear();
         _sounds.Clear();
+        _menuVoices.Clear();
         if (Instance == this)
             Instance = null!;
     }
@@ -106,10 +111,18 @@ public partial class Assets : Node
         _installation?.ClearDecodedArchiveCache();
     }
 
-    internal static void ResetFileLookupCache(bool classActive)
+    internal static void ResetClassCaches(bool classActive)
     {
         if (Files is AndroidInstallationFiles android)
             android.ResetDirectoryCache(classActive);
+
+        if (Instance is { } assets)
+        {
+            assets.ClassCacheGeneration++;
+            assets.CloseClassVoices();
+            assets._classVoices = classActive && assets._installation is { } installation ? new(installation) : null;
+            assets._menuVoices.Clear();
+        }
     }
 
     internal Texture2D? PersonalityBadge(int personality, PersonalityResourceKind kind = PersonalityResourceKind.RosterBadge)
@@ -264,14 +277,15 @@ public partial class Assets : Node
 
     internal AudioStream? VoiceAsset(string pack, string member)
     {
-        return GetAsset(_sounds, $"{pack}/{member}", installation =>
-        {
-            var bytes = installation.Read(pack, member);
-            if (bytes is null && member.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
-                bytes = installation.Read(pack, Path.ChangeExtension(member, ".ogg"));
+        if (_classVoices is { } voices)
+            return voices.LoadClip(_installation!, new(pack, member)).Stream;
 
-            return installation.Decode(bytes, member);
-        });
+        return GetAsset(_menuVoices, $"{pack}/{member}", Load);
+
+        AudioStream? Load(Installation installation)
+        {
+            return installation.Decode(installation.ReadVoice(pack, member), member);
+        }
     }
 
     internal void Open(IInstallationFiles files)

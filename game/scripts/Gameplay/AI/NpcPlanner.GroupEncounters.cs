@@ -11,14 +11,6 @@ internal sealed partial class NpcPlanner
     private const int PlannerGroupEncounterAction = (int)CampusAction.GroupEncounter;
     private const int GroupTargetMinimumColumns = 3;
     private const int GroupTargetColumnCount = 109;
-    private readonly int _groupEncounterTargetColumn = OriginalPlannerTables.Read("05_08", readMember)
-        .Where(
-            mappingRow => mappingRow.Length >= GroupTargetMinimumColumns && mappingRow[0] == PlannerGroupEncounterAction && mappingRow[1] == 0 && mappingRow[2] >= 0 && mappingRow[2] < GroupTargetColumnCount)
-        .Select(
-            mappingRow => (int)mappingRow[2])
-        .DefaultIfEmpty(-1)
-        .First();
-
     internal bool AllowsGroupEncounterTarget(
         int actorSeat,
         int recipient,
@@ -40,7 +32,7 @@ internal sealed partial class NpcPlanner
         const int firstVirtueRow = 219;
         int targetFactorColumn = _groupEncounterTargetColumn;
         string contactSetting = recipient != details.PlayerSeat ? "disable_npc_to_npc_action" :
-            GameSession.EffectiveAutoPlayer ? "disable_auto_pc_action" : "disable_npc_to_pc_action";
+            AutoPlayer ? "disable_auto_pc_action" : "disable_npc_to_pc_action";
         if (targetFactorColumn < 0 || Blocked(0, true) || Setting(contactSetting))
         {
             return false;

@@ -1013,7 +1013,10 @@ internal sealed partial class CampusSocialState
     {
         if (_actors.TryGetValue(seat, out var actor))
         {
-            actor.Status.Age(1);
+            if (_planningPreferences is not null)
+                _agedPlanningEvents ??= new(ReferenceEqualityComparer.Instance);
+
+            actor.AgeSelectionHistory(_agedPlanningEvents);
         }
     }
 
@@ -1333,7 +1336,7 @@ internal sealed partial class CampusSocialState
         }
         internal CampusSocialStatus Status
         {
-            get;
+            get; private set;
         }
 
         internal CampusAiState? NpcStatusOverride

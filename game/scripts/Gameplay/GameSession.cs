@@ -96,7 +96,7 @@ public partial class GameSession : Node
     public void BeginClass(ClassData details)
     {
         CloseModules();
-        Assets.ResetFileLookupCache(classActive: true);
+        Assets.ResetClassCaches(classActive: true);
         ResetCampusCheckpoint();
         _active = details with
         {
@@ -116,7 +116,7 @@ public partial class GameSession : Node
 
     public void ResumeClass(ClassSave record)
     {
-        Assets.ResetFileLookupCache(classActive: true);
+        Assets.ResetClassCaches(classActive: true);
         ClassData loaded;
         try
         {
@@ -124,7 +124,7 @@ public partial class GameSession : Node
         }
         catch
         {
-            Assets.ResetFileLookupCache(classActive: _active is not null);
+            Assets.ResetClassCaches(classActive: _active is not null);
             throw;
         }
 
@@ -151,7 +151,7 @@ public partial class GameSession : Node
     public void EndClass()
     {
         CloseModules();
-        Assets.ResetFileLookupCache(classActive: false);
+        Assets.ResetClassCaches(classActive: false);
         ResetCampusCheckpoint();
         _active = null;
         Social.Load(null);

@@ -6,7 +6,6 @@ using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Gameplay.Modules;
-using AAReborn.Settings;
 
 namespace AAReborn.Gameplay.Class.Social;
 
@@ -703,10 +702,9 @@ internal sealed partial class CampusSocialState
 
         internal int CycleRisk(int cycleDay)
         {
-            if (CampusSocialRules.AdditionalFlag("pregnancy_chance_enabled"))
-            {
-                return GameSettings.Instance!.GetValue("additional", "pregnancy_chance").AsInt32();
-            }
+            int? pregnancyChance = _planningPreferences is { } preferences ? preferences.PregnancyChance : ConfiguredPregnancyChance();
+            if (pregnancyChance.HasValue)
+                return pregnancyChance.Value;
 
             return HasTrait(NoCycleRiskTrait) ? 0 : RosterCard.ReadCycleRisk(Card, (Math.Max(1, cycleDay) - 1) % RosterCard.CycleRiskDayCount);
         }
