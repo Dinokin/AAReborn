@@ -140,7 +140,11 @@ public partial class CampusAvatar : Node3D
 
     internal static Prepared Prepare(RosterMember member, CharacterAppearanceState state)
     {
-        var style = state.ResolveStyle(member);
+        return Prepare(member, state, state.ResolveStyle(member));
+    }
+
+    internal static Prepared Prepare(RosterMember member, CharacterAppearanceState state, AauMemberAppearance? style)
+    {
         var card = style?.NativeCard ?? member.NativeCard ?? throw new InvalidDataException("Character card data is missing.");
         var cardStart = RosterCard.PreviewLength(card);
         var appearance = card.AsSpan(cardStart);
@@ -152,7 +156,7 @@ public partial class CampusAvatar : Node3D
         var rigPrefix = male ? "LPS" : "LPA";
         var height = RosterCard.ReadCampusBodyVariantField(appearance, !male);
         var bodyVariantIndex = male ? height : appearance[OriginalCardFields.Figure];
-        var outfit = state.ReadOutfit(member);
+        var outfit = (state with { Style = style, UseStoredStyle = true }).ReadOutfit(member);
         var clothingState = state.Clothing;
         var slot = outfit.Style;
         var undressed = clothingState is ClothingPreviewState.Naked or ClothingPreviewState.Underwear;

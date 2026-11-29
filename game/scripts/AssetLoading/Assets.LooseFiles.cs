@@ -77,6 +77,9 @@ public partial class Assets
                 if (!IsLeaf(part) || part.IndexOfAny(['\0', '*', '?', '"', '<', '>', '|']) >= 0)
                     return null;
 
+            if (Files is AndroidInstallationFiles android)
+                return android.ResolveLoosePath(root, parts);
+
             var relativePath = Path.Combine(parts);
             var combined = Path.Combine(root, relativePath);
             if (Files.FileExists(combined) || Files.DirectoryExists(combined))

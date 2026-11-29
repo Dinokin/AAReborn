@@ -13,7 +13,10 @@ internal readonly record struct CampusAnimationPresentation(CampusAvatar? Player
 
 public partial class CampusPopulation : Node3D
 {
-    private sealed record AvatarRequest(RosterMember Member, CharacterAppearanceState Appearance);
+    private sealed record AvatarRequest(RosterMember Member, CharacterAppearanceState Appearance)
+    {
+        internal bool Finished { get; set; }
+    }
     internal const int RosterAnimationPriority = 1;
 
     private CampusWorld _world = null!;
@@ -213,10 +216,18 @@ public partial class CampusPopulation : Node3D
             var member = _details.Roster[seat];
             var appearance = SchoolDay.Appearance(seat);
             if (_avatarRequests.TryGetValue(seat, out var prior) && ReferenceEquals(prior.Member, member) && prior.Appearance == appearance)
+            {
+                if (!prior.Finished && worker.Busy)
+                    return true;
+
                 continue;
+            }
+
+            if (worker.Busy)
+                return true;
 
             var request = new AvatarRequest(member, appearance);
-            if (!worker.TryPrepare(() => CampusAvatar.Prepare(member, appearance), prepared => CachePreparedAvatar(seat, request, prepared)))
+            if (!worker.TryPrepare(() => CampusAvatar.Prepare(member, appearance, appearance.Style), prepared => CachePreparedAvatar(seat, request, prepared)))
                 return false;
 
             _avatarRequests[seat] = request;
@@ -229,6 +240,7 @@ public partial class CampusPopulation : Node3D
 
     private void CachePreparedAvatar(int seat, AvatarRequest request, CampusAvatar.Prepared? prepared)
     {
+        request.Finished = true;
         if (prepared is null)
             return;
 

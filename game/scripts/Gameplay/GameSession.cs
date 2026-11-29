@@ -96,6 +96,7 @@ public partial class GameSession : Node
     public void BeginClass(ClassData details)
     {
         CloseModules();
+        Assets.ResetFileLookupCache(classActive: true);
         ResetCampusCheckpoint();
         _active = details with
         {
@@ -115,7 +116,18 @@ public partial class GameSession : Node
 
     public void ResumeClass(ClassSave record)
     {
-        var loaded = CharacterCardAssets.InstallClass(record.SavedClass, Assets.DataDirectory);
+        Assets.ResetFileLookupCache(classActive: true);
+        ClassData loaded;
+        try
+        {
+            loaded = CharacterCardAssets.InstallClass(record.SavedClass, Assets.DataDirectory);
+        }
+        catch
+        {
+            Assets.ResetFileLookupCache(classActive: _active is not null);
+            throw;
+        }
+
         CloseModules();
         ResetCampusCheckpoint();
         if (record.Resume is { Period: not null and not CampusPeriod.Home } campusResume)
@@ -139,6 +151,7 @@ public partial class GameSession : Node
     public void EndClass()
     {
         CloseModules();
+        Assets.ResetFileLookupCache(classActive: false);
         ResetCampusCheckpoint();
         _active = null;
         Social.Load(null);

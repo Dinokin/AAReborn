@@ -7,10 +7,30 @@ namespace AAReborn.Storage.Installation;
 internal sealed class AndroidInstallationFiles : IInstallationFiles
 {
     internal const string RebornDirectory = "AAReborn";
-    private const long DirectoryCacheMilliseconds = 1000;
+    private const long MenuDirectoryCacheMilliseconds = 1000;
     private static string RememberedFolderPath => ProjectSettings.GlobalizePath("user://aa2-folder.uri");
 
-    private sealed record DirectorySnapshot(long ReadAt, IReadOnlyList<AndroidDocument> Entries);
+    private sealed class DirectorySnapshot(IReadOnlyList<AndroidDocument> entries)
+    {
+        internal long ReadAt { get; } = System.Environment.TickCount64;
+        internal IReadOnlyList<AndroidDocument> Entries { get; } = entries;
+        internal Dictionary<string, AndroidDocument> ByName { get; } = Index(entries, StringComparer.Ordinal);
+        private Dictionary<string, AndroidDocument>? _byLooseName;
+        internal Dictionary<string, AndroidDocument> ByLooseName => _byLooseName ??= Index(Entries, StringComparer.OrdinalIgnoreCase);
+
+        private static Dictionary<string, AndroidDocument> Index(IReadOnlyList<AndroidDocument> entries, StringComparer comparer)
+        {
+            var documents = new Dictionary<string, AndroidDocument>(entries.Count, comparer);
+            foreach (var document in entries)
+            {
+                // AA2 loose paths break case-insensitive ties by ordinal filename.
+                if (!documents.TryAdd(document.Name, document) && string.CompareOrdinal(document.Name, documents[document.Name].Name) < 0)
+                    documents[document.Name] = document;
+            }
+
+            return documents;
+        }
+    }
 
     private readonly AndroidDocuments _documents;
     private readonly Dictionary<string, DirectorySnapshot> _directories = new(StringComparer.Ordinal);
@@ -18,6 +38,7 @@ internal sealed class AndroidInstallationFiles : IInstallationFiles
     private readonly AndroidDocument _root;
     private readonly string _journal;
     private readonly bool _remembered;
+    private bool _classActive;
 
     public string Identity { get; }
     public string DataDirectory => "data";
@@ -46,6 +67,15 @@ internal sealed class AndroidInstallationFiles : IInstallationFiles
         return File.Exists(RememberedFolderPath) ? new AndroidInstallationFiles(File.ReadAllText(RememberedFolderPath), remembered: true) : null;
     }
 
+    internal void ResetDirectoryCache(bool classActive)
+    {
+        lock (_sync)
+        {
+            _directories.Clear();
+            _classActive = classActive;
+        }
+    }
+
     internal void CompleteMount()
     {
         CreateDirectory(RebornDirectory);
@@ -68,7 +98,7 @@ internal sealed class AndroidInstallationFiles : IInstallationFiles
             if (Find(directory) is not { IsDirectory: true } parent)
                 return [];
 
-            return Children(parent).Select(ToEntry).ToArray();
+            return Children(parent).Entries.Select(ToEntry).ToArray();
         }
 
         InstallationEntry ToEntry(AndroidDocument document)
@@ -87,6 +117,30 @@ internal sealed class AndroidInstallationFiles : IInstallationFiles
     {
         lock (_sync)
             return Find(path) is { IsDirectory: true };
+    }
+
+    internal string? ResolveLoosePath(string root, string[] parts)
+    {
+        lock (_sync)
+        {
+            if (Find(root) is not { IsDirectory: true } parent)
+                return null;
+
+            if (Find(parent, parts) is not null)
+                return Path.Combine(root, Path.Combine(parts));
+
+            var path = root;
+            foreach (var name in parts)
+            {
+                if (!parent.IsDirectory || !Children(parent).ByLooseName.TryGetValue(name, out var child))
+                    return null;
+
+                path = Path.Combine(path, child.Name);
+                parent = child;
+            }
+
+            return path;
+        }
     }
 
     public bool IsLink(string path)
@@ -151,7 +205,7 @@ internal sealed class AndroidInstallationFiles : IInstallationFiles
             var parent = _root;
             foreach (string name in PathParts(path))
             {
-                var child = Children(parent).FirstOrDefault(entry => entry.Name == name);
+                var child = Children(parent).ByName.GetValueOrDefault(name);
                 if (child is null)
                 {
                     child = _documents.Create(parent.Id, name, directory: true);
@@ -264,28 +318,31 @@ internal sealed class AndroidInstallationFiles : IInstallationFiles
 
     private AndroidDocument? Find(string path)
     {
-        AndroidDocument? document = _root;
-        foreach (string name in PathParts(path))
+        return Find(_root, PathParts(path));
+    }
+
+    private AndroidDocument? Find(AndroidDocument document, string[] parts)
+    {
+        foreach (string name in parts)
         {
-            if (document is not { IsDirectory: true })
+            if (!document.IsDirectory || !Children(document).ByName.TryGetValue(name, out var child))
                 return null;
 
-            document = Children(document).FirstOrDefault(entry => entry.Name == name);
+            document = child;
         }
 
         return document;
     }
 
-    private IReadOnlyList<AndroidDocument> Children(AndroidDocument parent)
+    private DirectorySnapshot Children(AndroidDocument parent)
     {
-        long now = System.Environment.TickCount64;
-        if (!_directories.TryGetValue(parent.Id, out var snapshot) || now - snapshot.ReadAt >= DirectoryCacheMilliseconds)
+        if (!_directories.TryGetValue(parent.Id, out var snapshot) || !_classActive && System.Environment.TickCount64 - snapshot.ReadAt >= MenuDirectoryCacheMilliseconds)
         {
-            snapshot = new(now, _documents.Children(parent.Id));
+            snapshot = new(_documents.Children(parent.Id));
             _directories[parent.Id] = snapshot;
         }
 
-        return snapshot.Entries;
+        return snapshot;
     }
 
     private static string[] PathParts(string path)
