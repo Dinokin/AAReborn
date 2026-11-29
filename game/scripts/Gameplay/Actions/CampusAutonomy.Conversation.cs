@@ -65,7 +65,8 @@ internal sealed partial class CampusAutonomy
 
         var activity = ReadAiActivity(seat);
 
-        if (activity.AiState == (int)CampusAiState.ContactInitiator || activity.HasGroupEncounterPairContext)
+        // 4E1DC0 and 5745E0 both reject the activity hold set by 59FC10.
+        if (activity.PreserveActivity || activity.AiState == (int)CampusAiState.ContactInitiator || activity.HasGroupEncounterPairContext)
             return null;
 
         return (CampusAction)activity.ActionId switch
