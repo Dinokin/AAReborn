@@ -28,10 +28,8 @@ internal sealed class CharacterFaceAnimation
     internal const float TimedMouthCycleFrames = 40;
     private const float FirstTimedMouthFrame = 200;
     private const float SecondTimedMouthFrame = 250;
-    private const int MorphChannelCount = 3;
     private const int ChannelSampleCount = 10;
     private const int ChannelBlendShapeCount = 20;
-    private const int TransitionBlendShapeCount = 60;
     private const int MaximumOpenness = 9;
     private const int BrowExpressionsPerStyle = 7;
     private const int FirstFixedBrowEyeExpression = 4;
@@ -47,6 +45,7 @@ internal sealed class CharacterFaceAnimation
     internal readonly record struct EyeTransforms(Dictionary<int, Transform3D> Bones, Transform3D Frame);
     private sealed record MorphInterval(MorphKey First, MorphKey Last, float Blend);
     private sealed record BakedVertices(Vector3[] Positions, Vector3[] Normals);
+    private readonly record struct AnimatedMesh(MeshInstance3D Mesh, CharacterMorphChannel[] Channels);
 
     internal sealed record MorphKey(Vector3[] Positions, Vector3[] Normals);
     internal sealed record MorphTrack(
@@ -55,6 +54,7 @@ internal sealed class CharacterFaceAnimation
         ushort[] MorphIndices,
         CharacterMorphMode MorphMode,
         SortedDictionary<int, MorphKey> Keys);
+    internal sealed record Motion(List<MorphTrack> Tracks, KeyValuePair<int, Vector3>[] Brows);
 
     private readonly Dictionary<string, XxSurface[]> _sourceSurfacesByMesh;
     private readonly List<MorphTrack> _tracks;
@@ -63,8 +63,8 @@ internal sealed class CharacterFaceAnimation
     private readonly int _browStyle;
     private readonly float[] _eyeSamples;
     private readonly float[] _mouthSamples;
-    private readonly List<MeshInstance3D> _meshes = [];
-    private readonly HashSet<StringName> _meshNames = [];
+    private readonly List<AnimatedMesh> _meshes = [];
+    private readonly Dictionary<StringName, CharacterMorphChannel[]> _meshChannels = [];
     private float _lastEye = float.NaN;
     private float _lastMouth = float.NaN;
     private float _lastEyeBlend = float.NaN;
@@ -73,8 +73,7 @@ internal sealed class CharacterFaceAnimation
 
     internal CharacterFaceAnimation(
         IEnumerable<XxFrame> frames,
-        List<MorphTrack> tracks,
-        Dictionary<int, Vector3> brows,
+        Motion motion,
         int browStyle,
         CharacterFaceExpression expression)
     {
@@ -89,9 +88,8 @@ internal sealed class CharacterFaceAnimation
                     }).ToArray(),
                 StringComparer.Ordinal);
         var unusedMouthMode = expression.TimedMouthStart.HasValue ? CharacterMorphMode.Mouth : CharacterMorphMode.TimedMouth;
-        _tracks = tracks.Where(track => track.MorphMode != unusedMouthMode).ToList();
-        _brows = brows.OrderBy(
-            pair => pair.Key).ToArray();
+        _tracks = motion.Tracks.Where(track => track.MorphMode != unusedMouthMode).ToList();
+        _brows = motion.Brows;
         _browStyle = browStyle;
         _expression = expression;
         _eyeSamples = SampleTimes(expression.EyeOpenness, 0);
@@ -285,19 +283,18 @@ internal sealed class CharacterFaceAnimation
         global::Godot.Material sourceMaterial = original.SurfaceGetMaterial(0);
         morphMeshWithSurface.SurfaceSetMaterial(0, sourceMaterial);
         instance.Mesh = mesh;
-        _meshes.Add(instance);
-        _meshNames.Add(instance.Name);
+        _meshes.Add(new(instance, []));
+        _meshChannels[instance.Name] = [];
         _lastEye = _lastMouth = float.NaN;
     }
 
     public void Retarget(IEnumerable<MeshInstance3D> meshes)
     {
         _meshes.Clear();
-        global::System.Collections.Generic.List<global::Godot.MeshInstance3D> attachedMeshes = _meshes;
-        global::System.Collections.Generic.IEnumerable<global::Godot.MeshInstance3D> matchingMorphMeshes = meshes.Where(
-            mesh => _meshNames.Contains(mesh.Name) && mesh.GetBlendShapeCount() is ChannelBlendShapeCount or TransitionBlendShapeCount);
-        attachedMeshes.AddRange(
-            matchingMorphMeshes);
+        foreach (var mesh in meshes)
+            if (_meshChannels.TryGetValue(mesh.Name, out var channels) && mesh.GetBlendShapeCount() == Math.Max(1, channels.Length) * ChannelBlendShapeCount)
+                _meshes.Add(new(mesh, channels));
+
         _lastEye = _lastMouth = float.NaN;
         _lastEyeBlend = _lastMouthBlend = _lastBrowBlend = float.NaN;
     }
@@ -375,29 +372,21 @@ internal sealed class CharacterFaceAnimation
         {
             BlendShapeMode = Mesh.BlendShapeMode.Normalized
         };
-        for (int channel = 0; channel < MorphChannelCount; channel++)
-        {
+        var tracks = _tracks.Where(track => track.Mesh == name).ToArray();
+        var channels = tracks.Select(track => Channel(track.MorphMode)).Distinct().Order().ToArray();
+        foreach (var channel in channels)
             for (int endpoint = 0; endpoint < TransitionEndpointCount; endpoint++)
-            {
                 for (int knot = 0; knot < ChannelSampleCount; knot++)
-                {
-                    global::Godot.ArrayMesh transitionMorphMesh = mesh;
-                    global::Godot.StringName transitionBlendShapeName = $"NativeChannel{channel}_{endpoint}_{knot}";
-                    transitionMorphMesh.AddBlendShape(transitionBlendShapeName);
-                }
-            }
-        }
+                    mesh.AddBlendShape($"NativeChannel{(int)channel}_{endpoint}_{knot}");
 
         using var arrays = original.SurfaceGetArrays(0);
-        // Three channel weights sum to three. With normalized absolute shapes
-        // the base contributes -2*canonical, retaining each channel's delta once.
-        arrays[(int)Mesh.ArrayType.Vertex] = sourceSurface.Vertices.Select(
-            vertex => vertex.Position).ToArray();
-        arrays[(int)Mesh.ArrayType.Normal] = sourceSurface.Vertices.Select(
-            vertex => vertex.Normal.Normalized()).ToArray();
+        // With normalized absolute shapes, a channel that only repeats the base contributes zero.
+        var basePositions = sourceSurface.Vertices.Select(vertex => vertex.Position).ToArray();
+        var baseNormals = sourceSurface.Vertices.Select(vertex => vertex.Normal.Normalized()).ToArray();
+        arrays[(int)Mesh.ArrayType.Vertex] = basePositions;
+        arrays[(int)Mesh.ArrayType.Normal] = baseNormals;
         var vertexChannelOwners = Enumerable.Repeat((int)CharacterMorphChannel.None, sourceSurface.Vertices.Length).ToArray();
-        foreach (var track in _tracks.Where(
-            track => track.Mesh == name))
+        foreach (var track in tracks)
         {
             foreach (int vertex in track.MeshIndices)
             {
@@ -409,9 +398,11 @@ internal sealed class CharacterFaceAnimation
         }
 
         var shapes = new Godot.Collections.Array<Godot.Collections.Array>();
-        for (int channel = 0; channel < MorphChannelCount; channel++)
+        var positions = new Vector3[basePositions.Length];
+        var normals = new Vector3[baseNormals.Length];
+        foreach (var morphChannel in channels)
         {
-            var morphChannel = (CharacterMorphChannel)channel;
+            var channelTracks = tracks.Where(track => Channel(track.MorphMode) == morphChannel).ToArray();
             for (int endpoint = 0; endpoint < TransitionEndpointCount; endpoint++)
             {
                 for (int knot = 0; knot < ChannelSampleCount; knot++)
@@ -420,9 +411,9 @@ internal sealed class CharacterFaceAnimation
                     float coordinate = morphChannel == CharacterMorphChannel.Mouth
                         ? MouthCoordinate(openness)
                         : Coordinate(openness, _expression.EyeOpenness);
-                    var vertices = (XxVertex[])sourceSurface.Vertices.Clone();
-                    foreach (var track in _tracks.Where(
-                        track => track.Mesh == name && Channel(track.MorphMode) == morphChannel))
+                    basePositions.CopyTo(positions, 0);
+                    baseNormals.CopyTo(normals, 0);
+                    foreach (var track in channelTracks)
                     {
                         bool usePreviousExpression = endpoint == 0;
                         if (TransitionKeys(track, coordinate, usePreviousExpression) is not { } interval)
@@ -434,26 +425,21 @@ internal sealed class CharacterFaceAnimation
                         for (int indexMapEntry = 0; indexMapEntry < track.MeshIndices.Length; indexMapEntry++)
                         {
                             int vertex = track.MeshIndices[indexMapEntry], morph = track.MorphIndices[indexMapEntry];
-                            if (vertex >= vertices.Length || vertexChannelOwners[vertex] != channel ||
+                            if (vertex >= positions.Length || vertexChannelOwners[vertex] != (int)morphChannel ||
                                 morph >= firstMorphKey.Positions.Length || morph >= last.Positions.Length)
                             {
                                 continue;
                             }
 
-                            vertices[vertex] = vertices[vertex] with
-                            {
-                                Position = firstMorphKey.Positions[morph].Lerp(last.Positions[morph], blend),
-                                Normal = sourceSurface.MorphNormals ? firstMorphKey.Normals[morph].Lerp(last.Normals[morph], blend)
-                                    : vertices[vertex].Normal,
-                            };
+                            positions[vertex] = firstMorphKey.Positions[morph].Lerp(last.Positions[morph], blend);
+                            if (sourceSurface.MorphNormals)
+                                normals[vertex] = firstMorphKey.Normals[morph].Lerp(last.Normals[morph], blend).Normalized();
                         }
                     }
-                    var shape = new Godot.Collections.Array();
+                    using var shape = new Godot.Collections.Array();
                     shape.Resize((int)Mesh.ArrayType.Max);
-                    shape[(int)Mesh.ArrayType.Vertex] = vertices.Select(
-                        vertex => vertex.Position).ToArray();
-                    shape[(int)Mesh.ArrayType.Normal] = vertices.Select(
-                        vertex => vertex.Normal.Normalized()).ToArray();
+                    shape[(int)Mesh.ArrayType.Vertex] = positions;
+                    shape[(int)Mesh.ArrayType.Normal] = normals;
                     shapes.Add(shape);
                 }
             }
@@ -464,8 +450,8 @@ internal sealed class CharacterFaceAnimation
         global::Godot.Material sourceMaterial = original.SurfaceGetMaterial(0);
         transitionMeshWithSurface.SurfaceSetMaterial(0, sourceMaterial);
         instance.Mesh = mesh;
-        _meshes.Add(instance);
-        _meshNames.Add(instance.Name);
+        _meshes.Add(new(instance, channels));
+        _meshChannels[instance.Name] = channels;
         _lastEye = _lastMouth = _lastEyeBlend = _lastMouthBlend = _lastBrowBlend = float.NaN;
     }
 
@@ -653,13 +639,13 @@ internal sealed class CharacterFaceAnimation
             return;
         }
 
-        foreach (var mesh in _meshes)
+        foreach (var (mesh, channels) in _meshes)
         {
-            if (mesh.GetBlendShapeCount() == TransitionBlendShapeCount)
+            if (channels.Length > 0)
             {
-                for (int channel = 0; channel < MorphChannelCount; channel++)
+                for (int slot = 0; slot < channels.Length; slot++)
                 {
-                    var morphChannel = (CharacterMorphChannel)channel;
+                    var morphChannel = channels[slot];
                     float channelProgress = morphChannel switch
                     {
                         CharacterMorphChannel.Eyes => eyeBlend,
@@ -670,25 +656,9 @@ internal sealed class CharacterFaceAnimation
                     float progress = Mathf.Clamp(channelProgress, 0, 1);
                     float openness = morphChannel == CharacterMorphChannel.Mouth ? mouth : eyes;
                     float[] times = morphChannel == CharacterMorphChannel.Mouth ? _mouthSamples : _eyeSamples;
-                    global::Godot.MeshInstance3D previousEndpointMesh = mesh;
-                    int previousEndpointShapeStart = channel * ChannelBlendShapeCount;
-                    float channelOpenness = openness;
-                    float[] channelSampleOpenness = times;
-                    float previousExpressionWeight = 1 - progress;
-                    SetWeights(
-                        previousEndpointMesh,
-                        previousEndpointShapeStart,
-                        channelOpenness,
-                        channelSampleOpenness,
-                        previousExpressionWeight);
-                    global::Godot.MeshInstance3D currentEndpointMesh = mesh;
-                    int currentEndpointShapeStart = channel * ChannelBlendShapeCount + ChannelSampleCount;
-                    SetWeights(
-                        currentEndpointMesh,
-                        currentEndpointShapeStart,
-                        openness,
-                        times,
-                        progress);
+                    int firstShape = slot * ChannelBlendShapeCount;
+                    SetWeights(mesh, firstShape, openness, times, 1 - progress);
+                    SetWeights(mesh, firstShape + ChannelSampleCount, openness, times, progress);
                 }
                 continue;
             }

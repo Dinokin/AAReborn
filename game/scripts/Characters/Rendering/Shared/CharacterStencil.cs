@@ -8,7 +8,7 @@ internal static class CharacterStencil
     private const int WritePriority = -2;
     private const int ReadPriority = -1;
     private const string SpatialDeclaration = "shader_type spatial;";
-    private const string SourcePathMetadata = "stencil_source_path";
+    private static readonly StringName SourcePathMetadata = "stencil_source_path";
     private const string DirectToonSource = "direct_toon_source";
     private static readonly Dictionary<StencilShaderKey, Shader> Shaders = [];
     private static readonly Dictionary<Shader, Shader> DirectToonShaders = [];

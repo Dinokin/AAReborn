@@ -5,6 +5,8 @@ namespace AAReborn.Characters.Rendering.Shared;
 
 internal sealed partial class CharacterShadows : Node
 {
+    internal static readonly StringName SharedShadowCameraGroup = "shared_character_shadow_camera";
+    private const string ShadowMapName = "ContactShadowMap";
     private static readonly Vector3 LightDirection = new(0, 0.34202006f, 0.93969256f);
     private const uint CasterLayer = 1u << 19;
     private const float ProjectionWidth = 40;
@@ -13,7 +15,7 @@ internal sealed partial class CharacterShadows : Node
     private const float MaximumShadowDistance = 100;
     private const float ShadowDepthBias = 0.03f;
     private const float ShadowNormalDepthBias = 0.08f;
-    private const int ShadowMapSize = 1024;
+    private const int ShadowMapSize = 2048;
     private const float ShadowNearPlane = 0.1f;
     private const float MinimumDirectionSquared = 0.5f;
     private const float ShadowTargetHeight = 15;
@@ -273,28 +275,10 @@ internal sealed partial class CharacterShadows : Node
             return;
         }
 
-        var shadowMapViewport = new SubViewport
-        {
-            Name = "ContactShadowMap",
-            Size = new Vector2I(ShadowMapSize, ShadowMapSize),
-            RenderTargetUpdateMode = SubViewport.UpdateMode.WhenParentVisible,
-        };
-        model.AddChild(shadowMapViewport);
-        var lightCamera = new Camera3D
-        {
-            Projection = Camera3D.ProjectionType.Orthogonal,
-            Size = ProjectionWidth,
-            Near = ShadowNearPlane,
-            Far = ProjectionWidth + ShadowNearPlane,
-            Current = true,
-            CullMask = CasterLayer,
-            Environment = new Godot.Environment
-            {
-                BackgroundMode = Godot.Environment.BGMode.Color,
-                BackgroundColor = new Color(1, 0, 0),
-            },
-        };
-        shadowMapViewport.AddChild(lightCamera);
+        Node mapOwner = viewCamera.IsInGroup(SharedShadowCameraGroup) ? viewCamera : model;
+        var shadowMapViewport = mapOwner.GetNodeOrNull<SubViewport>(ShadowMapName) ?? CreateShadowMap(mapOwner);
+        shadowMapViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.WhenParentVisible;
+        var lightCamera = shadowMapViewport.GetChild<Camera3D>(0);
         _lightCamera = lightCamera;
         UpdateProjection(lightDirection);
         viewCamera.CullMask &= ~CasterLayer;
@@ -318,6 +302,32 @@ internal sealed partial class CharacterShadows : Node
             material.SetShaderParameter("character_shadow_right", lightBasis.X);
             CharacterLighting.RefreshToonLighting(material);
         }
+    }
+
+    private static SubViewport CreateShadowMap(Node owner)
+    {
+        var viewport = new SubViewport
+        {
+            Name = ShadowMapName,
+            Size = new Vector2I(ShadowMapSize, ShadowMapSize),
+        };
+        viewport.AddChild(new Camera3D
+        {
+            Projection = Camera3D.ProjectionType.Orthogonal,
+            Size = ProjectionWidth,
+            Near = ShadowNearPlane,
+            Far = ProjectionWidth + ShadowNearPlane,
+            Current = true,
+            CullMask = CasterLayer,
+            Environment = new Godot.Environment
+            {
+                BackgroundMode = Godot.Environment.BGMode.Color,
+                BackgroundColor = new Color(1, 0, 0),
+            },
+        });
+        owner.AddChild(viewport);
+
+        return viewport;
     }
 
     internal void RefreshMeshes()

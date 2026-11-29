@@ -294,46 +294,27 @@ internal static class CharacterAppearanceMotion
         return new FacePose(locals, blink, closedBrow);
     }
 
-    public static CharacterFaceAnimation? ReadFaceAnimation(
-        IEnumerable<XxFrame> frames,
-        byte[]? expression,
-        int browStyle,
-        CharacterFaceExpression expressionState)
+    internal static CharacterFaceAnimation.Motion? ReadFaceMotion(byte[]? expression)
     {
         if (expression is null)
-        {
             return null;
-        }
 
         using var reader = Open(expression);
         if (reader is null)
-        {
             return null;
-        }
 
         var tracks = new List<CharacterFaceAnimation.MorphTrack>();
-        var emptyFrames = new Dictionary<string, XxFrame>();
-        ReadMorphs(
-            reader,
-            emptyFrames,
-            browStyle,
-            collect: tracks);
+        ReadMorphs(reader, [], 0, collect: tracks);
         var browNames = new HashSet<string>(StringComparer.Ordinal)
         {
             BrowBone
         };
         var brows = ReadTracks(reader, browNames);
         var positions = brows.TryGetValue(BrowBone, out var browTrack)
-            ? browTrack.ToDictionary(
-                pair => pair.Key,
-                pair => pair.Value.Position) : [];
+            ? browTrack.OrderBy(pair => pair.Key)
+                .Select(pair => KeyValuePair.Create(pair.Key, pair.Value.Position)).ToArray() : [];
 
-        return new CharacterFaceAnimation(
-            frames,
-            tracks,
-            positions,
-            browStyle,
-            expressionState);
+        return new(tracks, positions);
     }
 
     public static Dictionary<string, Transform3D>? AdjustHair(IEnumerable<XxFrame> frames, byte[]? motion, byte lengthPercent)
