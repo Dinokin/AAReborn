@@ -225,7 +225,7 @@ public partial class CampusScreen : Control
             _autonomy.ContinuePlayerGroupStationExit = ContinuePlayerGroupStationExit;
             try
             {
-                _avatar = TakePreparedPlayer() is { } prepared
+                _avatar = TakePreparedPlayer(CharacterAppearanceState.Uniform) is { } prepared
                     ? CampusAvatar.Build(prepared, outdoorShoes: true)
                     : CampusAvatar.Build(_player, CharacterAppearanceState.Uniform, outdoorShoes: true);
                 _avatar.UsesRosterClock = true;
@@ -1394,6 +1394,10 @@ public partial class CampusScreen : Control
 
             PlayerPosition = step.Position;
             if (step.RemainingDistance is not { } remaining)
+                return;
+
+            // DEVIATION: original AAReborn loaded missing avatars on the crossing frame; now the player waits at the door. Reason: the campus keeps ticking during cold reads.
+            if (Travel.FinalDoorwaySegment && Travel.NextRoom is { } destination && _assetWorker is { } worker && PreparingDestinationAvatars(worker, destination))
                 return;
 
             distance = remaining;

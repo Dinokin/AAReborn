@@ -58,6 +58,13 @@ internal sealed class CampusSchoolDay(ClassData details)
         return new((WardrobeSlot)student.Outfit, student.Clothing, details.Roster[actorSeat].ActiveAauAppearance, student.Skirt);
     }
 
+    internal CharacterAppearanceState AppearanceOnEntry(int actorSeat, int roomId)
+    {
+        var appearance = Appearance(actorSeat);
+
+        return _students[actorSeat].Room == roomId ? appearance : appearance with { Clothing = RoomClothing(actorSeat, roomId), Skirt = null };
+    }
+
     internal int Room(int actorSeat)
     {
         return _students[actorSeat].Room;

@@ -102,7 +102,7 @@ internal sealed class CampusPlayerTravel(CampusRoomRoutes routes)
     internal bool Approaching => _approachGoal.HasValue;
     internal CampusControllerMotion ManualMotion { get; private set; } = StationaryMotion;
 
-    private bool FinalDoorwaySegment => _exitFrame is not null && _waypoints.Count == 1;
+    internal bool FinalDoorwaySegment => _exitFrame is not null && _waypoints.Count == 1;
 
     internal void ResetManualMotion()
     {

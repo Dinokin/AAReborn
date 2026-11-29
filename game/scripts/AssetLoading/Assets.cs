@@ -106,6 +106,12 @@ public partial class Assets : Node
         _installation?.ClearDecodedArchiveCache();
     }
 
+    internal static void ResetFileLookupCache(bool classActive)
+    {
+        if (Files is AndroidInstallationFiles android)
+            android.ResetDirectoryCache(classActive);
+    }
+
     internal Texture2D? PersonalityBadge(int personality, PersonalityResourceKind kind = PersonalityResourceKind.RosterBadge)
     {
         return Personalities.Resolve(personality, kind) is { } resource ? Texture(resource.Pack, resource.Member) : null;

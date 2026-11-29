@@ -13,9 +13,31 @@ public partial class CampusScreen
     private CampusAssetWorker? _assetWorker;
     private bool _preparingDeparture;
     private int[] _arrivalRooms = [];
-    private CampusAvatar.Prepared? _preparedPlayer;
-    private bool _playerRequested;
+    private PlayerAvatarPreparation? _playerPreparation;
     private bool _departureInitialized;
+
+    private sealed class PlayerAvatarPreparation(RosterMember member, CharacterAppearanceState appearance)
+    {
+        private readonly AauMemberAppearance? _style = appearance.ResolveStyle(member);
+        internal CampusAvatar.Prepared? Prepared { get; private set; }
+        internal bool Finished { get; private set; }
+
+        internal bool Matches(RosterMember player, CharacterAppearanceState desired)
+        {
+            return ReferenceEquals(member, player) && appearance == desired && _style == desired.ResolveStyle(player);
+        }
+
+        internal CampusAvatar.Prepared Read()
+        {
+            return CampusAvatar.Prepare(member, appearance, _style);
+        }
+
+        internal void Receive(CampusAvatar.Prepared? prepared)
+        {
+            Prepared = prepared;
+            Finished = true;
+        }
+    }
 
     internal bool HasPregnancyExpulsion => _initialPregnancyExpulsion is not null;
 
@@ -95,23 +117,51 @@ public partial class CampusScreen
             return true;
         }
 
-        if (_playerRequested)
+        return PreparePlayer(worker, CharacterAppearanceState.Uniform);
+    }
+
+    private bool PreparePlayer(CampusAssetWorker worker, CharacterAppearanceState appearance)
+    {
+        if (_playerPreparation?.Matches(_player, appearance) == true)
             return false;
 
-        var player = _player;
-        if (!worker.TryPrepare(() => CampusAvatar.Prepare(player, CharacterAppearanceState.Uniform), prepared => _preparedPlayer = prepared))
+        var request = new PlayerAvatarPreparation(_player, appearance);
+        if (!worker.TryPrepare(request.Read, request.Receive))
             return false;
 
-        _playerRequested = true;
+        _playerPreparation?.Prepared?.Dispose();
+        _playerPreparation = request;
 
         return true;
     }
 
-    private CampusAvatar.Prepared? TakePreparedPlayer()
+    private CampusAvatar.Prepared? TakePreparedPlayer(CharacterAppearanceState appearance)
     {
-        var prepared = _preparedPlayer;
-        _preparedPlayer = null;
+        if (_playerPreparation is not { Prepared: { } prepared } request || !request.Matches(_player, appearance))
+            return null;
+
+        _playerPreparation = null;
+
         return prepared;
+    }
+
+    private bool PreparingDestinationAvatars(CampusAssetWorker worker, int destination)
+    {
+        var appearance = _world.SchoolDay.AppearanceOnEntry(_details.PlayerSeat, destination);
+        if (_avatar?.Appearance != appearance)
+        {
+            if (_playerPreparation is { } request && request.Matches(_player, appearance))
+            {
+                if (!request.Finished && worker.Busy)
+                    return true;
+            }
+            else if (worker.Busy || PreparePlayer(worker, appearance))
+            {
+                return true;
+            }
+        }
+
+        return _population.PrepareNextAvatar(worker, destination);
     }
 
     private void WarmCampusAssets()
@@ -124,7 +174,7 @@ public partial class CampusScreen
             return;
 
         bool evening = Period == CampusPeriod.Evening;
-        if (Travel.NextRoom is { } destination && PrepareRoom(worker, destination, evening))
+        if (Travel.NextRoom is { } destination && (PreparingDestinationAvatars(worker, destination) || PrepareRoom(worker, destination, evening)))
             return;
 
         var exits = _room.Routes.GetExits(_currentRoom);
@@ -171,8 +221,8 @@ public partial class CampusScreen
     {
         _assetWorker?.Dispose();
         _assetWorker = null;
-        _preparedPlayer?.Dispose();
-        _preparedPlayer = null;
+        _playerPreparation?.Prepared?.Dispose();
+        _playerPreparation = null;
         _roomRequests.Clear();
         if (_preparingDeparture)
         {

@@ -99,7 +99,7 @@ public partial class CampusScreen
 
         try
         {
-            var replacement = CampusAvatar.Build(_player, appearance);
+            var replacement = !force && TakePreparedPlayer(appearance) is { } prepared ? CampusAvatar.Build(prepared) : CampusAvatar.Build(_player, appearance);
             replacement.UsesRosterClock = true;
             if (_avatar is { } prior)
             {
