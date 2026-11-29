@@ -362,7 +362,7 @@ public partial class CampusScreen
         AddChild(_scheduledMessage);
         _scheduledMessage.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         // 471700 / 471E00: up to three simultaneous lines, including the actual desk-note advice.
-        var font = GD.Load<Font>("res://game/themes/ui_font.tres");
+        var font = ThemeDB.FallbackFont;
         for (int lineIndex = 0; lineIndex < Math.Min(lines.Length, MaximumScheduledLines); lineIndex++)
         {
             float lineTop = ScheduledTextTop + ScheduledTextPitch * lineIndex;
