@@ -41,15 +41,10 @@ public partial class GameRoot
         }
 
         if (track is AudioStreamOggVorbis vorbis)
-        {
             vorbis.Loop = true;
-        }
         else if (track is AudioStreamWav wav)
-        {
-            wav.LoopMode = AudioStreamWav.LoopModeEnum.Forward;
-            double sampleCount = wav.GetLength() * wav.MixRate;
-            wav.LoopEnd = (int)Math.Round(sampleCount);
-        }
+            AudioDecoder.LoopWaveToEnd(wav, wav.LoopBegin);
+
         _music.Stream = track;
         _music.Play();
     }

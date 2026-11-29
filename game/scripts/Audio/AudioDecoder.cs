@@ -50,6 +50,21 @@ internal static class AudioDecoder
         OpusCodecFactory.AttemptToUseNativeLibrary = false;
     }
 
+    internal static void LoopWaveToEnd(AudioStreamWav wave, int firstFrame)
+    {
+        // Godot's WAV mixer can read the loop's end frame.
+        int lastFrame = (int)Math.Round(wave.GetLength() * wave.MixRate) - 1;
+        if (lastFrame <= 0)
+        {
+            wave.LoopMode = AudioStreamWav.LoopModeEnum.Disabled;
+            return;
+        }
+
+        wave.LoopBegin = firstFrame >= 0 && firstFrame < lastFrame ? firstFrame : 0;
+        wave.LoopEnd = lastFrame;
+        wave.LoopMode = AudioStreamWav.LoopModeEnum.Forward;
+    }
+
     public static AudioStream Decode(byte[] bytes, string name)
     {
         try

@@ -1,6 +1,7 @@
 using AAReborn.Content.Original;
 using Godot;
 using AAReborn.AssetLoading;
+using AAReborn.Audio;
 using AAReborn.Audio.Encounter;
 using AAReborn.Characters;
 using AAReborn.Characters.Rendering.HighDetail;
@@ -285,10 +286,7 @@ public partial class EncounterScreen
             switch (stream)
             {
                 case AudioStreamWav wav:
-                    wav.LoopMode = AudioStreamWav.LoopModeEnum.Forward;
-                    wav.LoopBegin = 0;
-                    double samples = wav.GetLength() * wav.MixRate;
-                    wav.LoopEnd = (int)Math.Round(samples);
+                    AudioDecoder.LoopWaveToEnd(wav, 0);
                     break;
                 case AudioStreamOggVorbis vorbis:
                     vorbis.Loop = true;
