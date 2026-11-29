@@ -516,6 +516,7 @@ internal sealed partial class CampusAutonomy
 
     internal void DetachCampusSources()
     {
+        ClearPlanning();
         FinalizePendingEncounters();
         if (_social.ActiveAutonomy == this)
         {
@@ -560,7 +561,15 @@ internal sealed partial class CampusAutonomy
             if (IsManualPlayer(group.Initiator) && (group.ActionId == (int)CampusAction.GatherAround || group.SubjectSeat.HasValue))
             {
                 // 5A5440 calls immediately. 5A4F80 calls once the subject has been selected.
-                PlayerGroupCall?.Invoke();
+                if (gathering.PendingVoice is { } voice)
+                    voice.WhenStarted(CallGroup);
+                else
+                    CallGroup();
+
+                void CallGroup()
+                {
+                    PlayerGroupCall?.Invoke();
+                }
             }
 
             if (!IsNpcGather(gathering))
@@ -650,6 +659,9 @@ internal sealed partial class CampusAutonomy
         foreach (var gathering in _gatherings.ToArray())
         {
             if (gathering.PresentingResult)
+                continue;
+
+            if (!StartPreparedGroupVoice(gathering))
                 continue;
 
             if (gathering.ActionId == EncounterGroupAction)

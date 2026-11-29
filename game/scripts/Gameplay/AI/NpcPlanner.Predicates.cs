@@ -125,7 +125,7 @@ internal sealed partial class NpcPlanner
     {
         int currentOutfit = schoolDay?.Outfit(actorSeat) ?? (int)WardrobeSlot.Uniform;
         var clothing = schoolDay?.ClothingState(actorSeat) ?? ClothingPreviewState.Dressed;
-        bool notWearingDressedSkirt = !(CharacterAppearanceState.HasSkirt(details.Roster[actorSeat], currentOutfit) && clothing == ClothingPreviewState.Dressed);
+        bool notWearingDressedSkirt = !((_eligibility?.ActorHasSkirt ?? CharacterAppearanceState.HasSkirt(details.Roster[actorSeat], currentOutfit)) && clothing == ClothingPreviewState.Dressed);
         AddCoefficientRowIf(coefficientRows, 24, notWearingDressedSkirt);
         bool noEligibleTriad = !social.OrdinaryHasEligibleTriad(actorSeat, details.CycleDay);
         AddCoefficientRowIf(coefficientRows, 39, noEligibleTriad);

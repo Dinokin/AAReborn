@@ -11,7 +11,7 @@ internal sealed partial class NpcPlanner
     private const int UnidentifiedHistoryType = 48;
 
     // 0x583EF0 applies these options when building the autonomous action list.
-    private static bool IsEncounterEnabled(int action)
+    private bool IsEncounterEnabled(int action)
     {
         return action switch
         {

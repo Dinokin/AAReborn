@@ -1,12 +1,26 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using Concentus;
+using Concentus.Structs;
 using Godot;
 
 namespace AAReborn.Audio;
 
 internal static class AudioDecoder
 {
+    private enum AudioEncoding
+    {
+        Wave,
+        Vorbis,
+        MiniPpxOpus
+    }
+
+    private enum WaveEncoding : ushort
+    {
+        Pcm = 1,
+        IeeeFloat = 3
+    }
+
     private enum OggPageFlags : byte
     {
         None = 0,
@@ -21,11 +35,18 @@ internal static class AudioDecoder
         internal OggPageFlags Flags { get; } = flags;
     }
 
+    private readonly record struct OpusAudioLength(int Channels, long Frames);
+
     private const int RiffLengthOffset = 4;
     private const int RiffPrefixBytes = 8;
     private const int WaveHeaderBytes = 12;
     private const int WaveChunkHeaderBytes = 8;
     private const int WaveChunkLengthOffset = 4;
+    private const int WavePcmFormatBytes = 16;
+    private const int WaveChannelsOffset = 2;
+    private const int WaveRateOffset = 4;
+    private const int WaveBitsPerSampleOffset = 14;
+    private const int BitsPerByte = 8;
     private const int OpusRate = 48000;
     private const int MaxPacketFrames = 5760;
     private const int StereoChannels = 2;
@@ -37,6 +58,12 @@ internal static class AudioDecoder
     private const int OpusPreSkipOffset = 10;
     private const int OpusGainOffset = 16;
     private const int OpusMappingFamilyOffset = 18;
+    private const byte OpusCountedFramesCode = 0b11;
+    private const byte OpusPaddingFlag = 0x40;
+    private const byte OpusVariableSizesFlag = 0x80;
+    private const byte OpusExtendedFrameSize = 252;
+    private const int OpusCountedHeaderBytes = 2;
+    private const int MaxOpusFrameBytes = 1275;
     private const int OggMinimumPageBytes = 28;
     private const int OggFlagsOffset = 5;
     private const int OggSerialOffset = 14;
@@ -69,44 +96,102 @@ internal static class AudioDecoder
     {
         try
         {
-            ReadOnlySpan<byte> encodedAudioSpan = bytes;
-            AudioStream? stream;
-
-            if (encodedAudioSpan.Length >= WaveHeaderBytes && encodedAudioSpan.StartsWith("RIFF"u8) && encodedAudioSpan[RiffPrefixBytes..].StartsWith("WAVE"u8))
-            {
-                var normalizedWaveBytes = NormalizeWave(bytes);
-                stream = AudioStreamWav.LoadFromBuffer(normalizedWaveBytes);
-            }
-            else if (encodedAudioSpan.StartsWith("OggS"u8))
-            {
-                var firstPacket = encodedAudioSpan.Length > OggHeaderBytes && encodedAudioSpan.Length >= OggHeaderBytes + encodedAudioSpan[OggSegmentCountOffset]
-                    ? encodedAudioSpan[(OggHeaderBytes + encodedAudioSpan[OggSegmentCountOffset])..]
-                    : ReadOnlySpan<byte>.Empty;
-
-                if (firstPacket.StartsWith("OpusHead"u8))
-                    stream = DecodeOpus(encodedAudioSpan);
-                else if (firstPacket.StartsWith("\x01vorbis"u8))
-                    stream = AudioStreamOggVorbis.LoadFromBuffer(bytes);
-                else
-                    throw new InvalidDataException("Unsupported or truncated Ogg audio header.");
-            }
-            else
-            {
-                throw new InvalidDataException("Expected RIFF/WAVE, Ogg Vorbis, or MiniPPX Opus audio.");
-            }
-
-            if (stream is null)
-                throw new InvalidDataException("Godot could not load the audio stream.");
-
+            var stream = LoadStream(bytes, ReadEncoding(bytes));
             stream.ResourceName = name;
 
             return stream;
         }
         catch (Exception error) when (error is InvalidDataException or OpusException)
         {
-            var decodeFailureMessage = $"Could not decode '{name}'. {error.Message}";
-            throw new InvalidDataException(decodeFailureMessage, error);
+            throw new InvalidDataException($"Could not decode '{name}'. {error.Message}", error);
         }
+    }
+
+    internal static double ReadDuration(byte[] bytes, string name)
+    {
+        try
+        {
+            var encoding = ReadEncoding(bytes);
+            switch (encoding)
+            {
+                case AudioEncoding.Wave when ReadPcmWaveDuration(bytes) is { } duration:
+                    return duration;
+                case AudioEncoding.MiniPpxOpus:
+                    return (double)ReadOpus(bytes, null).Frames / OpusRate;
+                case AudioEncoding.Wave or AudioEncoding.Vorbis:
+                    using (var stream = LoadStream(bytes, encoding))
+                        return stream.GetLength();
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(encoding));
+            }
+        }
+        catch (Exception error) when (error is InvalidDataException or OpusException)
+        {
+            throw new InvalidDataException($"Could not decode '{name}'. {error.Message}", error);
+        }
+    }
+
+    private static AudioEncoding ReadEncoding(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length >= WaveHeaderBytes && bytes.StartsWith("RIFF"u8) && bytes[RiffPrefixBytes..].StartsWith("WAVE"u8))
+            return AudioEncoding.Wave;
+        if (!bytes.StartsWith("OggS"u8))
+            throw new InvalidDataException("Expected RIFF/WAVE, Ogg Vorbis, or MiniPPX Opus audio.");
+
+        var firstPacket = bytes.Length > OggHeaderBytes && bytes.Length >= OggHeaderBytes + bytes[OggSegmentCountOffset]
+            ? bytes[(OggHeaderBytes + bytes[OggSegmentCountOffset])..]
+            : ReadOnlySpan<byte>.Empty;
+        if (firstPacket.StartsWith("OpusHead"u8))
+            return AudioEncoding.MiniPpxOpus;
+        if (firstPacket.StartsWith("\x01vorbis"u8))
+            return AudioEncoding.Vorbis;
+
+        throw new InvalidDataException("Unsupported or truncated Ogg audio header.");
+    }
+
+    private static AudioStream LoadStream(byte[] bytes, AudioEncoding encoding)
+    {
+        AudioStream? stream = encoding switch
+        {
+            AudioEncoding.Wave => AudioStreamWav.LoadFromBuffer(NormalizeWave(bytes)),
+            AudioEncoding.Vorbis => AudioStreamOggVorbis.LoadFromBuffer(bytes),
+            AudioEncoding.MiniPpxOpus => DecodeOpus(bytes),
+            _ => throw new ArgumentOutOfRangeException(nameof(encoding)),
+        };
+
+        return stream ?? throw new InvalidDataException("Godot could not load the audio stream.");
+    }
+
+    private static double? ReadPcmWaveDuration(ReadOnlySpan<byte> wave)
+    {
+        var formatChunk = wave[WaveHeaderBytes..];
+        if (formatChunk.Length < WaveChunkHeaderBytes + WavePcmFormatBytes + WaveChunkHeaderBytes ||
+            !formatChunk.StartsWith("fmt "u8) || BinaryPrimitives.ReadUInt32LittleEndian(formatChunk[WaveChunkLengthOffset..]) != WavePcmFormatBytes)
+            return null;
+
+        var format = formatChunk[WaveChunkHeaderBytes..];
+        var dataChunk = format[WavePcmFormatBytes..];
+        if (!dataChunk.StartsWith("data"u8))
+            return null;
+
+        uint dataBytes = BinaryPrimitives.ReadUInt32LittleEndian(dataChunk[WaveChunkLengthOffset..]);
+        int remainingBytes = dataChunk.Length - WaveChunkHeaderBytes;
+        if (remainingBytes != dataBytes && remainingBytes != (long)dataBytes + (dataBytes & 1))
+            return null;
+
+        int channels = BinaryPrimitives.ReadUInt16LittleEndian(format[WaveChannelsOffset..]);
+        int rate = BinaryPrimitives.ReadInt32LittleEndian(format[WaveRateOffset..]);
+        int bitsPerSample = BinaryPrimitives.ReadUInt16LittleEndian(format[WaveBitsPerSampleOffset..]);
+        bool supported = (WaveEncoding)BinaryPrimitives.ReadUInt16LittleEndian(format) switch
+        {
+            WaveEncoding.Pcm => bitsPerSample is 8 or 16 or 24 or 32,
+            WaveEncoding.IeeeFloat => bitsPerSample is 32 or 64,
+            _ => false,
+        };
+        if (!supported || channels is not (1 or StereoChannels) || rate <= 0)
+            return null;
+
+        return (double)(dataBytes / channels / (bitsPerSample / BitsPerByte)) / rate;
     }
 
     private static byte[] NormalizeWave(byte[] bytes)
@@ -154,6 +239,21 @@ internal static class AudioDecoder
 
     private static AudioStreamWav DecodeOpus(ReadOnlySpan<byte> oggOpusBytes)
     {
+        var initialCapacity = Math.Min(oggOpusBytes.Length, MaxPacketFrames) * PcmFrameBytes;
+        var pcmOutput = new ArrayBufferWriter<byte>(initialCapacity);
+        var audio = ReadOpus(oggOpusBytes, pcmOutput);
+
+        return new AudioStreamWav
+        {
+            Format = AudioStreamWav.FormatEnum.Format16Bits,
+            MixRate = OpusRate,
+            Stereo = audio.Channels == StereoChannels,
+            Data = pcmOutput.WrittenSpan.ToArray(),
+        };
+    }
+
+    private static OpusAudioLength ReadOpus(ReadOnlySpan<byte> oggOpusBytes, ArrayBufferWriter<byte>? pcmOutput)
+    {
         var pageOffset = 0;
         var sequence = 0;
         var headerSequence = sequence++;
@@ -176,10 +276,9 @@ internal static class AudioDecoder
         if (flags != OggPageFlags.None || !tags.StartsWith("OpusTags"u8))
             throw new InvalidDataException("Missing MiniPPX Opus tags.");
 
-        using var decoder = OpusCodecFactory.CreateDecoder(OpusRate, channels);
-        var initialCapacity = Math.Min(oggOpusBytes.Length, MaxPacketFrames) * PcmFrameBytes;
-        var pcmOutput = new ArrayBufferWriter<byte>(initialCapacity);
-        var samples = new short[MaxPacketFrames * channels];
+        using var decoder = pcmOutput is null ? null : OpusCodecFactory.CreateDecoder(OpusRate, channels);
+        short[] samples = pcmOutput is null ? [] : new short[MaxPacketFrames * channels];
+        long totalFrames = 0;
         while (pageOffset < oggOpusBytes.Length)
         {
             var packetSequence = sequence++;
@@ -192,7 +291,7 @@ internal static class AudioDecoder
                 throw new InvalidDataException(invalidPageFlagsMessage);
             }
 
-            var frames = decoder.Decode(packet.EncodedPayload, samples, MaxPacketFrames);
+            var frames = decoder is null ? ReadOpusFrames(packet.EncodedPayload) : decoder.Decode(packet.EncodedPayload, samples, MaxPacketFrames);
             var sampleCount = frames * channels;
 
             if (sampleCount <= skip || skip % channels != 0)
@@ -203,30 +302,63 @@ internal static class AudioDecoder
 
             // MiniPPX skips scalar samples only at the start and keeps the encoded tail padding.
             // This also preserves the length of clips with the original encoder's short granule clock.
-            var byteCount = (sampleCount - skip) * sizeof(short);
-            var pcmBytes = pcmOutput.GetSpan(byteCount);
-
-            for (var i = skip; i < sampleCount; i++)
-            {
-                var sampleOffset = (i - skip) * sizeof(short);
-                var sampleBytes = pcmBytes[sampleOffset..];
-                BinaryPrimitives.WriteInt16LittleEndian(sampleBytes, samples[i]);
-            }
-
-            pcmOutput.Advance(byteCount);
+            int keptSamples = sampleCount - skip;
+            totalFrames += keptSamples / channels;
+            if (pcmOutput is not null)
+                WriteOpusSamples(pcmOutput, samples.AsSpan(skip, keptSamples));
             skip = 0;
         }
 
-        if (flags != OggPageFlags.End || pcmOutput.WrittenCount == 0)
+        if (flags != OggPageFlags.End || totalFrames == 0)
             throw new InvalidDataException("Missing MiniPPX Opus end page.");
 
-        return new AudioStreamWav
+        return new(channels, totalFrames);
+    }
+
+    private static int ReadOpusFrames(ReadOnlySpan<byte> packet)
+    {
+        int sampleFrames = OpusPacketInfo.GetNumSamples(packet, OpusRate);
+        if (sampleFrames > 0 && !HasSimpleOpusFrameTable(packet))
+            OpusPacketInfo.ParseOpusPacket(packet);
+
+        return sampleFrames;
+    }
+
+    // Concentus copies every compressed frame when parsing a packet. Most MiniPPX packets
+    // have an unpadded frame table whose lengths can be validated in place.
+    private static bool HasSimpleOpusFrameTable(ReadOnlySpan<byte> packet)
+    {
+        if ((packet[0] & OpusCountedFramesCode) != OpusCountedFramesCode || (packet[1] & OpusPaddingFlag) != 0)
+            return false;
+
+        int frameCount = OpusPacketInfo.GetNumFrames(packet);
+        var body = packet[OpusCountedHeaderBytes..];
+        if ((packet[1] & OpusVariableSizesFlag) == 0)
+            return body.Length % frameCount == 0 && body.Length / frameCount <= MaxOpusFrameBytes;
+
+        int storedSizes = frameCount - 1;
+        if (body.Length < storedSizes)
+            return false;
+
+        int lastFrameBytes = body.Length - storedSizes;
+        foreach (byte frameBytes in body[..storedSizes])
         {
-            Format = AudioStreamWav.FormatEnum.Format16Bits,
-            MixRate = OpusRate,
-            Stereo = channels == StereoChannels,
-            Data = pcmOutput.WrittenSpan.ToArray(),
-        };
+            if (frameBytes >= OpusExtendedFrameSize)
+                return false;
+            lastFrameBytes -= frameBytes;
+        }
+
+        return lastFrameBytes is >= 0 and <= MaxOpusFrameBytes;
+    }
+
+    private static void WriteOpusSamples(ArrayBufferWriter<byte> pcmOutput, ReadOnlySpan<short> samples)
+    {
+        int byteCount = samples.Length * sizeof(short);
+        var pcmBytes = pcmOutput.GetSpan(byteCount);
+        for (int i = 0; i < samples.Length; i++)
+            BinaryPrimitives.WriteInt16LittleEndian(pcmBytes[(i * sizeof(short))..], samples[i]);
+
+        pcmOutput.Advance(byteCount);
     }
 
     // The original MiniPPX encoder writes one complete packet per Ogg page.

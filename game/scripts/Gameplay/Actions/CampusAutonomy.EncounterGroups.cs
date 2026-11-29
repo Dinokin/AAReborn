@@ -254,29 +254,32 @@ internal sealed partial class CampusAutonomy
     private void AnnounceEncounterGroup(Gathering gathering, EncounterGroupState groupState)
     {
         _encounterReactionActors.Remove(gathering.Initiator);
-        // Convert the audio slot's real seconds to the scaled campus clock.
-        if (groupState.Route != EncounterGroupRoute.NonChat && _lowTalk.EncounterGroupProposalVoice(_class.Roster[gathering.Initiator]) is { } voice)
-            gathering.GroupSpeechUntil = _clock + Engine.TimeScale * (_callbacks.PlayPublicVoice?.Invoke(gathering.Initiator, gathering.DestinationRoom, voice) ?? 0);
+        var playback = groupState.Route != EncounterGroupRoute.NonChat && _lowTalk.EncounterGroupProposalVoice(_class.Roster[gathering.Initiator]) is { } voice
+            ? _callbacks.PlayPublicVoice?.Invoke(gathering.Initiator, gathering.DestinationRoom, voice) : null;
+        PrepareGroupVoice(gathering, playback, StartAnnouncement);
 
-        if (groupState.Route == EncounterGroupRoute.PlayerInitiator)
+        void StartAnnouncement(double duration)
         {
-            PlayerGroupCall?.Invoke();
-        }
-        else
-        {
-            _world.SetMotion(gathering.Initiator, new(false)
+            // Convert the audio slot's real seconds to the scaled campus clock.
+            gathering.GroupSpeechUntil = _clock + Engine.TimeScale * duration;
+            if (groupState.Route == EncounterGroupRoute.PlayerInitiator)
             {
-                Action = EncounterGroupAction,
-                Gesture = CampusGesture.CallGroup
-            });
-        }
+                PlayerGroupCall?.Invoke();
+            }
+            else
+            {
+                _world.SetMotion(gathering.Initiator, new(false)
+                {
+                    Action = EncounterGroupAction,
+                    Gesture = CampusGesture.CallGroup
+                });
+            }
 
-        if (groupState.Route == EncounterGroupRoute.NonChat)
-        {
-            groupState.Encounters = SelectEncounterGroupPairs(groupState.Task);
-        }
+            if (groupState.Route == EncounterGroupRoute.NonChat)
+                groupState.Encounters = SelectEncounterGroupPairs(groupState.Task);
 
-        groupState.FacingUntil = _clock + EncounterGroupFacingSeconds;
+            groupState.FacingUntil = _clock + EncounterGroupFacingSeconds;
+        }
     }
 
     private void HoldEncounterGroup(Gathering gathering, EncounterGroupState groupState)

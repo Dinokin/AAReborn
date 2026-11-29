@@ -16,8 +16,9 @@ internal sealed record CampusAutonomyCallbacks(Func<CampusActorLocation> PlayerL
     internal required Func<string, string, byte[]?> ReadMember { get; init; }
     internal Func<ClassData, int, int, RosterMember?>? ChangeClub { get; init; }
     internal CampusMusicTiming? Ambience { get; init; }
-    internal Func<int, CharacterVoiceClip, double?>? ReadVoiceDuration { get; init; }
-    internal Func<int, int, CharacterVoiceClip, double>? PlayPublicVoice { get; init; }
+    internal Func<CampusSpeechCue, CampusVoicePlayback?>? PrepareSpeech { get; init; }
+    internal Func<int, int, CharacterVoiceClip, CampusVoicePlayback?>? PlayPublicVoice { get; init; }
+    internal Func<int, string?, CharacterVoiceClip?, int?, CampusVoicePlayback>? PrepareGroupLine { get; init; }
     internal Func<int?>? ReadManualPlayerBodySlot { get; init; }
 }
 
@@ -121,6 +122,8 @@ internal sealed partial class CampusAutonomy
         internal bool PresentingResult;
         internal int? PlayerChoice;
         internal double GroupSpeechUntil;
+        internal CampusVoicePlayback? PendingVoice;
+        internal Action<double>? StartVoice;
         internal bool GroupReplyStarted;
         internal bool WaitingToGather;
         internal bool GroupTravelComplete;
@@ -144,6 +147,7 @@ internal sealed partial class CampusAutonomy
     }
 
     private sealed record ActiveTalk(int Recipient, int Action, int? Third);
+    private sealed record PendingRoutineVoice(CampusSpeechLine Line, int Variant, CampusVoicePlayback Playback);
 
     private sealed partial class Routine(int actorSeat, NpcPlan plan, bool running)
     {
@@ -175,6 +179,7 @@ internal sealed partial class CampusAutonomy
         internal Gathering? Gathering;
         internal readonly Queue<CampusSpeechLine> Speech = [];
         internal int VoiceVariant;
+        internal PendingRoutineVoice? PendingVoice;
         internal bool Accepted;
         internal CampusSocialOutcome? EncounterOutcome;
         internal ActiveTalk? ActiveModuleConversation;
@@ -200,7 +205,9 @@ internal sealed partial class CampusAutonomy
     private readonly CampusLowTalk _lowTalk;
     private readonly Dictionary<int, Routine> _routines = [];
     private readonly List<Gathering> _gatherings = [];
+    private readonly List<CampusVoicePlayback> _publicVoices = [];
     private double _clock;
+    internal double Clock => _clock;
     private CampusPeriod _period;
     private float _movementScale = 1;
 
@@ -221,13 +228,11 @@ internal sealed partial class CampusAutonomy
             _social.AttachAmbience(ambience);
     }
 
-    internal event Action<CampusSpeechCue>? SpeechStarted;
     internal event Action<int>? SpeechStopped;
     internal event Action<int, int, IReadOnlyList<int>, bool, int?>? PlayerActivityFinished;
     internal event Action<int, int, Func<int?>, Action>? PlayerActivityResultRequested;
     internal event Action<int, Func<int?>, Action>? AutomaticDateReturnRequested;
     internal event Action<int, int, int>? PlayerEffortRequested;
-    internal event Action<int, string?, CharacterVoiceClip?, int?>? PlayerGroupLineStarted;
     internal event Action<IReadOnlyList<CampusEncounterRequest>>? EncountersReady;
 
     internal Func<int, NpcPlan, bool>? PlayerPrompt { get; set; }
@@ -346,6 +351,7 @@ internal sealed partial class CampusAutonomy
 
     internal void Reset(bool retainAutomaticDate = false)
     {
+        ClearPlanning();
         var returningDate = retainAutomaticDate ? _gatherings.Find(static gathering => gathering is { ActionId: PromisedDateAction, PresentingResult: true }) : null;
         _specialAttackPending = false;
         _manualAiActivities.Clear();
@@ -503,6 +509,10 @@ internal sealed partial class CampusAutonomy
 
     private void UpdatePairedRoutines()
     {
+        for (int index = _publicVoices.Count - 1; index >= 0; index--)
+            if (_publicVoices[index].Remaining(_clock).HasValue)
+                _publicVoices.RemoveAt(index);
+
         //Public dialogue and physical pair controllers finish before perception.
         //The snapshot also leaves a newly started pair until the next frame.
         var routines = _routines.Values.ToArray();
@@ -977,30 +987,51 @@ internal sealed partial class CampusAutonomy
         return true;
     }
 
-    private double? VoiceDuration(int speakerSeat, CharacterVoiceClip? clip)
-    {
-        return clip is { } request ? _callbacks.ReadVoiceDuration?.Invoke(speakerSeat, request) : null;
-    }
-
     private void PlayPublicVoiceCue(int speakerSeat, int room, CampusLowTalk.PublicVoiceCue cue)
     {
-        if (_callbacks.PlayPublicVoice is { } play && CampusLowTalk.PublicVoice(_class.Roster[speakerSeat].Personality, cue, _callbacks.ReadMember) is { } voice)
-            play(speakerSeat, room, voice);
+        if (_callbacks.PlayPublicVoice is { } play && CampusLowTalk.PublicVoice(_class.Roster[speakerSeat].Personality, cue, _callbacks.ReadMember) is { } voice &&
+            play(speakerSeat, room, voice) is { } playback && !playback.Remaining(_clock).HasValue && !_publicVoices.Contains(playback))
+            _publicVoices.Add(playback);
     }
 
     private bool TryStartTimedSpeech(Routine routine, CampusSpeechLine line)
     {
-        var voice = line.Voice(routine.VoiceVariant++);
-        if (VoiceDuration(line.SpeakerSeat, voice) is not { } duration || !(duration > 0))
-            return false;
-
-        routine.Until = _clock + duration;
-        if (_world.Location(line.SpeakerSeat) is { } speaker)
-            SpeechStarted?.Invoke(new CampusSpeechCue(line.SpeakerSeat, speaker.Room, voice, line.AboutSeat)
+        var pending = routine.PendingVoice;
+        if (pending is null || pending.Line != line || pending.Variant != routine.VoiceVariant)
+        {
+            routine.PendingVoice = null;
+            int room = _world.Location(line.SpeakerSeat)?.Room ?? NoRoutineRoom;
+            var cue = new CampusSpeechCue(line.SpeakerSeat, room, line.Voice(routine.VoiceVariant), line.AboutSeat)
             {
                 ExchangeItemNames = line.ExchangeItemNames,
                 MeetingRoom = routine.Plan.Action == (int)CampusAction.MeetLater ? (CampusRoom?)routine.Plan.OrderRoom : null
-            });
+            };
+            if (_callbacks.PrepareSpeech?.Invoke(cue) is { } playback)
+            {
+                routine.PendingVoice = new(line, routine.VoiceVariant, playback);
+                playback.IsPendingForOwner = IsPending;
+
+                bool IsPending()
+                {
+                    return _routines.GetValueOrDefault(routine.Seat) == routine && routine.PendingVoice?.Playback == playback;
+                }
+            }
+        }
+
+        double? duration = routine.PendingVoice is { } waiting ? waiting.Playback.Remaining(_clock) : 0;
+        if (!duration.HasValue)
+        {
+            routine.Until = _clock;
+
+            return true;
+        }
+
+        routine.PendingVoice = null;
+        routine.VoiceVariant++;
+        if (duration.Value <= 0)
+            return false;
+
+        routine.Until = _clock + duration.Value;
 
         return true;
     }
@@ -1026,11 +1057,19 @@ internal sealed partial class CampusAutonomy
         {
             //43EBE0 advances the next voice phase before43EC40 consumes the selector.
             routine.RefusalGesture = false;
-            BeginPublicAffectionGesture(routine, (int)CampusResponse.Refused);
+            if (routine.PendingVoice is { } pending)
+                pending.Playback.WhenStarted(StartRefusalGesture);
+            else
+                StartRefusalGesture();
         }
 
         if (!playing)
             routine.Until = _clock + ConversationEndDelay;
+
+        void StartRefusalGesture()
+        {
+            BeginPublicAffectionGesture(routine, (int)CampusResponse.Refused);
+        }
     }
 
     private void EndModuleConversation(Routine routine)

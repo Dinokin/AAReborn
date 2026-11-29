@@ -1,0 +1,184 @@
+using AAReborn.Audio;
+using AAReborn.Content.Original;
+using Godot;
+
+namespace AAReborn.AssetLoading;
+
+public partial class Assets
+{
+    private readonly Dictionary<string, AudioStream?> _menuVoices = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<Task> _closingVoiceReaders = [];
+    private ClassVoices? _classVoices;
+    internal int ClassCacheGeneration { get; private set; }
+
+    internal Task<PreparedCharacterVoice> PrepareCampusVoice(PersonalityResource? primary, PersonalityResource? fallback, VoicePreparation preparation)
+    {
+        if (_classVoices is not { } voices)
+            return Task.FromResult(default(PreparedCharacterVoice));
+
+        if (primary is null)
+            return fallback is null ? Task.FromResult(default(PreparedCharacterVoice)) : voices.Prepare(fallback, preparation);
+
+        var first = voices.Prepare(primary, preparation);
+
+        return fallback is null ? first : ReadWithFallback();
+
+        async Task<PreparedCharacterVoice> ReadWithFallback()
+        {
+            var prepared = await first.ConfigureAwait(false);
+
+            return prepared.Duration.HasValue ? prepared : await voices.Prepare(fallback, preparation).ConfigureAwait(false);
+        }
+    }
+
+    private void CloseClassVoices()
+    {
+        _closingVoiceReaders.RemoveAll(static reader => reader.IsCompletedSuccessfully);
+        if (_classVoices is { } voices)
+            _closingVoiceReaders.Add(voices.Close());
+
+        _classVoices = null;
+    }
+
+    private sealed class ClassVoices(Installation installation)
+    {
+        private readonly Installation _reader = new(installation);
+        private readonly ConcurrentExclusiveSchedulerPair _scheduler = new(TaskScheduler.Default, 1);
+        private readonly Dictionary<string, Task<PreparedCharacterVoice>> _durations = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Task<PreparedCharacterVoice>> _pendingPlayback = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Lock _gate = new();
+        private volatile bool _closed;
+
+        internal Task<PreparedCharacterVoice> Prepare(PersonalityResource resource, VoicePreparation preparation)
+        {
+            string key = $"{resource.Pack}/{resource.Member}";
+            lock (_gate)
+            {
+                if (_closed)
+                    return Task.FromResult(default(PreparedCharacterVoice));
+
+                _durations.TryGetValue(key, out var duration);
+                if (preparation == VoicePreparation.Duration && duration is not null)
+                    return duration;
+
+                if (_pendingPlayback.TryGetValue(key, out var clip))
+                {
+                    if (preparation == VoicePreparation.Playback)
+                        return clip;
+
+                    var timing = DurationOf(clip);
+                    _durations.Add(key, timing);
+
+                    return timing;
+                }
+
+                if (duration is { IsCompletedSuccessfully: true, Result.Duration: null })
+                    return duration;
+
+                Func<PreparedCharacterVoice> read = preparation switch
+                {
+                    VoicePreparation.Duration => ReadDuration,
+                    VoicePreparation.Playback => ReadPlayback,
+                    _ => throw new ArgumentOutOfRangeException(nameof(preparation))
+                };
+                var pending = Task.Factory.StartNew(read, CancellationToken.None, TaskCreationOptions.DenyChildAttach, _scheduler.ExclusiveScheduler);
+                if (preparation == VoicePreparation.Playback)
+                    _pendingPlayback.Add(key, pending);
+                else
+                    _durations.Add(key, pending);
+
+                return pending;
+            }
+
+            PreparedCharacterVoice ReadPlayback()
+            {
+                try
+                {
+                    return LoadClip(_reader, resource);
+                }
+                finally
+                {
+                    lock (_gate)
+                        _pendingPlayback.Remove(key);
+                }
+            }
+
+            PreparedCharacterVoice ReadDuration()
+            {
+                if (_closed)
+                    return default;
+
+                try
+                {
+                    return _reader.ReadVoice(resource.Pack, resource.Member) is { } bytes ? new(AudioDecoder.ReadDuration(bytes, resource.Member)) : default;
+                }
+                catch (Exception error) when (IsAssetError(error))
+                {
+                    return default;
+                }
+            }
+
+            static async Task<PreparedCharacterVoice> DurationOf(Task<PreparedCharacterVoice> playback)
+            {
+                return new((await playback.ConfigureAwait(false)).Duration);
+            }
+        }
+
+        internal PreparedCharacterVoice LoadClip(Installation reader, PersonalityResource resource)
+        {
+            string key = $"{resource.Pack}/{resource.Member}";
+            if (_closed)
+                return default;
+
+            AudioStream? stream;
+            try
+            {
+                stream = reader.ReadVoice(resource.Pack, resource.Member) is { } bytes && !_closed ? AudioDecoder.Decode(bytes, resource.Member) : null;
+            }
+            catch (Exception error) when (IsAssetError(error))
+            {
+                stream = null;
+            }
+
+            lock (_gate)
+            {
+                if (_closed)
+                {
+                    stream?.Dispose();
+
+                    return default;
+                }
+
+                var prepared = new PreparedCharacterVoice(stream?.GetLength(), stream);
+                if (prepared.Duration.HasValue || !_durations.ContainsKey(key))
+                    _durations[key] = Task.FromResult(new PreparedCharacterVoice(prepared.Duration));
+
+                return prepared;
+            }
+        }
+
+        internal async Task Close()
+        {
+            lock (_gate)
+            {
+                _closed = true;
+                _scheduler.Complete();
+                _pendingPlayback.Clear();
+                _durations.Clear();
+            }
+
+            await _scheduler.Completion.ConfigureAwait(false);
+            _reader.Dispose();
+        }
+    }
+
+    private sealed partial class Installation
+    {
+        internal byte[]? ReadVoice(string pack, string member)
+        {
+            var bytes = Read(pack, member);
+
+            return bytes is null && member.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) ? Read(pack, Path.ChangeExtension(member, ".ogg")) : bytes;
+        }
+    }
+}

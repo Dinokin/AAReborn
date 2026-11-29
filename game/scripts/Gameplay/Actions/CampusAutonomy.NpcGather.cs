@@ -71,21 +71,29 @@ internal sealed partial class CampusAutonomy
                 null) is { } line)
         {
             var voice = line.Voice(member.Personality);
-            double? voiceDuration = VoiceDuration(gathering.Initiator, voice);
-            double startedAt = _clock;
             double captionDuration = line.Caption.Length * CaptionSecondsPerCharacter;
             double readingDuration = Math.Clamp(captionDuration, MinimumCaptionDurationSeconds, MaximumCaptionDurationSeconds);
-            gathering.GroupSpeechUntil = startedAt + Math.Max(readingDuration, voiceDuration ?? 0);
-            if (voiceDuration.HasValue)
+            var playback = voice is { } clip ? _callbacks.PrepareSpeech?.Invoke(new(gathering.Initiator, caller.Room, clip)) : null;
+            PrepareGroupVoice(gathering, playback, StartAnnouncement);
+
+            return;
+
+            void StartAnnouncement(double duration)
             {
-                SpeechStarted?.Invoke(new(gathering.Initiator, caller.Room, voice!.Value));
+                gathering.GroupSpeechUntil = _clock + Math.Max(readingDuration, duration);
+                CallGroup();
             }
         }
-        _world.SetMotion(gathering.Initiator, new(false)
+        CallGroup();
+
+        void CallGroup()
         {
-            Action = (int)CampusAction.GatherAround,
-            Gesture = CampusGesture.CallGroup
-        });
+            _world.SetMotion(gathering.Initiator, new(false)
+            {
+                Action = (int)CampusAction.GatherAround,
+                Gesture = CampusGesture.CallGroup
+            });
+        }
     }
 
     private void HoldNpcGather(Gathering gathering)

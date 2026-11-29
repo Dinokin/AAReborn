@@ -1,6 +1,5 @@
 using Godot;
 using AAReborn.AssetLoading;
-using AAReborn.Audio;
 using AAReborn.Characters;
 using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Gameplay;
@@ -44,6 +43,7 @@ public partial class CampusScreen
 
     private Control? _incomingGroupChoices;
     private double _incomingGroupCaptionRemaining;
+    private CampusVoicePlayback? _incomingGroupVoice;
 
     private bool CanOpenIncomingGroup(int actionId, int roomId)
     {
@@ -57,6 +57,7 @@ public partial class CampusScreen
     private void OpenIncomingGroup(CampusGroupTask group)
     {
         _activities.OpenGroupInvitation(group);
+        _incomingGroupVoice = null;
         _incomingGroupCaptionRemaining = 0;
         _playerActivity = true;
         StopWalking();
@@ -72,11 +73,6 @@ public partial class CampusScreen
         }
 
         int initiatorSeat = group.Initiator;
-        _world.SetMotion(initiatorSeat, new(false)
-        {
-            Action = group.ActionId,
-            Gesture = CampusGesture.CallGroup
-        });
         var member = _details.Roster[initiatorSeat];
         int invitationRow = group.ActionId == (int)CampusAction.GroupBefriend ? GroupBefriendLineRow : group.ActionId - (int)CampusAction.GroupStudyTogether + FirstGroupInvitationRow;
         if (CampusConversationLines.GroupLine(
@@ -85,12 +81,39 @@ public partial class CampusScreen
             invitationRow,
             group.SubjectSeat) is { } line)
         {
-            var voice = CharacterVoice.LoadClip(Assets.Instance, line.Voice(member.Personality));
             double captionDuration = line.Caption.Length * CaptionSecondsPerCharacter;
-            double readingDuration = Math.Clamp(captionDuration, MinimumCaptionDurationSeconds, MaximumCaptionDurationSeconds);
-            double voiceDuration = ShowPlayerGroupLine(initiatorSeat, line.Caption, voice);
-            _incomingGroupCaptionRemaining = Math.Max(readingDuration, voiceDuration);
+            _incomingGroupCaptionRemaining = Math.Clamp(captionDuration, MinimumCaptionDurationSeconds, MaximumCaptionDurationSeconds);
+            _incomingGroupVoice = PreparePlayerGroupLine(initiatorSeat, line.Caption, line.Voice(member.Personality));
+            _incomingGroupVoice.WhenStarted(CallGroup);
+            StartIncomingGroupVoice();
         }
+        else
+        {
+            CallGroup();
+        }
+
+        void CallGroup()
+        {
+            _world.SetMotion(initiatorSeat, new(false)
+            {
+                Action = group.ActionId,
+                Gesture = CampusGesture.CallGroup
+            });
+        }
+    }
+
+    private bool StartIncomingGroupVoice()
+    {
+        if (_incomingGroupVoice is not { } voice)
+            return true;
+
+        if (voice.Remaining(_autonomy?.Clock ?? 0) is not { } duration)
+            return false;
+
+        _incomingGroupVoice = null;
+        _incomingGroupCaptionRemaining = Math.Max(_incomingGroupCaptionRemaining, duration);
+
+        return true;
     }
 
     private void StartPlayerEncounterGroupFall()
@@ -111,6 +134,9 @@ public partial class CampusScreen
 
         if (_incomingGroupChoices is null)
         {
+            if (!StartIncomingGroupVoice())
+                return true;
+
             _incomingGroupCaptionRemaining -= delta;
             if (_incomingGroupCaptionRemaining <= 0)
                 ShowIncomingGroupChoices(invitation);

@@ -16,6 +16,7 @@ internal sealed class CampusSocialRelation
     private readonly int[] _pending = new int[RelationshipAxisCount];
     private int[] _tiedAxes = [];
     private int _maxCount;
+    private CampusSocialRelation? _planningCopy;
 
     internal CampusSocialRelation(RelationProgress? saved)
     {
@@ -58,6 +59,7 @@ internal sealed class CampusSocialRelation
 
     internal void ResetPoints()
     {
+        _planningCopy = null;
         _tokens.Clear();
         _tiedAxes = [];
         _maxCount = 0;
@@ -87,6 +89,7 @@ internal sealed class CampusSocialRelation
             return;
         }
 
+        _planningCopy = null;
         Changed = true;
         var batch = new List<int>();
         for (int axis = 0; axis < RelationshipAxisCount; axis++)
@@ -151,6 +154,22 @@ internal sealed class CampusSocialRelation
             .Where(
                 axis => Counts[axis] == _maxCount)
             .ToArray();
+    }
+
+    internal CampusSocialRelation CaptureForPlanning()
+    {
+        return _planningCopy ??= new CampusSocialRelation(this);
+    }
+
+    private CampusSocialRelation(CampusSocialRelation source)
+    {
+        source._pending.CopyTo(_pending, 0);
+        _tokens.AddRange(source._tokens);
+        source.Counts.CopyTo(Counts, 0);
+        source.Levels.CopyTo(Levels, 0);
+        _tiedAxes = source._tiedAxes;
+        _maxCount = source._maxCount;
+        Changed = source.Changed;
     }
 
     internal RelationProgress Snapshot()
@@ -218,6 +237,14 @@ internal sealed class CampusSocialMood
         Mode = SelectMode(
             moods,
             CampusSocialState.Draw);
+    }
+
+    internal CampusSocialMood(CampusSocialMood source)
+    {
+        Mode = source.Mode;
+        _currentTokens = [.. source._currentTokens];
+        _baseline = [.. source._baseline];
+        _removed = [.. source._removed];
     }
 
     internal int Mode
@@ -578,7 +605,12 @@ internal sealed partial class CampusSocialStatus
 
     internal bool Changed
     {
-        get; private set;
+        get;
+        private set
+        {
+            field = value;
+            _planningCopy = null;
+        }
     }
     internal IReadOnlyList<int> OutgoingDates
     {
@@ -838,7 +870,7 @@ internal sealed partial class CampusSocialStatus
 
     }
 
-    internal CampusDeferredCommand? ActiveMeetingCommand(int seat)
+    internal CampusDeferredCommand? ActiveMeetingCommand(int seat, bool normalizeRequest = true)
     {
         int index = FindActiveOutgoingMeeting(seat);
         if (index < 0)
@@ -853,8 +885,11 @@ internal sealed partial class CampusSocialStatus
                 SavedAction = (int)CampusAction.NeverMind,
                 AboutSeat = -1
             };
-            requests[index] = request;
-            Changed = true;
+            if (normalizeRequest)
+            {
+                requests[index] = request;
+                Changed = true;
+            }
         }
 
         return new(request.SavedAction, request.AboutSeat >= 0 ? request.AboutSeat : null, request.ActionGroupIndex);
@@ -864,6 +899,16 @@ internal sealed partial class CampusSocialStatus
     {
         return _roomRequests[(int)RoomRequestVector.ActiveSent].FindIndex(
             request => request.FulfillmentState == 0 && request.CounterpartSeat == seat);
+    }
+
+    internal bool HasSameOutgoingMeeting(int seat, CampusSocialStatus snapshot)
+    {
+        int current = FindActiveOutgoingMeeting(seat);
+        int captured = snapshot.FindActiveOutgoingMeeting(seat);
+        if (current < 0 || captured < 0)
+            return current == captured;
+
+        return ReferenceEquals(_roomRequests[(int)RoomRequestVector.ActiveSent][current], snapshot._roomRequests[(int)RoomRequestVector.ActiveSent][captured]);
     }
 
     internal bool FulfillActiveMeeting(int seat, int room, bool sent)
@@ -1115,6 +1160,7 @@ internal sealed partial class CampusSocialStatus
         {
             RuntimeValue = consumedRuntimeValue
         };
+        _planningCopy = null;
     }
 
     internal void ResolveApology(int initiator, int recipient)
@@ -1138,7 +1184,7 @@ internal sealed partial class CampusSocialStatus
         Changed = true;
     }
 
-    internal void Age(sbyte age)
+    internal void Age(sbyte age, HashSet<CampusSocialEvent>? eligible = null, HashSet<CampusSocialEvent>? aged = null)
     {
         foreach (var (eventType, entries) in _events)
         {
@@ -1149,6 +1195,10 @@ internal sealed partial class CampusSocialStatus
                     continue;
                 }
 
+                if (eligible is not null && !eligible.Contains(entries[index]))
+                    continue;
+
+                aged?.Add(entries[index]);
                 if (age > MaxClass[eventType])
                 {
                     entries.RemoveAt(index);
@@ -1187,7 +1237,7 @@ internal sealed partial class CampusSocialStatus
     private sealed record SeatActions(int CounterpartSeat, List<StoredAction> Actions);
     private readonly record struct StoredAction(int ActionId, CampusActionRecord Counts);
     private readonly record struct Agreement(int CounterpartSeat, int AssessmentKind, int EarnedFlag);
-    private readonly record struct RoomRequest(
+    private sealed record RoomRequest(
         byte FulfillmentState,
         int CounterpartSeat,
         int AboutSeat,

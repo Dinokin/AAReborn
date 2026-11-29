@@ -3,6 +3,7 @@ using AAReborn.AssetLoading;
 using AAReborn.Audio;
 using AAReborn.Characters;
 using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Ui.Campus.Dialogue;
 
 namespace AAReborn.Ui.Campus;
@@ -24,6 +25,7 @@ public partial class CampusScreen
     private Control? _groupDialogue;
     private AudioStreamPlayer? _groupVoice;
     private int _groupVoiceSpeakerSeat;
+    private CampusVoicePlayback? _pendingGroupVoice;
 
     private double PlayPlayerGroupCall()
     {
@@ -37,9 +39,34 @@ public partial class CampusScreen
         _avatar?.ClearGesture();
     }
 
-    private double ShowPlayerGroupLine(int speakerSeat, string? caption, AudioStream? voice, int? aboutSeat = null)
+    private CampusVoicePlayback PreparePlayerGroupLine(int speakerSeat, string? caption, CharacterVoiceClip? clip, int? aboutSeat = null)
     {
         ClearPlayerGroupLine();
+        _groupVoiceSpeakerSeat = speakerSeat;
+        var assets = Assets.Instance;
+        int generation = assets.ClassCacheGeneration;
+        var speaker = _details.Roster.GetValueOrDefault(speakerSeat);
+        var prepared = speaker is not null && clip is { } request ? CharacterVoice.PrepareClip(assets, request, VoicePreparation.Playback) : Task.FromResult(default(PreparedCharacterVoice));
+        var playback = new CampusVoicePlayback(prepared, Start);
+        _pendingGroupVoice = playback;
+
+        return playback;
+
+        double Start(CampusVoicePlayback playback, double elapsed)
+        {
+            if (_pendingGroupVoice != playback)
+                return 0;
+
+            _pendingGroupVoice = null;
+            if (generation != assets.ClassCacheGeneration || speaker?.CharacterId != _details.Roster.GetValueOrDefault(speakerSeat)?.CharacterId)
+                return 0;
+
+            return ShowPlayerGroupLine(speakerSeat, caption, prepared.Result.Stream, aboutSeat);
+        }
+    }
+
+    private double ShowPlayerGroupLine(int speakerSeat, string? caption, AudioStream? voice, int? aboutSeat)
+    {
         if (!_details.Roster.TryGetValue(speakerSeat, out var member))
             return 0;
 
@@ -142,6 +169,7 @@ public partial class CampusScreen
 
     private void ClearPlayerGroupLine()
     {
+        _pendingGroupVoice = null;
         if (_groupVoice is { } voice)
         {
             _groupVoice = null;

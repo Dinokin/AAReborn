@@ -9,6 +9,11 @@ internal sealed partial class CampusAutonomy
 {
     private readonly NpcPlanner _planner;
     private readonly Dictionary<int, double> _ready = [];
+    private readonly List<int> _planningOrder = [];
+    private readonly HashSet<int> _ineligiblePlanners = [];
+    private NpcPlanner.PlanningWork? _planning;
+    private Task? _discardedScore;
+    private int _planningGeneration;
 
     internal void Update(double delta, CampusPeriod period, float movementScale, int playerRoom)
     {
@@ -16,7 +21,10 @@ internal sealed partial class CampusAutonomy
         SyncAutoPlayer(autoPlayerEnabled);
         var schoolDay = _world.SchoolDay;
         if (schoolDay.Period != period)
+        {
+            ClearPlanning();
             _world.SetPeriod(period);
+        }
 
         InitializeLunchWithdrawal(period);
         // 55BA10 latches classroom entry until the daily reset in 519FD0.
@@ -37,8 +45,13 @@ internal sealed partial class CampusAutonomy
         // player's slot, before eligibility checks. Individual timers gate new plans.
         var order = _class.Roster.Keys.ToArray();
         CampusRandom.Shuffle(order, Draw);
+        _ineligiblePlanners.Clear();
+        bool submittedPlan = false;
+        if (_discardedScore is { IsCompleted: true })
+            _discardedScore = null;
         foreach (var actorSeat in order)
         {
+            _ineligiblePlanners.Add(actorSeat);
             if (_lunchWithdrawn.Contains(actorSeat))
                 continue;
 
@@ -102,6 +115,18 @@ internal sealed partial class CampusAutonomy
                 continue;
             }
 
+            _ineligiblePlanners.Remove(actorSeat);
+            // DEVIATION: original completes ordinary choices during the shuffled pass; now ready NPCs can act on subsequent physics ticks. Reason: coefficient scoring runs off-thread in submission order.
+            if (!_planningOrder.Contains(actorSeat))
+                _planningOrder.Add(actorSeat);
+            var actor = new NpcCandidate(actorSeat, location.Room);
+            bool waitingForWorker = _planning is null && (submittedPlan || _discardedScore is { IsCompleted: false });
+            if (_planningOrder[0] != actorSeat || waitingForWorker || !PlanningTurnReady(actor, period))
+            {
+                InitializePendingOrdinaryLink(actorSeat);
+                continue;
+            }
+
             var subjects = new List<NpcCandidate>();
             foreach (var candidate in _world.Locations.Keys)
                 if (!IsManualPlayer(candidate) && _world.Location(candidate) is { } candidateLocation)
@@ -116,12 +141,16 @@ internal sealed partial class CampusAutonomy
                 subjects.Add(playerSubject);
             }
 
-            if (Plan(actorSeat, location.Room, period, subjects, busy))
+            submittedPlan |= _planning is null;
+            if (Plan(actor, period, subjects, busy))
                 break;
 
             InitializePendingOrdinaryLink(actorSeat);
         }
 
+        if (_planning is { } pending && _ineligiblePlanners.Contains(pending.Inputs.Actor.Seat))
+            DiscardPlanning();
+        _planningOrder.RemoveAll(_ineligiblePlanners.Contains);
         _social.UpdatePopularityCache();
     }
 
@@ -154,8 +183,23 @@ internal sealed partial class CampusAutonomy
         };
     }
 
-    private bool Plan(int actorSeat, int actorRoom, CampusPeriod period, List<NpcCandidate> subjects, HashSet<int> busy)
+    private bool PlanningTurnReady(NpcCandidate actor, CampusPeriod period)
     {
+        if (_planning is not { } work)
+            return true;
+
+        var inputs = work.Inputs;
+        if (inputs.Actor == actor && inputs.Period == period && inputs.Details.PlayerSeat == _class.PlayerSeat && SameRoster(inputs))
+            return work.Advance();
+
+        FinishPlanningTurn();
+
+        return false;
+    }
+
+    private bool Plan(NpcCandidate actor, CampusPeriod period, List<NpcCandidate> subjects, HashSet<int> busy)
+    {
+        var (actorSeat, actorRoom) = actor;
         List<NpcCandidate> candidates = [];
         foreach (var candidate in subjects)
         {
@@ -168,13 +212,25 @@ internal sealed partial class CampusAutonomy
                 candidates.Add(candidate with { RequiresContactPursuit = true });
         }
 
-        if ((_planner.Plan(actorSeat, actorRoom, period, _class, candidates, _social, subjects) ?? _social.Modules?.ConsumeForcedNpcPlan(actorSeat, actorRoom)) is not { } plan)
-            // Degenerate coefficient tables resume selection next frame without forcing a different branch.
+        var current = new NpcPlanner.PlanningInputs(actor, period, _class, _social) { Candidates = candidates, Subjects = subjects };
+        var work = _planning ??= _planner.BeginPlanning(current);
+        var inputs = work.Inputs;
+        if (!work.Completed)
+            return false;
+
+        FinishPlanningTurn();
+        var selected = work.Result;
+        if (!work.PreferencesMatch(_planner) || selected is { } choice && (!StillAvailable(choice) || !work.StillEligible(_planner, current, choice)))
+            return false;
+
+        work.Commit(_planner, _social);
+        if ((selected ?? _social.Modules?.ConsumeForcedNpcPlan(actorSeat, actorRoom)) is not { } plan)
             return false;
 
         if (_social.Modules is { } modules)
         {
-            if (modules.ReviseNpcPlan(actorSeat, plan, actorRoom, Draw) is not { } revised)
+            int generation = _planningGeneration;
+            if (modules.ReviseNpcPlan(actorSeat, plan, actorRoom, Draw) is not { } revised || generation != _planningGeneration)
                 return false;
 
             plan = revised;
@@ -184,6 +240,71 @@ internal sealed partial class CampusAutonomy
             candidates.RemoveAll(static candidate => candidate.RequiresContactPursuit);
 
         return ExecutePlan(plan, new PlanExecution(new NpcCandidate(actorSeat, actorRoom), period, candidates, busy));
+
+        bool StillAvailable(NpcPlan choice)
+        {
+            if (choice.AboutSeat is { } about && !SameRoom(about))
+                return false;
+            if (choice.TargetSeat is not { } target)
+                return true;
+            if (!SameRoom(target))
+                return false;
+            if (choice.Action is StalkAction or StalkFromAfarAction)
+                return true;
+
+            return candidates.Exists(AvailableTarget);
+
+            bool AvailableTarget(NpcCandidate candidate)
+            {
+                return candidate.Seat == target && (!candidate.RequiresContactPursuit || IsPublicContactPursuitAction(choice.Action));
+            }
+        }
+
+        bool SameRoom(int seat)
+        {
+            if (seat == actorSeat)
+                return true;
+
+            foreach (var previous in inputs.Subjects!)
+                if (previous.Seat == seat)
+                    return subjects.Contains(previous);
+
+            return false;
+        }
+    }
+
+    private bool SameRoster(NpcPlanner.PlanningInputs inputs)
+    {
+        if (inputs.Details.Roster.Count != _class.Roster.Count)
+            return false;
+
+        foreach (var (seat, former) in inputs.Details.Roster)
+            if (!_class.Roster.TryGetValue(seat, out var current) || current.CharacterId != former.CharacterId || current.Club != former.Club || current.Gender != former.Gender)
+                return false;
+
+        return true;
+    }
+
+    private void FinishPlanningTurn()
+    {
+        DiscardPlanning();
+        _planningOrder.RemoveAt(0);
+    }
+
+    private void DiscardPlanning()
+    {
+        if (_planning?.OutstandingScore is { IsCompleted: false } score)
+            _discardedScore = score;
+
+        _planning = null;
+    }
+
+    private void ClearPlanning()
+    {
+        _planningGeneration++;
+        DiscardPlanning();
+        _planningOrder.Clear();
+        _ineligiblePlanners.Clear();
     }
 
     private int Draw()

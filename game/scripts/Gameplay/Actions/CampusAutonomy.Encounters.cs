@@ -50,6 +50,7 @@ internal sealed partial class CampusAutonomy
         internal bool Ending;
         internal int VoiceSelector = NoNpcEncounterVoiceSelector;
         internal readonly Dictionary<int, double> VoiceUntil = [];
+        internal readonly Dictionary<int, CampusVoicePlayback> PendingVoices = [];
     }
 
     private readonly Dictionary<Routine, NpcEncounterState> _npcEncounters = [];
@@ -167,12 +168,21 @@ internal sealed partial class CampusAutonomy
         var selector = encounter.Style!.MotionVoiceSelector;
         var changed = selector != encounter.VoiceSelector;
         encounter.VoiceSelector = selector;
+        if (changed)
+            encounter.PendingVoices.Clear();
+
         foreach (var speakerSeat in new[] { originalFirstSeat, originalSecondSeat })
         {
             var member = _class.Roster[speakerSeat];
 
             if (member.Gender != FemaleEncounterGender || (!changed && _clock < encounter.VoiceUntil.GetValueOrDefault(speakerSeat)))
                 continue;
+
+            if (encounter.PendingVoices.TryGetValue(speakerSeat, out var pending))
+            {
+                StartVoice(speakerSeat, pending);
+                continue;
+            }
 
             var group = selector switch
             {
@@ -189,11 +199,26 @@ internal sealed partial class CampusAutonomy
             var stem = stems[Draw() % stems.Length];
             var suffix = "_" + stem;
             var voice = new CharacterVoiceClip(member.Personality, new CharacterVoiceAddress(suffix, CharacterVoiceSource.Suffix));
-            if (VoiceDuration(speakerSeat, voice) is not { } duration || _world.Location(speakerSeat) is not { } actor)
+            if (_world.Location(speakerSeat) is not { } actor || _callbacks.PrepareSpeech?.Invoke(new(speakerSeat, actor.Room, voice)) is not { } playback)
                 continue;
 
+            encounter.PendingVoices[speakerSeat] = playback;
+            playback.IsPendingForOwner = IsPending;
+            StartVoice(speakerSeat, playback);
+
+            bool IsPending()
+            {
+                return _npcEncounters.ContainsValue(encounter) && encounter.PendingVoices.GetValueOrDefault(speakerSeat) == playback;
+            }
+        }
+
+        void StartVoice(int speakerSeat, CampusVoicePlayback playback)
+        {
+            if (playback.Remaining(_clock) is not { } duration)
+                return;
+
+            encounter.PendingVoices.Remove(speakerSeat);
             encounter.VoiceUntil[speakerSeat] = _clock + duration;
-            SpeechStarted?.Invoke(new CampusSpeechCue(speakerSeat, actor.Room, voice));
         }
     }
 

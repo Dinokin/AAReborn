@@ -16,9 +16,25 @@ internal readonly record struct CharacterVoiceAddress(string Name, CharacterVoic
 
 internal readonly record struct CharacterVoiceClip(int Personality, CharacterVoiceAddress Address, CharacterVoiceAddress? Fallback = null);
 
+internal readonly record struct PreparedCharacterVoice(double? Duration, AudioStream? Stream = null);
+
+internal enum VoicePreparation
+{
+    Duration,
+    Playback,
+}
+
 // AA2Play 0x4EF800: changing the buffer frequency changes pitch and duration together.
 internal static class CharacterVoice
 {
+    internal static Task<PreparedCharacterVoice> PrepareClip(Assets assets, CharacterVoiceClip clip, VoicePreparation preparation)
+    {
+        var primary = ResolveAddress(assets, clip.Personality, clip.Address);
+        var fallback = clip.Fallback is { } address ? ResolveAddress(assets, clip.Personality, address) : null;
+
+        return assets.PrepareCampusVoice(primary, fallback, preparation);
+    }
+
     internal static AudioStream? LoadClip(Assets assets, CharacterVoiceClip? clip)
     {
         if (clip is not { } request)
@@ -28,27 +44,36 @@ internal static class CharacterVoice
 
         AudioStream? LoadAddress(CharacterVoiceAddress address)
         {
-            return address.Source switch
-            {
-                CharacterVoiceSource.Member => LoadMember(assets, request.Personality, address.Name),
-                CharacterVoiceSource.Suffix => LoadLine(assets, request.Personality, address.Name),
-                _ => throw new ArgumentOutOfRangeException(nameof(address)),
-            };
+            return ResolveAddress(assets, request.Personality, address) is { } resource ? assets.VoiceAsset(resource.Pack, resource.Member) : null;
         }
     }
 
     internal static AudioStream? LoadMember(Assets assets, int personality, string file, string? archivedVoiceCode = null)
     {
-        var voiceCode = string.IsNullOrEmpty(archivedVoiceCode) ? assets.Personalities.Find(personality)?.VoiceCode : archivedVoiceCode;
-        if (voiceCode is null || Path.GetExtension(file).ToLowerInvariant() is not (".wav" or ".ogg"))
-            return null;
+        var resource = ResolveAddress(assets, personality, new(file, CharacterVoiceSource.Member), archivedVoiceCode);
 
-        return assets.VoiceAsset(OriginalPersonalityCatalog.VoicePack(personality, voiceCode), file);
+        return resource is null ? null : assets.VoiceAsset(resource.Pack, resource.Member);
     }
 
     internal static AudioStream? LoadLine(Assets assets, int personality, string suffix)
     {
-        return assets.Personalities.Find(personality) is { } entry ? assets.VoiceAsset(OriginalPersonalityCatalog.VoicePack(personality, entry.VoiceCode), entry.VoiceCode + suffix + ".wav") : null;
+        return LoadClip(assets, new(personality, new(suffix, CharacterVoiceSource.Suffix)));
+    }
+
+    private static PersonalityResource? ResolveAddress(Assets assets, int personality, CharacterVoiceAddress address, string? archivedVoiceCode = null)
+    {
+        var voiceCode = string.IsNullOrEmpty(archivedVoiceCode) ? assets.Personalities.Find(personality)?.VoiceCode : archivedVoiceCode;
+        if (voiceCode is null)
+            return null;
+
+        var pack = OriginalPersonalityCatalog.VoicePack(personality, voiceCode);
+
+        return address.Source switch
+        {
+            CharacterVoiceSource.Member => Path.GetExtension(address.Name).ToLowerInvariant() is ".wav" or ".ogg" ? new(pack, address.Name) : null,
+            CharacterVoiceSource.Suffix => new(pack, voiceCode + address.Name + ".wav"),
+            _ => throw new ArgumentOutOfRangeException(nameof(address)),
+        };
     }
 
     internal static float PitchScale(int selector)
