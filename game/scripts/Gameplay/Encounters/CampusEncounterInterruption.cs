@@ -1,5 +1,3 @@
-using Godot;
-
 namespace AAReborn.Gameplay.Encounters;
 
 internal sealed record CampusEncounterInterruption(

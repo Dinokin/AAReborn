@@ -34,7 +34,7 @@ internal static class CharacterPose
 
         for (int trackIndex = 0; trackIndex < trackCount; trackIndex++)
         {
-            var (name, keys, rawTransformEncoding) = CharacterPose.ReadTrackHeader(reader);
+            var (name, keys, rawTransformEncoding) = ReadTrackHeader(reader);
             if (keys > 0)
             {
                 yield return new(name, (int)stream.Position, keys, (TrackMode)rawTransformEncoding);

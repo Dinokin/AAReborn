@@ -1,4 +1,3 @@
-using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Events;
 
 namespace AAReborn.Gameplay.Class.Social;

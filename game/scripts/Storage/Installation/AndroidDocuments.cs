@@ -1,6 +1,5 @@
 using Godot;
 using Microsoft.Win32.SafeHandles;
-using System.IO;
 using FileAccess = System.IO.FileAccess;
 
 namespace AAReborn.Storage.Installation;

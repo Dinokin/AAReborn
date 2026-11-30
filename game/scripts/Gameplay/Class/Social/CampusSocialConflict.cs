@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using AAReborn.Characters.Personalities;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.AI;
@@ -756,17 +755,17 @@ internal sealed partial class CampusSocialState
         var loser = initiatorWon ? recipient : initiator;
         // 0x45CB40 invokes 0x543120 and 0x53DE00 for the participants in initiator order.
         ApplyResult(initiator, recipient, initiatorWon);
-        global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor recipientResultOwner = recipient;
-        global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor initiatorOpponent = initiator;
+        Actor recipientResultOwner = recipient;
+        Actor initiatorOpponent = initiator;
         bool recipientWon = !initiatorWon;
         ApplyResult(recipientResultOwner, initiatorOpponent, recipientWon);
-        global::AAReborn.Gameplay.Class.Social.CampusSocialRules initiatorMoodRules = rules;
+        CampusSocialRules initiatorMoodRules = rules;
         int initiatorMoodRow = initiatorWon ? FightWinnerEffectRow : FightLoserEffectRow;
         initiatorMoodRules.ApplyTrainingMood(
             initiatorMoodRow,
             initiator,
             draw);
-        global::AAReborn.Gameplay.Class.Social.CampusSocialRules recipientMoodRules = rules;
+        CampusSocialRules recipientMoodRules = rules;
         int recipientMoodRow = initiatorWon ? FightLoserEffectRow : FightWinnerEffectRow;
         recipientMoodRules.ApplyTrainingMood(
             recipientMoodRow,

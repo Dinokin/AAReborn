@@ -1,5 +1,4 @@
 using Godot;
-using AAReborn.Gameplay.Campus;
 using AAReborn.Settings;
 
 namespace AAReborn.Ui.Menus;

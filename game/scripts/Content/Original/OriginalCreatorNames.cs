@@ -32,7 +32,7 @@ internal static class OriginalCreatorNames
             return names;
         }
         // Original maker tables: column 0 is the row ID, 1 surname, 2 given name.
-        global::AAReborn.AssetLoading.Assets assets = Assets.Instance;
+        Assets assets = Assets.Instance;
         string nameTable = $"jg2e_00_00_{gender:00}_00.lst";
         var nameTableBytes = assets.ReadMember("jg2e00_00_00", nameTable);
         if (nameTableBytes is null)

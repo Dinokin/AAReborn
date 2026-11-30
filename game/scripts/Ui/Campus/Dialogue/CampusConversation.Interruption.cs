@@ -1,5 +1,4 @@
 using Godot;
-using AAReborn.Characters;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Actions.Dialogue;

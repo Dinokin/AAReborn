@@ -1,7 +1,5 @@
 using Godot;
-using AAReborn.Characters;
 using AAReborn.Characters.Rendering.LowDetail;
-using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Formats.Original.Cards;
@@ -108,7 +106,7 @@ internal sealed partial class CampusAutonomy
             targetSeat,
             actor.Room,
             _draw);
-        global::AAReborn.Gameplay.Class.Social.CampusSocialState affectionSocialState = _social;
+        CampusSocialState affectionSocialState = _social;
         int affectionActionId = routine.Plan.Action;
         int initiatorSeat = routine.Seat;
         int conversationRoom = actor.Room;
@@ -141,10 +139,10 @@ internal sealed partial class CampusAutonomy
         routine.Accepted = outcome.Response == (int)CampusResponse.Accepted;
         int initiatorSeatToFace = routine.Seat;
         int initiatorRoom = actor.Room;
-        global::Godot.Transform3D initiatorFacingPose = Face(actor.Pose, partner.Pose.Origin);
+        Transform3D initiatorFacingPose = Face(actor.Pose, partner.Pose.Origin);
         _world.Move(initiatorSeatToFace, initiatorRoom, initiatorFacingPose);
         int recipientRoom = partner.Room;
-        global::Godot.Transform3D recipientFacingPose = Face(partner.Pose, actor.Pose.Origin);
+        Transform3D recipientFacingPose = Face(partner.Pose, actor.Pose.Origin);
         _world.Move(targetSeat, recipientRoom, recipientFacingPose);
         _world.SetMotion(routine.Seat, new(false)
         {
@@ -278,8 +276,8 @@ internal sealed partial class CampusAutonomy
         }
         routine.TouchPoses = (actor.Room, actor.Pose, partner.Pose);
         var alignedFacingBasis = responseCode == (int)CampusResponse.Refused ? partner.Pose.Basis : CampusWorld.AffectionFacing(routine.Plan.Action, actor.Pose.Basis, partner.Pose.Basis);
-        global::Godot.Basis alignmentBasis = alignedFacingBasis;
-        global::Godot.Vector3 alignmentOrigin = actor.Pose.Origin.Lerp(partner.Pose.Origin, AffectionAlignmentWeight);
+        Basis alignmentBasis = alignedFacingBasis;
+        Vector3 alignmentOrigin = actor.Pose.Origin.Lerp(partner.Pose.Origin, AffectionAlignmentWeight);
         var aligned = new Transform3D(alignmentBasis, alignmentOrigin);
         _world.Move(routine.Seat, actor.Room, aligned);
         _world.Move(targetSeat, partner.Room, aligned);

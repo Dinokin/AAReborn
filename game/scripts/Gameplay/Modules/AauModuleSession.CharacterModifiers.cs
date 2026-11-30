@@ -1,7 +1,6 @@
 using System.Globalization;
 using AAReborn.Formats.AA2U;
 using AAReborn.Gameplay.Class.Social;
-using Actor = AAReborn.Gameplay.Class.Social.CampusSocialState.Actor;
 
 namespace AAReborn.Gameplay.Modules;
 

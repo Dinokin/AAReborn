@@ -88,7 +88,7 @@ internal sealed partial class CampusSocialState
                     3);
                 int gain = outcomes.Values.Sum(
                     pupilOutcome => pupilOutcome switch { 0 => -3, 1 => -1, 4 => 2, 5 => 4, _ => 0 });
-                global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor examTeacher = teacher;
+                Actor examTeacher = teacher;
                 int intelligenceGain = assessmentKind == 0 ? gain : 0;
                 int strengthGain = assessmentKind == 1 ? gain : 0;
                 int teacherClubCategory = AssessmentClubCategory(teacher);
@@ -113,7 +113,7 @@ internal sealed partial class CampusSocialState
                     average,
                     MidpointRounding.AwayFromZero);
                 int clubPupilCount = club.Count();
-                global::System.Collections.Generic.List<int> clubOutcomeTickets = ClubAssessmentTickets(clubGrade, clubPupilCount);
+                List<int> clubOutcomeTickets = ClubAssessmentTickets(clubGrade, clubPupilCount);
                 int clubOutcome = PickAssessmentTickets(
                     clubOutcomeTickets,
                     draw);
@@ -138,7 +138,7 @@ internal sealed partial class CampusSocialState
                         6 => 40,
                         _ => 0
                     };
-                    global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor clubTeacher = teacher;
+                    Actor clubTeacher = teacher;
                     int clubTrainingCategory = AssessmentClubCategory(teacher);
                     clubTeacher.Train(gain, gain, clubTrainingCategory);
                 }
@@ -166,7 +166,7 @@ internal sealed partial class CampusSocialState
             {
                 if (actor != otherActor)
                 {
-                    global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor opinionOwner = actor;
+                    Actor opinionOwner = actor;
                     int counterpartSeat = otherActor.Seat;
                     bool hasAgreement = actor.Status.EncounterAgreement(0, otherActor.Seat) is not null ||
                         actor.Status.EncounterAgreement(1, otherActor.Seat) is not null;
@@ -254,8 +254,8 @@ internal sealed partial class CampusSocialState
 
         void Add(int outcome, int ticketCount)
         {
-            global::System.Collections.Generic.List<int> weightedTickets = tickets;
-            global::System.Collections.Generic.IEnumerable<int> outcomeTickets = Enumerable.Repeat(outcome, ticketCount);
+            List<int> weightedTickets = tickets;
+            IEnumerable<int> outcomeTickets = Enumerable.Repeat(outcome, ticketCount);
             weightedTickets.AddRange(outcomeTickets);
         }
     }
@@ -313,8 +313,8 @@ internal sealed partial class CampusSocialState
 
         void Add(int outcome, int[] weights)
         {
-            global::System.Collections.Generic.List<int> weightedTickets = tickets;
-            global::System.Collections.Generic.IEnumerable<int> outcomeTickets = Enumerable.Repeat(outcome, weights[band]);
+            List<int> weightedTickets = tickets;
+            IEnumerable<int> outcomeTickets = Enumerable.Repeat(outcome, weights[band]);
             weightedTickets.AddRange(outcomeTickets);
         }
     }

@@ -1,4 +1,3 @@
-using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
 

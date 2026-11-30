@@ -48,7 +48,7 @@ public partial class CampusScreen
         Callable.From(_events.AwaitCue(
             () =>
         {
-            if (GodotObject.IsInstanceValid(this) && IsInsideTree())
+            if (IsInstanceValid(this) && IsInsideTree())
             {
                 if (removal.Seat == GameSession.TeacherSeat && removal.Reason == TeacherDismissalReason)
                 {

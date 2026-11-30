@@ -1,5 +1,4 @@
 using AAReborn.Characters.Appearance;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.Cards;
 

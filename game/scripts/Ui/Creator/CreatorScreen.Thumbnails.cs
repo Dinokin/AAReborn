@@ -293,7 +293,7 @@ public partial class CreatorScreen
         // Searching can create many distinct pages; keep the browsing history bounded.
         while (_propertyScrollStates.Count > MaximumPropertyScrollPages)
         {
-            global::System.Collections.Generic.Dictionary<string, global::AAReborn.Ui.Creator.CreatorScreen.PropertyScrollState> scrollStates = _propertyScrollStates;
+            Dictionary<string, PropertyScrollState> scrollStates = _propertyScrollStates;
             string oldestPageKey = _propertyScrollStates.Keys.First();
             scrollStates.Remove(oldestPageKey);
         }
@@ -311,7 +311,7 @@ public partial class CreatorScreen
         int generation = _thumbnailGeneration;
         for (int frame = 0; frame < PropertyScrollRestoreFrames; frame++)
         {
-            global::Godot.GodotObject sceneTree = GetTree();
+            GodotObject sceneTree = GetTree();
             await ToSignal(sceneTree, SceneTree.SignalName.ProcessFrame);
             if (!IsInstanceValid(this) || !IsInsideTree() || generation != _thumbnailGeneration)
             {

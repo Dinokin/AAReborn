@@ -649,7 +649,7 @@ internal sealed partial class CampusSocialState
 
                 if (RelationshipLevel(observer.Seat, initiatorSeat, 0) == 0)
                 {
-                    global::AAReborn.Gameplay.Class.Social.CampusSocialRules initiatorObserverRules = rules;
+                    CampusSocialRules initiatorObserverRules = rules;
                     int initiatorObserverMoodRow = action == (int)CampusAction.GoToClass ? 25 : 26;
                     initiatorObserverRules.ApplySpecialMood(
                         initiatorObserverMoodRow,
@@ -659,7 +659,7 @@ internal sealed partial class CampusSocialState
 
                 if (RelationshipLevel(observer.Seat, partnerSeat, 0) == 0)
                 {
-                    global::AAReborn.Gameplay.Class.Social.CampusSocialRules partnerObserverRules = rules;
+                    CampusSocialRules partnerObserverRules = rules;
                     int partnerObserverMoodRow = action == (int)CampusAction.GoToClass ? 25 : 26;
                     partnerObserverRules.ApplySpecialMood(
                         partnerObserverMoodRow,

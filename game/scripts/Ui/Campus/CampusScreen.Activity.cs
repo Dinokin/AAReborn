@@ -5,9 +5,7 @@ using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
-using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
-using AAReborn.Gameplay.Events;
 using AAReborn.Settings;
 using AAReborn.Ui.Campus.Dialogue;
 using AAReborn.Formats.Original.Cards;
@@ -315,10 +313,10 @@ public partial class CampusScreen
         {
             var choice = (CampusEffortChoice)choiceIndex;
             var (label, bounds) = EffortChoices[choiceIndex];
-            global::AAReborn.AssetLoading.Assets normalArtAssets = Assets.Instance;
+            Assets normalArtAssets = Assets.Instance;
             string normalArtName = $"sp_05_{FirstEffortArtIndex + choiceIndex:00}_04.tga";
             var normal = normalArtAssets.Texture(normalArtName);
-            global::AAReborn.AssetLoading.Assets highlightArtAssets = Assets.Instance;
+            Assets highlightArtAssets = Assets.Instance;
             string highlightArtName = $"sp_05_{FirstEffortArtIndex + choiceIndex:00}_05.tga";
             var glow = highlightArtAssets.Texture(highlightArtName);
             var button = new TextureButton

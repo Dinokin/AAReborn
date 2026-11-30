@@ -88,15 +88,15 @@ internal sealed partial class CampusSocialState
         }
 
         ApplyMood(effectFirst, effectSecond, moodBlock);
-        global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor secondMoodOwner = effectSecond;
-        global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor secondMoodSource = effectFirst;
+        Actor secondMoodOwner = effectSecond;
+        Actor secondMoodSource = effectFirst;
         int secondMoodBlock = 1 - moodBlock;
         ApplyMood(secondMoodOwner, secondMoodSource, secondMoodBlock);
         // 4415D7/4415F0 pass the opposite mood blocks to 543690.
         int relationshipBlock = session.Simulated ? 1 - moodBlock : moodBlock;
         ApplyRelationship(effectFirst, effectSecond, relationshipBlock);
-        global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor reverseRelationshipOwner = effectSecond;
-        global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor reverseRelationshipTarget = effectFirst;
+        Actor reverseRelationshipOwner = effectSecond;
+        Actor reverseRelationshipTarget = effectFirst;
         int reverseRelationshipBlock = 1 - relationshipBlock;
         ApplyRelationship(reverseRelationshipOwner, reverseRelationshipTarget, reverseRelationshipBlock);
         if (!session.Simulated)

@@ -1,8 +1,6 @@
-using AAReborn.Content.Original;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
-using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Gameplay.AI;
 

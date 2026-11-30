@@ -31,7 +31,7 @@ public partial class GameRoot
         }
 
         _cursorHue = hue;
-        global::Godot.Resource cursorTexture = hue is { } degrees ? PeriodCursor(degrees) : _cursor;
+        Resource cursorTexture = hue is { } degrees ? PeriodCursor(degrees) : _cursor;
         Input.SetCustomMouseCursor(cursorTexture,
             Input.CursorShape.Arrow, Vector2.Zero);
     }
@@ -50,10 +50,10 @@ public partial class GameRoot
         {
             for (int x = 0; x < image.GetWidth(); x++)
             {
-                global::Godot.Image cursorImage = image;
+                Image cursorImage = image;
                 int pixelX = x;
                 int pixelY = y;
-                global::Godot.Color tintedPixel = image.GetPixel(x, y) * tint;
+                Color tintedPixel = image.GetPixel(x, y) * tint;
                 cursorImage.SetPixel(pixelX, pixelY, tintedPixel);
             }
         }

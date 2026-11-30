@@ -1,4 +1,3 @@
-using AAReborn.Characters;
 using AAReborn.Characters.Personalities;
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.Cards;

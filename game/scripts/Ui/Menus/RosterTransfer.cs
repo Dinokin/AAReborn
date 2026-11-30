@@ -202,8 +202,8 @@ public partial class RosterTransfer : ClassMenuScreen
                 SortHeaderTop,
                 sortHeaderWidth,
                 SortHeaderHeight);
-            global::Godot.Control headerParent = _picker;
-            global::Godot.Rect2 headerBounds = bounds;
+            Control headerParent = _picker;
+            Rect2 headerBounds = bounds;
             string sortHeaderArt = $"sp_10_00_{sortHeaderIndex + FirstSortHeaderArt:00}.bmp";
             AddArt(headerParent, headerBounds, sortHeaderArt);
             string sortName = $"Sort{SortNames[sortHeaderIndex]}";
@@ -251,10 +251,10 @@ public partial class RosterTransfer : ClassMenuScreen
         for (var rowPosition = 0; rowPosition < RowCount; rowPosition++)
         {
             var rowIndex = rowPosition;
-            global::Godot.Control rowParent = _picker;
+            Control rowParent = _picker;
             string rowNodeName = $"CardRow{rowPosition}";
             float rowY = TransferListTop + TransferRowHeight * rowPosition;
-            global::Godot.Rect2 rowBounds = new Rect2(
+            Rect2 rowBounds = new Rect2(
                 TransferListLeft,
                 rowY,
                 TransferListWidth,
@@ -372,7 +372,7 @@ public partial class RosterTransfer : ClassMenuScreen
         _sortColumn = column;
         OrderCards();
         var selectedIndex = _selected is null ? -1 : _visibleCards.IndexOf(_selected);
-        global::Godot.VScrollBar cardScroll = _scroll;
+        VScrollBar cardScroll = _scroll;
         double selectedCardOffset = Math.Max(0, selectedIndex);
         cardScroll.SetValueNoSignal(selectedCardOffset);
         RefreshRows();

@@ -1,6 +1,5 @@
 using Godot;
 using AAReborn.AssetLoading;
-using AAReborn.Characters;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Modules;
 using AAReborn.Gameplay.Actions.Dialogue;

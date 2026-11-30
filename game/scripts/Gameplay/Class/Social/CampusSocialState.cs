@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Formats.Original.Cards;
@@ -936,7 +935,7 @@ internal sealed partial class CampusSocialState
 
         int clubCategory = (uint)actor.Club < _clubs.Count ? _clubs[actor.Club].Category : 0;
 
-        global::AAReborn.Gameplay.Class.Social.CampusSocialRules trainingRules = rules;
+        CampusSocialRules trainingRules = rules;
         int trainingKind = action - FirstSoloTrainingAction;
 
         return trainingRules.CompleteTraining(
@@ -1013,8 +1012,8 @@ internal sealed partial class CampusSocialState
                 continue;
             }
             var original = Original(seat);
-            global::System.Collections.Generic.Dictionary<int, global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor> actorsBySeat = _actors;
-            global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor newActor = new Actor(seat, member, original, seatsByCharacter)
+            Dictionary<int, Actor> actorsBySeat = _actors;
+            Actor newActor = new Actor(seat, member, original, seatsByCharacter)
             {
                 IsPlayer = seat == _playerSeat
             };

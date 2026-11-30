@@ -182,7 +182,7 @@ internal static class CharacterAppearanceMotion
         if (edit is not null)
         {
             byte[] editMotionBytes = edit;
-            global::System.Collections.Generic.HashSet<string> frameNames = byName.Keys.ToHashSet(StringComparer.Ordinal);
+            HashSet<string> frameNames = byName.Keys.ToHashSet(StringComparer.Ordinal);
             var keys = ReadKeys(editMotionBytes, frameNames);
             foreach (var (name, track) in keys)
             {
@@ -273,7 +273,7 @@ internal static class CharacterAppearanceMotion
         float eyeScaleX = EyeWidthBase + width * EyeWidthRange;
         float eyeScaleY = EyeHeightBase + height * EyeHeightRange;
         float eyeScaleZ = EyeDepthBase + height * EyeDepthRange;
-        global::Godot.Vector3 eyeScaleFactors = new Vector3(eyeScaleX, eyeScaleY, eyeScaleZ);
+        Vector3 eyeScaleFactors = new Vector3(eyeScaleX, eyeScaleY, eyeScaleZ);
         var eyeScale = Basis.FromScale(eyeScaleFactors);
         foreach (string eye in new[]
         {
@@ -342,7 +342,7 @@ internal static class CharacterAppearanceMotion
 
         var locals = new Dictionary<string, Transform3D>(StringComparer.Ordinal);
         byte[] hairMotionBytes = motion;
-        global::System.Collections.Generic.HashSet<string> hairFrameNames = byName.Keys.ToHashSet(StringComparer.Ordinal);
+        HashSet<string> hairFrameNames = byName.Keys.ToHashSet(StringComparer.Ordinal);
         var keys = ReadKeys(hairMotionBytes, hairFrameNames);
         foreach (var (name, track) in keys)
         {

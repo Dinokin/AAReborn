@@ -64,7 +64,7 @@ public partial class GameSession
             details.Roster.TryGetValue(request.RecipientSeat, out var recipient) &&
             HasEncounterIdentities(request, initiator.CharacterId, recipient.CharacterId))
         {
-            switch (CampusEncounterLaunch.SelectMode(request, details, GameSession.EffectiveAutoPlayer, context.Skip))
+            switch (CampusEncounterLaunch.SelectMode(request, details, EffectiveAutoPlayer, context.Skip))
             {
                 case CampusEncounterMode.Npc:
                     if (autonomy?.BeginNpcEncounter(request, context.Styles) == true)
@@ -198,7 +198,7 @@ public partial class GameSession
 
         int day = continuation.Details.CycleDay;
         bool playerPair = request.InitiatorSeat == actors.PlayerSeat || request.RecipientSeat == actors.PlayerSeat;
-        if (!playerPair || GameSession.EffectiveAutoPlayer)
+        if (!playerPair || EffectiveAutoPlayer)
         {
             autonomy?.BeginNpcEncounter(request, styles);
 

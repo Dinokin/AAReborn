@@ -1,5 +1,4 @@
 using Godot;
-using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Gameplay.Campus;
 

@@ -1,5 +1,4 @@
 using Godot;
-using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 
@@ -83,7 +82,7 @@ internal sealed partial class CampusAutonomy
 
         if (leaving)
         {
-            global::System.Collections.Generic.IReadOnlyList<global::Godot.Vector3> stationExitPath = _world.Routes.PathToStationExit(startPosition, plan.Room, StationTransferVariant);
+            IReadOnlyList<Vector3> stationExitPath = _world.Routes.PathToStationExit(startPosition, plan.Room, StationTransferVariant);
 
             return QueueLeg(routine, RoutineStage.Departing, stationExitPath);
         }

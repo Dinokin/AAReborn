@@ -1,10 +1,8 @@
 using AAReborn.Characters.Rendering;
 using Godot;
 using AAReborn.AssetLoading;
-using AAReborn.Characters;
 using AAReborn.Characters.Creator;
 using AAReborn.Characters.Creator.Rendering;
-using AAReborn.Content.Original;
 using AAReborn.Storage.Cards;
 
 namespace AAReborn.Ui.Creator;
@@ -97,7 +95,7 @@ public partial class CreatorScreen
         {
             try
             {
-                global::AAReborn.Characters.Creator.CreatorDocument newDocument = CreatorDocument.New(gender);
+                CreatorDocument newDocument = CreatorDocument.New(gender);
                 LoadDocument(newDocument, null);
                 close();
             }
@@ -624,9 +622,9 @@ public partial class CreatorScreen
         AddChild(_saveOverlay);
         _saveOverlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var panel = new PanelContainer();
-        global::Godot.PanelContainer savePanel = panel;
-        global::Godot.StringName panelStyleName = "panel";
-        global::Godot.StyleBox panelStyle = Box(Surface);
+        PanelContainer savePanel = panel;
+        StringName panelStyleName = "panel";
+        StyleBox panelStyle = Box(Surface);
         savePanel.AddThemeStyleboxOverride(panelStyleName, panelStyle);
         _saveOverlay.AddChild(panel);
         panel.SetAnchorsAndOffsetsPreset(LayoutPreset.Center);
@@ -648,14 +646,14 @@ public partial class CreatorScreen
             ShowPercentage = true,
             AccessibilityName = "Character save progress"
         };
-        global::Godot.ProgressBar backgroundProgress = _saveProgress;
-        global::Godot.StringName backgroundStyleName = "background";
+        ProgressBar backgroundProgress = _saveProgress;
+        StringName backgroundStyleName = "background";
         var progressBackground = new Color("1e2128");
-        global::Godot.StyleBox backgroundStyle = Box(progressBackground);
+        StyleBox backgroundStyle = Box(progressBackground);
         backgroundProgress.AddThemeStyleboxOverride(backgroundStyleName, backgroundStyle);
-        global::Godot.ProgressBar fillProgress = _saveProgress;
-        global::Godot.StringName fillStyleName = "fill";
-        global::Godot.StyleBox fillStyle = Box(Accent, Accent);
+        ProgressBar fillProgress = _saveProgress;
+        StringName fillStyleName = "fill";
+        StyleBox fillStyle = Box(Accent, Accent);
         fillProgress.AddThemeStyleboxOverride(fillStyleName, fillStyle);
         content.AddChild(_saveProgress);
     }

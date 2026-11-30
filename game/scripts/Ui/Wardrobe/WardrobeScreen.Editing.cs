@@ -2,7 +2,6 @@ using AAReborn.Characters.Rendering;
 using AAReborn.AssetLoading;
 using Godot;
 using AAReborn.Characters.Appearance;
-using AAReborn.Content.Original;
 
 namespace AAReborn.Ui.Wardrobe;
 
@@ -197,7 +196,7 @@ public partial class WardrobeScreen
             int choice = socksIndex;
             string socksNodeName = $"Socks{socksIndex}";
             float socksX = SocksGridLeft + socksIndex * SocksGridStep;
-            global::Godot.Rect2 socksButtonBounds = new Rect2(
+            Rect2 socksButtonBounds = new Rect2(
                 socksX,
                 EditingButtonTop,
                 EditingIconSize,
@@ -226,7 +225,7 @@ public partial class WardrobeScreen
             int choice = lengthIndex;
             string lengthLabel = lengthIndex == 0 ? "Long" : "Short";
             float lengthX = LengthChoiceLeft + lengthIndex * LengthChoiceStep;
-            global::Godot.Rect2 lengthButtonBounds = new Rect2(
+            Rect2 lengthButtonBounds = new Rect2(
                 lengthX,
                 EditingButtonTop,
                 LengthChoiceWidth,
@@ -247,7 +246,7 @@ public partial class WardrobeScreen
             string partNodeName = $"Part{(int)part}";
             float partX = PartGridLeft + partIndex % PartGridColumns * PartGridStep;
             float partY = PartGridTop + partIndex / PartGridColumns * PartGridStep;
-            global::Godot.Rect2 partBounds = new Rect2(
+            Rect2 partBounds = new Rect2(
                 partX,
                 partY,
                 EditingIconSize,
@@ -344,7 +343,7 @@ public partial class WardrobeScreen
             int visiblePatternRow = rowIndex;
             string patternNodeName = $"Pattern{rowIndex}";
             float patternRowY = PatternListTop + rowIndex * PatternListStep;
-            global::Godot.Rect2 patternRowBounds = new Rect2(
+            Rect2 patternRowBounds = new Rect2(
                 PatternListLeft,
                 patternRowY,
                 PatternButtonWidth,
@@ -401,7 +400,7 @@ public partial class WardrobeScreen
             _partButtons[part].Visible = (parts & (1 << part)) != 0;
         }
 
-        global::System.Collections.Generic.List<global::Godot.TextureButton> partButtons = _partButtons;
+        List<TextureButton> partButtons = _partButtons;
         int selectedPartIndex = (int)_part;
         UpdateChoice(partButtons, selectedPartIndex);
 
@@ -528,7 +527,7 @@ public partial class WardrobeScreen
     {
         float hue = point.X;
         float saturation = 1 - point.Y;
-        global::Godot.Vector3 selectedHsv = new Vector3(hue, saturation, _paletteHsv.Z);
+        Vector3 selectedHsv = new Vector3(hue, saturation, _paletteHsv.Z);
         SetColor(selectedHsv);
     }
 
@@ -537,7 +536,7 @@ public partial class WardrobeScreen
         float hue = _paletteHsv.X;
         float saturation = _paletteHsv.Y;
         float brightness = 1 - point.Y;
-        global::Godot.Vector3 selectedHsv = new Vector3(hue, saturation, brightness);
+        Vector3 selectedHsv = new Vector3(hue, saturation, brightness);
         SetColor(selectedHsv);
     }
 
@@ -758,8 +757,8 @@ public partial class WardrobeScreen
             MouseFilter = MouseFilterEnum.Ignore
         };
         AddChild(panel);
-        global::Godot.Rect2 artBounds = new Rect2(Vector2.Zero, bounds.Size);
-        global::Godot.Texture2D? panelTexture = Assets.Instance.Texture(art);
+        Rect2 artBounds = new Rect2(Vector2.Zero, bounds.Size);
+        Texture2D? panelTexture = Assets.Instance.Texture(art);
         AddArt(artBounds, panelTexture, panel);
 
         return panel;
@@ -807,13 +806,13 @@ public partial class WardrobeScreen
                     _preview.ChangeWardrobePose();
                 }
 
-                global::Godot.Vector2 normalizedPoint = (button.Position / bounds.Size).Clamp(Vector2.Zero, Vector2.One);
+                Vector2 normalizedPoint = (button.Position / bounds.Size).Clamp(Vector2.Zero, Vector2.One);
                 change(normalizedPoint);
                 dragControl.AcceptEvent();
             }
             else if (dragging && input is InputEventMouseMotion motion)
             {
-                global::Godot.Vector2 normalizedPoint = (motion.Position / bounds.Size).Clamp(Vector2.Zero, Vector2.One);
+                Vector2 normalizedPoint = (motion.Position / bounds.Size).Clamp(Vector2.Zero, Vector2.One);
                 change(normalizedPoint);
                 dragControl.AcceptEvent();
             }

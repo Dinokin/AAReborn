@@ -1,4 +1,3 @@
-using AAReborn.Characters;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
@@ -565,7 +564,7 @@ internal sealed partial class NpcPlanner
             result.Plan = destination is >= 0 and < PlannerPublicRoomCount && recipientTargets.Any(
                 groupCandidate =>
                 {
-                    global::AAReborn.Gameplay.Class.ClassData classDetails = details;
+                    ClassData classDetails = details;
                     bool includeManualPlayer = !AutoPlayer;
 
                     return CampusGroupRules.CanInvite(

@@ -100,7 +100,7 @@ internal sealed partial class CampusSocialState
                     }
                     teacherMultiplier = GroupTeacherFactors[Math.Clamp(adjustedTeacherGrade, 0, ScheduledMaximumGrade)];
                 }
-                global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor pupilActor = actor;
+                Actor pupilActor = actor;
                 float weightedMoodAverage = actor.Mood.CurrentAverage(GroupTrainingWeights) * teacherMultiplier;
                 int pupilOutcomeTier = CampusSocialRules.PickActivityOutcomeTier(
                     weightedMoodAverage,
@@ -204,7 +204,7 @@ internal sealed partial class CampusSocialState
 
             outcomes[actor.Seat] = participantOutcome;
             // 53DF80 uses the scheduled flag and selects54+result, including absence53.
-            global::AAReborn.Gameplay.Class.Social.CampusSocialRules moodRules = rules;
+            CampusSocialRules moodRules = rules;
             int moodRow = 54 + participantOutcome;
             moodRules.ApplyTrainingMood(
                 moodRow,

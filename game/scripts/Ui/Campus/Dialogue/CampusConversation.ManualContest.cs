@@ -1,9 +1,7 @@
 using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Audio;
-using AAReborn.Characters;
 using AAReborn.Gameplay.Actions;
-using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Class.Social;
 
 namespace AAReborn.Ui.Campus.Dialogue;

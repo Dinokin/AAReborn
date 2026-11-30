@@ -97,8 +97,8 @@ public partial class Startup : ColorRect
         var sequence = _sequence;
         double remainingDisplaySeconds = DisplaySeconds - FadeSeconds;
         sequence.TweenInterval(remainingDisplaySeconds);
-        global::Godot.Tween introSequence = _sequence;
-        global::Godot.Callable leaveCallback = Callable.From(
+        Tween introSequence = _sequence;
+        Callable leaveCallback = Callable.From(
             Leave);
         introSequence.TweenCallback(
             leaveCallback);
@@ -134,8 +134,8 @@ public partial class Startup : ColorRect
             "modulate:a",
             0.0,
             FadeSeconds);
-        global::Godot.Tween outroTween = fade;
-        global::Godot.Callable openTitleCallback = Callable.From(
+        Tween outroTween = fade;
+        Callable openTitleCallback = Callable.From(
             OpenTitle);
         outroTween.TweenCallback(
             openTitleCallback);

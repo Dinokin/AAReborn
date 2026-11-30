@@ -73,17 +73,17 @@ internal sealed class CharacterFaceEffects
 
         var diffuse = new Vector3(native.Color.R, native.Color.G, native.Color.B);
         material.SetShaderParameter("diffuse", diffuse);
-        global::Godot.ShaderMaterial opacityMaterial = material;
-        global::Godot.StringName opacityParameter = "opacity";
-        global::Godot.Variant initialOpacity = tears ? native.Color.A : 0f;
+        ShaderMaterial opacityMaterial = material;
+        StringName opacityParameter = "opacity";
+        Variant initialOpacity = tears ? native.Color.A : 0f;
         opacityMaterial.SetShaderParameter(opacityParameter, initialOpacity);
         material.SetShaderParameter("two_sided", surface.TwoSided);
         if (native.Name.EndsWith("_M_hoho", StringComparison.Ordinal))
             material.SetShaderParameter("coplanar_blush", true);
 
-        global::Godot.ShaderMaterial cutoutMaterial = material;
-        global::Godot.StringName alphaCutoffParameter = "alpha_cutoff";
-        global::Godot.Variant alphaCutoff = surface.AlphaCutoff / AlphaByteScale;
+        ShaderMaterial cutoutMaterial = material;
+        StringName alphaCutoffParameter = "alpha_cutoff";
+        Variant alphaCutoff = surface.AlphaCutoff / AlphaByteScale;
         cutoutMaterial.SetShaderParameter(alphaCutoffParameter, alphaCutoff);
 
         return material;
@@ -92,8 +92,8 @@ internal sealed class CharacterFaceEffects
     public void Retarget(IEnumerable<MeshInstance3D> meshes)
     {
         _meshes.Clear();
-        global::System.Collections.Generic.List<global::Godot.MeshInstance3D> effectMeshes = _meshes;
-        global::System.Collections.Generic.IEnumerable<global::Godot.MeshInstance3D> matchingEffectMeshes = meshes.Where(
+        List<MeshInstance3D> effectMeshes = _meshes;
+        IEnumerable<MeshInstance3D> matchingEffectMeshes = meshes.Where(
             mesh => IsEffectFrame(mesh.Name));
         effectMeshes.AddRange(
             matchingEffectMeshes);

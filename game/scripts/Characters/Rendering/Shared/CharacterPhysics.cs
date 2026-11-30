@@ -369,8 +369,8 @@ internal partial class CharacterPhysics : Node3D
                     : body.AnimatedGravity is { } reference
                         ? skeleton.GetBoneGlobalPose(reference.RootBone).Basis * reference.BoneUpInRootSpace
                         : skeleton.GetBoneGlobalPose(body.Bone).Basis.Y;
-                global::Godot.RigidBody3D rigidBody = body.RigidBody;
-                global::Godot.Vector3 worldGravityForce = (GlobalBasis * boneUp).Normalized() * (body.Definition.Gravity * body.RigidBody.Mass);
+                RigidBody3D rigidBody = body.RigidBody;
+                Vector3 worldGravityForce = (GlobalBasis * boneUp).Normalized() * (body.Definition.Gravity * body.RigidBody.Mass);
                 rigidBody.ApplyCentralForce(worldGravityForce);
             }
         }
@@ -496,9 +496,9 @@ internal partial class CharacterPhysics : Node3D
         int parentBoneIndex = rig.Skeleton.GetBoneParent(bone);
         var parentOrigin = parentBoneIndex >= 0 && bodyDefinition.Revision && bodyDefinition.CopyTranslation
             ? rig.Skeleton.GetBoneGlobalPose(parentBoneIndex).AffineInverse() * initial.Origin : Vector3.Zero;
-        global::Godot.RigidBody3D boundRigidBody = rigidBody;
-        global::Godot.Transform3D boneRestTransform = pose;
-        global::Godot.Vector3 parentLocalRestOrigin = parentOrigin;
+        RigidBody3D boundRigidBody = rigidBody;
+        Transform3D boneRestTransform = pose;
+        Vector3 parentLocalRestOrigin = parentOrigin;
         var boundBody = new Body(
             rig,
             bone,
@@ -595,9 +595,9 @@ internal partial class CharacterPhysics : Node3D
         }
 
         var rid = PhysicsServer3D.JointCreate();
-        global::Godot.Rid bodyARid = bodyA.RigidBody.GetRid();
-        global::Godot.Transform3D bodyALocalJointFrame = frameA;
-        global::Godot.Rid bodyBRid = bodyB.RigidBody.GetRid();
+        Rid bodyARid = bodyA.RigidBody.GetRid();
+        Transform3D bodyALocalJointFrame = frameA;
+        Rid bodyBRid = bodyB.RigidBody.GetRid();
         PhysicsServer3D.JointMakeGeneric6Dof(
             rid,
             bodyARid,
@@ -726,8 +726,8 @@ internal partial class CharacterPhysics : Node3D
         {
             if (!force.IsZeroApprox())
             {
-                global::Godot.RigidBody3D forceBodyA = bodyA;
-                global::Godot.Vector3 reactionForce = -force;
+                RigidBody3D forceBodyA = bodyA;
+                Vector3 reactionForce = -force;
                 forceBodyA.ApplyForce(reactionForce, offsetA);
             }
 

@@ -1,6 +1,4 @@
 using Godot;
-using AAReborn.Characters.Rendering.Shared;
-using AAReborn.Formats.Original;
 
 namespace AAReborn.Characters.Rendering.HighDetail;
 
@@ -64,7 +62,7 @@ public partial class CharacterPreview
         Show();
     }
 
-    internal async System.Threading.Tasks.Task SettleCard(Action<float>? progress = null)
+    internal async Task SettleCard(Action<float>? progress = null)
     {
         if (!_cardRender || _model is null)
         {
@@ -77,9 +75,9 @@ public partial class CharacterPreview
         // rigid bodies must run through real physics ticks, not direct callbacks.
         for (int settleFrameIndex = 0; settleFrameIndex < CardSettleFrames; settleFrameIndex++)
         {
-            global::Godot.GodotObject physicsFrameTree = GetTree();
+            GodotObject physicsFrameTree = GetTree();
             await ToSignal(physicsFrameTree, SceneTree.SignalName.PhysicsFrame);
-            if (!GodotObject.IsInstanceValid(model) || _model != model)
+            if (!IsInstanceValid(model) || _model != model)
             {
                 throw new InvalidOperationException("The card model changed during capture.");
             }
@@ -94,7 +92,7 @@ public partial class CharacterPreview
                 progress.Invoke(fraction);
             }
         }
-        global::Godot.GodotObject processFrameTree = GetTree();
+        GodotObject processFrameTree = GetTree();
         await ToSignal(processFrameTree, SceneTree.SignalName.ProcessFrame);
         foreach (var body in model.FindChildren(
             "*",

@@ -1,7 +1,5 @@
 using static AAReborn.Content.Original.OriginalLiquidContacts;
 using Godot;
-using System.Text;
-using AAReborn.AssetLoading;
 
 namespace AAReborn.Characters.Rendering.Shared;
 

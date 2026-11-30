@@ -17,7 +17,7 @@ internal static class OriginalWardrobeCatalog
 
     internal static ImmutableArray<uint>? DefaultPalette(bool male, int style, Func<string, string, byte[]?> readMember, Func<string, string, byte[]?> readRegisteredMember)
     {
-        global::System.FormattableString paletteNameFormat = $"{(male ? 'S' : 'A')}00_{style:D2}_00_00.color";
+        FormattableString paletteNameFormat = $"{(male ? 'S' : 'A')}00_{style:D2}_00_00.color";
         var name = FormattableString.Invariant(paletteNameFormat);
 
         return (readMember("jg2p01_00_00", name) ?? readRegisteredMember("jg2p01_", name))
@@ -40,7 +40,7 @@ internal static class OriginalWardrobeCatalog
     {
         bool male = member.Gender == 0;
         var styles = new Dictionary<int, Style>();
-        global::System.FormattableString styleTableNameFormat = $"jg2p_00_{member.Gender:D2}_02_00.lst";
+        FormattableString styleTableNameFormat = $"jg2p_00_{member.Gender:D2}_02_00.lst";
         string baseTable = FormattableString.Invariant(styleTableNameFormat);
         byte[]? baseBytes = readMember("jg2p00_00_00", baseTable);
         foreach (var row in Rows(baseBytes))

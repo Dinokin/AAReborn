@@ -1,4 +1,3 @@
-using Godot;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;

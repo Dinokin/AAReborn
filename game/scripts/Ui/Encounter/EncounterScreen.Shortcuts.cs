@@ -1,6 +1,5 @@
 using Godot;
 using AAReborn.Characters.Rendering.HighDetail;
-using AAReborn.Gameplay.Encounters;
 using AAReborn.Rendering;
 using AAReborn.Settings;
 

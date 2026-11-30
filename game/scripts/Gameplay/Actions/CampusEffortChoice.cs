@@ -1,5 +1,3 @@
-using Godot;
-
 namespace AAReborn.Gameplay.Actions;
 
 internal enum CampusEffortChoice

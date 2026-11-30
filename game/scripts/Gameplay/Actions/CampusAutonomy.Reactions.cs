@@ -1,5 +1,4 @@
 using Godot;
-using AAReborn.Characters;
 using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Actions.Dialogue;
@@ -622,7 +621,7 @@ internal sealed partial class CampusAutonomy
             targetSeat,
             actor.Room,
             _draw);
-        global::AAReborn.Gameplay.Class.Social.CampusSocialState socialState = _social;
+        CampusSocialState socialState = _social;
         int conflictAction = routine.Plan.Action;
         int initiatorSeat = routine.Seat;
         int conversationRoom = actor.Room;
@@ -654,10 +653,10 @@ internal sealed partial class CampusAutonomy
         routine.Stage = RoutineStage.Acting;
         int initiatorFacingSeat = routine.Seat;
         int initiatorRoom = actor.Room;
-        global::Godot.Transform3D initiatorFacingPose = Face(actor.Pose, partner.Pose.Origin);
+        Transform3D initiatorFacingPose = Face(actor.Pose, partner.Pose.Origin);
         _world.Move(initiatorFacingSeat, initiatorRoom, initiatorFacingPose);
         int recipientRoom = partner.Room;
-        global::Godot.Transform3D recipientFacingPose = Face(partner.Pose, actor.Pose.Origin);
+        Transform3D recipientFacingPose = Face(partner.Pose, actor.Pose.Origin);
         _world.Move(targetSeat, recipientRoom, recipientFacingPose);
         _world.SetMotion(routine.Seat, new(false)
         {

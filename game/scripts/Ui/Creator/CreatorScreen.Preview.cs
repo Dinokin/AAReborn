@@ -4,7 +4,6 @@ using AAReborn.Audio;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Characters.Rendering;
-using AAReborn.Formats.Original;
 using AAReborn.Settings;
 
 namespace AAReborn.Ui.Creator;
@@ -87,7 +86,7 @@ public partial class CreatorScreen
             }
         }
 
-        global::Godot.OptionButton clothingStatePicker = _clothingStatePicker;
+        OptionButton clothingStatePicker = _clothingStatePicker;
         int selectedItemIndex = states.FindIndex(
             clothingState => clothingState.Id == _clothingState);
         if (_clothingStatePicker.Selected != selectedItemIndex)

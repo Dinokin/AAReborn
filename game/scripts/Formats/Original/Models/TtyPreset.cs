@@ -124,7 +124,7 @@ internal sealed record TtyPreset(string[,][] Names, Dictionary<int, TtyPreset.Pr
 
     private static void SkipName(BinaryReader reader)
     {
-        global::System.IO.Stream presetStream = reader.BaseStream;
+        Stream presetStream = reader.BaseStream;
         long nameByteCount = reader.ReadByte();
         presetStream.Seek(nameByteCount, SeekOrigin.Current);
     }

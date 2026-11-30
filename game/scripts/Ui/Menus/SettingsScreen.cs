@@ -391,7 +391,7 @@ public partial class SettingsScreen : Control
             string colorSettingKey = "boy_" + channel;
             string colorLabel = "Set color " + channel;
             float sliderX = BoyColorFirstX + channelIndex * BoyColorColumnStep;
-            global::Godot.Vector2 sliderStart = new Vector2(sliderX, BoyColorSliderY);
+            Vector2 sliderStart = new Vector2(sliderX, BoyColorSliderY);
             string sliderArt = $"sp_16_00_{FirstBoyColorSliderArt + channelIndex:D2}.tga";
             AddSlider(
                 systemPage,
@@ -676,9 +676,9 @@ public partial class SettingsScreen : Control
         for (int riskCode = 0; riskCode < pregnancyLabels.Length; riskCode++)
         {
             string riskLabel = pregnancyLabels[riskCode];
-            global::Godot.Variant riskValue = riskCode;
+            Variant riskValue = riskCode;
             float riskChoiceX = PregnancyChoiceLeft + riskCode * PregnancyChoiceStep;
-            global::Godot.Vector2 riskChoicePosition = new Vector2(riskChoiceX, PregnancyChoiceTop);
+            Vector2 riskChoicePosition = new Vector2(riskChoiceX, PregnancyChoiceTop);
             string riskChoiceArt = $"sp_16_00_{FirstPregnancyChoiceArt + riskCode:D2}.bmp";
             AddChoice(
                 firstAdditionalPage,
@@ -710,11 +710,11 @@ public partial class SettingsScreen : Control
             for (int row = 0; row < AdditionalTwoColumns[column].Length; row++)
             {
                 string key = AdditionalTwoColumns[column][row];
-                global::Godot.Control togglePage = _pages[(int)SettingsPage.AdditionalTwo];
+                Control togglePage = _pages[(int)SettingsPage.AdditionalTwo];
                 string toggleLabel = key.Capitalize();
                 float toggleX = columnPositions[column];
                 float toggleY = AdditionalToggleTop + row * AdditionalToggleRowStep;
-                global::Godot.Vector2 togglePosition = new Vector2(toggleX, toggleY);
+                Vector2 togglePosition = new Vector2(toggleX, toggleY);
                 AddCheckbox(
                     togglePage,
                     "additional",
@@ -744,7 +744,7 @@ public partial class SettingsScreen : Control
             string rateEnabledKey = rate + "_enabled";
             string rateEnabledLabel = "Override " + label;
             float rateToggleX = leftColumn ? RelationshipLeftCheckX : RelationshipRightCheckX;
-            global::Godot.Vector2 rateTogglePosition = new Vector2(rateToggleX, rowY);
+            Vector2 rateTogglePosition = new Vector2(rateToggleX, rowY);
             AddCheckbox(
                 thirdAdditionalPage,
                 "additional",
@@ -753,7 +753,7 @@ public partial class SettingsScreen : Control
                 rateTogglePosition);
             string rateLabel = label + " point ratio";
             float rateNumberX = leftColumn ? RelationshipLeftNumberX : RelationshipRightNumberX;
-            global::Godot.Vector2 rateNumberPosition = new Vector2(rateNumberX, rowY);
+            Vector2 rateNumberPosition = new Vector2(rateNumberX, rowY);
             AddNumber(
                 thirdAdditionalPage,
                 rate,
@@ -765,8 +765,8 @@ public partial class SettingsScreen : Control
         SettingsPage[] additionalPages = [SettingsPage.AdditionalOne, SettingsPage.AdditionalTwo, SettingsPage.AdditionalThree, SettingsPage.ExtendedSave];
         for (int pageIndex = 0; pageIndex < additionalPages.Length; pageIndex++)
         {
-            global::Godot.Control additionalPage = _pages[(int)additionalPages[pageIndex]];
-            global::Godot.Rect2 pageSwitchBounds = AdditionalPageSwitchBounds;
+            Control additionalPage = _pages[(int)additionalPages[pageIndex]];
+            Rect2 pageSwitchBounds = AdditionalPageSwitchBounds;
             var nextPage = additionalPages[(pageIndex + 1) % additionalPages.Length];
             var pageButton = AddPageButton(
                 additionalPage,
@@ -805,10 +805,10 @@ public partial class SettingsScreen : Control
         {
             var tabIndex = (SettingsPage)tabArrayIndex;
             string label = tabLabels[tabArrayIndex];
-            global::Godot.Control tabParent = this;
+            Control tabParent = this;
             string tabNodeName = "Tab" + label;
             float tabX = SettingsTabLeft + tabArrayIndex * SettingsTabStep;
-            global::Godot.Rect2 tabBounds = new Rect2(
+            Rect2 tabBounds = new Rect2(
                 tabX,
                 SettingsTabTop,
                 SettingsTabWidth,
@@ -948,17 +948,17 @@ public partial class SettingsScreen : Control
         }
 
         Vector2 grabberSize = grabber.GetSize();
-        global::Godot.Control sliderControl = slider;
-        global::Godot.Vector2 sliderPosition = trackStart - grabberSize / 2f;
-        global::Godot.Vector2 sliderSize = new Vector2(trackLength, 0) + grabberSize;
-        global::Godot.Rect2 sliderBounds = new Rect2(sliderPosition, sliderSize);
+        Control sliderControl = slider;
+        Vector2 sliderPosition = trackStart - grabberSize / 2f;
+        Vector2 sliderSize = new Vector2(trackLength, 0) + grabberSize;
+        Rect2 sliderBounds = new Rect2(sliderPosition, sliderSize);
         Place(page, sliderControl, sliderBounds);
         Bind(
             group,
             key,
             () =>
             {
-                global::Godot.HSlider boundSlider = slider;
+                HSlider boundSlider = slider;
                 double settingPercent = _settings.GetValue(group, key).AsDouble();
                 boundSlider.SetValueNoSignal(settingPercent);
             });

@@ -404,7 +404,7 @@ internal sealed partial class CampusConversation : Control
             "SpeakerPlate",
             "sp_06_01_01.tga",
             SpeakerPlateBounds);
-        global::Godot.Control conversationPanel = this;
+        Control conversationPanel = this;
         string weekdayTextureFile = $"sp_06_02_{(int)_details.Weekday:00}.tga";
         var weekday = AddArt(
             conversationPanel,
@@ -440,12 +440,12 @@ internal sealed partial class CampusConversation : Control
         for (int categoryIndex = 0; categoryIndex < Categories.Length; categoryIndex++)
         {
             int selectedCategoryIndex = categoryIndex;
-            global::Godot.Control categoryPanel = _categories;
+            Control categoryPanel = _categories;
             string categoryButtonName = $"Category{categoryIndex}";
             string categoryLabel = Categories[categoryIndex];
             string categoryTextureFile = $"sp_05_00_{categoryIndex:00}.tga";
             float categoryButtonTop = CategoryButtonTop + categoryIndex * CategoryButtonStride;
-            global::Godot.Rect2 categoryButtonBounds = new(
+            Rect2 categoryButtonBounds = new(
                 CategoryButtonLeft,
                 categoryButtonTop,
                 CategoryButtonSize,
@@ -847,12 +847,12 @@ internal sealed partial class CampusConversation : Control
                 ConversationCategory.Romance => romanceRow++,
                 _ => actionIndex,
             };
-            global::Godot.Control actionPanel = _actions;
+            Control actionPanel = _actions;
             string actionButtonName = $"Action{actionId}";
             string actionLabel = Actions[categoryIndex][actionIndex];
             string actionTextureFile = $"sp_05_{categoryIndex + 1:00}_{actionIndex:00}.tga";
             float actionButtonTop = ActionTops[categoryIndex] + displayRow * ActionButtonStride;
-            global::Godot.Rect2 actionButtonBounds = new(
+            Rect2 actionButtonBounds = new(
                 ActionButtonLeft,
                 actionButtonTop,
                 ActionButtonWidth,
@@ -875,8 +875,8 @@ internal sealed partial class CampusConversation : Control
 
     private TextureRect CategorySelection(int categoryIndex)
     {
-        global::Godot.Control categoryPanel = _categories;
-        global::Godot.NodePath selectionPath = $"Category{categoryIndex}/Selected";
+        Control categoryPanel = _categories;
+        NodePath selectionPath = $"Category{categoryIndex}/Selected";
 
         return categoryPanel.GetNode<TextureRect>(selectionPath);
     }
@@ -1173,11 +1173,11 @@ internal sealed partial class CampusConversation : Control
         _chance.AddChild(frame);
         for (int digitIndex = 0; digitIndex < digits.Length; digitIndex++)
         {
-            global::Godot.Control chancePanel = _chance;
+            Control chancePanel = _chance;
             string digitNodeName = $"Digit{digitIndex}";
             string digitTextureFile = $"sp_06_00_{digits[digitIndex] - '0':00}.tga";
             float digitLeft = ChanceDigitLeft + ChanceDigitWidth * digitIndex;
-            global::Godot.Rect2 digitBounds = new(
+            Rect2 digitBounds = new(
                 digitLeft,
                 0,
                 ChanceDigitWidth,

@@ -1,11 +1,8 @@
-using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
-using AAReborn.Formats.Original;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
-using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Gameplay.AI;
 
@@ -48,7 +45,7 @@ internal sealed partial class NpcPlanner
         {
             if (social.HasTrait(actorSeat, traitIndex))
             {
-                global::System.Collections.Generic.SortedSet<int> groupCoefficientRows = coefficientRows;
+                SortedSet<int> groupCoefficientRows = coefficientRows;
                 int traitFactorRow = 21 + traitIndex;
                 groupCoefficientRows.Add(traitFactorRow);
             }

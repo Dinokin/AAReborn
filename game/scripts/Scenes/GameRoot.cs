@@ -112,7 +112,7 @@ public partial class GameRoot : Control
         ApplySoundSettings("sound", "");
 
         PlayMusic(TitleMusic);
-        global::Godot.Tween introTween = BeginFade(Colors.White, 1);
+        Tween introTween = BeginFade(Colors.White, 1);
         Reveal(introTween, FadeSeconds);
     }
 
@@ -151,7 +151,7 @@ public partial class GameRoot : Control
 
     private static AudioStream? Sound(MenuSound cue)
     {
-        global::AAReborn.AssetLoading.Assets assets = Assets.Instance;
+        Assets assets = Assets.Instance;
         int slot = (int)cue;
         string cueFileName = $"dse_00_{slot:00}.wav";
 
@@ -267,14 +267,14 @@ public partial class GameRoot : Control
         _roster.CardSelected += () => PlayClick(_listSound);
         _roster.WardrobeClosing += (close, applied) =>
         {
-            global::Godot.AudioStream? wardrobeCue = applied ? _confirmSound : _cancelSound;
+            AudioStream? wardrobeCue = applied ? _confirmSound : _cancelSound;
             FadeTo(
                 close,
                 wardrobeCue);
         };
         _roster.WardrobePresetCue += cue =>
         {
-            global::Godot.AudioStream? presetCue = Sound(cue);
+            AudioStream? presetCue = Sound(cue);
             PlayClick(presetCue);
         };
         _roster.SeatClicked += () => PlayClick(_confirmSound);
@@ -378,7 +378,7 @@ public partial class GameRoot : Control
             return;
         }
 
-        global::System.Collections.Generic.IReadOnlyList<global::AAReborn.Gameplay.Class.Club> clubDetails = _clubSetup.ClubDetails();
+        IReadOnlyList<Club> clubDetails = _clubSetup.ClubDetails();
         var draft = screen.CreateClass(clubDetails);
         if (GameSession.ValidateNewClass(draft) is { } error)
         {
@@ -782,14 +782,14 @@ public partial class GameRoot : Control
     private void RequestDelete()
     {
         PlayClick(_listSound);
-        global::Godot.Texture2D? deletePanel = Assets.Instance.Texture("sp_02_00_03.tga");
+        Texture2D? deletePanel = Assets.Instance.Texture("sp_02_00_03.tga");
         OpenPrompt(PromptAction.DeleteSave, deletePanel);
     }
 
     private void RequestTransferOut()
     {
         PlayClick(_selectSound);
-        global::Godot.Texture2D? transferOutPanel = Assets.Instance.Texture("sp_02_00_04.tga");
+        Texture2D? transferOutPanel = Assets.Instance.Texture("sp_02_00_04.tga");
         OpenPrompt(PromptAction.TransferOut, transferOutPanel);
     }
 
@@ -1015,19 +1015,19 @@ public partial class GameRoot : Control
         }
 
         PlayClick(cue);
-        global::Godot.Color fadeTint = tint ?? Colors.Black;
+        Color fadeTint = tint ?? Colors.Black;
         var tween = BeginFade(fadeTint, 0);
         tween.TweenProperty(
             _fade,
             "color:a",
             1.0,
             duration);
-        global::Godot.Tween swapTween = tween;
-        global::Godot.Callable swapCallback = Callable.From(
+        Tween swapTween = tween;
+        Callable swapCallback = Callable.From(
             swap);
         swapTween.TweenCallback(
             swapCallback);
-        global::Godot.Tween revealTween = tween;
+        Tween revealTween = tween;
         double revealSeconds = revealDuration ?? duration;
         Reveal(revealTween, revealSeconds);
     }
@@ -1047,7 +1047,7 @@ public partial class GameRoot : Control
             "color:a",
             0.0,
             duration);
-        global::Godot.Callable hideCallback = Callable.From(CompleteSceneReveal);
+        Callable hideCallback = Callable.From(CompleteSceneReveal);
         tween.TweenCallback(
             hideCallback);
     }

@@ -262,15 +262,15 @@ public partial class RosterScreen : ClassMenuScreen
             MouseFilter = MouseFilterEnum.Ignore,
         };
         button.AddChild(home);
-        global::System.Collections.Generic.List<global::AAReborn.Ui.Menus.RosterScreen.Seat> seatControls = _seats;
-        global::Godot.TextureButton seatButton = button;
-        global::Godot.TextureRect selectionArt = selection;
-        global::Godot.TextureRect portraitArt = portrait;
-        global::Godot.TextureRect badgeArt = badge;
-        global::Godot.Label familyLabel = AddSeatLabel(button, "Family", SeatFamilyY);
-        global::Godot.Label givenLabel = AddSeatLabel(button, "Given", SeatGivenY);
-        global::Godot.Label clubLabel = AddSeatLabel(button, "Club", SeatClubY);
-        global::AAReborn.Ui.Menus.RosterScreen.Seat seatControlsRecord = new Seat(
+        List<Seat> seatControls = _seats;
+        TextureButton seatButton = button;
+        TextureRect selectionArt = selection;
+        TextureRect portraitArt = portrait;
+        TextureRect badgeArt = badge;
+        Label familyLabel = AddSeatLabel(button, "Family", SeatFamilyY);
+        Label givenLabel = AddSeatLabel(button, "Given", SeatGivenY);
+        Label clubLabel = AddSeatLabel(button, "Club", SeatClubY);
+        Seat seatControlsRecord = new Seat(
             seatButton,
             selectionArt,
             portraitArt,

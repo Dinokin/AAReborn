@@ -1,6 +1,5 @@
 using Godot;
 using AAReborn.Gameplay.Encounters;
-using AAReborn.Settings;
 
 namespace AAReborn.Ui.Encounter;
 

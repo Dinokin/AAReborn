@@ -1,5 +1,4 @@
 using Godot;
-using AAReborn.Content.Original;
 using AAReborn.Gameplay.AI;
 
 namespace AAReborn.Gameplay.Campus;
@@ -222,9 +221,9 @@ internal sealed class CampusRoomRoutes(Func<int, CampusRoomRouteData?> readRoom,
 
     internal static Transform3D Upright(Transform3D pose)
     {
-        global::Godot.Vector3 upAxis = Vector3.Up;
+        Vector3 upAxis = Vector3.Up;
         float yawRadians = Mathf.Atan2(pose.Basis.Z.X, pose.Basis.Z.Z);
-        global::Godot.Basis yawBasis = new Basis(upAxis, yawRadians);
+        Basis yawBasis = new Basis(upAxis, yawRadians);
 
         return new(yawBasis, pose.Origin);
     }

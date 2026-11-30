@@ -3,7 +3,6 @@ using AAReborn.AssetLoading;
 using AAReborn.Audio;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Settings;
-using AAReborn.Ui.Campus;
 
 namespace AAReborn.Scenes;
 
@@ -23,12 +22,12 @@ public partial class GameRoot
 
     private void PlayMusic(string name)
     {
-        global::AAReborn.Audio.NativeMusicTransition musicTransition = _musicTransition;
+        NativeMusicTransition musicTransition = _musicTransition;
         int trackId = MusicId(name);
         musicTransition.Adopt(trackId);
         _queuedMusic = null;
         ApplyMusicGain(1);
-        global::Godot.AudioStream? trackStream = Assets.Instance.Music(name, CustomBgmEnabled);
+        AudioStream? trackStream = Assets.Instance.Music(name, CustomBgmEnabled);
         PlayMusicTrack(trackStream);
     }
 

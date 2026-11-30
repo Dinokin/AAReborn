@@ -124,7 +124,7 @@ public partial class LoadGameScreen : ClassMenuScreen
             var rowIndex = rowPosition;
             string rowNodeName = $"SaveRow{rowPosition}";
             float rowY = TrackTop + rowPosition * SaveRowHeight;
-            global::Godot.Rect2 rowBounds = new(
+            Rect2 rowBounds = new(
                 SaveListLeft,
                 rowY,
                 SaveListWidth,

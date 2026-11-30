@@ -1,6 +1,4 @@
 using AAReborn.Gameplay.AI;
-using Godot;
-using AAReborn.Characters;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Class.Social;
 

@@ -1,5 +1,4 @@
 using AAReborn.AssetLoading;
-using AAReborn.Characters;
 using AAReborn.Characters.Creator;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Storage.Installation;

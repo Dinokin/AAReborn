@@ -1,5 +1,4 @@
 using AAReborn.Gameplay.AI;
-using System.Buffers.Binary;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 
@@ -526,13 +525,13 @@ internal sealed partial class CampusSocialState
                     towardResponder,
                     draw);
             }
-            global::AAReborn.Gameplay.Class.Social.CampusSocialRules recipientMoodRules = rules;
+            CampusSocialRules recipientMoodRules = rules;
             int recipientMoodRow = PromisedDateMoodRow + activityOutcomeTier;
             recipientMoodRules.ApplyTrainingMood(
                 recipientMoodRow,
                 responder,
                 draw);
-            global::AAReborn.Gameplay.Class.Social.CampusSocialRules initiatorMoodRules = rules;
+            CampusSocialRules initiatorMoodRules = rules;
             int initiatorMoodRow = PromisedDateMoodRow + activityOutcomeTier;
             initiatorMoodRules.ApplyTrainingMood(
                 initiatorMoodRow,

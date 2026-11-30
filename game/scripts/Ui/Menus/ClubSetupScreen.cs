@@ -55,9 +55,9 @@ public partial class ClubSetupScreen : ClassMenuScreen
         var hoverArt = Assets.Instance.Texture("sp_11_00_02.bmp");
         for (var categoryIndex = 0; categoryIndex < CategoryNames.Length; categoryIndex++)
         {
-            global::System.Collections.Generic.List<global::Godot.Texture2D?> categoryIcons = _iconArt;
+            List<Texture2D?> categoryIcons = _iconArt;
             string categoryArt = $"sp_11_01_{categoryIndex:00}.tga";
-            global::Godot.Texture2D? categoryTexture = Assets.Instance.Texture(categoryArt);
+            Texture2D? categoryTexture = Assets.Instance.Texture(categoryArt);
             categoryIcons.Add(categoryTexture);
             BuildRow(categoryIndex, inputTheme);
             BuildTypeButton(categoryIndex, hoverArt);

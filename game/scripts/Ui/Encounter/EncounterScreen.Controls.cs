@@ -103,7 +103,7 @@ public partial class EncounterScreen
         for (int categoryIndex = 0; categoryIndex < icons.Length; categoryIndex++)
         {
             int capturedCategoryIndex = categoryIndex;
-            global::Godot.Control categoryParent = categories;
+            Control categoryParent = categories;
             string categoryNodeName = $"Category{capturedCategoryIndex}";
             string categoryLabel = PositionCategories[capturedCategoryIndex];
             string categoryTextureMember = $"sph_98_00_{capturedCategoryIndex:00}.tga";
@@ -148,8 +148,8 @@ public partial class EncounterScreen
         {
             float swapX = FrameSize.X - SwapRightInset;
             swap.Position = new Vector2(swapX, SwapTop);
-            global::Godot.TextureButton swapButton = swap;
-            global::Godot.Texture2D? swapHoverTexture = Assets.Instance.Texture("sph_99_01_01.bmp");
+            TextureButton swapButton = swap;
+            Texture2D? swapHoverTexture = Assets.Instance.Texture("sph_99_01_01.bmp");
             AttachHover(swapButton, swapHoverTexture);
         }
 
@@ -181,7 +181,7 @@ public partial class EncounterScreen
         for (int wardrobeIndex = 0; wardrobeIndex < wardrobeButtons.Length; wardrobeIndex++)
         {
             var command = (EncounterWardrobeControl)wardrobeIndex;
-            global::Godot.Control wardrobeParent = wardrobe;
+            Control wardrobeParent = wardrobe;
             string wardrobeNodeName = command.ToString();
             string wardrobeLabel = WardrobeLabels[wardrobeIndex];
             string wardrobeTextureMember = $"sph_99_00_{FirstWardrobeIcon - wardrobeIndex:00}.tga";
@@ -332,7 +332,7 @@ public partial class EncounterScreen
             for (int positionIndex = 0; positionIndex < rows.Length; positionIndex++)
             {
                 var style = rows[positionIndex];
-                global::Godot.Control positionParent = positions;
+                Control positionParent = positions;
                 string positionNodeName = $"Position{style.NativeOrder}";
                 string positionLabel = style.Name;
                 string positionTextureMember = $"sp{style.Stem}_00.tga";

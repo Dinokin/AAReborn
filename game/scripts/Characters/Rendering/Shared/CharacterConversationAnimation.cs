@@ -243,8 +243,8 @@ internal partial class CharacterConversationAnimation : Node
         ApplySkirtFrames(resetPoses);
         if (frames.TryGetValue("a01_J_Neck_03", out var neck))
         {
-            global::Godot.Node3D[] headAttachments = _attachments;
-            global::Godot.Transform3D headDelta = neck * _initialNeckInverse * _headAdjustment;
+            Node3D[] headAttachments = _attachments;
+            Transform3D headDelta = neck * _initialNeckInverse * _headAdjustment;
             CharacterModel.MoveHead(headAttachments, headDelta, resetPoses);
         }
     }

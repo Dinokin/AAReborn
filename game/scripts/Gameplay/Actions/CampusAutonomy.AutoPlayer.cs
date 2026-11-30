@@ -1,6 +1,3 @@
-using Godot;
-using AAReborn.Gameplay.Campus;
-
 namespace AAReborn.Gameplay.Actions;
 
 internal sealed partial class CampusAutonomy

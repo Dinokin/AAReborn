@@ -26,7 +26,7 @@ internal static class WardrobePatterns
         };
         foreach (int id in Assets.Instance.ClothingPatternIds(style, skirt))
         {
-            global::System.FormattableString patternLabelFormat = $"{id:D3}";
+            FormattableString patternLabelFormat = $"{id:D3}";
             string label = FormattableString.Invariant(patternLabelFormat);
             var choice = new Choice(id, label);
             choices.Add(choice);

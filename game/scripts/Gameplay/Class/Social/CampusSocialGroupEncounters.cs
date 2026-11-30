@@ -109,13 +109,13 @@ internal sealed partial class CampusSocialState
         var invitationHistoryKey = (initiator, recipient, encounterInvitationAction);
         _recent[invitationHistoryKey] = _recent.GetValueOrDefault(invitationHistoryKey).Add(acceptedResponse);
         _daily[invitationHistoryKey] = _daily.GetValueOrDefault(invitationHistoryKey).Add(acceptedResponse);
-        global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor initiatorActor = sender;
+        Actor initiatorActor = sender;
         bool initiatorHasAgreement = sender.Status.EncounterAgreement(0, recipient) is not null || sender.Status.EncounterAgreement(1, recipient) is not null;
         initiatorActor.SetOpinion(
             recipient,
             agreementOpinion,
             initiatorHasAgreement);
-        global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor recipientActor = receiver;
+        Actor recipientActor = receiver;
         bool recipientHasAgreement = receiver.Status.EncounterAgreement(0, initiator) is not null || receiver.Status.EncounterAgreement(1, initiator) is not null;
         recipientActor.SetOpinion(
             initiator,

@@ -1,7 +1,6 @@
 using Godot;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Class.Social;
-using AAReborn.Characters.Rendering.LowDetail;
 
 namespace AAReborn.Gameplay.Campus;
 

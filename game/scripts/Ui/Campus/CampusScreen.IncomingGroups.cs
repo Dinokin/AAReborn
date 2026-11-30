@@ -1,12 +1,9 @@
 using Godot;
 using AAReborn.AssetLoading;
-using AAReborn.Characters;
 using AAReborn.Characters.Rendering.LowDetail;
-using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Class.Social;
-using AAReborn.Settings;
 
 namespace AAReborn.Ui.Campus;
 
@@ -237,10 +234,10 @@ public partial class CampusScreen
             IncomingGroupChoiceArt art,
             Rect2 bounds)
         {
-            global::AAReborn.AssetLoading.Assets normalTextureAssets = Assets.Instance;
+            Assets normalTextureAssets = Assets.Instance;
             string normalTextureFile = $"sp_05_{(int)art:00}_00.tga";
             var normal = normalTextureAssets.Texture(normalTextureFile);
-            global::AAReborn.AssetLoading.Assets highlightTextureAssets = Assets.Instance;
+            Assets highlightTextureAssets = Assets.Instance;
             string highlightTextureFile = $"sp_05_{(int)art:00}_01.tga";
             var highlight = highlightTextureAssets.Texture(highlightTextureFile);
             var button = new TextureButton

@@ -127,8 +127,8 @@ public partial class WardrobeScreen
         var opened = OpenPresetPanel("SaveCostume");
         var panel = opened.Layer;
         var close = opened.Close;
-        global::Godot.Rect2 savePanelBounds = SavePresetPanelBounds;
-        global::Godot.Texture2D? savePanelTexture = Assets.Instance.Texture("sp_01_00_00.tga");
+        Rect2 savePanelBounds = SavePresetPanelBounds;
+        Texture2D? savePanelTexture = Assets.Instance.Texture("sp_01_00_00.tga");
         AddArt(savePanelBounds, savePanelTexture, panel);
         var name = new LineEdit
         {
@@ -226,8 +226,8 @@ public partial class WardrobeScreen
         var opened = OpenPresetPanel("LoadCostume");
         var panel = opened.Layer;
         var close = opened.Close;
-        global::Godot.Rect2 loadPanelBounds = LoadPresetPanelBounds;
-        global::Godot.Texture2D? loadPanelTexture = Assets.Instance.Texture("sp_01_02_00.tga");
+        Rect2 loadPanelBounds = LoadPresetPanelBounds;
+        Texture2D? loadPanelTexture = Assets.Instance.Texture("sp_01_02_00.tga");
         AddArt(loadPanelBounds, loadPanelTexture, panel);
         var rows = new (TextureButton Button, TextureRect Star, TextureRect Icon, Label Name, Label Date)[PresetRows];
         var presets = new List<ClothingPresetFile.Preset>();
@@ -281,7 +281,7 @@ public partial class WardrobeScreen
             int rowIndex = rowPosition;
             string rowNodeName = $"PresetRow{rowPosition}";
             float rowY = PresetListTop + rowPosition * PresetRowHeight;
-            global::Godot.Rect2 rowBounds = new Rect2(
+            Rect2 rowBounds = new Rect2(
                 PresetListLeft,
                 rowY,
                 PresetListWidth,
@@ -296,11 +296,11 @@ public partial class WardrobeScreen
                     Refresh();
                 },
                 panel);
-            global::Godot.Rect2 rowArtBounds = PresetRowArtworkBounds;
-            global::Godot.Texture2D? rowTexture = Assets.Instance.Texture("sp_01_02_06.bmp");
+            Rect2 rowArtBounds = PresetRowArtworkBounds;
+            Texture2D? rowTexture = Assets.Instance.Texture("sp_01_02_06.bmp");
             AddArt(rowArtBounds, rowTexture, rowButton);
-            global::Godot.Rect2 selectionBounds = PresetRowArtworkBounds;
-            global::Godot.Texture2D? selectionTexture = Assets.Instance.Texture("sp_01_02_07.tga");
+            Rect2 selectionBounds = PresetRowArtworkBounds;
+            Texture2D? selectionTexture = Assets.Instance.Texture("sp_01_02_07.tga");
             var star = AddArt(selectionBounds, selectionTexture, rowButton);
             var icon = AddArt(PresetRowIconBounds, null, rowButton);
             var name = PresetLabel(
@@ -577,8 +577,8 @@ public partial class WardrobeScreen
         var panelBack = _presetBack;
         var prompt = AddPresetBackdrop(this, "ConfirmCostume");
         panel.ProcessMode = ProcessModeEnum.Disabled;
-        global::Godot.Rect2 confirmationBounds = ConfirmPresetBounds;
-        global::Godot.Texture2D? confirmationTexture = Assets.Instance.Texture(art);
+        Rect2 confirmationBounds = ConfirmPresetBounds;
+        Texture2D? confirmationTexture = Assets.Instance.Texture(art);
         AddArt(confirmationBounds, confirmationTexture, prompt);
         var yes = AddButton(
             "Yes",
