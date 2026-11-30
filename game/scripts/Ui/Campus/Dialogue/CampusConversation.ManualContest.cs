@@ -24,6 +24,8 @@ internal sealed partial class CampusConversation
     private double _manualContestDecisionDelay;
     private bool _waitingForManualContestDecision;
     private AudioStreamPlayer? _manualContestChallengeVoice;
+    private QueuedDialogueVoice? _pendingObserverChallenge;
+    private VoiceMouth? _observerChallengeMouth;
 
     private void InitializeManualContestDecisionDelay()
     {
@@ -59,7 +61,7 @@ internal sealed partial class CampusConversation
                 break;
             case EncounterContestStep.Complete:
                 _encounterInterruptionComplete = true;
-                _voice.Stop();
+                StopLineVoice();
                 if (_session.CompleteManualContest())
                     Closed?.Invoke();
 
@@ -168,14 +170,21 @@ internal sealed partial class CampusConversation
         SetContestGaze(script.Lines);
         var line = script.Lines[0];
         _interruptionPreview!.SetConversationPose(line.Clip, line.Face);
-        if (CharacterVoice.LoadClip(Assets.Instance, line.Voice(member.Personality)) is not { } voice)
-            return;
+        if (CharacterVoice.ResolveMember(Assets.Instance, member.Personality, line.File) is { } resource)
+            _pendingObserverChallenge = new(resource, animateMouth: true);
+    }
 
+    private void StartObserverChallenge(PreparedDialogueVoice voice)
+    {
+        var member = _details.Roster[_session.ManualIntervention!.Observer];
         _manualContestChallengeVoice = new()
         {
             Name = "ContestChallengeVoice"
         };
         AddChild(_manualContestChallengeVoice);
-        PlayConversationVoice(voice, member, member.Personality, _manualContestChallengeVoice);
+        PlayConversationVoice(voice.Stream, member, member.Personality, _manualContestChallengeVoice);
+        _observerChallengeMouth = voice.Mouth;
+        if (_presentLineVoice is not null)
+            _interruptionPreview!.SetConversationVoice(_manualContestChallengeVoice, _observerChallengeMouth);
     }
 }

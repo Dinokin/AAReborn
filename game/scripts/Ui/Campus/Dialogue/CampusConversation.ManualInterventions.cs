@@ -30,7 +30,7 @@ internal sealed partial class CampusConversation
 
     internal void StopForManualIntervention()
     {
-        _voice.Stop();
+        StopLineVoice();
         _preview.SetConversationVoice(null);
         _interruptionPreview?.SetConversationVoice(null);
     }
@@ -108,7 +108,7 @@ internal sealed partial class CampusConversation
 
     private void AdvanceManualIntervention()
     {
-        if (_session.ManualIntervention is not { ActionId: not (int)CampusAction.ContestConversation } task || task.Completed || task.Cancelled || _voice.Playing)
+        if (_session.ManualIntervention is not { ActionId: not (int)CampusAction.ContestConversation } task || task.Completed || task.Cancelled || LineVoiceActive)
         {
             return;
         }

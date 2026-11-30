@@ -11,6 +11,11 @@ public partial class Assets
     private ClassVoices? _classVoices;
     internal int ClassCacheGeneration { get; private set; }
 
+    internal Task<PreparedDialogueVoice?> PrepareDialogueVoice(PersonalityResource resource, bool animateMouth, CancellationToken cancellation)
+    {
+        return _classVoices?.PrepareDialogueVoice(resource, animateMouth, cancellation) ?? Task.FromResult<PreparedDialogueVoice?>(null);
+    }
+
     internal Task<PreparedCharacterVoice> PrepareCampusVoice(PersonalityResource? primary, PersonalityResource? fallback, VoicePreparation preparation)
     {
         if (_classVoices is not { } voices)
@@ -124,16 +129,43 @@ public partial class Assets
             }
         }
 
-        internal PreparedCharacterVoice LoadClip(Installation reader, PersonalityResource resource)
+        internal Task<PreparedDialogueVoice?> PrepareDialogueVoice(PersonalityResource resource, bool animateMouth, CancellationToken cancellation)
+        {
+            lock (_gate)
+            {
+                if (_closed)
+                    return Task.FromResult<PreparedDialogueVoice?>(null);
+
+                return Task.Factory.StartNew(Read, cancellation, TaskCreationOptions.DenyChildAttach, _scheduler.ExclusiveScheduler);
+            }
+
+            PreparedDialogueVoice? Read()
+            {
+                if (LoadClip(_reader, resource, cancellation).Stream is not { } stream)
+                    return null;
+
+                var mouth = animateMouth ? new VoiceMouth(stream) : null;
+                if (_closed || cancellation.IsCancellationRequested)
+                {
+                    stream.Dispose();
+
+                    return null;
+                }
+
+                return new(stream, mouth);
+            }
+        }
+
+        internal PreparedCharacterVoice LoadClip(Installation reader, PersonalityResource resource, CancellationToken cancellation = default)
         {
             string key = $"{resource.Pack}/{resource.Member}";
-            if (_closed)
+            if (_closed || cancellation.IsCancellationRequested)
                 return default;
 
             AudioStream? stream;
             try
             {
-                stream = reader.ReadVoice(resource.Pack, resource.Member) is { } bytes && !_closed ? AudioDecoder.Decode(bytes, resource.Member) : null;
+                stream = reader.ReadVoice(resource.Pack, resource.Member) is { } bytes && !_closed && !cancellation.IsCancellationRequested ? AudioDecoder.Decode(bytes, resource.Member) : null;
             }
             catch (Exception error) when (IsAssetError(error))
             {
@@ -142,7 +174,7 @@ public partial class Assets
 
             lock (_gate)
             {
-                if (_closed)
+                if (_closed || cancellation.IsCancellationRequested)
                 {
                     stream?.Dispose();
 

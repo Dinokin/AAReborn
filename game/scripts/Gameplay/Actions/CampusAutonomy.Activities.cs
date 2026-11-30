@@ -119,6 +119,9 @@ internal sealed partial class CampusAutonomy
 
     internal CampusAiActivity ReadAiActivity(int actorSeat)
     {
+        if ((uint)actorSeat < _observedActivities.Length && (_observingSeats & (1u << actorSeat)) != 0)
+            return _observedActivities[actorSeat];
+
         var activity = ReadControllerActivity(actorSeat);
         var roles = _encounterRoleFlags.GetValueOrDefault(actorSeat);
         var continuation = _encounterContinuations.GetValueOrDefault(actorSeat);

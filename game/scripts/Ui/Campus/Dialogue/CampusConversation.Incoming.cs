@@ -50,7 +50,7 @@ internal sealed partial class CampusConversation
 
     private void AdvanceIncoming()
     {
-        if (_phase == Phase.IncomingQuestion && _session.TryBeginGust(!_voice.Playing))
+        if (_phase == Phase.IncomingQuestion && _session.TryBeginGust(!LineVoiceActive))
         {
             StartGust();
 
@@ -75,7 +75,7 @@ internal sealed partial class CampusConversation
             return;
         }
 
-        _voice.Stop();
+        StopLineVoice();
         _phase = Phase.IncomingChoice;
         _session.WaitForTalkChoice();
         _session.ResetIncomingTimer();

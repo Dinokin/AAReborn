@@ -393,15 +393,14 @@ internal sealed partial class CampusSocialState
         return true;
     }
 
-    internal void ObservePrivateRoomIntrusion(int observer, int subject, int room)
+    internal void ObservePrivateRoomIntrusions(int observer, ReadOnlySpan<int> perceived, int room)
     {
-        if (AiActivitySource is null || AiActivity(observer).AiState == (int)CampusAiState.Executing ||
-            room < 0 || room >= NativeOpinionRoomCount || !CampusIntrusionReactionRules.WrongGenderRoom(room, _actors[subject].Gender))
-        {
+        if (perceived.IsEmpty || AiActivitySource is null || AiActivity(observer).AiState == (int)CampusAiState.Executing || room is < 0 or >= NativeOpinionRoomCount)
             return;
-        }
 
-        _actors[observer].Status.RecordEvent(IntrusionHistoryType, 0, subject);
+        foreach (int subject in perceived)
+            if (CampusIntrusionReactionRules.WrongGenderRoom(room, _actors[subject].Gender))
+                _actors[observer].Status.RecordEvent(IntrusionHistoryType, 0, subject);
     }
 
     internal void ObserveAffectionPair(int observer, int first, int second)

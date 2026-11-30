@@ -117,17 +117,22 @@ internal sealed partial class CampusConversation
     {
         _session.ObserveTalk(AauPlayerTalkState.DismissalOrContestEnd, _lineIndex + 1);
         _voice.Stop();
-        _speaker.Text = $"{_teacherDismissalIdentity.Family} {_teacherDismissalIdentity.Given}".Trim();
-        _caption.Text = _teacherDismissalCaption;
         var line = _lines[_lineIndex];
-        _remaining = CaptionDuration(line.Caption);
-        if (CharacterVoice.LoadMember(Assets.Instance, _teacherDismissalIdentity.Personality, line.File, _teacherDismissalIdentity.VoiceCode) is not { } voice)
-            return;
+        PrepareLineVoice(_lineIndex, _teacherDismissalIdentity.Personality, Present);
 
-        // 45F520 keeps the archived resource ID; 4EF800/4ED9B0 still use live seat24 for pitch and gain.
-        var teacher = _details.Roster[GameSession.TeacherSeat];
-        _remaining = 0;
-        PlayConversationVoice(voice, teacher, teacher.Personality);
+        void Present(PreparedDialogueVoice? voice)
+        {
+            _speaker.Text = $"{_teacherDismissalIdentity.Family} {_teacherDismissalIdentity.Given}".Trim();
+            _caption.Text = _teacherDismissalCaption;
+            _remaining = CaptionDuration(line.Caption);
+            if (voice is null)
+                return;
+
+            // 45F520 keeps the archived resource ID; 4EF800/4ED9B0 still use live seat24 for pitch and gain.
+            var teacher = _details.Roster[GameSession.TeacherSeat];
+            _remaining = 0;
+            PlayConversationVoice(voice.Stream, teacher, teacher.Personality);
+        }
     }
 
     internal void AdvanceTeacherDismissal()
@@ -138,7 +143,7 @@ internal sealed partial class CampusConversation
         }
 
         _teacherDismissalComplete = true;
-        _voice.Stop();
+        StopLineVoice();
         _teacherDismissalFinished?.Invoke();
     }
 }

@@ -344,6 +344,7 @@ internal sealed partial class CampusConversation : Control
 
     internal void Configure(ClassData details, CampusSocialState social, int partner)
     {
+        _voiceClassGeneration = Assets.Instance.ClassCacheGeneration;
         _details = details;
         _social = social;
         _session = new(details, social, partner);
@@ -474,8 +475,15 @@ internal sealed partial class CampusConversation : Control
         }
 
         StartDialogue();
-        _preview.SampleConversationOpeningPose();
-        _interruptionPreview?.SampleConversationOpeningPose();
+        SampleOpeningPoses();
+        if (_presentLineVoice is not null)
+            _presentLineVoice += _ => SampleOpeningPoses();
+
+        void SampleOpeningPoses()
+        {
+            _preview.SampleConversationOpeningPose();
+            _interruptionPreview?.SampleConversationOpeningPose();
+        }
     }
 
     private void StartDialogue()
@@ -574,14 +582,15 @@ internal sealed partial class CampusConversation : Control
             _modulePreviews[preview] = new(seat, member.CharacterId);
             appearance = game.BeginModuleHighDetail(seat, member.CharacterId, appearance);
         }
-        preview.Display(new(member), (int)appearance.Outfit, outdoorShoes: footwear == CampusFootwearMode.Outdoor, conversationClip: clip, conversationLiquid: liquid,
-            conversationClothing: new CharacterModel.ConversationClothing(appearance.Clothing, footwear, previous?.HideSkirt, appearance.Skirt));
+        var clothing = new CharacterModel.ConversationClothing(appearance.Clothing, footwear, previous?.HideSkirt, appearance.Skirt);
+        preview.Display(new(member), (int)appearance.Outfit, outdoorShoes: footwear == CampusFootwearMode.Outdoor, conversationClip: clip, conversationLiquid: liquid, conversationClothing: clothing);
         if (preview.PreviewAvailable)
             game?.ModuleHighDetailLoaded(seat, member.CharacterId);
     }
 
     public override void _ExitTree()
     {
+        StopLineVoice();
         _session?.EndTalk();
         foreach (var preview in _modulePreviews.Values)
             GameSession.Instance?.EndModuleHighDetail(preview.Seat, preview.Character);
@@ -628,7 +637,7 @@ internal sealed partial class CampusConversation : Control
         if (_manualContestChallengeVoice is { Playing: true } challengeVoice)
             RefreshConversationVoiceVolume(challengeVoice, _details.Roster[_session.InterruptedPartner!.Value].Personality);
 
-        if (TickGameEnding(delta) || TickTeacherDismissal(delta) || TickManualIntervention(delta) || TickPublicSlap(delta) || TickEncounterInterruption(delta) || TickInterruption(delta) ||
+        if (TickPreparedLineVoice() || TickGameEnding(delta) || TickTeacherDismissal(delta) || TickManualIntervention(delta) || TickPublicSlap(delta) || TickEncounterInterruption(delta) || TickInterruption(delta) ||
             AdvanceGust(delta) || TickIncoming(delta) || TickNativeDialoguePlayback(delta) || TickActionChoice(delta) || _remaining <= 0)
         {
             return;
@@ -1096,7 +1105,7 @@ internal sealed partial class CampusConversation : Control
 
     private void ShowConversationChoices()
     {
-        _voice.Stop();
+        StopLineVoice();
         _phase = Phase.Choices;
         _session.WaitForTalkChoice();
         _categories.Show();
@@ -1118,7 +1127,7 @@ internal sealed partial class CampusConversation : Control
         }
 
         DepartingDate = true;
-        _voice.Stop();
+        StopLineVoice();
         _remaining = 0;
         Closed?.Invoke();
     }
@@ -1230,12 +1239,14 @@ internal sealed partial class CampusConversation : Control
             _ => _session.Partner,
         };
         if (speakerSeat == _session.InterruptedPartner)
+        {
+            DiscardObserverChallenge();
             _manualContestChallengeVoice?.Stop();
+        }
 
         _preview.SetConversationVoice(null);
-        _interruptionPreview?.SetConversationVoice(_manualContestChallengeVoice);
+        _interruptionPreview?.SetConversationVoice(_manualContestChallengeVoice, _observerChallengeMouth);
         var member = _details.Roster[speakerSeat];
-        _speaker.Text = $"{member.Family} {member.Given}".Trim();
         AauPlayerTalkState? talkState = _phase switch
         {
             Phase.EncounterInterruptionReply or Phase.InterruptionReply => _interruptionTalkState,
@@ -1266,30 +1277,37 @@ internal sealed partial class CampusConversation : Control
                 caption = string.Concat(caption.AsSpan(0, marker), roomName, caption.AsSpan(marker + 1));
             }
         }
-        _caption.Text = caption;
-        var voice = _encounterInterruption is null ? CharacterVoice.LoadClip(Assets.Instance, line.Voice(member.Personality)) : null;
-        bool nativePlayback = UsesNativeDialoguePlayback();
-        if (nativePlayback && voice is null)
+        PrepareLineVoice(lineIndex, member.Personality, Present);
+
+        void Present(PreparedDialogueVoice? voice)
         {
-            // 4720F0 acquires a voice slot before changing the pose or camera.
-            // 44D000 still advances the record cursor on a failed load.
-            _remaining = 0;
+            _speaker.Text = $"{member.Family} {member.Given}".Trim();
+            _caption.Text = _phase == Phase.EncounterInterruptionReply ? _encounterPhaseCaption : caption;
+            if (UsesNativeDialoguePlayback() && voice is null)
+            {
+                // 4720F0 acquires a voice slot before changing the pose or camera.
+                // 44D000 still advances the record cursor on a failed load.
+                _remaining = 0;
 
-            return;
+                return;
+            }
+
+            var preview = _session.ManualIntervention is { ActionId: not (int)CampusAction.ContestConversation } intervention ? speakerSeat == intervention.Observer ? _preview : _interruptionPreview! :
+                speakerSeat == _session.InterruptedPartner ? _interruptionPreview! : _preview;
+            preview.SetConversationPose(line.Clip, line.Face);
+            int listener = speakerSeat == _details.PlayerSeat ? _session.Partner : _details.PlayerSeat;
+            _preview.SetConversationCamera(line.CameraMode, CameraHeight(member), CameraHeight(_details.Roster[listener]));
+            _remaining = CaptionDuration(line.Caption);
+            if (voice is not null)
+            {
+                PlayConversationVoice(voice.Stream, member, member.Personality);
+                preview.SetConversationVoice(_voice, voice.Mouth);
+                _remaining = _encounterInterruption is null ? Math.Max(_remaining, voice.Stream.GetLength() / _voice.PitchScale) : 0;
+            }
+
+            if (_phase == Phase.GustOpening)
+                PlayGustEffect();
         }
-
-        var preview = _session.ManualIntervention is { ActionId: not (int)CampusAction.ContestConversation } intervention ? speakerSeat == intervention.Observer ? _preview : _interruptionPreview! :
-            speakerSeat == _session.InterruptedPartner ? _interruptionPreview! : _preview;
-        preview.SetConversationPose(line.Clip, line.Face);
-        int listener = speakerSeat == _details.PlayerSeat ? _session.Partner : _details.PlayerSeat;
-        _preview.SetConversationCamera(line.CameraMode, CameraHeight(member), CameraHeight(_details.Roster[listener]));
-        _remaining = CaptionDuration(line.Caption);
-        if (voice is null)
-            return;
-
-        PlayConversationVoice(voice, member, member.Personality);
-        preview.SetConversationVoice(_voice);
-        _remaining = Math.Max(_remaining, voice.GetLength() / _voice.PitchScale);
     }
 
     private void PlayConversationVoice(AudioStream voice, RosterMember member, int gainPersonality, AudioStreamPlayer? player = null)
@@ -1299,7 +1317,7 @@ internal sealed partial class CampusConversation : Control
             _voicePersonality = gainPersonality;
 
         player.Stream = voice;
-        player.PitchScale = member.NativeCard is { } card ? CharacterVoice.PitchScale(RosterCard.ReadVoicePitchSelector(card.AsSpan(RosterCard.PreviewLength(card)))) : 1f;
+        player.PitchScale = CharacterVoice.PitchScale(member);
         RefreshConversationVoiceVolume(player, gainPersonality);
         player.Play();
     }

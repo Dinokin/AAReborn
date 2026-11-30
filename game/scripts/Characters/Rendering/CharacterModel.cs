@@ -233,9 +233,6 @@ internal static partial class CharacterModel
         FormattableString skeletonNameFormat = $"{prefix}_00_{height:D2}_00h.xx";
         var skeletonName = FormattableString.Invariant(skeletonNameFormat);
         var skeleton = ReadModel(Maker, skeletonName, overrides);
-        FormattableString previewMotionNameFormat = $"H{sex}E00_00_{height:D2}_00.xa";
-        var poseName = FormattableString.Invariant(previewMotionNameFormat);
-        var poseBytes = encounter is null ? ReadModelBytes(Maker, poseName, null, overrides) : null;
         byte[]? dialoguePoses = null;
         if (conversationClip.HasValue)
         {
@@ -244,6 +241,9 @@ internal static partial class CharacterModel
             dialoguePoses = ReadModelBytes(Clothing, dialogueName, null, overrides);
         }
 
+        FormattableString previewMotionNameFormat = $"H{sex}E00_00_{height:D2}_00.xa";
+        var poseName = FormattableString.Invariant(previewMotionNameFormat);
+        var poseBytes = encounter is null && (dialoguePoses is null || wardrobe is not null || liveSliders) ? ReadModelBytes(Maker, poseName, null, overrides) : null;
         var personality = Assets.Instance.ReadCreatorPersonality(member.Personality);
         int chest = appearance[OriginalCardFields.ChestSize];
         int waist = appearance[OriginalCardFields.Waist];
@@ -360,22 +360,8 @@ internal static partial class CharacterModel
                 }
 
                 var suffix = BodyFigureSuffix(figure);
-                var figureSlot = bodyVariant == 0 ? 5 : slot;
-                var baseFigureModel = bodyModel;
-                var bodyFigureCarrierBytes = ReadBodyFigure(figureSlot, suffix, bodyVariant, overrides);
-                bodyModel = CharacterFigure.Apply(baseFigureModel, bodyFigureCarrierBytes, overrides);
-                int chestSize = appearance[OriginalCardFields.ChestSize];
-                var chestSurfaceModel = bodyModel;
-                byte[]? smallChestSurfaceBytes = null;
-                if (chestSize <= SizeMidpoint)
-                {
-                    var smallSuffix = suffix + "_S";
-                    smallChestSurfaceBytes = ReadBodyFigure(figureSlot, smallSuffix, bodyVariant, overrides);
-                }
-
-                var largeChestSuffix = suffix + "_D";
-                var largeChestSurfaceBytes = ReadBodyFigure(figureSlot, largeChestSuffix, bodyVariant, overrides);
-                CharacterFigure.ApplyChestSurface(chestSurfaceModel, smallChestSurfaceBytes, largeChestSurfaceBytes, chestSize);
+                var carriers = BodyFigureCarriers(bodyVariant == 0 ? NakedFemaleOutfitSlot : slot, bodyVariant, suffix);
+                bodyModel = ApplyBodyFigures(bodyModel, carriers, chest, overrides);
                 var baseLegsModel = legs;
                 var legsFigureCarrierName = $"A01_00_O_body{suffix}.sviex";
                 var legsFigureCarrierBytes = ReadModelBytes("jg2e04_00_00", legsFigureCarrierName, null, overrides);
@@ -894,22 +880,8 @@ internal static partial class CharacterModel
                         var updated = ParseModelAsset(bodyName, body, overrides);
                         if (figure < FigureCount)
                         {
-                            var suffix = BodyFigureSuffix(figure);
-                            var figureSlot = bodyVariant == 0 ? 5 : slot;
-                            var updatedBaseFigureModel = updated;
-                            var updatedBodyFigureCarrierBytes = ReadBodyFigure(figureSlot, suffix, bodyVariant, overrides);
-                            updated = CharacterFigure.Apply(updatedBaseFigureModel, updatedBodyFigureCarrierBytes, overrides);
-                            var updatedChestSurfaceModel = updated;
-                            byte[]? updatedSmallChestSurfaceBytes = null;
-                            if (updatedCardFields[OriginalCardFields.ChestSize] <= SizeMidpoint)
-                            {
-                                var smallSuffix = suffix + "_S";
-                                updatedSmallChestSurfaceBytes = ReadBodyFigure(figureSlot, smallSuffix, bodyVariant, overrides);
-                            }
-
-                            var updatedLargeChestSuffix = suffix + "_D";
-                            var updatedLargeChestSurfaceBytes = ReadBodyFigure(figureSlot, updatedLargeChestSuffix, bodyVariant, overrides);
-                            CharacterFigure.ApplyChestSurface(updatedChestSurfaceModel, updatedSmallChestSurfaceBytes, updatedLargeChestSurfaceBytes, updatedCardFields[OriginalCardFields.ChestSize]);
+                            var carriers = BodyFigureCarriers(bodyVariant == 0 ? NakedFemaleOutfitSlot : slot, bodyVariant, BodyFigureSuffix(figure));
+                            updated = ApplyBodyFigures(updated, carriers, updatedCardFields[OriginalCardFields.ChestSize], overrides);
                         }
 
                         if (slot == 5 || bodyVariant is 0 or 2 or 4) ApplyBodyDetailUv(updated, updatedCardFields[OriginalCardFields.AreolaSize]);
@@ -1476,41 +1448,57 @@ internal static partial class CharacterModel
         }
     }
 
-    private static byte[]? ReadBodyFigure(int slot, string suffix, int bodyVariant, CardModelOverrides? overrides)
-    {
-        var assets = Assets.Instance;
-        if (slot == 5)
-        {
-            var bodyFigureCarrierName = $"A00_00_O_body{suffix}.sviex";
+    private readonly record struct FigureCarrier(string Pack, string Stem);
 
-            return ReadModelBytes("jg2e04_00_00", bodyFigureCarrierName, null, overrides);
+    private static XxModel ApplyBodyFigures(XxModel model, IEnumerable<FigureCarrier> carriers, int chestSize, CardModelOverrides? overrides)
+    {
+        byte[]? body = null;
+        byte[]? smallChest = null;
+        byte[]? largeChest = null;
+        bool needsSmallChest = chestSize <= SizeMidpoint;
+        foreach (var carrier in carriers)
+        {
+            // A mod can supply each surface from a different pack. Keep the first match for each.
+            body ??= ReadModelBytes(carrier.Pack, carrier.Stem + ".sviex", null, overrides);
+            if (needsSmallChest)
+                smallChest ??= ReadModelBytes(carrier.Pack, carrier.Stem + "_S.sviex", null, overrides);
+
+            largeChest ??= ReadModelBytes(carrier.Pack, carrier.Stem + "_D.sviex", null, overrides);
+            if (body is not null && largeChest is not null && (!needsSmallChest || smallChest is not null))
+                break;
+        }
+
+        var fitted = CharacterFigure.Apply(model, body, overrides);
+        CharacterFigure.ApplyChestSurface(fitted, smallChest, largeChest, chestSize);
+
+        return fitted;
+    }
+
+    private static IEnumerable<FigureCarrier> BodyFigureCarriers(int slot, int bodyVariant, string suffix)
+    {
+        if (slot == NakedFemaleOutfitSlot)
+        {
+            yield return new("jg2e04_00_00", $"A00_00_O_body{suffix}");
+            yield break;
         }
 
         if (slot is >= 0 and <= 3)
         {
             string[] stems = ["sailor", "huku", "mizugi", "suit"];
-
-            FormattableString outfitFigureNameFormat = $"A00_{bodyVariant:00}_O_{stems[slot]}{suffix}.sviex";
-            var outfitFigureCarrierName = FormattableString.Invariant(outfitFigureNameFormat);
-
-            return ReadModelBytes("jg2p04_00_00", outfitFigureCarrierName, null, overrides);
+            yield return new("jg2p04_00_00", FormattableString.Invariant($"A00_{bodyVariant:00}_O_{stems[slot]}{suffix}"));
+            yield break;
         }
 
         const string table = "jg2p_00_00_00_00.lst";
+        var assets = Assets.Instance;
         foreach (var pack in assets.MemberPacks("jg2p04_", table))
         {
             if (pack == "jg2p04_00_00" || assets.ReadMember(pack, table) is not { } registryBytes)
                 continue;
 
             foreach (var model in OriginalWardrobeCatalog.CarrierModels(registryBytes, slot))
-            {
-                var carrierName = FormattableString.Invariant($"A00_{bodyVariant:00}_O_{model}{suffix}.sviex");
-                if (ReadModelBytes(pack, carrierName, null, overrides) is { } carrier)
-                    return carrier;
-            }
+                yield return new(pack, FormattableString.Invariant($"A00_{bodyVariant:00}_O_{model}{suffix}"));
         }
-
-        return null;
     }
 
     private static string BodyFigureSuffix(int figure)

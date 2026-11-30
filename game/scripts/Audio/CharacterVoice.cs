@@ -18,6 +18,8 @@ internal readonly record struct CharacterVoiceClip(int Personality, CharacterVoi
 
 internal readonly record struct PreparedCharacterVoice(double? Duration, AudioStream? Stream = null);
 
+internal sealed record PreparedDialogueVoice(AudioStream Stream, VoiceMouth? Mouth);
+
 internal enum VoicePreparation
 {
     Duration,
@@ -48,11 +50,9 @@ internal static class CharacterVoice
         }
     }
 
-    internal static AudioStream? LoadMember(Assets assets, int personality, string file, string? archivedVoiceCode = null)
+    internal static PersonalityResource? ResolveMember(Assets assets, int personality, string file, string? archivedVoiceCode = null)
     {
-        var resource = ResolveAddress(assets, personality, new(file, CharacterVoiceSource.Member), archivedVoiceCode);
-
-        return resource is null ? null : assets.VoiceAsset(resource.Pack, resource.Member);
+        return ResolveAddress(assets, personality, new(file, CharacterVoiceSource.Member), archivedVoiceCode);
     }
 
     internal static AudioStream? LoadLine(Assets assets, int personality, string suffix)

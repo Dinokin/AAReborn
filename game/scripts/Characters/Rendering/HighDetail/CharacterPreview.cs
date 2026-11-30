@@ -412,37 +412,21 @@ public partial class CharacterPreview : TextureRect
             }
             else
             {
-                global::AAReborn.Characters.Rendering.CharacterRenderCard selectedCard = selected;
-                int modelUseCase = useCase;
-                bool useOutdoorShoes = outdoorShoes;
                 var wardrobeMode = (EditorInput || WardrobeEditor, resetCamera) switch
                 {
                     (false, _) => CharacterModel.WardrobePreviewMode.ReadOnly,
                     (true, true) => CharacterModel.WardrobePreviewMode.Edit,
                     (true, false) => CharacterModel.WardrobePreviewMode.KeepEditPose
                 };
-                int? conversationClipIndex = conversationClip;
-                global::System.Action<global::System.Action<float, float, double>>? bindFaceAnimator = animate => _animateFace = animate;
-                global::System.Action<global::System.Action<global::System.Func<int, global::Godot.Vector3?>?>>? bindGazeTargetSetter = setter => _setGazeTarget = setter;
-                global::AAReborn.Characters.Rendering.Shared.CharacterLightingBinding? lightingBinding = lighting;
-                global::System.Action<global::System.Action<byte[]>>? bindPaletteUpdater = update => _updatePalette = update;
-                global::AAReborn.Characters.Rendering.CharacterModel.EncounterOutfit? encounterOutfit = previewOutfit;
-                global::System.Action<global::System.Action<byte[]>>? bindShapeUpdater = EditorInput ? update => _updateShape = update : null;
-                var built = CharacterModel.Build(
-                    selectedCard,
-                    modelUseCase,
-                    useOutdoorShoes,
-                    wardrobeMode,
-                    conversationClipIndex,
-                    bindFaceAnimation: bindFaceAnimator,
-                    bindGazeTarget: bindGazeTargetSetter,
-                    lighting: lightingBinding,
-                    bindPalette: bindPaletteUpdater,
-                    previewOutfit: encounterOutfit,
-                    bindShape: bindShapeUpdater,
+                var built = CharacterModel.Build(selected, useCase, outdoorShoes, wardrobeMode, conversationClip,
+                    bindFaceAnimation: animate => _animateFace = animate,
+                    bindGazeTarget: setter => _setGazeTarget = setter,
+                    lighting: lighting,
+                    bindPalette: update => _updatePalette = update,
+                    previewOutfit: previewOutfit,
+                    bindShape: EditorInput ? update => _updateShape = update : null,
                     bindAppearance: EditorInput ? update => _updateAppearance = update : null,
-                    conversationLiquid: conversationLiquid,
-                    conversationClothing: conversationClothing);
+                    conversationLiquid: conversationLiquid, conversationClothing: conversationClothing);
                 _model = built.Model;
                 MeshParts = built.MeshParts;
                 _wardrobeActions = built.WardrobeActions;
@@ -701,10 +685,11 @@ public partial class CharacterPreview : TextureRect
         ApplyShortcutCamera(pose);
     }
 
-    internal void SetConversationVoice(AudioStreamPlayer? voice)
+    internal void SetConversationVoice(AudioStreamPlayer? voice, VoiceMouth? mouth = null)
     {
         _voice = voice;
-        _voiceMouth = voice?.Stream is { } stream ? new VoiceMouth(stream) : null;
+        _voiceMouth = mouth;
+        mouth?.Reset();
     }
 
     internal void ApplyConversationWind(Vector3 direction, float strength)

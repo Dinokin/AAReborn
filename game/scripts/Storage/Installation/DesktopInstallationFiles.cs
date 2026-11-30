@@ -45,6 +45,18 @@ internal sealed class DesktopInstallationFiles(string dataDirectory) : IInstalla
         return File.OpenRead(path);
     }
 
+    public FileStream OpenArchiveRead(string path)
+    {
+        return new(path, FileMode.Open, System.IO.FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+    }
+
+    public ArchiveFileVersion? ArchiveVersion(string path)
+    {
+        var archive = new FileInfo(path);
+
+        return archive.Exists ? new(archive.LastWriteTimeUtc, archive.Length, archive.CreationTimeUtc) : null;
+    }
+
     public FileStream CreateNewFile(string path)
     {
         return new FileStream(path, FileMode.CreateNew, System.IO.FileAccess.Write);

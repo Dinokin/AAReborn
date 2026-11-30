@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Text;
 using AAReborn.Storage.Installation;
+using Microsoft.Win32.SafeHandles;
 
 namespace AAReborn.Formats.Original.Archives;
 
@@ -26,6 +27,7 @@ internal sealed class PpAssetIndex
     private sealed record Archive(
         long Length,
         DateTime Modified,
+        ArchiveFileVersion? Version,
         bool IsRetail,
         Dictionary<string, Member> Members);
 
@@ -51,6 +53,11 @@ internal sealed class PpAssetIndex
 
     public byte[]? Read(string pack, string member)
     {
+        return Read(pack, member, null);
+    }
+
+    internal byte[]? Read(string pack, string member, ArchiveFileCache? handles)
+    {
         if (string.IsNullOrWhiteSpace(pack) || pack.IndexOfAny(['/', '\\', ':']) >= 0)
         {
             return null;
@@ -69,14 +76,16 @@ internal sealed class PpAssetIndex
         try
         {
             string archivePath = Path.Combine(_files.DataDirectory, pack);
-            using var stream = _files.OpenRead(archivePath);
+            using var file = ArchiveFileCache.Open(_files, archivePath, handles);
             Archive? archive;
             lock (archives)
             {
-                var modified = File.GetLastWriteTimeUtc(stream.SafeFileHandle);
-                if (!archives.TryGetValue(pack, out archive) || archive.Length != stream.Length || archive.Modified != modified)
+                var modified = File.GetLastWriteTimeUtc(file.Handle);
+                if (!archives.TryGetValue(pack, out archive) || archive.Length != RandomAccess.GetLength(file.Handle) || archive.Modified != modified || archive.Version != file.Version)
                 {
-                    archive = ReadDirectory(stream, modified);
+                    lock (file)
+                        archive = ReadDirectory(file, modified);
+
                     if (archive is null)
                     {
                         archives.Remove(pack);
@@ -93,9 +102,7 @@ internal sealed class PpAssetIndex
                 return null;
             }
 
-            stream.Position = entry.ArchiveOffset;
-            var bytes = new byte[(int)entry.Size];
-            stream.ReadExactly(bytes);
+            var bytes = file.ReadBytes(entry.ArchiveOffset, (int)entry.Size);
             if (archive.IsRetail)
             {
                 DecodeRetailPayload(bytes);
@@ -117,8 +124,11 @@ internal sealed class PpAssetIndex
         }
     }
 
-    private static Archive? ReadDirectory(FileStream stream, DateTime modified)
+    private static Archive? ReadDirectory(ArchiveFileCache.ArchiveFile file, DateTime modified)
     {
+        // The lease owns the descriptor. Only the directory scan needs a buffered stream.
+        using var stream = new FileStream(new SafeFileHandle(file.Handle.DangerousGetHandle(), ownsHandle: false), FileAccess.Read);
+        stream.Position = 0;
         if (stream.Length < Sb3HeaderPrefixSize)
         {
             return null;
@@ -132,6 +142,7 @@ internal sealed class PpAssetIndex
         return members is null ? null : new Archive(
             stream.Length,
             modified,
+            file.Version,
             isRetail,
             members);
     }

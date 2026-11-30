@@ -60,6 +60,14 @@ public partial class CampusScreen
         if (_clubPicker is not null || _clothesSelector is not null)
             return;
 
+        AdvanceCampusSimulation(delta);
+        // DEVIATION: original sampled campus music each render frame; now it samples each physics tick. Reason: its decisions read the updated NPC states.
+        if (_periodTransition is null && !_encounterTerminalActive)
+            UpdateCampusMusic(delta);
+    }
+
+    private void AdvanceCampusSimulation(double delta)
+    {
         if (HasActiveEncounter && _periodTransition is null)
         {
             // 43AC30 continues the roster update (55BA10) during the player's encounter.

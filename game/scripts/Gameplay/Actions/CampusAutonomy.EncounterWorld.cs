@@ -287,15 +287,27 @@ internal sealed partial class CampusAutonomy
     // are excluded by both original collectors, 4EB410 and 4EB5D0.
     internal static bool CanObserveEncounter(Transform3D observer, Transform3D targetPose, bool concealed = false)
     {
+        return EncounterVisibility(observer, targetPose, concealed) != Visibility.Outside;
+    }
+
+    private enum Visibility
+    {
+        Outside,
+        Near,
+        Seen
+    }
+
+    private static Visibility EncounterVisibility(Transform3D observer, Transform3D targetPose, bool concealed = false)
+    {
         var direction = targetPose.Origin - observer.Origin;
         var distance = direction.Length();
         if (distance <= (concealed ? ConcealedEncounterNearDistance : PublicEncounterNearDistance))
-            return true;
+            return Visibility.Near;
 
         if (distance > (concealed ? ConcealedEncounterViewDistance : PublicEncounterViewDistance))
-            return false;
+            return Visibility.Outside;
 
-        return observer.Basis.Z.AngleTo(direction) <= (concealed ? ConcealedEncounterViewAngle : PublicEncounterViewAngle);
+        return observer.Basis.Z.AngleTo(direction) <= (concealed ? ConcealedEncounterViewAngle : PublicEncounterViewAngle) ? Visibility.Seen : Visibility.Outside;
     }
 
     private bool PlanEncounterObservation(int observer, HashSet<int> busy)

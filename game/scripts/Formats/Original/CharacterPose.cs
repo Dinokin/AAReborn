@@ -139,58 +139,55 @@ internal static class CharacterPose
     {
         // The native SchoolIn HAE/HSE files use XA v3 with only an animation section.
         if (!IsClipIndex(clip) || !IsAnimationOnly(animationBytes))
-        {
             return null;
-        }
 
-        using var stream = new MemoryStream(animationBytes, writable: false);
-        using var reader = new BinaryReader(stream);
         var fields = ReadClip(animationBytes, clip);
         float sampleFrame = fields.Reverse ? fields.EndFrame : fields.StartFrame;
-
         if (!float.IsFinite(sampleFrame) || sampleFrame < 0)
-        {
             return null;
-        }
-
-        int trackCount = ReadTrackCount(reader, 0, "Invalid character pose track count.");
 
         var boneTransforms = new Dictionary<string, Transform3D>(StringComparer.Ordinal);
-        for (int trackIndex = 0; trackIndex < trackCount; trackIndex++)
-        {
-            var (name, keys, _) = ReadTrackHeader(reader);
-            long trackEndByteOffset = stream.Position + keys * (long)KeySize;
-            int previousIndex = -1;
-            Transform3D previousTransform = Transform3D.Identity;
-            for (int keyIndex = 0; keyIndex < keys; keyIndex++)
-            {
-                var key = ReadQuaternionKey(reader);
-                int frameIndex = key.Frame;
-                var keyframeBasis = new Basis(key.Rotation.Normalized()) * Basis.FromScale(key.Scale);
-                var transform = new Transform3D(keyframeBasis, key.Position);
-                if (frameIndex >= sampleFrame)
-                {
-                    if (previousIndex >= 0 && frameIndex > previousIndex)
-                    {
-                        float progress = (sampleFrame - previousIndex) / (frameIndex - previousIndex);
-                        transform = previousTransform.InterpolateWith(transform, progress);
-                    }
-
-                    boneTransforms[name] = transform;
-                    break;
-                }
-                previousIndex = frameIndex;
-                previousTransform = transform;
-            }
-            if (previousIndex >= 0)
-            {
-                boneTransforms.TryAdd(name, previousTransform);
-            }
-
-            stream.Position = trackEndByteOffset;
-        }
+        foreach (var track in ReadTracks(animationBytes, 0, "Invalid character pose track count."))
+            SampleTrack(animationBytes, track, sampleFrame, boneTransforms);
 
         return boneTransforms;
+    }
+
+    private static void SampleTrack(byte[] animationBytes, Track track, float sampleFrame, Dictionary<string, Transform3D> boneTransforms)
+    {
+        int previousFrame = -1;
+        for (int index = 0; index < track.KeyCount; index++)
+        {
+            var keyBytes = animationBytes.AsSpan(track.KeyOffset(index));
+            int frame = ReadKeyFrame(keyBytes);
+            if (frame < sampleFrame)
+            {
+                previousFrame = frame;
+                continue;
+            }
+
+            var transform = ReadKeyTransform(keyBytes);
+            if (previousFrame >= 0)
+            {
+                var previous = ReadKeyTransform(animationBytes.AsSpan(track.KeyOffset(index - 1)));
+                float progress = (sampleFrame - previousFrame) / (frame - previousFrame);
+                transform = previous.InterpolateWith(transform, progress);
+            }
+
+            boneTransforms[track.Name] = transform;
+            return;
+        }
+
+        if (previousFrame >= 0)
+            boneTransforms.TryAdd(track.Name, ReadKeyTransform(animationBytes.AsSpan(track.KeyOffset(track.KeyCount - 1))));
+    }
+
+    private static Transform3D ReadKeyTransform(ReadOnlySpan<byte> bytes)
+    {
+        var key = ReadQuaternionKey(bytes);
+        var basis = new Basis(key.Rotation.Normalized()) * Basis.FromScale(key.Scale);
+
+        return new Transform3D(basis, key.Position);
     }
 
     internal static bool IsAnimationOnly(byte[] animationBytes)
@@ -223,14 +220,6 @@ internal static class CharacterPose
         }
 
         return new TrackHeader(name, keys, transformEncoding);
-    }
-
-    internal static QuaternionKey ReadQuaternionKey(BinaryReader reader)
-    {
-        Span<byte> bytes = stackalloc byte[KeySize];
-        reader.BaseStream.ReadExactly(bytes);
-
-        return ReadQuaternionKey(bytes);
     }
 
     internal static QuaternionKey ReadQuaternionKey(ReadOnlySpan<byte> bytes)
