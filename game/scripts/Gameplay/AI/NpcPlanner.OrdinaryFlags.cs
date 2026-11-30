@@ -104,8 +104,9 @@ internal sealed partial class NpcPlanner
         bool isSixthWeek = week == 5;
 
         AddCoefficientRowIf(coefficientRows, 22, isSixthWeek);
-        bool apologyCause = details.Roster.Keys.Any(
-            grievanceOwnerSeat => social.HasOpinionFlag(grievanceOwnerSeat, actorSeat, grievanceOpinionOffset)) ||
+        bool hasSomeoneWithGrievanceAgainstActor = details.Roster.Keys.Any(
+            grievanceOwnerSeat => social.HasOpinionFlag(grievanceOwnerSeat, actorSeat, grievanceOpinionOffset));
+        bool apologyCause = hasSomeoneWithGrievanceAgainstActor ||
             social.HasHistoryEvent(
                 actorSeat,
                 missedDateHistoryType,
@@ -201,11 +202,7 @@ internal sealed partial class NpcPlanner
 
         AddCoefficientRowIf(coefficientRows, 36, hasNoEncounterWitnessHistory);
         bool hasNoReceivedStoredForceEncounter = !details.Roster.Keys.Any(
-            initiatorSeat => social.HasOrdinaryStoredAction(
-                actorSeat,
-                initiatorSeat,
-                (int)CampusAction.ForceEncounter,
-                sent: false));
+            initiatorSeat => social.HasReceivedForceEncounter(actorSeat, initiatorSeat));
 
         AddCoefficientRowIf(coefficientRows, 37, hasNoReceivedStoredForceEncounter);
         bool hasNoRecentContestWitnessHistory = !social.History(actorSeat, contestWitnessHistoryType).Any(
@@ -575,9 +572,6 @@ internal sealed partial class NpcPlanner
             AddCoefficientRowIf(coefficientRows, 233, schemingWithExploitableRosterMember);
         }
 
-        bool hasSomeoneWithGrievanceAgainstActor = details.Roster.Keys.Any(
-            grievanceOwnerSeat => social.HasOpinionFlag(grievanceOwnerSeat, actorSeat, grievanceOpinionOffset));
-
         AddCoefficientRowIf(coefficientRows, 235, hasSomeoneWithGrievanceAgainstActor);
         bool hasMissedDateAsFirstParticipant = details.Roster.Keys.Any(
             datePartnerSeat => social.HasHistoryEvent(
@@ -597,7 +591,7 @@ internal sealed partial class NpcPlanner
         AddCoefficientRowIf(coefficientRows, 239, isFinalCycleFriday);
         bool anyAgreement = details.Roster.Keys.Any(
             agreementPartnerSeat => social.EncounterTargetState(actorSeat, agreementPartnerSeat) is var encounterState &&
-            (encounterState.AgreementFrom is not null || encounterState.AgreementTo is not null));
+            (encounterState.HasIncomingAgreement || encounterState.AgreementTo is not null));
         bool isSinglemindedWithEncounterAgreement = social.HasTrait(actorSeat, 25) && anyAgreement;
 
         AddCoefficientRowIf(coefficientRows, 240, isSinglemindedWithEncounterAgreement);

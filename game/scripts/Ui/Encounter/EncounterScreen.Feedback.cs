@@ -1,7 +1,6 @@
 using AAReborn.Content.Original;
 using Godot;
 using AAReborn.AssetLoading;
-using AAReborn.Audio;
 using AAReborn.Audio.Encounter;
 using AAReborn.Characters;
 using AAReborn.Characters.Rendering.HighDetail;
@@ -281,20 +280,8 @@ public partial class EncounterScreen
             _encounterEffects.Add(slot, player);
         }
         if (loop)
-        {
-            stream = (AudioStream)stream.Duplicate();
-            switch (stream)
-            {
-                case AudioStreamWav wav:
-                    AudioDecoder.LoopWaveToEnd(wav, 0);
-                    break;
-                case AudioStreamOggVorbis vorbis:
-                    vorbis.Loop = true;
-                    break;
-                default:
-                    throw new NotSupportedException("Unsupported encounter effect stream.");
-            }
-        }
+            stream = LoopEncounterStream(stream, "Unsupported encounter effect stream.");
+
         player.Stream = stream;
         _encounterEffectGains[slot] = gain;
         player.VolumeDb = GameSettings.Instance.ChannelVolumeDb("intimate_effects", gain);

@@ -17,7 +17,7 @@ internal sealed partial class AauCardMetadata
         // The AA2Unlimited hook that used BnTr matrices was retired.
         foreach (var _ in Rows(reader))
         {
-            ReadAppearanceText(reader);
+            SkipText(reader, SkipAppearance);
             Skip(reader, LegacyTransformMatrixBytes);
         }
     }

@@ -251,11 +251,13 @@ internal sealed partial class CampusAutonomy
                 return true; // Original fight reaction effect tables unavailable.
             }
 
-            return BeginPublicConversationReactionApproach(
+            BeginPublicConversationReactionApproach(
                 observer,
                 observerRoom,
                 choice,
                 busy);
+
+            return true;
         }
 
         bool DispatchTeacher()
@@ -309,10 +311,12 @@ internal sealed partial class CampusAutonomy
                 case NpcReactionToken.Remember:
                     return true;
                 case NpcReactionToken.Gather:
-                    return BeginPublicReactionGather(
+                    BeginPublicReactionGather(
                         observer,
                         observerRoom,
                         busy);
+
+                    return true;
                 case NpcReactionToken.Escape:
                     BeginPublicReactionEscape(
                         observer,

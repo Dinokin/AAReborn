@@ -158,11 +158,11 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
 
                 if (version == 7)
                 {
-                    ReadName(reader);
-                    Read(reader, AttachmentReservedBytes);
+                    Skip(reader, Count(reader, 1));
+                    Skip(reader, AttachmentReservedBytes);
                 }
             }
-            Read(reader, ModelNameBytes);
+            Skip(reader, ModelNameBytes);
         }
         if (version >= 3)
         {
@@ -201,7 +201,7 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
                 }
                 if (version >= 6)
                 {
-                    Read(reader, BodyReservedBytes);
+                    Skip(reader, BodyReservedBytes);
                 }
 
                 if (version == 7)
@@ -216,7 +216,7 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
                             _ => BpsSkirtChain.Other
                         }
                     };
-                    Read(reader, AttachmentReservedBytes);
+                    Skip(reader, AttachmentReservedBytes);
                 }
                 bodies[i] = body;
             }
@@ -271,6 +271,15 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
         }
 
         return count;
+    }
+
+    private static void Skip(BinaryReader reader, int byteCount)
+    {
+        var stream = reader.BaseStream;
+        if (byteCount > stream.Length - stream.Position)
+            throw new EndOfStreamException();
+
+        stream.Position += byteCount;
     }
 
     private static byte[] Read(BinaryReader reader, int byteCount)

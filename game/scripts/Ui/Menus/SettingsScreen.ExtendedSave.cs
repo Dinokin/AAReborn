@@ -38,7 +38,7 @@ public partial class SettingsScreen
     {
         // Use the original settings frame and blank panel artwork without its baked-in controls.
         AddSprite(page, SaveHeadingCover, SaveArtRegion(AdditionalBoardArt, SaveHeadingBackground));
-        AddSavePanel(page, SavePeriodsBounds, SaveArtRegion(SoundBoardArt, SavePanelArt));
+        AddSavePanel(page, SaveArtRegion(SoundBoardArt, SavePanelArt));
 
         var headingFont = new FontVariation
         {
@@ -88,7 +88,7 @@ public partial class SettingsScreen
         }
     }
 
-    private static void AddSavePanel(Control page, Rect2 bounds, Texture2D artwork)
+    private static void AddSavePanel(Control page, Texture2D artwork)
     {
         var panel = new NinePatchRect
         {
@@ -99,7 +99,7 @@ public partial class SettingsScreen
             PatchMarginBottom = SavePanelBorder,
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        Place(page, panel, bounds);
+        Place(page, panel, SavePeriodsBounds);
     }
 
     private AtlasTexture SaveArtRegion(string file, Rect2 region)

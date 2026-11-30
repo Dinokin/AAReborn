@@ -413,13 +413,7 @@ internal static partial class CharacterModel
         internal void RefreshSkin()
         {
             _textures.Clear();
-            if (_paletteUpdates.TryGetValue(CardSkinColorOffset, out var updates))
-            {
-                foreach (var update in updates)
-                {
-                    update();
-                }
-            }
+            RefreshPaletteChannel(CardSkinColorOffset);
         }
 
         public void RefreshPalette(ReadOnlySpan<byte> cardFields)
@@ -466,7 +460,7 @@ internal static partial class CharacterModel
                 }
             }
 
-            Color[] previousPaletteColors = [_skin, _hair, _glasses, _brows, _leftEye, _rightEye];
+            ReadOnlySpan<Color> previousColors = [_skin, _hair, _glasses, _brows, _leftEye, _rightEye];
             int lipColor = cardFields[OriginalCardFields.LipColor];
             float unclampedLipOpacity = cardFields[OriginalCardFields.LipOpacity] * PercentReciprocal;
             float opacity = Mathf.Clamp(unclampedLipOpacity, 0, 1);
@@ -485,16 +479,10 @@ internal static partial class CharacterModel
             _brows = ReadAppearanceColor(cardFields, OriginalCardFields.EyebrowColor);
             _leftEye = ReadAppearanceColor(cardFields, OriginalCardFields.LeftEyeColor);
             _rightEye = ReadAppearanceColor(cardFields, OriginalCardFields.RightEyeColor);
+            ReadOnlySpan<Color> currentColors = [_skin, _hair, _glasses, _brows, _leftEye, _rightEye];
             for (int paletteIndex = 0; paletteIndex < PaletteOffsets.Length; paletteIndex++)
-            {
-                if (previousPaletteColors[paletteIndex] != ReadAppearanceColor(cardFields, PaletteOffsets[paletteIndex]) && _paletteUpdates.TryGetValue(PaletteOffsets[paletteIndex], out var updates))
-                {
-                    foreach (var update in updates)
-                    {
-                        update();
-                    }
-                }
-            }
+                if (previousColors[paletteIndex] != currentColors[paletteIndex])
+                    RefreshPaletteChannel(PaletteOffsets[paletteIndex]);
         }
 
         public void RefreshPart(WardrobeOutfit outfit, int part)
@@ -817,9 +805,8 @@ internal static partial class CharacterModel
                 {
                     if (!_paletteUpdates.TryGetValue(colorOffset, out var updates))
                     {
-                        Dictionary<int, List<Action>> paletteUpdateLists = _paletteUpdates;
                         List<Action> paletteMaterialUpdates = updates = [];
-                        paletteUpdateLists.Add(colorOffset, paletteMaterialUpdates);
+                        _paletteUpdates.Add(colorOffset, paletteMaterialUpdates);
                     }
 
                     var properties = surface with
@@ -1530,12 +1517,11 @@ internal static partial class CharacterModel
             if (_garmentUpdates is not null && palette != Palette.None)
             {
                 string mutableKey = $"{pack}/{name}/{palette}";
-                if (_garmentTextures.TryGetValue(mutableKey, out var cached) && cached.Tint == tint)
-                {
+                bool hasCachedTexture = _garmentTextures.TryGetValue(mutableKey, out var cached);
+                if (hasCachedTexture && cached.Tint == tint)
                     return cached.Texture;
-                }
 
-                var textureAsset = _garmentTextures.ContainsKey(mutableKey) ? cached.AssetSource : ReadTextureFile(pack, name);
+                var textureAsset = hasCachedTexture ? cached.AssetSource : ReadTextureFile(pack, name);
                 var tintedTexture = textureAsset is null ? null : Decode(
                     textureAsset.Name,
                     textureAsset.Bytes,

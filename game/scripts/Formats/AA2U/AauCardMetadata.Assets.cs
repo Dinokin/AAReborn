@@ -22,7 +22,7 @@ internal sealed partial class AauCardMetadata
         {
             return card;
         }
-        var overrides = Read(card, preview);
+        var overrides = Read(card, preview, loadAssets: false);
         if (overrides is null || overrides._assetVersion != SupportedVersion || overrides._hasInlineAssets)
         {
             throw new InvalidDataException("Character card embedded assets could not be externalized.");
@@ -52,7 +52,8 @@ internal sealed partial class AauCardMetadata
         byte[] existing = aauChunk.IsEmpty ? [] : aauChunk[TagPrefixBytes..^TagBytes].ToArray();
         int appearanceStart = existing.Length == 0 ? 0 : EndOfBlobList(existing);
         using var metadata = new MemoryStream();
-        using var blob = new MemoryStream();
+        var payload = new byte[(int)decodedBytes];
+        int payloadOffset = 0;
         using var writer = new BinaryWriter(metadata);
         writer.Write(0);
         writer.Write("aaUd"u8);
@@ -77,7 +78,8 @@ internal sealed partial class AauCardMetadata
             writer.Write(name.Length);
             writer.Write(nameBytes);
             writer.Write(asset.Bytes.Length);
-            blob.Write(asset.Bytes);
+            asset.Bytes.CopyTo(payload, payloadOffset);
+            payloadOffset += asset.Bytes.Length;
         }
         writer.Write(existing.AsSpan(appearanceStart));
 
@@ -87,7 +89,7 @@ internal sealed partial class AauCardMetadata
         uint checksum = RosterCard.AppearanceChecksum(contents[TagBytes..]);
         writer.Write(checksum);
 
-        byte[] compressed = Godot.GD.Compress(blob.ToArray(), Godot.FileAccess.CompressionMode.Zstd);
+        byte[] compressed = Godot.GD.Compress(payload, Godot.FileAccess.CompressionMode.Zstd);
         if (compressed.Length == 0)
         {
             throw new InvalidDataException("Could not compress embedded character assets.");
@@ -116,7 +118,7 @@ internal sealed partial class AauCardMetadata
         for (int i = 0; i < count; i++)
         {
             reader.ReadInt32();
-            ReadText(reader);
+            SkipText(reader);
             reader.ReadUInt32();
         }
 

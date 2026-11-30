@@ -242,15 +242,13 @@ internal sealed partial class CampusAutonomy
                 int contactActionId = isInitiator || contact.ControllerStarting ? approach.Request.ActionId : contact.RecipientPreviousActionId;
                 int partner = isInitiator ? approach.Request.RecipientSeat : approach.Request.InitiatorSeat;
 
-                int? contactPartnerSeat = partner;
-                int? contactControllerTargetSeat = partner;
                 int? contactGesture = _world.NativeGesture(actorSeat);
 
                 return new CampusAiActivity(
                     AiState: contactAiState,
                     ActionId: contactActionId,
-                    PartnerSeat: contactPartnerSeat,
-                    ControllerTargetSeat: contactControllerTargetSeat,
+                    PartnerSeat: partner,
+                    ControllerTargetSeat: partner,
                     GestureId: contactGesture,
                     CanBeContacted: false,
                     HasGroupEncounterPairContext: true);

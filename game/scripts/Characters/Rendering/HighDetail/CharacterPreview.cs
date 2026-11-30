@@ -374,7 +374,7 @@ public partial class CharacterPreview : TextureRect
     }
 
     internal void Display(
-        CharacterRenderCard selected,
+        RosterMember selected,
         int useCase = 0,
         bool resetCamera = true,
         bool outdoorShoes = false,
@@ -468,7 +468,7 @@ public partial class CharacterPreview : TextureRect
         }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException)
         {
-            string previewFailureMessage = $"Could not preview '{selected.Member.CardFilename}'. {error.Message}";
+            string previewFailureMessage = $"Could not preview '{selected.CardFilename}'. {error.Message}";
             GD.PushWarning(previewFailureMessage);
             _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
             MouseFilter = MouseFilterEnum.Ignore;

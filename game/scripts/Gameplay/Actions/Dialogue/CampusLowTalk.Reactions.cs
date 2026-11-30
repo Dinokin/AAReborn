@@ -34,13 +34,12 @@ internal sealed partial class CampusLowTalk
 
     internal CharacterVoiceClip? EncounterGroupProposalVoice(RosterMember member)
     {
-        const int proposalRow = 8;
         const int MaleProposalGender = 0;
         const int VoiceExtensionLength = 4;
         const int alternateMalePersonality = 27;
         const string alternateMaleFile = "s04_k0_099_00_00.wav";
         const string maleFallbackSuffix = "_k0_048_00_00";
-        if (OriginalConversationTables.ReadEncounterProposalFile(proposalRow, _readMember) is not { } file)
+        if (OriginalConversationTables.ReadEncounterProposalFile(_readMember) is not { } file)
             return null;
 
         string suffix = "_" + file[..^VoiceExtensionLength];
@@ -68,49 +67,12 @@ internal sealed partial class CampusLowTalk
             return null;
         }
 
-        foreach (var reactionRow in _rows[actionId])
+        var row = FindSpeechRow(_rows[actionId], phase, response, MatchCondition);
+        return SpeechSuffix(row, member.Gender) is { } suffix ? new CampusSpeechLine(speaker, member.Personality, suffix, about) : null;
+
+        bool? MatchCondition(string condition)
         {
-            if (reactionRow.Role != phase || reactionRow.Response != OriginalConversationTables.AnyReactionResponse && reactionRow.Response != response)
-            {
-                continue;
-            }
-
-            var conditions = reactionRow.Conditions.Select(
-                condition =>
-                {
-                    int? conditionAboutSeat = about;
-                    int? conditionActionId = actionId;
-                    bool isAnswerPhase = phase == "Ans";
-
-                    return Matches(
-                        condition,
-                        speaker,
-                        listener,
-                        conditionAboutSeat,
-                        details,
-                        social,
-                        actionId: conditionActionId,
-                        answerPhase: isAnswerPhase);
-                }).ToArray();
-            if (conditions.Contains(false))
-            {
-                continue;
-            }
-
-            string suffix = member.Gender == FemaleSpeechGender ? reactionRow.Female : reactionRow.Male;
-
-            if (!conditions.Contains(null) && suffix.EndsWith('_') &&
-                suffix.All(
-                    character => char.IsAsciiLetterOrDigit(character) || character == '_'))
-            {
-                string normalizedSuffix = suffix.ToLowerInvariant();
-
-                return new CampusSpeechLine(speaker, member.Personality, normalizedSuffix, about);
-            }
-
-            return null;
+            return Matches(condition, speaker, listener, about, details, social, actionId: actionId, answerPhase: phase == "Ans");
         }
-
-        return null;
     }
 }

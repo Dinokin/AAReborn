@@ -128,9 +128,8 @@ internal static partial class CharacterModel
 
     internal sealed record EncounterBinding(IReadOnlyDictionary<string, Transform3D> Pose, Action<Skeleton3D, Node3D[], Transform3D> Bind, EncounterOutfit Outfit, Func<float> RelativeMotionFrame);
 
-    internal static Node3D BuildCatalogHead(CharacterRenderCard selected, int? hairPart, CharacterLightingBinding? lighting)
+    internal static Node3D BuildCatalogHead(RosterMember member, int? hairPart, CharacterLightingBinding? lighting)
     {
-        var member = selected.Member;
         var nativeCardBytes = member.ModelCard!;
         var previewLength = RosterCard.PreviewLength(nativeCardBytes);
         var cardFields = nativeCardBytes.AsSpan(previewLength);
@@ -189,19 +188,18 @@ internal static partial class CharacterModel
         }
     }
 
-    public static BuildResult Build(CharacterRenderCard selected, int useCase, bool outdoorShoes, WardrobePreviewMode wardrobeMode, int? conversationClip, EncounterBinding? encounter = null,
+    public static BuildResult Build(RosterMember member, int useCase, bool outdoorShoes, WardrobePreviewMode wardrobeMode, int? conversationClip, EncounterBinding? encounter = null,
         Action<Action<float, float, double>>? bindFaceAnimation = null, Action<Action<Func<int, Vector3?>?>>? bindGazeTarget = null, CharacterLightingBinding? lighting = null,
         Action<Action<byte[]>>? bindPalette = null, EncounterOutfit? previewOutfit = null, Action<Action<byte[]>>? bindShape = null, CardRenderPose? cardPose = null,
         ConversationLiquid? conversationLiquid = null, Action<Action<CharacterAppearanceSettings?>>? bindAppearance = null, ConversationClothing? conversationClothing = null)
     {
         WardrobeActions? wardrobeActions = null;
         Action<int, CharacterFaceExpression?>? changeConversationPose = null;
-        var member = selected.Member;
         var wardrobe = encounter is null && wardrobeMode != WardrobePreviewMode.ReadOnly ? member.Wardrobe : null;
         var card = member.ModelCard ?? throw new InvalidDataException("Character card data is missing.");
         var cardFieldsOffset = RosterCard.PreviewLength(card);
         var appearance = card.AsSpan(cardFieldsOffset);
-        var overrides = CardModelOverrides.FromMember(selected.Member);
+        var overrides = CardModelOverrides.FromMember(member);
         if (bindAppearance is not null)
             overrides ??= new CardModelOverrides();
 
@@ -621,8 +619,7 @@ internal static partial class CharacterModel
             var faceMeshes = conversationClip.HasValue || encounter is not null || bindShape is not null || cardPose is not null ? new List<MeshInstance3D>() : null;
             var faceRenderRig = faceMeshes is not null ? new CharacterRig(model, "FaceRig") : null;
             var creatorFaceMeshes = bindShape is null ? null : faceMeshes;
-            var generatedFaceMeshes = faceMeshes ?? creatorFaceMeshes;
-            var builtFace = BuildFace(model, face, appearance, cardPose?.Face, generatedFaceMeshes);
+            var builtFace = BuildFace(model, face, appearance, cardPose?.Face, faceMeshes);
             var faceRig = builtFace.Rig;
             var activeFaceAnimation = builtFace.Animation;
             float editorEyes = MaximumOpenness;
@@ -1832,25 +1829,7 @@ internal static partial class CharacterModel
                 instance.SetMeta(CreatorSourceFrameMetadata, frame.Name);
                 model.AddChild(instance);
                 created?.Add(instance);
-                if (faceAnimation is not null)
-                    faceAnimation.Attach(instance, frame, bones, openFrame, openness =>
-                    {
-                        var local = pose is null
-                            ? new Dictionary<string, Transform3D>(StringComparer.Ordinal)
-                            : new Dictionary<string, Transform3D>(pose, StringComparer.Ordinal);
-                        if (frames.ContainsKey(CharacterAppearanceMotion.BrowBone))
-                        {
-                            var brow = Frames(rootFrame).First(static bone => bone.Name == CharacterAppearanceMotion.BrowBone);
-                            var basePose = local.GetValueOrDefault(CharacterAppearanceMotion.BrowBone, brow.Transform);
-                            local[CharacterAppearanceMotion.BrowBone] = faceAnimation.GetBrowPose(openness, basePose);
-                        }
-
-                        var sample = FrameTransforms(rootFrame, origin, shared, local);
-
-                        var blinkBindTransforms = frame.Bones.Where(bone => sample.ContainsKey(bone.Name)).ToDictionary(static bone => bone.VertexBoneIndex, bone => sample[bone.Name] * bone.Bind);
-
-                        return new CharacterFaceAnimation.EyeTransforms(blinkBindTransforms, sample[frame.Name]);
-                    });
+                faceAnimation?.Attach(instance, frame, bones, openFrame);
             }
         }
 

@@ -454,8 +454,7 @@ internal sealed partial class NpcPlanner
         bool highOrHighestVirtueNonloverWithLoverInvolvement = virtue >= 3 && !lover && (social.HasOtherLover(actorSeat, recipient) || social.HasOtherLover(recipient, actorSeat) || social.HasLover(recipient, actorSeat));
 
         AddCoefficientRowIf(coefficientRows, 248, highOrHighestVirtueNonloverWithLoverInvolvement);
-        bool loverRecipientHasOtherContact = lover && matrixSeats.Any(
-            other => other != actorSeat && Contact(recipient, other));
+        bool loverRecipientHasOtherContact = lover && !recipientHasNoContactWithOtherSeats;
 
         AddCoefficientRowIf(coefficientRows, 249, loverRecipientHasOtherContact);
         bool recipientWitnessedWithActorsLoverToday = social.History(actorSeat, 7).Any(
@@ -653,7 +652,6 @@ internal sealed partial class NpcPlanner
             recipient);
 
         AddCoefficientRowIf(coefficientRows, 283, distinctRecipientHasDateHistoryWithActor);
-        var pair = social.EncounterTargetState(actorSeat, recipient);
         bool loverWithoutAcceptedHugToday = lover && !DailyAccepted((int)CampusAction.Hug);
 
         AddCoefficientRowIf(coefficientRows, 293, loverWithoutAcceptedHugToday);
@@ -670,10 +668,10 @@ internal sealed partial class NpcPlanner
         bool loverWithoutAcceptedTouchToday = lover && !DailyAccepted((int)CampusAction.Touch);
 
         AddCoefficientRowIf(coefficientRows, 295, loverWithoutAcceptedTouchToday);
-        bool loverWithoutPairContact = lover && pair.ContactCount == 0;
+        bool loverWithoutPairContact = lover && pairState.ContactCount == 0;
 
         AddCoefficientRowIf(coefficientRows, 296, loverWithoutPairContact);
-        bool nonloverWithPairHistoryButNoContact = !lover && pair.PairCount != 0 && pair.ContactCount == 0;
+        bool nonloverWithPairHistoryButNoContact = !lover && pairState.PairCount != 0 && pairState.ContactCount == 0;
 
         AddCoefficientRowIf(coefficientRows, 297, nonloverWithPairHistoryButNoContact);
         bool pervertedWithoutCompatibilityHistoryThisPeriod = social.HasTrait(actorSeat, 13) && !social.HasHistoryEvent(
@@ -683,7 +681,7 @@ internal sealed partial class NpcPlanner
             1);
 
         AddCoefficientRowIf(coefficientRows, 298, pervertedWithoutCompatibilityHistoryThisPeriod);
-        bool hasNoPairHistory = pair.PairCount == 0;
+        bool hasNoPairHistory = pairState.PairCount == 0;
 
         AddCoefficientRowIf(coefficientRows, 303, hasNoPairHistory);
         bool recipientReadyInEvening = period == CampusPeriod.Evening && UniformReady(recipient, period, details);
@@ -695,15 +693,13 @@ internal sealed partial class NpcPlanner
         bool playerRecipientHasSelfContactHistory = recipient == details.PlayerSeat && Contact(recipient, details.PlayerSeat);
 
         AddCoefficientRowIf(coefficientRows, 308, playerRecipientHasSelfContactHistory);
-        bool lacksDatePromiseWithRecipient = !social.HasDatePromise(actorSeat, recipient);
-
-        AddCoefficientRowIf(coefficientRows, 309, lacksDatePromiseWithRecipient);
+        AddCoefficientRowIf(coefficientRows, 309, !hasDatePromiseWithRecipient);
         AddCoefficientRowIf(coefficientRows, 338, social.Virtue(recipient) > 2);
         AddCoefficientRowIf(coefficientRows, 346, social.HasTrait(actorSeat, 13) && pairState.PairCount == 0);
-        bool lowestVirtueNonloverWithPairCount = social.Virtue(actorSeat) == 0 && !lover && pair.PairCount != 0;
+        bool lowestVirtueNonloverWithPairCount = social.Virtue(actorSeat) == 0 && !lover && pairState.PairCount != 0;
 
         AddCoefficientRowIf(coefficientRows, 325, lowestVirtueNonloverWithPairCount);
-        bool lowVirtueNonloverWithPairCount = social.Virtue(actorSeat) == 1 && !lover && pair.PairCount != 0;
+        bool lowVirtueNonloverWithPairCount = social.Virtue(actorSeat) == 1 && !lover && pairState.PairCount != 0;
 
         AddCoefficientRowIf(coefficientRows, 326, lowVirtueNonloverWithPairCount);
         bool lowestVirtueNonloverWithFormerLoverHistory = virtue == 0 && !lover && social.HasHistorySeat(

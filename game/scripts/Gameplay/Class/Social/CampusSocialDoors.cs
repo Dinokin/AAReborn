@@ -228,11 +228,7 @@ internal sealed partial class CampusSocialState
             if (response == CampusResponse.Pardon)
                 recipient.Status.RecordEvent(PardonHistoryType, 1, initiator);
 
-            asker.Status.RecordAction(follower, SpecialDoorEncounterAction, (int)response, sent: true);
-            recipient.Status.RecordAction(initiator, SpecialDoorEncounterAction, (int)response, sent: false);
-            var attempt = (initiator, follower, SpecialDoorEncounterAction);
-            _recent[attempt] = _recent.GetValueOrDefault(attempt).Add((int)response);
-            _daily[attempt] = _daily.GetValueOrDefault(attempt).Add((int)response);
+            RecordPairAction(asker, recipient, SpecialDoorEncounterAction, (int)response);
             asker.RefreshContactHistory(follower);
             recipient.RefreshContactHistory(initiator);
             RefreshEncounterOpinions(asker, recipient);

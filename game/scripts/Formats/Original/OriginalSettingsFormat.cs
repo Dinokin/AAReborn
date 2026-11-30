@@ -200,7 +200,6 @@ internal static class OriginalSettingsFormat
     private static FieldLocation Find(List<string> lines, Field field)
     {
         bool inSection = false;
-        int fieldLineIndex = -1;
         int sectionEndIndex = -1;
         for (int lineIndex = 0; lineIndex < lines.Count; lineIndex++)
         {
@@ -212,11 +211,8 @@ internal static class OriginalSettingsFormat
             else if (inSection)
             {
                 int separator = line.IndexOf('=');
-                if (fieldLineIndex < 0 && separator > 0 &&
-                    line[..separator].TrimEnd().Equals(field.Name, StringComparison.OrdinalIgnoreCase))
-                {
-                    fieldLineIndex = lineIndex;
-                }
+                if (separator > 0 && line[..separator].TrimEnd().Equals(field.Name, StringComparison.OrdinalIgnoreCase))
+                    return new(lineIndex, -1);
             }
             if (inSection)
             {
@@ -224,7 +220,7 @@ internal static class OriginalSettingsFormat
             }
         }
 
-        return new(fieldLineIndex, sectionEndIndex);
+        return new(-1, sectionEndIndex);
     }
 
     private static Field[] BuildFields()

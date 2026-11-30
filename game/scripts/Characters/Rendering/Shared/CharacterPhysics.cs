@@ -497,17 +497,15 @@ internal partial class CharacterPhysics : Node3D
         var parentOrigin = parentBoneIndex >= 0 && bodyDefinition.Revision && bodyDefinition.CopyTranslation
             ? rig.Skeleton.GetBoneGlobalPose(parentBoneIndex).AffineInverse() * initial.Origin : Vector3.Zero;
         RigidBody3D boundRigidBody = rigidBody;
-        Transform3D boneRestTransform = pose;
-        Vector3 parentLocalRestOrigin = parentOrigin;
         var boundBody = new Body(
             rig,
             bone,
             bodyDefinition,
             boundRigidBody,
-            boneRestTransform,
+            pose,
             initial,
             parentBoneIndex,
-            parentLocalRestOrigin)
+            parentOrigin)
         {
             IsSkirt = isSkirt
         };
@@ -596,12 +594,11 @@ internal partial class CharacterPhysics : Node3D
 
         var rid = PhysicsServer3D.JointCreate();
         Rid bodyARid = bodyA.RigidBody.GetRid();
-        Transform3D bodyALocalJointFrame = frameA;
         Rid bodyBRid = bodyB.RigidBody.GetRid();
         PhysicsServer3D.JointMakeGeneric6Dof(
             rid,
             bodyARid,
-            bodyALocalJointFrame,
+            frameA,
             bodyBRid,
             jointDefinition.Local);
         PhysicsServer3D.JointDisableCollisionsBetweenBodies(rid, true);

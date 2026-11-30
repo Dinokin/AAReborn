@@ -19,7 +19,6 @@ public partial class EncounterScreen
         bool Condom);
     private LiquidEmitter _liquidEmitter = null!;
     private LiquidEmitter? _condomEmitter;
-    private Node3D _liquidTarget = null!;
     private RosterMember _liquidMember = null!;
     private EncounterSpeaker? _liquidSpeaker;
     private bool _outsideFinishEffectActive;
@@ -37,7 +36,7 @@ public partial class EncounterScreen
         _liquidSpeaker = _encounterSpeakers.FirstOrDefault(
             speaker => speaker.Member.Gender == 1);
         var participant = Session.Initiator.Gender == 1 ? _motion.Initiator : _motion.Recipient;
-        _liquidTarget = participant.GetNode<Node3D>("CharacterModel");
+        participant.GetNode<Node3D>("CharacterModel");
         _liquidShotIndex = 0;
         _liquidTime = 0;
         Session.EnterRenderedFinish(style, EncounterClimaxMode.Outside);
@@ -132,7 +131,7 @@ public partial class EncounterScreen
     private void LaunchLiquidShot(LiquidEmitter emitter, OriginalEncounterCatalog.LiquidShot shot)
     {
         var participant = Session.Initiator.Gender == 1 ? _motion.Initiator : _motion.Recipient;
-        _liquidTarget = participant.GetNode<Node3D>("CharacterModel");
+        var targetModel = participant.GetNode<Node3D>("CharacterModel");
         var viewport = (SubViewport)_camera.GetViewport();
         var localMouse = GetLocalMousePosition() / Size * viewport.Size;
         var direction = _camera.ProjectRayNormal(localMouse);
@@ -148,20 +147,20 @@ public partial class EncounterScreen
         var basis = forward * Basis.FromEuler(angles);
         var position = _camera.GlobalTransform * definition.Origin;
         var launch = new Transform3D(basis, position);
-        var local = _liquidTarget.GlobalTransform.AffineInverse() * launch;
+        var local = targetModel.GlobalTransform.AffineInverse() * launch;
         var velocity = basis.Z * shot.Speed;
         var asset = emitter.Assets[Random.Shared.Next(emitter.Assets.Length)];
         var effect = CharacterLiquidEffect.Launch(
             asset.Mesh,
             asset.Physics,
-            _liquidTarget,
+            targetModel,
             _liquidMember.Liquid,
             local,
             velocity,
             emitter.Parameters,
             emitter.Condom,
             OnLiquidHit);
-        _liquidTarget.AddChild(effect);
+        targetModel.AddChild(effect);
     }
 
     private void OnLiquidHit()

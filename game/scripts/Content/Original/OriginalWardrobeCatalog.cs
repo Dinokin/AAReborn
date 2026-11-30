@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using System.Text;
-using AAReborn.Characters;
 using AAReborn.Formats.Original;
 
 namespace AAReborn.Content.Original;
@@ -36,11 +35,11 @@ internal static class OriginalWardrobeCatalog
         int EditableParts,
         bool SelectableSocks);
 
-    internal static List<Style> Styles(RosterMember member, Func<string, string, byte[]?> readMember, Func<string, string, IEnumerable<string>> memberPacks)
+    internal static List<Style> Styles(int gender, Func<string, string, byte[]?> readMember, Func<string, string, IEnumerable<string>> memberPacks)
     {
-        bool male = member.Gender == 0;
+        bool male = gender == 0;
         var styles = new Dictionary<int, Style>();
-        FormattableString styleTableNameFormat = $"jg2p_00_{member.Gender:D2}_02_00.lst";
+        FormattableString styleTableNameFormat = $"jg2p_00_{gender:D2}_02_00.lst";
         string baseTable = FormattableString.Invariant(styleTableNameFormat);
         byte[]? baseBytes = readMember("jg2p00_00_00", baseTable);
         foreach (var row in Rows(baseBytes))

@@ -14,7 +14,6 @@ internal sealed partial class CampusConversation
     private const int NpcTeacherDismissalRow = 369;
     private bool _teacherDismissal;
     private bool _teacherDismissalComplete;
-    private int _teacherDismissalTableSeat;
     private RemovedMemberIdentity _teacherDismissalIdentity = null!;
     private Action? _teacherDismissalFinished;
     private string _teacherDismissalCaption = "";
@@ -34,8 +33,7 @@ internal sealed partial class CampusConversation
 
         _preview.Hide();
         _teacherDismissalIdentity = GameSession.Instance.RemovalIdentity(GameSession.TeacherSeat);
-        _teacherDismissalTableSeat = GameSession.Instance.SelectTeacherDismissalTableSeat(_details);
-        int personality = _details.Roster[_teacherDismissalTableSeat].Personality;
+        int personality = _details.Roster[GameSession.Instance.SelectTeacherDismissalTableSeat(_details)].Personality;
         var script = ReadEncounterPhaseScript(personality, NpcTeacherDismissalRow);
         var captions = OriginalEncounterDialogue.DismissalCaptions(script.Captions).ToList();
         ReplaceTeacherDismissalName(captions);
@@ -121,9 +119,11 @@ internal sealed partial class CampusConversation
         {
             _speaker.Text = $"{_teacherDismissalIdentity.Family} {_teacherDismissalIdentity.Given}".Trim();
             _caption.Text = _teacherDismissalCaption;
-            _remaining = CaptionDuration(line.Caption);
             if (voice is null)
+            {
+                _remaining = CaptionDuration(line.Caption);
                 return;
+            }
 
             // 45F520 keeps the archived resource ID; 4EF800/4ED9B0 still use live seat24 for pitch and gain.
             var teacher = _details.Roster[GameSession.TeacherSeat];

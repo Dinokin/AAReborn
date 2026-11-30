@@ -64,19 +64,19 @@ public static partial class RosterCard
 
     internal static CreatorCardSnapshot ReadCreator(byte[] card, string filename, IReadOnlyList<CreatorCardField> fields)
     {
-        var decoded = ReadNative(card, filename);
+        var member = ReadNative(card, filename);
         int previewLength = PreviewLength(card);
-        var payload = card.AsSpan(previewLength);
+        var payload = member.NativeCard!.AsSpan(previewLength);
         var values = new Dictionary<string, uint>(StringComparer.Ordinal);
         foreach (var field in fields)
-            values[field.Key] = field.Offset == NativePersonalityOffset ? (uint)decoded.Member.Personality : ReadCreatorField(payload, field);
+            values[field.Key] = field.Offset == NativePersonalityOffset ? (uint)member.Personality : ReadCreatorField(payload, field);
 
         return new CreatorCardSnapshot
         {
-            Member = decoded.Member with { Wardrobe = WardrobeFile.Read(decoded.Member) },
+            Member = member with { Wardrobe = WardrobeFile.Read(member) },
             Description = ReadCreatorText(payload.Slice(NativeDescriptionOffset, CreatorDescriptionBytes)),
             Cover = card[..previewLength],
-            Portrait = decoded.Member.Portrait.Length == 0 ? [] : Convert.FromBase64String(decoded.Member.Portrait),
+            Portrait = member.Portrait.Length == 0 ? [] : payload[V103HeaderSize..^NativeLengthBytes].ToArray(),
             Values = values,
             NativeEyes = ReadEyeTexturePaths(payload)
         };

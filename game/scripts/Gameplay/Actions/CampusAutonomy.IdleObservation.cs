@@ -26,7 +26,7 @@ internal sealed partial class CampusAutonomy
         int[] candidates = (int[])perceived.Clone();
         CampusRandom.Shuffle(candidates, _draw);
 
-        var occupants = ReadPublicPerception(observer).OtherRoomSeats;
+        var occupants = OtherRoomSeats(observer).ToArray();
         int[] weights = _social.IdleObservationWeights(observer, candidates[0], occupants, _world.SchoolDay.ClothingState(observer));
         if (weights.Aggregate(0, (sum, weight) => unchecked(sum + weight)) == 0)
             return null;

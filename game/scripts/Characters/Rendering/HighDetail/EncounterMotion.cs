@@ -89,7 +89,7 @@ internal sealed class EncounterMotion
     private Role _feminineRole;
     private BodyRoleDisplayMode _bodyRoleDisplayMode;
     private EncounterStyle? _style;
-    private bool _protection;
+    internal bool Protection { get; private set; }
     private bool _outsideFinish;
 
     private EncounterMotion(Role primary, Role secondary, bool initiatorPrimary)
@@ -566,7 +566,7 @@ internal sealed class EncounterMotion
 
     internal void SetProtection(bool enabled)
     {
-        _protection = enabled;
+        Protection = enabled;
         ApplyProtection();
     }
 
@@ -591,7 +591,7 @@ internal sealed class EncounterMotion
 
     private void ApplyProtection()
     {
-        var shouldWearCondom = _protection && !_outsideFinish && _style?.Category is (int)EncounterStyleCategory.Vaginal or (int)EncounterStyleCategory.VaginalClimax;
+        var shouldWearCondom = Protection && !_outsideFinish && _style?.Category is (int)EncounterStyleCategory.Vaginal or (int)EncounterStyleCategory.VaginalClimax;
         var accessoryRoleMask = _style?.AccessoryRoleMask ?? 0;
         SetRole(_initiator);
         SetRole(_recipient);
@@ -1167,7 +1167,7 @@ internal sealed class EncounterMotion
             Outfit = outfit;
             var pose = motion.Tracks.ToDictionary(static track => track.Name, track => track.At(motion.InitialFrame), StringComparer.Ordinal);
             var encounter = new CharacterModel.EncounterBinding(pose, BindRig, outfit, () => RelativeMotionFrame);
-            var built = CharacterModel.Build(new CharacterRenderCard(Member), (int)participant.Appearance.Outfit, participant.Footwear == CampusFootwearMode.Outdoor,
+            var built = CharacterModel.Build(Member, (int)participant.Appearance.Outfit, participant.Footwear == CampusFootwearMode.Outdoor,
                 CharacterModel.WardrobePreviewMode.ReadOnly, null, encounter, lighting: participant.Lighting, bindFaceAnimation: BindFace);
             Model = built.Model;
             Physics = Model.GetNode<CharacterPhysics>("CharacterPhysics");

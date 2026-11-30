@@ -22,9 +22,8 @@ public partial class GameRoot
 
     private void PlayMusic(string name)
     {
-        NativeMusicTransition musicTransition = _musicTransition;
         int trackId = MusicId(name);
-        musicTransition.Adopt(trackId);
+        _musicTransition.Adopt(trackId);
         _queuedMusic = null;
         ApplyMusicGain(1);
         AudioStream? trackStream = Assets.Instance.Music(name, CustomBgmEnabled);

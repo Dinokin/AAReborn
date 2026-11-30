@@ -47,7 +47,6 @@ public partial class EncounterScreen : Control
     private string? _propMember;
     private EncounterStyle? _style;
     private double _elapsed;
-    private bool _renderedProtection;
 
     internal event Action? EndRequested;
     internal event Action? SelectCueRequested;
@@ -124,7 +123,6 @@ public partial class EncounterScreen : Control
             _styles = context.Styles,
             _request = request,
             _playerSeat = actors.PlayerSeat,
-            _renderedProtection = session.Condom,
             Session = session,
             _male = initiator.Gender == 0 ? motion.Initiator : recipient.Gender == 0 ? motion.Recipient : null,
             _liquidMember = initiator.Gender == 1 ? initiator : recipient,
@@ -384,11 +382,8 @@ public partial class EncounterScreen : Control
 
         SynchronizeEncounterAi();
         ApplyModuleWardrobe();
-        if (_renderedProtection != Session.Condom)
-        {
-            _renderedProtection = Session.Condom;
-            _motion.SetProtection(_renderedProtection);
-        }
+        if (_motion.Protection != Session.Condom)
+            _motion.SetProtection(Session.Condom);
 
         TickEncounterAudio();
         TickEncounterEffects();

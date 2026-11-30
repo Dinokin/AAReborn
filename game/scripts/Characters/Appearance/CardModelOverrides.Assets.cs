@@ -20,7 +20,7 @@ internal sealed partial class CardModelOverrides
         {
             foreach (var blob in _metadata.Blobs.Values)
             {
-                if (prefix is not null && !blob.Path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                if (_attachedAssets.ContainsKey(blob.Path) || prefix is not null && !blob.Path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                     continue;
 
                 byte[] bytes = _metadata.DecodedAssets.AsSpan(blob.DecodedOffset, blob.Length).ToArray();
@@ -32,8 +32,6 @@ internal sealed partial class CardModelOverrides
             if (prefix is not null && !asset.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            embeddedAssets.RemoveAll(
-                current => current.Path.Equals(asset.Key, StringComparison.OrdinalIgnoreCase));
             embeddedAssets.Add(new(asset.Key, asset.Value));
         }
 

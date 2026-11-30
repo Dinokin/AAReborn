@@ -7,26 +7,17 @@ internal sealed partial class CampusSocialState
 {
     private const int HomeEncounterAmbienceCategory = 0;
     private const int HomeEncounterGuaranteedScore = 100;
-    private const int NoHomeStudyEffectRow = -1;
     private const int HomeEncounterHistory = 43;
 
-    internal CampusSocialOutcome NormalizeManualHomeStudy(CampusSocialOutcome outcome, bool incoming)
+    internal int NormalizeManualHomeStudy(int action, int response, int score, bool incoming)
     {
-        if (outcome.Response != (int)CampusResponse.Accepted)
-        {
-            return outcome;
-        }
+        if (response != (int)CampusResponse.Accepted)
+            return action;
 
-        bool useHomeEncounterVariant = incoming
-            ? outcome.Action == (int)CampusAction.StudyAtHomeWithEncounter
-            : outcome.Score >= HomeEncounterGuaranteedScore;
+        bool useHomeEncounterVariant = incoming ? action == (int)CampusAction.StudyAtHomeWithEncounter : score >= HomeEncounterGuaranteedScore;
         useHomeEncounterVariant &= Ambience?.Category == HomeEncounterAmbienceCategory;
-        int homeStudyActionId = useHomeEncounterVariant ? (int)CampusAction.StudyAtHomeWithEncounter : (int)CampusAction.StudyAtHome;
 
-        return outcome with
-        {
-            Action = homeStudyActionId
-        };
+        return useHomeEncounterVariant ? (int)CampusAction.StudyAtHomeWithEncounter : (int)CampusAction.StudyAtHome;
     }
 
     internal void RegisterManualHomeEncounter(CampusSocialOutcome outcome)

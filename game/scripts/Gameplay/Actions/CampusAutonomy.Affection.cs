@@ -106,13 +106,12 @@ internal sealed partial class CampusAutonomy
             targetSeat,
             actor.Room,
             _draw);
-        CampusSocialState affectionSocialState = _social;
         int affectionActionId = routine.Plan.Action;
         int initiatorSeat = routine.Seat;
         int conversationRoom = actor.Room;
         int cycleDay = _class.CycleDay;
         int roomOccupantCount = RoomOccupants(actor.Room);
-        var outcome = affectionSocialState.ResolvePublicAffection(
+        var outcome = _social.ResolvePublicAffection(
             affectionActionId,
             initiatorSeat,
             targetSeat,
@@ -276,9 +275,8 @@ internal sealed partial class CampusAutonomy
         }
         routine.TouchPoses = (actor.Room, actor.Pose, partner.Pose);
         var alignedFacingBasis = responseCode == (int)CampusResponse.Refused ? partner.Pose.Basis : CampusWorld.AffectionFacing(routine.Plan.Action, actor.Pose.Basis, partner.Pose.Basis);
-        Basis alignmentBasis = alignedFacingBasis;
         Vector3 alignmentOrigin = actor.Pose.Origin.Lerp(partner.Pose.Origin, AffectionAlignmentWeight);
-        var aligned = new Transform3D(alignmentBasis, alignmentOrigin);
+        var aligned = new Transform3D(alignedFacingBasis, alignmentOrigin);
         _world.Move(routine.Seat, actor.Room, aligned);
         _world.Move(targetSeat, partner.Room, aligned);
         _world.SetMotion(routine.Seat, new(false)

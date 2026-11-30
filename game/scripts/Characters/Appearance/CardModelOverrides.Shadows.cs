@@ -1,5 +1,6 @@
 using AAReborn.Characters.Rendering;
 using AAReborn.Formats.Original.Models;
+using AAReborn.Formats.AA2U;
 
 namespace AAReborn.Characters.Appearance;
 
@@ -7,7 +8,7 @@ internal sealed partial class CardModelOverrides
 {
     internal void ApplySubmeshRules(XxModel model)
     {
-        if (_metadata.Outlines.Count == 0 && _metadata.SubmeshOutlines.Count == 0 && _metadata.SubmeshShadows.Count == 0)
+        if (_metadata.OutlineColor is null && _metadata.SubmeshOutlines.Count == 0 && _metadata.SubmeshShadows.Count == 0)
             return;
 
         foreach (var frame in CharacterModel.Frames(model.Root))
@@ -22,11 +23,7 @@ internal sealed partial class CardModelOverrides
                 string materialName = material.Name;
                 if (surface.Outline is { } original)
                 {
-                    var outline = Outline(
-                        model.Name,
-                        frame.Name,
-                        materialName,
-                        original);
+                    var outline = _metadata.OutlineColor is { } color ? original with { Color = color, Rate = AauCardMetadata.OutlineRateScale } : original;
                     foreach (var rule in _metadata.SubmeshOutlines)
                     {
                         if (!rule.Selector.Matches(model.Name, frame.Name, materialName))

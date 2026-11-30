@@ -262,8 +262,12 @@ internal static class CharacterBitmap
         uint green = ReadUInt32(GreenMaskOffset);
         uint blue = ReadUInt32(BlueMaskOffset);
         uint opacity = alpha ? ReadUInt32(AlphaMaskOffset) : 0;
+        var redChannel = new BitmapChannel(red);
+        var greenChannel = new BitmapChannel(green);
+        var blueChannel = new BitmapChannel(blue);
+        var alphaChannel = new BitmapChannel(opacity);
         uint all = red | green | blue | opacity;
-        if (!ValidMask(red) || !ValidMask(green) || !ValidMask(blue) || (opacity != 0 && !ValidMask(opacity)) ||
+        if (!redChannel.IsValid || !greenChannel.IsValid || !blueChannel.IsValid || (opacity != 0 && !alphaChannel.IsValid) ||
             (red & (green | blue | opacity)) != 0 || (green & (blue | opacity)) != 0 || (blue & opacity) != 0 ||
             (depth == PackedDepth && all > ushort.MaxValue))
         {
@@ -279,10 +283,10 @@ internal static class CharacterBitmap
                 int pixelOffset = depth == FullDepth ? sourceRowOffset + pixelX * sizeof(uint) : sourceRowOffset + pixelX * sizeof(ushort);
                 uint pixel = depth == FullDepth ? ReadUInt32(pixelOffset) : ReadUshort(pixelOffset);
                 int rgbaPixelOffset = (pixelY * width + pixelX) * RgbaChannels;
-                rgba[rgbaPixelOffset] = Channel(pixel, red);
-                rgba[rgbaPixelOffset + 1] = Channel(pixel, green);
-                rgba[rgbaPixelOffset + 2] = Channel(pixel, blue);
-                rgba[rgbaPixelOffset + 3] = opacity == 0 ? byte.MaxValue : Channel(pixel, opacity);
+                rgba[rgbaPixelOffset] = redChannel.Read(pixel);
+                rgba[rgbaPixelOffset + 1] = greenChannel.Read(pixel);
+                rgba[rgbaPixelOffset + 2] = blueChannel.Read(pixel);
+                rgba[rgbaPixelOffset + 3] = opacity == 0 ? byte.MaxValue : alphaChannel.Read(pixel);
             }
         }
         image.SetData(
@@ -293,25 +297,27 @@ internal static class CharacterBitmap
             rgba);
 
         return Error.Ok;
+    }
 
-        static bool ValidMask(uint channelMask)
+    private readonly struct BitmapChannel
+    {
+        private readonly int _shift;
+        private readonly uint _maximum;
+        private readonly uint _rounding;
+
+        internal BitmapChannel(uint mask)
         {
-            if (channelMask == 0)
-            {
-                return false;
-            }
-
-            uint bits = channelMask >> System.Numerics.BitOperations.TrailingZeroCount(channelMask);
-
-            return (bits & (bits + 1)) == 0;
+            _shift = System.Numerics.BitOperations.TrailingZeroCount(mask);
+            _maximum = mask >> _shift;
+            _rounding = _maximum / 2;
         }
 
-        static byte Channel(uint pixel, uint channelMask)
-        {
-            int shift = System.Numerics.BitOperations.TrailingZeroCount(channelMask);
-            uint channelMaximum = channelMask >> shift;
+        internal bool IsValid => _maximum != 0 && (_maximum & (_maximum + 1)) == 0;
 
-            return (byte)(((ulong)((pixel & channelMask) >> shift) * byte.MaxValue + channelMaximum / 2) / channelMaximum);
+        internal byte Read(uint pixel)
+        {
+            uint channel = (pixel >> _shift) & _maximum;
+            return (byte)(((ulong)channel * byte.MaxValue + _rounding) / _maximum);
         }
     }
 }

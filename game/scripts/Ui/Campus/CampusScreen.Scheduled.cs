@@ -266,32 +266,7 @@ public partial class CampusScreen
         };
         AddChild(_scheduledEffort);
         _scheduledEffort.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        // 46E470 mode 1 / TriSelect.lst; shared with voluntary effort.
-        for (int choiceIndex = 0; choiceIndex < EffortChoices.Length; choiceIndex++)
-        {
-            int choice = choiceIndex;
-            var (label, bounds) = EffortChoices[choiceIndex];
-            Assets normalTextureAssets = Assets.Instance;
-            string normalTextureFile = $"sp_05_{FirstEffortArtIndex + choiceIndex:00}_04.tga";
-            var normal = normalTextureAssets.Texture(normalTextureFile);
-            Assets highlightTextureAssets = Assets.Instance;
-            string highlightTextureFile = $"sp_05_{FirstEffortArtIndex + choiceIndex:00}_05.tga";
-            var glow = highlightTextureAssets.Texture(highlightTextureFile);
-            var button = new TextureButton
-            {
-                Name = $"Choice{choiceIndex}",
-                AccessibilityName = label,
-                TextureNormal = normal,
-                TextureHover = glow,
-                TextureFocused = glow,
-                IgnoreTextureSize = true,
-                StretchMode = TextureButton.StretchModeEnum.Scale,
-                Position = bounds.Position,
-                Size = bounds.Size,
-            };
-            _scheduledEffort.AddChild(button);
-            button.Pressed += () => ChooseScheduledEffort(choice);
-        }
+        AddEffortChoices(_scheduledEffort, ChooseScheduledEffort);
         UpdateScheduledPresentation();
     }
 

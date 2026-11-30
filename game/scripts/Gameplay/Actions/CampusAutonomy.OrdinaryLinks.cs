@@ -123,7 +123,9 @@ internal sealed partial class CampusAutonomy
 
                 routine.AnimationRate = AnimationRate(routine);
 
-                return Queue(routine, RoutineStage.Approach, path, publishMovement);
+                Queue(routine, RoutineStage.Approach, path, publishMovement);
+
+                return true;
             }
         }
         else if (linkState.Task == (int)OrdinaryLinkTask.Facing)
@@ -339,25 +341,18 @@ internal sealed partial class CampusAutonomy
 
     private void CrossOrdinaryLinkDoor(Routine routine, int sourceRoom)
     {
-        if (routine.ExitFrame is null || _world.Routes.Crossing(sourceRoom, routine.NextRoom, routine.ExitFrame) is not { } crossing)
+        if (routine.ExitFrame is null || _world.Routes.Crossing(sourceRoom, routine.NextRoom, routine.ExitFrame) is not { } spawn)
         {
             routine.Stage = RoutineStage.PendingRoute;
 
             return;
         }
-        var spawn = crossing.Spawn;
-        var inward = crossing.Inward;
         _world.Move(routine.Seat, routine.NextRoom, spawn);
         if (routine.Plan.Action == StalkFromAfarAction && routine.OrdinaryLink is { } linkState && routine.NextRoom == linkState.Destination)
         {
             linkState.Task = (int)OrdinaryLinkTask.Local;
-            linkState.EntryWaypoint = inward;
+            linkState.EntryWaypoint = null;
             linkState.PendingInitialization = true;
-        }
-        else if (inward is { } inwardWaypoint)
-        {
-            Vector3[] entryPath = [inwardWaypoint];
-            QueueLeg(routine, RoutineStage.RoomEntry, entryPath);
         }
         else if (!PrepareOrdinaryLink(routine))
         {

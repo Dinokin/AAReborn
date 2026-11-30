@@ -102,19 +102,7 @@ internal sealed partial class CampusSocialState
         //a second time; the ordinary action tally therefore records response0.
         RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Target]);
         RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Target]);
-        roles[(int)EncounterInterruptionRole.Observer].Status.RecordAction(
-            selected,
-            actionId,
-            controllerRecordedResponse,
-            sent: true);
-        roles[(int)EncounterInterruptionRole.Target].Status.RecordAction(
-            observer,
-            actionId,
-            controllerRecordedResponse,
-            sent: false);
-        var interruptionHistoryKey = (observer, selected, actionId);
-        _recent[interruptionHistoryKey] = _recent.GetValueOrDefault(interruptionHistoryKey).Add(controllerRecordedResponse);
-        _daily[interruptionHistoryKey] = _daily.GetValueOrDefault(interruptionHistoryKey).Add(controllerRecordedResponse);
+        RecordPairAction(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Target], actionId, controllerRecordedResponse);
         roles[(int)EncounterInterruptionRole.Observer].RefreshContactHistory(selected);
         roles[(int)EncounterInterruptionRole.Target].RefreshContactHistory(observer);
         roles[(int)EncounterInterruptionRole.Target].RefreshGrievance(observer);

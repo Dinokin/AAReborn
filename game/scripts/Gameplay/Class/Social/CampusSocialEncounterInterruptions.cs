@@ -59,19 +59,7 @@ internal sealed partial class CampusSocialState
         if (!targetHasAcceptedIgnoreRequest)
         {
             RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Target]);
-            roles[(int)EncounterInterruptionRole.Observer].Status.RecordAction(
-                selected,
-                actionId,
-                controllerResponse,
-                sent: true);
-            roles[(int)EncounterInterruptionRole.Target].Status.RecordAction(
-                observer,
-                actionId,
-                controllerResponse,
-                sent: false);
-            var interruptionHistoryKey = (observer, selected, actionId);
-            _recent[interruptionHistoryKey] = _recent.GetValueOrDefault(interruptionHistoryKey).Add(controllerResponse);
-            _daily[interruptionHistoryKey] = _daily.GetValueOrDefault(interruptionHistoryKey).Add(controllerResponse);
+            RecordPairAction(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Target], actionId, controllerResponse);
             roles[(int)EncounterInterruptionRole.Observer].RefreshContactHistory(selected);
             roles[(int)EncounterInterruptionRole.Target].RefreshContactHistory(observer);
             roles[(int)EncounterInterruptionRole.Target].RefreshGrievance(observer);

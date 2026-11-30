@@ -197,7 +197,7 @@ public partial class LoadGameScreen : ClassMenuScreen
 
     private void ReloadCatalog()
     {
-        _saveRecords = ClassSaveStore.Catalog().ToList();
+        _saveRecords = ClassSaveStore.Catalog();
         OrderRecords();
         if (SelectedIndex() < 0)
         {

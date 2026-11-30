@@ -111,7 +111,7 @@ internal sealed partial class NpcPlanner
             bool hasPositiveOutgoingEncounterAgreementToCandidate = history.AgreementTo is > 0;
 
             AddCoefficientRowIf(coefficientRows, 36, hasPositiveOutgoingEncounterAgreementToCandidate);
-            bool hasIncomingEncounterAgreementFromCandidate = history.AgreementFrom is not null;
+            bool hasIncomingEncounterAgreementFromCandidate = history.HasIncomingAgreement;
 
             AddCoefficientRowIf(coefficientRows, 37, hasIncomingEncounterAgreementFromCandidate);
         }

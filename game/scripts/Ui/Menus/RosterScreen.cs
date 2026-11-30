@@ -262,7 +262,6 @@ public partial class RosterScreen : ClassMenuScreen
             MouseFilter = MouseFilterEnum.Ignore,
         };
         button.AddChild(home);
-        List<Seat> seatControls = _seats;
         TextureButton seatButton = button;
         TextureRect selectionArt = selection;
         TextureRect portraitArt = portrait;
@@ -279,7 +278,7 @@ public partial class RosterScreen : ClassMenuScreen
             familyLabel,
             givenLabel,
             clubLabel);
-        seatControls.Add(seatControlsRecord);
+        _seats.Add(seatControlsRecord);
         StyleButton(button, "sp_09_01_03.bmp", "sp_09_01_04.bmp");
     }
 

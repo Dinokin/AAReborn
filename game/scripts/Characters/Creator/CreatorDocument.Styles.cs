@@ -82,7 +82,7 @@ internal sealed partial class CreatorDocument
         if (StyleIndex == 0 && look.Card.Length != 0)
         {
             var styles = AauCardMetadata.ReadStyles(look.Card);
-            var native = RosterCard.ReadNative(look.Card, "").Member.NativeCard!;
+            var native = RosterCard.ReadNative(look.Card, "").NativeCard!;
             if (styles.Count == 0 && !RosterCard.AauChunkFromCard(native).IsEmpty)
                 throw new InvalidDataException("This card's AA2U styles cannot be edited.");
 

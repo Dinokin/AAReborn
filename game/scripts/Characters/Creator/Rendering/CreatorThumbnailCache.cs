@@ -132,9 +132,8 @@ internal sealed class CreatorThumbnailCache
         _memory[key] = (texture, dependencies);
         while (_recent.Count > MaximumMemoryEntries)
         {
-            Dictionary<string, (Texture2D Texture, CreatorAssetDependency[] Dependencies)> residentTextures = _memory;
             string oldestKey = _recent.First!.Value;
-            residentTextures.Remove(oldestKey);
+            _memory.Remove(oldestKey);
             _recent.RemoveFirst();
         }
     }

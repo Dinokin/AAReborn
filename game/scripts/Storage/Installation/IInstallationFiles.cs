@@ -58,6 +58,18 @@ internal static class InstallationFileExtensions
         }
     }
 
+    internal static string? FindPathByName(this IEnumerable<string> paths, string filename)
+    {
+        string? match = null;
+        foreach (string path in paths)
+        {
+            if (Path.GetFileName(path).Equals(filename, StringComparison.OrdinalIgnoreCase) && (match is null || string.CompareOrdinal(path, match) < 0))
+                match = path;
+        }
+
+        return match;
+    }
+
     internal static byte[] ReadAllBytes(this IInstallationFiles files, string path)
     {
         using var stream = files.OpenRead(path);

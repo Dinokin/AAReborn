@@ -43,11 +43,10 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
             document.EmbeddedAssets = [embedded];
 
         var member = document.ToMember();
-        var card = new CharacterRenderCard(member);
         var lighting = CharacterLightingState.Load(0);
         var binding = new CharacterLightingBinding(lighting, lighting);
         var kind = request.RenderKind;
-        var model = BuildCatalogModel(card, kind, binding);
+        var model = BuildCatalogModel(member, kind, binding);
         Camera3D? camera = null;
         DirectionalLight3D? light = null;
         try
@@ -108,14 +107,14 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         }
     }
 
-    internal static Node3D BuildCatalogModel(CharacterRenderCard card, CatalogThumbnailKind kind, CharacterLightingBinding? lighting)
+    internal static Node3D BuildCatalogModel(RosterMember member, CatalogThumbnailKind kind, CharacterLightingBinding? lighting)
     {
         if (kind == CatalogThumbnailKind.Outfit)
-            return CharacterModel.Build(card, (int)WardrobeSlot.Uniform, false, CharacterModel.WardrobePreviewMode.KeepEditPose, null, lighting: lighting).Model;
+            return CharacterModel.Build(member, (int)WardrobeSlot.Uniform, false, CharacterModel.WardrobePreviewMode.KeepEditPose, null, lighting: lighting).Model;
 
         int? hairPart = (int)kind >= 0 ? (int)kind : null;
 
-        return CharacterModel.BuildCatalogHead(card, hairPart, lighting);
+        return CharacterModel.BuildCatalogHead(member, hairPart, lighting);
     }
 
     internal readonly record struct CatalogCameraFrame(Vector3 Focus, float Distance);
@@ -196,8 +195,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         document.Set("eyebrowColor", 0xff685449);
         if (catalogField == "outfit")
         {
-            var member = document.ToMember();
-            var style = OriginalWardrobeCatalog.Styles(member, Assets.Instance.ReadMember, Assets.Instance.MemberPacks).First(
+            var style = OriginalWardrobeCatalog.Styles(document.Gender, Assets.Instance.ReadMember, Assets.Instance.MemberPacks).First(
                 candidateStyle => candidateStyle.Id == choiceId);
             var outfit = document.Wardrobe[(int)WardrobeSlot.Uniform].SelectStyle(style);
             bool male = gender == 0;

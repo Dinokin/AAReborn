@@ -93,7 +93,7 @@ public partial class CreatorScreen : Control
     private string _hairSearch = "";
     private int _thumbnailGeneration;
     private readonly CreatorThumbnailCache _thumbnailCache = new();
-    private double _thumbnailDelay = -1;
+    private bool _catalogThumbnailsPending;
     private CreatorThumbnailWorker? _thumbnailWorker;
     private readonly List<Control> _continuousControls = [];
 
@@ -179,14 +179,10 @@ public partial class CreatorScreen : Control
             }
         }
 
-        if (_thumbnailDelay >= 0)
+        if (_catalogThumbnailsPending)
         {
-            _thumbnailDelay -= delta;
-            if (_thumbnailDelay <= 0)
-            {
-                _thumbnailDelay = -1;
-                QueueVisibleCatalogThumbnails();
-            }
+            _catalogThumbnailsPending = false;
+            QueueVisibleCatalogThumbnails();
         }
         if (_refreshDelay < 0)
         {
@@ -222,11 +218,10 @@ public partial class CreatorScreen : Control
         }
         _previewMember = Document.ToMember();
         CharacterPreview characterPreview = _preview;
-        CharacterRenderCard previewCard = new(_previewMember);
         int previewUseCase = _useCase;
         CharacterModel.EncounterOutfit? previewOutfit = PreviewOutfit();
         characterPreview.Display(
-            previewCard,
+            _previewMember,
             previewUseCase,
             reset,
             previewOutfit: previewOutfit);

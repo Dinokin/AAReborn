@@ -56,13 +56,11 @@ internal sealed partial class CampusAutonomy
             targetSeat,
             actor.Room,
             _draw);
-        var outcome = _social.ResolvePublicNeverMindConversation(
+        return _social.ResolvePublicNeverMindConversation(
             routine.Seat,
             targetSeat,
             _draw,
             StartController);
-
-        return outcome is not null;
 
         void StartController(CampusSocialOutcome provisionalOutcome)
         {

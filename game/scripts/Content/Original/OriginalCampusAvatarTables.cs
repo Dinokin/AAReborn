@@ -25,15 +25,16 @@ internal static class OriginalCampusAvatarTables
     ];
 
     internal sealed record SkinPart(string Material, string Texture);
+    internal sealed record PartsTable(SkinPart[] Skins, Dictionary<int, string[]> FrameGroups);
 
     internal static CampusFootwearMode FootwearInRoom(int room)
     {
         return (uint)room < RoomFootwear.Length ? (CampusFootwearMode)RoomFootwear[room] : CampusFootwearMode.Indoor;
     }
 
-    internal static SkinPart[] ReadSkinTable(bool male, CardModelOverrides? overrides)
+    internal static PartsTable ReadParts(int gender, CardModelOverrides? overrides)
     {
-        string name = male ? "jg2pl_00_00_00_03.lst" : "jg2pl_00_01_00_03.lst";
+        string name = gender == 0 ? "jg2pl_00_00_00_03.lst" : "jg2pl_00_01_00_03.lst";
         byte[]? skinTableBytes = overrides is null ? Assets.Instance.ReadMember("jg2p00_00_00", name) : overrides.ReadArchive("jg2p00_00_00", name)?.Bytes;
         if (skinTableBytes is null)
             throw new FileNotFoundException("The campus skin table is missing.", name);
@@ -50,19 +51,21 @@ internal static class OriginalCampusAvatarTables
                 throw new InvalidDataException("The campus skin table has an incomplete skin row.");
         }
 
-        return Enumerable.Range(1, LowSkinColumns).Select(column => new SkinPart(rows[0][column], rows[1][column])).ToArray();
-    }
+        var skins = new SkinPart[LowSkinColumns];
+        for (int column = 0; column < skins.Length; column++)
+            skins[column] = new(rows[0][column + 1], rows[1][column + 1]);
 
-    internal static Dictionary<int, string[]> ReadFrameGroups(string name, CardModelOverrides? overrides)
-    {
-        var frameGroupTableBytes = overrides is null ? Assets.Instance.ReadMember("jg2p00_00_00", name) : overrides.ReadArchive("jg2p00_00_00", name)?.Bytes;
-        if (frameGroupTableBytes is null)
+        string frameTable = FormattableString.Invariant($"jg2pl_00_{gender:D2}_00_03.lst");
+        if (frameTable != name)
         {
-            string message = $"Missing campus avatar frame table '{name}'.";
-            throw new InvalidDataException(message);
+            var frameBytes = overrides is null ? Assets.Instance.ReadMember("jg2p00_00_00", frameTable) : overrides.ReadArchive("jg2p00_00_00", frameTable)?.Bytes;
+            if (frameBytes is null)
+                throw new InvalidDataException($"Missing campus avatar frame table '{frameTable}'.");
+
+            lines = Encoding.ASCII.GetString(frameBytes).Split('\n');
         }
         var groups = new Dictionary<int, string[]>();
-        foreach (var tableRow in Encoding.ASCII.GetString(frameGroupTableBytes).Split('\n'))
+        foreach (var tableRow in lines)
         {
             var columns = tableRow.TrimEnd('\r', '\0').Split('\t');
             if (columns.Length > 1 && int.TryParse(columns[0], out int group))
@@ -74,6 +77,6 @@ internal static class OriginalCampusAvatarTables
             }
         }
 
-        return groups;
+        return new(skins, groups);
     }
 }

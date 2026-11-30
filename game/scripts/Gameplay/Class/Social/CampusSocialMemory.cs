@@ -124,9 +124,8 @@ internal sealed class CampusSocialRelation
 
         if (_tokens.Count > Threshold)
         {
-            List<int> retainedTokens = _tokens;
             int excessTokenCount = _tokens.Count - Threshold;
-            retainedTokens.RemoveRange(0, excessTokenCount);
+            _tokens.RemoveRange(0, excessTokenCount);
         }
 
         Array.Clear(Counts);
@@ -354,18 +353,15 @@ internal sealed class CampusSocialMood
             CampusRandom.Shuffle(
                 generated,
                 draw);
-            List<int> overflowHistory = _removed;
             IEnumerable<int> overflowTokens = generated.Skip(addedTokenCount);
-            overflowHistory.AddRange(overflowTokens);
+            _removed.AddRange(overflowTokens);
         }
         int replaced = Math.Min(_currentTokens.Count, addedTokenCount);
-        List<int> replacementHistory = _removed;
         IEnumerable<int> replacedTokens = _currentTokens.Take(replaced);
-        replacementHistory.AddRange(replacedTokens);
+        _removed.AddRange(replacedTokens);
         _currentTokens.RemoveRange(0, replaced);
-        List<int> updatedTokens = _currentTokens;
         IEnumerable<int> addedTokens = generated.Take(addedTokenCount);
-        updatedTokens.AddRange(addedTokens);
+        _currentTokens.AddRange(addedTokens);
         if (_removed.Count >= RemovedTokenThreshold)
         {
             if (_baseline.Count >= BaselineTokenCount)
@@ -373,11 +369,10 @@ internal sealed class CampusSocialMood
                 _baseline.RemoveAt(0);
             }
 
-            List<int> baselineTokens = _baseline;
             int replacementBaselineAxis = SelectMode(
                 _removed,
                 draw);
-            baselineTokens.Add(replacementBaselineAxis);
+            _baseline.Add(replacementBaselineAxis);
             _removed.Clear();
         }
         var currentTokens = _currentTokens;
@@ -638,6 +633,11 @@ internal sealed partial class CampusSocialStatus
             .Select(
                 record => (byte?)unchecked((byte)record.EarnedFlag))
             .FirstOrDefault();
+    }
+
+    internal bool HasIncomingEncounterAgreement(int seat)
+    {
+        return _agreements[0].Any(entry => entry.CounterpartSeat == seat);
     }
 
     internal bool HasUnprocessedOutgoingEncounterAgreement(int seat)
@@ -1038,9 +1038,8 @@ internal sealed partial class CampusSocialStatus
 
         if (!_events.TryGetValue(eventType, out var events))
         {
-            Dictionary<int, List<CampusSocialEvent>> eventHistory = _events;
             List<CampusSocialEvent> newEvents = events = new();
-            eventHistory.Add(eventType, newEvents);
+            _events.Add(eventType, newEvents);
         }
 
         HistoryPolicy historyPolicy = HistoryPolicies[eventType];

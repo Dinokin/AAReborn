@@ -109,7 +109,7 @@ public partial class GameSession
             return false;
 
         session.RenderedStarted = true;
-        if (Modules?.StartRenderedEncounter(session).SwapRequested == true)
+        if (Modules?.StartRenderedEncounter(session) == true)
             applyModuleSwap?.Invoke();
 
         return true;

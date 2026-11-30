@@ -98,17 +98,32 @@ internal sealed partial class EncounterVoiceTable
 
     internal Entry? Select(int voiceKindCode, Context context, ISet<int> played, Entry? previousVoiceEntry, Func<int> draw)
     {
-        var matches = Entries.Where(candidateEntry => candidateEntry.Kind == voiceKindCode && GetTier(candidateEntry, context, played) != SelectionTier.Ineligible).ToArray();
-        if (matches.Length == 0)
+        var matches = new List<Entry>();
+        var highestTier = SelectionTier.Ineligible;
+        foreach (var entry in Entries)
+        {
+            if (entry.Kind != voiceKindCode)
+                continue;
+
+            var tier = GetTier(entry, context, played);
+            if (tier == SelectionTier.Ineligible || tier < highestTier)
+                continue;
+
+            if (tier > highestTier)
+            {
+                matches.Clear();
+                highestTier = tier;
+            }
+            matches.Add(entry);
+        }
+        if (matches.Count == 0)
             return null;
 
-        var tier = matches.Max(candidateEntry => GetTier(candidateEntry, context, played));
-        matches = matches.Where(candidateEntry => GetTier(candidateEntry, context, played) == tier).ToArray();
         // 49AE40 avoids the current expanded record if another candidate is available.
-        if (matches.Length > 1 && previousVoiceEntry is { SourceRecord: >= 0 })
-            matches = matches.Where(candidateEntry => candidateEntry.SourceRecord != previousVoiceEntry.SourceRecord).ToArray();
+        if (matches.Count > 1 && previousVoiceEntry is { SourceRecord: >= 0 })
+            matches.RemoveAll(entry => entry.SourceRecord == previousVoiceEntry.SourceRecord);
 
-        return matches[(int)((uint)draw() % (uint)matches.Length)];
+        return matches[(int)((uint)draw() % (uint)matches.Count)];
     }
 
     internal static bool CanInterrupt(Entry nextVoice, Entry currentVoice)

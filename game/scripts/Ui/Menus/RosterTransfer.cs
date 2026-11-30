@@ -202,10 +202,8 @@ public partial class RosterTransfer : ClassMenuScreen
                 SortHeaderTop,
                 sortHeaderWidth,
                 SortHeaderHeight);
-            Control headerParent = _picker;
-            Rect2 headerBounds = bounds;
             string sortHeaderArt = $"sp_10_00_{sortHeaderIndex + FirstSortHeaderArt:00}.bmp";
-            AddArt(headerParent, headerBounds, sortHeaderArt);
+            AddArt(_picker, bounds, sortHeaderArt);
             string sortName = $"Sort{SortNames[sortHeaderIndex]}";
             AddButton(_picker, sortName, bounds).Pressed += () => SortCards(column);
         }
@@ -251,7 +249,6 @@ public partial class RosterTransfer : ClassMenuScreen
         for (var rowPosition = 0; rowPosition < RowCount; rowPosition++)
         {
             var rowIndex = rowPosition;
-            Control rowParent = _picker;
             string rowNodeName = $"CardRow{rowPosition}";
             float rowY = TransferListTop + TransferRowHeight * rowPosition;
             Rect2 rowBounds = new Rect2(
@@ -259,7 +256,7 @@ public partial class RosterTransfer : ClassMenuScreen
                 rowY,
                 TransferListWidth,
                 TransferRowHeight);
-            var rowButton = AddButton(rowParent, rowNodeName, rowBounds);
+            var rowButton = AddButton(_picker, rowNodeName, rowBounds);
             rowButton.TextureNormal = Assets.Instance.Texture("sp_10_00_08.bmp");
             AddArt(rowButton, TransferRowSelectionBounds, "sp_10_00_09.tga").Name = "Selection";
             AddLabel(rowButton, TransferRowTextBounds).Name = "Text";
@@ -499,7 +496,7 @@ public partial class RosterTransfer : ClassMenuScreen
             return;
         }
 
-        _preview.Display(new(_selected.Member));
+        _preview.Display(_selected.Member);
         SelectionChanged?.Invoke();
     }
 

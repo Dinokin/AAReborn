@@ -8,7 +8,6 @@ internal sealed partial class CampusConversationLines
 {
     private const int PardonReplyRow = 0x1bb;
     private const int FemaleDialogueGender = 1;
-    private const int MaleDialogueGender = 0;
     private OriginalDialogueCondition[]? _reactions;
 
     internal CampusConversationLine[] IncomingReply(
@@ -53,8 +52,7 @@ internal sealed partial class CampusConversationLines
             if (conditionRecord.Action != actionId || conditionRecord.Role != replyRole)
                 continue;
 
-            if (conditionRecord.Conditions.All(
-                condition => Matches(condition) == true))
+            if (conditionRecord.Conditions.All(Matches))
             {
                 return actionId == (int)CampusAction.ExchangeItems
                     ? ReadDialogueRow(speaker, conditionRecord.Row, subject, new(speaker, listener))
@@ -64,21 +62,9 @@ internal sealed partial class CampusConversationLines
 
         return [];
 
-        bool? Matches(string condition)
+        bool Matches(string condition)
         {
-            return condition switch
-            {
-                "女" => details.Roster[speaker].Gender == FemaleDialogueGender,
-                "相手女" => details.Roster[listener].Gender == FemaleDialogueGender,
-                "相手男" => details.Roster[listener].Gender == MaleDialogueGender,
-                _ => CampusLowTalk.Matches(
-                    condition,
-                    speaker,
-                    listener,
-                    subject,
-                    details,
-                    social),
-            };
+            return CampusLowTalk.Matches(condition, speaker, listener, subject, details, social) == true;
         }
     }
 }

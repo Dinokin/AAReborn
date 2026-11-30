@@ -41,7 +41,7 @@ internal sealed partial class AauModuleSession
         operations.Expression(AauIntegerOpcode.GetCurrentSyle, static (invocation, operands) => new(invocation.Session.CurrentStyle(operands[0].Integer)));
         operations.Expression(AauIntegerOpcode.GetStyle, static (invocation, operands) => new(invocation.Session.FindStyle(operands[0].Integer, operands[1].String)));
         operations.Expression(AauIntegerOpcode.GetCurrentClothes, static (invocation, operands) => new(invocation.Session.CurrentOutfit(operands[0].Integer)));
-        operations.Expression(AauIntegerOpcode.GetSkirtState, static (invocation, operands) => new(invocation.Session.CurrentSkirt(operands[0].Integer)));
+        operations.Expression(AauIntegerOpcode.GetSkirtState, static (invocation, operands) => new(invocation.Session.CurrentSkirt(operands[0].Integer) ?? NoSkirt));
         operations.Expression(AauBooleanOpcode.GetCum, static (invocation, operands) => new(invocation.Session.FaceVisible(operands[0].Integer, ModuleFacePart.MouthLiquid)));
         operations.Expression(AauBooleanOpcode.GetTears, static (invocation, operands) => new(invocation.Session.FaceVisible(operands[0].Integer, ModuleFacePart.Tears)));
         operations.Expression(AauBooleanOpcode.GetHighlight, static (invocation, operands) => new(invocation.Session.FaceVisible(operands[0].Integer, ModuleFacePart.Highlights)));
@@ -210,7 +210,7 @@ internal sealed partial class AauModuleSession
 
     private void SetSkirt(int seat, int branch)
     {
-        if (!HasSkirt(seat))
+        if (CurrentSkirt(seat) is null)
             return;
 
         int effectiveBranch = (uint)branch <= LastSkirtBranch ? branch : NoSkirt;
@@ -219,27 +219,20 @@ internal sealed partial class AauModuleSession
             appearance.Wardrobe = (appearance.Wardrobe ?? new()) with { Skirt = effectiveBranch };
     }
 
-    private int CurrentSkirt(int seat)
-    {
-        if (!HasSkirt(seat))
-            return NoSkirt;
-
-        var appearance = _game.Social.SchoolDay!.Appearance(seat);
-        return appearance.Skirt ?? Math.Min((int)appearance.ReadOutfit(_game.ModuleMemberAt(seat)!).SkirtLength, LastSkirtBranch);
-    }
-
-    private bool HasSkirt(int seat)
+    private int? CurrentSkirt(int seat)
     {
         if (_game.ModuleMemberAt(seat) is not { ModelGender: 1 } member || _game.Social.SchoolDay is not { } schoolDay || !schoolDay.HasStudent(seat))
-            return false;
+            return null;
 
         var appearance = schoolDay.Appearance(seat);
         if (appearance.Clothing is ClothingPreviewState.Naked or ClothingPreviewState.Underwear or ClothingPreviewState.ReducedUnderwear)
-            return false;
+            return null;
 
         var outfit = appearance.ReadOutfit(member);
+        if (outfit.Style is not (0 or 3) && (outfit.Style < 4 || outfit.SkirtFlag == 0))
+            return null;
 
-        return outfit.Style is 0 or 3 || outfit.Style >= 4 && outfit.SkirtFlag != 0;
+        return appearance.Skirt ?? Math.Min((int)outfit.SkirtLength, LastSkirtBranch);
     }
 
     private void SetFaceVisibility(AauValue[] operands, ModuleFacePart part)

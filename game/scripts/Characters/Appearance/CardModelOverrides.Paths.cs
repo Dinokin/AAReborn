@@ -44,13 +44,8 @@ internal sealed partial class CardModelOverrides
         if (Assets.Instance?.ReadDataFile(path) is { } looseBytes)
             return looseBytes;
 
-        foreach (var blob in _metadata.Blobs.Values)
-        {
-            if (blob.Path.Equals(path, StringComparison.OrdinalIgnoreCase) && blob.DecodedOffset + blob.Length <= _metadata.DecodedAssets.Length)
-            {
-                return _metadata.DecodedAssets.AsSpan(blob.DecodedOffset, blob.Length).ToArray();
-            }
-        }
+        if (_metadata.Blobs.TryGetValue(path, out var blob) && blob.DecodedOffset + blob.Length <= _metadata.DecodedAssets.Length)
+            return _metadata.DecodedAssets.AsSpan(blob.DecodedOffset, blob.Length).ToArray();
 
         return null;
     }

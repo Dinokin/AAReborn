@@ -7,16 +7,14 @@ namespace AAReborn.Formats.AA2U;
 
 internal sealed partial class AauCardMetadata
 {
-    private readonly record struct FileRuleBlock(int Start, int End);
-
     private readonly record struct ArchiveRulePath(string Archive, string Member);
 
-    private readonly Dictionary<AauFileOverrideKind, FileRuleBlock> _fileRuleBlocks = [];
+    private readonly Dictionary<AauFileOverrideKind, TagRange> _fileRuleBlocks = [];
 
     private void TrackFileRules(BinaryReader reader, AauFileOverrideKind kind, int start)
     {
         if (!SkipAppearance)
-            _fileRuleBlocks[kind] = new FileRuleBlock(start, (int)reader.BaseStream.Position);
+            _fileRuleBlocks[kind] = new TagRange(start, (int)reader.BaseStream.Position);
     }
 
     internal static byte[] RewriteFileRules(byte[] card, AauFileOverrideKind kind, IReadOnlyList<AauFileOverride> rules)
@@ -29,7 +27,7 @@ internal sealed partial class AauCardMetadata
 
         var metadata = original.IsEmpty ? NewMetadata() : original[TagPrefixBytes..^TagBytes].ToArray();
         var insert = parsed._parsedEnd == 0 ? metadata.Length : parsed._parsedEnd;
-        var block = parsed._fileRuleBlocks.GetValueOrDefault(kind, new FileRuleBlock(insert, insert));
+        var block = parsed._fileRuleBlocks.GetValueOrDefault(kind, new TagRange(insert, insert));
 
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);

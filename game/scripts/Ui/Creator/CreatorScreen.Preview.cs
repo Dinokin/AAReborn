@@ -66,10 +66,11 @@ public partial class CreatorScreen
     private void RefreshClothingStates()
     {
         var states = ClothingStates();
-        if (!states.Any(
-            clothingState => clothingState.Id == _clothingState))
+        int selectedIndex = states.FindIndex(clothingState => clothingState.Id == _clothingState);
+        if (selectedIndex < 0)
         {
-            _clothingState = (int)ClothingPreviewState.Dressed;
+            selectedIndex = 0;
+            _clothingState = states[selectedIndex].Id;
             QueuePreview();
         }
         bool changed = _clothingStatePicker.ItemCount != states.Count;
@@ -86,24 +87,14 @@ public partial class CreatorScreen
             }
         }
 
-        OptionButton clothingStatePicker = _clothingStatePicker;
-        int selectedItemIndex = states.FindIndex(
-            clothingState => clothingState.Id == _clothingState);
-        if (_clothingStatePicker.Selected != selectedItemIndex)
-        {
-            clothingStatePicker.Select(selectedItemIndex);
-        }
+        if (_clothingStatePicker.Selected != selectedIndex)
+            _clothingStatePicker.Select(selectedIndex);
     }
 
     private readonly Dictionary<(int Gender, int Height, int Slot), List<CreatorCatalog.Choice>> _clothingStatesCache = [];
 
     private List<CreatorCatalog.Choice> ClothingStates()
     {
-        var clothingStates = new List<CreatorCatalog.Choice>
-        {
-            new((int)ClothingPreviewState.Dressed, "Dressed")
-        };
-        string prefix = Document.Gender == 0 ? "S00" : "A00";
         string heightKey = Document.Gender == 0 ? "maleHeight" : "height";
         int bodyType = (int)Document.Get(heightKey);
         int slot = Document.Wardrobe[_useCase].Style;
@@ -112,6 +103,12 @@ public partial class CreatorScreen
         {
             return cached;
         }
+
+        var clothingStates = new List<CreatorCatalog.Choice>
+        {
+            new((int)ClothingPreviewState.Dressed, "Dressed")
+        };
+        string prefix = Document.Gender == 0 ? "S00" : "A00";
 
         foreach (var state in new CreatorCatalog.Choice[]
         {

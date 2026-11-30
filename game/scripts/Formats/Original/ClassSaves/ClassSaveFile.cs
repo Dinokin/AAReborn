@@ -33,7 +33,7 @@ internal readonly record struct NativeStatusLayout(int ActionsStart, int FixedSt
     }
 }
 
-internal sealed record NativeMemberState(RosterMember Member, byte[] Mood, Dictionary<int, byte[]> Relationships, byte[] Status, NativeStatusLayout StatusLayout, Dictionary<int, byte[]> Opinions, byte[] Lovers);
+internal sealed record NativeMemberState(Guid CharacterId, byte[] Mood, Dictionary<int, byte[]> Relationships, byte[] Status, NativeStatusLayout StatusLayout, Dictionary<int, byte[]> Opinions, byte[] Lovers);
 
 internal static partial class ClassSaveFile
 {
@@ -145,12 +145,12 @@ internal static partial class ClassSaveFile
         {
             int gender = reader.Byte();
             var seat = reader.Seat();
-            var card = RosterCard.ReadNative(bytes[reader.Position..], "");
-            reader.Take(card.ConsumedBytes);
-            if (card.Member.Gender != gender || !roster.TryAdd(seat, card.Member))
+            var member = RosterCard.ReadNative(bytes[reader.Position..], "");
+            reader.Take(member.NativeCard!.Length);
+            if (member.Gender != gender || !roster.TryAdd(seat, member))
                 throw new InvalidDataException("Invalid or duplicate roster entry.");
 
-            members.Add(seat, ReadMemberState(ref reader, version, card.Member));
+            members.Add(seat, ReadMemberState(ref reader, version, member.CharacterId));
         }
 
         if (roster.Values.Count(static member => member.Gender == 0) != boys)
@@ -174,7 +174,7 @@ internal static partial class ClassSaveFile
                 {
                     var member = roster[seat] with { CharacterId = identity };
                     roster[seat] = member;
-                    members[seat] = members[seat] with { Member = member };
+                    members[seat] = members[seat] with { CharacterId = member.CharacterId };
                 }
 
                 foreach (var (seat, identity) in campus.Session.RemovedCharacterIds)
@@ -312,7 +312,7 @@ internal static partial class ClassSaveFile
             (travel.PursuitSeat is not { } pursuit || roster.ContainsKey(pursuit)) && (travel.QueuedPursuitSeat is not { } queued || roster.ContainsKey(queued));
     }
 
-    private static NativeMemberState ReadMemberState(ref SaveReader reader, int version, RosterMember member)
+    private static NativeMemberState ReadMemberState(ref SaveReader reader, int version, Guid characterId)
     {
         var start = reader.Position;
         reader.SkipVector(sizeof(int));
@@ -352,7 +352,7 @@ internal static partial class ClassSaveFile
         if (reader.Count(Seats) != Seats)
             throw new InvalidDataException("Invalid class lover table.");
 
-        return new NativeMemberState(member, mood, relationships, status, layout, opinions, reader.Take(Seats * LoverRecordBytes).ToArray());
+        return new NativeMemberState(characterId, mood, relationships, status, layout, opinions, reader.Take(Seats * LoverRecordBytes).ToArray());
     }
 
     private static NativeStatusLayout ReadStatusLayout(ref SaveReader reader, int version)
@@ -416,7 +416,7 @@ internal static partial class ClassSaveFile
         var retained = new Dictionary<int, NativeMemberState>();
         if (native is not null)
             foreach (var (seat, original) in native.Members)
-                if (classDetails.Roster.TryGetValue(seat, out var current) && current.CharacterId == original.Member.CharacterId)
+                if (classDetails.Roster.TryGetValue(seat, out var current) && current.CharacterId == original.CharacterId)
                     retained.Add(seat, original);
 
         var rosterChanged = native is null || retained.Count != classDetails.Roster.Count || retained.Count != native.Members.Count;
@@ -599,7 +599,7 @@ internal static partial class ClassSaveFile
 
         var layout = NativeStatusLayout.Initial(version);
 
-        return new NativeMemberState(classDetails.Roster[seat], InitialMood(), relationships, InitialStatus(version), layout, opinions, lovers);
+        return new NativeMemberState(classDetails.Roster[seat].CharacterId, InitialMood(), relationships, InitialStatus(version), layout, opinions, lovers);
     }
 
     private static byte[] InitialMood()

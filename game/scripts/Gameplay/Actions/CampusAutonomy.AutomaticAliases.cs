@@ -20,15 +20,11 @@ internal sealed partial class CampusAutonomy
 
     private bool BeginPublicAutomaticAlias(Routine routine)
     {
-        if (!(routine.Plan.Action is GoodMorningKissAction or GoodbyeKissAction or UnpromptedKissAction or StopFollowingAction or (int)CampusAction.PromisedDate || CampusSocialState.IsForcedConversation(routine.Plan.Action)) || routine.Plan.TargetSeat is not { } targetSeat)
+        if (routine.Plan.TargetSeat is not { } targetSeat)
             return false;
 
         if (IsManualPlayer(targetSeat))
-        {
-            var requiresManualConversation = routine.Plan.Action == (int)CampusAction.PromisedDate || CampusSocialState.IsForcedConversation(routine.Plan.Action);
-
-            return requiresManualConversation && BeginOrdinaryActivity(routine);
-        }
+            return BeginOrdinaryActivity(routine);
 
         if (_world.Location(routine.Seat) is not { } actor ||
             !TryTargetLocation(targetSeat, out var partner))

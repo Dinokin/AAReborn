@@ -43,7 +43,6 @@ internal sealed partial class CharacterFaceAnimation
         FirstCycle = 20,
         SecondCycle = 21
     }
-    internal readonly record struct EyeTransforms(Dictionary<int, Transform3D> Bones, Transform3D Frame);
     private sealed record MorphInterval(MorphKey First, MorphKey Last, float Blend);
     private sealed record BakedVertices(Vector3[] Positions, Vector3[] Normals);
     private readonly record struct AnimatedMesh(MeshInstance3D Mesh, CharacterMorphChannel[] Channels, KeyframeMesh? Keyframes = null);
@@ -242,14 +241,11 @@ internal sealed partial class CharacterFaceAnimation
         return _brows[^1].Value;
     }
 
-    // The callback supplies the same baked model-space transforms as CharacterModel.AddMeshes,
-    // with the native brow track evaluated at the requested eye openness.
     public void Attach(
         MeshInstance3D instance,
         XxFrame frame,
         Dictionary<int, Transform3D> bones,
-        Transform3D openFrame,
-        Func<float, EyeTransforms>? transformsForEye = null)
+        Transform3D openFrame)
     {
         if (instance.Mesh is not ArrayMesh original || !_sourceSurfacesByMesh.TryGetValue(frame.Name, out var surfaces) ||
             surfaces.Length != 1 || original.GetSurfaceCount() != 1)
@@ -275,19 +271,8 @@ internal sealed partial class CharacterFaceAnimation
             return;
         }
 
-        bool morphs = tracks.Any(UsesTrack);
-        bool browMoves = false;
-        if (transformsForEye is not null && _brows.Length > 0)
-        {
-            var closed = transformsForEye(0);
-            browMoves = closed.Frame != openFrame || closed.Bones.Any(
-                pair =>
-                !bones.TryGetValue(pair.Key, out var transform) || transform != pair.Value);
-        }
-        if (!morphs && !browMoves)
-        {
+        if (!tracks.Any(UsesTrack))
             return;
-        }
 
         // Godot packs morph normals as unit directions, so normal deltas lose their
         // magnitude (even a zero delta becomes a direction). Store absolute targets.
@@ -311,9 +296,7 @@ internal sealed partial class CharacterFaceAnimation
             float eyes = blendShapeIndex < ChannelSampleCount ? _eyeSamples[blendShapeIndex] : MaximumOpenness;
             float mouth = blendShapeIndex >= ChannelSampleCount ? _mouthSamples[blendShapeIndex - ChannelSampleCount] : 0;
             var vertices = Sample(frame.Name, eyes, mouth);
-            var transforms = blendShapeIndex < ChannelSampleCount && transformsForEye is not null
-                ? transformsForEye(eyes) : new EyeTransforms(bones, openFrame);
-            var baked = Bake(vertices, transforms.Bones, transforms.Frame);
+            var baked = Bake(vertices, bones, openFrame);
             Vector3[] positions = baked.Positions;
             Vector3[] normals = baked.Normals;
 

@@ -27,7 +27,7 @@ internal static class EncounterPropMaterial
         bool receiveShadow = frame.ShadowReceiver && surface.ShadowReceiver &&
             GameSettings.Instance.GetValue("system", "show_shadows").AsBool();
         material.SetShaderParameter("receive_native_shadow", receiveShadow);
-        CharacterLighting.ApplyTo(material, lighting);
+        CharacterLighting.ApplyTo([material], lighting);
 
         return material;
     }

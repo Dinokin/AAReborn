@@ -59,7 +59,7 @@ internal static class CharacterCards
         {
             byte[] bytes = CreatorCardFile.ReadBytes(path);
             string filename = path.GetFile();
-            var member = RosterCard.ReadNative(bytes, filename).Member;
+            var member = RosterCard.ReadNative(bytes, filename);
 
             ulong modifiedAt = (ulong)new DateTimeOffset(Assets.Files.ModifiedUtc(path)).ToUnixTimeSeconds();
 
@@ -84,7 +84,7 @@ internal static class CharacterCards
 
         string exact = Path.Combine(path, filename);
         string? found = Assets.Files.FileExists(exact) ? exact
-            : Assets.Files.TryVisibleFilesIn(path)?.Order(StringComparer.Ordinal).FirstOrDefault(file => Path.GetFileName(file).Equals(filename, StringComparison.OrdinalIgnoreCase));
+            : Assets.Files.TryVisibleFilesIn(path)?.FindPathByName(filename);
 
         return found is not null && !Assets.Files.IsLink(found) ? Read(found) : null;
     }

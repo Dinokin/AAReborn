@@ -10,7 +10,7 @@ internal readonly record struct CampusEncounterTargetState(
     int PairCount,
     int ContactCount,
     int Compatibility,
-    byte? AgreementFrom,
+    bool HasIncomingAgreement,
     byte? AgreementTo);
 
 internal enum CampusEncounterRoute

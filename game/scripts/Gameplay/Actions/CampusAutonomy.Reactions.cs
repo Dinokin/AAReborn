@@ -29,24 +29,34 @@ internal sealed partial class CampusAutonomy
 
     private PublicPerception ReadPublicPerception(int observer)
     {
-        if (!TryTargetLocation(observer, out var actor))
-            return new([], []);
-
-        var sameRoom = new List<int>();
         var near = new List<int>();
         var seen = new List<int>();
-        foreach (int otherSeat in _class.Roster.Keys)
-        {
-            if (otherSeat == observer || !TryTargetLocation(otherSeat, out var otherLocation) || otherLocation.Room != actor.Room)
-                continue;
-
-            sameRoom.Add(otherSeat);
-            if (actor.Room is >= 0 and < PublicActivityRoomLimit)
-                CollectVisibleSeat(EncounterVisibility(actor.Pose, otherLocation.Pose), otherSeat, near, seen);
-        }
+        int[] occupants = OtherRoomSeats(observer, CollectVisible).ToArray();
         near.AddRange(seen);
 
-        return new(sameRoom.ToArray(), near.ToArray());
+        return new(occupants, near.ToArray());
+
+        void CollectVisible(int seat, Visibility visibility)
+        {
+            CollectVisibleSeat(visibility, seat, near, seen);
+        }
+    }
+
+    private IEnumerable<int> OtherRoomSeats(int observer, Action<int, Visibility>? observe = null)
+    {
+        if (!TryTargetLocation(observer, out var actor))
+            yield break;
+
+        foreach (int otherSeat in _class.Roster.Keys)
+        {
+            if (otherSeat == observer || !TryTargetLocation(otherSeat, out var other) || other.Room != actor.Room)
+                continue;
+
+            if (observe is not null && actor.Room is >= 0 and < PublicActivityRoomLimit)
+                observe(otherSeat, EncounterVisibility(actor.Pose, other.Pose));
+
+            yield return otherSeat;
+        }
     }
 
     private static void CollectVisibleSeat(Visibility visibility, int seat, List<int> near, List<int> seen)
@@ -366,21 +376,25 @@ internal sealed partial class CampusAutonomy
 
         if (selected.Token == (int)NpcReactionToken.Gather)
         {
-            return BeginPublicReactionGather(
+            BeginPublicReactionGather(
                 observerSeat,
                 location.Room,
                 busy);
+
+            return true;
         }
 
         bool observedPairReaction = selected.Category == (int)NpcReactionCategory.Conversation ||
             selected.Category == (int)NpcReactionCategory.Affection;
         if (observedPairReaction && selected.Token is (int)NpcReactionToken.ContestConversation or (int)NpcReactionToken.ConversationIntervention)
         {
-            return BeginPublicConversationReactionApproach(
+            BeginPublicConversationReactionApproach(
                 observerSeat,
                 location.Room,
                 selected,
                 busy);
+
+            return true;
         }
 
         if (selected.Action is { } reactionAction)
@@ -467,7 +481,7 @@ internal sealed partial class CampusAutonomy
         _routines[escapingSeat] = routine;
     }
 
-    private bool BeginPublicReactionGather(
+    private void BeginPublicReactionGather(
         int observerSeat,
         int gatheringRoom,
         HashSet<int> busy)
@@ -489,7 +503,7 @@ internal sealed partial class CampusAutonomy
         if (gatherTask is null)
         {
             _encounterReactionActors.Remove(observerSeat);
-            return true; // Native GatherAround task unavailable.
+            return; // Native GatherAround task unavailable.
         }
 
         if (IsManualPlayer(player) && gatherTask.Participants.Contains(player) && OpenIncomingGroup is { } open)
@@ -504,8 +518,6 @@ internal sealed partial class CampusAutonomy
             StartGathering(gathering);
             busy.UnionWith(gathering.Seats);
         }
-
-        return true;
     }
 
     private bool PublicReactionOperationEnabled(int actor, int operationToken, int targetSeat)
@@ -621,13 +633,12 @@ internal sealed partial class CampusAutonomy
             targetSeat,
             actor.Room,
             _draw);
-        CampusSocialState socialState = _social;
         int conflictAction = routine.Plan.Action;
         int initiatorSeat = routine.Seat;
         int conversationRoom = actor.Room;
         int cycleDay = _class.CycleDay;
         int roomOccupantCount = RoomOccupants(actor.Room);
-        var outcome = socialState.ResolvePublicConflict(
+        var outcome = _social.ResolvePublicConflict(
             conflictAction,
             initiatorSeat,
             targetSeat,

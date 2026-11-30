@@ -114,7 +114,6 @@ public partial class CampusAvatar : Node3D
 
     internal CharacterAppearanceState Appearance { get; private init; }
 
-    internal IReadOnlyList<CharacterMeshPart> MeshParts { get; private set; } = [];
 
     internal void ApplyMotion(CampusActorMotion motion, bool selectGesture = false)
     {
@@ -180,22 +179,19 @@ public partial class CampusAvatar : Node3D
 
         var body = CharacterModel.ParseModel(bodyName, bodyBytes, overrides);
         var visibility = CharacterMeshVisibility.Resolve(body, overrides?.Appearance, state.Outfit);
-        var palette = new CampusAvatarMaterials(appearance, outfit, male, false, overrides);
-        var outdoorPalette = new CampusAvatarMaterials(appearance, outfit, male, true, overrides);
+        var cardPalette = new CampusAvatarMaterials.CardPalette(appearance, outfit, gender, overrides);
+        var armTexture = cardPalette.ArmSkinTexture(body);
+        var palette = new CampusAvatarMaterials(cardPalette, false, armTexture);
+        var outdoorPalette = new CampusAvatarMaterials(cardPalette, true, armTexture);
         try
         {
-            palette.SetBodyModel(body);
-            outdoorPalette.SetBodyModel(body);
             var skirt = state.Skirt != -1 && !undressed && !male && (slot is 0 or 3 || (slot >= 4 && outfit.SkirtFlag != 0));
             var naked = clothingState == ClothingPreviewState.Naked;
             var socks = naked ? 0 : outfit.Socks;
             var indoorShoes = naked ? 0 : outfit.IndoorShoes;
             var outdoorShoeSelection = naked ? 0 : outfit.OutdoorShoes;
             var socksOnlyShoes = naked ? 0 : SocksOnlyShoeSelection;
-            FormattableString frameGroupTableFormat = $"jg2pl_00_{gender:D2}_00_03.lst";
-            var table = FormattableString.Invariant(frameGroupTableFormat);
-            var groups = OriginalCampusAvatarTables.ReadFrameGroups(table, overrides);
-            // Native 0x50ec80 selects the active outfit's two shoe types, socks only or bare feet.
+            var groups = cardPalette.Parts.FrameGroups;
             var hidden = new[]
             {
                 HiddenBodyFrames(body.Root, rigPrefix, gender, socks, indoorShoes, skirt, outfit.SkirtLength, appearance[OriginalCardFields.TanType], groups),
@@ -327,7 +323,6 @@ public partial class CampusAvatar : Node3D
                 _gender = prepared.Gender,
                 _supportedShoeModes = prepared.SupportedShoeModes,
                 Appearance = prepared.Appearance,
-                MeshParts = CharacterMeshVisibility.Describe(prepared.Body),
             };
             avatar.SetMeta("body_asset", prepared.Body.Name);
             avatar.SetMeta("outfit_index", (int)prepared.Appearance.Outfit);
@@ -342,7 +337,6 @@ public partial class CampusAvatar : Node3D
             avatar.AddBody(rig, prepared);
             avatar._motion = prepared.Motion!;
             avatar._motion.Bind(rig, prepared.RigPrefix);
-            prepared.Motion = null;
             avatar.SetRing(controlled ? CampusRing.Player : CampusRing.None);
 
             var head = new BoneAttachment3D
@@ -380,7 +374,6 @@ public partial class CampusAvatar : Node3D
             visuals.Observe(ModuleFacePart.Highlights, highlights.Count > 0);
             visuals.Bind(avatar, ApplyVisibleFaceParts);
 
-            avatar.MeshParts = CharacterMeshVisibility.Capture(avatar.MeshParts, avatar);
 
             return avatar;
 
@@ -794,8 +787,6 @@ public partial class CampusAvatar : Node3D
                 instance = mesh;
             }
 
-            var part = MeshParts.First(part => ReferenceEquals(part.Frame, frame));
-            CharacterMeshVisibility.Tag(instance, part);
             var ring = frame.Name switch
             {
                 "LP_O_circle_ao" => CampusRing.Player,

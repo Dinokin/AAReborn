@@ -92,10 +92,9 @@ internal sealed class CharacterFaceEffects
     public void Retarget(IEnumerable<MeshInstance3D> meshes)
     {
         _meshes.Clear();
-        List<MeshInstance3D> effectMeshes = _meshes;
         IEnumerable<MeshInstance3D> matchingEffectMeshes = meshes.Where(
             mesh => IsEffectFrame(mesh.Name));
-        effectMeshes.AddRange(
+        _meshes.AddRange(
             matchingEffectMeshes);
         foreach (var mesh in _meshes)
         {

@@ -318,18 +318,7 @@ internal sealed partial class CampusSocialState
                 responder.Status.RecordEvent(71, 1, initiator);
             }
 
-            asker.Status.RecordAction(
-                recipient,
-                actionId,
-                response,
-                sent: true);
-            responder.Status.RecordAction(
-                initiator,
-                actionId,
-                response,
-                sent: false);
-            _recent[romanceHistoryKey] = _recent.GetValueOrDefault(romanceHistoryKey).Add(response);
-            _daily[romanceHistoryKey] = _daily.GetValueOrDefault(romanceHistoryKey).Add(response);
+            RecordPairAction(asker, responder, actionId, response);
         }
     }
 
@@ -363,11 +352,9 @@ internal sealed partial class CampusSocialState
             });
     }
 
-    internal bool IsDominantRelationship(int ownerSeat, int targetSeat, int relationshipAxis)
+    internal bool HateDominates(int ownerSeat, int targetSeat)
     {
-        var relationshipKey = (ownerSeat, targetSeat);
-
-        return _relationships.TryGetValue(relationshipKey, out var relation) && relation.Dominates(relationshipAxis);
+        return _relationships.TryGetValue((ownerSeat, targetSeat), out var relation) && relation.Dominates(HateRelationshipAxis);
     }
 
     private void SettleSundayDateEffects(Actor asker, IReadOnlySet<int> present, Func<int> draw)

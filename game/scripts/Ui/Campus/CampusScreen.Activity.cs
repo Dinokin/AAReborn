@@ -1,6 +1,5 @@
 using Godot;
 using AAReborn.AssetLoading;
-using AAReborn.Characters;
 using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay;
@@ -234,7 +233,7 @@ public partial class CampusScreen
 
         var initiatorMember = _details.Roster[outcome.InitiatorSeat];
         var recipientMember = _details.Roster[outcome.RecipientSeat];
-        int difference = HeightCategory(initiatorMember) - HeightCategory(recipientMember);
+        int difference = RosterCard.ReadCampusHeightCategory(initiatorMember.NativeCard) - RosterCard.ReadCampusHeightCategory(recipientMember.NativeCard);
         var pairedGestures = outcome.Response == (int)CampusResponse.Refused
             ? new CampusAffectionGestures(CampusGesture.RefusalFirst, CampusGesture.RefusalSecond)
             : CampusAutonomy.Affection(outcome.Action, difference, recipientMember.Gender);
@@ -259,11 +258,6 @@ public partial class CampusScreen
         var playerGesture = _world.StagePairedGesture(actionId, partner, gestures, playerInitiated);
         _actor.Transform = _world.PlayerLocation.Pose;
         PlayPlayerGesture(playerGesture, _world.Motion(_details.PlayerSeat).EyeExpression);
-    }
-
-    private static int HeightCategory(RosterMember member)
-    {
-        return RosterCard.ReadCampusHeightCategory(member.NativeCard);
     }
 
     private void StartEffortPrompt(int actionId, int initiator, int recipient)
@@ -309,19 +303,20 @@ public partial class CampusScreen
         };
         _activityPresentation!.AddChild(_effortPrompt);
         _effortPrompt.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        for (int choiceIndex = 0; choiceIndex < EffortChoices.Length; choiceIndex++)
+        AddEffortChoices(_effortPrompt, ChooseEffort);
+    }
+
+    private static void AddEffortChoices(Control prompt, Action<int> choose)
+    {
+        for (int index = 0; index < EffortChoices.Length; index++)
         {
-            var choice = (CampusEffortChoice)choiceIndex;
-            var (label, bounds) = EffortChoices[choiceIndex];
-            Assets normalArtAssets = Assets.Instance;
-            string normalArtName = $"sp_05_{FirstEffortArtIndex + choiceIndex:00}_04.tga";
-            var normal = normalArtAssets.Texture(normalArtName);
-            Assets highlightArtAssets = Assets.Instance;
-            string highlightArtName = $"sp_05_{FirstEffortArtIndex + choiceIndex:00}_05.tga";
-            var glow = highlightArtAssets.Texture(highlightArtName);
+            int choice = index;
+            var (label, bounds) = EffortChoices[index];
+            var normal = Assets.Instance.Texture($"sp_05_{FirstEffortArtIndex + index:00}_04.tga");
+            var glow = Assets.Instance.Texture($"sp_05_{FirstEffortArtIndex + index:00}_05.tga");
             var button = new TextureButton
             {
-                Name = $"Choice{choiceIndex}",
+                Name = $"Choice{index}",
                 AccessibilityName = label,
                 TextureNormal = normal,
                 TextureHover = glow,
@@ -331,12 +326,8 @@ public partial class CampusScreen
                 Position = bounds.Position,
                 Size = bounds.Size,
             };
-            _effortPrompt.AddChild(button);
-            button.Pressed += () =>
-            {
-                int selectedChoice = (int)choice;
-                ChooseEffort(selectedChoice);
-            };
+            prompt.AddChild(button);
+            button.Pressed += () => choose(choice);
         }
     }
 

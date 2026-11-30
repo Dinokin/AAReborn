@@ -236,9 +236,8 @@ internal sealed class CharacterConversationGaze
         {
             _eyesChanged = false;
             var previousEyeParameters = ParametersAt(_eyes, _previousSlot);
-            Clock eyeTransitionClock = _eyeClock;
             uint slotTransitionMilliseconds = selectedEyeParameters.Algorithm == GazeAlgorithm.Damped ? 0 : previousEyeParameters.Duration;
-            eyeTransitionClock.Reset(slotTransitionMilliseconds, previousEyeParameters.Delay);
+            _eyeClock.Reset(slotTransitionMilliseconds, previousEyeParameters.Delay);
             _eyeTransition = _eyeClock.Active;
             _right.PreviousPose = _right.CurrentPose;
             _left.PreviousPose = _left.CurrentPose;
@@ -474,7 +473,7 @@ internal sealed class CharacterConversationGaze
             float pitchY = -rightRelativeTarget.Y;
             var pitchVector = new Vector3(0, pitchY, rightRelativeTarget.Z);
             float pitchLimit = rightRelativeTarget.Y >= 0 ? rightEyeParameters.PitchPositive : -rightEyeParameters.PitchNegative;
-            var pitch = Axis(pitchVector, Vector3.Back, pitchLimit).Rotation;
+            var pitch = Axis(pitchVector, pitchLimit).Rotation;
 
             float rightYaw = _right.Side ? rightEyeParameters.YawNegative : rightEyeParameters.YawPositive;
             Basis rightAvertedBasis = new Basis(Vector3.Up, rightYaw) * pitch;
@@ -600,9 +599,8 @@ internal sealed class CharacterConversationGaze
         {
             PreviousPose = CurrentPose;
             Damped = CurrentPose;
-            Clock transitionClock = _clock;
             uint slotTransitionMilliseconds = nextParameters.Algorithm == GazeAlgorithm.Damped ? 0 : old.Duration;
-            transitionClock.Reset(slotTransitionMilliseconds, old.Delay);
+            _clock.Reset(slotTransitionMilliseconds, old.Delay);
             _away = false;
             if (nextParameters.Algorithm == GazeAlgorithm.Averted)
             {
@@ -852,7 +850,7 @@ internal sealed class CharacterConversationGaze
 
         float scale = BoundedScaleHalf + BoundedScaleHalf * Mathf.Clamp(distance, 0, BoundedMaximumDistance) * BoundedDistanceReciprocal;
         var yawVector = new Vector3(originRelativeTarget.X, 0, originRelativeTarget.Z);
-        var yaw = Axis(yawVector, Vector3.Back, NoAngleCap);
+        var yaw = Axis(yawVector, NoAngleCap);
         float bound = yaw.Axis.Y > 0 ? parameters.YawPositive * scale : -parameters.YawNegative * scale;
         float angle = ClampYaw(
             yaw.Angle,
@@ -865,22 +863,9 @@ internal sealed class CharacterConversationGaze
             var yawAdjustedTarget = (world * new Transform3D(yaw.Rotation, Vector3.Zero)).AffineInverse() * modelTarget;
             var pitchVector = new Vector3(0, yawAdjustedTarget.Y, yawAdjustedTarget.Z);
             float pitchLimit = yawAdjustedTarget.Y < 0 ? parameters.PitchPositive : -parameters.PitchNegative;
-            pitch = Axis(pitchVector, Vector3.Back, pitchLimit).Rotation;
+            pitch = Axis(pitchVector, pitchLimit).Rotation;
         }
-        Basis yawBasis;
-        if (yaw.Axis.LengthSquared() > MinimumAxisSquared)
-        {
-            yawBasis = new Basis(yaw.Axis, angle);
-        }
-        else
-        {
-            var sourceScale = authoredLocalPose.Basis.AxisLengths();
-            yawBasis = Basis.FromScale(sourceScale);
-        }
-
-        Basis gazeBasis = yawBasis * pitch;
-
-        return new Transform3D(gazeBasis, authoredLocalPose.Origin);
+        return GazeTransform(authoredLocalPose, yaw.Axis, angle, pitch);
     }
 
     internal static Transform3D Projected(
@@ -893,7 +878,7 @@ internal sealed class CharacterConversationGaze
         var originRelativeTarget = world.AffineInverse() * modelTarget;
         float mirroredTargetX = -originRelativeTarget.X;
         Vector3 mirroredYawVector = new Vector3(mirroredTargetX, 0, originRelativeTarget.Z);
-        var yaw = Axis(mirroredYawVector, Vector3.Back, NoAngleCap);
+        var yaw = Axis(mirroredYawVector, NoAngleCap);
         float bound = originRelativeTarget.X < 0 ? parameters.YawPositive : -parameters.YawNegative;
         float angle = ClampYaw(
             yaw.Angle,
@@ -904,27 +889,21 @@ internal sealed class CharacterConversationGaze
         if (parameters.PitchNegative != 0 || parameters.PitchPositive != 0)
         {
             var yawVector = new Vector3(originRelativeTarget.X, 0, originRelativeTarget.Z);
-            var unflipped = Axis(yawVector, Vector3.Back, NoAngleCap);
+            var unflipped = Axis(yawVector, NoAngleCap);
             var yawAdjustedTarget = (world * new Transform3D(unflipped.Rotation, Vector3.Zero)).AffineInverse() * modelTarget;
             float pitchY = -yawAdjustedTarget.Y;
             var pitchVector = new Vector3(0, pitchY, yawAdjustedTarget.Z);
             float pitchLimit = yawAdjustedTarget.Y >= 0 ? parameters.PitchPositive : -parameters.PitchNegative;
-            pitch = Axis(pitchVector, Vector3.Back, pitchLimit).Rotation;
+            pitch = Axis(pitchVector, pitchLimit).Rotation;
         }
-        Basis yawBasis;
-        if (yaw.Axis.LengthSquared() > MinimumAxisSquared)
-        {
-            yawBasis = new Basis(yaw.Axis, angle);
-        }
-        else
-        {
-            var sourceScale = authoredLocalPose.Basis.AxisLengths();
-            yawBasis = Basis.FromScale(sourceScale);
-        }
+        return GazeTransform(authoredLocalPose, yaw.Axis, angle, pitch);
+    }
 
-        Basis gazeBasis = yawBasis * pitch;
+    private static Transform3D GazeTransform(Transform3D authoredLocalPose, Vector3 yawAxis, float yawAngle, Basis pitch)
+    {
+        Basis yawBasis = yawAxis.LengthSquared() > MinimumAxisSquared ? new Basis(yawAxis, yawAngle) : Basis.FromScale(authoredLocalPose.Basis.AxisLengths());
 
-        return new Transform3D(gazeBasis, authoredLocalPose.Origin);
+        return new(yawBasis * pitch, authoredLocalPose.Origin);
     }
 
     private static float ClampYaw(
@@ -1020,15 +999,15 @@ internal sealed class CharacterConversationGaze
         return matrix;
     }
 
-    private static AxisResult Axis(Vector3 targetDirection, Vector3 referenceDirection, float cap)
+    private static AxisResult Axis(Vector3 targetDirection, float cap)
     {
-        float angle = AngleBetween(targetDirection, referenceDirection);
+        float angle = AngleBetween(targetDirection, Vector3.Back);
         if (cap > 0 && angle > cap)
         {
             angle = cap;
         }
 
-        var axis = referenceDirection.Cross(targetDirection).Normalized();
+        var axis = Vector3.Back.Cross(targetDirection).Normalized();
 
         var rotation = axis == Vector3.Zero ? Basis.Identity : new Basis(axis, angle);
 

@@ -9,7 +9,7 @@ using AAReborn.Formats.Original.Textures;
 
 namespace AAReborn.Characters.Rendering.LowDetail;
 
-internal sealed class CampusAvatarMaterials : IDisposable
+internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette colors, bool outdoorShoes, string? armSkinTexture) : IDisposable
 {
     private const int IndoorShoeChannel = 8;
     private const int OutdoorShoeChannel = 9;
@@ -25,53 +25,57 @@ internal sealed class CampusAvatarMaterials : IDisposable
     private readonly record struct MaterialKey(string Model, string Material, bool TwoSided, byte SurfaceFlags, byte Cutoff, XxMeshStencil Stencil);
     private sealed record PreparedMaterial(string TextureName, Image? TextureImage, Color AlbedoColor, bool EyeHighlight);
 
-    private readonly Color _skin;
-    private readonly Color _hair;
-    private readonly Color _brow;
-    private readonly Color _leftEye;
-    private readonly Color _rightEye;
-    private readonly Color _glasses;
-    private readonly Color[] _outfit = new Color[WardrobeOutfit.PaletteColorCount];
-    private readonly string _irisTexture;
-    private readonly string _highlightTexture;
-    private readonly int _shoeChannel;
-    private readonly CardModelOverrides? _overrides;
-    private readonly CharacterExternalTextures _externalTextures;
-    private readonly bool _male;
-    private readonly float _tanOpacity;
-    private OriginalCampusAvatarTables.SkinPart[]? _skinTable;
-    private string? _armSkinTexture;
+    internal sealed class CardPalette
+    {
+        internal readonly Color Skin, Hair, Brow, LeftEye, RightEye, Glasses;
+        internal readonly Color[] Outfit = new Color[WardrobeOutfit.PaletteColorCount];
+        internal readonly string IrisTexture, HighlightTexture;
+        internal readonly CardModelOverrides? Overrides;
+        internal readonly CharacterExternalTextures ExternalTextures;
+        internal readonly float TanOpacity;
+        internal readonly OriginalCampusAvatarTables.PartsTable Parts;
+
+        internal CardPalette(ReadOnlySpan<byte> card, WardrobeOutfit outfit, int gender, CardModelOverrides? overrides)
+        {
+            Skin = CharacterModel.ReadAppearanceColor(card, OriginalCardFields.SkinColor);
+            Hair = CharacterModel.ReadAppearanceColor(card, OriginalCardFields.HairColor);
+            Brow = CharacterModel.ReadAppearanceColor(card, OriginalCardFields.EyebrowColor);
+            LeftEye = CharacterModel.ReadAppearanceColor(card, OriginalCardFields.LeftEyeColor);
+            RightEye = CharacterModel.ReadAppearanceColor(card, OriginalCardFields.RightEyeColor);
+            Glasses = CharacterModel.ReadAppearanceColor(card, OriginalCardFields.GlassesColor);
+            FormattableString irisName = $"{(gender == 0 ? 's' : 'a')}00_12_00_00_{card[OriginalCardFields.EyeTexture]:D2}.bmp";
+            IrisTexture = FormattableString.Invariant(irisName);
+            FormattableString highlightName = $"{(gender == 0 ? 's' : 'a')}00_13_00_00_{card[OriginalCardFields.EyeHighlight]:D2}.bmp";
+            HighlightTexture = FormattableString.Invariant(highlightName);
+            Overrides = overrides;
+            ExternalTextures = CharacterExternalTextures.Resolve(RosterCard.ReadEyeTexturePaths(card), overrides);
+            TanOpacity = card[OriginalCardFields.TanOpacity] / 100f;
+            for (int outfitColorIndex = 0; outfitColorIndex < Outfit.Length; outfitColorIndex++)
+            {
+                Outfit[outfitColorIndex] = CharacterModel.ReadAppearanceColor(outfit.Palette[outfitColorIndex]);
+            }
+            Parts = OriginalCampusAvatarTables.ReadParts(gender, overrides);
+        }
+
+        internal string? ArmSkinTexture(XxModel body)
+        {
+            var arm = Parts.Skins[ArmSkinColumn];
+            if (arm.Texture == "0")
+                return null;
+
+            return body.Materials.Any(HasTexturedArmMaterial) ? arm.Texture : null;
+
+            bool HasTexturedArmMaterial(XxMaterial material)
+            {
+                return material.Name == arm.Material && material.Texture.Length > 0;
+            }
+        }
+    }
+
+    private readonly int _shoeChannel = outdoorShoes ? OutdoorShoeChannel : IndoorShoeChannel;
     private string _faceModel = "";
     private readonly Dictionary<MaterialKey, PreparedMaterial> _prepared = [];
     private readonly Dictionary<MaterialKey, Material> _materials = [];
-
-    internal CampusAvatarMaterials(
-        ReadOnlySpan<byte> card,
-        WardrobeOutfit outfit,
-        bool male,
-        bool outdoorShoes,
-        CardModelOverrides? overrides)
-    {
-        _skin = CharacterModel.ReadAppearanceColor(card, OriginalCardFields.SkinColor);
-        _hair = CharacterModel.ReadAppearanceColor(card, OriginalCardFields.HairColor);
-        _brow = CharacterModel.ReadAppearanceColor(card, OriginalCardFields.EyebrowColor);
-        _leftEye = CharacterModel.ReadAppearanceColor(card, OriginalCardFields.LeftEyeColor);
-        _rightEye = CharacterModel.ReadAppearanceColor(card, OriginalCardFields.RightEyeColor);
-        _glasses = CharacterModel.ReadAppearanceColor(card, OriginalCardFields.GlassesColor);
-        FormattableString irisName = $"{(male ? 's' : 'a')}00_12_00_00_{card[OriginalCardFields.EyeTexture]:D2}.bmp";
-        _irisTexture = FormattableString.Invariant(irisName);
-        FormattableString highlightName = $"{(male ? 's' : 'a')}00_13_00_00_{card[OriginalCardFields.EyeHighlight]:D2}.bmp";
-        _highlightTexture = FormattableString.Invariant(highlightName);
-        _shoeChannel = outdoorShoes ? OutdoorShoeChannel : IndoorShoeChannel;
-        _overrides = overrides;
-        _externalTextures = CharacterExternalTextures.Resolve(RosterCard.ReadEyeTexturePaths(card), overrides);
-        _male = male;
-        _tanOpacity = card[OriginalCardFields.TanOpacity] / 100f;
-        for (int outfitColorIndex = 0; outfitColorIndex < _outfit.Length; outfitColorIndex++)
-        {
-            _outfit[outfitColorIndex] = CharacterModel.ReadAppearanceColor(outfit.Palette[outfitColorIndex]);
-        }
-    }
 
     internal void Prepare(XxModel model, XxFrame frame)
     {
@@ -96,21 +100,21 @@ internal sealed class CampusAvatarMaterials : IDisposable
             palette = null;
 
         string textureName = native.Texture;
-        var meshOverride = _overrides?.FindTexture(textureName);
+        var meshOverride = colors.Overrides?.FindTexture(textureName);
         byte[]? raw = meshOverride?.Bytes ?? sourceModel.Textures.GetValueOrDefault(textureName);
         textureName = meshOverride?.Name ?? textureName;
         string? selectedTexture = part switch
         {
-            _ when skinColumn >= 0 => _skinTable![skinColumn].Texture,
-            "meL" or "meR" => _irisTexture,
-            "mehi" or "mehi_00" => _highlightTexture,
+            _ when skinColumn >= 0 => colors.Parts.Skins[skinColumn].Texture,
+            "meL" or "meR" => colors.IrisTexture,
+            "mehi" or "mehi_00" => colors.HighlightTexture,
             _ => null,
         };
         AssetFile? external = part switch
         {
-            "meL" => _externalTextures.LeftEye,
-            "meR" => _externalTextures.RightEye,
-            "mehi" or "mehi_00" => _externalTextures.Highlight,
+            "meL" => colors.ExternalTextures.LeftEye,
+            "meR" => colors.ExternalTextures.RightEye,
+            "mehi" or "mehi_00" => colors.ExternalTextures.Highlight,
             _ => null
         };
         if (external is not null && meshOverride is null)
@@ -121,8 +125,8 @@ internal sealed class CampusAvatarMaterials : IDisposable
         else if (selectedTexture is not null && meshOverride is null)
         {
             string archive = skinColumn >= 0 ? LowTextureArchive : "jg2e03_00_00";
-            var replacement = _overrides?.FindTexture(selectedTexture) ?? _overrides?.ReadArchive(archive, selectedTexture);
-            byte[]? selected = replacement?.Bytes ?? (_overrides is null ? Assets.Instance.ReadGlobalTexture(selectedTexture) ?? Assets.Instance.ReadMember(archive, selectedTexture) : null);
+            var replacement = colors.Overrides?.FindTexture(selectedTexture) ?? colors.Overrides?.ReadArchive(archive, selectedTexture);
+            byte[]? selected = replacement?.Bytes ?? (colors.Overrides is null ? Assets.Instance.ReadGlobalTexture(selectedTexture) ?? Assets.Instance.ReadMember(archive, selectedTexture) : null);
             if (selected is not null || skinColumn >= 0)
             {
                 textureName = replacement?.Name ?? selectedTexture;
@@ -136,11 +140,11 @@ internal sealed class CampusAvatarMaterials : IDisposable
             if (image is not null && skinColumn >= 0)
             {
                 float tanStrength = SkinTanStrength(skinColumn, meshOverride is null ? selectedTexture : null);
-                CharacterModel.ComposeLowSkin(image, _skin, tanStrength);
+                CharacterModel.ComposeLowSkin(image, colors.Skin, tanStrength);
             }
-            else if (image is not null && palette is { } colors)
+            else if (image is not null && palette is { } tint)
             {
-                Modulate(image, colors);
+                Modulate(image, tint);
                 if (part is "meL" or "meR")
                 {
                     // Native iris alpha carries palette coverage, not surface transparency.
@@ -206,22 +210,9 @@ internal sealed class CampusAvatarMaterials : IDisposable
         _materials.Clear();
     }
 
-    internal void SetBodyModel(XxModel body)
-    {
-        var table = _skinTable ??= OriginalCampusAvatarTables.ReadSkinTable(_male, _overrides);
-        string armMaterial = table[ArmSkinColumn].Material;
-        string armTexture = table[ArmSkinColumn].Texture;
-        _armSkinTexture = armTexture != "0" && body.Materials.Any(HasTexturedArmMaterial) ? armTexture : null;
-
-        bool HasTexturedArmMaterial(XxMaterial material)
-        {
-            return material.Name == armMaterial && material.Texture.Length > 0;
-        }
-    }
-
     private int SkinColumn(string model, string material)
     {
-        var table = _skinTable ??= OriginalCampusAvatarTables.ReadSkinTable(_male, _overrides);
+        var table = colors.Parts.Skins;
         bool face = model == _faceModel;
         int firstSkinColumn = face ? LowSkinColumns - 1 : 0;
         int skinColumnEnd = face ? LowSkinColumns : LowSkinColumns - 1;
@@ -237,9 +228,9 @@ internal sealed class CampusAvatarMaterials : IDisposable
     private float SkinTanStrength(int skinColumn, string? selectedTexture)
     {
         // AA2 writes the untanned arm pass last when skin entries share a generated texture.
-        bool usesArmSkin = skinColumn == ArmSkinColumn || (selectedTexture is not null && selectedTexture == _armSkinTexture);
+        bool usesArmSkin = skinColumn == ArmSkinColumn || (selectedTexture is not null && selectedTexture == armSkinTexture);
 
-        return usesArmSkin ? 0 : _tanOpacity;
+        return usesArmSkin ? 0 : colors.TanOpacity;
     }
 
     internal void SetFaceModel(string name)
@@ -256,23 +247,23 @@ internal sealed class CampusAvatarMaterials : IDisposable
 
         return part switch
         {
-            "body_00" => new(_skin, skinFill, Flat: true),
-            "body_01" => new(_skin, skinFill),
-            "kami_00" => new(_hair, Vector3.Zero),
-            "mayu_00" => new(_brow, Vector3.Zero),
-            "megane_00" => new(_glasses, Vector3.Zero),
-            "meL" => new(_leftEye, Vector3.Zero),
-            "meR" => new(_rightEye, Vector3.Zero),
-            "huku_00" => new(_outfit[0], primaryClothFill),
-            "huku_01" => new(_outfit[1], clothFill),
-            "huku_02" => new(_outfit[2], clothFill),
-            "huku_03" => new(_outfit[3], clothFill),
-            "Lo_00" => new(_outfit[4], clothFill),
-            "Lo_01" => new(_outfit[5], clothFill),
-            "sitagi_00" or "sitagi_01" or "sitagi_02" => new(_outfit[6], clothFill),
+            "body_00" => new(colors.Skin, skinFill, Flat: true),
+            "body_01" => new(colors.Skin, skinFill),
+            "kami_00" => new(colors.Hair, Vector3.Zero),
+            "mayu_00" => new(colors.Brow, Vector3.Zero),
+            "megane_00" => new(colors.Glasses, Vector3.Zero),
+            "meL" => new(colors.LeftEye, Vector3.Zero),
+            "meR" => new(colors.RightEye, Vector3.Zero),
+            "huku_00" => new(colors.Outfit[0], primaryClothFill),
+            "huku_01" => new(colors.Outfit[1], clothFill),
+            "huku_02" => new(colors.Outfit[2], clothFill),
+            "huku_03" => new(colors.Outfit[3], clothFill),
+            "Lo_00" => new(colors.Outfit[4], clothFill),
+            "Lo_01" => new(colors.Outfit[5], clothFill),
+            "sitagi_00" or "sitagi_01" or "sitagi_02" => new(colors.Outfit[6], clothFill),
             "ko_00" or "kh_00" or "kr_00" or "kc_00" or "kp_00" or "kp_01" or "kutusita_00"
-                => new(_outfit[7], sockFill),
-            "kutuU_00" or "kutuK_00" or "kutuS_00" or "kutuP_00" => new(_outfit[_shoeChannel], clothFill),
+                => new(colors.Outfit[7], sockFill),
+            "kutuU_00" or "kutuK_00" or "kutuS_00" or "kutuP_00" => new(colors.Outfit[_shoeChannel], clothFill),
             _ => null,
         };
     }

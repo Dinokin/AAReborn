@@ -3,8 +3,6 @@ using AAReborn.Formats.Original.Cards;
 
 namespace AAReborn.Characters.Rendering;
 
-internal sealed record CharacterRenderCard(RosterMember Member);
-
 internal static class CharacterCardImages
 {
     private const int MaximumCoverDimension = 1024;

@@ -180,7 +180,7 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
     internal void ApplyPeriod(CampusPeriod period, int playerRoomId, Vector3 playerPosition)
     {
         SetPeriod(period);
-        var assignments = Classmates().Select(ScheduledPlacement).OfType<Placement>().ToArray();
+        var assignments = Classmates().Select(ScheduledPlacement).OfType<Placement>();
         Place(assignments, playerRoomId, playerPosition);
 
         Placement? ScheduledPlacement(KeyValuePair<int, RosterMember> classmate)
@@ -289,17 +289,7 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
         return _motions.GetValueOrDefault(seat, new(false, false));
     }
 
-    private void Place(IEnumerable<Placement> assignments, int playerRoomId, Vector3 playerPosition, Func<int>? draw = null)
-    {
-        foreach (var placement in FindPlacements(assignments, playerRoomId, playerPosition, draw))
-        {
-            Enter(placement.Seat, placement.Location);
-            ReservePlacementPoint(placement);
-        }
-    }
-
     private sealed record Placement(int Seat, int Room);
-    private sealed record LocatedPlacement(int Seat, CampusActorLocation Location);
 
     internal CampusRoomAnchor? ReserveRoomPoint(int seat, int room, Func<int> draw)
     {
@@ -316,25 +306,25 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
         return candidates[0];
     }
 
-    private void ReservePlacementPoint(LocatedPlacement placement)
+    private void ReservePlacementPoint(int seat, CampusActorLocation location)
     {
         // Sampled spawn poses project onto the floor without changing the authored point's X/Z.
-        _roomPoints.Remove(placement.Seat);
-        var position = placement.Location.Pose.Origin;
-        foreach (var anchor in routes.WanderAnchors(placement.Location.Room))
+        _roomPoints.Remove(seat);
+        var position = location.Pose.Origin;
+        foreach (var anchor in routes.WanderAnchors(location.Room))
         {
             if (!Mathf.IsEqualApprox(anchor.Pose.Origin.X, position.X) || !Mathf.IsEqualApprox(anchor.Pose.Origin.Z, position.Z))
                 continue;
 
-            var reservation = new CampusRoomPointReservation(placement.Location.Room, anchor.Name);
+            var reservation = new CampusRoomPointReservation(location.Room, anchor.Name);
             if (!_roomPoints.ContainsValue(reservation))
-                _roomPoints.Add(placement.Seat, reservation);
+                _roomPoints.Add(seat, reservation);
 
             return;
         }
     }
 
-    private IEnumerable<LocatedPlacement> FindPlacements(IEnumerable<Placement> assignments, int playerRoomId, Vector3 playerPosition, Func<int>? draw)
+    private void Place(IEnumerable<Placement> assignments, int playerRoomId, Vector3 playerPosition, Func<int>? draw = null)
     {
         var requestedPlacements = assignments.ToArray();
         var moving = requestedPlacements.Select(
@@ -379,7 +369,9 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
 
             var spawn = SelectSpawn(anchors, used, draw);
             used.Add(spawn.Origin);
-            yield return new(seat, new(placementRoomId, spawn));
+            var location = new CampusActorLocation(placementRoomId, spawn);
+            Enter(seat, location);
+            ReservePlacementPoint(seat, location);
         }
     }
 

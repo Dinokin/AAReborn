@@ -4,9 +4,7 @@ namespace AAReborn.Formats.AA2U;
 
 internal sealed partial class AauCardMetadata
 {
-    private readonly record struct ProgramTag(int Start, int End);
-
-    private readonly List<ProgramTag> _programTags = [];
+    private readonly List<TagRange> _programTags = [];
 
     private void TrackProgramTag(int start, Stream stream)
     {

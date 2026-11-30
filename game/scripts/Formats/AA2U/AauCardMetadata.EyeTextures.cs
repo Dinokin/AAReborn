@@ -55,14 +55,7 @@ internal sealed partial class AauCardMetadata
         WriteEyeTexture(writer, "NRtE"u8, edits.RightIris);
         WriteEyeTexture(writer, "NXhE"u8, edits.Highlight);
         writer.Write(metadata.AsSpan(parsed._parsedEnd));
-        var metadataLength = (int)stream.Length;
-        if (metadataLength == VersionTagBytes)
-            return [];
-
-        var chunk = new byte[metadataLength + PngChunkOverheadBytes];
-        WriteMetadataChunk(chunk, stream.GetBuffer().AsSpan(0, metadataLength));
-
-        return chunk;
+        return CreateMetadataChunk(stream.GetBuffer().AsSpan(0, (int)stream.Length));
     }
 
     internal static IReadOnlyList<string> ReadReferencedAssetPaths(ReadOnlySpan<byte> chunk)

@@ -1,4 +1,3 @@
-using AAReborn.Characters.Rendering;
 using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Rendering.HighDetail;
@@ -51,7 +50,6 @@ internal static class CreatorCardRenderer
         // DEVIATION: original rolled a 1% Rainbow chance on save; now the Traits checkbox selects the Rainbow flag and cover. Reason: save the selected Rainbow state.
         int background = document.Get("rainbowCard") != 0 ? RainbowBackground : orientation;
         RosterMember renderMember = document.ToBaseMember();
-        var selected = new CharacterRenderCard(renderMember);
         var preview = new CharacterPreview
         {
             Name = "CardRenderModel",
@@ -66,7 +64,7 @@ internal static class CreatorCardRenderer
         {
             progress?.Invoke(InitialProgress, "Preparing character card…");
             await owner.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-            preview.DisplayCard(selected, false, useCase);
+            preview.DisplayCard(renderMember, false, useCase);
             if (!preview.PreviewAvailable)
             {
                 throw new InvalidDataException("Could not render the character card model.");
@@ -92,7 +90,7 @@ internal static class CreatorCardRenderer
                 background,
                 false);
             progress?.Invoke(PortraitPreparingProgress, "Preparing roster portrait…");
-            preview.DisplayCard(selected, true, useCase);
+            preview.DisplayCard(renderMember, true, useCase);
             if (!preview.PreviewAvailable)
             {
                 throw new InvalidDataException("Could not render the roster portrait.");

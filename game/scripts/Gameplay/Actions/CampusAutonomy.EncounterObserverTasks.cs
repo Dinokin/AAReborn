@@ -25,10 +25,12 @@ internal sealed partial class CampusAutonomy
                     choice,
                     busy);
             case NpcReactionToken.Gather:
-                return BeginPublicReactionGather(
+                BeginPublicReactionGather(
                     observer,
                     observerRoom,
                     busy);
+
+                return true;
             case NpcReactionToken.OutgoingSummons:
             case NpcReactionToken.IncomingSummons:
                 BeginPublicReactionEscape(

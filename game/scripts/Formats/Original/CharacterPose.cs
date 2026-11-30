@@ -34,13 +34,11 @@ internal static class CharacterPose
 
         for (int trackIndex = 0; trackIndex < trackCount; trackIndex++)
         {
-            var (name, keys, rawTransformEncoding) = ReadTrackHeader(reader);
-            if (keys > 0)
-            {
-                yield return new(name, (int)stream.Position, keys, (TrackMode)rawTransformEncoding);
-            }
+            var track = ReadTrack(reader);
+            if (track.KeyCount > 0)
+                yield return track;
 
-            stream.Position += keys * (long)KeySize;
+            stream.Position += track.KeyCount * (long)KeySize;
         }
     }
 
@@ -65,7 +63,6 @@ internal static class CharacterPose
     private const int KeyThirdFieldOffset = KeySecondFieldOffset + VectorBytes;
     private const int KeyFourthFieldOffset = KeyThirdFieldOffset + VectorBytes;
 
-    internal readonly record struct TrackHeader(string Name, int KeyCount, int TransformEncoding);
     internal readonly record struct ClipFields(float Duration, float StartFrame, float EndFrame)
     {
         internal byte LoopFlag
@@ -196,7 +193,7 @@ internal static class CharacterPose
         animationBytes.AsSpan().StartsWith("\x03\0\0\0\0\0\0\0\0\x01"u8);
     }
 
-    internal static TrackHeader ReadTrackHeader(BinaryReader reader)
+    internal static Track ReadTrack(BinaryReader reader)
     {
         var stream = reader.BaseStream;
         int nameLength = reader.ReadInt32();
@@ -219,7 +216,7 @@ internal static class CharacterPose
             throw new InvalidDataException("Invalid character pose key count.");
         }
 
-        return new TrackHeader(name, keys, transformEncoding);
+        return new Track(name, (int)stream.Position, keys, (TrackMode)transformEncoding);
     }
 
     internal static QuaternionKey ReadQuaternionKey(ReadOnlySpan<byte> bytes)

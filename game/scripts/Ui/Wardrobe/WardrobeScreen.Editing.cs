@@ -400,9 +400,8 @@ public partial class WardrobeScreen
             _partButtons[part].Visible = (parts & (1 << part)) != 0;
         }
 
-        List<TextureButton> partButtons = _partButtons;
         int selectedPartIndex = (int)_part;
-        UpdateChoice(partButtons, selectedPartIndex);
+        UpdateChoice(_partButtons, selectedPartIndex);
 
         _patternPanel.Visible = Member.Gender == 1 && (_part == WardrobePart.Underwear || _part == WardrobePart.BottomOne && style?.Skirt == true);
         int selected = 0;

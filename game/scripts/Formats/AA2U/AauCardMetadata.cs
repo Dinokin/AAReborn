@@ -19,7 +19,7 @@ internal sealed partial class AauCardMetadata
     internal const int SupportedVersion = 3;
     private const int LegacyModuleVersion = 2;
     private const int MaximumRows = 65536;
-    private const float OutlineRateScale = 0.5f;
+    internal const float OutlineRateScale = 0.5f;
 
     private enum BlobKind
     {
@@ -32,11 +32,10 @@ internal sealed partial class AauCardMetadata
 
     internal readonly record struct Rule(string Archive, string Member, string Replacement);
 
-    internal readonly record struct OutlineRule(string Model, string Frame, string Material, Color Color, float Rate);
+    private readonly record struct TagRange(int Start, int End);
 
     private readonly List<Rule> _rules = [];
     private readonly List<AauFileOverride> _importedFileOverrides = [];
-    private readonly List<OutlineRule> _outlines = [];
     private readonly Dictionary<string, List<string>> _textures = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<string>> _objects = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Blob> _blobs = new(StringComparer.OrdinalIgnoreCase);
@@ -282,10 +281,7 @@ internal sealed partial class AauCardMetadata
             var kind = (BlobKind)storedBlobKind;
             var path = AssetPath(kind, name);
             _assetReferences.Add(path);
-            var normalizedName = name.Replace('\\', '/');
-            var normalized = $"{kind}/{normalizedName}";
-            var blob = new Blob(path, decodedSize, (int)blobByteCount);
-            _blobs.TryAdd(normalized, blob);
+            _blobs.TryAdd(path, new(path, decodedSize, (int)blobByteCount));
 
             decodedSize += (int)blobByteCount;
         }
@@ -339,7 +335,7 @@ internal sealed partial class AauCardMetadata
         var outlineRed = (byte)outline / (float)byte.MaxValue;
         var outlineGreen = (byte)(outline >> 8) / (float)byte.MaxValue;
         var outlineBlue = (byte)(outline >> 16) / (float)byte.MaxValue;
-        _outlines.Add(new OutlineRule("", "", "", new Color(outlineRed, outlineGreen, outlineBlue), OutlineRateScale));
+        OutlineColor = new Color(outlineRed, outlineGreen, outlineBlue);
     }
 
     private void ReadNamedFileRules(BinaryReader reader, AauFileOverrideKind kind)
@@ -401,7 +397,7 @@ internal sealed partial class AauCardMetadata
         foreach (var _ in Rows(reader))
         {
             Skip(reader, sizeof(uint));
-            ReadText(reader, SkipAssets);
+            SkipText(reader, SkipAssets);
             var inlineFileByteCount = ReadCount(reader, MaximumDecodedBytes);
             _hasInlineAssets |= !SkipAssets && inlineFileByteCount > 0;
             Skip(reader, inlineFileByteCount);
@@ -429,16 +425,21 @@ internal sealed partial class AauCardMetadata
 
     private static string ReadText(BinaryReader reader, bool skip = false)
     {
-        var textByteCount = ReadCount(reader, skip ? int.MaxValue / sizeof(char) : MaximumTextCharacters) * sizeof(char);
         if (skip)
         {
-            Skip(reader, textByteCount);
+            SkipText(reader, true);
             return "";
         }
 
-        var bytes = ReadBytes(reader, textByteCount);
+        var bytes = ReadBytes(reader, ReadCount(reader, MaximumTextCharacters) * sizeof(char));
 
         return Encoding.Unicode.GetString(bytes).TrimEnd('\0');
+    }
+
+    private static void SkipText(BinaryReader reader, bool allowLongText = false)
+    {
+        int maximum = allowLongText ? int.MaxValue / sizeof(char) : MaximumTextCharacters;
+        Skip(reader, ReadCount(reader, maximum) * sizeof(char));
     }
 
     private static byte[] ReadBytes(BinaryReader reader, int byteCount)
@@ -457,7 +458,7 @@ internal sealed partial class AauCardMetadata
 
     internal IReadOnlyList<Rule> Rules => _rules;
     internal IReadOnlyList<AauFileOverride> ImportedFileOverrides => _importedFileOverrides;
-    internal IReadOnlyList<OutlineRule> Outlines => _outlines;
+    internal Color? OutlineColor { get; private set; }
     internal IReadOnlyDictionary<string, List<string>> Textures => _textures;
     internal IReadOnlyDictionary<string, List<string>> Objects => _objects;
     internal IReadOnlyDictionary<string, Blob> Blobs => _blobs;

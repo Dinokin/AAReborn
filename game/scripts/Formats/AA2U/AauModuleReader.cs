@@ -14,9 +14,9 @@ internal sealed class AauModuleReader(BinaryReader reader)
     private const int MinimumModuleBytes = 5 * sizeof(int);
     private const int MinimumStorageEntryBytes = 2 * sizeof(int);
 
-    internal static AauModule ReadLoose(ReadOnlySpan<byte> bytes)
+    internal static AauModule ReadLoose(byte[] bytes)
     {
-        using var binary = new BinaryReader(new MemoryStream(bytes.ToArray(), writable: false));
+        using var binary = new BinaryReader(new MemoryStream(bytes, writable: false));
         try
         {
             return new AauModuleReader(binary).ReadModule();

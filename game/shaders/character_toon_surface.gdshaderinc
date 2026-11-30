@@ -99,34 +99,13 @@ void vertex() {
 	}
 	vec3 camera_direction = CAMERA_POSITION_WORLD - shadow_world_position;
 	vec3 eye = normalize(camera_direction);
-	float shadow_facing = dot(n, SHADOW);
+	float shadow_facing;
 	vec3 key = KEY;
-	vec3 fill = FILL;
-	vec3 side = SIDE;
-	vec3 light_diffuse = vec3(0.3, 0.2, 0.2);
-	vec3 light_ambient = vec3(0.35);
-	if (skin_lighting) {
-        // Shared high-quality skin lighting. Only the fill light follows the camera.
-		key = vec3(-0.13302229, 0.64278758, 0.75440651);
-		fill = INV_VIEW_MATRIX[2].xyz;
-		side = vec3(-0.91276383, 0.0, -0.40848753);
-		light_diffuse = vec3(0.7, 0.2, 0.4);
-		light_ambient = vec3(0.55, 0.55, 0.52);
-	}
-	float key_facing = dot(n, key);
-	float fill_facing = dot(n, fill);
-	float side_facing = dot(n, side);
-	vec3 light_facing = vec3(key_facing, fill_facing, side_facing);
 	vec3 minimum_rgb = vec3(0.0);
 	vec3 maximum_rgb = vec3(1.0);
-	vec3 facing = max(light_facing, minimum_rgb);
 	float eye_facing = dot(n, eye);
 	float clamped_eye_facing = max(eye_facing, 0.0);
 	float ramp_y = 1.0 - clamped_eye_facing;
-	toon_uv = vec2(facing.x, ramp_y);
-	vec3 lighting = ambient * (CHARACTER_TOON_AMBIENT_BIAS / CHARACTER_TOON_COLOR_CHANNEL_MAXIMUM + light_ambient) + emissive
-		+ diffuse * dot(facing, light_diffuse);
-	vertex_diffuse = clamp(lighting, minimum_rgb, maximum_rgb);
 	shadow_suppression = 0.0;
 	if (native_lighting) {
 		vec3 contribution = vec3(0.0);
@@ -138,29 +117,43 @@ void vertex() {
 			contribution += native_light_diffuse[i] * amount;
 			ramp_x += native_light_flags[i].x * amount;
 			shadow_suppression += native_light_flags[i].y * amount;
-			if (i == 0) {
-				key = direction;
-			}
 		}
-		toon_uv.x = clamp(ramp_x, 0.0, 1.0);
+		toon_uv = vec2(clamp(ramp_x, 0.0, 1.0), ramp_y);
 		shadow_suppression = clamp(shadow_suppression, 0.0, 1.0);
 		shadow_facing = dot(n, native_shadow_direction);
 		vec3 native_lighting_rgb = ambient * (native_global_ambient + native_light_ambient) + emissive
 			+ diffuse * contribution;
 		vertex_diffuse = clamp(native_lighting_rgb, minimum_rgb, maximum_rgb);
+	} else {
+		shadow_facing = dot(n, SHADOW);
+		vec3 fill = FILL;
+		vec3 side = SIDE;
+		vec3 light_diffuse = vec3(0.3, 0.2, 0.2);
+		vec3 light_ambient = vec3(0.35);
+		if (skin_lighting) {
+			// Shared high-quality skin lighting. Only the fill light follows the camera.
+			key = vec3(-0.13302229, 0.64278758, 0.75440651);
+			fill = INV_VIEW_MATRIX[2].xyz;
+			side = vec3(-0.91276383, 0.0, -0.40848753);
+			light_diffuse = vec3(0.7, 0.2, 0.4);
+			light_ambient = vec3(0.55, 0.55, 0.52);
+		}
+		float key_facing = dot(n, key);
+		float fill_facing = dot(n, fill);
+		float side_facing = dot(n, side);
+		vec3 light_facing = vec3(key_facing, fill_facing, side_facing);
+		vec3 facing = max(light_facing, minimum_rgb);
+		toon_uv = vec2(facing.x, ramp_y);
+		vec3 lighting = ambient * (CHARACTER_TOON_AMBIENT_BIAS / CHARACTER_TOON_COLOR_CHANNEL_MAXIMUM + light_ambient) + emissive
+			+ diffuse * dot(facing, light_diffuse);
+		vertex_diffuse = clamp(lighting, minimum_rgb, maximum_rgb);
 	}
 	shadow_position_and_facing = vec4(shadow_world_position, shadow_facing);
 	vec2 gloss_uv = UV;
 	float gloss_weight = 0.0;
 	native_gloss_weight = vec3(0.0);
 	if (gloss_mode == CHARACTER_TOON_GLOSS_SPECULAR) {
-		vec3 half_direction = eye + key;
-		vec3 half_normal = normalize(half_direction);
-		float specular_facing = dot(n, half_normal);
-		float specular_amount = clamp(specular_facing, 0.0, 1.0);
-		gloss_weight = pow(specular_amount, gloss_power);
 		if (native_lighting) {
-			gloss_weight = 0.0;
 			for (int i = 0; i < native_light_count; i++) {
 				vec3 direction = native_light_flags[i].z > CHARACTER_TOON_CAMERA_LIGHT_THRESHOLD ? normalize(INV_VIEW_MATRIX[2].xyz) : native_light_directions[i];
 				vec3 native_half_direction = eye + direction;
@@ -169,6 +162,12 @@ void vertex() {
 				float native_specular_amount = clamp(native_specular_facing, 0.0, 1.0);
 				native_gloss_weight += native_light_specular[i] * pow(native_specular_amount, gloss_power);
 			}
+		} else {
+			vec3 half_direction = eye + key;
+			vec3 half_normal = normalize(half_direction);
+			float specular_facing = dot(n, half_normal);
+			float specular_amount = clamp(specular_facing, 0.0, 1.0);
+			gloss_weight = pow(specular_amount, gloss_power);
 		}
 	} else if (gloss_mode == CHARACTER_TOON_GLOSS_REFLECTION) {
 		vec3 radial_position = (gloss_reference * vec4(VERTEX, 1.0)).xyz;
@@ -258,9 +257,10 @@ void fragment() {
 	if (gloss_mode != CHARACTER_TOON_GLOSS_NONE) {
 		vec4 gloss = texture(gloss_map, gloss_uv_and_weight.xy);
 		vec3 color = gloss_mode == CHARACTER_TOON_GLOSS_SPECULAR ? gloss_color * gloss_opacity : vec3(gloss.a);
-		highlight = gloss.rgb * color * (base.a * gloss_uv_and_weight.z);
 		if (native_lighting && gloss_mode == CHARACTER_TOON_GLOSS_SPECULAR) {
 			highlight = gloss.rgb * color * base.a * native_gloss_weight;
+		} else {
+			highlight = gloss.rgb * color * (base.a * gloss_uv_and_weight.z);
 		}
 	}
 #ifdef CHARACTER_DIRECT_TOON_LIGHTING

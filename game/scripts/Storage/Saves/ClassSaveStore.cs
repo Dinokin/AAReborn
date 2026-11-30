@@ -27,7 +27,7 @@ internal static class ClassSaveStore
         }
     }
 
-    internal static IReadOnlyList<ClassSave> Catalog()
+    internal static List<ClassSave> Catalog()
     {
         var records = new List<ClassSave>();
         foreach (string path in (Assets.Files.TryVisibleFilesIn(Folder) ?? []).Order(StringComparer.Ordinal))
@@ -82,7 +82,7 @@ internal static class ClassSaveStore
         foreach (var (seat, member) in classDetails.Roster)
             snapshot.NativeState.Members[seat] = snapshot.NativeState.Members[seat] with
             {
-                Member = member
+                CharacterId = member.CharacterId
             };
 
         return snapshot;
@@ -174,11 +174,18 @@ internal static class ClassSaveStore
     private static string SavePath(string id)
     {
         string name = id + Extension;
-        var files = Assets.Files.TryVisibleFilesIn(Folder)?.Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray() ?? [];
-        string? existing = files.FirstOrDefault(file => string.Equals(file, name, StringComparison.Ordinal))
-            ?? files.FirstOrDefault(file => string.Equals(file, name, StringComparison.OrdinalIgnoreCase));
+        string? exact = null;
+        string? fallback = null;
+        foreach (string path in Assets.Files.TryVisibleFilesIn(Folder) ?? [])
+        {
+            string filename = Path.GetFileName(path);
+            if (filename == name)
+                exact = filename;
+            else if (filename.Equals(name, StringComparison.OrdinalIgnoreCase) && (fallback is null || string.CompareOrdinal(filename, fallback) < 0))
+                fallback = filename;
+        }
 
-        return Path.Combine(Folder, existing ?? name);
+        return Path.Combine(Folder, exact ?? fallback ?? name);
     }
 
     private static bool IsUnlinkedSave(string path)
